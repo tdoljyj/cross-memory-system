@@ -55,9 +55,9 @@ def run_payload(sha: str, **overrides) -> dict:
     return payload
 
 
-def jobs(deploy: str = "success") -> list[dict]:
+def jobs(deploy: str = "success", step: str = rt.DEPLOY_STEP) -> list[dict]:
     return [{"steps": [{"name": "Consume the Owner Grant for this commit", "conclusion": "success"},
-                       {"name": rt.DEPLOY_STEP, "conclusion": deploy,
+                       {"name": step, "conclusion": deploy,
                         "completed_at": "2026-10-05T08:38:28Z"}]}]
 
 
@@ -124,6 +124,12 @@ class ReleaseTagTest(unittest.TestCase):
         for text in ("VERSION: Whimwren-v1.6", "skill.whimwren 1.0.0", "mcp.server 0.4.0", "runs/37284642120"):
             self.assertIn(text, plan.message)
         self.assertIn("created release/2026-10-05-r247", rt.apply(plan, push=False, root=self.repo.dir))
+
+    def test_a_run_from_before_the_rename_names_the_deploy_step_by_its_old_name(self):
+        self.assertEqual(rt.DEPLOY_STEP, "Deploy Whimwren production Worker")
+        plan = rt.release_plan(run_payload(self.sha), jobs(step="Deploy Clued production Worker"), self.repo.dir)
+        self.assertEqual((plan.name, plan.target), ("release/2026-10-05-r247", self.sha))
+        self.assertIsNone(rt.release_plan(run_payload(self.sha), jobs(step="Deploy something else"), self.repo.dir))
 
     def test_runs_that_did_not_deploy_get_no_tag(self):
         self.assertIsNone(rt.release_plan(run_payload(self.sha), jobs(deploy="skipped"), self.repo.dir))

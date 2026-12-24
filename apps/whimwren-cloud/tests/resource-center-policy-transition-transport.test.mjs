@@ -34,7 +34,7 @@ test("signed-in Owner reaches exact transition RPC with fixed server issuer", as
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), headers: new Headers(init.headers), body: init.body });
     if (String(url).endsWith("/auth/v1/user")) return Response.json({ id: "fixture-owner" });
-    return Response.json({ contract: "clued.storage-policy-transition-status/2", status: "reviewed", execution_permitted: false });
+    return Response.json({ contract: "whimwren.storage-policy-transition-status/2", status: "reviewed", execution_permitted: false });
   };
   try {
     const input = { action: "describe", manifest_id: manifestId };

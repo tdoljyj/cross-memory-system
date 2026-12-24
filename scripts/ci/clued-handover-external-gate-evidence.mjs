@@ -291,7 +291,8 @@ async function logOf({root,job,run,api,apiResponse,realFetch}){
   return {lines,sha256:sha(bytes),origin:url.origin};
 }
 function stepOf(job,name){
-  assert.ok(Array.isArray(job.steps),'JOB_STEPS_MISSING');const rows=job.steps.filter(s=>s.name===name);
+  const names=[].concat(name); // rename: a run from before it names the step by the old name
+  assert.ok(Array.isArray(job.steps),'JOB_STEPS_MISSING');const rows=job.steps.filter(s=>names.includes(s.name));
   assert.equal(rows.length,1,'EXPECTED_STEP_NOT_UNIQUE');const step=rows[0];
   assert.ok(Number.isSafeInteger(step.number)&&step.number>0,'INVALID_STEP_NUMBER');
   assert.equal(step.status,'completed');assert.equal(step.conclusion,'success');
@@ -407,7 +408,7 @@ async function readCanonicalGateCore({profile,runId,targetWorkflow,targetRef,tar
   assert.ok(at>=admissionCreated&&at-admissionCreated<=TTL,'ADMISSION_EXPIRED');
   const admitJobs=await jobsOf(api,root,admission), admitRows=admitJobs.filter(j=>['clued-work-admission-dispatch','whimwren-work-admission-dispatch'].includes(j.name)); // rename B7: either job name
   assert.equal(admitRows.length,1,'DISPATCH_ADMIT_JOB_NOT_UNIQUE');assert.equal(admitJobs.length,1,'DISPATCH_ADMIT_EXTRA_JOBS');
-  const admit=admitRows[0];assertJob(admit,admission);const admitStep=stepOf(admit,'Verify the work claim with Clued');
+  const admit=admitRows[0];assertJob(admit,admission);const admitStep=stepOf(admit,['Verify the work claim with Whimwren','Verify the work claim with Clued']);
   assert.ok(time(admitStep.completed_at)<=endTime(gateStep.started_at),'ADMISSION_AFTER_HEAVY_GATE');
   const annotations=await api(root+'/check-runs/'+id(admit.id)+'/annotations?per_page=100&page=1');
   assert.ok(Array.isArray(annotations)&&annotations.length<100,'INCOMPLETE_ADMISSION_ANNOTATIONS');

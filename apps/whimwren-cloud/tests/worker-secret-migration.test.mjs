@@ -22,6 +22,9 @@ async function loadModule(source) {
   try { return await import(pathToFileURL(path.join(dir, 'export.mjs')).href); } finally { await rm(dir, { recursive: true, force: true }); }
 }
 const exportSource = await readFile(new URL('../scripts/secret-migration/export-worker.mjs', import.meta.url), 'utf8');
+// Look for the placeholders by name: a random base64url public key can itself contain '__' (Task 8bc3e7d4).
+const PLACEHOLDERS = ['__RECIPIENT_PUBLIC_KEY__', '__NOT_AFTER_MS__', '__NONCE__'];
+const unfilled = (source) => PLACEHOLDERS.filter((name) => source.includes(name));
 
 test('a sealed box opens only with the one-time private key and carries no plain value', async () => {
   const a = await generateRecipient();
@@ -112,10 +115,18 @@ test('wrangler runs under $CLUED_NODE_BIN and the lockfile cli.js, never through
   assert.equal(calls[0].bin, process.execPath, 'without $CLUED_NODE_BIN the running node is used');
 });
 
+test('the placeholder check accepts a public key with a double underscore and still catches each unfilled placeholder', () => {
+  assert.deepEqual(exportSource.match(/__[A-Z_]+__/g), PLACEHOLDERS, 'the list names every placeholder of the template');
+  const source = buildExportModule(exportSource, { publicKey: 'AB__cd-EF', notAfterMs: 1, nonce: 'n1' });
+  assert.ok(source.includes('AB__cd-EF'));
+  assert.deepEqual(unfilled(source), []);
+  for (const name of PLACEHOLDERS) assert.deepEqual(unfilled(source + name), [name]);
+});
+
 test('the export module seals every movable string binding, refuses a wrong nonce and refuses after its expiry', async () => {
   const { publicKey, privateKey } = await generateRecipient();
   const source = buildExportModule(exportSource, { publicKey, notAfterMs: 8.64e15, nonce: 'n1' });
-  assert.ok(!source.includes('__'));
+  assert.deepEqual(unfilled(source), []);
   const mod = await loadModule(source);
   const env = { CLUED_DB_GATEWAY_TOKEN: 'gw', KOOYUMI_OAUTH_KV: { get() {} }, ASSETS: 'not movable', PLAIN: 'x' };
   assert.equal((await mod.default.fetch(new Request('https://x/', { method: 'POST', headers: { 'x-export-nonce': 'bad' } }), env)).status, 404);

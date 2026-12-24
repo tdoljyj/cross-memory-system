@@ -129,7 +129,7 @@ import { createStagingRuntime, handleStagingPut, loadStagedContent, stageInline,
 import { createStorageReadAgent, storageReadTool, storageContentTool, StorageReadError, STORAGE_IMAGE } from "./storage-read-agent";
 import { storageConnectionsInput, storageConnectionsMessages, storageConnectionsResult, storageConnectionsTool,
   StorageConnectionsError } from "./storage-connections";
-import { contractIs, renamedContract } from "./contract-id";
+import { contractIs, legacyContractId } from "./contract-id";
 
 declare const __CLUED_BUILD_SHA__: string | null;
 
@@ -152,7 +152,7 @@ const MAX_JSON_BYTES = 1024 * 1024;
 const SCRIPT_IDENTITY_TOOL = "clued_script_identity_register" as const;
 // The mcp.server version in config/clued-components.json (Task 6dfd7560).
 const KERNEL_VERSION = MCP_SERVER_VERSION;
-const RESOURCE_CENTER_AUTHORITY_CONTRACT = "clued.resource-center-authority/1";
+const RESOURCE_CENTER_AUTHORITY_CONTRACT = "whimwren.resource-center-authority/1";
 
 type Scope = (typeof ALL_SCOPES)[number];
 
@@ -521,7 +521,8 @@ async function handleResourceCenterAuthority(request: Request, env: ContinuityEn
     return json({ error: "Resource Center authority denied." }, 403);
   }
   return json({
-    contract: RESOURCE_CENTER_AUTHORITY_CONTRACT,
+    // The node kernel's authority client checks this reply's contract strictly in its old spelling.
+    contract: legacyContractId(RESOURCE_CENTER_AUTHORITY_CONTRACT),
     status: "resolved",
     request: exactRequest,
     request_sha256: requestHash,
@@ -535,7 +536,7 @@ async function handleResourceCenterRenewal(request: Request, env: ContinuityEnv)
   const token = bearerToken(request);
   if (!token || !/^clued_rcr_[a-f0-9]{64}$/.test(token)) return json({ status: "denied" }, 403);
   const body = await parseBody(request);
-  if (!contractIs(body.contract, "clued.resource-center-renewal/1") ||
+  if (!contractIs(body.contract, "whimwren.resource-center-renewal/1") ||
     Object.keys(body).some(key => !["contract", "request"].includes(key)) ||
     !body.request || typeof body.request !== "object" || Array.isArray(body.request)) return json({ status: "denied" }, 403);
   try {
@@ -557,7 +558,7 @@ async function handleResourceCenterWrite(request: Request, env: ContinuityEnv) {
     return json({ error: "Resource Center writer denied." }, 403);
   }
   const body = await parseBody(request);
-  if (!contractIs(body.contract, "clued.resource-center-write/1") ||
+  if (!contractIs(body.contract, "whimwren.resource-center-write/1") ||
     typeof body.nonce !== "string" || !/^[0-9a-f-]{36}$/.test(body.nonce) ||
     !body.request || typeof body.request !== "object" || Array.isArray(body.request) ||
     typeof body.request_sha256 !== "string" ||
@@ -1302,7 +1303,7 @@ const tools = [
   {
     name: "clued_agent_bootstrap",
     description:
-      "Read public Clued connection metadata and the full BeamingFace Agent Contract in content[1]. When agent_contract.parts is above 1, read every part in order before work. This call never returns user context or credentials.",
+      "Read public Whimwren connection metadata and the full Whimwren Agent Contract in content[1]. When agent_contract.parts is above 1, read every part in order before work. This call never returns user context or credentials.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1314,7 +1315,7 @@ const tools = [
   {
     name: "clued_session_resume",
     description:
-      "Call at the start of every authorized session. Restores the latest canonical Clued checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. unread_scopes names scopes this connection may not read (profile): say they were not read instead of answering from other scopes.",
+      "Call at the start of every authorized session. Restores the latest canonical Whimwren checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. unread_scopes names scopes this connection may not read (profile): say they were not read instead of answering from other scopes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1709,7 +1710,7 @@ type PublicToolPolicy = {
 
 const structuredObjectOutputSchema = {
   type: "object",
-  description: "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+  description: "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
   additionalProperties: true,
 } as const;
 
@@ -1866,8 +1867,8 @@ const publicMcpProfileTool = publicForm(mcpProfileTool);
 function publishTool<T extends (typeof tools)[number]>(tool: T) {
   const policy = publicToolPolicies[tool.name];
   const scopeStatement = policy.scopes.length
-    ? ` Required Clued scope${policy.scopes.length === 1 ? "" : "s"}: ${policy.scopes.join(", ")}.`
-    : " Public metadata call; no authenticated Clued scope is required.";
+    ? ` Required Whimwren scope${policy.scopes.length === 1 ? "" : "s"}: ${policy.scopes.join(", ")}.`
+    : " Public metadata call; no authenticated Whimwren scope is required.";
   return {
     ...tool,
     description: `${tool.description}${scopeStatement}`,
@@ -1951,7 +1952,7 @@ async function callStorageJob(request: Request, env: ContinuityEnv, input: Recor
   projectResult: (value: unknown, input: Record<string, unknown>) => unknown = value => value) {
   if (!storageJobsEnabled(env)) throw new HttpError(404, "Storage jobs are disabled.");
   const token = bearerToken(request);
-  if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Clued Binding is required.");
+  if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Whimwren Binding is required.");
   const jobsRpc=env.WHIMWREN_STORAGE_JOBS_V2==="true"
     ? "whimwren_storage_jobs_router_v2" : "whimwren_storage_jobs_v1";
   let raw: unknown;
@@ -2138,7 +2139,7 @@ async function callRpc(
 ) {
   const token = bearerToken(request);
   if (!token) {
-    throw new HttpError(401, "Authorize with Whimwren OAuth or a Clued Binding Token.");
+    throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
   }
   const supplied = typeof args === "object" && args ? args : {};
   // Hosts append reserved MCP annotations inside tool arguments. They are
@@ -2406,8 +2407,8 @@ function requestRuleRejection(error: unknown) {
 // that asked, and delegated OAuth already arrives here as its Binding.
 async function callOwnerRequest(request: Request, env: ContinuityEnv, args: unknown) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Clued Binding Token.");
-  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Owner requests require a Clued Agent Binding.");
+  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
+  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Owner requests require a Whimwren Agent Binding.");
   let result: unknown;
   try {
     const call = ownerRequestCall(args);
@@ -2440,8 +2441,8 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
     throw new HttpError(404, "Unknown Whimwren continuity tool.");
   }
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with a Clued Binding Token.");
-  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Model domain sources require the existing Clued Binding.");
+  if (!token) throw new HttpError(401, "Authorize with a Whimwren Binding Token.");
+  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Model domain sources require the existing Whimwren Binding.");
   const tokenHash = await sha256(token);
   try {
     const result = await dispatchModelDomainTool(env, name, args, {
@@ -2494,8 +2495,8 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
 // request_rule shape; authorization denials stay HTTP 403; a Receipt-level conflict is retryable.
 async function callIntegrationTool(request: Request, env: ContinuityEnv, name: IntegrationToolName, args: unknown) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Clued Binding Token.");
-  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Integration operations require a Clued Agent Binding.");
+  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
+  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Integration operations require a Whimwren Agent Binding.");
   const tokenHash = await sha256(token);
   // The transport facts the Canonical baseline checks (CRV-3) come from this request, never from the
   // caller: an absent MCP-Protocol-Version header means 2025-03-26 (MCP Streamable HTTP).
@@ -2628,7 +2629,7 @@ async function callTool(
     try {
       const input = storageTrashBatchInput(args);
       const token = bearerToken(request);
-      if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Clued Binding is required.");
+      if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Whimwren Binding is required.");
       let result = storageTrashBatchResult(await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_trash_batch_v1", {
         method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
       }), input);
@@ -2840,7 +2841,7 @@ function withAuthorityCapture(name: string, value: unknown): unknown {
 // its failure is reported in the result, never thrown into the resume.
 async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope: string) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Clued Binding Token.");
+  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
   const input = { scope };
   if (!hasBindingTokenPrefix(token)) {
     return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
@@ -2882,7 +2883,7 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
 // read is reported in the result, never thrown into the call it is folded into.
 async function callAgentInboxSummary(request: Request, env: ContinuityEnv, input: Record<string, unknown>) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Clued Binding Token.");
+  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
   if (!hasBindingTokenPrefix(token)) {
     return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
       method: "POST",
@@ -2977,7 +2978,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
     // dispatcher; this gate only moves OAuth discovery/PKCE ahead of the
     // business-call budget.
     if (rpc.method === "initialize" && !bearerToken(request)) {
-      throw new HttpError(401, "Authorize with Whimwren OAuth or a Clued Binding Token.");
+      throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
     }
     if (rpc.method === "initialize") {
       const requestedVersion = rpc.params?.protocolVersion;
@@ -2992,7 +2993,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "Whimwren Continuity", version: KERNEL_VERSION },
           instructions:
-            publicToolText(`Whimwren (formerly Clued) is the service brand. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}${AGENT_CONTRACT_PATH}, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if Whimwren cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
+            publicToolText(`Whimwren is the service brand. Read the full Whimwren Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}${AGENT_CONTRACT_PATH}, and follow it. An installed older Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if Whimwren cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
             " Tool names are published as whimwren_*: a clued_X name in an installed Skill or older text means the tool whimwren_X; call it by its whimwren_ name, because clued_X names are retired and refused as unknown tools.",
         }),
         200,
@@ -3046,7 +3047,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
     const headers = corsHeaders(request);
     if (problem.status === 401) {
       Object.assign(headers, {
-        "www-authenticate": `Bearer realm="Clued", resource_metadata="${new URL("/.well-known/oauth-protected-resource/mcp", request.url)}"`,
+        "www-authenticate": `Bearer realm="Whimwren", resource_metadata="${new URL("/.well-known/oauth-protected-resource/mcp", request.url)}"`,
       });
     }
     return json(
@@ -3938,7 +3939,7 @@ async function handleContinuityRequestInner(
           if (Object.keys(input).length) throw new Error("Invalid");
           const listed = await rpc({ action: "list" });
           const picker = storagePickerConfiguration(env);
-          result = { enabled: true, disclosure_version: renamedContract(ONBOARD_DISCLOSURE_VERSION), allowed: listed.allowed === true,
+          result = { enabled: true, disclosure_version: ONBOARD_DISCLOSURE_VERSION, allowed: listed.allowed === true,
             picker, ...(picker ? {} : { picker_reason: "picker_unconfigured" }), refresh_available: env.WHIMWREN_STORAGE_REFRESH_V1 === "true",
             refresh_token_count: listed.refresh_token_count, attempts: listed.attempts };
         } else if (url.pathname.endsWith("/begin")) {
@@ -3961,7 +3962,7 @@ async function handleContinuityRequestInner(
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
       const token = bearerToken(request);
-      if (!token || !isBindingToken(token)) return json({ error: "An explicitly granted Clued Binding is required." }, 403);
+      if (!token || !isBindingToken(token)) return json({ error: "An explicitly granted Whimwren Binding is required." }, 403);
       const input = await parseBody(request);
       try {
         const result = await callStorageJob(request, env, input, ctx);

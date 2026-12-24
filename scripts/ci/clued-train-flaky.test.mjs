@@ -23,6 +23,8 @@ const load = () => import('./clued-train-flaky.mjs');
 const REPO = 'owner/repo';
 const LINUX = '.github/workflows/clued-required-tests.yml', WINDOWS = '.github/workflows/clued-required-tests-windows.yml';
 const S = 'clued-train/staging';
+// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
+const NEW_S = 'whimwren-train/staging';
 const sha = text => createHash('sha1').update(text).digest('hex');
 const digestOf = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const at = minutes => new Date(Date.parse('2026-12-01T02:00:00.000Z') + minutes * 60_000).toISOString();
@@ -202,15 +204,20 @@ test('F6 只认新旧两份重套件工作流在 S 分支上 push 触发、已�
   const { recordTrainFlaky } = await load();
   const runs = [run(50, 1), run(51, 1, LINUX, { head_branch: 'main' }), run(52, 1, LINUX, { event: 'workflow_dispatch' }),
     run(53, 1, '.github/workflows/clued-boarding.yml'), run(54, 1, LINUX, { status: 'in_progress' })];
-  const h = harness({ runs: { [LINUX]: runs, [NEW_LINUX]: [run(55, 1, NEW_LINUX)],
+  // B7-2：新前缀的暂存分支 whimwren-train/staging 上的运行（56）也认；分支序 [新, 旧]，每条分支各查四份工作流。
+  const h = harness({ runs: { [LINUX]: runs, [NEW_LINUX]: [run(56, 1, NEW_LINUX, { head_branch: NEW_S }), run(55, 1, NEW_LINUX)],
     [WINDOWS]: [run(60, 1, WINDOWS, { event: 'pull_request' })], [NEW_WINDOWS]: [run(61, 1, NEW_WINDOWS)] },
-  attempts: { '50:1': at(1), '55:1': at(2), '61:1': at(3) }, artifacts: {}, archives: {} });
+  attempts: { '50:1': at(1), '55:1': at(2), '56:1': at(4), '61:1': at(3) }, artifacts: {}, archives: {} });
   await recordTrainFlaky(h.args);
   // PR-β 起别名序是 [新, 旧]（github.mjs TRAIN_STAGING_WORKFLOW_ALIASES），来源与请求都是新名先、旧名后。
-  assert.deepEqual(h.rpcCalls[0], { action: 'ci_flaky_pending', sources: ['run:55:1', 'run:50:1', 'run:61:1'] });
+  assert.deepEqual(h.rpcCalls[0], { action: 'ci_flaky_pending', sources: ['run:56:1', 'run:55:1', 'run:50:1', 'run:61:1'] });
   const lists = h.requests.filter(request => request.includes('/runs?')).map(request => new URL(request, 'https://x'))
     .map(u => [u.pathname, Object.fromEntries(u.searchParams)]);
   assert.deepEqual(lists, [
+    [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests-windows.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/clued-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],

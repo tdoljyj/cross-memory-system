@@ -327,7 +327,7 @@ test('production capture workflow is owner-only on main and cannot qualify or mu
     ...['Install embedded PostgreSQL ICU compatibility runtime', 'Verify projection and MTPE behavior',
       'Build exact Worker source', 'Verify and build Whimwren Connect release source',
       'Verify database prerequisites and record projection state'].map(name => [name, `${workerPreflight} || ${deployOrRelease}`]),
-    ...['Check Cloudflare deployment credential', 'Deploy Clued production Worker',
+    ...['Check Cloudflare deployment credential', 'Deploy Whimwren production Worker',
       'Verify exact live commit and currentness transport', 'Verify projection currentness after deployment']
       .map(name => [name, deployOrRelease]),
   ]) {

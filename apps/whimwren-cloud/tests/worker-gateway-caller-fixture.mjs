@@ -23,13 +23,18 @@ export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_nam
 // so all four wait together, in this order.
 export const SEARCH_MIGRATIONS = ['20261223200000_search_context_text_first_v1.sql',
   '20261224221000_project_merge_read_scope_v1.sql', '20261224224000_search_context_recall_v1.sql',
-  '20261224230000_search_text_partition_parallel_v1.sql'];
+  '20261225001000_search_text_partition_parallel_v1.sql'];
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',
   'whimwren_work_merge_slot_return_v1(text,jsonb)', 'whimwren_work_claims_active_v1(text,jsonb)',
   'whimwren_work_merge_slot_touch_v1(text,jsonb)', 'whimwren_work_merge_slot_holders_v1(text,jsonb)',
 ].sort();
+// 20261224231000 switches the headless Binding prefix that 20261219020000 still asserts as old, and the fixtures hold
+// that one back until after the rename expand. So this one waits too, with the
+// revocation that follows it: SCOPE_MIGRATIONS is the list they apply right after it.
+SCOPE_MIGRATIONS.push('20261224231000_whimwren_credential_prefix_issue_headless_bnd_v1.sql',
+  '20261224232000_whimwren_revoke_unused_legacy_bindings_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const transition = await fs.readFile(path.join(cloud,'supabase/migrations/20261009070002_worker_gateway_transition_v1.sql'),'utf8');

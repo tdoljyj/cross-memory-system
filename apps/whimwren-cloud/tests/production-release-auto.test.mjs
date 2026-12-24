@@ -528,14 +528,15 @@ function zipOf(name, text) {
   end.writeUInt32LE(central.length + file.length, 12); end.writeUInt32LE(body.length, 16);
   return Buffer.concat([body, central, file, end]);
 }
-const artifactOf = (id, runId, { branch = 'main', repository = 1, expired = false, created = `2026-12-11T00:00:${String(id % 60).padStart(2, '0')}Z` } = {}) =>
-  ({ id, name: 'clued-cloud-worker-versions', expired, created_at: created,
+const artifactOf = (id, runId, { branch = 'main', repository = 1, expired = false, created = `2026-12-11T00:00:${String(id % 60).padStart(2, '0')}Z`,
+  name = 'whimwren-cloud-worker-versions' } = {}) =>
+  ({ id, name, expired, created_at: created,
     workflow_run: { id: runId, repository_id: 1, head_repository_id: repository, head_branch: branch } });
 const runOf = (id, { path: runPath = RECORD_PATH, event = 'workflow_dispatch', status = 'completed', branch = 'main', fork = false,
   attempt = 1 } = {}) => ({ id, path: runPath, event, status, head_branch: branch, run_attempt: attempt,
   repository: { full_name: 'o/r' }, head_repository: { full_name: fork ? 'fork/r' : 'o/r' } });
-const lostJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': null, [HANDOFF_STEP]: null, [G6]: null })];
-const cancelledJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': 'cancelled', [HANDOFF_STEP]: null, [G6]: null })];
+const lostJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Whimwren production Worker': null, [HANDOFF_STEP]: null, [G6]: null })];
+const cancelledJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Whimwren production Worker': 'cancelled', [HANDOFF_STEP]: null, [G6]: null })];
 // The Actions API and the artifact's storage as recover sees them. failing: a path part whose reads answer 500.
 // transient: { part, times = 1, status = 502 | 'network', headers }: the first `times` reads of that part fail so.
 function fakeActions({ artifacts = [], runs = {}, jobs = {}, records = {}, failing = null, transient = null }) {
@@ -560,7 +561,12 @@ function fakeActions({ artifacts = [], runs = {}, jobs = {}, records = {}, faili
     assert.ok(url.startsWith('https://api.example/repos/o/r/'), url);
     assert.equal(init.headers?.authorization, 'Bearer t');
     const at = url.slice('https://api.example/repos/o/r'.length);
-    if (at === '/actions/artifacts?name=clued-cloud-worker-versions&per_page=100') return reply({ total_count: artifacts.length, artifacts });
+    const named = /^\/actions\/artifacts\?name=([a-z-]+)&per_page=100$/.exec(at);
+    if (named) {
+      // The API filters by exact name; recover asks for the new name and the pre-rename one.
+      const listed = artifacts.filter((artifact) => artifact.name === named[1]);
+      return reply({ total_count: listed.length, artifacts: listed });
+    }
     const zip = /^\/actions\/artifacts\/(\d+)\/zip$/.exec(at);
     if (zip) return reply(null, 302, { location: `https://blob.example/${zip[1]}` });
     const attempt = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs\?per_page=100$/.exec(at);

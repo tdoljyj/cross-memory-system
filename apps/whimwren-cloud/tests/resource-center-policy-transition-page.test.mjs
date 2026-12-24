@@ -32,6 +32,7 @@ function fixture({ search = `?manifest=${manifest}`, confirm = true } = {}) {
       if (name === "react") return React;
       if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
       if (name === "next/link") return { __esModule: true, default: "a" };
+      if(name.endsWith("/worker/contract-id")){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../worker/contract-id.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports});return exports;}
       if (name.endsWith("/supabase-browser")) return { supabase: { auth: {
         getSession: async () => ({ data: { session: owner ? { user: { id: owner }, access_token: `fixture-${owner}` } : null }, error: null }),
         onAuthStateChange(cb) { authCallback = cb; return { data: { subscription: { unsubscribe() {} } } }; },
@@ -51,7 +52,7 @@ function fixture({ search = `?manifest=${manifest}`, confirm = true } = {}) {
   };
 }
 
-const reviewed = { contract: "clued.storage-policy-transition-status/2", manifest_id: manifest, connection_id: connection,
+const reviewed = { contract: "whimwren.storage-policy-transition-status/2", manifest_id: manifest, connection_id: connection,
   manifest_sha256: digest, expected_inventory_digest: inventory, expires_at: new Date(Date.now() + 3600000).toISOString(),
   status: "reviewed", policy_id: null, transition_receipt_id: null, policy_receipt_id: null, execution_permitted: false };
 
