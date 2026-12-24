@@ -272,7 +272,15 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.equal(retirement.revoked_at, null);
     assert.equal((await resolve(legacyToken, 'context:read', 'global')).rows[0].id, legacyId);
     assert.equal((await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n, 0, 'not due yet');
+    // 任务 a1710ee1：清扫每 10 分钟才跑一次，判存活与存储连接查询必须自己读到期时间。
+    const live = async (id) => (await admin.query(
+      'select whimwren_private.binding_live_v1(b) v from public.whimwren_agent_bindings b where b.id=$1', [id])).rows[0].v;
+    const connections = (hash) => admin.query('select public.whimwren_storage_connections_v1($1) v', [hash]);
+    assert.equal(await live(legacyId), true);
+    await connections(legacyToken);
     await admin.query("update whimwren_private.binding_retirements_v1 set retire_at=now()-interval '1 second' where binding_id=$1", [legacyId]);
+    assert.equal(await live(legacyId), false, '宽限期过了、清扫还没跑');
+    await assert.rejects(() => connections(legacyToken), /storage_connections_denied/);
     assert.equal((await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n, 1);
     await assert.rejects(() => resolve(legacyToken, 'context:read', 'global'), /binding_not_authorized/);
     // A replaced or expired Binding cannot be replaced again.
@@ -295,9 +303,13 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
 
     // --- Expiry: the resolvers refuse at once; the sweep revokes for every other path. ---
     const rotatedHash = sha256(rotated.result.token);
+    assert.equal(await live(rotated.result.binding_id), true);
+    await connections(rotatedHash);
     await admin.query("update whimwren_private.authorizations_v12 set expires_at=now()-interval '1 second' where binding_id=$1",
       [rotated.result.binding_id]);
     await assert.rejects(() => resolve(rotatedHash, 'context:read', 'global'), /authorization_revoked_or_expired/);
+    assert.equal(await live(rotated.result.binding_id), false, '授权已到期、清扫还没跑');
+    await assert.rejects(() => connections(rotatedHash), /storage_connections_denied/);
     const swept = (await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n;
     assert.equal(swept, 1);
     const revoked = (await admin.query(`select b.id,b.revoked_at is not null b_revoked,a.revoked_at is not null a_revoked
@@ -376,6 +388,21 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     await assert.rejects(() => admin.query(`insert into whimwren_private.authorizations_v12
       (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
       values($1,null,$2,'c','c','https://x',now()+interval '1 day')`, [untouched, userId]), /authorizations_v12_issuance_request/);
+
+    // --- 任务 a1710ee1：匿名与网关角色能调、自己按令牌查 Binding 却不看到期的函数，只有写明理由的这几个。 ---
+    const direct = (await admin.query(`select p.proname,p.prosrc from pg_proc p
+      where (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute'))
+        and p.prosrc ~* 'agent_bindings'
+        and p.prosrc ~* 'token_hash\s*=\s*(whimwren_private\.credential_verifier_v1|p_token_hash)' order by 1`)).rows;
+    assert.ok(direct.length >= 5, '枚举条件失效');
+    const open = direct.filter((r) => !/binding_live_v1|resolve_binding|storage_binding_v1|expires_at/i.test(r.prosrc))
+      .map((r) => r.proname);
+    assert.deepEqual(open, [
+      // 只做转发，下游 development_execute_v14 一路读授权与到期时间。
+      'whimwren_development_call_v14',
+      // 只按连接选择锁与版本分支，随后进入的存储命令各自经 storage_binding_v1 复核。
+      'whimwren_storage_jobs_router_v2',
+    ]);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
