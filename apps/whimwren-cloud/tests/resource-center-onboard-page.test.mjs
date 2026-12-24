@@ -59,7 +59,7 @@ function fixture(google = {}) {
     respond(i, value, status = 200) { calls[i].resolve({ ok: status < 400, status, json: async () => value }); } };
 }
 const config = (extra = {}) => ({ enabled: true, allowed: true, picker: null, picker_reason: "picker_unconfigured", refresh_available: true,
-  refresh_token_count: 0, attempts: [], disclosure_version: "clued.storage-onboard-disclosure/2", ...extra });
+  refresh_token_count: 0, attempts: [], disclosure_version: "whimwren.storage-onboard-disclosure/2", ...extra });
 const picker = { api_key: "fixture-picker-api-key", app_id: "123456789012", client_id: "fixture.apps.googleusercontent.com" };
 
 test("onboarding closed or outside the allowlist shows a fixed message and no confirmation button", async () => {

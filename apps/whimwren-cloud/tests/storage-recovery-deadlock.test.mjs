@@ -103,10 +103,10 @@ async function recovery(options = {}) {
       : { destination_parent_id: PARENT },
     attempt: { provider_file_id: FILE, parent_id: PARENT, intent_id: INTENT,
       destination_path: operation === "create" ? "G:/My Drive/Clued_资料中心/20_P/evidence.zip" : "G:/My Drive/Clued_资料中心/20_P/b.md",
-      ...(operation === "create" ? {} : { contract: "clued.storage-modify-attempt/1", operation, source_path: "G:/My Drive/Clued_资料中心/20_P/a.md" }) },
+      ...(operation === "create" ? {} : { contract: "whimwren.storage-modify-attempt/1", operation, source_path: "G:/My Drive/Clued_资料中心/20_P/a.md" }) },
   };
   if (options.reader) {
-    descriptor.recovery_reader = { contract: "clued.storage-recovery-reader/1", connection_id: reference.connection_id,
+    descriptor.recovery_reader = { contract: "whimwren.storage-recovery-reader/1", connection_id: reference.connection_id,
       credential_version: 4, connection_version: 1, auth_generation: 1, policy_generation: 1, profile_version: 1,
       policy_id: randomUUID(), scope_digest: "c".repeat(64) };
     descriptor.conflict_absence = { closed_version: 2, source_receipt_id: options.sourceReceipt };

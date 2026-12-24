@@ -22,7 +22,7 @@ async function fixture(options={}) {
   const vaultConfig={current_key_id:"k1",keys:{k1:randomBytes(32).toString("base64url")}};
   const vault=await createStorageCredentialVault(vaultConfig);
   const context={owner_id:randomUUID(),connection_id:connection,provider:"google-drive",provider_subject:"probe-user",oauth_client_id:"probe.apps.googleusercontent.com",credential_version:1};
-  const descriptor={...context,connection_version:1,layout:{contract:"clued.storage-directory-layout/1",managed_root:root,root_folder_id:"root",root_parent_id:"parent",allowed_root_children:["10_E"],
+  const descriptor={...context,connection_version:1,layout:{contract:"whimwren.storage-directory-layout/1",managed_root:root,root_folder_id:"root",root_parent_id:"parent",allowed_root_children:["10_E"],
     directories:[{path:root,provider_file_id:"root"},{path:root+"/10_E",provider_file_id:"track"},{path:root+"/10_E/topic",provider_file_id:"topic"}]},...options.descriptor};
   const envelope=await vault.seal(JSON.stringify({access_token:"synthetic-private-access",refresh_token:"synthetic-private-refresh",token_type:"Bearer",scope,expires_at_ms:Date.now()+3600000,...options.secret}),context);
   const item=(id,name,parent)=>({id,name,parents:parent?[parent]:[],mimeType:"application/vnd.google-apps.folder",version:"1",trashed:false,isAppAuthorized:true,capabilities:{canAddChildren:true}});

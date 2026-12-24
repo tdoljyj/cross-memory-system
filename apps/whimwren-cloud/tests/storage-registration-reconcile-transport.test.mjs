@@ -23,7 +23,7 @@ function fixture(mode='refresh_directory'){
  const targetNode=mode==='refresh_directory'?node(target,'G:/Root/assets/Topic'):
   {path:'G:/Root/assets/Topic',provider_file_id:'target',parent_id:'track',target_kind:'directory',mime_type:folder,size:null,sha256:null};
  target.appProperties={clued_intent_id:intent,clued_request_sha256:hash};
- const plan={contract:'clued.storage-registration-plan/1',mode,managed_root:'G:/Root',root_folder_id:'root',root_parent_id:'outside',
+ const plan={contract:'whimwren.storage-registration-plan/1',mode,managed_root:'G:/Root',root_folder_id:'root',root_parent_id:'outside',
   intent_id:intent,request_sha256:hash,parents:[node(root,'G:/Root'),node(track,'G:/Root/assets')],target:targetNode};
  const fetch=async(input,init)=>{
   const url=new URL(input);calls.push({url,init});
@@ -174,9 +174,9 @@ async function programFixture(scope=scopeString('full')){
  const vault=await createStorageCredentialVault(keys),client='registration-client';
  const context={owner_id:owner,connection_id:readerId,provider:'google-drive',provider_subject:'oauth-subject-separate-from-permission-id',
   oauth_client_id:client,credential_version:3};
- const reader={contract:'clued.storage-recovery-reader/1',connection_id:readerId,credential_version:3,connection_version:2,
+ const reader={contract:'whimwren.storage-recovery-reader/1',connection_id:readerId,credential_version:3,connection_version:2,
   auth_generation:4,policy_id:crypto.randomUUID(),policy_generation:2,scope_digest:hash,profile_version:1};
- const actor={contract:'clued.storage-registration-program-authority/1',actor_kind:'storage_program',issuer_id:crypto.randomUUID(),issuer_credential_generation:1,
+ const actor={contract:'whimwren.storage-registration-program-authority/1',actor_kind:'storage_program',issuer_id:crypto.randomUUID(),issuer_credential_generation:1,
   ...context,original_connection_id:reference.connection_id,job_id:reference.job_id,intent_id:intent,registration_action:'modify',
   provider_scope_profile:'full',actions:['modify'],root_folder_id:'root',root_parent_id:'outside',managed_root:'G:/Root'};
  const descriptor={status:'registration_required',...reference,owner_id:owner,intent_id:intent,base_version:4,source_receipt_id:source,
