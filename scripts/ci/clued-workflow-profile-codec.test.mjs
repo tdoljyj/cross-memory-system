@@ -48,7 +48,8 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B5-T2 registered five more (the gated workflows that resolve the cloud app directory).
   // Whimwren 改名 B7 registered seven more (the gated workflows on the whimwren runner label).
   // Whimwren 改名 B7 第 3 步预登记了一个（node22 两个主作业的检查名改成 whimwren-*）。
-  assert.equal(sources(decoded).length,74);
+  // Whimwren 改名 B7 第 3 步又预登记了两个（gitleaks / trivy 的 scan-start 钉住值换成读取方改名那一版）。
+  assert.equal(sources(decoded).length,76);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
@@ -60,6 +61,15 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
+  // Whimwren 改名 B7 第 3 步（预登记）：gitleaks / trivy 的 scan-start 钉住值换新版，盘上文件仍是它的前一版；先剥掉。
+  for(const [file,before,blob] of [['.github/workflows/gitleaks.yml','6441fc32b084002de697415ea8343af07816c929','c7e58a7a1e9bc383aac38105fd14639498bffdc2'],
+    ['.github/workflows/trivy.yml','9867c4c847a61aa33761e27b793e0928bc6cbfdc','c4b2a0b5d26c77c42dd4dcceb7393f467a608921']]) {
+    assert.equal(workflowBlob(readDisk(file)),before,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.equal(oldRoles.workflows[file].sources[blob].length,1,file);
     delete oldRoles.workflows[file].sources[blob];
   }
   // Whimwren 改名 B7: each of the seven later Sources is the workflow on disk; strip it before the older projections below.
