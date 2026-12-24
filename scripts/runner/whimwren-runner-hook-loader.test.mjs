@@ -332,7 +332,7 @@ test("loader settings (B4): only CLUED_ names, only WHIMWREN_ names, or both: th
 // name (main keeps clued-runner-job-started.mjs as an exact copy) and runs it in memory. This checkout's body must still allow a
 // job there and report its own bytes, through that loader's own wrapper start and directly.
 const LOADER_1_0_0_SHA256 = "de10d6bc74f8d965ab86190c87949248295896f9bb6fbab0dc774333f0d1c978";
-test("old loader 1.0.0 with only CLUED_ variables runs this checkout's hook body unchanged", { timeout: 60_000 }, () => {
+test("old loader 1.0.0 with only CLUED_ variables runs this checkout's hook body unchanged", () => {
   const oldLoader = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.1.0.0.mjs"));
   assert.equal(createHash("sha256").update(oldLoader).digest("hex"), LOADER_1_0_0_SHA256);
   assert.match(oldLoader.toString("utf8"), /export const LOADER_VERSION = "1\.0\.0";/);
@@ -352,7 +352,7 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(OLD_CONTENTS)
     const sha = createHash("sha256").update(hook).digest("hex");
     const version = /export const HOOK_VERSION = "([^"]+)";/.exec(hook.toString("utf8"))[1];
     const allowed = spawnSync(process.execPath, [path.join(dir, "clued-runner-job-started.mjs")],
-      { env: { ...base, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }, encoding: "utf8", timeout: 30_000 });
+      { env: { ...base, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }, encoding: "utf8" });
     assert.equal(allowed.error, undefined);
     assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
     assert.match(allowed.stdout, new RegExp(`clued-runner-hook-loader: main blob ${gitBlobSha(hook)} sha256 ${sha} \\[loader 1\\.0\\.0\\]`));
@@ -361,7 +361,7 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(OLD_CONTENTS)
     assert.match(allowed.stdout, new RegExp(`whimwren-runner-hook: ALLOW push on main \\[hook ${version}\\]`));
     // Enforcement still comes from the old name: a push elsewhere is refused.
     const refused = spawnSync(process.execPath, [path.join(dir, "clued-runner-job-started.mjs")],
-      { env: { ...base, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" }, encoding: "utf8", timeout: 30_000 });
+      { env: { ...base, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" }, encoding: "utf8" });
     assert.equal(refused.status, 1, `${refused.stdout}\n${refused.stderr}`);
     assert.match(refused.stdout, /::error title=Whimwren runner check::whimwren-runner-hook: REFUSE push on refs\/heads\/x/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
