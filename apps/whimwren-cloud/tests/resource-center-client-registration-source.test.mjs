@@ -41,6 +41,8 @@ test('registration source is exact UTF-8/LF evidence and preserves all nonsecret
   assert.ok(result.text.endsWith('\n'));
   assert.notEqual(result.sha256, createHash('sha256').update(result.text.trimEnd()).digest('hex'));
   const snapshot = JSON.parse(result.text);
+  // Whimwren rename B8: the database reads this contract under either spelling; the snapshot is written as whimwren.
+  assert.equal(snapshot.contract, 'whimwren.storage-client-source-snapshot/1');
   assert.equal(snapshot.request_digest, expectedRequestDigest);
   assert.equal(snapshot.observed_at, now.toISOString());
   assert.equal(snapshot.client.authMethodExplicit, true);
