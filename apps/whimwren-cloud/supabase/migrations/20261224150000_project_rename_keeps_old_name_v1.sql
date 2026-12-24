@@ -42,6 +42,13 @@ begin
       raise exception 'rename_alias_limit_exceeded' using errcode='22023';
     end if;
   end if;
+  -- A merge only moves names that already exist: the sources merged into this Project under this very
+  -- receipt (the merge writes the source first, then the target) do not count as a new collision.
+  if tg_op='UPDATE' and new.receipt_id is distinct from old.receipt_id then
+    select v_old_keys||coalesce(array_agg(coalesce(nullif(whimwren_private.normalize_project_name(x),''),lower(btrim(x)))),'{}')
+      into v_old_keys from public.whimwren_projects s, unnest(array[s.name]||s.aliases) x
+      where s.user_id=new.user_id and s.merged_into_project_id=new.id and s.receipt_id=new.receipt_id;
+  end if;
   select coalesce(array_agg(k),'{}') into v_added from (
     select coalesce(nullif(whimwren_private.normalize_project_name(x),''),lower(btrim(x))) k
     from unnest(array[new.name]||new.aliases) x) keys

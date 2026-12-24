@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "../supabase-browser";
 import RenameProject from "./rename-project";
+import MergeProjects from "./merge-projects";
 import "../contexts/contexts.css";
 import "../confirm/owner.css";
 import "./projects.css";
@@ -12,7 +13,7 @@ import "./projects.css";
 // Project overview (migration 20261223130000, Task 3f060b53): one card per
 // project of the signed-in account, read with one RPC. Test and archived
 // projects start collapsed. Changes offered here: the test mark, which affects
-// display and nothing else, and renaming an unfinished project.
+// display and nothing else, renaming an unfinished project, and merging projects.
 type Json = Record<string, unknown>;
 type Project = { id: string; name: string; progressStatus: string; listing: string; updatedAt: string | null;
   inProgress: number; blocked: number; ownerWaiting: number };
@@ -137,6 +138,8 @@ export default function ProjectsPage() {
       {data === null ? working && <p role="status">正在读取…</p> : <>
         {data.unassigned > 0 && <p><Link href="/grants">另有 {data.unassigned} 条不属于任何项目的待处理</Link></p>}
         {projects.length === 0 && <p>还没有项目。在首页新建一个。</p>}
+        <MergeProjects key={session.user.id} count={projects.length} disabled={working}
+          token={() => current.current?.access_token ?? null} onChanged={() => void load()} />
         <div className="project-grid">{shown.map(card)}</div>
         {tests.length > 0 && <details><summary>测试项目（{tests.length}）</summary>
           <div className="project-grid">{tests.map(card)}</div></details>}

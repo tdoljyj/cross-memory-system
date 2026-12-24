@@ -50,6 +50,8 @@ function fixture() {
       if (name.endsWith('.css')) return {};
       if (name === 'next/link') return { __esModule: true, default: 'a' };
       if (name === './rename-project') return load('rename-project.tsx');
+      // The merge control is covered by project-merge-ui.test.mjs.
+      if (name === './merge-projects') return { __esModule: true, default: () => null };
       throw Error(name);
     } });
     return exports;

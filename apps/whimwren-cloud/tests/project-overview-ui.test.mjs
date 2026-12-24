@@ -38,6 +38,7 @@ function fixture() {
     if (name.endsWith('.css')) return {};
     if (name === 'next/link') return { __esModule: true, default: 'a' };
     if (name === './rename-project') return { __esModule: true, default: 'rename-project' };
+    if (name === './merge-projects') return { __esModule: true, default: 'merge-projects' };
     throw Error(name);
   }, Error, Date, Number, String, Array, JSON, Intl });
   function expand(node) { if (Array.isArray(node)) return node.map(expand);
