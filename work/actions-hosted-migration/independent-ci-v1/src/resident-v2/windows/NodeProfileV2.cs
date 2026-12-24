@@ -62,12 +62,28 @@ public sealed class NodeProfileV2 {
  static string NormalizedPath(string p){return (p??"").Replace('/','\\').ToLowerInvariant();}
  static readonly string[] ProfileKeys={"contract","nodeName","hostname","ownerSid","ownerProfileDirectory","controllerSid","runnerService","mutationMutex","wslDistribution"};
  public static string[] Keys {get{return(string[])ProfileKeys.Clone();}}
- public readonly string NodeName,Hostname,OwnerSid,OwnerProfileDirectory,ControllerSid,RunnerService,MutationMutex,WslDistribution,CanonicalJson,Sha256;
+ public readonly string NodeName,Hostname,OwnerSid,OwnerProfileDirectory,ControllerSid,RunnerService,MutationMutex,WslDistribution,CanonicalJson,Sha256,ControlBrandName,ControllerAccount;
  static readonly Regex Sid=new Regex(@"\AS-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z",RegexOptions.CultureInvariant);
  static NodeProfileV2 current;static string currentAcceptance;static readonly object Gate=new object();
+ // B7 control-machine rename, step 1 (twin of prepare-record.mjs CONTROL_NAMES): {brand, controller account, runner service
+ // prefix, mutex prefix}. The live control nodes run the Clued row until their reinstall; a node installed with the Whimwren
+ // names is accepted too. A profile is all one brand: its runner service and its mutex name the same row, and that row's
+ // account is the controller account every reader holds the record and the carrier service to.
+ public const string LegacyControlBrand="clued";
+ static readonly string[][] ControlNameRows={
+  new[]{"whimwren","whimwren-control","actions.runner.tdoljyj-cross-memory-system.whimwren-ci-","Global\\WhimwrenControlControllerMutationV1-"},
+  new[]{"clued","clued-control","actions.runner.tdoljyj-cross-memory-system.clued-ci-","Global\\CluedControlControllerMutationV1-"}};
+ public static string ControlBrand(string runnerService,string mutationMutex,string host,string rid){
+  if(runnerService==null||mutationMutex==null||host==null||rid==null)return null;
+  foreach(string[] r in ControlNameRows)
+   if(runnerService.StartsWith(r[2],StringComparison.Ordinal)&&Match(runnerService.Substring(r[2].Length),@"\A[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z")&&mutationMutex==r[3]+host+"-"+rid)return r[0];
+  return null;
+ }
+ public static string ControllerAccountOf(string brand){foreach(string[] r in ControlNameRows)if(r[0]==brand)return r[1];Deny("NODE_PROFILE_INVALID");return null;}
  NodeProfileV2(Dictionary<string,object> v){
   NodeName=(string)v["nodeName"];Hostname=(string)v["hostname"];OwnerSid=(string)v["ownerSid"];OwnerProfileDirectory=(string)v["ownerProfileDirectory"];
   ControllerSid=(string)v["controllerSid"];RunnerService=(string)v["runnerService"];MutationMutex=(string)v["mutationMutex"];WslDistribution=(string)v["wslDistribution"];
+  ControlBrandName=ControlBrand(RunnerService,MutationMutex,Hostname,Sid.Match(ControllerSid).Groups[1].Value);ControllerAccount=ControllerAccountOf(ControlBrandName);
   // Every value has already been restricted to ASCII. JSON key order is ordinal canonical order.
   var names=(string[])Keys.Clone();Array.Sort(names,StringComparer.Ordinal);var b=new StringBuilder("{");
   foreach(string k in names){if(b.Length>1)b.Append(',');b.Append('"').Append(k).Append("\":\"").Append(Escape((string)v[k])).Append('"');}
@@ -89,8 +105,7 @@ public sealed class NodeProfileV2 {
   var a=Sid.Match(owner);var c=Sid.Match(controller);ulong rid;
   if(!Match(name,@"\A[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z")||!Match(host,@"\A[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?\z")||!a.Success||!c.Success||owner==controller||!UInt64.TryParse(c.Groups[1].Value,NumberStyles.None,CultureInfo.InvariantCulture,out rid)||rid<1000
    ||!Match((string)v["ownerProfileDirectory"],@"\AC:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z")
-   ||!Match((string)v["runnerService"],@"\Aactions\.runner\.tdoljyj-cross-memory-system\.clued-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z")
-   ||(string)v["mutationMutex"]!="Global\\CluedControlControllerMutationV1-"+host+"-"+c.Groups[1].Value
+   ||ControlBrand((string)v["runnerService"],(string)v["mutationMutex"],host,c.Groups[1].Value)==null
    ||!Match((string)v["wslDistribution"],@"\A[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z"))Deny("NODE_PROFILE_INVALID");
   // Do not run SID through SecurityIdentifier here: it may normalize the original string.
   // Actual Windows identity/account checks later compare the OS's SID string exactly.

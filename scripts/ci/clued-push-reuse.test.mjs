@@ -157,6 +157,13 @@ test('archive parser rejects multiple entries, wrong names, truncated and inflat
   assert.throws(() => readReportZip(Buffer.alloc(10)));
   const two = zip({}); two.writeUInt16LE(2, two.length - 12); assert.throws(() => readReportZip(two));
   assert.throws(() => readReportZip(zip({ value: 'a'.repeat(70000) }, REPORT_NAME, 8)));
+  // 改名过渡：改名前的 PR 运行，工件里的文件名是 clued-tested-tree.json，照样认；新名在前。别的名字、两处名字不一致都不认。
+  assert.equal(REPORT_NAME, 'whimwren-tested-tree.json');
+  assert.deepEqual(readReportZip(zip(proof().report, 'clued-tested-tree.json')), proof().report);
+  assert.deepEqual(readReportZip(zip(proof().report, 'clued-tested-tree.json', 8)), proof().report);
+  assert.throws(() => readReportZip(zip({}, 'tested-tree.json')));
+  const mixed = zip(proof().report, 'clued-tested-tree.json');
+  mixed.write('whimwren', 30); assert.throws(() => readReportZip(mixed));
 });
 
 // R3b (FABLE-tree-reuse-close-out 12.2 #1): the reads of the tested-tree proof are the step "report".
