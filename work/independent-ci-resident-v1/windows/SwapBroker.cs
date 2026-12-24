@@ -720,7 +720,7 @@ public sealed class SwapBroker : ServiceBase
 internal static class FleetPull {
     const string Kind = "fleet-pull";
     const string ReinstallKind = "fleet-reinstall";
-    const string DeliveryRoot = @"C:\ProgramData\CluedFleetDelivery";
+    const string DeliveryRoot = @"C:\ProgramData\WhimwrenFleetDelivery";
     const string RequestContract = "clued.independent-ci.resident-upgrade-request/1";
     const string Prepared = "FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED";
     const string NeedsReinstall = "FLEET_NODE_UPGRADE_NEEDS_REINSTALL";
@@ -1129,7 +1129,7 @@ internal static class FleetPull {
     const string ReinstallContract="clued.independent-ci.fleet-reinstall/1";
     const string ResultContract="clued.independent-ci.fleet-reinstall-result/1";
     const string LaunchContract="clued.independent-ci.fleet-reinstall-launch/1";
-    internal const string LifecycleJournal=@"C:\ProgramData\CluedFleetLifecycle\operation.json";
+    internal const string LifecycleJournal=@"C:\ProgramData\WhimwrenFleetLifecycle\operation.json";
 
     static Dictionary<string,object> Child(Dictionary<string,object> value,string key) {
         object item;
