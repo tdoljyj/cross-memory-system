@@ -337,7 +337,7 @@ function Confirm-CiReinstallServer([string]$ciRoot, $installation, $snapshot) {
     if ((Get-CiAdmissionTokenPin $raw) -cne $snapshot.record.tokenPinSha256) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
     # The RPC hash is credential material. Keep it inside this request and replace transport errors with fixed codes.
     $request = @{
-      Uri = $installation.supabaseUrl + '/rest/v1/rpc/clued_ci_connection_self_v1'
+      Uri = $installation.supabaseUrl + '/rest/v1/rpc/whimwren_ci_connection_self_v1'
       Method = 'Post'; ContentType = 'application/json'; MaximumRedirection = 0; TimeoutSec = 15; UseBasicParsing = $true
       Headers = @{ apikey = $installation.publishableKey }
       Body = (@{ p_token_hash = (Get-CiAdmissionTokenPin $raw -ConnectionProof); p_input = @{ scope = $installation.scope } } | ConvertTo-Json -Compress)

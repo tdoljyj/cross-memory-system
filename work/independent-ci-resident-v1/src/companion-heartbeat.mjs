@@ -6,7 +6,7 @@
 // name in the payload is informational. Without a usable token the companion samples locally without authenticating a beat.
 //
 // The wire (step 2b, migration 20261031090000_merge_train_failover_v1.sql, clued_private.ci_node_heartbeat_v1): the CI command
-// door action ci_node_heartbeat, POST <supabase>/rest/v1/rpc/clued_work_verify_v1 { p_token_hash: sha256 hex of the token,
+// door action ci_node_heartbeat, POST <supabase>/rest/v1/rpc/whimwren_work_verify_v1 { p_token_hash: sha256 hex of the token,
 // p_input } with p_input exactly { action, scope (the installed record's), state, mode, probe, [intake_paused_until], halt,
 // ci_source_manifest_sha256, service_running, snapshot_age_seconds, node_name, [fleet_delivery], [fleet_runtime], [alerts], [fleet_facts] } (heartbeatPayload; the server refuses any other
 // key). The self-report: the Source the executor actually runs (status versions.windows.ciSourceManifestSha256, never the
@@ -48,8 +48,8 @@ import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-eviden
 import { fleetFactsPayload } from './fleet-facts.mjs';
 import { brandOfRoot, nodeName } from './node-names.mjs';
 
-// The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
-export const HEARTBEAT_RPC = 'clued_work_verify_v1';
+// The CI command door (whimwren_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
+export const HEARTBEAT_RPC = 'whimwren_work_verify_v1';
 export const HEARTBEAT_ACTION = 'ci_node_heartbeat';
 
 // The alert text filter and limits, moved here from the retired node notification queue module (d324c74e; framework revision 27).
@@ -243,7 +243,7 @@ export function parseHeartbeatReply(v) {
 }
 
 // The one wire call (the transport interface: send({ payload }, { token }) -> parseHeartbeatReply's shape). Same call shape as every
-// other node RPC (scripts/ci/clued-work-admission.mjs#cluedRpc): POST <supabaseUrl>/rest/v1/rpc/clued_work_verify_v1, apikey and
+// other node RPC (scripts/ci/clued-work-admission.mjs#cluedRpc): POST <supabaseUrl>/rest/v1/rpc/whimwren_work_verify_v1, apikey and
 // Bearer the publishable key, body { p_token_hash: sha256 hex of the token, p_input: payload }. 401/403 (binding_not_authorized,
 // authorization_revoked_or_expired): the token is refused. Anything else that is not a 200 (400 work_claim_ci_command_invalid, 404
 // before the migration, a timeout) is a failed beat. The token itself never leaves the process; no body is ever logged.

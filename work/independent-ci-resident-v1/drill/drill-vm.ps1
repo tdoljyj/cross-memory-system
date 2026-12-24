@@ -1457,12 +1457,12 @@ function Get-DrillReadbackSql([string]$StartedAt) {
   if ($StartedAt -notmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$') { throw (New-DrillError 'DRILL_STARTED_AT_REFUSED') }
   @"
 select
- (select count(*) from clued_private.ci_nodes_v1 where created_at >= '$StartedAt' or updated_at >= '$StartedAt') as nodes_changed,
- (select count(*) from clued_private.ci_failover_members_v1 where marked_at >= '$StartedAt') as failover_marked,
- (select count(*) from clued_private.binding_roles_v1 where granted_at >= '$StartedAt' or revoked_at >= '$StartedAt') as roles_changed,
- (select count(*) from public.clued_agent_bindings where created_at >= '$StartedAt') as bindings_created,
- (select count(*) from clued_private.ci_node_liveness_v1 l join clued_private.ci_nodes_v1 n using (node_id) where n.name ilike '%drill%') as drill_liveness,
- (select coalesce(jsonb_agg(distinct l.reported_source_sha256), '[]'::jsonb) from clued_private.ci_node_liveness_v1 l where l.last_heartbeat_at >= now() - interval '24 hours') as live_sources;
+ (select count(*) from whimwren_private.ci_nodes_v1 where created_at >= '$StartedAt' or updated_at >= '$StartedAt') as nodes_changed,
+ (select count(*) from whimwren_private.ci_failover_members_v1 where marked_at >= '$StartedAt') as failover_marked,
+ (select count(*) from whimwren_private.binding_roles_v1 where granted_at >= '$StartedAt' or revoked_at >= '$StartedAt') as roles_changed,
+ (select count(*) from public.whimwren_agent_bindings where created_at >= '$StartedAt') as bindings_created,
+ (select count(*) from whimwren_private.ci_node_liveness_v1 l join whimwren_private.ci_nodes_v1 n using (node_id) where n.name ilike '%drill%') as drill_liveness,
+ (select coalesce(jsonb_agg(distinct l.reported_source_sha256), '[]'::jsonb) from whimwren_private.ci_node_liveness_v1 l where l.last_heartbeat_at >= now() - interval '24 hours') as live_sources;
 "@
 }
 

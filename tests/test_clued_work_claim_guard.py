@@ -660,7 +660,7 @@ class WorkClaimGuardTest(unittest.TestCase):
                "CLUED_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}
         text = self.session_start(env)
         self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", text)
-        self.assertEqual(seen["path"], "/rest/v1/rpc/clued_work_claims_active_v1")
+        self.assertEqual(seen["path"], "/rest/v1/rpc/whimwren_work_claims_active_v1")
         self.assertEqual(seen["apikey"], "sb_publishable_test")
         self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"clued_bnd_test").hexdigest())
 

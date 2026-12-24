@@ -145,7 +145,7 @@ public static class RenewalTests {
         var gateway = new RenewalGateway(installation,new string('a',64),kind,fingerprint,
             canonical => { signed=canonical; return "fixture-signature"; }, (url,publishable,raw) => {
             var b=Renewal.Object(raw);
-            if(url.EndsWith("/clued_ci_connection_self_v1")) {
+            if(url.EndsWith("/whimwren_ci_connection_self_v1")) {
                 selfReads++;
                 Check(Renewal.Str((Dictionary<string,object>)b["p_input"],"scope")=="global","self lost global scope");
                 bool fresh=Renewal.Str(b,"p_token_hash")!=Renewal.Digest(original);
@@ -307,7 +307,7 @@ public static class RenewalTests {
             {"publishableKey","sb_publishable_fixture"},{"ciPrincipalBindingId",Binding},{"ciTokenPinSha256",Renewal.Pin(original)}},
             new string('a',64),"ci",fingerprint,raw=>"fixture",(url,key,raw)=>{
                 var request=Renewal.Object(raw);
-                if(url.EndsWith("/clued_ci_connection_self_v1")) {
+                if(url.EndsWith("/whimwren_ci_connection_self_v1")) {
                     string hash=Renewal.Str(request,"p_token_hash");
                     bool current=live && hash==Renewal.Digest(original);
                     if(!current && (committed==null || hash!=committed)) throw new BrokerRefusal("RENEW_GATEWAY_REFUSED");
@@ -463,7 +463,7 @@ public static class RenewalTests {
                 calls++;
                 var request=Renewal.Object(raw);
                 if(kind=="ci") {
-                    Check(url.EndsWith("/clued_ci_connection_self_v1") && Renewal.Str(request,"p_token_hash")==disk.IssuedHash,"expected new Self only");
+                    Check(url.EndsWith("/whimwren_ci_connection_self_v1") && Renewal.Str(request,"p_token_hash")==disk.IssuedHash,"expected new Self only");
                     return new Dictionary<string,object>{{"status","ok"},{"contract","clued.ci.connection-self/1"},{"binding_id",Next},
                         {"connection_expires_at",expiry},{"extra",true},{"node",new Dictionary<string,object>{{"identity_fingerprint",fingerprint},
                         {"node_id",Node},{"binding_generation",2},{"rebind_receipt_id",Receipt},{"future",true}}}};
@@ -688,7 +688,7 @@ public static class RenewalTests {
         var gateway=new RenewalGateway(new Dictionary<string,object>{{"scope","global"},{"supabaseUrl","https://fixture.supabase.co"},
             {"publishableKey","sb_publishable_fixture"},{"ciPrincipalBindingId",Binding},{"ciTokenPinSha256",new string('a',64)}},
             new string('a',64),"ci",new string('b',64),raw=>"fixture",(url,key,raw)=> {
-            Check(url.EndsWith("/clued_work_verify_v1"),"unexpected fleet RPC");
+            Check(url.EndsWith("/whimwren_work_verify_v1"),"unexpected fleet RPC");
             var input=(Dictionary<string,object>)Renewal.Object(raw)["p_input"];
             command=Renewal.Str(input,"command");
             Check(Renewal.Str(input,"grant_id")==targetGrant && Renewal.Str(input,"operation_id")==operation &&

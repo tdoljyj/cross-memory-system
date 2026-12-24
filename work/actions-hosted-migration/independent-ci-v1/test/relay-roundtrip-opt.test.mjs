@@ -439,7 +439,7 @@ test('D: the start and finish policies are reused only for the same actual job a
 // E1. The issuer's admission: the changed paths beside the admission, the mode beside the PR read.
 // ================================================================================================================
 const SCOPE = `project:${randomUUID()}`;
-const NATIVE_RPC = 'https://fixture.supabase.co/rest/v1/rpc/clued_work_verify_v1';
+const NATIVE_RPC = 'https://fixture.supabase.co/rest/v1/rpc/whimwren_work_verify_v1';
 function admissionWorld({ modeDelay = 0, modeThrows = null, modeValue = null, tokenThrows = null, credentials = null, prStatus = 200, nativeLog = [], githubReads = 0 } = {}) {
   const job = makeJobV2({ repo: REPO, pr: 888, headSha: HEAD, baseSha: BASE, testSha: HEAD, sourceManifestSha256: 'd'.repeat(64), createdAt: iso(Date.now() - 60_000), attempt: 1, role: 'control-merge-slot' });
   const claimId = randomUUID(), taskId = randomUUID(), prRef = `${REPO}#888`, events = [], counts = {};
@@ -626,7 +626,7 @@ test('E3: only SHA-fixed reads are cached, per process; a hit still asserts the 
   const immutable = [`${GH}/compare/${A40}...${B40}`, `${GH}/compare/${A40}...${B40}?per_page=1`, `${GH}/commits/${A40}`, `${GH}/contents/.github/workflows/ci.yml?ref=${A40}`];
   const mutable = [`${GH}/pulls/888`, `${GH}/pulls/888/files?per_page=100&page=1`, `${GH}/branches/main`, `${GH}/commits/${A40}/check-runs?filter=all`, `${GH}/compare/main...${B40}`,
     `${GH}/contents/a.txt?ref=main`, `${GH}/commits/main`, `${GH}/commits/${A40}?x=1`, `${GH}/actions/variables?per_page=100&page=1`, `https://api.github.com/app`,
-    `https://fixture.supabase.co/rest/v1/rpc/clued_work_verify_v1`, `https://evil.example/repos/${REPO}/commits/${A40}`];
+    `https://fixture.supabase.co/rest/v1/rpc/whimwren_work_verify_v1`, `https://evil.example/repos/${REPO}/commits/${A40}`];
   for (const u of immutable) assert.equal(immutableGitHubRead(u, GJ), true, u);
   for (const u of mutable) assert.equal(immutableGitHubRead(u, GJ), false, u);
   assert.equal(immutableGitHubRead(immutable[2], { ...GJ, method: 'POST' }), false);
@@ -675,7 +675,7 @@ test('E3 + timing: controllerPorts serves a repeated SHA-fixed read from its cac
   assert.doesNotMatch(JSON.stringify(lines.map(({ at, ms, ...rest }) => rest)), /SECRET|tdoljyj|aaaaaaaaaa|888/);
   assert.equal(fetchUrlPattern(`${GH}/contents/secret/dir/file.txt?ref=${A40}`), 'github/repos/{repo}/contents/{path}?ref');
   assert.equal(fetchUrlPattern(`${GH}/compare/${A40}...${B40}?per_page=1`), 'github/repos/{repo}/compare/{range}?per_page');
-  assert.equal(fetchUrlPattern('https://abc.supabase.co/rest/v1/rpc/clued_work_verify_v1'), 'native/rpc/clued_work_verify_v1');
+  assert.equal(fetchUrlPattern('https://abc.supabase.co/rest/v1/rpc/whimwren_work_verify_v1'), 'native/rpc/whimwren_work_verify_v1');
   assert.equal(fetchUrlPattern('https://abc.supabase.co/rest/v1/table?select=*&token=x'), 'native/rest/v1/{seg}?select&{key}');
   // a fixed vocabulary only (review MINOR 4): unknown path words and query keys become placeholders
   assert.equal(fetchUrlPattern('https://abc.supabase.co/rest/v1/rpc/secret_function_name'), 'native/rpc/{rpc}');

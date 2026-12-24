@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '9ee86807e02cfa95729787440501773a7ff01ea207707ec36de482ffdc860b67'   # B8-J: the carried upgrade token may have either Binding prefix
+TEMPLATE_SHA = '117fc2244eb9d980279dac972f76aef0caf5fbaf3037a2325e6e9122810f48f8'   # B7: the reinstall Self read calls whimwren_ci_connection_self_v1
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])

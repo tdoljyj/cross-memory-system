@@ -808,8 +808,8 @@ test('the reply is read tolerantly; the wire call posts the CI command door with
   const send = supabaseHeartbeatTransport({ supabaseUrl: 'https://abc123.supabase.co', publishableKey: 'sb_publishable_x1', fetchImpl });
   const payload = heartbeatPayload({ nodeName: 'node-b', scope: 'global', status: status(), serviceRunning: true, now: NOW });
   assert.equal((await send({ payload }, { token: TOKEN })).ok, true);
-  assert.equal(HEARTBEAT_RPC, 'clued_work_verify_v1');
-  assert.equal(calls[0].url, 'https://abc123.supabase.co/rest/v1/rpc/clued_work_verify_v1');
+  assert.equal(HEARTBEAT_RPC, 'whimwren_work_verify_v1');
+  assert.equal(calls[0].url, 'https://abc123.supabase.co/rest/v1/rpc/whimwren_work_verify_v1');
   const body = JSON.parse(calls[0].init.body);
   assert.deepEqual(body, { p_token_hash: createHash('sha256').update(TOKEN).digest('hex'), p_input: payload });
   assert.equal(body.p_input.action, 'ci_node_heartbeat');

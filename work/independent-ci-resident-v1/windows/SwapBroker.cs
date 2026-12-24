@@ -2534,7 +2534,7 @@ internal sealed class RenewalGateway
     }
     const string SelfContract="clued.ci.connection-self/1";
     Dictionary<string,object> Self(string hash) {
-        var reply=post(rpc+"/rest/v1/rpc/clued_ci_connection_self_v1",publicKey,
+        var reply=post(rpc+"/rest/v1/rpc/whimwren_ci_connection_self_v1",publicKey,
             Renewal.Json(new { p_token_hash=hash, p_input=new {scope=scope} }));
         Renewal.Require(Renewal.Str(reply,"status")=="ok" && Renewal.Str(reply,"contract")==SelfContract &&
             reply.ContainsKey("node") && Renewal.Id(Renewal.Str(reply,"binding_id")),"RENEW_CONNECTION_MISMATCH");
@@ -2659,7 +2659,7 @@ internal sealed class RenewalGateway
             bool poll=delisted && Renewal.Str(target,"operation_id")==operation;
             Dictionary<string,object> answer;
             try {
-                answer=post(rpc+"/rest/v1/rpc/clued_work_verify_v1",publicKey,Renewal.Json(new {
+                answer=post(rpc+"/rest/v1/rpc/whimwren_work_verify_v1",publicKey,Renewal.Json(new {
                     p_token_hash=hash,p_input=new {action="fleet_maintenance",command=poll?"status":"delist",scope=scope,node_id=live.Node,
                         binding_generation=live.Generation,grant_id=grant,operation_id=operation,method="in_place"}
                 }));
