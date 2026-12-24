@@ -9,7 +9,7 @@ net.core.rmem_default (212992 bytes each), and allocated together as one physica
 2 x 52 pages = 104 pages = order 7 (512 KiB), GFP_KERNEL, a costly order the allocator does not retry. With
 page cache and reclaimable slab filling the VM that allocation failed on 2026-10-22 at 07:49Z and 13:22Z
 (hvs_probe -> vmbus_open -> vmbus_alloc_ring), the relay of that wsl.exe hung and two trivy stages ended
-UNCERTAIN. The drop-in (60-clued-ci-hvsock-memory.conf):
+UNCERTAIN. The drop-in (60-whimwren-ci-hvsock-memory.conf; installed under the node's name):
   net.core.rmem_default = net.core.wmem_default = 65536  -> new rings 2 x 16 pages = order 5 (128 KiB)
   vm.watermark_scale_factor = 200                        -> kswapd wakes earlier and keeps ~2% of each zone free
   vm.watermark_boost_factor = 3500                       -> the boost cap scales with the high watermark; this
@@ -27,7 +27,7 @@ Sub-commands (each prints one JSON object; exit 0 only on success):
   rollback --saved FILE               root: writes the saved values back and moves the drop-in that apply created
                                       aside (renamed into the state directory, never deleted); the saved file is
                                       then renamed rolled-back-*.json
-The memory guard (clued-wsl-memguard + .service + .timer: one pass every 60 s, also inside a batch) is installed
+The memory guard (whimwren-wsl-memguard + .service + .timer: one pass every 60 s, also inside a batch) is installed
 the same way, from the directory holding those three files:
   guard-plan --pkg DIR                read-only: file states, planSha256
   guard-apply --pkg DIR --plan SHA    root: create-only install, daemon-reload, enable --now the timer, one pass
@@ -60,7 +60,8 @@ def node_name(name, brand):
 
 
 BRAND = node_brand()
-# The installed names follow the brand; the package's own file names (first element of each guard_files entry) never change.
+# The installed names follow the brand; the package's own file names (first element of each guard_files entry) are the repository's
+# (whimwren-*, B7 rename): the memory guard is installed from the directory holding them, read once by guard-plan and guard-apply.
 GUARD_LIB = '/usr/local/lib/' + node_name('whimwren-wsl-host-tuning', BRAND)
 REAL = {
     'proc_sys': '/proc/sys',
@@ -72,9 +73,9 @@ REAL = {
     # systemd-sysctl search path, highest priority first (sysctl.d(5)); /etc/sysctl.conf comes in through
     # Ubuntu's /etc/sysctl.d/99-sysctl.conf link.
     'sysctl_dirs': ('/etc/sysctl.d', '/run/sysctl.d', '/usr/local/lib/sysctl.d', '/usr/lib/sysctl.d', '/lib/sysctl.d'),
-    'guard_files': (('clued-wsl-memguard', GUARD_LIB + '/' + node_name('whimwren-wsl-memguard', BRAND), 0o755),
-                    ('clued-wsl-memguard.service', '/etc/systemd/system/' + node_name('whimwren-wsl-memguard.service', BRAND), 0o644),
-                    ('clued-wsl-memguard.timer', '/etc/systemd/system/' + node_name('whimwren-wsl-memguard.timer', BRAND), 0o644)),
+    'guard_files': (('whimwren-wsl-memguard', GUARD_LIB + '/' + node_name('whimwren-wsl-memguard', BRAND), 0o755),
+                    ('whimwren-wsl-memguard.service', '/etc/systemd/system/' + node_name('whimwren-wsl-memguard.service', BRAND), 0o644),
+                    ('whimwren-wsl-memguard.timer', '/etc/systemd/system/' + node_name('whimwren-wsl-memguard.timer', BRAND), 0o644)),
 }
 # Write order: the boost factor drops before the scale factor raises the high watermark it multiplies, and
 # rollback restores in the opposite order, so the boost cap never briefly grows.
