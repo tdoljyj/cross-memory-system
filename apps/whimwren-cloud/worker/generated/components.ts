@@ -4,7 +4,7 @@ export const CLUED_COMPONENTS_SCHEMA = "whimwren.components/1";
 export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "product": "1.6",
   "skill.whimwren": "1.0.30",
-  "agent-contract": "70",
+  "agent-contract": "71",
   "mcp.server": "0.9.22",
   "hook.runner-job-started": "1.0.11",
   "hook.runner-loader": "1.1.0",

@@ -1086,7 +1086,7 @@ test("N4 tool description states the 256 MiB budget, the reservation and the rev
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), env)).json()).result.tools;
   const description = tools.find(t => t.name === "whimwren_storage_read").description;
-  for (const phrase of ["256 MiB of content per rolling hour by default", "the Owner sets both on the Clued storage page", "reserves its file size", "settled to the bytes actually returned", "head_revision_id", "modified_time"])
+  for (const phrase of ["256 MiB of content per rolling hour by default", "the Owner sets both on the Whimwren storage page", "reserves its file size", "settled to the bytes actually returned", "head_revision_id", "modified_time"])
     assert.ok(description.includes(phrase), phrase);
   assert.equal(description.includes("8 MiB of content per hour"), false);
 });

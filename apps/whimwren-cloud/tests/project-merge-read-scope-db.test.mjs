@@ -75,7 +75,7 @@ const records = result => result.results.filter(row => row.kind === 'record').ma
 const events = result => result.results.filter(row => row.kind === 'event').map(row => row.scope).sort();
 const action = async (scope, token = allToken) => (await restore(token, scope)).authoritative_current_action;
 
-let lone, loneSession, loneBefore;
+let lone, loneSession, loneBefore, loneAfter;
 const loneSearches = async () => {
   const answers = [];
   for (const input of [{ query: 'lonemarker' }, { query: 'lonemarker', include_history: true },
@@ -131,7 +131,10 @@ before(async () => {
   await appendEvent(lone.scope, 'lonemarker event');
   loneSession = (await restore(allToken, lone.scope)).session_token;
   loneBefore = await loneSearches();
-  for (const name of names.filter(name => name >= migrationName)) await apply(name);
+  await apply(migrationName);
+  // Later migrations may change the answer on purpose, so the comparison is with this one only.
+  loneAfter = await loneSearches();
+  for (const name of names.filter(name => name > migrationName)) await apply(name);
 });
 
 after(async () => {
@@ -142,7 +145,7 @@ after(async () => {
 
 test('a never merged Project is searched exactly as before', async () => {
   assert.ok(loneBefore[1].results.length >= 5, JSON.stringify(loneBefore[1]));
-  assert.deepEqual(await loneSearches(), loneBefore);
+  assert.deepEqual(loneAfter, loneBefore);
 });
 
 let source, target, sourceNote, targetNote, sourceSessions;
