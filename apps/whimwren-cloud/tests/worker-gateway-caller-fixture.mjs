@@ -21,6 +21,9 @@ export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_nam
 // The fixtures apply this one last, after SCOPE_MIGRATIONS. Task b6882898 patches the search body the text-first
 // migration leaves, so it takes that place and text-first is the last entry above.
 export const TEXT_FIRST_MIGRATION = '20261224221000_project_merge_read_scope_v1.sql';
+// Task 804b6c51 partitions the stored search texts and patches the body the merge read migration leaves,
+// so it is held back too and applied right after it.
+export const SEARCH_PARTITION_MIGRATION = '20261224230000_search_text_partition_parallel_v1.sql';
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',

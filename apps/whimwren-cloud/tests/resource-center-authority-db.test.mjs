@@ -43,7 +43,7 @@ import { seedRefreshUpgrade, verifyRefreshUpgrade } from "./resource-center-refr
 import { allowRawTestBindings } from "./raw-binding-grants-fixture.mjs";
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
-import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_MIGRATIONS, TEXT_FIRST_MIGRATION, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, setWorkerGatewayCaller, workerGatewayRpc,
+import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_MIGRATIONS, TEXT_FIRST_MIGRATION, SEARCH_PARTITION_MIGRATION, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, setWorkerGatewayCaller, workerGatewayRpc,
   snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const DATABASE_SETUP_LIMIT_MS = 60000;
@@ -94,6 +94,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
     await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", CREDENTIAL_PREFIX_ISSUE_MIGRATION), "utf8"));
     for (const name of SCOPE_MIGRATIONS) await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", name), "utf8"));
     await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", TEXT_FIRST_MIGRATION), "utf8"));
+    await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", SEARCH_PARTITION_MIGRATION), "utf8"));
   });
   const gateway = client(), native = client(), ci = client();
   await gateway.connect(); await native.connect(); await ci.connect();
@@ -247,7 +248,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         const closeout = await findGatewayCloseoutMigration(process.cwd());
         const closeoutSql = await fs.readFile(path.join(migrationDir, closeout), "utf8");
         let refreshUpgrade;
-        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && !SCOPE_MIGRATIONS.includes(name) && name !== TEXT_FIRST_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && !SCOPE_MIGRATIONS.includes(name) && name !== TEXT_FIRST_MIGRATION && name !== SEARCH_PARTITION_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
           signal.throwIfAborted();
           try {
             if (!legacyExpiry && name === "20260927145426_resource_center_default_refresh_consent_v1.sql") {
