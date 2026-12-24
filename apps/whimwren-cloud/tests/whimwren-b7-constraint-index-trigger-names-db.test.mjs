@@ -141,6 +141,7 @@ test('B7 names: constraints, indexes and triggers of the whimwren_* tables lose 
     await t.test('a constraint violation names the new constraint', async () => {
       const user = crypto.randomUUID();
       await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'b7-names@example.invalid',now())`, [user]);
+      // raw-binding-grants: this insert is meant to fail its scopes check, so no Binding is ever created to grant.
       await assert.rejects(admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','b7 names',$2,array['ci:heartbeat','context:read'],array['global'])`,
       [user, crypto.randomBytes(32).toString('hex')]), error => {
