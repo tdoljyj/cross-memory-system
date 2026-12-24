@@ -635,7 +635,7 @@ const SECONDS_1660_WIN = {
     'local-verify': 11, 'merge-admission-policy-file': 1, 'merge-admission-policy': 11, 'targeted-remote': 7,
   }),
   ...under('scripts/runner/', {
-    'clued-runner-hook-loader': 1, 'clued-runner-job-started': 22, 'install-hook-loader': 1, 'qualify-work-handover': 4,
+    'whimwren-runner-hook-loader': 1, 'whimwren-runner-job-started': 22, 'install-hook-loader': 1, 'qualify-work-handover': 4,
   }),
   'offline-drill (work/independent-ci-resident-v1) node drill/offline-drill.mjs': 1,
   'powershell-count (.) node scripts/ci/check-powershell-count.mjs': 1,

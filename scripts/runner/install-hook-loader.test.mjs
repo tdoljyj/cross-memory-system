@@ -7,10 +7,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { HOOK_DIRS, LEGACY_HOOK_DIRS, hookDirFor, install } from "./install-hook-loader.mjs";
+import { HOOK_DIRS, HOOK_FILES, LEGACY_HOOK_DIRS, hookDirFor, hookFileIn, install } from "./install-hook-loader.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
-const LOADER = path.join(HERE, "clued-runner-hook-loader.mjs");
+const LOADER = path.join(HERE, "whimwren-runner-hook-loader.mjs");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const OLD_HOOK = "// the hook as installed before the loader\nexport const HOOK_VERSION = \"old\";\n";
 
@@ -62,6 +62,24 @@ test("install: a file that does not import as the loader fails the self-check an
     assert.match(outcome.why, /does not import as the loader/);
     assert.equal(read(dir), OLD_HOOK);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("hook file: a host set up after the B7 rename has whimwren-runner-job-started.mjs, which is replaced; the clued- name is not created", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-hook-host-"));
+  try {
+    fs.writeFileSync(path.join(dir, "whimwren-runner-job-started.mjs"), OLD_HOOK);
+    const expected = sha256(fs.readFileSync(LOADER));
+    assert.equal(install({ dir, loaderFile: LOADER, expected }).status, "INSTALLED");
+    assert.equal(read(dir, "whimwren-runner-job-started.mjs"), fs.readFileSync(LOADER, "utf8"));
+    assert.equal(read(dir, "whimwren-runner-job-started.mjs.prev"), OLD_HOOK);
+    assert.equal(fs.existsSync(path.join(dir, "clued-runner-job-started.mjs")), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const has = (...present) => (p) => present.includes(p);
+  assert.deepEqual(HOOK_FILES, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"]);
+  // the platform's own join, so the check holds on Windows too ("\\h\\..." there)
+  const at = (name) => path.join("/h", name);
+  assert.equal(hookFileIn("/h", has(at("clued-runner-job-started.mjs"))), at("clued-runner-job-started.mjs"));
+  assert.equal(hookFileIn("/h", has(at("clued-runner-job-started.mjs"), at("whimwren-runner-job-started.mjs"))), at("whimwren-runner-job-started.mjs"));
 });
 
 test("folder: the Whimwren folder on a new host; the old Clued folder while a host still has only that one", () => {
