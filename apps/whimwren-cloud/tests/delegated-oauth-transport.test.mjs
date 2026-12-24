@@ -110,8 +110,8 @@ function fixture({ unconfigured = false } = {}) {
       const binding = bindings.get(body.p_token_hash);
       return Response.json(binding ? { ...binding, active: binding.active && Date.parse(binding.expires_at) > Date.now() } : { active: false });
     }
-    if (name === 'clued_record_list') return Response.json({ status: 'ok', records: [] });
-    if (name === 'clued_mcp_append_event') return Response.json({ status: 'committed' });
+    if (name === 'whimwren_record_list') return Response.json({ status: 'ok', records: [] });
+    if (name === 'whimwren_mcp_append_event') return Response.json({ status: 'committed' });
     if (name === 'whimwren_authorization_manage_v12') return Response.json(nativeManagement.response, { status: nativeManagement.status });
     if (name === 'whimwren_storage_jobs_v1') {
       if (!bindings.get(body.p_token_hash)?.active || !storageGrants.has(body.p_token_hash)) {
@@ -125,7 +125,7 @@ function fixture({ unconfigured = false } = {}) {
       // No Owner read access in this fixture: the read evaluator denies every admit.
       return Response.json({ message: 'storage_read_denied', code: '42501' }, { status: 403 });
     }
-    if (name === 'clued_mcp_projection_refresh_claim') return Response.json({ status: 'idle' });
+    if (name === 'whimwren_mcp_projection_refresh_claim') return Response.json({ status: 'idle' });
     throw new Error(`Unexpected storage route: ${name}`);
   };
   return { env, run, bindings, calls, background, storageGrants, grantScopes, nativeManagement, users, authorizationRequests, bindingIssuers, fallbackCalls };
@@ -751,12 +751,12 @@ test('OAuth MCP wakes the independent projection Builder only after a successful
     const id = await client(f); const token = await approve(f, id, await begin(f, id));
     assert.equal((await f.run('/mcp', call(token.access_token, 'clued_record_list'))).status, 200);
     await Promise.all(f.background);
-    assert.equal(f.calls.filter(c => c.name === 'clued_mcp_projection_refresh_claim').length, 0);
+    assert.equal(f.calls.filter(c => c.name === 'whimwren_mcp_projection_refresh_claim').length, 0);
     const response = await f.run('/mcp', call(token.access_token, 'clued_append_event', { context_key: 'global', event_type: 'action' }));
     assert.equal(response.status, 200);
     assert.equal((await response.json()).result.isError, false);
     await Promise.all(f.background);
-    const claims = f.calls.filter(c => c.name === 'clued_mcp_projection_refresh_claim');
+    const claims = f.calls.filter(c => c.name === 'whimwren_mcp_projection_refresh_claim');
     assert.equal(claims.length, 1);
     assert.equal(claims[0].body.p_token_hash,
       createHash('sha256').update(f.env.WHIMWREN_PROJECTION_BUILDER_TOKEN).digest('hex'));
@@ -774,9 +774,9 @@ test('refresh downscoping cannot retain write capability in encrypted applicatio
     await scopeDenied(await f.run('/mcp', call(narrowed.access_token, 'clued_event_carrier_transition')));
     await scopeDenied(await f.run('/mcp', call(narrowed.access_token, 'clued_projection_rebuild')));
     await scopeDenied(await f.run('/mcp', call(narrowed.access_token, 'clued_full_global_reconcile')));
-    assert.equal(f.calls.some(c => c.name === 'clued_record_mutate'), false);
-    assert.equal(f.calls.some(c => c.name === 'clued_mcp_event_carrier_transition'), false);
-    assert.equal(f.calls.some(c => c.name === 'clued_mcp_projection_rebuild' || c.name === 'clued_mcp_full_global_reconcile'), false);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_record_mutate'), false);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_mcp_event_carrier_transition'), false);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_mcp_projection_rebuild' || c.name === 'whimwren_mcp_full_global_reconcile'), false);
   } finally { globalThis.fetch = originalFetch; }
 });
 test('a connection the Owner widened uses its live scopes without reconnecting; a reduced one loses them', async () => {
@@ -792,18 +792,18 @@ test('a connection the Owner widened uses its live scopes without reconnecting; 
     assert.equal(denied.suggested_request.action, 'connection.permission');
     assert.deepEqual(denied.suggested_request.resources, ['permission:global/write']);
     assert.match(denied.suggested_request.idempotency_key, /^permission:global\/write:\d{8}$/);
-    assert.equal(f.calls.some(c => c.name === 'clued_record_mutate'), false);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_record_mutate'), false);
     // After approval the database reports write on the same connection: the same token passes the gateway.
     for (const row of f.bindings.values()) row.scopes = ['context:read', 'context:write'];
     await f.run('/mcp', call(token.access_token, 'clued_record_mutate'));
-    assert.equal(f.calls.some(c => c.name === 'clued_record_mutate'), true);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_record_mutate'), true);
     // A refreshed token that keeps the whole grant follows the live scopes too.
     const refreshed = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, resource }) });
     assert.equal(refreshed.status, 200, await refreshed.clone().text());
     const renewed = await refreshed.json();
-    const before = f.calls.filter(c => c.name === 'clued_record_mutate').length;
+    const before = f.calls.filter(c => c.name === 'whimwren_record_mutate').length;
     await f.run('/mcp', call(renewed.access_token, 'clued_record_mutate'));
-    assert.equal(f.calls.filter(c => c.name === 'clued_record_mutate').length, before + 1);
+    assert.equal(f.calls.filter(c => c.name === 'whimwren_record_mutate').length, before + 1);
     // When the Owner reduces the connection, the live scopes win over the token's.
     for (const row of f.bindings.values()) row.scopes = [];
     await scopeDenied(await f.run('/mcp', call(renewed.access_token, 'clued_record_list')));
@@ -830,7 +830,7 @@ test('database revocation denies existing access and refresh even when provider 
     const response = await f.run('/mcp', call(token.access_token, 'clued_record_list'));
     assert.equal(response.status >= 400, true);
     const refreshed = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, resource }) });
-    assert.equal(refreshed.status >= 400, true); assert.equal(f.calls.some(c => c.name === 'clued_record_list'), false);
+    assert.equal(refreshed.status >= 400, true); assert.equal(f.calls.some(c => c.name === 'whimwren_record_list'), false);
   } finally { globalThis.fetch = originalFetch; }
 });
 test('context write requires an explicit write scope and unknown tools fail closed', () => {
@@ -958,7 +958,7 @@ test('T4 delegated OAuth tools/call serves whimwren_ names and refuses retired c
     const modern = await f.run('/mcp', call(token.access_token, 'whimwren_record_list'));
     assert.equal(modern.status, 200, 'the public name must be served, not refused');
     assert.notEqual((await modern.json()).result?.isError, true, 'the public name must be served, not refused');
-    assert.equal(f.calls.slice(modernBefore).some(c => c.name === 'clued_record_list'), true);
+    assert.equal(f.calls.slice(modernBefore).some(c => c.name === 'whimwren_record_list'), true);
     const outcome = async (name) => {
       const before = f.calls.length;
       // The raw name goes on the wire here (call() would send the public name).
@@ -967,7 +967,7 @@ test('T4 delegated OAuth tools/call serves whimwren_ names and refuses retired c
       const response = await f.run('/mcp', raw);
       const text = await response.text();
       return { status: response.status, body: text.replaceAll(name, '<name>'),
-        forwarded: f.calls.slice(before).some(c => c.name === 'clued_record_list') };
+        forwarded: f.calls.slice(before).some(c => c.name === 'whimwren_record_list') };
     };
     const retired = await outcome('clued_record_list');
     const unknown = await outcome('nonexistent_tool');
