@@ -183,7 +183,29 @@ const B7_STEP3_GATE = [
 const gateUnrenameOne = (text, row) => row.swaps.reduce((t, [now, old]) => {
   assert.equal(t.split(now).length, 2, row.file); return t.replace(now, old); }, text);
 const gateUnrename = (file, text) => B7_STEP3_GATE.filter(row => row.file === file).reduce(gateUnrenameOne, text);
-const readPreGate = file => gateUnrename(file, fs.readFileSync(new URL(file, ROOT), 'utf8'));
+// Whimwren 改名 B7 第 3 步：工作流显示名统一成小写（同 whimwren-boarding）：两个交接工作流 Whimwren disposable … 改成
+// whimwren-handover-*，G4 的 Whimwren G4 Database Gate 改成 whimwren-g4-database，别的字节不变。盘上文件就是这一版；
+// 把显示名改回去，交接工作流是上面 B7_STEP3_GATE 的 now，G4 是 B7 标签那一版（B7_GATED 的 after）。
+const B7_STEP3_WFNAME = [
+  { file: '.github/workflows/whimwren-handover-external-qualification.yml', job: 'qualify',
+    oldName: 'Whimwren disposable external handover qualification', newName: 'whimwren-handover-external-qualification',
+    now: ['724c07c4f36d42d56795fa06dad7fd6cc31b349d', '48ac3f0a459268ecf6a95001ebd3a860bd866bccbfc0dbb985b5680ef1c16308', 'eb630ac84d675e8f317e79a9f37c8234aa8197b3cc01e87b9f14a0c19207eac0'] },
+  { file: '.github/workflows/whimwren-handover-disposable-idle.yml', job: 'disposable-idle',
+    oldName: 'Whimwren disposable cancellation fixture', newName: 'whimwren-handover-disposable-idle',
+    now: ['a7c84c2e7d615f4c677cbf5e62d104e5dba970fb', 'd89bf7c250eb92a86d1816f952b26f1f375a1fdc6e03e80dc2bb2af7dc215ebe', '8d12186a3921a91084b9e4858f8d0d450027fe4453a64bccc22ffc607356e8e3'] },
+];
+const B7_STEP3_G4_NAME = { file: '.github/workflows/whimwren-g4-database.yml', oldName: 'Whimwren G4 Database Gate', newName: 'whimwren-g4-database',
+  before: '1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247', after: '84295c0285f4df3f691cee0f7856f0f322957add',
+  sha256: 'd14f953c1b1dde7251f9d22a3bbe8881c31995f340ea22309332fb979459ce4f',
+  roles: [['database-gate-trusted-self-hosted', 'f03f7cf82c8b898d66815b91114d838f2b559503c87f950c5fa01c584f429b83'],
+    ['database-gate-untrusted-hosted', 'e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132']] };
+const wfnameUnrenameOne = (text, row) => { const now = row.file === B7_STEP3_G4_NAME.file ? `name: ${row.newName}\n` : `\nname: ${row.newName}\n`;
+  assert.equal(text.split(now).length, 2, row.file);
+  return row.file === B7_STEP3_G4_NAME.file ? (assert.equal(text.startsWith(now), true, row.file), `name: ${row.oldName}\n` + text.slice(now.length))
+    : text.replace(now, `\nname: ${row.oldName}\n`); };
+const wfnameUnrename = (file, text) => [...B7_STEP3_WFNAME, B7_STEP3_G4_NAME].filter(row => row.file === file).reduce(wfnameUnrenameOne, text);
+const readPreWfname = file => wfnameUnrename(file, fs.readFileSync(new URL(file, ROOT), 'utf8'));
+const readPreGate = file => gateUnrename(file, readPreWfname(file));
 // Whimwren 改名 B7 第 3 步（预登记）：node22 安装工作流两个主作业发的检查名从 clued-cloud-node22-install* 改成
 // whimwren-cloud-node22-install*，别的字节不变。先登记这一版，工作流 PR 再装上它；盘上文件此时仍是 B7 标签那一版。
 const B7_STEP3_NODE22 = { file: '.github/workflows/whimwren-cloud-node22-install.yml', before: 'a5760f281438c4fce2e56f12485926a633b0aea9',
@@ -211,7 +233,7 @@ const scanStartRepin = text => text.replace(`echo "${B7_STEP3_SCAN_START.old}  $
 const scanStartUnpin = text => text.replace(`echo "${B7_STEP3_SCAN_START.new}  $RUNNER_TEMP/clued-scan-start.mjs"`,
   `echo "${B7_STEP3_SCAN_START.old}  $RUNNER_TEMP/clued-scan-start.mjs"`);
 const scanStartRepinned = file => B7_STEP3_SCAN_START.rows.some(row => row.file === file);
-const readDisk = file => { const text = fs.readFileSync(new URL(file, ROOT), 'utf8');
+const readDisk = file => { const text = readPreWfname(file);
   return file === B7_STEP3_NODE22.file ? node22Unrename(text) : scanStartRepinned(file) ? scanStartUnpin(text) : text; };
 const step3Unrename = text => B7_STEP3_JOB_NAMES.reduce((t, row) => t.replace(`\n    name: ${row.newName}\n`, `\n    name: ${row.oldName}\n`), text);
 const readPreStep3 = file => step3Unrename(envUnrename(file, gateUnrename(file, readDisk(file))));
@@ -324,8 +346,30 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // Whimwren 改名 B7 第 3 步：先把两个主作业名改名后的 Source 绑到盘上文件，再投回作业名还是 clued-* 的那一版。
   // Whimwren 改名 B7 第 3 步：两个交接工作流先把显示名与 source-only 环境改名后的 Source 绑到盘上文件，再投回改名前那一版。
   // Whimwren 改名 B7 第 3 步：两个交接工作流先把加了 native617 开关、paths 改成现名的 Source 绑到盘上文件，再投回加开关前那一版。
+  // Whimwren 改名 B7 第 3 步：两个交接工作流先把显示名统一成小写的 Source 绑到盘上文件，再投回显示名还是 Whimwren disposable … 那一版。
+  for (const row of B7_STEP3_WFNAME) {
+    const disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), prior = wfnameUnrenameOne(disk, row);
+    assert.notEqual(prior, disk, row.file); assert.doesNotMatch(disk, /^name: [A-Z]/m, row.file);
+    const [entry, ...extraEntry] = profileBefore.native617_pending_sources.filter(x => x.file === row.file);
+    const [roleEntry, ...extraRole] = rolesBefore.native617_pending_sources.filter(x => x.file === row.file);
+    assert.deepEqual([extraEntry.length, extraRole.length], [0, 0], row.file);
+    assert.equal(entry.source_yaml, disk, row.file);
+    assert.deepEqual([entry.workflow_blob, entry.source_sha256, workflowBlob(disk), sha256Hex(disk)],
+      [...row.now.slice(0, 2), ...row.now.slice(0, 2)], row.file);
+    const [role, ...extraRoles] = roleEntry.roles;
+    assert.deepEqual([extraRoles.length, role.job_id, role.definition_sha256, roleEntry.workflow_blob], [0, row.job, row.now[2], row.now[0]], row.file);
+    assert.deepEqual(entry.workflow_definition, parseYaml(disk), row.file);
+    assert.equal(entry.workflow_definition.name, row.newName, row.file);
+    entry.workflow_definition.name = row.oldName;
+    assert.deepEqual(entry.workflow_definition, parseYaml(prior), row.file);
+    assert.deepEqual(role.definition, entry.workflow_definition.jobs[row.job], row.file);
+    const prev = B7_STEP3_GATE.find(x => x.file === row.file).now;
+    assert.deepEqual([workflowBlob(prior), sha256Hex(prior), roleDefinitionDigest(role.definition)], prev, row.file);
+    Object.assign(entry, { workflow_blob: prev[0], source_sha256: prev[1], source_yaml: prior });
+    roleEntry.workflow_blob = prev[0]; role.definition_sha256 = prev[2];
+  }
   for (const row of B7_STEP3_GATE) {
-    const disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), prior = gateUnrenameOne(disk, row);
+    const disk = readPreWfname(row.file), prior = gateUnrenameOne(disk, row);
     assert.notEqual(prior, disk, row.file);
     assert.doesNotMatch(disk, /\.github\/workflows\/clued-handover-/, row.file);
     const [entry, ...extraEntry] = profileBefore.native617_pending_sources.filter(x => x.file === row.file);
@@ -415,6 +459,25 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   }
   // Whimwren 改名 B7: each later Source is the workflow on disk, recompiles with the locked parser and is its registered
   // predecessor with only the runs-on label swapped; strip it first.
+  // Whimwren 改名 B7 第 3 步：G4 显示名统一成小写那一版同一 PR 登记，已在盘上；从登记文本重编译，等于前一版只改显示名；先剥掉。
+  {
+    const row = B7_STEP3_G4_NAME, disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = wfnameUnrenameOne(disk, row);
+    assert.equal(workflowBlob(disk), row.after, `${row.file} is the lowercase display name`);
+    assert.equal(workflowBlob(installed), row.before, `${row.file} restores to its predecessor`);
+    const text = source(row.file, row.after);
+    assert.equal(text, disk, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+    assert.equal(parseYaml(text).name, row.newName, row.file); assert.equal(parseYaml(source(row.file, row.before)).name, row.oldName, row.file);
+    assert.equal(source(row.file, row.before), installed, `${row.file} differs from its predecessor only in the display name`);
+    const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
+    assert.equal(picked.length, 1, row.file);
+    const roles = rolesBefore.workflows[row.file].sources[row.after];
+    assert.deepEqual(roles.map(role => [role.job_id, role.definition_sha256]), row.roles, row.file);
+    assert.deepEqual(roles, rolesBefore.workflows[row.file].sources[row.before], row.file);
+    assert.equal(roles.some(role => Object.hasOwn(role, 'definition')), false, row.file);
+    assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
+    profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
+    delete rolesBefore.workflows[row.file].sources[row.after];
+  }
   // Whimwren 改名 B7 第 3 步（预登记）：node22 的检查名改名版从登记文本重编译，等于盘上文件只改两处作业名；先剥掉。
   {
     const row = B7_STEP3_NODE22, disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = node22Unrename(disk);

@@ -210,15 +210,15 @@ $n$),
        $n$  if v_candidate_count=0 and v_cursor=0 and not v_capped and coalesce(cardinality(v_terms),0)>1 then
     with readable as materialized (
       -- Before the weights: what this Binding cannot read must not move the order.
-      select m.id,m.updated_at,x.seen,
-        coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) record_scope
+      select m.id,m.updated_at,x.seen,s.record_scope
       from unnest(v_near_ids,v_near_seen) x(id,seen)
       cross join lateral (select r.* from public.whimwren_memories r
         where r.id=x.id and r.user_id=v_binding.user_id offset 0) m
-      where (whimwren_private.search_scope_allowed_v2(
-            coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end),
-            v_scope_mode,v_canonical_scope,v_read_scopes)
-          or (v_scope_mode='all' and v_can_read_profile and coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)='profile'))
+      cross join lateral (select coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) record_scope offset 0) s
+      -- As for a match, a context search covers the Projects merged into it.
+      where (whimwren_private.search_scope_allowed_v2(s.record_scope,v_scope_mode,
+            case when s.record_scope=any(v_context_scopes) then s.record_scope end,v_read_scopes)
+          or (v_scope_mode='all' and v_can_read_profile and s.record_scope='profile'))
         and (v_include_history or (m.archived_at is null and m.merged_into_record_id is null
           and m.status not in ('archived','superseded','revoked','cancelled')
           and coalesce(m.lifecycle_status,'active') not in ('archived','revoked','cancelled')))

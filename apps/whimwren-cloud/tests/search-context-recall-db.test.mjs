@@ -311,6 +311,31 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       // A Binding that reads them all sees the rarer term first.
       assert.equal(lowIds(await search({ query }))[0], older);
     });
+
+    await t.test('low confidence covers a merged Project, for a Binding that may read it', async () => {
+      const query = 'guanabana jabuticaba salak';
+      const mergedId = uuid();
+      const mergedScope = `project:${mergedId}`;
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
+        certainty_status,confirmed_at,lifecycle_status) values($1,$2,'Beta','beta',$3,'confirmed',now(),'active')`,
+        [mergedId, userId, mergedScope]);
+      const source = await create(mergedScope, 'In the source', 'jabuticaba');
+      const own = await create(scope, 'In the target', 'guanabana');
+      const outside = await create('global', 'Outside', 'guanabana');
+      const allInProject = await session(allToken, scope);
+      const inContext = async () => {
+        const result = await search({ query, context_key: scope }, allToken, allInProject);
+        assert.deepEqual(result.results, []);
+        return lowIds(result).sort();
+      };
+      assert.deepEqual(await inContext(), [own]);
+      await admin.query('update public.whimwren_projects set merged_into_project_id=$1 where id=$2', [project, mergedId]);
+      assert.deepEqual(await inContext(), [own, source].sort());
+      const narrow = await asProject({ query, context_key: scope });
+      assert.deepEqual(lowIds(narrow), [own]);
+      assert.ok(!JSON.stringify(narrow).includes(mergedId));
+      assert.ok(lowIds(await search({ query })).includes(outside));
+    });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

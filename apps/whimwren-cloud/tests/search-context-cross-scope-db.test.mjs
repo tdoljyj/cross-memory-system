@@ -345,6 +345,10 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     }
 
     const seen = { rows: new Set(), errors: 0, nonEmpty: 0, compared: 0 };
+    // Scopes merged into projectScope that the current function also searches (complete chain only). The old
+    // one does not know merges. Only a connection whose context_keys cover them ('*') may get them.
+    const mergedSources = [];
+    let widened = 0;
     const same = async (token, sess, input) => {
       const ask = async (name) => {
         try { return { value: await rpc(token, name, { session_token: sess, ...input }) }; }
@@ -363,7 +367,14 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
         delete comparable.value.view;
         delete comparable.value.low_confidence;
       }
-      assert.deepEqual(comparable, old, JSON.stringify(input));
+      if (mergedSources.length && now.value?.scope === 'context' && now.value.context_key === projectScope) {
+        const added = token === allToken ? mergedSources : [];
+        assert.deepEqual(now.value.scopes_searched, [...old.value.scopes_searched, ...added], JSON.stringify(input));
+        // The sources here hold no record of their own, so every other field, results included, is unchanged.
+        assert.deepEqual({ ...comparable, value: { ...comparable.value, scopes_searched: old.value.scopes_searched } }, old,
+          JSON.stringify(input));
+        if (added.length) widened += 1;
+      } else assert.deepEqual(comparable, old, JSON.stringify(input));
       seen.compared += 1;
       if (now.error) seen.errors += 1;
       else {
@@ -472,6 +483,7 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     await admin.query('set session_replication_role = origin');
     await admin.query(backfill[0]);
     await admin.query('update public.whimwren_projects set merged_into_project_id=$1 where id=$2', [projectId, mergedId]);
+    if (!comparesOld) mergedSources.push(mergedScope);
     const found = {};
     for (const [token, sess, contextKey] of callers) {
       for (const query of ['100%_x\\y', '%', '_', '\\', 'x\\y end', 'eqlongtailmarker', '尾部字段', 'eqonlyevent', 'eqonlycheckpoint',
@@ -571,6 +583,7 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     }
 
     assert.ok(seen.compared > 500, String(seen.compared));
+    assert.equal(widened > 0, !comparesOld, `answers that also searched a merged source: ${widened}`);
     t.diagnostic(`old and new compared: ${seen.compared}`);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
