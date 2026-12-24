@@ -95,12 +95,16 @@ function fixture() {
   const change = (node, target) => { node.props.onChange({ target }); render(); };
   const signIn = user => { authCallback('SIGNED_IN', { user: { id: user }, access_token: 'fixture-token' }); render(); };
 
-  // Page signed in, merge panel open on the given list, target and sources chosen.
-  async function choose({ projects = listed(), target = TARGET, sources = [A, B, C], name } = {}) {
+  // Page signed in and the merge panel opened; its list request is still waiting.
+  async function open(projects = listed()) {
     render();
     signIn('owner');
     calls[0].resolve({ data: { status: 'ok', projects: overview(projects), unassigned_owner_requests: 0 }, error: null }); await settle();
     await click('合并项目');
+  }
+  // Merge panel open on the given list, target and sources chosen.
+  async function choose({ projects = listed(), target = TARGET, sources = [A, B, C], name } = {}) {
+    await open(projects);
     requests[0].reply({ status: 'ok', projects }); await settle();
     change(input('radio', target), {});
     for (const source of sources) change(input('checkbox', source), { checked: true });
@@ -109,7 +113,7 @@ function fixture() {
   }
   const agree = () => change(nodes('input').find(n => n.props.type === 'checkbox'), { checked: true });
   async function begin(options) { await choose(options); agree(); await click(options?.name === undefined ? '合并' : '合并并改名'); }
-  return { calls, requests, nodes, text, settle, button, click, signIn, choose, agree, begin, input, change };
+  return { calls, requests, nodes, text, settle, button, click, signIn, open, choose, agree, begin, input, change };
 }
 const patches = f => f.requests.filter(request => request.method === 'PATCH');
 const sent = request => plain(JSON.parse(request.body));
@@ -208,6 +212,55 @@ test('everything that would be refused is listed at once and nothing is sent', a
   assert.match(f.text(), /超过上限 20 个/);
   assert.equal(f.nodes('button').some(node => f.text(node) === '合并并改名'), false);
   assert.equal(patches(f).length, 0);
+});
+
+// The server keeps both spellings of a pair such as "a b 1" and "ab1": aliases differ unless equal ignoring case.
+const pairs = count => {
+  const sources = Array.from({ length: count }, (_, i) =>
+    entry(`source-${i}`, `a b ${i}`, 1, { aliases: [`ab${i}`, `AB${i} `] }));
+  return { projects: [entry(TARGET, 'clued', 4), ...sources], sources: sources.map(source => source.id) };
+};
+const offers = (f, label) => f.nodes('button').some(node => f.text(node) === label);
+
+test('spellings that differ only by spaces each count towards the alias limit', async () => {
+  for (const [name, total] of [[undefined, 22], ['Whimwren', 23]]) {
+    const f = fixture();
+    await f.choose({ ...pairs(11), name });
+    assert.match(f.text(), new RegExp(`合并后旧名会有 ${total} 个，超过上限 20 个`), String(name));
+    assert.equal(offers(f, '合并') || offers(f, '合并并改名'), false);
+    assert.equal(patches(f).length, 0);
+  }
+});
+
+test('exactly 20 aliases are let through', async () => {
+  // Without a rename; renaming to a name already among the aliases, which the old name then replaces; and a
+  // rename that keeps the old name both as written and without its spaces.
+  const spaced = pairs(9);
+  spaced.projects[0] = entry(TARGET, 'The Clued', 4);
+  for (const [options, label] of [[pairs(10), '合并'], [{ ...pairs(10), name: 'AB0' }, '合并并改名'],
+    [{ ...spaced, name: 'Whimwren' }, '合并并改名']]) {
+    const f = fixture();
+    await f.choose(options);
+    assert.doesNotMatch(f.text(), /超过上限/);
+    assert.equal(offers(f, label), true, label);
+  }
+  const over = pairs(9);
+  over.projects[0] = entry(TARGET, 'The Clued', 4, { aliases: ['one more'] });
+  const f = fixture();
+  await f.choose({ ...over, name: 'Whimwren' });
+  assert.match(f.text(), /合并后旧名会有 21 个/);
+});
+
+test('cancelling while the list is being read keeps the panel closed', async () => {
+  for (const status of [200, 503]) {
+    const f = fixture();
+    await f.open();
+    await f.click('取消');
+    f.requests[0].reply({ status: 'ok', projects: listed() }, status); await f.settle();
+    assert.equal(f.nodes('fieldset').length, 0);
+    assert.equal(f.nodes('h2').some(node => f.text(node) === '合并项目'), false);
+    assert.equal(offers(f, '合并项目'), true);
+  }
 });
 
 test('a failed rename says the merge is done and can be continued', async () => {

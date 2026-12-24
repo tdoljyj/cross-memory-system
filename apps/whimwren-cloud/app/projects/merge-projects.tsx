@@ -37,8 +37,10 @@ const MESSAGES: Record<string, string> = {
   direct_human_session_required: "需要你本人直接登录 Whimwren，授权给应用的登录不能合并。",
 };
 
-// Same key the server compares names by: case, spaces and punctuation do not count.
-const key = (name: string) => name.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "") || name.trim().toLowerCase();
+// How the server tells aliases apart (migration 20261224150000): only case and outer spaces do not count.
+const spelling = (name: string) => name.trim().toLowerCase();
+// The server's normalized name, which a rename keeps as one more alias: spaces and punctuation are dropped.
+const normalized = (name: string) => spelling(name).replace(/[\s\p{P}\p{S}]+/gu, "");
 
 // Everything the server would refuse, listed at once so that nothing is merged before a later refusal.
 function problems(target: Entry, sources: Entry[], name: string): string[] {
@@ -54,18 +56,18 @@ function problems(target: Entry, sources: Entry[], name: string): string[] {
       found.push(`“${source.name}”和“${target.name}”一个已完成、一个已归档，不能合并。`);
     }
   }
-  const aliases = new Map<string, string>();
-  for (const alias of [...target.aliases, ...sources.flatMap(source => [source.name, ...source.aliases])]) {
-    const trimmed = alias.trim();
-    if (trimmed && key(trimmed) !== key(target.name)) aliases.set(key(trimmed), trimmed);
-  }
+  // The aliases after the last merge, then after the rename: each step has its own limit on the server.
+  const aliases = new Set([...target.aliases, ...sources.flatMap(source => [source.name, ...source.aliases])]
+    .map(spelling).filter(alias => alias && alias !== spelling(target.name)));
   let count = aliases.size;
   if (renaming) {
-    const kept = [...aliases.values()].filter(alias => alias.toLowerCase() !== name.toLowerCase());
-    const old = new Set([target.name.trim().toLowerCase(), key(target.name)]);
-    for (const alias of kept) old.delete(alias.toLowerCase());
-    old.delete(name.toLowerCase());
-    count = Math.max(count, kept.length + old.size);
+    const renamed = new Set(aliases);
+    renamed.delete(spelling(name));
+    if (spelling(target.name) !== spelling(name)) {
+      renamed.add(spelling(target.name));
+      if (normalized(target.name) !== spelling(name)) renamed.add(normalized(target.name));
+    }
+    count = Math.max(count, renamed.size);
   }
   if (count > ALIAS_LIMIT) found.push(`合并后旧名会有 ${count} 个，超过上限 20 个。请少选一些项目。`);
   return found;
@@ -84,6 +86,8 @@ export default function MergeProjects({ count, disabled, token, onChanged }:
   const [view, setView] = useState<View | null>(null);
   const job = useRef<Job | null>(null);
   const running = useRef(false);
+  // Which opening of the panel a list reply belongs to; cancelling moves on, so a late reply is dropped.
+  const opening = useRef(0);
   // Leaving the page or changing account unmounts the panel; no further request may be sent after that.
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -101,7 +105,9 @@ export default function MergeProjects({ count, disabled, token, onChanged }:
   async function start() {
     job.current = null;
     setPhase("loading"); setErrors([]); setTargetId(""); setPicked([]); setName(""); setAgreed(false);
+    const request = ++opening.current;
     const loaded = await list(LIST_URL);
+    if (request !== opening.current) return;
     if (!loaded) { setErrors(["读取失败，请取消后重试。"]); return; }
     setProjects(loaded); setPhase("select");
   }
@@ -228,7 +234,7 @@ export default function MergeProjects({ count, disabled, token, onChanged }:
   if (phase === "closed") {
     return count < 2 ? null : <p><button type="button" disabled={disabled} onClick={() => void start()}>合并项目</button></p>;
   }
-  const close = () => { job.current = null; setPhase("closed"); setErrors([]); };
+  const close = () => { opening.current += 1; job.current = null; setPhase("closed"); setErrors([]); };
   const alerts = errors.length > 0 && <div role="alert">{errors.map(line => <p key={line}>{line}</p>)}</div>;
 
   return <section className="project-merge" aria-label="合并项目">
