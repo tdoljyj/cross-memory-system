@@ -36,7 +36,7 @@ const heartbeatOnly = (row: Row) => row.scopes !== null && row.scopes.length ===
 // Where each role's token lives on GitHub (PermissionSimplification §3.5). A
 // rotation moves the role at once, but the stored secret does not follow.
 const ROLE_SECRETS: Record<string, string> = {
-  "ci-admission": "GitHub 环境 clued-admission 的 secret CLUED_ADMISSION_CLUED_TOKEN",
+  "ci-admission": "GitHub 环境 whimwren-admission 的 secret WHIMWREN_ADMISSION_CLUED_TOKEN",
 };
 const secretsFor = (roles: string[]) => roles.map(r => ROLE_SECRETS[r]).filter(Boolean);
 const DAYS = [7, 30, 90];

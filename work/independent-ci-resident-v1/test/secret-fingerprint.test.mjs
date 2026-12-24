@@ -44,6 +44,9 @@ test('the token fingerprint is the runtime pin formula, over the trimmed token',
   assert.equal(CI_TOKEN_DOMAIN, 'clued.independent-ci.ci-binding-pin/1\0');
   assert.equal(fingerprintCiToken(token), pin);
   for (const wrapped of [token + '\n', token + '\r\n', '﻿' + token, '  ' + token + ' \t\n']) assert.equal(fingerprintCiToken(wrapped), pin);
+  // both Binding prefixes are CI tokens (20261224231000 issues whimwren_bnd_)
+  const renamed = token.replace('clued_bnd_', 'whimwren_bnd_');
+  assert.equal(fingerprintCiToken(renamed), digest(CI_TOKEN_DOMAIN + renamed));
 });
 
 test('anything that is not a private RSA key or a ci-admission token is refused with one code', () => {

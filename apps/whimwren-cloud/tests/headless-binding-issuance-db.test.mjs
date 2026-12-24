@@ -149,7 +149,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.deepEqual(confirmation.confirmation_view.scopes, ['context:read', 'context:write']);
     assert.equal(confirmation.confirmation_view.selected[1].name, 'Alpha');
     assert.equal(result.status, 'committed', JSON.stringify(result));
-    assert.match(result.token, /^clued_bnd_[A-Za-z0-9_-]{43}$/);
+    assert.match(result.token, /^whimwren_bnd_[A-Za-z0-9_-]{43}$/);
     const binding = (await admin.query(`select b.*,a.issuance,a.request_id,a.expires_at auth_expires,a.client_id
       from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
     [result.binding_id])).rows[0];
@@ -383,6 +383,29 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
         values($1,null,$2,'clued-headless','bulk','clued:headless',now()+interval '1 day','headless')`, [id, userId]);
     }
     assert.equal(await step1Error({ label: 'one too many', days: 7, selected: readGlobal }), 'headless_binding_limit_reached');
+
+    // --- 20261224232000 revokes the listed unused Bindings, and leaves one that is in use again alone. ---
+    const revokeSql = await fs.readFile(path.join(root, 'supabase/migrations/20261224232000_whimwren_revoke_unused_legacy_bindings_v1.sql'), 'utf8');
+    const revokeIds = [...revokeSql.matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]);
+    assert.equal(new Set(revokeIds).size, 14);
+    const [unused, busy, notListed] = (await admin.query(`select id::text from public.whimwren_agent_bindings
+      where agent_name in ('bulk 0','bulk 1','bulk 2') order by agent_name`)).rows.map((r) => r.id);
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,created_at)
+      values($1,$2,'global','ci_admission_failover_alert','agent_binding',now()),($1,$3,'global','work_claim','work_claim',now())`,
+    [userId, unused, busy]);
+    const rewritten = revokeSql.replace(revokeIds[0], unused).replace(revokeIds[1], busy);
+    const revokeState = async () => (await admin.query(`select b.id::text, b.revoked_at is not null gone, a.revoked_at is not null auth_gone,
+        a.version::int v, (select count(*)::int from public.whimwren_audit_receipts r where r.binding_id=b.id and r.operation='authorization_revoke') receipts,
+        (select count(*)::int from whimwren_private.authorization_audit_v12 l where l.binding_id=b.id and l.operation='revoke') audits
+      from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=any($1)`,
+    [[unused, busy, notListed]])).rows.reduce((all, { id, ...row }) => ({ ...all, [id]: row }), {});
+    const before = await revokeState();
+    const untouchedRow = (id) => ({ ...before[id] });
+    await admin.query(rewritten);
+    const revokedRow = { gone: true, auth_gone: true, v: before[unused].v + 1, receipts: 1, audits: 1 };
+    assert.deepEqual(await revokeState(), { [unused]: revokedRow, [busy]: untouchedRow(busy), [notListed]: untouchedRow(notListed) });
+    await admin.query(rewritten);
+    assert.deepEqual((await revokeState())[unused], revokedRow, 'a second run changes nothing');
 
     // --- The table keeps OAuth authorizations tied to their request. ---
     await assert.rejects(() => admin.query(`insert into whimwren_private.authorizations_v12
