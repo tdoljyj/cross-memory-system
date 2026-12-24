@@ -10,6 +10,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { fitNode } from './fit-node-fixture.mjs';
+import { buildProjectionBuilderStateSql, buildProjectionBuilderRegisterSql, proofOf, verifierOf } from '../scripts/issuer-provision.mjs';
 
 // Headless Binding issuance (migration 20261004120000, Task 364212a1, Owner
 // Decision 6e0371e3): the Owner issues a least-privilege, expiring Binding
@@ -406,6 +407,29 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.deepEqual(await revokeState(), { [unused]: revokedRow, [busy]: untouchedRow(busy), [notListed]: untouchedRow(notListed) });
     await admin.query(rewritten);
     assert.deepEqual((await revokeState())[unused], revokedRow, 'a second run changes nothing');
+
+    // --- The release step's replacement for an old-prefix projection builder resolves like the one it replaces. ---
+    const oldBuilder = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys,created_at)
+      values($1,'system','builder',$2,array['context:read'],array['*'],'2026-09-22') returning id`, [userId, hex()])).rows[0].id;
+    await admin.query(`insert into whimwren_private.projection_builder_grants(binding_id,user_id,target_scope,projection_key,granted_by)
+      values($1,$2,'global','global.__aggregate__','test')`, [oldBuilder, userId]);
+    await admin.query(`update whimwren_private.raw_binding_grants_v1 set context_key='global', actions=array['read'] where binding_id=$1`, [oldBuilder]);
+    // Without the fixture's own grant, so the step has to copy it.
+    await admin.query('alter table public.whimwren_agent_bindings disable trigger test_raw_binding_grant_v1');
+    const builderState = async () => (await admin.query(buildProjectionBuilderStateSql())).find((r) => r.rows?.length).rows[0].json_build_object;
+    assert.deepEqual(JSON.parse(await builderState()), { old: [oldBuilder], refreshed: false });
+    const builderProof = proofOf(`whimwren_bnd_${crypto.randomBytes(32).toString('base64url')}`);
+    const newBuilder = (await admin.query(buildProjectionBuilderRegisterSql({ oldId: oldBuilder, verifier: verifierOf(builderProof) })))
+      .find((r) => r.rows?.length).rows[0].binding_id;
+    await admin.query('alter table public.whimwren_agent_bindings enable trigger test_raw_binding_grant_v1');
+    assert.equal((await admin.query(`select (whimwren_private.projection_refresh_builder_binding($1,'global.__aggregate__')).id`,
+      [builderProof])).rows[0].id, newBuilder);
+    assert.deepEqual((await admin.query('select context_key, actions from whimwren_private.raw_binding_grants_v1 where binding_id=$1',
+      [newBuilder])).rows, [{ context_key: 'global', actions: ['read'] }]);
+    await admin.query(`insert into whimwren_private.projection_refresh_attempts(user_id,target_scope,projection_key,target_invalidation_revision,
+        attempt_number,lease_id,builder_binding_id,source_vector_digest,outcome)
+      values($1,'global','global.__aggregate__',1,1,gen_random_uuid(),$2,repeat('a',64),'RUNNING')`, [userId, newBuilder]);
+    assert.equal(JSON.parse(await builderState()).refreshed, true);
 
     // --- The table keeps OAuth authorizations tied to their request. ---
     await assert.rejects(() => admin.query(`insert into whimwren_private.authorizations_v12
