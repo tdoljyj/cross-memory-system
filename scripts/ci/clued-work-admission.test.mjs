@@ -4289,7 +4289,8 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   // Whimwren 改名 B7：runs-on 标签 clued → whimwren，别的不变（was 19a39f9b…，预登记见 scan-start-prereg）。
   // Whimwren 改名 B7 第 3 步：显示名 Whimwren G4 Database Gate → whimwren-g4-database，别的不变（was 1fc30c08…）。
   // Whimwren 改名 B7：tested-tree 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变（was 84295c02…）。
-  assert.equal(workflowBlob(text), '9091ddca2318e7679dfc55d91e2daca22fa682b9');
+  // Whimwren 改名 B7（收尾）：tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json，别的不变（was 9091ddca…）。
+  assert.equal(workflowBlob(text), '0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],
@@ -6503,6 +6504,44 @@ for (const [file, before, after] of [
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /^\s*runs-on: .*\bclued\b/m);
   assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
+  const successor = (base, head, entry = { filename: file, status: "modified" }) =>
+    registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
+  assert.equal(successor(predecessor, next).passed, true);
+  assert.equal(successor(next, next).passed, true);
+  assert.equal(successor(next, predecessor).passed, false);
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 }))
+    .gate.filter(finding => finding === code);
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.deepEqual(await judge(next, predecessor), [code]);
+  assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "added" }), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
+
+// Whimwren 改名 B7（收尾，预登记）：IFE2E 的 tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json、
+// 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变。新一版是已登记的 Source，唯一的前一版是已装的
+// 5d46d256，门与前一版同一个（a998b5fb…）。没有目录行，工作流 PR 会被拒。
+test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the whimwren-tested-tree bytes 1d4aadc8 passes the ordinary-CI catalogue; every other transition stays refused', async () => {
+  const file = ".github/workflows/information-flow-e2e.yml";
+  const before = "5d46d256ee9a63594b1c7e624bfb4049ef6ad230", after = "1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e";
+  const code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
+  const next = registered(after), predecessor = registered(before);
+  assert.equal(workflowBlob(next), after);
+  assert.equal(next, predecessor.replaceAll("${{ runner.temp }}/clued-tested-tree.json", "${{ runner.temp }}/whimwren-tested-tree.json")
+    .replace("          name: clued-tested-tree-", "          name: whimwren-tested-tree-"), "only the tested-tree names differ");
+  assert.notEqual(next, predecessor);
+  assert.doesNotMatch(next, /clued-tested-tree/);
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
   assert.equal(successor(predecessor, next).passed, true);
