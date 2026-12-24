@@ -189,6 +189,8 @@ const AUTHORIZATION_DB_TESTS = [
   'scope-profile-write-db',
   // 范围显示名：数据库与页面同名，印记查询认个人资料，改名不改授权条目（7d3fccaf）。
   'scope-names-db',
+  // 项目改名保留旧名、合并后目标能读到来源的记录（c713fafc、ce432482）。
+  'project-merge-read-scope-db', 'project-rename-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit

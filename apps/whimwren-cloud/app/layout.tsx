@@ -3,28 +3,28 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://whimwren.com"),
-  title: "Whimwren — 好的发现，会写在脸上。",
+  title: "Whimwren — 信息互联，汇聚共享。",
   description:
-    "有趣的内容，好用的应用，还有让人眼前一亮的新玩法。",
+    "你定下的决定、进度和资料，都汇到一处。换个工具也能接着用，每一条都查得到出处。",
   openGraph: {
-    title: "Whimwren — 好的发现，会写在脸上。",
+    title: "Whimwren — 信息互联，汇聚共享。",
     description:
-      "有趣的内容，好用的应用，还有让人眼前一亮的新玩法。",
+      "你定下的决定、进度和资料，都汇到一处。换个工具也能接着用，每一条都查得到出处。",
     type: "website",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Whimwren — 好的发现，会写在脸上。" }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Whimwren — 信息互联，汇聚共享。" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Whimwren — 好的发现，会写在脸上。",
+    title: "Whimwren — 信息互联，汇聚共享。",
     description:
-      "有趣的内容，好用的应用，还有让人眼前一亮的新玩法。",
+      "你定下的决定、进度和资料，都汇到一处。换个工具也能接着用，每一条都查得到出处。",
     images: ["/og.png"],
   },
   icons: {
     icon: [
       { url: "/favicon.svg", type: "image/svg+xml", sizes: "16x16" },
-      { url: "/beamingface-symbol-flat.svg", type: "image/svg+xml", sizes: "32x32" },
-      { url: "/beamingface-symbol.svg", type: "image/svg+xml", sizes: "48x48" },
+      { url: "/whimwren-symbol-flat.svg", type: "image/svg+xml", sizes: "32x32" },
+      { url: "/whimwren-symbol.svg", type: "image/svg+xml", sizes: "48x48" },
     ],
     shortcut: "/favicon.svg",
     apple: { url: "/apple-touch-icon.png", sizes: "180x180" },

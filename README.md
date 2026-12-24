@@ -1,10 +1,10 @@
 # Whimwren
 
-> **好的发现，会写在脸上。**
+> **信息互联，汇聚共享。**
 
-Whimwren 是一个让人发现有趣内容、好用应用和新玩法的数字平台。
+你定下的决定、进度和资料，都汇到一处。换个工具也能接着用，每一条都查得到出处。
 
-在 Whimwren，顺着兴趣逛下去。看看大家做出了什么，遇见喜欢的，就点开试一试。可能是一件刚好用得上的小工具，也可能是一个让你忍不住分享的新发现。从“这是什么”，到“原来还能这样”，让好奇，变成脸上的笑意。
+自由互通，自在流动。
 
 本仓库 `cross-memory-system` 是 Whimwren 的研发与发布控制面之一，承载 Kernel、协议、运行时、Skills/MCP、治理合同、测试、验证和发布证据。**它不是普通用户产品运行链的必经组件，也不是用户在线 Canonical Store。**
 
@@ -12,7 +12,7 @@ Whimwren 是一个让人发现有趣内容、好用应用和新玩法的数字�
 
 当前品牌名称为 **Whimwren**（原 BeamingFace、Clued）。正式域名为 whimwren.com（网站、Connect 与 MCP 均在此）；上一版品牌域名 beamingface.com 与 dev.beamingface.com 没有上线，已不再作为配置目标。上一版品牌材料见[品牌展示与更名规范 v0.4（BeamingFace，固定，Google Drive）](https://drive.google.com/file/d/1g7G1OPK_CLT4f39whfWyIcQzVm0ygeP5/view)。
 
-`Kooyumi` / `KooYomi` / `Clued` / `clued` 仍保留在技术兼容标识中，包括目录和包名、Skill/MCP 工具名、RPC/Schema、协议字串、存储键、旧接口与域名、正式工作流、版本标签及历史原件。其中目录和包名、工具名、RPC/Schema、协议字串、存储键和工作流会按批次改为 `whimwren`，改完之前照旧可用；旧接口与域名在新入口跑通后才撤下；版本标签、历史原件、固定版本的披露和确认摘要不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
+`Kooyumi` / `KooYomi` / `Clued` / `clued` 还留在一部分技术标识里：脚本和配置文件名（如 `scripts/ci/clued-*.mjs`）、环境变量、RPC/Schema、协议字串、存储键、合并列车分支、旧接口与域名，以及版本标签和历史原件。产品目录 `apps/whimwren-cloud`、Skill/MCP 工具名（`whimwren_*`）、CI 工作流和自托管 runner 已改为 `whimwren`；其余技术标识会按批次改完，改完之前照旧可用；旧接口与域名在新入口跑通后才撤下；版本标签、历史原件、固定版本的披露和确认摘要不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
 
 ## Use Whimwren / 使用 Whimwren
 
