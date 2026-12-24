@@ -931,6 +931,7 @@ test('PR-A ② 待命时试铸落地令牌：铸不出则这一拍失败且原�
 // 合格节点 runner 用 allocation.mjs 的同一判定（runner 在线、标签合格、所在主机是在班节点），落点由 placement 算；私有时读托管兜底
 // 引用上的作业判兜底被拒。报告失败只记日志，这一拍的结论不变。夹具的主机取真实节点登记里第一台在役主机（不在源码里写名字）。
 test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格节点 runner 与落点同一判定、兜底被拒照实报', async t => {
+  const logs = logLines(t);
   const profiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
   const host = profiles.hosts.find(each => each.state === 'active' && each.windows_runner && each.linux_runner);
   const allocation = await import('../../../../scripts/ci/allocation.mjs');
@@ -968,6 +969,10 @@ test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格
   assert.equal(report.hosted_refused, false);
   assert.equal(report.runners_reason, null);
   assert.ok(w.minted.some(permissions => permissions?.administration === 'read'), 'runner 列表用执行者 App 只读 administration 的令牌读');
+  // 算力面板从日志读这一行（compute_panel.py#runners_seen）：只有名字、状态、忙闲。
+  assert.deepEqual(logs().filter(line => line?.runners_seen).map(line => line.runners_seen),
+    [{ at: iso(NOW), runners: runners.map(({ name, status, busy }) => ({ name, status, busy })) }]);
+  assert.equal(w.minted.filter(permissions => permissions?.administration === 'read').length, 1, 'runner 列表一拍只读一次');
 });
 
 test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；公开时不读兜底引用', async t => {
@@ -982,6 +987,7 @@ test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；�
   assert.match(report.runners_reason, /administration/);
   assert.equal(report.hosted_refused, null);
   assert.deepEqual(report.placement, (await import('../../../../scripts/ci/allocation.mjs')).placement({ visibility: null, nodeRunnersOnline: false }));
+  assert.equal(logs().some(line => line?.runners_seen), false, '读不到 runner 列表就不写那一行');
   const skipped = logs().filter(line => line?.beat_report);
   assert.equal(skipped.length, 1, JSON.stringify(skipped));
   assert.equal(skipped[0].beat_report, 'skipped');

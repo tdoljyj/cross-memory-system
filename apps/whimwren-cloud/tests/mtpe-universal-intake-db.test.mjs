@@ -92,7 +92,8 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
     const projectId = uuid();
     const projectScope = `project:${projectId}`;
     assert.equal((await rpc(hostAToken, 'whimwren_project_mutate_v2', {
-      operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
+      operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: projectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Runtime', progress_status: 'active' },
     })).status, 'committed');
@@ -498,7 +499,8 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
     const laterProjectId = uuid();
     const laterScope = `project:${laterProjectId}`;
     assert.equal((await rpc(hostAToken, 'whimwren_project_mutate_v2', {
-      operation: 'create', canonical_project_id: laterProjectId, project_schema_version: 2,
+      operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: laterProjectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Later', progress_status: 'active' },
     })).status, 'committed');
