@@ -23,6 +23,7 @@ function fixture(options={}){
     const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../worker/storage-master-disclosure.ts",import.meta.url),"utf8"),{
      compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports});return exports;
    }
+   if(name.endsWith("/worker/contract-id")){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../worker/contract-id.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports});return exports;}
    if(name.endsWith("/supabase-browser"))return{supabase:{auth:{
     getSession:async()=>{if(sessionHold){const hold=sessionHold;sessionHold=null;await hold.promise}return{data:{session:owner?{user:{id:owner},access_token:"synthetic-owner-"+owner}:null},error:null}},
     onAuthStateChange(cb){callback=cb;return{data:{subscription:{unsubscribe(){}}}}}}}};
@@ -46,18 +47,18 @@ function fixture(options={}){
 const connection={id:"11111111-1111-4111-8111-111111111111",version:1,provider:"google-drive",state:"active",
  auth_mode:"account_policy",root_name:"Clued_資料中心",policy_active:true,actions:["inspect"],
  refresh_enabled:true,database_execution_enabled:true,profile_current:true,
- profile_version:1,root_folder_id:"synthetic-root",managed_root:"/clued-cloud/google-drive/synthetic-root",
+ profile_version:1,root_folder_id:"synthetic-root",managed_root:"/whimwren-cloud/google-drive/synthetic-root",
  created_by_clued:true,root_stopped:false,root_stop_generation:1,normal_use_enabled:true,
  physical_location:{status:"verified",source:"google_drive_metadata",root_name:"Physical folder (1)",path:"我的云端硬盘/Physical folder (1)"}};
 const normal={read_generation:1,disclosure_version:"synthetic-normal/1",provider_scope_profile:"normal",
  normal_use:true,reconsent_required:false,refresh_token_count:1,refresh_token_warning:false,refresh_token_blocked:false};
-const listing=rows=>({contract:"clued.storage-owner-lifecycle/1",complete:true,connections:rows,worker_execution_enabled:true});
-const read={active:true,read_generation:1,disclosure_version:"clued.storage-read-disclosure/1",
- content_disclosure_version:"clued.storage-read-content-disclosure/1",classes:["read","read_content"]};
-const write={active:true,policy_generation:1,disclosure_version:"clued.storage-modify-disclosure/1",
- overwrite_disclosure_version:"clued.storage-overwrite-disclosure/1",classes:[]};
-const master={contract:"clued.storage-master-control/1",connection_id:connection.id,state:"partial",master_generation:1,status_digest:"a".repeat(64),
- disclosure_version:"clued.storage-master-disclosure/1",provider_scope_profile:"normal",reconsent_required:true,
+const listing=rows=>({contract:"whimwren.storage-owner-lifecycle/1",complete:true,connections:rows,worker_execution_enabled:true});
+const read={active:true,read_generation:1,disclosure_version:"whimwren.storage-read-disclosure/1",
+ content_disclosure_version:"whimwren.storage-read-content-disclosure/1",classes:["read","read_content"]};
+const write={active:true,policy_generation:1,disclosure_version:"whimwren.storage-modify-disclosure/1",
+ overwrite_disclosure_version:"whimwren.storage-overwrite-disclosure/1",classes:[]};
+const master={contract:"whimwren.storage-master-control/1",connection_id:connection.id,state:"partial",master_generation:1,status_digest:"a".repeat(64),
+ disclosure_version:"whimwren.storage-master-disclosure/1",provider_scope_profile:"normal",reconsent_required:true,
  read_classes:["read","read_content"],read_content:true,normal_use:true,write_classes:[],agent_enabled:true,create_enabled:true,read_enabled:true,write_enabled:true};
 const replySettings=(f,start=1,n=normal,r=read,w=write)=>{f.respond(start,n);f.respond(start+1,r);f.respond(start+2,w)};
 test("initial list reads the range and read/write classes once, and waits for effective truth",async()=>{
@@ -145,7 +146,7 @@ async function ready(rows=[revoked]){const f=fixture();await f.settle();f.respon
 test("same-name roots show physical paths and exact Drive links; internal namespaces never become paths",async()=>{
  const f=await ready([revoked,{...revoked,id:"second",root_folder_id:"other-root",physical_location:{status:"unavailable",source:"google_drive_metadata"}}]);
  assert.match(f.text(),/Drive 位置：我的云端硬盘\/Physical folder \(1\)/);
- assert.match(f.text(),/Drive 当前名称与路径暂未核实/);assert.ok(!f.text().includes("/clued-cloud/"));
+ assert.match(f.text(),/Drive 当前名称与路径暂未核实/);assert.ok(!f.text().includes("/whimwren-cloud/"));
  assert.deepEqual(f.nodes().filter(n=>n.type==="a"&&n.props.href?.startsWith("https://drive.google.com/")).map(n=>n.props.href),[
  "https://drive.google.com/drive/folders/synthetic-root","https://drive.google.com/drive/folders/other-root"]);
 });
@@ -337,7 +338,7 @@ test("known inactive state and picked provenance explain why preview is not disp
  }
 });
 
-const wholePreview={...preview,confirmation_contract:"clued.storage-owner-confirmation/2",confirmation_mode:"whole_created_root_v2"};
+const wholePreview={...preview,confirmation_contract:"whimwren.storage-owner-confirmation/2",confirmation_mode:"whole_created_root_v2"};
 
 test("whole Root mode is advertised explicitly, unchecked by default and confirms execution-time scope with exact V2 fields",async()=>{
  const f=await ready([connection]),i=f.requests.length;f.click("删除连接");await f.settle();f.respond(i,wholePreview);await f.settle();
@@ -365,9 +366,9 @@ test("an unchecked V2 preview still uses existing V1 connection-only delete, nev
 });
 
 test("incomplete, unknown or mismatched whole Root capability cannot offer trash confirmation",async()=>{
- for(const response of [{...preview,confirmation_contract:"clued.storage-owner-confirmation/2"},
+ for(const response of [{...preview,confirmation_contract:"whimwren.storage-owner-confirmation/2"},
   {...preview,confirmation_mode:"whole_created_root_v2"},{...wholePreview,confirmation_mode:"unknown"},
-  {...wholePreview,confirmation_contract:"clued.storage-owner-confirmation/1"},{...wholePreview,root_folder_id:"another-root"},
+  {...wholePreview,confirmation_contract:"whimwren.storage-owner-confirmation/1"},{...wholePreview,root_folder_id:"another-root"},
   {...wholePreview,connection_version:2}]){
   const f=await ready([connection]),i=f.requests.length;f.click("删除连接");await f.settle();f.respond(i,response);await f.settle();
   assert.ok(!f.nodes().filter(n=>n.props.role==="dialog").some(n=>{const visit=v=>Array.isArray(v)?v.some(visit):v&&typeof v==="object"?(v.type==="input"&&v.props.type==="checkbox")||visit(v.props.children):false;return visit(n)}));

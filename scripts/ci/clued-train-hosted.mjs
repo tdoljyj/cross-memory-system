@@ -1245,6 +1245,11 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     const answer = reply?.result ?? reply;
     if (answer?.status !== 'ok') fail(`beat_report_${String(answer?.reason ?? answer?.status ?? 'none').slice(0, 80)}`);
   } catch (e) { console.log(JSON.stringify({ beat_report: 'skipped', reason: String(e?.code ?? e?.message ?? e) })); }
+  // 算力面板的工作流令牌读不到 runner 列表（要 Administration 只读），它从本拍日志读这一行；同一份读取，不多发请求。读不到就不写。
+  try {
+    const { runners } = await reader.runners();
+    if (runners) console.log(JSON.stringify({ runners_seen: { at: iso(now), runners: runners.map(({ name, status, busy }) => ({ name, status, busy })) } }));
+  } catch { /* 只影响面板显示，不影响这一拍 */ }
   if (beatError) throw beatError;
   // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,

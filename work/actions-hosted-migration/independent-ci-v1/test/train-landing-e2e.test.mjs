@@ -190,16 +190,16 @@ async function world(t, { prs, bad = () => false, sharedClaim = false, rules = '
       return { status: 200, sha: s };
     },
     async pointRef(ref, s) {
-      assert.ok(['heads/clued-train/staging', 'heads/clued-train/staging.tmp'].includes(ref), ref);
+      assert.ok(['heads/whimwren-train/staging', 'heads/whimwren-train/staging.tmp'].includes(ref), ref);
       W.refs.set(ref, s);
-      if (ref === 'heads/clued-train/staging' && !listChecks(s).some(c => c.app.id === ACTIONS)) actions(s); // the push trigger runs CI on S
+      if (ref === 'heads/whimwren-train/staging' && !listChecks(s).some(c => c.app.id === ACTIONS)) actions(s); // the push trigger runs CI on S
       return { sha: s };
     },
     async mergeIntoTmp(head) {
       W.beforeMerge?.();
-      const base = W.refs.get('heads/clued-train/staging.tmp');
+      const base = W.refs.get('heads/whimwren-train/staging.tmp');
       if (ancestor(head, base)) return { status: 204, sha: null };
-      const m = merge(base, head, `:post${++mergesMade}`); W.refs.set('heads/clued-train/staging.tmp', m); return { status: 201, sha: m };
+      const m = merge(base, head, `:post${++mergesMade}`); W.refs.set('heads/whimwren-train/staging.tmp', m); return { status: 201, sha: m };
     },
   };
   // Native: one slot holder (the head of the queue), the rest waiting; adopt and touch failed leave the queue.
@@ -257,7 +257,7 @@ test('片 3：按 Native 队序立即封存落后 main 的三个已授权成员'
   assert.equal(e.shared.batch.state, 'waiting_checks');
   assert.equal(e.shared.batch.baseSha, e.main());
   assert.equal(e.shared.staged.length, 1);
-  assert.equal(e.W.refs.has('heads/clued-train/staging.tmp'), false);
+  assert.equal(e.W.refs.has('heads/whimwren-train/staging.tmp'), false);
 });
 
 test('丙′：服务端批上限 5 时一拍组 5 成员批；上限 4 而队里只有 2 个时当拍组 2 成员批，不等人凑批', async t => {
@@ -667,7 +667,7 @@ test('ADR 0019 review 3, fail closed: staging.tmp moved by someone else between 
     const T = e.main(), E = h('evil-step');
     e.W.commits.set(E, { sha: E, tree: h('tree:evil'), parents: [T, e.head(970)] });
     e.W.content.set(E, new Set(['970', 'evil']));
-    e.W.refs.set('heads/clued-train/staging.tmp', E);
+    e.W.refs.set('heads/whimwren-train/staging.tmp', E);
   };
   const r = await stage10(e);
   assert.notEqual(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
@@ -782,7 +782,7 @@ const S10_TODAY_MISSING = TODAY_MISSING;
 test('three ways, today (no independent ruleset, no whimwren-train-landed, the App cannot bypass main): 块 C — no github-merge route, a push-capable package parks naming what push lacks', async t => {
   const { e, b, T } = await opened(t, [910], { rules: 'today' });
   // stage 10 still built the candidate merge commit S and pointed clued-train/staging at it: the four checks ran on S by their own names
-  assert.equal(e.W.refs.get('heads/clued-train/staging'), b.testSha, 'the rehearsal S is on the staging ref');
+  assert.equal(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'the rehearsal S is on the staging ref');
   const p = await stage8(t, e, b, { trainLanding: PUSH1 });
   assert.deepEqual([p.status, p.reason, p.missing, p.sideEffects], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', TODAY_MISSING, 0], JSON.stringify(p));
   assert.ok(p.missing.includes('train_landed_check_missing'));
@@ -940,7 +940,7 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
     const b = r.facts.openFrontBatch;
     if (failS) {
       assert.equal(b.testSha, e.W.merge(e.main(), e.head(910)), 'GitHub\'s test merge');
-      assert.notEqual(e.W.refs.get('heads/clued-train/staging'), b.testSha, 'S is not on clued-train/staging');
+      assert.notEqual(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'S is not on clued-train/staging');
       assert.equal(await e.store.landingBatchByTest(b.testSha), null, 'no landing-batch record');
       e.port.pointRef = pointRef;
     }
@@ -952,7 +952,7 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
       const s10 = await stage10(e);
       assert.equal(s10.facts.landing?.route, 'push');
       assert.equal(s10.facts.decision, 'TRAIN_FRONT_BATCH_RUNNING', JSON.stringify(s10.facts));
-      assert.equal(e.W.refs.get('heads/clued-train/staging'), b.testSha, 'the next stage 10 points clued-train/staging at S');
+      assert.equal(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'the next stage 10 points clued-train/staging at S');
       const rec = await e.store.landingBatchByTest(b.testSha);
       assert.deepEqual(rec && [rec.frontPr, rec.frontHeadSha, rec.baseSha, rec.testTree, rec.attempt, rec.members.map(m => m.pr)],
         [910, b.headSha, b.baseSha, b.testTree, b.attempt, [910]], 'a landing-batch record of the front alone');
@@ -1460,7 +1460,7 @@ test('D6 §8.4 (a): a landing state the validator refuses and no landing batch -
   assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
   assert.equal(r.facts.landing?.error, undefined, JSON.stringify(r.facts.landing));
   assert.deepEqual((await e.store.landingBatchByTest(r.facts.openFrontBatch.testSha)).members.map(m => m.pr), [910, 911]);
-  assert.ok(e.W.refs.has('heads/clued-train/staging'), 'S pushed to staging');
+  assert.ok(e.W.refs.has('heads/whimwren-train/staging'), 'S pushed to staging');
   const names = await fs.readdir(e.store.directory);
   assert.ok(names.includes(legacy), 'the refused record is left as it is');
   assert.equal(names.filter(n => n.startsWith('landing-state-')).length, 2, 'one valid state written in that round');
@@ -1603,7 +1603,7 @@ test('parked-front T1: a running front batch of two members is not opened again 
   for (let i = 0; i < 8; i++) {
     const r = await stage10(e);
     const o = r.facts.openFrontBatch;
-    seen.push([r.facts.decision, o ? [o.testSha.slice(0, 7), (o.members ?? []).map(m => m.pr)] : null, e.W.refs.get('heads/clued-train/staging')?.slice(0, 7) ?? null]);
+    seen.push([r.facts.decision, o ? [o.testSha.slice(0, 7), (o.members ?? []).map(m => m.pr)] : null, e.W.refs.get('heads/whimwren-train/staging')?.slice(0, 7) ?? null]);
     if (o && !first) first = o;
     e.now += 3 * 60_000;
   }
@@ -1612,7 +1612,7 @@ test('parked-front T1: a running front batch of two members is not opened again 
   assert.equal(first.members?.length, 2, diag);
   assert.equal(seen.filter(s => s[0] === 'OPEN_FRONT_BATCH').length, 1, diag);
   assert.deepEqual(seen.slice(1).map(s => s[0]), Array(7).fill('TRAIN_FRONT_BATCH_RUNNING'), diag);
-  assert.equal(e.W.refs.get('heads/clued-train/staging'), first.testSha, diag);
+  assert.equal(e.W.refs.get('heads/whimwren-train/staging'), first.testSha, diag);
   assert.equal((await e.store.frontBatches({ pr: 910, headSha: e.head(910) })).length, 1, diag);
 });
 

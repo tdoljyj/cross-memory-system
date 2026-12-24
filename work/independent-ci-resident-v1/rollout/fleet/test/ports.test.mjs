@@ -18,7 +18,7 @@ import { nodeProfile, recordInputs as fixtureInputs, roles, sourceFiles } from '
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RES = path.resolve(HERE, '..', '..', '..');
 const ORACLE = path.join(HERE, 'oracle.py');
-const TOOL = path.join(RES, 'linux', 'bin', 'clued-ci-upgrade-linux');
+const TOOL = path.join(RES, 'linux', 'bin', 'whimwren-ci-upgrade-linux');
 const sha = b => createHash('sha256').update(b).digest('hex');
 const PY = (() => { for (const c of ['python', 'python3']) { const r = spawnSync(c, ['-I', '-c', 'import sys; print(sys.version_info[0])']); if (r.status === 0 && String(r.stdout).trim() === '3') return c; } return null; })();
 const skip = PY ? false : 'no Python 3 on this machine: the differential tests need the Python originals';
@@ -140,7 +140,7 @@ test('roles-derived.py == rolesDerived end to end (the companion copy, fresh fac
   git(repo, 'init', '-q'); git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'B');
   const commit = git(repo, 'rev-parse', 'HEAD');
   const tool = await fs.readFile(TOOL);
-  await put(path.join(tree, 'work', 'independent-ci-resident-v1', 'linux', 'bin', 'clued-ci-upgrade-linux'), tool);
+  await put(path.join(tree, 'work', 'independent-ci-resident-v1', 'linux', 'bin', 'whimwren-ci-upgrade-linux'), tool);
   const ok = o.cases.filter(c => c.name === 'floats-and-unicode');
   const copy = {}, factsRoles = {};
   for (const c of ok) {

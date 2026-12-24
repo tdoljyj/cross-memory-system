@@ -28,7 +28,7 @@ An active `work_log` Event truth carrier (`ACTIVE_UNSTRUCTURED`, `ACTIVE_TYPED` 
 
 ```json
 {
-  "schema": "clued.blocking-event-carriers.v1",
+  "schema": "whimwren.blocking-event-carriers.v1",
   "scopes": ["global"],
   "record_types": ["decision"],
   "carrier_count": 1,

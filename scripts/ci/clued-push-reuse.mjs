@@ -10,8 +10,13 @@ import { CLOUD_APP_DIRS } from './cloud-app.mjs';
 // The reuse table and the ancestry proof live in clued-tree-reuse.mjs (no repository imports: the admission gate
 // loads it); this file adds the tested-tree artifact proof of the workflows that upload one (G4, IFE2E).
 export { TARGETS, validateAncestryEvidence } from './clued-tree-reuse.mjs';
-export const REPORT_NAME = 'clued-tested-tree.json';
-const artifactName = (file, attempt) => `clued-tested-tree-${file}-${attempt}`;
+export const REPORT_NAME = 'whimwren-tested-tree.json';
+// 改名过渡：工件里那一个文件的名字就是工作流写的临时文件名。新运行是 whimwren-tested-tree.json，改名前的 PR 运行
+// 留下的是 clued-tested-tree.json，两个都认（先新后旧）。
+export const REPORT_NAMES = Object.freeze([REPORT_NAME, 'clued-tested-tree.json']);
+// 改名过渡：新运行上传 whimwren-tested-tree-…；改名前的 PR 运行留下的是 clued-tested-tree-…，两个都认（先新后旧）。
+export const ARTIFACT_PREFIXES = Object.freeze(['whimwren-tested-tree-', 'clued-tested-tree-']);
+const artifactNames = (file, attempt) => ARTIFACT_PREFIXES.map((prefix) => `${prefix}${file}-${attempt}`);
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 // Whimwren 改名 B5-T1 过渡：配置在 apps/whimwren-cloud 或 apps/clued-cloud 下，认工作树里改动的那一个。
 const CONFIGS = CLOUD_APP_DIRS.map((app) => `${app}/supabase/config.toml`);
@@ -56,13 +61,14 @@ export function readReportZip(bytes) {
   const local = bytes.readUInt32LE(pos + 42);
   requireProof(pos + 46 + nameSize + extra + comment === end &&
     bytes.readUInt32LE(end + 12) === end - pos &&
-    bytes.subarray(pos + 46, pos + 46 + nameSize).toString() === REPORT_NAME &&
+    REPORT_NAMES.includes(bytes.subarray(pos + 46, pos + 46 + nameSize).toString()) &&
     (bytes.readUInt16LE(pos + 8) & 1) === 0 && [0, 8].includes(method) &&
     unpacked <= MAX_BYTES && local + 30 <= pos &&
     bytes.readUInt32LE(local) === 0x04034b50, 'archive_shape');
   const localNameSize = bytes.readUInt16LE(local + 26);
   const start = local + 30 + localNameSize + bytes.readUInt16LE(local + 28);
-  requireProof(bytes.subarray(local + 30, local + 30 + localNameSize).toString() === REPORT_NAME &&
+  requireProof(bytes.subarray(local + 30, local + 30 + localNameSize).toString() ===
+    bytes.subarray(pos + 46, pos + 46 + nameSize).toString() &&
     bytes.readUInt16LE(local + 8) === method && start + packed <= pos, 'archive_local_entry');
   const data = bytes.subarray(start, start + packed);
   const raw = method === 0 ? data : inflateRawSync(data, { maxOutputLength: MAX_BYTES });
@@ -109,7 +115,8 @@ async function reportProof({ env, get, evidence, latestUnchanged }) {
   const artifacts = await get(`/actions/runs/${run.id}/artifacts?per_page=100`);
   requireProof(Number.isSafeInteger(artifacts.total_count) && artifacts.total_count < 100 &&
     artifacts.artifacts?.length === artifacts.total_count, 'artifact_listing_incomplete');
-  const selected = artifacts.artifacts.filter((item) => item.name === artifactName(env.REUSE_WORKFLOW, run.run_attempt));
+  const names = artifactNames(env.REUSE_WORKFLOW, run.run_attempt);
+  const selected = artifacts.artifacts.filter((item) => names.includes(item.name));
   requireProof(selected.length === 1 && !selected[0].expired &&
     /^sha256:[a-f0-9]{64}$/.test(selected[0].digest ?? '') &&
     selected[0].workflow_run?.id === run.id && selected[0].workflow_run?.head_sha === pr.head.sha, 'artifact_identity');

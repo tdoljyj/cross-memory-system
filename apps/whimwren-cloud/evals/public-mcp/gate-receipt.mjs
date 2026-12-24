@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { proxyBootstrapArguments } from "../../../../scripts/runner/clued-runner-job-started.mjs";
+import { proxyBootstrapArguments } from "../../../../scripts/runner/whimwren-runner-job-started.mjs";
 
 export const REQUIRED_CHECKS = Object.freeze([
   "public-mcp-protocol",

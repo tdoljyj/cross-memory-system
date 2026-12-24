@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
-const source=new URL('./clued-runner-job-started.native-admission-no-wait-v1.mjs',import.meta.url);
+const source=new URL('./whimwren-runner-job-started.native-admission-no-wait-v1.mjs',import.meta.url);
 const CANDIDATE_SHA='58613a531cc45d4e583aa447ea9517574d235d424ca01dd4a93dc69b0ed2c3f5';
 const digest=()=>createHash('sha256').update(fs.readFileSync(source)).digest('hex');
 export async function qualifyNativeRetryCandidate(){

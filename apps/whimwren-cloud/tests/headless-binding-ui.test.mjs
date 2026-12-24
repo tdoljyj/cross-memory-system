@@ -129,18 +129,20 @@ test('issuing is two steps and the token is shown once', async t => {
   f.button('确认签发', panel).props.onClick();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_headless_binding_issue_v1',
     { p_input: { confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64) } }]);
-  f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'clued_bnd_' + 'x'.repeat(43),
+  f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'whimwren_bnd_' + 'x'.repeat(43),
     expires_at: '2099-04-01T00:00:00Z', replaced: null }, error: null });
   await f.settle();
   assert.equal(f.calls[3].name, 'whimwren_headless_binding_list_v1', 'the list is read again');
   f.calls[3].resolve(listed()); await f.settle();
   const shown = f.nodes('div').find(n => n.props['aria-label'] === '新令牌');
   assert.ok(f.text(shown).includes('只显示这一次'));
-  assert.ok(f.text(shown).includes('clued_bnd_' + 'x'.repeat(43)));
+  assert.ok(!f.text().includes('whimwren_bnd_'), 'the new token is covered until asked for');
   f.button('复制令牌', shown).props.onClick(); await f.settle();
-  assert.deepEqual(f.copied, ['clued_bnd_' + 'x'.repeat(43)]);
+  assert.deepEqual(f.copied, ['whimwren_bnd_' + 'x'.repeat(43)]);
+  f.button('显示令牌', shown).props.onClick(); f.render();
+  assert.ok(f.text().includes('whimwren_bnd_' + 'x'.repeat(43)));
   f.button('我已保存，关闭', shown).props.onClick(); f.render();
-  assert.ok(!f.text().includes('clued_bnd_'), 'the token is gone once closed');
+  assert.ok(!f.text().includes('whimwren_bnd_'), 'the token is gone once closed');
   assert.equal(f.fetches.length, 0, 'the section never goes through a Worker route');
 });
 
@@ -285,7 +287,7 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
   const f = fixture(); t.after(() => f.unmount());
   await open(f);
   const legacy = f.nodes('article').find(n => f.text(n).includes('clued-work-admission'));
-  assert.ok(f.text(legacy).includes('GitHub 环境 clued-admission 的 secret CLUED_ADMISSION_CLUED_TOKEN'));
+  assert.ok(f.text(legacy).includes('GitHub 环境 whimwren-admission 的 secret WHIMWREN_ADMISSION_CLUED_TOKEN'));
   const plainCard = f.nodes('article').find(n => f.text(n).includes('CI reader'));
   assert.ok(!f.text(plainCard).includes('令牌存放在'), 'a Binding without a role names no secret');
   f.button('轮换为新令牌', legacy).props.onClick(); f.render();
@@ -296,7 +298,7 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
       agent_name: 'clued-work-admission', roles: ['ci-admission'], grace_minutes: 60 } } }, error: null });
   await f.settle();
   f.button('确认签发', f.nodes('section').find(n => n.props['aria-label'] === '确认签发')).props.onClick();
-  f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'clued_bnd_' + 'y'.repeat(43),
+  f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'whimwren_bnd_' + 'y'.repeat(43),
     expires_at: '2099-04-01T00:00:00Z', replaced: { binding_id: 'b-legacy', expires_at: '2099-01-01T01:00:00Z',
       roles_moved: ['ci-admission'] } }, error: null });
   await f.settle();
@@ -304,7 +306,7 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
   const shown = f.nodes('div').find(n => n.props['aria-label'] === '新令牌');
   const alert = f.nodes('p', shown).find(n => n.props.role === 'alert');
   assert.ok(alert, 'the update reminder stands out');
-  assert.ok(f.text(alert).includes('CLUED_ADMISSION_CLUED_TOKEN'));
+  assert.ok(f.text(alert).includes('WHIMWREN_ADMISSION_CLUED_TOKEN'));
   assert.ok(f.text(alert).includes('旧令牌'));
 });
 

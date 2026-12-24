@@ -257,6 +257,26 @@
             "job_id": "database-gate-untrusted-hosted",
             "definition_sha256": "e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132"
           }
+        ],
+        "9091ddca2318e7679dfc55d91e2daca22fa682b9": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "2841299245e2357acc1f5098f1acea1a88135c137d906456915dd0dccc72fc71"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132"
+          }
+        ],
+        "0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "61079f470b47262efefe7c19bc4146f8d9c5e4a1b45756a26321a7d62f8082fb"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132"
+          }
         ]
       }
     },
@@ -1889,6 +1909,248 @@
                   "with": {
                     "name": "clued-tested-tree-information-flow-e2e.yml-${{ github.run_attempt }}",
                     "path": "${{ runner.temp }}/clued-tested-tree.json",
+                    "if-no-files-found": "error",
+                    "compression-level": 0,
+                    "retention-days": 7
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "e2e-untrusted-hosted",
+            "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be",
+            "definition": {
+              "needs": [
+                "admission-gate",
+                "push-reuse"
+              ],
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (!cancelled() && needs.admission-gate.result == 'success' &&\n (github.event_name != 'push' || needs.push-reuse.result != 'success' ||\n  needs.push-reuse.outputs.run_heavy != 'false') &&\n((github.event_name == 'workflow_dispatch' &&\n github.actor != github.repository_owner) ||\n(github.event_name == 'push' &&\n github.actor != github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n (github.event.pull_request.head.repo.full_name != github.repository ||\n  github.actor != github.repository_owner))))",
+              "name": "Information Flow E2E over the local Worker and Supabase stack (hosted)",
+              "runs-on": "ubuntu-24.04",
+              "timeout-minutes": 35,
+              "steps": [
+                {
+                  "name": "Check out repository",
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Set up Node.js",
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/*-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Install application dependencies",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "npm ci",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start the local Supabase stack (db, Kong, PostgREST, GoTrue)",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Deny loopback proxy ports to the harness isolation guard",
+                  "run": "# Any loopback HTTP(S) proxy port is refused by the guard; \"none\" when\n# the runner has no loopback proxy (IFE2E_DENY_PORTS is recorded in run.json).\nports=$(python3 - <<'PY'\nimport os, urllib.parse\nout = set()\nfor name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'):\n    value = os.environ.get(name)\n    if not value:\n        continue\n    url = urllib.parse.urlparse(value if '://' in value else 'http://' + value)\n    if url.hostname in ('127.0.0.1', 'localhost', '::1') and url.port:\n        out.add(str(url.port))\nprint(','.join(sorted(out)) or 'none')\nPY\n)\necho \"IFE2E_DENY_PORTS=$ports\" >> \"$GITHUB_ENV\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Run the Information Flow E2E harness",
+                  "run": "npm run test:information-flow:e2e -- --evidence-dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Recompute normalized evidence digests",
+                  "if": "always()",
+                  "run": "npm run information-flow:e2e:verify -- --dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Upload E2E evidence",
+                  "if": "always()",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "information-flow-e2e-evidence",
+                    "path": "${{ runner.temp }}/ife2e",
+                    "retention-days": 30,
+                    "if-no-files-found": "warn"
+                  }
+                },
+                {
+                  "name": "Capture safe failure diagnostics",
+                  "if": "failure()",
+                  "run": "docker ps -a --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}'\ndocker system df\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop the local Supabase stack",
+                  "if": "always()",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                }
+              ]
+            }
+          }
+        ],
+        "1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e": [
+          {
+            "job_id": "e2e-trusted-self-hosted",
+            "definition_sha256": "04b9261c33910ada160f404af2e1ff763e52e5a0ea6d2bbd91f9486d3cf5dd41",
+            "definition": {
+              "needs": [
+                "admission-gate",
+                "push-reuse"
+              ],
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (!cancelled() && needs.admission-gate.result == 'success' &&\n (github.event_name != 'push' || needs.push-reuse.result != 'success' ||\n  needs.push-reuse.outputs.run_heavy != 'false') &&\n((github.event_name == 'workflow_dispatch' &&\n github.actor == github.repository_owner) ||\n(github.event_name == 'push' &&\n github.actor == github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n github.event.pull_request.head.repo.full_name == github.repository &&\n github.actor == github.repository_owner)))",
+              "name": "Information Flow E2E over the local Worker and Supabase stack",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "whimwren",
+                "pool-general",
+                "trust-internal",
+                "cap-docker-linux"
+              ],
+              "timeout-minutes": 35,
+              "steps": [
+                {
+                  "name": "Check out repository",
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Set up Node.js",
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Install application dependencies",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "npm ci --cache \"$HOME/.npm\" --prefer-offline",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Isolate local Supabase ports",
+                  "env": {
+                    "CLUED_IFE2E_RUN_ID": "${{ github.run_id }}"
+                  },
+                  "run": "python3 - <<'PY'\nimport os\nimport re\nfrom pathlib import Path\n\nrun_id = int(os.environ['CLUED_IFE2E_RUN_ID'])\nport_base = 45000 + (run_id % 1000) * 10\nconfig = Path('supabase/config.toml')\nsource = config.read_text(encoding='utf-8')\nproject = 'project_id = \"clued-cloud\"'\nif source.count(project) != 1:\n    raise RuntimeError('Unexpected Supabase project ID')\nsource = source.replace(project, f'project_id = \"clued-ife2e-{run_id}\"')\nsource, count = re.subn(\n    r'(?m)^([ \\t]*(?:port|shadow_port)[ \\t]*=[ \\t]*)5432([0-9])$',\n    lambda match: match.group(1) + str(port_base + int(match.group(2))),\n    source,\n)\nif count != 7:\n    raise RuntimeError(f'Expected seven Supabase ports, found {count}')\nconfig.write_text(source, encoding='utf-8')\nprint(f'IF E2E Supabase project and ports isolated for run {run_id}')\nPY\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start the local Supabase stack (db, Kong, PostgREST, GoTrue)",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Deny loopback proxy ports to the harness isolation guard",
+                  "run": "# Any loopback HTTP(S) proxy port is refused by the guard; \"none\" when\n# the runner has no loopback proxy (IFE2E_DENY_PORTS is recorded in run.json).\nports=$(python3 - <<'PY'\nimport os, urllib.parse\nout = set()\nfor name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'):\n    value = os.environ.get(name)\n    if not value:\n        continue\n    url = urllib.parse.urlparse(value if '://' in value else 'http://' + value)\n    if url.hostname in ('127.0.0.1', 'localhost', '::1') and url.port:\n        out.add(str(url.port))\nprint(','.join(sorted(out)) or 'none')\nPY\n)\necho \"IFE2E_DENY_PORTS=$ports\" >> \"$GITHUB_ENV\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Run the Information Flow E2E harness",
+                  "run": "npm run test:information-flow:e2e -- --evidence-dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Recompute normalized evidence digests",
+                  "if": "always()",
+                  "run": "npm run information-flow:e2e:verify -- --dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Upload E2E evidence",
+                  "if": "always()",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "information-flow-e2e-evidence",
+                    "path": "${{ runner.temp }}/ife2e",
+                    "retention-days": 30,
+                    "if-no-files-found": "warn"
+                  }
+                },
+                {
+                  "name": "Capture safe failure diagnostics",
+                  "if": "failure()",
+                  "run": "docker ps -a --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}'\ndocker system df\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop the local Supabase stack",
+                  "if": "always()",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Record the actual PR test tree",
+                  "id": "tested-tree",
+                  "if": "success() && github.event_name == 'pull_request'",
+                  "env": {
+                    "REUSE_WORKFLOW": "information-flow-e2e.yml",
+                    "REUSE_REPORT_PATH": "${{ runner.temp }}/whimwren-tested-tree.json"
+                  },
+                  "run": "node ../../scripts/ci/clued-push-reuse.mjs --report",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Upload the actual PR test tree",
+                  "if": "success() && github.event_name == 'pull_request' && steps.tested-tree.outputs.written == 'true'",
+                  "continue-on-error": true,
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "whimwren-tested-tree-information-flow-e2e.yml-${{ github.run_attempt }}",
+                    "path": "${{ runner.temp }}/whimwren-tested-tree.json",
                     "if-no-files-found": "error",
                     "compression-level": 0,
                     "retention-days": 7
@@ -4080,11 +4342,11 @@
   "native617_pending_sources": [
     {
       "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
-      "workflow_blob": "b0c3a06ac83318d4c43f7cfd3fceb7388dc9da70",
+      "workflow_blob": "1bd524d2770bfcd8974aa9b27891633f72465318",
       "roles": [
         {
           "job_id": "admit",
-          "definition_sha256": "94bc87bb48d731b8180e9f5fe9b3c76e37c6170efb3d9c9ee15a6d9680320120",
+          "definition_sha256": "83e38ba60320fad3cea58c4b9923ae2671786b3bdb96fad7c4b457bab2bee5ef",
           "definition": {
             "name": "whimwren-native617-admission-dispatch",
             "needs": "admission-gate",
@@ -4122,14 +4384,14 @@
                 "uses": "./.github/actions/ci-temporary-storage"
               },
               {
-                "name": "Verify the work claim with Clued",
+                "name": "Verify the work claim with Whimwren",
                 "env": {
                   "ADMIT_WORKFLOW": "${{ inputs.workflow }}",
                   "ADMIT_REF": "${{ inputs.ref }}",
                   "ADMIT_CLAIM_ID": "${{ inputs.claim_id }}",
                   "ADMIT_SCOPE": "${{ inputs.scope }}",
                   "CLUED_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
-                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
                   "GITHUB_TOKEN": "${{ github.token }}"
                 },
                 "run": "node scripts/ci/clued-work-admission.mjs --mode dispatch-admit"
@@ -4144,7 +4406,7 @@
                 "if": "${{ always() }}",
                 "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
                 "with": {
-                  "name": "clued-r9-natural-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+                  "name": "whimwren-r9-natural-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
                   "path": ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json",
                   "if-no-files-found": "warn",
                   "retention-days": 90
@@ -4157,11 +4419,11 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "workflow_blob": "724c07c4f36d42d56795fa06dad7fd6cc31b349d",
+      "workflow_blob": "1553845a2bbf3b6faf6f03db162567abd69d6d09",
       "roles": [
         {
           "job_id": "qualify",
-          "definition_sha256": "eb630ac84d675e8f317e79a9f37c8234aa8197b3cc01e87b9f14a0c19207eac0",
+          "definition_sha256": "279ff27fbb47c76be9b2c1304a8cae655a8c8cc08ad18faeec25ab12733a463b",
           "definition": {
             "name": "whimwren-handover-external2",
             "needs": "admission-gate",
@@ -4243,7 +4505,7 @@
                 "if": "${{ always() && github.event_name == 'workflow_dispatch' }}",
                 "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
                 "with": {
-                  "name": "clued-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}",
+                  "name": "whimwren-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}",
                   "path": "${{ runner.temp }}/clued-handover-evidence/*.json",
                   "if-no-files-found": "error",
                   "retention-days": 30

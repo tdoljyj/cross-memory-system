@@ -153,7 +153,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
   const version = Number(/^Contract version: (\d+)$/m.exec(source)[1]);
   const sha256 = crypto.createHash('sha256').update(source).digest('hex');
   const mocked = mockFetch((rpc) => {
-    if (rpc === 'clued_mcp_restore') return Response.json({ status: 'restored', version: 1, session_token: 'fixture-session', snapshot: {} });
+    if (rpc === 'whimwren_mcp_restore') return Response.json({ status: 'restored', version: 1, session_token: 'fixture-session', snapshot: {} });
     if (rpc === 'whimwren_work_claims_active_v1') return Response.json({ status: 'ok', active_work_claims: [] });
     throw new Error(`unexpected RPC ${rpc}`);
   });
@@ -250,7 +250,7 @@ test('audit measurement metadata and dispatch preserve the existing gateway and 
   }
   const input={context_key:'global',measurement:{after_sequence:1,end_sequence:3,stream_id:ID,limit:2}};
   const mocked=mockFetch(rpc=>{
-    assert.equal(rpc,'clued_mcp_audit_receipts');
+    assert.equal(rpc,'whimwren_mcp_audit_receipts');
     return Response.json({status:'NOT_MEASURED',reason:'stream_not_started',events:[],official_metric:false});
   });
   try {
@@ -352,7 +352,7 @@ test('T-W-3 flag on: the seven tools match §12.2 and every existing tool defini
     // OQ-12 interim: context:read, server-enforced, and the description says connection-self
     assert.deepEqual(tool._meta, { 'clued/requiredScopes': ['context:read'], 'clued/scopeEnforcement': 'server-side' }, name);
     assert.match(tool.description, /Connection-self operation/, name);
-    assert.match(tool.description, /never reads or writes your Whimwren context\. Required Clued scope: context:read\.$/, name);
+    assert.match(tool.description, /never reads or writes your Whimwren context\. Required Whimwren scope: context:read\.$/, name);
     assert.equal(tool.inputSchema.type, 'object', name);
     assert.equal(tool.inputSchema.additionalProperties, false, name);
     assert.ok(tool.outputSchema, name);
@@ -504,7 +504,7 @@ test('T-W-6 a non-clued_bnd_ token is 403 and no token 401, before any database 
     for (const name of TOOLS) {
       const account = await callTool(enabled, name, { integration_id: ID }, { token: 'account-jwt' });
       assert.equal(account.status, 403, name);
-      assert.equal(account.body.error.message, 'Integration operations require a Clued Agent Binding.');
+      assert.equal(account.body.error.message, 'Integration operations require a Whimwren Agent Binding.');
       const none = await callTool(enabled, name, { integration_id: ID }, { token: null });
       assert.equal(none.status, 401, name);
     }

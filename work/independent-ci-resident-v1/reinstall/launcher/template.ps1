@@ -758,10 +758,13 @@ function Get-ProtectedDirAclRefusals([string]$path, $ds) {
 # Identical to Get-DaclPart in install-resident.ps1, verify-resident.ps1 and uninstall-resident.ps1 (b099ecff):
 # sc.exe sdshow also prints the SACL ("S:...") when the caller may read it (elevated); only the DACL is compared.
 function Get-DaclPart([string]$sd) { $t = ([string]$sd).Trim(); $i = $t.IndexOf('D:'); if ($i -lt 0) { return $t }; $t = $t.Substring($i); $j = $t.IndexOf('S:'); if ($j -ge 0) { $t = $t.Substring(0, $j) }; $t }
+# B7 control rename, step 1: the controller account follows the pinned runner service's brand (node-profile.mjs CONTROL_NAMES):
+# whimwren-control for a whimwren-ci- carrier, clued-control (every node today) otherwise.
 function Get-RunnerState {
+  $controllerAccount = if ($RunnerService.StartsWith('actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', [StringComparison]::Ordinal)) { 'whimwren-control' } else { 'clued-control' }
   $qc = & $Sc qc $RunnerService | Out-String; $q = & $Sc queryex $RunnerService | Out-String; $sd = (& $Sc sdshow $RunnerService | Out-String).Trim()
   $flags = [ordered]@{ originalBinary = [bool]($qc -match ('BINARY_PATH_NAME\s*:\s*' + [regex]::Escape($RunnerBinary) + '\s*(\r?\n|$)')); manual = [bool]($qc -match 'START_TYPE\s*:\s*3\s')
-    controller = [bool]($qc -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($NodeHostname) + ')\\clued-control\s')); stoppedPid0 = [bool]($q -match 'STATE\s*:\s*1\s' -and $q -match 'PID\s*:\s*0\b'); sddl = ((Get-DaclPart $sd) -ceq $RunnerSddl) }
+    controller = [bool]($qc -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($NodeHostname) + ')\\' + [regex]::Escape($controllerAccount) + '\s')); stoppedPid0 = [bool]($q -match 'STATE\s*:\s*1\s' -and $q -match 'PID\s*:\s*0\b'); sddl = ((Get-DaclPart $sd) -ceq $RunnerSddl) }
   [ordered]@{ ok = (@($flags.Values | Where-Object { $_ -ne $true }).Count -eq 0); flags = $flags; sdshow = $sd; daclPart = (Get-DaclPart $sd); pinnedDacl = $RunnerSddl; qc = $qc.Trim(); queryex = $q.Trim() }
 }
 # A paused resident on duty still swaps the runner service for its own short maintenance (the role probe, the queue watch, stage 10
@@ -2143,7 +2146,7 @@ function Step-WindowsPreflightBeforeLinux {
 # (-UpgradeTokenFile / -HeartbeatTokenFile) and fingerprints them itself; Test-TokenPlan requires those to be the pinned ones too. A
 # token's bytes exist here only in memory and in that directory: never in a report, a log, the plan or the output.
 function Get-FleetTokenFingerprint([byte[]]$bytes, [string]$kind) {
-  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^clued_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("clued.independent-ci.heartbeat-token-pin/1`0", '^clued_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
+  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("clued.independent-ci.heartbeat-token-pin/1`0", '^clued_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
   if ($null -eq $spec -or $null -eq $bytes -or $bytes.Length -lt 1 -or $bytes.Length -gt 4096) { return $null }
   $token = try { $Strict8.GetString($bytes).Trim() } catch { return $null }
   if ($token -cnotmatch $spec[1]) { return $null }

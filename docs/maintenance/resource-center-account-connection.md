@@ -1830,8 +1830,8 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   per owner, Owner-adjustable since N4; at most 60 staging rows per Binding and 200 per owner per rolling
   hour, released rows included) in the same transaction. It returns
   `upload_url = https://<host>/storage/staging/<staging_id>` and a separate
-  `upload_token` that the client sends as the `X-Clued-Upload-Token` header:
-  `curl -T <file> -H "Content-Type: <mime>" -H "X-Clued-Upload-Token: <upload_token>" "<upload_url>"`.
+  `upload_token` that the client sends as the `X-Whimwren-Upload-Token` header:
+  `curl -T <file> -H "Content-Type: <mime>" -H "X-Whimwren-Upload-Token: <upload_token>" "<upload_url>"`.
   The token never appears in a URL, so request-URL logging (Workers invocation
   logs) cannot record it; any query string on the PUT is refused, and the Worker
   never logs request headers. The token is HMAC-SHA256 under
@@ -1849,7 +1849,7 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   do record request metadata **including request headers**. Cloudflare redacts
   a header value to `REDACTED` when its (case-insensitive) name is `cookie` /
   `set-cookie` or contains `auth`, `key`, `secret`, `token` or `jwt`;
-  `X-Clued-Upload-Token` contains `token` (a unit test pins the name), so its
+  `X-Whimwren-Upload-Token` (and the legacy `X-Clued-Upload-Token`, still accepted on PUT) contain `token` (a unit test pins the name), so its
   value is redacted, and `Authorization` is refused on this route anyway. The
   URL's staging_id (32 hex digits) is itself redacted by the URL heuristic.
   Request bodies (the file, or inline `content_base64`) are never in invocation
@@ -2081,7 +2081,9 @@ Migration `20261001040000_storage_onboard_n0.sql`:
   `stage_credential`, `resume`, `effect_intent`, `effect_result`,
   `effect_stray`, `activate`, `fail`, `status`, `list`. `activate` creates in one transaction: Project →
   Decision (`user_explicit`, `user_confirmed`) → profile
-  (`/clued-cloud/google-drive/<root_folder_id>`, `clued.storage-onboard/1`) and
+  (`/whimwren-cloud/google-drive/<root_folder_id>`, `whimwren.storage-onboard/1`;
+  before migration `20261224237000` the old `/clued-cloud/` and
+  `clued.storage-onboard/1` names, which that migration moved to the new ones) and
   root artifact → track artifacts → `cloud_runtime` → connection → policy
   (`native_connection`) → read access (`normal/1` only if requested and granted,
   otherwise `{read}` `text/1`) → default refresh delegation (145426 shape).
@@ -2101,7 +2103,8 @@ Migration `20261001040000_storage_onboard_n0.sql`:
   callback or another resume holds it. A folder a run created but could not
   record (`effect_stray`) is listed as an orphan, also on a completed attempt.
 - `clued_resource_center_admin_v1(profile_register)` refuses the
-  `/clued-cloud/` prefix.
+  `/whimwren-cloud/` prefix (it refused `/clued-cloud/` before migration
+  `20261224237000`).
 - Gate (§2.5, Q9): only owners in `clued_private.storage_onboard_allowlist_v1`
   may begin, until the operator sets `storage_oauth_apps_v1.onboard_open=true`
   after Google verification (and CASA) passed. Nothing is seeded.

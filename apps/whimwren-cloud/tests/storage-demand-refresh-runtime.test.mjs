@@ -20,7 +20,7 @@ async function fixture(ttl=3600000){
     scope,expires_at_ms:now+ttl}),{...ctx,credential_version:1});
   const requests=[],native=[],provider=[];
   const config={client_id:ctx.oauth_client_id,client_secret:'synthetic-client-secret',vault,clock:()=>now,
-    prepare:async request=>{requests.push(request);return {contract:'clued.storage-demand-preflight/1',...ctx,credential_version:version,
+    prepare:async request=>{requests.push(request);return {contract:'whimwren.storage-demand-preflight/1',...ctx,credential_version:version,
       credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,renewal_enabled:true,refresh_state:'idle',proof:'clued_srp_'+'d'.repeat(64)};},
     refresh_rpc:async input=>{native.push(input);
       if(input.action==='observe_credential')return {status:'current'};

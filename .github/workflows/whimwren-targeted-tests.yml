@@ -1,5 +1,5 @@
 name: whimwren-targeted-tests
-run-name: clued-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.nonce }}
+run-name: whimwren-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.nonce }}
 
 # Targeted tests, one place at a time (task 0365176c, PLAN-targeted-balanced-allocation-20261130 sections 3.2, 3.6, 12).
 # The one entry (scripts/ci/ci-required-selection.mjs, with its run-files mode and --only-named) queues on the node it was
@@ -72,8 +72,8 @@ jobs:
       - name: Cache declared MinGit archive
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: ${{ runner.temp }}/clued-ci-mingit.zip
-          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/config/ci-toolchain.json') }}
+          path: ${{ runner.temp }}/whimwren-ci-mingit.zip
+          key: whimwren-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/config/ci-toolchain.json') }}
       - name: Prepare declared Git
         shell: pwsh
         run: |
@@ -86,7 +86,7 @@ jobs:
             }
             $version = $policy.git
             $release = "$version.windows.$($policy.mingitRevision)"
-            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            $archive = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit.zip'
             if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
               $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
               & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
@@ -95,7 +95,7 @@ jobs:
             if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
               throw 'MinGit SHA-256 与声明不符'
             }
-            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            $install = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit'
             Expand-Archive -LiteralPath $archive -DestinationPath $install
             $bin = Join-Path $install 'cmd'
             $actual = & (Join-Path $bin 'git.exe') --version

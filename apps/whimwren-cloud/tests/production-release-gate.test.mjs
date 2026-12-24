@@ -445,8 +445,8 @@ test('production release deploys the PDF extractor Worker first and verifies the
   // StorageNormalUse §4.5 (Owner decision 7210e5a5): the main Worker's PDF_EXTRACTOR binding names whimwren-storage-pdf.
   const steps = productionWorkflow.split(/\n      - /).slice(1);
   const index = (name) => steps.findIndex((step) => step.startsWith(`name: ${name}\n`));
-  const build = index('Build exact Worker source'), extractor = index('Deploy Clued PDF extractor Worker'),
-    main = index('Deploy Clued production Worker'), live = index('Wait until production serves this commit'),
+  const build = index('Build exact Worker source'), extractor = index('Deploy Whimwren PDF extractor Worker'),
+    main = index('Deploy Whimwren production Worker'), live = index('Wait until production serves this commit'),
     verify = index('Verify the PDF extractor service binding');
   assert.ok(build >= 0 && build < extractor && extractor < main && main < live && live < verify, JSON.stringify({ build, extractor, main, live, verify }));
   // Same deploy token and account as the main Worker; no vars, secrets or extra flags for the extractor.
@@ -466,9 +466,9 @@ test('production release deploys the PDF extractor Worker first and verifies the
   // The attempts (10 s apart) outlast the check route's 60 s per-isolate cache of an OK result.
   assert.ok((ATTEMPTS - 1) * 10 > 60);
   const expected = expectedExtractorOf(await readFile(new URL('../worker/storage-read-pdf-common.ts', import.meta.url), 'utf8'));
-  assert.deepEqual(expected, { contract: 'clued.storage-pdf-extractor/1', version: 1 });
+  assert.deepEqual(expected, { contract: 'whimwren.storage-pdf-extractor/1', version: 1 });
   assert.equal(CHECK_PATH, '/v1/storage/pdf-extractor/check');
-  const ok = { contract: 'clued.storage-pdf-extractor-check/1', status: 'ok', extractor: expected };
+  const ok = { contract: 'whimwren.storage-pdf-extractor-check/1', status: 'ok', extractor: expected };
   assert.deepEqual(verifyPdfExtractorCheck({ expected, status: 200, body: ok }), []);
   assert.deepEqual(verifyPdfExtractorCheck({ expected, status: 503, body: { ...ok, status: 'unavailable', code: 'storage_read_unavailable' } }),
     ['pdf_extractor_check_http_503', 'pdf_extractor_check_storage_read_unavailable']);
@@ -1456,8 +1456,8 @@ const RELEASE_ORDER = [
   'Check production database credential', 'Verify projection and MTPE behavior', 'Build exact Worker source',
   'Verify and build Whimwren Connect release source', 'Verify database prerequisites and record projection state',
   'Check Cloudflare deployment credential', 'Record the Worker versions production serves',
-  'Consume the Owner Grant for this commit', 'Ensure Storage job queue exists', 'Ensure Storage staging bucket exists', 'Deploy Clued PDF extractor Worker',
-  'Deploy Clued production Worker', 'Wait until production serves this commit',
+  'Consume the Owner Grant for this commit', 'Ensure Storage job queue exists', 'Ensure Storage staging bucket exists', 'Deploy Whimwren PDF extractor Worker',
+  'Deploy Whimwren production Worker', 'Wait until production serves this commit',
   'Verify production serves the repository Agent contract', 'Verify the PDF extractor service binding',
   'Deploy Whimwren Connect Worker', 'Verify Whimwren Connect production release',
   'Verify projection currentness after deployment', 'Verify exact live commit and currentness transport', 'Preserve release evidence',
@@ -1479,7 +1479,7 @@ const QUEUE_STEP = 'Ensure Storage job queue exists';
 const BUCKET_STEP = 'Ensure Storage staging bucket exists';
 const VERIFY_STEPS = ['Wait until production serves this commit', 'Verify production serves the repository Agent contract',
   'Verify the PDF extractor service binding', 'Verify Whimwren Connect production release', 'Verify projection currentness after deployment'];
-const DEPLOY_STEPS = ['Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker', 'Deploy Whimwren Connect Worker'];
+const DEPLOY_STEPS = ['Deploy Whimwren PDF extractor Worker', 'Deploy Whimwren production Worker', 'Deploy Whimwren Connect Worker'];
 // Release door v1: the steps that call clued-release-door.mjs consume a grant
 // (deploy in its own step, migrate inside the apply step's transaction).
 const grantSteps = (run) => run.steps.filter((step) => /\n {10}[^\n#]*node (?:\.\.\/\.\.\/)?scripts\/ci\/clued-release-door\.mjs /.test(step.text));
@@ -1699,7 +1699,7 @@ test('B5a-B2 6: the release workflow cuts the predecessor over inside the deploy
   // The configuration names are assembled here, so this test never writes one as a literal (the release-path guard).
   const mainConfig = ['wrangler', 'production.jsonc'].join('.');
   const connectConfig = ['../whimwren-connect/wrangler', 'production.jsonc'].join('.');
-  const main = parsedReleaseStep('Deploy Clued production Worker');
+  const main = parsedReleaseStep('Deploy Whimwren production Worker');
   assert.match(main.run, /^set -euo pipefail\n/);
   assert.ok(main.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record ${record}`),
     main.run);
@@ -1712,8 +1712,8 @@ test('B5a-B2 6: the release workflow cuts the predecessor over inside the deploy
   assert.ok(connect.run.indexOf('take-predecessor-routes') < connect.run.indexOf(`--config ${connectConfig} --no-bundle --keep-vars`),
     'take-predecessor-routes runs before the Connect Worker deploy');
   // The PDF extractor has no predecessor holding anything: its step is unchanged.
-  assert.match(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /^\n?"\$CLUED_NODE_BIN".*deploy --config wrangler\.pdf-extractor\.jsonc"?$/);
-  assert.doesNotMatch(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /worker-domain-cutover/);
+  assert.match(parsedReleaseStep('Deploy Whimwren PDF extractor Worker').run, /^\n?"\$CLUED_NODE_BIN".*deploy --config wrangler\.pdf-extractor\.jsonc"?$/);
+  assert.doesNotMatch(parsedReleaseStep('Deploy Whimwren PDF extractor Worker').run, /worker-domain-cutover/);
 });
 
 test('every deploy and release step has a timeout, and the job timeout covers the longest path', async () => {
@@ -2254,8 +2254,10 @@ test('the capacity gate runs only in migrate mode, before the backup, with the s
   // The sweep reminder never decides the step: its read may fail and it only warns, and only for a registered job that
   // has not succeeded in 48 hours (§12): a database without the job reads 'absent', which is not 0.
   assert.match(step, /\|\| sweep=''/);
-  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname = 'clued-retention-sweep'\) then 'absent'/);
-  assert.match(step, /jobname = 'clued-retention-sweep' and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
+  // Whimwren rename B4: the job is renamed to whimwren-retention-sweep by migration 20261225004000; until that
+  // migration has run in production the release reads either name. A follow-up drops the old name.
+  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\)\) then 'absent'/);
+  assert.match(step, /jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\) and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
   assert.match(step, /\n {10}if \[ "\$sweep" = 0 \]; then\n {12}echo "::warning::[^"\n]+"\n {10}fi\n/);
   assert.ok(step.indexOf("|| sweep=''") < step.indexOf('node scripts/migration-size-gate.mjs'));
 
@@ -2708,7 +2710,7 @@ test('the applied production history export is read-only, skips delivery project
   assert.deepEqual(simulateRelease({ mode: 'fleet-accept', fleet_operation: 'open' }).ran.slice(-3),
     ['Preserve release evidence', ...APPLIED_EXPORT_STEPS]);
   // A failed release exports nothing: the test project follows only what a successful run reports.
-  const failed = simulateRelease({ mode: 'release' }, 'Deploy Clued production Worker');
+  const failed = simulateRelease({ mode: 'release' }, 'Deploy Whimwren production Worker');
   for (const name of APPLIED_EXPORT_STEPS) assert.ok(!failed.ran.includes(name), name);
   for (const step of [exportStep, publishStep]) {
     assert.match(step.text, /\n {8}continue-on-error: true\n/);
@@ -2723,7 +2725,7 @@ test('the applied production history export is read-only, skips delivery project
   assert.doesNotMatch(query.replace(/--[^\n]*/g, ''), /\b(?:insert|update|delete|create|alter|drop|grant|truncate)\b/i);
   // Its own artifact: the encrypted backup and the release evidence stay where they are.
   assert.doesNotMatch(publishStep.text, /secrets\./);
-  assert.match(publishStep.text, /\n {10}name: clued-production-applied-\$\{\{ github\.run_id \}\}\n/);
+  assert.match(publishStep.text, /\n {10}name: whimwren-production-applied-\$\{\{ github\.run_id \}\}\n/);
   assert.match(publishStep.text, /\n {10}path: apps\/whimwren-cloud\/\.sites-runtime\/production-applied\/production-applied\.json\n/);
   assert.match(publishStep.text, /\n {10}if-no-files-found: ignore\n/);
   assert.doesNotMatch(releaseSteps.find((s) => s.name === 'Preserve release evidence').text, /production-applied/);
@@ -3241,7 +3243,8 @@ test('whimwren-migrate-on-main runs on every main push, plans read-only and call
   const planStep = planJob.steps.find((step) => step.id === 'plan');
   assert.match(planStep.run, /-c 'begin read only' -f supabase\/production-schema\/applied\.sql -c 'commit'/);
   assert.match(planStep.run, /node scripts\/migration-ledger\.mjs plan --history /);
-  assert.match(planStep.run, /clued-migrate-halt/);
+  // The halt record's name, and the pre-rename name a record an earlier run left still carries (both are read).
+  assert.match(planStep.run, /for halt_name in whimwren-migrate-halt clued-migrate-halt; do/);
 
   // The release plan reads no credential (production-release-auto.test.mjs runs it).
   const releasePlan = planJob.steps.find((step) => step.id === 'release_plan');
@@ -3277,7 +3280,7 @@ test('whimwren-migrate-on-main runs on every main push, plans read-only and call
     assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode }), true, mode);
     assert.equal(releaseJobRuns({ event_name: 'push', run_attempt: '2', ...BOT }, { mode }), false, `${mode} re-run`);
     const released = simulateRelease({ mode });
-    assert.ok(released.ran.includes('Deploy Clued PDF extractor Worker'), mode);
+    assert.ok(released.ran.includes('Deploy Whimwren PDF extractor Worker'), mode);
     assert.ok(!released.ran.includes('Apply the named migrations'), mode);
   }
 });
@@ -3306,7 +3309,7 @@ test('each call grants at least every permission the release workflow and its jo
 });
 
 // The plan step runs as written, in a copy of this application, with stand-ins for docker (production's applied
-// history, read-only) and gh (the newest clued-migrate-halt record).
+// history, read-only) and gh (the newest whimwren-migrate-halt record, or before the rename clued-migrate-halt).
 test('the plan step hands the pending list to the call; a halt, an unreadable halt store or history leaves no list', async () => {
   const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
   const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
@@ -3336,9 +3339,9 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
     fs.writeFileSync(path.join(bin, 'gh'), '#!/usr/bin/env bash\n' +
       '[ -z "${FAKE_GH_FAIL:-}" ] || exit 1\n' +
       'if [ "$1" = api ]; then\n' +
-      '  case "$2" in "repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100") ;; *) exit 98 ;; esac\n' +
-      '  [ -z "${FAKE_HALT:-}" ] || echo 777\n  exit 0\nfi\n' +
-      'if [ "$1 $2 $3" = "run download 777" ]; then\n' +
+      '  case "$2" in "repos/$GITHUB_REPOSITORY/actions/artifacts?name=whimwren-migrate-halt&per_page=100"|"repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100") ;; *) exit 98 ;; esac\n' +
+      '  [ -z "${FAKE_HALT:-}" ] || [ "$2" != "repos/$GITHUB_REPOSITORY/actions/artifacts?name=${FAKE_HALT_NAME:-whimwren-migrate-halt}&per_page=100" ] || echo 777\n  exit 0\nfi\n' +
+      'if [ "$1 $2 $3 $4 $5 $6 $7" = "run download 777 --repo $GITHUB_REPOSITORY --name ${FAKE_HALT_NAME:-whimwren-migrate-halt}" ]; then\n' +
       '  while [ "$#" -gt 0 ] && [ "$1" != --dir ]; do shift; done\n' +
       '  mkdir -p "$2" && cp -- "$FAKE_HALT" "$2/migrate-halt.json"; exit 0\nfi\nexit 99\n');
     const slash = (file) => file.split(path.sep).join('/');
@@ -3366,6 +3369,11 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
     assert.notEqual(halted.status, 0, halted.out);
     assert.match(halted.out, new RegExp(`migrate_halted:${pending[0].replaceAll('.', '\\.')}`));
     assert.equal(halted.output, '');
+    // A record an earlier run left under the pre-rename name halts the same, when no record has the new name.
+    const haltedBefore = run({ FAKE_HALT: slash(haltFile), FAKE_HALT_NAME: 'clued-migrate-halt' });
+    assert.notEqual(haltedBefore.status, 0, haltedBefore.out);
+    assert.match(haltedBefore.out, new RegExp(`migrate_halted:${pending[0].replaceAll('.', '\\.')}`));
+    assert.equal(haltedBefore.output, '');
 
     // Not able to tell whether a halt holds, or what production holds: no list; the next push or hour tries again.
     for (const env of [{ FAKE_GH_FAIL: '1' }, { FAKE_DOCKER_FAIL: '1' }]) {
@@ -3388,7 +3396,7 @@ test('the plan step reads the halt record only from an unexpired artifact of a m
     const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
     const filter = /--jq '([^']+)'/.exec(script)?.[1];
     assert.ok(filter, 'the jq filter of the plan step');
-    const artifact = (id, created_at, run, expired = false) => ({ id: id * 10, name: 'clued-migrate-halt', expired, created_at,
+    const artifact = (id, created_at, run, expired = false) => ({ id: id * 10, name: 'whimwren-migrate-halt', expired, created_at,
       workflow_run: { id, repository_id: 1001, head_repository_id: 1001, head_branch: 'main', head_sha: 'a'.repeat(40), ...run } });
     const select = (artifacts) => {
       const result = spawnSync('jq', ['-r', filter], { input: JSON.stringify({ total_count: artifacts.length, artifacts }), encoding: 'utf8' });
@@ -3406,7 +3414,7 @@ test('the plan step reads the halt record only from an unexpired artifact of a m
     assert.equal(select([]), '');
   });
 
-test('a migration whose SQL fails leaves the halt record as clued-migrate-halt for the next plan', () => {
+test('a migration whose SQL fails leaves the halt record as whimwren-migrate-halt for the next plan', () => {
   const apply = releaseSteps.find((s) => s.name === 'Apply the named migrations');
   assert.match(apply.text, /migrate-halt\.json/);
   assert.match(apply.text, /clued\.migrate-halt\.v1/);
@@ -3426,7 +3434,7 @@ test('a migration whose SQL fails leaves the halt record as clued-migrate-halt f
   const upload =releaseSteps.find((s) => s.name === 'Record the migration halt');
   assert.ok(upload, 'the halt upload step');
   assert.equal(upload.condition, "always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure'");
-  assert.match(upload.text, /\n {10}name: clued-migrate-halt\r?\n/);
+  assert.match(upload.text, /\n {10}name: whimwren-migrate-halt\r?\n/);
   assert.match(upload.text, /\n {10}path: apps\/whimwren-cloud\/\.sites-runtime\/release-evidence\/migrate-halt\.json\r?\n/);
   assert.match(upload.text, /\n {10}if-no-files-found: ignore\r?\n/);
   const failed = simulateRelease({ mode: 'migrate', migrations: MIGRATION }, 'Apply the named migrations');
@@ -3528,7 +3536,7 @@ const RECOVER_WORKFLOW = new URL('../../../.github/workflows/whimwren-cloud-rele
 const UPLOAD_RECORD_STEP = 'Upload the recorded Worker versions';
 const RECOVER_STEP = 'Recover production from an unfinished earlier release';
 const CONSUME_STEP = 'Consume the Owner Grant for this commit';
-const RECORD_ARTIFACT = 'clued-cloud-worker-versions';
+const RECORD_ARTIFACT = 'whimwren-cloud-worker-versions';
 const UPLOAD_ARTIFACT = 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02';
 const parsedReleaseStep = (name) => parseWorkflow(productionWorkflow).jobs.release.steps.find((step) => step.name === name);
 

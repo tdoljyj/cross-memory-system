@@ -31,11 +31,11 @@ test('existing Agent record tools carry the one Task workflow and server goal re
     const body = JSON.parse(init.body);
     calls.push({ name, input: body.p_input });
     assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
-    if (name === 'clued_record_list') return Response.json({ status: 'ok', records: [{
+    if (name === 'whimwren_record_list') return Response.json({ status: 'ok', records: [{
       id: task, record_type: 'task', version: 4,
       task_workflow: { goal_version: goalVersion, definition, delivery_refs: [] },
     }] });
-    assert.equal(name, 'clued_record_mutate');
+    assert.equal(name, 'whimwren_record_mutate');
     return Response.json({ status: 'committed', supplemental: { record: { id: task, version: 4 } } });
   };
   try {
@@ -52,7 +52,7 @@ test('existing Agent record tools carry the one Task workflow and server goal re
     assert.equal(record.id, task);
     assert.equal(record.task_workflow.goal_version, goalVersion, 'Agent reads the server revision instead of inventing it');
     assert.deepEqual(record.task_workflow.definition, definition);
-    assert.deepEqual(calls.map(item => item.name), ['clued_record_mutate', 'clued_record_list']);
+    assert.deepEqual(calls.map(item => item.name), ['whimwren_record_mutate', 'whimwren_record_list']);
   } finally { globalThis.fetch = previousFetch; }
 });
 

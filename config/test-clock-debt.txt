@@ -387,10 +387,10 @@ scripts/ci/self-hosted/node-governance/governance.test.mjs
 scripts/ci/self-hosted/resource-maintenance/test_maintenance.py
 scripts/ci/self-hosted/resource-maintenance/test_producer.py
 scripts/ci/self-hosted/resource-maintenance/test_schedule_probe.py
-scripts/runner/clued-runner-hook-loader.test.mjs
-scripts/runner/clued-runner-job-started.test.mjs
 scripts/runner/install-hook-loader.test.mjs
 scripts/runner/qualify-work-handover.test.mjs
+scripts/runner/whimwren-runner-hook-loader.test.mjs
+scripts/runner/whimwren-runner-job-started.test.mjs
 tests/fixtures/model-stage-admission/pr441-e76a7/scripts/model-program/validate_m2_domain_recognition.py
 tests/mps03/reference_gateway.py
 tests/mps03/test_error_boundaries.py

@@ -30,7 +30,7 @@ const database = (url, init) => {
     redirect_uri: base.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI, requested_scope_profile: input.normal_use_requested ? "normal" : "legacy" });
   return Response.json({ message: "unexpected" }, { status: 500 });
 };
-const choice = root => ({ root, tracks: ["资料", "项目", "归档"], normal_use: true, default_refresh: true, disclosure_version: "clued.storage-onboard-disclosure/1" });
+const choice = root => ({ root, tracks: ["资料", "项目", "归档"], normal_use: true, default_refresh: true, disclosure_version: "whimwren.storage-onboard-disclosure/1" });
 
 test("onboarding is off by default: config answers a fixed reason, other routes 404, nothing is fetched", async () => {
   await withFetch(() => { throw new Error("must not fetch"); }, async calls => {

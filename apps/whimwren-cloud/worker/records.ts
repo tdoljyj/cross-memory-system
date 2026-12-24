@@ -48,7 +48,7 @@ export const currentWorkContract = {
     entry_mode: "query_conclusion_or_stable_id_reference",
     entry_template: "- `{id}` — {title}: {conclusion} [status={status}; version={version}]",
   },
-  project_creation: "recognition_decision_then_create",
+  project_creation: "owner_explicit_instruction_then_create",
   idempotency_boundary: "verified_user_and_operation_family",
   event_stream_ordering_enabled: false,
   record_merge_write_enabled: false,
@@ -90,7 +90,7 @@ export const recordTools = [
   {
     name: "clued_record_mutate",
     description:
-      "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. Use decision.type_fields.constraint=true for a resident constraint. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through clued_decision_supersede.",
+      "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. The profile scope accepts only profile_fact, and a new profile_fact must use scope=profile: the Owner's identity, preferences and requirements for every AI. For a resident constraint set type_fields.constraint=true: on a profile_fact when it applies to every AI, on a project decision when it applies to that project only. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through clued_decision_supersede.",
     inputSchema: {
       type: "object",
       required: ["operation", "record_type", "record_schema_version", "lifecycle_status", "scope", "idempotency_key", "authority", "confidence_reason"],
@@ -211,14 +211,14 @@ export const recordTools = [
 ] as const;
 
 export const recordRpcByTool = {
-  clued_record_list: "clued_record_list",
-  clued_record_mutate: "clued_record_mutate",
-  clued_decision_supersede: "clued_decision_supersede",
-  clued_evidence_ingest: "clued_evidence_ingest",
-  clued_event_append: "clued_event_append",
+  clued_record_list: "whimwren_record_list",
+  clued_record_mutate: "whimwren_record_mutate",
+  clued_decision_supersede: "whimwren_decision_supersede",
+  clued_evidence_ingest: "whimwren_evidence_ingest",
+  clued_event_append: "whimwren_event_append",
   clued_canonical_export: "whimwren_canonical_export_v2",
 } as const;
 
-export type UserRecordRpc = "clued_user_record_list" | "clued_user_record_mutate" |
-  "clued_user_decision_supersede" | "clued_user_evidence_ingest" | "clued_user_event_append" |
+export type UserRecordRpc = "whimwren_user_record_list" | "whimwren_user_record_mutate" |
+  "whimwren_user_decision_supersede" | "whimwren_user_evidence_ingest" | "whimwren_user_event_append" |
   "whimwren_user_canonical_export_v2";

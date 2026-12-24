@@ -776,15 +776,15 @@ test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前
   const logs = logLines(t), w = tickWorld();
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：被拒的一拍末尾也报一次 beat_report（本世界的服务端答 500，只记日志）。
-  // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行。
-  assert.deepEqual(w.order, ['list runs', 'list runs', 'list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行；B7-2 起新旧两条暂存分支各查一遍，共 8 次。
+  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
 test('托管身份 一拍入口：没有 CLUED_CONTEXT_READ_TOKEN、有 GitHub 身份变量时照样走完一拍，全程不走令牌路', async t => {
   const logs = logLines(t), w = tickWorld({ hosted: true });
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
-  assert.deepEqual(w.order, ['list runs', 'list runs', 'list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
@@ -931,6 +931,7 @@ test('PR-A ② 待命时试铸落地令牌：铸不出则这一拍失败且原�
 // 合格节点 runner 用 allocation.mjs 的同一判定（runner 在线、标签合格、所在主机是在班节点），落点由 placement 算；私有时读托管兜底
 // 引用上的作业判兜底被拒。报告失败只记日志，这一拍的结论不变。夹具的主机取真实节点登记里第一台在役主机（不在源码里写名字）。
 test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格节点 runner 与落点同一判定、兜底被拒照实报', async t => {
+  const logs = logLines(t);
   const profiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
   const host = profiles.hosts.find(each => each.state === 'active' && each.windows_runner && each.linux_runner);
   const allocation = await import('../../../../scripts/ci/allocation.mjs');
@@ -968,6 +969,10 @@ test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格
   assert.equal(report.hosted_refused, false);
   assert.equal(report.runners_reason, null);
   assert.ok(w.minted.some(permissions => permissions?.administration === 'read'), 'runner 列表用执行者 App 只读 administration 的令牌读');
+  // 算力面板从日志读这一行（compute_panel.py#runners_seen）：只有名字、状态、忙闲。
+  assert.deepEqual(logs().filter(line => line?.runners_seen).map(line => line.runners_seen),
+    [{ at: iso(NOW), runners: runners.map(({ name, status, busy }) => ({ name, status, busy })) }]);
+  assert.equal(w.minted.filter(permissions => permissions?.administration === 'read').length, 1, 'runner 列表一拍只读一次');
 });
 
 test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；公开时不读兜底引用', async t => {
@@ -982,6 +987,7 @@ test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；�
   assert.match(report.runners_reason, /administration/);
   assert.equal(report.hosted_refused, null);
   assert.deepEqual(report.placement, (await import('../../../../scripts/ci/allocation.mjs')).placement({ visibility: null, nodeRunnersOnline: false }));
+  assert.equal(logs().some(line => line?.runners_seen), false, '读不到 runner 列表就不写那一行');
   const skipped = logs().filter(line => line?.beat_report);
   assert.equal(skipped.length, 1, JSON.stringify(skipped));
   assert.equal(skipped[0].beat_report, 'skipped');
@@ -1013,7 +1019,7 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
   const first = await hostedTick(w, []);
   assert.deepEqual(first, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
-  // 第一拍后：暂存 = S；代次 = stage 标记，其父 = T（标记沿用 marker() 规则：消息 clued-train/2 stage <effectId>、日期 1970-01-01）。
+  // 第一拍后：暂存 = S；代次 = stage 标记，其父 = T（标记沿用 marker() 规则：消息 whimwren-train/2 stage <effectId>、日期 1970-01-01）。
   const S = w.refs.staging;
   assert.notEqual(S, ABSENT_OID, '第一拍后暂存引用应已建立');
   assert.deepEqual(w.effects.staging, [S]);
@@ -1021,14 +1027,14 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   assert.notEqual(stageMarker, ABSENT_OID, '第一拍后代次引用应已建立');
   const stageCommit = w.commits.get(stageMarker);
   assert.deepEqual(stageCommit.parents, [T]);
-  assert.match(stageCommit.message, /^clued-train\/2 stage [0-9a-f]{64}$/);
+  assert.match(stageCommit.message, /^whimwren-train\/2 stage [0-9a-f]{64}$/);
   assert.equal(stageCommit.author.date, '1970-01-01T00:00:00Z');
   // updateRefs 恰好一次、恰两条、原值都是全零（= 两条引用都必须不存在）。
   assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
   assert.equal(w.refUpdates[0].length, 2);
   assert.ok(w.refUpdates[0].every(u => u.beforeOid === ABSENT_OID), JSON.stringify(w.refUpdates[0]));
   assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(),
-    ['refs/heads/clued-train/generation', 'refs/heads/whimwren-train/staging'], 'B7-1e：暂存写新名，代次栅栏名不变');
+    ['refs/heads/whimwren-train/generation', 'refs/heads/whimwren-train/staging'], 'B7-1e：暂存写新名；B7-2：代次栅栏也写新名');
   // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
   w.finish(S, 'green');
   const second = await hostedTick(w, []);
@@ -1038,7 +1044,7 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   const landMarker = w.refs.generation;
   assert.notEqual(landMarker, stageMarker);
   assert.deepEqual(w.commits.get(landMarker).parents, [stageMarker]);
-  assert.match(w.commits.get(landMarker).message, /^clued-train\/2 land [0-9a-f]{64}$/);
+  assert.match(w.commits.get(landMarker).message, /^whimwren-train\/2 land [0-9a-f]{64}$/);
 });
 
 // 辛④ (PLAN-train-generation-ref-20261202 §3 F、§5)：updateRefs 被 GitHub 拒绝（发出后读回未生效）不再无声：这一拍抛
@@ -1087,7 +1093,7 @@ test('辛⑤ 推过 S 后被清理、同一头重新成批：只推进代次，�
   assert.equal(w.refs.staging, S, '暂存不动');
   assert.equal(w.batch?.state, 'waiting_checks', '新批进入 waiting_checks');
   assert.equal(w.refUpdates.length, 2, JSON.stringify(w.refUpdates));
-  assert.deepEqual(w.refUpdates[1].map(u => u.name), ['refs/heads/clued-train/generation'], 'updateRefs 只含代次一条');
+  assert.deepEqual(w.refUpdates[1].map(u => u.name), ['refs/heads/whimwren-train/generation'], 'updateRefs 只含代次一条');
 });
 
 // 辛⑥ (PLAN-train-generation-ref-20261202 §2.2、§4)：落地准备时读到代次引用不存在：在向服务端写任何东西之前抛
@@ -3228,7 +3234,7 @@ test('托管兜底②a 私有、只有 Linux 组合格 runner：本拍 updateRef
   const result = await hostedTick(w, [], { reader, full: true });
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result.reason ?? null));
   assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
-  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', HOSTED_REF], '推的是托管兜底引用');
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/whimwren-train/generation', HOSTED_REF], '推的是托管兜底引用');
   assert.equal(w.refs.staging, ABSENT_OID, 'clued-train/staging 不动');
   assert.notEqual(w.refs.stagingHosted, ABSENT_OID);
   const [prepare] = sent('staging_prepare');
@@ -3242,7 +3248,7 @@ test('托管兜底②b 守卫：三组合格 runner 齐，推 clued-train/stagin
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
   const sent = recordCommands(w);
   await hostedTick(w, [], { reader });
-  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', STAGING_FULL_REF]);
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/whimwren-train/generation', STAGING_FULL_REF]);
   const plain = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
   const plainSent = recordCommands(plain);
   await hostedTick(plain, []);
@@ -3256,7 +3262,7 @@ test('托管兜底②c 守卫：公开仓库、runner 列表为空，推 clued-t
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
   const sent = recordCommands(w);
   await hostedTick(w, [], { reader });
-  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', STAGING_FULL_REF]);
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/whimwren-train/generation', STAGING_FULL_REF]);
   assert.equal(sent('staging_prepare')[0].stagingRef, STAGING_FULL_REF, 'B7-1e：新名不是缺省，staging_prepare 一律带 stagingRef');
   assert.deepEqual(requests, [], '公开时不铸 runner 令牌、不读 runner 列表');
 });

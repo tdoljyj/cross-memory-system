@@ -4,7 +4,7 @@ export const projectTools = [
   {
     name: "clued_project_mutate",
     description:
-      "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone.",
+      "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. A Project is created only when the Owner explicitly asked for it in this conversation: recognition.source=v2_explicit_create, the Owner's words in recognition.reason, user_confirmed=true. Never create one on your own recognition. Creating is normally the only operation a connection can run; ask the Owner for the others.",
     inputSchema: {
       type: "object",
       required: ["operation", "project_schema_version", "idempotency_key"],
@@ -21,7 +21,7 @@ export const projectTools = [
           properties: {
             confidence: { type: "number", minimum: 0, maximum: 1 },
             reason: { type: "string", minLength: 1, maxLength: 500 },
-            source: { type: "string", enum: ["v2_explicit_create", "v2_agent_recognition"] },
+            source: { type: "string", enum: ["v2_explicit_create"] },
             source_refs: { type: "array", uniqueItems: true, items: { type: "string", format: "uuid" } },
           },
           additionalProperties: false,
@@ -29,6 +29,7 @@ export const projectTools = [
         target_project_id: { type: "string", format: "uuid" },
         target_base_version: { type: "integer", minimum: 1 },
         merge_reason: { type: "string", minLength: 1, maxLength: 500 },
+        user_confirmed: { type: "boolean" },
       },
       additionalProperties: false,
     },

@@ -181,8 +181,8 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: ${{ runner.temp }}/clued-ci-mingit.zip
-          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('trusted/config/ci-toolchain.json') || hashFiles('candidate/config/ci-toolchain.json') }}
+          path: ${{ runner.temp }}/whimwren-ci-mingit.zip
+          key: whimwren-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('trusted/config/ci-toolchain.json') || hashFiles('candidate/config/ci-toolchain.json') }}
       - name: Prepare declared Git
         if: runner.environment == 'github-hosted'
         shell: pwsh
@@ -198,7 +198,7 @@ jobs:
             }
             $version = $policy.git
             $release = "$version.windows.$($policy.mingitRevision)"
-            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            $archive = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit.zip'
             if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
               $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
               & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
@@ -207,7 +207,7 @@ jobs:
             if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
               throw 'MinGit SHA-256 与声明不符'
             }
-            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            $install = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit'
             Expand-Archive -LiteralPath $archive -DestinationPath $install
             $bin = Join-Path $install 'cmd'
             $actual = & (Join-Path $bin 'git.exe') --version
@@ -297,7 +297,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7

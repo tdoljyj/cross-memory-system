@@ -52,8 +52,15 @@ class ClassifyNodeTests(unittest.TestCase):
         self.assertEqual((row["status"], row["busy"], row["current_job"]), ("online", True, job))
 
     def test_own_probe_job_proves_online_but_not_busy(self) -> None:
-        own = {"workflow": "clued-compute-panel", "job": panel.PROBE_PREFIX + NAME, "since": at(0), "own": True}
+        own = {"workflow": "whimwren-compute-panel", "job": panel.PROBE_PREFIX + NAME, "since": at(0), "own": True}
         row = panel.classify_node(NAME, [], {NAME: own}, NOW)
+        self.assertEqual((row["status"], row["busy"], row["current_job"]), ("online", False, None))
+
+    def test_the_runner_this_job_holds_is_online_although_its_run_reads_as_queued(self) -> None:
+        # Run 51587837093: company-linux-02 rebuilt the panel and showed 未知, because its run, with a probe waiting,
+        # was not among the runs in progress.
+        self.assertEqual(panel.build(BuildClient([], {}), NOW, {})["pool"][NAME]["status"], "unknown")
+        row = panel.build(BuildClient([], {}), NOW, {}, NAME)["pool"][NAME]
         self.assertEqual((row["status"], row["busy"], row["current_job"]), ("online", False, None))
 
     def test_two_unpicked_runs_are_offline(self) -> None:
@@ -342,13 +349,14 @@ class AlertAndStateTests(unittest.TestCase):
                   "others": panel.OTHERS, "metrics": {}, "alerts": {}}
         body = panel.render(report, {})
         self.assertTrue(body.startswith(panel.MARKER))
-        self.assertIn("通用 runner 6 个", body)
+        self.assertIn("通用 runner 5 个", body)
         for name in [node["name"] for node in panel.POOL] + [other["name"] for other in panel.OTHERS]:
             self.assertIn(name, body)
         self.assertNotIn("whimwren-ci-home-linux-01", body)
         self.assertNotIn("待安装", body)
         self.assertEqual(body.count("| 常驻 desk-w-591 |"), 1)
         self.assertIn("控制机", body)
+        self.assertNotIn("专用", body)  # a report without the dedicated section (an older one) still renders
 
 
 class StallGoneTests(unittest.TestCase):
@@ -1270,7 +1278,7 @@ class MainClient(BuildClient):
 class DuplicateMainTests(unittest.TestCase):
     """Duplicates through main(): the comment, the saved state in the issue body, and the size guard."""
 
-    def run_main(self, store: dict, pulls: list[dict], checks: dict, when: datetime) -> None:
+    def run_main(self, store: dict, pulls: list[dict], checks: dict, when: datetime, run_env: dict | None = None) -> None:
         import contextlib
         import io
         import os
@@ -1283,11 +1291,24 @@ class DuplicateMainTests(unittest.TestCase):
                 return when
 
         client = MainClient(pulls, checks, store)
-        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "owner"}
+        # GITHUB_RUN_ID is set where the panel tests itself; main() would wait for that run's probes.
+        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_RUN_ID": "",
+               **(run_env or {})}
         with mock.patch.dict(os.environ, env), mock.patch.object(sys, "argv", ["panel"]), \
                 mock.patch.object(panel, "GitHub", lambda *args, **kwargs: client), \
-                mock.patch.object(panel, "datetime", Clock), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(panel, "datetime", Clock), mock.patch.object(panel, "SLEEP", lambda seconds: None), \
+                contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(panel.main(), 0)
+
+    def test_the_runner_that_rebuilds_the_panel_shows_online(self) -> None:
+        def status(run_env: dict) -> str:
+            store: dict = {"comments": []}
+            self.run_main(store, [], {}, NOW, run_env)
+            row = next(line for line in store["issue"]["body"].splitlines() if line.startswith(f"| {NAME} |"))
+            return row.split("|")[2].strip()
+
+        self.assertEqual(status({"GITHUB_RUN_ID": "7", "RUNNER_NAME": NAME + "-j12"}), "在线")
+        self.assertEqual(status({"RUNNER_NAME": NAME}), "未知")  # not a workflow run
 
     def test_a_new_duplicate_is_commented_once_and_never_again(self) -> None:
         dup = [resident("gitleaks", 50), resident("gitleaks", 40, attempt=2)]
@@ -1908,6 +1929,400 @@ class DuplicateTotalsTests(unittest.TestCase):
         body = panel.render(report, state)
         self.assertIn(f"违规 2 项（通过后又跑 2、并行 0）；失败后重试 1 项（规则允许，只列出）；另有 3 项旧记录未记类别（{panel.DUP_LOOKBACK.days} 天内滚出）。", body)
         self.assertNotIn("只列最近", body)  # 5 violation rows are listed for 2 counted: nothing is cut off
+
+
+def train_run(sha: str, ago: float, minutes: float | None, conclusion: str = "success", *, windows: bool = False,
+              branch: str = "whimwren-train/staging", attempt: int = 1, head: str = "a" * 12, prefix: str = "whimwren") -> dict:
+    """A push run of a required suite as GitHub returns it; `minutes` None means still running."""
+    suite = "required-tests-windows" if windows else "required-tests"
+    return {"id": next(_IDS), "head_sha": sha, "head_branch": branch, "event": "push", "run_attempt": attempt,
+            "path": f".github/workflows/{prefix}-{suite}.yml", "status": "completed" if minutes is not None else "in_progress",
+            "conclusion": conclusion if minutes is not None else None, "created_at": at(ago),
+            "updated_at": at(ago - (minutes or 0)), "head_commit": {"message": f"Merge train batch: #7 ({head})\n\nbody"}}
+
+
+def suites(sha: str, ago: float, linux: float, windows: float, **kwargs) -> list[dict]:
+    return [train_run(sha, ago, linux, **kwargs), train_run(sha, ago, windows, windows=True, **kwargs)]
+
+
+class TrainClient(BuildClient):
+    """BuildClient with push runs, the commits of the batches and the admission checks of the PR heads."""
+
+    def __init__(self, runs: list[dict], admitted: dict[str, list[dict]] | None = None, commits: dict | None = None) -> None:
+        super().__init__([], {})
+        self.runs, self.admitted, self.commits, self.asked = runs, admitted or {}, commits or {}, []
+
+    def get(self, path: str, params: dict | None = None):
+        params = params or {}
+        self.asked.append((path, params))
+        if path == "/actions/runs" and params.get("event") == "push":
+            low, _, high = params["created"].removeprefix(">=").partition("..")
+            rows = sorted((r for r in self.runs if r["created_at"] >= low and (not high or r["created_at"] <= high)),
+                          key=lambda r: r["created_at"], reverse=True)
+            start = (params["page"] - 1) * params["per_page"]
+            return {"workflow_runs": rows[start:start + params["per_page"]] if start < 1000 else []}
+        if path == "/commits":
+            return self.commits.get(params["sha"]) or [train_commit(params["sha"], "a" * 12, 0, "0" * 40)]
+        if path.endswith("/check-runs") and params.get("check_name") == panel.TRAIN_ADMITTED:
+            return {"check_runs": self.admitted.get(path.split("/")[2], [])}
+        return super().get(path, params)
+
+
+def train_commit(sha: str, head: str | None, ago: float, parent: str) -> dict:
+    message = f"Merge train batch: #7 ({head})" if head else "docs: something (#6)"
+    return {"sha": sha, "commit": {"message": message, "committer": {"date": at(ago)}}, "parents": [{"sha": parent}]}
+
+
+def admitted(ago: float, conclusion: str = "success") -> dict:
+    return {"conclusion": conclusion, "completed_at": at(ago)}
+
+
+class TrainTests(unittest.TestCase):
+    def test_a_batch_passes_only_when_both_suites_pass(self) -> None:
+        runs = [
+            *suites("1" * 40, 100, 10, 18),
+            train_run("1" * 40, 80, 9, branch="main"),
+            train_run("2" * 40, 90, 10), train_run("2" * 40, 90, 12, "failure", windows=True, attempt=2),
+            train_run("3" * 40, 50, 5),                                               # the other suite has not started
+            train_run("4" * 40, 40, 5), train_run("4" * 40, 40, None, windows=True),  # still running
+            *suites("5" * 40, 30, 3, 3, conclusion="cancelled"),
+            *suites("6" * 40, 20, 3, 3, branch="feature"),                            # not the train's branch
+        ]
+        rows = {batch["sha"][0]: batch for batch in panel.train_batches(runs)}
+        self.assertEqual({key: row["outcome"] for key, row in rows.items()},
+                         {"1": "passed", "2": "failed", "3": "running", "4": "running", "5": "running"})
+        self.assertEqual((rows["1"]["landed"], rows["2"]["landed"], rows["2"]["retries"]), (True, False, 1))
+        self.assertEqual((rows["1"]["started_at"], rows["1"]["ended_at"]), (at(100), at(82)))
+
+    def test_runs_from_before_the_rename_still_count(self) -> None:
+        runs = suites("1" * 40, 100, 10, 18, branch="oldname-train/staging", prefix="oldname")
+        self.assertEqual([batch["outcome"] for batch in panel.train_batches(runs)], ["passed"])
+
+    def test_windows_and_numbers(self) -> None:
+        day = 24 * 60
+        runs = [*suites("1" * 40, 100, 10, 18, head="1" * 12), train_run("1" * 40, 80, 9, branch="main"),
+                *suites("2" * 40, 200, 10, 22, head="2" * 12, conclusion="failure"),
+                *suites("3" * 40, 3 * day, 10, 30, head="3" * 12),
+                *suites("4" * 40, 7 * day + 60, 10, 20, head="4" * 12)]  # ended before the window
+        client = TrainClient(runs, {"1" * 12: [admitted(120)], "2" * 12: [admitted(240)]},
+                             {sha * 40: [train_commit(sha * 40, sha * 12, 0, "0" * 40)] for sha in "123"})
+        client.commits["1" * 40][0]["commit"]["committer"]["date"] = at(100)
+        for sha, ago in (("2", 200), ("3", 3 * day)):
+            client.commits[sha * 40][0]["commit"]["committer"]["date"] = at(ago)
+        waits: dict = {"f" * 12: 9.0}
+        train = panel.collect_train(client, NOW, waits)
+        self.assertEqual({key: train["day"][key] for key in ("batches", "passed", "failed", "failure_rate", "landed", "queue_known")},
+                         {"batches": 2, "passed": 1, "failed": 1, "failure_rate": 0.5, "landed": 1, "queue_known": 2})
+        self.assertEqual((train["day"]["queue_wait_minutes_median"], train["day"]["batch_minutes_median"]), (30.0, 20.0))
+        self.assertEqual((train["week"]["batches"], train["week"]["queue_known"]), (3, 2))
+        self.assertEqual(waits, {"1" * 12: 20.0, "2" * 12: 40.0, "3" * 12: None})  # f…: no batch of the window, dropped
+
+    def test_a_batch_already_looked_up_costs_no_request(self) -> None:
+        client = TrainClient(suites("1" * 40, 100, 10, 18))
+        train = panel.collect_train(client, NOW, {"1" * 12: 12.5})
+        self.assertEqual(train["day"]["queue_wait_minutes_median"], 12.5)
+        self.assertEqual([path for path, _ in client.asked], ["/actions/runs"])
+
+    def test_only_so_many_batches_are_looked_up_per_read_newest_first(self) -> None:
+        from unittest import mock
+        runs = [run for n in range(1, 5) for run in suites(str(n) * 40, 100 * n, 10, 18)]
+        waits: dict = {}
+        with mock.patch.object(panel, "TRAIN_WAITS", 2):
+            panel.collect_train(TrainClient(runs), NOW, waits)
+            self.assertEqual(sorted(waits), ["1" * 12, "2" * 12])
+            with mock.patch.object(panel, "TRAIN_SECONDS", -1.0):  # out of time: left to a later read
+                panel.collect_train(TrainClient(runs), NOW, waits)
+            self.assertEqual(len(waits), 2)
+            panel.collect_train(TrainClient(runs), NOW, waits)
+        self.assertEqual(len(waits), 4)
+
+    def wait_of(self, client: TrainClient, batches: list[dict], index: int, known: set[str]) -> float | None:
+        return panel.train_wait(client, batches[index], batches, lambda batch: panel.train_members(client, batch, known))
+
+    def test_the_wait_of_a_batch(self) -> None:
+        sha, first, main = "9" * 40, "8" * 40, "7" * 40
+        batches = panel.train_batches(suites(sha, 60, 10, 18))
+        chain = {sha: [train_commit(sha, "a" * 12, 60, first), train_commit(first, "b" * 12, 60, main),
+                       train_commit(main, "c" * 12, 62, "6" * 40)]}
+        checks = {"a" * 12: [admitted(70), admitted(300, "failure")], "b" * 12: [admitted(95), admitted(50)],
+                  "c" * 12: [admitted(900)]}
+        # Two PRs on one batch: the one that waited longest counts; main's own commit is not a member.
+        self.assertEqual(self.wait_of(TrainClient([], checks, chain), batches, 0, {sha, main}), 35.0)
+        # A main commit that is not known is told apart by its age.
+        chain[sha][2]["commit"]["committer"]["date"] = at(120)
+        self.assertEqual(self.wait_of(TrainClient([], checks, chain), batches, 0, {sha}), 35.0)
+        # No admission readable: unknown, not zero.
+        self.assertIsNone(self.wait_of(TrainClient([], {}, chain), batches, 0, {sha, main}))
+
+    def test_a_head_that_boards_again_waits_from_the_end_of_its_last_batch(self) -> None:
+        runs = [*suites("1" * 40, 100, 10, 18, conclusion="failure"), *suites("2" * 40, 60, 10, 18)]
+        batches = panel.train_batches(runs)
+        chain = {"1" * 40: [train_commit("1" * 40, "a" * 12, 100, "0" * 40)],
+                 "2" * 40: [train_commit("2" * 40, "a" * 12, 60, "0" * 40)]}
+        self.assertEqual(self.wait_of(TrainClient([], {"a" * 12: [admitted(130)]}, chain), batches, 1, set()), 22.0)
+        # Admitted again after that batch: from the later admission.
+        self.assertEqual(self.wait_of(TrainClient([], {"a" * 12: [admitted(130), admitted(70)]}, chain), batches, 1, set()), 10.0)
+
+    def test_a_head_that_was_not_the_last_member_of_its_last_batch(self) -> None:
+        runs = [*suites("1" * 40, 100, 10, 18, conclusion="failure"), *suites("2" * 40, 60, 10, 18)]
+        chain = {"1" * 40: [train_commit("1" * 40, "b" * 12, 100, "8" * 40), train_commit("8" * 40, "a" * 12, 100, "0" * 40)],
+                 "2" * 40: [train_commit("2" * 40, "a" * 12, 60, "0" * 40)]}
+        self.assertEqual(self.wait_of(TrainClient([], {"a" * 12: [admitted(130)]}, chain), panel.train_batches(runs), 1, set()), 22.0)
+
+    def test_a_batch_split_before_it_ended_or_cancelled(self) -> None:
+        chain = {sha * 40: [train_commit(sha * 40, "a" * 12, ago, "0" * 40)] for sha, ago in (("1", 100), ("2", 90))}
+        client = TrainClient([], {"a" * 12: [admitted(130)]}, chain)
+        # One suite failed after 5 minutes, the other ran on past the push of the next batch: no wait between them.
+        split = [*suites("1" * 40, 100, 5, 18, conclusion="failure"), *suites("2" * 40, 90, 10, 18)]
+        self.assertEqual(self.wait_of(client, panel.train_batches(split), 1, set()), 0.0)
+        # Admitted again after the batch in between: that admission counts, not the still running first batch.
+        chain["3" * 40] = [train_commit("3" * 40, "a" * 12, 50, "0" * 40)]
+        client = TrainClient([], {"a" * 12: [admitted(130), admitted(65)]}, chain)
+        three = [*suites("1" * 40, 100, 5, 60, conclusion="failure"), *suites("2" * 40, 90, 10, 20), *suites("3" * 40, 50, 10, 18)]
+        self.assertEqual(self.wait_of(client, panel.train_batches(three), 2, set()), 15.0)
+        client = TrainClient([], {"a" * 12: [admitted(130)]}, chain)
+        cancelled = [*suites("1" * 40, 100, 3, 4, conclusion="cancelled"), *suites("2" * 40, 90, 10, 18)]
+        self.assertEqual(self.wait_of(client, panel.train_batches(cancelled), 1, set()), 6.0)
+
+    def test_the_newest_push_of_a_commit_counts_and_the_hosted_staging_branch_is_the_train_s_too(self) -> None:
+        runs = [*suites("1" * 40, 50, 10, 18, branch="whimwren-train/staging-hosted"), *suites("1" * 40, 100, 3, 3, conclusion="failure")]
+        for order in (runs, runs[::-1]):
+            self.assertEqual([(b["outcome"], b["started_at"]) for b in panel.train_batches(order)], [("passed", at(50))])
+
+    def test_more_push_runs_than_one_query_returns(self) -> None:
+        runs = [{**train_run("1" * 40, 10 + n, 1, branch="x"), "id": f"r{n}"} for n in range(2350)]
+        read = panel.read_push_runs(TrainClient(runs), NOW - timedelta(days=8))
+        self.assertEqual({run["id"] for run in read}, {run["id"] for run in runs})
+
+    def test_build_reads_the_train_hourly_and_keeps_the_last_numbers(self) -> None:
+        runs = suites("1" * 40, 100, 10, 18)
+        state: dict = {}
+        report = panel.build(TrainClient(runs), NOW, state)
+        self.assertEqual((report["errors"], report["train"]["day"]["batches"]), ([], 1))
+        soon = TrainClient(runs)
+        panel.build(soon, NOW + timedelta(minutes=5), state)
+        self.assertFalse([params for path, params in soon.asked if params.get("event") == "push"])
+
+        class Broken(TrainClient):
+            def get(self, path: str, params: dict | None = None):
+                if (params or {}).get("event") == "push":
+                    raise panel.RequestError("GET /actions/runs failed (403)", 403)
+                return super().get(path, params)
+
+        broken = Broken(runs)
+        later = panel.build(broken, NOW + timedelta(hours=2), state)
+        self.assertEqual(later["train"]["day"]["batches"], 1)
+        self.assertTrue(any("merge train" in error for error in later["errors"]))
+        # A failed read is not repeated by the next 5-minute run, and is made again after a while.
+        again = TrainClient(runs)
+        panel.build(again, NOW + timedelta(hours=2, minutes=5), state)
+        self.assertFalse([params for path, params in again.asked if params.get("event") == "push"])
+        panel.build(again, NOW + timedelta(hours=2, minutes=20), state)
+        self.assertTrue([params for path, params in again.asked if params.get("event") == "push"])
+        self.assertNotIn("train_failed_at", state)
+
+    def test_the_train_table_is_shown_and_an_empty_resident_table_is_not(self) -> None:
+        empty = panel.summarize_batches([], NOW, 1)
+        report = {"schema": panel.SCHEMA, "generated_at": at(0), "pool": {}, "utilization": {}, "residents": {},
+                  "others": panel.OTHERS, "alerts": {}, "metrics": {"as_of": at(0), "day": empty, "week": empty}}
+        report["train"] = panel.collect_train(TrainClient(suites("1" * 40, 100, 10, 18)), NOW, {"1" * 12: 12.5})
+        body = panel.render(report, {})
+        self.assertIn("### 合并列车批次（托管，2026-10-29 20:00 北京时间采集", body)
+        self.assertIn("| 1 天 | 1 | 1 | 0 | 0.0% | 0 | 12.5/12.5 | 18.0 | 0 |", body)
+        self.assertNotIn("常驻批次指标", body)
+        batch = {"queued_at": at(30), "started_at": at(20), "ended_at": at(10), "outcome": "passed", "retries": 0, "burned": 0}
+        report["metrics"]["week"] = panel.summarize_batches([batch], NOW, 7)
+        self.assertIn("### 常驻批次指标", panel.render(report, {}))
+
+
+class RenameTests(unittest.TestCase):
+    """The issue and its state written under the former product prefix stay the panel's own."""
+
+    def test_the_former_issue_is_found_and_rewritten_under_the_new_marker(self) -> None:
+        import base64
+        saved = {"alerts": {"halt:turing": "停机"}, "announced": ["merged:1"]}
+        encoded = base64.b64encode(json.dumps(saved).encode()).decode()
+        body = f"<!-- oldname-compute-panel:v1 -->\n<!-- oldname-compute-panel-state:{encoded} -->\n"
+        rows = [{"number": 7, "body": "unrelated"}, {"number": 952, "body": body}]
+
+        class Client:
+            def get(self, path: str, params: dict | None = None):
+                return rows
+
+        issue = panel.find_issue(Client())
+        self.assertEqual((issue["number"], panel.read_state(issue["body"])), (952, saved))
+        self.assertRegex(panel.MARKER, panel.MARKER_RE)
+        self.assertRegex(panel.write_state({}), panel.STATE_RE)
+
+
+    def test_a_runner_that_left_the_pool_is_forgotten_without_a_recovery(self) -> None:
+        from unittest import mock
+        gone = "whimwren-ci-company-linux-01"
+        state: dict = {"events_at": at(5), "samples": {gone: {}, NAME: {}}, "health": {gone: {}}, "duplicates": {"as_of": at(0)},
+                       "alerts": {f"offline:{gone}": "离线", f"disk:{NAME}": "磁盘不足", "halt:gone": "停机"}}
+        previous = state["alerts"]  # as main() holds it
+        panel.build(TrainClient([]), NOW, state)
+        self.assertEqual(sorted(previous), [f"disk:{NAME}", "halt:gone"])
+        self.assertNotIn(gone, state["samples"])
+        self.assertNotIn(gone, state["health"])
+        with mock.patch.object(panel, "POOL", []):
+            panel.drop_unlisted(state)
+        self.assertEqual(sorted(previous), ["halt:gone"])
+
+
+DEDICATED = "whimwren-ci-company-linux-01"
+
+
+def runners_line(ago: float = 5, *rows: tuple[str, str, bool]) -> str:
+    seen = {"at": at(ago), "runners": [{"name": n, "status": s, "busy": b} for n, s, b in rows]}
+    return "2026-10-29T12:00:00.1234567Z " + json.dumps({"runners_seen": seen}, separators=(",", ":"))
+
+
+class ListClient(TrainClient):
+    """A client whose newest successful merge-train tick logged `log`."""
+
+    def __init__(self, log: str | Exception, active: list[dict] | None = None) -> None:
+        super().__init__([])
+        self.log, self.active, self.list_reads = log, active, 0
+
+    def get(self, path: str, params: dict | None = None):
+        if path == f"/actions/workflows/{panel.TRAIN_WORKFLOW}/runs":
+            assert ((params or {}).get("status"), (params or {}).get("branch")) == ("success", "main")
+            self.list_reads += 1
+            return {"workflow_runs": [{"id": 77}]}
+        if path == "/actions/runs/77/jobs":
+            return {"jobs": [{"id": 770, "name": "whimwren-train-hosted"}]}
+        if self.active is not None and path == "/actions/runs" and (params or {}).get("status") == "in_progress":
+            return {"workflow_runs": [{"id": 88, "name": "isolation", "path": ".github/workflows/x.yml"}]}
+        if self.active is not None and path == "/actions/runs/88/jobs":
+            return {"jobs": self.active}
+        return super().get(path, params)
+
+    def job_log(self, job_id: int) -> str:
+        if job_id != 770:
+            return super().job_log(job_id)
+        if isinstance(self.log, Exception):
+            raise self.log
+        return self.log
+
+
+class DedicatedRunnerTests(unittest.TestCase):
+    """linux-01 is a runner outside the general pool: listed with the runners, never probed, counted or alerted on."""
+
+    def row(self, log: str | Exception, active: list[dict] | None = None) -> tuple[dict, dict, str]:
+        state: dict = {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        report = panel.build(ListClient(log, active), NOW, state)
+        return report["dedicated"][DEDICATED], report, panel.render(report, state)
+
+    def test_the_list_gives_online_and_busy_and_the_row_stands_with_the_runners(self) -> None:
+        row, report, body = self.row("noise\n" + runners_line(5, (DEDICATED, "online", False), (NAME, "online", True)) + "\nmore\n")
+        self.assertEqual((row["status"], row["busy"], row["seen_at"]), ("online", False, at(5)))
+        self.assertIn(f"| {DEDICATED}（专用） | 在线 | 闲 | — | 一次性 runner 隔离验收 | — | — | — | — | — |", body)
+        table = body.split("| runner | 状态", 1)[1].split("\n\n", 1)[0]
+        self.assertIn(DEDICATED, table)
+        self.assertEqual(table.count("\n| whimwren-ci-"), len(panel.POOL) + 1)
+        visible = body.split("<details>", 1)[0]
+        self.assertEqual(visible.count(DEDICATED), 1)
+        self.assertIn("通用 runner 5 个", visible)
+        self.assertNotIn(DEDICATED, report["pool"])
+        self.assertNotIn(DEDICATED, [other["name"] for other in report["others"]])
+        self.assertIn("GitHub 的 runner 列表（2026-10-29 19:55 北京时间读取）", visible)
+
+    def test_busy_from_the_list_and_from_a_running_job(self) -> None:
+        self.assertTrue(self.row(runners_line(5, (DEDICATED, "online", True)))[0]["busy"])
+        job = {"name": "slot", "status": "in_progress", "runner_name": DEDICATED, "started_at": at(1)}
+        row, _, body = self.row(RuntimeError("502"), [job])  # the job proves it online, whatever the list says
+        self.assertEqual((row["status"], row["busy"], row["current_job"]["job"]), ("online", True, "slot"))
+        self.assertIn("| 在线 | 忙 | isolation / slot |", body)
+
+    def test_offline_is_shown_but_raises_no_alert(self) -> None:
+        row, report, body = self.row(runners_line(5, (DEDICATED, "offline", True)))
+        self.assertEqual((row["status"], row["busy"]), ("offline", False))
+        self.assertIn("（专用） | 离线 | — |", body)
+        self.assertEqual([key for key in report["alerts"] if DEDICATED in key], [])
+        self.assertIn("离线 0，", body)
+
+    def test_unknown_when_the_list_is_old_missing_broken_or_without_it(self) -> None:
+        old = panel.RUNNERS_SEEN_WINDOW.total_seconds() / 60 + 1
+        for log, failed in ((runners_line(old, (DEDICATED, "online", False)), False),
+                            ("no such line", True), (RuntimeError("502"), True),
+                            (panel.http.client.IncompleteRead(b""), True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"x","runners":[]}}', True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"2026-10-29T12:00:00","runners":[]}}', True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"2026-10-29T12:00:00Z","runners":[7]}}', True)):
+            with self.subTest(log=str(log)[:90]):
+                row, report, body = self.row(log)
+                self.assertEqual((row["status"], row["busy"], row["seen_at"]), ("unknown", False, None))
+                self.assertIn("（专用） | 未知 | — |", body)
+                self.assertIn("本轮没有读到近期的列表", body)
+                self.assertEqual(any(error.startswith("runner list:") for error in report["errors"]), failed)
+
+    def test_a_recent_list_without_the_machine_says_so(self) -> None:
+        for line in (runners_line(5, (NAME, "online", False)), runners_line(5, (DEDICATED, "idle", False))):
+            row, report, body = self.row(line)
+            self.assertEqual((row["status"], row["listed"]), ("unknown", False))
+            self.assertIn("北京时间读取；列表里没有的机器写未知）", body)
+            self.assertFalse([error for error in report["errors"] if error.startswith("runner list:")])
+
+    def test_the_last_line_counts_and_crlf_is_read(self) -> None:
+        log = runners_line(9, (DEDICATED, "offline", False)) + "\r\n" + runners_line(5, (DEDICATED, "online", False)) + "\r\n"
+        self.assertEqual(self.row(log)[0]["status"], "online")
+
+    def test_the_list_is_not_read_when_the_request_budget_is_low(self) -> None:
+        client = ListClient(runners_line(5, (DEDICATED, "online", False)))
+        client.low = lambda: True
+        state: dict = {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        self.assertEqual(panel.build(client, NOW, state)["dedicated"][DEDICATED]["status"], "unknown")
+        self.assertEqual(client.list_reads, 0)
+
+    def test_text_quoted_inside_another_line_is_not_the_list(self) -> None:
+        forged = runners_line(1, (DEDICATED, "online", True)).split(" ", 1)[1]
+        for line in ("2026-10-29T12:00:00Z title: " + forged, "2026-10-29T12:00:00Z " + json.dumps({"title": forged})):
+            self.assertEqual(self.row(line)[0]["status"], "unknown")
+
+    def test_two_one_job_runners_of_the_slot_are_one_runner(self) -> None:
+        rows = ((DEDICATED + "-j1", "offline", False), (DEDICATED + "-j2", "online", True), (DEDICATED + "-j3", "offline", False))
+        row = self.row(runners_line(5, *rows))[0]
+        self.assertEqual((row["status"], row["busy"]), ("online", True))
+        rows = ((DEDICATED + "-j1", "online", True), (DEDICATED + "-j2", "online", False))
+        self.assertTrue(self.row(runners_line(5, *rows))[0]["busy"])
+
+
+class ProbeWaitTests(unittest.TestCase):
+    """The panel reads the probes of its own run, so it waits for them, but never for long and never for its own runner."""
+
+    def wait(self, replies: list, own: str = NAME) -> int:
+        from unittest import mock
+
+        class Client:
+            def get(self, path: str, params: dict | None = None):
+                reply = replies.pop(0) if len(replies) > 1 else replies[0]
+                if isinstance(reply, Exception):
+                    raise reply
+                return {"jobs": reply}
+
+        with mock.patch.object(panel, "SLEEP") as sleep:
+            panel.wait_for_probes(Client(), "1", own)
+        return sleep.call_count
+
+    def jobs(self, **status_by_runner: str) -> list[dict]:
+        return [{"name": panel.PROBE_PREFIX + node["name"], "status": status_by_runner.get(node["name"].replace("-", "_"), "completed")}
+                for node in panel.POOL]
+
+    def test_waits_until_the_other_probes_are_done(self) -> None:
+        other = {"whimwren_ci_company_win_01": "in_progress"}
+        self.assertEqual(self.wait([self.jobs(**other), self.jobs(**other), self.jobs()]), 2)
+
+    def test_does_not_wait_for_the_runner_it_runs_on_or_for_other_jobs(self) -> None:
+        own = [*self.jobs(whimwren_ci_company_linux_03="queued"), {"name": "compute-panel", "status": "in_progress"},
+               {"name": panel.PROBE_PREFIX + "company-linux-01", "status": "queued"}]
+        self.assertEqual(self.wait([own]), 0)
+
+    def test_gives_up_after_the_limit_and_on_a_failed_read(self) -> None:
+        stuck = self.jobs(whimwren_ci_company_win_01="queued")
+        self.assertEqual(self.wait([stuck]), int(panel.PROBE_WAIT // panel.PROBE_POLL))
+        for error in (RuntimeError("502"), ValueError("bad JSON"), panel.http.client.IncompleteRead(b"")):
+            self.assertEqual(self.wait([error]), 0)
 
 
 if __name__ == "__main__":

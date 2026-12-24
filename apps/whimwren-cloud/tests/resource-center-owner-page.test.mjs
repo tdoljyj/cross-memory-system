@@ -16,11 +16,11 @@ const active={id:"10000000-0000-4000-8000-000000000090",version:4,provider:"goog
   created_by_clued:false,root_stopped:false,root_stop_generation:0,normal_use_enabled:false,
   physical_location:{status:"verified",source:"google_drive_metadata",path:"我的云端硬盘/Clued_资料中心",root_name:"Clued_资料中心"}};
 const writeStatus=classes=>({active:true,policy_generation:classes.length+1,
-  disclosure_version:"clued.storage-modify-disclosure/1",overwrite_disclosure_version:"clued.storage-overwrite-disclosure/1",classes});
+  disclosure_version:"whimwren.storage-modify-disclosure/1",overwrite_disclosure_version:"whimwren.storage-overwrite-disclosure/1",classes});
 const readStatus=(classes,generation=classes.length+1)=>({active:classes.includes("read"),read_generation:generation,
-  disclosure_version:"clued.storage-read-disclosure/1",content_disclosure_version:"clued.storage-read-content-disclosure/1",classes});
-const masterStatus=(state="partial",extra={})=>({contract:"clued.storage-master-control/1",connection_id:active.id,state,master_generation:1,status_digest:"a".repeat(64),
-  disclosure_version:"clued.storage-master-disclosure/1",provider_scope_profile:"full",reconsent_required:false,
+  disclosure_version:"whimwren.storage-read-disclosure/1",content_disclosure_version:"whimwren.storage-read-content-disclosure/1",classes});
+const masterStatus=(state="partial",extra={})=>({contract:"whimwren.storage-master-control/1",connection_id:active.id,state,master_generation:1,status_digest:"a".repeat(64),
+  disclosure_version:"whimwren.storage-master-disclosure/1",provider_scope_profile:"full",reconsent_required:false,
   read_classes:state==="on"?["read","read_content"]:[],read_content:state==="on",normal_use:state==="on",
   write_classes:state==="on"?["modify","overwrite","destructive","modify_subtree"]:[],agent_enabled:state!=="off",create_enabled:state!=="off",read_enabled:state==="on",write_enabled:state!=="off",...extra});
 function fixture(initialNormal = normalStatus("normal",false), initialRead = readStatus([],1), initialWrite = writeStatus([]),
@@ -58,6 +58,7 @@ function fixture(initialNormal = normalStatus("normal",false), initialRead = rea
         const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../worker/storage-master-disclosure.ts",import.meta.url),"utf8"),{
           compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports});return exports;
       }
+      if(name.endsWith("/worker/contract-id")){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../worker/contract-id.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports});return exports;}
       if(name.endsWith("/supabase-browser"))return {supabase:{auth:{
         getSession:async()=>{if(sessionHold){const hold=sessionHold;sessionHold=null;await hold.promise;}return {data:{session:owner?{user:{id:owner},access_token:"native-"+owner}:null},error:null};},
         onAuthStateChange(cb){authCallback=cb;return {data:{subscription:{unsubscribe(){}}}};},
@@ -94,7 +95,7 @@ function fixture(initialNormal = normalStatus("normal",false), initialRead = rea
     holdSession(){let release;sessionHold={promise:new Promise(resolve=>{release=resolve})};return release;},
     respond(i,value,status=200){
       if(calls[i].url === "/v1/storage/lifecycle" && Array.isArray(value.connections)) {
-        value={contract:"clued.storage-owner-lifecycle/1",complete:true,...value};
+        value={contract:"whimwren.storage-owner-lifecycle/1",complete:true,...value};
         automaticReads=initialList&&value.connections.some(c=>c.state==="active" && c.auth_mode==="account_policy" && c.policy_active)
           ? new Map([["/v1/storage/normal-use",initialNormal],["/v1/storage/read-access",initialRead],["/v1/storage/write-access",initialWrite]]) : new Map();
         initialList=false;
@@ -163,7 +164,7 @@ test("master ON is one digest-and-generation CAS and confirms every capability b
   input.props.onChange({target:{checked:true,indeterminate:false}});input.props.onChange({target:{checked:true,indeterminate:false}});await f.settle();
   const body=JSON.parse(f.request("/v1/storage/owner","master_set").init.body);
   assert.deepEqual(body,{action:"master_set",connection_id:active.id,enabled:true,base_generation:1,base_status_digest:initial.status_digest,
-    disclosure_version:"clued.storage-master-disclosure/1",idempotency_key:"fixture-id"});
+    disclosure_version:"whimwren.storage-master-disclosure/1",idempotency_key:"fixture-id"});
   assert.equal(f.calls.filter(c=>JSON.parse(c.init.body).action==="master_set").length,1);
   assert.match(f.prompts[0],/新建文件与目录/);assert.match(f.prompts[0],/移入回收站和恢复/);assert.match(f.prompts[0],/移动整个文件夹/);
   f.respond(f.pending("/v1/storage/owner","master_set"),{status:"committed",receipt_id:"master-on-receipt"});await f.settle();
@@ -320,7 +321,7 @@ test("Agent read level is loaded with the list and toggled by one native CAS mut
   const allow=f.button("允许 Agent 查看目录结构");allow.props.onClick();allow.props.onClick();await f.settle();
   assert.equal(f.featureCalls().length,5);assert.match(f.prompts.at(-1),/不读取文件内容，不修改任何文件/);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/read-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["read"],
-    base_generation:0,disclosure_version:"clued.storage-read-disclosure/1",idempotency_key:"fixture-id"});
+    base_generation:0,disclosure_version:"whimwren.storage-read-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/read-access","set_classes"),{status:"committed",receipt_id:"fixture-read-receipt"});await f.settle();
   await replyReading(f,readStatus(["read"],1));
   assert.match(f.text(),/已允许 Agent 查看目录结构。回执：fixture-read-receipt/);
@@ -333,19 +334,19 @@ test("Agent read level is loaded with the list and toggled by one native CAS mut
 });
 test("reading bodies is a separate toggle with its own disclosure, and stopping it keeps the read level",async()=>{
   const f=fixture(normalStatus("normal",false),readStatus(["read"],2));await f.settle();f.respond(f.pending("/v1/storage/lifecycle","list"),{connections:[active],worker_execution_enabled:false});await f.settle();
-  const status=classes=>({active:true,read_generation:classes.length+1,disclosure_version:"clued.storage-read-disclosure/1",
-    content_disclosure_version:"clued.storage-read-content-disclosure/1",classes});
+  const status=classes=>({active:true,read_generation:classes.length+1,disclosure_version:"whimwren.storage-read-disclosure/1",
+    content_disclosure_version:"whimwren.storage-read-content-disclosure/1",classes});
   assert.match(f.text(),/Agent 读正文：未配置允许/);
   f.button("允许 Agent 读正文").props.onClick();await f.settle();
-  assert.match(f.prompts.at(-1),/由 Clued 创建的文本文件正文/);assert.match(f.prompts.at(-1),/发送给该 Agent 所用的模型服务/);
+  assert.match(f.prompts.at(-1),/由 Whimwren 创建的文本文件正文/);assert.match(f.prompts.at(-1),/发送给该 Agent 所用的模型服务/);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/read-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["read","read_content"],
-    base_generation:2,disclosure_version:"clued.storage-read-content-disclosure/1",idempotency_key:"fixture-id"});
+    base_generation:2,disclosure_version:"whimwren.storage-read-content-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/read-access","set_classes"),{status:"committed",receipt_id:"fixture-content-receipt"});await f.settle();
   await replyReading(f,status(["read","read_content"]));
   assert.match(f.text(),/已允许 Agent 读正文。回执：fixture-content-receipt/);assert.match(f.text(),/Agent 读正文：已配置允许/);
   f.button("停止 Agent 读正文").props.onClick();await f.settle();
   assert.deepEqual(JSON.parse(f.request("/v1/storage/read-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["read"],
-    base_generation:3,disclosure_version:"clued.storage-read-disclosure/1",idempotency_key:"fixture-id"});
+    base_generation:3,disclosure_version:"whimwren.storage-read-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/read-access","set_classes"),{status:"committed",receipt_id:"fixture-stop-receipt"});await f.settle();
   await replyReading(f,status(["read"]));
   assert.match(f.text(),/已停止 Agent 读正文/);assert.match(f.text(),/当前仅允许查看文件名和目录结构/);
@@ -355,10 +356,10 @@ test("rename and move is its own write-level toggle; it replaces the policy and 
   assert.match(f.text(),/Agent 改名和移动文件：未配置允许/);
   const allow=f.button("允许 Agent 改名和移动文件");allow.props.onClick();allow.props.onClick();await f.settle();
   assert.equal(f.featureCalls().length,5);
-  assert.match(f.prompts.at(-1),/由 Clued 创建的文件/);assert.match(f.prompts.at(-1),/尚未开始的排队任务会被取消/);
+  assert.match(f.prompts.at(-1),/由 Whimwren 创建的文件/);assert.match(f.prompts.at(-1),/尚未开始的排队任务会被取消/);
   assert.equal(f.request("/v1/storage/write-access","set_classes").url,"/v1/storage/write-access");
   assert.deepEqual(JSON.parse(f.request("/v1/storage/write-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["modify"],
-    base_generation:1,disclosure_version:"clued.storage-modify-disclosure/1",idempotency_key:"fixture-id"});
+    base_generation:1,disclosure_version:"whimwren.storage-modify-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/write-access","set_classes"),{status:"committed",receipt_id:"fixture-modify-receipt"});await f.settle();
   assert.equal(f.request("/v1/storage/lifecycle","list").url,"/v1/storage/lifecycle","the connection list is reloaded");
   await replyWriteReload(f,writeStatus(["modify"]),[{...active,actions:[...active.actions,"modify"]}]);
@@ -384,20 +385,20 @@ test("overwrite is its own toggle with its own disclosure and keeps rename/move 
   f.button("允许 Agent 覆盖文件内容").props.onClick();await f.settle();
   assert.match(f.prompts.at(-1),/保存为永久保留的 Google Drive 版本/);assert.match(f.prompts.at(-1),/最近 10 个/);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/write-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["modify","overwrite"],
-    base_generation:2,disclosure_version:"clued.storage-overwrite-disclosure/1",idempotency_key:"fixture-id"});
+    base_generation:2,disclosure_version:"whimwren.storage-overwrite-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/write-access","set_classes"),{status:"committed",receipt_id:"fixture-overwrite-receipt"});await f.settle();
   await replyWriteReload(f,writeStatus(["modify","overwrite"]),[{...active,actions:[...active.actions,"modify","overwrite"]}]);
   assert.match(f.text(),/已允许 Agent 覆盖文件内容。回执：fixture-overwrite-receipt/);assert.match(f.text(),/覆盖文件内容/);
 });
 // StorageFullCapability P5: the destructive level and the native trash batch confirmation.
-const destructiveStatus=classes=>({...writeStatus(classes),destructive_disclosure_version:"clued.storage-destructive-disclosure/1"});
+const destructiveStatus=classes=>({...writeStatus(classes),destructive_disclosure_version:"whimwren.storage-destructive-disclosure/1"});
 test("moving files to the trash is its own toggle with its own disclosure; a server without it shows no toggle",async()=>{
   const f=fixture(normalStatus("normal",false),readStatus([],1),destructiveStatus([]));await f.settle();f.respond(f.pending("/v1/storage/lifecycle","list"),{connections:[active],worker_execution_enabled:false});await f.settle();
   assert.match(f.text(),/Agent 把文件移入回收站：未配置允许/);
   f.button("允许 Agent 把文件移入回收站").props.onClick();await f.settle();
   assert.match(f.prompts.at(-1),/30 天后自动永久删除/);assert.match(f.prompts.at(-1),/不会永久删除/);assert.match(f.prompts.at(-1),/超过 5 项/);assert.match(f.prompts.at(-1),/空目录/);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/write-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["destructive"],
-    base_generation:1,disclosure_version:"clued.storage-destructive-disclosure/1",idempotency_key:"fixture-id"});
+    base_generation:1,disclosure_version:"whimwren.storage-destructive-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/write-access","set_classes"),{status:"committed",receipt_id:"fixture-destructive-receipt"});await f.settle();
   await replyWriteReload(f,destructiveStatus(["destructive"]),[{...active,actions:[...active.actions,"destructive"]}]);
   assert.match(f.text(),/已允许 Agent 把文件移入回收站。回执：fixture-destructive-receipt/);
@@ -437,10 +438,10 @@ test("without the destructive disclosure in the status, the page offers only ren
 });
 // Decision 62e796f9: one button for every write level, one confirmation, then one
 // change per level (each with its own disclosure and the generation the last one produced).
-const allStatus=classes=>({...writeStatus(classes),destructive_disclosure_version:"clued.storage-destructive-disclosure/1",
-  subtree_disclosure_version:"clued.storage-subtree-disclosure/1"});
-const readOff={active:false,read_generation:0,disclosure_version:"clued.storage-read-disclosure/1",
-  content_disclosure_version:"clued.storage-read-content-disclosure/1",classes:[]};
+const allStatus=classes=>({...writeStatus(classes),destructive_disclosure_version:"whimwren.storage-destructive-disclosure/1",
+  subtree_disclosure_version:"whimwren.storage-subtree-disclosure/1"});
+const readOff={active:false,read_generation:0,disclosure_version:"whimwren.storage-read-disclosure/1",
+  content_disclosure_version:"whimwren.storage-read-content-disclosure/1",classes:[]};
 test("all write levels at once: one confirmation, then one change per level in order",async()=>{
   const f=fixture(normalStatus("normal",false),readOff,allStatus(["overwrite"]));await f.settle();f.respond(f.pending("/v1/storage/lifecycle","list"),{connections:[active],worker_execution_enabled:false});await f.settle();
   assert.equal(f.button("停止全部修改操作").props.disabled,false);
@@ -450,9 +451,9 @@ test("all write levels at once: one confirmation, then one change per level in o
   assert.match(prompt,/一次允许以下 3 项/);assert.match(prompt,/【改名和移动文件】/);assert.match(prompt,/【把文件移入回收站】/);
   assert.match(prompt,/30 天后自动永久删除/);assert.match(prompt,/【移动整个文件夹】/);
   assert.equal(prompt.includes("【覆盖文件内容】"),false,"a level already on is not changed");
-  const steps=[["modify","clued.storage-modify-disclosure/1",["modify","overwrite"]],
-    ["destructive","clued.storage-destructive-disclosure/1",["destructive","modify","overwrite"]],
-    ["modify_subtree","clued.storage-subtree-disclosure/1",["destructive","modify","modify_subtree","overwrite"]]];
+  const steps=[["modify","whimwren.storage-modify-disclosure/1",["modify","overwrite"]],
+    ["destructive","whimwren.storage-destructive-disclosure/1",["destructive","modify","overwrite"]],
+    ["modify_subtree","whimwren.storage-subtree-disclosure/1",["destructive","modify","modify_subtree","overwrite"]]];
   let call=4,generation=2;
   for(const [level,disclosure,classes] of steps){
     assert.deepEqual(JSON.parse(f.request("/v1/storage/write-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes,
@@ -487,7 +488,7 @@ test("the bulk buttons follow the levels the server offers",async()=>{
 // One everyday control, with range and concrete actions stated in distinct groups.
 // After P7 the levels also cover adopted items; bodies of every in-root file only under normal use.
 test("file scope is shown once while unknown read scope remains unconfirmed until both current reads agree",async()=>{
-  const f=fixture(null,readStatus(["read","read_content"],2),{...writeStatus(["modify","modify_subtree"]),subtree_disclosure_version:"clued.storage-subtree-disclosure/1"});await f.settle();f.respond(f.pending("/v1/storage/lifecycle","list"),{connections:[active],worker_execution_enabled:false});await f.settle();
+  const f=fixture(null,readStatus(["read","read_content"],2),{...writeStatus(["modify","modify_subtree"]),subtree_disclosure_version:"whimwren.storage-subtree-disclosure/1"});await f.settle();f.respond(f.pending("/v1/storage/lifecycle","list"),{connections:[active],worker_execution_enabled:false});await f.settle();
   assert.match(f.text(),/Agent 读正文：已配置允许；文件范围未确认/);
   assert.match(f.text(),/Agent 改名和移动文件：已配置允许/);
   assert.match(f.text(),/Agent 移动整个文件夹：已配置允许/);
@@ -497,7 +498,7 @@ test("file scope is shown once while unknown read scope remains unconfirmed unti
   await replyReading(f,readStatus(["read","read_content"],3),normalStatus("normal",true));
   assert.match(f.text(),/Agent 读正文：已配置允许（目录内全部文件）/);
 });
-const normalStatus=(profile,on,extra={})=>({connection_id:active.id,read_generation:on?3:1,disclosure_version:"clued.storage-normal-use-disclosure/1",
+const normalStatus=(profile,on,extra={})=>({connection_id:active.id,read_generation:on?3:1,disclosure_version:"whimwren.storage-normal-use-disclosure/1",
   provider_scope_profile:profile,normal_use:on,reconsent_required:profile!=="normal",refresh_token_count:2,refresh_token_warning:false,
   refresh_token_blocked:false,...extra});
 test("normal use with a normal credential is one native CAS mutation under the versioned disclosure",async()=>{
@@ -508,10 +509,10 @@ test("normal use with a normal credential is one native CAS mutation under the v
   const on=f.button("开启读取与搜索");on.props.onClick();on.props.onClick();await f.settle();
   assert.equal(f.featureCalls().length,5);
   assert.match(f.prompts.at(-1),/读取「Clued_资料中心」内的全部文件，包括你手动上传的文件/);
-  assert.match(f.prompts.at(-1),/查看你 Google 云端硬盘中的所有文件/);assert.match(f.prompts.at(-1),/这个限制由 Clued 保证，不由 Google 保证/);
+  assert.match(f.prompts.at(-1),/查看你 Google 云端硬盘中的所有文件/);assert.match(f.prompts.at(-1),/这个限制由 Whimwren 保证，不由 Google 保证/);
   assert.equal(f.prompts.at(-1).includes("前往 Google 授权页面"),false);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/normal-use","enable").init.body),{action:"enable",connection_id:active.id,base_generation:1,
-    disclosure_version:"clued.storage-normal-use-disclosure/1",idempotency_key:"fixture-id"});
+    disclosure_version:"whimwren.storage-normal-use-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/normal-use","enable"),{status:"committed",receipt_id:"fixture-normal-receipt"});await f.settle();
   await replyReading(f,readStatus(["read","read_content"],3),normalStatus("normal",true));
   assert.match(f.text(),/已开启读取与搜索。回执：fixture-normal-receipt/);assert.match(f.text(),/已允许读取目录内全部文件并按内容搜索/);
@@ -548,7 +549,7 @@ test("normal use on a legacy connection starts Google re-consent with the normal
   f.button("开启读取与搜索").props.onClick();await f.settle();
   assert.match(f.prompts.at(-1),/前往 Google 授权页面/);
   assert.equal(f.request("/v1/storage/google/start",null).url,"/v1/storage/google/start");
-  assert.deepEqual(JSON.parse(f.request("/v1/storage/google/start",null).init.body),{connection_id:active.id,normal_use:{disclosure_version:"clued.storage-normal-use-disclosure/1"}});
+  assert.deepEqual(JSON.parse(f.request("/v1/storage/google/start",null).init.body),{connection_id:active.id,normal_use:{disclosure_version:"whimwren.storage-normal-use-disclosure/1"}});
   f.respond(f.pending("/v1/storage/google/start",null),{error:"Storage Google connection unavailable.",reason:"storage_root_busy"},403);await f.settle();
   assert.match(f.text(),/该目录还有尚未完成的文件操作，稍后再试/);
   f.button("重新读取读取与搜索状态").props.onClick();await f.settle();
@@ -559,7 +560,7 @@ test("normal use on a legacy connection starts Google re-consent with the normal
   assert.equal(f.text().includes("请先撤回全部文件读取授权"),false,"never points to a control that does not exist");
 });
 // StorageFullCapability P7 (Decision 6dc1cf20 item 3): one button upgrades the Google grant to the full set.
-const FULL_DISCLOSURE="clued.storage-full-scope-disclosure/1";
+const FULL_DISCLOSURE="whimwren.storage-full-scope-disclosure/1";
 const fullStatus=(profile,extra={})=>normalStatus(profile,profile!=="legacy",{reconsent_required:profile==="legacy",
   full_scope:profile==="full",full_scope_disclosure_version:FULL_DISCLOSURE,...extra});
 test("managing existing files: one button starts Google re-consent with the full set under its own disclosure, nothing else",async()=>{
@@ -568,7 +569,7 @@ test("managing existing files: one button starts Google re-consent with the full
   f.button("允许纳管已有文件").props.onClick();await f.settle();
   const prompt=f.prompts.at(-1);
   assert.match(prompt,/“纳管”「Clued_资料中心」里你自己拥有的已有文件和文件夹：一次一个，只登记、不改动/);
-  assert.match(prompt,/查看、修改、创建和删除你 Google 云端硬盘中的所有文件/);assert.match(prompt,/这个限制由 Clued 保证，不由 Google 保证/);
+  assert.match(prompt,/查看、修改、创建和删除你 Google 云端硬盘中的所有文件/);assert.match(prompt,/这个限制由 Whimwren 保证，不由 Google 保证/);
   assert.match(prompt,/整个云端硬盘都可能被读取或改写/);assert.match(prompt,/第三方应用和服务/);assert.match(prompt,/前往 Google 授权页面/);
   assert.equal(prompt.includes("撤回全部文件读取授权"),false,"never points to a control that does not exist");
   assert.equal(f.request("/v1/storage/google/start",null).url,"/v1/storage/google/start");
@@ -590,7 +591,7 @@ test("managing existing files: one button starts Google re-consent with the full
 });
 // StorageNormalUse.v0.1 §7.3 / §8.2 item 4 (N4): hourly budgets with presets and a bounded custom value.
 const MiB=1048576,GiB=1024*MiB;
-const budgetStatus=(connection={},account={})=>({contract:"clued.storage-budget/1",connection_id:active.id,
+const budgetStatus=(connection={},account={})=>({contract:"whimwren.storage-budget/1",connection_id:active.id,
   connection:{budget_generation:0,configured:false,read_bytes_per_hour:256*MiB,upload_bytes_per_hour:256*MiB,...connection},
   account:{budget_generation:0,configured:false,read_bytes_per_hour:GiB,upload_bytes_per_hour:GiB,...account},
   defaults:{connection:{read_bytes_per_hour:256*MiB,upload_bytes_per_hour:256*MiB},account:{read_bytes_per_hour:GiB,upload_bytes_per_hour:GiB}},
@@ -643,7 +644,7 @@ test("storage step 3: directories without an access digest are recovered in the 
   f.respond(f.pending("/v1/storage/lifecycle","list"),{connections:[{...active,access_digest_missing:{count:21,directories:[{path:"",since:"2026-10-08T00:00:00Z"},
     {path:"资料/旧目录",since:"2026-10-08T00:00:00Z"}]}}],worker_execution_enabled:false});await f.settle();
   assert.match(f.text(),/后台正在自动核对 21 个目录的共享设置。/);assert.equal(f.text().includes("无需操作"),false,"unknown until the separate read answers");
-  f.respond(f.pending("/v1/storage/owner","digest_attention"),{contract:"clued.storage-access-digest-attention/1",connections:[]});await f.settle();
+  f.respond(f.pending("/v1/storage/owner","digest_attention"),{contract:"whimwren.storage-access-digest-attention/1",connections:[]});await f.settle();
   assert.match(f.text(),/后台正在自动核对 21 个目录的共享设置，无需操作/);
   assert.equal(/运行目录检查|目录需检查|访问权限摘要/.test(f.text()),false);
   assert.equal(f.text().includes("暂不写入"),false);
@@ -652,7 +653,7 @@ test("storage step 3: directories without an access digest are recovered in the 
     access_digest_missing:{count:23,directories:[{path:"资料/旧目录",since:"2026-10-08T00:00:00Z"}]}}],
     worker_execution_enabled:false});await a.settle();
   assert.equal(a.text().includes("暂不写入"),false,"shown only once the separate read answers");
-  a.respond(a.pending("/v1/storage/owner","digest_attention"),{contract:"clued.storage-access-digest-attention/1",connections:[{connection_id:active.id,
+  a.respond(a.pending("/v1/storage/owner","digest_attention"),{contract:"whimwren.storage-access-digest-attention/1",connections:[{connection_id:active.id,
     count:22,directories:[{artifact_id:"20000000-0000-4000-8000-000000000001",path:"资料/对外分享",reason:"access_differs",observed_access:"a".repeat(64)},
       {artifact_id:"20000000-0000-4000-8000-000000000002",path:"资料/已删除",reason:"not_found",observed_access:null}]}]});await a.settle();
   assert.match(a.text(),/有 22 个目录暂不写入/);assert.match(a.text(),/为防止资料被意外共享/);
@@ -672,7 +673,7 @@ test("storage step 3: directories without an access digest are recovered in the 
     assert.equal(/自动核对|暂不写入/.test(g.text()),false);assert.match(g.text(),/Clued_资料中心/);
   }
   // A malformed or refused attention read only leaves the notice out.
-  for(const [answer,status] of [[{contract:"clued.storage-access-digest-attention/1",connections:[{connection_id:active.id,count:1,
+  for(const [answer,status] of [[{contract:"whimwren.storage-access-digest-attention/1",connections:[{connection_id:active.id,count:1,
     directories:[{artifact_id:"20000000-0000-4000-8000-000000000001",path:"x",reason:"other",observed_access:null}]}]},200],[{error:"private"},403]]){
     const bad=fixture();await bad.settle();bad.respond(bad.pending("/v1/storage/lifecycle","list"),{connections:[{...active,
       access_digest_missing:{count:1,directories:[{path:"x",since:"2026-10-08T00:00:00Z"}]}}],worker_execution_enabled:false});

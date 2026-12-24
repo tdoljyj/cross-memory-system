@@ -12,7 +12,7 @@ import {isDeepStrictEqual} from 'node:util';
 export const CONTROL_SOURCE_MODULE='scripts/ci/clued-control-workflow-source.mjs';
 export const CONTROL_SOURCE_REGISTRY='scripts/ci/clued-control-workflow-sources.json';
 export const MECHANICAL_POLICY='config/clued-mechanical-files.json';
-export const CONTROL_SOURCE_PIN_FIX='node scripts/ci/clued-control-source-pins.mjs --root <checkout> --base <trusted main commit> --write';
+export const CONTROL_SOURCE_PIN_FIX='node scripts/ci/whimwren-control-source-pins.mjs --root <checkout> --base <trusted main commit> --write';
 const EXPORT='export const MERGE_RECONCILE_CONTROL_SOURCE=freeze(';
 const PROFILE='scripts/ci/clued-workflow-profile.mjs';
 const DEFAULT_ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

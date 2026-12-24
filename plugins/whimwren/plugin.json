@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dev-6ad0cb1db0c48191a97bd2bd158836e3",
-  "version": "1.0.8",
+  "version": "1.0.10",
   "description": "Whimwren：授权的个人与项目上下文服务",
   "author": {
     "name": "App developer"
