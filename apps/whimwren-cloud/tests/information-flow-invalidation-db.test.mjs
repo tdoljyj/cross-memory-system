@@ -54,6 +54,7 @@ const item = (local, itemType) => ({
 });
 const documentOf = (segmentId, items) => ({ schema_version: 'candidate_information.v1', segment_id: segmentId, items });
 const policyDoc = (taskClass, scopes, overrides = {}) => ({
+  // The old schema spelling is still accepted on input (B8 slice B); this fixture keeps it on purpose.
   schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
   allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: false,
   fields: { required: ['title'], optional: ['content', 'rationale'] }, max_items: 50, token_budget: 32768,
@@ -540,7 +541,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       const directKnowledge = uuid();
       assert.equal((await post('/v1/records', { ...noteInput(directKnowledge, 'Direct knowledge-shaped note', { scope: p3 }),
         mutation: { title: 'Direct knowledge-shaped note', content: 'x', type_fields: { note_kind: 'knowledge',
-          knowledge: { schema: 'clued.knowledge-lineage.v1', rule_id: 'knowledge.dedup.v1',
+          knowledge: { schema: 'whimwren.knowledge-lineage.v1', rule_id: 'knowledge.dedup.v1',
             sources: [{ id: noteB, version: 1 }], evidence_ids: [], candidate_id: uuid() } }, relations: {} } }))
         .body.status, 'committed');
       await insufficient('e03.know', p3, 'no_eligible_sources');

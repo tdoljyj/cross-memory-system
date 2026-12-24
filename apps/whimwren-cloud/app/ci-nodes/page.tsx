@@ -180,7 +180,7 @@ function validProfile(value: unknown): boolean {
   const capabilities = ["linux", "windows", "docker", "hyper-v", "windows-sandbox", "scan", "publish", "control", "relay", "f-pr"];
   return object(value) && Object.keys(value).every(key => keys.includes(key))
     && integer(value.slot_count) && value.slot_count >= 1 && value.slot_count <= 64
-    && (!("schema" in value) || value.schema === "clued.ci-node-profile/1")
+    && (!("schema" in value) || ["whimwren.ci-node-profile/1", "clued.ci-node-profile/1"].includes(value.schema))
     && (!("site_id" in value) || typeof value.site_id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(value.site_id))
     && (!("environment_kinds" in value) || uniqueEnum(value.environment_kinds,
       ["E1-Linux", "E1-Windows", "E4-Windows-Sandbox", "hardened-Windows"], 1, 4))

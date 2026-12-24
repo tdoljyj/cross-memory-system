@@ -49,7 +49,7 @@ const item = (local) => ({
   confidence: 0.9, uncertainties: [], sensitivity_hint: 'none',
 });
 const policyDoc = (taskClass) => ({
-  schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
+  schema: 'whimwren.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
   allowed_record_types: ['note'], require_evidence: false,
   fields: { required: ['title'], optional: ['content'] }, max_items: 50, token_budget: 32768,
   tokenizer: TOKENIZER, freshness: { mode: 'current' },
