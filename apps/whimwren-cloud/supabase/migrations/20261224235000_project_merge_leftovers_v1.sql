@@ -82,9 +82,31 @@ $a$,
    where m.tier=(select min(tier) from matched);
 $r$);
 
--- The record list's own name resolution for legacy logs follows the same rule.
+-- The record list's own name resolution for legacy logs follows the same rule. Only a log list uses the keys, so
+-- only a log list resolves them: an IF, because a condition inside the query would not promise to skip the calls.
 select pg_temp.merge_leftovers_patch('whimwren_private.record_list_core_before_projection_envelope(uuid,jsonb,text[])',
-  $a$    ), unique_keys as (
+  $a$    with candidate_keys as (
+      select r.effective_project_id,lower('project:'||p.id::text) as context_key
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+       where r.user_id=p_user_id
+      union all
+      select r.effective_project_id,lower('project:'||p.normalized_name)
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+       where r.user_id=p_user_id
+      union all
+      select r.effective_project_id,lower('project:'||p.name)
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+       where r.user_id=p_user_id
+      union all
+      select r.effective_project_id,lower('project:'||alias_name)
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+        cross join lateral unnest(coalesce(p.aliases,'{}'::text[])) alias_name
+       where r.user_id=p_user_id
+    ), unique_keys as (
       select context_key,(array_agg(distinct effective_project_id))[1] as effective_project_id
         from candidate_keys
        group by context_key
@@ -95,12 +117,35 @@ select pg_temp.merge_leftovers_patch('whimwren_private.record_list_core_before_p
       from unique_keys
      where effective_project_id=v_effective_project_id;
 $a$,
-  $r$    )
+  $r$    if v_type='log' then
+    with candidate_keys as (
+      select r.effective_project_id,lower('project:'||p.id::text) as context_key
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+       where r.user_id=p_user_id
+      union all
+      select r.effective_project_id,lower('project:'||p.normalized_name)
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+       where r.user_id=p_user_id
+      union all
+      select r.effective_project_id,lower('project:'||p.name)
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+       where r.user_id=p_user_id
+      union all
+      select r.effective_project_id,lower('project:'||alias_name)
+        from public.whimwren_project_resolution_v2 r
+        join public.whimwren_projects p on p.user_id=r.user_id and p.id=r.source_project_id
+        cross join lateral unnest(coalesce(p.aliases,'{}'::text[])) alias_name
+       where r.user_id=p_user_id
+    )
     select coalesce(array_agg(k.context_key order by k.context_key),'{}'::text[])
       into v_legacy_context_keys
       from (select distinct context_key from candidate_keys
              where effective_project_id=v_effective_project_id) k
      where whimwren_private.event_canonical_scope(p_user_id,k.context_key)='project:'||v_effective_project_id::text;
+    end if;
 $r$);
 
 select pg_temp.merge_leftovers_patch('whimwren_private.project_public_v2(public.whimwren_projects)',
