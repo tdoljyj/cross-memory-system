@@ -11,7 +11,7 @@ import { createHash, createSign } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 
-export const LOADER_VERSION = "1.1.0";
+export const LOADER_VERSION = "1.2.0";
 // The new name first; the old name only when main answers 404 for the new one (a branch from before the rename).
 export const HOOK_PATHS = ["scripts/runner/whimwren-runner-job-started.mjs", "scripts/runner/clued-runner-job-started.mjs"];
 // The admission publishing Apps never sign in on a runner (the hook refuses them too).
@@ -66,9 +66,14 @@ async function github(fetchImpl, sleep, token, route, { method = "GET", body, ex
   }
 }
 
+// Whimwren rename B4 (loader 1.2.0): the new name when it is set and not blank, else the old CLUED_ name (still accepted).
+export function hookSetting(env, newName, oldName) {
+  return (env[newName] ?? "").trim() || (env[oldName] ?? "").trim();
+}
+
 async function readToken({ env, fetchImpl, sleep, readFile, now, repository }) {
-  const appId = (env.CLUED_RUNNER_HOOK_APP_ID ?? "").trim();
-  const keyFile = (env.CLUED_RUNNER_HOOK_APP_KEY_FILE ?? "").trim();
+  const appId = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_ID", "CLUED_RUNNER_HOOK_APP_ID");
+  const keyFile = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_KEY_FILE", "CLUED_RUNNER_HOOK_APP_KEY_FILE");
   if (appId || keyFile) {
     if (!/^[0-9]{1,20}$/.test(appId) || PUBLISHING_APPS.includes(appId)) throw new Error(`App ${appId || "(unset)"} may not be the hook's App.`);
     const key = String(readFile(keyFile, "utf8")).trim();
@@ -85,7 +90,7 @@ async function readToken({ env, fetchImpl, sleep, readFile, now, repository }) {
   }
   const tokenFile = (env.CLUED_RUNNER_HOOK_TOKEN_FILE ?? "").trim();
   const token = tokenFile ? String(readFile(tokenFile, "utf8")).trim() : "";
-  if (!token) throw new Error("No hook App (CLUED_RUNNER_HOOK_APP_ID, CLUED_RUNNER_HOOK_APP_KEY_FILE) or token file is set on this runner.");
+  if (!token) throw new Error("No hook App (WHIMWREN_RUNNER_HOOK_APP_ID, WHIMWREN_RUNNER_HOOK_APP_KEY_FILE; the old CLUED_RUNNER_HOOK_APP_ID, CLUED_RUNNER_HOOK_APP_KEY_FILE are still accepted) or token file is set on this runner.");
   return token;
 }
 
