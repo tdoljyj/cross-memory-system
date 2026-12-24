@@ -18,6 +18,10 @@ const NEXT = '8d172bdfeda9b554d2c8c0e5868ccae6e1a3096d';
 const HEX = 'e6fafbb0a40ce37795f1e50bbda03cd33fbf40e0';
 const SCAN_START = 'ba4690650935961e7f4aa289a3aa0dc874b8b4fd';
 const HISTORY_732 = '6441fc32b084002de697415ea8343af07816c929';
+// Whimwren 改名 B7 第 3 步：732 这一版只把 scan-start 钉住值换成读取方改名那一版（clued-scan-start.mjs 只认 whimwren-work-admission）。
+const SCAN_START_REPIN = 'c7e58a7a1e9bc383aac38105fd14639498bffdc2';
+const SCAN_START_PIN = { old: '02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1',
+  new: '4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118' };
 const HEAD = 'f88785c9f93bae4ad7e06e4f9be93d9471125a18';
 const BASE = 'f6ae29eda25c5ffa6131662e60251492e0878aa2';
 const ROOT = new URL('../../../', import.meta.url);
@@ -37,9 +41,21 @@ const check = (before = BEFORE, after = AFTER, extra = {}) => registeredBootstra
 
 test('the integrated gitleaks bytes match the exact preregistered scan-start Source and retain the frozen hex Source', () => {
   const actual = fs.readFileSync(new URL(FILE, ROOT), 'utf8');
-  assert.equal(actual, text(HISTORY_732));
-  assert.equal(workflowBlob(actual), HISTORY_732);
-  assert.equal(sha256Hex(actual), '116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966');
+  assert.equal(actual, text(SCAN_START_REPIN));
+  assert.equal(workflowBlob(actual), SCAN_START_REPIN);
+  assert.equal(sha256Hex(actual), '8f26f68167abfc8310180d63ce5e50dab1a373550ca91b60ccd7b5d00813e740');
+  // Whimwren 改名 B7 第 3 步：盘上这一版跟在 732 后面，只差那一个 sha256；732 仍登记着，是它的前一版。
+  const installed = actual.replace(`echo "${SCAN_START_PIN.new}  $RUNNER_TEMP/clued-scan-start.mjs"`,
+    `echo "${SCAN_START_PIN.old}  $RUNNER_TEMP/clued-scan-start.mjs"`);
+  assert.notEqual(installed, actual);
+  assert.equal(installed, text(HISTORY_732));
+  assert.equal(workflowBlob(installed), HISTORY_732);
+  assert.equal(sha256Hex(installed), '116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966');
+  const repin = check(HISTORY_732, SCAN_START_REPIN);
+  assert.equal(repin.passed, true, repin.reason);
+  assert.equal(check(SCAN_START_REPIN, SCAN_START_REPIN).passed, true);
+  assert.equal(check(SCAN_START_REPIN, HISTORY_732).passed, false, 'no rollback');
+  assert.equal(check(SCAN_START, SCAN_START_REPIN).passed, false, 'a generation cannot be skipped');
   assert.equal(workflowBlob(text(SCAN_START)), SCAN_START);
   assert.equal(sha256Hex(text(SCAN_START)), 'd8daffb6f35d572ada3028f1b372bc9e728edb9d757a6442a702ae423645ff77');
   assert.equal(workflowBlob(text(HEX)), HEX);

@@ -304,7 +304,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "c963f2979b8e653dbacf69daeb5bc6edec99890bc65e777faf0725f920da7478",
+      "source_sha256": "7bbeb05ec249c8b3aac4b93e09d5eb3774ba1dfc04ad0c94aec08579b11694fb",
       "source_yaml_lines": [
 "# Candidate External2 Source: separate exact Source/Role acceptance required.",
 "# PR source-only success never qualifies actual publication/revocation.",
@@ -312,8 +312,8 @@
 "on:",
 "  pull_request:",
 "    paths:",
-"      - '.github/workflows/clued-handover-external-qualification.yml'",
-"      - '.github/workflows/clued-handover-disposable-idle.yml'",
+"      - '.github/workflows/whimwren-handover-external-qualification.yml'",
+"      - '.github/workflows/whimwren-handover-disposable-idle.yml'",
 "      - 'scripts/ci/clued-handover-external-*'",
 "      - 'scripts/ci/fixtures/clued-handover-*'",
 "      - 'config/clued-handover-external-*'",
@@ -375,11 +375,12 @@
 "    needs: admission-gate",
 "    if: >-",
 "      needs.admission-gate.outputs.admitted == 'true' &&",
-"      ((github.event_name == 'pull_request' &&",
-"        github.event.pull_request.head.repo.full_name == github.repository &&",
-"        github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||",
-"       (github.event_name == 'workflow_dispatch' &&",
-"        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
+"      (vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED == 'true' &&",
+"       ((github.event_name == 'pull_request' &&",
+"         github.event.pull_request.head.repo.full_name == github.repository &&",
+"         github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||",
+"        (github.event_name == 'workflow_dispatch' &&",
+"         github.ref == format('refs/heads/{0}', github.event.repository.default_branch))))",
 "    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]",
 "    timeout-minutes: 25",
 "    environment: ${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'whimwren-handover-source-only' }}",
@@ -457,7 +458,7 @@
 "          retention-days: 30",
 ""
       ],
-      "workflow_blob": "a19132d0d7fef084aeae7da9bfea2b8c9706669f",
+      "workflow_blob": "2ee43fe44a7d57e065edd84b1a3c034536c5e4ec",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -522,7 +523,7 @@
               "QUALIFICATION_PUBLISHER_RUN_ID": "${{ inputs.publisher_run_id }}"
             },
             "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'whimwren-handover-source-only' }}",
-            "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED == 'true' &&\n ((github.event_name == 'pull_request' &&\n   github.event.pull_request.head.repo.full_name == github.repository &&\n   github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n  (github.event_name == 'workflow_dispatch' &&\n   github.ref == format('refs/heads/{0}', github.event.repository.default_branch))))",
             "name": "whimwren-handover-external2",
             "needs": "admission-gate",
             "permissions": {
@@ -607,8 +608,8 @@
         "on": {
           "pull_request": {
             "paths": [
-              ".github/workflows/clued-handover-external-qualification.yml",
-              ".github/workflows/clued-handover-disposable-idle.yml",
+              ".github/workflows/whimwren-handover-external-qualification.yml",
+              ".github/workflows/whimwren-handover-disposable-idle.yml",
               "scripts/ci/clued-handover-external-*",
               "scripts/ci/fixtures/clued-handover-*",
               "config/clued-handover-external-*"
@@ -655,7 +656,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "07472a0345a22fed74cc913e75bd1fbd6ce8fc87455639db423e3a99157c2478",
+      "source_sha256": "98f63e8e3f34d01ac32e957e68377311b45cce55c17f5ac38673f490db43a96d",
       "source_yaml_lines": [
 "# Candidate External2 idle Source; no App/PG/Clued secret, no readonly-purpose inheritance.",
 "# A PR that edits this file has its first attempt refused by the runner hook (hosted admission",
@@ -664,7 +665,7 @@
 "on:",
 "  pull_request:",
 "    paths:",
-"      - '.github/workflows/clued-handover-disposable-idle.yml'",
+"      - '.github/workflows/whimwren-handover-disposable-idle.yml'",
 "      - 'scripts/ci/clued-handover-external-*'",
 "  workflow_dispatch:",
 "    inputs:",
@@ -711,11 +712,12 @@
 "    needs: admission-gate",
 "    if: >-",
 "      needs.admission-gate.outputs.admitted == 'true' &&",
-"      ((github.event_name == 'pull_request' &&",
-"        github.event.pull_request.head.repo.full_name == github.repository &&",
-"        github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||",
-"       (github.event_name == 'workflow_dispatch' &&",
-"        startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
+"      (vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED == 'true' &&",
+"       ((github.event_name == 'pull_request' &&",
+"         github.event.pull_request.head.repo.full_name == github.repository &&",
+"         github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||",
+"        (github.event_name == 'workflow_dispatch' &&",
+"         startsWith(github.ref, 'refs/heads/clued-handover-disposable-'))))",
 "    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]",
 "    timeout-minutes: 45",
 "    environment: whimwren-handover-source-only",
@@ -742,7 +744,7 @@
 "          fi",
 ""
       ],
-      "workflow_blob": "10cd4508a0c75a2e5c29f834f9eb23d69732f899",
+      "workflow_blob": "5efa0fbfcd5b97874748bb6342baa17d400124e0",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
@@ -800,7 +802,7 @@
           },
           "disposable-idle": {
             "environment": "whimwren-handover-source-only",
-            "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED == 'true' &&\n ((github.event_name == 'pull_request' &&\n   github.event.pull_request.head.repo.full_name == github.repository &&\n   github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n  (github.event_name == 'workflow_dispatch' &&\n   startsWith(github.ref, 'refs/heads/clued-handover-disposable-'))))",
             "name": "disposable-idle",
             "needs": "admission-gate",
             "permissions": {
@@ -848,7 +850,7 @@
         "on": {
           "pull_request": {
             "paths": [
-              ".github/workflows/clued-handover-disposable-idle.yml",
+              ".github/workflows/whimwren-handover-disposable-idle.yml",
               "scripts/ci/clued-handover-external-*"
             ]
           },
