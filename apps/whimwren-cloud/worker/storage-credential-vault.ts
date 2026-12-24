@@ -2,9 +2,6 @@
  * The keyring is deployment configuration, never a request field. Database rows
  * contain ciphertext only; no route may return the result of open().
  */
-// Kept free of local imports: tests load this file straight from Node. Same rule as contractIs in ./contract-id.
-const contractIs = (value: unknown, legacy: string): boolean =>
-  typeof value === "string" && (value === legacy || value === `whimwren.${legacy.slice("clued.".length)}`);
 
 export type StorageCredentialContext = Readonly<{
   owner_id: string;
@@ -15,15 +12,14 @@ export type StorageCredentialContext = Readonly<{
   credential_version: number;
 }>;
 export type StorageCredentialEnvelope = Readonly<{
-  // seal() writes the whimwren.* id (Whimwren rename B8 step 2); open() accepts both, since the id it authenticates
-  // is the envelope's own, so envelopes sealed under the clued.* id keep opening until they are next resealed.
-  contract: "clued.storage-credential/1" | "whimwren.storage-credential/1";
+  // Whimwren rename B8 step 4: only the whimwren.* id. No envelope sealed under the old id is left (step 3b cleared
+  // them on revoked connections and expired attempts; the live connection was resealed when the Owner reconnected).
+  contract: "whimwren.storage-credential/1";
   key_id: string;
   nonce: string;
   ciphertext: string;
 }>;
 
-const CONTRACT = "clued.storage-credential/1";
 const SEALED_CONTRACT = "whimwren.storage-credential/1";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -88,7 +84,7 @@ export async function createStorageCredentialVault(configuration: {
       async open(envelope: StorageCredentialEnvelope, expected: StorageCredentialContext): Promise<string> {
         let plaintext: Uint8Array<ArrayBuffer> | undefined;
         try {
-          if (!exact(envelope, ["contract", "key_id", "nonce", "ciphertext"]) || !contractIs(envelope.contract, CONTRACT) ||
+          if (!exact(envelope, ["contract", "key_id", "nonce", "ciphertext"]) || envelope.contract !== SEALED_CONTRACT ||
               !keyId.test(envelope.key_id) || !keys.has(envelope.key_id)) throw denied();
           const additionalData = aad(expected, envelope.key_id, envelope.contract);
           const iv = decode(envelope.nonce, 12, 12);

@@ -181,7 +181,7 @@ test("master onboarding requests the full scope under its own disclosure and ret
   assert.equal(f.google.calls.length, 0);
   assert.equal(new URL(flow.begun.authorization_url).searchParams.get("scope"), FULL.split(" ").sort().join(" "));
   const { disclosure_version, ...choice } = flow.input;
-  assert.equal(disclosure_version, "clued.storage-onboard-disclosure/2");
+  assert.equal(disclosure_version, "whimwren.storage-onboard-disclosure/2");
   assert.equal(flow.stored.disclosure_text, renderVersionedOnboardDisclosure(choice));
   assert.equal(flow.stored.disclosure_sha256, sha(flow.stored.disclosure_text));
   assert.match(flow.stored.disclosure_text, /总开关默认全开/);
@@ -231,7 +231,7 @@ test("begin: no provider call, the rendered disclosure and its digest, PKCE and 
   assert.equal(stored.state_hash, sha(url.searchParams.get("state")));
   const { disclosure_version, ...choice } = input;
   assert.equal(stored.disclosure_text, renderOnboardDisclosure(choice)); assert.equal(stored.disclosure_sha256, sha(stored.disclosure_text));
-  assert.equal(disclosure_version, "clued.storage-onboard-disclosure/1");
+  assert.equal(disclosure_version, "whimwren.storage-onboard-disclosure/1");
   assert.match(stored.disclosure_text, /「Clued_资料中心」/); assert.match(stored.disclosure_text, /「资料」「项目」「归档」/);
   assert.match(stored.disclosure_text, /查看你 Google 云端硬盘中的所有文件/); assert.match(stored.disclosure_text, /后台自动续期/);
   const verifier = await f.vault.open(stored.verifier_envelope, { owner_id: OWNER, connection_id: stored.connection_id, provider: "google-drive",
@@ -251,7 +251,7 @@ test("begin refuses closed: Picker unconfigured, refresh unavailable, invalid in
     { root: { mode: "picked", name: "x", folder_id: "bad id" } }, { extra: true }]) {
     assert.equal(await reasonOf((await fixture()).run(bad)), "onboard_input_invalid", JSON.stringify(bad));
   }
-  assert.equal(await reasonOf((await fixture()).run({ disclosure_version: "clued.storage-onboard-disclosure/0" })), "onboard_disclosure_changed");
+  assert.equal(await reasonOf((await fixture()).run({ disclosure_version: "whimwren.storage-onboard-disclosure/0" })), "onboard_disclosure_changed");
   const gated = await fixture({ db: { refuse: { begin: "storage_onboard_not_allowed" } } });
   assert.equal(await reasonOf(gated.run()), "onboard_not_allowed", "a user outside the allowlist is refused");
   assert.equal(await reasonOf((await fixture({ db: { refuse: { begin: "storage_refresh_token_limit" } } })).run()), "refresh_token_limit");

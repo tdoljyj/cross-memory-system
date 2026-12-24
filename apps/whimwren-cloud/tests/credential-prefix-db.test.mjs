@@ -1019,3 +1019,144 @@ set session_replication_role = origin;`);
     await removeTestDirectory(directory);
   }
 });
+
+// B8 cloud storage step 4 ("contract", task 489152fa): after 20261224230000 code names only whimwren.(storage|
+// resource-center)-<x>. The old spelling is left in the translation helpers alone: storage_contract_id_v1 and
+// storage_contract_ids_fold_v2 read historical values, storage_contract_id_legacy_v1 spells the bytes a stored hash was
+// computed over. Historical rows (a revoked clued policy, a clued profile of a revoked connection) still verify and
+// still pass the CHECKs, which now name only the whimwren id; fold_v1 is gone, and a second run changes nothing.
+const CONTRACT_MIGRATION = '20261224230000_whimwren_b8_cloud_contract_ids_contract_v1.sql';
+const CONTRACT_HELPERS = ['storage_contract_id_v1', 'storage_contract_id_legacy_v1', 'storage_contract_ids_fold_v2'];
+const contractSeedSql = `set session_replication_role = replica;
+insert into whimwren_private.resource_center_profiles_v1(id,user_id,project_id,profile_version,policy_version,managed_root,root_folder_id,root_parent_id,source_decision_id,receipt_id,cloud_runtime)
+values('11111111-1111-4111-8111-111111110001','00000001-0000-4000-8000-000000000000','00000002-0000-4000-8000-000000000000','daily/1','whimwren.resource-center-mutation-policy/1','RR','rootid','parentid','00000003-0000-4000-8000-000000000000','00000004-0000-4000-8000-000000000000','{"contract":"whimwren.storage-cloud-runtime/1","allowed_root_children":["A"]}'),
+('11111111-1111-4111-8111-111111110002','00000001-0000-4000-8000-000000000000','00000002-0000-4000-8000-000000000000','daily/1','clued.resource-center-mutation-policy/1','RS','rootid2','parentid','00000003-0000-4000-8000-000000000000','00000004-0000-4000-8000-000000000000','{"contract":"clued.storage-cloud-runtime/1","allowed_root_children":["A"]}');
+insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,receipt_id,provider_subject,state,revoked_at)
+values('22222222-2222-4222-8222-222222230001','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111110001',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj','reauthorization_required',null),
+('22222222-2222-4222-8222-222222230002','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111110002',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj2','revoked',now());
+insert into whimwren_private.resource_center_artifacts_v1(user_id,profile_id,path,provider_file_id,provider_file_version,target_kind,governance_class,source_decision_id,receipt_id,state)
+values('00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111110001','RR/A','fidA','1','directory','ordinary','00000007-0000-4000-8000-000000000000','00000008-0000-4000-8000-000000000000','active'),
+('00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111110002','RS/A','fidB','1','directory','ordinary','00000007-0000-4000-8000-000000000000','00000008-0000-4000-8000-000000000000','active');
+insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,actions,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,state,scope_contract,revoked_at,revocation_receipt_id)
+select v.id::uuid,'00000001-0000-4000-8000-000000000000',v.conn::uuid,'google-drive',v.subj,v.root,v.profile::uuid,v.actions,
+ whimwren_private.storage_policy_scope_digest_v3(v.conn::uuid,v.scope,v.actions),v.gen,'00000005-0000-4000-8000-000000000000',1,'native_connection',v.disclosure,
+ '00000009-0000-4000-8000-000000000000','0000000a-0000-4000-8000-000000000000',v.state,v.scope,
+ case when v.state = 'revoked' then now() end, case when v.state = 'revoked' then '0000000b-0000-4000-8000-000000000000'::uuid end
+from (values
+ ('44444444-0000-4000-8000-000000000001','22222222-2222-4222-8222-222222230001','subj','rootid','11111111-1111-4111-8111-111111110001',array['inspect','create_file','create_topic','modify'],'whimwren.storage-account-scope/3','whimwren.storage-master-disclosure/1','active',3),
+ ('44444444-0000-4000-8000-000000000002','22222222-2222-4222-8222-222222230001','subj','rootid','11111111-1111-4111-8111-111111110001',array['inspect','create_file','create_topic','modify'],'clued.storage-account-scope/3','clued.storage-master-disclosure/1','revoked',2),
+ ('44444444-0000-4000-8000-000000000003','22222222-2222-4222-8222-222222230002','subj2','rootid2','11111111-1111-4111-8111-111111110002',array['inspect','create_file','create_topic'],'clued.storage-account-scope/2','clued.storage-normal-use-disclosure/1','revoked',1)
+) v(id,conn,subj,root,profile,actions,scope,disclosure,state,gen);
+set session_replication_role = origin;`;
+
+test('whimwren contract ids (20261224230000): code names only whimwren.*, historical clued rows still verify', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-only-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(BOOTSTRAP_SQL);
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(CONTRACT_MIGRATION), `${CONTRACT_MIGRATION} must exist`);
+    const sql = await fs.readFile(path.join(root, 'supabase/migrations', CONTRACT_MIGRATION), 'utf8');
+    for (const name of migrations) {
+      if (name === CONTRACT_MIGRATION) break;
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    await admin.query(contractSeedSql);
+    const digests = async () => (await admin.query(`select id::text, scope_digest,
+        scope_digest = whimwren_private.storage_policy_scope_digest_v3(connection_id, scope_contract, actions) ok
+      from whimwren_private.storage_account_policies_v2 where id::text like '44444444-%' order by 1`)).rows;
+    const before = await digests();
+    assert.ok(before.every((row) => row.ok), 'the seeded policies verify before the step');
+    await admin.query(sql);
+
+    const state = async () => (await admin.query(`select n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')' k,
+        md5(p.prosrc) v from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('whimwren_private','public')
+      union all select conrelid::regclass::text||'.'||conname, md5(pg_get_constraintdef(oid)) from pg_constraint
+        where connamespace = 'whimwren_private'::regnamespace and contype = 'c'
+      union all select 'profile:'||id::text, policy_version||'|'||coalesce(cloud_runtime->>'contract','') from whimwren_private.resource_center_profiles_v1
+      union all select 'policy:'||id::text, scope_contract||'|'||disclosure_version||'|'||scope_digest from whimwren_private.storage_account_policies_v2
+      order by 1`)).rows;
+
+    await t.test('the helpers map the old spelling to the new one and back, and leave anything else alone', async () => {
+      const r = (await admin.query(`select whimwren_private.storage_contract_id_v1('clued.storage-account-scope/3') a,
+          whimwren_private.storage_contract_id_v1('whimwren.storage-account-scope/3') b,
+          whimwren_private.storage_contract_id_v1('clued.google-drive-boundary/1') c,
+          whimwren_private.storage_contract_id_v1('other.storage-account-scope/3') d,
+          whimwren_private.storage_contract_id_legacy_v1('whimwren.resource-center-mutation-policy/1') e,
+          whimwren_private.storage_contract_ids_fold_v2('{"contract":"clued.storage-adopt-attempt/1","x":["clued.resource-center-provider-attempt/1","clued.storage-x"],"n":1}'::jsonb) f`)).rows[0];
+      assert.deepEqual(r, { a: 'whimwren.storage-account-scope/3', b: 'whimwren.storage-account-scope/3',
+        c: 'clued.google-drive-boundary/1', d: 'other.storage-account-scope/3', e: 'clued.resource-center-mutation-policy/1',
+        f: { contract: 'whimwren.storage-adopt-attempt/1', x: ['whimwren.resource-center-provider-attempt/1', 'clued.storage-x'], n: 1 } });
+      assert.equal((await admin.query(`select to_regprocedure('whimwren_private.storage_contract_ids_fold_v1(jsonb)') is null gone`)).rows[0].gone, true);
+    });
+    await t.test('no function body, CHECK or default but the helpers names a clued storage id', async () => {
+      const left = (await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('whimwren_private','public') and p.prosrc ~ 'clued\\.(storage|resource-center)-'
+          and p.proname <> all($1::text[]) order by 1`, [CONTRACT_HELPERS])).rows.map((r) => r.proname);
+      assert.deepEqual(left, []);
+      const checks = (await admin.query(`select conname, pg_get_constraintdef(oid) def from pg_constraint
+        where connamespace = 'whimwren_private'::regnamespace and contype = 'c' and pg_get_constraintdef(oid) ~ '(storage|resource-center)-'`)).rows;
+      assert.equal(checks.length >= 8, true);
+      for (const c of checks) {
+        assert.doesNotMatch(c.def, /clued\./, c.conname);
+        assert.match(c.def, /storage_contract_id_v1\(/, c.conname);
+      }
+      const defaults = (await admin.query(`select count(*)::int n from pg_attrdef d where pg_get_expr(d.adbin, d.adrelid) ~ 'clued\\.(storage|resource-center)-'`)).rows[0].n;
+      assert.equal(defaults, 0);
+    });
+    await t.test('historical policies keep their digest; the clued profile of a revoked connection is respelled', async () => {
+      assert.deepEqual(await digests(), before);
+      const profiles = Object.fromEntries((await admin.query(`select id::text, policy_version from whimwren_private.resource_center_profiles_v1
+        where id::text like '11111111-1111-4111-8111-11111111000%'`)).rows.map((r) => [r.id, r.policy_version]));
+      assert.deepEqual(profiles, { '11111111-1111-4111-8111-111111110001': 'whimwren.resource-center-mutation-policy/1',
+        '11111111-1111-4111-8111-111111110002': 'whimwren.resource-center-mutation-policy/1' });
+      const policies = (await admin.query(`select scope_contract from whimwren_private.storage_account_policies_v2
+        where id::text like '44444444-%' order by id`)).rows.map((r) => r.scope_contract);
+      assert.deepEqual(policies, ['whimwren.storage-account-scope/3', 'clued.storage-account-scope/3', 'clued.storage-account-scope/2']);
+    });
+    await t.test('the CHECKs still take a historical clued row and refuse another prefix', async () => {
+      const insert = (version, id) => admin.query(`set session_replication_role = replica;
+insert into whimwren_private.resource_center_profiles_v1(id,user_id,project_id,profile_version,policy_version,managed_root,root_folder_id,root_parent_id,source_decision_id,receipt_id)
+values('${id}','00000001-0000-4000-8000-000000000000','00000002-0000-4000-8000-000000000000','g6/1','${version}','RZ${id.slice(-1)}','r${id.slice(-1)}','parentid','00000003-0000-4000-8000-000000000000','00000004-0000-4000-8000-000000000000');
+set session_replication_role = origin;`);
+      await admin.query('begin');
+      try {
+        await insert('clued.resource-center-mutation-policy/1', '11111111-1111-4111-8111-111111110003');
+        await insert('whimwren.resource-center-mutation-policy/1', '11111111-1111-4111-8111-111111110004');
+        await assert.rejects(insert('other.resource-center-mutation-policy/1', '11111111-1111-4111-8111-111111110005'), (e) => e.code === '23514');
+      } finally { await admin.query('rollback'); }
+    });
+    await t.test('readers take both spellings of a stored value; writers emit whimwren', async () => {
+      const envelope = (contract) => JSON.stringify({ contract, key_id: 'k1', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'B'.repeat(40) });
+      const valid = async (contract) => (await admin.query(`select whimwren_private.storage_envelope_valid_v1($1::jsonb) ok`, [envelope(contract)])).rows[0].ok;
+      assert.equal(await valid('whimwren.storage-credential/1'), true);
+      assert.equal(await valid('clued.storage-credential/1'), true);
+      assert.equal(await valid('other.storage-credential/1'), false);
+      const writers = (await admin.query(`select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'whimwren_private' and p.proname in ('storage_destructive_attempt_v1','storage_adopt_attempt_v1','storage_master_snapshot_v1')`)).rows;
+      assert.equal(writers.length, 3);
+      for (const w of writers) assert.match(w.prosrc, /'contract','whimwren\.(storage|resource-center)-/, w.proname);
+    });
+    await t.test('a second run changes nothing', async () => {
+      const first = await state();
+      await admin.query(sql);
+      assert.deepEqual(await state(), first);
+    });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});
