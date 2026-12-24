@@ -102,7 +102,7 @@ try {
 
   // 5. Run-scoped Context Policy, accepted through the two Native steps.
   const taskClass = `prod-e2e.${runId}`;
-  const policy = { schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
+  const policy = { schema: 'whimwren.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
     allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: true,
     fields: { required: ['title', 'content'], optional: [] }, max_items: 50, token_budget: 8000,
     tokenizer: TOKENIZER, freshness: { mode: 'current' } };

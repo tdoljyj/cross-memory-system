@@ -1,4 +1,4 @@
-"""Tests for scripts/hooks/clued_work_claim_guard.py (Claude Code work-claim hooks)."""
+"""Tests for scripts/hooks/whimwren_work_claim_guard.py (Claude Code work-claim hooks)."""
 from __future__ import annotations
 
 import hashlib
@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK = ROOT / "scripts" / "hooks" / "clued_work_claim_guard.py"
+HOOK = ROOT / "scripts" / "hooks" / "whimwren_work_claim_guard.py"
 CLAIM_ID = "1bd72d4d-d2f8-4459-b3a7-c0521258e405"
 TASK_ID = "178ff66c-1432-46e2-8b27-d8a7a1755be5"
 
@@ -50,7 +50,7 @@ def stamp(delta: timedelta) -> str:
 def claim(status: str = "ACTIVE", claim_id: str = CLAIM_ID, expires: timedelta = timedelta(hours=2)) -> dict:
     return {"claim_id": claim_id, "task_id": TASK_ID, "context_key": "global", "fence": 1,
             "lease_version": 1, "status": status, "expires_at": stamp(expires),
-            "write_set": ["scripts/hooks/clued_work_claim_guard.py"], "base_commit": "1b6ca6d8",
+            "write_set": ["scripts/hooks/whimwren_work_claim_guard.py"], "base_commit": "1b6ca6d8",
             "holder_session_ref": "session_test"}
 
 
@@ -343,7 +343,7 @@ class WorkClaimGuardTest(unittest.TestCase):
     def test_settings_run_the_guard_before_the_powershell_tool_too(self):
         settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
         groups = [group for group in settings["hooks"]["PreToolUse"]
-                  if any(hook["command"].endswith('clued_work_claim_guard.py"') for hook in group["hooks"])]
+                  if any(hook["command"].endswith('whimwren_work_claim_guard.py"') for hook in group["hooks"])]
         self.assertEqual(len(groups), 1)
         matcher = re.compile(groups[0]["matcher"])
         for tool in sorted(GUARD.SHELL_TOOLS | GUARD.EDIT_TOOLS | {"Agent", "Workflow"}):
@@ -496,7 +496,7 @@ class WorkClaimGuardTest(unittest.TestCase):
                 result=self.pre(name,tool_input,env={**self.env,"CLUED_WORK_CLAIM":CLAIM_ID})
                 self.assertEqual(result.returncode,2)
                 self.assertIn("generated write_set union",result.stderr)
-                self.assertIn("scripts/hooks/clued_work_claim_guard.py",result.stderr)
+                self.assertIn("scripts/hooks/whimwren_work_claim_guard.py",result.stderr)
                 self.assertIn(tool_input.get("file_path") or tool_input["notebook_path"],result.stderr)
 
     def test_edit_union_preserves_task_scope_other_pr_resources_and_never_prints_or_stores_a_key(self):
@@ -537,7 +537,7 @@ class WorkClaimGuardTest(unittest.TestCase):
         # This handler supports a supplied patch payload; installation of the
         # original Claude matcher is deliberately outside this patch's scope.
         settings=json.loads((ROOT/".claude/settings.json").read_text(encoding="utf-8"))
-        original=next(group for group in settings["hooks"]["PreToolUse"] if any(hook["command"].endswith('clued_work_claim_guard.py"') for hook in group["hooks"]))
+        original=next(group for group in settings["hooks"]["PreToolUse"] if any(hook["command"].endswith('whimwren_work_claim_guard.py"') for hook in group["hooks"]))
         self.assertIsNone(re.fullmatch(original["matcher"],"functions.apply_patch"))
 
     def test_edit_uses_actual_host_cwd_and_a_successful_union_update_clears_only_the_local_finding(self):
@@ -912,10 +912,10 @@ class AgentInboxTest(unittest.TestCase):
         settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
         hooks = settings["hooks"]
         stop = [hook["command"] for group in hooks["Stop"] for hook in group["hooks"]]
-        self.assertTrue(any(command.endswith('clued_work_claim_guard.py"') for command in stop))
+        self.assertTrue(any(command.endswith('whimwren_work_claim_guard.py"') for command in stop))
         resume = [hook["command"] for group in hooks["PostToolUse"]
                   if group["matcher"] == "mcp__.*__(clued|whimwren)_session_resume" for hook in group["hooks"]]
-        self.assertTrue(any(command.endswith('clued_work_claim_guard.py"') for command in resume))
+        self.assertTrue(any(command.endswith('whimwren_work_claim_guard.py"') for command in resume))
 
 
 LAUNCHER = ROOT / "scripts" / "hooks" / "run_python.sh"

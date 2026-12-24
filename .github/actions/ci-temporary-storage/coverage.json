@@ -580,7 +580,7 @@
           ],
           "retained_artifacts": [
             "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
-            "${{ runner.temp }}/clued-tested-tree.json"
+            "${{ runner.temp }}/whimwren-tested-tree.json"
           ],
           "persistent_action_caches": []
         },
@@ -1871,7 +1871,7 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         },
         "affected-tests": {
@@ -1939,7 +1939,7 @@
             "${{ runner.temp }}/clued-flaky-record"
           ],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         },
         "ci-suites-windows-verdict": {
@@ -2006,7 +2006,7 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         }
       }
