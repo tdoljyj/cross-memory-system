@@ -31,7 +31,7 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.native617-entry": "1.0.3",
   "script.independent-native-publication": "1.1.80",
   "script.resource-maintenance": "1.0.1",
-  "script.non-pr-control-source": "1.0.5",
+  "script.non-pr-control-source": "1.0.6",
   "script.source-only-workflow": "1.0.1",
   "script.control-workflow-source": "1.0.28",
   "script.required-applicability": "1.0.16",
