@@ -1571,7 +1571,7 @@ const tools = [
   {
     name: "clued_search_context",
     description:
-      "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms). Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch.",
+      "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms; a number of up to six digits matches whole numbers only). A record or checkpoint ID, or at least its first 8 characters, finds that row first (checkpoints and superseded or archived records need include_history=true). Rows are summaries (excerpt, snippets, text_chars); for the full text pass the row's id as query with view=full and limit=1, or, for an event, repeat the query with view=full. When nothing matches, low_confidence lists the nearest current records, which may be unrelated. Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch.",
     inputSchema: {
       type: "object",
       required: ["session_token", "query"],
@@ -1581,6 +1581,7 @@ const tools = [
         context_key: { type: "string" },
         scope: { type: "string", enum: ["all", "context"] },
         include_history: { type: "boolean", default: false },
+        view: { type: "string", enum: ["summary", "full"], default: "summary" },
         limit: { type: "integer", minimum: 1, maximum: 50, default: 10 },
         cursor: { type: "integer", minimum: 0, maximum: 10000, default: 0 },
         max_bytes: { type: "integer", minimum: 4096, maximum: 262144, default: 65536 },
@@ -2343,6 +2344,7 @@ async function permissionRejection(error: unknown, name: string, args: unknown,
 const SEARCH_INPUT_REJECTIONS: Readonly<Record<string, string>> = {
   invalid_query_length: "query must be 1 to 500 characters.",
   invalid_search_scope: "scope must be \"all\" or \"context\". It is the search mode; name a context with context_key.",
+  invalid_search_view: "view must be \"summary\" or \"full\".",
   invalid_page_input: "include_history must be a boolean, and limit, cursor and max_bytes integers.",
   search_cursor_too_deep: "cursor may be at most 10000. Narrow the query instead of paging further.",
   project_scope_unresolved: "context_key names a project that does not resolve to one current project. Use project:<canonical_project_id>, or search without context_key.",
@@ -2748,7 +2750,12 @@ async function callTool(
   }
   let rawResult: unknown;
   try {
-    rawResult = await callRpc(request, env, name as keyof typeof rpcByTool, args);
+    // Agents get summary rows unless they ask for full text (Task f8e2fc28). The database and the REST route
+    // keep full as their default, for programs that read content.
+    // Arguments that are not an object go on unchanged, for callRpc to refuse.
+    const rpcArgs = name === "clued_search_context" && args && typeof args === "object" && !Array.isArray(args)
+      ? { ...args, view: (args as Record<string, unknown>).view ?? "summary" } : args;
+    rawResult = await callRpc(request, env, name as keyof typeof rpcByTool, rpcArgs);
   } catch (error) {
     const denial = await permissionRejection(error, name, args, request, env);
     if (denial) return permissionDenialResult(denial);
