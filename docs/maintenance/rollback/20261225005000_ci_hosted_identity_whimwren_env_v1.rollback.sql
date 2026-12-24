@@ -1,4 +1,4 @@
--- 退回 apps/whimwren-cloud/supabase/migrations/20261225003000_ci_hosted_identity_whimwren_env_v1.sql。
+-- 退回 apps/whimwren-cloud/supabase/migrations/20261225005000_ci_hosted_identity_whimwren_env_v1.sql。
 -- 不是迁移文件，不在 migrations 目录里，发布流程不会自己跑它；要退回时由 Owner 批准后单独执行一次（整份一个事务）。
 -- 把四处改动按原文逐字恢复（函数定义与迁移前字节相同）：表检查只认 clued-admission；资源名只认 …/clued-admission/…；
 -- 登记写入固定写 clued-admission、再登记不改环境；门的声明检查只认 clued-admission、新请求用旧资源名、拒绝只看旧资源名。

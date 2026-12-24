@@ -14,7 +14,7 @@
 -- 其余一字不动：已登记的那一行、白名单、续期、Owner 请求与拒绝（ci.hosted_identity 永不自动批准、风险高、
 -- 只确认一次）、授权与 ACL（CREATE OR REPLACE 保留 ACL、SECURITY DEFINER、search_path）。旧名外壳
 -- clued_private.ci_hosted_resource_ok_v1 / ci_hosted_identity_apply_v1、public.clued_ci_hosted_rpc_v1 只是转调新名，自动跟上。
--- 退回：docs/maintenance/rollback/20261225003000_ci_hosted_identity_whimwren_env_v1.rollback.sql。
+-- 退回：docs/maintenance/rollback/20261225005000_ci_hosted_identity_whimwren_env_v1.rollback.sql。
 -- 去掉旧名（另一份迁移）：两处检查和资源名只认 whimwren-admission；旧名的请求、授予行是历史，要么检查容忍历史，要么改写。
 --
 -- 锚定补丁：替换一段原文（换行先统一成 LF，同 20261224130000），原文不是恰好出现一次就失败。

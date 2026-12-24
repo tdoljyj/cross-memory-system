@@ -97,7 +97,7 @@ test('路由：契约里的入口前缀归托管身份门，continuity 把它交
   assert.equal(m.isCiHostedRpcPath('/v1/ci/node'), false);
   assert.deepEqual(contract.rpcs, [...contract.rpcs].sort());
   assert.ok(contract.rpcs.includes('whimwren_work_verify_v1'));
-  // 契约的 environment 只给测试用（门不看它，环境由数据库判）：作业在 whimwren-admission 里跑（20261225003000）。
+  // 契约的 environment 只给测试用（门不看它，环境由数据库判）：作业在 whimwren-admission 里跑（20261225005000）。
   assert.equal(contract.environment, 'whimwren-admission');
   const continuity = await readFile(path.join(cloud, 'worker/continuity.ts'), 'utf8');
   assert.ok(continuity.includes('  if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);\n'));

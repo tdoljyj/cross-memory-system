@@ -20,7 +20,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
   await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
     select user_id,$2,role,clock_timestamp(),granted_receipt_id,clock_timestamp(),'other'
     from whimwren_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, anchor]);
-  // 作业 12-16 起在 GitHub 环境 whimwren-admission 里跑；旧名 clued-admission 照认，直到清理（20261225003000）。
+  // 作业 12-16 起在 GitHub 环境 whimwren-admission 里跑；旧名 clued-admission 照认，直到清理（20261225005000）。
   const claims = (changes = {}) => ({ repository_id: String(d.repositoryId), repository: d.repository, environment: 'whimwren-admission',
     job_workflow_ref: `${d.repository}/.github/workflows/whimwren-train-hosted.yml@refs/heads/main`, ref: 'refs/heads/main',
     run_id: '1', run_attempt: '1', ...changes });
@@ -46,7 +46,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     assert.equal(again.request_id, first.request_id);
     assert.deepEqual((await admin.query(`select id,status,resources from whimwren_private.owner_requests_v1 where action='ci.hosted_identity'`)).rows,
       [{ id: first.request_id, status: 'pending', resources: [`ci-hosted:${d.repositoryId}/whimwren-admission/${anchor}`] }]);
-    // 旧环境名的声明开的是同一条请求：资源名只看连接，新登记一律用新名（20261225003000）。
+    // 旧环境名的声明开的是同一条请求：资源名只看连接，新登记一律用新名（20261225005000）。
     assert.equal((await hosted(claims({ environment: 'clued-admission' }))).request_id, first.request_id);
     const acl = (await admin.query(`select r,has_function_privilege(r,'public.whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)','EXECUTE') ok
       from unnest(array['anon','authenticated','service_role','clued_worker_gateway']) r`)).rows.map(x => [x.r, x.ok]);
@@ -55,11 +55,11 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     committed(await native('whimwren_owner_grant_v1', { confirmation_token: p.confirmation_token, view_digest: p.view_digest }));
     assert.deepEqual(await one('select anchor_binding_id,environment from whimwren_private.ci_hosted_identity_v1 where repository_id=$1',
       [d.repositoryId]), { anchor_binding_id: anchor, environment: 'whimwren-admission' });
-    // 登记表的环境检查新旧两个名字都认，别的名字不认（20261225003000）。
+    // 登记表的环境检查新旧两个名字都认，别的名字不认（20261225005000）。
     const check = await one(`select pg_get_constraintdef(oid) d from pg_constraint
       where conname='ci_hosted_identity_v1_environment_check' and conrelid='whimwren_private.ci_hosted_identity_v1'::regclass`);
     assert.match(check.d, /'clued-admission'::text, 'whimwren-admission'::text/);
-    // Owner 确认页上的说明写新环境名（20261225003000）。
+    // Owner 确认页上的说明写新环境名（20261225005000）。
     const notice = await one(`select title,if_approved from whimwren_private.owner_grant_actions where action='ci.hosted_identity'`);
     assert.ok(notice.title.includes('本仓库 whimwren-admission 环境') && notice.if_approved.startsWith('本仓库 whimwren-admission 环境'), JSON.stringify(notice));
     assert.ok(!notice.title.includes('clued-admission') && !notice.if_approved.includes('clued-admission'), JSON.stringify(notice));
@@ -81,7 +81,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     // 旧名 clued_work_verify_v1 同样放行（任务 3759e4ec 补迁移）。
     const oldName = await hosted(claims(), 'clued_work_verify_v1');
     assert.deepEqual([oldName.hosted_identity, oldName.result?.status], ['ok', 'ok'], JSON.stringify(oldName));
-    // 旧环境名 clued-admission 的声明同样放行（清理前新旧都认，20261225003000）。
+    // 旧环境名 clued-admission 的声明同样放行（清理前新旧都认，20261225005000）。
     const oldEnvironment = await hosted(claims({ environment: 'clued-admission' }));
     assert.deepEqual([oldEnvironment.hosted_identity, oldEnvironment.result?.status], ['ok', 'ok'], JSON.stringify(oldEnvironment));
     assert.equal(await audits(), 1, '旧环境名不多续');
