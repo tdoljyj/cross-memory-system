@@ -15,7 +15,9 @@ export const AUTHORIZATION_SUCCESSOR_MIGRATIONS = [
 // so a fixture that holds the successors back installs this one after them and the rename expand, as production does.
 export const SCOPE_READ_MIGRATION = '20261223190000_scope_read_profile_v1.sql';
 // Step 2 patches the authorization views the same successors install. Later scope steps with that need join this list.
-export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_names_v1.sql'];
+// Step 3 (20261224222000) patches no function that a search migration patches, so it stays with the scope steps.
+export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_names_v1.sql',
+  '20261224222000_scope_write_profile_v1.sql'];
 // Task 804b6c51 rewrites the search body step 1 installs, so it is held back with it and applied right after.
 // The merge read scope and the recall migration edit the function it leaves, so all three wait together, in this order.
 export const SEARCH_MIGRATIONS = ['20261223200000_search_context_text_first_v1.sql',

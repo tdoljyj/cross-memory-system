@@ -207,7 +207,7 @@ test("current-state answers are sourced from BeamingFace on every injected surfa
   assert.match(contract, /`checkpoint_recommended` and `pending_event_count_recent` count only those of the last 24 hours/);
   assert.match(contract, /Set `coverage.binding_events: "all"` to also absorb every pending event your Binding wrote in this context/);
   assert.match(contract, /returned in `already_absorbed_event_ids` and does not fail the checkpoint/);
-  assert.match(contract, /Resume returns resident constraints \(`active_constraints`, decisions the Owner marked as standing rules\) as an index/);
+  assert.match(contract, /Resume returns resident constraints \(`active_constraints`, profile facts and decisions the Owner marked as standing rules\) as an index/);
   assert.match(contract, /read its full text by resuming again with `constraint_ids`/);
   assert.match(contract, /do not act on a summary alone/);
   assert.match(contract, /returns `session_renewal`/);
@@ -309,7 +309,7 @@ test("the Worker serves the contract and discovery at the whimwren_ paths and no
 // 489152fa B6 PR-2 (R2): contract v68 and later name only whimwren_ tools; the only
 // clued_ word left is the clued_lk_ credential prefix, and every whimwren_ name
 // the contract uses is a tool the Worker publishes.
-test("the served contract is version 69 and names only published whimwren_ tools", async () => {
+test("the served contract is version 70 and names only published whimwren_ tools", async () => {
   const worker = await loadWorker();
   const flags = { ...baseEnv, WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: "https://db.example.invalid",
     SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", PROJECT_VIEWS_V2: "true", P5_TENANT_WRITES: "true",
@@ -323,8 +323,8 @@ test("the served contract is version 69 and names only published whimwren_ tools
       headers: { authorization: `Bearer clued_bnd_${"s".repeat(40)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags, ctx).then((r) => r.json()),
   ]);
-  assert.equal(contractVersionOf(contract), 69);
-  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 69");
+  assert.equal(contractVersionOf(contract), 70);
+  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 70");
   const legacyTokens = [...new Set(contract.match(/\bclued_[a-z_]+/g) ?? [])].sort();
   assert.deepEqual(legacyTokens, ["clued_lk_"], "only the clued_lk_ credential prefix keeps its name");
   const toolNames = new Set(listed.result.tools.map((tool) => tool.name));
