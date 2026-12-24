@@ -9,20 +9,25 @@
 --    characters, finds that row and puts it first.
 -- 3. A term of 1 to 6 digits matches a whole number, not digits inside a
 --    longer number or a hash. A word may touch it on either side (PR584,
---    243KB). A joined number (1.2, v1.6, 2026-12-24) has no digit next to it.
+--    243KB), and so may the time of a timestamp (2026-12-24T05:00). A joined
+--    number (1.2, v1.6, 2026-12-24) has no digit next to it.
 --    Longer digit runs (dates, short SHAs) still match as substrings.
 -- 4. A first page without any match also returns low_confidence: the current
 --    records nearest to the query below the threshold, as summaries. They pass
 --    the same scope, status and currentness rules as a match, and their order
---    depends only on records in the searched scopes. The one scan of the texts
---    already notes which probe terms each record holds; when nothing matched,
---    only the 200 records with the rarest probes are read again.
+--    depends only on records in the searched scopes. The scan of the texts
+--    stops at the first probe term, as before, and the score of a text that
+--    holds one but stays below the threshold says which terms were seen until
+--    then. Only when nothing matched are the 300 records with the rarest of
+--    those terms read again, for all terms. A record that holds none of the
+--    probes (the longest terms) is not a candidate: looking for it would slow
+--    down every search.
 
 -- The pattern a numeric term must match; null for a term matched as plain text.
 create function whimwren_private.search_number_pattern_v1(p_term text)
 returns text language sql immutable parallel safe set search_path to '' as $function$
   select case
-    when p_term ~ '^[0-9]{1,6}$' then '(^|[^0-9a-z])[a-z]*'||p_term||'[a-z]*([^0-9a-z]|$)'
+    when p_term ~ '^[0-9]{1,6}$' then '(^|[^0-9a-z])[a-z]*'||p_term||'([a-z]*([^0-9a-z]|$)|t[0-9]{2}:)'
     when p_term ~ '^[a-z]*[0-9]+([._-][0-9]+)+$' then case when p_term ~ '^[0-9]' then '(^|[^0-9])' else '' end
       ||replace(p_term,'.','[.]')||'([^0-9]|$)'
   end
@@ -47,30 +52,34 @@ begin
   if not v_head and not v_tail then return true; end if;
   return p_hay_lc ~ (case when v_head then '(^|[^0-9a-z])[a-z]*' else '' end
     ||regexp_replace(p_query,'([][\\.^$*+?(){}|])','\\\1','g')
-    ||case when v_tail then '[a-z]*([^0-9a-z]|$)' else '' end);
+    ||case when v_tail then '([a-z]*([^0-9a-z]|$)|t[0-9]{2}:)' else '' end);
 end $function$;
 
+-- The share of the terms a text holds, 1 for the whole query. Below the threshold
+-- the answer is no score but the terms seen so far as a negative bit mask, or 0.
 create or replace function whimwren_private.search_score_lc_v1(p_hay_lc text, p_query text, p_terms text[])
 returns numeric language plpgsql immutable parallel safe set search_path to '' as $function$
 declare v_hay text:=coalesce(p_hay_lc,''); v_hit integer:=0; v_miss integer:=0;
   v_term text; v_n integer:=coalesce(cardinality(p_terms),0); v_max_miss integer;
+  v_bit bigint:=1; v_seen bigint:=0;
 begin
   if strpos(v_hay,p_query)>0 and whimwren_private.search_phrase_hit_v1(v_hay,p_query) then return 1; end if;
   if v_n=0 then return 0; end if;
   v_max_miss:=v_n-ceil(v_n*whimwren_private.search_min_score_v1(p_terms))::integer;
   -- Plain substrings first: a text that lacks too many of them needs no number check.
   foreach v_term in array p_terms loop
-    if strpos(v_hay,v_term)>0 then v_hit:=v_hit+1;
+    if strpos(v_hay,v_term)>0 then v_hit:=v_hit+1; v_seen:=v_seen|v_bit;
     else
       v_miss:=v_miss+1;
-      if v_miss>v_max_miss then return 0; end if;
+      if v_miss>v_max_miss then return -v_seen; end if;
     end if;
+    v_bit:=v_bit<<1;
   end loop;
   foreach v_term in array p_terms loop
     if v_term ~ '^[a-z]*[0-9._-]+$' and strpos(v_hay,v_term)>0
       and not whimwren_private.search_term_hit_v1(v_hay,v_term) then
       v_hit:=v_hit-1; v_miss:=v_miss+1;
-      if v_miss>v_max_miss then return 0; end if;
+      if v_miss>v_max_miss then return -v_seen; end if;
     end if;
   end loop;
   return least(round(v_hit::numeric/v_n,4),0.9999);
@@ -136,7 +145,7 @@ begin$o$,
        $n$  v_capped boolean:=false; v_cursor_limit boolean:=false;
   v_view text:=coalesce(nullif(p_input->>'view',''),'full');
   v_id_prefix text; v_low_confidence jsonb:='[]'::jsonb;
-  v_near_ids uuid[]; v_near_probes bigint[]; v_probe_need integer;
+  v_near_ids uuid[]; v_near_seen bigint[];
 begin$n$),
       ($o$  v_include_history:=whimwren_private.search_bool_input_v1(p_input->'include_history');$o$,
        $n$  if v_view not in ('summary','full') then raise exception 'invalid_search_view' using errcode='22023'; end if;
@@ -148,48 +157,33 @@ $o$,
 $n$),
       -- A row found by its ID scores 2, above every text match; the answer shows 1.
       -- A checkpoint found that way also comes before the records.
-      -- The scan notes the probe terms of each text as bits, for low_confidence. The five probes
-      -- added here find more of those and leave fewer texts to score: a match misses at most
-      -- n-ceil(n*min) terms, so it holds all but that many of the probes.
-      ($o$      limit cardinality(v_terms)-ceil(cardinality(v_terms)*v_min_score)::integer+1) x) end;
-$o$,
-       $n$      limit cardinality(v_terms)-ceil(cardinality(v_terms)*v_min_score)::integer+1+5) x) end;
-  v_probe_need:=case when coalesce(cardinality(v_terms),0)=0 then 1
-    else cardinality(v_probes)-(cardinality(v_terms)-ceil(cardinality(v_terms)*v_min_score)::integer) end;
-$n$),
+      -- A text that holds a probe term but is no match stays in text_scan for low_confidence:
+      -- its score is the negative mask of the terms seen, or -0.5 when the probe came later.
       ($o$  with text_hits as materialized (
     -- The one scan of the stored texts. text_lc||'' reads a long text once.
     select h.source,h.source_id,h.score from (
       select st.source,st.source_id,
         case when exists(select 1 from unnest(v_probes) q(term) where strpos(t.hay,q.term)>0)
-          then$o$,
+          then whimwren_private.search_score_lc_v1(t.hay,v_query_lc,v_terms) else 0 end score$o$,
        $n$  with text_scan as materialized (
     -- The one scan of the stored texts. text_lc||'' reads a long text once.
-    select h.source,h.source_id,h.score,h.probes from (
-      select st.source,st.source_id,p.probes,
+    select h.source,h.source_id,h.score from (
+      select st.source,st.source_id,
         case when v_id_prefix is not null and st.source<>'event' and starts_with(st.source_id,v_id_prefix) then 2
-          when p.hits>=v_probe_need
-          then$n$),
-      ($o$      cross join lateral (select st.text_lc||'' hay offset 0) t
-      where st.user_id=v_binding.user_id and (v_include_history or st.source<>'checkpoint')
-      offset 0) h
-    where h.score>=v_min_score
+          when exists(select 1 from unnest(v_probes) q(term) where strpos(t.hay,q.term)>0)
+          then coalesce(nullif(whimwren_private.search_score_lc_v1(t.hay,v_query_lc,v_terms),0),-0.5) else 0 end score$n$),
+      ($o$    where h.score>=v_min_score
   ), record_hits$o$,
-       $n$      cross join lateral (select st.text_lc||'' hay offset 0) t
-      cross join lateral (select bit_or(1::bigint<<(q.ord-1)::integer) probes,count(*) hits
-        from unnest(v_probes) with ordinality q(term,ord) where strpos(t.hay,q.term)>0 offset 0) p
-      where st.user_id=v_binding.user_id and (v_include_history or st.source<>'checkpoint')
-      offset 0) h
-    where h.score>=v_min_score or h.probes is not null
+       $n$    where h.score<>0
   ), text_hits as materialized (
     select source,source_id,score from text_scan where score>=v_min_score
-  ), near as materialized (
-    select array_agg(source_id::uuid) ids,array_agg(probes) probes from text_scan where source='record' and probes is not null
+  ), near as (
+    select array_agg(source_id::uuid) ids,array_agg(trunc(-score)::bigint) seen from text_scan where source='record' and score<0
   ), record_hits$n$),
       ($o$    into v_results,v_count,v_candidate_count,v_oversize,v_capped from selected;$o$,
        $n$    ,case when not exists(select 1 from ordered) then (select ids from near) end
-    ,case when not exists(select 1 from ordered) then (select probes from near) end
-    into v_results,v_count,v_candidate_count,v_oversize,v_capped,v_near_ids,v_near_probes from selected;$n$),
+    ,case when not exists(select 1 from ordered) then (select seen from near) end
+    into v_results,v_count,v_candidate_count,v_oversize,v_capped,v_near_ids,v_near_seen from selected;$n$),
       ($o$      'match_score',m.score)||case$o$,
        $n$      'match_score',least(m.score,1))||case when m.score>1 then '{"matched_by":"id"}'::jsonb else '{}'::jsonb end||case$n$),
       ($o$'authoritative',false,'created_at',c.created_at),
@@ -207,13 +201,11 @@ $n$),
       else '{}'::jsonb end row_data,$n$),
       ($o$  update public.whimwren_continuity_sessions set last_seen_at=now() where id=v_session.id;$o$,
        $n$  if v_candidate_count=0 and v_cursor=0 and not v_capped and coalesce(cardinality(v_terms),0)>1 then
-    with texts as materialized (
-      select n.id,n.probes from unnest(v_near_ids,v_near_probes) n(id,probes)
-    ), readable as materialized (
+    with readable as materialized (
       -- Before the weights: what this Binding cannot read must not move the order.
-      select m.id,m.updated_at,x.probes,
+      select m.id,m.updated_at,x.seen,
         coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) record_scope
-      from texts x
+      from unnest(v_near_ids,v_near_seen) x(id,seen)
       cross join lateral (select r.* from public.whimwren_memories r
         where r.id=x.id and r.user_id=v_binding.user_id offset 0) m
       where (whimwren_private.search_scope_allowed_v2(
@@ -223,31 +215,31 @@ $n$),
         and (v_include_history or (m.archived_at is null and m.merged_into_record_id is null
           and m.status not in ('archived','superseded','revoked','cancelled')
           and coalesce(m.lifecycle_status,'active') not in ('archived','revoked','cancelled')))
-    ), probe_weights as materialized (
+    ), seen_weights as materialized (
       -- A term that few records hold says more than one that most hold.
       select b.bit,ln(1+(select count(*) from readable)::numeric/count(*)) weight
-      from generate_series(0,cardinality(v_probes)-1) b(bit)
-      join readable r on r.probes&(1::bigint<<b.bit)<>0 group by b.bit
-    ), probe_sets as materialized (
-      -- Records share few distinct sets of probes, so each set is weighed once.
-      select s.probes,(select sum(w.weight) from probe_weights w where s.probes&(1::bigint<<w.bit)<>0) weight
-      from (select distinct probes from readable) s
+      from generate_series(0,cardinality(v_terms)-1) b(bit)
+      join readable r on r.seen&(1::bigint<<b.bit)<>0 group by b.bit
+    ), seen_sets as materialized (
+      -- Many records share a set of terms, so each set is weighed once.
+      select s.seen,coalesce((select sum(w.weight) from seen_weights w where s.seen&(1::bigint<<w.bit)<>0),0) weight
+      from (select distinct seen from readable) s
     ), candidates as materialized (
       select r.id,r.updated_at,r.record_scope,h.terms
-      from (select r.*,s.weight from readable r join probe_sets s on s.probes=r.probes
-        order by s.weight desc,r.updated_at desc,r.id limit 200) r
+      from (select r.* from readable r join seen_sets s on s.seen=r.seen
+        order by s.weight desc,r.updated_at desc,r.id limit 300) r
       cross join lateral (select st.text_lc||'' hay from whimwren_private.search_text_v1 st
         where st.user_id=v_binding.user_id and st.source='record' and st.source_id=r.id::text offset 0) t
-      cross join lateral (select array_agg(q.term) terms from unnest(v_terms) q(term)
-        where strpos(t.hay,q.term)>0 and whimwren_private.search_term_hit_v1(t.hay,q.term) offset 0) h
-      where h.terms is not null
+      cross join lateral (select array(select q.term from unnest(v_terms) q(term)
+        where strpos(t.hay,q.term)>0 and whimwren_private.search_term_hit_v1(t.hay,q.term)) terms offset 0) h
+      where cardinality(h.terms)>=case when cardinality(v_terms)<=3 then 1 else 2 end
     ), weights as materialized (
       select q.term,ln(1+(select count(*) from candidates)::numeric/count(*)) weight
       from candidates cross join lateral unnest(candidates.terms) q(term) group by q.term
     ), scored as materialized (
       select r.id,r.updated_at,r.record_scope,cardinality(r.terms) hits,
         (select sum(w.weight) from weights w where w.term=any(r.terms)) weight
-      from candidates r where cardinality(r.terms)>=case when cardinality(v_terms)<=3 then 1 else 2 end
+      from candidates r
     ), nearest as materialized (
       select v.*,f.fence from (select * from scored order by weight desc,updated_at desc,id) v
       cross join lateral (select whimwren_private.record_currentness_fence(v_binding.user_id,v.id,v_read_scopes) fence,

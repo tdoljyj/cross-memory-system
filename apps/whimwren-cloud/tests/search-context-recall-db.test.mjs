@@ -169,6 +169,16 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       for (const query of ['8.3', 'v8.3']) assert.deepEqual(recordIds(await search({ query })), [release], query);
       assert.deepEqual(recordIds(await search({ query: '18.35' })), [longer]);
       assert.deepEqual(recordIds(await search({ query: '2031-05-06' })), [release]);
+      // The day of a timestamp is a whole number, though the time follows it.
+      const at = await create('global', 'Timestamp', 'nightly rollout finished 2032-07-19T05:00:00Z');
+      const hex = await create('global', 'Hash with the same digits', 'rollout 19t05ab a19t052c');
+      for (const query of ['2032-07-19', '07-19', '07-19t05:00', 'rollout 2032-07-19']) {
+        const { results } = await search({ query });
+        assert.deepEqual(results.map((r) => r.id), [at], query);
+        assert.ok(results[0].match_score >= 0.9999, `${query}: ${results[0].match_score}`);
+      }
+      const day = recordIds(await search({ query: '19', limit: 50 }));
+      assert.ok(day.includes(at) && !day.includes(hex));
       // Regular-expression characters in the query are plain text.
       const odd = await create('global', 'Odd', 'cost (a+b)*[c]\\{d}|^$.? 77 end');
       assert.deepEqual(recordIds(await search({ query: '(a+b)*[c]\\{d}|^$.? 77' })), [odd]);
@@ -209,7 +219,7 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
     await t.test('without a match the nearest records come back as low confidence', async () => {
       const query = '机器坏掉以后谁来接手排队的活';
       const near = await create('global', '节点故障接管', '机器坏掉时由备用节点接手');
-      const project1 = await create(scope, '项目内的接手', '排队任务的接手规则');
+      const project1 = await create(scope, '项目内的接手', '坏掉的任务的接手规则');
       const old = await create('global', '旧的接手规则', '机器坏掉以后接手');
       await admin.query(`update public.whimwren_memories set archived_at=now(),status='archived' where id=$1`, [old]);
       const result = await search({ query });
@@ -227,7 +237,8 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       }
       // The scope rules of a match hold.
       assert.deepEqual(lowIds(await asProject({ query })), [project1]);
-      assert.deepEqual(lowIds(await search({ query, scope: 'context' })).includes(project1), false);
+      const context = lowIds(await search({ query, scope: 'context' }));
+      assert.ok(context.includes(near) && !context.includes(project1));
       assert.equal(lowIds(await search({ query, limit: 1 })).length, 1);
       // Only on a first page without a match.
       assert.deepEqual(lowIds(await search({ query, cursor: 1 })), []);
@@ -244,7 +255,7 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
     await t.test('low confidence leaves out replaced records and keeps to the byte budget', async () => {
       const query = 'tamarind lychee rambutan';
       const replaced = await create('global', 'Replaced', 'tamarind old');
-      const successor = await create('global', 'Successor', 'lychee new');
+      const successor = await create('global', 'Successor', 'rambutan new');
       await admin.query('update public.whimwren_memories set supersedes_id=$1 where id=$2', [replaced, successor]);
       assert.deepEqual(lowIds(await search({ query })), [successor]);
       for (let i = 0; i < 6; i += 1) await create('global', `Wide ${i}`, `${'宽'.repeat(300)} rambutan ${'宽'.repeat(300)}`);
@@ -270,14 +281,18 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       assert.ok(!lowIds(low).includes(hashed));
     });
 
-    await t.test('a rare term outranks a common one beyond the 200 records read again', async () => {
-      const rare = await create('global', 'Rare', 'soursop');
-      for (let i = 0; i < 205; i += 1) await create('global', `Common ${i}`, 'jackfruit');
+    await t.test('a rare term outranks a common one among more candidates than are read again', async () => {
+      const rare = await create('global', 'Rare', 'pomegranate');
+      const short = await create('global', 'Shortest term only', 'fig');
+      for (let i = 0; i < 305; i += 1) await create('global', `Common ${i}`, 'jackfruit');
       await admin.query(`update public.whimwren_memories set updated_at=now()-interval '9 days' where id=$1`, [rare]);
-      const result = await search({ query: 'jackfruit soursop cherimoya' });
+      const result = await search({ query: 'jackfruit pomegranate fig' });
       assert.deepEqual(result.results, []);
       assert.equal(lowIds(result)[0], rare);
       assert.equal(lowIds(result).length, 10);
+      // Only the longest terms are looked for, so that a search without a match stays fast.
+      assert.deepEqual(lowIds(await search({ query: 'fig cherimoya tangerine' })), []);
+      assert.deepEqual(recordIds(await search({ query: 'fig' })), [short]);
     });
 
     await t.test('records a Binding cannot read do not change its low-confidence order', async () => {
