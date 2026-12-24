@@ -17,8 +17,8 @@ import { MIGRATE_MODE_SQL, PLATFORM_SQL } from '../scripts/production-schema-dri
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RETENTION_MIGRATION = '20261205190000_retention_audit_receipts_v1.sql';
-// One rule per run: applied after every earlier migration, so it is exercised on the chain production has.
-const STEP_MIGRATION = '20261224110000_retention_sweep_one_rule_per_run_v1.sql';
+// Rule isolation: applied after every earlier migration, so it is exercised on the chain production has.
+const ISOLATION_MIGRATION = '20261224110000_retention_sweep_isolation_v1.sql';
 const SWEEP_JOB = 'clued-retention-sweep';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -223,7 +223,6 @@ test('receipt retention: trace receipts expire with their subject; evidence rece
     };
     const RECEIPT_FUNCTIONS = ['retention_receipt_expired_v1', 'retention_receipt_trace_operations_v1',
       'retention_rule_audit_receipts_v1', 'receipt_delete_guard_v1'];
-    const STEP_FUNCTIONS = ['retention_rules_v1', 'retention_sweep_step_v1'];
 
     await t.test('case 8: no API role can execute the new retention functions', async () => {
       await assertNoApiExecute(RECEIPT_FUNCTIONS);
@@ -257,8 +256,8 @@ test('receipt retention: trace receipts expire with their subject; evidence rece
       assert.equal(await receiptCount(checkpointRestore), 1, 'restore of a checkpoint is not a session trace');
     });
 
-    // ---- one rule per run -------------------------------------------------------------------------------------
-    for (const name of names.filter(name => name > RETENTION_MIGRATION && name < STEP_MIGRATION)) {
+    // ---- rule isolation ---------------------------------------------------------------------------------------
+    for (const name of names.filter(name => name > RETENTION_MIGRATION && name < ISOLATION_MIGRATION)) {
       try { await admin.query(await fs.readFile(path.join(migrations, name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
@@ -267,95 +266,157 @@ test('receipt retention: trace receipts expire with their subject; evidence rece
         pg_get_functiondef(p.oid) body from pg_proc p where p.pronamespace='whimwren_private'::regnamespace
           and (p.proname like 'retention\\_%' or p.proname='receipt_delete_guard_v1') order by 1`))
       .rows.map(row => [row.name, row.body.replaceAll('\r\n', '\n')]));
+    const guardTrigger = async () => (await one(`select pg_get_triggerdef(oid) body from pg_trigger
+      where tgname='receipt_delete_guard_v1' and tgrelid='public.whimwren_audit_receipts'::regclass`)).body;
+    const job = async () => (await admin.query('select schedule,command from cron.job where jobname=$1', [SWEEP_JOB])).rows;
+    const manyReceipts = async (n, sessionId, at) => (await admin.query(
+      `insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata,created_at)
+       select $1,$2,'global','restore','session',$3,1,'{}'::jsonb,$4 from generate_series(1,$5::int) g returning id`,
+      [owner, binding, sessionId, new Date(at - 36 * 86400e3), n])).rows.map(row => row.id);
+    const remaining = async ids => (await one(
+      'select count(*)::int n from public.whimwren_audit_receipts where id=any($1::uuid[])', [ids])).n;
+
+    // Stock rows, taken before the migration: one receipt that is due and one that is not.
+    const stockAt = await now();
+    const stockDue = await receipt('restore', await session(stockAt, -36, -36), new Date(stockAt - 36 * 86400e3));
+    const stockKept = await receipt('restore', await session(stockAt, null, 1), new Date(stockAt - 36 * 86400e3));
     const before = await definitions();
-    const stepText = await fs.readFile(path.join(migrations, STEP_MIGRATION), 'utf8').catch(() => null);
-    if (stepText) await migrate(admin, stepText);
-    const registered = async () => (await one('select command from cron.job where jobname=$1', [SWEEP_JOB])).command;
-    // The minutes before the reference time, oldest first: p_at is never in the future.
-    const pastMinutes = (at, n) => Array.from({ length: n }, (_, i) => new Date(at - (n - i) * 60000));
-    const ruleNames = async () => (await admin.query(`select p.proname::text name from pg_proc p
-      where p.pronamespace='whimwren_private'::regnamespace and p.proname ~ '^retention_rule_' order by p.proname collate "C"`))
-      .rows.map(row => row.name);
+    const triggerBefore = await guardTrigger();
+    const jobBefore = await job();
+    // As in the other migrations: without the file the old functions stay, which is the red state.
+    const isolationText = await fs.readFile(path.join(migrations, ISOLATION_MIGRATION), 'utf8').catch(() => null);
+    if (isolationText) await migrate(admin, isolationText);
 
-    await t.test('one rule cancelled as by the statement timeout does not undo what the other runs committed', async () => {
-      const at = await now();
-      const auditId = (await one(`insert into public.whimwren_memory_audit(user_id,memory_id,action,details,occurred_at)
-        values($1,gen_random_uuid(),'update','{}'::jsonb,$2) returning id`, [owner, new Date(at - 31 * 86400e3)])).id;
-      const ended = await session(at, -36, -36);
-      const due = await receipt('restore', ended, new Date(at - 36 * 86400e3));
-      // The slow rule is cancelled with the error a statement timeout raises, without waiting real time; that the
-      // timeout in a registered command cancels its run is shown by retention-sweep-db.test.mjs.
-      await admin.query(`create function pg_temp.retention_cancelled_delete() returns trigger language plpgsql as
-        $f$ begin raise exception 'fixture_statement_timeout' using errcode='query_canceled'; end $f$;
-        create trigger retention_cancelled_delete before delete on public.whimwren_memory_audit
-          for each row execute function pg_temp.retention_cancelled_delete()`);
-      const cron = await connect();
+    // Runs before anything below calls a rule, so only the migration can have cleared the stock.
+    await t.test('T7 the migration clears the due stock once and keeps what is not due', async () => {
+      assert.equal(await receiptCount(stockDue), 0);
+      assert.equal(await receiptCount(stockKept), 1);
+    });
+
+    // Leaves no rule anything to remove, so each case below counts only its own rows.
+    const drain = async () => {
+      for (let i = 0; i < 50; i++) {
+        if (!Object.values(await sweep(await now())).some(n => typeof n === 'number' && n > 0)) return;
+      }
+      assert.fail('the rules still remove rows after 50 sweeps');
+    };
+    const dueAudit = async at => (await one(`insert into public.whimwren_memory_audit(user_id,memory_id,action,details,occurred_at)
+      values($1,gen_random_uuid(),'update','{}'::jsonb,$2) returning id`, [owner, new Date(at - 31 * 86400e3)])).id;
+    const auditCount = async id => (await one('select count(*)::int n from public.whimwren_memory_audit where id=$1', [id])).n;
+    const payload = async id => (await one('select delivered_constraint_refs r from public.whimwren_continuity_sessions where id=$1', [id])).r;
+    // A real statement timeout without sleeping: a fixture trigger waits for an advisory lock another connection
+    // holds. It turns the lock timeout off for itself, so the statement timeout is what ends the wait. The
+    // registered command runs as pg_cron runs it, only with a shorter timeout.
+    const LOCK = 804658;
+    const whileBlocked = async (table, body, run) => {
+      await other.query('select pg_advisory_lock($1)', [LOCK]);
       try {
-        const command = await registered();
+        await admin.query(`create function pg_temp.retention_wait() returns trigger language plpgsql set lock_timeout='0' as
+          $f$ begin ${body} return old; end $f$;
+          create trigger retention_wait before delete on ${table} for each row execute function pg_temp.retention_wait()`);
+        const cron = await connect();
+        const warnings = [];
+        cron.on('notice', notice => warnings.push(notice.message));
+        const [{ command }] = await job();
         assert.ok(command.startsWith("set local statement_timeout='60s';"), command);
-        // As pg_cron does: the registered text as one simple query, one transaction a run.
-        const runs = command.includes('retention_sweep_step_v1()')
-          ? pastMinutes(at, (await ruleNames()).length).map(minute =>
-            command.replace('retention_sweep_step_v1()', `retention_sweep_step_v1('${minute.toISOString()}')`))
-          : [command];
-        const failures = [];
-        for (const run of runs) await cron.query(run).catch(error => failures.push(error.code));
-        assert.equal(await receiptCount(due), 0, 'the receipt rule committed');
-        assert.equal((await one('select delivered_constraint_refs r from public.whimwren_continuity_sessions where id=$1', [ended])).r,
-          null, 'the session payload rule committed');
-        assert.equal((await one('select count(*)::int n from public.whimwren_memory_audit where id=$1', [auditId])).n, 1,
-          'the cancelled rule removed nothing');
-        assert.deepEqual(failures, ['57014'], 'only that rule is cancelled');
+        await run(() => cron.query(command.replace("'60s'", "'5s'")), warnings);
       } finally {
-        await admin.query('drop trigger if exists retention_cancelled_delete on public.whimwren_memory_audit');
+        await admin.query(`drop trigger if exists retention_wait on ${table}; drop function if exists pg_temp.retention_wait()`);
+        await other.query('select pg_advisory_unlock($1)', [LOCK]);
       }
-    });
+    };
+    const WAIT = `perform pg_advisory_xact_lock(${LOCK});`;
+    const AUDIT_TIMED_OUT = /retention_rule_memory_audit_v1 failed: 57014 .*statement timeout/;
 
-    await t.test('one job runs every minute of 20:00-20:59 UTC and reaches every rule by turns', async () => {
-      assert.deepEqual((await admin.query('select schedule,command from cron.job where jobname=$1', [SWEEP_JOB])).rows,
-        [{ schedule: '* 20 * * *',
-          command: "set local statement_timeout='60s'; select whimwren_private.retention_sweep_step_v1()" }]);
-      const rules = (await one('select whimwren_private.retention_rules_v1() v')).v;
-      assert.deepEqual(rules, await ruleNames(), 'every rule function is in the list');
-      assert.ok(rules.length <= 60, `${rules.length} rules do not fit into one hour of turns`);
-      const reached = new Set();
-      for (const minute of pastMinutes(await now(), 60)) {
-        const result = (await one('select whimwren_private.retention_sweep_step_v1($1) v', [minute])).v;
-        assert.equal(Object.keys(result).length, 1, JSON.stringify(result));
-        reached.add(Object.keys(result)[0]);
-      }
-      assert.deepEqual([...reached].sort(), [...rules].sort());
-      assert.equal(Object.keys((await one('select whimwren_private.retention_sweep_step_v1() v')).v).length, 1);
-      assert.deepEqual(Object.keys(await sweep(await now())).sort(), [...rules].sort(), 'the full sweep still runs them all');
-    });
-
-    await t.test('retention periods and delete conditions are unchanged; the receipt batch is the only edit', async () => {
-      const after = await definitions();
-      assert.equal(before.retention_rule_audit_receipts_v1.split('limit 2000').length, 2);
-      assert.equal(after.retention_rule_audit_receipts_v1,
-        before.retention_rule_audit_receipts_v1.replace('limit 2000', 'limit 500'));
-      const untouched = Object.keys(before).filter(name => !['retention_sweep_v1', 'retention_rule_audit_receipts_v1'].includes(name));
-      for (const name of ['retention_receipt_expired_v1', 'retention_receipt_trace_operations_v1', 'receipt_delete_guard_v1']) {
-        assert.ok(untouched.includes(name), name);
-      }
-      for (const name of untouched) assert.equal(after[name], before[name], name);
-    });
-
-    await t.test('the receipt rule removes at most 500 rows a run', async () => {
+    await t.test('T1 a rule that times out rolls back alone; the receipt rule then takes one step', async () => {
+      await drain();
       const at = await now();
-      while (await rule(at) > 0);
+      const auditId = await dueAudit(at);
       const ended = await session(at, -36, -36);
-      await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata,created_at)
-        select $1,$2,'global','restore','session',$3,1,'{}'::jsonb,$4 from generate_series(1,501) g`,
-        [owner, binding, ended, new Date(at - 36 * 86400e3)]);
-      assert.equal(await rule(at), 500);
-      assert.equal(await rule(at), 1);
+      const ids = await manyReceipts(101, ended, at);
+      await whileBlocked('public.whimwren_memory_audit', WAIT, async (command, warnings) => {
+        await command();
+        assert.match(warnings.join('\n'), AUDIT_TIMED_OUT);
+        assert.equal(await auditCount(auditId), 1, 'the cancelled rule removed nothing');
+        assert.equal(await payload(ended), null, 'the session payload rule committed');
+        assert.equal(await remaining(ids), 1, 'one step of 100 receipts after the timeout');
+      });
     });
 
-    await t.test('no API role can execute the rule list, the step or the functions it replaces', async () => {
-      assert.equal((await one(`select count(*)::int n from pg_proc where pronamespace='whimwren_private'::regnamespace
-        and proname = any($1::text[])`, [STEP_FUNCTIONS])).n, STEP_FUNCTIONS.length);
-      await assertNoApiExecute([...STEP_FUNCTIONS, 'retention_sweep_v1', ...RECEIPT_FUNCTIONS]);
+    await t.test('T2 a timeout inside the receipt rule keeps the steps already deleted', async () => {
+      await drain();
+      const at = await now();
+      const ended = await session(at, -36, -36);
+      const ids = await manyReceipts(201, ended, at);
+      await admin.query('create sequence public.retention_fixture_seq_v1');
+      try {
+        await whileBlocked('public.whimwren_audit_receipts',
+          `if nextval('public.retention_fixture_seq_v1') = 101 then ${WAIT} end if;`, async command => {
+            await command();
+            assert.equal(await remaining(ids), 101, 'the first 100 stay deleted');
+            assert.equal(await payload(ended), null, 'the session payload rule committed');
+          });
+      } finally {
+        await admin.query('drop sequence public.retention_fixture_seq_v1');
+      }
+    });
+
+    await t.test('T3 a run that removes nothing and has a failed rule still fails', async () => {
+      await drain();
+      const auditId = await dueAudit(await now());
+      await whileBlocked('public.whimwren_memory_audit', WAIT, async command => {
+        await assert.rejects(command(), error => error.code === '57014');
+        assert.equal(await auditCount(auditId), 1);
+      });
+    });
+
+    await t.test('T4 the expiry predicate answers as before for every form of object id', async () => {
+      const at = await now();
+      const old = new Date(at - 36 * 86400e3);
+      const forms = id => [id, id.toUpperCase(), `{${id}}`, id.replaceAll('-', ''), 'not-a-uuid', null];
+      for (const sessionId of [await session(at, null, 1), await session(at, -36, -36)]) {
+        for (const objectId of forms(sessionId)) await receipt('restore', objectId, old);
+      }
+      for (const status of ['ACTIVE', 'DRAINING', 'RELEASED']) {
+        for (const objectId of forms(await claim(status))) {
+          await receipt('work_claim_renew', objectId, old, { objectType: 'work_claim' });
+        }
+      }
+      await admin.query(before.retention_receipt_expired_v1.replace(
+        'whimwren_private.retention_receipt_expired_v1(', 'pg_temp.retention_receipt_expired_before('));
+      const answers = await one(`select count(*) filter (where pg_temp.retention_receipt_expired_before(r, $1)
+          is distinct from whimwren_private.retention_receipt_expired_v1(r, $1))::int differ,
+        count(*) filter (where whimwren_private.retention_receipt_expired_v1(r, $1))::int due,
+        count(*) filter (where not whimwren_private.retention_receipt_expired_v1(r, $1))::int kept
+        from public.whimwren_audit_receipts r`, [at]);
+      assert.equal(answers.differ, 0, JSON.stringify(answers));
+      assert.ok(answers.due > 0 && answers.kept > 0, JSON.stringify(answers));
+    });
+
+    await t.test('T5 retention periods, delete guard and the registered job are unchanged', async () => {
+      const after = await definitions();
+      const rewritten = ['retention_receipt_expired_v1', 'retention_rule_audit_receipts_v1', 'retention_sweep_v1'];
+      assert.deepEqual(Object.keys(after), Object.keys(before), 'no retention function is added or removed');
+      for (const name of ['retention_receipt_trace_operations_v1', 'receipt_delete_guard_v1']) assert.ok(name in before, name);
+      for (const name of Object.keys(before).filter(name => !rewritten.includes(name))) {
+        assert.equal(after[name], before[name], name);
+      }
+      assert.equal(await guardTrigger(), triggerBefore);
+      assert.equal(jobBefore.length, 1);
+      assert.deepEqual(await job(), jobBefore);
+    });
+
+    await t.test('T6 the receipt rule removes at most 5000 rows a run', async () => {
+      await drain();
+      const at = await now();
+      const ids = await manyReceipts(5001, await session(at, -36, -36), at);
+      assert.equal(await rule(at), 5000);
+      assert.equal(await rule(at), 1);
+      assert.equal(await remaining(ids), 0);
+    });
+
+    await t.test('T8 no API role can execute the rewritten functions', async () => {
+      await assertNoApiExecute(['retention_sweep_v1', ...RECEIPT_FUNCTIONS]);
     });
   } finally {
     for (const client of clients) await client.end().catch(() => {});
