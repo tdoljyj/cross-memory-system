@@ -26,6 +26,7 @@ function fixture(confirm = true, automaticJobs = [], options = {}) {
       if (name === "react") return React;
       if (name === "react/jsx-runtime") return { jsx: (type,props) => ({type,props}), jsxs: (type,props) => ({type,props}) };
       if (name === "next/link") return { __esModule: true, default: "a" };
+      if(name.endsWith("/worker/contract-id")){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../worker/contract-id.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports});return exports;}
       if (name.endsWith("/supabase-browser")) return { supabase: { auth: {
         getSession: async () => ({ data: { session: owner ? { user: { id: owner }, access_token: "fixture-"+owner } : null }, error: null }),
         onAuthStateChange(cb) { authCallback=cb; return { data: { subscription: { unsubscribe() {} } } }; },
@@ -98,7 +99,7 @@ test("directory issues name each affected object, distinguish unknown fields and
   const f=fixture();await f.settle();f.respond(0,{connections:[{...connection,state:"active"}]});await f.settle();
   f.button("检查全部登记目录的信息和新建能力").props.onClick();await f.settle();
   f.respond(1,{execution_permitted:false,diagnostic:{stage:"directories",reason:"DIRECTORY_NOT_APP_AUTHORIZED",directories:{
-    contract:"clued.storage-directory-diagnostic/1",total_directories:66,checked_directories:66,failed_directories:2,truncated:false,
+    contract:"whimwren.storage-directory-diagnostic/1",total_directories:66,checked_directories:66,failed_directories:2,truncated:false,
     failures:[{path:"/root/track/topic-a",provider_file_id:"private-drive-id-a",reasons:["DIRECTORY_NOT_APP_AUTHORIZED"]},
       {path:"/root/track/topic-b",provider_file_id:"private-drive-id-b",reasons:["DIRECTORY_APP_AUTHORIZATION_UNCONFIRMED","DIRECTORY_NOT_WRITABLE"]}]
   }}},403);await f.settle();
@@ -120,7 +121,7 @@ test("truncated directory details stay multiline and the top message does not du
   const f=fixture();await f.settle();f.respond(0,{connections:[{...connection,state:"active"}]});await f.settle();
   f.button("检查全部登记目录的信息和新建能力").props.onClick();await f.settle();
   f.respond(1,{execution_permitted:false,diagnostic:{stage:"directories",reason:"DIRECTORY_NOT_WRITABLE",directories:{
-    contract:"clued.storage-directory-diagnostic/1",total_directories:66,checked_directories:66,failed_directories:20,truncated:true,
+    contract:"whimwren.storage-directory-diagnostic/1",total_directories:66,checked_directories:66,failed_directories:20,truncated:true,
     failures:Array.from({length:16},(_,i)=>({path:"/root/folder-"+i,provider_file_id:"private-drive-id-"+i,reasons:["DIRECTORY_NOT_WRITABLE"]}))
   }}},403);await f.settle();
   assert.match(f.probeFeedback(),/仅显示前 16 个，另有 4 个目录未列出/);
@@ -136,7 +137,7 @@ test("directory summary rejects malformed counters, unknown reasons and unbounde
     const f=fixture();await f.settle();f.respond(0,{connections:[{...connection,state:"active"}]});await f.settle();
     f.button("检查全部登记目录的信息和新建能力").props.onClick();await f.settle();
     f.respond(1,{execution_permitted:false,diagnostic:{stage:"directories",reason:"DIRECTORY_NOT_APP_AUTHORIZED",directories:{
-      contract:"clued.storage-directory-diagnostic/1",total_directories:1,checked_directories:1,failed_directories:1,truncated:false,
+      contract:"whimwren.storage-directory-diagnostic/1",total_directories:1,checked_directories:1,failed_directories:1,truncated:false,
       failures:[{path:"/root/topic",provider_file_id:"topic",reasons:["DIRECTORY_NOT_APP_AUTHORIZED"]}],...changes
     }}},403);await f.settle();
     assert.equal(f.probeFeedback().includes("private-provider-text"),false);assert.equal(f.probeFeedback().includes("PRIVATE_REASON"),false);
@@ -547,8 +548,8 @@ test('boundary clean report is distinct from a durable receipt and malformed rep
     const f=fixture();await f.settle();f.respond(0,{connections:[{...connection,state:'active'}]});await f.settle();
     f.button('检查全部登记目录的信息和新建能力').props.onClick();await f.settle();
     f.respond(1,{status:'metadata_observed',attempt_id:'10000000-0000-4000-8000-000000000001',receipt_id:'10000000-0000-4000-8000-000000000002',execution_permitted:false,
-      boundary_observation:{contract:'clued.storage-boundary-observation/1',status:'clean',observed_at_ms:100,digest_format:'sorted-json/1',
-        policy_version:'clued.resource-center-mutation-policy/1',scanner_contract:'clued.google-drive-boundary/1',secret:'must-not-display',
+      boundary_observation:{contract:'whimwren.storage-boundary-observation/1',status:'clean',observed_at_ms:100,digest_format:'sorted-json/1',
+        policy_version:'whimwren.resource-center-mutation-policy/1',scanner_contract:'clued.google-drive-boundary/1',secret:'must-not-display',
         descriptor_sha256:'a'.repeat(64),scan_config_sha256:valid?'b'.repeat(64):'private-invalid'}});await f.settle();
     assert.equal(f.text().includes('本次父级与同级边界只读扫描未发现违规'),valid);
     if(valid){assert.match(f.text(),/不包含在旧目录回执合同中/);assert.ok(f.text().includes('"descriptor_sha256":"'+'a'.repeat(64)+'"'));assert.ok(f.text().includes('"observed_at_ms":100'));}

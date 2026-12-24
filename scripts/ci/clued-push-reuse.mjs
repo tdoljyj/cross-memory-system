@@ -11,7 +11,9 @@ import { CLOUD_APP_DIRS } from './cloud-app.mjs';
 // loads it); this file adds the tested-tree artifact proof of the workflows that upload one (G4, IFE2E).
 export { TARGETS, validateAncestryEvidence } from './clued-tree-reuse.mjs';
 export const REPORT_NAME = 'clued-tested-tree.json';
-const artifactName = (file, attempt) => `clued-tested-tree-${file}-${attempt}`;
+// 改名过渡：新运行上传 whimwren-tested-tree-…；改名前的 PR 运行留下的是 clued-tested-tree-…，两个都认（先新后旧）。
+export const ARTIFACT_PREFIXES = Object.freeze(['whimwren-tested-tree-', 'clued-tested-tree-']);
+const artifactNames = (file, attempt) => ARTIFACT_PREFIXES.map((prefix) => `${prefix}${file}-${attempt}`);
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 // Whimwren 改名 B5-T1 过渡：配置在 apps/whimwren-cloud 或 apps/clued-cloud 下，认工作树里改动的那一个。
 const CONFIGS = CLOUD_APP_DIRS.map((app) => `${app}/supabase/config.toml`);
@@ -109,7 +111,8 @@ async function reportProof({ env, get, evidence, latestUnchanged }) {
   const artifacts = await get(`/actions/runs/${run.id}/artifacts?per_page=100`);
   requireProof(Number.isSafeInteger(artifacts.total_count) && artifacts.total_count < 100 &&
     artifacts.artifacts?.length === artifacts.total_count, 'artifact_listing_incomplete');
-  const selected = artifacts.artifacts.filter((item) => item.name === artifactName(env.REUSE_WORKFLOW, run.run_attempt));
+  const names = artifactNames(env.REUSE_WORKFLOW, run.run_attempt);
+  const selected = artifacts.artifacts.filter((item) => names.includes(item.name));
   requireProof(selected.length === 1 && !selected[0].expired &&
     /^sha256:[a-f0-9]{64}$/.test(selected[0].digest ?? '') &&
     selected[0].workflow_run?.id === run.id && selected[0].workflow_run?.head_sha === pr.head.sha, 'artifact_identity');

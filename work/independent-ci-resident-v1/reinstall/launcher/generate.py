@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '423bb78791b0ba211996b7bee7d97958d6cd3179d8e83db2b79a354e2357e1e8'   # B7-delta1 r5: target-root baseline refuses only a root it created; ACEs compared in binary form
+TEMPLATE_SHA = '9ee86807e02cfa95729787440501773a7ff01ea207707ec36de482ffdc860b67'   # B8-J: the carried upgrade token may have either Binding prefix
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])

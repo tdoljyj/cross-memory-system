@@ -7,7 +7,7 @@ const item=(id,name,parent)=>({id,name,parents:parent?[parent]:[],mimeType:FOLDE
   isAppAuthorized:true,capabilities:{canAddChildren:true}});
 function fixture() {
   const files=[item("parent","drive"),item("root","Clued_资料中心","parent"),item("track","10_E","root"),item("topic","主题","track")];
-  const config={trusted_layout:{contract:"clued.storage-directory-layout/1",managed_root:root,root_folder_id:"root",root_parent_id:"parent",
+  const config={trusted_layout:{contract:"whimwren.storage-directory-layout/1",managed_root:root,root_folder_id:"root",root_parent_id:"parent",
     allowed_root_children:["10_E"],directories:[{path:root,provider_file_id:"root"},{path:root+"/10_E",provider_file_id:"track"},
       {path:root+"/10_E/主题",provider_file_id:"topic"}]},clock:()=>1000,
     get_file:async id=>structuredClone(files.find(f=>f.id===id)),list_folder:async id=>structuredClone(files.filter(f=>f.parents?.includes(id)))};

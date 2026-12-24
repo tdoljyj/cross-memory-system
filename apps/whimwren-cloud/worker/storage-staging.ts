@@ -9,7 +9,7 @@
  *   request-URL logging cannot record it. The PUT endpoint accepts only that signature, never a
  *   Binding bearer, and nothing here logs a header.
  * - The staged object is AES-256-GCM in 64 KiB chunks under a per-object key
- *   K = HKDF-SHA256(master, salt = staging_id ‖ ":" ‖ key_salt, info = "clued.storage-staging/1"),
+ *   K = HKDF-SHA256(master, salt = staging_id ‖ ":" ‖ key_salt, info = legacyContractId("whimwren.storage-staging/1"), the pre-rename bytes),
  *   where key_salt is 128 random bits the database draws for each staging row (so an inline
  *   staging_id that recurs after the row's 7-day purge never recurs with the same key), a 96-bit
  *   big-endian chunk counter as nonce, and AAD = owner_id ‖ connection_id ‖ staging_id ‖
@@ -32,7 +32,7 @@ import { binaryUploadTarget, firstChunkCheck, validateStagedContent, BINARY_UPLO
   BINARY_INLINE_MAX_BYTES } from "../../../kernel/host/resource-center-storage-binary.mjs";
 import { storagePathMessages, storagePathSyntaxValid, type StoragePathCode } from "./storage-agent-tools";
 import { publicToolText } from "./tool-names";
-import { contractIs } from "./contract-id";
+import { contractIs, legacyContractId } from "./contract-id";
 
 type Data = Record<string, unknown>;
 export const STAGING_CHUNK = 64 * 1024;
@@ -54,8 +54,9 @@ function uploadTokenHeader(headers: Headers): string | null {
   return values[0] ?? null;
 }
 const TAG = 16;
-const URL_CONTRACT = "clued.storage-staging-url/1";
-const KEY_INFO = "clued.storage-staging/1";
+// HMAC and HKDF inputs: upload URLs signed and staged bytes sealed before the rename keep verifying and opening.
+const URL_CONTRACT = legacyContractId("whimwren.storage-staging-url/1");
+const KEY_INFO = legacyContractId("whimwren.storage-staging/1");
 const encoder = new TextEncoder();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const keyIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
@@ -502,7 +503,7 @@ async function begin(runtime: StagingRuntime, tokenHash: string, input: ReturnTy
       mime_type: input.mime_type, size: input.size, content_sha256: input.content_sha256, transport,
       ...(transport === "inline" ? { job_id: jobId } : {}) }, tokenHash);
   } catch (error) { return refuse(stagingErrorCode(error)); }
-  if (!contractIs(row.contract, "clued.storage-staging/1") || typeof row.staging_id !== "string" || !uuid.test(row.staging_id) ||
+  if (!contractIs(row.contract, "whimwren.storage-staging/1") || typeof row.staging_id !== "string" || !uuid.test(row.staging_id) ||
     typeof row.owner_id !== "string" || row.connection_id !== input.connection_id || typeof row.binding_id !== "string" ||
     row.size !== input.size || row.sha256 !== input.content_sha256 || row.mime_type !== input.mime_type ||
     !stagedPathMatches(row.destination_path, input.destination_path) || !Number.isSafeInteger(row.expires_at) ||

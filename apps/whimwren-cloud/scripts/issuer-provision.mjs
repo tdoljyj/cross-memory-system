@@ -264,6 +264,87 @@ export async function ensureIssuers({ config, mode, deps }) {
   return { changed };
 }
 
+// ---- the projection builder's token (Task ac375020, Owner 2026-12-24: every old-prefix token is replaced now) --------
+
+// The Worker's scheduled projection refresh presents one Binding token that no OAuth client or web page can renew. It was
+// issued before Binding tokens took the whimwren_ prefix (20261219020000, live 2026-12-20 11:43 UTC), and only this step
+// can replace it: it alone reaches both the database and the Worker secret. Order: register a second Binding with the same
+// scopes and grants -> put the Worker secret. The old Binding stays valid, so a Worker rollback, which brings the old
+// secret back, still refreshes; that is why it also runs in release mode. A later migration revokes the old one. Once the
+// new Binding has refreshed, or no old one is left, this does nothing. A run whose put failed leaves a Binding whose token
+// nobody has; the next run registers another.
+export const PROJECTION_BUILDER_SECRET = 'WHIMWREN_PROJECTION_BUILDER_TOKEN';
+const PREFIX_CUTOVER = '2026-12-20 11:43:00+00';
+const BUILDERS = `SELECT b.id, b.created_at < '${PREFIX_CUTOVER}'::timestamptz AS old_prefix FROM public.whimwren_agent_bindings b
+    WHERE b.revoked_at IS NULL AND b.oauth_client_id IS NULL AND b.vendor='system'
+      AND EXISTS (SELECT 1 FROM whimwren_private.projection_builder_grants g WHERE g.binding_id=b.id AND g.active)`;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+export function buildProjectionBuilderStateSql() {
+  return `BEGIN READ ONLY;
+WITH builders AS (${BUILDERS})
+SELECT json_build_object(
+  'old', (SELECT coalesce(json_agg(id),'[]') FROM builders WHERE old_prefix),
+  'refreshed', (SELECT EXISTS (SELECT 1 FROM builders b JOIN whimwren_private.projection_refresh_attempts a
+    ON a.builder_binding_id=b.id WHERE NOT b.old_prefix)))::text;
+COMMIT;
+`;
+}
+
+export function buildProjectionBuilderRegisterSql({ oldId, verifier }) {
+  sqlHex(oldId, UUID); sqlHex(verifier, /^cv1:[0-9a-f]{64}$/);
+  return `${HEAD}WITH fresh AS (
+  INSERT INTO public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    SELECT b.user_id,b.vendor,b.agent_name,'${verifier}',b.scopes,b.context_keys FROM public.whimwren_agent_bindings b
+      WHERE b.id='${oldId}' AND b.revoked_at IS NULL
+    RETURNING id
+), grants AS (
+  INSERT INTO whimwren_private.projection_builder_grants(binding_id,user_id,target_scope,projection_key,granted_by,active)
+    SELECT fresh.id,g.user_id,g.target_scope,g.projection_key,'Owner instruction 2026-12-24: replace old-prefix tokens',true
+      FROM fresh CROSS JOIN whimwren_private.projection_builder_grants g WHERE g.binding_id='${oldId}' AND g.active
+    RETURNING binding_id
+), entry AS (
+  -- A Binding issued outside OAuth passes the authorization check only with this row (20261009050000).
+  INSERT INTO whimwren_private.raw_binding_grants_v1(binding_id,context_key,actions,reason)
+    SELECT fresh.id,r.context_key,r.actions,'Replaces old-prefix projection builder ${oldId}'
+      FROM fresh CROSS JOIN whimwren_private.raw_binding_grants_v1 r WHERE r.binding_id='${oldId}'
+    RETURNING binding_id
+)
+SELECT entry.binding_id FROM entry JOIN grants USING (binding_id) LIMIT 1;
+COMMIT;
+`;
+}
+
+// Never fails a release: until the put succeeds the Worker keeps its working token.
+export async function renewProjectionBuilder({ config, mode, deps }) {
+  const { exec, log, mask, random = randomBytes } = deps;
+  if (!['deploy', 'release'].includes(mode)) throw new IssuerStepError('mode_invalid');
+  const psql = async sql => {
+    const result = await exec('psql', [], { input: sql });
+    if (result.code !== 0) throw new IssuerStepError('database_failed');
+    return String(result.stdout ?? '').trim().split('\n').filter(Boolean).at(-1) ?? '';
+  };
+  try {
+    const state = JSON.parse(await psql(buildProjectionBuilderStateSql()));
+    if (!Array.isArray(state?.old) || typeof state.refreshed !== 'boolean') throw new IssuerStepError('unreadable_output');
+    if (!state.old.length || state.refreshed) { log('投影令牌：无需更换'); return { changed: false }; }
+    if (state.old.length > 1) throw new IssuerStepError('several_old_builders');
+    const token = `whimwren_bnd_${random(32).toString('base64url')}`;
+    const proof = proofOf(token); const verifier = verifierOf(proof);
+    for (const value of [token, proof, verifier]) mask(value);
+    const fresh = await psql(buildProjectionBuilderRegisterSql({ oldId: state.old[0], verifier }));
+    if (!UUID.test(fresh)) throw new IssuerStepError('not_registered');
+    const put = await exec('wrangler', ['secret', 'put', PROJECTION_BUILDER_SECRET, '--name', config.name], { input: token });
+    if (put.code !== 0) throw new IssuerStepError('wrangler_failed');
+    log(`投影令牌：已换成新前缀，新连接 ${fresh}，旧连接 ${state.old[0]} 仍有效`);
+    return { changed: true };
+  } catch (error) {
+    // Only this step's own codes are printed; psql and wrangler text could repeat an input.
+    log(`::warning title=投影令牌::没有换成，线上仍用旧令牌：${error instanceof IssuerStepError ? error.code : 'unexpected'}`);
+    return { changed: false };
+  }
+}
+
 // ---- real executors ------------------------------------------------------------------------------------------
 
 function run(command, args, { input, env } = {}) {
@@ -311,13 +392,12 @@ async function main(args) {
   }
   // The release path reads wrangler configurations only through readWranglerConfig (the production-release-gate guard).
   const config = await readWranglerConfig(resolve(CONFIG));
-  await ensureIssuers({
-    config, mode: args[2],
-    deps: {
-      exec: realExecutor(), log: line => process.stdout.write(line + '\n'),
-      mask: value => process.stdout.write(`::add-mask::${value}\n`),
-    },
-  });
+  const deps = {
+    exec: realExecutor(), log: line => process.stdout.write(line + '\n'),
+    mask: value => process.stdout.write(`::add-mask::${value}\n`),
+  };
+  await ensureIssuers({ config, mode: args[2], deps });
+  await renewProjectionBuilder({ config, mode: args[2], deps });
 }
 
 if (import.meta.main ?? process.argv[1]?.split(/[\\/]/).pop() === decodeURIComponent(import.meta.url.split('/').pop())) {
