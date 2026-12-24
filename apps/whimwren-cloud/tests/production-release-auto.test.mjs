@@ -13,7 +13,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RELEASE_INPUTS, isReleaseInput, main as planMain, planRelease } from '../scripts/release-plan.mjs';
-import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_JOB, HANDOFF_STEP, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE,
+import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_JOB, HANDOFF_STEP, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE, LEGACY_STATUS_ISSUE_TITLES,
   WORKFLOW_FILE, classifyRun, decide, decideHalt, halt as haltRun } from '../scripts/release-halt.mjs';
 import { WRANGLER_CONFIGS } from '../scripts/release-worker-versions.mjs';
 import { JOB_PREFIX as FLEET_JOB_PREFIX } from '../../../work/independent-ci-resident-v1/rollout/fleet/fleet-plan.mjs';
@@ -953,5 +953,38 @@ test('c7f69a04: every app directory the four release workflows run in exists and
     const missing = [...new Set(references)].filter((directory) =>
       !existsSync(new URL(`../../../${directory}/package.json`, import.meta.url)));
     assert.deepEqual(missing, [], `${name}: app directories without a package.json in the checkout`);
+  }
+});
+
+test('B7: the halt status issue carries the Whimwren title, and an issue still open under the old title is reused', async () => {
+  assert.equal(STATUS_ISSUE_TITLE, 'Whimwren 生产自动发布已停用（whimwren-migrate-on-main）');
+  assert.doesNotMatch(STATUS_ISSUE_TITLE, /clued/i);
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'release-halt-title-'));
+  try {
+    const env = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', GITHUB_RUN_ID: '30',
+      GITHUB_SERVER_URL: 'https://github.example', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_SHA: A, HALT_REASON: 'consecutive_rollbacks',
+      GITHUB_STEP_SUMMARY: path.join(directory, 'summary') };
+    const withIssues = (open, calls, bodies) => async (url, init = {}) => {
+      if (url.includes('/issues?')) { calls.push(`${init.method} ${url.replace('https://api.example/repos/o/r', '')}`);
+        return { ok: true, status: 200, json: async () => open, text: async () => JSON.stringify(open) }; }
+      if (init.method === 'POST' && url.includes('/issues')) {
+        bodies.push(JSON.parse(init.body));
+        if (url.endsWith('/comments')) { calls.push(`POST ${url.replace('https://api.example/repos/o/r', '')}`);
+          return { ok: true, status: 201, json: async () => ({ id: 1 }), text: async () => '{}' }; }
+      }
+      return fakeGitHub({ 30: rolledBackRun }, calls)(url, init);
+    };
+    for (const title of LEGACY_STATUS_ISSUE_TITLES) {
+      const calls = [], bodies = [];
+      await haltRun({ env, fetchImpl: withIssues([{ number: 1802, title }], calls, bodies), readEdges: edges(A) });
+      assert.ok(calls.includes('POST /issues/1802/comments'), calls.join('\n'));
+      assert.ok(!calls.includes('POST /issues'), calls.join('\n'));
+    }
+    const calls = [], bodies = [];
+    await haltRun({ env, fetchImpl: withIssues([], calls, bodies), readEdges: edges(A) });
+    assert.ok(calls.includes('POST /issues'), calls.join('\n'));
+    assert.equal(bodies.at(-1).title, STATUS_ISSUE_TITLE);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

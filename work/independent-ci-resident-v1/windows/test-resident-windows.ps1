@@ -210,7 +210,7 @@ if ((Test-Path -LiteralPath $probeNode) -and (Test-Path -LiteralPath $na.path)) 
 #     from the package's install record (record\acceptance.json `node`) and holds it to the shape rules of
 #     resident-v2/prepare-record.mjs; the fake node's profile (test\fixtures\node-profile.json) is the values this harness has
 #     always used. verify and uninstall read the installed record's profile (no host constant left in the three).
-foreach ($name in @('install-resident.ps1:Assert-NodeProfile', 'install-resident.ps1:Get-PackageNodeProfile', 'install-resident.ps1:Sha256Bytes', 'install-resident.ps1:ConvertTo-NodeProfileCanonical')) { Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name])) }
+foreach ($name in @('install-resident.ps1:Get-ControlNames', 'install-resident.ps1:Get-ControllerAccount', 'install-resident.ps1:Assert-NodeProfile', 'install-resident.ps1:Get-PackageNodeProfile', 'install-resident.ps1:Sha256Bytes', 'install-resident.ps1:ConvertTo-NodeProfileCanonical')) { Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name])) }
 Yes ($installText -match '(?m)^\$NodeProfileKeys = @\([^\r\n]+\)') 'present:NodeProfileKeys'; . ([scriptblock]::Create($Matches[0]))
 $turingText = [IO.File]::ReadAllText((Join-Path $here '..\test\fixtures\node-profile.json'))
 $nodeB = $turingText | ConvertFrom-Json
@@ -234,6 +234,11 @@ function New-CaseProfile($case) {
 $i = 0; foreach ($case in @($cases.accepted)) { $i++; $p = New-CaseProfile $case; Assert-NodeProfile $p; $n++ }
 $i = 0; foreach ($case in @($cases.refused)) { $i++; $p = New-CaseProfile $case; Yes (Test-Refused { Assert-NodeProfile $p } $case.code) ('node-profile-refused:' + $i + ':' + $case.code) }
 Yes (Test-Refused { Assert-NodeProfile $null } 'NODE_PROFILE_FIELDS_REQUIRED') 'node-profile-refused:null'
+# B7 control rename, step 1: the controller account follows the profile's brand (today's nodes: clued-control).
+Yes ((Get-ControllerAccount $nodeB) -ceq 'clued-control') 'controller-account-clued'
+$renamed = New-CaseProfile ([pscustomobject]@{ set = [pscustomobject]@{ runnerService = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-win-02'; mutationMutex = 'Global\WhimwrenControlControllerMutationV1-FIXTURE-NODE-1015' } })
+Assert-NodeProfile $renamed; $n++
+Yes ((Get-ControllerAccount $renamed) -ceq 'whimwren-control') 'controller-account-whimwren'
 # The profile is read from the package bytes the reviewed manifest pins, never from anything else.
 $PackageRoot = Join-Path $Scratch 'node-package'; [void][IO.Directory]::CreateDirectory((Join-Path $PackageRoot 'record'))
 function Write-NodePackage([string]$acceptance) {

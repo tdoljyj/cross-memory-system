@@ -113,7 +113,7 @@ export default function PoliciesPage() {
 
   const optional = Object.keys(FIELDS).filter(field => !required.includes(field));
   const policy = {
-    schema: "clued.context-policy.v1", task_class: taskClass.trim(), allowed_scopes: scopes,
+    schema: "whimwren.context-policy.v1", task_class: taskClass.trim(), allowed_scopes: scopes,
     allowed_record_types: types, allow_agent_authored: allowAgent, require_evidence: requireEvidence,
     fields: { required, optional }, verbatim_constraints: [], max_items: Number(maxItems),
     token_budget: Number(tokenBudget), tokenizer: TOKENIZER, freshness: { mode: "current", reason: null },
