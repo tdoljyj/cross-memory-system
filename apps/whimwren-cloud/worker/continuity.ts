@@ -129,7 +129,7 @@ import { createStagingRuntime, handleStagingPut, loadStagedContent, stageInline,
 import { createStorageReadAgent, storageReadTool, storageContentTool, StorageReadError, STORAGE_IMAGE } from "./storage-read-agent";
 import { storageConnectionsInput, storageConnectionsMessages, storageConnectionsResult, storageConnectionsTool,
   StorageConnectionsError } from "./storage-connections";
-import { contractIs } from "./contract-id";
+import { contractIs, renamedContract } from "./contract-id";
 
 declare const __CLUED_BUILD_SHA__: string | null;
 
@@ -3931,7 +3931,7 @@ async function handleContinuityRequestInner(
           if (Object.keys(input).length) throw new Error("Invalid");
           const listed = await rpc({ action: "list" });
           const picker = storagePickerConfiguration(env);
-          result = { enabled: true, disclosure_version: ONBOARD_DISCLOSURE_VERSION, allowed: listed.allowed === true,
+          result = { enabled: true, disclosure_version: renamedContract(ONBOARD_DISCLOSURE_VERSION), allowed: listed.allowed === true,
             picker, ...(picker ? {} : { picker_reason: "picker_unconfigured" }), refresh_available: env.WHIMWREN_STORAGE_REFRESH_V1 === "true",
             refresh_token_count: listed.refresh_token_count, attempts: listed.attempts };
         } else if (url.pathname.endsWith("/begin")) {
