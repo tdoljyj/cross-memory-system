@@ -51,6 +51,20 @@ function freshFacts({ toolchainNodeSha256, host = HOST }) {
     linuxHost: { toolchainNodeSha256, resultPublicKeySha256: sha(Buffer.from(pem, 'ascii')) } };
 }
 
+// B7 control rename, step 1: the carrier runner named after the node may carry either brand's prefix (node-profile.mjs CONTROL_NAMES);
+// the host preparation still derives the Clued name (first-install-host.ps1), which is read exactly as before. Any other prefix, or the
+// node's name under the Whimwren prefix spelled otherwise, is not derived.
+test('first-install facts: the carrier runner under the Clued or the Whimwren prefix, nothing else', () => {
+  const f = freshFacts({ toolchainNodeSha256: 'd'.repeat(64) });
+  const read = node => readFirstInstallFacts(Buffer.from(JSON.stringify({ ...f, node: { ...f.node, ...node } })), { hostname: HOST });
+  assert.equal(read({}).node.runnerService, 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-f');
+  const renamed = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-f', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-F-1015' };
+  assert.deepEqual(read(renamed).node, { ...f.node, ...renamed });
+  for (const runnerService of ['actions.runner.tdoljyj-cross-memory-system.kooyumi-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-other',
+    'actions.runner.tdoljyj-cross-memory-system.Whimwren-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-FIXTURE-F'])
+    assert.throws(() => read({ runnerService }), { code: 'FIRST_INSTALL_PROFILE_NOT_DERIVED' }, runnerService);
+});
+
 // first-install.py stub (its real run is the second test) and generate.py stubs; every call recorded with the plan generate.py read
 function pythonTools({ real = [] } = {}) {
   const calls = [];

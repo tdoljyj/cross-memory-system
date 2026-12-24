@@ -137,8 +137,8 @@ public static class ResidentScmV2 {
   }finally{if(triggers!=IntPtr.Zero)Marshal.FreeHGlobal(triggers);if(flag!=IntPtr.Zero)Marshal.FreeHGlobal(flag);if(f!=IntPtr.Zero)Marshal.FreeHGlobal(f);if(b!=IntPtr.Zero)Marshal.FreeHGlobal(b);}
  }
  public static bool Matches(Snapshot s,string binary,string stable,bool requireStopped){
-  if(s.Binary!=binary||s.StableDigest!=stable||s.Type!=16||s.Start!=3||!s.NoAutomaticFailureActions||s.TriggerCount!=0||(s.Account!=".\\clued-control"&&s.Account!=NodeProfileV2.Current.Hostname+"\\clued-control"))return false;
-  if(new NTAccount(NodeProfileV2.Current.Hostname,"clued-control").Translate(typeof(SecurityIdentifier)).Value!=ControllerSid)return false;
+  if(s.Binary!=binary||s.StableDigest!=stable||s.Type!=16||s.Start!=3||!s.NoAutomaticFailureActions||s.TriggerCount!=0||(s.Account!=".\\"+NodeProfileV2.Current.ControllerAccount&&s.Account!=NodeProfileV2.Current.Hostname+"\\"+NodeProfileV2.Current.ControllerAccount))return false;
+  if(new NTAccount(NodeProfileV2.Current.Hostname,NodeProfileV2.Current.ControllerAccount).Translate(typeof(SecurityIdentifier)).Value!=ControllerSid)return false;
   return !requireStopped||s.Status.State==1;
  }
  public static void AssertExpected(Snapshot s,string binary,string stable,bool requireStopped){if(!Matches(s,binary,stable,requireStopped)){conflict=true;Fail(requireStopped&&s.Binary==binary?"FIXED_SERVICE_NOT_STOPPED":"EXACT_SERVICE_CONFIG_MISMATCH");}}

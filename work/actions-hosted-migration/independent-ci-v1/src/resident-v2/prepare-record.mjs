@@ -59,8 +59,8 @@ const noSecrets = v => { if (plain(v)) { check(!Object.keys(v).some(k => /privat
 // installers (install/verify/uninstall-resident.ps1), the controller read lease (hold-record.ps1, held-record.mjs)
 // and the v2 entries' secret reads (entry-runtime.mjs) take the host identity from it; every node's profile lives only
 // in its own install record. Every rule is a shape rule except mutationMutex, which must be the name derived from the
-// host and the controller account's RID (Global\CluedControlControllerMutationV1-<HOSTNAME>-<RID>: one fixed name per
-// host). install-resident.ps1#Assert-NodeProfile is
+// host and the controller account's RID (Global\CluedControlControllerMutationV1-<HOSTNAME>-<RID>, or the Whimwren row's
+// prefix: CONTROL_NAMES; one fixed name per host). install-resident.ps1#Assert-NodeProfile is
 // the PowerShell twin; test/fixtures/node-profile-cases.json holds both to the same answers and refusal codes.
 //   nodeName              lower-case node label (resident-queue/<nodeName> on the PR page, design §5.2)
 //   hostname              NetBIOS computer name, upper-case (COMPUTERNAME, Environment.MachineName)
@@ -69,17 +69,39 @@ const noSecrets = v => { if (plain(v)) { check(!Object.keys(v).some(k => /privat
 //   controllerSid         .\clued-control (the generic helper, the v2 entries, the outgoing spool writer)
 //   runnerService         the carrier runner service the broker swaps (never routed a workflow)
 //   wslDistribution       the Owner's WSL distribution that holds the Linux half
+// B7 control-machine rename, step 1: the controller's Windows names, one row per brand. The live control nodes run the
+// Clued names (LEGACY_CONTROL_BRAND) and keep them until their reinstall; a node installed with the Whimwren names is
+// accepted as well. A profile is all one brand: its runner service and its mutex name the same row, and the record's
+// controllerAccount is that row's account (controllerAccountOf). resident src/node-profile.mjs, NodeProfileV2.cs and the
+// PowerShell twins (install-resident.ps1, verify-resident.ps1) carry the same rows.
+export const LEGACY_CONTROL_BRAND = 'clued';
+export const CONTROL_NAMES = Object.freeze({
+  whimwren: Object.freeze({ controllerAccount: 'whimwren-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', mutationMutexPrefix: 'Global\\WhimwrenControlControllerMutationV1-' }),
+  clued: Object.freeze({ controllerAccount: 'clued-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', mutationMutexPrefix: 'Global\\CluedControlControllerMutationV1-' }),
+});
+const USER_SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-(\d{1,10})$/;
+const RUNNER_SUFFIX = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+// The brand whose row names this profile's runner service and mutex (mutex = prefix + HOSTNAME + '-' + controller RID), or null.
+export function controlBrandOf(n) {
+  const controller = plain(n) && typeof n.controllerSid === 'string' ? USER_SID.exec(n.controllerSid) : null;
+  if (!controller || typeof n.runnerService !== 'string' || typeof n.mutationMutex !== 'string' || typeof n.hostname !== 'string') return null;
+  for (const [brand, row] of Object.entries(CONTROL_NAMES)) {
+    if (n.runnerService.startsWith(row.runnerServicePrefix) && RUNNER_SUFFIX.test(n.runnerService.slice(row.runnerServicePrefix.length))
+      && n.mutationMutex === `${row.mutationMutexPrefix}${n.hostname}-${controller[1]}`) return brand;
+  }
+  return null;
+}
+// The controller account a valid profile's install record must name.
+export const controllerAccountOf = n => CONTROL_NAMES[controlBrandOf(n)]?.controllerAccount ?? null;
 export const NODE_PROFILE_CONTRACT = 'clued.independent-ci.node-profile/1';
 export const NODE_PROFILE_KEYS = Object.freeze(['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution']);
-const USER_SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-(\d{1,10})$/;
 export function validateNodeProfile(n) {
   check(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_KEYS.every(k => typeof n[k] === 'string') && n.contract === NODE_PROFILE_CONTRACT, 'NODE_PROFILE_FIELDS_REQUIRED');
   const owner = USER_SID.exec(n.ownerSid), controller = USER_SID.exec(n.controllerSid);
   check(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(n.nodeName) && /^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?$/.test(n.hostname)
     && owner && controller && n.ownerSid !== n.controllerSid && Number(controller[1]) >= 1000
     && /^C:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$/.test(n.ownerProfileDirectory)
-    && /^actions\.runner\.tdoljyj-cross-memory-system\.clued-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(n.runnerService)
-    && n.mutationMutex === `Global\\CluedControlControllerMutationV1-${n.hostname}-${controller[1]}`
+    && controlBrandOf(n) !== null
     && /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$/.test(n.wslDistribution), 'NODE_PROFILE_INVALID');
   return n;
 }
@@ -122,7 +144,7 @@ export function validateRecordInputs(v, now = Date.now()) {
   check(v.contract === RECORD_INPUTS_CONTRACT && v.repository === REPO && SHA.test(v.sourceCommit)
     && (v.scope === 'global' || /^project:[a-f0-9-]{36}$/.test(v.scope)), 'ACTUAL_REPOSITORY_SOURCE_SCOPE_REQUIRED');
   validateNodeProfile(v.node);
-  check(v.controllerAccount === 'clued-control' && [v.appId, v.installationId, v.repositoryId, v.appKeyId].every(n => Number.isSafeInteger(n) && n > 0)
+  check(v.controllerAccount === controllerAccountOf(v.node) && [v.appId, v.installationId, v.repositoryId, v.appKeyId].every(n => Number.isSafeInteger(n) && n > 0)
     && UUID.test(v.ciPrincipalBindingId) && UUID.test(v.ciPrincipalRoleRef) && HASH.test(v.ciTokenPinSha256) && /^[A-Za-z0-9+/]{43}=$/.test(v.appPublicKeySha256Base64)
     && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(v.supabaseUrl) && /^sb_publishable_[A-Za-z0-9_-]+$/.test(v.publishableKey) && HASH.test(v.controllerNodeSha256), 'EXISTING_PUBLIC_IDENTITY_REQUIRED');
   check(exact(v.references, REFS) && REFS.every(k => UUID.test(v.references[k] ?? '') && !/^0{8}-/.test(v.references[k])), 'GENUINE_FORMAL_REFERENCES_REQUIRED');
