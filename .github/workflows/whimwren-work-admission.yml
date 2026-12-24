@@ -102,7 +102,7 @@ jobs:
           node-version: "22"
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
-      - name: Verify the work claim with Clued and summarize applicable workflows
+      - name: Verify the work claim with Whimwren and summarize applicable workflows
         id: admit
         env:
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
