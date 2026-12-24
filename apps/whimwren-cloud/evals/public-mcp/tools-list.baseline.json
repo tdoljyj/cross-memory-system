@@ -1128,7 +1128,7 @@
     },
     {
       "name": "whimwren_project_mutate",
-      "description": "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. Required Clued scope: context:write.",
+      "description": "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. A Project is created only when the Owner explicitly asked for it in this conversation: recognition.source=v2_explicit_create, the Owner's words in recognition.reason, user_confirmed=true. Never create one on your own recognition. Creating is normally the only operation a connection can run; ask the Owner for the others. Required Clued scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1196,8 +1196,7 @@
               "source": {
                 "type": "string",
                 "enum": [
-                  "v2_explicit_create",
-                  "v2_agent_recognition"
+                  "v2_explicit_create"
                 ]
               },
               "source_refs": {
@@ -1223,6 +1222,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "user_confirmed": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

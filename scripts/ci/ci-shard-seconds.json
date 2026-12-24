@@ -215,6 +215,7 @@
   "apps/clued-cloud/tests/project-invitations-ui.test.mjs": 1,
   "apps/clued-cloud/tests/project-lifecycle-successor-v2-db.test.mjs": 5,
   "apps/clued-cloud/tests/project-list-authorization-db.test.mjs": 1,
+  "apps/clued-cloud/tests/project-owner-create-db.test.mjs": 6,
   "apps/clued-cloud/tests/projection-refresh-pipeline-db.test.mjs": 4,
   "apps/clued-cloud/tests/projection-refresh-transport.test.mjs": 1,
   "apps/clued-cloud/tests/projection-watchdog.test.mjs": 1,
