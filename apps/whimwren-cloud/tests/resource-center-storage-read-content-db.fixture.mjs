@@ -5,15 +5,22 @@ import { createHash, randomUUID } from "node:crypto";
 const sha = value => createHash("sha256").update(value).digest("hex");
 const READ = "public.whimwren_storage_read_v1";
 const ACCESS = "public.whimwren_storage_read_access_v1";
-const DISCLOSURE = "clued.storage-read-disclosure/1";
-const CONTENT_DISCLOSURE = "clued.storage-read-content-disclosure/1";
+const DISCLOSURE = "whimwren.storage-read-disclosure/1";
+const CONTENT_DISCLOSURE = "whimwren.storage-read-content-disclosure/1";
 const CHUNK = 262144, MIB = 1024 * 1024, IMAGE = 5 * MIB, BUDGET = 256 * MIB;
 
 // StorageFullCapability.v0.1 P2 read_content at the database layer: its own
 // disclosure, one object per read, the per-class deny and the hourly budget
 // (256 MiB per Binding with reservation extension, 20260930200000).
 // Synthetic, disposable PostgreSQL only.
+// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224130000 is in the chain.
+async function writerIdPrefix(admin) {
+  return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
+      and p.prosrc like '%whimwren.storage-account-scope/3%') v`)).rows[0].v ? "whimwren" : "clued";
+}
 export async function testStorageReadContent(t, admin, server, user, decision) {
+  const WRITER_IDS = await writerIdPrefix(admin);
   await allowTestIssuerCredentials(admin);
   const clients = [], session = randomUUID(), issuer = sha(randomUUID()), clientIssuer = sha(randomUUID());
   const oauthClient = `read-content-${randomUUID()}`, resource = "https://read-content.invalid/mcp";
@@ -149,7 +156,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
         const admitted = await admit(fresh);
         const reserved = await reserve(fresh, admitted, IMAGE);
         assert.deepEqual([reserved.contract, reserved.receipt_id, reserved.reserved_bytes, reserved.extended],
-          ["clued.storage-read-reservation/1", admitted.receipt_id, IMAGE, true]);
+          [WRITER_IDS + ".storage-read-reservation/1", admitted.receipt_id, IMAGE, true]);
         assert.equal((await finalize(fresh, admitted, IMAGE)).state, "finalized");
       }
       const last = await admit(fresh);

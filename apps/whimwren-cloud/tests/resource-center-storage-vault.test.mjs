@@ -52,8 +52,8 @@ test("tampering, invalid encodings and unknown fields fail without leaking input
   for (const configuration of [{ current_key_id: "v1", keys: {} }, { current_key_id: "v1", keys: { v1: "short" } },
     { current_key_id: "v1", keys: { v1: k1 }, key_url: "https://untrusted.invalid" }]) await assert.rejects(createStorageCredentialVault(configuration), /unavailable/);
 });
-// Whimwren rename B8 step 1: open() accepts an envelope whose contract is either id and authenticates that id;
-// seal() still writes the clued.* id.
+// Whimwren rename B8: open() accepts an envelope whose contract is either id and authenticates that id (step 1);
+// seal() writes the whimwren.* id (step 2), so a credential is re-encrypted under the new id when it is next sealed.
 async function sealAs(contract, plaintext, keyText, keyId, ctx) {
   const raw = Buffer.from(keyText, "base64url");
   const cryptoKey = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
@@ -64,8 +64,10 @@ async function sealAs(contract, plaintext, keyText, keyId, ctx) {
   return { contract, key_id: keyId, nonce: Buffer.from(iv).toString("base64url"), ciphertext: Buffer.from(sealed).toString("base64url") };
 }
 test("open accepts the clued and the whimwren credential contract, each bound into the ciphertext", async () => {
-  const old = await vault.seal(secret, context);
-  assert.equal(old.contract, "clued.storage-credential/1");
+  const sealed = await vault.seal(secret, context);
+  assert.equal(sealed.contract, "whimwren.storage-credential/1");
+  assert.equal(await vault.open(sealed, context), secret);
+  const old = await sealAs("clued.storage-credential/1", secret, k1, "v1", context);
   assert.equal(await vault.open(old, context), secret);
   const renamed = await sealAs("whimwren.storage-credential/1", secret, k1, "v1", context);
   assert.equal(await vault.open(renamed, context), secret);
