@@ -1,4 +1,4 @@
-name: Whimwren Storage read config
+name: whimwren-storage-read-config
 
 # StorageFullCapability.v0.1 P1. Configures the production Worker's read tool:
 # provision_keys creates WHIMWREN_STORAGE_READ_RECEIPT_KEYS and
