@@ -16,7 +16,7 @@ const files=Object.keys(NON_PR_CONTROL_FILES),source=file=>fs.readFileSync(new U
 const classify=(r,file=files[0],text=source(file),options)=>classifyNonPrControlWorkflowSource(r,file,text,options);
 const refused=result=>{assert.equal(result.passed,false);assert.equal(result.execution_authority,false);assert.equal(result.host_qualified,false);};
 
-test('three exact non-PR Sources independently parse their entire YAML and all twenty-three FullRoles',()=>{
+test('three exact non-PR Sources independently parse their entire YAML and all twenty-two FullRoles',()=>{
   const r=load();assert.equal(r.schema,NON_PR_CONTROL_SOURCE_SCHEMA);assert.equal(files.length,3);
   assert.deepEqual([...files].sort(),['.github/workflows/whimwren-compute-panel.yml',
     '.github/workflows/whimwren-native617-admission-dispatch.yml','.github/workflows/whimwren-runner-isolation-probe.yml']);
@@ -25,7 +25,7 @@ test('three exact non-PR Sources independently parse their entire YAML and all t
     assert.equal(workflowBlob(text),pin.workflow_blob);assert.equal(hash(text),pin.source_sha256);
     assert.equal(roleDefinitionDigest(definition),pin.workflow_definition_sha256);
     assert.deepEqual(definition,entry.workflow_definition);
-    assert.equal(roles.length,file.endsWith('whimwren-compute-panel.yml')?8:file.endsWith('whimwren-runner-isolation-probe.yml')?13:2);
+    assert.equal(roles.length,file.endsWith('whimwren-compute-panel.yml')?7:file.endsWith('whimwren-runner-isolation-probe.yml')?13:2);
     assert.deepEqual(roles.map(role=>role.job_id).sort(),Object.keys(definition.jobs).sort());
     for(const role of roles){assert.deepEqual(role.definition,definition.jobs[role.job_id]);assert.equal(roleDefinitionDigest(role.definition),pin.roles[role.job_id]);}
     const result=classify(r,file,text);assert.equal(result.passed,true);assert.equal(result.pull_request_ci,false);
@@ -72,7 +72,7 @@ test('a changed or partial entire family cannot borrow the still-valid requested
   ]){const r=load();edit(r);refused(classify(r));}
 });
 
-test('each of the twenty-three FullRole definitions is independently pinned even after attacker-supplied hashes change',()=>{
+test('each of the twenty-two FullRole definitions is independently pinned even after attacker-supplied hashes change',()=>{
   for(const file of files)for(let index=0;index<load().roles[file].length;index++){
     for(const kind of ['timeout','steps']){
       const r=load(),role=r.roles[file][index];

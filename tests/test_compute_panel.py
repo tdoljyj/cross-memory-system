@@ -56,6 +56,13 @@ class ClassifyNodeTests(unittest.TestCase):
         row = panel.classify_node(NAME, [], {NAME: own}, NOW)
         self.assertEqual((row["status"], row["busy"], row["current_job"]), ("online", False, None))
 
+    def test_the_runner_this_job_holds_is_online_although_its_run_reads_as_queued(self) -> None:
+        # Run 51587837093: company-linux-02 rebuilt the panel and showed 未知, because its run, with a probe waiting,
+        # was not among the runs in progress.
+        self.assertEqual(panel.build(BuildClient([], {}), NOW, {})["pool"][NAME]["status"], "unknown")
+        row = panel.build(BuildClient([], {}), NOW, {}, NAME)["pool"][NAME]
+        self.assertEqual((row["status"], row["busy"], row["current_job"]), ("online", False, None))
+
     def test_two_unpicked_runs_are_offline(self) -> None:
         jobs = [probe("success", 20, 19), probe("cancelled", 10, 5), probe(None, 5)]
         self.assertEqual(panel.classify_node(NAME, jobs, {}, NOW)["status"], "offline")
@@ -1270,7 +1277,7 @@ class MainClient(BuildClient):
 class DuplicateMainTests(unittest.TestCase):
     """Duplicates through main(): the comment, the saved state in the issue body, and the size guard."""
 
-    def run_main(self, store: dict, pulls: list[dict], checks: dict, when: datetime) -> None:
+    def run_main(self, store: dict, pulls: list[dict], checks: dict, when: datetime, run_env: dict | None = None) -> None:
         import contextlib
         import io
         import os
@@ -1284,11 +1291,23 @@ class DuplicateMainTests(unittest.TestCase):
 
         client = MainClient(pulls, checks, store)
         # GITHUB_RUN_ID is set where the panel tests itself; main() would wait for that run's probes.
-        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_RUN_ID": ""}
+        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_RUN_ID": "",
+               **(run_env or {})}
         with mock.patch.dict(os.environ, env), mock.patch.object(sys, "argv", ["panel"]), \
                 mock.patch.object(panel, "GitHub", lambda *args, **kwargs: client), \
-                mock.patch.object(panel, "datetime", Clock), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(panel, "datetime", Clock), mock.patch.object(panel, "SLEEP", lambda seconds: None), \
+                contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(panel.main(), 0)
+
+    def test_the_runner_that_rebuilds_the_panel_shows_online(self) -> None:
+        def status(run_env: dict) -> str:
+            store: dict = {"comments": []}
+            self.run_main(store, [], {}, NOW, run_env)
+            row = next(line for line in store["issue"]["body"].splitlines() if line.startswith(f"| {NAME} |"))
+            return row.split("|")[2].strip()
+
+        self.assertEqual(status({"GITHUB_RUN_ID": "7", "RUNNER_NAME": NAME + "-j12"}), "在线")
+        self.assertEqual(status({"RUNNER_NAME": NAME}), "未知")  # not a workflow run
 
     def test_a_new_duplicate_is_commented_once_and_never_again(self) -> None:
         dup = [resident("gitleaks", 50), resident("gitleaks", 40, attempt=2)]
