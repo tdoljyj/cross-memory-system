@@ -23,7 +23,7 @@ declare rules jsonb:=whimwren_private.ci_failover_rules_v1(); t timestamptz:=clo
   u uuid; h uuid; holders uuid[]; mx whimwren_private.ci_failover_members_v1%rowtype;
   s whimwren_private.ci_failover_settings_v1%rowtype; xn whimwren_private.ci_node_liveness_v1%rowtype;
 begin
-  -- 维护中、待还列车、待恢复重装。
+  -- 维护中、待还列车、待恢复重装。撤包回退（fleet_rollback_target_v1 非空）要求有 reserve 维护行，已含在此。
   if exists(select 1 from whimwren_private.fleet_maintenance_v1 m join whimwren_private.ci_nodes_v1 n using(node_id,user_id)
       where m.binding_generation=n.binding_generation and n.revoked_at is null
         and (m.state<>'returned' or m.restore_train_generation is not null))
@@ -70,24 +70,53 @@ end $$;
 revoke all on function whimwren_private.ci_failover_due_v1() from public,anon,authenticated,service_role;
 
 -- 每支各在子事务里：出错、超时、等锁都只回滚这一支，不影响心跳本身。
+-- 锁顺序：心跳此时可能已持有角色锁，而清扫与 tick 要按账号取认领锁（既有顺序是认领锁在前、角色锁在后），
+-- 等待就会把对方拖进死锁。所以调用前对将触及的全部账号按固定顺序试拿（与 work_claim_lock 同键），
+-- 任一拿不到就抛 CRB01 放弃这一拍：子事务回滚一并放掉已拿到的锁和看门狗行锁，交给下一拍或定时作业。
 create function whimwren_private.ci_heartbeat_due_v1()
 returns void language plpgsql security definer set search_path to '' set lock_timeout to '1s' as $$
+declare u uuid;
 begin
   begin
     if exists(select 1 from whimwren_private.ci_job_leases_v1 where state='current' and expires_at<=clock_timestamp()) then
       perform 1 from whimwren_private.ci_lease_sweep_watchdog_v1
         where singleton and last_tick_at<=clock_timestamp()-interval '1 minute' for update skip locked;
-      if found then perform whimwren_private.ci_job_lease_sweep_v1(); end if;
+      if found then
+        -- 清扫遍历过期租约与过期结果的账号；多看 1 分钟，试锁之后、清扫之前刚到期的也在内。
+        for u in select user_id from whimwren_private.ci_job_leases_v1
+              where state='current' and expires_at<=clock_timestamp()+interval '1 minute'
+            union select user_id from whimwren_private.ci_result_index_v1
+              where state='available' and expires_at<=clock_timestamp()+interval '1 minute' order by 1 loop
+          if not (pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('clued-currentness-user:'||u::text,0))
+              and pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('clued-work-claim:'||u::text,0))) then
+            raise exception using errcode='CRB01'; end if;
+        end loop;
+        perform whimwren_private.ci_job_lease_sweep_v1();
+      end if;
     end if;
-  exception when query_canceled or others then null;
+  exception
+    when sqlstate 'CRB01' then null;
+    when query_canceled or others then raise warning 'ci_heartbeat_due: lease sweep skipped, sqlstate %',sqlstate;
   end;
   begin
     if whimwren_private.ci_failover_due_v1() then
       perform 1 from whimwren_private.ci_failover_watchdog_v1
         where singleton and last_tick_at<=clock_timestamp()-interval '1 minute' for update skip locked;
-      if found then perform whimwren_private.ci_admission_failover_tick_v1(); end if;
+      if found then
+        -- 账号并集与顺序同 ci_admission_failover_tick_v1。
+        for u in select user_id from whimwren_private.ci_failover_members_v1
+            union select user_id from whimwren_private.release_identity_v1
+            union select user_id from whimwren_private.fleet_maintenance_v1 order by 1 loop
+          if not (pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('clued-currentness-user:'||u::text,0))
+              and pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('clued-work-claim:'||u::text,0))) then
+            raise exception using errcode='CRB01'; end if;
+        end loop;
+        perform whimwren_private.ci_admission_failover_tick_v1();
+      end if;
     end if;
-  exception when query_canceled or others then null;
+  exception
+    when sqlstate 'CRB01' then null;
+    when query_canceled or others then raise warning 'ci_heartbeat_due: failover tick skipped, sqlstate %',sqlstate;
   end;
 end $$;
 revoke all on function whimwren_private.ci_heartbeat_due_v1() from public,anon,authenticated,service_role;
@@ -96,6 +125,7 @@ revoke all on function whimwren_private.ci_heartbeat_due_v1() from public,anon,a
 --    看门狗过期阈值（定时改为 10 分钟后，5 分钟会误报）。
 --    空闲证据上界：心跳内写下的证据晚于语句起点，按语句时刻截断时刚上报的节点永远不算空闲，
 --    两个节点时哪一次心跳都交接不了下一台；上界改为当前时刻。
+--    托管锚点到期即拒：清扫改为 10 分钟后，过期未清扫的授权不得被续期续活，应答与清扫之后一致。
 do $patch$
 declare p record; def text;
 begin
@@ -112,7 +142,16 @@ begin
     ('whimwren_private.ci_failover_rules_v1()',
       $a$'watchdog_stale_minutes',5$a$, $a$'watchdog_stale_minutes',15$a$),
     ('whimwren_private.fleet_idle_v1(uuid,uuid)',
-      $a$interval '5 minutes' and statement_timestamp()$a$, $a$interval '5 minutes' and clock_timestamp()$a$)
+      $a$interval '5 minutes' and statement_timestamp()$a$, $a$interval '5 minutes' and clock_timestamp()$a$),
+    ('public.whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)',
+      $a$a.expires_at<clock_timestamp()+interval '29 days'$a$,
+      $a$a.expires_at<clock_timestamp()+interval '29 days' and a.expires_at>clock_timestamp()$a$),
+    ('public.whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)',
+      $a$v_proof:=whimwren_private.credential_internal_proof_v1(v_anchor.token_hash);$a$,
+      $a$if not whimwren_private.binding_live_v1(v_anchor) then
+    return jsonb_build_object('hosted_identity','refused','error_code','HOSTED_IDENTITY_UNREGISTERED',
+      'status','hosted_identity_unregistered','missing',jsonb_build_array('admission_connection_missing')); end if;
+  v_proof:=whimwren_private.credential_internal_proof_v1(v_anchor.token_hash);$a$)
   ) v(signature,anchor,replacement) loop
     def:=replace(pg_get_functiondef(p.signature::regprocedure),E'\r\n',E'\n');
     if (length(def)-length(replace(def,p.anchor,'')))/length(p.anchor)<>1 then

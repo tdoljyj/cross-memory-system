@@ -263,6 +263,107 @@ test('心跳不因接班出错或超时而失败', async t => {
   assert.ok(standby.binding);
 });
 
+// 任务 a1710ee1 锁顺序：other 持认领锁，beating 按心跳的次序先拿角色锁，other 随后等角色锁，beating 这时跑心跳触发。
+// 旧写法在此互等成环，other 报 40P01。新写法立即跳过，并放掉已试拿到的锁（other 只占认领锁一把时，currentness 锁
+// 不得留在心跳事务里）。
+async function lockOrderProbe(other, beating, admin, user, watchdog) {
+  const one = async (c, text, args = []) => (await c.query(text, args)).rows[0];
+  // xmax 不比：取过行锁后即使子事务回滚，行头仍记着那个已回滚的事务号；是否还锁着用 nowait 另核。
+  const row = async () => { const { xmax, ...rest } = await watchdog(); return rest; };
+  const before = await row();
+  const pid = (await one(other, 'select pg_backend_pid() v')).v;
+  await other.query('begin');
+  await beating.query('begin');
+  try {
+    // 成环时让 other 先查出死锁（默认 1s 与心跳里的 lock_timeout 同长，报给谁不定）。
+    await other.query("set local deadlock_timeout = '500ms'");
+    await other.query('select whimwren_private.work_claim_lock($1)', [user]);
+    await beating.query('select whimwren_private.fleet_role_lock_v1($1)', [user]);
+    const wanted = other.query('select whimwren_private.fleet_role_lock_v1($1)', [user]).then(() => null, error => error);
+    let waiting = false;
+    for (let i = 0; i < 2000 && !waiting; i++) waiting = (await one(admin,
+      'select exists(select 1 from pg_locks where pid=$1 and not granted) v', [pid])).v;
+    assert.ok(waiting, '对方在等角色锁');
+    await beating.query('select whimwren_private.ci_heartbeat_due_v1()');
+    await beating.query('commit');
+    const error = await wanted;
+    assert.equal(error, null, `对方不得被死锁打断: ${error?.code} ${error?.message}`);
+  } finally { await beating.query('rollback'); await other.query('rollback'); }
+  assert.deepEqual(await row(), before, '跳过的一拍：看门狗不写');
+  // 只占认领锁这一把（不占 currentness）：跳过后心跳事务里不得留下已试拿到的 currentness 锁。
+  await other.query('begin');
+  await beating.query('begin');
+  try {
+    await other.query("select pg_advisory_xact_lock(hashtextextended('clued-work-claim:'||$1::text,0))", [user]);
+    await beating.query('select whimwren_private.ci_heartbeat_due_v1()');
+    assert.equal((await one(admin,
+      "select pg_try_advisory_xact_lock(hashtextextended('clued-currentness-user:'||$1::text,0)) v", [user])).v, true);
+    assert.deepEqual(await row(), before);
+    for (const table of ['ci_failover_watchdog_v1', 'ci_lease_sweep_watchdog_v1'])
+      await admin.query(`select 1 from whimwren_private.${table} for update nowait`);
+  } finally { await beating.query('rollback'); await other.query('rollback'); }
+}
+
+test('心跳触发接班：别的会话持认领锁又要角色锁时这一拍跳过，两边都不报错；下一拍照常换下', async t => {
+  const f = await heartbeatFleet(t);
+  await f.silence(f.holder);
+  await f.age();
+  const before = await f.watchdog();
+  await lockOrderProbe(await f.d.db.connect(), await f.d.db.connect(), f.admin, f.user, f.watchdog);
+  assert.equal(await f.roleHolder(), f.holder.binding);
+  await f.beatStandby();
+  assert.equal((await f.watchdog()).ticks, before.ticks + 1);
+  assert.equal(await f.roleHolder(), f.standby.binding);
+});
+
+// 任务 a1710ee1：托管锚点授权到期即拒。清扫改为 10 分钟后，过期未清扫的授权不得被托管调用续活。
+test('托管身份：授权已过期、清扫还没跑时调用被拒且到期时间不变；未过期照常续期', async t => {
+  const { drill } = await import('./merge-train-rollout-db.test.mjs');
+  const { setWorkerGatewayCaller } = await import('./worker-gateway-caller-fixture.mjs');
+  const { TRAIN_PROTOCOL_VERSION } = await import('../../../work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs');
+  const d = await drill(t);
+  await d.addNode('executor-node-0');
+  await d.enableV2({ landingRef: true });
+  const { admin } = d, { native, committed, gateway } = d.db;
+  const one = async (q, args) => (await admin.query(q, args)).rows[0];
+  const selected = ['global', d.scope].map(resource_id => ({ resource_kind: 'scope', resource_id, environment: 'canonical', actions: ['read'] }));
+  const preview = await native('whimwren_headless_binding_confirmation_issue_v1', { label: 'hosted-identity-anchor', days: 30, selected });
+  const anchor = committed(await native('whimwren_headless_binding_issue_v1', {
+    confirmation_token: preview.confirmation_token, view_digest: preview.view_digest })).binding_id;
+  await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+    select user_id,$2,role,clock_timestamp(),granted_receipt_id,clock_timestamp(),'other'
+    from whimwren_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, anchor]);
+  await setWorkerGatewayCaller(gateway);
+  const hosted = async () => (await gateway.query('select public.whimwren_ci_hosted_rpc_v1($1::jsonb,$2::text,$3::jsonb) v', [
+    JSON.stringify({ repository_id: String(d.repositoryId), repository: d.repository, environment: 'clued-admission',
+      job_workflow_ref: `${d.repository}/.github/workflows/whimwren-train-hosted.yml@refs/heads/main`, ref: 'refs/heads/main',
+      run_id: '1', run_attempt: '1' }), 'whimwren_work_verify_v1',
+    JSON.stringify({ action: 'hosted_train_command', repository_id: d.repositoryId, repository: d.repository,
+      command: { protocol_version: TRAIN_PROTOCOL_VERSION, action: 'role_probe', scope: d.scope, repository: d.repository,
+        repository_id: d.repositoryId, target_branch: 'main', source_manifest_sha256: d.digest('hosted train source') } })])).rows[0].v;
+  const request = await hosted();
+  const p = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: request.request_id, choice: 'once' });
+  committed(await native('whimwren_owner_grant_v1', { confirmation_token: p.confirmation_token, view_digest: p.view_digest }));
+  const remaining = interval => admin.query(
+    'update whimwren_private.authorizations_v12 set expires_at=clock_timestamp()+$2::interval where binding_id=$1', [anchor, interval]);
+  const row = () => one(`select a.expires_at,a.version::int version,b.revoked_at,
+    (select count(*)::int from whimwren_private.authorization_audit_v12 x
+      where x.binding_id=b.id and x.operation='hosted_identity_extend') extended
+    from whimwren_private.authorizations_v12 a join public.whimwren_agent_bindings b on b.id=a.binding_id where b.id=$1`, [anchor]);
+
+  await remaining('1 day');
+  const ok = await hosted();
+  assert.deepEqual([ok.hosted_identity, ok.result?.status], ['ok', 'ok'], JSON.stringify(ok));
+  assert.ok(ok.extended_to, '未过期照常续期');
+
+  await remaining('-1 second');
+  const before = await row();
+  const late = await hosted();
+  assert.deepEqual([late.hosted_identity, late.error_code, late.missing, late.result],
+    ['refused', 'HOSTED_IDENTITY_UNREGISTERED', ['admission_connection_missing'], undefined], JSON.stringify(late));
+  assert.deepEqual(await row(), before, '不续期、不写审计、清扫还没跑');
+});
+
 // 任务 a1710ee1：清扫的定时作业改为每 10 分钟；真有过期租约时由节点心跳（匿名角色，超时 3 秒）触发同一个清扫。
 // 放在本文件是因为 ci-scheduling-t2a2-db 在 ci-uncovered-tests.json 里，任何必需套件都不跑它。
 test('心跳触发租约清扫：有过期租约才写；没活时看门狗零写入零行锁；出错、超时、等锁、并发都不拖垮心跳', async t => {
@@ -352,6 +453,14 @@ test('心跳触发租约清扫：有过期租约才写；没活时看门狗零�
   assert.equal((await watchdog()).ticks, before.ticks + 1);
   const drop = () => admin.query("update whimwren_private.ci_jobs_v1 set state='canceled' where state in ('queued','leased')");
   const release = () => admin.query("update whimwren_private.ci_job_leases_v1 set state='released',terminal_at=now() where state='current'");
+  await release(); await drop();
+
+  // 锁顺序：别的会话持认领锁、心跳期间再要角色锁，清扫这一拍跳过，两边都不报错。
+  await expiredLease(); await age();
+  await lockOrderProbe(await f.connect(), await f.connect(), admin, user, watchdog);
+  assert.equal((await watchdog()).ticks, before.ticks + 1);
+  await beat();
+  assert.equal((await watchdog()).ticks, before.ticks + 2, '对方放锁后下一拍照常清扫');
   await release(); await drop();
 
   // 并发：另一次清扫正在进行时，本次心跳立即返回，只跑一次。
