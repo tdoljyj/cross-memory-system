@@ -140,7 +140,7 @@ test("Event carrier blocks: decision-class Events rejected, blocks named with re
     assert.deepEqual(blocked.records, [], "the shadow rule itself is unchanged");
     const withheld = blocked.withheld_by_active_events;
     assert.ok(withheld, JSON.stringify(blocked));
-    assert.equal(withheld.schema, "clued.blocking-event-carriers.v1");
+    assert.equal(withheld.schema, "whimwren.blocking-event-carriers.v1");
     assert.deepEqual(withheld.scopes, ["global"]);
     assert.equal(withheld.withheld_record_count, 1);
     assert.equal(withheld.carrier_count, 1);

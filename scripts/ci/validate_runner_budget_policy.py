@@ -426,9 +426,10 @@ HOSTED_SCAFFOLD_JOBS = {
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
         # Whimwren 改名 B7：run-name 前缀 clued-targeted-tests 改成 whimwren-targeted-tests（was control 8129d4bc…；作业字节不变）。
+        # Whimwren 改名 B7：MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit（was hosted 6e658e23…；control 字节不变）。
         "control_sha256": "9c330f3e59798bc2b71c9aa6c05b9b7319a314406329f64e22396731f76c0135",
         "jobs": {
-            "hosted": "6e658e2300af180b18b2e69095f22058737ed66fd7434ae84380f26ec74e48cb"
+            "hosted": "4fd11381f8737709f042c975adb0b1b70d5c087485a86282482639f9ee631b75"
         }
     }
 }
@@ -493,7 +494,9 @@ LONG_TERM_HOSTED_JOBS = {
         # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
         "jobs": {
             # Whimwren rename B7 step 2: job name clued-train-hosted -> whimwren-train-hosted (was 0274fb53…).
-            "tick": "682a027752aeef53009abda41e9ee051fa11c1f6625542796b00c1e5359222f5"
+            # Whimwren rename B4 (admission token): the tick reads secrets.WHIMWREN_ADMISSION_TOKEN, falling back to
+            # WHIMWREN_ADMISSION_CLUED_TOKEN for one release (was 682a0277…); control unchanged.
+            "tick": "cee9825a00a133824f883f72d647b6d0ec49b70ec947791cd4561e5eb1e6b233"
         }
     },
     "whimwren-boarding.yml": {
@@ -520,6 +523,8 @@ LONG_TERM_HOSTED_JOBS = {
         # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
+        # Whimwren 改名 B7：affected-part-windows 的 MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit
+        # （was affected-part-windows 2fc6e218…；control 与其余作业字节不变）。
         "control_sha256": "94d753e4c6e86e7c68c63abf90fed89870307833537b8b7009d575774e338e8c",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
@@ -527,7 +532,7 @@ LONG_TERM_HOSTED_JOBS = {
             "contract-placement": "0fd22faaf83839b6fed6f9785404eb537126e523742999cb5728c3c9a1690383",
             "affected-plan": "c5dabab461eb7a00d7b4eadc7432203eb3dcfd1b7e307c543a1b65a6d8d7a966",
             "affected-part": "e4e0384f26a5d27af39c79078a617d6d94b99b08e31aa9e381bd5b7b34db5fc4",
-            "affected-part-windows": "2fc6e218b56281f2838dae92c5085575e38cbc66c93a1524a4cb564adfd0f14d",
+            "affected-part-windows": "4112f7aa74364ed29f315c8e70ca8483e0339038a41439e03acc2012768f7ca4",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
@@ -677,13 +682,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # whimwren-work-admission (was workflow 01afe77c…, control bd993abb…, job c36a41c9…). predecessor verbatim.
  # Whimwren 改名 B7：步骤名 Verify the work claim with Clued … 改成 … with Whimwren …（was workflow e2d78518…、successor job
  # 4823c5eb…；successor control 与 predecessor 逐字不动）。
+ # Whimwren 改名 B4（准入令牌）：两处 CLUED_CONTEXT_READ_TOKEN 改读 WHIMWREN_ADMISSION_TOKEN，一个发版内回退到
+ # WHIMWREN_ADMISSION_CLUED_TOKEN（was workflow cc11e7b7…、successor job 17c019dc…；successor control 与 predecessor 逐字不动）。
  'whimwren-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
-                              'workflow_sha256': 'cc11e7b7a5de05a27e6c61407cf1e19af5f03cb79b18a6eda8d517f2b819433d',
+                              'workflow_sha256': '21f80a391f9a64d72ce9b3c472d94047ae7a7378c39d3abf6f8d6763e72a3368',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
                                               'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
                               'successor': {'control_sha256': '5c0533002f60d4f849b3dc86cff73c2bd00d0911da6e5018f7844dd8296f1da8',
-                                            'jobs': {'clued-work-admission': '17c019dc21a9895d3d8b0d3cb915bd0335661cfcd06b6524580bee38664c95ab'}}}}
+                                            'jobs': {'clued-work-admission': 'fb91c4dc22a1f74ee8ac550da7843bf8fa16fbe568740191e2a7be84217e24db'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

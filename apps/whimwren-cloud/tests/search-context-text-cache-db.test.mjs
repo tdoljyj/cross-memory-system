@@ -19,7 +19,8 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261010030000_search_context_text_cache_reapply.sql';
 // Adds fields to the answer (its own test: search-context-recall-db), so it follows the comparison.
-const RECALL_MIGRATION = '20261224224000_search_context_recall_v1.sql';
+const RECALL_MIGRATIONS = ['20261224224000_search_context_recall_v1.sql',
+  '20261225003000_search_near_bound_v1.sql'];
 const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -131,7 +132,7 @@ test('search_context on stored lower-cased texts answers as before and stays in 
     // As production: the text it applied first (20261010013611, history-only), then this file on top,
     // which must leave that state as it is; then this file once more.
     await admin.query(await fs.readFile(path.join(root, 'supabase/ledger/history-only/20261010013611_search_context_text_cache_v1.sql'), 'utf8'));
-    await apply(names.filter((name) => name >= MIGRATION && name !== RECALL_MIGRATION));
+    await apply(names.filter((name) => name >= MIGRATION && !RECALL_MIGRATIONS.includes(name)));
     await apply([MIGRATION]);
     // Backfill: one stored text per row of the three tables.
     const counts = (await admin.query(`select
@@ -147,7 +148,7 @@ test('search_context on stored lower-cased texts answers as before and stays in 
     for (const [i, input] of QUERIES.entries()) {
       assert.deepEqual(await answer(input), before[i], JSON.stringify(input));
     }
-    await apply([RECALL_MIGRATION]);
+    await apply(RECALL_MIGRATIONS);
 
     // Triggers: a new record, an updated record and a new event are searchable at once.
     const fresh = await create('global', 'Fresh record', 'FRESHMARKER after the migration');
