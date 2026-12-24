@@ -20,7 +20,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 test('search recall: summaries, IDs, whole numbers and low-confidence candidates', { timeout: 600000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-search-recall-'));
   const server = newCluster({
-    databaseDir: directory, user: 'postgres', password: hash(), 
+    databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
