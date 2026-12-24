@@ -33,9 +33,8 @@ async function request(fetchImpl, url, init, max) {
     })(), new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(Error('SCAN_START_DENIED')); }, 30000); })]);
   } finally { clearTimeout(timer); controller.abort(); }
 }
-// Whimwren rename B7 step 3: App 5368905 posts its admission check as whimwren-work-admission; the old name is refused.
 export function subjectFromCheck(checks, head) {
-  const rows = checks.filter(c => c?.app?.id === APP_ID && c.name === 'whimwren-work-admission' && c.head_sha === head);
+  const rows = checks.filter(c => c?.app?.id === APP_ID && c.name === 'kooyumi-work-admission' && c.head_sha === head);
   check(rows.length === 1 && rows[0].status === 'completed' && rows[0].conclusion === 'success' && typeof rows[0].output?.summary === 'string');
   const summary = rows[0].output.summary;
   check(summary.split(MARKER).length === 2);
