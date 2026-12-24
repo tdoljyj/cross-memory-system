@@ -215,7 +215,7 @@
    ],
    "token": "(?:.*[\\\\/])?Clued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0-9-]*|Companion[A-Za-z0-9]*|Dev-Linux|Linux|RunnerSlots|RunnerHook|SpoolArchive[A-Za-z0-9]*|RehearsalLocks|MachineWslClient|Session0Scm[A-Za-z0-9]*|WindowsFormalEntry[A-Za-z0-9]*|RootUacControl[0-9]*|NodeAuthority[0-9]*|LocalTransport[0-9]*|Qualification[0-9]+|CacheQualification[0-9]+|FleetDelivery)(?:[./\\\\-].*)?",
    "switch": "需重装",
-   "cutover": "不能热切换：节点上的计划任务、服务、安装目录按名字注册，要卸旧装新（节点重装要 Owner 在场点 UAC）。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）；12-24 核（仓库侧）：新节点名 Whimwren* 已在代码里（约 400 行），旧名集中在 work/independent-ci-resident-v1；两台节点上的计划任务、服务名待 B7 重装时核",
+   "cutover": "不能热切换：节点上的计划任务、服务、安装目录按名字注册，要卸旧装新（节点重装要 Owner 在场点 UAC）。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）；12-24 核（仓库侧）：新节点名 Whimwren* 已在代码里（约 400 行）；#1978 后 linux 源文件名已是 whimwren-*，旧节点名剩在 work/independent-ci-resident-v1（约 1030 处，多是给旧名节点用的路径和回译，如 CluedIndependentCI、CluedRunnerSlots、CluedResident-Linux）、scripts/runner/standard-runner-actor181（约 270 处，按哈希钉住的资格代码）和 work/actions-hosted-migration（约 150 处）；两台节点上的计划任务、服务名待 B7 重装时核",
    "reason": "节点上注册的任务、服务和目录名"
   },
   {
@@ -476,7 +476,7 @@
    ],
    "token": "(?:.*/)?skills/clued(?:/.*)?|skill\\.clued(?:\\..*)?|clued\\.components/1",
    "switch": "可改",
-   "cutover": "改名前的旧东西还会出现：合同位置检查拿改名前的主线当 base 时要认旧 schema、旧技能 id 和拆分前的旧路径；版本检查要提示删掉装在旧名下的技能副本。B8 再删",
+   "cutover": "改名前的旧东西还会出现：合同位置检查拿改名前的主线当 base 时要认旧 schema、旧技能 id 和拆分前的旧路径；版本检查要提示删掉装在旧名下的技能副本。B8 再删；12-24 核：#1978 已把版本检查改名为 scripts/hooks/whimwren_version_check.py，本行 files 已跟着换；旧名 clued_version_check.py 只是转调新文件的薄壳，不含旧技能路径（路径名计在 b8-repo-code）",
    "reason": "读改名前的 base 树、拆分前的历史提交，和用户机器上旧名的技能副本"
   },
   {
@@ -545,7 +545,7 @@
    ],
    "token": "__clued_work_|__clued_session_resume",
    "switch": "可改",
-   "cutover": "钩子同时认新旧前缀，旧前缀到 B8 再删",
+   "cutover": "钩子同时认新旧前缀，旧前缀到 B8 再删；12-24 核：#1978 已把钩子命令换成 scripts/hooks/whimwren_*.py；匹配式写成 mcp__.*__(clued|whimwren)_work_… 和 …_session_resume，按整词数时其中的 clued 计在 b8-repo-code，mcp__Clued__clued_* 权限计在 b6-mcp-tools，本行命中恒为 0",
    "reason": "Claude Code 钩子的匹配式"
   },
   {
@@ -663,7 +663,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "节点包随节点重装一起换。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
+   "cutover": "节点包随节点重装一起换。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）；12-24 核：#1978 已把仓库里的源文件名改成 whimwren-*：scripts/runner 的加载器 whimwren-runner-hook-loader（1.1.0，先读新名，404 才读旧名）和钩子 whimwren-runner-job-started.*（含各版本副本、sh/ps1 包装和测试），常驻节点 linux/bin 5 个、linux/host-tuning 5 个、linux/systemd 3 个单元；装到节点上的名字仍跟节点品牌走（旧根 /opt/clued-independent-ci 下回译成 clued-*），节点包里的 linux/ 文件也仍按 clued-* 名打包，搬安装根（PR-delta）整机重装时才换。仓库里还剩：给 1.0.0 加载器读的逐字节旧副本 scripts/runner/clued-runner-job-started.mjs（6 个 runner 都显示 [loader 1.1.0] 后 B8 删）、包装脚本和 install-hook-loader 对旧名、旧目录的回退、CLUED_RUNNER_HOOK_* 环境变量、clued.* 合约名、旧安装根路径、standard-runner-actor181 下按哈希钉住的资格代码；节点侧：两台仍装在旧名下（/opt/clued-runner-hook、C:\\ProgramData\\CluedRunnerHook、clued-ci-* 单元），1.1.0 加载器是否已装到 6 个 runner 待核",
    "reason": "节点和 runner 上装的代码"
   },
   {
@@ -708,7 +708,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文（BeamingFace、KooYomi）和安装包（插件名 clued、zip 名）仍 pending，归 PR-5；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装",
+   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文（BeamingFace、KooYomi）和安装包（插件名 clued、zip 名）仍 pending，归 PR-5；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
    "reason": "安装侧配置，含连接页下发的 Claude 插件包（包里技能路径跟插件名一起在 B6 改）"
   },
   {
@@ -738,7 +738,7 @@
    ],
    "token": ".*",
    "switch": "可改",
-   "cutover": "仓库内部代码名：D1 全改，无兼容期（D2）；收尾前逐目录核对是否仍在用，改名随引用一起",
+   "cutover": "仓库内部代码名：D1 全改，无兼容期（D2）；收尾前逐目录核对是否仍在用，改名随引用一起；12-24 核：#1978 留了 scripts/hooks/clued_{capture_guard,version_check,work_claim_guard}.py 三个转调新名的薄壳，给改名前启动的 Claude Code 会话和双名版之前装的插件用，B8 删；tests/test_clued_capture_guard.py、tests/test_clued_work_claim_guard.py 还是旧文件名",
    "reason": "仓库内部代码与配置"
   }
  ]
