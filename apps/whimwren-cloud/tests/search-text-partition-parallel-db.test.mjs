@@ -34,7 +34,9 @@ const DRIFT = `with expected as (
   from expected x full join whimwren_private.search_text_v1 t using (user_id,source,source_id)
   where x.text_lc is distinct from t.text_lc`;
 
-test('search texts partitioned by source: same answers, fewer reads, parallel record scan', async (t) => {
+// A fresh server holding the migrations before MIGRATION; run() gets an administrator connection,
+// a way to open more, every migration name and how to apply one.
+async function withDatabase(run) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-partition-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(),
@@ -70,7 +72,16 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
     for (const name of names.filter((name) => name < MIGRATION)) await apply(admin, name);
     await admin.query('set statement_timeout = 0');
     await allowRawTestBindings(admin);
+    await run({ admin, connect, names, apply });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory).catch(() => {});
+  }
+}
 
+test('search texts partitioned by source: same answers, fewer reads, parallel record scan', async (t) => {
+  await withDatabase(async ({ admin, connect, names, apply }) => {
     const userId = uuid();
     const otherId = uuid();
     const token = hash();
@@ -325,9 +336,72 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
         assert.equal((await admin.query(`select has_function_privilege($1,$2,'execute') ok`, [role, HITS])).rows[0].ok, false, role);
       }
     });
-  } finally {
-    for (const client of clients.reverse()) await client.end().catch(() => {});
-    await stopCluster(server);
-    await removeTestDirectory(directory).catch(() => {});
-  }
+  });
+});
+
+// The record partition as in production: one account with thousands of records (some long enough to be
+// stored out of line) and one with a handful, the deployed planner settings, plan_cache_mode auto. The
+// statement inside search_record_hits_v1 is planned again on each call of one connection: from the
+// sixth on PostgreSQL may keep a plan made for an average account, which here is half the large one.
+test('a large account beside a small one: every search of one connection scans in parallel', async () => {
+  await withDatabase(async ({ admin, connect, names, apply }) => {
+    const accounts = [];
+    for (const [email, records] of [['large@example.invalid', 5600], ['small@example.invalid', 4]]) {
+      const account = { userId: uuid(), token: hash(), records };
+      accounts.push(account);
+      await admin.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [account.userId, email]);
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*'])`, [account.userId, account.token]);
+    }
+    const gateway = await connect();
+    await setWorkerGatewayCaller(gateway);
+    const rpc = async (client, account, name, input) => (await client.query(`select public.${name}($1,$2) v`, [account.token, input])).rows[0].v;
+    for (const account of accounts) {
+      const r = await rpc(gateway, account, 'whimwren_record_mutate', { operation: 'create', record_type: 'note',
+        record_schema_version: 1, lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
+        authority: 'observed', confidence_reason: 'fixture', source_refs: [], source_unavailable_reason: 'fixture',
+        mutation: { title: 'sharedmarker first', content: 'sharedmarker body', type_fields: { note_kind: 'log' } } });
+      assert.equal(r.status, 'committed', JSON.stringify(r));
+      // About 1.4 KB of text a record; every tenth about 6 KB, which does not compress away.
+      await admin.query(`insert into public.whimwren_memories
+        select (jsonb_populate_record(null::public.whimwren_memories, to_jsonb(m) || jsonb_build_object(
+          'id', gen_random_uuid(), 'title', 'record ' || g, 'idempotency_key', null, 'record_key', null,
+          'content', case when g % 7 = 0 then 'sharedmarker ' else '' end || (select string_agg(md5(g::text || '.' || i::text), ' ')
+            from generate_series(1, case when g % 10 = 0 then 180 else 27 end) i)))).*
+        from public.whimwren_memories m, generate_series(1,$2::int) g where m.id=$1`, [r.target_refs[0].id, account.records - 1]);
+      account.session = (await rpc(gateway, account, 'whimwren_mcp_restore', { context_key: 'global' })).session_token;
+    }
+    const search = (client, account) => rpc(client, account, 'whimwren_mcp_search_context',
+      { session_token: account.session, query: 'sharedmarker', limit: 20 });
+    await admin.query('analyze');
+    const before = [];
+    for (const account of accounts) before.push(JSON.parse(JSON.stringify(await search(gateway, account))));
+    assert.ok(before.every((v) => v.results.length > 0), JSON.stringify(before));
+    for (const name of names.filter((name) => name >= MIGRATION)) await apply(admin, name);
+    await admin.query('analyze');
+    const toast = (await admin.query(`select pg_relation_size(reltoastrelid)::int n from pg_class
+      where oid='whimwren_private.search_text_record_part_v1'::regclass`)).rows[0].n;
+    assert.ok(toast > 1_000_000, `long texts are stored out of line: ${toast}`);
+
+    const traced = await connect();
+    const plans = [];
+    traced.on('notice', (notice) => plans.push(notice.message));
+    await traced.query(`set random_page_cost = 1.1; set effective_cache_size = '384MB'; set plan_cache_mode = auto;
+      load 'auto_explain'; set auto_explain.log_min_duration = 0; set auto_explain.log_nested_statements = on;
+      set auto_explain.log_analyze = on; set auto_explain.log_level = 'notice'; set client_min_messages = notice`);
+    await setWorkerGatewayCaller(traced);
+    const scans = [];
+    for (let n = 1; n <= 12; n += 1) {
+      plans.length = 0;
+      assert.deepEqual(JSON.parse(JSON.stringify(await search(traced, accounts[0]))), before[0], `search ${n}`);
+      const scan = plans.filter((plan) => / on search_text_record_part_v1/.test(plan));
+      assert.equal(scan.length, 1, `search ${n} reads the record partition once`);
+      scans.push(/Parallel Seq Scan on search_text_record_part_v1/.test(scan[0]) && /Workers Launched: [1-9]/.test(scan[0])
+        ? 'parallel' : `search ${n}: ${scan[0]}`);
+    }
+    assert.deepEqual(scans, scans.map(() => 'parallel'));
+    // The small account, on the same connection and on its own, answers as before.
+    assert.deepEqual(JSON.parse(JSON.stringify(await search(traced, accounts[1]))), before[1]);
+    assert.deepEqual(JSON.parse(JSON.stringify(await search(gateway, accounts[1]))), before[1]);
+  });
 });

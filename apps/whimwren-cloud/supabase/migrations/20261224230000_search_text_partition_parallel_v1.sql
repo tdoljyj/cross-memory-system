@@ -65,6 +65,8 @@ alter function whimwren_private.search_score_lc_v1(text,text,text[]) parallel sa
 
 -- The record candidates of one account: a parallel scan of the record texts, then the hit records by
 -- key. It stays parallel unsafe; its caller runs it from a statement that is not itself parallel.
+-- Planned for the account asked about, on every call: the plan PostgreSQL may keep from the sixth call
+-- on is made for an average account, and for a large one beside a small one it reads by the key.
 create function whimwren_private.search_record_hits_v1(
   p_user_id uuid,p_query_lc text,p_terms text[],p_probes text[],p_min_score numeric)
 returns table(id uuid,user_id uuid,updated_at timestamptz,canonical_scope text,project_id uuid,
@@ -73,6 +75,7 @@ language plpgsql stable
 set search_path='' set max_parallel_workers_per_gather='2'
 set parallel_setup_cost='0' set parallel_tuple_cost='0'
 set min_parallel_table_scan_size='0' set enable_hashjoin='off' set enable_mergejoin='off'
+set plan_cache_mode='force_custom_plan'
 as $fn$
 #variable_conflict use_column
 declare
