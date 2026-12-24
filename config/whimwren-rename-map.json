@@ -470,7 +470,7 @@
    "files": [
     "scripts/ci/check_contract_placement.py",
     "scripts/ci/test_check_contract_placement.py",
-    "scripts/hooks/clued_version_check.py"
+    "scripts/hooks/whimwren_version_check.py"
    ],
    "token": "(?:.*/)?skills/clued(?:/.*)?|skill\\.clued(?:\\..*)?|clued\\.components/1",
    "switch": "可改",

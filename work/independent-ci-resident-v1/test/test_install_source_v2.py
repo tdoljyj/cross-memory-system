@@ -14,7 +14,7 @@ import unittest
 from contextlib import redirect_stdout
 
 HERE = pathlib.Path(__file__).resolve().parent
-loader = importlib.machinery.SourceFileLoader('install_source_v2', str(HERE.parent / 'linux' / 'bin' / 'clued-ci-install-source-v2'))
+loader = importlib.machinery.SourceFileLoader('install_source_v2', str(HERE.parent / 'linux' / 'bin' / 'whimwren-ci-install-source-v2'))
 spec = importlib.util.spec_from_loader('install_source_v2', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)

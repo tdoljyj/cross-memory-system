@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 
 import { ADMISSION_APP_ID as ADMISSION_APP, DISPATCH_GATED_WORKFLOWS as ADMISSION_DISPATCH_GATED, resolvePublicSupabaseConfig } from "../ci/clued-work-admission.mjs";
-import { ADMISSION_APP_ID, DISPATCH_GATED_WORKFLOWS, HOOK_VERSION, COMPONENT_VERSION, OBSERVATION_ATTEMPT_MS, READ_ATTEMPTS, READ_ATTEMPT_MS, READ_RETRY_DELAYS_MS, decide, decideWithCurrentEpoch, main, proxyBootstrapArguments, retryingFetch, shortCheckFindings, waitLimitSeconds, workflowPathOf } from "./clued-runner-job-started.mjs";
+import { ADMISSION_APP_ID, DISPATCH_GATED_WORKFLOWS, HOOK_VERSION, COMPONENT_VERSION, OBSERVATION_ATTEMPT_MS, READ_ATTEMPTS, READ_ATTEMPT_MS, READ_RETRY_DELAYS_MS, decide, decideWithCurrentEpoch, main, proxyBootstrapArguments, retryingFetch, shortCheckFindings, waitLimitSeconds, workflowPathOf } from "./whimwren-runner-job-started.mjs";
 import { qualifyNativeRetryCandidate } from "./qualify-native-admission-retry-candidate.mjs";
 import { workflowIsGated } from "../ci/clued-work-admission.mjs";
 import fs from "node:fs";
@@ -72,7 +72,7 @@ test("proxy bootstrap: bad proxy values fail without exposing the supplied value
   }
 });
 test("proxy bootstrap CLI: the child preserves ALLOW/REFUSE and exits without a re-execution loop", () => {
-  const script = fileURLToPath(new URL("./clued-runner-job-started.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("./whimwren-runner-job-started.mjs", import.meta.url));
   const source = { ...process.env, HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9",
     CLUED_RUNNER_HOOK_ENFORCE: "true", CLUED_RUNNER_HOOK_REPOSITORY: "o/r",
     GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main",
@@ -362,7 +362,7 @@ test('bors staging: the Windows required workflow is admitted on S on the same t
 // ADR 0019 §3: one walk of the member chain for every reader. The hook roots it at live main; the required workflows'
 // push-baseline step runs the same export, read from main, over its checkout and checks out the root T.
 test('bors staging: the member chain walk is one export, rooted by its reader', async () => {
-  const hook = await import('./clued-runner-job-started.mjs');
+  const hook = await import('./whimwren-runner-job-started.mjs');
   assert.equal(typeof hook.trainMemberChain, 'function');
   assert.equal(typeof hook.stagingBaseFromCheckout, 'function');
   const [T, H1, H2, M1, S] = ['1', '2', '3', '4', '5'].map((c) => c.repeat(40));
@@ -376,7 +376,7 @@ test('bors staging: the member chain walk is one export, rooted by its reader', 
     assert.equal(chain.root, undefined, JSON.stringify(chain));
     assert.match(chain.error, /chain|members/);
   }
-  const source = fs.readFileSync(fileURLToPath(new URL('./clued-runner-job-started.mjs', import.meta.url)), 'utf8');
+  const source = fs.readFileSync(fileURLToPath(new URL('./whimwren-runner-job-started.mjs', import.meta.url)), 'utf8');
   const admission = source.slice(source.indexOf('async function stagingAdmission('));
   assert.match(admission.slice(0, admission.indexOf('\n}\n')), /await trainMemberChain\(sha, \{ isRoot: at => at === base,/,
     'the hook walks with the shared export, rooted at live main');
@@ -1310,14 +1310,23 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
   assert.match((await decideWith({}, { [MINT]: { status: 201, body: {} } })).error, /returned no installation token/);
 });
 
+// B7 rename: loaders 1.0.0, installed on runners before the rename, read main's scripts/runner/clued-runner-job-started.mjs and
+// run it from memory (a data: URL, so it cannot import a thin shim). Main keeps that old name as an exact copy of the hook until
+// every runner has loader 1.1.0 (whimwren-runner-job-started.mjs first, the old name after a 404); B8 deletes the copy.
+test("the old hook name is a byte-for-byte copy of whimwren-runner-job-started.mjs", () => {
+  const current = fs.readFileSync(new URL("./whimwren-runner-job-started.mjs", import.meta.url));
+  const old = fs.readFileSync(new URL("./clued-runner-job-started.mjs", import.meta.url));
+  assert.ok(current.equals(old), "copy scripts/runner/whimwren-runner-job-started.mjs over scripts/runner/clued-runner-job-started.mjs");
+});
+
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
   assert.equal(COMPONENT_VERSION, "1.0.11");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
-  assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["clued-runner-job-started.mjs"], "clued-runner-job-started.mjs"]);
+  assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);
   for (const [name, version] of [["required-tests-late-admission-v1", "1.0.3"], ["work-handover-native-admission-retry-v1", "1.0.2"], ["work-handover-native-admission-v1", "1.0.1"]]) {
-    const earlier = fs.readFileSync(new URL(`./clued-runner-job-started.${name}.mjs`, import.meta.url), "utf8");
+    const earlier = fs.readFileSync(new URL(`./whimwren-runner-job-started.${name}.mjs`, import.meta.url), "utf8");
     assert.ok(earlier.includes(`export const COMPONENT_VERSION = "${version}";`), name);
   }
 });
@@ -1707,7 +1716,7 @@ test("提交 D hook: with the read-only App, the statuses are read with the hook
 });
 test("提交 D: the hook and the gate word the resident's text alike (two copies: the hook is installed alone)", async () => {
   const gateModule = await import("../ci/clued-work-admission.mjs");
-  const hookModule = await import("./clued-runner-job-started.mjs");
+  const hookModule = await import("./whimwren-runner-job-started.mjs");
   assert.equal(hookModule.RESIDENT_STATUS_CONTEXT_PREFIX, gateModule.RESIDENT_STATUS_CONTEXT_PREFIX);
   for (const statuses of [[residentStatus(46, FIELD_RESIDENT), residentStatus(45, "旧"), residentStatus(47, "另一节点", "resident-queue/desk (info only)")],
     [residentStatus(48, "第一行\r\n第二行"), residentStatus(49, "x".repeat(400))], [], [residentStatus(50, FIELD_RESIDENT, "ci/other")], "x", null])
@@ -1768,10 +1777,10 @@ test('B4 批三双认：whimwren 暂存工作流与 g4/handover 派发门控都�
 
 test('丁′③列车登录名单只有一个出处：钩子单独安装，留的副本与 scripts/ci/clued-tree-reuse.mjs 的 TRAIN_LOGINS 逐字相同', async () => {
   const { TRAIN_LOGINS } = await import('../ci/clued-tree-reuse.mjs');
-  const { TRAIN_LOGINS: hookCopy } = await import('./clued-runner-job-started.mjs');
+  const { TRAIN_LOGINS: hookCopy } = await import('./whimwren-runner-job-started.mjs');
   assert.deepEqual([...hookCopy], [...TRAIN_LOGINS]);
   assert.ok(TRAIN_LOGINS.includes(EXECUTOR_BOT), '执行者 App 5164952 的 bot 在名单里');
-  const source = fs.readFileSync(fileURLToPath(new URL('./clued-runner-job-started.mjs', import.meta.url)), 'utf8');
+  const source = fs.readFileSync(fileURLToPath(new URL('./whimwren-runner-job-started.mjs', import.meta.url)), 'utf8');
   assert.doesNotMatch(source, /STAGING_ACTOR/, '钩子里不再另写一个暂存推送者');
 });
 
@@ -1991,7 +2000,7 @@ test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp
 
 test('B7-1a bot login 双认：新旧 login 都在 TRAIN_LOGINS 且两处逐字相同；新 login 推旧分支、新分支都放行，名单外仍拒', async () => {
   const { TRAIN_LOGINS } = await import('../ci/clued-tree-reuse.mjs');
-  const { TRAIN_LOGINS: hookCopy } = await import('./clued-runner-job-started.mjs');
+  const { TRAIN_LOGINS: hookCopy } = await import('./whimwren-runner-job-started.mjs');
   assert.deepEqual([...hookCopy], [...TRAIN_LOGINS], '钩子副本与 clued-tree-reuse 的 TRAIN_LOGINS 逐字相同');
   for (const login of ['clued-ci-checks-turing-20261018[bot]', NEW_APP5368905_BOT, EXECUTOR_BOT, NEW_EXECUTOR_BOT])
     assert.ok(TRAIN_LOGINS.includes(login), login);
@@ -2072,7 +2081,7 @@ test("targeted admission ⑦: the hook's rule and the issuing function name no m
   };
   collect(profiles.hosts);
   assert.ok(names.size >= 2, "the registry names its hosts");
-  const hook = fs.readFileSync(path.join(here, "clued-runner-job-started.mjs"), "utf8");
+  const hook = fs.readFileSync(path.join(here, "whimwren-runner-job-started.mjs"), "utf8");
   const section = /\/\/ targeted-admission:begin\r?\n([\s\S]+?)\/\/ targeted-admission:end/.exec(hook);
   assert.ok(section, "the targeted admission rule is one marked section of the hook");
   const migrations = cloudAppPath(path.join(here, "../.."), "supabase/migrations");

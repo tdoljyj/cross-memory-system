@@ -1,4 +1,4 @@
-"""Tests for scripts/hooks/clued_version_check.py (Task 6dfd7560)."""
+"""Tests for scripts/hooks/whimwren_version_check.py (Task 6dfd7560)."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK = ROOT / "scripts" / "hooks" / "clued_version_check.py"
+HOOK = ROOT / "scripts" / "hooks" / "whimwren_version_check.py"
 sys.path.insert(0, str(ROOT / "scripts"))
 import clued_components as cc  # noqa: E402
 
