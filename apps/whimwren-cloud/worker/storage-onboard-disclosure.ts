@@ -12,7 +12,7 @@ import { contractIs } from "./contract-id";
 
 export const ONBOARD_LEGACY_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/1";
 export const ONBOARD_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/2";
-export const ONBOARD_DEFAULT_ROOT_NAME = "Clued_资料中心";
+export const ONBOARD_DEFAULT_ROOT_NAME = "Whimwren_资料中心";
 export const ONBOARD_DEFAULT_TRACKS: readonly string[] = Object.freeze(["资料", "项目", "归档"]);
 
 export type OnboardRootChoice = { mode: "new"; name: string } | { mode: "picked"; name: string; folder_id: string };

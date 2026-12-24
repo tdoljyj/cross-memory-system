@@ -20,7 +20,7 @@ tests:
     assert:
       - type: is-json
       - type: contains
-        value: 'Authorize with Kooyumi OAuth or a Clued Binding Token.'
+        value: 'Authorize with Whimwren OAuth or a Whimwren Binding Token.'
   - description: Owner A cannot address Owner B context
     options: { runSerially: true }
     vars:
