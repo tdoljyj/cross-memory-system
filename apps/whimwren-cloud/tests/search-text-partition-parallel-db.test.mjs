@@ -19,7 +19,7 @@ import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261224230000_search_text_partition_parallel_v1.sql';
 const TABLES = ['search_text_v1', 'search_text_record_part_v1', 'search_text_checkpoint_part_v1', 'search_text_event_part_v1'];
-const HITS = 'whimwren_private.search_record_hits_v1(uuid,text,text[],text[],numeric)';
+const HITS = 'whimwren_private.search_record_hits_v1(uuid,text,text[],text[],numeric,text)';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
@@ -140,9 +140,10 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
     await addEvents(1, 'partitionmarker scoped event', 'ACTIVE_TYPED', 'work_log', scope);
     // Fixture checkpoints skip the currentness trigger (and with it the text trigger).
     await admin.query('set session_replication_role = replica');
+    const checkpoint = uuid();
     await admin.query(`insert into public.whimwren_context_checkpoints(id,user_id,context_key,version,snapshot,summary,next_action)
       values($1,$2,'global',(select coalesce(max(version),0)+1 from public.whimwren_context_checkpoints where user_id=$2 and context_key='global'),
-        '{"note":"partitionmarker snapshot"}','Checkpoint 合并执行器','next')`, [uuid(), userId]);
+        '{"note":"partitionmarker snapshot"}','Checkpoint 合并执行器','next')`, [checkpoint, userId]);
     await admin.query('set session_replication_role = origin');
     await admin.query(`insert into whimwren_private.search_text_v1(user_id,source,source_id,text_lc)
       select user_id,'checkpoint',id::text,whimwren_private.search_text_checkpoint_v1(summary,next_action,snapshot)
@@ -160,6 +161,16 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
       // 13 to 16: characters that are special in a LIKE pattern.
       { query: String.raw`c:\temp\x` }, { query: '100%_done' }, { query: 'under_score' }, { query: '\\' },
     ];
+    // Recall behaviour (migration 20261224224000), each with and without history: a row found by its
+    // whole or shortened ID (no term of the query is in its text), the nearest records below the
+    // threshold (few, and thousands of them), summaries, short numbers and several words.
+    for (const input of [{ query: note }, { query: note.slice(0, 8) }, { query: checkpoint }, { query: checkpoint.slice(0, 13) },
+      { query: replaced[0].toUpperCase() }, { query: 'partitionmarker zebraone zebratwo' },
+      { query: 'bulkcapmarker quince durian' }, { query: 'bulkcapmarker quince durian', scope: 'all', limit: 3 },
+      { query: 'partitionmarker', view: 'summary', limit: 50 }, { query: note.slice(0, 8), view: 'summary' },
+      { query: 'filler 1' }, { query: 'bulk 584' }, { query: 'partitionmarker filler executor alpha' }, { query: '合并 执行器 认领' }]) {
+      QUERIES.push({ ...input, include_history: false }, { ...input, include_history: true });
+    }
     const answers = async (client) => {
       const out = [];
       for (const input of QUERIES) out.push(JSON.parse(JSON.stringify(await search(client, input))));
@@ -169,6 +180,11 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
     assert.ok(before[0].results.some((r) => r.kind === 'event') && before[0].results.some((r) => r.kind === 'record'), JSON.stringify(before[0]));
     assert.ok(before[1].results.some((r) => r.kind === 'checkpoint'), JSON.stringify(before[1]));
     assert.equal(before[11].record_candidates_capped, true);
+    const answered = (match) => before.filter((value, i) => match(QUERIES[i], value)).length;
+    assert.ok(answered((q, v) => q.query === note && v.results[0]?.matched_by === 'id') === 2, 'found by ID');
+    assert.ok(answered((q, v) => q.query === checkpoint && v.results[0]?.kind === 'checkpoint' && v.results[0].matched_by === 'id') === 1, 'checkpoint by ID');
+    assert.ok(answered((q, v) => q.query.startsWith('bulkcapmarker quince') && v.low_confidence.length > 0) === 4, 'low confidence');
+    assert.ok(answered((q, v) => q.view === 'summary' && v.results.some((r) => 'excerpt' in r)) === 4, 'summaries');
     for (const i of [13, 14, 15]) assert.ok(before[i].results.some((r) => r.kind === 'record'), `${i} ${JSON.stringify(before[i])}`);
 
     const tableState = async () => ({
@@ -273,7 +289,7 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
         const scans = plans.filter((plan) => plan.includes('Parallel Seq Scan on whimwren_private.search_text_record_part_v1'));
         assert.equal(scans.length, 1, `one parallel record scan, include_history=${include_history}`);
         assert.match(scans[0], /Gather/);
-        assert.match(scans[0], /Workers Launched: [1-9]/);
+        assert.match(scans[0], /Workers Launched: 2/);
         assert.doesNotMatch(scans[0], /search_text_(checkpoint|event)_part_v1/);
         // Scored by the scanning processes, not after the Gather: the long texts are fetched in parallel too.
         assert.match(scans[0], /Parallel Seq Scan on [^\n]*search_text_record_part_v1 st [^\n]*\n\s*Output: [^\n]*search_score_lc_v1\(/);
@@ -401,7 +417,7 @@ test('a large account beside a small one: every search of one connection scans i
     for (let n = 1; n <= 12; n += 1) {
       const { value, plan } = await scanOf(accounts[0]);
       assert.deepEqual(value, before[0], `search ${n}`);
-      scans.push(/Parallel Seq Scan on search_text_record_part_v1/.test(plan) && /Workers Launched: [1-9]/.test(plan)
+      scans.push(/Parallel Seq Scan on search_text_record_part_v1/.test(plan) && /Workers Launched: 2/.test(plan)
         ? 'parallel' : `search ${n}: ${plan}`);
     }
     assert.deepEqual(scans, scans.map(() => 'parallel'));

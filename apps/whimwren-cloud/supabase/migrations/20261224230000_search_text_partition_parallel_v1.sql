@@ -2,7 +2,8 @@
 -- The first search after the database was idle reads every page of the stored texts one by one
 -- (Task 804b6c51). The texts are partitioned by source, so a default search reads the record
 -- partition and, by key, only the events that have a valid carrier; the record partition is read in
--- parallel. Scopes, eligibility, currentness, order, paging and caps are unchanged.
+-- parallel. Scopes, eligibility, currentness, order, paging, caps, ID lookup and the low-confidence
+-- records are unchanged.
 set local lock_timeout='5s';
 
 create table whimwren_private.search_text_parts_v1 (
@@ -64,16 +65,18 @@ alter function whimwren_private.search_min_score_v1(text[]) parallel safe;
 alter function whimwren_private.search_score_lc_v1(text,text,text[]) parallel safe;
 
 -- The record candidates of one account: a parallel scan of the record texts, then the hit records by
--- key. It stays parallel unsafe; its caller runs it from a statement that is not itself parallel.
+-- key. A record below the threshold that holds a probe term comes back with its ID and negative score
+-- only (the mask of the terms seen, for low_confidence); its row is not read. A record found by its ID
+-- scores 2, with or without a probe term in its text. It stays parallel unsafe; its caller runs it from a statement that is not itself parallel.
 -- Planned for the account asked about, on every call: the plan PostgreSQL may keep from the sixth call
 -- on is made for an average account, and for a large one beside a small one it reads by the key.
 -- parallel_setup_cost decides which accounts start worker processes. Estimated costs with
 -- random_page_cost 1.1, effective_cache_size 384MB and parallel_tuple_cost 0:
---   5600 records: one process 3803, parallel 2929 + setup cost; parallel up to a setup cost of 851.
---   4 records: one process 8.47, parallel 7.95 + setup cost; parallel only at a setup cost of 0.
+--   5600 records: one process 16403, parallel 15529 + setup cost; parallel up to a setup cost of 852.
+--   4 records: one process 15.17, parallel 14.65 + setup cost; parallel only at a setup cost of 0.
 -- 400 is near the middle of that range. Accounts below about 2500 records stay in one process.
 create function whimwren_private.search_record_hits_v1(
-  p_user_id uuid,p_query_lc text,p_terms text[],p_probes text[],p_min_score numeric)
+  p_user_id uuid,p_query_lc text,p_terms text[],p_probes text[],p_min_score numeric,p_id_prefix text)
 returns table(id uuid,user_id uuid,updated_at timestamptz,canonical_scope text,project_id uuid,
   scope text,archived_at timestamptz,merged_into_record_id uuid,status text,lifecycle_status text,score numeric)
 language plpgsql stable
@@ -91,19 +94,23 @@ declare
     from unnest(p_probes) q(term));
 begin
   return query
-  select m.id,m.user_id,m.updated_at,m.canonical_scope,m.project_id,m.scope,m.archived_at,
+  select h.rid,m.user_id,m.updated_at,m.canonical_scope,m.project_id,m.scope,m.archived_at,
     m.merged_into_record_id,m.status,m.lifecycle_status,h.score
   from (
     select st.source_id::uuid rid,
-      case when st.text_lc like any(v_patterns)
+      case when p_id_prefix is not null and starts_with(st.source_id,p_id_prefix) then 2
+        when st.text_lc like any(v_patterns)
         then whimwren_private.search_score_lc_v1(st.text_lc,p_query_lc,p_terms) else 0 end score
     from whimwren_private.search_text_v1 st
     where st.user_id=p_user_id and st.source='record'
     offset 0) h
-  join public.whimwren_memories m on m.id=h.rid and m.user_id=p_user_id
-  where h.score>=p_min_score;
+  left join lateral (select r.user_id,r.updated_at,r.canonical_scope,r.project_id,r.scope,r.archived_at,
+      r.merged_into_record_id,r.status,r.lifecycle_status
+    from public.whimwren_memories r
+    where h.score>=p_min_score and r.id=h.rid and r.user_id=p_user_id offset 0) m on true
+  where h.score<0 or m.user_id is not null;
 end $fn$;
-revoke all on function whimwren_private.search_record_hits_v1(uuid,text,text[],text[],numeric)
+revoke all on function whimwren_private.search_record_hits_v1(uuid,text,text[],text[],numeric,text)
   from public,anon,authenticated,service_role;
 
 -- The search body is rewritten in place from the deployed one, so every later patch of it stays.
@@ -123,13 +130,18 @@ begin
 end $$;
 
 -- Candidates: checkpoints and events only with history, else only the events with a valid carrier,
--- by key (the later predicate still checks both); records from the function above.
+-- by key (the later predicate still checks both); records from the function above, called once for
+-- both the matches and the low-confidence records.
 select pg_temp.search_parts_patch('public.whimwren_mcp_search_context(text,jsonb)',
 $a$      from whimwren_private.search_text_v1 st
       cross join lateral (select st.text_lc||'' hay offset 0) t
       where st.user_id=v_binding.user_id and (v_include_history or st.source<>'checkpoint')
       offset 0) h
-    where h.score>=v_min_score
+    where h.score<>0
+  ), text_hits as materialized (
+    select source,source_id,score from text_scan where score>=v_min_score
+  ), near as (
+    select array_agg(source_id::uuid) ids,array_agg((-score)::bigint) seen from text_scan where source='record' and score<0
   ), record_hits as materialized (
     select m.id,m.user_id,m.updated_at,h.score,
       coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) record_scope
@@ -149,12 +161,18 @@ $r$      from (
       ) st
       cross join lateral (select st.text_lc||'' hay offset 0) t
       offset 0) h
-    where h.score>=v_min_score
+    where h.score<>0
+  ), text_hits as materialized (
+    select source,source_id,score from text_scan where score>=v_min_score
+  ), record_scan as materialized (
+    select * from whimwren_private.search_record_hits_v1(
+      v_binding.user_id,v_query_lc,v_scan_terms,v_probes,v_min_score,v_id_prefix)
+  ), near as (
+    select array_agg(id) ids,array_agg((-score)::bigint) seen from record_scan where score<0
   ), record_hits as materialized (
     select m.id,m.user_id,m.updated_at,m.score,
       coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) record_scope
-    from whimwren_private.search_record_hits_v1(
-      v_binding.user_id,v_query_lc,v_terms,v_probes,v_min_score) m
+    from (select * from record_scan where score>=v_min_score offset 0) m
     where (case when$r$);
 
 notify pgrst,'reload schema';
