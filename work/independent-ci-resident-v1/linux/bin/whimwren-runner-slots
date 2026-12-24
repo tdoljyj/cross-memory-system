@@ -66,7 +66,8 @@ REPORT_CONTRACT = 'clued.independent-ci.runner-slot-report/1'
 STATE_CONTRACT = 'clued.independent-ci.runner-slot-old-service/1'
 SERVICE_PREFIX = 'actions.runner.tdoljyj-cross-memory-system.'
 SLOT_RE = re.compile(r'\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}\Z')
-HOOK_RE = re.compile(r'\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_)[A-Z0-9_]+\Z')
+# Whimwren rename B4: the hook settings are read under WHIMWREN_RUNNER_HOOK_ as well as the old CLUED_RUNNER_HOOK_
+HOOK_RE = re.compile(r'\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_|WHIMWREN_RUNNER_HOOK_)[A-Z0-9_]+\Z')
 JIT_RE = re.compile(r'\A[A-Za-z0-9+/=_-]+\Z')
 LAUNCH_KEYS = ('body', 'contract', 'environment', 'sequence', 'slot')
 REQUIRED_ENVIRONMENT = ('TEMP', 'TMP', 'RUNNER_TOOL_CACHE', 'npm_config_cache', JIT_VARIABLE)
@@ -439,16 +440,34 @@ def transient_unit_argv(lay):
             '--', PYTHON, '-I', tool_path(), '--unit-main']
 
 
-HOOK_KEY = 'CLUED_RUNNER_HOOK_APP_KEY_FILE'
+# Whimwren rename B4: (new name, old name) of the hook App's id and key file. The hook reads the new name first and the old one
+# when the new is unset or blank; the loader installed on the machines reads only the old names. So whichever is chosen is
+# written under both names, and both programs get the same App.
+HOOK_APP_ID = ('WHIMWREN_RUNNER_HOOK_APP_ID', 'CLUED_RUNNER_HOOK_APP_ID')
+HOOK_KEY = ('WHIMWREN_RUNNER_HOOK_APP_KEY_FILE', 'CLUED_RUNNER_HOOK_APP_KEY_FILE')
 HOOK_NODE = 'CLUED_RUNNER_HOOK_NODE'
+
+
+def hook_setting(env, names):
+    """The new name's value when it is set and not blank, else the old name's (None when neither is set)."""
+    new, old = names
+    value = env.get(new)
+    if value is not None and value.strip():
+        return value.strip()
+    return env.get(old, value)
 
 
 def hook_environment(lay, environment, system):
     """The old runner's hook reads its App key (root:runner 640) and runs the node of its runner directory under /home: the job
     user is in neither group, ProtectHome=tmpfs hides /home. The key is copied into the job root for the job user alone (gone with
-    the root), the node is the job root's own (the body is the same runner archive)."""
+    the root), the node is the job root's own (the body is the same runner archive). The App's id and key file go to the job
+    under both the new and the old name."""
     env = dict(environment)
-    key = env.get(HOOK_KEY)
+    app_id = hook_setting(env, HOOK_APP_ID)
+    if app_id is not None:
+        for name in HOOK_APP_ID:
+            env[name] = app_id
+    key = hook_setting(env, HOOK_KEY)
     if key is not None:
         try:
             with open(key, 'rb') as f:
@@ -462,7 +481,8 @@ def hook_environment(lay, environment, system):
             f.write(data)
         if system.run(['/usr/bin/chown', '--no-dereference', f'{lay["user"]}:{lay["user"]}', '--', directory, copy])[0] != 0:
             raise Refusal('RUNNER_SLOT_HOOK_KEY_NOT_OWNED')
-        env[HOOK_KEY] = copy
+        for name in HOOK_KEY:
+            env[name] = copy
     node = env.get(HOOK_NODE)
     if node is not None:
         if '/externals/' in node:

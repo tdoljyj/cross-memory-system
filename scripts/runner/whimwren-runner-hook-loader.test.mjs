@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { LOADER_VERSION, gitBlobSha, load, proxyBootstrapArguments } from "./whimwren-runner-hook-loader.mjs";
+import { LOADER_VERSION, gitBlobSha, hookSetting, load, proxyBootstrapArguments } from "./whimwren-runner-hook-loader.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const API = "https://api.github.com/repos/o/r";
@@ -94,7 +94,7 @@ test("integrity: bytes that are not the blob GitHub names, or a reply that is no
     const r = await run({ [CONTENTS]: reply });
     assert.equal(r.code, 1, label);
     assert.deepEqual(r.runs, [], label);
-    assert.match(r.lines.at(-1), /^::error title=Clued runner check::clued-runner-hook-loader: REFUSE .* \[loader 1\.1\.0\]$/, label);
+    assert.match(r.lines.at(-1), /^::error title=Clued runner check::clued-runner-hook-loader: REFUSE .* \[loader 1\.2\.0\]$/, label);
   }
 });
 
@@ -153,6 +153,46 @@ test("configuration: no repository refuses; the hook's own App mints a contents-
     assert.equal(refused.code, 1, id);
     assert.equal(refused.calls.length, 0, `${id}: nothing is asked of GitHub`);
   }
+});
+
+test("Whimwren rename B4: the App's id and key file are read under the new names first, the old names when the new are unset or blank", async () => {
+  assert.equal(hookSetting({ W: " new ", C: "old" }, "W", "C"), "new");
+  assert.equal(hookSetting({ W: "  ", C: " old " }, "W", "C"), "old");
+  assert.equal(hookSetting({ C: "old" }, "W", "C"), "old");
+  assert.equal(hookSetting({}, "W", "C"), "");
+  const x = hookSource("X");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
+  const reads = [];
+  const readFile = (p) => { reads.push(p); return p === "/new.pem" || p === "/old.pem" ? pem : ""; };
+  const replies = { [`${API}/installation`]: { body: { id: 42 } },
+    "https://api.github.com/app/installations/42/access_tokens": { status: 201, body: { token: "ghs_app" } }, [CONTENTS]: contents(x) };
+  const issuer = (calls) => JSON.parse(Buffer.from(calls.find((c) => c.url.endsWith("/installation")).auth.split(".")[1], "base64url")).iss;
+  // Only the new names.
+  const fresh = await run(replies, { WHIMWREN_RUNNER_HOOK_APP_ID: "5231716", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem", CLUED_RUNNER_HOOK_TOKEN_FILE: "" }, { readFile });
+  assert.equal(fresh.code, 0, fresh.lines.join("\n"));
+  assert.equal(issuer(fresh.calls), "5231716");
+  assert.deepEqual(reads.splice(0), ["/new.pem"]);
+  // Both: the new names win.
+  const both = await run(replies, { WHIMWREN_RUNNER_HOOK_APP_ID: "5231716", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem",
+    CLUED_RUNNER_HOOK_APP_ID: "999", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem", CLUED_RUNNER_HOOK_TOKEN_FILE: "" }, { readFile });
+  assert.equal(both.code, 0, both.lines.join("\n"));
+  assert.equal(issuer(both.calls), "5231716");
+  assert.deepEqual(reads.splice(0), ["/new.pem"]);
+  // Blank new names: the old ones.
+  const blank = await run(replies, { WHIMWREN_RUNNER_HOOK_APP_ID: " ", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "",
+    CLUED_RUNNER_HOOK_APP_ID: "5231716", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem", CLUED_RUNNER_HOOK_TOKEN_FILE: "" }, { readFile });
+  assert.equal(blank.code, 0, blank.lines.join("\n"));
+  assert.equal(issuer(blank.calls), "5231716");
+  assert.deepEqual(reads.splice(0), ["/old.pem"]);
+  // An admission App under the new name is refused as under the old one.
+  const refused = await run(replies, { WHIMWREN_RUNNER_HOOK_APP_ID: "5164952", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem", CLUED_RUNNER_HOOK_TOKEN_FILE: "" }, { readFile });
+  assert.equal(refused.code, 1);
+  assert.equal(refused.calls.length, 0);
+  // Nothing configured: the refusal names the new variables and says the old ones are still accepted.
+  const none = await run(replies, { CLUED_RUNNER_HOOK_TOKEN_FILE: "" });
+  assert.equal(none.code, 1);
+  assert.match(none.lines.at(-1), /WHIMWREN_RUNNER_HOOK_APP_ID, WHIMWREN_RUNNER_HOOK_APP_KEY_FILE; the old CLUED_RUNNER_HOOK_APP_ID, CLUED_RUNNER_HOOK_APP_KEY_FILE are still accepted/);
 });
 
 test("proxy: the loader restarts itself with Node's proxy support; a runtime without it or an opt-out refuses", () => {
@@ -225,7 +265,7 @@ test("hook name: whimwren-runner-job-started.mjs first, clued-runner-job-started
 
 // The loader is the one file that is still installed on runners: changing its bytes is a deliberate decision (a new version and a
 // new pin here), never a side effect.
-const LOADER_SHA256 = "89b3b816d8661de617e014086a4ddee3557fcc56f8a64da04b0fe03b72a09819";
+const LOADER_SHA256 = "ea6e97c06e1ff070227edbe89b3f0cb96207739a9e1f42b60fcd6c62f6e9957c";
 test("the loader's bytes are pinned, and its component version is the one it prints", () => {
   const bytes = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.mjs"));
   assert.equal(createHash("sha256").update(bytes).digest("hex"), LOADER_SHA256);

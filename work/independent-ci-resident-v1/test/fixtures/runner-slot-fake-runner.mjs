@@ -15,7 +15,7 @@ const slotAccount = String(process.env.USERNAME || '').toLowerCase() === 'clued-
 const out = {
   job: config.job ?? null, script: path.basename(process.argv[1] ?? ''), args: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env).sort(),
   jitInEnvironment: raw.length > 0, userProfile: process.env.USERPROFILE || null, temp: process.env.TEMP || null, tmp: process.env.TMP || null,
-  hooks: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_)/i.test(k))),
+  hooks: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_|WHIMWREN_RUNNER_HOOK_)/i.test(k))),
 };
 const markers = () => [path.join(process.cwd(), '_work', 'marker-1.txt'), path.join(process.env.USERPROFILE || '', 'marker-1.txt'),
   path.join(process.env.TEMP || '', 'marker-1.txt')];
