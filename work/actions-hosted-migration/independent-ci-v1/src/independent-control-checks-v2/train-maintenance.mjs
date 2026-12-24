@@ -33,7 +33,7 @@
 // a member whose PR moved to another head is not adopted), (b) turns the executor's frontOutcome of a batch of several members into
 // bisection instead of touch failed (a frontOutcome names its batch by PR, head and S: train-maintenance.mjs#liveFrontBatch), and (c)
 // opens the front batch on the batch it composes: the front, then riders (open PRs into
-// main with this install's Native Task binding and App 5368905's kooyumi-work-admission success on their head, by PR number, up to the
+// main with this install's Native Task binding and App 5368905's whimwren-work-admission success on their head, by PR number, up to the
 // effective batch size), S = GitHub's test merge for one member or the cumulative merge on clued-train/staging.tmp for several,
 // clued-train/staging pointed at S (the CI trigger) and a landing-batch record. A strict head that does not contain main's tip is no
 // longer FRONT_NEEDS_MAIN_MERGE there (the train lands merge(T, H) itself); a protected-layer one still is on a node. On the hosted
@@ -58,7 +58,7 @@ import { admissionExternalIdV2, claimGeneration, makeJobV2, MAX_ATTEMPT_V2 } fro
 import { GreenLedger } from './green-ledger.mjs';
 import { closeGreenLedgerGroups } from './green-ledger-closed.mjs';
 import { APP_ID, evaluateFirstTrainQueue, factsValid } from './publisher.mjs';
-import { RULESET_UNREADABLE, RULESET_READ_FAILED, REQUIRED_CHECKS_UNREADABLE, appScansPinned, readMainRules, requiredCheckFailure, requiredCheckNames } from './train-rules.mjs';
+import { RULESET_UNREADABLE, RULESET_READ_FAILED, REQUIRED_CHECKS_UNREADABLE, appScansPinned, readMainRules, requiredCheckFailure } from './train-rules.mjs';
 import { decideShadow, frontPullFacts, requiredFailureExcused, requiredYieldReason, trainFacts, validateTrainFacts, NO_ACTIONS } from './train-facts.mjs';
 import { TrainShadowStore } from './train-shadow-store.mjs';
 import { TrainSweepStore } from './train-sweep-store.mjs';
@@ -753,10 +753,10 @@ async function protectedFilesChanged({ github, member, paths, testSha }) {
 
 // 叠批块 1（乙′）：有批在跑时，对队里不在任何未结批里的成员做与组批时同一套核对（observeSharedMember，上车门在内），
 // 但不调 batch_reserve：
-//   - 上车门不过：缺哪项由入口写进 head 上的 kooyumi-train-status，成员留队（同 E2）；
+//   - 上车门不过：缺哪项由入口写进 head 上的 whimwren-train-status，成员留队（同 E2）；
 //   - PR 已关闭、换了 head、与 main 冲突：当拍退回（同组批时）；
 //   - 受保护文件漂移预判：PR 的测试合并提交（merge_commit_sha）正是 merge(当前 main, head) 时——先核它的第一父等于当前 main、
-//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回（作者从 kooyumi-train-status 的 released 看到）。
+//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回（作者从 whimwren-train-status 的 released 看到）。
 // 未结批的成员从 batch_read 取；任何一个批读不出成员就整段不做（分不清谁在批里时不动任何人）。
 async function checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }) {
   if (typeof train.returnMember !== 'function') return;
@@ -785,7 +785,7 @@ async function checkQueueBehindBatch({ pending, command, job, github, train, mai
     }
     if (!reason) continue;
     // merge_slot_return 的请求只带摘要（服务端入参白名单不收文件名），文件清单走运行时自己的本地端口（托管入口的 noteReturn，
-    // 拍末对账写进 kooyumi-train-status 的 released）；没有这个端口或它出错都只是不带文件名，不挡退回。
+    // 拍末对账写进 whimwren-train-status 的 released）；没有这个端口或它出错都只是不带文件名，不挡退回。
     if (changedFiles.length && typeof train.noteReturn === 'function')
       try { train.noteReturn({ member, reason, changedFiles: changedFiles.slice(0, 50) }); } catch { /* 只是显示 */ }
     fx.n++;
@@ -2222,7 +2222,7 @@ async function protectedPull({ github, job, layerOfPaths, pr, headSha, baseSha }
 
 // ADR 0018 §3 riders: open PRs into main (not the front), not drafts, from this repository, with GitHub auto-merge on (the author's will to
 // merge; D6 2026-11-19 §1 item 7), whose Native binding names a current claim of this install and whose current head carries App 5368905's
-// newest kooyumi-work-admission success (stage 1 admitted it, Native bound the claim), and whose changes are not protected-layer (D6 §1
+// newest whimwren-work-admission success (stage 1 admitted it, Native bound the claim), and whose changes are not protected-layer (D6 §1
 // item 8: a protected change lands only alone, under its own Grant for its exact head); in PR-number order, at most `want`. A read that
 // fails ends the search (fewer riders, never a guess); a layer that cannot be read only leaves that PR out. bc982192: a head with a
 // failed required check of main's rules is left out too (the front's own test, landable: one rider that cannot pass never sinks a batch).
@@ -2240,7 +2240,7 @@ async function findRiders({ github, native, fx, job, rows, claimScope, holder, w
       if (binding.binding_status === 'conflict') fail('TRAIN_PR_BINDING_CONFLICT');
       if (binding.binding_status !== 'bound' || binding.claim.claim_id === holder.claimId) continue;
       const listed = await github.readChecks(pull.head.sha);
-      const admitted = (listed?.checks ?? []).filter(c => c?.app?.id === APP_ID && requiredCheckNames('kooyumi-work-admission').includes(c.name) && c.head_sha === pull.head.sha)
+      const admitted = (listed?.checks ?? []).filter(c => c?.app?.id === APP_ID && c.name === 'whimwren-work-admission' && c.head_sha === pull.head.sha)
         .sort((a, b) => b.id - a.id)[0];
       if (admitted?.status !== 'completed' || admitted.conclusion !== 'success') continue;
       if (!(await landable(github, pull, listed, landability ?? {}))) continue;

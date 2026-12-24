@@ -12,11 +12,13 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 // search_context reads stored lower-cased texts (migration 20261010030000,
 // Task 775a2292). The same searches answer exactly as before the migration;
 // the triggers keep the stored texts in step with records, checkpoints and
-// events; a row without a stored text is still found; nothing new is
-// callable or readable by the API roles.
+// events; a row without a stored text is found after the backfill of
+// 20261223200000 (Task 804b6c51), which searches stored texts only; nothing
+// new is callable or readable by the API roles.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261010030000_search_context_text_cache_reapply.sql';
+const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
@@ -155,8 +157,13 @@ test('search_context on stored lower-cased texts answers as before and stays in 
       'fresh record\nrenamedmarker now\n{"note_kind": "log"}');
     await legacyEvent('LATEEVENT marker');
     assert.ok((await answer({ query: 'lateevent', include_history: true })).results.some((x) => x.kind === 'event'));
-    // A row without a stored text is still found.
+    // A row without a stored text is found once the backfill has added it.
     await admin.query(`delete from whimwren_private.search_text_v1 where source='record' and source_id=$1`, [fresh]);
+    assert.deepEqual((await answer({ query: 'renamedmarker' })).results.filter((x) => x.kind === 'record'), []);
+    const backfill = (await fs.readFile(path.join(root, 'supabase/migrations', TEXT_FIRST_MIGRATION), 'utf8'))
+      .match(/^insert into whimwren_private\.search_text_v1[\s\S]*?do nothing;/m);
+    assert.ok(backfill, 'the migration backfills the stored texts');
+    await admin.query(backfill[0]);
     assert.deepEqual((await answer({ query: 'renamedmarker' })).results.filter((x) => x.kind === 'record').map((x) => x.id), [fresh]);
     // An update of type_fields alone refreshes the stored text.
     await admin.query(`update public.whimwren_memories set type_fields='{"note_kind":"log","tag":"TYPEONLYMARKER"}' where id=$1`, [fresh]);

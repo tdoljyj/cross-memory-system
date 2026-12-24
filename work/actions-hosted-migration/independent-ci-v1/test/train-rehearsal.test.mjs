@@ -64,7 +64,7 @@ test('E-a 夹具 work_pending 的队列只回前 10 个排队成员', async () =
 });
 
 // E-b 漂移场景端到端（块 E 要做 2/3）：默认 29 个到达、种子 7、纯虚拟时钟。每次退回都有评论，判据全过。
-// V3（PLAN-train-verdict-on-pr-20261203 §4）：每个成员的终态都有对应的 kooyumi-train-status，汇总给出最长无结论时间。
+// V3（PLAN-train-verdict-on-pr-20261203 §4）：每个成员的终态都有对应的 whimwren-train-status，汇总给出最长无结论时间。
 // 项 A（PLAN-train-f-leftovers-20261203）：种子 7 下 returned>0、driftP90≤80。
 test('E-b 漂移场景：退回都有评论、终态都有列车状态检查、judge 全过', async () => {
   const s = await rehearse({ scenario: 'drift', seed: 7, scale: 0 });

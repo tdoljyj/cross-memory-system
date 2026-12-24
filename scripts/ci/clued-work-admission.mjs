@@ -2,7 +2,7 @@
 // Work Claim Admission v0.1, step 3 (development/contracts/execution-admission/
 // WorkClaimAdmission.v0.1.md §4.6 L0a/L0b). One script, four modes:
 //
-//   --mode required   the unfiltered `kooyumi-work-admission` check on every PR
+//   --mode required   the unfiltered `whimwren-work-admission` check on every PR
 //   --mode gate       the `admission-gate` job that heavy self-hosted workflows
 //                     run first; they `needs:` it and run only on admitted=true.
 //                     It does not call Whimwren and holds no Whimwren token: it reads
@@ -17,7 +17,7 @@
 //                     released, superseded, or bound to another PR), so a
 //                     green check does not outlive its claim
 //
-// The admission run no longer posts the kooyumi-merge-slot check (块 C,
+// The admission run no longer posts the whimwren-merge-slot check (块 C,
 // PLAN-train-f-leftovers-20261203 项 C: the github-merge route is gone; the
 // train lands main by push). mergeSlotState() still reports the slot in the
 // outcome and the step outputs.
@@ -98,11 +98,7 @@ import {
   modeLabel,
   parseModeLabel,
   POLICY_PATH,
-  CHECK_NAME_PAIRS,
-  checkNames,
   isCheckName,
-  newCheckName,
-  oldCheckName,
   resolveMode,
 } from "./merge-admission-policy.mjs";
 
@@ -2290,13 +2286,15 @@ export async function baseTipCompare(fetchImpl, env, repository, pr) {
 
 // The train front brought up to date with main (Owner Decisions 9e2511fe item 3
 // and 78a3052f item 2; resident DESIGN §80; migration 20261116090000). One fact
-// links the two halves: the clued-admission App's check kooyumi-main-merge on
+// links the two halves: the clued-admission App's check whimwren-main-merge on
 // the new head, which scripts/ci/clued-train-bring-up.mjs posts only after
 // its own update-branch of the PR (expected head = the authorized head) made a
 // GitHub merge commit whose parents are exactly [authorized head, main]. Nobody
 // else holds that App's key (clued-admission environment, main only). Kept in
 // this file: a new imported file would widen the pinned Source closure.
-export const MAIN_MERGE_CHECK = "kooyumi-main-merge";
+export const MAIN_MERGE_CHECK = "whimwren-main-merge";
+// B7 第 3 步：只认新名 whimwren-main-merge，旧名 kooyumi-main-merge 不再认。
+export const MAIN_MERGE_CHECK_NAMES = Object.freeze([MAIN_MERGE_CHECK]);
 export function mainMergeExternalId({ pr, from, main }) {
   if (!Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{40}$/.test(from ?? "") || !/^[0-9a-f]{40}$/.test(main ?? ""))
     throw new Error("main merge attestation subject invalid");
@@ -2309,14 +2307,18 @@ export function parseMainMergeExternalId(value) {
 
 // The authorized head this head only merged main into, { from, main }, or null
 // whenever anything is missing or different (the holder's own authorize_head is
-// then needed, as before): the newest successful kooyumi-main-merge check of
+// then needed, as before): the newest successful main-merge check of
 // the clued-admission App on this head names this PR, the head's parents are
 // exactly [from, main], and main (tip) still contains main.
 export async function mainMergeSource(fetchImpl, env, repository, prNumber, headSha, tip, { proof = false } = {}) {
   if (!/^[0-9a-f]{40}$/.test(headSha ?? "") || !/^[0-9a-f]{40}$/.test(tip ?? "")) return null;
-  const listed = await githubJson(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${MAIN_MERGE_CHECK}&filter=all`);
-  const attested = (Array.isArray(listed?.check_runs) ? listed.check_runs : [])
-    .filter((c) => c?.name === MAIN_MERGE_CHECK && c.head_sha === headSha && Number(c.app?.id) === ADMISSION_APP_ID
+  const runs = [];
+  for (const name of MAIN_MERGE_CHECK_NAMES) {
+    const listed = await githubJson(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all`);
+    if (Array.isArray(listed?.check_runs)) runs.push(...listed.check_runs);
+  }
+  const attested = runs
+    .filter((c) => MAIN_MERGE_CHECK_NAMES.includes(c?.name) && c.head_sha === headSha && Number(c.app?.id) === ADMISSION_APP_ID
       && c.status === "completed" && c.conclusion === "success")
     .sort((a, b) => Number(b.id) - Number(a.id))
     .map((c) => ({ ...parseMainMergeExternalId(c.external_id), checkRunId: Number(c.id) }))
@@ -2737,12 +2739,12 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
 // merge slot, the trigger ref merge:<owner>/<name>:<branch>, is a first-in,
 // first-out queue whose head holds the slot (migration 20261009080000, Merge
 // Admission step 4); merge_slot_until is set only for the head. The admission run
-// posts the kooyumi-merge-slot check as the clued-admission App: it fails while
+// posts the whimwren-merge-slot check as the clued-admission App: it fails while
 // the head contains the base branch's tip and the claim does not hold the slot,
 // so once the Owner makes the check required, nobody can merge without it.
 // A head that does not contain the tip passes: GitHub blocks its merge anyway.
 // It is a check of its own because the heavy workflows' gates follow
-// kooyumi-admission-verified, and they must still run on a head that merely
+// whimwren-admission-verified, and they must still run on a head that merely
 // happens to contain the tip.
 
 // Observe the original evaluator; no permission/result/return-code change.
@@ -2751,9 +2753,8 @@ export async function evaluate(args) {
   return observeEvaluation(evaluateCore,{...args,observation_close_owned:!args.observation_recorder},recorder);
 }
 
-export const MERGE_SLOT_CHECK_NAME = "kooyumi-merge-slot";
-// Whimwren rename B4/B7: the new name of the merge-slot check; since B7 step 2 the App posts it under this name only (postedCheckName).
-export const MERGE_SLOT_CHECK_NAME_NEW = CHECK_NAME_PAIRS[MERGE_SLOT_CHECK_NAME];
+// Whimwren rename B7 step 3: the merge-slot check is read and posted under its new name only.
+export const MERGE_SLOT_CHECK_NAME = "whimwren-merge-slot";
 
 export function mergeSlotRef(repository, branch) {
   return `merge:${repository}:${branch}`;
@@ -2821,7 +2822,7 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
 // Re-verification. A check run is a verdict at one moment; the claim behind it
 // can expire, be released or be taken over afterwards. Every hour, for every
 // open, non-draft pull request into the default branch whose newest
-// kooyumi-admission-verified App check (the one the ruleset reads) is a success,
+// whimwren-admission-verified App check (the one the ruleset reads) is a success,
 // the pull request is evaluated again; when it is no longer admitted, a failing
 // App check is posted on its head, which blocks the merge until a new event
 // re-admits it.
@@ -2842,12 +2843,11 @@ const ADMISSION_WORKFLOW_PATHS = Object.freeze(ADMISSION_WORKFLOWS.map((file) =>
 // B4 批三 PR-β（双认不变，规范名翻到新名）：必需检查工作流的文件名（workflowFileOf 的返回形状，不带目录）；旧名到 B8 删。
 const REQUIRED_TESTS_WORKFLOWS = Object.freeze(["whimwren-required-tests.yml", "clued-required-tests.yml"]);
 
-// Whimwren rename B7 (readers accept both names): a named read takes the check under its old and its new name
-// (merge-admission-policy.mjs#checkNames), one check_name query per name (the API takes one name), merged by check id;
-// the historical read (name null) takes the new name too.
+// Whimwren rename B7 step 3: a named read takes the check under that name only; the historical read (name null) takes
+// the admission check under its new name only. Old names (kooyumi-*, clued-*) are refused.
 export async function appChecksOnHead(fetchImpl, env, repository, headSha, name = APP_CHECK_NAME) {
   const historical = name === null;
-  const names = new Set(historical ? [APP_CHECK_NAME, APP_CHECK_NAME_NEW, "clued-admission-verified"] : checkNames(oldCheckName(name)));
+  const names = new Set([historical ? APP_CHECK_NAME : name]);
   const checks = [];
   for (const query of historical ? [""] : [...names].map((one) => `check_name=${one}&`)) {
     checks.push(...await githubPaged(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?${query}filter=all`, "check_runs"));
@@ -3005,7 +3005,7 @@ export function renderReverifySummary(result) {
 // Gate. The admission-gate jobs run inside `pull_request` workflows, whose
 // workflow file and checkout come from the PR, so they must not hold the Whimwren
 // token. They do not ask Whimwren. They read the verdict of the trusted check:
-// the kooyumi-admission-verified check of the clued-admission App that main's
+// the whimwren-admission-verified check of the clued-admission App that main's
 // admission run of the same event posts on this head (eventAdmissionCheck
 // below); only main's admission run can post it, so neither a look-alike job in a PR workflow nor an admission run of
 // a pull request into another branch satisfies the gate. Both start on the
@@ -3023,14 +3023,14 @@ export const GATE_POLL_SECONDS = 10;
 // Owner Decision 22b0e0ed (PR-B hosted executors): a gate whose job names
 // this source admits on the independent CI's own admission. The
 // clued-admission App no longer runs on pull requests (its workflow is
-// disabled), so the gate reads App 5368905's kooyumi-work-admission check of
+// disabled), so the gate reads App 5368905's whimwren-work-admission check of
 // the exact head, which the resident executor's stage 1 publishes before it
 // waits for hosted results. It polls every INDEPENDENT_GATE_POLL_SECONDS for
 // at most INDEPENDENT_GATE_WAIT_SECONDS. Only the newest check of App 5368905
 // counts: success, the exact head, the independent CI's native-work-admission
 // external_id and a summary that names this pull request. A same-name check
 // of any other App is never read. Task f79929d9 (框架修订 12; PLAN-f79929d9-
-// 20261210 §B): the hosted admission of this event (kooyumi-admission-verified
+// 20261210 §B): the hosted admission of this event (whimwren-admission-verified
 // of App 5164952, as read under EITHER_GATE_SOURCE below) admits as well, so
 // this source is judged as either-admission is (FABLE-scaffold-open-qs 问题 1
 // 改法 2, Native alone, is withdrawn: a protected workflow change admitted only
@@ -3040,10 +3040,10 @@ export const GATE_POLL_SECONDS = 10;
 // request cannot select this source for another workflow.
 export const INDEPENDENT_GATE_SOURCE = "independent-ci-native-work-admission";
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
-export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
-// Whimwren 改名（B7-1c-b）：检查名读侧新旧都认（expand），写侧仍发旧名、旧名留到 B7-3/B8。新名按
-// config/whimwren-rename-map.json 的行 b4-check-names，唯一出处 merge-admission-policy.mjs 的 CHECK_NAME_PAIRS。
-export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK, CHECK_NAME_PAIRS[INDEPENDENT_ADMISSION_CHECK]]);
+export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
+// Whimwren 改名 B7 第 3 步：App 5368905 的写侧（formal-work-admission-check-v2/publisher.mjs、
+// scripts/ci/clued-independent-publication-identity.mjs）已改发新名，这里只认新名，旧名 kooyumi-work-admission 不再认。
+export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK]);
 export const INDEPENDENT_GATE_WAIT_SECONDS = 600;
 export const INDEPENDENT_GATE_POLL_SECONDS = 30;
 // CLUED_ADMISSION_GATE_WAIT_SECONDS may lower the wait or raise it up to this
@@ -3055,8 +3055,8 @@ export const INDEPENDENT_GATE_WAIT_CEILING_SECONDS = 780;
 // PLAN-cicd-endstate-s6-s8-20261130 §1.2, PR-戊 1: the gate that reads both admissions, for the final ruleset. It runs on a hosted
 // machine and says where the heavy jobs run (outcome.runner) and whether the nodes run them once more as a shadow
 // (outcome.node_shadow):
-//   the hosted admission (kooyumi-admission-verified of App 5164952) green  -> "hosted"; the shadow when the node admission is green too
-//   it is not green and the node admission (kooyumi-work-admission of App 5368905) is   -> "self-hosted", no shadow
+//   the hosted admission (whimwren-admission-verified of App 5164952) green  -> "hosted"; the shadow when the node admission is green too
+//   it is not green and the node admission (whimwren-work-admission of App 5368905) is   -> "self-hosted", no shadow
 //   neither                                                                             -> not admitted
 // In node mode the hosted admission is the unfinished "由列车落地" check (appCheck below): not green, so the node admission decides.
 // The gate waits for the node admission only when the hosted check says one is coming (its mode line: node-shadow=expected, or the
@@ -3102,8 +3102,7 @@ export const INDEPENDENT_GATE_JOB_NAME = "admission-gate";
 // Source v2 (src/job-v2.mjs admissionExternalIdV2: v2:<job id>:a<1|2>:c<claim prefix>:f<fence>:e<epoch>).
 const INDEPENDENT_NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 export async function independentAdmissionCheck(fetchImpl, env, repository, headSha, prNumber) {
-  // 读侧认名字集合（B7-1c-b）：check-runs?check_name= 只收单名，所以每个名字各读一遍，全部收完后在本地按集合筛、
-  // 按 id 排序取最新一条——一旧一新一红一绿时按最新那条判，不看先读到哪条。App id 守卫仍在这里。
+  // check-runs?check_name= 只收单名，所以每个名字各读一遍，全部收完后在本地按集合筛、按 id 排序取最新一条。App id 守卫仍在这里。
   const checks = [];
   for (const name of INDEPENDENT_ADMISSION_CHECKS) {
     try {
@@ -3256,7 +3255,7 @@ async function independentGateOutcome({ env, event, fetchImpl, outcome, pr, atte
 // Re-review 2, N3c: the pull_requests list of a run names every open pull
 // request with that head, not the one that triggered it, so a pull request
 // into another branch, whose copy of the admission workflow passes anything,
-// could stand in. The trusted signal is the kooyumi-admission-verified check of
+// could stand in. The trusted signal is the whimwren-admission-verified check of
 // the clued-admission App on the head: its key lives in the clued-admission
 // environment, which deploys from main only, and main's admission job checks
 // out main and runs only for pull requests into main (re-review 6, B1). The
@@ -3350,7 +3349,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
     // Whimwren 改名（B7-1c-b）：两处名字判等都改集合判断（新旧都认），app.id 守卫不变。
     const native = env.CLUED_ADMISSION_GATE_SOURCE === INDEPENDENT_GATE_SOURCE &&
       INDEPENDENT_ADMISSION_CHECKS.includes(currentAdmission?.name) && currentAdmission?.app?.id === INDEPENDENT_ADMISSION_APP_ID;
-    const admissionNames = native ? INDEPENDENT_ADMISSION_CHECKS : checkNames(APP_CHECK_NAME);
+    const admissionNames = native ? INDEPENDENT_ADMISSION_CHECKS : [APP_CHECK_NAME];
     const validCheck = (check, head, number) => native ? nativeCheckFor(check, head, repository, number) : checkFor(check, head, number);
     const pr = event?.pull_request;
     requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && event?.action === 'synchronize' &&
@@ -3416,8 +3415,10 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
     if (native) {
       // The existing main-only App attests the exact two-parent refresh. A
       // Native check is not an Actions run and must never be parsed as one.
-      const attestations = boundedChecks(await read(`/repos/${repository}/commits/${pr.head.sha}/check-runs?check_name=${MAIN_MERGE_CHECK}&filter=all&per_page=100`));
-      const attestation = attestations.filter(check => check.name === MAIN_MERGE_CHECK &&
+      const attestations = [];
+      for (const name of MAIN_MERGE_CHECK_NAMES)
+        attestations.push(...boundedChecks(await read(`/repos/${repository}/commits/${pr.head.sha}/check-runs?check_name=${name}&filter=all&per_page=100`)));
+      const attestation = attestations.filter(check => MAIN_MERGE_CHECK_NAMES.includes(check.name) &&
         check.app?.id === APP_ID && check.head_sha === pr.head.sha).sort((a, b) => b.id - a.id)[0];
       const subject = parseMainMergeExternalId(attestation?.external_id);
       requireProof(successful(attestation ?? {}) && subject?.pr === pr.number && subject.from === parents[0] && subject.main === parents[1],
@@ -3475,7 +3476,7 @@ export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, s
   // Whimwren rename B7 (readers accept both names): the App check under its old and its new name, one check_name query per
   // name (the API takes one name); the same check run read twice counts once.
   const listedChecks = [];
-  for (const name of checkNames(APP_CHECK_NAME)) {
+  for (const name of [APP_CHECK_NAME]) {
     const route = `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all&per_page=100`;
     const response = await fetchImpl(`${base}${route}`, {
       headers: {
@@ -3544,7 +3545,7 @@ export function rerunAttempt(env) {
   return Number.isInteger(attempt) && attempt > 1 ? attempt : null;
 }
 const RERUN_HOWTO = "re-runs are not admitted; push a new commit";
-const PR_RERUN_HOWTO = "only \"Re-run all jobs\" of the current head's run, as many times as the kooyumi-admission-verified title allows; push a new commit otherwise";
+const PR_RERUN_HOWTO = "only \"Re-run all jobs\" of the current head's run, as many times as the whimwren-admission-verified title allows; push a new commit otherwise";
 
 // The pull request as it is now, for a re-run (the event payload is the
 // original one). GitHub lets a token with contents: read read it.
@@ -4172,19 +4173,16 @@ function appendFile(file, text) {
 
 // ---------------------------------------------------------------------------
 // App-posted check (Owner Decision 37e01bb1). Any job can be named
-// kooyumi-work-admission, so a pull request could add one that passes. This
+// whimwren-work-admission, so a pull request could add one that passes. This
 // mode posts the admission result once more as the Owner's dedicated GitHub
 // App, whose private key lives only in the clued-admission environment
 // (deployment branches: main). The main ruleset can then require
 // APP_CHECK_NAME from that App, which no pull-request workflow can post.
 // Without the App's id and key it posts nothing and says so.
 
-export const APP_CHECK_NAME = "kooyumi-admission-verified";
-export const APP_CHECK_NAME_NEW = CHECK_NAME_PAIRS[APP_CHECK_NAME];
-// Whimwren rename B7 step 2 (writers post the new names): the App posts each check once, under its new name only (the
-// dual posting of B4 is gone). APP_CHECK_NAME and MERGE_SLOT_CHECK_NAME stay the old names that readers key on
-// (checkNames/isCheckName accept both) until step 3; postedCheckName is the name that goes on the wire.
-export const postedCheckName = (name) => newCheckName(name) ?? name;
+// Whimwren rename B7 step 3: APP_CHECK_NAME and MERGE_SLOT_CHECK_NAME are the new names, the ones the App posts and the
+// only ones readers accept.
+export const APP_CHECK_NAME = "whimwren-admission-verified";
 
 function base64url(input) {
   return Buffer.from(input).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -4215,7 +4213,7 @@ async function appRequest(fetchImpl, env, method, route, bearer, body) {
   return response.json();
 }
 
-// Posts one completed kooyumi-admission-verified check as the App. externalId
+// Posts one completed whimwren-admission-verified check as the App. externalId
 // names the pull request and the run that decided ("pr:<n>:run:<run id>").
 export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(), headSha, success, title, summary, prNumber, name = APP_CHECK_NAME,
   readPolicyFile = fs.readFileSync }) {
@@ -4282,7 +4280,7 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
       ? `pr:${number}:run:${runId}` + (publication?.publication_id ? `:publication:${publication.publication_id}` : "") : undefined;
     publicationPostStarted = true;
     const posting = {
-      name: postedCheckName(name), head_sha: headSha, status: "completed", conclusion: success ? "success" : "failure",
+      name, head_sha: headSha, status: "completed", conclusion: success ? "success" : "failure",
       ...(externalId ? { external_id: externalId } : {}),
       output: { title, summary },
     };
@@ -4419,7 +4417,7 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
     const runId = String(env.GITHUB_RUN_ID ?? "").trim();
     const externalId = /^[0-9]{1,10}$/.test(number) && /^[0-9]{1,20}$/.test(runId) ? `pr:${number}:run:${runId}` : undefined;
     const inProgress = {
-      name: postedCheckName(APP_CHECK_NAME), head_sha: headSha, status: "in_progress", ...(externalId ? { external_id: externalId } : {}),
+      name: APP_CHECK_NAME, head_sha: headSha, status: "in_progress", ...(externalId ? { external_id: externalId } : {}),
       output: train ? { title: TRAIN_ADMITTED_TITLE, summary: `${summary}\n\n已准入：这个提交由托管列车成批落地，PR 页面不合入；这条检查不结束。\n\n${admissionModeLine(admissionMode, true)}` }
         : { title: TRAIN_LANDS_TITLE, summary: `准入模式为节点：这个提交由列车落地，PR 页面不合入；这条检查不结束。\n\n${line}` },
     };

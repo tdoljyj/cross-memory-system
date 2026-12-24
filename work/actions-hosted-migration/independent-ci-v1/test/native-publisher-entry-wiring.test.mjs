@@ -62,7 +62,7 @@ async function fixture(t, active = true) {
     async readBranchRules(branch) { return { complete: true, branch, rules: [
       { type: 'pull_request', rulesetId: 24182890, parameters: { allowed_merge_methods: ['merge'], required_approving_review_count: 0 } },
       { type: 'required_status_checks', rulesetId: 24182890, parameters: { strict_required_status_checks_policy: true,
-        required_status_checks: ['kooyumi-work-admission','gitleaks','trivy','contract-placement','kooyumi-admission-verified','kooyumi-merge-slot']
+        required_status_checks: ['whimwren-work-admission','gitleaks','trivy','contract-placement','whimwren-admission-verified','whimwren-merge-slot']
           .map(context => ({ context, integration_id: 5368905 })) } },
     ] }; },
     async readChangedPaths(job) { return { complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: ['scripts/ci/test.mjs'] }; },
@@ -460,7 +460,7 @@ test('片2返修4：首次入队忽略后续控制检查失败，前置失败仍
   for (const [idx, name] of ['gitleaks', 'trivy', 'contract-placement'].entries()) {
     f.checks.push({ id: 200 + idx, app: { id: 5368905 }, name, head_sha: f.job.headSha, status: 'completed', conclusion: 'success' });
   }
-  f.checks.push({ id: 210, app: { id: 5368905 }, name: 'kooyumi-merge-slot', head_sha: f.job.headSha, status: 'completed', conclusion: 'failure' });
+  f.checks.push({ id: 210, app: { id: 5368905 }, name: 'whimwren-merge-slot', head_sha: f.job.headSha, status: 'completed', conclusion: 'failure' });
   f.remote.emit('earlier', work); f.remote.emit('later', work);
   const notify = async () => assert.equal((await evaluate()).disposition, 'join');
   await f.remote.deliver('later', notify); await f.remote.deliver('earlier', notify);
@@ -571,7 +571,7 @@ test('one control invocation routes both roles to distinct real publication iden
     assertLive() {}, record() {}, authority: {}, batchClaim: claimGeneration(f.claim) });
   const result = await publisher.publishPair(pair, { waitUntil: Date.now() + 10000 });
   assert.equal(result.status, 'SETTLED', JSON.stringify(result));
-  assert.deepEqual(f.checks.map(c => c.name), ['kooyumi-admission-verified', 'kooyumi-merge-slot']);
+  assert.deepEqual(f.checks.map(c => c.name), ['whimwren-admission-verified', 'whimwren-merge-slot']);
   const identities = f.calls.filter(c => c.action === 'publication_begin_independent').map(c => c.independent_identity);
   assert.equal(new Set(identities.map(i => i.controller_id)).size, 2);
   assert.equal(new Set(identities.map(i => i.effect_key)).size, 2);

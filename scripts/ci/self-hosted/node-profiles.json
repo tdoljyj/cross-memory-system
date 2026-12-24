@@ -16,7 +16,6 @@
       "arch": "X64",
       "required_custom_labels": [
         "whimwren",
-        "clued",
         "pool-general",
         "trust-internal",
         "cap-python312"
@@ -40,7 +39,6 @@
       "arch": "X64",
       "required_custom_labels": [
         "whimwren",
-        "clued",
         "pool-general",
         "trust-internal",
         "Linux",
@@ -64,7 +62,6 @@
       "arch": "X64",
       "required_custom_labels": [
         "whimwren",
-        "clued",
         "trust-internal",
         "Linux",
         "runtime-wsl2",
@@ -120,7 +117,7 @@
       "state": "active",
       "capacity_profile": "workstation-v1",
       "identity_fingerprint": "3e991dccef3ec67ca99400d2c3d2ddd6003437105629dab2baf1b56d56cdc64b",
-      "governance": {"drives": ["C", "D"], "resident_distro": "CluedResident-Linux", "worktrees": ["C:\\w\\tmp", "D:\\w\\tmp"], "overrides": {}},
+      "governance": {"drives": ["C", "D"], "resident_distro": "WhimwrenResident-Linux", "worktrees": ["C:\\w\\tmp", "D:\\w\\tmp"], "overrides": {}},
       "windows_runner": {
         "profile": "windows-general-v1",
         "name": "whimwren-ci-company-win-01",
@@ -137,7 +134,7 @@
         "name": "whimwren-ci-company-linux-01",
         "jit_enabled": true,
         "route_label": "runner-company-linux-01",
-        "distro": "CluedCI-Linux",
+        "distro": "WhimwrenCI-Linux",
         "user": "runner",
         "root": "/home/runner/actions-runner",
         "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-01.service",
@@ -154,7 +151,7 @@
           "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-02",
-          "distro": "CluedCI-Linux",
+          "distro": "WhimwrenCI-Linux",
           "user": "runner",
           "root": "/home/runner/actions-runner-02",
           "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-02.service",
@@ -169,7 +166,7 @@
           "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-03",
-          "distro": "CluedCI-Linux",
+          "distro": "WhimwrenCI-Linux",
           "user": "runner",
           "root": "/home/runner/actions-runner-03",
           "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-03.service",
@@ -184,7 +181,7 @@
           "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-04",
-          "distro": "CluedCI-Linux",
+          "distro": "WhimwrenCI-Linux",
           "user": "runner",
           "root": "/home/runner/actions-runner-04",
           "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-04.service",

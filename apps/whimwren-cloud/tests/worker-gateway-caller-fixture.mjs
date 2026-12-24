@@ -16,6 +16,8 @@ export const AUTHORIZATION_SUCCESSOR_MIGRATIONS = [
 export const SCOPE_READ_MIGRATION = '20261223190000_scope_read_profile_v1.sql';
 // Step 2 patches the authorization views the same successors install. Later scope steps with that need join this list.
 export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_names_v1.sql'];
+// Task 804b6c51 rewrites the search body step 1 installs, so it is held back with it and applied right after.
+export const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',

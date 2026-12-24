@@ -27,6 +27,8 @@ const repositoryId = 12345;
 const appId = 5368905;
 const policyVersion = 'slice-7-drill';
 const checkName = 'kooyumi-work-admission';
+// 新发出的发布身份只认 whimwren 名；数据库 v2 路径登记的检查名仍是旧名，改它要数据库迁移，留给单独一批。
+const publicationCheckName = 'whimwren-work-admission';
 const paths = ['work/ci-scheduling-fixture/s7.mjs'];
 const leaseOf = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 export const batchOf = ({ batchId, generation }) => ({ batchId, generation });
@@ -412,7 +414,7 @@ async function legacyPublisher(d, node, subject) {
     testSha: subject.head_sha, sourceManifestSha256: d.source, createdAt: new Date(d.clock.now()).toISOString(), attempt: 1 });
   const identity = makeIndependentPublicationIdentity({ job, controller_id: d.uuid(), claim: {
     claim_id: subject.claim_id, fence: subject.claim_fence, execution_epoch: subject.execution_epoch } });
-  const context = { identity, scope: d.scope, paths, payload: { name: checkName, head_sha: subject.head_sha,
+  const context = { identity, scope: d.scope, paths, payload: { name: publicationCheckName, head_sha: subject.head_sha,
     external_id: `independent-ci:${job.id}`, status: 'completed', conclusion: 'success', output: { title: 'fixture', summary: 'fixture' } } };
   const replies = [];
   const published = new Map();

@@ -249,7 +249,7 @@ test('列车 v2：第 10 段先封存有序合成链，再凭共享暂存票发�
   assert.equal(w.remote.totals().requiredRuns, 1);
 });
 
-const CONTROL_PAIR = new Set(['kooyumi-admission-verified', 'kooyumi-merge-slot']);
+const CONTROL_PAIR = new Set(['whimwren-admission-verified', 'whimwren-merge-slot']);
 const platformOf = name => name.endsWith('-windows') ? 'windows' : 'linux';
 
 function stage8World({ policyVersion = 'test' } = {}) {
@@ -323,7 +323,7 @@ function stage8World({ policyVersion = 'test' } = {}) {
     qualify: () => { qualified = true; }, get inventory() { return inventory; },
     setInventory: value => { inventory = value; }, setPlatform: fn => { platformOverride = fn; }, setRunPolicy: value => { runPolicy = value; },
     retireControlPair: () => { rules = rules.map(r => r.type !== 'required_status_checks' ? r : ({
-      ...r, parameters: { ...r.parameters, required_status_checks: r.parameters.required_status_checks.filter(c => !CONTROL_PAIR.has(c.context) && c.context !== 'kooyumi-work-admission') },
+      ...r, parameters: { ...r.parameters, required_status_checks: r.parameters.required_status_checks.filter(c => !CONTROL_PAIR.has(c.context) && c.context !== 'whimwren-work-admission') },
     })); } };
 }
 
@@ -807,7 +807,7 @@ for (const retired of [false, true]) test(`返修 2：控制对已从规则移�
   const w = stage8World();
   w.qualify();
   if (retired) w.retireControlPair();
-  const produced = w.inventory.filter(c => !retired || !CONTROL_PAIR.has(c.name) && c.name !== 'kooyumi-work-admission');
+  const produced = w.inventory.filter(c => !retired || !CONTROL_PAIR.has(c.name) && c.name !== 'whimwren-work-admission');
   const withoutOne = [];
   for (const check of produced) {
     w.setInventory(produced.filter(c => c !== check));
@@ -998,7 +998,7 @@ test('N9: only the newest verdict on S counts; inconclusive checks do not fail t
 
 // Fable 2026-11-20 三态选路 (补：可绕过字段读不到时, the last word): landingRoute reads main's rules (GET /rules/branches/main, each rule
 // with its ruleset) and this App's own bypass of each of those rulesets (GET /rulesets/{id}: current_user_can_bypass). Without
-// kooyumi-train-landed the current path, whatever the bypass state; with it push only when every push condition reads back true.
+// whimwren-train-landed the current path, whatever the bypass state; with it push only when every push condition reads back true.
 const MAIN_RS = 24182890, FF_RS = 27500001, ACTIONS = 15368;
 const FOUR = ['ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows'];
 function ruleState({ independent = true, trainLanded = true, mainCan = 'always', ffCan = 'never', trainApp = APP } = {}) {
@@ -1014,12 +1014,12 @@ function ruleState({ independent = true, trainLanded = true, mainCan = 'always',
 const TODAY = { independent: false, trainLanded: false, mainCan: 'never' };
 const route = (o, input = ruleState(o)) => { const r = L.landingRoute(input); return [r.route, r.missing, r.bypass]; };
 
-// Fable 11-21 T5: the rules after C (kooyumi-train-landed pinned to this App, the independent ruleset) through the rule readers of stage 8
-// and 10. kooyumi-train-landed is never published: the landing gate (requiredCheckFailure) never counts it failed. requiredOnHead is the
+// Fable 11-21 T5: the rules after C (whimwren-train-landed pinned to this App, the independent ruleset) through the rule readers of stage 8
+// and 10. whimwren-train-landed is never published: the landing gate (requiredCheckFailure) never counts it failed. requiredOnHead is the
 // current path's (GitHub merges, and GitHub requires it like any other: test/train-front-required-rerun.test.mjs "never green"); it is not
 // read off that path (frontPullFacts builds no front.required for push or park: train-facts.test.mjs 应修 1), so under C it stops nothing.
 // The resident's readers (the PR page, the re-run lane, the merge-slot reporter) have their own T5 cells.
-test('T5: the rules after C x the stage 8/10 rule readers: kooyumi-train-landed, never published, is never a failure of the landing gate', () => {
+test('T5: the rules after C x the stage 8/10 rule readers: whimwren-train-landed, never published, is never a failure of the landing gate', () => {
   const { rules } = ruleState();
   assert.ok(rules.some(r => r.type === 'required_status_checks' && r.parameters.required_status_checks.some(c => c.context === L.TRAIN_ONLY_CHECK)));
   assert.deepEqual(rulesetFacts(rules, APP), { requiredPinned: true, strict: true, mergeOnly: true, appScans: ['gitleaks', 'trivy', 'contract-placement'] }, 'rulesetFacts reads the rules after C');
@@ -1039,14 +1039,14 @@ test('T5: the rules after C x the stage 8/10 rule readers: kooyumi-train-landed,
   assert.deepEqual(requiredCheckFailure(other, { complete: true, checks: [...green, on(L.TRAIN_ONLY_CHECK, 5164952, { conclusion: 'failure' })] }, H1, APP), [L.TRAIN_ONLY_CHECK]);
 });
 
-// 块 C（PLAN-train-f-leftovers-20261203 项 C）：github-merge 路线已删。规则里没有 kooyumi-train-landed 不再是“GitHub 合”，而是 park，
+// 块 C（PLAN-train-f-leftovers-20261203 项 C）：github-merge 路线已删。规则里没有 whimwren-train-landed 不再是“GitHub 合”，而是 park，
 // missing 含 train_landed_check_missing。修前红：返回 github-merge。
-test('landingRoute (块 C): no kooyumi-train-landed -> park naming train_landed_check_missing, whatever the bypass state; with it push only when all of push reads back true', () => {
+test('landingRoute (块 C): no whimwren-train-landed -> park naming train_landed_check_missing, whatever the bypass state; with it push only when all of push reads back true', () => {
   assert.deepEqual(L.landingRoute(ruleState()), { route: 'push', missing: [], bypass: { main: 'always', independent: 'never' } });
   assert.ok(!L.LANDING_ROUTES.includes('github-merge'), 'the route list no longer has github-merge');
   // today: main's own non_fast_forward and deletion (the ruleset the App will bypass) are not the independent ruleset
   assert.deepEqual(route(TODAY), ['park', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'absent' }]);
-  // without kooyumi-train-landed every bypass state parks and names it
+  // without whimwren-train-landed every bypass state parks and names it
   for (const mainCan of ['always', 'pull_requests_only', 'exempt', null, 'sometimes']) {
     const [r, missing] = route({ ...TODAY, mainCan });
     assert.equal(r, 'park', String(mainCan));
@@ -1059,7 +1059,7 @@ test('landingRoute (块 C): no kooyumi-train-landed -> park naming train_landed_
   assert.deepEqual(route(TODAY, { ...ruleState(TODAY), rulesets: null }),
     ['park', ['independent_ruleset_missing', 'train_landed_check_missing', `ruleset_can_bypass_unreadable:${MAIN_RS}`], { main: 'not_read', independent: 'absent' }]);
   assert.equal(route({ trainLanded: false, mainCan: 'never', ffCan: 'always' })[0], 'park');
-  // kooyumi-train-landed read: never the current path
+  // whimwren-train-landed read: never the current path
   const park = (o, missing, input) => assert.deepEqual(route(o, input).slice(0, 2), ['park', missing], JSON.stringify(o));
   park({ independent: false }, ['independent_ruleset_missing']);
   // the App could rewrite or delete main through the independent ruleset: never push
@@ -1069,7 +1069,7 @@ test('landingRoute (块 C): no kooyumi-train-landed -> park naming train_landed_
   park({ mainCan: 'exempt' }, ['main_app_bypass_not_always']);
   park({ trainApp: 1 }, ['train_landed_check_missing']);
   park({ independent: false, mainCan: 'never' }, ['independent_ruleset_missing', 'main_app_cannot_bypass']);
-  // with kooyumi-train-landed, a bypass state that cannot be read is a park that names it
+  // with whimwren-train-landed, a bypass state that cannot be read is a park that names it
   for (const v of [null, '', 'sometimes', true]) park({ mainCan: v }, [`ruleset_can_bypass_unreadable:${MAIN_RS}`]);
   park({ ffCan: null }, [`ruleset_can_bypass_unreadable:${FF_RS}`]);
   park({}, [`ruleset_can_bypass_unreadable:${FF_RS}`, `ruleset_can_bypass_unreadable:${MAIN_RS}`], { ...ruleState(), rulesets: new Map() });
@@ -1091,7 +1091,7 @@ test('landingRoute, fail closed: rules that cannot be read are never the current
 
 // Task 04f9b91b (Fable s7-landing-gaps 11-22, 改动 1): a push to main must pass every ruleset on main. A guard ruleset (its rules exactly
 // deletion and non_fast_forward) a fast-forward passes, and the independent bypass state is read from those only; every other ruleset
-// but the main one this App must always bypass, or push parks naming it. Order: guard, kooyumi-train-landed, main, the others by id.
+// but the main one this App must always bypass, or push parks naming it. Order: guard, whimwren-train-landed, main, the others by id.
 function s7State({ trainLanded = true, guard = true, mainCan = 'always', ffCan = 'never', scaffoldCan = 'always', more = [] } = {}) {
   const rules = [...portRules(mainRules({ extra: trainLanded ? [{ context: L.TRAIN_ONLY_CHECK, integration_id: APP }] : [] })), ...portRules(scaffoldRules()),
     ...(guard ? [{ type: 'deletion', rulesetId: FF_RS, parameters: null }, { type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }] : []),
@@ -1113,7 +1113,7 @@ test('S7 landingRoute (must-red): the scaffold ruleset is not the guard ruleset;
   assert.deepEqual(route({}, s7State(step1)), ['park', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'absent' }]);
   // the guard ruleset created: push lacks exactly what the save of C adds
   assert.deepEqual(route({}, s7State({ ...step1, guard: true })), ['park', ['train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'never' }]);
-  // a fixed order: guard, kooyumi-train-landed, main, the other rulesets by id ascending
+  // a fixed order: guard, whimwren-train-landed, main, the other rulesets by id ascending
   assert.deepEqual(route({}, s7State({ ...step1, scaffoldCan: 'never', more: [[SCAFFOLD_RULESET + 5, 'never'], [SCAFFOLD_RULESET - 5, undefined]] }))[1],
     ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass', `ruleset_can_bypass_unreadable:${SCAFFOLD_RULESET - 5}`, SCAF,
       `ruleset_app_cannot_bypass:${SCAFFOLD_RULESET + 5}`]);
@@ -1150,9 +1150,9 @@ test('R3 open item 2: landingRoute finds the main ruleset by the stage 8/10 pin 
   assert.deepEqual(route(TODAY, repin(ruleState(TODAY), ACTIONS_SCANS)).slice(0, 2), ['park', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass']]);
   assert.deepEqual(route({}, repin(ruleState({ mainCan: 'never' }), ACTIONS_SCANS)).slice(0, 2), ['park', ['main_app_cannot_bypass']]);
   const unidentified = (input, name) => assert.deepEqual([L.landingRoute(input).route, L.landingRoute(input).missing], ['park', ['main_ruleset_unidentified']], name);
-  unidentified(repin(ruleState(), { ...ACTIONS_SCANS, 'kooyumi-work-admission': ACTIONS }), 'admission from Actions');
-  unidentified(repin(ruleState(), { ...ACTIONS_SCANS, 'kooyumi-admission-verified': ACTIONS }), 'admission-verified from Actions');
-  unidentified(repin(ruleState(), { 'kooyumi-merge-slot': ACTIONS }), 'merge-slot from Actions');
+  unidentified(repin(ruleState(), { ...ACTIONS_SCANS, 'whimwren-work-admission': ACTIONS }), 'admission from Actions');
+  unidentified(repin(ruleState(), { ...ACTIONS_SCANS, 'whimwren-admission-verified': ACTIONS }), 'admission-verified from Actions');
+  unidentified(repin(ruleState(), { 'whimwren-merge-slot': ACTIONS }), 'merge-slot from Actions');
   unidentified(repin(ruleState(), { gitleaks: 5164952 }), 'a scan on an unknown App');
   unidentified(repin(ruleState(), { trivy: null }), 'a scan pinned to no App');
   // the six split over two rulesets: gitleaks (from Actions) stays in main's, trivy and contract-placement in another one
@@ -1249,7 +1249,7 @@ test('GitHub port: one ruleset\'s current_user_can_bypass (this App\'s own bypas
 test('the never-published train-only check', async () => {
   assert.equal(RULES_TRAIN_ONLY, L.TRAIN_ONLY_CHECK);
   assert.ok(!REQUIRED_CHECK_NAMES.includes(L.TRAIN_ONLY_CHECK), 'not one of the six the train publishes');
-  // stage 8's queue check: a required kooyumi-train-landed that never reports is neither a failure nor an unknown provider
+  // stage 8's queue check: a required whimwren-train-landed that never reports is neither a failure nor an unknown provider
   const rules = [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [...REQUIRED_CHECK_NAMES, L.TRAIN_ONLY_CHECK].map(context => ({ context, integration_id: APP })) } }];
   assert.deepEqual(requiredCheckFailure(rules, { complete: true, checks: [] }, H1, APP), []);
   // the checks port refuses to publish it, before anything is sent
@@ -1772,4 +1772,4 @@ test('N9: only the newest verdict on S counts; inconclusive checks do not fail t
 
 // Fable 2026-11-20 三态选路 (补：可绕过字段读不到时, the last word): landingRoute reads main's rules (GET /rules/branches/main, each rule
 // with its ruleset) and this App's own bypass of each of those rulesets (GET /rulesets/{id}: current_user_can_bypass). Without
-// kooyumi-train-landed the current path, whatever the bypass state; with it push only when every push condition reads back true.
+// whimwren-train-landed the current path, whatever the bypass state; with it push only when every push condition reads back true.
