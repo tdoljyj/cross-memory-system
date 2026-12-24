@@ -315,14 +315,18 @@ The corrected permission path and `GITHUB_JOB` being present in the hook environ
    ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/whimwren-runner-hook/whimwren-runner-job-started.sh
    CLUED_RUNNER_HOOK_NODE=<runner directory>/externals/node24/bin/node
    CLUED_RUNNER_HOOK_REPOSITORY=tdoljyj/cross-memory-system
+   WHIMWREN_RUNNER_HOOK_APP_ID=<the App ID>
+   WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem
    CLUED_RUNNER_HOOK_APP_ID=<the App ID>
    CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem
    CLUED_RUNNER_HOOK_ENFORCE=false
    ```
 
+   Whimwren rename B4: `WHIMWREN_RUNNER_HOOK_APP_ID` and `WHIMWREN_RUNNER_HOOK_APP_KEY_FILE` are the primary names. The hook reads each new name first; when it is unset or blank, it still reads the old `CLUED_RUNNER_HOOK_APP_ID` / `CLUED_RUNNER_HOOK_APP_KEY_FILE`, so a runner that sets only the old names keeps working. Keep the two old lines for now as well: the installed loader (`whimwren-runner-hook-loader.mjs`) reads only the old names to fetch the hook from `main`. The old names can go once every machine's loader reads the new ones. On resident Linux nodes `whimwren-runner-slots` writes both names into the hook drop-in.
+
    On Windows, the hook line points to `C:\ProgramData\WhimwrenRunnerHook\whimwren-runner-job-started.ps1`, the node line points to `externals\node24\bin\node.exe`, and the key line to `C:\ProgramData\WhimwrenRunnerHook\app.pem`.
 
-   A runner installed before the App reads a token file instead (`CLUED_RUNNER_HOOK_TOKEN_FILE`). The hook uses it only when no App is configured. When moving a runner to the App, replace that line with the two App lines, then delete the token file and revoke the token.
+   A runner installed before the App reads a token file instead (`CLUED_RUNNER_HOOK_TOKEN_FILE`). The hook uses it only when no App is configured under either name. When moving a runner to the App, replace that line with the App lines, then delete the token file and revoke the token.
 4. **Check the output.** Watch one pull request run and one push to `main`. Each job log starts with a "Set up runner" section that shows `clued-runner-hook: ALLOW ...` or `WOULD REFUSE ...`, ending with the hook's version (`[hook merge-admission-step2-pr-read]`).
 5. **Turn on enforcement.** Set `CLUED_RUNNER_HOOK_ENFORCE=true` and restart the runner.
 6. **Make the setting unreachable from jobs.** Every job runs as the runner's service account, including the ungated short checks that run a pull request's own code. On a standard install that account owns the runner directory and its `.env`, so a job can delete the hook line or set `CLUED_RUNNER_HOOK_ENFORCE=false`, and the next listener restart (a self-update, a service restart, a reboot) turns the check off for every later job (re-review 7, MAJOR-4). Do one of the following:

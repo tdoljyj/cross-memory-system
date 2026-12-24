@@ -712,7 +712,7 @@ test("runner hook: exit codes, enforcement and failures", async () => {
     assert.equal(await main({ ...bad, CLUED_RUNNER_HOOK_REPOSITORY: "", CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
     assert.match(lines.at(-1), /check failed: CLUED_RUNNER_HOOK_REPOSITORY is not set/);
     assert.equal(await main({ ...env({ CLUED_RUNNER_HOOK_TOKEN_FILE: "" }), CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
-    assert.match(lines.at(-1), /CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE \(or the older CLUED_RUNNER_HOOK_TOKEN_FILE\) are not set/);
+    assert.match(lines.at(-1), /WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older CLUED_RUNNER_HOOK_TOKEN_FILE\) are not set/);
     assert.equal(await main({ ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }), CLUED_RUNNER_HOOK_ENFORCE: "true" },
       fakeFetch({}).fetchImpl), 0);
     assert.match(lines.at(-1), /ALLOW push on main/);
@@ -1300,8 +1300,10 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
   ]);
   // A half-configured App fails; it never falls back to the token file.
   reads.length = 0;
-  assert.match((await decideWith({ CLUED_RUNNER_HOOK_APP_KEY_FILE: "" }, {})).error, /CLUED_RUNNER_HOOK_APP_KEY_FILE is not set/);
-  assert.match((await decideWith({ CLUED_RUNNER_HOOK_APP_ID: "" }, {})).error, /CLUED_RUNNER_HOOK_APP_ID is not set to an App id/);
+  assert.match((await decideWith({ CLUED_RUNNER_HOOK_APP_KEY_FILE: "" }, {})).error,
+    /WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_KEY_FILE\) is not set/);
+  assert.match((await decideWith({ CLUED_RUNNER_HOOK_APP_ID: "" }, {})).error,
+    /WHIMWREN_RUNNER_HOOK_APP_ID \(or the old CLUED_RUNNER_HOOK_APP_ID\) is not set to an App id/);
   assert.equal(reads.includes("/token"), false);
   assert.match((await decideWith({}, { [INSTALLATION]: { status: 404, body: null } })).error, /installation returned 404/);
   assert.match((await decideWith({}, { [MINT]: { status: 403, body: null } })).error, /access_tokens returned 403/);
@@ -1315,6 +1317,80 @@ test("the old hook name is a byte-for-byte copy of whimwren-runner-job-started.m
   const current = fs.readFileSync(new URL("./whimwren-runner-job-started.mjs", import.meta.url));
   const old = fs.readFileSync(new URL("./clued-runner-job-started.mjs", import.meta.url));
   assert.ok(current.equals(old), "copy scripts/runner/whimwren-runner-job-started.mjs over scripts/runner/clued-runner-job-started.mjs");
+});
+
+// Whimwren rename B4: the hook App is read under WHIMWREN_RUNNER_HOOK_APP_ID / _APP_KEY_FILE first; the old
+// CLUED_RUNNER_HOOK_APP_ID / _APP_KEY_FILE names are still read, because runner machines still set only those.
+test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names still read", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
+  const INSTALLATION = "https://api.github.com/repos/o/r/installation";
+  const MINT = "https://api.github.com/app/installations/77/access_tokens";
+  const NOW = 1_790_000_000;
+  const reads = [];
+  const readFile = (p) => { reads.push(p); return p === "/new.pem" || p === "/old.pem" ? pem : p === "/token" ? "ghp_personal\n" : prEvent(); };
+  const appSettings = (settings) => {
+    const base = env(settings);
+    for (const name of ["WHIMWREN_RUNNER_HOOK_APP_ID", "WHIMWREN_RUNNER_HOOK_APP_KEY_FILE", "CLUED_RUNNER_HOOK_APP_ID", "CLUED_RUNNER_HOOK_APP_KEY_FILE"]) {
+      if (!Object.hasOwn(settings, name)) delete base[name];
+    }
+    return base;
+  };
+  const decideWith = (settings) => {
+    reads.length = 0;
+    const fake = fakeFetch({ [INSTALLATION]: { body: { id: 77 } }, [MINT]: { status: 201, body: { token: "ghs_app" } },
+      [RUN]: thisRun(), [COMPARE]: files("apps/x.ts") });
+    return decide({ env: appSettings(settings), fetchImpl: fake.fetchImpl, readFile, now: () => NOW * 1000, sleep: async () => {} })
+      .then((result) => ({ result, calls: fake.calls, reads: [...reads] }), (error) => ({ error: error.message, calls: fake.calls, reads: [...reads] }));
+  };
+  const issuer = (calls) => JSON.parse(Buffer.from(calls[0].auth.replace(/^Bearer /, "").split(".")[1], "base64url").toString()).iss;
+
+  // (a) The new names alone.
+  const fresh = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem" });
+  assert.equal(fresh.result.allow, true);
+  assert.deepEqual(fresh.calls.map((c) => [c.method, c.url]), [["GET", INSTALLATION], ["POST", MINT], ["GET", RUN], ["GET", `${COMPARE}${HEAD}`]]);
+  assert.equal(issuer(fresh.calls), "4242");
+  assert.equal(fresh.reads.includes("/new.pem"), true);
+  assert.equal(fresh.reads.includes("/token"), false);
+
+  // (b) Both set: each new name wins over its old name.
+  const both = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem",
+    CLUED_RUNNER_HOOK_APP_ID: "1717", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
+  assert.equal(both.result.allow, true);
+  assert.equal(issuer(both.calls), "4242");
+  assert.deepEqual([both.reads.includes("/new.pem"), both.reads.includes("/old.pem")], [true, false]);
+  // The new name wins only when it holds something: blank falls back to the old name, value by value.
+  const blankId = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "  ", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem",
+    CLUED_RUNNER_HOOK_APP_ID: "1717", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
+  assert.equal(blankId.result.allow, true);
+  assert.equal(issuer(blankId.calls), "1717");
+  assert.deepEqual([blankId.reads.includes("/new.pem"), blankId.reads.includes("/old.pem")], [true, false]);
+  const blankKey = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "",
+    CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
+  assert.equal(blankKey.result.allow, true);
+  assert.equal(issuer(blankKey.calls), "4242");
+  assert.deepEqual([blankKey.reads.includes("/new.pem"), blankKey.reads.includes("/old.pem")], [false, true]);
+
+  // (c) The old names alone still work, as on machines not yet switched.
+  const legacy = await decideWith({ CLUED_RUNNER_HOOK_APP_ID: "1717", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
+  assert.equal(legacy.result.allow, true);
+  assert.equal(issuer(legacy.calls), "1717");
+  assert.equal(legacy.reads.includes("/old.pem"), true);
+  assert.equal(legacy.reads.includes("/token"), false);
+
+  // The admission Apps stay refused under the new name too, before any read.
+  const admission = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "5368905", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem" });
+  assert.match(admission.error, /its key must not be on a runner/);
+  assert.equal(admission.calls.length, 0);
+  // A half-configured App under the new names fails and names the new variable; it never falls back to the token file.
+  const halfNew = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242" });
+  assert.match(halfNew.error, /WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_KEY_FILE\) is not set/);
+  assert.equal(halfNew.reads.includes("/token"), false);
+  // With no App under either name, the older token file is still read.
+  const tokenOnly = await decideWith({});
+  assert.equal(tokenOnly.result.allow, true);
+  assert.equal(tokenOnly.reads.includes("/token"), true);
+  assert.equal(tokenOnly.calls.some((c) => c.url === INSTALLATION), false);
 });
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
