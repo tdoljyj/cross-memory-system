@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 const sha = value => createHash("sha256").update(value).digest("hex");
 const ONBOARD_DISCLOSURE = "clued.storage-onboard-disclosure/1";
 let NORMAL_DISCLOSURE, READ_DISCLOSURE, WRITER_IDS;
-// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224130000 is in the chain. Suites
+// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224210000 is in the chain. Suites
 // that build only an older chain (for example issuer-credentials) still see clued.* ids.
 async function writerIdPrefix(admin) {
   return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace

@@ -15,7 +15,7 @@ const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapi
 // Synthetic, disposable PostgreSQL only. These trusted setup facts model the
 // already-tested registration/transition contracts, not a production backfill.
 // All provider operations below use an in-memory fake, never Google or a disk.
-// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224130000 is in the chain. Suites
+// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224210000 is in the chain. Suites
 // that build only an older chain (for example issuer-credentials) still see clued.* ids.
 async function writerIdPrefix(admin) {
   return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace

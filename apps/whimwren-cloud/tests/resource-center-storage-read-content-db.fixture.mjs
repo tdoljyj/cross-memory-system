@@ -13,7 +13,7 @@ const CHUNK = 262144, MIB = 1024 * 1024, IMAGE = 5 * MIB, BUDGET = 256 * MIB;
 // disclosure, one object per read, the per-class deny and the hourly budget
 // (256 MiB per Binding with reservation extension, 20260930200000).
 // Synthetic, disposable PostgreSQL only.
-// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224130000 is in the chain.
+// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224210000 is in the chain.
 async function writerIdPrefix(admin) {
   return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
