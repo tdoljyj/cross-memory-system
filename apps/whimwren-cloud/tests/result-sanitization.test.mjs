@@ -77,7 +77,7 @@ async function resultFor(spec, transport, fixture, emptyBody = false) {
     assert.equal(url, `${env.SUPABASE_URL}/rest/v1/rpc/${rpc}`, `${transport}: ${spec.tool}`);
     assert.equal(init.method, 'POST');
     const body = JSON.parse(init.body);
-    assert.deepEqual(body.p_input, spec.args);
+    assert.deepEqual(body.p_input, transport === 'MCP' ? { ...spec.args, ...spec.mcpDefaults } : spec.args);
     if (!native) assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     return emptyBody ? new Response(null, { status: 204 }) : Response.json(fixture);
   };
@@ -112,6 +112,7 @@ const audit = {
 const search = {
   tool: 'clued_search_context', rpc: 'clued_mcp_search_context', path: '/v1/continuity/search',
   args: { context_key: 'global', session_token: 'fixture-session', query: 'fixture' },
+  mcpDefaults: { view: 'summary' },
 };
 const canonicalExport = {
   tool: 'clued_canonical_export', rpc: 'whimwren_canonical_export_v2', nativeRpc: 'whimwren_user_canonical_export_v2',

@@ -2511,7 +2511,7 @@ function Test-DrillBindingCredential($Credential) {
   if ($Credential -isnot [System.Management.Automation.PSCredential]) { return $false }
   $g = [guid]::Empty
   if ([string]$Credential.UserName -cnotmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or -not [guid]::TryParse([string]$Credential.UserName, [ref]$g) -or $g -eq [guid]::Empty) { return $false }
-  return ($Credential.GetNetworkCredential().Password -cmatch '^clued_bnd_[A-Za-z0-9_-]{8,480}\z')
+  return ($Credential.GetNetworkCredential().Password -cmatch '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z')
 }
 # The test project's database password (-ServerDatabaseCredential; the ruling on the PR-A report, section 1: the sync runs on this host
 # and its password is kept where the binding is). User name: postgres.<the project's ref>, the one the session pooler routes by, from

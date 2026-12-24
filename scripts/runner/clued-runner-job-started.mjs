@@ -669,7 +669,9 @@ const TRAIN_REPAIR_ACTOR_VARIABLE = 'CLUED_TRAIN_REPAIR_ACTOR_ID';
 // 引用，后者不在映射表 token 里）。显式枚举：whimwren-train/staging.tmp、whimwren-train/staging-other 一概不认。
 export const TRAIN_STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'whimwren-train/staging']);
 export const TRAIN_STAGING_REFS = Object.freeze(TRAIN_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
-export const TRAIN_GENERATION_REFS = Object.freeze(['refs/heads/clued-train/generation', 'refs/heads/whimwren-train/generation']);
+// B7-2：代次引用先新后旧（与落地端口 readTrainRefs 同序：新名在就用新名，不在才用旧名）。
+// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
+export const TRAIN_GENERATION_REFS = Object.freeze(['refs/heads/whimwren-train/generation', 'refs/heads/clued-train/generation']);
 
 // Use the same environment-over-repository precedence as Native admission.
 // Only complete inventories establish the default normal mode.
@@ -760,7 +762,7 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const sha = env.GITHUB_SHA ?? '', runId = env.GITHUB_RUN_ID ?? '';
   if (!/^[a-f0-9]{40}$/.test(sha) || !/^[0-9]{1,20}$/.test(runId)) return refuse('invalid S or run id');
   const token = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
-  // generation 引用新旧名各一条路径：逐条读，取第一条存在的（两条都在时先旧后新，改名窗口里行为不跳）。
+  // generation 引用新旧名各一条路径：逐条读，取第一条存在的（两条都在时先新后旧，与落地端口一致）。
   const generationPathOf = ref => '/repos/' + repository + '/git/ref/heads/' + ref.slice('refs/heads/'.length);
   const readGeneration = async () => {
     for (const ref of TRAIN_GENERATION_REFS) {

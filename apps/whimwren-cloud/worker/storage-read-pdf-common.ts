@@ -117,7 +117,7 @@ export function pdfOffsetPastText(pages: PdfExtraction, textLength: number, offs
  * extractor deployed without the matching main Worker), and never falls back
  * to parsing in its own isolate. Bump PDF_EXTRACTOR_VERSION whenever the
  * request, result or guard semantics change. */
-export const PDF_EXTRACTOR_CONTRACT = "clued.storage-pdf-extractor/1";
+export const PDF_EXTRACTOR_CONTRACT = "whimwren.storage-pdf-extractor/1";
 export const PDF_EXTRACTOR_VERSION = 1;
 /** The Worker the PDF_EXTRACTOR binding names (wrangler.pdf-extractor.jsonc). */
 export const PDF_EXTRACTOR_SERVICE = "whimwren-storage-pdf";

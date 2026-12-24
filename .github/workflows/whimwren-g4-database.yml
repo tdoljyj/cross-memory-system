@@ -297,7 +297,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: clued-tested-tree-whimwren-g4-database.yml-${{ github.run_attempt }}
+          name: whimwren-tested-tree-whimwren-g4-database.yml-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-tested-tree.json
           if-no-files-found: error
           compression-level: 0

@@ -24,7 +24,7 @@ async function fixture({currentRegistration = false} = {}) {
     mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5", content: "test", artifact_role: "clued_resource" },
     provider_before: { root_folder_id: "root", root_parent_id: "drive", root_folder_version: "1", destination_parent_id: "track",
       destination_parent_version: "1", destination_file_id: "file", destination_file_version: "5", provider_version: "c".repeat(64) },
-    attempt: { contract: "clued.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track",
+    attempt: { contract: "whimwren.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track",
       destination_path: "/root/track/a.txt", destination_file_version: "5", pinned_revision_id: "rev1",
       content_before: { size: "3", sha256: "a".repeat(64), head_revision_id: "rev1", md5: "a".repeat(32) },
       content_after: { size: "4", sha256: "b".repeat(64) }, previously_kept: false, release_revision_ids: [] },
@@ -37,22 +37,22 @@ async function fixture({currentRegistration = false} = {}) {
     descriptor.mutation = { operation: "delete", target_kind: "directory", source_path: "/root/track/Topic", source_file_id: "file", source_file_version: "5" };
     descriptor.provider_before = { root_folder_id: "root", root_parent_id: "drive", root_folder_version: "1", source_file_id: "file",
       source_file_version: "5", source_parent_id: "track", source_parent_version: "1" };
-    descriptor.attempt = { contract: "clued.storage-destructive-attempt/1", operation: "delete", provider_file_id: "file", parent_id: "track",
+    descriptor.attempt = { contract: "whimwren.storage-destructive-attempt/1", operation: "delete", provider_file_id: "file", parent_id: "track",
       source_path: "/root/track/Topic", destination_path: null, content: null };
     descriptor.credential_envelope = await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "fixture-access-token-0001",
       scope: scopeString("full"), expires_at_ms: Date.now() + 3600000 }), context);
-    const reader = { contract: "clued.storage-recovery-reader/1", connection_id: reference.connection_id, credential_version: 4,
+    const reader = { contract: "whimwren.storage-recovery-reader/1", connection_id: reference.connection_id, credential_version: 4,
       connection_version: 1, auth_generation: 1, policy_id: randomUUID(), policy_generation: 1, scope_digest: "a".repeat(64), profile_version: 1 };
     descriptor.recovery_reader = reader;
     const registered = (path, id, parent) => ({ artifact_id: randomUUID(), artifact_version: 1, path, provider_file_id: id, parent_id: parent,
       access_digest: null, sharing_digest: null });
     registrationDescriptor = { status: "registration_required", ...reference, owner_id: context.owner_id, intent_id: intent,
       base_version: 3, source_receipt_id: source, credential_version: 4, credential_envelope: descriptor.credential_envelope,
-      recovery_reader: reader, registration_authority: { contract: "clued.storage-registration-program-authority/1", actor_kind: "storage_program",
+      recovery_reader: reader, registration_authority: { contract: "whimwren.storage-registration-program-authority/1", actor_kind: "storage_program",
         ...context, original_connection_id: reference.connection_id, job_id: reference.job_id, intent_id: intent,
         issuer_id: randomUUID(), issuer_credential_generation: 1, registration_action: "modify", provider_scope_profile: "full", actions: ["modify"],
         root_folder_id: "root", root_parent_id: "drive", managed_root: "/root" },
-      registration_plan: { contract: "clued.storage-registration-plan/1", mode: "refresh_directory", managed_root: "/root",
+      registration_plan: { contract: "whimwren.storage-registration-plan/1", mode: "refresh_directory", managed_root: "/root",
         root_folder_id: "root", root_parent_id: "drive", intent_id: intent, request_sha256: descriptor.request_sha256,
         parents: [registered("/root", "root", "drive"), registered("/root/track", "track", "root")],
         target: registered("/root/track/Topic", "file", "track") }, execution_permitted: false };

@@ -122,7 +122,16 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Whimwren rename B8 cloud step 2 only reports the onboard disclosure version under its whimwren.* name;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before B8 cloud step 2): d4b520237af160f206441c8ac17d7a899eb2af9a6d46e1082d480228988a2f8c.
-  assert.equal(hash(workerSource),'0c6cef71418601962c2a52b9ef07b312063bc3d20bca3d76aed6dc14d7151a3c');
+  // Whimwren rename B8 cloud step 4 only names the resource-center authority / onboard contract ids in their whimwren.*
+  // form (the reply to the node kernel keeps the old id's bytes); the C1 audit tool, RPC mapping and REST route are unchanged.
+  // Prior pin (before B8 cloud step 4): 0c6cef71418601962c2a52b9ef07b312063bc3d20bca3d76aed6dc14d7151a3c.
+  // Whimwren rename B8-U only renames the old brand in public error messages, the 401 realm, tool descriptions and
+  // server instructions; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before B8-U): ee4206fdd8e03f671445ab0e9b2a21367d8366e502721fafe08463a8378701e9.
+  // Search recall (f8e2fc28) only describes and passes the search view (summary by default for Agents) and its refusal;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the search view): 89f85a9d988408daac31674cc1d6ff2ea9e91a67d31da1f0ce5267cf32af3ce5.
+  assert.equal(hash(workerSource),'fb09c43d48387865230f8f690401db426bf52bebfbaf0dcaedb1acd758f9acb0');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

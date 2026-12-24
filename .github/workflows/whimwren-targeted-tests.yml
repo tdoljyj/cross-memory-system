@@ -1,5 +1,5 @@
 name: whimwren-targeted-tests
-run-name: clued-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.nonce }}
+run-name: whimwren-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.nonce }}
 
 # Targeted tests, one place at a time (task 0365176c, PLAN-targeted-balanced-allocation-20261130 sections 3.2, 3.6, 12).
 # The one entry (scripts/ci/ci-required-selection.mjs, with its run-files mode and --only-named) queues on the node it was
