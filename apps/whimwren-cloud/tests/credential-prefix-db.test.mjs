@@ -613,10 +613,10 @@ test('whimwren contract ids (20261223150000): CHECKs and comparisons accept clue
   }
 });
 
-// B8 cloud storage step 2 (task 489152fa): after 20261224100000 the database writers emit whimwren.<x>. Scope
+// B8 cloud storage step 2 (task 489152fa): after 20261224130000 the database writers emit whimwren.<x>. Scope
 // digests keep their bytes for every stored clued policy (also once the profile's policy_version is respelled) and
 // sign a whimwren policy over whimwren ids; ids that are digest inputs or inside m1 receipt requests stay.
-const WRITERS_MIGRATION = '20261224100000_whimwren_b8_cloud_contract_ids_writers_v1.sql';
+const WRITERS_MIGRATION = '20261224130000_whimwren_b8_cloud_contract_ids_writers_v1.sql';
 
 // [function, text its body holds after the file]: one writer per line of the migration's first block.
 const WRITER_SITES = [
@@ -665,7 +665,7 @@ const KEPT_SITES = [
   ['storage_conflict_verified_v1', `attempt_expected:=jsonb_build_object('contract','clued.resource-center-provider-attempt/1'`],
 ];
 
-test('whimwren contract ids (20261224100000): writers emit whimwren.*, digests keep stored policies valid', async (t) => {
+test('whimwren contract ids (20261224130000): writers emit whimwren.*, digests keep stored policies valid', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-writers-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
@@ -791,12 +791,12 @@ test('whimwren contract ids (20261224100000): writers emit whimwren.*, digests k
 });
 
 
-// B8 cloud storage step 3 (task 489152fa): 20261224110000 moves the policy_version of every profile still in use to
+// B8 cloud storage step 3 (task 489152fa): 20261224131000 moves the policy_version of every profile still in use to
 // whimwren.*, leaves revoked connections' profiles as history, keeps every active policy's scope digest, and refuses
-// to run before 20261224100000.
-const MOVE_MIGRATION = '20261224110000_whimwren_b8_cloud_contract_ids_migrate_v1.sql';
+// to run before 20261224130000.
+const MOVE_MIGRATION = '20261224131000_whimwren_b8_cloud_contract_ids_migrate_v1.sql';
 
-test('whimwren contract ids (20261224110000): stored profile ids move, active policy digests stay valid', async (t) => {
+test('whimwren contract ids (20261224131000): stored profile ids move, active policy digests stay valid', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-move-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
@@ -828,7 +828,7 @@ test('whimwren contract ids (20261224110000): stored profile ids move, active po
       if (name === WRITERS_MIGRATION) {
         // the guard refuses the move while the readers still compare a single form
         await admin.query('begin');
-        await assert.rejects(admin.query(sql), /whimwren_b8m_requires_20261224100000/);
+        await assert.rejects(admin.query(sql), /whimwren_b8m_requires_20261224130000/);
         await admin.query('rollback');
       }
       if (name === MOVE_MIGRATION) break;
@@ -888,12 +888,12 @@ set session_replication_role = origin;`);
   }
 });
 
-// B8 cloud storage step 3b (task 489152fa): 20261224111000 clears, by the Owner's decision, the clued-sealed ciphertext
+// B8 cloud storage step 3b (task 489152fa): 20261224132000 clears, by the Owner's decision, the clued-sealed ciphertext
 // that can never be used again: the credential envelope of a revoked connection (to null) and the verifier envelope
 // of an expired or completed OAuth attempt (to a fixed marker, the column is NOT NULL). It leaves a connection that is
 // not revoked, whimwren-sealed envelopes and every row's other columns alone, refuses while a targeted row is still
-// live or open, refuses to run before 20261224100000, and a rerun changes nothing.
-const PURGE_MIGRATION = '20261224111000_whimwren_b8_cloud_purge_legacy_ciphertext_v1.sql';
+// live or open, refuses to run before 20261224130000, and a rerun changes nothing.
+const PURGE_MIGRATION = '20261224132000_whimwren_b8_cloud_purge_legacy_ciphertext_v1.sql';
 const purgeEnvelope = (contract) => JSON.stringify({ contract, key_id: 'k1', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'B'.repeat(40) });
 const purgeSeedSql = `set session_replication_role = replica;
 insert into auth.users(id) values('00000001-0000-4000-8000-000000000000') on conflict do nothing;
@@ -910,7 +910,7 @@ values('33333333-3333-4333-8333-333333333301','22222222-2222-4222-8222-222222220
 ('33333333-3333-4333-8333-333333333305','22222222-2222-4222-8222-222222220001','00000001-0000-4000-8000-000000000000','00000010-0000-4000-8000-000000000000',repeat('a',64),1,repeat('5',64),'${purgeEnvelope('clued.storage-credential/1')}',now()+interval '10 minutes','prepared');
 set session_replication_role = origin;`;
 
-test('whimwren contract ids (20261224111000): old-name ciphertext of revoked connections and finished attempts is cleared', async (t) => {
+test('whimwren contract ids (20261224132000): old-name ciphertext of revoked connections and finished attempts is cleared', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-ciphertext-purge-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
@@ -942,7 +942,7 @@ test('whimwren contract ids (20261224111000): old-name ciphertext of revoked con
       if (name === WRITERS_MIGRATION) {
         // the guard refuses the purge while the writers still seal under clued ids
         await admin.query('begin');
-        await assert.rejects(admin.query(sql), /whimwren_b8p_requires_20261224100000/);
+        await assert.rejects(admin.query(sql), /whimwren_b8p_requires_20261224130000/);
         await admin.query('rollback');
       }
       if (name === PURGE_MIGRATION) break;

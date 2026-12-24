@@ -1,6 +1,6 @@
 -- Whimwren rename B8, cloud storage step 3 ("move stored ids"), task 489152fa. Draft.
 --
--- After 20261224100000 every new row is written with whimwren.<x>. This file moves the stored ids that can be moved
+-- After 20261224130000 every new row is written with whimwren.<x>. This file moves the stored ids that can be moved
 -- without breaking a digest, signature, consent record or ciphertext, and leaves the rest to the flows that rewrite
 -- them. Audit and history logs (context events, memories, audit receipts, imprint history, search text) are not
 -- touched, by the Owner's decision.
@@ -8,7 +8,7 @@
 -- Moved here:
 -- * resource_center_profiles_v1.policy_version of every profile that is still in use (no connection, or a
 --   connection that is not revoked). Each reader takes both forms: the authority lookup and the mutation journal
---   compare it folded (20261224100000), and storage_policy_scope_digest_v2/v3 hash it in the family of the policy's
+--   compare it folded (20261224130000), and storage_policy_scope_digest_v2/v3 hash it in the family of the policy's
 --   own scope id, so an existing clued.* policy keeps its digest. The check at the end proves that: every active
 --   policy whose stored digest matched before still matches.
 --
@@ -19,7 +19,7 @@
 --   Owner reconnects or changes access (owner lifecycle / write access / onboarding).
 -- * storage_connections_v1.credential_envelope and storage_oauth_attempts_v1.verifier_envelope: the contract id is
 --   authenticated data of the AES-GCM ciphertext and the key lives only in the Worker. The Worker seals with the
---   whimwren id from 20261224100000 on, so a credential is re-encrypted when it is next sealed (refresh or
+--   whimwren id from 20261224130000 on, so a credential is re-encrypted when it is next sealed (refresh or
 --   reconnect).
 -- * storage_read_access_v1 and storage_client_capabilities_v2: immutable records tied to a consent or qualification
 --   receipt (their guards refuse an in-place change); the next grant or qualification writes a whimwren row.
@@ -37,12 +37,12 @@ begin
   if not exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname = 'whimwren_resource_center_mutation_journal_v1'
         and p.prosrc like '%regexp_replace(v_exact_binding->>''policy_version''%') then
-    raise exception 'whimwren_b8m_requires_20261224100000: mutation journal';
+    raise exception 'whimwren_b8m_requires_20261224130000: mutation journal';
   end if;
   if not exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
         and p.prosrc like '%whimwren.storage-account-scope/3%') then
-    raise exception 'whimwren_b8m_requires_20261224100000: scope digest';
+    raise exception 'whimwren_b8m_requires_20261224130000: scope digest';
   end if;
 end $guard$;
 

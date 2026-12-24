@@ -1,6 +1,6 @@
 -- Whimwren rename B8, cloud storage step 3b ("purge the old-name ciphertext"), task 489152fa. Draft.
 --
--- 20261224110000 left two kinds of ciphertext under the clued.storage-credential/1 contract id, because the id is
+-- 20261224131000 left two kinds of ciphertext under the clued.storage-credential/1 contract id, because the id is
 -- AES-GCM authenticated data and the key lives only in the Worker, so the database cannot re-encrypt them. On rows
 -- that can never be used again the Owner decided to clear that ciphertext for good, so no clued id remains there:
 --
@@ -31,17 +31,17 @@ set local search_path = public, extensions;
 
 do $guard$
 begin
-  -- The writers must already seal under whimwren ids (20261224100000), and the envelope check must take them
+  -- The writers must already seal under whimwren ids (20261224130000), and the envelope check must take them
   -- (20261223150000), or clearing an old envelope could leave the next one unwritable.
   if not exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname = 'whimwren_resource_center_mutation_journal_v1'
         and p.prosrc like '%regexp_replace(v_exact_binding->>''policy_version''%') then
-    raise exception 'whimwren_b8p_requires_20261224100000: mutation journal';
+    raise exception 'whimwren_b8p_requires_20261224130000: mutation journal';
   end if;
   if not exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
         and p.prosrc like '%whimwren.storage-account-scope/3%') then
-    raise exception 'whimwren_b8p_requires_20261224100000: scope digest';
+    raise exception 'whimwren_b8p_requires_20261224130000: scope digest';
   end if;
   if not whimwren_private.storage_envelope_valid_v1(jsonb_build_object('contract', 'whimwren.storage-credential/1',
       'key_id', 'k', 'nonce', 'AAAAAAAAAAAAAAAA', 'ciphertext', repeat('A', 23))) then
