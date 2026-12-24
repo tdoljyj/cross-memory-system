@@ -1,8 +1,9 @@
 // The landing port of push mode (resident ADR 0018). Protocol 1 uses the REST
 // methods below. Protocol 2 adds fixed-name atomic ref updates and marker commits:
 //   fastForwardMain(S)        PATCH /git/refs/heads/main {sha: S, force: false}    (GitHub only fast-forwards; 422 otherwise)
-//   pointRef(ref, sha)        PATCH (or POST when missing) one of the train's own refs heads/clued-train/staging[.tmp], force true
-//   mergeIntoTmp(head, msg)   POST /merges {base: clued-train/staging.tmp, head}   (the cumulative merge of a batch)
+//   pointRef(ref, sha)        PATCH (or POST when missing) one of the train's own refs heads/whimwren-train/staging[.tmp] (or the old
+//                             heads/clued-train/staging[.tmp] during the B7 transition), force true
+//   mergeIntoTmp(head, msg)   POST /merges {base: whimwren-train/staging.tmp, head}   (the cumulative merge of a batch)
 // Every other ref, a deletion, a force on main, a PR merge: refused before anything is sent (LANDING_REF_REFUSED). Its token is
 // minted from the same private-key provider as the checks port (github.mjs: the protected control-service principal's App key;
 // no new secret) but asks only for contents write (plus workflows write, so a tested change of .github/workflows can land: ADR 0018 §8
@@ -10,8 +11,9 @@
 // fixed v2 refs and, after an unclear answer of POST /merges, the tip of the branch merged into. Rules, checks, pull requests and
 // all other commits are read through the corresponding read ports.
 import { createSign } from 'node:crypto';
-import { MAIN_REF, STAGING_REF, STAGING_HOSTED_REF, STAGING_TMP_REF, STAGING_TMP_BRANCH, GENERATION_REF, ABSENT_OID, WHIMWREN_STAGING_REF,
-  WHIMWREN_STAGING_HOSTED_REF, WHIMWREN_STAGING_TMP_REF, LEGACY_STAGING_FULL_REF, STAGING_FULL_REFS } from './train-landing.mjs';
+import { MAIN_REF, STAGING_REF, STAGING_HOSTED_REF, STAGING_TMP_REF, GENERATION_REF, LEGACY_GENERATION_REF, BATCH_TMP_PREFIX, ABSENT_OID,
+  WHIMWREN_STAGING_REF, WHIMWREN_STAGING_HOSTED_REF, WHIMWREN_STAGING_TMP_REF, WHIMWREN_STAGING_TMP_BRANCH, LEGACY_STAGING_FULL_REF,
+  STAGING_FULL_REFS } from './train-landing.mjs';
 import { READ_RETRY_DELAYS_MS, RETRYABLE_STATUSES } from '../read-retry.mjs';
 
 export const LANDING_PERMISSIONS = Object.freeze({ contents: 'write', workflows: 'write' });
@@ -89,12 +91,18 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     return token.token;
   }
   // Whimwren rename B7-1d: the old and the new staging ref and staging.tmp, by explicit enumeration.
+  // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
   const refOk = ref => [STAGING_REF, STAGING_TMP_REF, WHIMWREN_STAGING_REF, WHIMWREN_STAGING_TMP_REF].includes(ref);
   const update = (name, beforeOid, afterOid, force = false) => ({ name: `refs/${name}`, beforeOid, afterOid, force });
   const tmpRef = (batchId, generation) => {
     if (typeof batchId !== 'string' || !HASH.test(batchId) || !positive(generation)) fail('LANDING_REF_REFUSED');
-    return `heads/clued-train/tmp/${batchId}/${generation}`;
+    return `${BATCH_TMP_PREFIX}${batchId}/${generation}`;
   };
+  // B7-2：代次引用。readTrainRefs 先读新名 whimwren-train/generation，没有时读旧名 clued-train/generation，记下这一次读到的是哪条；
+  // 之后的代次写入（activate / invalidate / land / stage）都落在这条上，所以旧链上没走完的批照旧走完。两条都不在 = 新名（首次推暂存时
+  // 以全零原值建出）。没读过就写的端口按新名写（原值对不上时 GitHub 整体拒，什么都不动）。
+  // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
+  let generationRef = GENERATION_REF;
   function requireV2() {
     if (hostedExecutor ? appId !== HOSTED_EXECUTOR_APP : appId !== 5368905) fail('LANDING_REF_REFUSED');
   }
@@ -159,6 +167,7 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
             id
             main: ref(qualifiedName: "refs/${MAIN_REF}") { target { oid } }
             generation: ref(qualifiedName: "refs/${GENERATION_REF}") { target { oid } }
+            generationLegacy: ref(qualifiedName: "refs/${LEGACY_GENERATION_REF}") { target { oid } }
             staging: ref(qualifiedName: "refs/${STAGING_REF}") { target { oid } }
             stagingHosted: ref(qualifiedName: "refs/${STAGING_HOSTED_REF}") { target { oid } }
             stagingWhimwren: ref(qualifiedName: "refs/${WHIMWREN_STAGING_REF}") { target { oid } }
@@ -170,6 +179,7 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       const repo = body?.data?.repository;
       if (status !== 200 || body?.errors || typeof repo?.id !== 'string' || repo.id !== token.repositories[0].node_id
         || !oid(repo.main?.target?.oid) || !(repo.generation === null || oid(repo.generation?.target?.oid))
+        || !(repo.generationLegacy === null || oid(repo.generationLegacy?.target?.oid))
         || !(repo.staging === null || oid(repo.staging?.target?.oid))
         || !(repo.stagingHosted === null || oid(repo.stagingHosted?.target?.oid))
         || !(repo.stagingWhimwren === null || oid(repo.stagingWhimwren?.target?.oid))
@@ -177,8 +187,12 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       // stagingSha / stagingHostedSha stay the old refs (an intent without stagingRef means the old staging ref);
       // stagingShas carries all four staging refs by full name (Whimwren rename B7-1d).
       const at = r => r?.target.oid ?? ABSENT_OID;
+      // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
+      const legacy = repo.generation === null && repo.generationLegacy !== null;
+      generationRef = legacy ? LEGACY_GENERATION_REF : GENERATION_REF;
+      const generation = legacy ? repo.generationLegacy : repo.generation;
       const [stagingRef, stagingHostedRef, stagingWhimwrenRef, stagingHostedWhimwrenRef] = STAGING_FULL_REFS;
-      return { mainSha: repo.main.target.oid, generationRefOid: repo.generation?.target.oid ?? ABSENT_OID, stagingSha: at(repo.staging),
+      return { mainSha: repo.main.target.oid, generationRefOid: at(generation), stagingSha: at(repo.staging),
         stagingHostedSha: at(repo.stagingHosted),
         stagingShas: { [stagingRef]: at(repo.staging), [stagingHostedRef]: at(repo.stagingHosted),
           [stagingWhimwrenRef]: at(repo.stagingWhimwren), [stagingHostedWhimwrenRef]: at(repo.stagingHostedWhimwren) } };
@@ -191,22 +205,22 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       const bearer = await credential();
       const identity = { name: 'BeamingFace Merge Train', email: 'beamingface-merge-train@users.noreply.github.com', date: createdAt };
       const r = await send(`${root}/git/commits`, 'POST', bearer, {
-        author: identity, committer: identity, message: `clued-train/2 ${transition} ${effectId}`, tree: treeOid, parents: [parentOid],
+        author: identity, committer: identity, message: `whimwren-train/2 ${transition} ${effectId}`, tree: treeOid, parents: [parentOid],
       });
       if (r.status !== 201 || !oid(r.body?.sha) || r.body?.tree?.sha !== treeOid
         || r.body?.parents?.length !== 1 || r.body.parents[0]?.sha !== parentOid) fail('LANDING_REF_UNCONFIRMED');
       return r.body.sha;
     },
     async activateGeneration({ beforeOid, afterOid, effectId }) {
-      return atomic(effectId, [update(GENERATION_REF, beforeOid, afterOid)]);
+      return atomic(effectId, [update(generationRef, beforeOid, afterOid)]);
     },
     async invalidateGeneration({ beforeOid, afterOid, effectId }) {
       if (!oid(beforeOid)) fail('LANDING_REF_REFUSED');
-      return atomic(effectId, [update(GENERATION_REF, beforeOid, afterOid)]);
+      return atomic(effectId, [update(generationRef, beforeOid, afterOid)]);
     },
     async landIntent({ baseSha, testSha, generationRefOid, landedRefOid, effectId }) {
       if (!oid(baseSha) || !oid(generationRefOid)) fail('LANDING_REF_REFUSED');
-      return atomic(effectId, [update(MAIN_REF, baseSha, testSha), update(GENERATION_REF, generationRefOid, landedRefOid)]);
+      return atomic(effectId, [update(MAIN_REF, baseSha, testSha), update(generationRef, generationRefOid, landedRefOid)]);
     },
     async stageIntent({ testSha, stagingBeforeOid, generationRefOid, stagedRefOid, effectId, stagingRef }) {
       // 辛① (A): 代次原值允许全零（引用不存在）——首次推暂存以同一次原子更新建出 staging 与 generation 两条引用。
@@ -217,8 +231,8 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       const staging = STAGING_FULL_REFS.includes(full) ? full.slice('refs/'.length) : fail('LANDING_REF_REFUSED');
       // E: S 已在暂存上（stagingBeforeOid === testSha）时只发代次那一条更新，不发空转的暂存更新。
       return atomic(effectId, stagingBeforeOid === testSha
-        ? [update(GENERATION_REF, generationRefOid, stagedRefOid)]
-        : [update(staging, stagingBeforeOid, testSha, true), update(GENERATION_REF, generationRefOid, stagedRefOid)]);
+        ? [update(generationRef, generationRefOid, stagedRefOid)]
+        : [update(staging, stagingBeforeOid, testSha, true), update(generationRef, generationRefOid, stagedRefOid)]);
     },
     async prepareBatchTmp({ batchId, generation, baseSha }) {
       return atomic(batchId, [update(tmpRef(batchId, generation), ABSENT_OID, baseSha)]);
@@ -248,7 +262,7 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     },
     // -> { status: 201, sha } a merge commit; 204 nothing to merge (the head is already in the base); 409 a conflict.
     async mergeIntoTmp(head, message) {
-      return mergeInto(STAGING_TMP_BRANCH, head, message);
+      return mergeInto(WHIMWREN_STAGING_TMP_BRANCH, head, message);
     },
   });
 }
