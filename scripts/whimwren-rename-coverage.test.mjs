@@ -105,9 +105,9 @@ test('repository: every old name is mapped, no done row matches, nothing immutab
 
 // Whimwren 改名 B4 批三 PR-β：8 个工作流改成 whimwren-*，b4-workflow-filenames 行改为 coexisting
 // （新名已上线，旧名仍在 PR-α 加的双认允许集合里并存到 B8）。改名前这 8 个 clued-*.yml 都在磁盘上。
-test('批三 PR-β：.github/workflows 下不再有这 8 个 clued-*.yml，映射行状态是 coexisting', () => {
-  const renamed = ['required-tests', 'required-tests-windows', 'work-admission', 'boarding', 'g4-database', 'targeted-tests',
-    'handover-disposable-idle', 'handover-external-qualification'];
+test('批三 PR-β：.github/workflows 下不再有这 6 个 clued-*.yml（另 2 个交接工作流已随 External2 退役删除），映射行状态是 coexisting', () => {
+  // External2 退役：handover-disposable-idle、handover-external-qualification 两个工作流新旧名都已删除，不再列。
+  const renamed = ['required-tests', 'required-tests-windows', 'work-admission', 'boarding', 'g4-database', 'targeted-tests'];
   const present = new Set(fs.readdirSync(path.join(ROOT, '.github', 'workflows')));
   for (const name of renamed) {
     assert.equal(present.has(`clued-${name}.yml`), false, `旧工作流文件还在：clued-${name}.yml`);

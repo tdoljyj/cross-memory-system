@@ -44,6 +44,18 @@ const readDiskArt=file=>{const text=readDiskTmp(file);
 const readDisk=file=>{const text=readDiskArt(file);
   return file===NODE22_FILE?node22Unrename(text):file===G4_FILE?g4Unrename(text):text;};
 const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));
+// External2 交接演习退役（2026-12-24）：两个交接工作流的登记和三份 native617 待审 Source 已从 profiles / role-specs 删除。
+// 往前投历史时先把它们原样放回（fixture 是被删条目的逐字拷贝），回到退役前那一版。
+const RETIRED_EXTERNAL2=JSON.parse(fs.readFileSync(new URL('./fixtures/external2-retired-catalogue-entries.json',import.meta.url),'utf8'));
+function restoreRetiredExternal2(profiles,roleSpecs){
+  for(const [catalogue,saved] of [[profiles,RETIRED_EXTERNAL2.profiles],[roleSpecs,RETIRED_EXTERNAL2.role_specs]]){
+    assert.deepEqual(catalogue.native617_pending_sources,[]);
+    for(const [file,row] of Object.entries(saved.workflows)){
+      assert.equal(Object.hasOwn(catalogue.workflows,file),false,file);catalogue.workflows[file]=structuredClone(row);
+    }
+    catalogue.native617_pending_sources=structuredClone(saved.native617_pending_sources);
+  }
+}
 const fixture=(text='name: codec-fixture\n')=>({schema:'clued.gated-proof-profiles/2',workflows:{
   '.github/workflows/fixture.yml':{source_yaml:text,workflow_blob:workflowBlob(text),source_sha256:hash(text)}}});
 const root=r=>r.workflows['.github/workflows/fixture.yml'];
@@ -72,10 +84,13 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7（工件名）：G4 工件名改成 whimwren-tested-tree-，同一 PR 登记一个。
   // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件改成 whimwren-tested-tree.json，同一 PR 登记一个；
   // IFE2E 的临时文件与工件名改成 whimwren-tested-tree*，先预登记一个（盘上仍是已装的那一版）。
-  assert.equal(sources(decoded).length,80);
+  // External2 退役删了两个交接工作流（共三个 Source）和三份 native617 待审 Source：盘上少 6 个，放回后是退役前的 80 个。
+  assert.equal(sources(decoded).length,74);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  restoreRetiredExternal2(original,oldRoles);
+  assert.equal(sources(original).length,80);
   // Whimwren 改名 B7（收尾，预登记）：IFE2E 的 tested-tree 改名版只在登记簿里，盘上仍是它的前一版；先剥掉。
   {
     const file='.github/workflows/information-flow-e2e.yml',blob='1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e';
@@ -273,7 +288,8 @@ test('all original sources and complete successors roundtrip without losing byte
   // B7 第 3 步：两个交接工作流的 PR 路径作业加 native617 开关（vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED）、paths 改成现名，两个目录摘要再重钉一次。
   // B7 第 3 步：两个交接工作流的显示名统一成小写（whimwren-handover-*），两个目录摘要再重钉一次。
   // B7（工件名与步骤名）：native617 派发改了步骤名和工件名、交接资格工作流改了工件名，两个目录摘要再重钉一次。
-  // B4（准入令牌）：native617 派发改读 WHIMWREN_ADMISSION_TOKEN（一个发版内回退旧名），两个目录摘要再重钉一次。
+  // B4（准入令牌）：native617 派发改读 WHIMWREN_ADMISSION_TOKEN（一个发版内回退旧名），两个目录摘要再重钉一次
+  // （External2 退役后这里比的是上面放回的退役前那一版）。
   assert.equal(roleDefinitionDigest(original),'d0518d3a7344d06c78da370513fcd52760cf426f76cbd8637b14555cc2e5b27d');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
@@ -290,7 +306,7 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob])&&oldRoles.workflows[file].sources[blob].length>0,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  // B4（准入令牌）：native617 派发 admit 角色改读新令牌名，角色目录摘要随之重钉。
+  // B4（准入令牌）：native617 派发 admit 角色改读新令牌名，角色目录摘要随之重钉（比的是放回的退役前那一版）。
   assert.equal(roleDefinitionDigest(oldRoles),'ff37ea8ff869cbb43d634cf94133b00fe3b50a45dc666f7dd8f9dabf7247b51b');
   assert.ok(Buffer.byteLength(text)<=WORKFLOW_PROFILES_MAX_BYTES);
   assert.notEqual(hash(text),hash(JSON.stringify(semantic,null,2)+'\n'),'disk Source identity changes');
