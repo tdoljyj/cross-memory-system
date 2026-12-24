@@ -13,7 +13,8 @@ the stop once, with a reason, when it finds:
   (<session>/subagents/agent-*.jsonl) and which are merged in by timestamp;
 * committed Whimwren writes with no committed checkpoint for their context after
   them (BUG-20260924-003: a checkpoint absorbs only its own context's events,
-  so project-scope writes need a checkpoint in that project's context);
+  so project-scope writes need a checkpoint in that project's context; profile
+  writes need none, §5.5);
 * a human message that looks like an Owner decision with no committed Whimwren
   write after it (every such message, not only the last one);
 * an answered question (AskUserQuestion) with no committed Whimwren write after
@@ -496,6 +497,8 @@ def analyse(entries: list[dict]) -> list[Finding]:
     # context is unknown is settled by any later checkpoint.
     pending: dict[str, list[str]] = {}
     for pos, use_id, context in committed_writes:
+        if context == "profile":
+            continue  # §5.5: the profile context takes no checkpoint
         if not any(cp_pos > pos and (context is None or cp_context == context)
                    for cp_pos, cp_context in checkpoints):
             pending.setdefault(context or "", []).append(use_id)
@@ -504,13 +507,13 @@ def analyse(entries: list[dict]) -> list[Finding]:
             message = (
                 f"- {len(use_ids)} committed Whimwren write(s) in context {context} since the last "
                 f"checkpoint in that context. Resume with context_key={context}, reconcile, then "
-                "clued_session_checkpoint with the same context_key and those writes' event IDs; "
+                "whimwren_session_checkpoint with the same context_key and those writes' event IDs; "
                 "a checkpoint never covers another context's events (§5)."
             )
         else:
             message = (
                 f"- {len(use_ids)} committed Whimwren write(s) since the last checkpoint. "
-                "Reconcile if you wrote since resume, then clued_session_checkpoint (§5)."
+                "Reconcile if you wrote since resume, then whimwren_session_checkpoint (§5)."
             )
         findings.append(Finding(f"checkpoint:{context}:{use_ids[-1]}", message))
     for pos, use_id, chosen in answers:

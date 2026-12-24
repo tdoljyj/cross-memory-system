@@ -313,6 +313,19 @@ class CaptureGuardTest(GuardHarness):
                               result("c2", {"status": "committed"})]
         self.assertEqual(self.run_hook(both).returncode, 0)
 
+    def test_profile_write_needs_no_checkpoint(self):
+        # agent-contract §5.5: the profile context takes no checkpoint, so asking for one can never be met.
+        entries = [call("w1", MUTATE, {"scope": "profile"}), result("w1", COMMITTED)]
+        proc = self.run_hook(entries)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_checkpoint_hint_names_the_current_tool(self):
+        for scope in ({"scope": "global"}, {}):
+            proc = self.run_hook([call("w1", MUTATE, scope), result("w1", COMMITTED)])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("whimwren_session_checkpoint", proc.stderr)
+            self.assertNotIn("clued_session_checkpoint", proc.stderr)
+
     def test_decision_prompt_without_write_blocks(self):
         proc = self.run_hook([human("那就保持原样", "u9")])
         self.assertEqual(proc.returncode, 2)
