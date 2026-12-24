@@ -63,6 +63,7 @@ import { extractTar, readTar } from './tar.mjs';
 import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
 import { versionOrderOf } from '../../src/selfcheck.mjs';
 import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
+import { CONTROL_NAMES } from '../../src/node-profile.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
@@ -1082,9 +1083,10 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
     && typeof f.observedAt === 'string' && ISO_Z.test(f.observedAt), 'FIRST_INSTALL_FACTS_REFUSED', 'shape');
   const n = f.node, H = String(hostname ?? '');
   need(exact(n, NODE_PROFILE_KEYS) && n.contract === 'clued.independent-ci.node-profile/1', 'FIRST_INSTALL_FACTS_REFUSED', 'node');
-  // the derivation rules (first-install-host.ps1): the machine's own name; the carrier runner named after the node; the one distribution
+  // the derivation rules (first-install-host.ps1): the machine's own name; the carrier runner named after the node; the one distribution.
+  // B7 control rename, step 1: the carrier runner may carry either brand's prefix (node-profile.mjs CONTROL_NAMES; today's hosts: clued).
   need(H !== '' && n.hostname === H.toUpperCase(), 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });
-  need(n.nodeName === H.toLowerCase() && n.runnerService === `actions.runner.tdoljyj-cross-memory-system.clued-ci-${n.nodeName}` && n.wslDistribution === FIRST_INSTALL_DISTRIBUTION,
+  need(n.nodeName === H.toLowerCase() && Object.values(CONTROL_NAMES).some(row => n.runnerService === `${row.runnerServicePrefix}${n.nodeName}`) && n.wslDistribution === FIRST_INSTALL_DISTRIBUTION,
     'FIRST_INSTALL_PROFILE_NOT_DERIVED', { nodeName: n.nodeName, runnerService: n.runnerService, wslDistribution: n.wslDistribution });
   need(USER_SID.test(f.operatorSid ?? '') && f.operatorSid !== n.ownerSid && f.operatorSid !== n.controllerSid, 'FIRST_INSTALL_FACTS_REFUSED', 'operatorSid');
   const target = preservedCompanionWsl === null ? FIRST_INSTALL_VHDX_DIRECTORY
