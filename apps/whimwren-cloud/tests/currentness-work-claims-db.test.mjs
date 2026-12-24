@@ -560,7 +560,9 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
           [lookupBinding, [source.scope, readable.scope]]);
       }
       const now = await vector('whimwren_private.currentness_vector', source.scope);
-      assert.deepEqual(now, await vector('pg_temp.currentness_vector_old', source.scope), label);
+      // The old copy predates the B8 schema rename (20261224236000); only that field may differ.
+      assert.deepEqual(now, { ...(await vector('pg_temp.currentness_vector_old', source.scope)),
+        schema: 'whimwren.currentness-vector.v1' }, label);
       assert.equal(now.dependency_sources.length, found, label);
       assert.equal(now.dependency_unknown, unknown, label);
       await admin.query('delete from public.whimwren_memories where id=$1', [dependent]);

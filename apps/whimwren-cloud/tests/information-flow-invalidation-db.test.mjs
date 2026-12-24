@@ -21,6 +21,7 @@ import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration,
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const S5_MIGRATION = '20260924220000_information_flow_invalidation.sql';
+const B8_PACK_RENAME_MIGRATION = '20261224236000_whimwren_b8_fn14_contract_ids_v1.sql';
 const S5_PREDECESSOR = '20260924210000_bug_20260924_001_capture_unknown.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -194,7 +195,11 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       'pre-S5: K0b is already excluded by the S4 exact-version recheck');
 
     await apply(S5_MIGRATION);
-    for (const name of migrations.slice(s5Index + 1)) await apply(name);
+    // B8 (20261224236000) renames the context-pack schema, which is part of the
+    // pack digest, so the byte-identical check below runs before it is applied.
+    const b8Index = migrations.indexOf(B8_PACK_RENAME_MIGRATION);
+    assert.ok(b8Index > s5Index, 'the B8 pack rename follows S5');
+    for (const name of migrations.slice(s5Index + 1, b8Index)) await apply(name);
     workerCaller = server.getPgClient();
     clients.push(workerCaller);
     await workerCaller.connect();
@@ -212,6 +217,11 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     const m0Valid = await nativeOne('whimwren_user_context_pack', { manifest_id: m0.manifest.id });
     assert.deepEqual([m0Valid.status, m0Valid.revalidation, m0Valid.pack_digest], ['ok', 'VALID', m0.pack_digest],
       JSON.stringify(m0Valid));
+    for (const name of migrations.slice(b8Index)) await apply(name);
+    // After the rename the same manifest recompiles to a different digest and is reported stale.
+    const m0Renamed = await nativeOne('whimwren_user_context_pack', { manifest_id: m0.manifest.id });
+    assert.deepEqual([m0Renamed.status, m0Renamed.revalidation, m0Renamed.reason], ['stale', 'STALE', 'pack_changed'],
+      JSON.stringify(m0Renamed));
 
     // ---- M0D-B01 for the S5 tables and functions.
     for (const table of ['knowledge_lineage', 'record_evidence_status', 'evidence_withdrawals']) {

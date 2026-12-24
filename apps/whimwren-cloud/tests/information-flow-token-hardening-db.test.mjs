@@ -49,7 +49,8 @@ const item = (local) => ({
   confidence: 0.9, uncertainties: [], sensitivity_hint: 'none',
 });
 const policyDoc = (taskClass) => ({
-  schema: 'whimwren.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
+  // Applied before the 2026-09 hardening migration, when only the old schema spelling existed; it is still accepted.
+  schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
   allowed_record_types: ['note'], require_evidence: false,
   fields: { required: ['title'], optional: ['content'] }, max_items: 50, token_budget: 32768,
   tokenizer: TOKENIZER, freshness: { mode: 'current' },
