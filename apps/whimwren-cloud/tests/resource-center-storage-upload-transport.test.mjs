@@ -101,7 +101,7 @@ const rpc = (method, params, bearer = token) => new Request(origin + "/mcp", { m
 const call = async (env, name, args) => (await (await worker.fetch(rpc("tools/call", { name: publicName(name), arguments: args }), env)).json()).result;
 const begin = (env, bytes, extra = {}) => call(env, "clued_storage_upload_begin", { connection_id: CONNECTION, destination_path: ROOT + "/photo.png",
   mime_type: "image/png", size: bytes.length, content_sha256: sha256Hex(bytes), ...extra });
-// The token travels in X-Clued-Upload-Token, never in the URL.
+// The token travels in a header, never in the URL; this helper sends the legacy X-Clued-Upload-Token, which PUT still accepts.
 const put = (out, bytes, headers = {}, url = out.upload_url) => worker.fetch(new Request(url, { method: "PUT", body: bytes,
   headers: { "content-type": "image/png", "content-length": String(bytes.length), "x-clued-upload-token": out.upload_token, ...headers } }), put.env);
 
@@ -129,7 +129,7 @@ test("upload_begin signs a single-use URL; the PUT stores only ciphertext and ma
   const out = started.structuredContent;
   assert.equal(out.method, "PUT");
   assert.match(out.upload_token, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
-  assert.deepEqual(out.required_headers, { "Content-Type": "image/png", "Content-Length": String(bytes.length), "X-Clued-Upload-Token": out.upload_token });
+  assert.deepEqual(out.required_headers, { "Content-Type": "image/png", "Content-Length": String(bytes.length), "X-Whimwren-Upload-Token": out.upload_token });
   assert.equal(out.upload_url, `${origin}/storage/staging/${out.staging_id}`, "no token (or any query) in the URL");
   assert.equal(db.calls[0].body.p_input.transport, "url");
   const response = await put(out, bytes);
@@ -322,15 +322,15 @@ test("a transition the database refuses (row already swept as stalled) deletes t
   }
 }));
 
-test("B8-C dual names: the upload token header accepts the new name and the old one, the new name wins, and the client is still told the old name", async () => withDatabase(async db => {
+test("B8-C dual names: the upload token header accepts the new name and the old one, the new name wins, and the client is told the new name", async () => withDatabase(async db => {
   const env = baseEnv();
   const upload = (out, bytes, headers) => worker.fetch(new Request(out.upload_url, { method: "PUT", body: bytes,
     headers: { "content-type": "image/png", "content-length": String(bytes.length), ...headers } }), env);
   const bytes = pngBytes(2048);
   // New name alone works (a client that upgraded sends only x-whimwren-upload-token).
   const fresh = (await begin(env, bytes)).structuredContent;
-  assert.equal(fresh.required_headers["X-Clued-Upload-Token"], fresh.upload_token, "required_headers still names the old header for un-upgraded clients");
-  assert.equal(Object.keys(fresh.required_headers).some(k => /whimwren/i.test(k)), false);
+  assert.equal(fresh.required_headers["X-Whimwren-Upload-Token"], fresh.upload_token, "required_headers names the new header");
+  assert.equal(Object.keys(fresh.required_headers).some(k => /clued/i.test(k)), false);
   const byNew = await upload(fresh, bytes, { "x-whimwren-upload-token": fresh.upload_token });
   assert.equal(byNew.status, 200, await byNew.clone().text());
   assert.equal((await byNew.json()).state, "ready");
