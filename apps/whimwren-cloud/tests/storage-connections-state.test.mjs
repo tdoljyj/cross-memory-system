@@ -157,8 +157,8 @@ test("revoked-root reconnect uses exact CAS and disclosed master consent without
  f.click("重新连接这个文件夹");f.click("确认并前往 Google 授权");await f.settle();
  const b=JSON.parse(f.requests[1].init.body);assert.equal(f.requests[1].url,"/v1/storage/lifecycle");
  assert.equal(b.action,"reconnect");assert.equal(b.base_version,1);assert.equal(b.profile_version,1);assert.equal(b.root_stop_generation,1);
- assert.equal(b.confirmation.root_folder_id,connection.root_folder_id);assert.equal(b.confirmation.master_enabled,true);assert.equal(b.confirmation.contract,"clued.storage-owner-confirmation/4");assert.equal(b.confirmation.disclosure_version,"clued.storage-master-disclosure/1");assert.ok(!("normal_use"in b.confirmation));
- assert.equal(b.confirmation.default_refresh,true);assert.equal(b.confirmation.refresh_disclosure_version,"clued.storage-reconnect-refresh-disclosure/1");
+ assert.equal(b.confirmation.root_folder_id,connection.root_folder_id);assert.equal(b.confirmation.master_enabled,true);assert.equal(b.confirmation.contract,"whimwren.storage-owner-confirmation/4");assert.equal(b.confirmation.disclosure_version,"whimwren.storage-master-disclosure/1");assert.ok(!("normal_use"in b.confirmation));
+ assert.equal(b.confirmation.default_refresh,true);assert.equal(b.confirmation.refresh_disclosure_version,"whimwren.storage-reconnect-refresh-disclosure/1");
  assert.ok(!("owner_id"in b));assert.ok(!("root_name"in b));assert.ok(!("default_refresh"in b));
  f.respond(1,{authorization_url:"https://accounts.google.com/o/oauth2/v2/auth?synthetic=true"});await f.settle();assert.equal(f.navigation.length,1);
 });
@@ -176,7 +176,7 @@ test("explicitly disabling the reconnect default sends master OFF and cancellati
  f.click("取消");await f.settle();assert.equal(f.requests.length,1);assert.equal(f.navigation.length,0);
  f.click("重新连接这个文件夹");f.check(0,false);f.click("确认并前往 Google 授权");await f.settle();
  const body=JSON.parse(f.requests[1].init.body);assert.equal(body.confirmation.master_enabled,false);
- assert.equal(body.confirmation.contract,"clued.storage-owner-confirmation/4");assert.equal(body.confirmation.default_refresh,true);assert.ok(!("normal_use"in body.confirmation));
+ assert.equal(body.confirmation.contract,"whimwren.storage-owner-confirmation/4");assert.equal(body.confirmation.default_refresh,true);assert.ok(!("normal_use"in body.confirmation));
  assert.equal(f.requests.filter(r=>JSON.parse(r.init.body).action==="master_set").length,0);assert.equal(f.navigation.length,0);
 });
 
@@ -190,7 +190,7 @@ test("reconnect renewal defaults on each fresh dialog; explicit opt-out is indep
  f.click("重新连接这个文件夹");await f.settle();assert.deepEqual(checkboxes().map(n=>n.props.checked),[true,true]);
  f.check(1,false);f.click("确认并前往 Google 授权");await f.settle();
  const body=JSON.parse(f.requests[1].init.body);assert.equal(body.confirmation.master_enabled,true);assert.equal(body.confirmation.default_refresh,false);
- assert.equal(body.confirmation.refresh_disclosure_version,"clued.storage-reconnect-refresh-disclosure/1");
+ assert.equal(body.confirmation.refresh_disclosure_version,"whimwren.storage-reconnect-refresh-disclosure/1");
 });
 
 test("created-root deletion first reads a snapshot; cancel makes no mutation; confirmation is one-shot and exact",async()=>{
@@ -351,7 +351,7 @@ test("whole Root mode is advertised explicitly, unchecked by default and confirm
  confirm();confirm();await f.settle();assert.equal(f.requests.length,i+2);
  const body=JSON.parse(f.requests[i+1].init.body);
  assert.equal(body.action,"delete");assert.equal(body.base_version,connection.version);assert.equal(body.profile_version,connection.profile_version);
- assert.deepEqual(body.confirmation,{contract:"clued.storage-owner-confirmation/2",root_folder_id:connection.root_folder_id,
+ assert.deepEqual(body.confirmation,{contract:"whimwren.storage-owner-confirmation/2",root_folder_id:connection.root_folder_id,
   confirmed:true,trash_created_root:true,confirmation_mode:"whole_created_root_v2"});
  assert.ok(!("metadata_digest"in body.confirmation));assert.ok(!("root_version"in body.confirmation));assert.ok(!("owner_id"in body));
 });
@@ -359,7 +359,7 @@ test("whole Root mode is advertised explicitly, unchecked by default and confirm
 test("an unchecked V2 preview still uses existing V1 connection-only delete, never silently opts into whole Root",async()=>{
  const f=await ready([connection]),i=f.requests.length;f.click("删除连接");await f.settle();f.respond(i,wholePreview);await f.settle();
  f.click("仅删除连接，保留文件夹");await f.settle();
- assert.deepEqual(JSON.parse(f.requests[i+1].init.body).confirmation,{contract:"clued.storage-owner-confirmation/1",
+ assert.deepEqual(JSON.parse(f.requests[i+1].init.body).confirmation,{contract:"whimwren.storage-owner-confirmation/1",
   root_folder_id:connection.root_folder_id,confirmed:true,trash_created_root:false});
  assert.equal(f.requests.filter(r=>JSON.parse(r.init.body).action==="delete").length,1);
 });

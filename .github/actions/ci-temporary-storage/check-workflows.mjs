@@ -128,8 +128,8 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "whimwren-handover-disposable-idle.yml",
     "job": "disposable-idle",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "6e7fd9e211d4b6074f3d4c26e18f3f0b7aceef37294c48853f48a696d9ffc90b",
-    "definition_sha256": "4a38efd653773c82cef09b1b61dd4e0208e9ee19763f53dc281e1e77423724d8",
+    "workflow_sha256": "d89bf7c250eb92a86d1816f952b26f1f375a1fdc6e03e80dc2bb2af7dc215ebe",
+    "definition_sha256": "1aff24171342f3537c21544cf17c19cc98006747c770562ecfe614a10a115e17",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
@@ -144,8 +144,8 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "whimwren-handover-external-qualification.yml",
     "job": "qualify",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "7acc88fbcefc520d7ad75021b9c0a460afc357bf83773e5ffe8b4debc8a1d78e",
-    "definition_sha256": "1b60232c1b1c06f449318c8e402d56dde43fcfcd7d395cb87a0233e244e69993",
+    "workflow_sha256": "48ac3f0a459268ecf6a95001ebd3a860bd866bccbfc0dbb985b5680ef1c16308",
+    "definition_sha256": "bfe3ba48b4c0d1a5fa14804f94f85f58cb15352cbf0c33b5c3f59620d33ad241",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
@@ -189,13 +189,13 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "gitleaks.yml",
     "job": "gitleaks-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966",
-    "definition_sha256": "e96e5406c618bd6ac0a719f999c96cb02b85545c75cd62b9001a901f3486d491",
+    "workflow_sha256": "8f26f68167abfc8310180d63ce5e50dab1a373550ca91b60ccd7b5d00813e740",
+    "definition_sha256": "3fe6c6fc2147f36b7abb327c0aebeaa3f9539a59ce90476306e8f7787d63259d",
     "guardIndex": 1,
     "bootstrapIndex": 2,
-    "guard_step_sha256": "2b75bae673d4a9d1d06f785c3fdc527686b68241f65a6873d80acd0330ff2232",
+    "guard_step_sha256": "b0077e02ed3891f020e69c880d2dcfdc1f593ee354ec4303350ca23157f4aa95",
     "closure": {
-      "scripts/ci/clued-scan-start.mjs": "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1"
+      "scripts/ci/clued-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
     "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false
@@ -204,13 +204,13 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "trivy.yml",
     "job": "trivy-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "ef85f4ad53e75d2105c1892600b83b8b70b198dc1518ff856ba53fb6c4053ccb",
-    "definition_sha256": "9648c3561d8c5bc0835190f5dbb201f9dcc69d6dc6f6e2f04ab77b003fe17192",
+    "workflow_sha256": "56ae1b34169c34bad38eb8014fdc040cc73f6614c19c66ffa91de7399eda011c",
+    "definition_sha256": "14669a552d28a47dee3bdc6da8bed8092bc28af843576393d142c7eed63a60fb",
     "guardIndex": 1,
     "bootstrapIndex": 2,
-    "guard_step_sha256": "2b75bae673d4a9d1d06f785c3fdc527686b68241f65a6873d80acd0330ff2232",
+    "guard_step_sha256": "b0077e02ed3891f020e69c880d2dcfdc1f593ee354ec4303350ca23157f4aa95",
     "closure": {
-      "scripts/ci/clued-scan-start.mjs": "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1"
+      "scripts/ci/clued-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
     "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false

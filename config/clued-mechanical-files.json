@@ -4,6 +4,7 @@
   "context_keys": ["project:0597aa60-9b98-4da6-a4ab-63d7705b632f"],
   "mechanical_paths": [
     "apps/clued-cloud/worker/generated/**",
+    "apps/whimwren-cloud/worker/generated/**",
     "scripts/ci/clued-merge-reconcile-source.json",
     "integrations/claude-code/whimwren/skills/whimwren/**",
     "integrations/claude-code/whimwren/hooks/run_python.sh",
@@ -13,6 +14,7 @@
   "marker_paths": [
     "VERSION",
     "apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs",
+    "apps/whimwren-cloud/scripts/storage-google-redirect-cutover.mjs",
     "config/clued-components.json",
     "plugins/whimwren/build_bundle.py",
     "protocol/agent/agent-contract.md",

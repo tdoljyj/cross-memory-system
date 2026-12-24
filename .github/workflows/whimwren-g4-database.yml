@@ -1,4 +1,4 @@
-name: Whimwren G4 Database Gate
+name: whimwren-g4-database
 
 on:
   workflow_dispatch:

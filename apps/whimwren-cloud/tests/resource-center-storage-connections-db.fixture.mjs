@@ -114,13 +114,13 @@ export async function testStorageConnections(t, admin, server) {
     });
 
     await t.test("a Binding that is no storage client lists nothing", async () => {
-      assert.deepEqual(await list(plain), { contract: "clued.storage-connections/1", connections: [], complete: true });
+      assert.deepEqual(await list(plain), { contract: "whimwren.storage-connections/1", connections: [], complete: true });
     });
 
     await t.test("an active connection is listed with its root, project, tracks and write levels, and nothing is written", async () => {
       const before = await counts();
       const result = await list(client);
-      assert.equal(result.contract, "clued.storage-connections/1");
+      assert.equal(result.contract, "whimwren.storage-connections/1");
       assert.equal(result.complete, true);
       assert.deepEqual(entry(result, target), {
         connection_id: target.connection, name: "Clued_资料中心", managed_root: target.root, project_id: project,

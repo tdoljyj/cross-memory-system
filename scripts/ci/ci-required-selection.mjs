@@ -149,7 +149,7 @@ const AUTHORIZATION_DB_TESTS = [
   'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-confirm-auto-approve-db', 'owner-grants-scope-db', 'owner-notify-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
   'project-board-db', 'project-invitations-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
-  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
+  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
   'work-claims-resource-kinds-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
@@ -170,6 +170,8 @@ const AUTHORIZATION_DB_TESTS = [
   // The merge queue of a served repository is joined only through the CI door (20261122140000).
   'merge-queue-ci-join-only-db',
   'merge-queue-resident-db',
+  // 旧式连接与部分授权连接的读取范围（edef9c71）。
+  'legacy-connection-read-scope-db',
   // Task 53326f79 PR-C: the node queue view, the takeover page and the merge queue page RPCs are dropped (20261212030000-050000).
   'pr-c-queue-view-off-db', 'pr-c-merge-queue-page-off',
   // Task 53326f79 PR-C repair: issuing a heartbeat token links it to the chosen node (20261212070000).
@@ -188,6 +190,8 @@ const AUTHORIZATION_DB_TESTS = [
   'scope-profile-read-db',
   // 范围显示名：数据库与页面同名，印记查询认个人资料，改名不改授权条目（7d3fccaf）。
   'scope-names-db',
+  // 项目改名保留旧名、合并后目标能读到来源的记录（c713fafc、ce432482）。
+  'project-merge-read-scope-db', 'project-rename-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit
@@ -212,6 +216,8 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   // imports (projection-postflight.mjs) select production-schema too.
   'apps/clued-cloud/scripts/issuer-provision.mjs', 'apps/clued-cloud/scripts/projection-postflight.mjs',
   'apps/clued-cloud/scripts/release-migration-compat.mjs',
+  // storage-compact-db.test.mjs runs the capacity gate, which reads SQL through sql-tokens.mjs.
+  'apps/clued-cloud/scripts/migration-size-gate.mjs', 'scripts/ci/sql-tokens.mjs',
   'scripts/ci/clued-independent-publication-identity.mjs', 'scripts/ci/merge-admission-clock-source.mjs',
   'scripts/ci/merge-admission-measurement-history.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs',
   'work/actions-hosted-migration/independent-ci-v1/src/proof.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/queue.mjs',

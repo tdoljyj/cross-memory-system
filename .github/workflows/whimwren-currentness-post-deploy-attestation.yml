@@ -1,4 +1,4 @@
-name: Whimwren currentness production post-deploy attestation
+name: whimwren-currentness-post-deploy-attestation
 
 on:
   workflow_dispatch:
