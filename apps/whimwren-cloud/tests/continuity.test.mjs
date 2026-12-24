@@ -46,7 +46,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
   assert.equal(anonymousInitialize.status, 401);
   assert.match(
     anonymousInitialize.headers.get("www-authenticate") ?? "",
-    /^Bearer realm="Clued", resource_metadata=/,
+    /^Bearer realm="Whimwren", resource_metadata=/,
   );
 
   const initialize = await worker.fetch(
@@ -241,7 +241,7 @@ test("rejects MCP memory access without a scoped binding token", async () => {
     ctx,
   );
   assert.equal(response.status, 401);
-  assert.match(response.headers.get("www-authenticate") ?? "", /Clued/);
+  assert.match(response.headers.get("www-authenticate") ?? "", /Whimwren/);
 });
 
 test("the retired binding issuance route issues nothing and points to /oauth/connections", async () => {
