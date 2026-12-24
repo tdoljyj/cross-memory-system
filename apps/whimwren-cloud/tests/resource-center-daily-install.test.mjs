@@ -24,6 +24,9 @@ async function fixture(t) {
 test("installer stages pinned launchers and independently reopened journals without enabling", async t => {
   const request=await fixture(t),result=await installDailyHost(request);
   assert.equal(result.state,"staged-not-enabled");
+  // Whimwren rename B8: the files the installer writes name only whimwren.* ids.
+  assert.equal(result.contract,"whimwren.resource-center-daily-install/1");
+  assert.equal(JSON.parse(await fs.readFile(path.join(request.destination,"activation.pending.json"),"utf8")).contract,"whimwren.resource-center-daily-activation/1");
   await assert.rejects(fs.stat(path.join(request.destination,"Invoke-CluedResourceCenter.ps1")),/ENOENT/);
   await assert.rejects(loadDailyHostConfig(path.join(request.destination,"host.json"),result.config_sha256),/ENOENT/);
   await fs.rename(path.join(request.destination,"activation.pending.json"),path.join(request.destination,"activation.json"));
