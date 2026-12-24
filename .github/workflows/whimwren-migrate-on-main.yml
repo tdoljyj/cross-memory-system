@@ -1,4 +1,4 @@
-name: Whimwren migrate on main
+name: whimwren-migrate-on-main
 
 # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1): a migration that lands on main is applied to production without
 # anyone dispatching migrate mode. On every push to main, plan reads production's applied history read-only and lists

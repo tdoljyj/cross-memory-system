@@ -11,7 +11,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
-// Owner-declared Project creation (migration 20261224060000; Decision 37b727d8,
+// Owner-declared Project creation (migration 20261224223000; Decision 37b727d8,
 // Task 0b47b996): a connection with a real write permission creates a Project
 // when the Owner asked for it in the conversation, and can write it at once.
 // A connection creates a Project no other way: its own recognition, an unnamed

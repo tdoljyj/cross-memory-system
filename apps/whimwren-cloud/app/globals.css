@@ -79,7 +79,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   flex: 0 0 28px;
   width: 28px;
   height: 28px;
-  background: url("/beamingface-symbol-flat.svg") center / contain no-repeat;
+  background: url("/whimwren-symbol-flat.svg") center / contain no-repeat;
 }
 .byline {
   color: #6f7973;
