@@ -13,16 +13,15 @@ const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).for
 export const NON_PR_CONTROL_FILES=freeze({
   ".github/workflows/whimwren-compute-panel.yml": {
     "family": "compute_panel",
-    "workflow_blob": "7dc5232e779cac36485c25de0d53042589eee726",
-    "source_sha256": "ed35ef99e252fe65ada7121e7975f225dc10cb5cbc6cdd22d05beba5e9700f2c",
-    "workflow_definition_sha256": "88c96a2fe1938ee7f9121468c482a6b6edd813a85179caa6d07e4b680564f71e",
+    "workflow_blob": "e10c388075615e482068c462c418bd2765cdf1b8",
+    "source_sha256": "fde84907521a437b1ee20b3c3ed8ccf19a74b76116d0203341940f3403d2f0d5",
+    "workflow_definition_sha256": "60eedf4861cd3deeb53147abad6fcc79d7435ebeea1fa96cc921d5cbbcf235ff",
     "triggers": [
       "schedule",
       "workflow_dispatch"
     ],
     "roles": {
       "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
-      "probe-company-linux-01": "328b1f8318a6bbce9143e9d3bb566e4be66b9bb2749651eaab653f2b756b8275",
       "probe-company-linux-02": "5380cef3e268a08b0bd513275d51aa2433915e149025879bd8a7370ef2839237",
       "probe-company-linux-03": "a875b9f2ce92b3aaae9f6f9ba2a69c88538c282aa343ba4d88796eb92e0e7cf1",
       "probe-company-linux-04": "6af95d7a88608a43c9a693e0b24cc7f2260e736d523fdfd2c7a91149e6b68b79",
