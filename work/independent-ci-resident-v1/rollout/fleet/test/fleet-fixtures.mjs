@@ -25,7 +25,7 @@ export const CHECKOUT = path.resolve(RES, '..', '..');
 export const sha = b => createHash('sha256').update(b).digest('hex');
 const hex = n => randomBytes(n).toString('hex');
 const ENTRY = 'work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4/linux-worker.mjs';
-const TOOL = path.join(RES, 'linux', 'bin', 'clued-ci-upgrade-linux');
+const TOOL = path.join(RES, 'linux', 'bin', 'whimwren-ci-upgrade-linux');
 
 export async function tempDir(t, prefix = 'fleet') {
   const d = await fs.mkdtemp(path.join(os.tmpdir(), prefix));

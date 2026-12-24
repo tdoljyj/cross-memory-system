@@ -11,11 +11,13 @@ const directory=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(directory,'../..');
 const probe=path.join(directory,'qualify-work-handover.mjs');
 const configuration=path.join(repository,'apps/whimwren-cloud/app/supabase-public-config.ts');
+// B7 rename: an accepted Source names its path at its own commit; today's working-tree copy is under the new name.
+const renamed=sourcePath=>sourcePath.replace(/^scripts\/runner\/clued-runner-/,'scripts/runner/whimwren-runner-');
 const execute=args=>spawnSync(process.execPath,[probe,...args,'--public-config',configuration],
   {encoding:'utf8',timeout:20000});
 
 test('exact-source simulation preserves six verdicts and never certifies live qualification',()=>{
-  const result=execute(['--candidate','--hook',path.join(directory,'clued-runner-job-started.work-handover-current-epoch-proxy-dispatch-v1.mjs')]);
+  const result=execute(['--candidate','--hook',path.join(directory,'whimwren-runner-job-started.work-handover-current-epoch-proxy-dispatch-v1.mjs')]);
   assert.equal(result.status,0,result.stderr);
   const report=JSON.parse(result.stdout);
   assert.equal(report.boundary,'source_candidate');
@@ -26,7 +28,7 @@ test('exact-source simulation preserves six verdicts and never certifies live qu
     assert.equal(report[key],false);
 });
 test('Native successor candidate cannot inherit accepted Source authority from the distribution path',()=>{
-  const result=execute(['--candidate','--hook',path.join(directory,'clued-runner-job-started.mjs')]);
+  const result=execute(['--candidate','--hook',path.join(directory,'whimwren-runner-job-started.mjs')]);
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/not an accepted exact source/);
 });
@@ -144,7 +146,7 @@ test('POSIX protection refuses real or effective root and writable code or ances
   }
 });
 test('an accepted repository copy cannot pretend to be the protected installed path',()=>{
-  const result=execute(['--hook',path.join(directory,'clued-runner-job-started.mjs')]);
+  const result=execute(['--hook',path.join(directory,'whimwren-runner-job-started.mjs')]);
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/protected installed path/);
 });
@@ -267,7 +269,7 @@ test('accepted Source identities and returned records are immutable and cannot c
 });
 test('actual accepted Git commit:path objects prove all old and new Source bytes and declared versions',()=>{
   for(const source of ACCEPTED_HOOK_SOURCES){
-    const primaryBytes=source.component_version===null?null:fs.readFileSync(path.join(repository,source.source_path));
+    const primaryBytes=source.component_version===null?null:fs.readFileSync(path.join(repository,renamed(source.source_path)));
     const proof=verifyAcceptedHookSource(source.sha256,{primaryBytes});
     assert.equal(proof.source_git_object_verified,true);
     assert.equal(proof.source_commit,source.source_commit);
@@ -289,7 +291,7 @@ test('Source selector mismatches refuse without accepting a caller-declared map 
 test('missing Source objects stay unavailable; changed source bytes, descriptor and CRLF primary copies refuse',()=>{
   const current=ACCEPTED_HOOK_SOURCES.find(source=>source.component_version==='1.0.0');
   assert.throws(()=>verifyAcceptedHookSource(current.sha256,{readSource:()=>{throw new Error('SOURCE_OBJECT_UNAVAILABLE');}}),/SOURCE_OBJECT_UNAVAILABLE/);
-  const raw=fs.readFileSync(path.join(repository,current.source_path));
+  const raw=fs.readFileSync(path.join(repository,renamed(current.source_path)));
   assert.throws(()=>verifyAcceptedHookSource(current.sha256,{readSource:()=>Buffer.concat([raw,Buffer.from('\n')])}),/raw digest differs/);
   assert.throws(()=>verifyAcceptedHookSource(current.sha256,{readSource:()=>raw,primaryBytes:Buffer.from(raw.toString().replaceAll('\n','\r\n'))}),/Primary distribution differs/);
   const fixture=verifyAcceptedHookSource(current.sha256,{readSource:()=>raw});
