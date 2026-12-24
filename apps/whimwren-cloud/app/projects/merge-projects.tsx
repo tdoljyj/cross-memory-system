@@ -37,7 +37,7 @@ const MESSAGES: Record<string, string> = {
   direct_human_session_required: "需要你本人直接登录 Whimwren，授权给应用的登录不能合并。",
 };
 
-// How the server tells aliases apart (migration 20261224150000): only case and outer spaces do not count.
+// How the server tells aliases apart (migration 20261224220000): only case and outer spaces do not count.
 const spelling = (name: string) => name.trim().toLowerCase();
 // The server's normalized name, which a rename keeps as one more alias: spaces and punctuation are dropped.
 const normalized = (name: string) => spelling(name).replace(/[\s\p{P}\p{S}]+/gu, "");

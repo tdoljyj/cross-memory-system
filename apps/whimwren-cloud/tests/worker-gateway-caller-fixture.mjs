@@ -20,7 +20,7 @@ export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_nam
   '20261223200000_search_context_text_first_v1.sql'];
 // The fixtures apply this one last, after SCOPE_MIGRATIONS. Task b6882898 patches the search body the text-first
 // migration leaves, so it takes that place and text-first is the last entry above.
-export const TEXT_FIRST_MIGRATION = '20261224151000_project_merge_read_scope_v1.sql';
+export const TEXT_FIRST_MIGRATION = '20261224221000_project_merge_read_scope_v1.sql';
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',

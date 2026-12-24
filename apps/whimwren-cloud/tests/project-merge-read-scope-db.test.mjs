@@ -1,4 +1,4 @@
-// Reading after a Project merge (migration 20261224151000, Task b6882898): search and the current action
+// Reading after a Project merge (migration 20261224221000, Task b6882898): search and the current action
 // read the records of the Projects merged into a Project, under the scope each record already has, and
 // authorization is still checked against that scope.
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
@@ -14,7 +14,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const migrationName = '20261224151000_project_merge_read_scope_v1.sql';
+const migrationName = '20261224221000_project_merge_read_scope_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const sha = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');

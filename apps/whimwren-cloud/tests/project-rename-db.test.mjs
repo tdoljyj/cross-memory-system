@@ -1,4 +1,4 @@
-// Project rename (migration 20261224150000, Task c713fafc): the old name stays an alias, names and aliases are
+// Project rename (migration 20261224220000, Task c713fafc): the old name stays an alias, names and aliases are
 // unique across the account's recognized unmerged Projects, and both project lists find a Project by alias.
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const migrationName = '20261224150000_project_rename_keeps_old_name_v1.sql';
+const migrationName = '20261224220000_project_rename_keeps_old_name_v1.sql';
 const LISTS = ['whimwren_private.project_list_v2_for_owner(uuid,jsonb)', 'public.whimwren_project_list_v2(text,jsonb)'];
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
