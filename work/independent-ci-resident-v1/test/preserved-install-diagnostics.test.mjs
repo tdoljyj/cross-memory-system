@@ -353,7 +353,7 @@ $lanes = [ordered]@{
 // $p1Args 片段，在 `function f { param([string]$ExpectedOperatorSid) … }` 里执行：P1 的参数和 context 都必须还是真 SID。
 test('交付通道加载入口后 P1 仍带 operator SID', { skip }, () => {
   const entry = path.join(RES, 'windows', 'fleet-reinstall-interactive.ps1');
-  const installed = 'C:\\ProgramData\\CluedFleetDelivery\\interactive.ps1';
+  const installed = 'C:\\ProgramData\\WhimwrenFleetDelivery\\interactive.ps1';
   const sid = 'S-1-5-21-1-2-3-1000';
   const result = ps(`${PRELUDE}
 ${load(BOOTSTRAP, ['Get-Key'])}
