@@ -5,7 +5,7 @@
   "mechanical_paths": [
     "apps/clued-cloud/worker/generated/**",
     "apps/whimwren-cloud/worker/generated/**",
-    "scripts/ci/clued-merge-reconcile-source.json",
+    "scripts/ci/whimwren-merge-reconcile-source.json",
     "integrations/claude-code/whimwren/skills/whimwren/**",
     "integrations/claude-code/whimwren/hooks/run_python.sh",
     "integrations/claude-code/whimwren/hooks/clued_capture_guard.py",

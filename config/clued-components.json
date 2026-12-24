@@ -600,13 +600,13 @@
     {
       "id": "script.non-pr-control-source",
       "kind": "script",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "description": "Exact non-PR Source metadata classifier; candidate until separately accepted Source placement. No execution authority.",
       "root": "scripts/ci",
       "files": [
         "clued-non-pr-control-source.mjs",
         "clued-non-pr-control-source.test.mjs",
-        "clued-non-pr-control-sources.json"
+        "whimwren-non-pr-control-sources.json"
       ],
       "version_marker": {
         "file": "clued-non-pr-control-source.mjs",
@@ -863,6 +863,7 @@
         "scripts/ci/clued-merge-executor.mjs",
         "scripts/ci/clued-merge-executor.test.mjs",
         "scripts/ci/clued-merge-reconcile*",
+        "scripts/ci/whimwren-merge-reconcile-source.json",
         "work/independent-ci-resident-v1/src/companion-main.mjs",
         "work/independent-ci-resident-v1/src/merge-reconcile*.mjs",
         "work/independent-ci-resident-v1/tools/build-package.mjs"
