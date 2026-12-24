@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
-const source=new URL('./clued-runner-job-started.work-handover-native-admission-v1.mjs',import.meta.url);
+const source=new URL('./whimwren-runner-job-started.work-handover-native-admission-v1.mjs',import.meta.url);
 const CANDIDATE_SHA='548866b17f9bfec27113d88858982a9233b4ad41c207dfdc948d6e2a2403fd83';
 const digest=()=>createHash('sha256').update(fs.readFileSync(source)).digest('hex');
 export async function qualifyNativeCandidate(){

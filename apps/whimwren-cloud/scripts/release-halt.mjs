@@ -36,7 +36,7 @@ export const HALT_STEP = 'Disable this workflow and tell the Owner';
 export const HALT_JOB = 'hosted-release-halt';
 export const HALT_AFTER_ROLLBACKS = 2;
 export const WORKFLOW_FILE = 'whimwren-migrate-on-main.yml';
-export const STATUS_ISSUE_TITLE = 'Clued 生产自动发布已停用（clued-migrate-on-main）';
+export const STATUS_ISSUE_TITLE = 'Whimwren 生产自动发布已停用（whimwren-migrate-on-main）';
 
 const conclusionOf = (job, step) => job?.steps?.find((entry) => entry.name === step)?.conclusion ?? null;
 const ATTEMPTED = new Set(['success', 'failure', 'cancelled']);

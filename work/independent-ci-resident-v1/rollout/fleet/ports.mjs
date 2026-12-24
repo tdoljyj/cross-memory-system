@@ -50,7 +50,7 @@ export function nodeInputs({ policy, companion, profile, profileSha256, decision
 }
 
 // ---------------------------------------------------------------- clued-ci-upgrade-linux (frozen) and roles-derived.py
-export const TOOL_PATH = 'work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux';
+export const TOOL_PATH = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux';  // B7: the repository name (installed: clued-ci-upgrade-linux)
 const CI = 'work/actions-hosted-migration/independent-ci-v1/';
 export const SOURCE_KEYS = Object.freeze(['sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'proofSha256', 'jobSha256', 'sourceAcceptanceRef']);
 export const PIN_FILES = Object.freeze({ qualificationSha256: CI + 'worker/qualification-v2.mjs', workerSha256: CI + 'src/worker-v2.mjs',

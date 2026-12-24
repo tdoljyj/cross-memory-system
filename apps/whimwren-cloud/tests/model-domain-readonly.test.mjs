@@ -57,7 +57,7 @@ test('SQL catalog and protected grants precede canonical reads; register/read se
   assert(sql.includes('resolve_binding'));assert(sql.includes('record_currentness_fence'));assert(sql.includes('from public,anon,authenticated,service_role'));
 });
 
-test('existing RPC chain accepts minimal refs with reordered JSON keys',async()=>{const f=fixture(),r=await createM2ServerReadonlyReader(f.source,()=>now).verify(f.input);r.recognition_record_ref;const raw={...r,recognition_record_ref:{content_hash:f.input.recognition_record_ref.content_hash,version:1,id:f.input.recognition_record_ref.id}};const out=await verifyWithExistingBindingRpc(async(name,input)=>{assert.equal(name,'clued_model_dataset_split_verify_candidate');assert.deepEqual(input,f.input);return raw;},f.input,()=>now);assert.equal(out.private_actor_fields_exposed,false);});
+test('existing RPC chain accepts minimal refs with reordered JSON keys',async()=>{const f=fixture(),r=await createM2ServerReadonlyReader(f.source,()=>now).verify(f.input);r.recognition_record_ref;const raw={...r,recognition_record_ref:{content_hash:f.input.recognition_record_ref.content_hash,version:1,id:f.input.recognition_record_ref.id}};const out=await verifyWithExistingBindingRpc(async(name,input)=>{assert.equal(name,'whimwren_model_dataset_split_verify_candidate');assert.deepEqual(input,f.input);return raw;},f.input,()=>now);assert.equal(out.private_actor_fields_exposed,false);});
 
 test('private record hash/version/currentness drift between reads denies',async()=>{
   for(const mutation of [r=>r.permission.content_hash='f'.repeat(64),r=>r.producer.version=2,r=>r.recognition.record_currentness='UNKNOWN']){

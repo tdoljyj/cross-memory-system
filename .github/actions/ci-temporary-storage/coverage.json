@@ -194,22 +194,6 @@
           "retained_artifacts": [],
           "persistent_action_caches": []
         },
-        "probe-company-linux-01": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": null,
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
         "probe-company-linux-02": {
           "mode": "job-temp",
           "purpose": "application or repository control",
@@ -596,7 +580,7 @@
           ],
           "retained_artifacts": [
             "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
-            "${{ runner.temp }}/clued-tested-tree.json"
+            "${{ runner.temp }}/whimwren-tested-tree.json"
           ],
           "persistent_action_caches": []
         },
@@ -1887,7 +1871,7 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         },
         "affected-tests": {
@@ -1955,7 +1939,7 @@
             "${{ runner.temp }}/clued-flaky-record"
           ],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         },
         "ci-suites-windows-verdict": {
@@ -2022,7 +2006,7 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         }
       }

@@ -4,7 +4,7 @@
 # WhimwrenCI-Linux (the self-hosted runners) and WhimwrenResident-Linux (the resident
 # CI), so a local run never competes with or touches them.
 #
-#   pwsh -NoProfile -File scripts/ci/setup-clued-dev-linux.ps1
+#   pwsh -NoProfile -File scripts/ci/setup-whimwren-dev-linux.ps1
 #
 # Needs PowerShell 7.3 or later: Windows PowerShell 5.1 strips quotes from
 # arguments to native programs and stops on their stderr output.

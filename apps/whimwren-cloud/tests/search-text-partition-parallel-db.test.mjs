@@ -11,14 +11,14 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
-// The stored search texts are partitioned by source (migration 20261225001000,
+// The stored search texts are partitioned by source (migration 20261225010000,
 // Task 804b6c51): a default search reads the record partition, in parallel, and
 // of the event texts only those with a valid carrier. Every search answers as
 // before; writes stay in step, also while the migration runs; nothing new is
 // readable or callable by the API roles.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIGRATION = '20261225001000_search_text_partition_parallel_v1.sql';
+const MIGRATION = '20261225010000_search_text_partition_parallel_v1.sql';
 const TABLES = ['search_text_v1', 'search_text_record_part_v1', 'search_text_checkpoint_part_v1', 'search_text_event_part_v1'];
 const HITS = 'whimwren_private.search_record_hits_v1(uuid,text,text[],text[],numeric,text)';
 const uuid = () => crypto.randomUUID();

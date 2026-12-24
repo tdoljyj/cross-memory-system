@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {planControlSourcePins,checkControlSourcePins,writeControlSourcePins,CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,controlSourceMechanicalFiles} from './clued-control-source-pins.mjs';
+import {planControlSourcePins,checkControlSourcePins,writeControlSourcePins,CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,controlSourceMechanicalFiles} from './whimwren-control-source-pins.mjs';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const BASE='93940d4f6c06179e319c81173269d48cdc8e6420';
@@ -67,7 +67,7 @@ test('actual version materialisation is reported, deterministically generated an
 test('missing, invalid or unavailable trusted base refuses before writes',async t=>{
   const root=fixture(t),before=pair(root);
   for(const base of [undefined,'HEAD','0'.repeat(40)]){const result=await checkControlSourcePins(root,{base});assert.notEqual(result.status,'ok');await assert.rejects(writeControlSourcePins(root,{base}));assert.deepEqual(pair(root),before);}
-  const cli=path.join(ROOT,'scripts/ci/clued-control-source-pins.mjs');const p=spawnSync(process.execPath,[cli,'--root',root,'--base',BASE],{encoding:'utf8'});assert.equal(p.status,1);assert.equal(JSON.parse(p.stdout).status,'stale');assert.deepEqual(pair(root),before);
+  const cli=path.join(ROOT,'scripts/ci/whimwren-control-source-pins.mjs');const p=spawnSync(process.execPath,[cli,'--root',root,'--base',BASE],{encoding:'utf8'});assert.equal(p.status,1);assert.equal(JSON.parse(p.stdout).status,'stale');assert.deepEqual(pair(root),before);
 });
 test('implementation logic changes cannot be converted to registry metadata',async t=>{
   const root=fixture(t),file=CONTROL_SOURCE_MECHANICAL_FILES[0];edit(root,file,x=>x+'\nthrow new Error("not metadata");\n');

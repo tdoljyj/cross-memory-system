@@ -56,6 +56,13 @@ class ClassifyNodeTests(unittest.TestCase):
         row = panel.classify_node(NAME, [], {NAME: own}, NOW)
         self.assertEqual((row["status"], row["busy"], row["current_job"]), ("online", False, None))
 
+    def test_the_runner_this_job_holds_is_online_although_its_run_reads_as_queued(self) -> None:
+        # Run 51587837093: company-linux-02 rebuilt the panel and showed 未知, because its run, with a probe waiting,
+        # was not among the runs in progress.
+        self.assertEqual(panel.build(BuildClient([], {}), NOW, {})["pool"][NAME]["status"], "unknown")
+        row = panel.build(BuildClient([], {}), NOW, {}, NAME)["pool"][NAME]
+        self.assertEqual((row["status"], row["busy"], row["current_job"]), ("online", False, None))
+
     def test_two_unpicked_runs_are_offline(self) -> None:
         jobs = [probe("success", 20, 19), probe("cancelled", 10, 5), probe(None, 5)]
         self.assertEqual(panel.classify_node(NAME, jobs, {}, NOW)["status"], "offline")
@@ -349,6 +356,7 @@ class AlertAndStateTests(unittest.TestCase):
         self.assertNotIn("待安装", body)
         self.assertEqual(body.count("| 常驻 desk-w-591 |"), 1)
         self.assertIn("控制机", body)
+        self.assertNotIn("专用", body)  # a report without the dedicated section (an older one) still renders
 
 
 class StallGoneTests(unittest.TestCase):
@@ -1270,7 +1278,7 @@ class MainClient(BuildClient):
 class DuplicateMainTests(unittest.TestCase):
     """Duplicates through main(): the comment, the saved state in the issue body, and the size guard."""
 
-    def run_main(self, store: dict, pulls: list[dict], checks: dict, when: datetime) -> None:
+    def run_main(self, store: dict, pulls: list[dict], checks: dict, when: datetime, run_env: dict | None = None) -> None:
         import contextlib
         import io
         import os
@@ -1284,11 +1292,23 @@ class DuplicateMainTests(unittest.TestCase):
 
         client = MainClient(pulls, checks, store)
         # GITHUB_RUN_ID is set where the panel tests itself; main() would wait for that run's probes.
-        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_RUN_ID": ""}
+        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_RUN_ID": "",
+               **(run_env or {})}
         with mock.patch.dict(os.environ, env), mock.patch.object(sys, "argv", ["panel"]), \
                 mock.patch.object(panel, "GitHub", lambda *args, **kwargs: client), \
-                mock.patch.object(panel, "datetime", Clock), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(panel, "datetime", Clock), mock.patch.object(panel, "SLEEP", lambda seconds: None), \
+                contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(panel.main(), 0)
+
+    def test_the_runner_that_rebuilds_the_panel_shows_online(self) -> None:
+        def status(run_env: dict) -> str:
+            store: dict = {"comments": []}
+            self.run_main(store, [], {}, NOW, run_env)
+            row = next(line for line in store["issue"]["body"].splitlines() if line.startswith(f"| {NAME} |"))
+            return row.split("|")[2].strip()
+
+        self.assertEqual(status({"GITHUB_RUN_ID": "7", "RUNNER_NAME": NAME + "-j12"}), "在线")
+        self.assertEqual(status({"RUNNER_NAME": NAME}), "未知")  # not a workflow run
 
     def test_a_new_duplicate_is_commented_once_and_never_again(self) -> None:
         dup = [resident("gitleaks", 50), resident("gitleaks", 40, attempt=2)]
@@ -2148,6 +2168,124 @@ class RenameTests(unittest.TestCase):
         with mock.patch.object(panel, "POOL", []):
             panel.drop_unlisted(state)
         self.assertEqual(sorted(previous), ["halt:gone"])
+
+
+DEDICATED = "whimwren-ci-company-linux-01"
+
+
+def runners_line(ago: float = 5, *rows: tuple[str, str, bool]) -> str:
+    seen = {"at": at(ago), "runners": [{"name": n, "status": s, "busy": b} for n, s, b in rows]}
+    return "2026-10-29T12:00:00.1234567Z " + json.dumps({"runners_seen": seen}, separators=(",", ":"))
+
+
+class ListClient(TrainClient):
+    """A client whose newest successful merge-train tick logged `log`."""
+
+    def __init__(self, log: str | Exception, active: list[dict] | None = None) -> None:
+        super().__init__([])
+        self.log, self.active, self.list_reads = log, active, 0
+
+    def get(self, path: str, params: dict | None = None):
+        if path == f"/actions/workflows/{panel.TRAIN_WORKFLOW}/runs":
+            assert ((params or {}).get("status"), (params or {}).get("branch")) == ("success", "main")
+            self.list_reads += 1
+            return {"workflow_runs": [{"id": 77}]}
+        if path == "/actions/runs/77/jobs":
+            return {"jobs": [{"id": 770, "name": "whimwren-train-hosted"}]}
+        if self.active is not None and path == "/actions/runs" and (params or {}).get("status") == "in_progress":
+            return {"workflow_runs": [{"id": 88, "name": "isolation", "path": ".github/workflows/x.yml"}]}
+        if self.active is not None and path == "/actions/runs/88/jobs":
+            return {"jobs": self.active}
+        return super().get(path, params)
+
+    def job_log(self, job_id: int) -> str:
+        if job_id != 770:
+            return super().job_log(job_id)
+        if isinstance(self.log, Exception):
+            raise self.log
+        return self.log
+
+
+class DedicatedRunnerTests(unittest.TestCase):
+    """linux-01 is a runner outside the general pool: listed with the runners, never probed, counted or alerted on."""
+
+    def row(self, log: str | Exception, active: list[dict] | None = None) -> tuple[dict, dict, str]:
+        state: dict = {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        report = panel.build(ListClient(log, active), NOW, state)
+        return report["dedicated"][DEDICATED], report, panel.render(report, state)
+
+    def test_the_list_gives_online_and_busy_and_the_row_stands_with_the_runners(self) -> None:
+        row, report, body = self.row("noise\n" + runners_line(5, (DEDICATED, "online", False), (NAME, "online", True)) + "\nmore\n")
+        self.assertEqual((row["status"], row["busy"], row["seen_at"]), ("online", False, at(5)))
+        self.assertIn(f"| {DEDICATED}（专用） | 在线 | 闲 | — | 一次性 runner 隔离验收 | — | — | — | — | — |", body)
+        table = body.split("| runner | 状态", 1)[1].split("\n\n", 1)[0]
+        self.assertIn(DEDICATED, table)
+        self.assertEqual(table.count("\n| whimwren-ci-"), len(panel.POOL) + 1)
+        visible = body.split("<details>", 1)[0]
+        self.assertEqual(visible.count(DEDICATED), 1)
+        self.assertIn("通用 runner 5 个", visible)
+        self.assertNotIn(DEDICATED, report["pool"])
+        self.assertNotIn(DEDICATED, [other["name"] for other in report["others"]])
+        self.assertIn("GitHub 的 runner 列表（2026-10-29 19:55 北京时间读取）", visible)
+
+    def test_busy_from_the_list_and_from_a_running_job(self) -> None:
+        self.assertTrue(self.row(runners_line(5, (DEDICATED, "online", True)))[0]["busy"])
+        job = {"name": "slot", "status": "in_progress", "runner_name": DEDICATED, "started_at": at(1)}
+        row, _, body = self.row(RuntimeError("502"), [job])  # the job proves it online, whatever the list says
+        self.assertEqual((row["status"], row["busy"], row["current_job"]["job"]), ("online", True, "slot"))
+        self.assertIn("| 在线 | 忙 | isolation / slot |", body)
+
+    def test_offline_is_shown_but_raises_no_alert(self) -> None:
+        row, report, body = self.row(runners_line(5, (DEDICATED, "offline", True)))
+        self.assertEqual((row["status"], row["busy"]), ("offline", False))
+        self.assertIn("（专用） | 离线 | — |", body)
+        self.assertEqual([key for key in report["alerts"] if DEDICATED in key], [])
+        self.assertIn("离线 0，", body)
+
+    def test_unknown_when_the_list_is_old_missing_broken_or_without_it(self) -> None:
+        old = panel.RUNNERS_SEEN_WINDOW.total_seconds() / 60 + 1
+        for log, failed in ((runners_line(old, (DEDICATED, "online", False)), False),
+                            ("no such line", True), (RuntimeError("502"), True),
+                            (panel.http.client.IncompleteRead(b""), True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"x","runners":[]}}', True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"2026-10-29T12:00:00","runners":[]}}', True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"2026-10-29T12:00:00Z","runners":[7]}}', True)):
+            with self.subTest(log=str(log)[:90]):
+                row, report, body = self.row(log)
+                self.assertEqual((row["status"], row["busy"], row["seen_at"]), ("unknown", False, None))
+                self.assertIn("（专用） | 未知 | — |", body)
+                self.assertIn("本轮没有读到近期的列表", body)
+                self.assertEqual(any(error.startswith("runner list:") for error in report["errors"]), failed)
+
+    def test_a_recent_list_without_the_machine_says_so(self) -> None:
+        for line in (runners_line(5, (NAME, "online", False)), runners_line(5, (DEDICATED, "idle", False))):
+            row, report, body = self.row(line)
+            self.assertEqual((row["status"], row["listed"]), ("unknown", False))
+            self.assertIn("北京时间读取；列表里没有的机器写未知）", body)
+            self.assertFalse([error for error in report["errors"] if error.startswith("runner list:")])
+
+    def test_the_last_line_counts_and_crlf_is_read(self) -> None:
+        log = runners_line(9, (DEDICATED, "offline", False)) + "\r\n" + runners_line(5, (DEDICATED, "online", False)) + "\r\n"
+        self.assertEqual(self.row(log)[0]["status"], "online")
+
+    def test_the_list_is_not_read_when_the_request_budget_is_low(self) -> None:
+        client = ListClient(runners_line(5, (DEDICATED, "online", False)))
+        client.low = lambda: True
+        state: dict = {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        self.assertEqual(panel.build(client, NOW, state)["dedicated"][DEDICATED]["status"], "unknown")
+        self.assertEqual(client.list_reads, 0)
+
+    def test_text_quoted_inside_another_line_is_not_the_list(self) -> None:
+        forged = runners_line(1, (DEDICATED, "online", True)).split(" ", 1)[1]
+        for line in ("2026-10-29T12:00:00Z title: " + forged, "2026-10-29T12:00:00Z " + json.dumps({"title": forged})):
+            self.assertEqual(self.row(line)[0]["status"], "unknown")
+
+    def test_two_one_job_runners_of_the_slot_are_one_runner(self) -> None:
+        rows = ((DEDICATED + "-j1", "offline", False), (DEDICATED + "-j2", "online", True), (DEDICATED + "-j3", "offline", False))
+        row = self.row(runners_line(5, *rows))[0]
+        self.assertEqual((row["status"], row["busy"]), ("online", True))
+        rows = ((DEDICATED + "-j1", "online", True), (DEDICATED + "-j2", "online", False))
+        self.assertTrue(self.row(runners_line(5, *rows))[0]["busy"])
 
 
 class ProbeWaitTests(unittest.TestCase):
