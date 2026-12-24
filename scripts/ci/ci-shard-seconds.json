@@ -321,6 +321,7 @@
   "apps/clued-cloud/tests/storage-admission-retry-db.test.mjs": 7,
   "apps/clued-cloud/tests/storage-automatic-recovery-transport.test.mjs": 1,
   "apps/clued-cloud/tests/storage-cloud-recovery.test.mjs": 1,
+  "apps/clued-cloud/tests/storage-compact-db.test.mjs": 90,
   "apps/clued-cloud/tests/storage-conflict-isolation-db.test.mjs": 10,
   "apps/clued-cloud/tests/storage-connections-state.test.mjs": 1,
   "apps/clued-cloud/tests/storage-connections-transport.test.mjs": 1,

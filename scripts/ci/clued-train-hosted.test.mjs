@@ -420,7 +420,7 @@ test('C11 waiting_checks 里一个成员被撤回准入：S 全绿后落地被�
 });
 
 // 任务 5fb01d08（PLAN-5fb01d08-queue-page-20261213）：拍末报告带 members:[{pr,state,title}]，取自 trainStatusPlan 同一产物（也就是写到 PR 上
-// kooyumi-train-status 检查里的那条 title），页面“待上车”一行一行读它，不另算。修前 beatReport 没有 members，三例红。
+// whimwren-train-status 检查里的那条 title），页面“待上车”一行一行读它，不另算。修前 beatReport 没有 members，三例红。
 const statusReader = { profiles: () => ({}), visibility: async () => 'private', runners: async () => ({ runners: null, reason: 'runners_unread' }) };
 const reportOf = result => hostedEntry.beatReport({ env: {}, fetchImpl: null, actions: null, repository: REPO, repositoryId: REPOSITORY_ID,
   appId: EXECUTOR, key: null, installationId: 1, clock, fleet: [], result, error: null, reader: statusReader });
@@ -588,14 +588,17 @@ test('被跳过的队首：它的列车状态检查写出错误码', async t => 
   assert.match(written.output.title, /成员改动清单读不全（PR_FILES_PAGE_LIMIT）/, JSON.stringify(written));
 });
 
-// Whimwren rename B7 (readers accept both names): the boarding gate reads the head's admission check under its old or its new name;
-// the newest of the two decides, and another check's name never stands in. The train also wakes on the new admission workflow name.
-test('B7 改名：上车门的准入检查新旧名都认，最新一条定；触发名单含 whimwren-work-admission', () => {
+// Whimwren rename B7 step 3 (readers accept only the new names): the boarding gate reads the head's admission check under its new
+// name only; an old-name success is refused, and another check's name never stands in. The train also wakes on the new admission
+// workflow name.
+test('B7 第 3 步：上车门的准入检查只认新名，旧名拒；触发名单含 whimwren-work-admission', () => {
   const sha = 'a'.repeat(40), pull = { head: { sha }, state: 'open', draft: false };
   const admission = (id, name, conclusion = 'success') => ({ id, name, app: { id: 77 }, head_sha: sha, status: 'completed', conclusion });
   const verdict = checks => hostedEntry.boardingVerdict({ boarding: [], runs: {}, checks, pull, executorAppId: 77 });
   assert.deepEqual(verdict([admission(1, 'whimwren-admission-verified')]), { lines: [], failed: false, red: [] });
-  assert.equal(verdict([admission(1, 'kooyumi-admission-verified'), admission(2, 'whimwren-admission-verified', 'failure')]).failed, true);
+  assert.equal(verdict([admission(1, 'whimwren-admission-verified'), admission(2, 'whimwren-admission-verified', 'failure')]).failed, true);
   assert.match(verdict([admission(1, 'whimwren-merge-slot')]).lines[0], /缺失/);
+  assert.match(verdict([admission(1, 'kooyumi-admission-verified')]).lines[0], /缺失/);
+  assert.match(verdict([admission(1, 'clued-admission-verified')]).lines[0], /缺失/);
   assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes('whimwren-work-admission'));
 });

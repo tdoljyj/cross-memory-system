@@ -10,7 +10,7 @@ import { tempDir } from './resident-v2-fixtures.mjs';
 import { resolvePRTaskBinding } from '../../../../scripts/ci/clued-pr-task-binding.mjs';
 import { scanExternalIdV2 } from '../src/job-v2.mjs';
 
-const REPO = 'tdoljyj/cross-memory-system', APP = 5368905, SLOT = 'kooyumi-merge-slot';
+const REPO = 'tdoljyj/cross-memory-system', APP = 5368905, SLOT = 'whimwren-merge-slot';
 const sha = n => n.toString(16).padStart(40, '0');
 const T = sha(0x7001), H = sha(0x7002), S = sha(0x7003), TREE = sha(0x7004), OLD_T = sha(0x7005);
 const CLAIM = '11111111-2222-4333-8444-555555555555', RUN = '0123456789abcdef-0123456789ab', SOURCE = 'e'.repeat(64);
@@ -36,8 +36,8 @@ function fakeGithub(e, w) {
     // world.rules: the whole rules reply's list as given (the scaffold ruleset, task 04f9b91b); world.rulesIncomplete: GitHub did not give it whole.
     async readBranchRules() { call('rules'); if (world.rules) return { complete: world.rulesIncomplete !== true, branch: 'main', rules: structuredClone(world.rules) };
       return { complete: world.rulesIncomplete !== true, branch: 'main', rules: [{ type: 'pull_request', parameters: { allowed_merge_methods: ['merge'] } },
-      { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: world.strict === true, required_status_checks: world.ruleChecks ?? ['kooyumi-work-admission', 'gitleaks', 'trivy',
-        'contract-placement', 'kooyumi-admission-verified', SLOT].map(context => ({ context, integration_id: APP })) } }] }; },
+      { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: world.strict === true, required_status_checks: world.ruleChecks ?? ['whimwren-work-admission', 'gitleaks', 'trivy',
+        'contract-placement', 'whimwren-admission-verified', SLOT].map(context => ({ context, integration_id: APP })) } }] }; },
     async readPullRequest(n) { call('pull'); const p = world.pulls.get(n); return { number: n, state: p.state, draft: false, merged: !!p.merged, mergeable: true,
       merge_commit_sha: p.mergeCommitSha ?? null, head: { sha: p.head }, base: { ref: p.base ?? 'main', sha: world.main } }; },
     async readCompare(base, head) {

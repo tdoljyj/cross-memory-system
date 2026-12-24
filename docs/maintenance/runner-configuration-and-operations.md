@@ -35,7 +35,7 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 | Turing / home-primary | compact-v1 | home-win-01 | `C:\clued-ci\runner-home-win-01` |
 | 同上 | 同上 | home-linux-01（已退役，保持离线） | `/opt/actions-runner` |
 
-表内名称均加前缀 `clued-ci-`。公司 WSL 为 `CluedCI-Linux`，家里为 `Ubuntu-24.04`；Linux 服务用户为 `runner`。完整服务名、路由标签和看门狗路径从清单取，不能按机器名猜测。
+表内名称均加前缀 `clued-ci-`。公司 WSL 为 `WhimwrenCI-Linux`，家里为 `Ubuntu-24.04`；Linux 服务用户为 `runner`。完整服务名、路由标签和看门狗路径从清单取，不能按机器名猜测。
 
 `home-linux-01` 随 2026-10-21 家里独立 CI 切到 Source v2 退役：家里的必需检查改由常驻独立 CI 执行器给出，它不是 GitHub runner，不在本清单内。清单保留该条目并标 `retired`；健康监控不再期望它，路由心跳不再探测它，注册保留但离线不算异常。不要重新启用它；按 Owner 的切换决定，恢复旧 runner 前必须先撤销独立 CI 正式资格并清除其签名能力。
 
@@ -47,7 +47,7 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 - 每个 runner 只使用自己的 `_work`、`_diag`；同机新增槽位不得共享 checkout 根目录。
 - Windows 作业由专用标准账号 `clued-runner` 的自动启动服务运行；不得以日常登录账号、管理员或 SYSTEM 接活。看门狗只报告 Windows 服务状态，不拉起登录模式 runner。
 - Linux 作业由无 sudo 权限的 `runner` 服务账号运行；安装管理员与作业账号分离。服务必须使用 GitHub 的 `runsvc.sh` 入口和 `KillMode=control-group`。
-- 通用 workflow 按能力路由；诊断、心跳和定点验收按唯一节点路由。默认 `self-hosted/Windows或Linux/X64` 标签与自定义 `whimwren,pool-general,trust-internal,site-*` 分开核对（改名 B7：工作流改按 `whimwren` 路由；`clued` 在剩下的门禁和封存工作流改完之前仍和 `whimwren` 一起注册，之后从注册里去掉）。
+- 通用 workflow 按能力路由；诊断、心跳和定点验收按唯一节点路由。默认 `self-hosted/Windows或Linux/X64` 标签与自定义 `whimwren,pool-general,trust-internal,site-*` 分开核对（改名 B7 起不再注册旧标签 `clued`）。
 - Windows 必须验证 Python 3.12；仅验证过 Node 24 才声明 `cap-node24`。Linux 必须验证原生 Linux Docker、systemd、`cap-docker-linux,runtime-wsl2`，不能用 Windows Docker Desktop 的 npipe 替代。
 - 公司 Linux 槽位使用各自 `runner-company-linux-NN` 路由；新增 home Linux 后也须使用各自唯一标签并改心跳，不能继续用 `site-home` 证明某一个节点。
 - v1 清单只有一个 `windows_runner` 和一个 primary `linux_runner`，额外槽位只支持 `additional_linux_runners`。同机第二个 Windows runner、额外 Linux 独立 distro/user、或不同主机模型必须先增加并审核 schema/renderer/监控支持，不能发明未支持的字段。
@@ -60,7 +60,7 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 | 暂停条件 | 空闲内存 < 1.5 GiB **或** runner 盘红线 | < 6 GiB **或** runner 盘红线 |
 | 恢复条件 | 空闲内存 ≥ 2.5 GiB **且** runner 盘恢复 | ≥ 8 GiB **且** runner 盘恢复 |
 
-盘的绿/黄/红与恢复线全网一份：`config/node-governance-standard.json`，固定值、不看盘大小（黄：剩余 < 30 GiB，只告警；红：< 10 GiB；恢复：≥ 15 GiB；可按盘覆盖）。runner 盘指 runner 发行版虚拟磁盘所在的盘（从 WSL 注册取得，DESK-W-591 上 `CluedCI-Linux` 在 D:）：红线时先在该发行版内做一轮压力回收，仍红才停 runner。常驻 CI 虚拟磁盘所在盘红线时暂停接新批；其余情况 C: 只告警。详见 [self-hosted README 的 Node governance 节](../../scripts/ci/self-hosted/README.md#node-governance)。
+盘的绿/黄/红与恢复线全网一份：`config/node-governance-standard.json`，固定值、不看盘大小（黄：剩余 < 30 GiB，只告警；红：< 10 GiB；恢复：≥ 15 GiB；可按盘覆盖）。runner 盘指 runner 发行版虚拟磁盘所在的盘（从 WSL 注册取得，DESK-W-591 上 `WhimwrenCI-Linux` 在 D:）：红线时先在该发行版内做一轮压力回收，仍红才停 runner。常驻 CI 虚拟磁盘所在盘红线时暂停接新批；其余情况 C: 只告警。详见 [self-hosted README 的 Node governance 节](../../scripts/ci/self-hosted/README.md#node-governance)。
 
 若验收 workflow 涉及新 workflow、手动 dispatch 或重任务，按当时准入合同执行；不临时移除门禁。作业此前 skipped 时要让适用作业实际执行。本基线常规 PR/分支工作流禁止直接重跑；需要重试时用实际修复提交，或按精确范围的 Owner 例外与实际钩子能力处理。
 
@@ -94,7 +94,7 @@ Get-ScheduledTask -TaskName 'Clued-CI-Watchdog-home-primary' -ErrorAction Silent
 Get-ScheduledTaskInfo -TaskName 'Clued-CI-Watchdog-home-primary' -ErrorAction SilentlyContinue
 Get-Content -LiteralPath 'C:\clued-ci\logs\watchdog-home-primary.log' -Tail 20
 # 家里 home-linux-01 已退役，不再核对其 unit；下面的 Linux unit 示例针对公司，在 DESK-W-591 上执行
-wsl.exe -d CluedCI-Linux -u runner -e systemctl show actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-01.service -p ActiveState -p SubState -p User -p MainPID -p KillMode
+wsl.exe -d WhimwrenCI-Linux -u runner -e systemctl show actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-01.service -p ActiveState -p SubState -p User -p MainPID -p KillMode
 ```
 
 上例除最后一行外针对家里，最后一行针对公司；两台主机的服务名、计划任务、日志路径和 distro 不能互换。不输出凭据文件、服务完整 Environment、私有 SSH 或个人配置。Task=Running 只能证明调度进程存活，还要核对实际看门狗进程、采样/命令是否卡住。watchdog 日志只在事件变化时写，不是连续心跳；旧日志末行不能证明当前运行。

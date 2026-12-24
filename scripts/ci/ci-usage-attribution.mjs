@@ -3,9 +3,8 @@
 import {ADMISSION_APP_ID} from './clued-work-admission.mjs';
 const SHA = /^[a-f0-9]{40}$/;
 const time = (value) => Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
-// Read-only history spans the check-name cutover; this never admits work.
-// Whimwren rename B7: the new name whimwren-admission-verified (the App already posts it next to the old one) counts too.
-const admissionNames=new Set(['kooyumi-admission-verified','clued-admission-verified','whimwren-admission-verified']);
+// Read-only; this never admits work. Whimwren rename B7 step 3: the admission check counts under its new name only.
+const admissionNames=new Set(['whimwren-admission-verified']);
 
 export function admissionObservation(check, appId, head) {
   if (!admissionNames.has(check?.name) || check.app?.id !== appId ||

@@ -63,7 +63,7 @@ jobs:
         run: node scripts/ci/clued-work-admission.mjs --mode gate
 
   qualify:
-    name: clued-handover-external2
+    name: whimwren-handover-external2
     needs: admission-gate
     if: >-
       needs.admission-gate.outputs.admitted == 'true' &&

@@ -1,4 +1,4 @@
-// Stage 8 of Source v2: the Native control pair kooyumi-admission-verified + kooyumi-merge-slot.
+// Stage 8 of Source v2: the Native control pair whimwren-admission-verified + whimwren-merge-slot.
 // Port of independent-control-checks-v1/publisher.mjs with these changes only (DESIGN S6, S8, S13):
 //   - job contract /2; the batch claim recorded by stage 1 must be observed again (A-strict stickiness);
 //   - effect key / external_id carry the batch claim generation (a renewal is the same generation);
@@ -58,7 +58,7 @@
 //     merge-slot green in 'github-merge'.
 //   - Three ways (ADR 0018 §2 L2 item 7, Fable 2026-11-20): 'push' installed means "can push". Which way a front job lands is read from
 //     main's live rules and each ruleset's bypass after the queue head (train-landing.mjs#landingRoute): push lands as above; exactly
-//     the state before the Owner's two steps (no kooyumi-train-landed, an empty main bypass) takes the current path (the control pair,
+//     the state before the Owner's two steps (no whimwren-train-landed, an empty main bypass) takes the current path (the control pair,
 //     GitHub merges; never a batch with riders), and after the pair settled S, what push lacks and this App's own bypass state of both
 //     rulesets are recorded as the rehearsal of push (the outcome's rehearsal, resident-v2/stage-inputs.mjs; S's checks are read by the
 //     precheck before the Owner saves C, never here: Fable 11-21 应修 2);
@@ -76,7 +76,7 @@ import { admittedFactsMatchJobV2, fullAdmissionFailureV2 } from '../full-admissi
 import { TRAIN_MODES, TRAIN_MODE_DEFAULT, RULESET_UNREADABLE, RULESET_READ_FAILED, readMainRules, STRICT_OFF_WITHOUT_TRAIN, MERGE_METHODS_NOT_MERGE_ONLY, TRAIN_TEST_MERGE_NOT_READY,
   TRAIN_TEST_MERGE_TREE_DIFFERS, TRAIN_FRONT_JOB_WITHOUT_TRAIN, TRAIN_SINGLE_GREEN_NOT_PROVEN, TRAIN_TEST_COMMIT_GONE, TRAIN_MODE_UNREADABLE, trainFrontRefused, trainFrontRefusal,
   trainHeadDecision, strictFrontHeadDecision, rulesetFacts, rulesetDecision, testMergeDecision, mergedAsTested,
-  requiredCheckFailure, REQUIRED_CHECK_FAILED, REQUIRED_CHECKS_UNREADABLE, REQUIRED_CHECK_NAMES, ACCEPTED_REQUIRED_CHECK_NAMES, requiredCheckNames, TRAIN_ONLY_CHECKS, projectedHolderForJob, appScansNotDone } from './train-rules.mjs';
+  requiredCheckFailure, REQUIRED_CHECK_FAILED, REQUIRED_CHECKS_UNREADABLE, REQUIRED_CHECK_NAMES, TRAIN_ONLY_CHECKS, projectedHolderForJob, appScansNotDone } from './train-rules.mjs';
 import { requiredOnHead } from './train-facts.mjs';
 import { GREEN_LEDGER_UNAVAILABLE } from './green-ledger.mjs';
 import { ROLE_ALREADY_ON_GITHUB, publishedNames, ofJobIds } from '../published-on-github-v2.mjs';
@@ -85,8 +85,8 @@ import { sealedHolderStop, strictFrontSourceHealthy, recordFollows } from './tra
 
 export const APP_ID = 5368905, REPO = 'tdoljyj/cross-memory-system';
 export const CONTROL_CHECKS_V2 = Object.freeze({
-  'control-admission': Object.freeze({ name: 'kooyumi-admission-verified', appId: APP_ID }),
-  'control-merge-slot': Object.freeze({ name: 'kooyumi-merge-slot', appId: APP_ID }),
+  'control-admission': Object.freeze({ name: 'whimwren-admission-verified', appId: APP_ID }),
+  'control-merge-slot': Object.freeze({ name: 'whimwren-merge-slot', appId: APP_ID }),
 });
 export const QUEUE_POLL_MS = 30_000;
 export const MERGE_SLOT_WINDOW_MS = 45 * 60_000;
@@ -189,8 +189,7 @@ export async function evaluateFirstTrainQueue({ work, job, github, admission, sl
     check(facts.observationOnly !== true && sameClaimGeneration(facts.observedClaim, claim), 'ACTUAL_COMPLETE_NATIVE_ADMISSION_REQUIRED');
     const { rules, facts: ruleFacts } = await readMainRules(github, APP_ID);
     const inventory = await github.readChecks(job.headSha);
-    // Rename B7: a ruleset entry of the control pair counts under its old or its new name.
-    const queueOnly = new Set([...Object.values(CONTROL_CHECKS_V2).flatMap(c => requiredCheckNames(c.name)), ...TRAIN_ONLY_CHECKS]);
+    const queueOnly = new Set([...Object.values(CONTROL_CHECKS_V2).map(c => c.name), ...TRAIN_ONLY_CHECKS]);
     const preQueueCheck = c => c.integration_id !== APP_ID || !queueOnly.has(c.context);
     failures = requiredCheckFailure(rules, inventory, job.headSha, APP_ID, { include: preQueueCheck });
     const preQueueRules = rules.filter(r => r.type === 'required_status_checks').map(r => ({ ...r, parameters: {
@@ -569,7 +568,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
           // CI checks still apply to H regardless of their publishing App.
           const ids = frontJobIdsV2(slotJob);
           if (ids && Array.isArray(inventory?.checks)) inventory.checks = inventory.checks.filter(c => c?.app?.id !== APP_ID
-            || !ACCEPTED_REQUIRED_CHECK_NAMES.includes(c.name) || ofJobIds(c, ids));
+            || !REQUIRED_CHECK_NAMES.includes(c.name) || ofJobIds(c, ids));
           failures = requiredCheckFailure(rules.rules, inventory, slotJob.headSha, APP_ID);
         } catch (e) { return { ready: false, reason: [RULESET_READ_FAILED, RULESET_UNREADABLE].includes(e?.code) ? e.code : REQUIRED_CHECKS_UNREADABLE, polls, scheduling }; }
         if (failures.length) {

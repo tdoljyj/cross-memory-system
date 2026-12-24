@@ -867,26 +867,27 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
   await assert.rejects(plain.upsertTrainStatus(write), { code: 'train_status_not_configured' });
 });
 
-// Whimwren rename B7 (readers accept both names): the train's own previous status check is found under the old or the new name;
-// the newest of the PR's decides, another name of this App is not one, and the port posts under TRAIN_STATUS_CHECK_NAME (B7 step 2:
-// the new name; a PATCH of an unfinished old-name check renames it).
-test('列车状态检查端口：上一条新旧名都认（最新一条定），别的名字不认，写用新名', async () => {
+// Whimwren rename B7 step 3 (readers accept only the new name): the train's own previous status check is found under the new name
+// only; the newest of the PR's decides, a check under the old name kooyumi-train-status or another name of this App is not one,
+// and the port posts under TRAIN_STATUS_CHECK_NAME.
+test('列车状态检查端口：上一条只认新名（最新一条定），旧名和别的名字不认，写用新名', async () => {
   const HOSTED = 5164952, ext = n => githubSrc.trainStatusExternalId(n, HEAD);
-  assert.deepEqual([...githubSrc.TRAIN_STATUS_CHECK_NAMES], ['kooyumi-train-status', 'whimwren-train-status']);
+  assert.deepEqual([...githubSrc.TRAIN_STATUS_CHECK_NAMES], ['whimwren-train-status']);
   const row = (id, name, status) => ({ id, name, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
     app: { id: HOSTED }, external_id: ext(7), output: { title: `t${id}`, summary: `s${id}`, text: `{"id":${id}}` } });
   const hosted = checks => {
     const f = github({ checks, faults: { 'GET /app': [reply({ id: HOSTED })] } });
     return { f, port: f.port({ appId: HOSTED, hostedExecutor: true }) };
   };
-  const renamed = hosted([row(600, 'kooyumi-train-status', 'completed'), row(601, 'whimwren-train-status', 'queued'), row(700, 'kooyumi-merge-slot', 'queued')]);
+  const renamed = hosted([row(600, 'whimwren-train-status', 'completed'), row(601, 'whimwren-train-status', 'queued'), row(700, 'whimwren-merge-slot', 'queued')]);
   assert.equal((await renamed.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
-  const legacy = hosted([row(601, 'kooyumi-train-status', 'queued')]);
-  assert.equal((await legacy.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
-  await legacy.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' });
-  assert.equal(legacy.f.state.checks.find(check => check.id === 601).name, 'whimwren-train-status');
   assert.deepEqual(await renamed.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' }),
     { changed: true, id: 601, method: 'PATCH' });
+  const legacy = hosted([row(602, 'kooyumi-train-status', 'queued')]);
+  assert.equal(await legacy.port.readTrainStatus({ pr: 7, headSha: HEAD }), null, 'the old name is refused');
+  await legacy.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' });
+  assert.equal(legacy.f.state.checks.find(check => check.id === 602).name, 'kooyumi-train-status', 'the old-name check is left alone');
+  assert.equal(legacy.f.state.checks.at(-1).name, githubSrc.TRAIN_STATUS_CHECK_NAME);
   const other = hosted([row(700, 'whimwren-merge-slot', 'queued')]);
   assert.equal(await other.port.readTrainStatus({ pr: 7, headSha: HEAD }), null);
   await other.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'queued', title: 't', summary: 's', text: '{}' });

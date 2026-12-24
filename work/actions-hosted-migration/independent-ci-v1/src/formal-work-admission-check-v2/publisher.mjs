@@ -1,4 +1,4 @@
-// Stage 1 of Source v2: the Native work-admission control check (kooyumi-work-admission). Port of
+// Stage 1 of Source v2: the Native work-admission control check (whimwren-work-admission). Port of
 // formal-work-admission-check-v1/publisher.mjs with these changes only (DESIGN S6, S13):
 //   - job contract /2 (no claim in the job; attempt 1 or 2 is part of the id);
 //   - the claim is the one Native admits for the PR trailer NOW (full-admission-v2); this stage records it
@@ -23,7 +23,7 @@
 // published, the head's complete check-run inventory of this App is read on GitHub (published-on-github-v2.mjs). A head
 // that already carries a role or control check, published by another node, another Source install or another batch,
 // ends with HEAD_PUBLISHED_ON_GITHUB: nothing evaluated, nothing published, never reaching the Task's CI meter, never safe
-// to re-run (a new commit runs the PR again). This very job's own kooyumi-work-admission (same job id and attempt) published by
+// to re-run (a new commit runs the PR again). This very job's own whimwren-work-admission (same job id and attempt) published by
 // another node or install, with no role or control check beside it, ends with HEAD_INTERRUPTED_ON_GITHUB instead (resident DESIGN
 // §78): posting it again would make a second check of the same identity and HALT on the read-back, but the run that wrote it stopped
 // before any check ran, so the resident's attempt 2 (new job ids) runs the head, no new commit. A batch that already recorded its claim is this node's own and
@@ -77,7 +77,7 @@ export const VERIFY_REVOKE_RESERVE_MS = 120_000;
 // inside the same live deadline as every other read; when they run out the result is UNCERTAIN as before.
 export const WITHDRAWN_REREAD_DELAYS_MS = Object.freeze([1_000, 3_000]);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-export const ROLE = 'work-admission', CHECK_NAME = 'kooyumi-work-admission', APP_ID = 5368905, REPO = 'tdoljyj/cross-memory-system';
+export const ROLE = 'work-admission', CHECK_NAME = 'whimwren-work-admission', APP_ID = 5368905, REPO = 'tdoljyj/cross-memory-system';
 const DEFINITION = Object.freeze({ name: CHECK_NAME, appId: APP_ID });
 const ACTION = 'native-work-admission-check/2';
 const PREFIX = 'independent-ci:native-work-admission';
