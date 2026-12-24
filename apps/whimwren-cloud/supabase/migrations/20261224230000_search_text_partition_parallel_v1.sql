@@ -67,13 +67,18 @@ alter function whimwren_private.search_score_lc_v1(text,text,text[]) parallel sa
 -- key. It stays parallel unsafe; its caller runs it from a statement that is not itself parallel.
 -- Planned for the account asked about, on every call: the plan PostgreSQL may keep from the sixth call
 -- on is made for an average account, and for a large one beside a small one it reads by the key.
+-- parallel_setup_cost decides which accounts start worker processes. Estimated costs with
+-- random_page_cost 1.1, effective_cache_size 384MB and parallel_tuple_cost 0:
+--   5600 records: one process 3803, parallel 2929 + setup cost; parallel up to a setup cost of 851.
+--   4 records: one process 8.47, parallel 7.95 + setup cost; parallel only at a setup cost of 0.
+-- 400 is near the middle of that range. Accounts below about 2500 records stay in one process.
 create function whimwren_private.search_record_hits_v1(
   p_user_id uuid,p_query_lc text,p_terms text[],p_probes text[],p_min_score numeric)
 returns table(id uuid,user_id uuid,updated_at timestamptz,canonical_scope text,project_id uuid,
   scope text,archived_at timestamptz,merged_into_record_id uuid,status text,lifecycle_status text,score numeric)
 language plpgsql stable
 set search_path='' set max_parallel_workers_per_gather='2'
-set parallel_setup_cost='0' set parallel_tuple_cost='0'
+set parallel_setup_cost='400' set parallel_tuple_cost='0'
 set min_parallel_table_scan_size='0' set enable_hashjoin='off' set enable_mergejoin='off'
 set plan_cache_mode='force_custom_plan'
 as $fn$

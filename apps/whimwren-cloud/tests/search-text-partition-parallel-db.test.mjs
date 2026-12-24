@@ -129,7 +129,8 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
     const replaced = await copyNotes(note, 1, 'Replaced', 'partitionmarker replaced');
     await copyNotes(note, 1, 'Successor', 'unrelated successor', { supersedes_id: replaced[0] });
     await copyNotes(note, 2, 'Other account', 'partitionmarker othersecret', { user_id: otherId });
-    await copyNotes(note, 2003, 'Bulk', 'bulkcapmarker');
+    // Past the candidate cap, and enough records that starting worker processes pays.
+    await copyNotes(note, 5003, 'Bulk', 'bulkcapmarker');
     // Characters that mean something in a LIKE pattern, and a neighbour each would wrongly match.
     await create('global', 'Pattern characters', String.raw`path c:\temp\x, 100%_done, under_score`);
     await create('global', 'Pattern neighbours', 'path c:tempx, 100 percent done, underXscore');
@@ -345,18 +346,14 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
 // sixth on PostgreSQL may keep a plan made for an average account, which here is half the large one.
 test('a large account beside a small one: every search of one connection scans in parallel', async () => {
   await withDatabase(async ({ admin, connect, names, apply }) => {
-    const accounts = [];
-    for (const [email, records] of [['large@example.invalid', 5600], ['small@example.invalid', 4]]) {
-      const account = { userId: uuid(), token: hash(), records };
-      accounts.push(account);
-      await admin.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [account.userId, email]);
-      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
-        values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*'])`, [account.userId, account.token]);
-    }
     const gateway = await connect();
     await setWorkerGatewayCaller(gateway);
     const rpc = async (client, account, name, input) => (await client.query(`select public.${name}($1,$2) v`, [account.token, input])).rows[0].v;
-    for (const account of accounts) {
+    const addAccount = async (email, records) => {
+      const account = { userId: uuid(), token: hash() };
+      await admin.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [account.userId, email]);
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*'])`, [account.userId, account.token]);
       const r = await rpc(gateway, account, 'whimwren_record_mutate', { operation: 'create', record_type: 'note',
         record_schema_version: 1, lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
         authority: 'observed', confidence_reason: 'fixture', source_refs: [], source_unavailable_reason: 'fixture',
@@ -368,9 +365,11 @@ test('a large account beside a small one: every search of one connection scans i
           'id', gen_random_uuid(), 'title', 'record ' || g, 'idempotency_key', null, 'record_key', null,
           'content', case when g % 7 = 0 then 'sharedmarker ' else '' end || (select string_agg(md5(g::text || '.' || i::text), ' ')
             from generate_series(1, case when g % 10 = 0 then 180 else 27 end) i)))).*
-        from public.whimwren_memories m, generate_series(1,$2::int) g where m.id=$1`, [r.target_refs[0].id, account.records - 1]);
+        from public.whimwren_memories m, generate_series(1,$2::int) g where m.id=$1`, [r.target_refs[0].id, records - 1]);
       account.session = (await rpc(gateway, account, 'whimwren_mcp_restore', { context_key: 'global' })).session_token;
-    }
+      return account;
+    };
+    const accounts = [await addAccount('large@example.invalid', 5600), await addAccount('small@example.invalid', 4)];
     const search = (client, account) => rpc(client, account, 'whimwren_mcp_search_context',
       { session_token: account.session, query: 'sharedmarker', limit: 20 });
     await admin.query('analyze');
@@ -390,18 +389,39 @@ test('a large account beside a small one: every search of one connection scans i
       load 'auto_explain'; set auto_explain.log_min_duration = 0; set auto_explain.log_nested_statements = on;
       set auto_explain.log_analyze = on; set auto_explain.log_level = 'notice'; set client_min_messages = notice`);
     await setWorkerGatewayCaller(traced);
+    // One search and the plan of the statement that read the record partition.
+    const scanOf = async (account) => {
+      plans.length = 0;
+      const value = JSON.parse(JSON.stringify(await search(traced, account)));
+      const scan = plans.filter((plan) => / on search_text_record_part_v1/.test(plan));
+      assert.equal(scan.length, 1, 'one statement reads the record partition');
+      return { value, plan: scan[0] };
+    };
     const scans = [];
     for (let n = 1; n <= 12; n += 1) {
-      plans.length = 0;
-      assert.deepEqual(JSON.parse(JSON.stringify(await search(traced, accounts[0]))), before[0], `search ${n}`);
-      const scan = plans.filter((plan) => / on search_text_record_part_v1/.test(plan));
-      assert.equal(scan.length, 1, `search ${n} reads the record partition once`);
-      scans.push(/Parallel Seq Scan on search_text_record_part_v1/.test(scan[0]) && /Workers Launched: [1-9]/.test(scan[0])
-        ? 'parallel' : `search ${n}: ${scan[0]}`);
+      const { value, plan } = await scanOf(accounts[0]);
+      assert.deepEqual(value, before[0], `search ${n}`);
+      scans.push(/Parallel Seq Scan on search_text_record_part_v1/.test(plan) && /Workers Launched: [1-9]/.test(plan)
+        ? 'parallel' : `search ${n}: ${plan}`);
     }
     assert.deepEqual(scans, scans.map(() => 'parallel'));
-    // The small account, on the same connection and on its own, answers as before.
-    assert.deepEqual(JSON.parse(JSON.stringify(await search(traced, accounts[1]))), before[1]);
-    assert.deepEqual(JSON.parse(JSON.stringify(await search(gateway, accounts[1]))), before[1]);
+    // A handful of records is not worth starting processes for.
+    const alone = [];
+    for (let n = 1; n <= 10; n += 1) {
+      const { value, plan } = await scanOf(accounts[1]);
+      assert.deepEqual(value, before[1], `small account, search ${n}`);
+      alone.push(!/Gather/.test(plan) || /Workers Launched: 0/.test(plan) ? 'no workers' : `search ${n}: ${plan}`);
+    }
+    assert.deepEqual(alone, alone.map(() => 'no workers'));
+    // A middling account: what it gets is reported, not required.
+    const middle = await addAccount('middle@example.invalid', 500);
+    await admin.query('analyze');
+    const chosen = [];
+    for (let n = 1; n <= 8; n += 1) {
+      const { plan } = await scanOf(middle);
+      const node = /((?:Parallel )?(?:Seq|Index|Bitmap Heap) Scan)[^\n]*? on search_text_record_part_v1/.exec(plan);
+      chosen.push(`${node?.[1]} workers=${/Workers Launched: (\d+)/.exec(plan)?.[1] ?? 0} ms=${/duration: ([\d.]+)/.exec(plan)?.[1]}`);
+    }
+    console.log(`middle account, 500 records: ${chosen.join('; ')}`);
   });
 });
