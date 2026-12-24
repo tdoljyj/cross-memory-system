@@ -466,7 +466,8 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       // A project scope exercises the effective-project mapping end to end.
       const projectId = uuid();
       assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', {
-        operation: 'create', canonical_project_id: projectId, project_schema_version: 2, base_version: null,
+        operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: projectId, project_schema_version: 2, base_version: null,
         idempotency_key: uuid(), mutation: { name: 'S2 transport project', progress_status: 'active',
           aliases: [] } })).status, 'committed');
       const projectScope = `project:${projectId}`;
