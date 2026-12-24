@@ -4342,11 +4342,11 @@
   "native617_pending_sources": [
     {
       "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
-      "workflow_blob": "640630d4a94e85bef7f2ab6bf01e1580645425f3",
+      "workflow_blob": "1bd524d2770bfcd8974aa9b27891633f72465318",
       "roles": [
         {
           "job_id": "admit",
-          "definition_sha256": "61906f42205cc5bfb27fdd4209afee0a9305e3a1a6e11681c6fed12f7ad1ab54",
+          "definition_sha256": "83e38ba60320fad3cea58c4b9923ae2671786b3bdb96fad7c4b457bab2bee5ef",
           "definition": {
             "name": "whimwren-native617-admission-dispatch",
             "needs": "admission-gate",
@@ -4391,7 +4391,7 @@
                   "ADMIT_CLAIM_ID": "${{ inputs.claim_id }}",
                   "ADMIT_SCOPE": "${{ inputs.scope }}",
                   "CLUED_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
-                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
                   "GITHUB_TOKEN": "${{ github.token }}"
                 },
                 "run": "node scripts/ci/clued-work-admission.mjs --mode dispatch-admit"

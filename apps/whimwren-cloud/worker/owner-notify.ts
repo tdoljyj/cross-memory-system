@@ -8,6 +8,7 @@
  * 库里没有 VAPID 密钥时本地生成一对随调用交库（先写者定），发送以库返回的那把为准。
  * 任何失败只记日志，下一分钟重试；通知失败不影响请求本身。
  */
+import { resolveSupabaseConfig } from "./database-gateway";
 import { generateVapidKeys, sendPush, type PushTarget, type VapidKeys } from "./web-push";
 
 export type OwnerNotifyEnv = {
@@ -56,15 +57,14 @@ async function sha256(value: string): Promise<string> {
 
 /** One gateway RPC, as PostgREST serves it: the Bearer token and its SHA-256 travel together (migration 20261206100000). */
 async function rpc(env: OwnerNotifyEnv, token: string, name: string, input: unknown): Promise<unknown> {
-  const url = env.SUPABASE_URL?.trim();
-  if (!url) throw new Error("owner_notify_url_unconfigured");
+  // 与 Worker 其余数据库调用同一来源：没设 SUPABASE_URL 时用内置的生产地址（线上就是这样跑的）。
+  const { url, key } = resolveSupabaseConfig(env);
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,
     "content-type": "application/json",
     accept: "application/json",
   };
-  const apikey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
-  if (apikey) headers.apikey = apikey;
+  if (key.trim()) headers.apikey = key.trim();
   const response = await fetch(`${url.replace(/\/+$/, "")}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers,
@@ -93,7 +93,7 @@ function readRequests(value: unknown): OwnerNotifyRequest[] {
 
 export async function runOwnerNotifyScheduled(env: OwnerNotifyEnv): Promise<{ status: string; requests?: number; sent?: number; gone?: number }> {
   const token = env.WHIMWREN_DB_GATEWAY_TOKEN?.trim();
-  if (!token || !env.SUPABASE_URL?.trim()) {
+  if (!token) {
     warn("owner_notify_unconfigured");
     return { status: "unconfigured" };
   }

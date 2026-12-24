@@ -63,7 +63,7 @@ const DB = "https://db.owner-notify.test";
 const TOKEN = `owner-notify-gateway-${"t".repeat(20)}`;
 const SUBJECT = "mailto:owner@example.invalid";
 // 库里的触发器用这个地址当场唤醒 Worker（wrangler 的 WHIMWREN_OWNER_NOTIFY_WAKE_URL），Worker 再随 due 交回去。
-const WAKE_URL = "https://clued.pixelgrav.com/api/owner-notify/wake";
+const WAKE_URL = "https://whimwren.com/api/owner-notify/wake";
 const env = {
   SUPABASE_URL: DB, SUPABASE_PUBLISHABLE_KEY: "anon-test",
   WHIMWREN_DB_GATEWAY_TOKEN: TOKEN, WHIMWREN_OWNER_NOTIFY_SUBJECT: SUBJECT,
@@ -289,6 +289,32 @@ test("due 输入把库里配置的唤醒地址交回去", async (t) => {
   await tick(t);
   assert.deepEqual(Object.keys(db.calls[0].body.p_input).sort(), ["vapid", "wake_url"]);
   assert.equal(db.calls[0].body.p_input.wake_url, WAKE_URL);
+});
+
+test("线上不设 SUPABASE_URL：这一拍照样用内置的生产地址取待通知，不当成未配置", async (t) => {
+  const PROD = "https://ccxsikzwxlolxqlosril.supabase.co";
+  const calls = [];
+  const warnings = [];
+  t.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.origin !== PROD) return realFetch(input, init);
+    calls.push({ name: url.pathname.replace("/rest/v1/rpc/", ""), headers: new Headers(init.headers) });
+    return Response.json({ status: "ok", vapid: null, requests: [] });
+  });
+  t.mock.method(console, "warn", (...args) => warnings.push(args));
+  const production = { ...env };
+  delete production.SUPABASE_URL;
+  delete production.SUPABASE_PUBLISHABLE_KEY;
+  const pending = [];
+  scheduledTasks.length = 0;
+  await worker.scheduled({ scheduledTime: SCHEDULED, cron: "*/10 * * * *" }, production, {
+    waitUntil(promise) { pending.push(promise); },
+    passThroughOnException() {},
+  });
+  await Promise.all(pending);
+  assert.deepEqual(calls.map((call) => call.name), ["whimwren_owner_notify_due_v1"]);
+  assert.match(calls[0].headers.get("apikey") ?? "", /^sb_publishable_/);
+  assert.ok(!warnings.some(([line]) => String(line).includes("owner_notify_unconfigured")));
 });
 
 test("同一 isolate 并发三次唤醒，due 只调 1 到 2 次", async (t) => {
