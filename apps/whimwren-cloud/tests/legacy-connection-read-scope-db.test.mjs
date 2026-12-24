@@ -70,8 +70,8 @@ test('legacy and partially granted connections read only what was granted', asyn
       const id = uuid();
       await admin.query('begin');
       await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
-        certainty_status,confirmed_at,lifecycle_status,project_recognized_v2)
-        values($1,$2,$3,lower($3),$4,'confirmed',now(),'active',true)`, [id, userId, name, `project:${id}`]);
+        certainty_status,confirmed_at,lifecycle_status,project_schema_version,project_recognized_v2)
+        values($1,$2,$3,lower($3),$4,'confirmed',now(),'active',2,true)`, [id, userId, name, `project:${id}`]);
       await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,
         disposition_reason,recognition_confidence,recognition_source,basis,disposition_hash)
         values($1,$2,'recognized_project','fixture',1,'v2_explicit_create','{}',$3)`, [id, userId, hash()]);
@@ -142,7 +142,7 @@ test('legacy and partially granted connections read only what was granted', asyn
         values($1,$2,1,'user_quote',$3,$4,$5)`, [entry.evidence, userId, `fixture:${entry.word}`, hash(), entry.evidenceReceipt]);
       const result = await rpc(all, 'record_mutate', { operation: 'create', record_type: 'note', record_schema_version: 1,
         lifecycle_status: 'active', scope: entry.scope, idempotency_key: uuid(), authority: 'user_explicit',
-        user_confirmed: true, confidence_reason: 'fixture', source_refs: [entry.evidence],
+        user_confirmed: true, confidence_reason: 'fixture', source_refs: [entry.evidence], source_unavailable_reason: null,
         mutation: { title: `${SHARED} ${entry.word}`, content: `${SHARED} ${entry.word} body.`, type_fields: { note_kind: 'fact' } } });
       assert.equal(result.status, 'committed', text(result));
       entry.record = result.target_refs[0].id;
