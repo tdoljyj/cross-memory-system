@@ -32,6 +32,7 @@
 // (--upgrader-config, clued.independent-ci.resident-upgrader-config/1).
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HEX40, HEX64, UUID, canonicalJson, check, sha256 } from '../src/canonical.mjs';
@@ -64,12 +65,20 @@ export const RESIDENT_EXTERNAL = Object.freeze([
   Object.freeze({ path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots' }),
   Object.freeze({ path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' }),
 ]);
+// B7 rename: an external source's name before the rename, read from a commit that predates it (a previous package's tree, a
+// checkout of an older commit). Only a source that is missing under its new name is taken under its old one.
+export const RESIDENT_EXTERNAL_LEGACY = Object.freeze(new Map([
+  ['work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots', 'work/independent-ci-resident-v1/linux/bin/clued-runner-slots'],
+]));
 // listed: the resident tree's walked paths. Returns [{ path, file }] with file the absolute source under the checkout of `base`.
 // A source under the cloud app (written in its old form) is read from whichever app directory that checkout has (B5).
 export function residentExternal(listed, base = HERE) {
   for (const e of RESIDENT_EXTERNAL) check(!listed.includes(e.path), 'PACKAGE_RESIDENT_DUPLICATE', e.path);
   const root = path.resolve(base, '..', '..');
-  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(root, ...cloudPathOnDisk(root, e.source).split('/')) }));
+  const onDisk = e => { const p = cloudPathOnDisk(root, e.source);
+    const legacy = RESIDENT_EXTERNAL_LEGACY.get(e.source);
+    return legacy && !existsSync(path.resolve(root, ...p.split('/'))) && existsSync(path.resolve(root, ...legacy.split('/'))) ? legacy : p; };
+  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(root, ...onDisk(e).split('/')) }));
 }
 // B7 rename: the repository's linux/ files are named whimwren-*; inside a package they keep the clued- names the frozen Linux
 // upgrade tool installed on every node reads (RESIDENT_FILES, UPGRADE_FILES, IGNORED_FILES of linux/bin/*-ci-upgrade-linux) and the

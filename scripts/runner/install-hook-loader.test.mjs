@@ -76,8 +76,10 @@ test("hook file: a host set up after the B7 rename has whimwren-runner-job-start
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const has = (...present) => (p) => present.includes(p);
   assert.deepEqual(HOOK_FILES, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"]);
-  assert.equal(hookFileIn("/h", has("/h/clued-runner-job-started.mjs")), path.join("/h", "clued-runner-job-started.mjs"));
-  assert.equal(hookFileIn("/h", has("/h/clued-runner-job-started.mjs", "/h/whimwren-runner-job-started.mjs")), path.join("/h", "whimwren-runner-job-started.mjs"));
+  // the platform's own join, so the check holds on Windows too ("\\h\\..." there)
+  const at = (name) => path.join("/h", name);
+  assert.equal(hookFileIn("/h", has(at("clued-runner-job-started.mjs"))), at("clued-runner-job-started.mjs"));
+  assert.equal(hookFileIn("/h", has(at("clued-runner-job-started.mjs"), at("whimwren-runner-job-started.mjs"))), at("whimwren-runner-job-started.mjs"));
 });
 
 test("folder: the Whimwren folder on a new host; the old Clued folder while a host still has only that one", () => {
