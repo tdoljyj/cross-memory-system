@@ -112,8 +112,9 @@ const HANDOVER_DEDUP_MS = 24 * 60 * 60_000; // The server replays the last 24 ho
 const HANDOVER_STATES = new Set(['pending', 'undelivered', 'unknown', 'delivered']);
 const COMMENT_REJECTED = new Set([400, 401, 403, 404, 410, 422, 429]);
 const COMMENT_NOT_STARTED = new Set(['RUNNER_ARGV_REFUSED', 'RUNNER_BUSY_WITH_UNFINISHED_CHILD', 'RUNNER_TIMEOUT_REFUSED', 'RUNNER_SPAWN_FAILED']);
-// The compute panel's own issue marker and author (scripts/ci/self-hosted/compute_panel.py MARKER, find_issue).
-export const PANEL_MARKER = '<!-- clued-compute-panel:v1 -->';
+// The compute panel's own issue marker without its product prefix, so an issue written before a rename is still found, and
+// its author (scripts/ci/self-hosted/compute_panel.py MARKER_RE, find_issue).
+export const PANEL_MARKER = '-compute-panel:v1 -->';
 export const PANEL_AUTHOR = 'github-actions[bot]';
 export const STATES = Object.freeze(['NORMAL', 'HALTED', 'PAUSED', 'INTAKE_PAUSED', 'UNKNOWN']);
 export const NOT_REGISTERED = 'ci_node_not_registered';
