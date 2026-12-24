@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { until } from '../../../scripts/ci/test-clock-guard.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
@@ -207,12 +208,25 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
     const writeEvent = (client, marker) => client.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload)
       values($1,'global','note',jsonb_build_object('marker',$2::text))`, [userId, marker]);
     await writeEvent(writer, 'cached trigger plan');
-    // Polls the server until a connection waits as named; the command's own bound ends a wait that never comes.
-    const waitFor = async (client, event) => {
-      for (;;) {
-        const row = (await admin.query('select wait_event_type type,wait_event event,state from pg_stat_activity where pid=$1',
-          [client.processID])).rows[0];
-        if (event === 'PgSleep' ? row.event === 'PgSleep' : row.type === 'Lock') return;
+    // Polls the server until a connection waits as named. Fails, instead of spinning, once the
+    // statement that should be waiting has ended (with its own error if it failed) or at until()'s bound.
+    const waitFor = async (client, wait, statement) => {
+      const what = wait === 'PgSleep' ? 'wait_event PgSleep' : 'wait_event_type Lock';
+      let ended;
+      let row;
+      statement.then(() => { ended = {}; }, (error) => { ended = { error }; });
+      try {
+        await until(async () => {
+          row = (await admin.query('select wait_event_type type,wait_event event,state from pg_stat_activity where pid=$1',
+            [client.processID])).rows[0];
+          if (wait === 'PgSleep' ? row?.event === 'PgSleep' : row?.type === 'Lock') return true;
+          if (ended) throw ended.error ?? new Error('the statement ended without the wait');
+          return false;
+        }, what);
+      } catch (error) {
+        if (error === ended?.error) throw error;
+        throw new Error(`Waiting for ${what}: ${error.message}; last pg_stat_activity: ${JSON.stringify(row ?? null)}`,
+          { cause: error });
       }
     };
     if (names.includes(MIGRATION)) {
@@ -222,12 +236,13 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
       const running = apply(migrator, MIGRATION);
       running.catch(() => {});
       // The pause between two attempts: the first one gave up on the open write.
-      await waitFor(migrator, 'PgSleep');
+      await waitFor(migrator, 'PgSleep', running);
       await writer.query('commit');
       await running;
       const blocked = [writeEvent(writer, 'during the lock, cached plan'), writeEvent(late, 'during the lock, new connection')];
-      await waitFor(writer);
-      await waitFor(late);
+      for (const write of blocked) write.catch(() => {});
+      await waitFor(writer, 'Lock', blocked[0]);
+      await waitFor(late, 'Lock', blocked[1]);
       await migrator.query('commit');
       await Promise.all(blocked);
     }
