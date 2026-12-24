@@ -1,4 +1,4 @@
-// What a Project merge or delete left behind (migration 20261224235000, Task 96b52978): intake candidates,
+// What a Project merge or delete left behind (migration 20261225000500, Task 96b52978): intake candidates,
 // Task delivery metadata, old-name resolution and the deletion mark. Reading follows the merge; no write
 // that needs an authorization is given to a connection that lacks it.
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
@@ -15,7 +15,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const migrationName = '20261224235000_project_merge_leftovers_v1.sql';
+const migrationName = '20261225000500_project_merge_leftovers_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const sha = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
