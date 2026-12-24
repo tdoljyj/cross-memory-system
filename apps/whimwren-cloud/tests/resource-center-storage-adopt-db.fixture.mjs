@@ -260,7 +260,7 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
       assert.equal(m.verified_result_v2.proof.contract, "clued.storage-adopt-verified/1");
       // §6.3: the settle Receipt names the observation the registration came from.
       const event = (await admin.query("select change_summary from public.whimwren_context_events where receipt_id=$1", [m.receipt_id])).rows[0].change_summary;
-      assert.deepEqual(event.adopted, { observed_by: "clued.storage-adopt-verified/1", provider_file_id: id, provider_file_version: "7",
+      assert.deepEqual(event.adopted, { observed_by: "whimwren.storage-adopt-verified/1", provider_file_id: id, provider_file_version: "7",
         path: row.path, provider_change: false });
       assert.equal((await inspect(target, client, job)).status, "committed");
       // Now an ordinary registered file: rename, then trash.

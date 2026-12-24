@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 const sha = value => createHash("sha256").update(value).digest("hex");
 const READ = "public.whimwren_storage_read_v1";
 const ACCESS = "public.whimwren_storage_read_access_v1";
-const DISCLOSURE = "clued.storage-read-disclosure/1";
+const DISCLOSURE = "whimwren.storage-read-disclosure/1";
 
 // StorageFullCapability.v0.1 P1 read level. Synthetic, disposable PostgreSQL
 // only; setup facts model the already-tested registration/transition contracts.
@@ -181,7 +181,7 @@ export async function testStorageRead(t, admin, server, user, decision,{demandRe
     await t.test("admit commits an intent receipt before returning the sealed descriptor; finalize is exact and idempotent", async () => {
       const hmac = sha("condition");
       const admitted = await admit(target, client, { operation: "search", object_id: target.rootId, condition_hmac: hmac, key_id: "k1" });
-      assert.equal(admitted.contract, "clued.storage-read-admission/1");
+      assert.equal(admitted.contract, "whimwren.storage-read-admission/1");
       assert.equal(admitted.class, "read"); assert.equal(admitted.root_folder_id, target.rootId);
       assert.deepEqual(admitted.credential_envelope, { sealed: true }); assert.equal(admitted.credential_version, 1);
       assert.equal(admitted.oauth_client_id, oauthClient); assert.equal(admitted.provider_subject, "storage-read-subject");

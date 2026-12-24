@@ -4,8 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../supabase-browser";
 
+// Whimwren rename B8: storage contract ids are read in their clued.<x> and whimwren.<x> forms and written in the
+// whimwren.<x> form. Kept local (no worker import) so the page tests can load this file on its own.
+const contractIs = (value: unknown, legacy: string): boolean =>
+  typeof value === "string" && (value === legacy || value === "whimwren." + legacy.slice("clued.".length));
+
 type TransitionStatus = {
-  contract: "clued.storage-policy-transition-status/2";
+  contract: "clued.storage-policy-transition-status/2" | "whimwren.storage-policy-transition-status/2";
   manifest_id: string;
   connection_id: string;
   manifest_sha256: string;
@@ -24,7 +29,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
 function isTransitionStatus(value: unknown, manifestId: string): value is TransitionStatus {
-  if (!isObject(value) || value.contract !== "clued.storage-policy-transition-status/2" ||
+  if (!isObject(value) || !contractIs(value.contract, "clued.storage-policy-transition-status/2") ||
     value.manifest_id !== manifestId || typeof value.connection_id !== "string" || !uuid.test(value.connection_id) ||
     typeof value.manifest_sha256 !== "string" || !sha256.test(value.manifest_sha256) ||
     typeof value.expected_inventory_digest !== "string" || !sha256.test(value.expected_inventory_digest) ||
