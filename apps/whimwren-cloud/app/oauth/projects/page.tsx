@@ -42,7 +42,7 @@ async function api(who: Session, signal: AbortSignal, input?: Json): Promise<unk
       : response.status === 403 ? "当前账户不符合此邀请或操作的资格。" : "本次操作未完成，请稍后重试。", response.status >= 500);
   return result;
 }
-const pendingKey = (subject: string) => "clued.pending-project-invitation:" + subject;
+const pendingKey = (subject: string) => "whimwren.pending-project-invitation:" + subject;
 function restoreCreation(subject: string): Operation | null {
   try {
     const raw = window.sessionStorage.getItem(pendingKey(subject));

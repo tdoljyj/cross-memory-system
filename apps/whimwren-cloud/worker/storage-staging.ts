@@ -3,9 +3,9 @@
  * - `clued_storage_upload_begin` (MCP, create_file level) reserves the upload budget and returns a
  *   single-use, 10-minute signed PUT URL plus its token. The token is HMAC-SHA256 under its own key
  *   (WHIMWREN_STORAGE_STAGING_URL_KEY) over owner, connection, Binding, staging_id, sha256, size, MIME
- *   and expiry. It travels in the `X-Clued-Upload-Token` request header (489152fa B8-C: the PUT
- *   endpoint also accepts `X-Whimwren-Upload-Token`; both names with different values are refused like
- *   any invalid token header, and required_headers still names the legacy header for un-upgraded clients), never in the URL, so
+ *   and expiry. It travels in the `X-Whimwren-Upload-Token` request header (489152fa B8-C: the PUT
+ *   endpoint also still accepts the legacy `X-Clued-Upload-Token`; both names with different values are refused like
+ *   any invalid token header, and required_headers names the new header), never in the URL, so
  *   request-URL logging cannot record it. The PUT endpoint accepts only that signature, never a
  *   Binding bearer, and nothing here logs a header.
  * - The staged object is AES-256-GCM in 64 KiB chunks under a per-object key
@@ -41,8 +41,8 @@ export const STAGING_WINDOW_CHUNKS = 4;
 /** Decrypted windows kept by `readRange` (LRU): at most 1 MiB of plaintext per staged object. */
 export const STAGING_RANGE_CACHE_WINDOWS = 4;
 // 489152fa B8-C: the token header is read under both names; both with different values are refused.
-// UPLOAD_TOKEN_HEADER stays exported with the legacy value, and required_headers (below) still tells
-// clients to send that legacy name until clients are upgraded.
+// UPLOAD_TOKEN_HEADER stays exported with the legacy value, still accepted from un-upgraded clients;
+// required_headers (below) tells clients to send the new name.
 export const UPLOAD_TOKEN_HEADER_CURRENT = "x-whimwren-upload-token";
 export const UPLOAD_TOKEN_HEADER = "x-clued-upload-token";
 export const UPLOAD_TOKEN_HEADERS = [UPLOAD_TOKEN_HEADER_CURRENT, UPLOAD_TOKEN_HEADER] as const;
@@ -517,7 +517,7 @@ export async function uploadBegin(runtime: StagingRuntime, tokenHash: string, ar
   const { claims, destination_path } = await begin(runtime, tokenHash, input, "url");
   const token = await signUploadToken(runtime.url_key, claims);
   return { staging_id: claims.staging_id, destination_path, upload_url: `${origin}/storage/staging/${claims.staging_id}`, method: "PUT", upload_token: token,
-    required_headers: { "Content-Type": claims.mime_type, "Content-Length": String(claims.size), "X-Clued-Upload-Token": token },
+    required_headers: { "Content-Type": claims.mime_type, "Content-Length": String(claims.size), "X-Whimwren-Upload-Token": token },
     expires_at: new Date(claims.exp * 1000).toISOString() };
 }
 

@@ -1,6 +1,6 @@
 # Candidate External2 Source: separate exact Source/Role acceptance required.
 # PR source-only success never qualifies actual publication/revocation.
-name: Whimwren disposable external handover qualification
+name: whimwren-handover-external-qualification
 on:
   pull_request:
     paths:
