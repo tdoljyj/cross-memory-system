@@ -1571,7 +1571,7 @@ const tools = [
   {
     name: "clued_search_context",
     description:
-      "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms; a number of up to six digits matches whole numbers only). A record or checkpoint ID, or at least its first 8 characters, finds that row first. Rows are summaries (excerpt, snippets, text_chars); for the full text pass the row's id as query with view=full and limit=1. When nothing matches, low_confidence lists the nearest current records, which may be unrelated. Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch.",
+      "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms; a number of up to six digits matches whole numbers only). A record or checkpoint ID, or at least its first 8 characters, finds that row first (checkpoints and superseded or archived records need include_history=true). Rows are summaries (excerpt, snippets, text_chars); for the full text pass the row's id as query with view=full and limit=1, or, for an event, repeat the query with view=full. When nothing matches, low_confidence lists the nearest current records, which may be unrelated. Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch.",
     inputSchema: {
       type: "object",
       required: ["session_token", "query"],
@@ -2752,7 +2752,9 @@ async function callTool(
   try {
     // Agents get summary rows unless they ask for full text (Task f8e2fc28). The database and the REST route
     // keep full as their default, for programs that read content.
-    const rpcArgs = name === "clued_search_context" ? { ...args, view: args.view ?? "summary" } : args;
+    // Arguments that are not an object go on unchanged, for callRpc to refuse.
+    const rpcArgs = name === "clued_search_context" && args && typeof args === "object" && !Array.isArray(args)
+      ? { ...args, view: (args as Record<string, unknown>).view ?? "summary" } : args;
     rawResult = await callRpc(request, env, name as keyof typeof rpcByTool, rpcArgs);
   } catch (error) {
     const denial = await permissionRejection(error, name, args, request, env);

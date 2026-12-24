@@ -17,7 +17,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
-test('search recall: summaries, IDs, whole numbers and low-confidence candidates', { timeout: 600000 }, async (t) => {
+test('search recall: summaries, IDs, whole numbers and low-confidence candidates', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-search-recall-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(),
@@ -112,6 +112,28 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       assert.deepEqual(recordIds(await search({ query: id, include_history: true })), [id, mention]);
     });
 
+    await t.test('a checkpoint is found by its ID and comes before the records that mention it', async () => {
+      const id = uuid();
+      await admin.query('alter table public.whimwren_context_checkpoints disable trigger enforce_checkpoint_currentness');
+      await admin.query(`insert into public.whimwren_context_checkpoints(id,user_id,context_key,version,snapshot,summary,next_action)
+        values($1,$2,'global',(select coalesce(max(version),0)+1 from public.whimwren_context_checkpoints where user_id=$2 and context_key='global'),'{}','Handover','next')`,
+        [id, userId]);
+      await admin.query('alter table public.whimwren_context_checkpoints enable trigger enforce_checkpoint_currentness');
+      const mention = await create('global', 'Mentions a checkpoint', `resume from ${id}`);
+      for (const query of [id, id.slice(0, 8)]) {
+        const result = await search({ query, include_history: true });
+        assert.deepEqual(result.results.map((r) => [r.kind, r.id]), [['checkpoint', id], ['record', mention]], query);
+        assert.equal(result.results[0].matched_by, 'id');
+        // The first page is the checkpoint, the next one goes on with the record.
+        const first = await search({ query, include_history: true, limit: 1 });
+        assert.deepEqual([first.results[0].id, first.page.next_cursor], [id, 1]);
+        const second = await search({ query, include_history: true, limit: 1, cursor: 1 });
+        assert.deepEqual(second.results.map((r) => r.id), [mention]);
+      }
+      assert.deepEqual((await search({ query: id })).results.map((r) => r.id), [mention], 'checkpoints are history');
+      assert.deepEqual((await asProject({ query: id, include_history: true })).results, []);
+    });
+
     await t.test('a short number matches whole numbers only', async () => {
       const yes = [
         await create('global', 'PR #584 merged', 'the pull request'),
@@ -136,6 +158,17 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       const stamp = await create('global', 'Stamp', '20261224130000_cron.sql 5293b378c0ffee0011');
       assert.deepEqual(recordIds(await search({ query: '20261224' })), [stamp]);
       assert.deepEqual(recordIds(await search({ query: '5293b378c' })), [stamp]);
+      // Any word may touch the number, whatever its length.
+      const phase = await create('global', 'Touching words', 'phase731 issue732 build733 734items');
+      for (const query of ['phase 731', 'issue 732', 'build 733', '734 items', '731']) {
+        assert.deepEqual(recordIds(await search({ query })), [phase], query);
+      }
+      // A joined number is not part of a longer one; a date is found inside a timestamp.
+      const release = await create('global', 'Release', 'shipped v8.3 on 2031-05-06T10:00:00Z');
+      const longer = await create('global', 'Longer', 'ratio 18.35 and v8.31');
+      for (const query of ['8.3', 'v8.3']) assert.deepEqual(recordIds(await search({ query })), [release], query);
+      assert.deepEqual(recordIds(await search({ query: '18.35' })), [longer]);
+      assert.deepEqual(recordIds(await search({ query: '2031-05-06' })), [release]);
       // Regular-expression characters in the query are plain text.
       const odd = await create('global', 'Odd', 'cost (a+b)*[c]\\{d}|^$.? 77 end');
       assert.deepEqual(recordIds(await search({ query: '(a+b)*[c]\\{d}|^$.? 77' })), [odd]);
@@ -196,11 +229,43 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       assert.deepEqual(lowIds(await asProject({ query })), [project1]);
       assert.deepEqual(lowIds(await search({ query, scope: 'context' })).includes(project1), false);
       assert.equal(lowIds(await search({ query, limit: 1 })).length, 1);
-      assert.ok(Buffer.byteLength(JSON.stringify((await search({ query, max_bytes: 4096 })).low_confidence)) <= 4096 + 100);
       // Only on a first page without a match.
       assert.deepEqual(lowIds(await search({ query, cursor: 1 })), []);
-      assert.deepEqual(lowIds(await search({ query: '接手' })), []);
-      assert.deepEqual(lowIds(await search({ query: 'zzqqxx yyvvww' })), []);
+      const matched = await search({ query: '接手' });
+      assert.ok(matched.results.length > 0);
+      assert.deepEqual(lowIds(matched), []);
+      for (const none of ['zzqqxx yyvvww', 'zzqqxx']) {
+        const empty = await search({ query: none });
+        assert.deepEqual([empty.results, lowIds(empty)], [[], []], none);
+        assert.match(empty.empty_result_hint, /^No match/);
+      }
+    });
+
+    await t.test('low confidence leaves out replaced records and keeps to the byte budget', async () => {
+      const query = 'tamarind lychee rambutan';
+      const replaced = await create('global', 'Replaced', 'tamarind old');
+      const successor = await create('global', 'Successor', 'lychee new');
+      await admin.query('update public.whimwren_memories set supersedes_id=$1 where id=$2', [replaced, successor]);
+      assert.deepEqual(lowIds(await search({ query })), [successor]);
+      for (let i = 0; i < 6; i += 1) await create('global', `Wide ${i}`, `${'宽'.repeat(300)} rambutan ${'宽'.repeat(300)}`);
+      const wide = await search({ query });
+      const tight = await search({ query, max_bytes: 4096 });
+      assert.equal(lowIds(wide).length, 7);
+      assert.ok(lowIds(tight).length > 0 && lowIds(tight).length < 7, `${lowIds(tight).length} rows`);
+      assert.deepEqual(lowIds(tight), lowIds(wide).slice(0, lowIds(tight).length));
+      assert.ok(tight.low_confidence.reduce((n, row) => n + Buffer.byteLength(JSON.stringify(row)), 0) <= 4096);
+    });
+
+    await t.test('records a Binding cannot read do not change its low-confidence order', async () => {
+      const query = 'kumquat persimmon durian';
+      const older = await create(scope, 'Older', 'kumquat');
+      const newer = await create(scope, 'Newer', 'persimmon');
+      const before = await asProject({ query });
+      assert.deepEqual(lowIds(before), [newer, older]);
+      for (let i = 0; i < 4; i += 1) await create('global', `Hidden ${i}`, 'persimmon');
+      assert.deepEqual((await asProject({ query })).low_confidence, before.low_confidence);
+      // A Binding that reads them all sees the rarer term first.
+      assert.equal(lowIds(await search({ query }))[0], older);
     });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

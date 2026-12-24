@@ -99,3 +99,13 @@ test('the search schema states the paging limit', async () => {
     assert.match(tool.description, /session_context_mismatch/);
   } finally { restore(); }
 });
+
+test('search arguments that are not an object reach the database as no arguments, without a Worker error', async () => {
+  const worker = await loadContinuityWorker();
+  const { calls, restore } = mockFetch(() => Response.json({ results: [] }));
+  try {
+    const response = await worker.fetch(mcp('clued_search_context', null), env, ctx);
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls.find((c) => /clued_mcp_search_context$/.test(c.url)).body.p_input, {});
+  } finally { restore(); }
+});

@@ -21,6 +21,10 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 // Task 7d3fccaf: the scope read migration changes what a search covers, so
 // 20261223170000 is compared on the chain that stops before it, and
 // 20261223200000 on the complete chain. Every other assertion runs on both.
+//
+// Task f8e2fc28: the recall migration adds view and low_confidence to the
+// answer, and a hint of its own when low_confidence has rows. The comparison
+// leaves out exactly those; results, order and paging must stay the same.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAZY_MIGRATION = '20261223170000_search_context_lazy_fence_v1.sql';
 const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
@@ -347,7 +351,19 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
         catch (error) { return { error: error.message, code: error.code }; }
       };
       const now = await ask('whimwren_mcp_search_context');
-      assert.deepEqual(now, await ask('whimwren_search_context_before_lazy'), JSON.stringify(input));
+      const old = await ask('whimwren_search_context_before_lazy');
+      const comparable = structuredClone(now);
+      if (!comparesOld && now.value) {
+        assert.equal(now.value.view, 'full');
+        assert.ok(Array.isArray(now.value.low_confidence));
+        if (now.value.low_confidence.length) {
+          assert.equal(now.value.results.length, 0, 'low_confidence only without a match');
+          comparable.value.empty_result_hint = old.value?.empty_result_hint;
+        }
+        delete comparable.value.view;
+        delete comparable.value.low_confidence;
+      }
+      assert.deepEqual(comparable, old, JSON.stringify(input));
       seen.compared += 1;
       if (now.error) seen.errors += 1;
       else {

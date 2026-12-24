@@ -8,24 +8,31 @@
 -- 2. A query that is a record or checkpoint ID, or its first 8 or more
 --    characters, finds that row and puts it first.
 -- 3. A term of 1 to 6 digits matches a whole number, not digits inside a
---    longer number or a hash. Letters may touch it on either side (PR584,
---    243KB). Longer digit runs (dates, short SHAs) still match as substrings.
+--    longer number or a hash. A word may touch it on either side (PR584,
+--    243KB). A joined number (1.2, v1.6, 2026-12-24) has no digit next to it.
+--    Longer digit runs (dates, short SHAs) still match as substrings.
 -- 4. A first page without any match also returns low_confidence: the current
 --    records nearest to the query below the threshold, as summaries. They pass
---    the same scope, status and currentness rules as a match. Only the stored
---    texts of records are read again, and only when nothing matched.
+--    the same scope, status and currentness rules as a match, and their order
+--    depends only on records in the searched scopes. Only the stored texts of
+--    records are read again, and only when nothing matched.
 
-create function whimwren_private.search_number_pattern_v1(p_number text)
+-- The pattern a numeric term must match; null for a term matched as plain text.
+create function whimwren_private.search_number_pattern_v1(p_term text)
 returns text language sql immutable set search_path to '' as $function$
-  select '(^|[^0-9a-z])[a-z]{0,4}'||p_number||'[a-z]{0,4}([^0-9a-z]|$)'
+  select case
+    when p_term ~ '^[0-9]{1,6}$' then '(^|[^0-9a-z])[a-z]*'||p_term||'[a-z]*([^0-9a-z]|$)'
+    when p_term ~ '^[a-z]*[0-9]+([._-][0-9]+)+$' then case when p_term ~ '^[0-9]' then '(^|[^0-9])' else '' end
+      ||replace(p_term,'.','[.]')||'([^0-9]|$)'
+  end
 $function$;
 
 create function whimwren_private.search_term_hit_v1(p_hay_lc text, p_term text)
 returns boolean language plpgsql immutable set search_path to '' as $function$
 begin
   if strpos(p_hay_lc,p_term)=0 then return false; end if;
-  if p_term !~ '^[0-9]{1,6}$' then return true; end if;
-  return p_hay_lc ~ whimwren_private.search_number_pattern_v1(p_term);
+  if p_term !~ '^[a-z]*[0-9._-]+$' then return true; end if;
+  return coalesce(p_hay_lc ~ whimwren_private.search_number_pattern_v1(p_term),true);
 end $function$;
 
 -- The whole query, with the same rule for a short number at either end.
@@ -37,9 +44,9 @@ begin
   v_head:=p_query ~ '^[0-9]{1,6}([^0-9a-z]|$)';
   v_tail:=p_query ~ '(^|[^0-9a-z])[0-9]{1,6}$';
   if not v_head and not v_tail then return true; end if;
-  return p_hay_lc ~ (case when v_head then '(^|[^0-9a-z])[a-z]{0,4}' else '' end
+  return p_hay_lc ~ (case when v_head then '(^|[^0-9a-z])[a-z]*' else '' end
     ||regexp_replace(p_query,'([][\\.^$*+?(){}|])','\\\1','g')
-    ||case when v_tail then '[a-z]{0,4}([^0-9a-z]|$)' else '' end);
+    ||case when v_tail then '[a-z]*([^0-9a-z]|$)' else '' end);
 end $function$;
 
 create or replace function whimwren_private.search_score_lc_v1(p_hay_lc text, p_query text, p_terms text[])
@@ -75,10 +82,7 @@ begin
       if not whimwren_private.search_phrase_hit_v1(v_lc,v_needle) then continue; end if;
     elsif not whimwren_private.search_term_hit_v1(v_lc,v_needle) then continue;
     end if;
-    v_pos:=strpos(v_lc,v_needle);
-    if v_needle ~ '^[0-9]{1,6}$' then
-      v_pos:=greatest(regexp_instr(v_lc,whimwren_private.search_number_pattern_v1(v_needle)),1);
-    end if;
+    v_pos:=coalesce(nullif(regexp_instr(v_lc,whimwren_private.search_number_pattern_v1(v_needle)),0),strpos(v_lc,v_needle));
     v_from:=greatest(v_pos-60,1);
     if v_last is not null and abs(v_from-v_last)<200 then continue; end if;
     v_out:=v_out||jsonb_build_array(substr(v_rest,v_from,200));
@@ -133,11 +137,17 @@ $o$,
   if v_query_lc ~ '^[0-9a-f]{8}(-[0-9a-f-]{0,27})?$' then v_id_prefix:=v_query_lc; end if;
 $n$),
       -- A row found by its ID scores 2, above every text match; the answer shows 1.
+      -- A checkpoint found that way also comes before the records.
       ($o$        case when exists(select 1 from unnest(v_probes) q(term)$o$,
        $n$        case when v_id_prefix is not null and st.source<>'event' and starts_with(st.source_id,v_id_prefix) then 2
           when exists(select 1 from unnest(v_probes) q(term)$n$),
       ($o$      'match_score',m.score)||case$o$,
        $n$      'match_score',least(m.score,1))||case when m.score>1 then '{"matched_by":"id"}'::jsonb else '{}'::jsonb end||case$n$),
+      ($o$'authoritative',false,'created_at',c.created_at),
+      1,c.score,$o$,
+       $n$'authoritative',false,'created_at',c.created_at)
+        ||case when c.score>1 then '{"matched_by":"id"}'::jsonb else '{}'::jsonb end,
+      case when c.score>1 then -1 else 1 end,c.score,$n$),
       ($o$    select case when p.source_order=2 then p.row_data||jsonb_build_object('target_refs',
         whimwren_private.k_cont_visible_target_refs_v1(v_binding.user_id,v_binding.id,p.ref_scope,p.raw_refs))
       else p.row_data end row_data,$o$,
@@ -155,20 +165,13 @@ $n$),
       cross join lateral (select array_agg(q.term) terms from unnest(v_terms) q(term)
         where whimwren_private.search_term_hit_v1(t.hay,q.term) offset 0) h
       where st.user_id=v_binding.user_id and st.source='record' and h.terms is not null
-    ), weights as materialized (
-      -- A term that few records hold says more than one that most hold.
-      select q.term,ln(1+(select count(*) from texts)::numeric/count(*)) weight
-      from texts cross join lateral unnest(texts.terms) q(term) group by q.term
-    ), scored as materialized (
-      select x.id,cardinality(x.terms) hits,
-        (select sum(w.weight) from weights w where w.term=any(x.terms)) weight
-      from texts x where cardinality(x.terms)>=case when cardinality(v_terms)<=3 then 1 else 2 end
-    ), visible as materialized (
-      select m.id,m.updated_at,s.hits,s.weight,
+    ), readable as materialized (
+      -- Before the weights: what this Binding cannot read must not move the order.
+      select m.id,m.updated_at,x.terms,
         coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) record_scope
-      from scored s
+      from texts x
       cross join lateral (select r.* from public.whimwren_memories r
-        where r.id=s.id and r.user_id=v_binding.user_id offset 0) m
+        where r.id=x.id and r.user_id=v_binding.user_id offset 0) m
       where (whimwren_private.search_scope_allowed_v2(
             coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end),
             v_scope_mode,v_canonical_scope,v_read_scopes)
@@ -176,8 +179,16 @@ $n$),
         and (v_include_history or (m.archived_at is null and m.merged_into_record_id is null
           and m.status not in ('archived','superseded','revoked','cancelled')
           and coalesce(m.lifecycle_status,'active') not in ('archived','revoked','cancelled')))
+    ), weights as materialized (
+      -- A term that few records hold says more than one that most hold.
+      select q.term,ln(1+(select count(*) from readable)::numeric/count(*)) weight
+      from readable cross join lateral unnest(readable.terms) q(term) group by q.term
+    ), scored as materialized (
+      select r.id,r.updated_at,r.record_scope,cardinality(r.terms) hits,
+        (select sum(w.weight) from weights w where w.term=any(r.terms)) weight
+      from readable r where cardinality(r.terms)>=case when cardinality(v_terms)<=3 then 1 else 2 end
     ), nearest as materialized (
-      select v.*,f.fence from (select * from visible order by weight desc,updated_at desc,id) v
+      select v.*,f.fence from (select * from scored order by weight desc,updated_at desc,id) v
       cross join lateral (select whimwren_private.record_currentness_fence(v_binding.user_id,v.id,v_read_scopes) fence,
         not exists(select 1 from public.whimwren_memories successor
           where successor.user_id=v_binding.user_id and successor.supersedes_id=v.id) unsucceeded offset 0) f
