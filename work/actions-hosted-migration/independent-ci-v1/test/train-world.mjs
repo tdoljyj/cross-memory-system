@@ -343,7 +343,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const refOf = name => name === 'refs/heads/main' ? 'main' : STAGING_KEYS[name] ? STAGING_KEYS[name]
-    : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
+    : name === 'refs/heads/whimwren-train/generation' ? 'generation' : null;
   const landingFetch = async (url, init = {}) => {
     const u = new URL(url);
     const body = init.body ? JSON.parse(init.body) : null;
@@ -354,6 +354,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
       main: { target: { oid: refs.main } },
       generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
+      // B7-2：旧名代次引用在这个假仓库里从不存在。
+      generationLegacy: null,
       staging: refs.stagingLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingLegacy } },
       stagingHosted: refs.stagingHostedLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingHostedLegacy } },
       stagingWhimwren: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
@@ -362,7 +364,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
       // A batch temp branch is created (prepareBatchTmp) on its own, outside the staging/generation updates the cases look at.
-      if (updates.every(r => r.name.startsWith('refs/heads/clued-train/tmp/'))) {
+      if (updates.every(r => r.name.startsWith('refs/heads/whimwren-train/tmp/'))) {
         for (const r of updates) tmpTips.set(r.name, r.afterOid);
         return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
       }
