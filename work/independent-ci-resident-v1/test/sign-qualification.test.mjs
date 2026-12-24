@@ -9,10 +9,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { FIXED, ROLES, SOURCE_KEYS, canonicalJson, signAll } from '../linux/bin/clued-ci-sign-qualification-v2.mjs';
+import { FIXED, ROLES, SOURCE_KEYS, canonicalJson, signAll } from '../linux/bin/whimwren-ci-sign-qualification-v2.mjs';
 import { validatePolicyShape, validateQualificationPayload } from '../../actions-hosted-migration/independent-ci-v1/worker/qualification-v2.mjs';
 
-const SIGNER = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'linux', 'bin', 'clued-ci-sign-qualification-v2.mjs');
+const SIGNER = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'linux', 'bin', 'whimwren-ci-sign-qualification-v2.mjs');
 const sha = b => createHash('sha256').update(b).digest('hex');
 const h = s => sha(String(s));
 const key = () => { const { privateKey, publicKey } = generateKeyPairSync('ed25519'); return { keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), pubPem: Buffer.from(publicKey.export({ type: 'spki', format: 'pem' })) }; };
