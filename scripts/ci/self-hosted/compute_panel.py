@@ -162,13 +162,9 @@ POOL = [
 DEDICATED = [
     {"name": "whimwren-ci-company-linux-01", "can_run": ["一次性 runner 隔离验收"]},
 ]
-# Current machines that are not runners of this repository; retired machines stay in historical records.
-OTHERS = [
-    {"name": "company-win-02", "status": "controller",
-     "role": "DESK 独立 CI 控制 runner，按阶段启停，不计入通用算力池"},
-    {"name": "home-win-02", "status": "controller",
-     "role": "TURING 独立 CI 控制 runner，按阶段启停，不计入通用算力池"},
-]
+# Current machines that are not runners of this repository; retired machines stay in historical records. The two
+# control runners (company-win-02, home-win-02) were never installed and are no longer listed (Whimwren rename B7).
+OTHERS: list[dict[str, str]] = []
 STATUS_TEXT = {
     "online": "在线", "offline": "离线", "unknown": "未知",
     "retired": "已退役", "controller": "控制机",
@@ -1379,9 +1375,7 @@ def render(report: dict, state: dict) -> str:
                   + (f"{read_at.astimezone(timezone(timedelta(hours=8))):%Y-%m-%d %H:%M} 北京时间读取" if read_at else "本轮没有读到近期的列表")
                   + ("；列表里没有的机器写未知" if read_at and not all(node.get("listed") for node in dedicated.values()) else "")
                   + "）。"]
-    lines += ["", "控制器 company-win-02、home-win-02 不向 GitHub 报在线，这里只写用途，不判断状态；"
-              "实际状态以本机服务和阶段执行结果为准。", "",
-              "| 常驻与控制组件 | 状态或用途 | 说明 |", "|---|---|---|"]
+    lines += ["", "| 常驻组件 | 状态或用途 | 说明 |", "|---|---|---|"]
     for name, row in report["residents"].items():
         activity = {"halted": "停机", "running": "运行中", "idle": "空闲（无运行中批次）"}[row["activity"]]
         # The code the resident's own row names (执行器已停机（码）, 停摆（码）): the Owner sees which HALT without opening the PR.
