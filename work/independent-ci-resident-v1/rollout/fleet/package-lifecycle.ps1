@@ -7,7 +7,7 @@
 $FleetProductionRoots = [ordered]@{
   ciRoot = 'C:\ProgramData\CluedIndependentCI'
   controlRoot = 'C:\ProgramData\CluedControl'
-  journalRoot = 'C:\ProgramData\CluedFleetLifecycle'
+  journalRoot = 'C:\ProgramData\WhimwrenFleetLifecycle'
   evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
 }
 $FleetProductionCiRoot = $FleetProductionRoots.ciRoot

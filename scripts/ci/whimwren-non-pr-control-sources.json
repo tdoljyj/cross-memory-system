@@ -88,13 +88,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-02"
               },
               "name": "Probe the runner",
-              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "5380cef3e268a08b0bd513275d51aa2433915e149025879bd8a7370ef2839237",
+        "definition_sha256": "d8d1fa22f98b276d12cd9b49b661029b73c150aa0224c5e037221096468e589e",
         "job_id": "probe-company-linux-02"
       },
       {
@@ -127,13 +127,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-03"
               },
               "name": "Probe the runner",
-              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "a875b9f2ce92b3aaae9f6f9ba2a69c88538c282aa343ba4d88796eb92e0e7cf1",
+        "definition_sha256": "1933ea892664861cd066ec266292dbfbeefcb7dccf73cff7e5983bbccd192e34",
         "job_id": "probe-company-linux-03"
       },
       {
@@ -166,13 +166,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-04"
               },
               "name": "Probe the runner",
-              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "6af95d7a88608a43c9a693e0b24cc7f2260e736d523fdfd2c7a91149e6b68b79",
+        "definition_sha256": "e08c80dddb327b47487de882c8e97928f93ea4b36b54f6c2b779ddb19df16272",
         "job_id": "probe-company-linux-04"
       },
       {
@@ -206,13 +206,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-win-01"
               },
               "name": "Probe the runner",
-              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath 'C:\\ProgramData\\Clued\\node-governance\\status.json' -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "1efa0178e8f4d2aa8a8a76ccf385a217deb643829a9a152696640aabc5277902",
+        "definition_sha256": "28dc45277ba81d1fdecf1a679f7333de94f9843490ed2674e2b27661690a60c4",
         "job_id": "probe-company-win-01"
       },
       {
@@ -246,13 +246,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-home-win-01"
               },
               "name": "Probe the runner",
-              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath 'C:\\ProgramData\\Clued\\node-governance\\status.json' -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "8c1694f6d590fe0e422050402d0a3a84643ca547a2e49811564a787c731c594f",
+        "definition_sha256": "12f9c555fa9011a2d2950e18d594fa4bc5e03201e8a199a2e5e7c4ba6c92abd6",
         "job_id": "probe-home-win-01"
       },
       {
@@ -966,7 +966,7 @@
   "workflows": {
     ".github/workflows/whimwren-compute-panel.yml": {
       "family": "compute_panel",
-      "source_sha256": "fde84907521a437b1ee20b3c3ed8ccf19a74b76116d0203341940f3403d2f0d5",
+      "source_sha256": "cdba9df8ec700413fb41238c339fe875d1699737d959d6e7a22854152c8704ba",
       "source_yaml_lines": [
         "# Compute panel (Task 679a0c2b, Owner Decision 183ee67c): every five minutes",
         "# each general-pool runner answers a route probe (its name, free disk,",
@@ -1064,11 +1064,11 @@
         "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
         "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
         "          # Node governance level from the node's one status file; never fails the probe.",
-        "          python3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
-        "          import json, sys",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
         "          level, written = \"unknown\", None",
         "          try:",
-        "              with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
         "                  row = json.load(handle)",
         "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
         "                  level = row[\"level\"]",
@@ -1107,11 +1107,11 @@
         "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
         "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
         "          # Node governance level from the node's one status file; never fails the probe.",
-        "          python3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
-        "          import json, sys",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
         "          level, written = \"unknown\", None",
         "          try:",
-        "              with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
         "                  row = json.load(handle)",
         "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
         "                  level = row[\"level\"]",
@@ -1150,11 +1150,11 @@
         "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
         "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
         "          # Node governance level from the node's one status file; never fails the probe.",
-        "          python3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
-        "          import json, sys",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
         "          level, written = \"unknown\", None",
         "          try:",
-        "              with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
         "                  row = json.load(handle)",
         "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
         "                  level = row[\"level\"]",
@@ -1195,7 +1195,7 @@
         "          # Node governance level from the node's one status file; never fails the probe.",
         "          $level = 'unknown'; $written = $null",
         "          try {",
-        "            $row = Get-Content -Raw -LiteralPath 'C:\\ProgramData\\Clued\\node-governance\\status.json' -ErrorAction Stop | ConvertFrom-Json",
+        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
         "            if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }",
         "            if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }",
         "            elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }",
@@ -1231,7 +1231,7 @@
         "          # Node governance level from the node's one status file; never fails the probe.",
         "          $level = 'unknown'; $written = $null",
         "          try {",
-        "            $row = Get-Content -Raw -LiteralPath 'C:\\ProgramData\\Clued\\node-governance\\status.json' -ErrorAction Stop | ConvertFrom-Json",
+        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
         "            if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }",
         "            if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }",
         "            elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }",
@@ -1267,7 +1267,7 @@
         "        run: python3 -I scripts/ci/self-hosted/compute_panel.py",
         ""
       ],
-      "workflow_blob": "e10c388075615e482068c462c418bd2765cdf1b8",
+      "workflow_blob": "3f0132d704d1bc277ae23bd57182524c3276d612",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": true,
@@ -1397,7 +1397,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-02"
                 },
                 "name": "Probe the runner",
-                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
                 "shell": "bash"
               }
             ],
@@ -1432,7 +1432,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-03"
                 },
                 "name": "Probe the runner",
-                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
                 "shell": "bash"
               }
             ],
@@ -1467,7 +1467,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-04"
                 },
                 "name": "Probe the runner",
-                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(sys.argv[1], encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
                 "shell": "bash"
               }
             ],
@@ -1503,7 +1503,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-win-01"
                 },
                 "name": "Probe the runner",
-                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath 'C:\\ProgramData\\Clued\\node-governance\\status.json' -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
                 "shell": "powershell"
               }
             ],
@@ -1539,7 +1539,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-home-win-01"
                 },
                 "name": "Probe the runner",
-                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath 'C:\\ProgramData\\Clued\\node-governance\\status.json' -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
                 "shell": "powershell"
               }
             ],
@@ -1559,7 +1559,7 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "60eedf4861cd3deeb53147abad6fcc79d7435ebeea1fa96cc921d5cbbcf235ff"
+      "workflow_definition_sha256": "f677b57b0d0f1ade073b0ecff048fd3bfb5f9f658f603b5bfd46f96ac9ad9539"
     },
     ".github/workflows/whimwren-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
