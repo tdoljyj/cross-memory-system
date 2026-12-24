@@ -6451,6 +6451,14 @@ test("489152fa B8-H public-mcp-protocol: the installed cdd4a4a1 to the whimwren-
   assert.deepEqual(await judge(text.predecessor, text.probe, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
+// Whimwren 改名 B7（收尾）：IFE2E 盘上是 tested-tree 改名那一版（1d4aadc8）；改回旧值就是 B7 标签那一版（5d46d256）。
+const ife2eTailUnrename = (file, text) => {
+  if (file !== ".github/workflows/information-flow-e2e.yml") return text;
+  const tmp = "${{ runner.temp }}/whimwren-tested-tree.json", art = "          name: whimwren-tested-tree-";
+  assert.equal(text.split(tmp).length, 3, file); assert.equal(text.split(art).length, 2, file);
+  return text.replaceAll(tmp, "${{ runner.temp }}/clued-tested-tree.json").replace(art, "          name: clued-tested-tree-");
+};
+
 // Whimwren 改名 B5-T2: three ordinary-CI workflows resolve the cloud app directory (apps/whimwren-cloud when it exists, else
 // apps/clued-cloud) into CLOUD_APP. Each new byte form is a registered Source whose only predecessor is the installed one;
 // the repository file is that Source. Without its catalogue row the workflow PR is refused.
@@ -6469,7 +6477,8 @@ for (const [file, before, after] of [
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
   // Whimwren 改名 B7 moved the repository file on to its whimwren-label successor; this Source is its registered predecessor.
-  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"),
+  // Whimwren 改名 B7（收尾）：IFE2E 又往后走了一版（tested-tree 临时文件与工件名改名），先还原这两处再比。
+  assert.equal(ife2eTailUnrename(file, fs.readFileSync(path.join(ROOT, file), "utf8")), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"),
     "the repository file is this Source with only the runs-on label swapped");
   assert.ok(next.includes('echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"'));
   assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/clued-cloud\//.test(next), "paths list both prefixes");
@@ -6508,7 +6517,7 @@ for (const [file, before, after] of [
   assert.equal(next, predecessor.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"), "only the runs-on label differs");
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /^\s*runs-on: .*\bclued\b/m);
-  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
+  assert.equal(ife2eTailUnrename(file, fs.readFileSync(path.join(ROOT, file), "utf8")), next, "the repository file is the registered Source");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
   assert.equal(successor(predecessor, next).passed, true);
@@ -6526,9 +6535,9 @@ for (const [file, before, after] of [
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
-// Whimwren 改名 B7（收尾，预登记）：IFE2E 的 tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json、
-// 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变。新一版是已登记的 Source，唯一的前一版是已装的
-// 5d46d256，门与前一版同一个（a998b5fb…）。没有目录行，工作流 PR 会被拒。
+// Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json、
+// 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变。新一版是预登记过的 Source，唯一的前一版是
+// 5d46d256，门与前一版同一个（a998b5fb…）；盘上文件就是这一版。
 test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the whimwren-tested-tree bytes 1d4aadc8 passes the ordinary-CI catalogue; every other transition stays refused', async () => {
   const file = ".github/workflows/information-flow-e2e.yml";
   const before = "5d46d256ee9a63594b1c7e624bfb4049ef6ad230", after = "1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e";
@@ -6547,6 +6556,7 @@ test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the w
     .replace("          name: clued-tested-tree-", "          name: whimwren-tested-tree-"), "only the tested-tree names differ");
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /clued-tested-tree/);
+  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
   assert.equal(successor(predecessor, next).passed, true);
