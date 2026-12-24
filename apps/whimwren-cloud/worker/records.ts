@@ -52,7 +52,7 @@ export const currentWorkContract = {
   idempotency_boundary: "verified_user_and_operation_family",
   event_stream_ordering_enabled: false,
   record_merge_write_enabled: false,
-  project_merge_write_enabled: false,
+  project_merge_write_enabled: "owner_confirmation_only",
   canonical_export: "authorized_live_recheck",
   double_write: false,
   constraint_marker: "decision.type_fields.constraint=true",
