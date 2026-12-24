@@ -64,7 +64,7 @@ test('the tool is advertised only behind WHIMWREN_OWNER_REQUESTS_V1, with contex
   // context:read is the lowest it advertises: connection.permission asks need no
   // scope at all (the database checks the live connection), other actions need context:write.
   assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:read']);
-  assert.match(tool.description, /Required Clued scope: context:read\.$/);
+  assert.match(tool.description, /Required Whimwren scope: context:read\.$/);
   assert.match(tool.description, /connection\.permission/);
   assert.match(tool.description, /permission:contexts:\*\/full/);
   assert.match(tool.description, /For this new contexts:\* syntax only, developer means read\/write/);
@@ -244,7 +244,7 @@ test('account and legacy OAuth tokens are refused; no token is a 401', async () 
   const { calls, restore } = mockFetch(() => Response.json({ status: 'committed' }));
   try {
     const oauth = await (await worker.fetch(mcp(oauthToken, TOOL, { request_id: REQUEST_ID }), enabled, ctx)).json();
-    assert.match(oauth.error.message, /require a Clued Agent Binding/);
+    assert.match(oauth.error.message, /require a Whimwren Agent Binding/);
     const none = await worker.fetch(mcp(null, TOOL, { request_id: REQUEST_ID }), enabled, ctx);
     assert.ok(none.status === 401 || (await none.clone().json()).error, 'no token is refused');
     assert.equal(calls.length, 0);
