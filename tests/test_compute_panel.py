@@ -355,7 +355,9 @@ class AlertAndStateTests(unittest.TestCase):
         self.assertNotIn("whimwren-ci-home-linux-01", body)
         self.assertNotIn("待安装", body)
         self.assertEqual(body.count("| 常驻 desk-w-591 |"), 1)
-        self.assertIn("控制机", body)
+        # The two never-installed control runners are no longer listed (Whimwren rename B7).
+        self.assertNotIn("控制机", body)
+        self.assertNotIn("win-02", body)
         self.assertNotIn("专用", body)  # a report without the dedicated section (an older one) still renders
 
 

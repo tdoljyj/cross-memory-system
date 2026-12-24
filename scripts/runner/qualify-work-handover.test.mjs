@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import {COMPONENT_VERSION as QUALIFIER_COMPONENT_VERSION,ACCEPTED_HOOK_SOURCES,acceptedHookSource,verifyAcceptedHookSource,verifyWindowsProtection,verifyPosixProtection,classifyWindowsProtection,decodeWindowsInspectionFailure,windowsInspectionFailureMessage} from './qualify-work-handover.mjs';
+import {COMPONENT_VERSION as QUALIFIER_COMPONENT_VERSION,ACCEPTED_HOOK_SOURCES,acceptedHookSource,verifyAcceptedHookSource,verifyWindowsProtection,verifyPosixProtection,classifyWindowsProtection,installedHookPath,windowsTargetsFor,decodeWindowsInspectionFailure,windowsInspectionFailureMessage} from './qualify-work-handover.mjs';
 
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(directory,'../..');
@@ -48,11 +48,10 @@ test('Windows current protection refuses writable principals, writable runner, n
 });
 const TI='S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464';
 const OTHER_SERVICE='S-1-5-80-1-2-3-4-5',RUNNER='S-1-5-21-1-2-3-1001',ADMIN='S-1-5-21-1-2-3-1000';
-const nativeWindows=()=>({
+const nativeWindows=(hook='C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs')=>({
   schema:'clued.windows-hook-native-protection/1',runner_is_administrator:false,runner_sid:RUNNER,
   runner_group_sids:['S-1-5-32-545','S-1-5-11'],administrator_member_sids:[ADMIN],
-  targets:['C:\\','C:\\ProgramData','C:\\ProgramData\\CluedRunnerHook',
-    'C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs'].map((path,index)=>({
+  targets:windowsTargetsFor(hook).map((path,index)=>({
       path,reparse:false,dacl_present:true,dacl_non_null:true,owner_sid:index<2?TI:ADMIN,aces:[
         {sid:index<2?TI:'S-1-5-32-544',ace_type:0,allow:true,inherit_only:false,rights:0x1f01ff},
         {sid:RUNNER,ace_type:0,allow:true,inherit_only:false,rights:0x1200a9},
@@ -316,4 +315,22 @@ test('both historical accepted hooks still execute the unchanged six candidate v
   }finally{
     assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(temporary,{recursive:true});
   }
+});
+
+test('the installed hook is the new folder and file, or a pre-rename host\'s, and only those are protection targets',()=>{
+  const have=paths=>candidate=>paths.includes(candidate);
+  assert.equal(installedHookPath('win32',have([])),'C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs');
+  assert.equal(installedHookPath('win32',have(['C:\\ProgramData\\CluedRunnerHook','C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs'])),
+    'C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs');
+  assert.equal(installedHookPath('win32',have(['C:\\ProgramData\\WhimwrenRunnerHook','C:\\ProgramData\\CluedRunnerHook',
+    'C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs'])),'C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs');
+  assert.equal(installedHookPath('linux',have(['/opt/clued-runner-hook','/opt/clued-runner-hook/clued-runner-job-started.mjs'])),
+    '/opt/clued-runner-hook/clued-runner-job-started.mjs');
+  assert.equal(installedHookPath('linux',have([])),'/opt/whimwren-runner-hook/whimwren-runner-job-started.mjs');
+  for(const hook of ['C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs','C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs'])
+    assert.equal(classifyWindowsProtection(nativeWindows(hook)).verified,true,hook);
+  assert.throws(()=>windowsTargetsFor('C:\\Users\\x\\whimwren-runner-job-started.mjs'));
+  const mixed=nativeWindows('C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs');
+  mixed.targets[2].path='C:\\ProgramData\\CluedRunnerHook';
+  assert.throws(()=>classifyWindowsProtection(mixed),'the folder must be the hook\'s own folder');
 });

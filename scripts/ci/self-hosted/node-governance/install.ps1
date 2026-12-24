@@ -6,7 +6,7 @@
 #
 # Run it as the node's Owner from a checkout. It asks for one UAC prompt, waits for the elevated part and prints its
 # result (also written to -ResultPath). The elevated part:
-#   1. renders the task's script into C:\ProgramData\Clued\node-governance (render.ps1; ACL: SYSTEM and Administrators
+#   1. renders the task's script into C:\ProgramData\Whimwren\node-governance (render.ps1; ACL: SYSTEM and Administrators
 #      full, the Owner modify, Users read: the resident service and the runners read the status file);
 #   2. registers Whimwren-Node-Governance for the Owner (at logon and daily at 04:00, Limited: it never needs elevation,
 #      so nothing it runs is ever elevated; single instance; restarted on failure), disabled for now;
@@ -33,7 +33,10 @@ Set-StrictMode -Version Latest
 
 $TaskName = 'Whimwren-Node-Governance'
 $DryTaskName = 'Whimwren-Node-Governance-FirstRound'
-$Root = 'C:\ProgramData\Clued\node-governance'
+$Root = 'C:\ProgramData\Whimwren\node-governance'
+# The folder of a node installed before the Whimwren rename. The task moves to $Root on reinstall; the old folder is
+# left in place (its removal is a separate step) and readers take it only while $Root has no status file.
+$LegacyRoot = 'C:\ProgramData\Clued\node-governance'
 $Script = Join-Path $Root 'node-governance.ps1'
 $Powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $Renderer = Join-Path $PSScriptRoot 'render.ps1'
@@ -127,7 +130,10 @@ try {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$Root is a link" }
         & icacls.exe $Root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "$($TaskUser):(OI)(CI)M" '*S-1-5-32-545:(OI)(CI)RX' '*S-1-5-11:(OI)(CI)RX' | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "icacls exit $LASTEXITCODE" }
-        $Root
+        # A node installed before the rename keeps its suspend intent: carried over once from the old folder.
+        $legacyState = Join-Path $LegacyRoot "state\governance-$HostId.state.json"
+        $newState = Join-Path $Root "state\governance-$HostId.state.json"
+        if ((Test-Path -LiteralPath $legacyState -PathType Leaf) -and -not (Test-Path -LiteralPath $newState)) { Copy-Item -LiteralPath $legacyState -Destination $newState; "$Root (state carried over from $LegacyRoot)" } else { $Root }
     }
     Step 'render' { & $Powershell -NoProfile -ExecutionPolicy Bypass -File $Renderer -HostId $HostId -OutputPath $Script; if ($LASTEXITCODE -ne 0) { throw "render exit $LASTEXITCODE" } }
     Step 'register (disabled)' {
@@ -183,7 +189,10 @@ try {
         $out = @(& $g.Node $g.Tool --root $ResidentRoot --apply 2>&1 | ForEach-Object { [string]$_ })
         'exit {0}: {1}' -f $LASTEXITCODE, (($out | Select-Object -Last 2) -join ' ')
     }
-    Step 'enable and start' { Enable-ScheduledTask -TaskName $TaskName | Out-Null; Start-ScheduledTask -TaskName $TaskName; (Get-ScheduledTask -TaskName $TaskName).State }
+    Step 'enable and start' {
+        # An instance still running the previous script (from the old folder too) ends here, so the new one starts.
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Enable-ScheduledTask -TaskName $TaskName | Out-Null; Start-ScheduledTask -TaskName $TaskName; (Get-ScheduledTask -TaskName $TaskName).State }
     $result.ok = $true
 } catch {
     $result.error = $_.Exception.Message
