@@ -103,7 +103,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     const session = (await admin.query(`select id,restored_currentness_digest,restored_currentness_vector
       from public.whimwren_continuity_sessions where token_hash=encode(extensions.digest($1,'sha256'),'hex')`,
     [restored.session_token])).rows[0];
-    assert.equal(session.restored_currentness_vector.schema, 'clued.currentness-vector.v1');
+    assert.equal(session.restored_currentness_vector.schema, 'whimwren.currentness-vector.v1');
     await admin.query(`insert into public.whimwren_context_events
       (user_id,context_key,session_id,binding_id,event_type,payload,audit_visibility)
       select $1,'global',$2,s.binding_id,'decision',
