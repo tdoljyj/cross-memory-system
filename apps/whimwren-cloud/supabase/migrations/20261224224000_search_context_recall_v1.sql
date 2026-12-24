@@ -9,8 +9,9 @@
 --    characters, finds that row and puts it first.
 -- 3. A term of 1 to 6 digits matches a whole number, not digits inside a
 --    longer number or a hash. A word may touch it on either side (PR584,
---    243KB), and so may the time of a timestamp (2026-12-24T05:00). A joined
---    number (1.2, v1.6, 2026-12-24) has no digit next to it.
+--    243KB), and in a timestamp (2026-12-24T05:00) the day and the hour are
+--    whole numbers. A joined number (1.2, v1.6, 2026-12-24) has no digit next
+--    to it.
 --    Longer digit runs (dates, short SHAs) still match as substrings.
 -- 4. A first page without any match also returns low_confidence: the current
 --    records nearest to the query below the threshold, as summaries. They pass
@@ -28,6 +29,7 @@ create function whimwren_private.search_number_pattern_v1(p_term text)
 returns text language sql immutable parallel safe set search_path to '' as $function$
   select case
     when p_term ~ '^[0-9]{1,6}$' then '(^|[^0-9a-z])[a-z]*'||p_term||'([a-z]*([^0-9a-z]|$)|t[0-9]{2}:)'
+      ||case when char_length(p_term)=2 then '|[0-9]t'||p_term||':' else '' end
     when p_term ~ '^[a-z]*[0-9]+([._-][0-9]+)+$' then case when p_term ~ '^[0-9]' then '(^|[^0-9])' else '' end
       ||replace(p_term,'.','[.]')||'([^0-9]|$)'
   end
@@ -50,13 +52,17 @@ begin
   v_head:=p_query ~ '^[0-9]{1,6}([^0-9a-z]|$)';
   v_tail:=p_query ~ '(^|[^0-9a-z])[0-9]{1,6}$';
   if not v_head and not v_tail then return true; end if;
-  return p_hay_lc ~ (case when v_head then '(^|[^0-9a-z])[a-z]*' else '' end
+  return p_hay_lc ~ (case when not v_head then '' when p_query ~ '^[0-9]{2}:' then '((^|[^0-9a-z])[a-z]*|[0-9]t)'
+      else '(^|[^0-9a-z])[a-z]*' end
     ||regexp_replace(p_query,'([][\\.^$*+?(){}|])','\\\1','g')
     ||case when v_tail then '([a-z]*([^0-9a-z]|$)|t[0-9]{2}:)' else '' end);
 end $function$;
 
 -- The share of the terms a text holds, 1 for the whole query. Below the threshold
 -- the answer is no score but the terms seen so far as a negative bit mask, or 0.
+-- With the longest terms first, as the probes are picked, the mask of a text that
+-- holds a probe is never 0: the scan gives up only after one term more than may
+-- be missing, and that is the number of probes.
 create or replace function whimwren_private.search_score_lc_v1(p_hay_lc text, p_query text, p_terms text[])
 returns numeric language plpgsql immutable parallel safe set search_path to '' as $function$
 declare v_hay text:=coalesce(p_hay_lc,''); v_hit integer:=0; v_miss integer:=0;
@@ -145,7 +151,7 @@ begin$o$,
        $n$  v_capped boolean:=false; v_cursor_limit boolean:=false;
   v_view text:=coalesce(nullif(p_input->>'view',''),'full');
   v_id_prefix text; v_low_confidence jsonb:='[]'::jsonb;
-  v_near_ids uuid[]; v_near_seen bigint[];
+  v_near_ids uuid[]; v_near_seen bigint[]; v_scan_terms text[];
 begin$n$),
       ($o$  v_include_history:=whimwren_private.search_bool_input_v1(p_input->'include_history');$o$,
        $n$  if v_view not in ('summary','full') then raise exception 'invalid_search_view' using errcode='22023'; end if;
@@ -154,11 +160,12 @@ begin$n$),
 $o$,
        $n$  v_terms:=whimwren_private.search_terms_v1(v_query);
   if v_query_lc ~ '^[0-9a-f]{8}(-[0-9a-f-]{0,27})?$' then v_id_prefix:=v_query_lc; end if;
+  v_scan_terms:=array(select q.t from unnest(v_terms) q(t) order by char_length(q.t) desc,q.t);
 $n$),
       -- A row found by its ID scores 2, above every text match; the answer shows 1.
       -- A checkpoint found that way also comes before the records.
       -- A text that holds a probe term but is no match stays in text_scan for low_confidence:
-      -- its score is the negative mask of the terms seen, or -0.5 when the probe came later.
+      -- its score is the negative mask of the terms seen.
       ($o$  with text_hits as materialized (
     -- The one scan of the stored texts. text_lc||'' reads a long text once.
     select h.source,h.source_id,h.score from (
@@ -171,14 +178,14 @@ $n$),
       select st.source,st.source_id,
         case when v_id_prefix is not null and st.source<>'event' and starts_with(st.source_id,v_id_prefix) then 2
           when exists(select 1 from unnest(v_probes) q(term) where strpos(t.hay,q.term)>0)
-          then coalesce(nullif(whimwren_private.search_score_lc_v1(t.hay,v_query_lc,v_terms),0),-0.5) else 0 end score$n$),
+          then whimwren_private.search_score_lc_v1(t.hay,v_query_lc,v_scan_terms) else 0 end score$n$),
       ($o$    where h.score>=v_min_score
   ), record_hits$o$,
        $n$    where h.score<>0
   ), text_hits as materialized (
     select source,source_id,score from text_scan where score>=v_min_score
   ), near as (
-    select array_agg(source_id::uuid) ids,array_agg(trunc(-score)::bigint) seen from text_scan where source='record' and score<0
+    select array_agg(source_id::uuid) ids,array_agg((-score)::bigint) seen from text_scan where source='record' and score<0
   ), record_hits$n$),
       ($o$    into v_results,v_count,v_candidate_count,v_oversize,v_capped from selected;$o$,
        $n$    ,case when not exists(select 1 from ordered) then (select ids from near) end
@@ -218,7 +225,7 @@ $n$),
     ), seen_weights as materialized (
       -- A term that few records hold says more than one that most hold.
       select b.bit,ln(1+(select count(*) from readable)::numeric/count(*)) weight
-      from generate_series(0,cardinality(v_terms)-1) b(bit)
+      from generate_series(0,cardinality(v_scan_terms)-1) b(bit)
       join readable r on r.seen&(1::bigint<<b.bit)<>0 group by b.bit
     ), seen_sets as materialized (
       -- Many records share a set of terms, so each set is weighed once.

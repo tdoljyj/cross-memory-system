@@ -169,16 +169,21 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       for (const query of ['8.3', 'v8.3']) assert.deepEqual(recordIds(await search({ query })), [release], query);
       assert.deepEqual(recordIds(await search({ query: '18.35' })), [longer]);
       assert.deepEqual(recordIds(await search({ query: '2031-05-06' })), [release]);
-      // The day of a timestamp is a whole number, though the time follows it.
+      // The day and the hour of a timestamp are whole numbers, though only a t is between them.
       const at = await create('global', 'Timestamp', 'nightly rollout finished 2032-07-19T05:00:00Z');
       const hex = await create('global', 'Hash with the same digits', 'rollout 19t05ab a19t052c');
-      for (const query of ['2032-07-19', '07-19', '07-19t05:00', 'rollout 2032-07-19']) {
+      for (const query of ['2032-07-19', '07-19', '07-19t05:00', 'rollout 2032-07-19', '05:00', '05:00:00', '07-19 05:00', '2032-07-19 05:00']) {
         const { results } = await search({ query });
-        assert.deepEqual(results.map((r) => r.id), [at], query);
+        // The other timestamp also holds 05 and 00, but not next to each other.
+        assert.equal(results[0].id, at, query);
+        if (!query.startsWith('05')) assert.equal(results.length, 1, query);
+        assert.ok(!results.some((r) => r.id === hex), query);
         assert.ok(results[0].match_score >= 0.9999, `${query}: ${results[0].match_score}`);
       }
-      const day = recordIds(await search({ query: '19', limit: 50 }));
-      assert.ok(day.includes(at) && !day.includes(hex));
+      for (const query of ['19', '05']) {
+        const found = recordIds(await search({ query, limit: 50 }));
+        assert.ok(found.includes(at) && !found.includes(hex), query);
+      }
       // Regular-expression characters in the query are plain text.
       const odd = await create('global', 'Odd', 'cost (a+b)*[c]\\{d}|^$.? 77 end');
       assert.deepEqual(recordIds(await search({ query: '(a+b)*[c]\\{d}|^$.? 77' })), [odd]);
