@@ -16,7 +16,7 @@ export const connectionIdSchema = { type: "string", format: "uuid",
 
 export const storageConnectionsTool = {
   name: "clued_storage_connections",
-  description: "List the Clued storage connections this client may use, with the connection_id that every other clued_storage_* tool takes. " +
+  description: "List the Whimwren storage connections this client may use, with the connection_id that every other clued_storage_* tool takes. " +
     "Call it whenever you need a connection_id; never ask the user for one, it is an internal ID they should not need to know. " +
     "Each entry names the root folder (name, the folder name the Owner knows it by, and managed_root, its registered path, or null when that path is only a Drive ID), " +
     "its project_id, its tracks (the root's top-level folders), " +
@@ -25,7 +25,7 @@ export const storageConnectionsTool = {
     "Pick the connection whose name or managed_root matches the storage the user named; when several match, ask the user to choose by name, never by ID. " +
     "Address files with paths relative to the root (for example 90_待归类/note.md), which every storage tool accepts. " +
     "An empty list means the Owner has not authorized this client for any storage, and a missing level means the Owner has not granted it: " +
-    "tell the user what to turn on, and for which storage, on the Clued storage page. " +
+    "tell the user what to turn on, and for which storage, on the Whimwren storage page. " +
     "The list is not an admission: each storage call still checks its own grant. Reads only; writes nothing.",
   inputSchema: { type: "object", additionalProperties: false, properties: {} },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
