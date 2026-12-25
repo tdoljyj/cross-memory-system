@@ -271,7 +271,7 @@ async function saveFixture(t,{large=false}={}) {
   const f=large?fourBFixture(root):fixture(root), profile=Buffer.from('SOURCE FIXTURE NOT AN ISSUED PROFILE');
   if(large){f.request=host.makeDevelopmentRequestPayload(f.draft,f.window);f.p=f.request.payload;}
   await fs.writeFile(path.join(root,'profile-manifest.json'),profile,{flag:'wx'});
-  const spent={schema:'clued.model-attempt-reservation/1',status:'SPENT_BEFORE_MODEL_LOAD',max_attempts:1,
+  const spent={schema:'whimwren.model-attempt-reservation/1',status:'SPENT_BEFORE_MODEL_LOAD',max_attempts:1,
     retries_allowed:false,task_id:TASK,profile_id:f.p.profile_id,request_sha256:f.request.requestSha256,
     profile_sha256:sha(profile),plan_sha256:f.p.fixed_startup.execution_plan_sha256};
   const spentBytes=Buffer.from(stable(spent)), spentPath=path.join(root,'ledger',sha(Buffer.from(f.p.profile_id))+'.spent.json');

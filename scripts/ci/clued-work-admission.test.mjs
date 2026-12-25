@@ -6595,7 +6595,8 @@ const ife2eTailUnrename = (file, value) => {
 
 // Whimwren 改名 B5-T2: three ordinary-CI workflows resolve the cloud app directory (apps/whimwren-cloud when it exists, else
 // apps/clued-cloud) into CLOUD_APP. Each new byte form is a registered Source whose only predecessor is the installed one;
-// the repository file is that Source. Without its catalogue row the workflow PR is refused.
+// the repository file is that Source, moved on by B7 (runs-on label) and B8-J (fixture token prefixes). Without its catalogue row the
+// workflow PR is refused.
 for (const [file, before, after] of [
   [".github/workflows/information-flow-e2e.yml", "36d6741c86cf7f1e1658a201d900ed747bf1af94", "e92668850d704659d94974bd1a09f8de532648f7"],
   [".github/workflows/public-mcp-behavior.yml", "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec", "5a195fab7a261032b0d0db6b23000a8f83da2315"],
@@ -6612,8 +6613,8 @@ for (const [file, before, after] of [
   assert.equal(workflowBlob(next), after);
   // Whimwren 改名 B7 moved the repository file on to its whimwren-label successor; this Source is its registered predecessor.
   // Whimwren 改名 B7（收尾）：IFE2E 又往后走了一版（tested-tree 临时文件与工件名改名），先还原这两处再比。
-  assert.equal(ife2eTailUnrename(file, fs.readFileSync(path.join(ROOT, file), "utf8")), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"),
-    "the repository file is this Source with only the runs-on label swapped");
+  assert.equal(ife2eTailUnrename(file, fs.readFileSync(path.join(ROOT, file), "utf8")), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2")
+    .replace(/\bclued_(bnd|ses)_/g, "whimwren_$1_"), "the repository file is this Source with only the runs-on label and the fixture token prefixes swapped");
   assert.ok(next.includes('echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"'));
   assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/clued-cloud\//.test(next), "paths list both prefixes");
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
@@ -6628,7 +6629,7 @@ for (const [file, before, after] of [
 });
 
 // Whimwren 改名 B7: three ordinary-CI workflows route to the self-hosted runner label `whimwren` instead of `clued`,
-// nothing else changed; the repository file is that Source. Each new byte form is a registered Source whose only predecessor is the
+// nothing else changed; the repository file is that Source with the B8-J fixture token prefixes. Each new byte form is a registered Source whose only predecessor is the
 // installed one, with its own frozen gate (the registered gate with the same label swap). Without its catalogue row the
 // workflow PR is refused. Only the bootstrap_ordinary finding is judged here: whether the label-swapped gate job itself
 // passes is the admission label-swap rule's business, not this catalogue's.
@@ -6651,7 +6652,8 @@ for (const [file, before, after] of [
   assert.equal(next, predecessor.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"), "only the runs-on label differs");
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /^\s*runs-on: .*\bclued\b/m);
-  assert.equal(ife2eTailUnrename(file, fs.readFileSync(path.join(ROOT, file), "utf8")), next, "the repository file is the registered Source");
+  assert.equal(ife2eTailUnrename(file, fs.readFileSync(path.join(ROOT, file), "utf8")), file.includes("/public-mcp-") ? next.replace(/\bclued_(bnd|ses)_/g, "whimwren_$1_") : next,
+    "the repository file is the registered Source; the public-mcp pair moved on by the fixture token prefixes only");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
   assert.equal(successor(predecessor, next).passed, true);
@@ -6823,8 +6825,8 @@ test("whimwren B4 env whimwren-g4-database.yml: the renamed-env gate is register
     [`workflow_gate:${file}:admission_gate_changed`]);
 });
 
-// Whimwren 改名 B8-J（预登记）：两个 public-mcp 工作流写死的测试令牌前缀 clued_bnd_ / clued_ses_ 改成 whimwren_*，别的字节不变。
-// 新字节是登记过的 Source，唯一前一版是已装的那一版，门不变；没有目录行，工作流 PR 会被拒。候选文本从登记表取，不看盘上文件。
+// Whimwren 改名 B8-J：两个 public-mcp 工作流写死的测试令牌前缀 clued_bnd_ / clued_ses_ 改成 whimwren_*，别的字节不变。
+// 新字节是登记过的 Source，就是盘上文件，唯一前一版是 B7 标签那一版，门不变；没有目录行，工作流 PR 会被拒。
 for (const [file, before, after] of [
   [".github/workflows/public-mcp-behavior.yml", "491cd992ff9af50b9719f3223c9c1dc766fdf79c", "ee63d664323e425fe05e6e7ec7dc647515893682"],
   [".github/workflows/public-mcp-protocol.yml", "22ad7cb87dc883511795767dc150734f282e3581", "901528fa81d97734e12def329bddaf3a42868cd3"],
@@ -6839,6 +6841,7 @@ for (const [file, before, after] of [
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
   assert.equal(next, predecessor.replace(/\bclued_(bnd|ses)_/g, "whimwren_$1_"), "only the fixture prefixes differ");
+  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /clued_(?:bnd|ses)_/);
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
