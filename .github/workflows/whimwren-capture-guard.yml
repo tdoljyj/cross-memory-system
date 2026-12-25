@@ -12,6 +12,7 @@ on:
       - '.claude/settings.json'
       - 'scripts/hooks/**'
       - 'protocol/agent/**'
+      - 'tests/test_clued_capture_guard.py'
       - 'tests/test_clued_work_claim_guard.py'
 
 permissions:
@@ -44,7 +45,7 @@ jobs:
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - run: python3 --version
-      - run: python3 -m unittest tests.test_clued_work_claim_guard -v
+      - run: python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard -v
 
   untrusted-hosted:
     name: >-
@@ -68,4 +69,4 @@ jobs:
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - run: python3 --version
-      - run: python3 -m unittest tests.test_clued_work_claim_guard -v
+      - run: python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard -v
