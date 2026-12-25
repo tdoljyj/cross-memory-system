@@ -231,11 +231,11 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
-    const rawBinding = `clued_bnd_${'s'.repeat(43)}`;
-    const rawBindingB = `clued_bnd_${'b'.repeat(43)}`;
-    const rawScoped = `clued_bnd_${'c'.repeat(43)}`;
-    const rawNoRead = `clued_bnd_${'w'.repeat(43)}`;
-    const rawAuthorized = `clued_bnd_${'v'.repeat(43)}`;
+    const rawBinding = `whimwren_bnd_${'s'.repeat(43)}`;
+    const rawBindingB = `whimwren_bnd_${'b'.repeat(43)}`;
+    const rawScoped = `whimwren_bnd_${'c'.repeat(43)}`;
+    const rawNoRead = `whimwren_bnd_${'w'.repeat(43)}`;
+    const rawAuthorized = `whimwren_bnd_${'v'.repeat(43)}`;
     const workerBindingId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Worker agent',$2,array['context:read','context:write'],array['*']) returning id`,
