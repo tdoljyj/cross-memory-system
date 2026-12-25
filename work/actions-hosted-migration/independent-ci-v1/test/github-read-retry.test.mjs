@@ -71,7 +71,7 @@ test('read retry: writes and Native RPCs (POST/PATCH) are never repeated, whatev
     assert.equal((await h.fetch('https://api.github.com/repos/x/y/check-runs', { method })).status, 502, method);
     assert.equal(h.calls.length, 1, method);
     const net = harness([netFault('ECONNRESET'), 200]);
-    await assert.rejects(net.fetch('https://x.supabase.co/rest/v1/rpc/clued_work_verify_v1', { method }), TypeError);
+    await assert.rejects(net.fetch('https://x.supabase.co/rest/v1/rpc/whimwren_work_verify_v1', { method }), TypeError);
     assert.equal(net.calls.length, 1, method);
   }
 });
@@ -330,12 +330,12 @@ test('full admission v2 (gen 10): the catch-all says whether it caught a transpo
   // the shapes the evaluation's own code throws: Source github.mjs (coded), githubJson and the Native RPC (clued-work-admission.mjs describe())
   const coded = code => Object.assign(new Error(code), { code });
   for (const e of [net, Object.assign(new Error('timed out'), { name: 'TimeoutError' }), coded('github_http_502'), coded('github_http_503'), coded('github_transport_unconfirmed'),
-    new Error('GitHub API /repos/x/pulls/1 returned 502'), new Error('Clued clued_work_verify_v1 returned 503'),
-    new Error('Clued clued_work_verify_v1 returned 504: code=PGRST000 message=upstream [server=cloudflare content-type=application/json]')])
+    new Error('GitHub API /repos/x/pulls/1 returned 502'), new Error('Clued whimwren_work_verify_v1 returned 503'),
+    new Error('Clued whimwren_work_verify_v1 returned 504: code=PGRST000 message=upstream [server=cloudflare content-type=application/json]')])
     assert.equal(transportFault(e), true, String(e?.message));
   for (const e of [coded('github_http_403'), coded('github_http_429'), coded('github_http_501'), new Error('GitHub API /repos/x/pulls/1 returned 403'), new Error('GitHub API /x returned 401'),
-    new Error('Clued clued_work_verify_v1 returned 401: code=x'), new Error('Clued clued_work_verify_v1 returned 5031'), new Error('returned 502 but more'),
-    new Error('Clued clued_work_verify_v1 returned no verdict (503: x).'), new TypeError('fetch failed'), new TypeError('x is not a function'),
+    new Error('Clued whimwren_work_verify_v1 returned 401: code=x'), new Error('Clued whimwren_work_verify_v1 returned 5031'), new Error('returned 502 but more'),
+    new Error('Clued whimwren_work_verify_v1 returned no verdict (503: x).'), new TypeError('fetch failed'), new TypeError('x is not a function'),
     Object.assign(new Error('aborted'), { name: 'AbortError' }), null, 'returned 502'])
     assert.equal(transportFault(e), false, String(e?.message ?? e));
   assert.equal(sanitizeAdmissionDiagnosticV2({ phase: 'native', transport: true }).transport, true);
@@ -528,7 +528,7 @@ test('the flag survives the entry\'s outcome record and the stage fact the resid
 
 // ---- Generation 11 (resident DESIGN 55): the Native read RPCs under a network cut ----
 const SUPA = 'https://example.invalid';
-const VERIFY = `${SUPA}/rest/v1/rpc/clued_work_verify_v1`, HOLDERS = `${SUPA}/rest/v1/rpc/clued_work_merge_slot_holders_v1`;
+const VERIFY = `${SUPA}/rest/v1/rpc/whimwren_work_verify_v1`, HOLDERS = `${SUPA}/rest/v1/rpc/whimwren_work_merge_slot_holders_v1`;
 const rpcBody = input => JSON.stringify({ p_token_hash: 'x', p_input: input });
 
 test('read retry: a POST the caller names a read is repeated like a GET; every other POST passes once; a predicate that throws is no read', async () => {
@@ -561,7 +561,7 @@ test('controllerPorts: the Native claim verification, the list actions and the h
   for (const action of ['publication_begin_independent', 'publication_finish', 'publication_abort_independent', 'publication_reconcile', 'independent_legacy_drain_finish', 'scan_start_independent', 'execution_current', 'other'])
     assert.equal(isRead(VERIFY, { body: rpcBody({ action, scope: 's' }) }), false, action);
   assert.equal(isRead(HOLDERS, { body: rpcBody({ scope: 's' }) }), true);
-  assert.equal(isRead(`${SUPA}/rest/v1/rpc/clued_work_verify_v2`, { body: rpcBody({}) }), false);
+  assert.equal(isRead(`${SUPA}/rest/v1/rpc/whimwren_work_verify_v2`, { body: rpcBody({}) }), false);
   assert.throws(() => isRead(VERIFY, { body: '{' }));
   // through the controller's fetch: a cut native.current read is asked again; a publication_begin is sent once
   const record = { config: { repository: REPO, scope: `project:${randomUUID()}`, supabaseUrl: SUPA, publishableKey: 'sb_publishable_test' }, accepted: {}, ciTokenPinSha256: 'a'.repeat(64) };

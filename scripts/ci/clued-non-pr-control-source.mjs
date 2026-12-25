@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 
-export const COMPONENT_VERSION='1.0.6';
+export const COMPONENT_VERSION='1.0.7';
 export const NON_PR_CONTROL_SOURCE_PATH='scripts/ci/whimwren-non-pr-control-sources.json';
 export const NON_PR_CONTROL_SOURCE_SCHEMA='clued.non-pr-control-sources/1';
 export const NON_PR_CONTROL_MAX_BYTES=524288;
@@ -13,34 +13,21 @@ const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).for
 export const NON_PR_CONTROL_FILES=freeze({
   ".github/workflows/whimwren-compute-panel.yml": {
     "family": "compute_panel",
-    "workflow_blob": "e10c388075615e482068c462c418bd2765cdf1b8",
-    "source_sha256": "fde84907521a437b1ee20b3c3ed8ccf19a74b76116d0203341940f3403d2f0d5",
-    "workflow_definition_sha256": "60eedf4861cd3deeb53147abad6fcc79d7435ebeea1fa96cc921d5cbbcf235ff",
+    "workflow_blob": "3f0132d704d1bc277ae23bd57182524c3276d612",
+    "source_sha256": "cdba9df8ec700413fb41238c339fe875d1699737d959d6e7a22854152c8704ba",
+    "workflow_definition_sha256": "f677b57b0d0f1ade073b0ecff048fd3bfb5f9f658f603b5bfd46f96ac9ad9539",
     "triggers": [
       "schedule",
       "workflow_dispatch"
     ],
     "roles": {
       "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
-      "probe-company-linux-02": "5380cef3e268a08b0bd513275d51aa2433915e149025879bd8a7370ef2839237",
-      "probe-company-linux-03": "a875b9f2ce92b3aaae9f6f9ba2a69c88538c282aa343ba4d88796eb92e0e7cf1",
-      "probe-company-linux-04": "6af95d7a88608a43c9a693e0b24cc7f2260e736d523fdfd2c7a91149e6b68b79",
-      "probe-company-win-01": "1efa0178e8f4d2aa8a8a76ccf385a217deb643829a9a152696640aabc5277902",
-      "probe-home-win-01": "8c1694f6d590fe0e422050402d0a3a84643ca547a2e49811564a787c731c594f",
+      "probe-company-linux-02": "d8d1fa22f98b276d12cd9b49b661029b73c150aa0224c5e037221096468e589e",
+      "probe-company-linux-03": "1933ea892664861cd066ec266292dbfbeefcb7dccf73cff7e5983bbccd192e34",
+      "probe-company-linux-04": "e08c80dddb327b47487de882c8e97928f93ea4b36b54f6c2b779ddb19df16272",
+      "probe-company-win-01": "28dc45277ba81d1fdecf1a679f7333de94f9843490ed2674e2b27661690a60c4",
+      "probe-home-win-01": "12f9c555fa9011a2d2950e18d594fa4bc5e03201e8a199a2e5e7c4ba6c92abd6",
       "panel": "c8e29fa2b60eb2faf30d61843174da3380653173d4d0b9aa152f77ca3f2d5e39"
-    }
-  },
-  ".github/workflows/whimwren-native617-admission-dispatch.yml": {
-    "family": "disabled_native617_dispatch",
-    "workflow_blob": "1bd524d2770bfcd8974aa9b27891633f72465318",
-    "source_sha256": "e31213571e6a5d28b85eba89cba7909d5a6318b2590412828ea08b0665228047",
-    "workflow_definition_sha256": "6dd6feb5f9fdd4ee7d9c5c4339b6fca4381324bb49877e1c8675f404f0f8bcf1",
-    "triggers": [
-      "workflow_dispatch"
-    ],
-    "roles": {
-      "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
-      "admit": "83e38ba60320fad3cea58c4b9923ae2671786b3bdb96fad7c4b457bab2bee5ef"
     }
   },
   ".github/workflows/whimwren-runner-isolation-probe.yml": {

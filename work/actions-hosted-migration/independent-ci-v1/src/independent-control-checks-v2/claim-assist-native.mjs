@@ -1,7 +1,7 @@
 // Generation 12 (resident DESIGN 56.4; Owner decisions "第 12 代‘推送后全自动’设计决定" 1 = A, 2 approved, and 207c0cd0 v3/v4: through the
 // existing CI command door, the anon surface stays CI8; the server checks no Owner Grant for the join and trusts the admission check):
 // the CI identity's two claim-assist writes on Native, actions of the door
-// clued_work_verify_v1, for the claim bound to the batch's PR whose head Native admitted for its current execution epoch:
+// whimwren_work_verify_v1, for the claim bound to the batch's PR whose head Native admitted for its current execution epoch:
 //   merge_queue_join  {action, scope, pr_ref, head_sha}           puts merge:<repo>:main into the claim's trigger_refs (the back of
 //                                                                  the queue), never the lease, fence, lease_version or progress
 //   lease_extend      {action, scope, pr_ref, head_sha, minutes}  expires_at = least(max(expires_at, now + minutes), the claim's hard
@@ -20,7 +20,7 @@ import { digest } from '../proof.mjs';
 import { isTrainFrontJobV2 } from '../job-v2.mjs';
 import { mergeQueueEntryV2 } from './queue-facts.mjs';
 
-export const DOOR_RPC = 'clued_work_verify_v1';
+export const DOOR_RPC = 'whimwren_work_verify_v1';
 export const JOIN_ACTION = 'merge_queue_join';
 export const EXTEND_ACTION = 'lease_extend';
 export const CLAIM_ASSIST_TIMEOUT_MS = 10_000;

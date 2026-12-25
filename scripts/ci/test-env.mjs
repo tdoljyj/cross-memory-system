@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Clued Task fe8a2cbf (ruling 11-19, layer B): every suite command, whatever its language, runs with the test marker
-// CLUED_UNDER_TEST=1, so the installed request tools refuse a test aimed at the fixed production root (node --test adds
+// WHIMWREN_UNDER_TEST=1 (and the old CLUED_UNDER_TEST=1), so the installed request tools refuse a test aimed at the fixed production root (node --test adds
 // NODE_TEST_CONTEXT on its own; Python and PowerShell suites have only this one). The caller's env is not changed.
 // Clued Task 2ee162c2 (ruling 11-20 §2, a stopgap, not the root fix): the same children get a fake identity, so code under
 // test that calls the real gh or git finds no real credential by default. A token in the environment comes before any stored
@@ -53,7 +53,8 @@ export const TEST_ENV_RULES = Object.freeze({
   fakeToken: 'clued-test-fake-token-not-a-credential',
   fakeTokenNames: Object.freeze(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']),
   git: Object.freeze({ name: 'Clued Test', email: 'clued-test@example.invalid', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' }),
-  marker: Object.freeze({ CLUED_UNDER_TEST: '1' }),
+  // Whimwren 改名 B4：新名 WHIMWREN_UNDER_TEST 和旧名都设；装好的请求工具和常驻脚本改名前的版本只认 CLUED_UNDER_TEST。
+  marker: Object.freeze({ WHIMWREN_UNDER_TEST: '1', CLUED_UNDER_TEST: '1' }),
   // local-verify's additions by platform (on Windows Python's own UTF-8 mode stands in for the runners' UTF-8 locale), and
   // the only run values it may set.
   localVerify: Object.freeze({ win32: Object.freeze({ PYTHONUTF8: '1' }), values: Object.freeze(['CI_BASE_SHA', 'TEMP', 'TMP', 'TMPDIR']) }),

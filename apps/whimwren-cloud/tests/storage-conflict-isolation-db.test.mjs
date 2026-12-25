@@ -75,6 +75,24 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
      assert.equal((await db.query('select count(*)::int n from public.test_storage_publication_ledger where version=$1',[name])).rows[0].n,0);
      await db.query('select public.test_storage_publication_v1($1,$2)',[migration,name]);
      assert.equal((await db.query('select count(*)::int n from public.test_storage_publication_ledger where version=$1',[name])).rows[0].n,1,'available exact scheduler commits DDL and ledger together');
+    }else if(name==='20261224238000_whimwren_b8_cron_job_names_v1.sql'){
+     // 任务 35c596a5：生产上发布角色对 cron.job 只有 select，写表只能经过 cron.* 函数。
+     // 超级用户跑迁移看不出权限问题，所以这一份用只有生产那点权限的角色来跑，并且连跑两次。
+     // 备份清理作业在早先的迁移里只在真装了 pg_cron 扩展时才排，这里按生产现值补上，凑齐五个旧名。
+     await db.query("select cron.schedule('clued-credential-backup-purge','17 3 * * *','select whimwren_private.credential_backup_purge_v1()')");
+     const rows=async()=>(await db.query("select replace(jobname,'clued-','whimwren-') renamed,jobname,schedule,command,active,username,database from cron.job order by jobname")).rows;
+     const before=await rows(),kept='clued-retention-sweep';
+     assert.equal(before.filter(j=>j.jobname.startsWith('clued-')&&j.jobname!==kept).length,5);
+     await db.query(`create role test_cron_owner nologin;create role test_publisher nologin;grant postgres to test_publisher;
+      grant usage,create on schema cron to test_cron_owner;alter table cron.job owner to test_cron_owner;grant select on cron.job to public;
+      alter function cron.schedule(text,text,text) security definer;alter function cron.unschedule(text) security definer`);
+     await db.query('set role test_publisher');
+     try{
+      await assert.rejects(db.query("update cron.job set jobname=jobname"),/permission denied for table job/);
+      for(let run=0;run<2;run++){await db.query('begin');await db.query(migration);await db.query('commit');}
+     }finally{await db.query('rollback');await db.query('reset role');}
+     const expected=before.map(j=>j.jobname===kept?j:{...j,jobname:j.renamed}).sort((a,b)=>a.jobname<b.jobname?-1:1);
+     assert.deepEqual((await rows()).map(({renamed,...j})=>j).sort((a,b)=>a.jobname<b.jobname?-1:1),expected.map(({renamed,...j})=>j),'only the five names change');
     }else await db.query(migration);
    }
    catch(error){throw new Error('Migration '+name+': '+error.message,{cause:error});}

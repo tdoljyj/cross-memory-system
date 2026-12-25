@@ -5,7 +5,7 @@ run-name: whimwren-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inpu
 # The one entry (scripts/ci/ci-required-selection.mjs, with its run-files mode and --only-named) queues on the node it was
 # started on. Only when that node cannot admit it at once does the entry ask scripts/ci/allocation.mjs where to overflow;
 # when the answer is "hosted" (the repository is public and no hosted job is queued) it pushes a snapshot of the working
-# tree to refs/heads/clued-test/<sha> and dispatches this workflow from main once. The entry withdraws the run (gh run
+# tree to refs/heads/whimwren-test/<sha> and dispatches this workflow from main once. The entry withdraws the run (gh run
 # cancel) when the originating node admits the ticket first, or when hosted jobs queue before this one starts.
 # There is no node job: the runner hook admits any workflow_dispatch on main, so a self-hosted job here would run any
 # commit on a node without the targeted-test admission. It comes back with that admission (plan steps 8 and 9).
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Snapshot commit (refs/heads/clued-test/<sha>)
+        description: Snapshot commit (refs/heads/whimwren-test/<sha>)
         required: true
         type: string
       base:
@@ -165,10 +165,14 @@ jobs:
           SUITE: ${{ inputs.suite }}
           FILES: ${{ inputs.files }}
           PYTHONDONTWRITEBYTECODE: "1"
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_CI_TARGETED_REMOTE: hosted
           CLUED_CI_TARGETED_REMOTE: hosted
           # This runner's job process is an elevated administrator (a hosted Windows machine): the entry sends no file with a
           # [needs: mark here, and a missed one is skipped visibly.
+          WHIMWREN_CI_HOST_LACKS: non-elevated
           CLUED_CI_HOST_LACKS: non-elevated
         run: |
           $ErrorActionPreference = 'Stop'

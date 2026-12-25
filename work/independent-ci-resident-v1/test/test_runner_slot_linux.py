@@ -478,6 +478,18 @@ class OldService(Scratch):
             'CLUED_RUNNER_HOOK_ENFORCE=1',
             'CLUED_RUNNER_HOOK_NODE=/home/runner/actions-runner/externals/node20/bin/node']))
 
+    def test_the_new_whimwren_hook_names_are_read_beside_the_old_ones(self):
+        # Whimwren rename B4: a runner switched to the new names (or setting both) keeps its hook settings
+        s = self.system(env='WHIMWREN_RUNNER_HOOK_APP_ID=4242 CLUED_RUNNER_HOOK_APP_ID=4242')
+        s.texts['/home/runner/actions-runner/.env'] = ('WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem\n'
+                                                       'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem\n'
+                                                       'WHIMWREN_RUNNER_HOOKX=1\n')
+        a = slots.old_service(SLOT, s, self.state)
+        self.assertEqual(sorted(a['environment']), sorted([
+            'WHIMWREN_RUNNER_HOOK_APP_ID=4242', 'CLUED_RUNNER_HOOK_APP_ID=4242',
+            'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem',
+            'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem']))
+
     def test_disable_then_restore_puts_the_old_service_back_as_it_was(self):
         s = self.system()
         a = slots.old_service_disable(json.dumps({'service': self.SERVICE}), s, self.state)
@@ -542,6 +554,8 @@ class Hook(Scratch):
         lay = slots.job_layout(SLOT, 1, self.state)
         env = system.credential_seen['environment']
         self.assertEqual(env['CLUED_RUNNER_HOOK_APP_KEY_FILE'], lay['jobRoot'] + '/_hook/app.pem')
+        # Whimwren rename B4: the new name too, so the hook (new name first) and the installed loader (old name only) agree
+        self.assertEqual(env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], lay['jobRoot'] + '/_hook/app.pem')
         path, data, mode = system.key_seen
         with open(self.key, 'rb') as f: self.assertEqual(data, f.read())
         if os.name == 'posix':
@@ -559,6 +573,71 @@ class Hook(Scratch):
         self.assertEqual(node, lay['jobRoot'] + '/externals/node20/bin/node')
         self.assertFalse(node.startswith('/home/runner/actions-runner/'))
         self.assertNotEqual(node, '/home/runner/actions-runner/externals/node20/bin/node')
+        # Whimwren rename B4 (loader 1.3.0): the node goes to the job under both names too
+        self.assertEqual(system.credential_seen['environment']['WHIMWREN_RUNNER_HOOK_NODE'], node)
+
+    def test_the_hook_node_under_the_new_name_alone_or_first(self):
+        own = '/home/runner/actions-runner/externals/node20/bin/node'
+        for environment in ({'WHIMWREN_RUNNER_HOOK_NODE': own},
+                            {'WHIMWREN_RUNNER_HOOK_NODE': own, 'CLUED_RUNNER_HOOK_NODE': '/home/runner/elsewhere/node'},
+                            {'WHIMWREN_RUNNER_HOOK_NODE': ' ', 'CLUED_RUNNER_HOOK_NODE': own}):
+            with self.subTest(environment=environment):
+                self.setUp()
+                system = FakeSystem(groups=[USER])
+                spec = self.spec()
+                spec['environment'].update(environment)
+                self.assertTrue(self.launch(system, spec)['ok'])
+                env = system.credential_seen['environment']
+                expected = slots.job_layout(SLOT, 1, self.state)['jobRoot'] + '/externals/node20/bin/node'
+                self.assertEqual((env['WHIMWREN_RUNNER_HOOK_NODE'], env['CLUED_RUNNER_HOOK_NODE']), (expected, expected))
+
+    # Whimwren rename B4: the App's id and key file are read under the new name first, the old name when the new is unset or blank,
+    # and go to the job under both names (the installed loader reads only the old names).
+    def launched_environment(self, environment):
+        system = FakeSystem(groups=[USER])
+        spec = self.spec()
+        spec['environment'].update(environment)
+        report = self.launch(system, spec)
+        self.assertTrue(report['ok'], report)
+        return system, system.credential_seen['environment'], slots.job_layout(SLOT, 1, self.state)['jobRoot'] + '/_hook/app.pem'
+
+    def other_key(self):
+        other = self.state + '/other.pem'
+        with open(other, 'wb') as f: f.write(b'-----BEGIN RSA PRIVATE KEY-----\nold\n-----END RSA PRIVATE KEY-----\n')
+        return other
+
+    def test_the_old_names_alone_reach_the_job_under_both_names(self):
+        system, env, copy = self.launched_environment({'CLUED_RUNNER_HOOK_APP_ID': '4242', 'CLUED_RUNNER_HOOK_APP_KEY_FILE': self.key})
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('4242', '4242'))
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
+        with open(self.key, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
+
+    def test_the_new_names_alone_reach_the_job_under_both_names(self):
+        system, env, copy = self.launched_environment({'WHIMWREN_RUNNER_HOOK_APP_ID': '4242', 'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': self.key})
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('4242', '4242'))
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
+        with open(self.key, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
+
+    def test_the_new_names_win_over_the_old_ones(self):
+        other = self.other_key()
+        system, env, copy = self.launched_environment({'WHIMWREN_RUNNER_HOOK_APP_ID': '4242', 'CLUED_RUNNER_HOOK_APP_ID': '1717',
+                                                       'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': self.key, 'CLUED_RUNNER_HOOK_APP_KEY_FILE': other})
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('4242', '4242'))
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
+        with open(self.key, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
+
+    def test_a_blank_new_name_falls_back_to_the_old_one(self):
+        other = self.other_key()
+        system, env, copy = self.launched_environment({'WHIMWREN_RUNNER_HOOK_APP_ID': ' ', 'CLUED_RUNNER_HOOK_APP_ID': '1717',
+                                                       'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': '', 'CLUED_RUNNER_HOOK_APP_KEY_FILE': other})
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('1717', '1717'))
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
+        with open(other, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
+
+    def test_without_an_app_neither_name_is_added(self):
+        system, env, copy = self.launched_environment({})
+        for name in slots.HOOK_APP_ID + slots.HOOK_KEY:
+            self.assertNotIn(name, env)
 
     def test_a_hook_path_the_job_cannot_reach_is_refused(self):
         lay = slots.job_layout(SLOT, 1, self.state)

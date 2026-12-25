@@ -124,9 +124,12 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren rename B4-2: the analysis-mode variable reads vars.WHIMWREN_CI_HEALTH_ANALYSIS_MODE (was
         # vars.CLUED_CI_HEALTH_ANALYSIS_MODE). The control digest is unchanged (still dc029a09…); it is the job
         # deterministic-health-check whose fingerprint changed (job was 3021fc04…).
+        # Whimwren rename, CI-health transport step 1: the job's temporary report and analysis files are
+        # $RUNNER_TEMP/whimwren-ci-health.json / whimwren-ci-health-analysis.md (were clued-ci-health*;
+        # job was 4d520541…). Triggers, permissions and the control digest are unchanged.
         "control_sha256": "fd6d0797ec00507991b53e5c0825356566f8d3400495da42d0c2090707f09854",
         "jobs": {
-            "deterministic-health-check": "4d520541ed1f2bde7bac035ba94dbcab8e01dfb6040676f7f90cba0da5158669"
+            "deterministic-health-check": "4318740bfef0f69d2a9250967df33274438f3065efc2f341b865ba15d0f56eda"
         }
     },
     "whimwren-ci-usage-report.yml": {
@@ -137,7 +140,7 @@ LEGACY_HOSTED_DEBT = {
         "control_sha256": "23656855dce1d4f36787ace5d0eef52df874479d601c370e94e58272194c42ee",
         "jobs": {
             # Whimwren rename B7 step 2: job name clued-ci-usage-report -> whimwren-ci-usage-report (was b145a12b…).
-            "report": "276cac9fcd55b36271495bab1aaa0c167c554d768586c53a7df6f2ad586e2af4"
+            "report": "d79dc8e6d11c8f0403baabc834e3465c21afcefaabcd299331dca1e0944e44f7"
         }
     },
     "whimwren-cloud-node22-install.yml": {
@@ -150,9 +153,9 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-currentness-post-deploy-attestation.yml": {
-        "control_sha256": "3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491",
+        "control_sha256": "6b6a8410fa42d5a6dea0d53564fc412df8ff592c8f43fb06407b27b1dc0d6ffb",
         "jobs": {
-            "verify-and-attest": "e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f"
+            "verify-and-attest": "392c810d65e01f92cf6485f8dcd6731aa702ed7bfa03be8bd892c727d4abd3db"
         }
     },
     "whimwren-g4-database.yml": {
@@ -177,7 +180,7 @@ LEGACY_HOSTED_DEBT = {
         "control_sha256": "f6f03b3f55d0d33457118955ed908afb1da99cef7d528996de91012173ab12d5",
         "jobs": {
             # Whimwren 改名 B7：证据工件名改成 whimwren-information-flow-prod-e2e-…（was prod-e2e efe781fa…）。
-            "prod-e2e": "8f7d2fe5ba266e8d08eb92e63100a1c152b0e9840189ae1a04228f6eb4be7d5a"
+            "prod-e2e": "ced0bdc0432cb26131b557e21311ade250876aa76007f17f019e5587d78fc6df"
         }
     },
     "whimwren-integration-runtime-config.yml": {
@@ -191,7 +194,7 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-integration-runtime-config（was control e7b4da92…；作业字节不变）。
         "control_sha256": "a3cef897f9a44a0e6974315b296fcb00245af0ec3051b0cc3b95d97dcb9e7b84",
         "jobs": {
-            "configure": "ee2ea01746dbda5a44a7407b1171dce8ccf77b46c094d245586ccccffb5db3df"
+            "configure": "60b1417f7d52ab07a36572e2dc7e4588135e2998dc29ab4ee888899a80cc4d21"
         }
     },
     "whimwren-release-tags.yml": {
@@ -408,7 +411,7 @@ HOSTED_SCAFFOLD_JOBS = {
         # Whimwren 改名 B7：plan 读停机记录先认 whimwren-migrate-halt、再认旧名 clued-migrate-halt（was control a2924c57…、plan f1b27465…）。
         "control_sha256": "9b97217249755e9fef92b28e4e2c7a0755fb40a1ab2abc8cd712e0e6b7d4b5db",
         "jobs": {
-            "plan": "44bd6c01ef4fca3301ddd04931734ba79d6ff4fd0dbf55b0a720005459d40e4a",
+            "plan": "a0104836444111e25a5a1130ced600f202747fa1c4e8a80d7c6f8c557bda76ac",
             "halt": "fa9699f9e6378765883a1ded1625816027ac5630c16479ee8f43fd28c308c84c"
         }
     },
@@ -424,9 +427,12 @@ HOSTED_SCAFFOLD_JOBS = {
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
         # Whimwren 改名 B7：run-name 前缀 clued-targeted-tests 改成 whimwren-targeted-tests（was control 8129d4bc…；作业字节不变）。
         # Whimwren 改名 B7：MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit（was hosted 6e658e23…；control 字节不变）。
-        "control_sha256": "9c330f3e59798bc2b71c9aa6c05b9b7319a314406329f64e22396731f76c0135",
+        # Whimwren 改名 B7-3a：输入 sha 的说明改成 refs/heads/whimwren-test/<sha>（was control 9c330f3e…；作业字节不变）。
+        # Whimwren 改名 B4：hosted 作业变量先设新名 WHIMWREN_UNDER_TEST / _CI_TARGETED_REMOTE / _CI_HOST_LACKS，旧名过渡期并存
+        # （was hosted 4fd11381…；control 字节不变）。
+        "control_sha256": "682cc5b2400326e639b046d50b0ccc5dfebba0efcb8eb9dbfde532d9569e8a4c",
         "jobs": {
-            "hosted": "4fd11381f8737709f042c975adb0b1b70d5c087485a86282482639f9ee631b75"
+            "hosted": "94c5f9fcfd397c16c49b10c6cd49937b52ded322abae4d3c9b5ebebe8ba56fb4"
         }
     }
 }
@@ -471,9 +477,9 @@ LONG_TERM_HOSTED_JOBS = {
         # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-fleet-publish（was control e59fcaef…；作业字节不变）。
         "control_sha256": "bccce4e299d9d4b5b1894a7f96aac9808923fa9bd082ce9cb2290466ae22f667",
         "jobs": {
-            "plan": "38bad9abdbcd9c00ce6384b22a85e36e619aa754813a0e123c324ca65681857c",
+            "plan": "1864f8d27a8c5c0b92cba4088d5e9ecc4062921a6b25fa0e65bd83a686ec7fc7",
             "previous-interfaces": "c587fab8ca098fcde107814184f244c3c0f30f7056efb215dfd51127df4122ab",
-            "fleet-publish": "83b660a5eaa8dc6eb5bef908e584382d00234aaf541a26230b2379dadb727fb4"
+            "fleet-publish": "4863306434654750d8347673a62b1d7b25b699f13814a61d69b51587b0afbfc6"
         }
     },
     "whimwren-train-hosted.yml": {
@@ -522,14 +528,17 @@ LONG_TERM_HOSTED_JOBS = {
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
         # Whimwren 改名 B7：affected-part-windows 的 MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit
         # （was affected-part-windows 2fc6e218…；control 与其余作业字节不变）。
+        # Whimwren 改名 B4：三个作业的作业变量先设新名 WHIMWREN_SHARD_WORKFLOW / _SHARD_SECONDS_JSON / _UNDER_TEST /
+        # _CI_TARGETED_REMOTE / _CI_HOST_LACKS，旧 CLUED_ 名过渡期并存（was affected-plan c5dabab4…、affected-part e4e0384f…、
+        # affected-part-windows 4112f7aa…；control 与其余作业字节不变）。
         "control_sha256": "94d753e4c6e86e7c68c63abf90fed89870307833537b8b7009d575774e338e8c",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0fd22faaf83839b6fed6f9785404eb537126e523742999cb5728c3c9a1690383",
-            "affected-plan": "c5dabab461eb7a00d7b4eadc7432203eb3dcfd1b7e307c543a1b65a6d8d7a966",
-            "affected-part": "e4e0384f26a5d27af39c79078a617d6d94b99b08e31aa9e381bd5b7b34db5fc4",
-            "affected-part-windows": "4112f7aa74364ed29f315c8e70ca8483e0339038a41439e03acc2012768f7ca4",
+            "affected-plan": "b51f16478488f24941bee3dd8b438734fe7858d7af998a8d1b07f74acac78213",
+            "affected-part": "6421cf56fe9acc1e16a41147b6d0f97e3b86dbd4f4dee674135dbab31c1964ea",
+            "affected-part-windows": "9c140ad85c201a1c886410de5c5cef2b8633862758209394a9e130f5306c2677",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
@@ -551,7 +560,7 @@ LONG_TERM_HOSTED_JOBS = {
             # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was ef039510…); controls, decide and halt
             # keep their bytes.
             "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
-            "recover": "936a5f696603581d3450c872b39c3916392d192da4fdb41467a155a8d47f2fdf",
+            "recover": "6981f3ff88314609aacae9b095e346279414fa2bba2985bbcf79ae44747b700f",
             "halt": "c969a97547379b0a381753f84719c8dca69eae398af51e22b7a9c4fab6f9ad53"
         }
     },
@@ -620,8 +629,9 @@ SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public
 SINGLE_POOL_PLACEMENT = {
     # Whimwren rename B7-1c-a: place runs-on 加 whimwren-train/staging-hosted，字节重钉（原 397b1b83… / 7fa2728c…）。
     # Whimwren rename B7 runner labels: place 的节点路由标签 clued → whimwren，字节重钉（原 5c4e761f… / 5a760def…）。
-    "whimwren-required-tests.yml": "7b5f32aa8b1293dafac76573af9c59e285fef014d6ece2b7ce8e190bf957cda1",
-    "whimwren-required-tests-windows.yml": "ed8cd7be8055e3cde622f61d5d9ee26e14ab3c3fd1e05814f264e4cfaff1421f",
+    # Whimwren 改名 B4：place 的实测时长一步同时导出 WHIMWREN_SHARD_WORKFLOW 和旧名，字节重钉（原 7b5f32aa… / ed8cd7be…）。
+    "whimwren-required-tests.yml": "3ef46cbca3eed820a5c20ef47f147d4c9d303caf9819b7364f0d87ec8af8ead3",
+    "whimwren-required-tests-windows.yml": "e81154ef619b9a81f05de0afc95c05fbe64f07f298c6cfc39aa90254f3d524ef",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,

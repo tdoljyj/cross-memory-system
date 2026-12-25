@@ -43,7 +43,7 @@ test('fleet publish chain rehearsal', { skip: SKIP }, async t => {
     world.pushTag();
     assert.equal(world.remoteHasTag(world.candidate.tag), true);
     try { assert.deepEqual(await executor.open({ version: world.candidate.version, requestSha256 }), {}); } catch (e) { assert.fail(`open refused: ${detail(e)}`); }
-    const door = await world.db.admin.query("select status from clued_private.owner_requests_v1 where action='fleet.accept' order by created_at desc limit 1");
+    const door = await world.db.admin.query("select status from whimwren_private.owner_requests_v1 where action='fleet.accept' order by created_at desc limit 1");
     assert.equal(door.rows[0]?.status, 'pending', 'the door holds the open request');
   });
 
@@ -76,7 +76,7 @@ test('fleet publish chain rehearsal', { skip: SKIP }, async t => {
     assert.deepEqual(words.slice(0, 3), ['node', 'work/independent-ci-resident-v1/rollout/fleet/publish.mjs', 'publish']);
     assert.ok(words.includes('--workflow'), 'the workflow step runs publish in workflow mode');
     assert.equal(words[words.indexOf('--commit') + 1], world.git.head);
-    assert.deepEqual(Object.keys(step.env).sort(), ['CLUED_MIGRATION_DATABASE_URL', 'GH_TOKEN', 'NODE_OPTIONS']);
+    assert.deepEqual(Object.keys(step.env).sort(), ['GH_TOKEN', 'NODE_OPTIONS', 'WHIMWREN_MIGRATION_DATABASE_URL']);
     const run = argv => world.spawnNode([process.execPath, ...argv.slice(1)]);
     // green: the workflow's own words get past the entry's argument checks (the subject check refuses a made-up commit, before anything is built)
     const green = await run(commandWords(step.run, { GITHUB_SHA: 'not-a-commit', RUNNER_TEMP: world.runner }));

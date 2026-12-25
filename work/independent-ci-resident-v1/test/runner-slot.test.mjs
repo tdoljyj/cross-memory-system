@@ -101,6 +101,19 @@ test('environment: only the hook variables, TEMP/TMP in the work root, the tool 
   assert.throws(() => runnerEnvironment({ hooks, layout, jitConfig: '' }), /RUNNER_SLOT_JIT_CONFIG_MISSING/);
 });
 
+test('environment: Whimwren rename B4: the hook settings under their new WHIMWREN_RUNNER_HOOK_ names pass with the old ones', () => {
+  const hooks = hookEnvironment(['ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\h.ps1', 'WHIMWREN_RUNNER_HOOK_APP_ID=5231716',
+    'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=C:\\k.pem', 'CLUED_RUNNER_HOOK_APP_ID=5231716', 'CLUED_RUNNER_HOOK_APP_KEY_FILE=C:\\k.pem',
+    'WHIMWREN_RUNNER_HOOK_=empty-suffix', 'whimwren_runner_hook_app_id=lower', 'WHIMWREN_OTHER=x']);
+  assert.deepEqual(hooks, { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\h.ps1', WHIMWREN_RUNNER_HOOK_APP_ID: '5231716',
+    WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem', CLUED_RUNNER_HOOK_APP_ID: '5231716', CLUED_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem' });
+  const env = runnerEnvironment({ hooks, layout: slotLayout('C:\\clued-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' });
+  assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_ID, '5231716');
+  assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_KEY_FILE, 'C:\\k.pem');
+  assert.throws(() => runnerEnvironment({ hooks: { WHIMWREN_OTHER: 'x' }, layout: slotLayout('C:\\clued-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' }),
+    /RUNNER_SLOT_ENVIRONMENT_REFUSED/);
+});
+
 test('runSlot: off -> nothing touched; on -> the old service is disabled before the first job, after the body is ready; off -> restored', async () => {
   const calls = [];
   let state = old({ state: 'running', startType: 'auto', disabledBySupervisor: false });

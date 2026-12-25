@@ -38,7 +38,7 @@ function Invoke-RestMethod($Uri, $Method, $ContentType, $MaximumRedirection, $Ti
   if ($script:Offline) { throw 'FIXTURE_HTTP_FORBIDDEN' }
   $request = $Body | ConvertFrom-Json
   $expected = if ($script:AfterLinuxB) { $candidateInstallation } else { $installation }
-  if ($Uri -cne ($expected.supabaseUrl + '/rest/v1/rpc/clued_ci_connection_self_v1') -or $Method -cne 'Post' -or
+  if ($Uri -cne ($expected.supabaseUrl + '/rest/v1/rpc/whimwren_ci_connection_self_v1') -or $Method -cne 'Post' -or
       $MaximumRedirection -ne 0 -or $TimeoutSec -ne 15 -or $Headers.apikey -cne $expected.publishableKey -or
       $request.p_input.scope -cne $expected.scope -or $request.p_token_hash -cne (Sha256Text 'clued_bnd_reinstall_fixture_only') -or
       @($request.PSObject.Properties.Name).Count -ne 2 -or @($request.p_input.PSObject.Properties.Name).Count -ne 1) {

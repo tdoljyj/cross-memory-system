@@ -26,7 +26,7 @@ refusal codes report the caller's line; nothing is patched into this file per ba
 Quota phase 2 step 3b: job contract /3 and descriptor /3 name the tested commit S (testSha) next to the head
 and the base; the trivy and placement candidates are checked out at S. Step 3c-2: S != H only for a train
 front batch, where S is GitHub's test merge of [T, H] read live by stage 10. The bundle then carries S under
-refs/clued-test/<S> (the receipt counts it), the candidates fetch that ref, and the mirror store checks that S's
+refs/whimwren-test/<S> (the receipt counts it), the candidates fetch that ref, and the mirror store checks that S's
 parents are exactly [T, H]. Everywhere else S = H and every workspace is exactly what it was under /2.
 Resident ADR 0019: a batch of several PRs comes with descriptor /4, which adds the members (the front first, in merge order) and
 S's tree. S is then the cumulative merge T -> S1 = merge(T, H1) -> ... -> S = merge(S(N-1), HN): walking back from S along first
@@ -88,7 +88,7 @@ BATCH_ID = re.compile(r'^[0-9a-f]{16}-[0-9a-f]{12}$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 MAX_BUNDLE = 2 << 30
-TEST_REF_PREFIX = 'refs/clued-test/'
+TEST_REF_PREFIX = 'refs/whimwren-test/'
 BUNDLE_MAX_AGE_S = 7200
 CLOCK_SKEW_S = 300
 GIT_ENV = {'PATH': '/usr/bin:/bin', 'HOME': '/nonexistent', 'LANG': 'C', 'LC_ALL': 'C', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
@@ -169,7 +169,7 @@ def validate_descriptor(d, batch_id):
     need(d.get('repo') == REPO and isinstance(d.get('pr'), int) and not isinstance(d.get('pr'), bool) and d['pr'] > 0, 'DESCRIPTOR_REFUSED')
     need(all(isinstance(d.get(k), str) and HEX40.fullmatch(d[k]) for k in ('headSha', 'baseSha', 'testSha', 'sourceCommit')), 'DESCRIPTOR_REFUSED')
     # Step 3c-2: S != H only for a train front batch (GitHub's test merge of [T, H]); the bundle then carries S under
-    # refs/clued-test/<S> and prepare() checks its parents. S = H everywhere else, exactly as before.
+    # refs/whimwren-test/<S> and prepare() checks its parents. S = H everywhere else, exactly as before.
     need(all(isinstance(d.get(k), str) and HEX64.fullmatch(d[k]) for k in ('batchKey', 'ciSourceManifestSha256', 'gitleaksTomlSha256')), 'DESCRIPTOR_REFUSED')
     need(d.get('attempt') in (1, 2) and d['batchKey'][:16] == batch_id[:16], 'DESCRIPTOR_REFUSED')
     # ADR 0019: /4 only with its members and S's tree; /3 never names them (a /3 that carries them is not a /3 the resident writes).
@@ -221,7 +221,7 @@ def parse_bundle_header(data):
 
 
 def expected_test_refs(d):
-    """The test ref the bundle must carry: none when S = H, exactly refs/clued-test/<S> for a train front batch."""
+    """The test ref the bundle must carry: none when S = H, exactly refs/whimwren-test/<S> for a train front batch."""
     return {} if d['testSha'] == d['headSha'] else {TEST_REF_PREFIX + d['testSha']: d['testSha']}
 
 

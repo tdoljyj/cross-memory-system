@@ -262,7 +262,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 ## 5. 每台节点：唯一入口 bootstrap.ps1（重装与首装）
 
-已接入的节点若确认无法原地升级，会从同一封存 Release 补齐重装资产。Broker 按接受请求钉住的候选校验单核验资产，发布交付和发启动许可前均读回本机交互入口。安装回执钉住脚本摘要。固定任务必须启用，并匹配原安装操作员 SID、低权限运行级别、固定动作和访问控制。校验通过后，Broker 才把交付发布到受保护的 `C:\ProgramData\CluedFleetDelivery`。锁屏、断开连接或账号不符时等待。原安装操作员在活动桌面确认一次 UAC。若此次维护会中断 CI，提示在同一次 UAC 前显示。
+已接入的节点若确认无法原地升级，会从同一封存 Release 补齐重装资产。Broker 按接受请求钉住的候选校验单核验资产，发布交付和发启动许可前均读回本机交互入口。安装回执钉住脚本摘要。固定任务必须启用，并匹配原安装操作员 SID、低权限运行级别、固定动作和访问控制。校验通过后，Broker 才把交付发布到受保护的 `C:\ProgramData\WhimwrenFleetDelivery`。锁屏、断开连接或账号不符时等待。原安装操作员在活动桌面确认一次 UAC。若此次维护会中断 CI，提示在同一次 UAC 前显示。
 
 进度见 `status.json` 的 `versions.fleetPull.reinstall`。例如 `DOWNLOADING`、`WAITING_FOR_HANDOVER`、`WAITING_FOR_OWNER_SESSION`、`WAITING_FOR_OWNER_RETURN`（UAC 没点到，Owner 离开再回来后再问一次）、`PENDING_UAC`、`INSTALLING`、`VERIFYING` 和 `FAILED`。同一操作的安装回执、Linux 实况与服务端回归齐备后才显示 `CURRENT`。入口任务被删除、禁用或定义漂移时返回 `FLEET_REINSTALL_TASK_READBACK_MISMATCH`。已接入节点从普通资产目录发起新重装时，bootstrap 在 UAC 前返回 `FLEET_REINSTALL_BROKER_REQUIRED`。
 
@@ -313,7 +313,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 ### 5.2 看进度
 
-首装和各条重装路线的进度都只有一处来源：`C:\ProgramData\CluedInstallProgress\current.jsonl`。本机任何用户不提权就能读；只有 SYSTEM 和管理员能写。
+首装和各条重装路线的进度都只有一处来源：`C:\ProgramData\WhimwrenInstallProgress\current.jsonl`。本机任何用户不提权就能读；只有 SYSTEM 和管理员能写。
 
 - 写的人：持本机安装锁的提权安装阶段。主机准备用自己的 `-StepProgress` 写进同一个文件，启动器的步骤行由安装阶段转写。
 - 每行一个 JSON：`{stage, event, item, step, bytes, startedAt, endedAt, result, code}`，`event` 取 `start`、`end`、`step-start`、`step-end`。
@@ -327,7 +327,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 2. 结束了没有：有 `run` 的终态行就是已结束。没有终态行时，用下面这行判活；没有终态行而“没在跑”，就是中途断了，断在第 1 问那一步。
 
    ```powershell
-   $l = 'C:\ProgramData\CluedInstallProgress\running.lock'; if (-not [IO.File]::Exists($l)) { '没在跑' } else { try { [IO.File]::Open($l,'Open','Read','ReadWrite').Dispose(); '没在跑' } catch [IO.IOException] { '在跑' } }
+   $l = 'C:\ProgramData\WhimwrenInstallProgress\running.lock'; if (-not [IO.File]::Exists($l)) { '没在跑' } else { try { [IO.File]::Open($l,'Open','Read','ReadWrite').Dispose(); '没在跑' } catch [IO.IOException] { '在跑' } }
    ```
 
 3. 成没成：看终态行的 `result`、`failedStage`/`failedStep` 和 `code`。

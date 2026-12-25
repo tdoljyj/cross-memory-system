@@ -125,54 +125,6 @@ function trustedArchiveIndex(name, id, steps) {
 // still requires the ordinary bootstrap. Source acceptance is a separate gate.
 const REGISTERED_PRE_BOOTSTRAP = [
   {
-    "file": "whimwren-handover-disposable-idle.yml",
-    "job": "disposable-idle",
-    "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "d89bf7c250eb92a86d1816f952b26f1f375a1fdc6e03e80dc2bb2af7dc215ebe",
-    "definition_sha256": "1aff24171342f3537c21544cf17c19cc98006747c770562ecfe614a10a115e17",
-    "guardIndex": 1,
-    "bootstrapIndex": 3,
-    "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
-    "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
-      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
-    },
-    "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
-    "conditional_checkout_implied_by_guard": false
-  },
-  {
-    "file": "whimwren-handover-external-qualification.yml",
-    "job": "qualify",
-    "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "078afa9deb3423443bc1559137b66bba5e0d9110feda0200100334a7fd844bea",
-    "definition_sha256": "a558869f34d5c638b79dd63f151a20f811664d5060d3cf8b1f98977b0bd2b592",
-    "guardIndex": 1,
-    "bootstrapIndex": 3,
-    "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
-    "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
-      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
-    },
-    "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
-    "conditional_checkout_implied_by_guard": false
-  },
-  {
-    "file": "whimwren-native617-admission-dispatch.yml",
-    "job": "admit",
-    "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "e31213571e6a5d28b85eba89cba7909d5a6318b2590412828ea08b0665228047",
-    "definition_sha256": "6dd6feb5f9fdd4ee7d9c5c4339b6fca4381324bb49877e1c8675f404f0f8bcf1",
-    "guardIndex": 1,
-    "bootstrapIndex": 3,
-    "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
-    "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
-      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
-    },
-    "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
-    "conditional_checkout_implied_by_guard": false
-  },
-  {
     "file": "contract-placement.yml",
     "job": "contract-placement",
     "lifecycle": "ordinary-qualified-subject-guard-v1",
