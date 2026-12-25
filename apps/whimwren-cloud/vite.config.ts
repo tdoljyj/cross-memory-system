@@ -14,7 +14,8 @@ const { d1, r2 } = hostingConfig;
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 
 function sourceCommitForBuild(): string | null {
-  const supplied = process.env.CLUED_BUILD_SHA ?? process.env.GITHUB_SHA ??
+  // Whimwren rename: the WHIMWREN_ name first, the old CLUED_ one while callers still set it.
+  const supplied = process.env.WHIMWREN_BUILD_SHA ?? process.env.CLUED_BUILD_SHA ?? process.env.GITHUB_SHA ??
     process.env.CF_PAGES_COMMIT_SHA;
   if (supplied && !/^[0-9a-f]{40}$/.test(supplied)) return null;
   try {
@@ -37,7 +38,7 @@ const localBindingConfig = {
   main: "./worker/index.ts",
   // Production keeps the current compatibility date. Local preview can opt
   // into the newest date supported by its bundled workerd binary.
-  compatibility_date: process.env.CLUED_LOCAL_COMPAT_DATE ?? "2026-08-23",
+  compatibility_date: process.env.WHIMWREN_LOCAL_COMPAT_DATE ?? process.env.CLUED_LOCAL_COMPAT_DATE ?? "2026-08-23",
   compatibility_flags: ["nodejs_compat"],
   assets: {
     binding: "ASSETS",
@@ -71,7 +72,8 @@ const localBindingConfig = {
 
 export default defineConfig(async ({ mode }) => {
   // Reject incomplete pairs or private keys before any client bundle is emitted.
-  resolveSupabasePublicConfig(loadEnv(mode, process.cwd(), "VITE_CLUED_"));
+  // Both public prefixes: VITE_WHIMWREN_* wins, the old VITE_CLUED_* still counts (supabase-public-config.ts).
+  resolveSupabasePublicConfig(loadEnv(mode, process.cwd(), ["VITE_WHIMWREN_", "VITE_CLUED_"]));
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
   process.env.WRANGLER_WRITE_LOGS ??= "false";

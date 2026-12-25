@@ -163,8 +163,9 @@ database refuses an expiry beyond 365 days (migration
 the refresh token lives exactly as long as the chosen lifetime, and database
 expiry/revocation remains authoritative on every protected call and refresh.
 
-The browser build uses `VITE_CLUED_SUPABASE_URL` and
-`VITE_CLUED_SUPABASE_PUBLISHABLE_KEY`. Supply both for the approved environment;
+The browser build uses `VITE_WHIMWREN_SUPABASE_URL` and
+`VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY` (the old `VITE_CLUED_*` names are still
+read when the new ones are absent). Supply both for the approved environment;
 when both are absent the existing production public configuration remains the
 compatibility default. The build rejects incomplete pairs, non-public keys and
 invalid origins before emitting assets. The Worker settings do not configure
