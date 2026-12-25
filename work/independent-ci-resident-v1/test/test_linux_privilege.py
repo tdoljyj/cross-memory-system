@@ -98,7 +98,7 @@ class ArchiveDescriptor(unittest.TestCase):
                                 layout.as_uri()], capture_output=True, text=True, check=True).stdout
         self.assertEqual(value, tool.DESCRIPTORS)
         d = descriptor()
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
             os.makedirs(os.path.join(root, BATCH))
             with open(os.path.join(root, BATCH, 'descriptor.json'), 'wb') as f:
                 f.write(json.dumps(d).encode())
@@ -214,7 +214,7 @@ class LinuxInstaller(unittest.TestCase):
     FILES = ['bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-worker@.service', 'systemd/clued-ci-wsprep@.service', 'systemd/clued-ci-archive@.service']
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.pkg = pathlib.Path(self.tmp.name) / 'pkg'
         for f in self.FILES:
             p = self.pkg / f

@@ -1,4 +1,4 @@
-import { EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster, removeTestDirectory } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -28,8 +28,8 @@ export async function schedulingFixture({through, tokenHash}={}){
     const actual=await fs.realpath(directory).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     if(actual!==null){assert.equal(path.dirname(actual),parent);assert.equal(actual,directory);}
     await server.stop().catch(()=>{}); // persistent:false may itself remove this owned cluster.
-    // Windows may hold the stopped cluster's files for a moment (EBUSY); fs.rm retries those.
-    if(actual!==null)await fs.rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:200});};
+    // Windows may hold the stopped cluster's files for a moment (EBUSY); removeTestDirectory retries and never throws.
+    if(actual!==null)await removeTestDirectory(directory);};
   try{
     await startCluster(server);const admin=await connect();
     await admin.query(`create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;create role authenticator nologin noinherit;

@@ -20,6 +20,7 @@ import { validateRecordV2 } from '../src/resident-v2/record.mjs';
 import { protectedAuthority, createRecoverableCheckPublisherV2, createPublicationRecoveryAuditWriter, PUBLICATION_OBSERVE_BUDGET_MS, PUBLICATION_POST_WRITE_OBSERVE_BUDGET_MS } from '../runtime/one-shot-v2.mjs';
 import { createIndependentPublicationPort } from '../../../../scripts/ci/clued-independent-publication-port.mjs';
 import { HEAD, BASE, tempDir, fixtureRecord, signResult, admittedFacts, subject, withFastWallClock } from './resident-v2-fixtures.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system';
 const iso = ms => new Date(ms).toISOString();
@@ -190,7 +191,7 @@ test('production wiring: the adopt reads do not use the confirmation\'s window: 
 
 test('the production publication port refuses an admission answer older than FRESH_MS: an aged admission is never written under', async t => {
   const now = Date.parse('2026-10-29T05:00:00Z');
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'g13-port-')); t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'g13-port-')); t.after(() => removeTestDirectory(directory));
   const job = makeJobV2({ ...subject(), testSha: subject().headSha, role: 'gitleaks' });
   const claim = { claimId: '11111111-2222-4333-8444-555555555555', fence: 4, epoch: 3, expiresAt: new Date(now + 3600_000).toISOString() };
   const packet = { complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: ['a.mjs'] };

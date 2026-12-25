@@ -10,6 +10,7 @@ import { prepare, readBuild, seal, stageNodeEntry } from '../publish.mjs';
 import { writeTar } from '../tar.mjs';
 import { TREE_FILES, UNIVERSAL_CONTRACT } from '../universal.mjs';
 import { FAKE_GH, runFakeGh } from './fleet-fixtures.mjs';
+import { removeTestDirectory } from '../../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const IMAGE = 'c'.repeat(64);
 const uploadsOf = async w => (await w.calls()).filter(c => c.args[1] === 'upload');
@@ -68,7 +69,7 @@ const BUILD = makeBuild();
 async function world(t, version = VERSION, bootstrap = BOOTSTRAP) {
   const build = version === VERSION && bootstrap === BOOTSTRAP ? BUILD : makeBuild(version, bootstrap);
   const d = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpub'));
-  t.after(() => fs.rm(d, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(d));
   const out = path.join(d, 'out');
   await fs.mkdir(out);
   // Each case gets private copies so corrupt-build cases can rewrite them.

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { copyFileSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +15,7 @@ import { REQUIRED_RUNS_ON } from './allocation.mjs';
 import { ROOT, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RETRIGGER, TARGET_RESIDENT, asQuarantine, candidateSelector, childEnv, copyToolchain, fixtureBase, fixtureGit, fixtureWrite, log, packedCommand, pidAlive, targetShard, waitForSlotFixture, withListedFiles } from './ci-required-selection-fixtures.mjs';
 import { setTimeout as realDelay } from 'node:timers/promises';
 import { canonicalCloudPath, cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
+import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 // 仓库里的文件按检出实际的应用目录读：apps/clued-cloud/** 与 apps/whimwren-cloud/** 哪个在读哪个（其余路径原样）。
 const inRoot = (...parts) => path.join(ROOT, cloudPathIn(ROOT, path.posix.join(...parts.map((part) => String(part).split(path.sep).join('/')))));
 
@@ -65,7 +65,7 @@ function slotWaitFixture(t) {
     await run;
     t.mock.restoreAll();
     syncBuiltinESMExports();
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+    await removeTestDirectory(directory);
   });
   const state = { started: false };
   return { errors, lines, state, directory, start: async (options) => {
@@ -154,7 +154,7 @@ function slotFixture(t) {
       const deadline = performance.now() + 5_000;
       while (pidAlive(descendant()) && performance.now() < deadline) await delay(20);
     }
-    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+    await removeTestDirectory(dir);
   });
   function start(name, {
     waitMs = 25_000, holdMs = 35_000, ci, tree = false, probeErrors = 0, probeAfter = 0, suite = 'retrigger-counter', mode = '--run', body = null, named = null, extraFiles = {},
@@ -294,7 +294,7 @@ const TARGET_SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 
 test('定向跨套件：两跳、环和多条路径只执行每个入口一次，第二组的失败保留', async (t) => {
   const marksDir = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-cross-'));
-  t.after(() => rmSync(marksDir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(marksDir));
   const marks = path.join(marksDir, 'ran');
   const mark = (label) => "import { appendFileSync } from 'node:fs'; appendFileSync(" + JSON.stringify(marks) + ", '" + label + "\\n');\n";
   const run = slotFixture(t)('two-groups', { mode: '--run-files', suite: 'cron-budget', named: [TARGET_CRON],
@@ -404,7 +404,7 @@ test('run-files 10: only the named file of a multi-file suite reaches the worker
 test('run-files 11: a local run links the application dependencies a fresh checkout lacks before its database test runs', async (t) => {
   const start = slotFixture(t);
   const home = mkdtempSync(path.join(os.tmpdir(), 'clued-run-files-deps-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const packageJson = JSON.stringify({ name: 'fixture-app', private: true, dependencies: { 'fixture-dep': '1.0.0' } });
   const lock = JSON.stringify({ name: 'fixture-app', lockfileVersion: 3, packages: { '': {}, 'node_modules/fixture-dep': { version: '1.0.0' } } });
   const { dependencyKey } = await import('./local-verify.mjs');
@@ -471,7 +471,7 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
       'apps/clued-cloud/scripts/select-tests.mjs': 'console.log("tests/fixture.test.mjs");\n',
     };
     const markers = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-marks-'));
-    t.after(() => rmSync(markers, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(markers));
     for (const [name, changed, code] of [
       ['bad-default', fixture.replace('spawnGh = true', 'spawnGh = false'), 1],
       ['fixed-default', `${fixture}// keep a worktree change after fixing the default\n`, 0],
@@ -871,7 +871,7 @@ for (const [name, operands] of [
     if (operands) run = start('runtime-edge', options);
     else {
       const dir = mkdtempSync(path.join(os.tmpdir(), 'runtime-helper-'));
-      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      t.after(() => removeTestDirectory(dir));
       fixtureWrite(dir, 'helper.mjs', `export function launch(run, options) {
         return run('runtime-edge', { ...options, named: ['scripts/ci/retrigger-counter.test.mjs'] });
       }`);
@@ -1883,7 +1883,7 @@ test('H every job that runs the selection keeps its flaky record as its last ste
   }
 });
 
-test('a missing application dependency fails when the job provided them and is skipped, saying why, when it did not', () => {
+test('a missing application dependency fails when the job provided them and is skipped, saying why, when it did not', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'app-deps-'));
   try {
     const needs = ['apps/clued-cloud/node_modules/typescript/package.json'];
@@ -1902,7 +1902,7 @@ test('a missing application dependency fails when the job provided them and is s
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }), null);
     assert.equal(appDependencyGap(root, needs, {}), null);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 });
 
@@ -2028,7 +2028,7 @@ console.log(JSON.stringify({
 test('suite children get only the listed variables and a fake identity: fake GitHub tokens, an empty gh configuration, a git global configuration with only the test identity, no system configuration', (t) => {
   // The caller's identity, as a run on the Owner's own account inherits it.
   const owner = mkdtempSync(path.join(os.tmpdir(), 'owner-identity-'));
-  t.after(() => rmSync(owner, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(owner));
   mkdirSync(path.join(owner, 'gh'));
   writeFileSync(path.join(owner, 'gh', 'hosts.yml'), 'github.com:\n    user: owner\n');
   writeFileSync(path.join(owner, 'gitconfig'), '[user]\n\tname = Owner\n\temail = owner@example.com\n[credential]\n\thelper = owner-helper\n');
@@ -2146,7 +2146,7 @@ const runIdentity = (temp, { fail = false } = {}) => {
 
 test('each run makes its own identity directory under the run temporary directory, hands it to its children, and removes it when it ends', (t) => {
   const temp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'identity-run-')));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const first = runIdentity(temp);
   assert.equal(path.dirname(first.made), temp);
   assert.ok(path.basename(first.made).startsWith('clued-test-identity-'));
@@ -2173,7 +2173,7 @@ test('the identity directory is read under the new name first and the old one al
 
 test('a run removes identity directories older than two days and keeps newer ones and other names', (t) => {
   const temp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'identity-old-')));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const day = 24 * 60 * 60 * 1000;
   const at = { 'clued-test-identity-old': 3, 'clued-test-identity-recent': 1, 'other-old': 3 };
   for (const [name, days] of Object.entries(at)) {
@@ -2187,7 +2187,7 @@ test('a run removes identity directories older than two days and keeps newer one
 
 test('a run whose identity directory cannot be made does not start', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'identity-fail-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const notADirectory = path.join(temp, 'file');
   writeFileSync(notADirectory, '');
   const fresh = { ...process.env, RUNNER_TEMP: notADirectory };
@@ -2255,7 +2255,7 @@ test('the trusted CLI runs a command added by this PR and its failure fails the 
   assert.match(invalid.stderr, /invalid selector/);
 });
 
-test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', (t) => {
+test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', async (t) => {
   const { root, dir, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
   withListedFiles(root, baseline);
@@ -2273,7 +2273,7 @@ test('candidate commands: no known-failure allowance, nothing outside the checko
   change('retrigger-counter', [{ cwd: '.', argv: [] }]);
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], /invalid candidate command/);
   // A checkout without scripts/ci adds nothing; it lists what this file lists, so a listed file it lacks fails (f44b11aa).
-  rmSync(dir, { recursive: true, force: true });
+  await deleteInTest(dir);
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], selection.ListedFilesMissing);
   const kept = [{ cwd: '.', argv: ['node', '--test', 'tests/kept.test.mjs'] }];
   withListedFiles(root, kept);
@@ -2291,7 +2291,7 @@ const groupLines = (out) => out.split(/\r?\n/).filter((line) => line.startsWith(
 test('a command added by a module the candidate selector imports runs although the selector itself is unchanged', (t) => {
   const checkout = (added) => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ci-pr-import-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(root));
     const dir = path.join(root, 'scripts/ci');
     mkdirSync(dir, { recursive: true });
     copyToolchain(root);
@@ -2451,14 +2451,14 @@ test('L1 guard: the --test-force-exit command of production-schema and a --switc
     ran.filter((arg) => !command.argv.slice(command.argv.indexOf('--test-force-exit') + 1).includes(arg)));
 });
 
-function runFixture(files) {
+function runFixture(t, files) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ci-reporter-'));
+  t.after(() => removeTestDirectory(dir));
   for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text);
   const out = path.join(dir, 'failures.jsonl');
   const result = spawnSync(process.execPath, ['--test', `--test-reporter=${pathToFileURL(REPORTER_PATH).href}`,
     `--test-reporter-destination=${out}`, ...Object.keys(files)], { cwd: dir, encoding: 'utf8', env: childEnv() });
   const report = readReport(existsSync(out) ? readFileSync(out, 'utf8') : '', dir);
-  rmSync(dir, { recursive: true, force: true });
   return { status: result.status, report };
 }
 
@@ -2476,8 +2476,8 @@ test('known one', () => { throw new Error('old reason 12 at /tmp/x/y.mjs'); });
 `,
 };
 
-test('the reporter records every failure with its file, nesting path and fingerprint, and the run summary', () => {
-  const { status, report } = runFixture(FIXTURE);
+test('the reporter records every failure with its file, nesting path and fingerprint, and the run summary', (t) => {
+  const { status, report } = runFixture(t, FIXTURE);
   assert.equal(status, 1);
   assert.ok(report.summary, 'the run summary is recorded');
   const fails = report.events.filter((event) => event.type === 'fail').map((event) => `${event.file} :: ${event.path.join(' > ')}`).sort();
@@ -2491,8 +2491,8 @@ test('the reporter records every failure with its file, nesting path and fingerp
   assert.ok(report.events.some((event) => event.type === 'pass' && event.path.join(' > ') === 'suite > inner ok'));
 });
 
-test('known failures match on file, path and fingerprint: new reasons, new tests, same names elsewhere and masked shapes fail', () => {
-  const { status, report } = runFixture(FIXTURE);
+test('known failures match on file, path and fingerprint: new reasons, new tests, same names elsewhere and masked shapes fail', (t) => {
+  const { status, report } = runFixture(t, FIXTURE);
   const known = report.events.filter((event) => event.type === 'fail').map((event) => ({ ...event, reason: 'fixture' }));
   assert.equal(knownFailureVerdict({ status, report, known }).ok, true, 'every failure listed');
   const withoutHook = known.filter((entry) => entry.path[0] !== 'suite');
@@ -2534,7 +2534,7 @@ test('a known-failure command adds the trusted reporter, warns on known failures
   const summary = { type: 'summary', counts: {}, success: false };
   // Its own runner temporary directory: in CI os.tmpdir() is the job's RUNNER_TEMP, whose flaky record is the job's (f44b11aa).
   const env = { RUNNER_TEMP: mkdtempSync(path.join(os.tmpdir(), 'known-reporter-')) };
-  t.after(() => rmSync(env.RUNNER_TEMP, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(env.RUNNER_TEMP));
   assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log: (line) => lines.push(line),
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint }, summary]) }), 0);
   assert.ok(seen.includes(`--test-reporter=${pathToFileURL(REPORTER_PATH).href}`));
@@ -2602,8 +2602,8 @@ test('the same failure in another run directory has the same fingerprint (escape
   assert.notEqual(normalizeFailure('admission-status is wrong'), normalizeFailure('admission-states is wrong'), 'an ordinary word stays');
 });
 
-test('an error after a test ended is a new failure even when its file has a known failure (round 3)', () => {
-  const { status, report } = runFixture({ 'a.test.mjs': `import test from 'node:test';
+test('an error after a test ended is a new failure even when its file has a known failure (round 3)', (t) => {
+  const { status, report } = runFixture(t, { 'a.test.mjs': `import test from 'node:test';
 test('known', () => { throw new Error('old'); });
 test('late', () => { setTimeout(() => { throw new Error('late throw'); }, 1); });
 ` });
@@ -2614,8 +2614,9 @@ test('late', () => { setTimeout(() => { throw new Error('late throw'); }, 1); })
   assert.deepEqual(verdict.unexpected.map((entry) => entry.path.join(' > ')), ['<async activity after the test ended> > late']);
 });
 
-test('report files are matched by real path when the checkout sits behind a link', () => {
+test('report files are matched by real path when the checkout sits behind a link', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ci-real-'));
+  t.after(() => removeTestDirectory(dir));
   const target = path.join(dir, 'real');
   const link = path.join(dir, 'link');
   mkdirSync(path.join(target, 'tests'), { recursive: true });
@@ -2623,7 +2624,6 @@ test('report files are matched by real path when the checkout sits behind a link
   const line = JSON.stringify({ type: 'fail', file: path.join(target, 'tests', 'a.test.mjs'), path: ['t'], fingerprint: 'f'.repeat(16) });
   writeFileSync(path.join(target, 'tests', 'a.test.mjs'), '');
   assert.equal(readReport(line, link).events[0].file, 'tests/a.test.mjs');
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('regenerated entries keep the reason of the same failure only; --keep keeps listed entries too', () => {
@@ -2723,7 +2723,7 @@ test('a change that breaks only on Windows fails ci-suites-windows and passes th
   const job = windowsJob();
   assert.deepEqual(job, { published: 'ci-suites-windows', platform: 'win32', check: 'ci-suites', root: 'candidate' });
   const candidate = mkdtempSync(path.join(os.tmpdir(), 'ci-both-platforms-'));
-  t.after(() => rmSync(candidate, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(candidate));
   mkdirSync(path.join(candidate, 'scripts', 'ci'), { recursive: true });
   mkdirSync(path.join(candidate, 'tools'));
   // A checkout with scripts/ci carries its selector (requiredCommands reads it once the trusted commands pass); this
@@ -2907,7 +2907,7 @@ function shellCommand(shell) {
 
 function trainCheckout(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-train-base-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const git = (...args) => {
     const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=', ...args],
       { cwd: dir, encoding: 'utf8' });
@@ -3076,7 +3076,7 @@ for (const [file, id] of BASELINE_JOBS) {
 // The selector here is this one with a ci-suites table of one suite whose command only leaves a file behind.
 test('in a CI job, --run and --run-selected without a base commit start no command and name CI_BASE_SHA', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ci-no-base-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const tools = path.join(dir, 'scripts/ci');
   mkdirSync(tools, { recursive: true });
   copyToolchain(dir);
@@ -3271,7 +3271,7 @@ function hostLacksArgv(env, id = 'retrigger-counter') {
 
 function testsThatRan(t, switches) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-host-lacks-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const file = path.join(dir, 'host-lacks-fixture.test.mjs');
   const ranFile = path.join(dir, 'ran.txt');
   writeFileSync(file, HOST_LACKS_FIXTURE);
@@ -3377,7 +3377,7 @@ function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UN
   change(UNDET_ID, candidate);
   for (const file of present) writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('passes', () => {});\n");
   const temp = mkdtempSync(path.join(os.tmpdir(), 'undet-a-run-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   // The missing file alone outweighs the others: by these seconds it is a shard of its own whenever there are two or more.
   const shardSecondsFile = path.join(temp, 'ci-shard-seconds.json');
   writeFileSync(shardSecondsFile, JSON.stringify({ [UNDET_FILES[0]]: 1, [UNDET_FILES[1]]: 1, [UNDET_MISSING]: 100 }));
@@ -3423,7 +3423,7 @@ function testsDirFixture(t, { trusted, candidate, present }) {
     writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('passes', () => {});\n");
   }
   const temp = mkdtempSync(path.join(os.tmpdir(), 'tests-dir-a-run-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const shardSecondsFile = path.join(temp, 'ci-shard-seconds.json');
   writeFileSync(shardSecondsFile, JSON.stringify({}));
   const own = Object.fromEntries(Object.entries(childEnv()).filter(([name]) =>
@@ -3572,7 +3572,7 @@ test('f44b11aa 4: a command whose files the candidate all removed, with the comm
 // The flaky record is the run's: without GITHUB_RUN_ID the reader (clued-train-flaky.mjs) drops every line, so none is written.
 test('f44b11aa 5: a failed test is recorded only with GITHUB_RUN_ID', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'undet-a-flaky-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const file = 'tests/undet-fails.test.mjs';
   mkdirSync(path.join(root, 'tests'));
   writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('fails', () => { throw new Error('red'); });\n");
@@ -3755,7 +3755,7 @@ test('PREPUSH_COMMANDS: the migration ledger check is the clued-cloud suite\'s o
 
 test('runPrepush: the ledger check is red (1) naming no_final_newline for a new migration without a final newline', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-ledger-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const app = path.join(temp, 'apps/clued-cloud');
   mkdirSync(path.join(app, 'scripts'), { recursive: true });
   for (const file of ['package.json', 'scripts/migration-ledger.mjs', 'scripts/production-release-baseline.json']) {
@@ -3788,7 +3788,7 @@ test('runPrepush: the ledger check is red (1) naming no_final_newline for a new 
 
 test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3 for a timeout; no slot, no dependencies', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const commands = [{ cwd: '.', argv: ['node', '--test', 'a.test.mjs'] }, { cwd: '.', argv: ['python', 'b.py'], quiet: true }];
   const run = (outcome) => {
     const calls = [];
@@ -3837,7 +3837,7 @@ test('--run-prepush marks its environment as a test run, and needs --root', () =
 // or throws; and an exception inside the run is "did not run" (3), never the red exit 1 the push entry refuses on.
 test('runPrepush: an earlier red stays 1 when a later command times out, does not start, cannot be expanded or throws; a throw alone is 3', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const run = (commands, outcome) => {
     const lines = [];
     const spawn = (command, args) => ({ status: 0, signal: null, stdout: Buffer.from(''), ...outcome(args) });
@@ -3883,7 +3883,7 @@ const CLOCK_GREW = /prepush 红：\(\.\) node scripts\/ci\/test-clock-scan\.mjs 
 
 function clockTree(t, { grow }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-clock-scan-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   for (const [file, text] of Object.entries(CLOCK_FILES)) fixtureWrite(root, file, text);
   fixtureWrite(root, 'config/test-clock-debt.txt', 'scripts/ci/clocky.test.mjs\n');
   fixtureWrite(root, 'scripts/ci/clocky.test.mjs', clockUse('first'));
@@ -3900,7 +3900,7 @@ function clockTree(t, { grow }) {
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
 function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const loader = path.join(dir, 'loader.mjs');
   writeFileSync(loader, `import childProcess from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
@@ -4008,7 +4008,7 @@ const COVERAGE_RED = /prepush 红：\(\.\) node scripts\/ci\/check-tests-covered
 
 function coverageTree(t, { orphan }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-coverage-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   for (const commands of Object.values(SUITE_COMMANDS)) {
     for (const command of commands) {
       for (const arg of command.argv) {
@@ -4069,7 +4069,7 @@ test('62b35764 PREPUSH_COMMANDS: the vocabulary test is in the list and in a dir
 
 function vocabularyTree(t, { forbidden }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-vocabulary-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const resident = 'work/independent-ci-resident-v1';
   const word = `${'gener'}ation`;
   fixtureWrite(root, `${resident}/test/node-version-vocabulary.test.mjs`, readFileSync(inRoot(resident, 'test/node-version-vocabulary.test.mjs'), 'utf8'));
