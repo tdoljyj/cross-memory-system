@@ -27,12 +27,12 @@
     },
     {
       "path": "development/contracts/model-program/m0/contracts/ModelRcCarrierStrategyReference.json",
-      "sha256": "ee848ffe80d2d8a8933966d39813acbd00a64674bae03ac8de37958d57d405b8",
+      "sha256": "e28522e0290f0919c506accd918ea6596cb0791cf718546b3f4bdd0c5c4a2887",
       "bytes": 919
     },
     {
       "path": "development/contracts/model-program/m0/contracts/ModelReleaseGateContract.json",
-      "sha256": "dcce27a0e172c81fc26a58afa5d519725bfbae8c39d2ced7b2a26d2ec5146926",
+      "sha256": "a809d5200442c4bec111ee856cb0f0023791c6d802ce33637e09421dcbb9568a",
       "bytes": 1033
     },
     {
@@ -107,8 +107,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/model-program-source-lock.json",
-      "sha256": "746a5f5f215a957bde6a3ee61ea19ba944b042ebf93c92fed49ca826e9bf848f",
-      "bytes": 6872
+      "sha256": "25c8279c6d1d4c3c666d2327f5e3aafb7d2e43e70d9ebf2f58c79e2bc9bed12b",
+      "bytes": 7739
     },
     {
       "path": "development/contracts/model-program/m0/MODEL-SOURCE-POLICY.json",
@@ -137,7 +137,7 @@
     },
     {
       "path": "development/contracts/model-program/m0/registries/GateDefinitionRegistry.json",
-      "sha256": "d38bca9f19940d9cc9722e5efdbbd93788e9aa8bae79c66ae0435d4c950c90d3",
+      "sha256": "515a4d3151c974d9fe3241a9a10f70ff1ce6cd6d156945fc988f595b2e77fbc5",
       "bytes": 4401
     },
     {
@@ -152,17 +152,17 @@
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_flagship.json",
-      "sha256": "2c4d1305ceb23322e3e005deb5f1805f50f3396326edd4183888826938bdda0c",
+      "sha256": "a67922f08f1fd07f272cf01d24afeb55a419b0fb247b9f558402a4f3cb95451d",
       "bytes": 554
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_mobile.json",
-      "sha256": "76b87fa0e7ebc301d96ea4b85984a6120d3585dcf4b8a9c3580bc6ab99593b2d",
+      "sha256": "4718c42ae21ed0dd0053297062b4d8f17be33aca798f894f26d55c2889de189b",
       "bytes": 548
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_standard.json",
-      "sha256": "77e9ba3b66e83834a91aec3eb8eca00dafcb2a5c14a91fecd76ffb38f0d53e2b",
+      "sha256": "9f43ea6197770c835362ff70adfc9fa73ee8361211629033658bef82969972c9",
       "bytes": 554
     },
     {
@@ -182,7 +182,7 @@
     },
     {
       "path": "development/contracts/model-program/m0/release/TierSetReleaseSourceLock.json",
-      "sha256": "ce694279fe7bbe6e6d58ab2343163a3edc147241fae3f99f56d57dbccb701b06",
+      "sha256": "58b79ec7dcc8dc5a970cc3e63eb4b176b9c12ac838e7f193c496c29cbdc677a0",
       "bytes": 394
     },
     {
@@ -312,8 +312,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/upstream/KernelGateMappingRevision_model_program_v1_20260918.json",
-      "sha256": "b235adf939fceb45f7ed707328eeb1622ec3b124e905437e824674fb3c6e6bcc",
-      "bytes": 4424
+      "sha256": "c0077b444f10938907dbd6308d6123730c07eec94ed6ad6bdd6a044d4a68822b",
+      "bytes": 4427
     },
     {
       "path": "development/contracts/model-program/m0/upstream/KernelV33Reference.json",
@@ -327,8 +327,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/upstream/ModelRcCarrierDecisionCandidate_product_runtime_package_rc_20260918.json",
-      "sha256": "7ded2172a8a69b4c930d10574c6da56dde62bf6f01d10998bf708bffe113d9a8",
-      "bytes": 1737
+      "sha256": "b9a00e0e2006662634e7ee4146eb305f15715e4c8c6db6fc53206359d44b2374",
+      "bytes": 1740
     },
     {
       "path": "development/contracts/model-program/m0/upstream/ObjectAuthorityRegistry_model_program_v1_20260918.json",
@@ -347,33 +347,33 @@
     },
     {
       "path": "development/contracts/model-program/m0/upstream/RequirementTraceRevision_v15.json",
-      "sha256": "ebc4036f9bf8cbf8b6bb463b3ec9c937b9ddc0e619f58a3e3662d1c6cbd9c11e",
-      "bytes": 55164
+      "sha256": "1f1af1385bd4b2d6cd1314dfe84d7d24fb2b3fbb35237d8363a14ab8b6fcdded",
+      "bytes": 57354
     },
     {
       "path": "development/contracts/model-program/m0/upstream/TierDefinitionRevision_flagship_v1_20260918.json",
-      "sha256": "2a094c80e3e71fd345b73b71c18025476d4f0fdb0a2d1dfb557214f3d6353f2c",
-      "bytes": 715
+      "sha256": "9b4d4e1afca9826ae9766a04ad2a792d9f9ad765057831b735bb3e72954e5d05",
+      "bytes": 721
     },
     {
       "path": "development/contracts/model-program/m0/upstream/TierDefinitionRevision_mobile_v1_20260918.json",
-      "sha256": "feaf5746f548e274557360196d90be7f03eff2f3f49ca2473b4ac3250a5fc2f2",
-      "bytes": 709
-    },
-    {
-      "path": "development/contracts/model-program/m0/upstream/TierDefinitionRevision_standard_v1_20260918.json",
-      "sha256": "6b61538641d50a0548bb4bf5aa99212fd7f35df0ecbc8cd6b2d9fc0f539c9f20",
+      "sha256": "6ae765b2160012d6dedef53313eca96530b661881cdebcae979ef32ce53e2ef1",
       "bytes": 715
     },
     {
+      "path": "development/contracts/model-program/m0/upstream/TierDefinitionRevision_standard_v1_20260918.json",
+      "sha256": "46d9fdf0e573797726a2b4f637023c7bae2add2a0f635e3b54b4ceee2709fd65",
+      "bytes": 721
+    },
+    {
       "path": "development/contracts/model-program/m0/upstream/TierSetRevision_v1_20260918.json",
-      "sha256": "88f1451fddb0a6e89664ea0eb82260a61ad3df50c696fc639b9878bdc47eaefc",
-      "bytes": 1275
+      "sha256": "91f2bea4056a2bd3adc7448087e99d0296a2c558be2c59022c99f5994e8c3e09",
+      "bytes": 1278
     },
     {
       "path": "scripts/model-program/validate_m0_foundation.py",
-      "sha256": "1a3af23a5f09262609ae2fc27d714e201c48620be8b7b1cd18105caef2c41ad1",
-      "bytes": 28361
+      "sha256": "3988d6a5c9eee2241b264e8090e9a539ab9e104b534820a9d8e4d2bc748bf1bd",
+      "bytes": 31768
     },
     {
       "path": "tests/fixtures/model-program-m0/fixtures.json",
@@ -382,13 +382,18 @@
     },
     {
       "path": "tests/fixtures/model-program-m0/negative-fixtures.json",
-      "sha256": "af5a2828e53088fe1568d470f9ced39f4fa72098229107cd5e04a8af65736eec",
+      "sha256": "8aeb56cf0bb242d649de7e6ba9571f67370d1863b6d4a5a5842cc8944d80ef6c",
       "bytes": 28933
     },
     {
       "path": "tests/test_model_program_m0.py",
-      "sha256": "6774defed3edab4452a07d1a042a690f1ccd252cc00f3b7dc4d39fdd978794e4",
-      "bytes": 2910
+      "sha256": "34f25a640a5135703bb5abdf4aff73fed5624f7a5ff5387d4d35e9bcce3bd2a6",
+      "bytes": 6074
+    },
+    {
+      "path": "development/contracts/model-program/m0/rename-successors/WhimwrenRenameSuccessor.m0.v1.json",
+      "sha256": "ea472ed3c289460b5ba430f412822c7136982d6e2570f13ca61a73b403fd01a1",
+      "bytes": 12504
     }
   ]
 }
