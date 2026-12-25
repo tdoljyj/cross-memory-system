@@ -132,8 +132,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/registries/ErrorRegistry.json",
-      "sha256": "32bfb3ebb3a51c9d976724d94b8c04c9ec0d862ad84b6d66f7400dddba790c8b",
-      "bytes": 3899
+      "sha256": "3e374d66866a7083a4b8110ced80f626975831397baadd462579b10b4fdfac2e",
+      "bytes": 4007
     },
     {
       "path": "development/contracts/model-program/m0/registries/GateDefinitionRegistry.json",
@@ -372,8 +372,8 @@
     },
     {
       "path": "scripts/model-program/validate_m0_foundation.py",
-      "sha256": "f2475360afb3037047530b0dcdc369b81d1976ad226ea4e610e837229c80eceb",
-      "bytes": 27704
+      "sha256": "96e9de604fcfb470893dcad575fb07e19fc55515af80878810af4d3bab063ccd",
+      "bytes": 27875
     },
     {
       "path": "tests/fixtures/model-program-m0/fixtures.json",
@@ -382,13 +382,13 @@
     },
     {
       "path": "tests/fixtures/model-program-m0/negative-fixtures.json",
-      "sha256": "fae072d24c09510498d3fdbfcfa494307b4a8db12f17d6b7ebdee60e6e2a127d",
-      "bytes": 28831
+      "sha256": "2afa8b0526b47b429fbf07265dd3c6acdd48286d155bc952464bc25c0596b5a7",
+      "bytes": 28930
     },
     {
       "path": "tests/test_model_program_m0.py",
-      "sha256": "e7224c59e4529732a891d67e5b0050d1c6cbec318f435047551af40bf7fcde6f",
-      "bytes": 2907
+      "sha256": "6774defed3edab4452a07d1a042a690f1ccd252cc00f3b7dc4d39fdd978794e4",
+      "bytes": 2910
     }
   ]
 }
