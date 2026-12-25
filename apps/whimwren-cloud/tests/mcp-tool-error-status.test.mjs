@@ -105,7 +105,7 @@ test('only the exact top-level values count: verdicts and nested statuses are no
   for (const [name, body] of [
     ['clued_mtpe_validate', { status: 'fail', violations: [] }],
     ['clued_session_reconcile', { status: 'reconciliation_required' }],
-    ['clued_audit_receipts', { status: 'ok', receipts: [{ status: 'failed', error_code: 'P0001' }] }],
+    ['whimwren_audit_receipts', { status: 'ok', receipts: [{ status: 'failed', error_code: 'P0001' }] }],
     ['clued_record_mutate', { status: 'Rejected' }],
   ]) {
     const result = await callTool(name, name === 'clued_record_mutate' ? recordUpdate : {}, body);

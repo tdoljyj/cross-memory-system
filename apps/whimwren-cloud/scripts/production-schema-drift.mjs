@@ -14,7 +14,7 @@
 //      it (one plpgsql EXECUTE per file, in file-name order).
 //   2. repository chain: every migration file in file-name order, as the
 //      database tests do. Objects only this chain has (for example the
-//      never-applied P5 column public.clued_agent_bindings.expires_at) are
+//      never-applied P5 column public.whimwren_agent_bindings.expires_at) are
 //      what tests can see and production cannot. A pending migration that
 //      names such a table and column fails the check unless the file says
 //      `-- production-schema: allow <schema>.<table>.<column>` (a reviewed
@@ -252,7 +252,7 @@ export function relationAliases(text, relations) {
 
 // A pending migration that reads a column only the repository chain has,
 // through the table or a name bound to it (`b.expires_at` after
-// `b public.clued_agent_bindings;`), relies on schema production lacks: the
+// `b public.whimwren_agent_bindings;`), relies on schema production lacks: the
 // function compiles in production and fails when it runs. That is exactly
 // how 20261023092957_ci_scheduling_stage1_v1 shipped. A name also bound to a
 // relation whose production column has that name is not a finding. Comments

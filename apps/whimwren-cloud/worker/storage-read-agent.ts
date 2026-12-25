@@ -109,7 +109,7 @@ function driveTransient(error: unknown, outcome: "absorbed" | "fatal"): boolean 
 }
 
 export const storageReadTool = {
-  name: "clued_storage_browse",
+  name: "whimwren_storage_browse",
   description: "Look inside an Owner-authorized storage root through this client's Whimwren Binding and an Owner-granted read level. " +
     "Operations: list a folder (default: the root), stat one object, search by name, MIME type or (when the Owner turned on normal use) indexed text content inside the root, or resolve a Drive link, ID or root-relative path. " +
     "Content search uses Google's own index (text_index: provider) and may miss files Google has not indexed. " +
@@ -136,7 +136,7 @@ export const storageReadTool = {
 };
 
 export const storageContentTool = {
-  name: "clued_storage_read",
+  name: "whimwren_storage_read",
   description: "Read one file inside an Owner-authorized storage root, through this client's Whimwren Binding and the Owner-granted read_content level. " +
     "Text files (text/*, JSON, XML) and Google Docs return text. When the Owner turned on normal use, also: Word (.docx), Excel (.xlsx), PowerPoint (.pptx) and " +
     "Google Sheets return their extracted text (xlsx/Sheets as CSV per sheet, pptx per slide), Google Slides its exported text, and png / jpeg / gif / webp images " +
@@ -159,7 +159,7 @@ export const storageContentTool = {
     type: "object", required: ["connection_id", "object_id"], additionalProperties: false,
     properties: {
       connection_id: connectionIdSchema,
-      object_id: { type: "string", description: "Drive file ID inside the root (from clued_storage_browse)." },
+      object_id: { type: "string", description: "Drive file ID inside the root (from whimwren_storage_browse)." },
       offset: { type: "integer", minimum: 0, description: "Text: byte offset to start at; default 0. Ignored for images and metadata-only results. PDF: offset into the text of the selected pages." },
       length: { type: "integer", minimum: 4, maximum: CONTENT_MAX, description: "Text: bytes to return (4 to 262144; default 262144)." },
       page_start: { type: "integer", minimum: 1, description: "PDF only: first page to read (1-based); default 1." },
@@ -329,7 +329,7 @@ export async function createStorageReadAgent(config: {
     }
   };
 
-  // tool "browse" = clued_storage_browse (read class); "content" = clued_storage_read (read_content class).
+  // tool "browse" = whimwren_storage_browse (read class); "content" = whimwren_storage_read (read_content class).
   return Object.freeze({ async run(token_hash: string, raw: unknown, tool: "browse" | "content" = "browse") {
     const input = tool === "content" ? storageContentInput(raw) : storageReadInput(raw);
     if (tool !== "content" && input.operation === "read") fail("storage_read_input_invalid");

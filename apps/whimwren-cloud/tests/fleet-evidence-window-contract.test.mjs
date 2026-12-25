@@ -1,5 +1,5 @@
 // 契约测试（任务 b684bc4d，PLAN-b684bc4d-return-window-20261213 §2“锁住规则”）：
-// 服务端节点证据窗口（迁移 20261213150000_fleet_evidence_window_v1.sql 的 clued_private.fleet_evidence_max_age_v1()）
+// 服务端节点证据窗口（迁移 20261213150000_fleet_evidence_window_v1.sql 的 whimwren_private.fleet_evidence_max_age_v1()）
 // 必须 ≥ 2 × 最慢的节点侧刷新周期。三个周期各读各的源文件：
 //   broker   —— windows/SwapBroker.cs 的探测等待 TimeSpan.FromMinutes(10)
 //   selfcheck —— src/selfcheck.mjs 的 SELFCHECK_REFRESH_MS

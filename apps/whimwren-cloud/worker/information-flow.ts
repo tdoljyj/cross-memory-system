@@ -16,7 +16,7 @@ const candidateStatusSchema = {
 
 export const informationFlowTools = [
   {
-    name: "clued_intake_submit",
+    name: "whimwren_intake_submit",
     description:
       "Submit Candidate Information by deterministic capture: an M0-A segment plus an explicit candidate document. The server validates both, computes the Evidence hash over the submitted segment, and stores pending candidates with authority=none. Candidates are never current truth and cannot be promoted by an Agent; promotion needs the Owner's Native two-step confirmation. The route fixes tier, source and Binding; payload fields cannot choose them.",
     inputSchema: {
@@ -34,7 +34,7 @@ export const informationFlowTools = [
     },
   },
   {
-    name: "clued_intake_list",
+    name: "whimwren_intake_list",
     description:
       "List this Binding's own candidates in one scope (tier=information by default, or tier=knowledge). Every row is returned with authority=none and authoritative=false.",
     inputSchema: {
@@ -50,7 +50,7 @@ export const informationFlowTools = [
     },
   },
   {
-    name: "clued_intake_withdraw",
+    name: "whimwren_intake_withdraw",
     description:
       "Withdraw one of this Binding's own pending Candidate Information rows (pending -> withdrawn) with row-version CAS and a Receipt.",
     inputSchema: {
@@ -67,7 +67,7 @@ export const informationFlowTools = [
     },
   },
   {
-    name: "clued_knowledge_propose",
+    name: "whimwren_knowledge_propose",
     description:
       "Propose Candidate Knowledge over explicit source Record versions with a closed rule id. Every source must be human-confirmed Authority Information the caller can read, at exactly the cited version, CURRENT or active; otherwise the proposal is rejected with a Receipt. No rule engine or model runs. The candidate has authority=none until the Owner promotes it natively.",
     inputSchema: {
@@ -96,7 +96,7 @@ export const informationFlowTools = [
     },
   },
   {
-    name: "clued_context_pack",
+    name: "whimwren_context_pack",
     description:
       "Compile or read a Minimum Sufficient Context Pack under an accepted Context Policy. Compiling without an accepted policy fails closed with CONTEXT_POLICY_REQUIRED. A pack never grants execution authorization.",
     inputSchema: {
@@ -112,11 +112,11 @@ export const informationFlowTools = [
 ] as const;
 
 export const informationFlowRpcByTool = {
-  clued_intake_submit: "whimwren_intake_submit",
-  clued_intake_list: "whimwren_intake_list",
-  clued_intake_withdraw: "whimwren_intake_withdraw",
-  clued_knowledge_propose: "whimwren_knowledge_propose",
-  clued_context_pack: "whimwren_context_pack",
+  whimwren_intake_submit: "whimwren_intake_submit",
+  whimwren_intake_list: "whimwren_intake_list",
+  whimwren_intake_withdraw: "whimwren_intake_withdraw",
+  whimwren_knowledge_propose: "whimwren_knowledge_propose",
+  whimwren_context_pack: "whimwren_context_pack",
 } as const;
 
 export type UserInformationFlowRpc = "whimwren_user_intake_submit" | "whimwren_user_intake_list" |

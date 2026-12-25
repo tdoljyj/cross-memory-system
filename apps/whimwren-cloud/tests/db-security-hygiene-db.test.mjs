@@ -308,7 +308,7 @@ test('database permission hygiene: exact privilege changes, Worker RPCs stay cal
             and has_table_privilege(r.rolname, c.oid, p.privilege)`, [API_ROLES, tablePrivileges]);
         assert.deepEqual(rows, []);
         // RLS-governed access is untouched: the owner policies still need SELECT on these tables.
-        assert.equal((await db.query("select has_table_privilege('authenticated', 'public.clued_context_events', 'select') ok")).rows[0].ok, true);
+        assert.equal((await db.query("select has_table_privilege('authenticated', 'public.whimwren_context_events', 'select') ok")).rows[0].ok, true);
       }
     });
 
@@ -343,7 +343,7 @@ test('database permission hygiene: exact privilege changes, Worker RPCs stay cal
     });
 
     await t.test('pinned search_path: the functions still work', async () => {
-      const union = (await prod.query(`select clued_private.authorization_scope_union_v12(
+      const union = (await prod.query(`select whimwren_private.authorization_scope_union_v12(
         '[{"actions":["write","read"]},{"actions":["audit","read"]}]'::jsonb) v`)).rows[0].v;
       assert.deepEqual(union, ['audit:read', 'context:read', 'context:write']);
       for (const signature of PROD_ONLY_FULL_REVOKE) {

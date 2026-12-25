@@ -254,7 +254,7 @@ test('audit measurement metadata and dispatch preserve the existing gateway and 
     return Response.json({status:'NOT_MEASURED',reason:'stream_not_started',events:[],official_metric:false});
   });
   try {
-    const result=await callTool(enabled,'clued_audit_receipts',input);
+    const result=await callTool(enabled,'whimwren_audit_receipts',input);
     assert.equal(result.status,200);
     assert.equal(result.body.result.structuredContent.status,'NOT_MEASURED');
     assert.equal(result.body.result.structuredContent.official_metric,false);

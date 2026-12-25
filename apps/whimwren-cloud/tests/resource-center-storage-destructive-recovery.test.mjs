@@ -41,7 +41,7 @@ async function setup(operation, { trashed = operation === "delete", parent = "tr
     version: 2, provider: "google-drive", oauth_client_id: "test-client", provider_subject: "subject", credential_version: 1,
     request_sha256: "b".repeat(64), root_folder_id: "root", root_parent_id: "container",
     profile: { registration_status: "registered", profile_id: "p", profile_version: "1", managed_root: ROOT }, mutation, provider_before: provider,
-    attempt: { contract: "clued.storage-destructive-attempt/1", intent_id: ids.intent, operation, provider_file_id: "file",
+    attempt: { contract: "whimwren.storage-destructive-attempt/1", intent_id: ids.intent, operation, provider_file_id: "file",
       source_path: mutation.source_path, source_file_version: "5", destination_path: null, restore_mode: null,
       parent_id: "track", target_kind: "file", content: CONTENT } };
   descriptor.credential_envelope = await vault.seal(JSON.stringify({ access_token: "recovery-access-token-0001", scope: SCOPE,

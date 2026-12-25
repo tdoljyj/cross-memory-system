@@ -272,7 +272,7 @@ async function storageJob(projectId) {
   const [profile, connection, job] = [uuid(), uuid(), uuid()];
   await unchecked(`insert into whimwren_private.resource_center_profiles_v1(id,user_id,project_id,profile_version,
     policy_version,managed_root,root_folder_id,root_parent_id,source_decision_id,receipt_id)
-    values($1,$2,$3,'fixture/1','clued.resource-center-mutation-policy/1','/fixture','root','parent',$4,$4)`,
+    values($1,$2,$3,'fixture/1','whimwren.resource-center-mutation-policy/1','/fixture','root','parent',$4,$4)`,
   [profile, owner, projectId, uuid()]);
   await unchecked(`insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,
     source_decision_id,decision_version,provider,receipt_id) values($1,$2,$3,1,$4,1,'google-drive',$4)`,

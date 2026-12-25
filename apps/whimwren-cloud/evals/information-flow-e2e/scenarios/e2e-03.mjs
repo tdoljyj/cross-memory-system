@@ -38,19 +38,19 @@ export async function run(ctx, r) {
     undefined, { extract: (b) => ({ count: b?.records?.length }) });
   const kBefore = listBefore.body?.records?.find((row) => row.id === k);
   const kBodyBefore = (await r.observe('knowledge record body digest',
-    'select md5(to_jsonb(m)::text) d, version::int v from public.clued_memories m where id=$1', [k]))[0];
+    'select md5(to_jsonb(m)::text) d, version::int v from public.whimwren_memories m where id=$1', [k]))[0];
 
   const updated = await r.rest(U, 'POST', '/v1/records', updateInput(r1, scope, 1, { title: 'Lineage source one v2' }),
     { extract: (b) => ({ status: b?.status }) });
   r.check('03.update', 'the Native owner updates source one', 'committed', updated.body?.status);
 
   const lineage = await r.observe('knowledge_lineage for K', `select source_record_id::text id, lineage_stale,
-    stale_reason from clued_private.knowledge_lineage where knowledge_record_id=$1 order by 1`, [k]);
+    stale_reason from whimwren_private.knowledge_lineage where knowledge_record_id=$1 order by 1`, [k]);
   r.checkSet('03.lineage_flag', 'the lineage edge to source one is lineage_stale (source_updated)',
     [`${r1}:true:source_updated`, `${r2}:false:null`],
     lineage.map((row) => `${row.id}:${row.lineage_stale}:${row.stale_reason}`));
   const kBodyAfter = (await r.observe('knowledge record body digest',
-    'select md5(to_jsonb(m)::text) d, version::int v from public.clued_memories m where id=$1', [k]))[0];
+    'select md5(to_jsonb(m)::text) d, version::int v from public.whimwren_memories m where id=$1', [k]))[0];
   r.check('03.k_unchanged_db', 'the knowledge Record row is byte-identical', kBodyBefore, kBodyAfter);
   const listAfter = await r.rest(U, 'GET', `/v1/records?level=project&project_id=${scope.slice(8)}&record_type=note`,
     undefined, { extract: (b) => ({ count: b?.records?.length }) });

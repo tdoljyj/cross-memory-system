@@ -6,7 +6,6 @@ import { AGENT_CONTRACT_PATH, verifyServedAgentContract } from '../whimwren-clou
 // Public browser entry and authenticated issuer are deliberately independent.
 export const PUBLIC_ORIGIN = 'https://whimwren.com';
 export const ORIGIN = 'https://whimwren.com';
-export const LEGACY_ORIGIN = 'https://clued.pixelgrav.com';
 const RETRY_DELAY_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 

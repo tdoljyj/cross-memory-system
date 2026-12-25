@@ -80,7 +80,7 @@ function drive(options = {}) {
   return { fetch, files, calls, creates: () => calls.filter(c => c.init.method === "POST" && c.url.pathname === "/drive/v3/files") };
 }
 
-// A synthetic database implementing the clued_storage_onboard_v1 contract.
+// A synthetic database implementing the whimwren_storage_onboard_v1 contract.
 function database(options = {}) {
   const attempts = new Map(), calls = [];
   const requestedProfile = value => value.normal_use_requested
