@@ -64,7 +64,7 @@ class TimingRetentionChecks(unittest.TestCase):
     def test_original_serializer_persisted_bytes_keep_nested_clock_envelopes(self):
         encoded = original_serializer()(terminal())
         raw = json.dumps(encoded, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
-        with tempfile.TemporaryDirectory(dir=os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT")) as temporary:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("WHIMWREN_MODEL_SOURCE_TEST_TEMP_ROOT") or os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT")) as temporary:
             saved = Path(temporary) / "terminal-clock-fixture.json"
             saved.write_bytes(raw)
             reloaded = saved.read_bytes()

@@ -17,6 +17,7 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as kit from '../drill/make-drill-kit.mjs';
 import { entryAccepted } from './drill-vm-fixtures.mjs';
+import { deleteInTest, removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const opts = { skip: !windows, timeout: 240_000 };
@@ -24,7 +25,7 @@ const entryScript = fileURLToPath(new URL('../drill/first-install-entry.ps1', im
 const listFile = fileURLToPath(new URL('../drill/guest-failure-files.json', import.meta.url));
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-r9-entry-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 const q = s => `'${String(s).replace(/'/g, "''")}'`;
 
 function ps(expr) {
@@ -248,14 +249,16 @@ test('T1: the phases before the host stage are timed by name into stage-timings.
 
 // Planning ruling FABLE-r9-lineB-points R3: the two launch-directory entries of the list are inferred, never seen in a guest. An entry
 // that is absent says where the walk stopped and what is there instead, so one run is enough to put the list right.
-const absentOf = (name, arrange) => {
-  const g = guest(name, { extra: ({ work, ci }) => { fs.rmSync(path.join(work, 'prepare'), { recursive: true, force: true }); arrange({ work, ci }); } });
+const absentOf = async (name, arrange) => {
+  const g = guest(name);
+  await deleteInTest(path.join(g.work, 'prepare'));
+  await arrange({ work: g.work, ci: g.ci });
   ps(stoppedEntry(g));
   return snapshotOf(g);
 };
 
-test('R3: an absent entry names the segment the walk stopped at and what the directory holds instead, never a secrets directory', opts, () => {
-  const s = absentOf('r3-siblings', ({ work }) => {
+test('R3: an absent entry names the segment the walk stopped at and what the directory holds instead, never a secrets directory', opts, async () => {
+  const s = await absentOf('r3-siblings', ({ work }) => {
     write(path.join(work, 'prepare', 'run-20261121', 'progress', '001-output.json'), '{}');
     write(path.join(work, 'prepare', 'install-plan.json'), '{}');
     write(path.join(work, 'prepare', 'secrets', 'x.json'), '{"token":"NEVER-READ-TOKEN"}');
@@ -270,9 +273,9 @@ test('R3: an absent entry names the segment the walk stopped at and what the dir
   assert.doesNotMatch(JSON.stringify(s), /NEVER-READ-TOKEN/);
 });
 
-test('R3: at most 50 names of 120 characters; a root that is not there has none', opts, () => {
+test('R3: at most 50 names of 120 characters; a root that is not there has none', opts, async () => {
   const long = 'n'.repeat(150);
-  const s = absentOf('r3-many', ({ work }) => {
+  const s = await absentOf('r3-many', ({ work }) => {
     for (let i = 0; i < 60; i++) fs.mkdirSync(path.join(work, 'prepare', 'd-' + String(i).padStart(2, '0')), { recursive: true });
     fs.mkdirSync(path.join(work, 'prepare', 'a-' + long), { recursive: true });
   });
@@ -282,7 +285,7 @@ test('R3: at most 50 names of 120 characters; a root that is not there has none'
   assert.deepEqual(progress.siblings.slice(1, 3), ['d-00', 'd-01']);
   assert.ok(fs.statSync(path.join(tmp, 'r3-many', 'out', 'resident-failure-snapshot.json')).size <= 1048576);
 
-  const none = absentOf('r3-no-root', ({ work }) => fs.rmSync(work, { recursive: true, force: true }));
+  const none = await absentOf('r3-no-root', ({ work }) => deleteInTest(work));
   const gone = none.files.find(f => f.pattern === 'prepare\\launch-*\\verify.stdout.json');
   assert.deepEqual([gone.state, gone.stoppedAt, gone.siblings], ['absent', 'prepare', []]);
 });

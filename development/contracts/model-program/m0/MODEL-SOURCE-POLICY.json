@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-source-policy/1",
+  "schema_version": "whimwren.model-source-policy/1",
   "policy_id": "MODEL-SOURCE-POLICY",
   "status": "ACTIVE_FOR_M0_FOUNDATION",
   "closed_source_default": true,

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { collect, ghReader, main } from './retrigger-counter.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 // Recorded before the Whimwren rename (B7): replayed under the new check names, the only ones the counter accepts since step 3.
 const seed = JSON.parse(String(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)))
@@ -1489,7 +1490,7 @@ test('6f90b7e2-T3 进程中断后用同一缓存目录续跑：已落盘的提�
     const { coverage: _resumed, ...resumed } = report, { coverage: _once, ...once } = baseline;
     assert.deepEqual(resumed, once);
   } finally {
-    rmSync(cacheDir, { recursive: true, force: true });
+    await removeTestDirectory(cacheDir);
   }
 });
 

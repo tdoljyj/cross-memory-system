@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-storage-status-responsibility/1",
+  "schema_version": "whimwren.model-storage-status-responsibility/1",
   "status": "M0_READ_ONLY_REGISTRATION",
   "repository": {
     "name": "tdoljyj/cross-memory-system",
@@ -7,7 +7,7 @@
     "canonical_store": false
   },
   "canonical_store": {
-    "role": "AUTHENTICATED_CLUED_SERVICE_BACKED_BY_SUPABASE",
+    "role": "AUTHENTICATED_WHIMWREN_SERVICE_BACKED_BY_SUPABASE",
     "repository_writeback": "FORBIDDEN"
   },
   "memory_directory": {

@@ -60,7 +60,8 @@ test('proposal exact UTF8/hash matches original twelve-field writer contract and
   // the original reviewed writer contract. Drift requires a reviewed successor.
   assert.equal(plan.contract_sha256, 'd8599ca8148f63a7893133ad3b13426edab25f3f48bc5291b1fb7c038a04754f');
   assert.equal(plan.authority_registry_sha256, 'b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc');
-  assert.deepEqual(plan.subject, { definition_id: 'clued.model-program.DatasetSplit', version: 'v0.1',
+  assert.equal(plan.schema, 'whimwren.model-dataset-split-bootstrap-exact/1');
+  assert.deepEqual(plan.subject, { definition_id: 'whimwren.model-program.DatasetSplit', version: 'v0.1',
     definition_sha256: 'f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77',
     instance_schema_sha256: '062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f' });
   assert.deepEqual(plan.owner_anchor_refs, { owner_adoption_server_ref: anchors().owner_adoption_server_ref,

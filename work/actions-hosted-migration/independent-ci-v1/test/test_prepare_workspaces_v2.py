@@ -150,7 +150,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
               'headPresent': True, 'basePresent': True, 'bundleSha256': 'a' * 64, 'refListSha256': 'b' * 64, 'reviewedRefListSha256': 'c' * 64, 'lsRemoteCompletedAt': stamp,
               'testSha': d['testSha'], 'testRefCount': 0, 'testRefListSha256': pw.ref_list_sha({})}
         r2 = {**r1, 'bundleSha256': '5' * 64, 'refListSha256': '6' * 64, 'generation': 2, 'previousBundleSha256': 'a' * 64, 'previousRefListSha256': 'b' * 64}
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             base = os.path.join(tmp, BATCH)
             os.mkdir(base)
             def put(path, v):

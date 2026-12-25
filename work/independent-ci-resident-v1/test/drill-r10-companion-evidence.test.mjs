@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const opts = { skip: !windows, timeout: 240_000 };
@@ -24,7 +25,7 @@ const listFile = fileURLToPath(new URL('../drill/guest-failure-files.json', impo
 const hostScript = fileURLToPath(new URL('../windows/first-install-host.ps1', import.meta.url));
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-r10-companion-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 const q = s => `'${String(s).replace(/'/g, "''")}'`;
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 

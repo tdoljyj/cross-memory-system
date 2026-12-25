@@ -24,7 +24,7 @@ def pin(path):
 
 class CompletionPlanTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(dir=os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
+        self.temporary = tempfile.TemporaryDirectory(dir=os.environ.get("WHIMWREN_MODEL_SOURCE_TEST_TEMP_ROOT") or os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
         self.root = Path(self.temporary.name).resolve()
         for name in ("llama-completion.exe", "model.gguf", "prompt.txt", "schema.json"):
             (self.root / name).write_bytes(b"SOURCE_TEST_ONLY_NOT_MODEL")

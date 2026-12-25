@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 import { PR_ERA_REQUIRED_TESTS, prEraRequiredTestsEntry } from '../../../scripts/ci/fixtures/retired-gated-proof-catalogue.mjs';
 // The shape of a trigger file only: the reader that validated it (trigger.mjs) is gone, and a file in inbox\ is read by nothing now.
 export const TRIGGER_CONTRACT = 'whimwren.independent-ci.resident-trigger/1';
@@ -59,7 +60,7 @@ export function rawPolicy(overrides = {}) {
 
 export async function tempRoot(t, prefix = 'clued-resident-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   return dir;
 }
 

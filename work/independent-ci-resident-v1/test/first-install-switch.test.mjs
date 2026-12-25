@@ -12,6 +12,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { StatusBoard } from '../src/status.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TPL = path.join(RES, 'reinstall', 'launcher', 'template.ps1');
@@ -139,7 +140,7 @@ test("a first install against the slimmed resident's real status ends done witho
   // the real producer's own shape, at a fixed time: no clock of the test's is read
   const board = new StatusBoard({ clock: () => 1796656720026 });
   board.setState('IDLE');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-quiet-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-quiet-')); t.after(() => removeTestDirectory(root));
   fs.mkdirSync(path.join(root, 'state'));
   fs.writeFileSync(path.join(root, 'state', 'status.json'), JSON.stringify(board.snapshot()));
   const command = `$ErrorActionPreference = 'Stop'

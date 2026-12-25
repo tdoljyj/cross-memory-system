@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +14,7 @@ import { executeSuite } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
 import { until } from './test-clock-guard.mjs';
 import { ROOT, log, pidAlive } from './ci-required-selection-fixtures.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 // 661670e1 等用例随 slotFixture 移回 ci-required-selection.test.mjs（返修 09841669 第 2 点：留债，时钟读取留在已登记文件）。
 
@@ -25,7 +25,7 @@ function pregrantFixture(t, { jobStatus } = {}) {
   writeFileSync(worker, `import { writeFileSync } from 'node:fs';
     export function executeSuite() { writeFileSync(${JSON.stringify(started)}, ''); return 0; }
   `);
-  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => removeTestDirectory(directory));
   const probe = childProcess.execFileSync;
   t.mock.method(childProcess, 'execFileSync', (file, args, options) => {
     if (file === 'powershell.exe' && args.includes('-Command') && args.at(-1).includes(`foreach ($id in ${process.pid})`)) {
@@ -92,7 +92,7 @@ test('Windows suite need is the last measured Job peak of the same suite and mod
   const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
   {
     const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(directory));
     const gib = 1024 ** 3;
     const keep = 10 * gib;
     const sample = { physical: 19.4e9 - keep, commit: 35e9 - keep, cpu: 17.8 };
@@ -120,7 +120,7 @@ test('Windows suite that never ran takes the largest recorded peak, and 8 GiB on
   // suite in next to a first-round holder that still reserves 8 GiB: 13.8 GB usable, the holder has used 0.4 GB.
   const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
   const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(directory));
   const gib = 1024 ** 3;
   const peaks = path.join(directory, 'clued-local-suite-peak-v1');
   mkdirSync(peaks);
@@ -193,7 +193,7 @@ test('Windows memory sample reads real host figures while the WMI performance pr
   // A fresh instance binds the stalled execFile.
   const { windowsSuiteCapacity } = await import(`./local-suite-capacity.mjs?cold-perf-provider=${randomUUID()}`);
   const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-cold-perf-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(directory));
   const { hosts, capacity_profiles: profiles } = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
   const host = hosts.find(({ hostname, state }) => hostname.toLowerCase() === os.hostname().toLowerCase() && state !== 'retired');
   const keep = host ? profiles[host.capacity_profile].resume_free_memory_gb * 1024 ** 3 : 0;

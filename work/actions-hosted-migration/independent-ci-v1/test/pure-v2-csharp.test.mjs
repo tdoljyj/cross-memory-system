@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'resident-v2', 'windows', 'test-pure-v2.ps1');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -20,7 +21,7 @@ const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEX
 
 test('src/resident-v2/windows/test-pure-v2.ps1: the C# boundary compiles and passes the pure checks (the shared train-run table among them)', { skip, timeout: 900_000 }, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-pure-v2-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const scratch = path.join(root, 'scratch'); // a new directory, as the script requires
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-Scratch', scratch, '-Node', process.execPath],
     { env: childEnv(), encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true, timeout: 850_000 });

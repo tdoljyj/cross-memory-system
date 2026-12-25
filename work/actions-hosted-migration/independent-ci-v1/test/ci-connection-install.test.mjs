@@ -6,6 +6,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 const resident = new URL('../../../independent-ci-resident-v1/', import.meta.url);
 const scripts = ['windows/first-install-host.ps1', 'reinstall/launcher/template.ps1', 'windows/install-resident.ps1'];
 
@@ -14,7 +15,7 @@ const modes = ['original', 'a-timeout', 'before-uninstall', 'b-timeout', 'inside
 const refusal = 'CI_CONNECTION_REINSTALL_BASELINE_REQUIRED';
 function launch(t, mode, scene) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-w1-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const fixture = ext => fileURLToPath(new URL('test/ci-connection-launcher.' + ext, resident));
   const launcher = path.join(root, 'launcher.ps1');
   const run = (exe, args) => {
@@ -66,7 +67,7 @@ for (const [mode, first] of [['original','Step-WindowsPreflightBeforeLinux'], ['
 
 test('首次安装、旧重装启动器和直接安装在修改机器之前拒绝已有的当前连接', windows, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-install-refusal-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const driver = path.join(dir, 'scratch.ps1');
   fs.writeFileSync(driver, [
     'param([string]$Script,[string]$Root)',
