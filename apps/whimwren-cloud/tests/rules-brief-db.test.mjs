@@ -261,9 +261,75 @@ test('the rules brief is resume read without writing', async (t) => {
       assert.deepEqual((await rpc(contextAndProfile, 'rules_brief_v1')).active_constraints, full.active_constraints);
     });
 
-    await t.test('global rules held back by an unhandled event are announced', async () => {
+    // Seeds an Event as written before the guard, through the context's own session.
+    const holdBack = async (who, contextKey) => {
+      const session = await rpc(who, 'mcp_restore', { context_key: contextKey });
+      const seeded = (await admin.query('select whimwren_private.whimwren_mcp_append_event_unguarded($1,$2) v', [who.tokenHash, {
+        context_key: contextKey, session_token: session.session_token, base_version: session.version,
+        event_type: 'decision', payload: { title: 'unhandled' }, idempotency_key: uuid() }])).rows[0].v;
+      assert.equal(seeded.status, 'appended', JSON.stringify(seeded));
+    };
+    const ruleIds = (value) => value.active_constraints.map((rule) => rule.id);
+
+    await t.test('personal rules held back by an unhandled event are announced', async () => {
+      // Only creation is limited to profile facts: a Decision moved into profile stays a resident rule there.
+      const moved = await decision(both, 'Moved to profile', 'MOVED-BODY');
+      const reclassified = await rpc(both, 'record_mutate', { operation: 'reclassify_scope', record_type: 'decision',
+        record_schema_version: 1, id: moved, base_version: 1, lifecycle_status: 'active', scope: 'profile',
+        idempotency_key: uuid(), authority: 'user_explicit', user_confirmed: true, confidence_reason: 'fixture',
+        reclassification_reason: 'fixture' });
+      assert.equal(reclassified.status, 'committed', JSON.stringify(reclassified));
       const unblocked = await rpc(both, 'rules_brief_v1');
-      assert.equal(unblocked.blocked, false);
+      assert.ok(ruleIds(unblocked).includes(moved));
+
+      await holdBack(both, 'profile');
+      const full = await resumed(both, 'full');
+      assert.ok(!ruleIds(full).includes(moved), 'resume withholds the personal rule');
+      const before = await state();
+      const brief = await rpc(both, 'rules_brief_v1');
+      assert.deepEqual(await state(), before, 'the second restore writes nothing either');
+      assert.ok(!ruleIds(brief).includes(moved));
+      assert.deepEqual(brief.blocked, ['profile'], 'a list with a personal rule missing must not pass for complete');
+      assert.deepEqual(unblocked.blocked, []);
+      const value = await text(both);
+      assert.ok(value.includes('有个人规矩被未处理事件挡住，清单不完整') && value.includes('context_key=profile'), value);
+      assert.ok(!value.includes('有全局'), value);
+
+      // Without profile read nothing about profile is reported.
+      assert.deepEqual((await rpc(daily, 'rules_brief_v1')).blocked, []);
+      assert.ok(!(await text(daily)).includes('清单不完整'));
+
+      // Without global read the profile resume reports it, as before.
+      assert.deepEqual((await rpc(profileOnly, 'rules_brief_v1')).blocked, ['profile']);
+
+      // Neither on the other account, then Global only.
+      assert.deepEqual((await rpc(otherAccount, 'rules_brief_v1')).blocked, []);
+      await holdBack(otherAccount, 'global');
+      assert.deepEqual((await rpc(otherAccount, 'rules_brief_v1')).blocked, ['global']);
+      assert.ok((await text(otherAccount)).includes('有全局规矩被未处理事件挡住，清单不完整'));
+    });
+
+    // Last to change resume itself: it puts the function back.
+    await t.test('a failed profile check fails the read instead of reporting nothing held back', async () => {
+      await admin.query('alter function public.whimwren_mcp_restore(text,jsonb) rename to whimwren_mcp_restore_kept');
+      try {
+        for (const refusal of [`raise exception using errcode='42501',message='requested_context_not_authorized'`,
+          `return '{"status":"scoped_context_ready"}'::jsonb`]) {
+          await admin.query(`create or replace function public.whimwren_mcp_restore(p_token_hash text,p_input jsonb)
+            returns jsonb language plpgsql security definer set search_path='' as $f$ begin
+              if p_input->>'context_key'='profile' then ${refusal}; end if;
+              return public.whimwren_mcp_restore_kept(p_token_hash,p_input); end $f$`);
+          await assert.rejects(rpc(both, 'rules_brief_v1'), (error) => error.code !== '42501'
+            && /rules_brief_profile_check_failed/u.test(error.message), refusal);
+          assert.ok((await text(both)).includes('长期规矩没读到：读取失败'));
+        }
+      } finally {
+        await admin.query('drop function if exists public.whimwren_mcp_restore(text,jsonb)');
+        await admin.query('alter function public.whimwren_mcp_restore_kept(text,jsonb) rename to whimwren_mcp_restore');
+      }
+    });
+
+    await t.test('global rules held back by an unhandled event are announced', async () => {
       const session = await resumed(both, 'full');
       // Seeds an Event as written before the guard.
       const seeded = (await admin.query('select whimwren_private.whimwren_mcp_append_event_unguarded($1,$2) v', [both.tokenHash, {
@@ -274,9 +340,10 @@ test('the rules brief is resume read without writing', async (t) => {
       assert.ok(full.blocking_event_carriers?.length, 'resume names the carrier');
       assert.ok(!full.active_constraints.some((rule) => rule.id === shortRule), 'resume withholds the global rule');
       const brief = await rpc(both, 'rules_brief_v1');
-      assert.equal(brief.blocked, true);
+      assert.deepEqual(brief.blocked, ['global', 'profile']);
       const value = await text(both);
-      assert.ok(value.includes('有全局规矩被未处理事件挡住，清单不完整'), value);
+      assert.ok(value.includes('有全局和个人规矩被未处理事件挡住，清单不完整'), value);
+      assert.ok(value.includes('context_key=global 和 context_key=profile'), value);
       assert.ok(!value.includes('没有长期规矩') && !value.includes(shortRule), value);
       assert.ok(value.includes('PERSONAL-BODY'), value);
       const noProfile = await text(daily);

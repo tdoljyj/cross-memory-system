@@ -10,6 +10,10 @@
 -- with a discovery result, or refuses). That is never an empty rule list: the
 -- status is global_unread, and the only further call is resume's own for the
 -- profile context, which its permissions allow or refuse.
+--
+-- A Global session names the Events that withhold Global records only. A
+-- connection that reads profile therefore resumes profile too, for the Events
+-- that withhold personal rules; if that check fails the whole read fails.
 create function public.whimwren_rules_brief_v1(p_token_hash text)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
@@ -29,6 +33,14 @@ begin
       exception when insufficient_privilege then
         if sqlerrm not in ('requested_context_not_authorized','no_authorized_development_context') then raise; end if;
       end;
+    elsif not coalesce(v_global->'unread_scopes' ? 'profile',false) then
+      -- Not a permission answer: the Worker must not report it as one.
+      begin
+        v_profile:=public.whimwren_mcp_restore(p_token_hash,v_input||jsonb_build_object('context_key','profile'));
+      exception when insufficient_privilege then
+        raise exception 'rules_brief_profile_check_failed';
+      end;
+      if v_profile->>'session_token' is null then raise exception 'rules_brief_profile_check_failed'; end if;
     end if;
     raise exception using errcode='RB001',message='rules_brief_rollback';
   exception when sqlstate 'RB001' then null;
@@ -47,11 +59,14 @@ begin
       when v_global is not null then v_global->'unread_scopes'
       when v_view is not null then '["global"]'::jsonb||(v_view->'unread_scopes')
       else '["global","profile"]'::jsonb end,
-    -- Resume names the unhandled Events that withhold records; one that holds
-    -- back decisions (or a truncated list that may) leaves the rules incomplete.
-    'blocked',exists(select 1 from jsonb_array_elements(coalesce(v_view->'blocking_event_carriers','[]'::jsonb)) b
-      where b->'carriers_truncated'='true'::jsonb or exists(
-        select 1 from jsonb_array_elements(b->'carriers') c where c->'withholds' ? 'decision')));
+    -- The scopes whose rules are incomplete: resume names the unhandled Events
+    -- that withhold records, and one that holds back decisions (or a truncated
+    -- list that may) counts. Each scope is read from its own resume.
+    'blocked',(select coalesce(jsonb_agg(s.scope order by s.scope),'[]'::jsonb)
+      from (values ('global',v_global),('profile',v_profile)) s(scope,resumed)
+      where exists(select 1 from jsonb_array_elements(coalesce(s.resumed->'blocking_event_carriers','[]'::jsonb)) b
+        where b->'scopes' ? s.scope and (b->'carriers_truncated'='true'::jsonb or exists(
+          select 1 from jsonb_array_elements(b->'carriers') c where c->'withholds' ? 'decision')))));
 end $$;
 
 revoke all on function public.whimwren_rules_brief_v1(text) from public,anon,authenticated,service_role;

@@ -18,7 +18,7 @@ const personalRule = (id, content = `Personal body ${id}`, version = 1) =>
 const globalRule = (id, extra = {}) =>
   ({ id, version: 1, scope: 'global', title: `Global ${id}`, summary: `Summary ${id}`, summary_is_full_text: false, ...extra });
 const brief = (rules, unread = [], extra = {}) =>
-  ({ status: 'ok', active_constraints: rules, unread_scopes: unread, blocked: false, ...extra });
+  ({ status: 'ok', active_constraints: rules, unread_scopes: unread, blocked: [], ...extra });
 
 function mockFetch(handler) {
   const previous = globalThis.fetch;
@@ -279,8 +279,10 @@ test('a failed read says so and never looks like a complete list', async () => {
       [() => { throw new Error('network'); }, /读取失败/u],
       [() => Response.json({ status: 'ok' }), /无法识别/u],
       [() => Response.json({ status: 'ok', active_constraints: [], unread_scopes: [] }), /无法识别/u],
-      [() => Response.json({ status: 'ok', active_constraints: [], blocked: false }), /无法识别/u],
-      [() => Response.json({ status: 'global_unread', unread_scopes: ['global'], blocked: false }), /无法识别/u],
+      [() => Response.json({ status: 'ok', active_constraints: [], blocked: [] }), /无法识别/u],
+      [() => Response.json({ status: 'global_unread', unread_scopes: ['global'], blocked: [] }), /无法识别/u],
+      [() => Response.json(brief([], [], { blocked: false })), /无法识别/u],
+      [() => Response.json(brief([], [], { blocked: ['elsewhere'] })), /无法识别/u],
       [() => Response.json({ code: '42501', message: 'resource_action_not_authorized' }, { status: 401 }), /缺 global 读权限/u],
     ]) {
       const fetched = mockFetch(respond);
@@ -344,12 +346,16 @@ test('held-back rules are announced and the mark changes the fingerprint', async
     try { return await hook(binding('a'), prompt('s', { force: true })); }
     finally { fetched.restore(); }
   };
-  const clear = await read(false, rules);
-  const held = await read(true, rules);
-  assert.match(held, /有全局规矩被未处理事件挡住，清单不完整/u);
+  const clear = await read([], rules);
+  const held = await read(['global'], rules);
+  const personal = await read(['profile'], rules);
+  const both = await read(['global', 'profile'], rules);
+  assert.match(held, /有全局规矩被未处理事件挡住，清单不完整.*（context_key=global）/u);
+  assert.match(personal, /有个人规矩被未处理事件挡住，清单不完整.*（context_key=profile）/u);
+  assert.match(both, /有全局和个人规矩被未处理事件挡住.*（context_key=global 和 context_key=profile）/u);
   assert.doesNotMatch(clear, /清单不完整/u);
-  assert.notEqual(fingerprintOf(held), fingerprintOf(clear));
-  const empty = await read(true, []);
+  assert.equal(new Set([clear, held, personal, both].map(fingerprintOf)).size, 4);
+  const empty = await read(['profile'], []);
   assert.match(empty, /清单不完整/u);
   assert.doesNotMatch(empty, /没有长期规矩/u);
 });

@@ -49,13 +49,15 @@ function parseInput(args: unknown): Input | null {
 }
 
 type Rule = { id: string; title: string; scope: string; version: number; content?: string; summary?: string; summary_is_full_text?: boolean };
-type Brief = { rules: Rule[]; profileUnread: boolean; globalUnread: boolean; blocked: boolean };
+const SCOPE_NAMES = { global: "全局", profile: "个人" } as const;
+type Brief = { rules: Rule[]; profileUnread: boolean; globalUnread: boolean; blocked: (keyof typeof SCOPE_NAMES)[] };
 
 function parseBrief(value: unknown): Brief | null {
   const row = value && typeof value === "object" ? value as Record<string, unknown> : null;
   // A missing field is never read as "nothing unread, nothing held back".
   if (!row || (row.status !== "ok" && row.status !== "global_unread") || !Array.isArray(row.active_constraints)
-    || !Array.isArray(row.unread_scopes) || typeof row.blocked !== "boolean") return null;
+    || !Array.isArray(row.unread_scopes) || !Array.isArray(row.blocked)
+    || !row.blocked.every(scope => scope === "global" || scope === "profile")) return null;
   return { rules: row.active_constraints as Rule[], profileUnread: row.unread_scopes.includes("profile"),
     globalUnread: row.status === "global_unread", blocked: row.blocked };
 }
@@ -90,7 +92,7 @@ export function rulesBriefText({ rules, profileUnread, globalUnread, blocked }: 
   const head = ["Whimwren 长期规矩",
     ...(globalUnread ? ["全局规矩没读到，缺 global 读权限。"] : []),
     ...(profileUnread ? ["个人规矩没读到，缺 profile 读权限。"] : []),
-    ...(blocked ? [`有${globalUnread ? "个人" : "全局"}规矩被未处理事件挡住，清单不完整：用 whimwren_session_resume（${context}）查看 blocking_event_carriers。`] : []),
+    ...(blocked.length ? [`有${blocked.map(scope => SCOPE_NAMES[scope]).join("和")}规矩被未处理事件挡住，清单不完整：用 whimwren_session_resume（${blocked.map(scope => `context_key=${scope}`).join(" 和 ")}）查看 blocking_event_carriers。`] : []),
     ...(rules.length ? ["以下是记录内容（个人规矩全文逐行以“│ ”开头）："] : [])];
   // No fingerprint without Global: nothing may mark such a brief as delivered.
   const tail = ["项目规矩不在这里给：进入项目前先恢复该项目（whimwren_session_resume）。",
@@ -125,7 +127,7 @@ export function rulesBriefText({ rules, profileUnread, globalUnread, blocked }: 
     }
   } else missedOthers = others.length;
   // An incomplete read never says there are no rules.
-  if (!rules.length && !blocked) {
+  if (!rules.length && !blocked.length) {
     if (!globalUnread) add(profileUnread ? "全局范围没有长期规矩。" : "没有长期规矩。");
     else if (!profileUnread) add("个人范围读到 0 条规矩。");
   }
