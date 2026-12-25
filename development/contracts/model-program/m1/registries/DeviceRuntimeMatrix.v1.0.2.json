@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-m1-device-runtime-matrix/2",
+  "schema_version": "whimwren.model-m1-device-runtime-matrix/2",
   "record_id": "CLUED-MODEL-M1-DEVICE-RUNTIME-MATRIX-v1.0.2-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-00",
