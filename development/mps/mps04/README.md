@@ -2,7 +2,7 @@
 
 Owner authorized this bounded sequencing exception on 2026-09-21. The provider
 only reads the bound GitHub repository via GET, registers an exact canonical
-Observation/Drift record, and shows `Clued Current=A / GitHub head=B` in Native.
+Observation/Drift record, and shows `Whimwren Current=A / GitHub head=B` in Native.
 It never changes GitHub or Whimwren Current automatically. Current can move to B
 only after the user explicitly adopts that exact observation through the
 existing MPS-02B CAS/idempotency/Receipt boundary. Ignore records the exact

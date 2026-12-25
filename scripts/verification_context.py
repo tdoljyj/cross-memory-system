@@ -32,13 +32,26 @@ CONTEXT_MODES = frozenset({
     "REPO_IMPLEMENT",
     "AUDIT_FULL",
 })
-VALIDATOR_CONTRACT_VERSION = "clued-request-verifier-v1"
-DOCTOR_VERSION = "clued-v1.6"
+VALIDATOR_CONTRACT_VERSION = "whimwren-request-verifier-v1"
+DOCTOR_VERSION = "whimwren-v1.6"
 ENDPOINT_TRUST_CONTRACT = "clued.endpoint-trust.v1"
 SOURCE_FRESHNESS = frozenset({"current", "degraded", "historical"})
 SHA256_CHUNK_SIZE = 1024 * 1024
-MIRROR_GENERATION_CONTRACT = "clued.local-mirror-generation.v1"
-MIRROR_GENERATION_FILENAME = ".clued-mirror-generation.json"
+MIRROR_GENERATION_CONTRACT = "whimwren.local-mirror-generation.v1"
+MIRROR_GENERATION_FILENAME = ".whimwren-mirror-generation.json"
+# Whimwren rename B7: the old name is still read; removed in the final clean-up batch.
+LEGACY_MIRROR_GENERATION_CONTRACT = "clued.local-mirror-generation.v1"
+LEGACY_MIRROR_GENERATION_FILENAME = ".clued-mirror-generation.json"
+MIRROR_GENERATION_CONTRACTS = frozenset({MIRROR_GENERATION_CONTRACT, LEGACY_MIRROR_GENERATION_CONTRACT})
+
+
+def mirror_generation_path(root: Path) -> Path:
+    """The Mirror Generation file of root: the new name, else an existing old-name file."""
+    current = root / MIRROR_GENERATION_FILENAME
+    legacy = root / LEGACY_MIRROR_GENERATION_FILENAME
+    if not (current.exists() or current.is_symlink()) and (legacy.exists() or legacy.is_symlink()):
+        return legacy
+    return current
 
 
 class VerificationContextError(RuntimeError):
@@ -321,7 +334,7 @@ def _verified_content_fingerprint(root: Path, manifest: dict) -> str:
 
 
 def _mirror_generation_state(root: Path, manifest: dict) -> tuple[str, str]:
-    path = root / MIRROR_GENERATION_FILENAME
+    path = mirror_generation_path(root)
     if not path.exists():
         return "not-applicable", "not-applicable"
     if not path.is_file():
@@ -334,7 +347,7 @@ def _mirror_generation_state(root: Path, manifest: dict) -> tuple[str, str]:
     order_key = payload.get("order_key") if isinstance(payload, dict) else None
     if (
         not isinstance(payload, dict)
-        or payload.get("contract") != MIRROR_GENERATION_CONTRACT
+        or payload.get("contract") not in MIRROR_GENERATION_CONTRACTS
         or not isinstance(generation_id, str)
         or not re.fullmatch(r"[0-9a-f]{64}", generation_id)
         or not isinstance(order_key, list)

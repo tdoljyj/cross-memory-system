@@ -387,7 +387,7 @@ class RealEntries(unittest.TestCase):
             status,content_type,page=html_req("GET",base+"/")
             self.assertEqual(status,503); self.assertIn("text/html",content_type)
             visible=DefaultVisibleText(); visible.feed(page)
-            self.assertIn("Clued is temporarily unavailable."," ".join(visible.parts))
+            self.assertIn("Whimwren is temporarily unavailable."," ".join(visible.parts))
             self.assertNotIn("GATEWAY_UNAVAILABLE"," ".join(visible.parts))
             fake.list_failure=False
 
@@ -432,7 +432,7 @@ class RealEntries(unittest.TestCase):
                     status,content_type,page=html_req("GET",base+path)
                     self.assertEqual(status,503); self.assertIn("text/html",content_type)
                     visible=DefaultVisibleText(); visible.feed(page)
-                    self.assertIn("Clued is temporarily unavailable."," ".join(visible.parts))
+                    self.assertIn("Whimwren is temporarily unavailable."," ".join(visible.parts))
                     self.assertNotIn("GATEWAY_UNAVAILABLE"," ".join(visible.parts))
             status,payload=raw_req("GET",base+f"/api/objects/{oid}","")
             self.assertEqual(status,503); self.assertEqual(payload["error"],"GATEWAY_UNAVAILABLE")

@@ -59,7 +59,7 @@ export async function openRenewalStore(filename, identity, { seal, unseal }) {
   return {
     read: () => structuredClone(current),
     append: async state => {
-      // Local sealed journal: an installed pre-rename bundle reading it accepts only the clued id.
+      // Local sealed journal: an installed pre-rename bundle reading it accepts only the old-prefix id.
       const next = { ...state, contract: legacyContractId("whimwren.resource-center-renewal-state/1"), sequence: current.sequence + 1 };
       const ciphertext = await seal(next);
       if (!/^[A-Za-z0-9+/=]+$/.test(ciphertext) || !isDeepStrictEqual(await unseal(ciphertext), next)) fail("DAILY_RENEWAL_SEAL_FAILED");
