@@ -161,7 +161,7 @@ const AUTHORIZATION_DB_TESTS = [
   'imprint-source-history-db', 'integration-runtime-transport', 'integration-status-lookup-indexes-db', 'kooyumi-issuer-provision',
   'legacy-audit-binding-revoke-db', 'legacy-create-carrier-reconcile-db', 'legacy-existing-retraction-reconcile-db',
   'merge-admission-clock-audit-transport-db', 'merge-admission-measurement-capabilities-db', 'merge-admission-measurement-clock-target-db',
-  'merge-admission-measurement-history-db', 'merge-train-failover-db', 'model-domain-bootstrap-claim-currentness-scope-db', 'owner-auto-approve-persistent-db',
+  'merge-admission-measurement-history-db', 'merge-train-failover-db', 'model-domain-bootstrap-claim-currentness-scope-db', 'model-domain-bootstrap-names-db', 'owner-auto-approve-persistent-db',
   'owner-request-answers-db', 'priority-custom-db', 'project-lifecycle-successor-v2-db', 'storage-admission-retry-db',
   'storage-conflict-isolation-db', 'storage-file-version-denial-db', 'storage-google-redirect-cutover',
   'storage-legacy-create-registration-db', 'storage-legacy-directory-recovery-db', 'storage-master-control-db',
@@ -215,8 +215,6 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   // B8-A1 已归档：minimum-context-compiler/** 只在 archive/ 位置，选中 production-schema。
   'archive/scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',
-  'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json',
-  // B7 adds the re-pinned plan; the old one stays listed until B8 re-pins and deletes it.
   'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
   'apps/clued-cloud/scripts/kooyumi-issuer-provision.mjs', 'apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs',
   // B6 PR-6b: issuer-credentials-db.test.mjs runs the release issuer step's SQL builders, so the step script and what it

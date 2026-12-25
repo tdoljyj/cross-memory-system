@@ -161,14 +161,14 @@ export function createGoogleDriveNativeCreateEffect({
       result = await request(location.href, { method: "PUT", headers: { "content-type": ref.mime_type },
         ...uploadBody(new Uint8Array(0), contentSource, new Uint8Array(0), ref.size) }, admission.expires_at_ms, { timeoutMs: 120000 });
     } else if (ref) {
-      const boundary = `clued_${randomUUID()}`;
+      const boundary = `whimwren_${randomUUID()}`;
       const prefix = encoder.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
         `--${boundary}\r\nContent-Type: ${ref.mime_type}\r\n\r\n`), suffix = encoder.encode(`\r\n--${boundary}--\r\n`);
       result = await request(`${UPLOAD}?uploadType=multipart&fields=${FIELDS}`, { method: "POST",
         headers: { "content-type": `multipart/related; boundary=${boundary}` },
         ...uploadBody(prefix, contentSource, suffix, prefix.byteLength + ref.size + suffix.byteLength) }, admission.expires_at_ms, { timeoutMs: 60000 });
     } else {
-      const boundary = `clued_${randomUUID()}`;
+      const boundary = `whimwren_${randomUUID()}`;
       const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
         `--${boundary}\r\nContent-Type: ${textMime}; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--\r\n`;
       result = await request(`${UPLOAD}?uploadType=multipart&fields=${FIELDS}`, { method: "POST",

@@ -10,6 +10,7 @@ const path = require('node:path');
 const {performance} = require('node:perf_hooks');
 const SCOPE = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const TASK = '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a';
+// 不改名：这个 schema 写在请求载荷里并参与 request_sha256，Owner 已批准的请求按它算过哈希。
 const SCHEMA = 'clued.fixed-development-request-authorization-payload/1';
 const SHA = /^[0-9a-f]{64}$/;
 const MAX_SAVED = 1048576;
@@ -166,7 +167,7 @@ function prepareFixedDevelopmentOwnerBinding({requestBytes,expectedRequestSha256
     && Number.isSafeInteger(livePins.task_version) && livePins.task_version > 0
     && typeof livePins.task_query === 'string' && livePins.task_query.length > 0
     && livePins.holder_session_ref === sessionRef, 'ROOT_LIVE_PINS');
-  const manifest = {schema:'clued.fixed-development-profile-preparation/1',readiness:'PREPARED_NOT_ISSUED',
+  const manifest = {schema:'whimwren.fixed-development-profile-preparation/1',readiness:'PREPARED_NOT_ISSUED',
     task_id:TASK,profile_id:p.profile_id,purpose_id:'development',request_sha256:expectedRequestSha256,
     approval_record_id:record.id,approval_version:record.version,approval_receipt_id:capture.receipt_id,
     approval_content_hash:record.content_hash,session_ref:sessionRef,live_pins:clone(livePins),
@@ -181,7 +182,7 @@ function prepareFixedDevelopmentOwnerBinding({requestBytes,expectedRequestSha256
   return frozen({readiness:'PREPARED_NOT_ISSUED',authority_effect:'NONE',permission_issued:false,
     candidate_manifest:manifest,candidate_manifest_sha256:candidateHash,candidate_identity:identity,
     candidate_binding:{identity,execution_plan_sha256:manifest.execution_plan_sha256},
-    candidate_bootstrap:{schema:'clued.fixed-development-child-bootstrap/1',identity,
+    candidate_bootstrap:{schema:'whimwren.fixed-development-child-bootstrap/1',identity,
       plan:clone(p.fixed_startup.execution_plan_without_runtime_monotonic_deadline),
       live_pins:{task_version:livePins.task_version,claim_id:livePins.claim_id,claim_fence:livePins.claim_fence},
       output_directory:p.fixed_startup.output_directory,output_name:p.fixed_startup.output_name,
@@ -283,7 +284,7 @@ async function saveFixedDevelopmentResult({requestBytes,expectedRequestSha256,te
   const existingObservation = await within(() => fs.readFile(obsPath));
   need(existingObservation.equals(observation), 'OBSERVATION_IDENTITY');
   const terminalBytes = Buffer.from(stable(t) + '\n','utf8');
-  const metadata = {schema:'clued.fixed-development-result-retention/1',profile_id:p.profile_id,
+  const metadata = {schema:'whimwren.fixed-development-result-retention/1',profile_id:p.profile_id,
     profile_sha256:spent.profile_sha256,request_sha256:expectedRequestSha256,
     terminal_sha256:digest(terminalBytes),observation_sha256:digest(existingObservation),
     authority_effect:'NONE',model_output_validated:false,recorded_at:new Date().toISOString()};

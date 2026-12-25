@@ -1,6 +1,6 @@
 {
-  "schema_version": "clued.model-m1-package-variant-matrix/1",
-  "record_id": "CLUED-MODEL-M1-PACKAGE-VARIANT-MATRIX-v1-20260918",
+  "schema_version": "whimwren.model-m1-package-variant-matrix/1",
+  "record_id": "WHIMWREN-MODEL-M1-PACKAGE-VARIANT-MATRIX-v1-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-05",
   "status": "EXACT_LINEAGE_VARIANTS_AUTHORIZED_FOR_PREPARATION",
@@ -73,7 +73,7 @@
     ],
     "use": "NON_AUTHORITATIVE_EXTERNAL_SIZE_AND_FORMAT_REFERENCE_ONLY",
     "formal_lineage_source": false,
-    "reason": "Exact upstream raw revision equivalence to Clued's 2fc... source snapshot is not proven."
+    "reason": "Exact upstream raw revision equivalence to Whimwren's 2fc... source snapshot is not proven."
   },
   "m1_06_required_before_quality_selection": true,
   "authority_effect": "NONE"

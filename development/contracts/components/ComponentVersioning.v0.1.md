@@ -6,7 +6,7 @@ Every self-developed Whimwren component has a version that a person or an Agent 
 
 ## 1. The manifest
 
-`config/clued-components.json` (schema `clued.components/1`) is the single list. Each component has:
+`config/clued-components.json` (schema `whimwren.components/1`) is the single list. Each component has:
 
 - `id`, `kind` (`product`, `skill`, `contract`, `service`, `hook`, `script`), `version` (dot-separated numbers, compared numerically) and `description`;
 - for a component that ships files: `root`, `files` (globs under `root`) and `content_sha256`, the SHA-256 of the lines `<file sha256>  <path relative to root>` in path order, with CRLF read as LF;
