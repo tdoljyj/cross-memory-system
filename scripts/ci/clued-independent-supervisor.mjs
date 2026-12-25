@@ -212,10 +212,8 @@ function Read-StopFiles([string]$oldNonce,[string]$requestId,[byte[]]$requestByt
  $f.outcomeBytes=[Convert]::ToBase64String((Read-Fixed ($receipts+'\outcome-'+$oldNonce+'.json') 1048576))
  return $f
 }
-# Whimwren rename: the job/3 contract under either name (job-v2.mjs still makes the old one).
-$jobContracts=@('clued.independent-ci.job/3','whimwren.independent-ci.job/3')
 function Batch-Ref($job){
- # Whimwren rename: hashed with the job's own contract (checked against $jobContracts first), the same formula as job-v2.mjs batchRefV2.
+ # Whimwren rename: hashed with the job's own contract (the legacy branch checks it is one of the two job/3 names first), the same formula as job-v2.mjs batchRefV2.
  $v=@([string]$job.contract,$job.repo,[long]$job.pr,$job.headSha,$job.baseSha,$job.testSha,$job.sourceManifestSha256,'work-admission',[long]$job.attempt)
  $text=ConvertTo-Json -InputObject $v -Compress -Depth 3
  return (([Security.Cryptography.SHA256]::Create()).ComputeHash((New-Object Text.UTF8Encoding($false)).GetBytes($text))|ForEach-Object{$_.ToString('x2')}) -join ''
@@ -279,7 +277,8 @@ try{
     # immutable request -> plan hash -> jobs hash/contracts chain.
     $batchClaims=@{}
     foreach($job in $jobs){
-     if($jobContracts -cnotcontains $job.contract){throw 'LEGACY_JOBS_UNIDENTIFIED'}
+     # Whimwren rename: the job/3 contract under either name (job-v2.mjs still makes the old one). Kept inline: tests run this branch alone.
+     if(@('clued.independent-ci.job/3','whimwren.independent-ci.job/3') -cnotcontains $job.contract){throw 'LEGACY_JOBS_UNIDENTIFIED'}
      $ref=Batch-Ref $job;$batchClaims[$ref]=[Convert]::ToBase64String((Read-Fixed ($v2+'\batch-claims\'+$ref+'.json') 65536))
     }
     $f=Read-StopFiles $value.nonce $requestId $raw
