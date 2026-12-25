@@ -55,7 +55,7 @@ export function createGoogleDriveDirectoryProbe({trusted_layout: raw, trusted_sc
   const batched = getFiles !== undefined || listFolders !== undefined;
   const layout = structuredClone(raw), directories = layout?.directories;
   const root = layout?.managed_root;
-  if (!isContractId(layout?.contract, "clued.storage-directory-layout/1") || typeof root !== "string" ||
+  if (!isContractId(layout?.contract, "whimwren.storage-directory-layout/1") || typeof root !== "string" ||
       normalized(root) !== root || !root.includes("/") ||
       !id(layout.root_folder_id) || !id(layout.root_parent_id) || layout.root_folder_id === layout.root_parent_id ||
       !Array.isArray(layout.allowed_root_children) || !layout.allowed_root_children.length ||
@@ -138,7 +138,7 @@ export function createGoogleDriveDirectoryProbe({trusted_layout: raw, trusted_sc
     if (failures.length) {
       checkTime();
       const error = new Error(`DRIVE_QUALIFICATION_${failures[0].reasons[0]}`);
-      directoryDiagnostics.set(error,{contract:"clued.storage-directory-diagnostic/1",
+      directoryDiagnostics.set(error,{contract:"whimwren.storage-directory-diagnostic/1",
         total_directories:ordered.length,checked_directories:ordered.length,failed_directories:failures.length,
         failures:failures.slice(0,DIRECTORY_DIAGNOSTIC_LIMIT),truncated:failures.length>DIRECTORY_DIAGNOSTIC_LIMIT});
       throw error;
@@ -174,7 +174,7 @@ export function createGoogleDriveDirectoryProbe({trusted_layout: raw, trusted_sc
       });
     }
     const finished = checkTime();
-    return {contract:"clued.storage-directory-observation/1",status:"metadata_observed",
+    return {contract:"whimwren.storage-directory-observation/1",status:"metadata_observed",
       execution_permitted:false,observed_at_ms:finished,directories:observed};
     } finally {
       clearTimeout(timer);

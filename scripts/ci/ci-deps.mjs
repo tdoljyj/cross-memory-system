@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The one way CI installs an application's npm dependencies. Tests never touch
 // the network: what they install comes out of one npm cache per runner host
-// (the runner account's ~/.npm, or CLUED_CI_NPM_CACHE), shared by every runner
+// (the runner account's ~/.npm, or WHIMWREN_CI_NPM_CACHE, old name CLUED_CI_NPM_CACHE as fallback), shared by every runner
 // instance of the account. check-ci-deps-entry.mjs fails CI on any other
 // npm ci / npm install in the CI scripts and workflows.
 //
@@ -60,9 +60,10 @@ export class DepsError extends Error {
 
 export function sha256(data) { return createHash('sha256').update(data).digest('hex'); }
 
-// The npm cache every CI install of this runner host uses.
+// The npm cache every CI install of this runner host uses. Whimwren 改名 B4: the new name first, the old one still counts
+// (a runner account set before the rename has only CLUED_CI_NPM_CACHE).
 export function cacheRoot(env = process.env, home = os.homedir()) {
-  return path.resolve(env.CLUED_CI_NPM_CACHE || path.join(home, '.npm'));
+  return path.resolve(env.WHIMWREN_CI_NPM_CACHE || env.CLUED_CI_NPM_CACHE || path.join(home, '.npm'));
 }
 
 // What decides which packages npm ci fetches: the lockfile, the platform (optional

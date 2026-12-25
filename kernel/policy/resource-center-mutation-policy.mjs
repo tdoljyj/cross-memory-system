@@ -1,4 +1,4 @@
-export const RESOURCE_CENTER_POLICY_VERSION = "clued.resource-center-mutation-policy/1";
+export const RESOURCE_CENTER_POLICY_VERSION = "whimwren.resource-center-mutation-policy/1";
 
 // "restore" (StorageFullCapability P5) takes a trashed file out of the trash: source only, like delete.
 // "adopt" (P7) registers one existing item where it is: source only, nothing written.
