@@ -295,6 +295,8 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
             "whimwren-currentness-post-deploy-attestation.yml",
             # Whimwren 改名 B7 第 3 步：trivy 的 scan-start 钉住值换新版（owner 后继，前驱是 Owner 表原字节）。
             "trivy.yml",
+            # Whimwren 改名 B4：contract-placement 改作业变量名（owner 后继，前驱是 Owner 表原字节）。
+            "contract-placement.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
@@ -409,8 +411,10 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                         self.assertEqual(names, {"admission-gate"})
                         self.assertNotIn("id-token", block)
                         # The hosted gate admits on App 5368905's own admission check, bounded wait.
-                        self.assertIn("          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
-                        self.assertIn('          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
+                        # Whimwren 改名 B4：门只设新名 WHIMWREN_ADMISSION_GATE_*，旧名 CLUED_ADMISSION_GATE_* 不再设。
+                        self.assertIn("          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
+                        self.assertIn('          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
+                        self.assertNotIn("CLUED_ADMISSION_GATE_", block)
                         self.assertIn("    timeout-minutes: 15\n", block)
                         self.assertIn("      checks: read\n", block)
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}

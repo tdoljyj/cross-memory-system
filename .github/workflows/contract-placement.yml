@@ -48,8 +48,8 @@ jobs:
       - id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
-          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"
+          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
+          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"
         run: node scripts/ci/clued-work-admission.mjs --mode gate
 
   contract-placement:
@@ -73,6 +73,7 @@ jobs:
           node-version: 24.19.0
       - name: Require a qualified ordinary CI subject before candidate execution
         env:
+          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}
           CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}
         run: |
           node --input-type=module - <<'NODE'
