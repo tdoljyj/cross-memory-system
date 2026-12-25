@@ -21,7 +21,7 @@ STORE_ERROR_STATUS = {
 class Handler(BaseHTTPRequestHandler):
     """Transport-only gateway handler. Durable semantics live in the injected store."""
     store = None
-    server_version = "CluedMPS03Gateway/1"
+    server_version = "WhimwrenMPS03Gateway/1"
 
     def log_message(self, fmt, *args):
         if os.environ.get("MPS03_HTTP_LOG") == "1":

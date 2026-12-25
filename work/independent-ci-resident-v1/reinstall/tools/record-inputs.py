@@ -1,4 +1,4 @@
-"""Claim-free record inputs (clued.independent-ci.resident-record-inputs/2) for resident-v2/prepare-record.mjs, for any node.
+"""Claim-free record inputs (whimwren.independent-ci.resident-record-inputs/2) for resident-v2/prepare-record.mjs, for any node.
 
 Shared public values (repository, App and installation ids, the KooYomi public URL and publishable key, the formal role descriptors and
 the public signer registry) are read from the record of a reviewed package (configuration `basePackage`, normally the package installed
@@ -85,7 +85,7 @@ if node['nodeName'] != acc['node']['nodeName'] and 'ciPrincipalQualificationRef'
     sys.exit('CI_PRINCIPAL_QUALIFICATION_REF_REQUIRED_FOR_ANOTHER_NODE')
 node_values = {**base_values, **cfg['nodeRecord']}
 inputs = {
-    'contract': 'clued.independent-ci.resident-record-inputs/2', 'repository': inst['repository'], 'sourceCommit': COMMIT, 'scope': inst['scope'],
+    'contract': 'whimwren.independent-ci.resident-record-inputs/2', 'repository': inst['repository'], 'sourceCommit': COMMIT, 'scope': inst['scope'],
     'node': node, 'controllerAccount': acc['controllerAccount'],
     'appId': inst['appId'], 'installationId': inst['installationId'], 'repositoryId': inst['repositoryId'], 'appKeyId': node_values['appKeyId'],
     'ciPrincipalBindingId': node_values['ciPrincipalBindingId'], 'ciPrincipalRoleRef': node_values['ciPrincipalRoleRef'], 'ciTokenPinSha256': node_values['ciTokenPinSha256'],

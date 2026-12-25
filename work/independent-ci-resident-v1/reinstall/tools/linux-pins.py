@@ -19,7 +19,7 @@ sha = lambda b: hashlib.sha256(b).hexdigest()
 
 def load(p):
     m = json.loads(open(p, 'rb').read().decode('utf-8'))
-    assert m.get('contract') == 'clued.independent-ci.resident-linux-manifest/2' and set(m) == {'contract', 'files'}, ('MANIFEST_SHAPE', p)
+    assert m.get('contract') == 'whimwren.independent-ci.resident-linux-manifest/2' and set(m) == {'contract', 'files'}, ('MANIFEST_SHAPE', p)
     assert all(set(f) == {'installedPath', 'sha256'} and re.fullmatch(r'[0-9a-f]{64}', f['sha256']) for f in m['files']), ('ENTRY_SHAPE', p)
     return m
 

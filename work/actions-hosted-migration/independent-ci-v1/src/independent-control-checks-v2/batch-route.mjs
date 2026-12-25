@@ -9,7 +9,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const STAGE_BATCH_ROUTE_CONTRACT = 'clued.independent-ci.stage-batch-route/1';
+export const STAGE_BATCH_ROUTE_CONTRACT = 'whimwren.independent-ci.stage-batch-route/1';
 export const STAGE_BATCH_ROUTE_FILE = 'batch-route.json';
 // The stages that read it.
 export const BATCH_ROUTE_STAGES = Object.freeze([1, 8]);

@@ -6,7 +6,7 @@
 
 缺少 `owner/retention-keep.json` 继续拒绝删除，但不再只有内部拒绝回执。服务写告警回执，伴随程序只读服务回执，随心跳上云，由云端推给 Owner；同类问题每天至多一次，通知失败不记成功。（通知队列已由框架修订 27 / d324c74e 删除）服务不写用户目录，伴随程序不写、封存或修复服务回执。磁盘和归档体积提醒也进入这个通道。
 
-可选配置 `owner/retention-settings.json` 使用 `clued.independent-ci.retention-settings/1`。缺文件保留旧默认：各成功/失败类 20 GiB、至少 10 目录、每轮最多 16 个删除。无效、不可读、重定向或读取中变化的配置拒绝清理；每次删除前重新确认配置和保留清单。Linux 工具从既有 Owner 目录读取同一文件，不接受任意命令路径。
+可选配置 `owner/retention-settings.json` 使用 `whimwren.independent-ci.retention-settings/1`。缺文件保留旧默认：各成功/失败类 20 GiB、至少 10 目录、每轮最多 16 个删除。无效、不可读、重定向或读取中变化的配置拒绝清理；每次删除前重新确认配置和保留清单。Linux 工具从既有 Owner 目录读取同一文件，不接受任意命令路径。
 
 字段：
 
@@ -19,7 +19,7 @@
 
 ```json
 {
-  "contract": "clued.independent-ci.retention-settings/1",
+  "contract": "whimwren.independent-ci.retention-settings/1",
   "emptyKeep": "legacy",
   "upgradeOrdinals": { "enabled": false, "keepNewest": 3, "protected": [] },
   "disk": { "thresholdBytes": 32212254720, "drives": ["C:", "D:"] }

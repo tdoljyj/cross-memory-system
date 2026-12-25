@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 # B8-A1 已归档：冻结证据只在 archive/ 下。
 NAMING = REPO / 'archive/artifacts/clued-validation/structure-freeze-prep/naming'
 SPEC = importlib.util.spec_from_file_location(
-    'supplement_consolidator', REPO / 'scripts/clued-naming-inventory-consolidate.py')
+    'supplement_consolidator', REPO / 'scripts/whimwren-naming-inventory-consolidate.py')
 consolidator = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(consolidator)
 

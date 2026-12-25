@@ -35,8 +35,8 @@ function Complete-PartialUninstallRename([string]$root, [string]$target, [string
   }
   if ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target) -or [IO.File]::Exists((Join-Path $root 'install\uninstall-receipt.json'))) { throw 'RESUME_ALREADY_RENAMED_OR_RECEIPTED' }
   [IO.Directory]::Move($root, $target)
-  $receipt = [ordered]@{ contract = 'clued.independent-ci.resident-uninstall-receipt/3'; planSha256 = $planSha; keptAt = $target
-    at = [DateTimeOffset]::UtcNow.ToString('o'); continuation = [ordered]@{ contract = 'clued.independent-ci.resume-uninstall-evidence/1'; $priorKind = $priorSha } }
+  $receipt = [ordered]@{ contract = 'whimwren.independent-ci.resident-uninstall-receipt/3'; planSha256 = $planSha; keptAt = $target
+    at = [DateTimeOffset]::UtcNow.ToString('o'); continuation = [ordered]@{ contract = 'whimwren.independent-ci.resume-uninstall-evidence/1'; $priorKind = $priorSha } }
   $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes(($receipt | ConvertTo-Json -Depth 6))
   $file = [IO.File]::Open((Join-Path $target 'install\uninstall-receipt.json'), 'CreateNew', 'Write', 'None')
   try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
@@ -61,7 +61,7 @@ function Step-FinishUninstall {
   }
   if ($prior.Contains('terminal.json')) {
     $terminal = Parse-Json ($Strict8.GetString($prior['terminal.json']))
-    if ((Get-Key $terminal 'contract') -cne 'clued.independent-ci.source-v2-windows-launch-terminal/1' -or
+    if ((Get-Key $terminal 'contract') -cne 'whimwren.independent-ci.source-v2-windows-launch-terminal/1' -or
         (Get-Key $terminal 'status') -cne 'STOPPED' -or (Get-Key $terminal 'code') -cne 'UNINSTALL_NOT_COMPLETED' -or
         (Get-Key $terminal 'sourceSha') -cne $SourceSha -or (Get-Key $terminal 'packageHead') -cne $PackageHead) { Stop-Launch 'RESUME_PRIOR_SUBJECT_CHANGED' $null }
     $detail = Get-Key $terminal 'detail'; $dry = Get-Key $detail 'dryRun'

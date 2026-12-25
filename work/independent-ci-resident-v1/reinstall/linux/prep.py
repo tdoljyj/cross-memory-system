@@ -83,16 +83,16 @@ _gen = json.load(open(ARGV[8], encoding='utf-8'))
 # upgrade ordinal 'generation' (facts /1, resident-generation/1); read them as the new names so the rest of this file sees one shape.
 if _facts.get('contract') == 'clued.independent-ci.linux-version-facts/1':
     assert 'upgradeOrdinal' not in _facts and type(_facts.get('generation')) is int, 'INSTALLED_FACTS_LEGACY_SHAPE'
-    _facts = {**{k: v for k, v in _facts.items() if k != 'generation'}, 'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': _facts['generation']}
-if _gen.get('contract') == 'clued.independent-ci.resident-generation/1':
+    _facts = {**{k: v for k, v in _facts.items() if k != 'generation'}, 'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOrdinal': _facts['generation']}
+if _gen.get('contract') == 'whimwren.independent-ci.resident-generation/1':
     _lin = _gen.get('linux')
     assert isinstance(_lin, dict) and 'upgradeOrdinal' not in _lin and type(_lin.get('generation')) is int, 'INSTALLED_RECORD_LEGACY_SHAPE'
-    _gen = {**{k: v for k, v in _gen.items() if k not in ('generation', 'linux')}, 'contract': 'clued.independent-ci.resident-upgrade-ordinal/1',
+    _gen = {**{k: v for k, v in _gen.items() if k not in ('generation', 'linux')}, 'contract': 'whimwren.independent-ci.resident-upgrade-ordinal/1',
             'linux': {**{k: v for k, v in _lin.items() if k != 'generation'}, 'upgradeOrdinal': _lin['generation']}}
-assert _facts.get('contract') == 'clued.independent-ci.linux-version-facts/2' and 'staged' in _facts and _facts['staged'] is None and _facts.get('pinsOk') is True, 'INSTALLED_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL'
+assert _facts.get('contract') == 'whimwren.independent-ci.linux-version-facts/2' and 'staged' in _facts and _facts['staged'] is None and _facts.get('pinsOk') is True, 'INSTALLED_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL'
 # The generic node package (DESIGN section 73): the Linux side is what its own facts say; it need not be the upgrade ordinal the Windows
 # record names (a launch that stopped after Linux B). Phase A compares the live host with these values as root.
-assert _gen.get('contract') == 'clued.independent-ci.resident-upgrade-ordinal/1' and (FLEET or _gen['linux'] == {'upgradeOrdinal': _facts['upgradeOrdinal'], 'manifestSha256': _facts['manifestSha256'], 'ciSourceManifestSha256': _facts['ciSourceManifestSha256']}), 'INSTALLED_FACTS_NOT_THE_UPGRADE_ORDINAL_RECORD'
+assert _gen.get('contract') == 'whimwren.independent-ci.resident-upgrade-ordinal/1' and (FLEET or _gen['linux'] == {'upgradeOrdinal': _facts['upgradeOrdinal'], 'manifestSha256': _facts['manifestSha256'], 'ciSourceManifestSha256': _facts['ciSourceManifestSha256']}), 'INSTALLED_FACTS_NOT_THE_UPGRADE_ORDINAL_RECORD'
 OLD_COMMIT = _facts['sourceCommit']
 OLD_MANIFEST = _facts['ciSourceManifestSha256']
 OLD_LINUX_RES_MANIFEST = _facts['manifestSha256']
@@ -106,7 +106,7 @@ PUB_SHA = CFG['linux']['host']['resultPublicKeySha256']
 SIGNER = 'sign-qualification.mjs'
 SIGN_SHA = '6f212ec46ab115776858ec6059c75a51f388be5768b41c53342800c6c884cae8'   # sign-qualification.mjs
 NODE_FACTS = 'first-node-facts.py'   # the first install's own tool and rule for this node's host pins (task d81efffe)
-NODE_FACTS_SHA = 'f315be5aa89498405c5ff4e4d090c9ca08c172b877e59df8ac20b54f6dfe54e5'   # = first-install.py's, as reviewed
+NODE_FACTS_SHA = '5a186b9837bd691d5651d2909cec105d6b17c101e72b36b7afea3b585aee2863'   # = first-install.py's, as reviewed
 V1_LEFTOVERS = ('/opt/clued-independent-ci/source-first-formal-v1', '/etc/clued-independent-ci/roles', '/etc/clued-independent-ci/formal-source-manifest-v1.json')
 IN = IN_DIR if FLEET else os.path.join(R, 'linux', ARGV[6])
 WSL_IN = _wsl(IN, 'IN_DIR_PATH_SHAPE') if FLEET else None
@@ -145,7 +145,7 @@ if not DRAFT:
         _age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.strptime(_r.get('observedAt', ''), '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc)
     except ValueError:
         _age = None
-    assert (_r.get('contract') == 'clued.independent-ci.reinstall-rehearsal/1' and _r.get('status') == 'REHEARSAL_PASS' and _r.get('findings') == []
+    assert (_r.get('contract') == 'whimwren.independent-ci.reinstall-rehearsal/1' and _r.get('status') == 'REHEARSAL_PASS' and _r.get('findings') == []
             and _r.get('packageManifestSha256') == sha(os.path.join(PKG, 'package-manifest.json')) and _r.get('commit') == COMMIT
             and _r.get('configSha256') == CFG['_sha256']), 'FINAL_SCRIPTS_NEED_A_PASSING_REHEARSAL_OF_THIS_PACKAGE'
     assert _age is not None and datetime.timedelta(0) <= _age <= datetime.timedelta(hours=24), 'REHEARSAL_OLDER_THAN_24_HOURS'
@@ -486,7 +486,7 @@ reinstall_tail() {{
   # (6) the version facts for the Windows verify (-LinuxVersionFactsFile), from the installed frozen tool, read-only
   VF="{OUT}/linux-version-facts.$(date -u +%Y%m%dT%H%M%SZ).json"
   $CLEAN $PY -I "$UPG/bin/clued-ci-upgrade-linux" version-facts > "$VF" || {{ cat "$VF"; refuse VERSION_FACTS_FAILED; }}
-  $CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/2" and f.get("upgradeOrdinal")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("sourceCommit")==sys.argv[4] and f.get("upgradeToolSha256")==sys.argv[5]))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" "$COMMIT" "$UPG_TOOL_SHA" || refuse VERSION_FACTS_NOT_THIS_PACKAGE
+  $CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="whimwren.independent-ci.linux-version-facts/2" and f.get("upgradeOrdinal")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("sourceCommit")==sys.argv[4] and f.get("upgradeToolSha256")==sys.argv[5]))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" "$COMMIT" "$UPG_TOOL_SHA" || refuse VERSION_FACTS_NOT_THIS_PACKAGE
   # (7) verify-resident-linux, every check fatal (the resident half and the upgrade channel were just installed)
   bash --noprofile --norc "$STG/tools/verify-resident-linux.sh" > "$T/l7-verify.stdout.json" || true
   grep -q '"status":"{VERIFIED}"' "$T/l7-verify.stdout.json" && grep -q '"upgrade-v2-pins":true' "$T/l7-verify.stdout.json" && grep -q '"upgrade-ordinal-current":true' "$T/l7-verify.stdout.json" || {{ cat "$T/l7-verify.stdout.json"; refuse RESIDENT_LINUX_NOT_VERIFIED_SEE_RECOVERY; }}

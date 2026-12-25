@@ -76,11 +76,11 @@
 //   DRILL_PASS_CONCLUSIONS, and tarSha256, ciSourceManifestSha256 and firstInstallKitSha256 those of this acceptance, else refused;
 //   acceptance names it. Without it the drill cell says 首装未演练 (the first-install drill is not a gate of
 //   an in-place upgrade: FABLE-drill-3bc571a6 ruling section 1).
-// attachFirstInstallKit (prepare's step): the kit (contract clued.independent-ci.fleet-node-first-install-kit/1) and the role images it lists as
+// attachFirstInstallKit (prepare's step): the kit (contract whimwren.independent-ci.fleet-node-first-install-kit/1) and the role images it lists as
 //   local (images.local[].{id, asset}: each asset role-image-<64hex>.tar.gz, a gzip of the template node's docker save; exactly those, no more,
 //   no fewer), uploaded one by one without --clobber, then fleet-node-<v>.first-install.SHA256SUMS over them (the release's SHA256SUMS was
 //   published with the release and is never replaced).
-// attachAcceptance (seal's step): the acceptance file (contract clued.independent-ci.fleet-node-acceptance/1) is checked against the request
+// attachAcceptance (seal's step): the acceptance file (contract whimwren.independent-ci.fleet-node-acceptance/1) is checked against the request
 //   row of that version (archive_sha256 and commit), its whole contract as install.mjs prepare reads it (validateAcceptance: repository =
 //   --repo, ciSourceManifestSha256, fleetRefs); its file name must be fleet-node-<v>.acceptance.json; the drill's stand-in values are refused.
 //   The Release must hold what it accepts: SHA256SUMS naming archive_sha256 for the tar, and the kit (the kit asset, first-install.SHA256SUMS
@@ -101,7 +101,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, runFailureAnnotations, statusReader } from './accept-door.mjs';
 import { checkCandidateBytes, fetchCandidatePrerequisites, prereqCacheRootFromEnv, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
-import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, PREREQ_STORE_TAG, prereqStoreName, sumsText } from './delivery-assets.mjs';
+import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, KIT_CONTRACTS, localImagesOf, NODE_ENTRY, PREREQ_STORE_TAG, prereqStoreName, sumsText } from './delivery-assets.mjs';
 import { deliveryBound, deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from './delivery-workflow.mjs';
@@ -113,13 +113,13 @@ import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration
 import { readTar } from './tar.mjs';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
 import { stageTransport } from './transport-assets.mjs';
-import { buildUniversal, RELEASE_CONTRACT, VERSION, tagOf } from './universal.mjs';
+import { buildUniversal, RELEASE_CONTRACT, RELEASE_CONTRACTS, VERSION, tagOf } from './universal.mjs';
 import { compareVersion, isTimestampVersion, LEGACY_VERSION_BODY, nextPackageVersion, VERSION_BODY, versionOrderOf, versionTitleOf } from '../../src/selfcheck.mjs';
-import { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf, acceptanceBytes } from '../../src/fleet-acceptance.mjs';
+import { ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACTS, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceCandidatesOf, acceptanceOf, acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { freshDeliveryTime } from '../../src/fleet-delivery-evidence.mjs';
 
-export { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf };
-export { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, NODE_ENTRY };
+export { ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACTS, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf };
+export { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, KIT_CONTRACTS, NODE_ENTRY };
 export const DEFAULT_REPO = 'tdoljyj/cross-memory-system';
 // No index: the Release (with its acceptance.json) and the acceptance door are the record.
 const ROLE_IMAGE = /^role-image-([0-9a-f]{64})\.tar\.gz$/;
@@ -326,7 +326,7 @@ export async function readBuild(dir) {
   const releaseBytes = await fs.readFile(path.join(dir, releases[0]));
   const release = JSON.parse(releaseBytes.toString('utf8'));
   const s = release?.source;
-  check(release?.contract === RELEASE_CONTRACT && VERSION.test(s?.version ?? '') && s.release_tag === tagOf(s.version) && /^[0-9a-f]{40}$/.test(s.commit ?? '')
+  check(RELEASE_CONTRACTS.includes(release?.contract) && VERSION.test(s?.version ?? '') && s.release_tag === tagOf(s.version) && /^[0-9a-f]{40}$/.test(s.commit ?? '')
     && releases[0] === `${tagOf(s.version)}.release.json` && release.archive?.name === `${tagOf(s.version)}.tar`, 'PUBLISH_RELEASE_REFUSED');
   const tarBytes = await fs.readFile(path.join(dir, release.archive.name));
   check(sha(tarBytes) === s.archive_sha256 && release.archive.sha256 === s.archive_sha256 && tarBytes.length === release.archive.bytes, 'PUBLISH_ARCHIVE_SHA_MISMATCH');
@@ -635,7 +635,7 @@ async function publishAssets({ ghCommand, repo, s, assets, verifyMain }) {
 // such a file never reaches a Release and no real node (which reads the Release, or the operator's own --from) can read one. acceptedAt is a
 // stand-in time, not reserved. Shapes a node accepts: UUIDs, not 00000000- (validateAcceptance) nor dddddddd-/eeeeeeee- (generate.py).
 export const DRILL_RESERVED = Object.freeze({ decision: 'ca7d1da7-d2e1-4c1d-8000-000000000001', receipt: 'ca7d1da7-d2e1-4c1d-8000-000000000002', acceptedAt: '2026-01-01T00:00:00Z' });
-export const DRILL_RECEIPT_CONTRACT = 'clued.independent-ci.drill-receipt/1';
+export const DRILL_RECEIPT_CONTRACT = 'whimwren.independent-ci.drill-receipt/1';
 export const NOT_DRILLED = '首装未演练';
 // a candidate drill's conclusions seal takes (FABLE-renew-key-algorithm-ruling-20261119.md section 4.3): defined here only; drill/drill-vm.ps1's
 // conclusion function is held to the same two by PR-甲's test. A8 has no skip (FABLE-drill-r13-a8-m5-20261125.md section 1.2), so the
@@ -696,7 +696,7 @@ export async function readAcceptance(file, version) {
   check(path.basename(file) === `${tagOf(version)}.acceptance.json`, 'ACCEPTANCE_FILE_NAME_REFUSED', path.basename(file));
   let a;
   try { a = JSON.parse((await fs.readFile(file)).toString('utf8')); } catch { fail('ACCEPTANCE_NOT_JSON'); }
-  check(a?.contract === ACCEPTANCE_CONTRACT, 'ACCEPTANCE_CONTRACT_REFUSED');
+  check(ACCEPTANCE_CONTRACTS.includes(a?.contract), 'ACCEPTANCE_CONTRACT_REFUSED');
   check(a.version === version, 'ACCEPTANCE_VERSION_MISMATCH', a.version);
   check(/^[0-9a-f]{64}$/.test(a.archive_sha256 ?? '') && /^[0-9a-f]{40}$/.test(a.commit ?? ''), 'ACCEPTANCE_SHAPE_REFUSED');
   check(/^([0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(a.cluedDecision ?? ''), 'ACCEPTANCE_DECISION_REFUSED');
@@ -846,7 +846,7 @@ export async function attachFirstInstallKit({ version, kit, images = [], repo = 
   const kitBytes = await fs.readFile(kit);
   let k;
   try { k = JSON.parse(kitBytes.toString('utf8')); } catch { fail('FIRST_INSTALL_KIT_NOT_JSON'); }
-  check(k?.contract === KIT_CONTRACT, 'FIRST_INSTALL_KIT_CONTRACT_REFUSED');
+  check(KIT_CONTRACTS.includes(k?.contract), 'FIRST_INSTALL_KIT_CONTRACT_REFUSED');
   const local = Array.isArray(k.images?.local) ? k.images.local : null;
   check(local && local.every(i => /^[0-9a-f]{64}$/.test(i?.id ?? '') && i.asset === `role-image-${i.id}.tar.gz`), 'FIRST_INSTALL_KIT_IMAGES_REFUSED');
   const given = [];
@@ -935,8 +935,10 @@ async function previousSeal({ ghCommand, repo, tags, version, stage, deps, timeo
   const resource = acceptResourceOf({ repository: repo, version: request.version, archiveSha256: request.archive_sha256, requestSha256 });
   const answer = readAnswer(await (deps.readStatus ?? statusReader())(resource, { timeoutMs: timeoutMs?.() }), { resource, requestSha256 });
   check(answer.kind === 'accepted', 'PREPARE_SEALED_TEMPLATE_REFUSED');
-  const acceptance = acceptanceBytes(acceptanceOf(request, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt }));
   const published = await readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage));
+  // a template sealed before the rename carries the clued name: the published file says which of the two it is
+  const candidates = acceptanceCandidatesOf(request, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt }).map(acceptanceBytes);
+  const acceptance = candidates.find(b => published.equals(b)) ?? candidates[0];
   check(published.equals(acceptance) && (versionOrderOf(request.version) < 25 || sha(acceptance) === answer.sealedAcceptanceSha256),
     'PREPARE_SEALED_TEMPLATE_REFUSED');
   return { tag, request, requestSha256, acceptanceSha256: sha(acceptance), commit: request.commit, version: request.version };
@@ -988,7 +990,7 @@ export async function checkRequestOnRelease({ ghCommand, repo, request, stage, k
     const s = rel?.source;
     rows.push(sums ? [sums.get(relName) === sha(relBytes), M, 'release.json.sha256', sums.get(relName) ?? null, sha(relBytes)]
       : notJudged(M, 'release.json.sha256', 'SHA256SUMS is not on the Release'));
-    rows.push([rel?.contract === RELEASE_CONTRACT, M, 'release.json.contract', clip(rel?.contract), RELEASE_CONTRACT],
+    rows.push([RELEASE_CONTRACTS.includes(rel?.contract), M, 'release.json.contract', clip(rel?.contract), RELEASE_CONTRACT],
       [s?.version === request.version, M, 'release.json.version', clip(s?.version), request.version],
       [s?.commit === request.commit, M, 'release.json.commit', clip(s?.commit), request.commit],
       [versionOrderOf(request.version) === null || s?.release_tag === tag, M, 'release.json.release_tag', clip(s?.release_tag), tag],
@@ -1192,7 +1194,7 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
   check(isClaimContract(pin?.contract) && pin.release_tag === tag && pin.version === previous
     && HEX64.test(pin.archive_sha256 ?? '') && HEX40.test(pin.commit ?? ''), 'PUBLISH_TRANSPORT_BASE_TAG_REFUSED', tag);
   const accepted = JSON.parse(await fs.readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage), 'utf8'));
-  check(accepted?.contract === ACCEPTANCE_CONTRACT && accepted.repository === repo && accepted.version === previous
+  check(ACCEPTANCE_CONTRACTS.includes(accepted?.contract) && accepted.repository === repo && accepted.version === previous
     && accepted.commit === pin.commit && accepted.archive_sha256 === pin.archive_sha256, 'PUBLISH_TRANSPORT_BASE_ACCEPTANCE_REFUSED', tag);
   const stat = await fs.stat(file);
   check(stat.isFile() && stat.size > 0 && stat.size <= TRANSPORT.archiveMax, 'PUBLISH_TRANSPORT_BASE_SIZE_REFUSED', tag);
@@ -1825,7 +1827,9 @@ export async function seal(options) {
         next: answer.kind === 'expired' ? 'the request ran out: the same seal again opens a new one'
           : 'the Owner rejected this candidate, which is final (never asked again); nothing was written: to accept, publish a new version' };
     }
-    const a = acceptanceOf(r, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt });
+    // a version the door sealed before the rename keeps its clued bytes (the sealed hash names them); a new seal writes whimwren
+    const candidates = acceptanceCandidatesOf(r, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt });
+    const a = candidates.find(c => answer.sealedAcceptanceSha256 != null && sha(acceptanceBytes(c)) === answer.sealedAcceptanceSha256) ?? candidates[0];
     check(!namesDrillReserved(a), 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN', { grant: answer.grantId, receipt: answer.receiptId });
     try { validateAcceptance(a, nowAt()); } catch (e) { fail('ACCEPTANCE_REFUSED', e?.detail ?? e?.code ?? String(e)); }
     const bytes = acceptanceBytes(a);

@@ -5,9 +5,8 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-# Whimwren 改名 B5-T1 过渡：云端应用取检出里实际存在的目录（apps/whimwren-cloud 优先，否则 apps/clued-cloud）。
-CLOUD = next((ROOT / d for d in ('apps/whimwren-cloud', 'apps/clued-cloud') if (ROOT / d).is_dir()), ROOT / 'apps/clued-cloud')
-SPEC = importlib.util.spec_from_file_location('naming_semantic_scanner', ROOT / 'scripts/clued-naming-surface-inventory.py')
+CLOUD = ROOT / 'apps/whimwren-cloud'
+SPEC = importlib.util.spec_from_file_location('naming_semantic_scanner', ROOT / 'scripts/whimwren-naming-surface-inventory.py')
 scanner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(scanner)
 
@@ -20,11 +19,11 @@ def observe(text, path='apps/example/worker.ts', **kwargs):
 
 class SemanticSurfaceTests(unittest.TestCase):
     def test_actual_worker_routes_and_scopes_are_observed(self):
-        path = 'apps/clued-cloud/worker/continuity.ts'
+        path = 'apps/whimwren-cloud/worker/continuity.ts'
         result = observe((CLOUD / 'worker/continuity.ts').read_text(encoding='utf-8'), path)
         names = {r['current_name'] for r in result['records']}
         self.assertTrue({'/v1/projects', '/healthz', '/mcp', '/api/bindings',
-                         'context:read', 'context:write', 'audit:read', 'clued_mcp_restore'} <= names)
+                         'context:read', 'context:write', 'audit:read', 'whimwren_mcp_restore'} <= names)
         self.assertTrue(all(r['observation_only'] for r in result['records']))
         self.assertEqual(result['semantic_completeness'], 'NOT_PROVEN')
 
@@ -51,11 +50,11 @@ class SemanticSurfaceTests(unittest.TestCase):
         self.assertIn('DYNAMIC_OR_UNSUPPORTED_EXPRESSION', reasons)
 
     def test_json_scalar_array_and_schema_enum_names(self):
-        result = observe(json.dumps({'role': 'reviewer', 'scope': 'project:clued',
+        result = observe(json.dumps({'role': 'reviewer', 'scope': 'project:whimwren',
             'capabilities': ['memory.read', 'memory.write'],
             'properties': {'role': {'enum': ['author', 'reviewer']}}}), 'contracts/access.schema.json')
         names = {r['current_name'] for r in result['records']}
-        self.assertTrue({'reviewer', 'author', 'project:clued', 'memory.read', 'memory.write'} <= names)
+        self.assertTrue({'reviewer', 'author', 'project:whimwren', 'memory.read', 'memory.write'} <= names)
         self.assertTrue(any(r['pointer'] == '/capabilities/1' for r in result['records']))
 
     def test_package_script_dependency_and_exports_names(self):

@@ -354,10 +354,10 @@ test('X3: source-v2-acl throws SOURCE_V2_ACL_MIGRATION_REFUSED with migrate-acl\
   fs.writeFileSync(path.join(toolDir, 'migrate-acl.ps1'), `param([switch]$Apply, [string]$ResidentSid, [string]$OwnerSid, [string]$ControllerSid)
 $m = [IO.File]::ReadAllText(${psLiteral(mode)}).Trim()
 switch ($m) {
-  'refused' { '{"contract":"clued.independent-ci.resident-acl-migration/1","status":"REFUSED","apply":true,"steps":[],"code":"ACL_TARGET_MISSING","exceptionType":"RuntimeException"}'; exit 2 }
+  'refused' { '{"contract":"whimwren.independent-ci.resident-acl-migration/1","status":"REFUSED","apply":true,"steps":[],"code":"ACL_TARGET_MISSING","exceptionType":"RuntimeException"}'; exit 2 }
   'garbage' { 'not json'; exit 2 }
   'odd' { '{"status":"REFUSED","code":"no such code; rm -rf"}'; exit 2 }
-  default { '{"contract":"clued.independent-ci.resident-acl-migration/1","status":"SOURCE_V2_ACL_MIGRATED","apply":true,"steps":[],"code":null}'; exit 0 }
+  default { '{"contract":"whimwren.independent-ci.resident-acl-migration/1","status":"SOURCE_V2_ACL_MIGRATED","apply":true,"steps":[],"code":null}'; exit 0 }
 }
 `);
   const r = ps(`${PRELUDE}

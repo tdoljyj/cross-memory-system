@@ -19,7 +19,7 @@ const T0 = Date.parse('2026-10-29T08:00:00Z');
 const entry = ([name, mtimeMs, bytes, extra = {}]) => ({ name, mtimeMs, bytes, complete: true, isDir: true, links: 0, ...extra });
 
 test('the plan: every shared case (the Linux tool is held to the same file)', () => {
-  assert.equal(CASES.contract, 'clued.independent-ci.retention-cases/1');
+  assert.equal(CASES.contract, 'whimwren.independent-ci.retention-cases/1');
   for (const c of CASES.cases) {
     const p = planRetention({ entries: c.entries.map(entry), keep: new Set(c.keep ?? []), rule: c.rule ?? CASES.rule, now: c.now ?? 0 });
     assert.deepEqual(p.deletes.map(d => d.name), c.deletes, c.name);
@@ -174,10 +174,10 @@ test('archive-prune: one fixed root command; its facts travel through the mailbo
     classes: { success: { directories: 12, bytes: 9, deleteDirectories: 1, deleteBytes: 4, refused: null }, failure: { directories: 1, bytes: 1, deleteDirectories: 0, deleteBytes: 0, refused: null } },
     protected: { directories: 0, bytes: 0, complete: true }, deferred: 0, deleted: [{ name: 'archive-aaaaaaaaaaaa-success-close-bbbbbbbbbbbb', class: 'success', bytes: 4 }], deletedBytes: 4, stopped: null };
   for (const [stdout, code, expect] of [
-    [{ contract: 'clued.independent-ci.linux-archive-prune/1', prune, usage: { bytes: 5, directories: 12 } }, 0, { ok: true, code: null, prune, usage: { bytes: 5, directories: 12 } }],
-    [{ contract: 'clued.independent-ci.linux-archive-prune/1', prune: { ...prune, refused: 'RETENTION_KEEP_LIST_UNREADABLE', classes: null, protected: null, deleted: [], deletedBytes: 0 }, usage: { bytes: 5, directories: 12 } }, 0,
+    [{ contract: 'whimwren.independent-ci.linux-archive-prune/1', prune, usage: { bytes: 5, directories: 12 } }, 0, { ok: true, code: null, prune, usage: { bytes: 5, directories: 12 } }],
+    [{ contract: 'whimwren.independent-ci.linux-archive-prune/1', prune: { ...prune, refused: 'RETENTION_KEEP_LIST_UNREADABLE', classes: null, protected: null, deleted: [], deletedBytes: 0 }, usage: { bytes: 5, directories: 12 } }, 0,
       { ok: false, code: 'RETENTION_KEEP_LIST_UNREADABLE' }],
-    [{ contract: 'clued.independent-ci.linux-archive-prune/1', prune: { ...prune, deletedBytes: 999 } }, 0, { ok: false, code: 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED', prune: null, usage: null }],
+    [{ contract: 'whimwren.independent-ci.linux-archive-prune/1', prune: { ...prune, deletedBytes: 999 } }, 0, { ok: false, code: 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED', prune: null, usage: null }],
     [{ status: 'REFUSED', code: 'ROOT_REQUIRED' }, 1, { ok: false, code: 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED', prune: null, usage: null }],
   ]) {
     const root = await tempRoot(t);

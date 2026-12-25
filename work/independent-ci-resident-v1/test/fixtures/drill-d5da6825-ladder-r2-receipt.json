@@ -1,5 +1,5 @@
 {
-    "contract":  "clued.independent-ci.drill-receipt/1",
+    "contract":  "whimwren.independent-ci.drill-receipt/1",
     "machine":  "Hyper-V VM on DESK (drill machine, not a node; phase A)",
     "entryMode":  "adapted-unattended",
     "bootstrapException":  "README section 5: drill VM only exception to do not bypass bootstrap to run prepare; non-elevated check, RunAs and credential dialogs bypassed",

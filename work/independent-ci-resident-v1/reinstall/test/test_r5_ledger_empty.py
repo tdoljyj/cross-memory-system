@@ -38,7 +38,7 @@ class EmptyLedger(unittest.TestCase):
             (entry / '90-terminal.json').write_bytes(data)
             files.append({'path': 'ledger\\' + KEY + '\\90-terminal.json', 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)})
         manifest = self.root / 'install/backfill-manifest.json'
-        manifest.write_text(json.dumps({'contract': 'clued.independent-ci.resident-backfill-manifest/1', 'sources': [{'dir': '3', 'files': files}]}), encoding='utf-8')
+        manifest.write_text(json.dumps({'contract': 'whimwren.independent-ci.resident-backfill-manifest/1', 'sources': [{'dir': '3', 'files': files}]}), encoding='utf-8')
         receipt = self.root / 'install/install-receipt.json'
         receipt.write_text(json.dumps({'backfillManifestSha256': hashlib.sha256(manifest.read_bytes()).hexdigest()}), encoding='utf-8')
         return hashlib.sha256(receipt.read_bytes()).hexdigest()

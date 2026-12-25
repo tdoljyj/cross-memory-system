@@ -60,7 +60,7 @@ async function basePackage(dir, { node = nodeProfile(), extraRoleValue = true } 
 }
 
 function rconfigDoc(d, { node, base, policyInput = 'C:\\p.json', companionInput = 'C:\\c.json', signer = null, nodeRecord = {} }) {
-  return { contract: 'clued.independent-ci.reinstall-config/1', workDir: d, repo: 'C:\\repo',
+  return { contract: 'whimwren.independent-ci.reinstall-config/1', workDir: d, repo: 'C:\\repo',
     basePackage: base, nodeRecord, nodeExe: 'C:\\node.exe', policyInput, companionInput, upgradeTokenFile: 'C:\\t\\resident-upgrade.token',
     runner: { binary: '"C:\\r\\RunnerService.exe"', sddl: 'D:(A;;;;;SY)' }, launcher: { pauseReason: 'p', rearmReason: 'r', w1PauseReason: 'w' },
     linux: { distribution: node.wslDistribution, installedManifest: 'C:\\i\\m.json', installedRoles: 'C:\\i\\roles-v3', host: { toolchainNodeSha256: 'b'.repeat(64), resultPublicKeySha256: 'c'.repeat(64) } },
@@ -152,9 +152,9 @@ test('roles-derived.py == rolesDerived end to end (the companion copy, fresh fac
   }
   const resp = path.join(d, 'responses');
   const now = new Date().toISOString();
-  const facts = { contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal: 3, roles: factsRoles, upgradeToolSha256: sha(tool), observedAt: now };
+  const facts = { contract: 'whimwren.independent-ci.linux-version-facts/2', upgradeOrdinal: 3, roles: factsRoles, upgradeToolSha256: sha(tool), observedAt: now };
   await put(path.join(resp, 'version-facts.json'), JSON.stringify(facts));
-  await put(path.join(resp, 'roles-public.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-roles-public/2', upgradeOrdinal: 3, factsObservedAt: now, observedAt: now, files: copy }));
+  await put(path.join(resp, 'roles-public.json'), JSON.stringify({ contract: 'whimwren.independent-ci.linux-roles-public/2', upgradeOrdinal: 3, factsObservedAt: now, observedAt: now, files: copy }));
   const manifest = Buffer.from(o.manifest, 'base64');
   await put(path.join(d, 'source-manifest.json'), manifest);
   const runPy = () => {

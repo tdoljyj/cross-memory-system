@@ -7,7 +7,7 @@ import { freshStamp, retainedServerAnswerCurrent } from './clock-skew.mjs';
 import { sameClaimGeneration } from './job-v2.mjs';
 import { mergeQueueEntryV2, MERGE_QUEUE_STATES } from './independent-control-checks-v2/queue-facts.mjs';
 
-export const FULL_ADMISSION_CONTRACT_V2 = 'clued.independent-ci.full-admission/2';
+export const FULL_ADMISSION_CONTRACT_V2 = 'whimwren.independent-ci.full-admission/2';
 // /2 retains its frozen staged+unguarded meaning. Active facts use a separate
 // contract so an old bridge or publisher cannot silently accept new authority.
 export const FULL_ADMISSION_CONTRACT_V3 = 'clued.independent-ci.full-admission/3';

@@ -1,4 +1,4 @@
-// Read an install package (clued.independent-ci.resident-package/4, spec A1) ONCE: every byte the upgrade will use is read
+// Read an install package (whimwren.independent-ci.resident-package/4, spec A1) ONCE: every byte the upgrade will use is read
 // here, hashed and kept; nothing is read from the package directory again (the Owner's session can write there). Links,
 // junctions and UNC paths are refused, every file must hash to its manifest entry, and the manifest must hash to the
 // packageManifestSha256 the request and the Grant name.
@@ -9,8 +9,8 @@ import { validateStateCompat } from '../../src/upgrade-mailbox.mjs';
 import { localAbsolutePath } from './config.mjs';
 import { U } from './codes.mjs';
 
-export const PACKAGE_CONTRACT = 'clued.independent-ci.resident-package/4';
-export const WINDOWS_LAYOUT = 'clued.independent-ci.resident-layout/1';
+export const PACKAGE_CONTRACT = 'whimwren.independent-ci.resident-package/4';
+export const WINDOWS_LAYOUT = 'whimwren.independent-ci.resident-layout/1';
 export const MANIFEST_FILE = 'package-manifest.json';
 export const MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 export const FILE_MAX_BYTES = 512 * 1024 * 1024;

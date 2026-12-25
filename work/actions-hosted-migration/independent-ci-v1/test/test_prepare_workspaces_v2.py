@@ -23,7 +23,7 @@ BATCH = 'a1b2c3d4e5f60718-0123456789ab'
 
 
 def descriptor(**o):
-    d = {'contract': 'clued.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'c' * 48, 'repo': pw.REPO, 'pr': 888,
+    d = {'contract': 'whimwren.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'c' * 48, 'repo': pw.REPO, 'pr': 888,
          'headSha': '1' * 40, 'baseSha': '2' * 40, 'testSha': '1' * 40, 'sourceCommit': '3' * 40, 'ciSourceManifestSha256': 'd' * 64, 'gitleaksTomlSha256': 'e' * 64, 'attempt': 1}
     d.update(o)
     d['linuxJobIds'] = [pw.job_id_v2(d, r) for r in pw.LINUX_ROLES]
@@ -57,8 +57,8 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         d = descriptor()
         for bad, code in [({**d, 'linuxJobIds': d['linuxJobIds'][::-1]}, 'EXACT_CONTENT_JOB_ID_REQUIRED'), ({**d, 'attempt': 3}, 'DESCRIPTOR_REFUSED'),
                           ({**d, 'batchId': 'f' * 16 + '-' + '0' * 12}, 'DESCRIPTOR_REFUSED'), ({**d, 'pr': True}, 'DESCRIPTOR_REFUSED'),
-                          ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/1'}, 'DESCRIPTOR_REFUSED'),
-                          ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/2'}, 'DESCRIPTOR_REFUSED'),
+                          ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/1'}, 'DESCRIPTOR_REFUSED'),
+                          ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/2'}, 'DESCRIPTOR_REFUSED'),
                           ({k: v for k, v in d.items() if k != 'testSha'}, 'DESCRIPTOR_REFUSED'), ({**d, 'testSha': 'X' * 40}, 'DESCRIPTOR_REFUSED')]:
             with self.assertRaises(pw.Refused) as e:
                 pw.validate_descriptor(bad, BATCH)
@@ -288,7 +288,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         heads = ['5' * 40, '6' * 40, '7' * 40]
         members = [{'pr': 888, 'headSha': heads[0]}, {'pr': 901, 'headSha': heads[1]}, {'pr': 902, 'headSha': heads[2]}]
         d = descriptor(contract=pw.DESCRIPTOR_CHAIN_CONTRACT, headSha=heads[0], testSha='4' * 40, testTree='8' * 40, members=members)
-        self.assertEqual(pw.DESCRIPTOR_CHAIN_CONTRACT, 'clued.independent-ci.resident-batch-descriptor/4')
+        self.assertEqual(pw.DESCRIPTOR_CHAIN_CONTRACT, 'whimwren.independent-ci.resident-batch-descriptor/4')
         self.assertEqual(pw.validate_descriptor(d, BATCH)['trivy'], d['linuxJobIds'][1])
         three = descriptor(headSha=heads[0], testSha='4' * 40)
         self.assertEqual(d['linuxJobIds'], three['linuxJobIds'], 'the same job ids as /3: S names the whole chain')

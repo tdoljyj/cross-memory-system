@@ -117,7 +117,7 @@ export function createResourceCenterWriteClient({
       // Persist correlation before any network side effect, including prepare.
       // Never persist a credential or an execution grant. A recovered ticket is
       // inspection-only; it cannot start/replay an old filesystem operation.
-      // The ticket goes to the local recovery journal: an installed pre-rename bundle reading it accepts only the clued id.
+      // The ticket goes to the local recovery journal: an installed pre-rename bundle reading it accepts only the old-prefix id.
       try { await persistRecovery(Object.freeze({ contract: legacyContractId("whimwren.resource-center-recovery/1"),
         request_key: key, request_sha256: binding.request_sha256,
         profile_id: profile.profile_id, mutation: structuredClone(mutation) })); }

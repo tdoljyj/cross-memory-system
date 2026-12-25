@@ -34,7 +34,7 @@ test('Native successor candidate cannot inherit accepted Source authority from t
   assert.match(result.stderr,/not an accepted exact source/);
 });
 test('Windows current protection refuses writable principals, writable runner, non-admin owner or unavailable data',()=>{
-  const safe={schema:'clued.windows-hook-protection/1',runner_is_administrator:false,
+  const safe={schema:'whimwren.windows-hook-protection/1',runner_is_administrator:false,
     targets:Array.from({length:4},()=>({owner_is_administrator:true,runner_owns_target:false,untrusted_write_aces:0,runner_write_aces:0}))};
   assert.equal(verifyWindowsProtection(safe).verified,true);
   for(const targetIndex of [0,1,2,3]){
@@ -50,7 +50,7 @@ test('Windows current protection refuses writable principals, writable runner, n
 const TI='S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464';
 const OTHER_SERVICE='S-1-5-80-1-2-3-4-5',RUNNER='S-1-5-21-1-2-3-1001',ADMIN='S-1-5-21-1-2-3-1000';
 const nativeWindows=(hook='C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs')=>({
-  schema:'clued.windows-hook-native-protection/1',runner_is_administrator:false,runner_sid:RUNNER,
+  schema:'whimwren.windows-hook-native-protection/1',runner_is_administrator:false,runner_sid:RUNNER,
   runner_group_sids:['S-1-5-32-545','S-1-5-11'],administrator_member_sids:[ADMIN],
   targets:windowsTargetsFor(hook).map((path,index)=>({
       path,reparse:false,dacl_present:true,dacl_non_null:true,owner_sid:index<2?TI:ADMIN,aces:[
@@ -165,7 +165,7 @@ test('unaccepted code is rejected before import and cannot run a supplied progra
   }
 });
 
-const diagnosticFixture=()=>({schema:'clued.windows-hook-inspection-failure/1',status:'inspection_failed',
+const diagnosticFixture=()=>({schema:'whimwren.windows-hook-inspection-failure/1',status:'inspection_failed',
   stage:'raw-ace',target_index:0,ace_index:2,ace_type:9,
   exception_type:'System.Management.Automation.RuntimeException',error_category:'OperationStopped',
   language_mode:'FullLanguage',ps_major:5});

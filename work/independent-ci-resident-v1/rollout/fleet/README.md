@@ -148,7 +148,7 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 此命令用于独立演练。正式版本由 4.1 的发布工作流（`publish.mjs prepare`）分配版本串并构建，输入为选定的 main 提交。构建产出包括：
 
 - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/`、`bundle/accepted.bundle`、`universal-manifest.json`
-- `fleet-node-<version>.release.json`：合同 `clued.independent-ci.fleet-node-release/1`
+- `fleet-node-<version>.release.json`：合同 `whimwren.independent-ci.fleet-node-release/1`（改名前发布的版本是旧名 `clued.independent-ci.fleet-node-release/1`，读时两个都认）
 - `SHA256SUMS`
 
 每个版本只构建一次；节点不构建、不检出仓库。包内路径只许可打印 ASCII（`UNIVERSAL_TREE_PATH_NOT_ASCII`）：节点入口用 Windows 自带的 `tar.exe` 解包，它写不了非 ASCII 文件名。
@@ -243,10 +243,10 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 **交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）在 `seal` 之后用 `gh release download fleet-node-<version> --dir <新目录>` 把该版 Release 整包取进一个新目录。bootstrap 只按两份校验单核其中列出的文件（缺了或摘要不符就拒），目录里其他文件（接受请求、candidate 清单、运输附件等）不看、不复制。角色镜像不在该版 Release 时，这条命令取不到它（其余资产照常取到）；bootstrap 发现首装校验单列了而目录里没有，就按摘要从共享 Release `fleet-role-images`（资产名 `sha256-<摘要>.tar.gz`）取进前置件缓存，再以原名放进交付目录。
 
-接受文件（合同 `clued.independent-ci.fleet-node-acceptance/1`，文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
+接受文件（合同 `whimwren.independent-ci.fleet-node-acceptance/1`，改名前封存的版本是旧名 `clued.independent-ci.fleet-node-acceptance/1`，读时两个都认；文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
 
 ```json
-{ "contract": "clued.independent-ci.fleet-node-acceptance/1",
+{ "contract": "whimwren.independent-ci.fleet-node-acceptance/1",
   "version": "<version>",
   "archive_sha256": "<tar 的 sha256，与 release.json 一致>",
   "commit": "<40 位 hex>",
@@ -302,7 +302,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 同一个入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>`。先非提权检查接受文件、tar、kit、角色镜像和控制器 Node 摘要。一次 UAC 内，原操作人持本机安装锁，把已钉住的资产及工具复制到管理员专用目录并复核，再依次完成主机准备、`install.mjs prepare --from` 和启动器。主机准备将本次首装事实写到 `C:\ProgramData\CluedIndependentCI\first-install\facts.json`。
 
-- `prepare` 的判据只有一个：有没有 `install\install-receipt.json`。没有时：本机不得有任何常驻残留（三个服务、resident 根；有就 `FIRST_INSTALL_RESIDUE_PRESENT` 并列出，不猜、不覆盖）；节点值只从 `facts.json`（`clued.independent-ci.first-install-facts/1`，名字全由机器名推导，规则写在 `readFirstInstallFacts`）和该版的首装 kit 读。CI 根对 operator 不可列目录（主机准备设的 DACL），`prepare` 看不到 `resident-uninstalled-*`：输出的 `residueUnchecked` 写明这一项没查，不当作没有（主机准备与启动器在提权下查）。
+- `prepare` 的判据只有一个：有没有 `install\install-receipt.json`。没有时：本机不得有任何常驻残留（三个服务、resident 根；有就 `FIRST_INSTALL_RESIDUE_PRESENT` 并列出，不猜、不覆盖）；节点值只从 `facts.json`（`whimwren.independent-ci.first-install-facts/1`，名字全由机器名推导，规则写在 `readFirstInstallFacts`）和该版的首装 kit 读。CI 根对 operator 不可列目录（主机准备设的 DACL），`prepare` 看不到 `resident-uninstalled-*`：输出的 `residueUnchecked` 写明这一项没查，不当作没有（主机准备与启动器在提权下查）。
 - 首装 kit：`fleet-node-<v>.first-install-kit.json`，由 `publish.mjs prepare` 从前版已接受 Release 读回并验证，再随候选上传（第 4 节；没有单独的取 kit、挂 kit 步骤）；内容是模板 roles-v3 与 version facts、模板 Source 清单与公钥、全队共用的 record 值、模板 policy/companion 配置、角色镜像。其 sha256 由 Owner 随版接受（接受文件的 `firstInstallKitSha256`）：没有它的接受文件，`seal` 不挂、`prepare` 与升级不读（`FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT`）；Release 上缺 kit 资产、`first-install.SHA256SUMS` 里的哈希与接受文件不等、或缺 kit 列的任一镜像，`seal` 同样拒绝。本机已装的旧版记录不受影响。
 - 本地构建的角色镜像（contract-placement 的 `sha256:<id>`）随版发布为 `role-image-<id>.tar.gz`（全队一次导出），B 载入后由 docker 按 id 核内容；新节点不再要任何节点为它导出东西。镜像只存一份时放在共享 Release `fleet-role-images`，资产名是压缩文件摘要 `sha256-<64hex>.tar.gz`；bootstrap 与节点自拉都先按校验单里的摘要取它，共享件没有（404）才读该版 Release，字节都只凭摘要认。前置包同理放在共享 Release `fleet-prereqs`，资产名 `sha256-<64hex>`（钉住的 SHA-256）：`prepare` 在建该版 Release 之前补齐缺的、读回核对，存放处里与钉值不符的旧件删掉重传，重传后读回仍不符拒 `PREPARE_PREREQ_STORE_TAMPERED`。
 - 其后与重装同一路径：建包两次、`linux-in\`、包内 `reinstall/linux/first-install.py` 的 `--in-dir/--out-dir` 形态（`A.sh` 首装检查与派生、`B.sh` 签名与安装、`B-resume.sh` 即 `B.sh`）、`install-plan.json`（`firstInstall`，无 W1，`secrets.source = first-install`）、`generate.py --fleet-plan`。结束输出 `FLEET_NODE_FIRST_INSTALL_PREPARED`。

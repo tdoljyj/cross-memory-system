@@ -207,7 +207,7 @@ test('the first install accepts only COMPANION_ACCOUNT_PREPARED from the account
 test('the drill\'s fake credential file names are all in the package\'s fixed list', { skip, timeout: 120_000 }, () => {
   // the package's list is data next to the script (windows/credential-files.json), in the archive (the tree takes windows/ whole)
   const data = JSON.parse(fs.readFileSync(path.join(RES, 'windows', 'credential-files.json'), 'utf8'));
-  assert.equal(data.contract, 'clued.independent-ci.credential-files/1');
+  assert.equal(data.contract, 'whimwren.independent-ci.credential-files/1');
   assert.deepEqual(Object.keys(data).sort(), ['contract', 'optional', 'required']);
   assert.ok(TREE_PREFIXES.includes('work/independent-ci-resident-v1/windows/') && !isExcludedFromTree('work/independent-ci-resident-v1/windows/credential-files.json'), 'in the archive, next to the script');
   const names = [...Object.values(data.required), ...Object.values(data.optional)];

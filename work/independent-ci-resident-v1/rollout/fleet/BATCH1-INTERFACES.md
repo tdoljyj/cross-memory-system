@@ -9,14 +9,14 @@
 - 正式构建由 main 推送触发的发布工作流（`publish.mjs publish --workflow --commit <main SHA> --dir <构建目录> --out <请求目录>`）自动分配版本并执行。独立演练可用 `universal.mjs build --version drill-<演练标识>`。
 - 产出（即 Release 资产，内容不可变）：
   - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/<提交子集>`、`bundle/accepted.bundle`、`universal-manifest.json`；
-  - `fleet-node-<version>.release.json`（合同 `clued.independent-ci.fleet-node-release/1`）：版本、commit、tar 的 sha256、各通用哈希、文件清单；
+  - `fleet-node-<version>.release.json`（合同 `whimwren.independent-ci.fleet-node-release/1`）：版本、commit、tar 的 sha256、各通用哈希、文件清单；
   - `SHA256SUMS`。
 - tree 子集必须覆盖重装需要的一切：`R/src`、`R/tools`、`R/windows`（含 `install-resident.ps1`、`verify-resident.ps1`、`uninstall-resident.ps1`、`CompanionTaskRegistrar.cs`）、`R/linux`、`R/upgrader/src`、`R/config`、`R/reinstall/**`（launcher、linux、tools，不含 test）、`R/rollout/precheck.mjs`、`R/rollout/fleet/**`（不含 test）、CI Source 闭包与 `prepare-record.mjs`。
 - 包里没有任何节点值：不含 record 引用、节点档案选择、SID、路径。
 
 ## 2. 接受文件（Owner 接受一次，全体适用）
 
-`fleet-node-<version>.acceptance.json`，合同 `clued.independent-ci.fleet-node-acceptance/1`：
+`fleet-node-<version>.acceptance.json`，合同 `whimwren.independent-ci.fleet-node-acceptance/1`（改名前的旧名 `clued.independent-ci.fleet-node-acceptance/1` 仍可读）：
 
 ```
 { "contract", "version", "archive_sha256", "commit", "repository": "<owner/name，等于 record 的仓库>",
@@ -52,7 +52,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
   - `install-plan.json`（见下）。
 - 结束时打印一行 JSON：`{status, node, version, workDir, installPlan, launcher:{path, sha256}, runCommand}`。`runCommand` 是 Owner 点 UAC 用的那一条命令。
 
-### install-plan.json（合同 `clued.independent-ci.fleet-node-install-plan/1`）
+### install-plan.json（合同 `whimwren.independent-ci.fleet-node-install-plan/1`）
 
 ```
 { "contract", "node", "version", "archive_sha256", "commit",
@@ -117,7 +117,7 @@ record 各文件：`source-manifest.json` 全体逐字节相同；`installation.
 
 ## 7. 第一轮合并后的裁定（协调者，2026-11-12）
 
-1. **prep.py 用块 2 的格式。** `install.mjs prepare` 在 `<work>\inputs\reinstall-config.json` 合成一份 `clued.independent-ci.reinstall-config/1`（全部值来自本机记录，第 6 节与块 1 的对应表），然后：
+1. **prep.py 用块 2 的格式。** `install.mjs prepare` 在 `<work>\inputs\reinstall-config.json` 合成一份 `whimwren.independent-ci.reinstall-config/1`（全部值来自本机记录，第 6 节与块 1 的对应表），然后：
    - 先跑包内 `reinstall/rehearse.py <config> --commit <c> --package <work\package> --file-locks-in-launcher --fleet`（rehearsal 需要的 `workDir\rehearsal\src-<c8>.git` 由 install.mjs 从包内 bundle 建好，不 fetch）；结论必须是 `REHEARSAL_PASS`，否则 prepare 失败并打印 findings；
    - 再按块 2 的格式调 `prep.py <config> <rehearsal 报告> --in-dir <work\linux-in> --out-dir <work\linux-out>`，脚本写到 `<work>\linux\`；
    - 再调 `generate.py --fleet-plan <install-plan.json> --out <work\launcher.ps1>`。

@@ -1,4 +1,4 @@
-"""The upgrader configuration of a fresh install for the record's node (clued.independent-ci.resident-upgrader-config/1,
+"""The upgrader configuration of a fresh install for the record's node (whimwren.independent-ci.resident-upgrader-config/1,
 DESIGN section 34.8, build-package --upgrader-config), from the claim-free record of this package. Public values only: the KooYomi project
 URL and its publishable key are the ones every page of the service carries (apps/clued-cloud/app/supabase-public-config.ts); the Grant
 page origin is the service origin; tokenFile is the installer's fixed target (install-resident.ps1 $UpgradeTokenTarget), never a token.
@@ -20,7 +20,7 @@ def installed_name(name):
 target = installed_name('UpgradeTokenTarget')
 root = installed_name('Root')
 assert target and root, ('INSTALLER_ROOTS_NOT_READABLE', target, root)
-cfg = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': manifest['nodeProfileSha256'],
+cfg = {'contract': 'whimwren.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': manifest['nodeProfileSha256'],
        'ownerSid': node['ownerSid'], 'root': root, 'supabaseUrl': inst['supabaseUrl'],
        'publishableKey': inst['publishableKey'], 'confirmOrigin': 'https://whimwren.com', 'tokenFile': target,
        'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},

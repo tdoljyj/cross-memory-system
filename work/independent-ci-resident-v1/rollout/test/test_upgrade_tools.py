@@ -40,7 +40,7 @@ class UpgradeConfig(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d, True)
         self.pkg = os.path.join(self.d, 'installed-package')
         os.makedirs(os.path.join(self.pkg, 'record'))
-        self.manifest = b'{"contract":"clued.independent-ci.resident-package/4","x":1}\n'
+        self.manifest = b'{"contract":"whimwren.independent-ci.resident-package/4","x":1}\n'
         open(os.path.join(self.pkg, 'package-manifest.json'), 'wb').write(self.manifest)
         self.refs = {k: '1' * 8 + '-1111-4111-8111-' + '1' * 12 for k in ('sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef',
                                                                              'ciPrincipalQualificationRef', 'ownerPackageAcceptanceRef', 'installationReceiptRef',
@@ -110,7 +110,7 @@ class RolesDerived(unittest.TestCase):
             open(os.path.join(self.roles, role + '.qualification.json'), 'wb').write(qb)
             self.installed[role] = (pol, pay)
             facts_roles[role] = {'policySha256': sha(pb), 'qualificationSha256': sha(qb)}
-        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'ciSourceManifestSha256': sha(manifest_a), 'sourceCommit': self.commit['A'],
+        self.facts = {'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'ciSourceManifestSha256': sha(manifest_a), 'sourceCommit': self.commit['A'],
                       'manifestSha256': 'e' * 64, 'roles': facts_roles, 'pinsOk': True, 'staged': None, 'upgradeToolSha256': sha(open(TOOL, 'rb').read()),
                       'observedAt': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')}
         self.facts_file = os.path.join(self.d, 'version-facts.json')
@@ -147,7 +147,7 @@ class RolesDerived(unittest.TestCase):
 
     def companion_doc(self, upgradeOrdinal=1, files=None):
         files = files or {n: open(os.path.join(self.roles, n), 'rb').read() for n in self.NAMES}
-        return {'contract': 'clued.independent-ci.linux-roles-public/2', 'upgradeOrdinal': upgradeOrdinal, 'factsObservedAt': self.facts['observedAt'],
+        return {'contract': 'whimwren.independent-ci.linux-roles-public/2', 'upgradeOrdinal': upgradeOrdinal, 'factsObservedAt': self.facts['observedAt'],
                 'observedAt': self.facts['observedAt'], 'files': {n: {'sha256': sha(b), 'base64': base64.b64encode(b).decode()} for n, b in files.items()}}
 
     def write_copy(self, doc, raw=None):
@@ -178,7 +178,7 @@ class RolesDerived(unittest.TestCase):
             ({**good, 'files': {**good['files'], 'gitleaks.json': {**good['files']['gitleaks.json'], 'sha256': 'f' * 64}}}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             ({**good, 'files': {k: v for k, v in good['files'].items() if k != 'trivy.qualification.json'}}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             ({**good, 'files': {**good['files'], 'trivy.json': {**good['files']['trivy.json'], 'base64': good['files']['trivy.json']['base64'] + '\n'}}}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
-            ({**good, 'contract': 'clued.independent-ci.linux-roles-public/1'}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
+            ({**good, 'contract': 'whimwren.independent-ci.linux-roles-public/1'}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             ({**good, 'extra': 1}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             (None, b'not json', 'ROLES_PUBLIC_COPY_REFUSED'),
             (None, b'\xff\xfe{}', 'ROLES_PUBLIC_COPY_REFUSED'),

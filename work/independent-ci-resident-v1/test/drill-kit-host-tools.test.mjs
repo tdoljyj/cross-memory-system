@@ -74,11 +74,12 @@ const PINS = { gitleaks: { image: 'g', hostTools: { python: { path: '/usr/bin/py
 // An accepted version's From directory (prepareFrom on a build/final/images layout) and its prereq.json staging `debs`.
 let n = 0;
 // extra: more items of the package's prereq-manifest.json, ones prereq.json does not stage (node, python, ...: the host cache's)
-function assets(debs, { formalRoles = PINS, extra = [] } = {}) {
+function assets(debs, { formalRoles = PINS, extra = [], legacyNames = false } = {}) {
+  const brand = legacyNames ? 'clued' : 'whimwren';   // B7 rename: a version accepted before the rename carries the clued names
   const root = path.join(tmp, `k${n++}`); fs.mkdirSync(root);
   for (const d of ['build', 'final', 'images']) fs.mkdirSync(path.join(root, d));
   const version = '1.2.3', tag = `fleet-node-${version}`, id = 'b'.repeat(64), image = `role-image-${id}.tar.gz`;
-  const kit = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', images: { local: [{ id, asset: image }] },
+  const kit = Buffer.from(JSON.stringify({ contract: `${brand}.independent-ci.fleet-node-first-install-kit/1`, images: { local: [{ id, asset: image }] },
     record: { supabaseUrl: 'https://prodfixture0000000000.supabase.co', publishableKey: 'sb_publishable_prodfix' } }));
   const items = [{ fileName: 'wsl.msi', sha256: sha('wsl'), bytes: 3 }, { fileName: 'ubuntu.wsl', sha256: sha('rootfs'), bytes: 6 },
     { name: 'gh', fileName: 'gh.msi', sha256: sha('gh'), bytes: 2 }, { name: 'git-for-windows', fileName: 'git.exe', sha256: sha('git'), bytes: 3 }, ...extra];
@@ -87,13 +88,13 @@ function assets(debs, { formalRoles = PINS, extra = [] } = {}) {
     { path: 'tree/work/independent-ci-resident-v1/rollout/fleet/prereq-manifest.json', data: Buffer.from(JSON.stringify({ items,
       debs: Object.entries(debs).map(([fileName, b]) => ({ fileName, sha256: sha(b), bytes: b.length })) })) },
     { path: 'tree/work/independent-ci-resident-v1/windows/credential-files.json', data: Buffer.from(JSON.stringify({
-      contract: 'clued.independent-ci.credential-files/1', required: { appKey: 'app-private-key.pem' }, optional: {} })) },
-    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
+      contract: 'whimwren.independent-ci.credential-files/1', required: { appKey: 'app-private-key.pem' }, optional: {} })) },
+    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
   fs.writeFileSync(path.join(root, 'build', `${tag}.tar`), archive);
   fs.writeFileSync(path.join(root, 'build', `${tag}.release.json`), '{}');
   fs.writeFileSync(path.join(root, 'build', 'SHA256SUMS'), `${sha(archive)}  ${tag}.tar\n${sha('{}')}  ${tag}.release.json\n`);
   fs.writeFileSync(path.join(root, 'final', `${tag}.first-install-kit.json`), kit);
-  fs.writeFileSync(path.join(root, 'final', `${tag}.acceptance.json`), JSON.stringify({ contract: 'clued.independent-ci.fleet-node-acceptance/1',
+  fs.writeFileSync(path.join(root, 'final', `${tag}.acceptance.json`), JSON.stringify({ contract: `${brand}.independent-ci.fleet-node-acceptance/1`,
     version, archive_sha256: sha(archive), firstInstallKitSha256: sha(kit), ciSourceManifestSha256: 'a'.repeat(64), fleetRefs: { formalRoles } }));
   fs.writeFileSync(path.join(root, 'images', image), 'fake image fixture');
   const prereq = path.join(root, 'prereq.json');
@@ -111,6 +112,12 @@ async function refused(f, code) {
   await assert.rejects(() => makeDrillKit(f), e => { assert.equal(e.message, code); return true; });
   assert.ok(!fs.existsSync(f.out), 'refused before a kit is written');
 }
+
+test('B7 rename: a version accepted before the rename (kit and acceptance under the clued names) builds the same kit', async () => {
+  const debs = { 'docker.io_1_amd64.deb': DOCKER, 'python3.12-minimal_0.17_amd64.deb': PYTHON_DEB };
+  const [now, old] = [await makeDrillKit(assets(debs)), await makeDrillKit(assets(debs, { legacyNames: true }))];
+  assert.deepEqual(old.hostTools, now.hostTools);
+});
 
 test('the staged python3.12 is the fleet pin: the kit is built and names the .deb that carries it', async () => {
   for (const form of ['gnu', 'ustar', 'pax', 'prefix', 'gnu-long']) {

@@ -101,7 +101,7 @@ def parse_plan(text):
 
 def windows_idle(windows):
     ws = read_json(os.path.join(windows, 'status.json'))
-    need(ws.get('contract') in ('clued.independent-ci.resident-upgrade-status/1', 'clued.independent-ci.resident-upgrade-status/2') and 'op' in ws and ws['op'] is None, 'WINDOWS_UPGRADE_OPERATION_PRESENT_OR_UNKNOWN')
+    need(ws.get('contract') in ('whimwren.independent-ci.resident-upgrade-status/1', 'whimwren.independent-ci.resident-upgrade-status/2') and 'op' in ws and ws['op'] is None, 'WINDOWS_UPGRADE_OPERATION_PRESENT_OR_UNKNOWN')
     written = datetime.datetime.fromisoformat(str(ws.get('writtenAt', '')).replace('Z', '+00:00'))
     need(written.tzinfo is not None and abs((datetime.datetime.now(datetime.timezone.utc) - written).total_seconds()) <= 300, 'WINDOWS_UPGRADE_STATUS_STALE')
 
@@ -143,19 +143,19 @@ def capture_locked(plan_text, facts, groups, windows):
     # before the rename (LEGACY transition entry, read for good): the contract says which, never both.
     legacy = facts.get('contract') == 'clued.independent-ci.linux-version-facts/1'
     key = 'generation' if legacy else 'upgradeOrdinal'
-    need(facts.get('contract') in ('clued.independent-ci.linux-version-facts/1', 'clued.independent-ci.linux-version-facts/2') and
+    need(facts.get('contract') in ('clued.independent-ci.linux-version-facts/1', 'whimwren.independent-ci.linux-version-facts/2') and
          type(facts.get(key)) is int and facts[key] > 0 and
          'staged' in facts and facts['staged'] is None and facts.get('pinsOk') is True, 'HISTORY_FACTS_NOT_SETTLED')
     ordinal = facts[key]
     state = groups['upgrade-state'][0]
     cur = read_json(os.path.join(state, 'current.json'))
-    need(cur.get('contract') == ('clued.independent-ci.linux-upgrade-current/1' if legacy else 'clued.independent-ci.linux-upgrade-current/2') and
+    need(cur.get('contract') == ('whimwren.independent-ci.linux-upgrade-current/1' if legacy else 'whimwren.independent-ci.linux-upgrade-current/2') and
          type(cur.get(key)) is int and cur.get(key) == ordinal and
          cur.get('sourceCommit') == facts['sourceCommit'] and
          cur.get('ciSourceManifestSha256') == facts['ciSourceManifestSha256'] and
          cur.get('linuxManifestSha256') == facts['manifestSha256'], 'HISTORY_CURRENT_NOT_THE_FACTS')
     record = read_json(os.path.join(state, ('g%d.json' if legacy else 'o%d.json') % ordinal))
-    need(record.get('contract') == ('clued.independent-ci.linux-upgrade-generation/1' if legacy else 'clued.independent-ci.linux-upgrade-ordinal/1') and
+    need(record.get('contract') == ('whimwren.independent-ci.linux-upgrade-generation/1' if legacy else 'whimwren.independent-ci.linux-upgrade-ordinal/1') and
          type(record.get(key)) is int and record.get(key) == cur[key] and
          all(record.get(k) == cur.get(k) for k in ('sourceCommit', 'ciSourceManifestSha256', 'linuxManifestSha256', 'packageManifestSha256')), 'HISTORY_CURRENT_RECORD_MISMATCH')
     # A retained current.opId is historical, not proof of an ongoing operation.
@@ -171,12 +171,12 @@ def capture_locked(plan_text, facts, groups, windows):
             names.remove('.tool.lock')
         need(names == sorted(fields[field].split()), 'HISTORY_PLAN_NOT_LIVE')
     need(bool(os.path.lexists(groups['archive'][0])) == (fields['archive'] == 'yes'), 'HISTORY_ARCHIVE_NOT_LIVE')
-    return {'contract': 'clued.independent-ci.reinstall-history/2', 'upgradeOrdinal': ordinal, 'facts': facts,
+    return {'contract': 'whimwren.independent-ci.reinstall-history/2', 'upgradeOrdinal': ordinal, 'facts': facts,
             'groups': {key: {'source': src, 'kept': kept, 'entries': tree(src)} for key, (src, kept) in groups.items()}}
 
 
 def verify(snapshot, kept=None, windows=WINDOWS):
-    need(snapshot.get('contract') == 'clued.independent-ci.reinstall-history/2', 'HISTORY_SNAPSHOT_CONTRACT')
+    need(snapshot.get('contract') == 'whimwren.independent-ci.reinstall-history/2', 'HISTORY_SNAPSHOT_CONTRACT')
     group = snapshot['groups']['upgrade-state']
     state = os.path.join(kept, group['kept']) if kept else group['source']
     with idle_tool_lock(state):

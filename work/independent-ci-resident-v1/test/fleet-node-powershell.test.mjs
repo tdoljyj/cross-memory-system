@@ -781,7 +781,7 @@ Get-FleetElevatedFactsLine @{ checkCompanionSwitchStanding = { throw 'TEST_STUB_
   assert.equal(r.lines.length, 1, 'one line');
   const f = r.last;
   assert.deepEqual(Object.keys(f), ['contract', 'at', 'node', 'launcher', 'connection', 'swap', 'standing', 'ace', 'gh'], r.out);
-  assert.equal(f.contract, 'clued.independent-ci.elevated-facts/1');
+  assert.equal(f.contract, 'whimwren.independent-ci.elevated-facts/1');
   assert.ok(!('status' in f), 'Read-StageResult never takes it for a stage result');
   assert.deepEqual(Object.keys(f.node), ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded', 'upgradeRefusal', 'ownership', 'ciRoot', 'journalRoot'], r.out);
   for (const k of ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded', 'upgradeRefusal']) assert.equal(f.node[k].ok, false, k);
@@ -867,7 +867,7 @@ ConvertTo-Json -InputObject @{ facts = @($facts | ForEach-Object { $_.Extent.Sta
   assert.ok(p.preview.length >= 1 && p.preview.every(o => o > p.facts[0]), 'FLEET_REINSTALL_REQUIRES_PREVIEW is refused after it');
   assert.equal(p.lines.length, 1, r.out);
   const line = JSON.parse(p.lines[0]);
-  assert.equal(line.contract, 'clued.independent-ci.elevated-facts/1');
+  assert.equal(line.contract, 'whimwren.independent-ci.elevated-facts/1');
   assert.deepEqual(line.node, { fixture: true });
   assert.ok(!('status' in line), r.out);
 });

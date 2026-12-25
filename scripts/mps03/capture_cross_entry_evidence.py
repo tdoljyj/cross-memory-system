@@ -58,7 +58,7 @@ def main():
             commit=call('POST',f'http://127.0.0.1:{pn}/api/objects/{oid}/confirm',{'proposal_id':prop['proposal_id'],'state_stamp':view['state_stamp'],'request_id':'evidence-confirm-0001'})
             continued=call('POST',f'http://127.0.0.1:{pa}/agent/continue',{'object_id':oid})
             evidence={
-              'schema':'clued.mps03.cross-entry-evidence.v1','captured_at_ns':time.time_ns(),
+              'schema':'whimwren.mps03.cross-entry-evidence.v1','captured_at_ns':time.time_ns(),
               'qualification':'implementation-candidate-local-reference-backend','g5_real_third_party_host_pass_claimed':False,
               'processes':{'canonical_gateway_pid':ps[0].pid,'native_entry_pid':ps[1].pid,'agent_host_adapter_pid':ps[2].pid,'all_distinct':len({p.pid for p in ps})==3},
               'chain_1_native_create_agent_read':{'object_id':oid,'native_revision_id':created['revision_id'],'agent_revision_id':read['revision_id'],'same_revision':created['revision_id']==read['revision_id'],'same_adoption':created['adoption_id']==read['adoption_id']},

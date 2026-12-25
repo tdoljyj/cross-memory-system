@@ -93,7 +93,7 @@ test('the probe enters the distribution the first install makes', opts, () => {
 test('the kit image ids come from the release files the drill already holds', opts, () => {
   const dir = path.join(tmp, 'kit-ids'); fs.mkdirSync(dir, { recursive: true });
   const kit = path.join(dir, 'fleet-node-1.2.3.first-install-kit.json');
-  fs.writeFileSync(kit, JSON.stringify({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1',
+  fs.writeFileSync(kit, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1',
     images: { local: [{ id: HEX_B, asset: `role-image-${HEX_B}.tar.gz` }, { id: HEX_A, asset: `role-image-${HEX_A}.tar.gz` }, { id: HEX_A, asset: `role-image-${HEX_A}.tar.gz` }] } }));
   const other = path.join(dir, 'fleet-node-1.2.3.tar'); fs.writeFileSync(other, 'x');
   assert.deepEqual(arr(ps(`[ordered]@{ v = @(Get-DrillKitImageIds @(${q(other)}, ${q(kit)})) }`).v), [`sha256:${HEX_A}`, `sha256:${HEX_B}`], 'sorted, once each');

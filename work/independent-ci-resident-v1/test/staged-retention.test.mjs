@@ -13,7 +13,7 @@ import { deleteInTest } from '../../../scripts/ci/test-temp-cleanup.mjs';
 const OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b';
 const TERMINAL = JSON.stringify({ contract: 'x', opId: OP, seq: 900, step: 'terminal', kind: 'terminal',
   outcome: 'SUCCEEDED', code: null, upgradeOrdinal: 6, grantId: null, at: '2026-12-13T08:00:00.000Z' });
-const REQUEST = JSON.stringify({ contract: 'clued.independent-ci.upgrade-request/1', opId: OP });
+const REQUEST = JSON.stringify({ contract: 'whimwren.independent-ci.upgrade-request/1', opId: OP });
 const sha = letter => letter.repeat(64);
 const RECORD = n => JSON.stringify({ upgradeOrdinal: n, packageManifestSha256: sha(String.fromCharCode(96 + n)),
   filesSha256: 'b'.repeat(64), residentBinPath: 'resident', brokerBinPath: 'broker', companionTaskArguments: 'companion' });

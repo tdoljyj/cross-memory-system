@@ -191,7 +191,7 @@ class Archive(unittest.TestCase):
         (r / 'formal-spool' / 'archive-0123456789ab-success-close-aaaaaaaaaaaa').mkdir()
         (r / 'formal-spool' / 'archive-0123456789ab-success-close-aaaaaaaaaaaa' / 'x.json').write_bytes(b'1234567890')
         u = tool.archive_usage(self.root)
-        self.assertEqual(u, {'contract': 'clued.independent-ci.linux-archive-usage/1', 'bytes': 13, 'directories': 2})
+        self.assertEqual(u, {'contract': 'whimwren.independent-ci.linux-archive-usage/1', 'bytes': 13, 'directories': 2})
 
     def test_plan_refuses_bad_ids(self):
         with self.assertRaises(tool.Refused):
@@ -259,8 +259,8 @@ class Retention(unittest.TestCase):
         self.assertTrue((spool / 'archive-a').exists())
         for gone in ({'emptyKeep': 'allow'}, {'linux': {}}, {'disk': {'drives': ['C:'], 'thresholdBytes': 1}}, {'upgradeOrdinals': {'enabled': True, 'keepNewest': 3, 'protected': []}}):
             with self.assertRaises(tool.Refused):
-                tool.parse_retention_settings(json.dumps({'contract': 'clued.independent-ci.retention-settings/2', **gone}).encode())
-        settings.write_text(json.dumps({'contract': 'clued.independent-ci.retention-settings/2', 'upgradeOrdinals': {'protected': ['o2']}}))
+                tool.parse_retention_settings(json.dumps({'contract': 'whimwren.independent-ci.retention-settings/2', **gone}).encode())
+        settings.write_text(json.dumps({'contract': 'whimwren.independent-ci.retention-settings/2', 'upgradeOrdinals': {'protected': ['o2']}}))
         result = tool.configured_prune(str(spool), str(keep), str(settings))
         self.assertEqual(result['refused'], None)
         self.assertNotIn('warnings', result)

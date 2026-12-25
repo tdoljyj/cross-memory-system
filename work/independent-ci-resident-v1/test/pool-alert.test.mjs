@@ -31,8 +31,8 @@ function fakeRun(w) {
     w.commands.push({ at: w.now, a, o });
     if (a.includes(POOL_TAGS_TOOL)) {
       if (w.pool === 'fail') return { code: 1, stdout: '' };
-      if (w.pool === 'shape') return { code: 0, stdout: '{"contract":"clued.independent-ci.pool-tags/1","tags":[]}\n' };
-      return { code: 0, stdout: `${JSON.stringify({ contract: 'clued.independent-ci.pool-reading/1', top: { tag: 'Toke', pagedBytes: w.pool, pagedCount: Math.floor(w.pool / 2175) },
+      if (w.pool === 'shape') return { code: 0, stdout: '{"contract":"whimwren.independent-ci.pool-tags/1","tags":[]}\n' };
+      return { code: 0, stdout: `${JSON.stringify({ contract: 'whimwren.independent-ci.pool-reading/1', top: { tag: 'Toke', pagedBytes: w.pool, pagedCount: Math.floor(w.pool / 2175) },
         pagedPoolBytes: w.pool + Math.round(0.9 * GIB), commitBytes: w.commit, commitLimitBytes: LIMIT })}\n` };
     }
     return { code: null, stdout: '', refused: 'TEST_UNKNOWN_ARGV' };
@@ -182,10 +182,10 @@ test('MUST-RED 2: no path restarts or shuts down the machine: nothing in the pac
 
 // ---- The pieces ----
 test('the reader\'s output, the configuration and Beijing time', () => {
-  const ok = '{"contract":"clued.independent-ci.pool-reading/1","top":{"tag":"FMfn","pagedBytes":856692816,"pagedCount":1540223},"pagedPoolBytes":5931110400,"commitBytes":65845653504,"commitLimitBytes":96316837888}\n';
+  const ok = '{"contract":"whimwren.independent-ci.pool-reading/1","top":{"tag":"FMfn","pagedBytes":856692816,"pagedCount":1540223},"pagedPoolBytes":5931110400,"commitBytes":65845653504,"commitLimitBytes":96316837888}\n';
   assert.deepEqual(parsePoolReading(ok), { tag: 'FMfn', bytes: 856692816, count: 1540223, pagedPoolBytes: 5931110400, commitBytes: 65845653504, commitLimitBytes: 96316837888 });
   for (const bad of ['', 'x', ok.replace('pool-reading/1', 'pool-reading/2'), ok.replace('"FMfn"', '"FMfnX"'), ok.replace('856692816', '-1'),
-    ok.replace('96316837888', '0'), ok.replace('5931110400', '1.5'), '{"contract":"clued.independent-ci.pool-reading/1"}']) assert.equal(parsePoolReading(bad), null, bad);
+    ok.replace('96316837888', '0'), ok.replace('5931110400', '1.5'), '{"contract":"whimwren.independent-ci.pool-reading/1"}']) assert.equal(parsePoolReading(bad), null, bad);
   assert.deepEqual(validatePoolAlertConfig(undefined), { enabled: true, softBytes: 3 * GIB, hardBytes: 5 * GIB });
   for (const bad of [[], 'x', { softBytes: 5 * GIB, hardBytes: 3 * GIB }, { softBytes: 1 }, { enabled: 'yes' }, { other: 1 }, { softBytes: 3.5 }])
     assert.throws(() => validatePoolAlertConfig(bad), /COMPANION_POOL_ALERT_CONFIG_INVALID/);

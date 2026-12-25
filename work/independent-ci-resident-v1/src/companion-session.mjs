@@ -90,7 +90,7 @@ export async function assertGhIsolation({ env, profileDir, ghExe, fsImpl = fs })
 }
 
 // ---- The session facts for the probe (Q1, Q2 of ADR 0022 §6) ----
-export const SESSION_FACTS_CONTRACT = 'clued.independent-ci.companion-session/1';
+export const SESSION_FACTS_CONTRACT = 'whimwren.independent-ci.companion-session/1';
 export const SESSION_FACTS_FILE = 'companion-session.json';
 export const BOOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // wsl(...) is the companion's root argv builder (companion.mjs argv); run(argv, opts) -> { code, stdout }.

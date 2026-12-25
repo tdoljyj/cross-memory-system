@@ -320,7 +320,7 @@ foreach ($name in @('Sha256Bytes', 'Write-New', 'Get-Key', 'Tail', 'Get-FileSha'
 # the installed companion node: its account, its distribution, its installed resident generation (the registrar's build place)
 $read = { param($rel) $Js.DeserializeObject($Strict8.GetString([IO.File]::ReadAllBytes((Join-Path $ResidentRoot $rel)))) }
 $account = & $read 'install\companion-account.json'
-if ((Get-Key $account 'contract') -cne 'clued.independent-ci.companion-account/1') { throw 'NOT_A_COMPANION_ACCOUNT_NODE' }
+if ((Get-Key $account 'contract') -cne 'whimwren.independent-ci.companion-account/1') { throw 'NOT_A_COMPANION_ACCOUNT_NODE' }
 $OwnerSid = [string](Get-Key $account 'companionSid')
 $FleetDistribution = [string](Get-Key (Get-Key (& $read 'config\policy.json') 'linux') 'distribution')
 $installedResident = [string](Get-Key (& $read 'install\install-receipt.json') 'residentManifestSha256')

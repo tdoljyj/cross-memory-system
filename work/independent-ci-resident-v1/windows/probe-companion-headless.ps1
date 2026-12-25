@@ -75,7 +75,7 @@ try {
   $manifestBytes = Read-ProbePlain (Join-Path $Root 'config\resident-installed-manifest.json') 4194304
   if ((Get-ProbeSha256 $manifestBytes) -cne $gen) { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
   $manifest = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
-  if ($manifest.contract -cne 'clued.independent-ci.resident-installed-manifest/1' -or $manifest.root -cne 'resident') { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
+  if ($manifest.contract -cne 'whimwren.independent-ci.resident-installed-manifest/1' -or $manifest.root -cne 'resident') { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
   $pins = @($manifest.files | Where-Object { $_.path -ceq 'windows/wsl-client.ps1' })
   if ($pins.Count -ne 1 -or $pins[0].sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
   foreach ($d in @((Join-Path $Root ('resident\' + $gen)), (Join-Path $Root ('resident\' + $gen + '\windows')))) {
@@ -155,5 +155,5 @@ if ($elevated -and (Test-Path -LiteralPath $registrar -PathType Leaf)) {
 $task = Get-ScheduledTask -TaskPath ('\' + $CompanionTaskFolder + '\') -TaskName $CompanionTaskName -ErrorAction SilentlyContinue
 $taskView = if ($task) { [ordered]@{ logonType = [string]$task.Principal.LogonType; runLevel = [string]$task.Principal.RunLevel; action = [string]@($task.Actions)[0].Execute
     lastTaskResult = $(try { '0x' + ('{0:X8}' -f ([int64](Get-ScheduledTaskInfo -InputObject $task).LastTaskResult -band 0xFFFFFFFFL)) } catch { $null }) } } else { $null }
-[ordered]@{ contract = 'clued.independent-ci.companion-headless-probe/1'; at = [DateTimeOffset]::UtcNow.ToString('o'); distribution = $Distribution; wslClient = $WslClient; here = $here; task = $taskView
+[ordered]@{ contract = 'whimwren.independent-ci.companion-headless-probe/1'; at = [DateTimeOffset]::UtcNow.ToString('o'); distribution = $Distribution; wslClient = $WslClient; here = $here; task = $taskView
   q1 = $q1; q2 = $q2; q3 = $q3; q4 = $q4; background = $background; writesAnything = 'nothing-of-its-own (gh may keep its own state files)' } | ConvertTo-Json -Depth 6

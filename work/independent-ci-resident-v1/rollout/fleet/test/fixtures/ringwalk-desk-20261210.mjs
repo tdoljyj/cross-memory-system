@@ -46,8 +46,8 @@ export async function deskFacts(dir, now, probe = DESK_PROBE, collectorVersion =
   const install = path.join(ciRoot, 'resident', 'install');
   await fs.mkdir(install, { recursive: true });
   await fs.mkdir(journalRoot, { recursive: true });
-  await fs.writeFile(path.join(install, 'backfill-manifest.json'), '{"contract":"clued.independent-ci.resident-backfill-manifest/1","sources":[]}');
-  await fs.writeFile(path.join(install, 'companion-account.json'), JSON.stringify({ contract: 'clued.independent-ci.companion-account/1',
+  await fs.writeFile(path.join(install, 'backfill-manifest.json'), '{"contract":"whimwren.independent-ci.resident-backfill-manifest/1","sources":[]}');
+  await fs.writeFile(path.join(install, 'companion-account.json'), JSON.stringify({ contract: 'whimwren.independent-ci.companion-account/1',
     companionSid: DESK_COMPANION_SID, operatorSid: 'S-1-5-21-1-2-3-1000' }));
   await fs.writeFile(path.join(install, 'install-receipt.json'), JSON.stringify({ node: { nodeId: DESK_NODE_ID, ownerSid: DESK_COMPANION_SID } }));
   const fsImpl = { ...fs, readdir: async (target, ...rest) => {
