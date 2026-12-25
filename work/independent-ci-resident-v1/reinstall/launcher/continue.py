@@ -62,7 +62,7 @@ CI_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
 # as rollout/fleet/install.mjs resolveInstalledRoot). The target CI root is still the old one; both are named here.
 CI_ROOT_NEW = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
 CI_ROOTS = [CI_ROOT_NEW, CI_ROOT]
-CONTINUE_FRAGMENT_SHA = 'e48f914332630321e1e254cd161cb6acc5ab80b7eeadee3284f9a74ffd2fedda'   # continue-install.ps1, including the generation 25 connection gate ordering, B7-4b node names and B7-delta1 installed/target roots
+CONTINUE_FRAGMENT_SHA = 'a4d49925b32a63474fc1f4a2b92658b7918982cd2c4614b8b9f5fed65f95a069'   # continue-install.ps1, including the generation 25 connection gate ordering, B7-4b node names, B7-delta1 installed/target roots and B7 whimwren resident-pause name (previous e48f9143…)
 FINISH_FRAGMENT_SHA = 'f9684799cc0f257ef60630ab36e797e264c3209ffffe985376f2c48abc95b170'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names, B7-delta1 dual root (installed root variable)
 KEPT = re.compile(r'resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}')
 LINUX_FILES = ['linux-report.json', 'linux-version-facts.json', 'linux-live-manifest.txt']
