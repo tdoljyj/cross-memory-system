@@ -328,3 +328,10 @@ test('publisher compiler: the fleet release job reads Actions and nothing more',
     assert.throws(()=>compileFleet(v),primary,name);
   }
 });
+
+test('B4 rename: the registry schema is read under the new name and the old one; any other is refused',()=>{
+  const p=source();
+  for(const schema of ['whimwren.production-publisher-sources/1',PUBLISHER_SOURCE_SCHEMA])
+    assert.equal(registeredPublisherSource({...registry(),schema},file,p.source_yaml).passed,true,schema);
+  assert.equal(registeredPublisherSource({...registry(),schema:'other.production-publisher-sources/1'},file,p.source_yaml).passed,false);
+});

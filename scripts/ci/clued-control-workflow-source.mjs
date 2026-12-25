@@ -6,6 +6,8 @@ import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 export const COMPONENT_VERSION='1.0.28';
 export const CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/clued-control-workflow-sources.json';
 export const CONTROL_WORKFLOW_SOURCE_SCHEMA='clued.control-workflow-sources/1';
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；登记表本身仍写旧名，换写新名另一个 PR。
+export const CONTROL_WORKFLOW_SOURCE_SCHEMAS=Object.freeze(['whimwren.control-workflow-sources/1',CONTROL_WORKFLOW_SOURCE_SCHEMA]);
 export const CONTROL_WORKFLOW_SOURCE_COMMIT='080ff04a8109ee74c53f16b79123fd55430cb7be';
 const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;};
 // New exact source candidate only; this does not authorize a hosted run,
@@ -1086,7 +1088,7 @@ function compileMainSecretController(file,text,value,{parseYaml,accepted_roles,s
 export function registeredControlWorkflowSource(registry,file,text,{repository='tdoljyj/cross-memory-system'}={}){
   try{
     if(!keys(registry,['schema','repository','default_branch','workflows','roles'])||
-        registry.schema!==CONTROL_WORKFLOW_SOURCE_SCHEMA||registry.repository!=='tdoljyj/cross-memory-system'||
+        !CONTROL_WORKFLOW_SOURCE_SCHEMAS.includes(registry.schema)||registry.repository!=='tdoljyj/cross-memory-system'||
         registry.repository!==repository||registry.default_branch!=='main'||
         !plain(registry.workflows)||!plain(registry.roles)||
         !same(Object.keys(registry.workflows).sort(),Object.keys(CONTROL_WORKFLOW_FILES).sort())||

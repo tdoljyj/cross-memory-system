@@ -223,7 +223,7 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   const broken = {
     "not json": "{",
     "an array": "[]",
-    "wrong schema": mutate((d) => { d.schema = "clued.merge-admission-policy/2"; }),
+    "wrong schema": mutate((d) => { d.schema = "whimwren.merge-admission-policy/2"; }),
     "no version": mutate((d) => { delete d.version; }),
     "other state variable": mutate((d) => { d.state_variable = "CLUED_WORK_ADMISSION_ENFORCE"; }),
     "hard cap below range": mutate((d) => { d.merge_slot_hard_cap_minutes = 30; }),
@@ -816,4 +816,11 @@ test("B7 step 3: isCheckName accepts the new name of each check and job only, an
   assert.equal(isCheckName("whimwren-train-status-x", "whimwren-train-status"), false);
   assert.equal(isCheckName(undefined, undefined), false);
   assert.equal(isCheckName("constructor", "constructor"), true);
+});
+
+test("B4 rename: the policy schema is read under the new name and the old one", () => {
+  for (const schema of ["whimwren.merge-admission-policy/1", "clued.merge-admission-policy/1"]) {
+    const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT); doc.schema = schema;
+    assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, [], schema);
+  }
 });

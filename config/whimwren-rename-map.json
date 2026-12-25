@@ -547,6 +547,23 @@
    "reason": "Claude Code 钩子的匹配式"
   },
   {
+   "id": "b4-contract-names",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    "scripts/ci/**",
+    "scripts/runner/**",
+    "config/merge-admission-policy.json",
+    "development/contracts/components/**",
+    "development/contracts/execution-admission/MergeAdmission.v0.1.md"
+   ],
+   "token": "clued\\.[a-z0-9][a-z0-9.-]*/[0-9]+",
+   "switch": "可改",
+   "cutover": "合约名 clued.<名>/<版本>（写进 JSON、记录、消息里、读方按字符串比对）。12-25 B4 清单 199 个名字：只在同一次运行里产生和读取的直接改名（第一批 PR 改了 15 个：catalogue-workflow-source-recognition、external2-late-idle-source-byte-relation、required-primary-applicability、三个 windows-hook-*、installed-handover-hook-qualification、native-hook-candidate-qualification、main-entry-legacy、prepush-admission-replay-fixture，测试里的反例和夹具名 gated-proof-profiles/4、gated-proof-role-specs/1、merge-admission-policy/2、ci-uncovered-tests/1、work-admission.evaluate-observation；components/1 的写方 B3 已改，这批改了两份契约文档）；会落盘、跨运行或跨机器读的分三步：①读方新旧都认（第一批 PR 给 14 个名字加了：control-workflow-sources、merge-reconcile-source、non-pr-control-sources、production-publisher-sources、standard-runner-actor-sources、merge-admission-policy/1、ci-uncovered-tests/2、tested-tree、controller-supervision、三个 natural-*、两个 bootstrap-ordinary-*）②写方改写新名（被钉住的登记表 keep-ci-pinned-histories 那几份、config/merge-admission-policy.json 要同 PR 重钉）③删旧名兜底。暂不动：数据库也在核的 5 个（independent-ci.job/3、publication-identity/1、green-ledger/1、fleet-facts/1、fleet-node-acceptance-request/1，等 B5 让库两名都认）；和 work/independent-ci-resident-v1 或 apps/whimwren-cloud 共用的名字（跟 B7/B8）；scripts/runner/standard-runner-actor181 下被 source-manifest、actor-execution-files221、capture-inputs 钉住的整套协议名（要重钉并重新采集，单独一批）；#2032 正在改的文件。计划见资料中心 whimwren_改名_20261215/B4_合约名改名计划_20261225.md",
+   "reason": "CI 和 runner 脚本里的合约名（schema / contract 字段值）"
+  },
+  {
    "id": "b2-doc-brand",
    "action": "rename",
    "batch": "B2",
