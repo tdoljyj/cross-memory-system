@@ -29,15 +29,15 @@ const SNAPSHOT_FILES=['scripts/ci/clued-gated-proof-profiles.json','scripts/ci/c
   'scripts/ci/clued-work-admission.mjs','scripts/ci/clued-docs-only.py','scripts/ci/test_clued_docs_only.py',
   'config/merge-admission-policy.json',...Object.values(PUBLISHER_SNAPSHOT_FILES)];
 const trustedSourceByteLimit=file=>file===SNAPSHOT_FILES[0]?WORKFLOW_PROFILES_MAX_BYTES:524288;
-export const PUBLISHER_SNAPSHOT_QUERY=`query CluedPublisherSnapshot($owner:String!,$name:String!,$publisherRegistry:String!,$publisherCompiler:String!,$qualificationRegistry:String!,$qualificationCompiler:String!) {
+export const PUBLISHER_SNAPSHOT_QUERY=`query WhimwrenPublisherSnapshot($owner:String!,$name:String!,$publisherRegistry:String!,$publisherCompiler:String!,$qualificationRegistry:String!,$qualificationCompiler:String!) {
   repository(owner:$owner,name:$name) { nameWithOwner
-    publisherRegistry:object(expression:$publisherRegistry) { ...CluedPublisherBlob }
-    publisherCompiler:object(expression:$publisherCompiler) { ...CluedPublisherBlob }
-    qualificationRegistry:object(expression:$qualificationRegistry) { ...CluedPublisherBlob }
-    qualificationCompiler:object(expression:$qualificationCompiler) { ...CluedPublisherBlob }
+    publisherRegistry:object(expression:$publisherRegistry) { ...WhimwrenPublisherBlob }
+    publisherCompiler:object(expression:$publisherCompiler) { ...WhimwrenPublisherBlob }
+    qualificationRegistry:object(expression:$qualificationRegistry) { ...WhimwrenPublisherBlob }
+    qualificationCompiler:object(expression:$qualificationCompiler) { ...WhimwrenPublisherBlob }
   }
 }
-fragment CluedPublisherBlob on Blob { __typename oid byteSize text isBinary isTruncated }`;
+fragment WhimwrenPublisherBlob on Blob { __typename oid byteSize text isBinary isTruncated }`;
 
 // Fetch the same four immutable path/commit identities together. Each initial
 // and final barrier still reads fresh bytes and validates every Blob, keeping

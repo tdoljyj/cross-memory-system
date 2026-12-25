@@ -100,7 +100,7 @@ export const GENERATED = [
 ];
 
 // A missing dependency is a failure when the job provided the application dependencies (the selection's marker), and
-// otherwise not checked here, saying why (appDependencyGap; Clued Task 10399304).
+// otherwise not checked here, saying why (appDependencyGap; Whimwren Task 10399304).
 function checkGenerated(root, entry, env = process.env) {
   // Whimwren 改名 B5-T1 过渡：生成器脚本、依赖文件和修复命令按本检出里实际存在的云端应用目录（apps/whimwren-cloud 或
   // apps/clued-cloud）给出；GENERATED 仍按旧前缀写。
