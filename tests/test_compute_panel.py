@@ -2219,7 +2219,8 @@ class DedicatedRunnerTests(unittest.TestCase):
     def test_the_list_gives_online_and_busy_and_the_row_stands_with_the_runners(self) -> None:
         row, report, body = self.row("noise\n" + runners_line(5, (DEDICATED, "online", False), (NAME, "online", True)) + "\nmore\n")
         self.assertEqual((row["status"], row["busy"], row["seen_at"]), ("online", False, at(5)))
-        self.assertIn(f"| {DEDICATED}（专用） | 在线 | 闲 | — | 一次性 runner 隔离验收 | — | — | — | — | — |", body)
+        # No isolation-probe run yet: disk, memory, governance and probe time stay dashes; the one list reading is a sample.
+        self.assertIn(f"| {DEDICATED}（专用） | 在线 | 闲 | — | 一次性 runner 隔离验收 | — | — | — | 0.0% | — |", body)
         table = body.split("| runner | 状态", 1)[1].split("\n\n", 1)[0]
         self.assertIn(DEDICATED, table)
         self.assertEqual(table.count("\n| whimwren-ci-"), len(panel.POOL) + 1)
@@ -2288,6 +2289,180 @@ class DedicatedRunnerTests(unittest.TestCase):
         self.assertEqual((row["status"], row["busy"]), ("online", True))
         rows = ((DEDICATED + "-j1", "online", True), (DEDICATED + "-j2", "online", False))
         self.assertTrue(self.row(runners_line(5, *rows))[0]["busy"])
+
+
+def isolation_check(job_id: int, ago: float | None, conclusion: str | None = "failure", runner: str = DEDICATED,
+                    name: str = DEDICATED) -> dict:
+    return {"id": job_id, "name": panel.ISOLATION_CHECK_PREFIX + name, "conclusion": conclusion,
+            "status": "completed" if conclusion else "queued", "runner_name": runner if conclusion not in (None, "skipped") else None,
+            "completed_at": at(ago) if ago is not None and conclusion not in (None, "skipped") else None}
+
+
+def isolation_log(runner: str = DEDICATED, disk: object = 912.6, memory: object = 11.2, level: str = "green") -> str:
+    """A check job's log: the echoed script (its lines must not count), then what the step printed."""
+    return ("##[group]Run printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n'\n"
+            "print(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level}))\n##[endgroup]\n"
+            + "2026-10-29T11:00:00Z COMPUTE_PANEL_PROBE " + json.dumps({"runner": runner, "os": "Linux", "disk_free_gb": disk,
+                                                                     "mem_available_gb": memory}) + "\n"
+            + "2026-10-29T11:00:01Z COMPUTE_PANEL_GOVERNANCE " + json.dumps({"level": level, "writtenAt": "2026-10-29T10:58:00Z"}) + "\n")
+
+
+class IsolationClient(ListClient):
+    """ListClient plus the runs of the isolation probe: runs {run id: [jobs]} newest first, logs {job id: text}."""
+
+    def __init__(self, runs: dict[int, list[dict]] | Exception, logs: dict[int, str], list_log: str | None = None) -> None:
+        super().__init__(list_log if list_log is not None else runners_line(5, (DEDICATED, "online", False)))
+        self.isolation_runs, self.logs, self.isolation_reads, self.log_reads = runs, logs, 0, []
+
+    def get(self, path: str, params: dict | None = None):
+        if path == f"/actions/workflows/{panel.ISOLATION_WORKFLOW}/runs":
+            self.isolation_reads += 1
+            if isinstance(self.isolation_runs, Exception):
+                raise self.isolation_runs
+            return {"workflow_runs": [{"id": run} for run in self.isolation_runs]}
+        if not isinstance(self.isolation_runs, Exception) and path.startswith("/actions/runs/") and path.endswith("/jobs"):
+            run = int(path.split("/")[3])
+            if run in self.isolation_runs:
+                return {"jobs": self.isolation_runs[run]}
+        return super().get(path, params)
+
+    def job_log(self, job_id: int) -> str:
+        if job_id in self.logs:
+            self.log_reads.append(job_id)
+            return self.logs[job_id]
+        return super().job_log(job_id)
+
+
+class DedicatedHealthTests(unittest.TestCase):
+    """linux-01's disk, memory and governance come from its own isolation-probe check job; the panel schedules no job on it."""
+
+    def build(self, client: IsolationClient, state: dict | None = None, now: datetime = NOW) -> tuple[dict, dict, str, dict]:
+        state = state if state is not None else {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        report = panel.build(client, now, state)
+        return report["dedicated"][DEDICATED], report, panel.render(report, state), state
+
+    def test_the_newest_finished_check_job_on_the_runner_itself_gives_its_row(self) -> None:
+        # Newest run first: a skipped job (another slot's run), then the newest finished check on linux-01 (red: a
+        # resident runner fails the verdict, what it saw is still real), then an older one that must not be read.
+        runs = {9: [isolation_check(91, None, "skipped")], 8: [isolation_check(81, 30)], 7: [isolation_check(71, 300, "success")]}
+        client = IsolationClient(runs, {81: isolation_log(), 71: isolation_log(disk=1.0)})
+        row, report, body, _ = self.build(client)
+        self.assertEqual(row["health"], {"disk_free_gb": 912.6, "mem_available_gb": 11.2,
+                                         "governance": {"level": "green", "writtenAt": "2026-10-29T10:58:00Z"}})
+        self.assertEqual(row["last_probe"], at(30))
+        self.assertEqual(client.log_reads, [81])
+        self.assertIn(f"| {DEDICATED}（专用） | 在线 | 闲 | — | 一次性 runner 隔离验收 | 912.6 GB | 11.2 GB | 绿 | 0.0% | {at(30)} |", body)
+        self.assertIn("本面板不在它上面排作业", body)
+        self.assertIn("通用 runner 5 个", body)
+        self.assertNotIn(DEDICATED, report["pool"])
+        self.assertNotIn(DEDICATED, report["utilization"])
+
+    def test_low_disk_low_memory_or_red_governance_raise_no_alert(self) -> None:
+        client = IsolationClient({8: [isolation_check(81, 30)]}, {81: isolation_log(disk=1.0, memory=0.1, level="red")})
+        row, report, body, _ = self.build(client)
+        self.assertEqual((row["health"]["disk_free_gb"], row["health"]["governance"]["level"]), (1.0, "red"))
+        self.assertEqual([key for key in report["alerts"] if DEDICATED in key], [])
+        self.assertNotIn("flags", row)
+        self.assertIn("告警 0 条", body)
+
+    def test_another_runners_job_or_line_is_never_shown_as_its_own(self) -> None:
+        for job, log in ((isolation_check(81, 30, runner="whimwren-ci-company-linux-02"), isolation_log()),
+                         (isolation_check(81, 30), isolation_log(runner="whimwren-ci-company-linux-02")),
+                         (isolation_check(81, 30, name="whimwren-ci-company-linux-02", runner="whimwren-ci-company-linux-02"), isolation_log()),
+                         (isolation_check(81, 30, conclusion="cancelled"), isolation_log())):
+            with self.subTest(job=job["name"], runner=job["runner_name"], log=log[-140:-90]):
+                row, _, body, _ = self.build(IsolationClient({8: [job]}, {81: log}))
+                self.assertEqual((row["health"], row["last_probe"]), ({}, None))
+                self.assertIn(f"| {DEDICATED}（专用） | 在线 | 闲 | — | 一次性 runner 隔离验收 | — | — | — | 0.0% | — |", body)
+
+    def test_a_one_job_runner_of_the_slot_counts_and_unread_values_stay_dashes(self) -> None:
+        jit = DEDICATED + "-j1766000000"
+        client = IsolationClient({8: [isolation_check(81, 30, runner=jit)]}, {81: isolation_log(runner=jit, disk=None, memory="x")})
+        row, _, body, _ = self.build(client)
+        self.assertEqual(row["health"], {"governance": {"level": "green", "writtenAt": "2026-10-29T10:58:00Z"}})
+        self.assertIn("| 一次性 runner 隔离验收 | — | — | 绿 | 0.0% |", body)
+
+    def test_a_check_job_from_before_the_report_step_shows_dashes(self) -> None:
+        row, _, body, _ = self.build(IsolationClient({8: [isolation_check(81, 30)]}, {81: "clean on whimwren-ci-company-linux-01\n"}))
+        self.assertEqual((row["health"], row["last_probe"]), ({}, None))
+
+    def test_read_at_most_every_half_hour_and_a_log_only_once(self) -> None:
+        runs = {8: [isolation_check(81, 30)]}
+        client = IsolationClient(runs, {81: isolation_log(), 92: isolation_log(disk=500.0)})
+        _, _, _, state = self.build(client)
+        self.build(client, state, NOW + timedelta(minutes=5))
+        self.assertEqual((client.isolation_reads, client.log_reads), (1, [81]))
+        row = self.build(client, state, NOW + panel.HEALTH_EVERY)[0]  # due again, the same job: listed, not read again
+        self.assertEqual((client.isolation_reads, client.log_reads, row["health"]["disk_free_gb"]), (2, [81], 912.6))
+        client.isolation_runs = {9: [isolation_check(92, 1)], **runs}  # a newer run by hand, newest first
+        row = self.build(client, state, NOW + 2 * panel.HEALTH_EVERY)[0]
+        self.assertEqual((client.log_reads, row["health"]["disk_free_gb"]), ([81, 92], 500.0))
+
+    def test_no_run_a_missing_workflow_or_a_failed_read_keeps_the_panel(self) -> None:
+        for runs, failed in (({}, False), (RuntimeError("GET /actions/workflows/x/runs failed (404)"), False),
+                             (RuntimeError("GET /actions/workflows/x/runs failed (502)"), True)):
+            with self.subTest(runs=str(runs)):
+                row, report, body, _ = self.build(IsolationClient(runs, {}))
+                self.assertEqual((row["status"], row["health"], row["last_probe"]), ("online", {}, None))
+                self.assertEqual(any(error.startswith("dedicated health:") for error in report["errors"]), failed)
+        # After a failed read the last values stay and the next read waits HEALTH_EVERY.
+        client = IsolationClient({8: [isolation_check(81, 30)]}, {81: isolation_log()})
+        _, _, _, state = self.build(client)
+        client.isolation_runs = RuntimeError("GET failed (502)")
+        row = self.build(client, state, NOW + panel.HEALTH_EVERY)[0]
+        self.assertEqual(row["health"]["disk_free_gb"], 912.6)
+        self.build(client, state, NOW + panel.HEALTH_EVERY + timedelta(minutes=5))
+        self.assertEqual(client.isolation_reads, 2)
+
+    def test_not_read_when_the_request_budget_is_low(self) -> None:
+        client = IsolationClient({8: [isolation_check(81, 30)]}, {81: isolation_log()})
+        client.low = lambda: True
+        row = self.build(client)[0]
+        self.assertEqual((client.isolation_reads, row["health"]), (0, {}))
+
+    def test_utilization_from_the_list_kept_apart_from_the_pool(self) -> None:
+        state: dict = {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        for minutes, busy in ((0, True), (5, False), (10, True), (15, True)):
+            client = IsolationClient({}, {}, runners_line(1, (DEDICATED, "online", busy)))
+            row, report, _, state = self.build(client, state, NOW + timedelta(minutes=minutes))
+        self.assertEqual(row["utilization"], 75.0)
+        self.assertNotIn(DEDICATED, state["samples"])
+        self.assertNotIn(DEDICATED, report["utilization"])
+        # Unknown (no recent list) is not a sample; a runner that left DEDICATED is forgotten.
+        state["dedicated_samples"]["whimwren-ci-gone"] = {"1": [1, 1]}
+        state["dedicated_health"] = {"whimwren-ci-gone": {"disk_free_gb": 1.0}}
+        row = self.build(IsolationClient({}, {}, "no list"), state, NOW + timedelta(minutes=20))[0]
+        self.assertEqual((row["status"], row["utilization"]), ("unknown", 75.0))
+        self.assertEqual(list(state["dedicated_samples"]), [DEDICATED])
+        self.assertEqual(list(state["dedicated_health"]), [DEDICATED])
+
+    def test_an_older_report_without_these_fields_still_renders_dashes(self) -> None:
+        row, report, _, state = self.build(IsolationClient({}, {}))
+        for key in ("health", "utilization", "last_probe"):
+            del report["dedicated"][DEDICATED][key]
+        self.assertIn("| 一次性 runner 隔离验收 | — | — | — | — | — |", panel.render(report, state))
+
+
+class IsolationProbeReportStepTests(unittest.TestCase):
+    """The workflow side: linux-01's check job ends with the read-only report step, after its verdict, whatever it was."""
+
+    def test_the_check_job_of_linux_01_ends_with_the_report_step(self) -> None:
+        text = (ROOT / ".github" / "workflows" / panel.ISOLATION_WORKFLOW).read_text(encoding="utf-8")
+        job = text.split("\n  check-company-linux-01:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn(f"    name: {panel.ISOLATION_CHECK_PREFIX}{DEDICATED}\n", job)
+        steps = job.split("\n      - name: ")[1:]
+        self.assertEqual([step.split("\n", 1)[0] for step in steps],
+                         ["Probe B acceptance observations (Linux)", "Nothing of job 1 is left (Linux)",
+                          "Remove what this run left (Linux)", "Report disk, memory and governance for the compute panel (Linux)"])
+        last = steps[-1]
+        self.assertIn("\n        if: always()\n", last)
+        self.assertIn("COMPUTE_PANEL_PROBE {\"runner\":\"%s\"", last)
+        self.assertIn("COMPUTE_PANEL_GOVERNANCE", last)
+        self.assertTrue(last.rstrip().endswith("exit 0"))
+        for verb in ("rm ", "docker ", "kill ", "mkdir", "touch", "> \"", ">> "):
+            self.assertNotIn(verb, last)
+        # Only linux-01's check job has it: every other slot is probed by the panel itself.
+        self.assertEqual(text.count("Report disk, memory and governance for the compute panel"), 1)
 
 
 class ProbeWaitTests(unittest.TestCase):

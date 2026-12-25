@@ -32,9 +32,9 @@ export const NON_PR_CONTROL_FILES=freeze({
   },
   ".github/workflows/whimwren-runner-isolation-probe.yml": {
     "family": "runner_isolation_probe",
-    "workflow_blob": "84747a60f69012f633141f03b14e69708f265afb",
-    "source_sha256": "ca0cd22f0824d9bcacd04f731b860b09199f5081489767767adbd99975a32cc3",
-    "workflow_definition_sha256": "19eb1cbaca31afc3ac6b04ea6711442ab25324357966bc363a237dee790247aa",
+    "workflow_blob": "eb3ebd16caae62f2583d4a91711cc8f27935ee48",
+    "source_sha256": "05f22d2862076d7406746c40568f6d9bbb3dc2a847be18237dbcf49218929d8b",
+    "workflow_definition_sha256": "78979231c88fa44041a02bdbdf2ee2a125436cdb57918582647396dedcffe00e",
     "triggers": [
       "workflow_dispatch"
     ],
@@ -45,7 +45,7 @@ export const NON_PR_CONTROL_FILES=freeze({
       "leave-home-win-01": "9fc14b44d51a5e3a8119d9a3d63bf7ca55b980fa4d3343296e6114f7bd4b73bf",
       "check-home-win-01": "258e0793fc1d07f8b4b09a1749300e1e0fd871b9113ab3779f304e5e59a27d7a",
       "leave-company-linux-01": "ca9eb91d2af4b74f16007a8d7cfccd4b8e574afcd07e09241e95d5fdc538512a",
-      "check-company-linux-01": "dcb73bafe0ec3cf339f3efcba17c943e62335475a30342d20023d2c2fb8d306b",
+      "check-company-linux-01": "7f23b92ccad69dca54f765c8f138565ff662fb3276880f479293e55781138c68",
       "leave-company-linux-02": "fe14db4d77d5019053929cc35d163f039c852aa07a87037d7820fcc3e0b7f69b",
       "check-company-linux-02": "df46245a37ed30aed20db7939939968a83d78aae15d2b207c15a26780856bec9",
       "leave-company-linux-03": "f2c7769337c47a73c71f3fbbc8ee642f154c83711bfc270b2b015485add9bd9a",
