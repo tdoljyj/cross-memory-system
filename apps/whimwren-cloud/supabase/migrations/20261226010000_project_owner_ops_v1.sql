@@ -52,7 +52,7 @@ begin
   if p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$' then
     raise exception 'binding_not_authorized' using errcode='42501'; end if;
   select * into b from public.whimwren_agent_bindings
-    where token_hash=whimwren_private.credential_verifier_v1(p_token_hash) for share;
+    where token_hash=any(whimwren_private.credential_verifiers_v2(p_token_hash)) for share;
   if not found or b.revoked_at is not null or (to_jsonb(b)->>'expires_at')::timestamptz<=clock_timestamp()
     or not('context:write'=any(b.scopes)) then
     raise exception 'binding_not_authorized' using errcode='42501'; end if;

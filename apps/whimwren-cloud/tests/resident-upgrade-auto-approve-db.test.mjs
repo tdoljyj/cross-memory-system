@@ -15,7 +15,7 @@ import { assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.m
 // f8aff2f9): with the switch on the resident-upgrader door approves the request it
 // opens with the switch's high-risk rule (once, one use, 24 hours, the requesting
 // Binding, the exact resource) and uses the grant in the same call; with the switch
-// off the Owner approves. connection.permission and the model.dataset_split.*
+// off the Owner approves. connection.permission, project.merge and the model.dataset_split.*
 // actions stay manual. Since 20261107090000 (Owner Decision 56371a46) a node gets up
 // to six automatic approvals in 24 hours and the same package asked again is the
 // Owner's; the six, the window and the guards are resident-upgrade-auto-approve-v2-db.
@@ -116,7 +116,7 @@ test('resident upgrade: approved automatically under the switch, counted by node
       .map((r) => r.action);
     // fleet.accept is automatic since 20261207010000_owner_confirm_auto_approve_v1.
     assert.deepEqual(manual, ['ci.hosted_identity', 'connection.permission', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
-      'model.dataset_split.recognize', 'model.dataset_split.verify']);
+      'model.dataset_split.recognize', 'model.dataset_split.verify', 'project.merge']);
     await assert.rejects(() => admin.query(`update whimwren_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
       /owner_grant_actions_auto_approvable_check/);
     let list = await native('whimwren_owner_grants_list_v1', {});
