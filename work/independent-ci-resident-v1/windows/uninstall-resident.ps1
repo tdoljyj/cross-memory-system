@@ -131,7 +131,7 @@ function Get-DaclPart([string]$sd) { $t = ([string]$sd).Trim(); $i = $t.IndexOf(
 $installed = Get-Content -LiteralPath (Join-Path $Root 'install\install-receipt.json') -Raw | ConvertFrom-Json
 $qc = & $Sc qc $Runner | Out-String
 $plan = [ordered]@{
-  contract = 'clued.independent-ci.resident-uninstall-plan/3'   # /3 (018da927): the upgrader
+  contract = 'whimwren.independent-ci.resident-uninstall-plan/3'   # /3 (018da927): the upgrader
   openBatches = $open.Count
   upgraderService = [bool](@($ServiceNames | Where-Object { $_ -like '*Upgrader' } | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }).Count)
   upgradeOpState = (Get-UpgradeOpState)
@@ -239,5 +239,5 @@ $hex = -join ((1..6) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
 $target = (Split-Path -Parent $Root) + '\resident-uninstalled-' + $stamp + '-' + $hex
 [IO.Directory]::Move($Root, $target)
 $r = Join-Path $target 'install\uninstall-receipt.json'
-$f = [IO.File]::Open($r, 'CreateNew', 'Write', 'None'); try { $b = (New-Object Text.UTF8Encoding($false)).GetBytes(([ordered]@{ contract = 'clued.independent-ci.resident-uninstall-receipt/3'; planSha256 = $sha; keptAt = $target; at = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json)); $f.Write($b, 0, $b.Length) } finally { $f.Dispose() }
+$f = [IO.File]::Open($r, 'CreateNew', 'Write', 'None'); try { $b = (New-Object Text.UTF8Encoding($false)).GetBytes(([ordered]@{ contract = 'whimwren.independent-ci.resident-uninstall-receipt/3'; planSha256 = $sha; keptAt = $target; at = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json)); $f.Write($b, 0, $b.Length) } finally { $f.Dispose() }
 [ordered]@{ status = 'RESIDENT_UNINSTALLED_EVIDENCE_KEPT'; keptAt = $target } | ConvertTo-Json

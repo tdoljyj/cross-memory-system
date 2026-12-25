@@ -11,7 +11,7 @@ def rehearsal_matches(document, package_sha, commit, config_sha, proven_adopted_
     accepted = {package_sha}
     if proven_adopted_sha is not None:
         accepted.add(proven_adopted_sha)
-    return bool(document and document.get('contract') == 'clued.independent-ci.reinstall-rehearsal/1'
+    return bool(document and document.get('contract') == 'whimwren.independent-ci.reinstall-rehearsal/1'
                 and document.get('status') == 'REHEARSAL_PASS' and document.get('findings') == []
                 and document.get('packageManifestSha256') in accepted
                 and document.get('commit') == commit and document.get('configSha256') == config_sha)
@@ -56,7 +56,7 @@ def select_terminal(root, halted_key=None, expected_receipt_sha=None):
             if installed.get('backfillManifestSha256') != hashlib.sha256(manifest_bytes).hexdigest():
                 raise ValueError('BACKFILL_MANIFEST_NOT_INSTALLED')
             doc = json.loads(manifest_bytes.decode('utf-8-sig'))
-            if doc.get('contract') != 'clued.independent-ci.resident-backfill-manifest/1' or not isinstance(doc.get('sources'), list):
+            if doc.get('contract') != 'whimwren.independent-ci.resident-backfill-manifest/1' or not isinstance(doc.get('sources'), list):
                 raise ValueError('BACKFILL_MANIFEST_INVALID')
             manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
             generations = set()

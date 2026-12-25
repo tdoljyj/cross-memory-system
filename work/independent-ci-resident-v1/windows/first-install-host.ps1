@@ -7,7 +7,7 @@
 
 .DESCRIPTION
   Idempotent: each step that finds its result already there only checks it; the same command is run again after a stop or a restart.
-  Writes C:\ProgramData\CluedIndependentCI\first-install\facts.json (clued.independent-ci.first-install-facts/1, public) and
+  Writes C:\ProgramData\CluedIndependentCI\first-install\facts.json (whimwren.independent-ci.first-install-facts/1, public) and
   companion-wsl.json, the App private key and the ci-admission token at the installer's own targets with its secret ACL (as a
   reinstall finds them in place: the launcher never touches them), and the two connection tokens the installer is given
   (resident-upgrade, heartbeat) under first-install\credentials\ (SYSTEM and Administrators only; bootstrap.ps1 clears that folder on
@@ -148,16 +148,16 @@ $Sc = 'C:\Windows\System32\sc.exe'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 # Where Windows PowerShell reads the LocalMachine execution policy (value ExecutionPolicy, REG_SZ; 64-bit view): the baseline's one place
 $ExecutionPolicyKey = 'SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell'
-$FactsContract = 'clued.independent-ci.first-install-facts/1'
+$FactsContract = 'whimwren.independent-ci.first-install-facts/1'
 # install-resident.ps1 $SecretTargets: placed here, never passed to the installer (a reinstall finds them in place the same way)
 $SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 # The credentials a first install takes, and -CredentialDirectory's fixed input names, are data: windows\credential-files.json next to
-# this script, in the archive under its hash ("credential list source"; contract clued.independent-ci.credential-files/1): required (a
+# this script, in the archive under its hash ("credential list source"; contract whimwren.independent-ci.credential-files/1): required (a
 # run without one stops in the credentials step: CREDENTIAL_MISSING) and optional (a first run without one records none). P1 reads it
 # first (Read-CredentialFiles into $script:CredentialList: required, optional, files = both); every "missing: stop or not" reads that
 # and nothing else, and this script names no credential file. Only upgradeToken and heartbeatToken are placed under
 # first-install\credentials\; companionToken goes to the companion's own gh configuration.
-$CredentialFilesContract = 'clued.independent-ci.credential-files/1'
+$CredentialFilesContract = 'whimwren.independent-ci.credential-files/1'
 # The secrets facts.json records (by fingerprint); whether each is required is the data's.
 $FactsSecrets = @('appKey', 'ciToken', 'upgradeToken', 'heartbeatToken')
 # Git for Windows where the companion expects it (the three places that name it: install-resident.ps1 and companion-headless.ps1
@@ -178,7 +178,7 @@ function Test-ExpectedOperator([string]$actualSid, [string]$expectedSid) {
   if ($actualSid -cne $expectedSid) { return 'ELEVATED_ACCOUNT_IS_NOT_THE_OPERATOR' }
   $null
 }
-# The node profile (clued.independent-ci.node-profile/1) from this machine's name and the three accounts. Throws HOSTNAME_NOT_A_NODE_NAME
+# The node profile (whimwren.independent-ci.node-profile/1) from this machine's name and the three accounts. Throws HOSTNAME_NOT_A_NODE_NAME
 # (a machine name that cannot be one: rename the machine) or NODE_PROFILE_INVALID. install.mjs readFirstInstallFacts and prepare-record.mjs
 # validateNodeProfile hold the result to the rule (first-install-facts-check).
 function Get-NodeProfile([string]$machineName, [string]$controllerSid, [string]$companionSid, [string]$companionProfileDirectory) {
@@ -186,7 +186,7 @@ function Get-NodeProfile([string]$machineName, [string]$controllerSid, [string]$
   if ($hostname -cnotmatch '^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?$') { throw ('HOSTNAME_NOT_A_NODE_NAME:' + $machineName) }
   $nodeName = $hostname.ToLowerInvariant()
   $rid = Get-Rid $controllerSid
-  $p = [ordered]@{ contract = 'clued.independent-ci.node-profile/1'; controllerSid = $controllerSid; hostname = $hostname
+  $p = [ordered]@{ contract = 'whimwren.independent-ci.node-profile/1'; controllerSid = $controllerSid; hostname = $hostname
     mutationMutex = ('Global\CluedControlControllerMutationV1-' + $hostname + '-' + $rid); nodeName = $nodeName; ownerProfileDirectory = $companionProfileDirectory
     ownerSid = $companionSid; runnerService = ('actions.runner.tdoljyj-cross-memory-system.clued-ci-' + $nodeName); wslDistribution = $Distribution }
   $ok = $null -ne $rid -and $rid -ge 1000 -and $null -ne (Get-Rid $companionSid) -and $companionSid -cne $controllerSid -and
@@ -393,7 +393,7 @@ function Get-DebListText($debs) {
 # A connection token's fingerprint (template.ps1 Get-FleetTokenFingerprint = tools/secret-fingerprint.mjs): the trimmed token under
 # its kind's domain; $null when the bytes are not that kind's token.
 function Get-TokenFingerprint([byte[]]$bytes, [string]$kind) {
-  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("clued.independent-ci.heartbeat-token-pin/1`0", '^(?:clued|whimwren)_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
+  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("whimwren.independent-ci.heartbeat-token-pin/1`0", '^(?:clued|whimwren)_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
   if ($null -eq $spec -or $null -eq $bytes -or $bytes.Length -lt 1 -or $bytes.Length -gt 4096) { return $null }
   $token = try { $Strict8.GetString($bytes).Trim() } catch { return $null }
   if ($token -cnotmatch $spec[1]) { return $null }
@@ -416,7 +416,7 @@ function Test-SameFacts($a, $b) {
 # $ownKeyPem: facts.json's signer key, when this first install wrote it already: its own Linux CI (a stopped launch) is not refused.
 function Test-LinuxFirstInstallFacts($lf, [string]$toolchainSha, [string]$ownKeyPem = $null) {
   $c = @()
-  if ((Get-Key $lf 'contract') -cne 'clued.independent-ci.linux-first-install-facts/1' -or (Get-Key $lf 'root') -ne $true) { return , @('LINUX_FACTS_SHAPE') }
+  if ((Get-Key $lf 'contract') -cne 'whimwren.independent-ci.linux-first-install-facts/1' -or (Get-Key $lf 'root') -ne $true) { return , @('LINUX_FACTS_SHAPE') }
   $tn = Get-Key $lf 'toolchainNode'; $pk = Get-Key $lf 'resultPublicKey'; $k = Get-Key $lf 'resultKey'
   if ((Get-Key $tn 'present') -ne $true -or (Get-Key $tn 'protected') -ne $true -or (Get-Key $tn 'sha256') -cne $toolchainSha) { $c += 'LINUX_TOOLCHAIN_NODE_NOT_THE_KITS' }
   if ((Get-Key $pk 'present') -ne $true -or (Get-Key $pk 'protected') -ne $true -or [string](Get-Key $pk 'pem') -ceq '') { $c += 'LINUX_RESULT_PUBLIC_KEY' }

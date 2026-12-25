@@ -114,7 +114,7 @@ function staleLockStore() {
     async lockState() { return s.lockFile ? { file: '/cache/prepare.lock', ...s.lockFile } : null; },
     async stagingLeftovers() { return { verifiable: true, names: [...s.staging].sort() }; },
     async reclaimLock({ state, leftovers, proof }) { s.reclaims.push({ state, leftovers, proof }); s.staging = []; s.lockFile = null;
-      return { contract: 'clued.independent-ci.trivy-cache-lock-reclaimed/1', lockPid: state.pid, stagingRemoved: leftovers.names, proof, receipt: 'lock-x.json' }; },
+      return { contract: 'whimwren.independent-ci.trivy-cache-lock-reclaimed/1', lockPid: state.pid, stagingRemoved: leftovers.names, proof, receipt: 'lock-x.json' }; },
     async current(kind) { return kind === 'db' ? { pointer: { file: '/cache/current.json', value: null, sha256: null }, facts: freshDb() }
       : { pointer: { file: '/cache/checks-current.json', value: null, sha256: null }, facts: checksOk() }; },
     async stage(kind) { const d = `/cache/staging/${kind}-${H('x' + Math.random())}`; s.staging.push(d.split('/').pop()); return d; },

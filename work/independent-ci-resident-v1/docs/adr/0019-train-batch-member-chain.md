@@ -23,7 +23,7 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 
 ### 2. 描述符 /4
 
-- 合同 `clued.independent-ci.resident-batch-descriptor/4`。字段 = `/3` 的全部字段 + `testTree`（S 的树，第 10 段经 GitHub 读回链时得到）+ `members: [{pr, headSha}]`（2..4 个，第一个就是描述符自己的 `pr`/`headSha`，PR 号与 head 各不相同，没有一个等于 T 或 S）。
+- 合同 `whimwren.independent-ci.resident-batch-descriptor/4`。字段 = `/3` 的全部字段 + `testTree`（S 的树，第 10 段经 GitHub 读回链时得到）+ `members: [{pr, headSha}]`（2..4 个，第一个就是描述符自己的 `pr`/`headSha`，PR 号与 head 各不相同，没有一个等于 T 或 S）。
 - 作业 id 的公式不变（`/3`，含 testSha）：S 的 SHA 已经钉住整条链（提交不可变，父提交是提交的一部分），所以 C# 边界、作业、签名结果、Linux 归档的 id 都不用改。
 - 只在第 10 段给了成员的车头批次写 `/4`；其余批次照旧写 `/3`。`/3` 不许带 `members` 或 `testTree`（三处读者都拒，`DESCRIPTOR_REFUSED`），免得一个 `/3` 被当成链。
 - 成员从哪来：第 10 段 `openFront` 在 `composeBatch` 得到 N>1 个成员时，把 `members` 放进 `openFrontBatch`（train facts 的 `validBatch` 核对形状）；常驻层 `train.mjs#openFrontBatchOf` 再核一遍形状，`enqueueFront` 把它写进回执 `train-front-enqueued`（重启后 `trainFrontRecover` 从回执恢复绑定；自动第二次尝试的回执也带成员），`executor.mjs#drive` 用 `train.mjs#chainOfFront` 对上主体（pr、H、T、S 都相同）后交给 `engine.derive(subject, key, chain)`。

@@ -61,9 +61,9 @@ def node_name(name, brand):
 
 
 JIT_VARIABLE = 'ACTIONS_RUNNER_INPUT_JITCONFIG'
-LAUNCH_CONTRACT = 'clued.independent-ci.runner-slot-launch/1'
-REPORT_CONTRACT = 'clued.independent-ci.runner-slot-report/1'
-STATE_CONTRACT = 'clued.independent-ci.runner-slot-old-service/1'
+LAUNCH_CONTRACT = 'whimwren.independent-ci.runner-slot-launch/1'
+REPORT_CONTRACT = 'whimwren.independent-ci.runner-slot-report/1'
+STATE_CONTRACT = 'whimwren.independent-ci.runner-slot-old-service/1'
 SERVICE_PREFIX = 'actions.runner.tdoljyj-cross-memory-system.'
 SLOT_RE = re.compile(r'\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}\Z')
 # Whimwren rename B4: the hook settings are read under WHIMWREN_RUNNER_HOOK_ as well as the old CLUED_RUNNER_HOOK_

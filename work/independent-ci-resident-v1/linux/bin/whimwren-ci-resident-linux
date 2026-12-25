@@ -120,9 +120,9 @@ MAX_LEAF = 1 << 20
 MAX_TREE = 1_000_000
 KEEP_FILE = '/mnt/c/ProgramData/CluedIndependentCI/resident/owner/retention-keep.json'
 SETTINGS_FILE = '/mnt/c/ProgramData/CluedIndependentCI/resident/owner/retention-settings.json'
-KEEP_CONTRACT = 'clued.independent-ci.archive-retention-keep/1'
-PRUNE_CONTRACT = 'clued.independent-ci.linux-archive-prune/1'
-SLIM_CONTRACT = 'clued.independent-ci.resident-linux-archive-slim/1'
+KEEP_CONTRACT = 'whimwren.independent-ci.archive-retention-keep/1'
+PRUNE_CONTRACT = 'whimwren.independent-ci.linux-archive-prune/1'
+SLIM_CONTRACT = 'whimwren.independent-ci.resident-linux-archive-slim/1'
 ARCHIVE_NAME = re.compile(r'^(archive|completed|failed)-[0-9A-Za-z-]{1,90}$')
 GIB = 1024 ** 3
 # Node Resource Governance Standard v1 (config/node-governance-standard.json archive_success / archive_failure), as src/retention.mjs.
@@ -287,7 +287,7 @@ def plan_archive(root, batch_id, reason, job_ids, nonce_hex):
     need(len(set(flats)) == len(flats), 'ARCHIVE_FLAT_NAME_COLLISION')
     # S35: a success-close archive keeps the commit SHA and manifest hash of each candidate tree instead of the tree.
     slim = reason == 'success-close'
-    return {'contract': 'clued.independent-ci.resident-linux-archive/3', 'batchId': batch_id, 'reason': reason,
+    return {'contract': 'whimwren.independent-ci.resident-linux-archive/3', 'batchId': batch_id, 'reason': reason,
             'scope': 'protocol' if protocol_only else ('stage-retry' if keep_workspaces else 'batch'), 'completed': completed, 'target': target, 'moves': moves,
             'remainderLeftInPlace': unknown, 'halfPairs': halves, 'slimCandidates': slim, 'deletesAnything': slim}
 
@@ -448,7 +448,7 @@ def archive_usage(root):
                     n += 1
                     need(n <= 10 * MAX_TREE, 'ARCHIVE_USAGE_BOUND')
                     total += os.lstat(os.path.join(base, f)).st_size
-    return {'contract': 'clued.independent-ci.linux-archive-usage/1', 'bytes': total, 'directories': dirs}
+    return {'contract': 'whimwren.independent-ci.linux-archive-usage/1', 'bytes': total, 'directories': dirs}
 
 
 # ---------- retention (S35; the same rule as src/retention.mjs, held to test/fixtures/retention-cases.json) ----------
@@ -502,7 +502,7 @@ def parse_retention_settings(raw):
     def count(n):
         return type(n) is int and 0 <= n <= 9007199254740991
     # Node governance v1: the numbers are the standard's; the file only names archived upgrade ordinals the Owner protects.
-    need(keys(v, ('contract', 'upgradeOrdinals')) and v.get('contract') == 'clued.independent-ci.retention-settings/2', code)
+    need(keys(v, ('contract', 'upgradeOrdinals')) and v.get('contract') == 'whimwren.independent-ci.retention-settings/2', code)
     if 'upgradeOrdinals' in v:
         g = v['upgradeOrdinals']
         need(keys(g, ('protected',)) and isinstance(g.get('protected'), list) and len(g['protected']) <= 2000
@@ -762,8 +762,8 @@ NONCE_LISTS = [NONCE_LIST] + [['ps', '--all', '--no-trunc', '--filter', f'label=
 # The only docker sub-commands this tool runs. Never rmi, image, prune, volume, network, system: the image store is a cache.
 DOCKER_VERBS = ('ps', 'inspect', 'diff', 'rm')
 CONTAINER_ID = re.compile(r'^[0-9a-f]{64}$')
-SWEEP_CONTRACT = 'clued.independent-ci.resident-linux-container-sweep/1'
-VIEW_CONTRACT = 'clued.independent-ci.worker-view-check/1'
+SWEEP_CONTRACT = 'whimwren.independent-ci.resident-linux-container-sweep/1'
+VIEW_CONTRACT = 'whimwren.independent-ci.worker-view-check/1'
 MAX_DOCKER_OUT = 1 << 20
 TRIVY_CACHE = '/var/lib/clued-independent-ci-trivy-cache'
 WORKER_UNIT_FILE = '/etc/systemd/system/' + node_name('whimwren-ci-worker@.service', node_brand())
@@ -906,7 +906,7 @@ def view_facts(job_id, entries, writable):
     want(entries(TRIVY_CACHE) is not None and writable(TRIVY_CACHE), 'NOT_WRITABLE:' + TRIVY_CACHE)
     return {'contract': VIEW_CONTRACT, 'jobId': job_id, 'ok': not fails, 'failures': fails}
 
-SELFCHECK_CONTRACT = 'clued.independent-ci.resident-linux-selfcheck/1'
+SELFCHECK_CONTRACT = 'whimwren.independent-ci.resident-linux-selfcheck/1'
 SELFCHECK_JOB = '0' * 64   # every path of the view is optional ('-'), so no workspace needs to exist for the probe
 SYSTEMD_RUN = '/usr/bin/systemd-run'
 SELFCHECK_FAILURE = re.compile(r'^[A-Z][A-Z0-9_]{2,59}(:[A-Za-z0-9/._-]{1,120})?$')
@@ -1041,10 +1041,10 @@ JOB_CONTRACT = 'clued.independent-ci.job/3'
 # still hash the old name; a descriptor names no job contract, so its job ids are accepted when they are the formula's under either
 # name (all three under the same one). An id is never recomputed under the other name.
 JOB_CONTRACTS = (JOB_CONTRACT, 'whimwren.independent-ci.job/3')
-DESCRIPTOR_CONTRACT = 'clued.independent-ci.resident-batch-descriptor/3'
+DESCRIPTOR_CONTRACT = 'whimwren.independent-ci.resident-batch-descriptor/3'
 # ADR 0019: a batch of several PRs (the cumulative merge S of its members) comes with descriptor /4. Its job ids are the same formula
 # (S names the whole chain), so an archive moves its workspaces exactly as a /3 batch's; prepare-workspaces.py checks the chain itself.
-DESCRIPTOR_CHAIN_CONTRACT = 'clued.independent-ci.resident-batch-descriptor/4'
+DESCRIPTOR_CHAIN_CONTRACT = 'whimwren.independent-ci.resident-batch-descriptor/4'
 LINUX_ROLES = ('gitleaks', 'trivy', 'contract-placement')
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')

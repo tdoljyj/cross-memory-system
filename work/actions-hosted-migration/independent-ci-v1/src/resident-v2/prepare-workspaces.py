@@ -79,9 +79,9 @@ if own_brand(__file__) == 'whimwren':
 GIT = '/usr/bin/git'
 REPO = 'tdoljyj/cross-memory-system'
 JOB_CONTRACT = 'clued.independent-ci.job/3'
-DESCRIPTOR_CONTRACT = 'clued.independent-ci.resident-batch-descriptor/3'
+DESCRIPTOR_CONTRACT = 'whimwren.independent-ci.resident-batch-descriptor/3'
 # Resident ADR 0019: the cumulative merge of 2..4 PRs (the resident engine-windows.mjs#batchChainSupported looks for this line).
-DESCRIPTOR_CHAIN_CONTRACT = 'clued.independent-ci.resident-batch-descriptor/4'
+DESCRIPTOR_CHAIN_CONTRACT = 'whimwren.independent-ci.resident-batch-descriptor/4'
 CHAIN_MEMBERS_MAX = 4
 LINUX_ROLES = ('gitleaks', 'trivy', 'contract-placement')
 BATCH_ID = re.compile(r'^[0-9a-f]{16}-[0-9a-f]{12}$')

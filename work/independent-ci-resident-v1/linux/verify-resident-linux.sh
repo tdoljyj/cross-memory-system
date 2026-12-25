@@ -22,11 +22,11 @@ CURRENT=/var/lib/clued-independent-ci/resident/upgrade/current.json
 UPG_PINS='import json,hashlib,sys
 m=json.load(open("/opt/clued-independent-ci/upgrade-v2/manifest.json")); fs=m["files"]
 want={"/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux","/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs"}
-sys.exit(not (m["contract"]=="clued.independent-ci.linux-upgrade-tool-manifest/1" and sorted(f["installedPath"] for f in fs)==sorted(want)
+sys.exit(not (m["contract"]=="whimwren.independent-ci.linux-upgrade-tool-manifest/1" and sorted(f["installedPath"] for f in fs)==sorted(want)
   and all(hashlib.sha256(open(f["installedPath"],"rb").read()).hexdigest()==f["sha256"] for f in fs)))'
 GEN_OF='import json,sys
 c=json.load(open(sys.argv[1])); g=c["upgradeOrdinal"]
-assert c["contract"]=="clued.independent-ci.linux-upgrade-current/2" and type(g) is int and g>=1
+assert c["contract"]=="whimwren.independent-ci.linux-upgrade-current/2" and type(g) is int and g>=1
 print(g)'
 ok=1; out=()
 chk() { if eval "$2" >/dev/null 2>&1; then out+=("\"$1\":true"); else out+=("\"$1\":false"); ok=0; fi; }

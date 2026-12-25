@@ -79,7 +79,7 @@ OLD, NEW = sha_file(OLDF), sha_file(NEWF)
 if OLD == NEW or new_m.get('sourceSha') != COMMIT:
     refuse('MANIFESTS_NOT_OLD_AND_NEW', old=OLD, new=NEW)
 os.makedirs(OUT, mode=0o700)
-report = {'status': None, 'contract': 'clued.independent-ci.linux-source-v2-derivation-r7/1', 'sourceCommit': COMMIT, 'oldManifestSha256': OLD,
+report = {'status': None, 'contract': 'whimwren.independent-ci.linux-source-v2-derivation-r7/1', 'sourceCommit': COMMIT, 'oldManifestSha256': OLD,
           'ciSourceManifestSha256': NEW, 'sourceAcceptanceRef': REF, 'hostAcceptanceRef': HREF, 'roles': {}}
 PINS = {'qualificationSha256': CI + 'worker/qualification-v2.mjs', 'workerSha256': CI + 'src/worker-v2.mjs', 'proofSha256': CI + 'src/proof.mjs', 'jobSha256': CI + 'src/job-v2.mjs'}
 CHANGED = ('sourceManifestSha256', 'sourceAcceptanceRef', 'hostAcceptanceRef')

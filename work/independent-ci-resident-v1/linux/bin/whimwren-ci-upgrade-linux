@@ -66,12 +66,12 @@ def node_name(name, brand):
     return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
 
 
-PACKAGE_CONTRACT = 'clued.independent-ci.resident-package/4'
-LINUX_MANIFEST_CONTRACT = 'clued.independent-ci.resident-linux-manifest/2'
-UPGRADE_TOOL_MANIFEST_CONTRACT = 'clued.independent-ci.linux-upgrade-tool-manifest/1'
-FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
-CURRENT_CONTRACT = 'clued.independent-ci.linux-upgrade-current/2'
-ORDINAL_CONTRACT = 'clued.independent-ci.linux-upgrade-ordinal/1'
+PACKAGE_CONTRACT = 'whimwren.independent-ci.resident-package/4'
+LINUX_MANIFEST_CONTRACT = 'whimwren.independent-ci.resident-linux-manifest/2'
+UPGRADE_TOOL_MANIFEST_CONTRACT = 'whimwren.independent-ci.linux-upgrade-tool-manifest/1'
+FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/2'
+CURRENT_CONTRACT = 'whimwren.independent-ci.linux-upgrade-current/2'
+ORDINAL_CONTRACT = 'whimwren.independent-ci.linux-upgrade-ordinal/1'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 # B7-4b: the installed unit names follow the node's brand; the package's own unit file names never change (C class).
 UNITS = tuple(node_name(f'whimwren-ci-{u}@.service', node_brand()) for u in ('worker', 'wsprep', 'archive'))

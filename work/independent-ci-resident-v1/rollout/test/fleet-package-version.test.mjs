@@ -63,7 +63,7 @@ test('bootstrap.ps1 的过期重装批准：接受新旧写法和 100 位版本�
     "$FleetDebugRoot = 'C:\\fleet\\debug'; $operation = " + quote(uuid(9)) + '; $operator = ' + quote('S-1-5-21-1-2-3-1001'),
     `$path = 'C:\\fleet\\debug\\recovery\\' + $operation + '\\approval.json'`,
     `$results = foreach ($version in ${SPELLED.concat(REFUSED.filter(v => !v.includes('\n'))).map(quote).join(',')}) {`,
-    `  $script:approval = @{ contract = 'clued.independent-ci.stale-reinstall-approval/1'; operatorSid = $operator; journalId = ('a' * 32)`,
+    `  $script:approval = @{ contract = 'whimwren.independent-ci.stale-reinstall-approval/1'; operatorSid = $operator; journalId = ('a' * 32)`,
     `    maintenanceOperationId = $operation; bindingGeneration = 1; zeroNodeConsent = $false; nodeId = ${quote(uuid(1))}; bindingId = ${quote(uuid(2))}`,
     `    previousOperationId = $null; previousDrainReceiptId = $null; sourceSha256 = ${quote(hex('1'))}; bootstrapSha256 = ${quote(hex('2'))}`,
     `    sumsSha256 = ${quote(hex('3'))}; firstInstallSumsSha256 = ${quote(hex('4'))}`,
@@ -85,10 +85,10 @@ test('package-lifecycle.ps1 的调试上下文：基准接受文件为新旧写�
     const hex = c => c.repeat(64);
     const refs = { sourceAcceptanceRef: 'r' };
     const input = path.join(dir, 'input.json');
-    fs.writeFileSync(input, JSON.stringify({ contract: 'clued.independent-ci.fleet-debug-input/1', firstInstallKitSha256: hex('9'), fleetRefs: refs }));
+    fs.writeFileSync(input, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-debug-input/1', firstInstallKitSha256: hex('9'), fleetRefs: refs }));
     const bases = Object.fromEntries(SPELLED.concat(REFUSED.filter(v => !v.includes('\n'))).map((version, i) => {
       const file = path.join(dir, `base-${i}.json`);
-      fs.writeFileSync(file, JSON.stringify({ contract: 'clued.independent-ci.fleet-node-acceptance/1', version, archive_sha256: hex('a'),
+      fs.writeFileSync(file, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version, archive_sha256: hex('a'),
         cluedDecision: 'grant-1', repository: 'o/r', firstInstallKitSha256: hex('9'), fleetRefs: refs }));
       return [version, file];
     }));

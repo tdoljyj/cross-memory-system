@@ -23,7 +23,7 @@ sha = lambda b: hashlib.sha256(b).hexdigest()
 SOURCE, LINUX_MANIFEST, PACKAGE, RECEIPT, UNINSTALL_RECEIPT = 'a' * 64, 'b' * 64, 'c' * 64, 'd' * 64, 'e' * 64
 KEPT_NAME = 'resident-uninstalled-20261112T100000Z-0123456789ab'
 EVIDENCE = 'source: reinstall-linux-B (root, Owner)\npackage: %s\ncapturedAt: 2026-11-12T10:00:00Z\nexit: 0\nsha256: %s\n' % (PACKAGE, SOURCE)
-FACTS = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE, 'manifestSha256': LINUX_MANIFEST, 'pinsOk': True}
+FACTS = {'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE, 'manifestSha256': LINUX_MANIFEST, 'pinsOk': True}
 LINUX_DONE = ['output', 'package', 'stage', 'windows-preflight-before-linux', 'tokens-carried', 'file-locks', 'linux-A', 'linux-B', 'linux-output-checked']
 UNINSTALLED = LINUX_DONE + ['uninstall-preflight', 'parent-acl-checked', 'quiesce', 'uninstall', 'preflight']
 # stand-ins, assembled here so that no scanner reads a literal token
@@ -38,7 +38,7 @@ def run_process_pids(produced, launch='launch'):
 
 
 def fingerprint(kind, token):
-    domain = {'ci-token': 'clued.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'clued.independent-ci.heartbeat-token-pin/1\0'}[kind]
+    domain = {'ci-token': 'clued.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'whimwren.independent-ci.heartbeat-token-pin/1\0'}[kind]
     return hashlib.sha256((domain + token.strip()).encode()).hexdigest()
 
 
@@ -54,7 +54,7 @@ class Scene:
                          InstalledReceiptSha256="'" + RECEIPT + "'", FleetPlanSha256="'" + '9' * 64 + "'", CiSourceManifestSha256="'" + SOURCE + "'", PackageManifestSha256="'" + PACKAGE + "'",
                          FleetLinuxManifestSha256="'" + LINUX_MANIFEST + "'", NodeName="'node-a'", FleetFirstInstall='$null',
                          FleetFirstInstallDirectory='$null', FleetCiConnectionB64='$null')
-        self.terminal = {'contract': 'clued.independent-ci.source-v2-windows-launch-terminal/1', 'status': 'STOPPED', 'code': 'INSTALL_NOT_COMPLETED', 'detail': {'exit': 1, 'residentRootExists': False},
+        self.terminal = {'contract': 'whimwren.independent-ci.source-v2-windows-launch-terminal/1', 'status': 'STOPPED', 'code': 'INSTALL_NOT_COMPLETED', 'detail': {'exit': 1, 'residentRootExists': False},
                          'completed': list(completed), 'sourceSha': '1' * 40, 'packageHead': '2' * 40, 'carriedTokens': {'removed': True}}
         self.progress = None   # None: one record per completed step
         self.uninstall = {'apply': {'exit': 0, 'status': 'RESIDENT_UNINSTALLED_EVIDENCE_KEPT', 'keptAt': str(self.kept)}, 'deletedAndRenamed': True,
@@ -90,7 +90,7 @@ class Scene:
             for stale in directory.iterdir():
                 stale.unlink()
             for i, (name, step) in enumerate(zip(names, steps)):
-                (directory / name).write_text(json.dumps({'contract': 'clued.independent-ci.reinstall-launch-progress/1', 'index': i + 1, 'step': step, 'at': '2026-11-12T09:00:00Z', 'pid': 99999999,
+                (directory / name).write_text(json.dumps({'contract': 'whimwren.independent-ci.reinstall-launch-progress/1', 'index': i + 1, 'step': step, 'at': '2026-11-12T09:00:00Z', 'pid': 99999999,
                                                           'processStart': '2026-11-12T09:00:00.0000000Z', 'pins': {'sourceSha': '1' * 40, 'packageHead': '2' * 40}}), encoding='utf-8')
         return self
 
@@ -202,7 +202,7 @@ class ContinueGenerator(unittest.TestCase):
         live = self.s.ci / 'resident'
         for d in ('state/ledger', 'requests'):
             (live / d).mkdir(parents=True)
-        status = {'contract': 'clued.independent-ci.resident-status/8', 'writtenAt': 'x', 'executor': {'state': 'IDLE'}, 'paused': False, 'halt': None, 'current': None}
+        status = {'contract': 'whimwren.independent-ci.resident-status/8', 'writtenAt': 'x', 'executor': {'state': 'IDLE'}, 'paused': False, 'halt': None, 'current': None}
         (live / 'state/status.json').write_text(json.dumps(status), encoding='utf-8')
         spec = importlib.util.spec_from_file_location('pause_old_resident', ROOT / 'tools' / 'pause-old-resident.py')
         tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)

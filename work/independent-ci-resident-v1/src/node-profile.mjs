@@ -2,7 +2,10 @@
 // The resident is installed separately from CI Source; never import across those installed roots.
 import { check, digest, HEX64 } from './canonical.mjs';
 
-export const NODE_PROFILE_CONTRACT = 'clued.independent-ci.node-profile/1';
+export const NODE_PROFILE_CONTRACT = 'whimwren.independent-ci.node-profile/1';
+// B7 rename: profiles written before the rename (installed records, published packages) carry the clued name; both are read.
+export const NODE_PROFILE_CONTRACT_LEGACY = 'clued.independent-ci.node-profile/1';
+export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT, NODE_PROFILE_CONTRACT_LEGACY]);
 export const NODE_PROFILE_KEYS = Object.freeze(['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution']);
 const SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-(\d{1,10})$/;
 // B7 control-machine rename, step 1: the controller's Windows names, one row per brand; the same rows as Source
@@ -27,7 +30,7 @@ export const controllerAccountOf = n => CONTROL_NAMES[controlBrandOf(n)]?.contro
 export function validateNodeProfile(n) {
   check(n !== null && typeof n === 'object' && Object.getPrototypeOf(n) === Object.prototype
     && Object.keys(n).sort().join('|') === [...NODE_PROFILE_KEYS].sort().join('|')
-    && NODE_PROFILE_KEYS.every(k => typeof n[k] === 'string') && n.contract === NODE_PROFILE_CONTRACT, 'NODE_PROFILE_FIELDS_REQUIRED');
+    && NODE_PROFILE_KEYS.every(k => typeof n[k] === 'string') && NODE_PROFILE_CONTRACTS.includes(n.contract), 'NODE_PROFILE_FIELDS_REQUIRED');
   const owner = SID.exec(n.ownerSid), controller = SID.exec(n.controllerSid);
   check(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(n.nodeName) && /^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?$/.test(n.hostname)
     && owner && controller && n.ownerSid !== n.controllerSid && Number(controller[1]) >= 1000

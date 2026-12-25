@@ -275,7 +275,7 @@ test('a restart does not dispatch at once again: the memory file keeps the last 
   const first = await node(t, g, { file });
   assert.equal((await first.d.step()).dispatched, true);
   const saved = JSON.parse(await fs.readFile(file, 'utf8'));
-  assert.deepEqual([saved.contract, saved.lastDispatchAt, saved.pendingAt, saved.sent], ['clued.independent-ci.panel-dispatch-state/1', T0, T0, [T0]]);
+  assert.deepEqual([saved.contract, saved.lastDispatchAt, saved.pendingAt, saved.sent], ['whimwren.independent-ci.panel-dispatch-state/1', T0, T0, [T0]]);
   g.advance(2 * MIN);
   const second = await node(t, g, { file });
   assert.equal((await second.d.step()).skipped, 'NOT_DUE');

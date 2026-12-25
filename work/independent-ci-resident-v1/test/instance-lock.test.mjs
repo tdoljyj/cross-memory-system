@@ -36,7 +36,7 @@ test('a holder from an earlier boot is stale although its pid is alive and its l
   assert.equal(stale.length, 1);
   assert.equal((await read(path.join(root, 'locks', stale[0], 'holder.json'))).pid, 111);
   const evidence = await read(path.join(root, 'locks', stale[0], 'earlier-boot.json'));
-  assert.deepEqual([evidence.contract, evidence.recordedUptimeMs, evidence.recordedFrom, evidence.uptimeMs, evidence.marginMs], ['clued.independent-ci.lock-earlier-boot/1', 5 * HOUR, 'liveness', 4 * 60_000, 60_000]);
+  assert.deepEqual([evidence.contract, evidence.recordedUptimeMs, evidence.recordedFrom, evidence.uptimeMs, evidence.marginMs], ['whimwren.independent-ci.lock-earlier-boot/1', 5 * HOUR, 'liveness', 4 * 60_000, 60_000]);
 });
 
 test('the holder record alone also tells an earlier boot (no liveness record)', async t => {

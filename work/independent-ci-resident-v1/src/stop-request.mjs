@@ -1,5 +1,5 @@
 // The SCM stop request, state\STOP-REQUESTED (Task d80fd886, F2). ResidentServiceHost creates it only when none
-// exists and writes {"contract":"clued.independent-ci.stop-request/1","uptimeMs":<GetTickCount64>} into it, so a
+// exists and writes {"contract":"whimwren.independent-ci.stop-request/1","uptimeMs":<GetTickCount64>} into it, so a
 // file without its content yet is a normal moment. The executor looks before every tick, the first included.
 //
 // A request whose uptime is more than the margin ahead of this boot's was asked before a reboot and never
@@ -24,7 +24,7 @@ import path from 'node:path';
 import { check } from './canonical.mjs';
 import { EARLIER_BOOT_MARGIN_MS, uptimeMs } from './instance-lock.mjs';
 
-export const STOP_REQUEST_CONTRACT = 'clued.independent-ci.stop-request/1';
+export const STOP_REQUEST_CONTRACT = 'whimwren.independent-ci.stop-request/1';
 export const STOP_REQUEST_MAX_BYTES = 4096;
 
 // { earlierBoot: true, recordedUptimeMs } only for a well-formed request from an earlier boot; otherwise

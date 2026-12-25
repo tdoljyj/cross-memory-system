@@ -19,7 +19,7 @@ test('legacy staged facts keep their old contract and never accept a guarded cla
 });
 test('active guarded facts require the separate contract, exact head authorization and a Native publication',()=>{
  for(const guarded of [false,true])assert.equal(validateFormalAdmissionV2(job,active(guarded),now,{batchClaim:claim}).publicationRequired,true);
- for(const change of [f=>f.contract='clued.independent-ci.full-admission/2',f=>f.headAuthorizationId=null,f=>f.publicationRequired=false,
+ for(const change of [f=>f.contract='whimwren.independent-ci.full-admission/2',f=>f.headAuthorizationId=null,f=>f.publicationRequired=false,
   f=>f.executionPolicy='staged',f=>f.executionHandoverPending=true,f=>f.fence++,f=>f.epoch++]){
   const value=active(true);change(value);assert.equal(admittedFactsMatchJobV2(sign(value),job,now,{batchClaim:claim}),false);
  }

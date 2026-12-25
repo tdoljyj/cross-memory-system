@@ -87,7 +87,7 @@ $json = ConvertTo-Json -InputObject $manifest -Depth 6 -Compress
 $manifestFile = Join-Path $Scratch 'new\install\backfill-manifest.json'
 Put $manifestFile $json
 $back = $json | ConvertFrom-Json
-Yes ($back.contract -ceq 'clued.independent-ci.resident-backfill-manifest/1') 'manifest-contract'
+Yes ($back.contract -ceq 'whimwren.independent-ci.resident-backfill-manifest/1') 'manifest-contract'
 Yes ((@($back.sources)[0].files -is [array]) -and @(@($back.sources)[0].files).Count -eq 0) 'an-empty-state-keeps-an-array'
 Yes ((@($back.sources)[2].files -is [array]) -and @(@($back.sources)[2].files).Count -eq 1) 'a-single-file-stays-an-array'
 Yes ((@($back.sources)[1].heads -is [array]) -and (@(@($back.sources)[1].heads) -join ',') -ceq $ek3) ('one-key-stays-an-array:' + $json)
