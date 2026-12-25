@@ -143,7 +143,11 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // The online project board (8e58eb40) only adds one import and one fixed route line for the signed board door, dispatched before
   // ordinary tracing; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the board door): 812216a034d645c9a31c2a33e19b63a806518d878683d617a2508b7d6232df9c.
-  assert.equal(hash(workerSource),'821ebc7cf3bd3e09042ed585fa59583c1abb7edbced9273901a21c314e9956a1');
+  // The B8 internal tool-name rename (489152fa) only renames the canonical clued_X tool keys to the published whimwren_X names;
+  // the database p_tool of whimwren_oauth_call and the pinned permission/sanitization helpers still get the old spelling
+  // through legacyToolName, so the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before that rename): 821ebc7cf3bd3e09042ed585fa59583c1abb7edbced9273901a21c314e9956a1.
+  assert.equal(hash(workerSource),'db168bf1b60f040f5bf538f3b7b0dd6d66dc06208ac297b2fa05f71f99ea87ba');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

@@ -182,7 +182,7 @@ After the installed retirement, apply reviewed successors in order:
 membership tables reference the existing canonical project/context IDs and do
 not require the retired P5 membership schema. Human context management uses `clued_development_owner_v14` at
 `/v1/development/owner`; only owner-list/context-create are exposed by its page.
-MCP `clued_context` uses `clued_development_call_v14`, with explicit
+MCP `whimwren_context` uses `clued_development_call_v14`, with explicit
 `development_history` for reading development records. The old `/v1/contexts`
 routes and direct OAuth business JWT path cannot activate this successor.
 Human-only `clued_project_access_v13` supports list, invitation inspect/create/accept/revoke,
@@ -196,7 +196,7 @@ An invited developer uses their own stable Supabase subject. Context mutations
 retain both the real actor and resource owner in the existing Record/Event/
 Receipt contract. Reader/editor membership grants no publication, administrative
 or private personal-memory authority. Closing records is separate consent from
-writing. Context-only `clued_session_resume` returns `scoped_context_ready` and
+writing. Context-only `whimwren_session_resume` returns `scoped_context_ready` and
 `session_checkpoint_supported=false`, with exact authorized context metadata;
 it creates no personal session, snapshot or checkpoint. The Skill follows the
 returned next operation instead of manufacturing personal Global access.

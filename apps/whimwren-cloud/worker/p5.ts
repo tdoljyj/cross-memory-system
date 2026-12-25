@@ -31,7 +31,7 @@ const identityRequired = [
 
 export const p5Tools = [
   {
-    name: "clued_p5_session_open",
+    name: "whimwren_p5_session_open",
     description:
       "Open a short-lived P5 session after a fresh database check of User, Organization, Workspace, Context, Agent Binding, Role, Scope, Purpose, Policy Version, expiry, and Revocation Epoch.",
     inputSchema: {
@@ -42,7 +42,7 @@ export const p5Tools = [
     },
   },
   {
-    name: "clued_p5_mutate",
+    name: "whimwren_p5_mutate",
     description:
       "Mutate one tenant-bound Canonical Record or Project using exact Base Version CAS and an atomic Mutation + Event + immutable Receipt contract.",
     inputSchema: {
@@ -61,7 +61,7 @@ export const p5Tools = [
     },
   },
   {
-    name: "clued_p5_workspace_switch",
+    name: "whimwren_p5_workspace_switch",
     description:
       "Switch an Agent Binding to another authorized Workspace and invalidate every old Session and Context immediately.",
     inputSchema: {
@@ -77,7 +77,7 @@ export const p5Tools = [
     },
   },
   {
-    name: "clued_p5_pending_intent",
+    name: "whimwren_p5_pending_intent",
     description:
       "Record an offline write only as a Pending Intent; it is never a confirmed Mutation, Event, or Receipt.",
     inputSchema: {
@@ -93,7 +93,7 @@ export const p5Tools = [
     },
   },
   {
-    name: "clued_p5_git_divergence",
+    name: "whimwren_p5_git_divergence",
     description:
       "Classify Git history divergence separately from Canonical CAS conflict; this never merges or overwrites either side.",
     inputSchema: {
@@ -109,10 +109,11 @@ export const p5Tools = [
   },
 ] as const;
 
+// Tool name -> database RPC name; the RPC names are database objects, renamed with the database.
 export const p5RpcByTool = {
-  clued_p5_session_open: "clued_p5_session_open",
-  clued_p5_mutate: "clued_p5_mutate",
-  clued_p5_workspace_switch: "clued_p5_workspace_switch",
-  clued_p5_pending_intent: "clued_p5_pending_intent",
-  clued_p5_git_divergence: "clued_p5_git_divergence",
+  whimwren_p5_session_open: "clued_p5_session_open",
+  whimwren_p5_mutate: "clued_p5_mutate",
+  whimwren_p5_workspace_switch: "clued_p5_workspace_switch",
+  whimwren_p5_pending_intent: "clued_p5_pending_intent",
+  whimwren_p5_git_divergence: "clued_p5_git_divergence",
 } as const;
