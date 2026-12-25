@@ -24,7 +24,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
   const reader = "clued_rcb_" + "a".repeat(40), writer = "clued_rcw_" + "b".repeat(40), root = "G:/review/Clued_资料中心";
   const profile = { registration_status: "registered", profile_id: randomUUID(), profile_version: "fixture/1",
     managed_root: root, allowed_root_children: ["track"] };
-  const authority = { artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary",
+  const authority = { artifact_id: null, artifact_role: "clued_resource", governance_class: "ordinary",
     delete_authority: false, authority_version: "authority/1", currentness_identity: "decision/1", workspace_version: "canonical/1" };
   const timeouts = new WeakMap(), originalTimeout = AbortSignal.timeout;
   t.mock.method(AbortSignal, "timeout", ms => { const signal = originalTimeout.call(AbortSignal, ms);timeouts.set(signal, ms);return signal; });

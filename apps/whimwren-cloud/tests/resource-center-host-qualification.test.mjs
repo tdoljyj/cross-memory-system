@@ -52,7 +52,7 @@ test("controlled Host surface hides admissions and injects the fixed artifact ro
   });
   assert.equal(result.status, "committed");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].artifact_role, "whimwren_resource");
+  assert.equal(calls[0].artifact_role, "clued_resource");
   assert.equal(Object.isFrozen(calls[0]), true);
 });
 
@@ -246,7 +246,7 @@ test("official filesystem tool Host keeps admission internal and denies 00_\u73b
     },
     resolve_artifact: () => ({
       artifact_id: "artifact:tool-host-test",
-      artifact_role: "whimwren_resource",
+      artifact_role: "clued_resource",
       governance_class: "ordinary",
       delete_authority: false,
       authority_version: "artifact-registry/1",

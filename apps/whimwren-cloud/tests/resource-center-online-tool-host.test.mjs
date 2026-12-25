@@ -29,7 +29,7 @@ function profileFor(root) {
 function authority(version = "canonical/1") {
   return {
     artifact_id: null,
-    artifact_role: "whimwren_resource",
+    artifact_role: "clued_resource",
     governance_class: "ordinary",
     delete_authority: false,
     authority_version: version,
@@ -102,7 +102,7 @@ test("online Host rechecks exact authority before a permitted effect", async (t)
   assert.equal(result.canonical_receipt_id, "00000000-0000-4000-8000-000000000001");
   assert.equal(observed.length, 3);
   assert.equal(observed[0].profile.managed_root, profile.managed_root);
-  assert.equal(observed[0].mutation.artifact_role, "whimwren_resource");
+  assert.equal(observed[0].mutation.artifact_role, "clued_resource");
   assert.equal((await fs.stat(destination)).isDirectory(), true);
 });
 

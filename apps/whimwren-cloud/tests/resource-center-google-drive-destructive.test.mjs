@@ -37,7 +37,7 @@ const before = (extra = {}) => ({ root_folder_id: "root", root_parent_id: "conta
   destination_file_id: null, destination_file_version: null, provider_version: "a".repeat(64),
   root_sharing_digest: null, destination_parent_sharing_digest: null, source_parent_id: "track", ...extra });
 const trashMutation = { operation: "delete", target_kind: "file", source_path: TRACK + "/a.txt", source_file_version: "5",
-  source_file_id: "file", artifact_role: "whimwren_resource", governance_class: "ordinary", delete_authority: false };
+  source_file_id: "file", artifact_role: "clued_resource", governance_class: "ordinary", delete_authority: false };
 const untrashMutation = { ...trashMutation, operation: "restore" };
 const dirMutation = { ...trashMutation, target_kind: "directory", source_path: TRACK + "/empty", source_file_version: "4", source_file_id: "dir" };
 const folderMutation = { ...untrashMutation, destination_path: TRACK + "/other/a.txt", restore_mode: "folder" };
@@ -107,7 +107,7 @@ test("ownership: only an owned item with Drive's matching capability", () => {
 });
 
 test("mutation policy: restore is source-first like delete; a directory needs no semantics; governance trash needs delete authority", () => {
-  const base = { profile: { managed_root: ROOT, allowed_root_children: ["20_P_产品与体验"] }, artifact_role: "whimwren_resource",
+  const base = { profile: { managed_root: ROOT, allowed_root_children: ["20_P_产品与体验"] }, artifact_role: "clued_resource",
     source_path: TRACK + "/a.txt", governance_class: "ordinary" };
   assert.equal(evaluateResourceCenterMutation({ ...base, operation: "restore" }).status, "allow");
   assert.equal(evaluateResourceCenterMutation({ ...base, operation: "restore", destination_path: TRACK + "/other/a.txt" }).status, "allow");

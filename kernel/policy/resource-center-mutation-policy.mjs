@@ -1,14 +1,5 @@
 export const RESOURCE_CENTER_POLICY_VERSION = "whimwren.resource-center-mutation-policy/1";
 
-// mutation.artifact_role. A new request carries only RESOURCE_CENTER_ARTIFACT_ROLE; the authority echoes the value the
-// request carried (20261226002000). The old value is still read, never sent, where the data was written before the
-// rename: an entry a classifier labelled earlier, or a recovery ticket journalled earlier.
-export const RESOURCE_CENTER_ARTIFACT_ROLE = "whimwren_resource";
-export const RESOURCE_CENTER_LEGACY_ARTIFACT_ROLE = "clued_resource";
-export function isResourceCenterArtifactRole(value) {
-  return value === RESOURCE_CENTER_ARTIFACT_ROLE || value === RESOURCE_CENTER_LEGACY_ARTIFACT_ROLE;
-}
-
 // "restore" (StorageFullCapability P5) takes a trashed file out of the trash: source only, like delete.
 // "adopt" (P7) registers one existing item where it is: source only, nothing written.
 const MUTATIONS = new Set(["create", "write", "move", "rename", "replace", "delete", "restore", "adopt"]);
@@ -111,7 +102,7 @@ export function evaluateResourceCenterMutation(input) {
 
   if (!MUTATIONS.has(operation)) return deny("MUTATION_OPERATION_INVALID");
   if (!managedRoot) return deny("MANAGED_ROOT_REQUIRED");
-  if (artifactRole !== RESOURCE_CENTER_ARTIFACT_ROLE) return deny("ARTIFACT_ROLE_REQUIRED");
+  if (artifactRole !== "clued_resource") return deny("ARTIFACT_ROLE_REQUIRED");
   if (operation === "delete" || operation === "restore") {
     if (!source) return deny("DELETE_TARGET_REQUIRED");
     // An untrash may name the final path the user chose (Decision 7f9daf68).
@@ -135,7 +126,7 @@ export function evaluateResourceCenterMutation(input) {
   }
 
   const target = operation === "delete" || operation === "adopt" || (operation === "restore" && !destination) ? source : destination;
-  if (artifactRole === RESOURCE_CENTER_ARTIFACT_ROLE && !isWithin(target, managedRoot)) {
+  if (artifactRole === "clued_resource" && !isWithin(target, managedRoot)) {
     return deny("SIBLING_ISLAND_FORBIDDEN", { managed_root: managedRoot });
   }
   if (source && !isWithin(source, managedRoot) &&
@@ -226,7 +217,7 @@ export function detectResourceCenterBoundaryViolations(input) {
     if (!path || isWithin(path, managedRoot)) continue;
     if (registeredExternalRoots.some((root) => isWithin(path, root))) continue;
 
-    const explicitRole = typeof entry === "object" && isResourceCenterArtifactRole(entry?.artifact_role);
+    const explicitRole = typeof entry === "object" && entry?.artifact_role === "clued_resource";
     // Island rule (Whimwren Decision fd94bd2f, StorageNormalUse §3.1): a Whimwren-named
     // entry outside the managed root counts only when the Whimwren app created or
     // opened it. Only an explicit `is_app_authorized: false` (Drive's

@@ -1,5 +1,3 @@
-import { RESOURCE_CENTER_ARTIFACT_ROLE } from "../policy/resource-center-mutation-policy.mjs";
-
 export const RESOURCE_CENTER_MUTATION_TOOL = "whimwren_resource_center_mutate";
 export const RESOURCE_CENTER_BOUNDARY_SCAN_TOOL = "whimwren_resource_center_scan_boundary";
 
@@ -136,7 +134,7 @@ export function createResourceCenterGovernedToolSurface({ adapter } = {}) {
       if (snapshot.status === "deny") return snapshot;
       return adapter.guardedMutation(Object.freeze({
         ...snapshot,
-        artifact_role: RESOURCE_CENTER_ARTIFACT_ROLE,
+        artifact_role: "clued_resource",
       }));
     }
     if (name === RESOURCE_CENTER_BOUNDARY_SCAN_TOOL) {

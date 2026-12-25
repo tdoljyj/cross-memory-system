@@ -15,7 +15,7 @@ const NEXT = "# Navigation\n\nCurrent reviewed naming standard.\n";
 const sha = text => createHash("sha256").update(text).digest("hex");
 const md5 = text => createHash("md5").update(text).digest("hex");
 const artifact = "70000000-0000-4000-8000-000000000001";
-const authority = () => ({ artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary",
+const authority = () => ({ artifact_id: null, artifact_role: "clued_resource", governance_class: "ordinary",
   delete_authority: false, authority_version: "parent/1", currentness_identity: "decision/1", workspace_version: "workspace/1" });
 const profile = tracks => ({ registration_status: "registered", profile_id: ids.profile, profile_version: "test/1",
   managed_root: root, allowed_root_children: tracks });
@@ -246,12 +246,12 @@ test("navigation namespace: only the exact file's adopt/replace can reach an eff
         ...(operation === "rename" ? { directory_semantics: "topic" } : {}) });
     }
     for (const request of requests) {
-      const result = await host.guardedMutation({ ...request, artifact_role: "whimwren_resource" });
+      const result = await host.guardedMutation({ ...request, artifact_role: "clued_resource" });
       assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ tracks, request }));
       assert.equal(effects, 0);
     }
     for (const request of [adopt(), replace()]) {
-      const result = await host.guardedMutation({ ...request, artifact_role: "whimwren_resource" });
+      const result = await host.guardedMutation({ ...request, artifact_role: "clued_resource" });
       assert.equal(result.status, "committed");
     }
     assert.equal(effects, 2);
@@ -263,12 +263,12 @@ test("navigation exception grants no authority from caller fields or outside the
   const host = createResourceCenterHostAdapter({ trusted_profile: profile(["track"]), resolve_artifact: authority,
     effect: async () => { effects++; return {}; } });
   for (const field of ["profile", "managed_root", "allowed_root_children", "artifact_id", "currentness_identity", "governance_class"]) {
-    const result = await host.guardedMutation({ ...adopt(), artifact_role: "whimwren_resource", [field]: "caller-assertion" });
+    const result = await host.guardedMutation({ ...adopt(), artifact_role: "clued_resource", [field]: "caller-assertion" });
     assert.equal(result.error_code, "CALLER_AUTHORITY_FIELDS_FORBIDDEN");
   }
-  const outside = await host.guardedMutation({ ...adopt(`G:/unregistered/${NAV}/${NAME}`), artifact_role: "whimwren_resource" });
+  const outside = await host.guardedMutation({ ...adopt(`G:/unregistered/${NAV}/${NAME}`), artifact_role: "clued_resource" });
   assert.equal(outside.error_code, "SIBLING_ISLAND_FORBIDDEN");
-  const rootFile = await host.guardedMutation({ ...adopt(`${root}/${NAME}`), artifact_role: "whimwren_resource" });
+  const rootFile = await host.guardedMutation({ ...adopt(`${root}/${NAME}`), artifact_role: "clued_resource" });
   assert.equal(rootFile.error_code, "RESOURCE_CENTER_ROOT_CHILD_FORBIDDEN");
   assert.equal(effects, 0);
 });

@@ -5,21 +5,10 @@
 // ones; roles, identity sequences, indexes and the rest that keep their old names are left alone. Once the
 // rename migration has run, nothing is translated. The rename migration itself is never translated.
 import { createHash } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import tokenList from './legacy-name-tokens.json' with { type: 'json' };
 const tokens = new Set(tokenList);
 // The single place that names the rename migration: a test that replays history only builds up to just before it.
 export const EXPAND_MIGRATION = '20261217000000_whimwren_db_rename_expand_v1.sql';
-// Migrations after the rename that leave a database without whimwren_private alone (they test for it as 'whim' || 'wren_private',
-// so the old-name translation cannot touch the test): a replay on the old names skips them, so a test that runs the
-// expand afterwards runs these too, in order, to reach the current shape.
-export async function legacySkippedMigrations(migrationDir) {
-  const names = (await fs.readdir(migrationDir)).filter(name => name.endsWith('.sql') && name > EXPAND_MIGRATION).sort();
-  const skipped = [];
-  for (const name of names) if ((await fs.readFile(path.join(migrationDir, name), 'utf8')).includes("'whim' || 'wren_private'")) skipped.push(name);
-  return skipped;
-}
 // The approved review hash of a function body does not change with the rename: a body read before the expand
 // (already translated back to new names) and the rewritten body read after it both reduce to the original text.
 export const legacyDigest = text => createHash('sha256').update(toLegacy(text)).digest('hex');
@@ -32,17 +21,6 @@ const mapDeep = (v, f) => typeof v === 'string' ? f(v) : Array.isArray(v) ? v.ma
 // written with the new names, so translate a whole decoded payload the same way a row string is translated.
 export const fromLegacyDeep = v => mapDeep(v, fromLegacy);
 export const toLegacyDeep = v => mapDeep(v, toLegacy);
-// Stored values that were renamed, not objects: an old-name database only knows the old value, which means the same.
-// Going in, toLegacy already turns the new value into the old one. Coming back, a json payload carries the old value;
-// once this test process has sent the new value as a query argument (its callers have switched), the old one is read back as the new one.
-// Until then the callers still send the old value and read it back unchanged.
-const LEGACY_VALUES = new Map([['clued_resource', 'whimwren_resource']]);
-const sentNewValues = new Set();
-const noteNewValues = v => { if (typeof v === 'string') { for (const value of LEGACY_VALUES.values()) if (new RegExp(`\\b${value}\\b`).test(v)) sentNewValues.add(value); }
-  else if (Array.isArray(v)) v.forEach(noteNewValues);
-  else if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) Object.values(v).forEach(noteNewValues); };
-const legacyValues = v => typeof v === 'string' ? (sentNewValues.has(LEGACY_VALUES.get(v)) ? LEGACY_VALUES.get(v) : v) : Array.isArray(v) ? v.map(legacyValues)
-  : v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, legacyValues(x)])) : v;
 export function legacyNameClient(client) {
   const query = client.query.bind(client);
   let expanded = false;
@@ -57,7 +35,6 @@ export function legacyNameClient(client) {
       try { expanded = (await query('select to_regnamespace($1) is not null e', ['whimwren_private'])).rows[0].e; } catch { /* aborted transaction: keep the last answer */ }
     }
     if (expanded || sql.includes('$expand$')) return query(q, args);
-    noteNewValues(args);
     const text = toLegacy(sql);
     let r;
     try { r = await query(typeof q === 'string' ? text : { ...q, text }, args && mapDeep(args, toLegacy)); }
@@ -66,7 +43,7 @@ export function legacyNameClient(client) {
       for (const k of ['message', 'detail', 'hint', 'where', 'schema', 'table', 'constraint']) if (typeof error?.[k] === 'string') error[k] = fromLegacy(error[k]);
       throw error;
     }
-    for (const x of Array.isArray(r) ? r : [r]) if (x.rows) x.rows = x.rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? fromLegacy(v) : Array.isArray(v) ? v.map(e => typeof e === 'string' ? fromLegacy(e) : legacyValues(e)) : legacyValues(v)]))); // top-level names only: json payloads the Worker reads stay as the database wrote them, apart from the stored values in LEGACY_VALUES
+    for (const x of Array.isArray(r) ? r : [r]) if (x.rows) x.rows = x.rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? fromLegacy(v) : Array.isArray(v) ? v.map(e => typeof e === 'string' ? fromLegacy(e) : e) : v]))); // top-level names only: json payloads the Worker reads stay as the database wrote them
     return r;
   };
   return client;

@@ -59,7 +59,7 @@ const before = () => ({ root_folder_id: "root", root_parent_id: "container", roo
 const moveMutation = { operation: "move", target_kind: "directory", source_path: TRACK + "/folder", destination_path: TRACK + "/topic/folder",
   source_file_version: "17", source_file_id: "dir" };
 // As the Host passes it: the submitted fields plus its own authority fields.
-const hostMutation = { ...moveMutation, artifact_id: "artifact-dir", artifact_role: "whimwren_resource", governance_class: "ordinary",
+const hostMutation = { ...moveMutation, artifact_id: "artifact-dir", artifact_role: "clued_resource", governance_class: "ordinary",
   delete_authority: false, artifact_authority_version: "a:1:1", currentness_identity: "decision:d:1", workspace_version: "p:1:1" };
 
 function effectFixture(d = drive(), overrides = {}, mutation = hostMutation) {
@@ -131,7 +131,7 @@ test("the provider identity must name both folders with the same sharing state",
 
 test("the mutation policy admits a directory move without directory semantics but keeps destination status checks", () => {
   const p = { managed_root: ROOT, allowed_root_children: ["20_P_产品与体验"] };
-  const base = { profile: p, ...moveMutation, artifact_role: "whimwren_resource" };
+  const base = { profile: p, ...moveMutation, artifact_role: "clued_resource" };
   assert.equal(evaluateResourceCenterMutation(base).status, "allow");
   assert.equal(evaluateResourceCenterMutation({ ...base, operation: "rename" }).error_code, "DIRECTORY_SEMANTICS_REQUIRED");
   // Decision f382c494 allows only files into an existing status folder; a directory

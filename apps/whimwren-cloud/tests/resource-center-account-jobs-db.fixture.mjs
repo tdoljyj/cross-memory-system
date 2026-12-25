@@ -73,7 +73,7 @@ export async function testAccountJobs(t, admin, server, { user, decision, profil
     const issued=(await admin.query("select public.whimwren_resource_center_writer_admin_v1($1,$2::jsonb) value",[user,JSON.stringify({action:"issue",authority_binding_id:authority.target_refs[0].id,
       source_decision_id:decision,token_hash:writerHash,idempotency_key:randomUUID(),expires_at:new Date(Date.now()+300000).toISOString()})])).rows[0].value;
     assert.equal(issued.status,"committed");
-    const fullMutation={...mutation,artifact_role:"whimwren_resource"};
+    const fullMutation={...mutation,artifact_role:"clued_resource"};
     const bound=bindResourceCenterMutation(fullMutation);
     const authorityRequest={profile_id:profile,profile_version:"account/1",policy_version:"whimwren.resource-center-mutation-policy/1",mutation:bound,
       provider_identity:{root_folder_id:"account-root",root_parent_id:"account-parent",root_folder_version:"1",source_file_id:null,source_file_version:null,

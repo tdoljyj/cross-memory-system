@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import {
-  RESOURCE_CENTER_ARTIFACT_ROLE,
   RESOURCE_CENTER_POLICY_VERSION,
   bindResourceCenterMutation,
   detectResourceCenterBoundaryViolations,
@@ -128,7 +127,7 @@ function resolveTrustedArtifact(resolveArtifact, profile, mutation) {
   }
 
   if (!resolved || typeof resolved !== "object" || Array.isArray(resolved) ||
-    resolved.artifact_role !== RESOURCE_CENTER_ARTIFACT_ROLE ||
+    resolved.artifact_role !== "clued_resource" ||
     !["ordinary", "governance"].includes(resolved.governance_class) ||
     typeof resolved.delete_authority !== "boolean" ||
     typeof resolved.authority_version !== "string" || resolved.authority_version.trim() === "" ||
