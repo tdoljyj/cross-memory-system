@@ -186,17 +186,17 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
         } catch (error) { await admin.query('rollback'); throw error; }
       };
       return async (resource) => {
-        const confirmation = await human('clued_headless_binding_confirmation_issue_v1',
+        const confirmation = await human('whimwren_headless_binding_confirmation_issue_v1',
           { label: 'drill', days: 90, selected: [{ resource_kind: 'scope', resource_id: resource, environment: 'canonical', actions: ['read'] }] });
         if (confirmation.status !== 'issued') return confirmation;
-        return human('clued_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
+        return human('whimwren_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
       };
     };
     // The request the drill's guest (and before it the host) makes: the token's hash, the kit's scope and repository.
     const holders = async (token, scope) => {
       await admin.query('set role anon');
       try {
-        return (await admin.query('select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) v',
+        return (await admin.query('select public.whimwren_work_merge_slot_holders_v1($1,$2::jsonb) v',
           [sha256(token), JSON.stringify({ scope, repository: 'tdoljyj/cross-memory-system' })])).rows[0].v;
       } finally { await admin.query('reset role'); }
     };
@@ -328,13 +328,13 @@ test('two accounts and no project: the kit\'s project goes to the account that s
         return value;
       } catch (error) { await admin.query('rollback'); throw error; }
     };
-    const confirmation = await human('clued_headless_binding_confirmation_issue_v1',
+    const confirmation = await human('whimwren_headless_binding_confirmation_issue_v1',
       { label: 'drill', days: 90, selected: [{ resource_kind: 'scope', resource_id: 'contexts:*', environment: 'canonical', actions: ['read'] }] });
-    const wide = await human('clued_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
+    const wide = await human('whimwren_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
     assert.equal(wide.status, 'committed', JSON.stringify({ ...wide, token: undefined }));
     await admin.query('set role anon');
     try {
-      await assert.rejects(() => admin.query('select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) v',
+      await assert.rejects(() => admin.query('select public.whimwren_work_merge_slot_holders_v1($1,$2::jsonb) v',
         [sha256(wide.token), JSON.stringify({ scope: kitScope, repository: 'tdoljyj/cross-memory-system' })]), /resource_action_not_authorized/);
     } finally { await admin.query('reset role'); }
   });

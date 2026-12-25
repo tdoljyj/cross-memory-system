@@ -340,7 +340,7 @@ test("registration recovery: real PostgreSQL boundary, CAS, receipts and unchang
   const original=await f.createOriginal(),saved=(await db.query("select m.verified_result_v2 from whimwren_private.storage_jobs_v1 j join whimwren_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.job_id=$1",[original.ref.job_id])).rows[0].verified_result_v2;
   const compatible=async proof=>(await db.query("select whimwren_private.storage_delivery_issuer_compatible_v1(c,$2) ok from whimwren_private.storage_connections_v1 c where c.id=$1",[f.connection,proof])).rows[0].ok;
   assert.equal(await compatible(saved),true);assert.ok(saved.proof,"the original byte proof remains part of its Receipt-bound contract");
-  assert.equal(await compatible({...saved,contract:"clued.storage-persisted-verification/2"}),true);
+  assert.equal(await compatible({...saved,contract:"whimwren.storage-persisted-verification/2"}),true);
   for(const generation of [null,undefined,"1",0,-1,1.5,9223372036854776000])assert.equal(await compatible({...saved,credential_generation:generation}),false);
   for(const time of [null,undefined,123,"infinity","not-a-time","2026-99-99T25:00:00Z"])assert.equal(await compatible({...saved,recorded_at:time}),false);
   for(const key of ["issuer_hash","issuer_proof","issuer_verifier","credential_proof","verifier","issuer_secret","access_token","refresh_token"])assert.equal(await compatible({...saved,[key]:"not permitted"}),false);

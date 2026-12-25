@@ -82,7 +82,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       };
       const record = async (scope, type, title, typeFields = {}, relations = {}) => {
         const id = uuid();
-        const response = await rpc('clued_record_mutate', {
+        const response = await rpc('whimwren_record_mutate', {
           operation: 'create', id, record_type: type, record_schema_version: 1,
           lifecycle_status: 'active', scope, idempotency_key: uuid(),
           authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Retained regression fixture',
@@ -94,7 +94,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       };
       const update = async (scope, type, id, mutation, lifecycleStatus = 'active') => {
         const version = (await admin.query('select version from public.whimwren_memories where id=$1', [id])).rows[0].version;
-        const response = await rpc('clued_record_mutate', {
+        const response = await rpc('whimwren_record_mutate', {
           operation: 'update', id, record_type: type, record_schema_version: 1,
           lifecycle_status: lifecycleStatus, scope, base_version: version,
           idempotency_key: uuid(), authority: 'user_explicit', user_confirmed: true,
@@ -104,8 +104,8 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         return response;
       };
       const restore = (scope, view = 'structured', extra = {}) =>
-        rpc('clued_mcp_restore', { context_key: scope, response_view: view, ...extra });
-      const checkpoint = (scope, session, extra = {}) => rpc('clued_mcp_commit_checkpoint', {
+        rpc('whimwren_mcp_restore', { context_key: scope, response_view: view, ...extra });
+      const checkpoint = (scope, session, extra = {}) => rpc('whimwren_mcp_commit_checkpoint', {
         context_key: scope, session_token: session.session_token,
         base_version: session.version, snapshot: { previous: 'OLD_CHECKPOINT' },
         summary: 'OLD_CHECKPOINT', next_action: 'OLD_CHECKPOINT',
@@ -131,9 +131,9 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         for (let round = 0; round < 6; round += 1) {
           await admin.query(`update whimwren_private.projection_refresh_jobs set next_attempt_at=now()
             where user_id=$1 and status in ('queued','failed')`, [userId]);
-          const claim = await worker('clued_mcp_projection_refresh_claim');
+          const claim = await worker('whimwren_mcp_projection_refresh_claim');
           if (!claim.lease_id) return;
-          const applied = await worker('clued_mcp_projection_refresh_apply', {
+          const applied = await worker('whimwren_mcp_projection_refresh_apply', {
             projection_key: claim.projection_key, lease_id: claim.lease_id,
             expected_invalidation_revision: claim.expected_invalidation_revision,
             expected_source_vector_digest: claim.expected_source_vector_digest,
@@ -175,7 +175,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.equal(fresh.active_constraints.some(r => r.id === decision), false);
       assert.equal(fresh.authority_conflicts.some(r => r.id === decision), false);
       assert.ok(fresh.active_constraints.some(r => r.id === global), 'unshadowed authorized Global rule is retained');
-      const history = await f.rpc('clued_record_list', { level: 'project', project_id: p.id,
+      const history = await f.rpc('whimwren_record_list', { level: 'project', project_id: p.id,
         record_type: 'decision', include_history: true });
       assert.equal(history.records.find(r => r.id === decision).record_currentness, 'SHADOWED_BY_ACTIVE_EVENT');
       assert.equal(history.records.find(r => r.id === decision).authoritative, false);
@@ -186,13 +186,13 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.match(logResume.work_log, /### Next action\n\nACTION_RESOLUTION_REQUIRED\n/);
       assert.doesNotMatch(logResume.work_log.split('## Events not yet absorbed')[0], /SHADOWED_RESIDENT_CONSTRAINT/);
       assert.doesNotMatch(logResume.work_log, /AUDIT_ONLY_PRIVATE/);
-      const fullLog = await f.rpc('clued_mcp_read_log', { context_key: p.scope, session_token: logResume.session_token });
+      const fullLog = await f.rpc('whimwren_mcp_read_log', { context_key: p.scope, session_token: logResume.session_token });
       assert.equal(fullLog.authoritative_current, false);
       assert.equal(fullLog.next_action_authoritative, false);
       assert.equal(fullLog.source_semantics, 'historical_continuity_log');
       assert.match(fullLog.markdown, /Historical checkpoint action\n\nOLD_CHECKPOINT/);
       assert.doesNotMatch(fullLog.markdown, /### Next action|SHADOWED_RESIDENT_CONSTRAINT|AUDIT_ONLY_PRIVATE/);
-      const historyLog = await f.rpc('clued_mcp_read_log', { context_key: p.scope,
+      const historyLog = await f.rpc('whimwren_mcp_read_log', { context_key: p.scope,
         session_token: logResume.session_token, include_history: true });
       assert.equal(historyLog.authoritative_current, false);
       assert.equal(historyLog.markdown, fullLog.markdown);
@@ -201,17 +201,17 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','Project-only resume',$2,array['context:read'],array[$3])`, [f.userId, lowToken, p.scope]);
       const lowRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, lowToken, input);
-      const limited = await lowRpc('clued_mcp_restore', { context_key: p.scope, response_view: 'work_log' });
+      const limited = await lowRpc('whimwren_mcp_restore', { context_key: p.scope, response_view: 'work_log' });
       assert.deepEqual(limited.active_constraints, []);
       assert.doesNotMatch(limited.work_log.split('## Events not yet absorbed')[0], /AUTHORIZED_GLOBAL_CONSTRAINT|SHADOWED_RESIDENT_CONSTRAINT/);
-      const limitedLog = await lowRpc('clued_mcp_read_log', { context_key: p.scope, session_token: limited.session_token });
+      const limitedLog = await lowRpc('whimwren_mcp_read_log', { context_key: p.scope, session_token: limited.session_token });
       assert.doesNotMatch(limitedLog.markdown, /AUTHORIZED_GLOBAL_CONSTRAINT|SHADOWED_RESIDENT_CONSTRAINT/);
 
       const user = server.getPgClient(); clients.push(user); await user.connect();
       await user.query('set role authenticated');
       await user.query("select set_config('request.jwt.claim.sub',$1,false)", [f.userId]);
       for (const tool of ['clued_session_resume', 'clued_read_log']) {
-        await assert.rejects(() => user.query('select public.clued_oauth_call($1,$2)', [tool,
+        await assert.rejects(() => user.query('select public.whimwren_oauth_call($1,$2)', [tool,
           { context_key: p.scope, session_token: logResume.session_token }]), /legacy_oauth_requires_new_provider_reauthorization/);
       }
       await assert.rejects(() => anon.query('select whimwren_private.render_log($1,$2,$3)', [f.userId,p.scope,f.bindingId]), /permission denied/);
@@ -233,7 +233,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
           (user_id,context_key,session_id,binding_id,event_type,payload,audit_visibility)
           values($1,$2,$3,$4,'decision','{"marker":"Concurrent new rule"}'::jsonb,'work_log')`,
         [f.userId, p.scope, sessionId, f.bindingId]);
-        pending = reader.query('select public.clued_mcp_restore($1,$2) value', [f.token, { context_key: p.scope }]);
+        pending = reader.query('select public.whimwren_mcp_restore($1,$2) value', [f.token, { context_key: p.scope }]);
         let blocked = false;
         for (let tries = 0; tries < 100; tries++) {
           blocked = (await admin.query('select exists(select 1 from pg_locks where pid=$1 and not granted) blocked', [readerPid])).rows[0].blocked;
@@ -269,7 +269,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.equal(taskLog.currentness_evaluation.overall, 'STALE');
       assert.equal(taskStructured.effective_next_action, null);
       assert.notEqual(taskStructured.next_action, 'OLD_CHECKPOINT');
-      const admission = await f.rpc('clued_mcp_session_reconcile', {
+      const admission = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: p.scope, session_token: taskStructured.session_token,
       });
       assert.equal(admission.admission_eligible, true);
@@ -307,13 +307,13 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         row.title === 'Newer global constraint' && row.status === 'review_required'));
       assert.notEqual(changed.next_action, 'OLD_CHECKPOINT');
       const fresh = await f.restore(p.scope);
-      const admitted = await f.rpc('clued_mcp_session_reconcile', {
+      const admitted = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: p.scope, session_token: fresh.session_token,
       });
       assert.equal(admitted.admission_eligible, true);
       assert.equal((await f.checkpoint(p.scope, fresh)).status, 'committed');
       const noteSession = await f.restore('global');
-      await f.rpc('clued_mcp_append_event', {
+      await f.rpc('whimwren_mcp_append_event', {
         context_key: 'global', session_token: noteSession.session_token,
         base_version: noteSession.version, event_type: 'note',
         payload: { marker: 'irrelevant-note' }, idempotency_key: uuid(),
@@ -349,7 +349,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.deepEqual(resumed.snapshot, {});
       assert.notEqual(resumed.next_action, 'OLD_CHECKPOINT');
       assert.equal(resumed.effective_next_action, null);
-      assert.deepEqual((await f.rpc('clued_record_list', { level: 'global', record_type: 'state' })).records, []);
+      assert.deepEqual((await f.rpc('whimwren_record_list', { level: 'global', record_type: 'state' })).records, []);
       await admin.query(`update public.whimwren_projects set lifecycle_status='complete',
         version=version+1 where id=$1`, [p.id]);
       const complete = (await admin.query(`select invalidation_revision from
@@ -388,7 +388,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
     await t.test('T-CUR-10/11/19/60: hidden Event equivalence and revoked admission', async () => {
       const f = await fixture();
       const session = await f.restore('global');
-      const before = await f.rpc('clued_record_list', { level: 'global', record_type: 'decision' });
+      const before = await f.rpc('whimwren_record_list', { level: 'global', record_type: 'decision' });
       const vector = (await admin.query(`select whimwren_private.currentness_vector($1,'global',$2) value`,
         [f.userId, f.bindingId])).rows[0].value;
       const sessionId = (await admin.query(`select id from public.whimwren_continuity_sessions
@@ -398,7 +398,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         (user_id,context_key,session_id,binding_id,event_type,payload,audit_visibility)
         values($1,'global',$2,$3,'decision','{"marker":"SECRET"}'::jsonb,'audit_only') returning id`,
       [f.userId, sessionId, f.bindingId])).rows[0].id;
-      const after = await f.rpc('clued_record_list', { level: 'global', record_type: 'decision' });
+      const after = await f.rpc('whimwren_record_list', { level: 'global', record_type: 'decision' });
       assert.deepEqual(after, before);
       assert.deepEqual((await admin.query(`select whimwren_private.currentness_vector($1,'global',$2) value`,
         [f.userId, f.bindingId])).rows[0].value, vector);
@@ -408,16 +408,16 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         values($1,'synthetic','No audit',$2,array['context:read','context:write'],array['global'])`,
       [f.userId, lowToken]);
       const lowRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, lowToken, input);
-      const lowSession = await lowRpc('clued_mcp_restore', { context_key: 'global', response_view: 'structured' });
-      const lowSearch = await lowRpc('clued_mcp_search_context', {
+      const lowSession = await lowRpc('whimwren_mcp_restore', { context_key: 'global', response_view: 'structured' });
+      const lowSearch = await lowRpc('whimwren_mcp_search_context', {
         context_key: 'global', session_token: lowSession.session_token, query: 'SECRET',
       });
       assert.deepEqual(lowSearch.results, []);
-      const lowLog = await lowRpc('clued_mcp_read_log', {
+      const lowLog = await lowRpc('whimwren_mcp_read_log', {
         context_key: 'global', session_token: lowSession.session_token,
       });
       assert.doesNotMatch(lowLog.markdown, /SECRET/);
-      await assert.rejects(() => lowRpc('clued_mcp_audit_receipts', { context_key: 'global' }),
+      await assert.rejects(() => lowRpc('whimwren_mcp_audit_receipts', { context_key: 'global' }),
         /binding_not_authorized|binding_scope_denied|scope_not_authorized|audit:read|permission denied/);
       const countBefore = (await admin.query(`select count(*)::integer n from public.whimwren_context_checkpoints
         where user_id=$1`, [f.userId])).rows[0].n;
@@ -431,9 +431,9 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       };
       const unknownInput = { ...hiddenInput,
         coverage: { ...hiddenInput.coverage, event_ids: [Number(hidden) + 100000] } };
-      const hiddenError = await lowRpc('clued_mcp_commit_checkpoint', hiddenInput)
+      const hiddenError = await lowRpc('whimwren_mcp_commit_checkpoint', hiddenInput)
         .then(() => null, (error) => error.message);
-      const unknownError = await lowRpc('clued_mcp_commit_checkpoint', unknownInput)
+      const unknownError = await lowRpc('whimwren_mcp_commit_checkpoint', unknownInput)
         .then(() => null, (error) => error.message);
       assert.equal(hiddenError, unknownError);
       assert.match(hiddenError, /checkpoint_event_not_authorized/);
@@ -441,13 +441,13 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         where user_id=$1`, [f.userId])).rows[0].n, countBefore);
       assert.equal((await admin.query(`select count(*)::integer n from public.whimwren_checkpoint_event_absorptions
         where event_id=$1`, [hidden])).rows[0].n, absorptionBefore);
-      const admitted = await lowRpc('clued_mcp_session_reconcile', {
+      const admitted = await lowRpc('whimwren_mcp_session_reconcile', {
         context_key: 'global', session_token: lowSession.session_token,
       });
       assert.equal(admitted.admission_eligible, true);
       await admin.query(`update public.whimwren_agent_bindings set revoked_at=now()
         where token_hash=whimwren_private.credential_verifier_v1($1)`, [lowToken]);
-      await assert.rejects(() => lowRpc('clued_mcp_commit_checkpoint', {
+      await assert.rejects(() => lowRpc('whimwren_mcp_commit_checkpoint', {
         ...hiddenInput, coverage: { ...hiddenInput.coverage, event_ids: [] },
         idempotency_key: uuid(),
       }), /binding_not_authorized|binding_revoked/);
@@ -481,7 +481,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         summary: 'Legacy continuation', next_action: 'Continue', idempotency_key: badKey,
         coverage: { mode: 'explicit', contexts: ['global'], tracks: ['decision'], event_ids: [first.event_id] },
       };
-      const stale = await f.rpc('clued_mcp_commit_checkpoint', commitInput);
+      const stale = await f.rpc('whimwren_mcp_commit_checkpoint', commitInput);
       assert.equal(stale.status, 'conflict');
       assert.equal(stale.error, 'current_truth_changed_since_resume');
       assert.equal((await admin.query(`select count(*)::integer n from public.whimwren_context_checkpoints
@@ -489,19 +489,19 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.equal((await admin.query(`select count(*)::integer n from public.whimwren_checkpoint_event_absorptions
         where event_id=$1`, [first.event_id])).rows[0].n, 0);
       // The global decision Events invalidated both Global projections.
-      const pending = await f.rpc('clued_mcp_session_reconcile', {
+      const pending = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: 'global', session_token: session.session_token,
       });
       assert.equal(pending.admission_eligible, false);
       await f.drainProjections();
-      const reconcile = await f.rpc('clued_mcp_session_reconcile', {
+      const reconcile = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: 'global', session_token: session.session_token,
       });
       assert.equal(reconcile.admission_eligible, true);
-      const committed = await f.rpc('clued_mcp_commit_checkpoint', commitInput);
+      const committed = await f.rpc('whimwren_mcp_commit_checkpoint', commitInput);
       assert.equal(committed.status, 'committed');
       const replaySession = await f.restore('global');
-      const replay = await f.rpc('clued_mcp_commit_checkpoint', {
+      const replay = await f.rpc('whimwren_mcp_commit_checkpoint', {
         ...commitInput, session_token: replaySession.session_token,
       });
       assert.equal(replay.status, 'duplicate');
@@ -511,23 +511,23 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.ok(['ACTIVE_UNSTRUCTURED', 'ACTIVE_TYPED'].includes(carrier.carrier_state));
       const after = await f.restore('global');
       assert.equal(after.pending_event_count, 1);
-      const staleBase = await f.rpc('clued_mcp_commit_checkpoint', {
+      const staleBase = await f.rpc('whimwren_mcp_commit_checkpoint', {
         ...commitInput, session_token: after.session_token,
         base_version: Number(after.version) - 1, idempotency_key: uuid(),
         coverage: { ...commitInput.coverage, event_ids: [] },
       });
       assert.deepEqual({ status: staleBase.status, error: staleBase.error },
         { status: 'conflict', error: 'stale_base_version' });
-      assert.equal((await f.rpc('clued_mcp_search_context', {
+      assert.equal((await f.rpc('whimwren_mcp_search_context', {
         context_key: 'global', session_token: after.session_token,
         query: 'legacy-first', include_history: false,
       })).results[0].kind, 'event');
-      const checkpointSearch = await f.rpc('clued_mcp_search_context', {
+      const checkpointSearch = await f.rpc('whimwren_mcp_search_context', {
         context_key: 'global', session_token: after.session_token,
         query: 'Legacy continuation', include_history: false,
       });
       assert.equal(checkpointSearch.results.some((row) => row.kind === 'checkpoint'), false);
-      const historyCheckpoint = await f.rpc('clued_mcp_search_context', {
+      const historyCheckpoint = await f.rpc('whimwren_mcp_search_context', {
         context_key: 'global', session_token: after.session_token,
         query: 'Legacy continuation', include_history: true,
       });
@@ -550,27 +550,27 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         idempotency_key: uuid(),
         coverage: { mode: 'explicit', contexts: [p.scope], tracks: ['unrelated-track'], event_ids: [] },
       };
-      const stale = await f.rpc('clued_mcp_commit_checkpoint', staleInput);
+      const stale = await f.rpc('whimwren_mcp_commit_checkpoint', staleInput);
       assert.deepEqual({ status: stale.status, error: stale.error },
         { status: 'conflict', error: 'current_truth_changed_since_resume' });
       assert.equal((await admin.query(`select count(*)::integer n from public.whimwren_context_checkpoints
         where user_id=$1 and context_key=$2`, [f.userId, p.scope])).rows[0].n, 0);
-      await assert.rejects(() => anon.query(`select public.clued_mcp_commit_checkpoint_pre_currentness($1,$2)`,
+      await assert.rejects(() => anon.query(`select public.whimwren_mcp_commit_checkpoint_pre_currentness($1,$2)`,
         [f.token, staleInput]), /permission denied for function/);
       const sessionState = (await admin.query(`select reconciliation_required from public.whimwren_continuity_sessions
         where token_hash=encode(extensions.digest($1,'sha256'),'hex')`,
       [session.session_token])).rows[0];
       assert.equal(sessionState.reconciliation_required, true);
-      const receipt = await f.rpc('clued_mcp_session_reconcile', {
+      const receipt = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: p.scope, session_token: session.session_token,
       });
       assert.equal(receipt.receipt_kind, 'CURRENTNESS_ADMISSION');
       await f.update(p.scope, 'task', task, { content: 'Changed after admission' });
-      const afterReceipt = await f.rpc('clued_mcp_commit_checkpoint', staleInput);
+      const afterReceipt = await f.rpc('whimwren_mcp_commit_checkpoint', staleInput);
       assert.deepEqual({ status: afterReceipt.status, error: afterReceipt.error },
         { status: 'conflict', error: 'current_truth_changed_since_resume' });
       const fresh = await f.restore(p.scope);
-      const freshReceipt = await f.rpc('clued_mcp_session_reconcile', {
+      const freshReceipt = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: p.scope, session_token: fresh.session_token,
       });
       assert.equal(freshReceipt.admission_eligible, true);
@@ -585,7 +585,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.equal(resumed.effective_next_action?.title, 'Canonical now task');
       const vectorBeforeNote = resumed.currentness_evaluation.currentness_vector_digest;
       const globalSession = await f.restore('global');
-      await f.rpc('clued_mcp_append_event', {
+      await f.rpc('whimwren_mcp_append_event', {
         context_key: 'global', session_token: globalSession.session_token,
         base_version: globalSession.version, event_type: 'note',
         payload: { marker: 'not-a-truth-change', event_type: 'decision',
@@ -623,7 +623,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       [f.userId])).rows[0].invalidation_revision);
       await f.update(p.scope, 'task', task,
         { type_fields: { execution_bucket: 'now', priority: 90 } });
-      await assert.rejects(() => f.rpc('clued_mcp_projection_rebuild', {
+      await assert.rejects(() => f.rpc('whimwren_mcp_projection_rebuild', {
         projection_key: 'global.priority_frontier', record_id: frontier,
         expected_invalidation_revision: oldRevision,
         expected_source_vector_digest: digest,
@@ -715,7 +715,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         where id=$1`, [legacy.checkpoint_id]);
       const legacyRead = await f.restore('global');
       assert.equal(legacyRead.currentness_evaluation.overall, 'UNKNOWN');
-      const admission = await f.rpc('clued_mcp_session_reconcile', {
+      const admission = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: 'global', session_token: legacyRead.session_token,
       });
       assert.equal(admission.admission_eligible, true);
@@ -731,22 +731,22 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.equal(projectRead.currentness_evaluation.overall, 'CURRENT');
       const globalRead = await f.restore('global');
       assert.equal(globalRead.currentness_evaluation.overall, 'STALE');
-      const currentRows = await f.rpc('clued_record_list', {
+      const currentRows = await f.rpc('whimwren_record_list', {
         level: 'global', record_type: 'state',
       });
       assert.deepEqual(currentRows.records, []);
-      const historyRows = await f.rpc('clued_record_list', {
+      const historyRows = await f.rpc('whimwren_record_list', {
         level: 'global', record_type: 'state', include_history: true,
       });
       assert.equal(historyRows.records[0].projection_currentness, 'STALE');
       assert.equal(historyRows.records[0].authoritative, false);
-      const currentSearch = await f.rpc('clued_mcp_search_context', {
+      const currentSearch = await f.rpc('whimwren_mcp_search_context', {
         context_key: 'global', session_token: globalRead.session_token,
         query: 'NOT_DEPLOYED', include_history: false,
       });
       assert.equal(currentSearch.results.some((row) => row.kind === 'record' &&
         row.id === frontier), false);
-      const historicalSearch = await f.rpc('clued_mcp_search_context', {
+      const historicalSearch = await f.rpc('whimwren_mcp_search_context', {
         context_key: 'global', session_token: globalRead.session_token,
         query: 'NOT_DEPLOYED', include_history: true,
       });
@@ -794,14 +794,14 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       await user.query('set role authenticated');
       await user.query("select set_config('request.jwt.claim.sub',$1,false)", [f.userId]);
       const input = { level: 'global', record_type: 'decision' };
-      const binding = await f.rpc('clued_record_list', input);
-      const account = (await user.query('select public.clued_user_record_list($1) value',
+      const binding = await f.rpc('whimwren_record_list', input);
+      const account = (await user.query('select public.whimwren_user_record_list($1) value',
         [input])).rows[0].value;
       assert.deepEqual(account.records, binding.records);
       assert.equal(binding.records[0].id, record);
       await user.query(`select set_config('request.jwt.claims',
         '{"client_id":"retired-legacy-client"}',false)`);
-      await assert.rejects(() => user.query(`select public.clued_oauth_call($1,$2)`,
+      await assert.rejects(() => user.query(`select public.whimwren_oauth_call($1,$2)`,
         ['clued_record_list', input]), /legacy_oauth_requires_new_provider_reauthorization/);
     });
 
@@ -819,7 +819,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         carrier_state='LEGACY_UNBOUND',source_kind='legacy' where event_id=$1`, [eventId]);
       const fresh = await f.restore('global');
       assert.equal(fresh.currentness_evaluation.authoritative, false);
-      const observation = await f.rpc('clued_mcp_session_reconcile', {
+      const observation = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: 'global', session_token: fresh.session_token,
       });
       assert.equal(observation.receipt_kind, 'CURRENTNESS_OBSERVATION');
@@ -845,7 +845,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         '{"context_key":"global","scope":{"snapshot_revision":2,"authority_revision":3}}'::jsonb) value`)).rows[0].value;
       assert.equal(first, reordered);
       const restored = await f.restore('global');
-      const admission = await f.rpc('clued_mcp_session_reconcile', {
+      const admission = await f.rpc('whimwren_mcp_session_reconcile', {
         context_key: 'global', session_token: restored.session_token,
         currentness_vector_digest: '0'.repeat(64),
       });
@@ -877,7 +877,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const oldCheckpoint = await f.checkpoint(p.scope, projectSession);
       assert.equal(oldCheckpoint.error, 'current_truth_changed_since_resume');
       const currentProject = await f.restore(p.scope);
-      const projectBlocker = await f.rpc('clued_mcp_append_event', {
+      const projectBlocker = await f.rpc('whimwren_mcp_append_event', {
         context_key: p.scope, session_token: currentProject.session_token,
         base_version: currentProject.version, event_type: 'blocker',
         payload: { marker: 'project-blocker' }, idempotency_key: uuid(),
@@ -909,7 +909,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.equal((await f.checkpoint(a.scope, a0)).status, 'committed');
       assert.equal((await f.checkpoint(b.scope, b0)).status, 'committed');
       const aSession = await f.restore(a.scope);
-      await f.rpc('clued_mcp_append_event', {
+      await f.rpc('whimwren_mcp_append_event', {
         context_key: a.scope, session_token: aSession.session_token,
         base_version: aSession.version, event_type: 'action',
         payload: { marker: 'unknown-action' }, idempotency_key: uuid(),
@@ -921,7 +921,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.equal(bAfter.currentness_evaluation.overall, 'CURRENT');
       assert.equal(bAfter.effective_next_action?.title, 'B canonical action');
       const noteSession = await f.restore(b.scope);
-      await f.rpc('clued_mcp_append_event', {
+      await f.rpc('whimwren_mcp_append_event', {
         context_key: b.scope, session_token: noteSession.session_token,
         base_version: noteSession.version, event_type: 'note',
         payload: { event_type: 'decision', next_action: 'FAKE_NOTE_ACTION' },
@@ -964,7 +964,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         payload: { marker: 'materialization-source' }, idempotency_key: uuid(),
       });
       assert.equal(event.status, 'appended');
-      const create = (owner, scope, title, relation, key = uuid()) => owner.rpc('clued_record_mutate', {
+      const create = (owner, scope, title, relation, key = uuid()) => owner.rpc('whimwren_record_mutate', {
         operation: 'create', id: uuid(), record_type: 'decision',
         record_schema_version: 1, lifecycle_status: 'active', scope,
         idempotency_key: key, authority: 'user_explicit', user_confirmed: true,
@@ -1010,11 +1010,11 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
             materializes_event: { id: event.event_id, version: event.version },
           } },
       };
-      const valid = await f.rpc('clued_record_mutate', validInput);
+      const valid = await f.rpc('whimwren_record_mutate', validInput);
       assert.equal(valid.status, 'committed', JSON.stringify(valid));
       const after = await carrier();
       assert.equal(after.carrier_state, 'MATERIALIZED_TO_RECORD');
-      const replay = await f.rpc('clued_record_mutate', validInput);
+      const replay = await f.rpc('whimwren_record_mutate', validInput);
       assert.equal(replay.status, 'committed');
       assert.deepEqual(await carrier(), after);
       const revisionAfter = (await admin.query(`select snapshot_revision from
@@ -1049,7 +1049,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const secondRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, secondToken, input);
       const decision = await f.record('global', 'decision', 'Before append',
         { rationale: 'two host fixture' });
-      const read = (rpc) => rpc('clued_record_list', {
+      const read = (rpc) => rpc('whimwren_record_list', {
         level: 'global', record_type: 'decision',
       });
       const before = await Promise.all([read(f.rpc), read(secondRpc)]);
@@ -1130,7 +1130,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       await admin.query(`delete from whimwren_private.legacy_event_candidates where event_id=$1`,
         [source]);
       assert.equal(await complete(), false);
-      const gate = await f.rpc('clued_mcp_currentness_g6_gate', { project_id: p.id });
+      const gate = await f.rpc('whimwren_mcp_currentness_g6_gate', { project_id: p.id });
       assert.equal(gate.status, 'not_ready');
       assert.ok(gate.missing_requirements.includes('legacy_inventory_or_unbound'));
     });
@@ -1160,27 +1160,27 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       await setWorkerGatewayCaller(firstClient); await setWorkerGatewayCaller(secondClient);
       const commandA = make(intentA), competingA = make(intentA);
       const [first, duplicate] = await Promise.all([
-        firstClient.query('select public.clued_record_mutate($1,$2) value', [f.token, commandA]),
-        secondClient.query('select public.clued_record_mutate($1,$2) value', [secondToken, competingA]) ]);
+        firstClient.query('select public.whimwren_record_mutate($1,$2) value', [f.token, commandA]),
+        secondClient.query('select public.whimwren_record_mutate($1,$2) value', [secondToken, competingA]) ]);
       const outcomes = [first.rows[0].value, duplicate.rows[0].value];
       assert.equal(outcomes.filter(r => r.status === 'committed').length, 1);
       assert.equal(outcomes.find(r => r.status === 'rejected').error_code, 'execution_intent_identity_conflict');
       const winnerId = outcomes.find(r => r.status === 'committed').target_refs[0].id;
-      assert.equal((await f.rpc('clued_record_mutate', make(intentB))).status, 'committed');
-      assert.equal((await f.rpc('clued_record_mutate', make(uuid()))).error_code, 'execution_intent_not_registered');
+      assert.equal((await f.rpc('whimwren_record_mutate', make(intentB))).status, 'committed');
+      assert.equal((await f.rpc('whimwren_record_mutate', make(uuid()))).error_code, 'execution_intent_not_registered');
       const destination = await f.project('Merged destination');
       await admin.query('update public.whimwren_projects set merged_into_project_id=$1 where id=$2', [destination.id, p.id]);
       const afterMerge = { ...make(intentA), scope: destination.scope };
-      assert.equal((await f.rpc('clued_record_mutate', afterMerge)).error_code, 'execution_intent_identity_conflict');
-      const visible = await f.rpc('clued_record_list', { level: 'project', project_id: destination.id,
+      assert.equal((await f.rpc('whimwren_record_mutate', afterMerge)).error_code, 'execution_intent_identity_conflict');
+      const visible = await f.rpc('whimwren_record_list', { level: 'project', project_id: destination.id,
         record_type: 'task', include_history: true });
       assert.ok(visible.records.some(row => row.id === winnerId));
       // Removing the intent is rejected; omitting it keeps it (field-level merge).
-      const immutable = await f.rpc('clued_record_mutate', { ...make(intentA), operation: 'update',
+      const immutable = await f.rpc('whimwren_record_mutate', { ...make(intentA), operation: 'update',
         id: winnerId, base_version: 1, scope: p.scope,
         mutation: { type_fields: { execution_bucket: 'next', execution_intent: null } } });
       assert.equal(immutable.error_code, 'execution_intent_identity_immutable');
-      const kept = await f.rpc('clued_record_mutate', { ...make(intentA), operation: 'update',
+      const kept = await f.rpc('whimwren_record_mutate', { ...make(intentA), operation: 'update',
         id: winnerId, base_version: 1, scope: p.scope,
         mutation: { type_fields: { execution_bucket: 'next' } } });
       assert.equal(kept.status, 'committed', JSON.stringify(kept));
@@ -1201,11 +1201,11 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const task = await f.record(taskProject.scope, 'task', 'Source bound executable task', {
         execution_bucket: 'now', execution_intent: { id: intent, source_id: source,
           source_scope: sourceProject.scope, source_version: 1 } });
-      const read = () => f.rpc('clued_record_list', { level: 'project', project_id: taskProject.id, record_type: 'task' });
+      const read = () => f.rpc('whimwren_record_list', { level: 'project', project_id: taskProject.id, record_type: 'task' });
       assert.equal((await read()).records[0].id, task);
       const before = await f.restore(taskProject.scope);
       assert.equal(before.authoritative_current_action.status, 'RESOLVED');
-      const currentSearch = await f.rpc('clued_mcp_search_context', { context_key: taskProject.scope,
+      const currentSearch = await f.rpc('whimwren_mcp_search_context', { context_key: taskProject.scope,
         session_token: before.session_token, query: 'Source bound', limit: 20 });
       assert.ok(currentSearch.results.some(row => row.id === task));
       const sourceSession = await f.restore(sourceProject.scope);
@@ -1217,7 +1217,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const after = await f.restore(taskProject.scope);
       assert.equal(after.authoritative_current_action.status, 'PROJECTION_REQUIRED');
       assert.notEqual(after.currentness_evaluation.overall, 'CURRENT');
-      const search = await f.rpc('clued_mcp_search_context', { context_key: taskProject.scope,
+      const search = await f.rpc('whimwren_mcp_search_context', { context_key: taskProject.scope,
         session_token: after.session_token, query: 'Source bound', limit: 20 });
       assert.equal(search.results.some(row => row.id === task), false);
       const oldCommit = await f.checkpoint(taskProject.scope, before);
@@ -1255,7 +1255,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
           expected_invalidation_revision: Number(values.invalidation_revision),
           expected_source_vector_digest: values.digest };
       };
-      assert.equal((await f.rpc('clued_mcp_projection_rebuild', await rebuildInput())).status, 'rebuilt');
+      assert.equal((await f.rpc('whimwren_mcp_projection_rebuild', await rebuildInput())).status, 'rebuilt');
       const resolved = (await f.restore('global')).authoritative_current_action;
       assert.equal(resolved.status, 'RESOLVED');
       assert.equal(resolved.source_refs[0].id, task);
@@ -1271,9 +1271,9 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         (binding_id,user_id,target_scope,projection_key,granted_by)
         select id,user_id,'global','global.priority_frontier','synthetic-negative'
         from public.whimwren_agent_bindings where token_hash=whimwren_private.credential_verifier_v1($1)`, [restricted]);
-      await assert.rejects(async () => anon.query('select public.clued_mcp_projection_rebuild($1,$2)',
+      await assert.rejects(async () => anon.query('select public.whimwren_mcp_projection_rebuild($1,$2)',
         [restricted, await rebuildInput()]), /frontier_source_coverage_not_authorized/);
-      const readRestricted = async () => (await workerCaller.query('select public.clued_mcp_restore($1,$2) value',
+      const readRestricted = async () => (await workerCaller.query('select public.whimwren_mcp_restore($1,$2) value',
         [restricted, { context_key: 'global' }])).rows[0].value.authoritative_current_action;
       const hiddenBefore = await readRestricted();
       assert.equal(hiddenBefore.status, 'PROJECTION_REQUIRED');
@@ -1283,7 +1283,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       assert.notEqual((await f.restore('global')).authoritative_current_action.status, 'RESOLVED');
       assert.deepEqual(await readRestricted(), hiddenBefore);
       await f.update('global', 'state', frontier, { type_fields: fields });
-      await assert.rejects(() => rebuildInput().then(input => f.rpc('clued_mcp_projection_rebuild', input)),
+      await assert.rejects(() => rebuildInput().then(input => f.rpc('whimwren_mcp_projection_rebuild', input)),
         /frontier_source_contract_required/);
     });
 
@@ -1299,7 +1299,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const oldSession = await f.restore(p.scope);
       await f.record(p.scope, 'decision', 'ADR-06 architecture accepted',
         { rationale: 'Synthetic exact subject and version accepted' });
-      const closed = await f.rpc('clued_record_mutate', {
+      const closed = await f.rpc('whimwren_record_mutate', {
         operation: 'close', id: task, record_type: 'task',
         record_schema_version: 1, lifecycle_status: 'completed',
         scope: p.scope, base_version: 1, idempotency_key: uuid(),
@@ -1315,17 +1315,17 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
           array['context:read','context:write'],array[$3])`,
       [f.userId, secondToken, p.scope]);
       const secondRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, secondToken, input);
-      const fresh = await secondRpc('clued_mcp_restore', {
+      const fresh = await secondRpc('whimwren_mcp_restore', {
         context_key: p.scope, response_view: 'structured',
       });
       assert.equal(fresh.next_action_authoritative, false);
       assert.equal(fresh.effective_next_action, null);
       assert.notEqual(fresh.authoritative_current_action.status, 'RESOLVED');
-      const records = await secondRpc('clued_record_list', {
+      const records = await secondRpc('whimwren_record_list', {
         level: 'project', project_id: p.id, record_type: 'task',
       });
       assert.equal(records.records.some((row) => row.id === task), false);
-      const history = await secondRpc('clued_record_list', {
+      const history = await secondRpc('whimwren_record_list', {
         level: 'project', project_id: p.id, record_type: 'task',
         include_history: true,
       });
@@ -1342,7 +1342,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const p = await f.project('Read entrypoint drift');
       const task = await f.record(p.scope, 'task', 'Completed with stale pending prose',
         { execution_bucket: 'next' });
-      const closed = await f.rpc('clued_record_mutate', {
+      const closed = await f.rpc('whimwren_record_mutate', {
         operation: 'close', id: task, record_type: 'task', record_schema_version: 1,
         lifecycle_status: 'completed', scope: p.scope, base_version: 1,
         idempotency_key: uuid(), authority: 'user_explicit', user_confirmed: true,
@@ -1356,7 +1356,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       await user.query('set role authenticated');
       await user.query("select set_config('request.jwt.claim.sub',$1,false)", [f.userId]);
       const accountRead = async (value) => (await user.query(
-        'select public.clued_user_record_list($1) value', [value])).rows[0].value;
+        'select public.whimwren_user_record_list($1) value', [value])).rows[0].value;
       const entrypointMigration = await fs.readFile(path.join(root,
         'supabase/migrations/20260922150000_context_v2_current_read_entrypoints.sql'), 'utf8');
       const oldBindingMigration = await fs.readFile(path.join(root,
@@ -1370,16 +1370,16 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         await admin.query(await fs.readFile(path.join(root,
           'supabase/migrations/20260829100000_clued_legacy_log_alias_bridge.sql'), 'utf8'));
         await admin.query(oldBindingMigration.slice(start, end));
-        assert.ok((await f.rpc('clued_record_list', input)).records.some((r) => r.id === task));
+        assert.ok((await f.rpc('whimwren_record_list', input)).records.some((r) => r.id === task));
         assert.ok((await accountRead(input)).records.some((r) => r.id === task));
         await admin.query(entrypointMigration);
         await admin.query(entrypointMigration); // safe forward repair replay
-        const binding = await f.rpc('clued_record_list', input);
+        const binding = await f.rpc('whimwren_record_list', input);
         const account = await accountRead(input);
         assert.equal(binding.records.some((r) => r.id === task), false);
         assert.deepEqual(account, binding);
         assert.equal(binding.current_projection_unavailable, false);
-        const history = await f.rpc('clued_record_list', { ...input, include_history: true });
+        const history = await f.rpc('whimwren_record_list', { ...input, include_history: true });
         assert.equal(history.records.find((r) => r.id === task)?.status, 'done');
         assert.equal(history.records.find((r) => r.id === task)?.authoritative, false);
         const issuer = hash();
@@ -1387,18 +1387,18 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         await admin.query(`insert into whimwren_private.authorization_issuers_v12
           (token_hash,resource,name) values($1,$2,'Synthetic entrypoint issuer')`, [issuer, resource]);
         const prepared = (await user.query(
-          'select public.clued_authorization_prepare_v12($1,$2) value', [issuer, {
+          'select public.whimwren_authorization_prepare_v12($1,$2) value', [issuer, {
             request_digest: hash(), client_id: 'entrypoint-fixture', client_name: 'Synthetic',
             redirect_uri: 'https://client.example.invalid/callback', resource,
             requested_scopes: ['context:read'],
           }])).rows[0].value;
         const delegatedToken = hash();
-        await user.query('select public.clued_authorization_approve_v12($1,$2,$3,$4,$5,$6)',
+        await user.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4,$5,$6)',
           [issuer, prepared.request_id, prepared.version, JSON.stringify([{
             resource_kind: 'scope', resource_id: p.scope, environment: 'canonical', actions: ['read'],
           }]), delegatedToken, new Date(Date.now() + 3600000).toISOString()]);
         const delegatedRead = async (value) => (await workerCaller.query(
-          'select public.clued_record_list($1,$2) value', [delegatedToken, value])).rows[0].value;
+          'select public.whimwren_record_list($1,$2) value', [delegatedToken, value])).rows[0].value;
         assert.deepEqual((await delegatedRead(input)).records, []);
         assert.equal((await delegatedRead({ ...input, include_history: true })).records[0].id, task);
         const otherProject = await f.project('Unauthorized project');
@@ -1410,7 +1410,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
           { execution_bucket: 'next' });
         await admin.query('update public.whimwren_projects set merged_into_project_id=$1 where id=$2',
           [p.id, otherProject.id]);
-        assert.equal((await f.rpc('clued_record_list', { ...input, limit: 1 })).records[0].id, hidden);
+        assert.equal((await f.rpc('whimwren_record_list', { ...input, limit: 1 })).records[0].id, hidden);
         assert.deepEqual((await delegatedRead({ ...input, limit: 1 })).records.map(r => r.id), [allowed]);
         await assert.rejects(() => delegatedRead({ ...input, project_id: otherProject.id,
           authorized_scopes: [otherProject.scope] }), (error) => ['42501', '28000'].includes(error.code));

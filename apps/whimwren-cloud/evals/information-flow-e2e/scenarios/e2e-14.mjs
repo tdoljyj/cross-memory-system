@@ -96,7 +96,7 @@ export async function run(ctx, r) {
   r.check('14.delegated.minted', 'a delegated-OAuth-shaped JWT (real session claims + client_id) was built locally', true,
     typeof delegatedJwt === 'string');
   const input = supersedeInput(d2, uuid());
-  const viaRpc = await r.postgrest('delegated_shaped_jwt', 'clued_user_decision_supersede',
+  const viaRpc = await r.postgrest('delegated_shaped_jwt', 'whimwren_user_decision_supersede',
     { p_input: input, p_received_payload_hash: sha256(JSON.stringify(input)) },
     { bearer: delegatedJwt, extract: (b) => ({ code: b?.code ?? null, message: b?.message ?? null, status: b?.status ?? null }) });
   r.check('14.delegated.rpc', 'PostgREST: the supersede RPC refuses a delegated-OAuth JWT (v12 direct-human guard)',

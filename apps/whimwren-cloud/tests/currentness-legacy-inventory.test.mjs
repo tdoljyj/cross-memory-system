@@ -80,7 +80,7 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     await db.query(await fs.readFile(path.join(migrationDir, coreName), 'utf8'));
     await db.query(await fs.readFile(path.join(migrationDir, inventoryName), 'utf8'));
     const oauthDispatcher = (await db.query(`select pg_get_functiondef(
-      'public.clued_oauth_call(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+      'public.whimwren_oauth_call(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
     assert.match(oauthDispatcher, /when 'clued_event_carrier_transition' then/);
     for (const tool of ['clued_session_reconcile', 'clued_projection_rebuild',
       'clued_full_global_reconcile', 'clued_currentness_g6_gate']) {
@@ -88,7 +88,7 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     }
     assert.match(toLegacy(oauthDispatcher), /clued_private\.resolve_oauth_binding\(\)/);
     await db.query('set role authenticated');
-    await assert.rejects(db.query(`select public.clued_oauth_call(
+    await assert.rejects(db.query(`select public.whimwren_oauth_call(
       'clued_event_carrier_transition','{}'::jsonb)`),
     /legacy_oauth_requires_new_provider_reauthorization/);
     await db.query('reset role');
@@ -186,7 +186,7 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
         array['context:read','context:write','audit:read'],array['global',$3,$4,$5])`,
       [owner, tokenHash, `project:${projectId}`, `project:${projectBId}`,
         `project:${projectGammaId}`]);
-    const restored = (await db.query(`select public.clued_mcp_restore($1,$2) result`,
+    const restored = (await db.query(`select public.whimwren_mcp_restore($1,$2) result`,
       [tokenHash, { context_key: `project:${projectId}`, response_view: 'structured',
         event_limit: 1, event_budget_bytes: 4096 }])).rows[0].result;
     const input = {
@@ -201,24 +201,24 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
       values($1,'synthetic','read-only carrier test',$2,
         array['context:read'],array[$3])`,
       [owner, readOnlyToken, `project:${projectId}`]);
-    await assert.rejects(db.query(`select public.clued_mcp_event_carrier_transition($1,$2)`,
+    await assert.rejects(db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2)`,
       [readOnlyToken, input]), /binding_not_authorized/);
     const countBefore = Number((await db.query('select count(*) from public.whimwren_context_events')).rows[0].count);
-    await assert.rejects(db.query(`select public.clued_mcp_event_carrier_transition($1,$2)`,
+    await assert.rejects(db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2)`,
       [tokenHash, { ...input, expected_transition_version: 2 }]), /carrier_transition_conflict/);
     assert.equal(Number((await db.query('select count(*) from public.whimwren_context_events')).rows[0].count), countBefore);
-    const replaced = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
+    const replaced = (await db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2) result`,
       [tokenHash, input])).rows[0].result;
     assert.equal(replaced.status, 'transitioned');
     assert.equal(Number(replaced.transition_version), 2);
-    const duplicate = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
+    const duplicate = (await db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2) result`,
       [tokenHash, input])).rows[0].result;
     assert.equal(duplicate.status, 'duplicate');
     assert.equal(Number((await db.query('select count(*) from public.whimwren_context_events')).rows[0].count), countBefore + 1);
     const replacement = (await db.query(`select event_type,payload from public.whimwren_context_events
       where id=$1`, [replaced.successor_event_id])).rows[0];
     assert.equal(replacement.payload.supersedes_event_id, String(ids.blocker));
-    const retracted = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
+    const retracted = (await db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2) result`,
       [tokenHash, {
         context_key: `project:${projectId}`, source_event_id: replaced.successor_event_id,
         expected_transition_version: 1, transition: 'retract',
@@ -236,7 +236,7 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
       expected_transition_version: 1, transition: 'resolve',
       proof_receipt_id: uuid(), idempotency_key: uuid(),
     };
-    await assert.rejects(db.query(`select public.clued_mcp_event_carrier_transition($1,$2)`,
+    await assert.rejects(db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2)`,
       [tokenHash, resolveInput]), /continuity_only_proof_required/);
     const proofState = (await db.query(`select carrier_state from
       whimwren_private.event_truth_carriers where event_id=$1`,
@@ -247,11 +247,11 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
       values($1,$2,$3,'continuity_only_resolution_authorized','event',$4,1,
         '{"proof":"verified"}')`,
       [resolveInput.proof_receipt_id, owner, `project:${projectId}`, String(retracted.successor_event_id)]);
-    const resolved = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
+    const resolved = (await db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2) result`,
       [tokenHash, resolveInput])).rows[0].result;
     assert.equal(resolved.status, 'transitioned');
     assert.equal(Number(resolved.transition_version), 2);
-    const resolvedAgain = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
+    const resolvedAgain = (await db.query(`select public.whimwren_mcp_event_carrier_transition($1,$2) result`,
       [tokenHash, resolveInput])).rows[0].result;
     assert.equal(resolvedAgain.status, 'duplicate');
 
@@ -353,10 +353,10 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
       [owner, `project:${projectGammaId}`])).rows[0].result.status, 'UNKNOWN');
     assert.equal((await db.query(`select whimwren_private.currentness_vector_eligible($1) ok`,
       [gammaVector])).rows[0].ok, false);
-    const gammaRestored = (await db.query(`select public.clued_mcp_restore($1,$2) result`,
+    const gammaRestored = (await db.query(`select public.whimwren_mcp_restore($1,$2) result`,
       [tokenHash, { context_key: `project:${projectGammaId}`, response_view: 'structured' }]))
       .rows[0].result;
-    const gammaAdmission = (await db.query(`select public.clued_mcp_session_reconcile($1,$2) result`,
+    const gammaAdmission = (await db.query(`select public.whimwren_mcp_session_reconcile($1,$2) result`,
       [tokenHash, { context_key: `project:${projectGammaId}`,
         session_token: gammaRestored.session_token }])).rows[0].result;
     assert.equal(gammaAdmission.currentness_state, 'UNKNOWN');

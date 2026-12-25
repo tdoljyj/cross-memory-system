@@ -53,7 +53,7 @@ export async function run(ctx, r) {
 
   // (iii) Direct PostgREST call as the Binding-callable role (apikey only).
   const receiptsBefore = (await r.observe('receipt count', receiptsSql, [U.userId]))[0].n;
-  const direct = await r.postgrest('anon_apikey', 'clued_candidate_promote_v1', { p_input: { idempotency_key: key('e02iii'),
+  const direct = await r.postgrest('anon_apikey', 'whimwren_candidate_promote_v1', { p_input: { idempotency_key: key('e02iii'),
     tier: 'information', candidate_id: c2, base_version: 1 }, p_received_payload_hash: 'a'.repeat(64) },
   { extract: (b) => ({ code: b?.code ?? null }) });
   r.check('02.iii.status', '(iii) a direct Binding-role call is a permission error', [401, '42501'],
@@ -122,7 +122,7 @@ export async function run(ctx, r) {
   { extract: (b) => ({ error: b?.error ?? null }) });
   r.check('02.same_request.worker', 'a confirmation request carrying a token is refused with 422 before any RPC',
     [422, []], [carried.status, carried.ledger.filter((row) => row.path_class.startsWith('rpc:'))]);
-  const directIssue = await r.postgrest('owner_jwt', 'clued_candidate_confirmation_issue_v1', { p_input: {
+  const directIssue = await r.postgrest('owner_jwt', 'whimwren_candidate_confirmation_issue_v1', { p_input: {
     tier: 'information', candidate_id: c2, base_version: 1, authority: 'user_explicit',
     confirmation_token: t3.body?.confirmation_token ?? 'clued_cft_placeholder' } },
   { extract: (b) => ({ status: b?.status ?? null, error_code: b?.error_code ?? null }) });

@@ -110,7 +110,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         assert.equal(rows[0].ok,role==='clued_worker_gateway',role+': '+rpc);
       }
     }
-    for(const fn of ['whimwren_user_integration_v1','clued_admin_integration_v1']) {
+    for(const fn of ['whimwren_user_integration_v1','whimwren_admin_integration_v1']) {
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway']) {
         const {rows}=await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') ok",[role,`public.${fn}(jsonb)`]);
         assert.equal(rows[0].ok,role==='authenticated',role+': '+fn);

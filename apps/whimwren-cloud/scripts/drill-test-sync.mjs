@@ -329,9 +329,9 @@ async function seedParking(client, userId) {
     return answer;
   });
   const proof = (answer) => ({ confirmation_token: answer.confirmation_token, view_digest: answer.view_digest });
-  const binding = await call('clued_headless_binding_issue_v1', proof(await call('clued_headless_binding_confirmation_issue_v1',
+  const binding = await call('whimwren_headless_binding_issue_v1', proof(await call('whimwren_headless_binding_confirmation_issue_v1',
     { label: PARKING_LABEL, days: 90, selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }] }, 'issued')), 'committed');
-  await call('clued_binding_role_set_v1', proof(await call('clued_binding_role_confirmation_issue_v1',
+  await call('whimwren_binding_role_set_v1', proof(await call('whimwren_binding_role_confirmation_issue_v1',
     { binding_id: binding.binding_id, role: 'ci-admission', enabled: true, purpose: 'parking' }, 'issued')), 'committed');
 }
 
