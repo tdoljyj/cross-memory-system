@@ -20,7 +20,7 @@ const artifactNames = (file, attempt) => ARTIFACT_PREFIXES.map((prefix) => `${pr
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 // Whimwren 改名 B5-T1 过渡：配置在 apps/whimwren-cloud 或 apps/clued-cloud 下，认工作树里改动的那一个。
 const CONFIGS = CLOUD_APP_DIRS.map((app) => `${app}/supabase/config.toml`);
-const ISOLATED_PROJECTS = { 'whimwren-g4-database.yml': 'clued-g4', 'information-flow-e2e.yml': 'clued-ife2e' };
+const ISOLATED_PROJECTS = { 'whimwren-g4-database.yml': 'whimwren-g4', 'information-flow-e2e.yml': 'clued-ife2e' };
 
 export function isolatedConfig(source, actualWorkflow, run, attempt, portBase) {
   // 双认: the tables are keyed by the registered name; a renamed workflow file reads the same entry.

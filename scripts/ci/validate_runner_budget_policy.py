@@ -162,13 +162,17 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 4d42d815…、database-gate-untrusted-hosted d48b7510…）。
         # Whimwren rename B4-1: clued-g4-database.yml -> clued-g4-database.yml; control 87a8650c… -> dd3e14eb… (paths name the renamed release workflow; the file itself is renamed in B7).
         # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-g4-database（was control ccf1a9dc…；作业字节不变）。
-        "control_sha256": "1d825624a7d773d024fcb7e05967187339de70c5113b03a8a7a509b4d5676f75",
+        # Whimwren 改名 B7（G4 docker 前缀）：并发组 clued-g4-database-… 改成 whimwren-g4-database-…（was control 1d825624…），
+        # 触发、权限不变。
+        "control_sha256": "f5cb3dda6b765c19e6781c5ef0379a7a5f2ac550f2e1412f2c8d63bd639ffc01",
         "jobs": {
             # Same exact image pin and coverage test: inspect both caches before
             # network pulls. No trigger, permission, timeout or runner expansion.
             # Task eb3152a9: this branch's Node upgrade changed the job's bytes; the digest below is
             # the new block hash (source_hash of the job block), controls and job count unchanged.
-            "database-gate-untrusted-hosted": "437c4996bf83db0c151af2c116a98344b6bc2d5dae2318e17cceff187f535cb6"
+            # Whimwren 改名 B7（G4 docker 前缀）：作业变量 CLUED_G4_* 改成 WHIMWREN_G4_*、项目名前缀 clued-g4- 改成 whimwren-g4-、
+            # 诊断文件 clued-g4-fresh-….json 改成 whimwren-g4-fresh-….json，别的不变（was 437c4996…）。
+            "database-gate-untrusted-hosted": "fad2b8203f248eddabb38abf9a33fc5158e8d0b90076d87cc1e5475b414fd4ca"
         }
     },
     "whimwren-information-flow-prod-e2e.yml": {
