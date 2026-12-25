@@ -1,13 +1,13 @@
 const raw={
   "domain": {
-    "schema_version": "clued.model-dataset-split-domain-recognition-contract-candidate/1",
-    "contract_id": "clued.model-program.DatasetSplitDomainRecognition",
+    "schema_version": "whimwren.model-dataset-split-domain-recognition-contract-candidate/1",
+    "contract_id": "whimwren.model-program.DatasetSplitDomainRecognition",
     "version": "v0.1-candidate",
     "status": "NON_PRODUCTION_CANDIDATE_NOT_DOMAIN_AUTHORITY",
     "effect": "NON_PRODUCTION_DEFINITION_RECOGNITION_ONLY",
     "authority_effect": "NONE",
     "subject": {
-      "definition_id": "clued.model-program.DatasetSplit",
+      "definition_id": "whimwren.model-program.DatasetSplit",
       "version": "v0.1",
       "definition_sha256": "f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77",
       "instance_schema_sha256": "062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f"
@@ -32,7 +32,7 @@ const raw={
       "domain_permission_granted": false
     },
     "producer_requirement": {
-      "service": "clued-cloud/supabase",
+      "service": "whimwren-cloud/supabase",
       "transport": "clued_record_mutate",
       "receipt_operation_family": "record_mutation",
       "identity": "AUTHENTICATED_SERVICE_SUBJECT_AND_BINDING",
@@ -109,11 +109,11 @@ const raw={
     "m2_00_scope": "DOES_NOT_CLOSE_ORIGINAL_PARENT_PACKAGE_AND_DOMAIN_AUTHORITY_GATE"
   },
   "server": {
-    "schema_version": "clued.model-domain-server-preparation/1",
+    "schema_version": "whimwren.model-domain-server-preparation/1",
     "status": "NON_PRODUCTION_SYNTHETIC_SERVER_CANDIDATE",
     "subject": {
       "version": "v0.1",
-      "definition_id": "clued.model-program.DatasetSplit",
+      "definition_id": "whimwren.model-program.DatasetSplit",
       "definition_sha256": "f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77",
       "instance_schema_sha256": "062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f"
     },
@@ -129,7 +129,7 @@ const raw={
         "effect": "FINAL_RECOGNIZER_DESIGNATION_AND_NON_PRODUCTION_PREPARATION_ONLY",
         "subject": {
           "version": "v0.1",
-          "definition_id": "clued.model-program.DatasetSplit",
+          "definition_id": "whimwren.model-program.DatasetSplit",
           "definition_sha256": "f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77",
           "instance_schema_sha256": "062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f"
         },
