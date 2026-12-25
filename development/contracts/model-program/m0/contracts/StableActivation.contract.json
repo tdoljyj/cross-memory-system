@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-stable-activation/1",
+  "schema_version": "whimwren.model-stable-activation/1",
   "status": "M0_BOUND",
   "required_tiers": [
     "mobile",

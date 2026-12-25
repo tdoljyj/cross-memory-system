@@ -1,10 +1,10 @@
-# Clued Integration Runtime 实现规格 v0.1.8（插件线 S2c）
+# Whimwren Integration Runtime 实现规格 v0.1.8（插件线 S2c）
 
-**文档 ID：**`CLUED-INTEGRATION-RUNTIME-S2C-IMPL-SPEC-v0.1.8-20260924`（修订自 v0.1.7；变更见 §18）  
+**文档 ID：**`WHIMWREN-INTEGRATION-RUNTIME-S2C-IMPL-SPEC-v0.1.8-20260924`（修订自 v0.1.7；变更见 §18）  
 **状态：Owner 冻结候选（freeze candidate）/ v0.1.7 增量评审 PASS（0 BLOCKER / 0 MAJOR / 2 MINOR / 6 NIT），v0.1.8 只应用该评审的 2 MINOR 与 6 NIT；显式 Binding 所有权按 Owner Decision `c5574918-936e-4836-a0ba-bfe6696ee450`，撤销范围与 restore 清扫按 Owner Decision `1b034f44-e5b7-414c-a9a1-53b7bf065200`；Owner 门控 OQ 已由 Decision `d11f19ea-c32f-48bd-a570-460347fef110` 裁定**  
-**上位基线：**`CLUED-CROSS-HOST-THIN-OPEN-INTEGRATION-DISTRIBUTION-v0.2.6-20260924`（下称“基线”），SHA-256 `2c5950f19ea3e817bdcaf672c50cb9ae461b1db05ea25b188002cc918ddbaaf3`，153,289 bytes；Owner 冻结 Decision `b4a7f879-88d8-4772-ace6-6e8fda591f77`  
+**上位基线：**`WHIMWREN-CROSS-HOST-THIN-OPEN-INTEGRATION-DISTRIBUTION-v0.2.6-20260924`（下称“基线”），SHA-256 `2c5950f19ea3e817bdcaf672c50cb9ae461b1db05ea25b188002cc918ddbaaf3`，153,289 bytes；Owner 冻结 Decision `b4a7f879-88d8-4772-ace6-6e8fda591f77`  
 **仓库基点：**`tdoljyj/cross-memory-system` `origin/main` `cf1a2809`（PR #334 已合入）；main 上最新迁移 `20260925030000_search_context_cross_scope.sql`。`20260925040000_search_context_followups.sql` 已由 S2a-2 follow-up PR #335 占用（`origin/claude/dreamy-shannon-hffhqh` tip `a6728b90`，尚未合入 main）。本规格的迁移时间戳一律从 `20260926000000` 起（§14.1），并须在 PR 创建时按当时 main 与已知待合入 PR 重新取值  
-**Authority 效力：**本文件只是实现规格。它不授予实施、合并、迁移、部署、flag 开启、生产或发布权限；每一项仍需其所属阶段授权（根 `AGENTS.md`、`apps/clued-cloud/AGENTS.md`）。本文件与基线冲突时以基线为准，冲突本身应作为缺陷报告，而不是就地“解释掉”。
+**Authority 效力：**本文件只是实现规格。它不授予实施、合并、迁移、部署、flag 开启、生产或发布权限；每一项仍需其所属阶段授权（根 `AGENTS.md`、`apps/whimwren-cloud/AGENTS.md`）。本文件与基线冲突时以基线为准，冲突本身应作为缺陷报告，而不是就地“解释掉”。
 
 ---
 
@@ -71,7 +71,7 @@ Gate 判定只能以本规格 §13 的可执行测试与仓库证据为准；合
 ```text
 打包与分发：Plugin / App / Connector / Skills 打包、manifest、Directory 提交（S4 / S5）
 公共投影：public schema、Core error taxonomy、public capability registry 的 Core-Origin 投影（S2b）
-Clued Connect 原生安装切换（Integration Lifecycle 的 Connect 部分，S6）
+Whimwren Connect 原生安装切换（Integration Lifecycle 的 Connect 部分，S6）
 真实 Host surface 运行行为验证与 Qualification Receipt（S3；S2c 只提供 READY 证据机制）
 生产 rollout：任何迁移应用到生产、Worker 部署、flag 开启、阶段授权包（各自授权）
 Native UI（S6 之前只提供受 flag 控制的 REST / RPC）
@@ -99,12 +99,12 @@ Portability Mapping（#2）的任何部分
 | Integration | 长期对象，主键 `integration_id uuid`，拥有 Identity Tuple 与 Canonical Truth Inputs【基线 §15】 |
 | Installation Request | transient bootstrap 对象；只有 request status，没有 `integration_state`【基线 §14、§14.1】 |
 | Connection | Integration 与一个 `clued_agent_bindings` 行的链接（§5.5） |
-| Principal | `clued_principal_id` = `auth.users.id` = 既有 `user_id` / `owner_id` |
-| Binding 调用 | 以 `clued_bnd_` 令牌哈希调用的 RPC（含 raw Binding 与委托 OAuth v12 发放的 Binding） |
+| Principal | `whimwren_principal_id` = `auth.users.id` = 既有 `user_id` / `owner_id` |
+| Binding 调用 | 以 `whimwren_bnd_` 令牌哈希调用的 RPC（含 raw Binding 与委托 OAuth v12 发放的 Binding） |
 | 委托 OAuth 连接 | 存在 `clued_private.authorizations_v12` 行的 Binding |
 | Raw Binding | 不存在 `authorizations_v12` 行的 Binding（既有“显式既有授权”语义） |
 | Native account session | 直接人类会话，经 `clued_private.authorization_owner_v12()` 校验（JWT 无 `client_id`） |
-| Operator | 平台管理员，经 `clued_private.platform_admin_v13` 成员资格 + 直接人类会话校验，代表 Clued / Policy / Security |
+| Operator | 平台管理员，经 `clued_private.platform_admin_v13` 成员资格 + 直接人类会话校验，代表 Whimwren / Policy / Security |
 | Facts 文档 | `clued.integration-facts.v1` JSON，规范化后的全部 Canonical Truth Inputs（§7.1） |
 | Derivation contract | `clued.integration-derivation.v1`，含谓词、优先级、能力交集、策略版本（§8） |
 | Subject digest | 绑定验证有效性的主体摘要（§7.4） |
@@ -117,7 +117,7 @@ Portability Mapping（#2）的任何部分
                      ┌─────────────── existing (unchanged) ───────────────┐
                      │ clued_agent_bindings  authorizations_v12 / entries │
                      │ auth.users            clued_continuity_sessions    │
-                     │ clued_audit_receipts (M1 Receipt core)            │
+                     │ whimwren_audit_receipts (M1 Receipt core)            │
                      └───────────────▲──────────────────▲─────────────────┘
                           read-only  │                  │ receipts (new families)
 ┌────────────────────────────────────┴──────────────────┴──────────────────────────┐
@@ -138,7 +138,7 @@ Portability Mapping（#2）的任何部分
 │  integration_ready_project_v1(id, profile, as_of) → READY(profile) (separate)     │
 └───────────────────────────────▲───────────────────────────────────────────────────┘
                                 │ public RPC wrappers (Binding / Native / Operator)
-                    Worker (flag CLUED_INTEGRATION_RUNTIME_V1, default off)
+                    Worker (flag WHIMWREN_INTEGRATION_RUNTIME_V1, default off)
 ```
 
 权威性：**SQL 是唯一权威实现**。`integration_derive_v1` 为 `IMMUTABLE`、不读任何表的纯函数；S2c **不提供** TypeScript 镜像（§8.6）。
@@ -261,7 +261,7 @@ S2c 迁移的初始种子【提议】：
 ```sql
 create table clued_private.integrations_v1 (
   integration_id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null references auth.users(id) on delete cascade,        -- clued_principal_id
+  owner_id uuid not null references auth.users(id) on delete cascade,        -- whimwren_principal_id
   host text not null references clued_private.integration_hosts_v1(host),
   provider text not null references clued_private.integration_providers_v1(provider), -- never null (§15.1)
   tenant_status text not null check (tenant_status in ('VALUE','NOT_APPLICABLE','UNAVAILABLE')),
@@ -582,7 +582,7 @@ create index integration_ready_verifications_v1_latest
 create table clued_private.integration_revocations_v1 (
   revocation_id uuid primary key default gen_random_uuid(),
   integration_id uuid not null references clued_private.integrations_v1(integration_id),
-  revoked_by text not null check (revoked_by in ('USER','USER_VIA_HOST','CLUED','POLICY','SECURITY')),
+  revoked_by text not null check (revoked_by in ('USER','USER_VIA_HOST','WHIMWREN','POLICY','SECURITY')),
   reason text not null check (char_length(reason) between 1 and 500),
   revoked_binding_ids uuid[] not null,
   -- v0.1.1 (MAJOR-6 / OQ-2 interim): a connection-level revoke observed by normalization (§7.2) is
@@ -591,7 +591,7 @@ create table clued_private.integration_revocations_v1 (
   -- v0.1.2 (MAJOR-N2) / v0.1.3 (MAJOR-N3, MINOR-N10): provenance of the adopted connection revoke, computed by
   -- integration_connection_revoke_adoption_v1 (§10.1), identical at every materialization site:
   -- {binding_id, audit_operation ('revoke'|'revoke_issuer'|'revoke_self'|'revoke_integration'|null), audit_id|null,
-  --  revoking_receipt_id|null, connection_revoked_by ('USER'|'USER_VIA_HOST'|'CLUED'|'POLICY'|'SECURITY'),
+  --  revoking_receipt_id|null, connection_revoked_by ('USER'|'USER_VIA_HOST'|'WHIMWREN'|'POLICY'|'SECURITY'),
   --  connection_revoked_at|null}
   adopted_from jsonb,
   receipt_id uuid not null,               -- the Receipt of the write that created (or materialized) the row
@@ -636,7 +636,7 @@ create table clued_private.integration_reauth_marks_v1 (
   integration_id uuid not null references clued_private.integrations_v1(integration_id),
   reason text not null check (reason in ('SCOPE_RECONSENT_REQUIRED','PROVIDER_RECONFIRMATION','CREDENTIAL_INVALIDATED',
     'HOST_SESSION_INVALIDATED','POLICY_RECONSENT')),
-  raised_by text not null check (raised_by in ('CLUED','POLICY','SECURITY','SERVER')),
+  raised_by text not null check (raised_by in ('WHIMWREN','POLICY','SECURITY','SERVER')),
   raised_receipt_id uuid not null,
   raised_at timestamptz not null default clock_timestamp(),
   cleared_at timestamptz,
@@ -646,7 +646,7 @@ create table clued_private.integration_reauth_marks_v1 (
 );
 ```
 
-`revocation_state = REVOKED` ⇔ 存在 `restored_by_regrant_id is null` 的行，**或**（OQ-2 保守临时规则，v0.1.2 按 MAJOR-N1 更正）current connection 的 Binding 已被撤销（`revoked_at` 非空或行缺失），无论撤销来自 Clued 连接管理页、Host 的 RFC 7009 断开、凭据持有者自撤，还是无法归因的路径（§7.2 `revocation_source = CONNECTION_USER_REVOKE`）。两个判定由同一个 `clued_private.integration_revocation_status_v1(integration_id)` 计算，规范化与写路径守卫共用它（v0.1.2 MINOR-N8）。任何路径都不能通过删除行或清除 reauth mark 解除 REVOKED；解除只能写 `integration_regrants_v1`（§10.12）【基线 §39】。
+`revocation_state = REVOKED` ⇔ 存在 `restored_by_regrant_id is null` 的行，**或**（OQ-2 保守临时规则，v0.1.2 按 MAJOR-N1 更正）current connection 的 Binding 已被撤销（`revoked_at` 非空或行缺失），无论撤销来自 Whimwren 连接管理页、Host 的 RFC 7009 断开、凭据持有者自撤，还是无法归因的路径（§7.2 `revocation_source = CONNECTION_USER_REVOKE`）。两个判定由同一个 `clued_private.integration_revocation_status_v1(integration_id)` 计算，规范化与写路径守卫共用它（v0.1.2 MINOR-N8）。任何路径都不能通过删除行或清除 reauth mark 解除 REVOKED；解除只能写 `integration_regrants_v1`（§10.12）【基线 §39】。
 
 ### 5.10 能力声明（Host Capability Model 运行时部分 + 按 Integration 的声明）
 
@@ -714,7 +714,7 @@ S2c 不新增运行时设置表。所有策略都在 `integration_policy_v1` 中
 - 表：全部 `revoke all from public, anon, authenticated, service_role`；RLS 启用、无 policy。
 - `clued_private.*` 函数：全部 `revoke all ... from public, anon, authenticated, service_role`。
 - **S2c 迁移不授予任何 public RPC 的 EXECUTE**（v0.1.1，MINOR-11 / OQ-21 默认）：S2c 新建的 public RPC 在创建后执行 `revoke all ... from public, anon, authenticated, service_role`，flag off 期间无法经 PostgREST 调用。下面三条是**目标 grant**，由开启 flag 的阶段授权随附的单独迁移施加；S2c 测试在测试库中以同样语句显式授予（§13.0）：
-  - Binding 路径 public RPC：`grant execute ... to anon, authenticated`（与 `clued_record_mutate` 等一致；由函数内的 token 哈希认证）。
+  - Binding 路径 public RPC：`grant execute ... to anon, authenticated`（与 `whimwren_record_mutate` 等一致；由函数内的 token 哈希认证）。
   - Native 路径 public RPC：只 `grant execute ... to authenticated`，函数首行调用 `clued_private.authorization_owner_v12()`。
   - Operator 路径 public RPC：只 `grant ... to authenticated`，首行调用 `authorization_owner_v12()` 并校验 `platform_admin_v13`。
 - 全部 `security definer set search_path=''`。`integration_derive_v1`、`integration_candidate_v1`、`integration_facts_validate_v1` 为 `language plpgsql immutable security invoker`，不读表。
@@ -725,7 +725,7 @@ S2c 不新增运行时设置表。所有策略都在 `integration_policy_v1` 中
 
 ### 5.15 既有 Binding 的迁移策略
 
-【基线 §43 + `apps/clued-cloud/AGENTS.md` 第 3 条“不得静默批量提升”精神 + 提议】
+【基线 §43 + `apps/whimwren-cloud/AGENTS.md` 第 3 条“不得静默批量提升”精神 + 提议】
 
 1. **迁移应用时不创建任何 Integration。**迁移后 `integrations_v1` 为空，无论存在多少 Binding（§13.7 T-S-4）。
 2. 采纳只能是逐个 Binding、显式、带 Receipt 的动作：
@@ -742,7 +742,7 @@ S2c 不新增运行时设置表。所有策略都在 `integration_policy_v1` 中
 
 ### 6.1 维度与三态
 
-【基线 §15.1】正式 Tuple：`clued_principal_id × host × host_tenant_or_workspace_id × host_account_id × provider × provider_connection_id`。Claim Key 另加 `active_binding_domain`【基线 §14.4】。
+【基线 §15.1】正式 Tuple：`whimwren_principal_id × host × host_tenant_or_workspace_id × host_account_id × provider × provider_connection_id`。Claim Key 另加 `active_binding_domain`【基线 §14.4】。
 
 每个可空维度以三态表示【提议，依基线 §15 字段注释】：
 
@@ -752,7 +752,7 @@ S2c 不新增运行时设置表。所有策略都在 `integration_policy_v1` 中
 | `NOT_APPLICABLE` | 注册表声明该 Host / Provider **不存在**此概念（`*_dimension='NOT_APPLICABLE'`） | 计为已确定 |
 | `UNAVAILABLE` | 概念存在但当前无法获得可验证值 | 使 Identity 为 `INCOMPLETE` |
 
-- `clued_principal_id`、`host`、`provider` 永远必填，不存在三态。`provider` 不得因 Host 与 Provider 同名而省略【基线 §15.1】。
+- `whimwren_principal_id`、`host`、`provider` 永远必填，不存在三态。`provider` 不得因 Host 与 Provider 同名而省略【基线 §15.1】。
 - 调用方不能自行声明 `NOT_APPLICABLE`：它只能来自注册表。注册表声明 `REQUIRED` 而调用方给出 `NOT_APPLICABLE` → `identity_dimension_not_applicable_mismatch`。
 - `identity_completeness = COMPLETE` ⇔ 三个可空维度都不是 `UNAVAILABLE`（由 §5.2 CHECK 约束强制）。
 
@@ -772,8 +772,8 @@ S2c 不新增运行时设置表。所有策略都在 `integration_policy_v1` 中
 
 ```text
 claim_key_material = canonical_json({
-  "schema": "clued.integration-claim-key.v1",
-  "clued_principal_id": <uuid>,
+  "schema": "whimwren.integration-claim-key.v1",
+  "whimwren_principal_id": <uuid>,
   "host": <text>,
   "host_tenant_or_workspace_id": <text> | {"status":"NOT_APPLICABLE"},
   "host_account_id": <text> | {"status":"NOT_APPLICABLE"},
@@ -917,7 +917,7 @@ SUPERSEDED           ── terminal for ordinary runtime; no transition back to
 | `environment_state` | `integration_facts_v1`（operator / policy） | `AVAILABLE` / `RESTRICTED{mask}` / `BLOCKED` | 格：`AVAILABLE < RESTRICTED < BLOCKED`；多个 RESTRICTED 取 mask 交集 |
 | `qualification_state` | `integration_facts_v1`（operator；S3 写入） | `NOT_EVALUATED` / `QUALIFIED` / `CONDITIONAL{mask}` / `SUSPENDED` | 无 fact → `NOT_EVALUATED`；格：`QUALIFIED < NOT_EVALUATED < CONDITIONAL < SUSPENDED` |
 | `compatibility_state` | `integration_compatibility_rules_v1`（§5.1，按 host + adapter_family 取最新 `registry_version`）与 `adapter_version` / `package_version` 比较 + `integration_facts_v1` 显式 fact | `COMPATIBLE` / `DEGRADED{mask}` / `HARD_INCOMPATIBLE` | 格：取最受限 |
-| `revocation_state` / `revocation_source` | `integration_revocation_status_v1(id)`（v0.1.2，MINOR-N8；写路径守卫调用同一函数）：(1) `integration_revocations_v1` 是否有未恢复行 → `INTEGRATION`；(2) OQ-2 保守临时规则（v0.1.2 按 MAJOR-N1 更正）：current connection 的 Binding `revoked_at` 非空或行已缺失 → `CONNECTION_USER_REVOKE`，**不看**撤销类审计行的 `operation`。仓库事实：`'revoke'` 来自 Clued 连接管理页（`/oauth/connections/api` → `clued_authorization_manage_v12`）；`'revoke_issuer'` 只来自 Worker 对 RFC 7009 撤销请求（`POST /oauth/token`，带 `token`、无 `grant_type`，provider 已校验撤销客户端凭据及其对该 token 的所有权）的处理，即 Host 侧“断开连接”（`apps/clued-cloud/worker/delegated-oauth.ts` `revocationStorage` → `revokeIssuedBinding`）；`'revoke_self'` Worker 从不调用，只能由持有 token 哈希者直接调用 PostgREST；`'revoke_integration'` 来自本规格 §10.10；无审计行 = 无法归因 | `NOT_REVOKED` / `REVOKED`；source `NONE` / `INTEGRATION` / `CONNECTION_USER_REVOKE` | (1) 优先。审计行只用于物化时记录 provenance（§5.9 `adopted_from`，由 §10.1 的 `integration_connection_revoke_adoption_v1` 计算：`'revoke'` / 无法归因 → `USER`；`'revoke_issuer'` / `'revoke_self'` → `USER_VIA_HOST`；`'revoke_integration'` → 取撤销它的 `integration_revoke` Receipt 的 actor，v0.1.3 MAJOR-N3），不影响派生。只有 `expires_at` 过期与 open reauth mark 走 `credential_lost` → REAUTH_REQUIRED；连接撤销需要显式 restore（§10.12），普通 OAuth rebind 不能清除（§10.3 第 6 步）。审计行无法区分“用户在 Host 中断开”与“Host 的例行撤销”，见 OQ-2 |
+| `revocation_state` / `revocation_source` | `integration_revocation_status_v1(id)`（v0.1.2，MINOR-N8；写路径守卫调用同一函数）：(1) `integration_revocations_v1` 是否有未恢复行 → `INTEGRATION`；(2) OQ-2 保守临时规则（v0.1.2 按 MAJOR-N1 更正）：current connection 的 Binding `revoked_at` 非空或行已缺失 → `CONNECTION_USER_REVOKE`，**不看**撤销类审计行的 `operation`。仓库事实：`'revoke'` 来自 Whimwren 连接管理页（`/oauth/connections/api` → `clued_authorization_manage_v12`）；`'revoke_issuer'` 只来自 Worker 对 RFC 7009 撤销请求（`POST /oauth/token`，带 `token`、无 `grant_type`，provider 已校验撤销客户端凭据及其对该 token 的所有权）的处理，即 Host 侧“断开连接”（`apps/whimwren-cloud/worker/delegated-oauth.ts` `revocationStorage` → `revokeIssuedBinding`）；`'revoke_self'` Worker 从不调用，只能由持有 token 哈希者直接调用 PostgREST；`'revoke_integration'` 来自本规格 §10.10；无审计行 = 无法归因 | `NOT_REVOKED` / `REVOKED`；source `NONE` / `INTEGRATION` / `CONNECTION_USER_REVOKE` | (1) 优先。审计行只用于物化时记录 provenance（§5.9 `adopted_from`，由 §10.1 的 `integration_connection_revoke_adoption_v1` 计算：`'revoke'` / 无法归因 → `USER`；`'revoke_issuer'` / `'revoke_self'` → `USER_VIA_HOST`；`'revoke_integration'` → 取撤销它的 `integration_revoke` Receipt 的 actor，v0.1.3 MAJOR-N3），不影响派生。只有 `expires_at` 过期与 open reauth mark 走 `credential_lost` → REAUTH_REQUIRED；连接撤销需要显式 restore（§10.12），普通 OAuth rebind 不能清除（§10.3 第 6 步）。审计行无法区分“用户在 Host 中断开”与“Host 的例行撤销”，见 OQ-2 |
 | `host_state` | `integration_facts_v1`（adapter / operator）+ 注册表 `capability_ceiling` + 最新声明 | `AVAILABLE` / `DEGRADED{mask}` / `HARD_UNAVAILABLE`，附 `surface_ceiling`、`declared` | 格：取最受限 |
 | `adapter_state` | `integration_facts_v1` | `OK` / `DEGRADED{mask}` / `BLOCKED` | 格：取最受限 |
 | `lifecycle_facts` | `integrations_v1.ordinary_runtime / historical / recovery_policy / first_authorization_required` | 见 §5.2 | — |
@@ -1074,7 +1074,7 @@ integration_state :=
 
 | 状态 | 基线谓词 | 本规格实现 |
 |---|---|---|
-| REVOKED | Integration-level Revocation 已执行 | `revocation_state = REVOKED`：open revocation 行（§5.9），**或**（OQ-2 临时规则，偏离字面谓词，待 Owner 裁定）current connection 的 Binding 已被连接级撤销（§7.2 `CONNECTION_USER_REVOKE`）。基线 §16.3 的字面谓词只覆盖前者；后者把用户在 Host / Clued 连接管理页的断开视为 §39 的“user performs … revocation”（v0.1.3，NIT-5） |
+| REVOKED | Integration-level Revocation 已执行 | `revocation_state = REVOKED`：open revocation 行（§5.9），**或**（OQ-2 临时规则，偏离字面谓词，待 Owner 裁定）current connection 的 Binding 已被连接级撤销（§7.2 `CONNECTION_USER_REVOKE`）。基线 §16.3 的字面谓词只覆盖前者；后者把用户在 Host / Whimwren 连接管理页的断开视为 §39 的“user performs … revocation”（v0.1.3，NIT-5） |
 | INCOMPATIBLE | hard compatibility failure | `compatibility_state = HARD_INCOMPATIBLE` |
 | REAUTH_REQUIRED | 未 revoked / incompatible；既有 Authn/Authz 不可继续使用；Policy 允许恢复 | `credential_lost ∧ PERMITS_REAUTH ∧ historical = NONE`（`credential_lost` 要求曾经授权过；SUPERSEDED 的历史对象没有恢复路径，落入 `B9` → BLOCKED，v0.1.1 MAJOR-2） |
 | AUTH_PENDING | 已到授权阶段，首次 Authn/Authz 未完成 | `installed ∧ first_authorization_required ∧ ¬ever_auth` |
@@ -1126,7 +1126,7 @@ Scope → Capability（`integration_scope_capability_map_v1`, `map_version=1`）
 ```text
 Candidate(f) =
     U                                              -- f.capability_universe
-  ∩ (f.identity_state = VALID              ? U : ∅)   -- Clued Identity validity
+  ∩ (f.identity_state = VALID              ? U : ∅)   -- Whimwren Identity validity
   ∩ (claim_permits                         ? U : ∅)   -- Stable Identity Claim permits ordinary runtime
   ∩ (authn_ok                              ? U : ∅)   -- Authentication usability
   ∩ ScopeCaps(f.oauth_scope_facts)                    -- OAuth Scope
@@ -1187,7 +1187,7 @@ READY(profile) :=
    ∧ (P.required_qualification = ANY ∨ facts.qualification_state = QUALIFIED)
    ∧ r exists ∧ r.result = PASS
    ∧ r.subject_digest = current subject_digest ∧ r.valid_until > as_of      -- freshness / compatibility
-   ∧ r.receipt_id exists in clued_audit_receipts ∧ r.evidence_sha256 present -- evidence / receipt present
+   ∧ r.receipt_id exists in whimwren_audit_receipts ∧ r.evidence_sha256 present -- evidence / receipt present
 output: { ready: bool, reasons: [...], integration_state, effective_capabilities,
           canonical_verification_id, ready_verification_id, facts_sha256, profile: {id, version} }
 ```
@@ -1208,7 +1208,7 @@ output: { ready: bool, reasons: [...], integration_state, effective_capabilities
 |---|---|---|---|
 | Binding | `public.clued_integration_<op>_v1(p_token_hash text, p_input jsonb)`，grant `anon, authenticated` | 在事务内按 `token_hash` 锁定并校验 Binding（未撤销、未过期、账户可用）；委托 OAuth 另校验 `authorizations_v12` | Binding 的 `user_id`；actor = Binding |
 | Native account session | `public.clued_user_integration_v1(p_input jsonb)`（`op` 分派），grant `authenticated` | `clued_private.authorization_owner_v12()`（直接人类会话，JWT 无 `client_id`） | owner；actor = native_session |
-| Operator | `public.clued_admin_integration_v1(p_input jsonb)`，grant `authenticated` | `authorization_owner_v12()` + `platform_admin_v13` 成员资格 | 目标 Integration 的 owner；actor = operator（代表 CLUED / POLICY / SECURITY） |
+| Operator | `public.clued_admin_integration_v1(p_input jsonb)`，grant `authenticated` | `authorization_owner_v12()` + `platform_admin_v13` 成员资格 | 目标 Integration 的 owner；actor = operator（代表 WHIMWREN / POLICY / SECURITY） |
 
 - Binding 通道**不能**跨 owner：所有 Integration 查找都附带 `owner_id = binding.user_id`；查不到与不属于统一报 `integration_not_owned`（42501，HTTP 403，不泄露存在性）。
 - 需要“本 Integration 的 current connection”才可执行的 Binding 操作（`declare`、`report`、`verify`、`status`、`revoke_self`），调用方 Binding 不是 current connection 时报 `integration_connection_required`（42501，403）。
@@ -1448,7 +1448,7 @@ Native `create_or_bind`（无连接，v0.1.1 MINOR-9）：`provider := Request.p
 
 ceiling 的形状由 `integration_ceiling_valid_v1` 以 CHECK 强制（§5.2）：`scopes ⊆ {context:read, context:write, audit:read}`、去重排序；`entries` 为字符串 `"LEGACY_UNRESTRICTED"` 或 entry 列表，每个 entry 的 `resource_kind` / `environment` / `actions` 取 v12 值域，`actions` 非空。交集 `C ∩ A`：scopes 取交集；entries 在两者都是列表时按同一 `(resource_kind, resource_id, environment)` 求 actions 交集并删去空项，一方为 `LEGACY_UNRESTRICTED` 时取另一方。
 
-`C_eff(T)`（v0.1.2，MINOR-N7；v0.1.3 按 MINOR-N11 收紧计数范围）：令 `Red(T)` 为这样的 Binding b 的集合：`authorization_audit_v12` 中存在 b 的 `operation='reduce'` 行 r，`r.recorded_at > T.authorization_ceiling_set_at`，并且 r 发生在 b 是 **T 的 CURRENT connection** 期间，即存在 T 的 connection 行 c（`c.binding_id = b`）满足 `c.linked_at ≤ r.recorded_at < coalesce(c.unlinked_at, 'infinity')`。在 b 为 HISTORICAL（或是另一 Integration 的 current connection）期间做的 reduce 不影响 T 的 ceiling：它收窄的是那个 Binding 本身（已由 v12 在请求级执行），而不是用户对 T 的授权上界；`C_eff(T) := T.authorization_ceiling ∩ ⋂_{b ∈ Red(T)} authority(b)`（authority 读取 b 当前的 `authorizations_v12` scopes 与 `authorization_entries_v12`，即 reduce 之后的值）。v12 `reduce` 只能收窄，因此用户在 Clued 中对 Integration 的任一连接执行 reduce 之后，SAME_PROVIDER rebind 到仍然有效、权限更大的旧 Binding 会被拒绝（除非 `fresh_consent`），而不会悄悄恢复被收窄的范围。`fresh_consent` 的比较时间相应取 `max(T.authorization_ceiling_set_at, Red(T) 中最新 reduce 的 recorded_at)`。`fresh_consent(caller, T)`：调用方 Binding 有 `authorizations_v12` 行且其 `created_at` 晚于上述比较时间——该行只能由 `clued_authorization_approve_v12` 在直接人类会话（`authorization_owner_v12()`）中创建，即用户在同意页上对所列 scope / resource 的再次确认，属于基线 §38 所列“Capability 扩张需要用户再次确认”的合法落点（MINOR-12）。
+`C_eff(T)`（v0.1.2，MINOR-N7；v0.1.3 按 MINOR-N11 收紧计数范围）：令 `Red(T)` 为这样的 Binding b 的集合：`authorization_audit_v12` 中存在 b 的 `operation='reduce'` 行 r，`r.recorded_at > T.authorization_ceiling_set_at`，并且 r 发生在 b 是 **T 的 CURRENT connection** 期间，即存在 T 的 connection 行 c（`c.binding_id = b`）满足 `c.linked_at ≤ r.recorded_at < coalesce(c.unlinked_at, 'infinity')`。在 b 为 HISTORICAL（或是另一 Integration 的 current connection）期间做的 reduce 不影响 T 的 ceiling：它收窄的是那个 Binding 本身（已由 v12 在请求级执行），而不是用户对 T 的授权上界；`C_eff(T) := T.authorization_ceiling ∩ ⋂_{b ∈ Red(T)} authority(b)`（authority 读取 b 当前的 `authorizations_v12` scopes 与 `authorization_entries_v12`，即 reduce 之后的值）。v12 `reduce` 只能收窄，因此用户在 Whimwren 中对 Integration 的任一连接执行 reduce 之后，SAME_PROVIDER rebind 到仍然有效、权限更大的旧 Binding 会被拒绝（除非 `fresh_consent`），而不会悄悄恢复被收窄的范围。`fresh_consent` 的比较时间相应取 `max(T.authorization_ceiling_set_at, Red(T) 中最新 reduce 的 recorded_at)`。`fresh_consent(caller, T)`：调用方 Binding 有 `authorizations_v12` 行且其 `created_at` 晚于上述比较时间——该行只能由 `clued_authorization_approve_v12` 在直接人类会话（`authorization_owner_v12()`）中创建，即用户在同意页上对所列 scope / resource 的再次确认，属于基线 §38 所列“Capability 扩张需要用户再次确认”的合法落点（MINOR-12）。
 
 `C_eff` 窗口判定的精度（v0.1.4，NIT-6）：`linked_at` / `unlinked_at` 与 reduce 的 `recorded_at` 来自不同事务的 `clock_timestamp()`；unlink（rebind）不锁旧 Binding，而 `manage_v12 reduce` 锁 Binding 行。与 unlink 同时发生的 reduce 可能被计入或不计入，结果只在“多收窄一次”与“按 v12 在请求级收窄该 Binding”之间变化，两侧都不扩大授权，接受此不确定性。
 
@@ -1524,7 +1524,7 @@ Operator：`clued_admin_integration_v1{op:'fact_set'|'fact_clear', truth_class, 
 | id | 检查 | 证据 |
 |---|---|---|
 | CRV-1 | 调用方 Binding 在本事务内认证成功，`auth_ok` | Binding / Authorization 行锁 |
-| CRV-2 | 存在 `public.clued_continuity_sessions` 行：`binding_id` = 调用方、`started_at >= connection.linked_at`（即链接之后的一次成功 `clued_session_resume`） | session id |
+| CRV-2 | 存在 `public.clued_continuity_sessions` 行：`binding_id` = 调用方、`started_at >= connection.linked_at`（即链接之后的一次成功 `whimwren_session_resume`） | session id |
 | CRV-3 | Worker 注入的 `transport.protocol_version ∈ SUPPORTED_MCP_VERSIONS`，`transport.build_sha` 格式合法（沿用 `__transport_source_commit` 先例；调用方输入中同名字段被 Worker 覆盖）。**弱证据**（v0.1.1，MINOR-11）：grant 开放后直接调用 PostgREST 的调用方可以伪造 `transport`，因此 CRV-3 以 `evidence_strength='WEAK_CALLER_SUPPLIED'` 记录，只能使结果 FAIL（格式不合法），不能作为 PASS 的依据；PASS 只依赖 CRV-1、CRV-2、CRV-4 | transport 摘要 |
 | CRV-4 | 当前 subject digest 已计算 | digest |
 
@@ -1559,7 +1559,7 @@ Operator：`clued_admin_integration_v1{op:'fact_set'|'fact_clear', truth_class, 
 |---|---|---|
 | `clued_user_integration_v1{op:'revoke'}` | Native | `USER` |
 | `public.clued_integration_revoke_self_v1(p_token_hash, p_input)` | Binding（current connection；撤销范围受限，见下） | `USER_VIA_HOST` |
-| `clued_admin_integration_v1{op:'revoke', revoked_by ∈ {CLUED, POLICY, SECURITY}}` | Operator | 同左 |
+| `clued_admin_integration_v1{op:'revoke', revoked_by ∈ {WHIMWREN, POLICY, SECURITY}}` | Operator | 同左 |
 
 Family `integration_revoke`；输入 `integration_id`、`reason`、`idempotency_key`，**不**接受 `base_version`（v0.1.2，MINOR-N1：撤销是单调的）。单一事务：
 
@@ -1599,7 +1599,7 @@ Family `integration_revoke`；输入 `integration_id`、`reason`、`idempotency_
    server-derived identity; for clued.oauth.v12 the same client_id, for clued.binding.v1 only the caller.
    S1 ⊄ LINEAGE → PARTIAL: revoke LINEAGE only (step 7 over LINEAGE), write no revocation row, and return
      outcome PARTIAL_CONNECTION_REVOKE with remaining_binding_count = |S1 \ LINEAGE| and the Owner instruction
-     (hint: revoke the whole Integration in Clued). Because the caller is the CURRENT connection, I now derives
+     (hint: revoke the whole Integration in Whimwren). Because the caller is the CURRENT connection, I now derives
      REVOKED by CONNECTION_USER_REVOKE (§7.2); the remaining Bindings stay as they are. Continue at step 7.
 5. (v0.1.2 MAJOR-N2; v0.1.3 MINOR-N10; v0.1.4 NIT-3) row := the open revocation row of I, if any
    if none and integration_revocation_status_v1(I) = CONNECTION_USER_REVOKE:
@@ -1636,7 +1636,7 @@ Family `integration_revoke`；输入 `integration_id`、`reason`、`idempotency_
 - 保留 claim：REVOKED Integration 继续持有 CURRENT claim（OQ-6），因此同一完整身份的新 create-or-bind 会命中它并被 `integration_revoked_requires_explicit_restore` 拒绝，而不是静默新建【基线 §14.4、§39】。
 - 撤销不删除任何行。
 - 跨 owner（v0.1.2，MINOR-N4）：S0 / S1 只含 `binding.user_id = I.owner_id` 的 Binding。所有者行指向他人 Binding 只可能是带外篡改（所有权只在 Binding 属于 owner 时建立或转移），是 C7 矛盾（§7.3）；撤销不触碰它，只在 Receipt 中计数；修复属于运维缺陷处理。
-- `revoke_self` 的范围（MAJOR-1 / v0.1.2 MINOR-N3）：Binding 通道只撤销与自己同一 provider-connection 身份的 Binding；调用方自己的凭据**总会**被撤销，不会因为存在其他身份的 Binding 而整体被拒绝。I 拥有的其他身份的 Binding（只可能经 Owner 的 `confirm_rebind` / `adopt_binding` / `restore` 产生）保留，结果为 `PARTIAL_CONNECTION_REVOKE`，提示 Owner 在 Clued 中撤销整个 Integration（第 5–7 步随后撤销剩余 Binding）。只撤销本连接的现有路径（v0.1.2，NIT-5 更正：Worker 不暴露 `clued_authorization_revoke_self_v12`）：用户在 Host 中断开（Host 发 RFC 7009 撤销 → `revoke_issuer_v12`），或在 Clued 连接管理页撤销（`manage_v12 revoke`）；二者都使 Integration 按 §7.2 派生为 REVOKED。Native / Operator 撤销不受此限。
+- `revoke_self` 的范围（MAJOR-1 / v0.1.2 MINOR-N3）：Binding 通道只撤销与自己同一 provider-connection 身份的 Binding；调用方自己的凭据**总会**被撤销，不会因为存在其他身份的 Binding 而整体被拒绝。I 拥有的其他身份的 Binding（只可能经 Owner 的 `confirm_rebind` / `adopt_binding` / `restore` 产生）保留，结果为 `PARTIAL_CONNECTION_REVOKE`，提示 Owner 在 Whimwren 中撤销整个 Integration（第 5–7 步随后撤销剩余 Binding）。只撤销本连接的现有路径（v0.1.2，NIT-5 更正：Worker 不暴露 `clued_authorization_revoke_self_v12`）：用户在 Host 中断开（Host 发 RFC 7009 撤销 → `revoke_issuer_v12`），或在 Whimwren 连接管理页撤销（`manage_v12 revoke`）；二者都使 Integration 按 §7.2 派生为 REVOKED。Native / Operator 撤销不受此限。
 - PARTIAL 之后的记录（v0.1.3，NIT-8）：PARTIAL `revoke_self` 撤销的同身份 Binding（例如 T-A11-8 的 B0）只记录在该次 Receipt 与 `integration_operation_log_v1.affected_binding_ids` 中。之后物化的行只列出 current connection Binding（`revoked_binding_ids=[B1]`），Owner 的显式 revoke 再把仍有效的其余 Binding 加入该行；已被 PARTIAL 撤销的 B0 不会出现在行中。完整的撤销集合 = 行的 `revoked_binding_ids` ∪ 该 Integration 所有 `REVOKE` / `PARTIAL_REVOKE` 日志行的 `affected_binding_ids`，status 按此并集返回。
 - 锁等待（v0.1.2，NIT-7）：既有 `clued_private.resolve_binding` 每次工具调用对 Binding 行取 `FOR SHARE`（仓库现状；评审报告写作 UPDATE，已按代码更正）。revoke 第 1 步的 `FOR UPDATE` 会等待进行中的工具调用结束，这是有界等待；L1 在全局锁顺序最前，不会形成死锁。
 - **S2c 中 §39 “不自动恢复”的保证层级（MAJOR-5）：**S2c 在 **Integration truth 层**保证不恢复——REVOKED 不能被 rebind / reauth / reinstall / verify / reauth_clear 清除，claim 继续被持有，只有 §10.12 显式 restore 能解除。S2c **不**对既有工具热路径加 Integration 门控（§12.5、OQ-16），因此用户之后在 v12 同意页（`clued_authorization_approve_v12`，必须是直接人类会话 `authorization_owner_v12()`）新批准的 Binding 可以立即调用既有工具，无论它是否链接到任何 Integration。这是基线 §39 所说的“新的授权决定”，不是对已撤销 Integration 的恢复：它不会使该 Integration 离开 REVOKED，也不能被链接到它（§10.3 第 6 步）。Host 缓存、旧 Skill、旧 App、adapter reconnect 持有的旧凭据均已在本事务中撤销：v0.1.5（MAJOR-N5）更正了 v0.1.4 的这一说法——v0.1.4 只覆盖曾被链接过的 Binding；现在撤销集合是 `Owned(I) ∪ UnownedLineage(I)`，因此也覆盖 `t_cut` 之前签发、从未链接过的同 client 凭据（上文“已知边界”除外）；PARTIAL 时为调用方同一身份的凭据。
@@ -1644,7 +1644,7 @@ Family `integration_revoke`；输入 `integration_id`、`reason`、`idempotency_
 ### 10.11 Reauthorization：标记与清除
 
 - 派生路径（无需标记）：current connection 的 Binding / Authorization **过期**（`expires_at <= as_of`）→ `credential_lost` → `REAUTH_REQUIRED`（若 `reauth_recoverable`，§8.3）。v0.1.2（MAJOR-N1）：v0.1.1 把 `revoke_issuer_v12` 描述为“签发方 / Provider 侧失效”并归入此路径，这与仓库不符——Worker 只在 Host 发来的 RFC 7009 撤销请求（`POST /oauth/token`，带 `token`、无 `grant_type`）中调用它，即 Host 侧的“断开连接”。已删除该归类。
-- OQ-2 保守临时规则（v0.1.1 MAJOR-6，v0.1.2 按 MAJOR-N1 更正）：current connection 的 Binding 被**任何**连接级路径撤销——Clued 连接管理页 `manage_v12 revoke`（`operation='revoke'`）、Host 断开 `revoke_issuer_v12`（`'revoke_issuer'`）、直接调用 PostgREST 的 `revoke_self_v12`（`'revoke_self'`）、本规格的部分撤销（`'revoke_integration'`），以及无法归因的撤销（无撤销类审计行或 Binding 行缺失）——都由规范化派生为 `revocation_state = REVOKED`（`revocation_source = CONNECTION_USER_REVOKE`，§7.2），需要 §10.12 显式 restore；普通 OAuth rebind 被 §10.3 第 6 步拒绝。因此 REAUTH_REQUIRED 只来自过期与 reauth mark。代价见 R4 与 OQ-2：审计行无法区分“用户在 Host 中断开”与 Host 的例行撤销，后者也会要求 restore。OQ-2 的最终裁定可以放宽此规则，但不得在裁定前放宽。
+- OQ-2 保守临时规则（v0.1.1 MAJOR-6，v0.1.2 按 MAJOR-N1 更正）：current connection 的 Binding 被**任何**连接级路径撤销——Whimwren 连接管理页 `manage_v12 revoke`（`operation='revoke'`）、Host 断开 `revoke_issuer_v12`（`'revoke_issuer'`）、直接调用 PostgREST 的 `revoke_self_v12`（`'revoke_self'`）、本规格的部分撤销（`'revoke_integration'`），以及无法归因的撤销（无撤销类审计行或 Binding 行缺失）——都由规范化派生为 `revocation_state = REVOKED`（`revocation_source = CONNECTION_USER_REVOKE`，§7.2），需要 §10.12 显式 restore；普通 OAuth rebind 被 §10.3 第 6 步拒绝。因此 REAUTH_REQUIRED 只来自过期与 reauth mark。代价见 R4 与 OQ-2：审计行无法区分“用户在 Host 中断开”与 Host 的例行撤销，后者也会要求 restore。OQ-2 的最终裁定可以放宽此规则，但不得在裁定前放宽。
 - 显式标记：`clued_admin_integration_v1{op:'reauth_mark', reason}`（family `integration_reauth_mark`）；服务端内部（例如 Policy 变更迁移）同样通过 `clued_private.integration_reauth_mark_core_v1`。`integration_revocation_status_v1(I) ≠ NOT_REVOKED` 时的标记请求 → `integration_revoked_requires_explicit_restore`（v0.1.3，NIT-6：不从可能为 null 的 `integration_state` 判断）。
 - 清除：
   - 自动：§10.3 第 8 步。条件是一个新 Binding 以 `REAUTHORIZATION` / `REBIND` / `CREATE_OR_BIND`（命中 holder）intent 绑定并通过 §10.1“Rebind 授权”，其授权创建于 `mark.raised_at` 之后（v0.1.1 MINOR-2：比较 `authorizations_v12.created_at`；raw Binding 比较 `clued_agent_bindings.created_at`；`authorization_requests_v12` 没有 `created_at` 列），且 `covers(authorization_ceiling, caller authority)`。Family `integration_create_or_bind`，mark 行记录 `cleared_receipt_id`。
@@ -1652,7 +1652,7 @@ Family `integration_revoke`；输入 `integration_id`、`reason`、`idempotency_
 - 恢复不**自动**扩权【基线 §38】（v0.1.1，MINOR-12）：ceiling 同时覆盖 OAuth scopes 与 v12 resource entries（`covers`，§10.3）。新 Binding 的 authority 超出 ceiling 时：
   - 若 `fresh_consent`（v12 同意页上的直接人类批准，晚于 ceiling 设定时间）→ 接受，这就是 §38 的“用户再次确认”；ceiling 更新为新 authority，Receipt 记录 `ceiling_before` / `ceiling_after` 与 `outcome_flags:['AUTHORITY_EXPANDED_BY_CONSENT']`；
   - 否则（raw Binding、或同意早于 ceiling 设定）→ `reauthorization_scope_expansion_forbidden`。
-  - 用户在 Clued 中对某个 Binding 执行的 v12 `reduce`，若发生在该 Binding 是本 Integration 的 CURRENT connection 期间，会降低比较用的 ceiling（`C_eff`，§10.3，v0.1.2 MINOR-N7 / v0.1.3 MINOR-N11 / v0.1.4 NIT-4），并在下一次链接时落盘；对 HISTORICAL Binding 的 reduce 不影响 ceiling。
+  - 用户在 Whimwren 中对某个 Binding 执行的 v12 `reduce`，若发生在该 Binding 是本 Integration 的 CURRENT connection 期间，会降低比较用的 ceiling（`C_eff`，§10.3，v0.1.2 MINOR-N7 / v0.1.3 MINOR-N11 / v0.1.4 NIT-4），并在下一次链接时落盘；对 HISTORICAL Binding 的 reduce 不影响 ceiling。
   - Native `{op:'capability_expansion', integration_id, base_version, new_ceiling}`（family `integration_capability_expansion`）保留为**可选**路径，只用于没有同意页的 raw Binding 或 Owner 预先放宽 ceiling；它不是 v12 路径的必经步骤（OQ-14）。
 
 ### 10.12 Restore / Regrant（撤销后显式恢复）
@@ -1764,19 +1764,19 @@ Operator：`{op:'policy_pause'|'policy_resume'}` 管理 `PAUSED_BY_POLICY`；`{o
 | `identity_dimension_not_applicable_mismatch` | 调用方声明 NOT_APPLICABLE 与注册表不符 | — |
 | `identity_dimension_downgrade_forbidden` | 单独 identity_update 撤回已验证维度 | 通过 rebind Request 执行 |
 | `host_not_registered` / `host_surface_not_registered` / `provider_not_registered` | 注册表缺失 | — |
-| `binding_owned_by_other_integration` | v0.1.4（Owner Decision `c5574918`，取代 `binding_already_linked_to_other_integration`）：Binding 通道链接一个归其他 Integration 所有的 Binding（包括用 I 仍有效的旧 Binding 新建 J）；或 Owner-native 路径要转移的 Binding 是其所有者的 CURRENT connection；或 Operator restore 指定了归其他 Integration 所有的 Binding（v0.1.5，MINOR-N17） | 该 Binding 属于另一个 Integration。如需移动，请 Owner 在 Clued 中确认（`confirm_rebind` / `adopt_binding` / restore / reconcile）；若它是那个 Integration 的当前连接，先在那个 Integration 上改用其他连接或通过 reconcile 移动。不要为此撤销那个 Integration：撤销会一并撤销这个 Binding（v0.1.5 NIT-5） |
+| `binding_owned_by_other_integration` | v0.1.4（Owner Decision `c5574918`，取代 `binding_already_linked_to_other_integration`）：Binding 通道链接一个归其他 Integration 所有的 Binding（包括用 I 仍有效的旧 Binding 新建 J）；或 Owner-native 路径要转移的 Binding 是其所有者的 CURRENT connection；或 Operator restore 指定了归其他 Integration 所有的 Binding（v0.1.5，MINOR-N17） | 该 Binding 属于另一个 Integration。如需移动，请 Owner 在 Whimwren 中确认（`confirm_rebind` / `adopt_binding` / restore / reconcile）；若它是那个 Integration 的当前连接，先在那个 Integration 上改用其他连接或通过 reconcile 移动。不要为此撤销那个 Integration：撤销会一并撤销这个 Binding（v0.1.5 NIT-5） |
 | `binding_predates_revocation` | v0.1.5（Owner Decision `1b034f44`，MAJOR-N5）：未拥有的调用方 Binding 的授权不晚于同一 owner、`historical = NONE`、已撤销、且 `Lin*` 含该 Binding 身份的某个 Integration 的撤销时刻（§5.5 O7；v0.1.6 起用 `Lin*` 并排除 SUPERSEDED，v0.1.7 NIT-7），却要经 Binding 通道链接或新建 | 这是撤销之前签发的授权，不能用来恢复或新建连接；请在 Host 中重新连接并在同意页上重新批准 |
 | `binding_not_adoptable` | Binding 已撤销 / 过期，或是 P5 租户 Binding（`organization_id` 非空，含 `role='denied'`） | S2c 只采纳个人 Binding |
-| `integration_rebind_requires_owner_confirmation` | Binding 通道的 REBIND_CLASS 既不是 SELF、也不是同一 provider-connection 身份、也不是 Native 绑定 Request（§10.1） | 请 Owner 在 Clued 中确认该连接（`confirm_rebind`） |
+| `integration_rebind_requires_owner_confirmation` | Binding 通道的 REBIND_CLASS 既不是 SELF、也不是同一 provider-connection 身份、也不是 Native 绑定 Request（§10.1） | 请 Owner 在 Whimwren 中确认该连接（`confirm_rebind`） |
 | `integration_host_mismatch` | Request 的 `host` 与目标 Integration 的 `host` 不同 | Host 是身份维度；为该 Host 安装新的 Integration |
 | `integration_provider_mismatch` | 调用方派生的 provider 与目标 Integration 的 `provider` 不同 | — |
-| `integration_recovery_forbidden` | `recovery_policy = FORBIDS_REAUTH` 的 Integration 上以新连接恢复 | 恢复只能由 owner 在 Clued 中显式 restore |
-| `integration_revoked_requires_explicit_restore` | 向 REVOKED Integration rebind / reauth / reinstall / verify / reauth_mark，或 `REBIND_TO_HOLDER` 时 I 或 holder 已撤销（v0.1.3 MAJOR-N3），或 `REPLACE_HOLDER` 的存续方已撤销（v0.1.6 MINOR-N20；PR-2 中另含被取代方已撤销的临时拒绝，v0.1.7 MINOR-N25）；v0.1.2 起包括在 Host 中断开连接（RFC 7009 撤销）之后的重连 | 撤销只能由 owner 在 Clued 中显式恢复（restore；处于 claim 冲突时用同一 client 的新授权，key 不变即可）；重新 OAuth 不会恢复 |
+| `integration_recovery_forbidden` | `recovery_policy = FORBIDS_REAUTH` 的 Integration 上以新连接恢复 | 恢复只能由 owner 在 Whimwren 中显式 restore |
+| `integration_revoked_requires_explicit_restore` | 向 REVOKED Integration rebind / reauth / reinstall / verify / reauth_mark，或 `REBIND_TO_HOLDER` 时 I 或 holder 已撤销（v0.1.3 MAJOR-N3），或 `REPLACE_HOLDER` 的存续方已撤销（v0.1.6 MINOR-N20；PR-2 中另含被取代方已撤销的临时拒绝，v0.1.7 MINOR-N25）；v0.1.2 起包括在 Host 中断开连接（RFC 7009 撤销）之后的重连 | 撤销只能由 owner 在 Whimwren 中显式恢复（restore；处于 claim 冲突时用同一 client 的新授权，key 不变即可）；重新 OAuth 不会恢复 |
 | `integration_superseded` | 目标已 SUPERSEDED（含 v0.1.2 restore 守卫，MINOR-N2） | 使用返回的 `superseded_by` Integration |
 | `integration_claim_blocked` | 在 claim 阻断状态下请求 declare / verify 等普通推进；v0.1.2（MINOR-N5 / N2）：CLAIM_CONFLICT / PENDING_RECONCILE 时改变 claim key 或降级维度的 bind / identity_update；v0.1.7（MAJOR-N23）：此时会改变 claim key 的 restore，以及 `FORBIDS_REAUTH_RECOVERY` restore | 先完成 reconcile；若该 Integration 已撤销，先以**同一 client** 的新授权 restore（key 不变时允许），再 reconcile |
 | `reconcile_not_applicable` | 非 CLAIM_CONFLICT / PENDING_RECONCILE 的 reconcile | — |
 | `reconcile_requires_active_connection` | `REBIND_TO_HOLDER` 时 I 没有 CURRENT connection，或其 Binding / Authorization 已撤销或过期（v0.1.3，MAJOR-N3） | 改用 `REPLACE_HOLDER`，或撤销 / 暂停该 Integration |
-| `reauthorization_scope_expansion_forbidden` | 恢复授权时 scope 超出 ceiling | 以原范围重新授权；扩权需 owner 在 Clued 中显式批准 |
+| `reauthorization_scope_expansion_forbidden` | 恢复授权时 scope 超出 ceiling | 以原范围重新授权；扩权需 owner 在 Whimwren 中显式批准 |
 | `restore_requires_new_authorization_decision` | restore 使用撤销前的授权 | 先完成一次新的授权，再恢复 |
 | `reauth_mark_not_open` | 清除不存在或已清除的 mark | — |
 | `capability_declaration_exceeds_ceiling` | 声明超出 Host / Surface 上界 | Host Adapter 只能保持或收窄能力 |
@@ -1809,7 +1809,7 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 
 | flag | 位置 | 默认 | 作用 |
 |---|---|---|---|
-| `CLUED_INTEGRATION_RUNTIME_V1` | Worker env（`ContinuityEnv`） | **未设置 = off** | 控制 Integration MCP 工具的注册与分派、`/v1/integrations*` REST 路由、bootstrap 的 `integration_runtime` 块 |
+| `WHIMWREN_INTEGRATION_RUNTIME_V1` | Worker env（`ContinuityEnv`） | **未设置 = off** | 控制 Integration MCP 工具的注册与分派、`/v1/integrations*` REST 路由、bootstrap 的 `integration_runtime` 块 |
 
 - 判定函数 `integrationRuntimeEnabled(env)` 与既有 flag 同形：`/^(1|true|on|enabled)$/i`。
 - S2c 不得在 `wrangler.production.jsonc` 或任何生产配置中设置该 flag；开启属于单独阶段授权。
@@ -1819,22 +1819,22 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 
 | 工具 | RPC | 注解（readOnly / destructive / idempotent / openWorld） | 说明 |
 |---|---|---|---|
-| `clued_integration_install` | `request_open` → `create_or_bind`（两次 RPC，均幂等） | false / false / true / true | 输入 `request_key`、`intent`、`target_integration_id?`、`host`、`host_surface`、tenant / account 维度、adapter / package、`installation_phase`、`idempotency_key` |
-| `clued_integration_status` | `status_v1` | true / false / true / true | 可带 `profiles` 与 `emit_ready_receipt` |
-| `clued_integration_declare` | `declare_v1` | false / false / true / true | 按 Integration 的能力声明 + 升级 |
-| `clued_integration_report` | `report_v1` | false / false / true / true | Adapter / Host 收窄报告 |
-| `clued_integration_identity_update` | `identity_update_v1`；`reconcile_request_v1`（`action:'request_reconcile'`） | false / false / true / true | Late strengthening / re-claim |
-| `clued_integration_verify` | `verify_v1` | false / false / true / true | `kind ∈ {canonical_baseline, ready_profile}`；Worker 注入 `transport` |
-| `clued_integration_revoke` | `revoke_self_v1` | false / **true** / true / true | 用户经 Host 发起的 Integration 撤销；总会撤销调用方同一 provider-connection 身份的 Binding；还有其他身份的 Binding 时为部分撤销，并提示由 Owner 在 Clued 中撤销整个 Integration（§10.10） |
+| `whimwren_integration_install` | `request_open` → `create_or_bind`（两次 RPC，均幂等） | false / false / true / true | 输入 `request_key`、`intent`、`target_integration_id?`、`host`、`host_surface`、tenant / account 维度、adapter / package、`installation_phase`、`idempotency_key` |
+| `whimwren_integration_status` | `status_v1` | true / false / true / true | 可带 `profiles` 与 `emit_ready_receipt` |
+| `whimwren_integration_declare` | `declare_v1` | false / false / true / true | 按 Integration 的能力声明 + 升级 |
+| `whimwren_integration_report` | `report_v1` | false / false / true / true | Adapter / Host 收窄报告 |
+| `whimwren_integration_identity_update` | `identity_update_v1`；`reconcile_request_v1`（`action:'request_reconcile'`） | false / false / true / true | Late strengthening / re-claim |
+| `whimwren_integration_verify` | `verify_v1` | false / false / true / true | `kind ∈ {canonical_baseline, ready_profile}`；Worker 注入 `transport` |
+| `whimwren_integration_revoke` | `revoke_self_v1` | false / **true** / true / true | 用户经 Host 发起的 Integration 撤销；总会撤销调用方同一 provider-connection 身份的 Binding；还有其他身份的 Binding 时为部分撤销，并提示由 Owner 在 Whimwren 中撤销整个 Integration（§10.10） |
 
-所需 scope：这些是“连接自身”操作，不读写用户 context。现有 `publicToolPolicies` 只能表达 Clued 数据 scope；空数组会被 `publishTool` 描述为“Public metadata call”，这是错误的。【提议】在 S2a 统一注册表中新增策略属性 `connectionSelf: true`，`_meta["clued/requiredScopes"] = []`，`_meta["clued/authentication"] = "binding"`；在 S2a 落地前，Integration 工具组使用 `["context:read"]` 作为最小声明，并在描述中写明“connection-self operation”（OQ-12）。
+所需 scope：这些是“连接自身”操作，不读写用户 context。现有 `publicToolPolicies` 只能表达 Whimwren 数据 scope；空数组会被 `publishTool` 描述为“Public metadata call”，这是错误的。【提议】在 S2a 统一注册表中新增策略属性 `connectionSelf: true`，`_meta["clued/requiredScopes"] = []`，`_meta["whimwren/authentication"] = "binding"`；在 S2a 落地前，Integration 工具组使用 `["context:read"]` 作为最小声明，并在描述中写明“connection-self operation”（OQ-12）。
 
 ### 12.3 注册方式（与 S2a 统一注册表一致）
 
-- 新文件 `apps/clued-cloud/worker/integrations.ts`，导出 `integrationTools`、`integrationToolPolicies`、`integrationRpcByTool`、`integrationRuntimeEnabled`。文件组织参照 `information-flow.ts`（后者导出 `informationFlowTools` / `informationFlowRpcByTool`），但有一处不同（v0.1.1，NIT-2）：Information Flow 工具由既有 `recordsV2Enabled` 控制、没有自己的 flag 函数；Integration 工具组必须有独立的 `integrationRuntimeEnabled(env)`，不得复用 `recordsV2Enabled`。
-- 若 S2a 的统一工具注册表先合入：以**一个 flag 组**注册（`group: 'integration_runtime', flag: 'CLUED_INTEGRATION_RUNTIME_V1'`），由注册表统一产生 `tools/list`、注解、`rpcByTool` 与 flag 过滤；不得在 `callTool` 中新增分支式特例。
+- 新文件 `apps/whimwren-cloud/worker/integrations.ts`，导出 `integrationTools`、`integrationToolPolicies`、`integrationRpcByTool`、`integrationRuntimeEnabled`。文件组织参照 `information-flow.ts`（后者导出 `informationFlowTools` / `informationFlowRpcByTool`），但有一处不同（v0.1.1，NIT-2）：Information Flow 工具由既有 `recordsV2Enabled` 控制、没有自己的 flag 函数；Integration 工具组必须有独立的 `integrationRuntimeEnabled(env)`，不得复用 `recordsV2Enabled`。
+- 若 S2a 的统一工具注册表先合入：以**一个 flag 组**注册（`group: 'integration_runtime', flag: 'WHIMWREN_INTEGRATION_RUNTIME_V1'`），由注册表统一产生 `tools/list`、注解、`rpcByTool` 与 flag 过滤；不得在 `callTool` 中新增分支式特例。
 - 若 S2a 尚未合入：按当前模式并入 `tools` / `publicToolPolicies` / `rpcByTool`，在 `publicMcpTools` 与 `callTool` 的 flag 检查中增加 `integrationRuntimeEnabled`；S2a 合入时迁移到注册表（PR-5 描述中登记该债务）。
-- Binding 通道：Worker 以 `p_token_hash = sha256(token)` 调用；token 必须以 `clued_bnd_` 开头，否则 403（与 P5 / 开发 context 一致）。
+- Binding 通道：Worker 以 `p_token_hash = sha256(token)` 调用；token 必须以 `whimwren_bnd_` 开头，否则 403（与 P5 / 开发 context 一致）。
 - 错误：`requestRuleRejection` 继续只处理 `42501` + 白名单；新增 `integrationRuleEnvelope(result)`，把 `status='rejected'` 且 `error_code ∈ REQUEST_RULE_REJECTIONS` 的 envelope 渲染成同一形状（§11.1）。
 
 ### 12.4 Bootstrap 与 REST
@@ -1851,9 +1851,9 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 
 ### 12.6 Flag 矩阵
 
-`evals/public-mcp/tool-versions.json` 与 `verify-flag-matrix.ts` 增加 `CLUED_INTEGRATION_RUNTIME_V1` 维度（与 S2a 的“flag 矩阵覆盖全部生产 flag”要求协调）：
+`evals/public-mcp/tool-versions.json` 与 `verify-flag-matrix.ts` 增加 `WHIMWREN_INTEGRATION_RUNTIME_V1` 维度（与 S2a 的“flag 矩阵覆盖全部生产 flag”要求协调）：
 
-| PROJECT_VIEWS_V2 | P5_TENANT_WRITES | CLUED_INTEGRATION_RUNTIME_V1 | 期望工具数 |
+| PROJECT_VIEWS_V2 | P5_TENANT_WRITES | WHIMWREN_INTEGRATION_RUNTIME_V1 | 期望工具数 |
 |---|---|---|---|
 | false | false | false | 18 |
 | true | false | false | 29（`production_equivalent`，与 baseline 相同） |
@@ -1870,7 +1870,7 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 
 ### 13.0 约定
 
-- 数据库测试沿用 `apps/clued-cloud/tests/*-db.test.mjs` 模式：embedded-postgres、stub `auth.uid()` / `auth.jwt()`、按文件名顺序应用全部迁移、每测试独立库。新文件：
+- 数据库测试沿用 `apps/whimwren-cloud/tests/*-db.test.mjs` 模式：embedded-postgres、stub `auth.uid()` / `auth.jwt()`、按文件名顺序应用全部迁移、每测试独立库。新文件：
   - `tests/integration-runtime-derivation-db.test.mjs`（纯函数性质测试）
   - `tests/integration-runtime-identity-db.test.mjs`（Request / Claim / 并发）
   - `tests/integration-runtime-verification-db.test.mjs`（A/B 分离、READY）
@@ -1969,7 +1969,7 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 | T-A11-10 | 撤销 vs create_or_bind 并发（MAJOR-5；v0.1.2 MINOR-N1 / MAJOR-N2） | (a) 确定性交错：同 client 的新 Binding B2 对 I 执行 `REAUTHORIZATION` 已持有 I 的 L5 未提交；revoke 已锁定 S0={原 Binding}（L1/L2）并在 L5 上阻塞（`pg_stat_activity` 断言）；create_or_bind 提交（`integrations_v1.version` 已增加）后，revoke 返回 `integration_revoke_connection_set_changed`（revoke 不做 CAS，因此不会是 `integration_version_conflict`；无业务写入）；重试 revoke → B2 与原 Binding 均撤销；(b) 反序：revoke 先提交 → create_or_bind `integration_revoked_requires_explicit_restore`；(c) 随机交错 50 轮（失败即重试 revoke）：每轮结束时 revoke 已成功，因此断言 I 有 open revocation 行 ∧ `Rev(I) = ∅`（I 拥有的全部 Binding 与 `t_rev` 之前的未拥有同 client Binding 都已撤销；v0.1.4 所有权模型，v0.1.5 MAJOR-N5）；该不变量只针对显式 revoke 成功之后，仅由连接撤销派生的 REVOKED 由 T-A11-11 覆盖；(d) v0.1.3（NIT-4）：revoke 锁定 S0 后、取 L5 前，S0 的一个成员被并发 `manage_v12 revoke` 撤销 → S1 ⊊ S0，revoke 正常提交（不 abort） |
 | T-A11-11 | 派生 REVOKED + 仍有效的 HISTORICAL Binding（v0.1.2，MAJOR-N2） | I：B_old（client C1，HISTORICAL，仍有效；由较早的 reauthorization 留下）、B_cur（client C1，CURRENT）。(a) 对 B_cur 执行 `revoke_self_v12`（另一例用 T-A11-4b(a) 的 `revoke_issuer` 路径）→ I 派生 REVOKED，无 revocation 行，B_old 仍能调用既有工具；(b) Native revoke → 提交成功，恰一条 open 行（`CONNECTION_REVOKE_ADOPTED`，`revoked_binding_ids = {B_old, B_cur}`），B_old 已撤销，B_old 调用任意既有工具 → 403；(c) 再次 Native revoke → `outcome=ALREADY_REVOKED`，无新写入；(d) 变体：(a) 之后先由 Operator `{op:'policy_pause'}` 成功提交 → 同一事务物化行（`revoked_binding_ids={B_cur}`，B_old 仍有效）；再 Native revoke → 同一行扩展为 `{B_cur, B_old}` 并撤销 B_old（不是 idempotent success）；全程 `integration_revocations_v1_one_open` 未被违反 |
 | T-A11-12 | 撤销不越过 owner（v0.1.2，MINOR-N4） | 一次性测试库中以 replica 模式让 I 的一个 HISTORICAL connection 与一条所有者行（`integration_id = I`）指向另一用户的有效 Binding X（C7）：Native revoke 提交成功，X 的 `revoked_at` 与其 `authorizations_v12` 不变，Receipt 中 `foreign_binding_count=1`，owner 自己的 Binding 全部撤销 |
-| T-A11-13 | reduce 降低 ceiling（v0.1.2，MINOR-N7） | I 的 current B1（scopes `context:read, context:write`），同 client 的旧 Binding B0 仍有效、权限相同；用户在 Clued 对 B1 执行 v12 `reduce`（去掉 `context:write`）；B0 以 `REAUTHORIZATION`（SAME_PROVIDER_CONNECTION）绑定 → `reauthorization_scope_expansion_forbidden`；以同意页新批准（晚于 reduce）的 Binding 绑定 → 接受，`AUTHORITY_EXPANDED_BY_CONSENT`；以权限不超过 reduce 后范围的新 Binding 绑定 → 接受，`authorization_ceiling` 落盘为 `C_eff`，`authorization_ceiling_set_at` = reduce 的 `recorded_at`；v0.1.3（MINOR-N11）HISTORICAL 变体：B0 是 I 的 HISTORICAL connection 时，用户对 B0 执行 `reduce` 收窄到与 B1 不相交的资源集 → current B1 的 SELF `VERIFICATION_REPAIR` / `REAUTHORIZATION` 仍被接受，`C_eff` 不变，open reauth mark 仍可被 B1 的新授权自动清除；同一 reduce 若发生在 B0 仍是 CURRENT 期间（`linked_at ≤ recorded_at < unlinked_at`）则计入 |
+| T-A11-13 | reduce 降低 ceiling（v0.1.2，MINOR-N7） | I 的 current B1（scopes `context:read, context:write`），同 client 的旧 Binding B0 仍有效、权限相同；用户在 Whimwren 对 B1 执行 v12 `reduce`（去掉 `context:write`）；B0 以 `REAUTHORIZATION`（SAME_PROVIDER_CONNECTION）绑定 → `reauthorization_scope_expansion_forbidden`；以同意页新批准（晚于 reduce）的 Binding 绑定 → 接受，`AUTHORITY_EXPANDED_BY_CONSENT`；以权限不超过 reduce 后范围的新 Binding 绑定 → 接受，`authorization_ceiling` 落盘为 `C_eff`，`authorization_ceiling_set_at` = reduce 的 `recorded_at`；v0.1.3（MINOR-N11）HISTORICAL 变体：B0 是 I 的 HISTORICAL connection 时，用户对 B0 执行 `reduce` 收窄到与 B1 不相交的资源集 → current B1 的 SELF `VERIFICATION_REPAIR` / `REAUTHORIZATION` 仍被接受，`C_eff` 不变，open reauth mark 仍可被 B1 的新授权自动清除；同一 reduce 若发生在 B0 仍是 CURRENT 期间（`linked_at ≤ recorded_at < unlinked_at`）则计入 |
 | T-A11-14 | 无效 facts 下的撤销守卫（v0.1.2，MINOR-N8） | 一次性测试库中令 I 既有 open revocation 行又处于 C5（replica 模式）：`evaluate` 得 `valid=false`、`integration_state=null`、`reason_codes ⊇ {C5_CLAIM_STORE_UNEXPECTED}`、`facts.revocation_state=REVOKED`；同 client 新 Binding 以 `REAUTHORIZATION` 绑定 → `integration_revoked_requires_explicit_restore`（不是因 `R1 ⊆ R0` 而提交）；connections 表无新 CURRENT 行 |
 | T-A11-15 | 取代后的撤销范围（v0.1.3 MAJOR-N3；v0.1.4 所有权；v0.1.5 MINOR-N15） | `test.complete`：I 与 H 同 key，I `CLAIM_CONFLICT`，I 另拥有仍有效的 HISTORICAL B_old。(a) Native `reconcile REBIND_TO_HOLDER` → I 的 current B_I 成为 H 的 CURRENT connection（`NATIVE_RECONCILE`），B_old 也转移给 H（只转移所有权，H 上无 B_old 的 connection 行），Receipt 列出两条 `ownership_transfer`；I SUPERSEDED、`Owned(I)=∅`；H verify → ACTIVE；Native revoke I → 提交成功，不撤销任何 Binding（`UnownedLineage(I)=∅`，因为 I 已被取代），H 仍 ACTIVE；随后 revoke H → B_I 与 B_old 都被撤销。(b) `REPLACE_HOLDER`（I 为存续方）：H 的 CURRENT `b_H` 先解除为 HISTORICAL，再与 H 拥有的其他未撤销 Binding 一起转移给 I；H SUPERSEDED 且无 current connection；revoke I → `b_H` 被撤销，调用既有工具 → 403；(c) v0.1.6（MINOR-N20）/ v0.1.7（MINOR-N24，随 PR-4）H 仅由连接撤销派生 REVOKED（`revoke_issuer`），另有 **H 拥有**、仍有效的 HISTORICAL B_oldH（v0.1.8 NIT-4：与表头中 I 拥有的 B_old 区分）与未链接的撤销前同 client B_pre：`REPLACE_HOLDER` → 同一事务内**一次**插入 H 的物化行，`revoked_binding_ids = {b_H, B_oldH, B_pre}`，`extended_receipt_ids` 为空，operation log `RECONCILE_REVOKE`；B_oldH 与 B_pre 被撤销且**留在 H 名下**（B_pre 为 `REVOCATION_SWEEP` 归 H），无所有权转移给 I；B_oldH 以 SAME_PROVIDER `REBIND` 指向 I → 403；(d) 存续方 I 已撤销 → `integration_revoked_requires_explicit_restore`，所有权与 connection 均不变；(e) v0.1.7（MINOR-N24，随 PR-4）：H 已被显式撤销（有 open 行，`Rev(H) = ∅`）→ `REPLACE_HOLDER` 成功，H 的撤销行完全不变（无扩展、无触发器错误），无撤销写、无所有权转移（PR-2 的临时拒绝由 PR-2 门控测试 T-A11-26 验证，v0.1.8 NIT-3） |
 | T-A11-16 | 不能分叉逃避撤销（v0.1.4 MAJOR-N4；v0.1.5 MAJOR-N5 / NIT-6） | `anthropic.claude`（INCOMPLETE）+ `clued.oauth.v12`，Worker 同 client 重新授权不撤销旧 grant（`revokeExistingGrants:false`）：**Path 1**：I 的旧 Binding B_old（HISTORICAL，仍有效，归 I）以 `CREATE_OR_BIND` → `binding_owned_by_other_integration`，Integration 总数不变；B_old 以 `REBIND` 回到 I → 允许（归 I，SAME_PROVIDER_CONNECTION）。**Path 1b**（NIT-6，改在 `test.complete` 上运行，因为 INCOMPLETE 身份不会出现 `BIND_EXISTING`）：归 I 的 B_old 以 `CREATE_OR_BIND` 命中另一 holder → `binding_owned_by_other_integration`。**Path 2**：B_old `REBIND` 到 I（B_cur 转为 HISTORICAL，仍归 I）→ B_cur 以 `CREATE_OR_BIND` → `binding_owned_by_other_integration`。**Path 3（v0.1.5，MAJOR-N5）**：撤销前签发、从未链接的同 client Binding B_pre：(i) Native revoke I 之后 B_pre 以 `CREATE_OR_BIND` → 认证失败 403（已被清扫撤销）；(ii) 只在 Host 中断开（`revoke_issuer`，I 派生 REVOKED、无撤销行、B_pre 未被清扫）之后，B_pre 以 `CREATE_OR_BIND` → `binding_predates_revocation`，Integration 总数不变；断开之后才经同意页批准的 B_new 以 `CREATE_OR_BIND` → `CREATE`（新 J，新授权决定，与 T-A11-1b 一致）。所有路径之后：Native revoke I（或 B_old 的 `revoke_self`，同 client → S1 ⊆ LINEAGE）→ B_old、B_cur、B_pre 都已撤销，调用任意既有工具 → 403；全程没有任何 Binding 的所有者行离开 I |
@@ -2023,8 +2023,8 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 | T-W-2 | flag off：bootstrap JSON 与 main 相同；`/v1/integrations*` → 404；Integration 工具名 → 404 “Unknown …” |
 | T-W-3 | flag on：7 个工具的注解、`_meta` 与 §12.2 一致；既有工具定义不变 |
 | T-W-4 | 错误分类穷尽：扫描 Integration 迁移中所有 `42501` 的 raise code，每个都恰好属于授权集合或 `REQUEST_RULE_REJECTIONS`；每个规则码在两种传输（raise / rejected envelope）下都渲染为 `category:'request_rule'`；授权码保持 HTTP 403 |
-| T-W-5 | `clued_integration_verify` 的 `transport` 由 Worker 注入，调用方同名字段被覆盖 |
-| T-W-6 | 非 `clued_bnd_` 令牌调用 Integration 工具 → 403 |
+| T-W-5 | `whimwren_integration_verify` 的 `transport` 由 Worker 注入，调用方同名字段被覆盖 |
+| T-W-6 | 非 `whimwren_bnd_` 令牌调用 Integration 工具 → 403 |
 
 ---
 
@@ -2042,7 +2042,7 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 | PR-3 | A/B 验证表与写 RPC、READY profiles、`integration_ready_project_v1`、READY 投影 Receipt；declare、report、fact_set | `20260926020000_integration_runtime_verification.sql` | G-A8 全部、T-A7-1/2（DB 部分，P4）、T-A9-7 |
 | PR-4 | Revocation / regrant / restore / reauth mark / capability_expansion / lifecycle 操作；Operator 入口 | `20260926030000_integration_runtime_revocation_lifecycle.sql` | G-A11（T-A11-3、T-A11-5 需要 PR-3 的 `verify`）、§10.5 `REPLACE_HOLDER` 规则 2（已撤销的被取代方）与 T-A11-15(c)(e)（v0.1.7 MINOR-N25）、T-A9-2（v0.1.2 MINOR-N9：它用到本 PR 的 `lifecycle installation_completed`，因此从 PR-3 移入）、G-A9 其余判据 |
 | PR-5 | Worker：`integrations.ts`、flag、工具注册（按 S2a 注册表状态）、REST、bootstrap 块、错误映射、`REQUEST_RULE_REJECTIONS` 追加、flag 矩阵 8 行、`tool-versions.json` | 无 | T-W-1…6；T-A11-4b(a)(d)（经 Worker 的真实 `/oauth/token` 撤销路径，v0.1.2；(b)(c) 属 PR-4）；`public-mcp-protocol` workflow 通过且 baseline 未变 |
-| PR-6 | Gate 证据：`apps/clued-cloud/evals/integration-runtime/gate-evidence.mjs` 运行全部 S2c 测试，生成机器证据 JSON（测试 ID → gate 条目 → 结果、commit SHA、种子、样本数），供 G-A3/7/8/9/10/11 判定 | 无 | 证据文件本身 |
+| PR-6 | Gate 证据：`apps/whimwren-cloud/evals/integration-runtime/gate-evidence.mjs` 运行全部 S2c 测试，生成机器证据 JSON（测试 ID → gate 条目 → 结果、commit SHA、种子、样本数），供 G-A3/7/8/9/10/11 判定 | 无 | 证据文件本身 |
 
 依赖（v0.1.1，MINOR-10）：PR-1 → PR-2 → PR-3 → PR-4 → PR-5 → PR-6，严格串行：PR-4 的 T-A11-3 / T-A11-5 需要 PR-3 的 `verify` 才能从 VERIFYING 推进到 ACTIVE，PR-3 与 PR-4 不能并行合入。PR-4 的代码可以与 PR-3 并行编写，但必须在 PR-3 合入后基于新 main 重跑全部测试再合入。PR-5 可在 PR-2 之后先交付工具骨架，但 flag 始终默认关闭，且不施加数据库 grant。
 
@@ -2061,7 +2061,7 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 | R1 | 真实 Host 很少提供可验证的 `host_account_id` / 租户 ID，导致生产 Integration 长期处于 `INCOMPLETE_UNCLAIMED`，跨 Request 去重只在 `test.complete` 上生效；撤销后同一 Host 的新 OAuth 会得到新的 Integration（T-A11-1b） | 基线允许显式分离；OQ-4 请 Owner 决定 S3 前是否接受某种 Host 断言（P5 `workspace_id` 可作为候选评估）；policy v1 对 INCOMPLETE 允许普通运行时（OQ-3），因此不影响可用性。G-A11 证据如实区分 COMPLETE 与 INCOMPLETE 两种预期（MAJOR-6） |
 | R2 | 审计型扩展 Event 可能计入 checkpoint 待吸收事件或 capture 状态，改变既有会话行为 | PR-2 先做 T-S-6；不满足则改为只写 Receipt（OQ-15） |
 | R3 | 迁移时间戳与 M0-D 等并行线冲突或乱序 | 占位名；PR 创建时重取并在描述中登记；测试按排序应用全部迁移 |
-| R4 | 连接级撤销的语义（REAUTH_REQUIRED 还是 REVOKED）可能与用户意图不符；审计行无法区分“用户在 Host 中断开”与 Host 的例行撤销（v0.1.2，MAJOR-N1） | 临时规则取保守方向：current connection 的任何连接级撤销（Clued 连接管理页 `revoke`、Host RFC 7009 断开 `revoke_issuer`、`revoke_self`、无法归因）→ REVOKED，需在 Clued 中显式 restore；只有过期与 reauth mark → REAUTH_REQUIRED（§7.2、§10.11）。代价：用户在 Host 中断开后重连需要在 Clued 中 restore；Host 若出于例行原因（例如自身卸载、账号登出清理）在**链接新连接之前**撤销当前 token，也会得到 REVOKED 并需要 restore（先链接新连接、后撤销旧 token 的 Host 不受影响，因为只看 current connection）。v0.1.1 此处写的“只有 `revoke_issuer` → REAUTH_REQUIRED”建立在错误的仓库事实上，已更正。OQ-2 裁定可放宽 |
+| R4 | 连接级撤销的语义（REAUTH_REQUIRED 还是 REVOKED）可能与用户意图不符；审计行无法区分“用户在 Host 中断开”与 Host 的例行撤销（v0.1.2，MAJOR-N1） | 临时规则取保守方向：current connection 的任何连接级撤销（Whimwren 连接管理页 `revoke`、Host RFC 7009 断开 `revoke_issuer`、`revoke_self`、无法归因）→ REVOKED，需在 Whimwren 中显式 restore；只有过期与 reauth mark → REAUTH_REQUIRED（§7.2、§10.11）。代价：用户在 Host 中断开后重连需要在 Whimwren 中 restore；Host 若出于例行原因（例如自身卸载、账号登出清理）在**链接新连接之前**撤销当前 token，也会得到 REVOKED 并需要 restore（先链接新连接、后撤销旧 token 的 Host 不受影响，因为只看 current connection）。v0.1.1 此处写的“只有 `revoke_issuer` → REAUTH_REQUIRED”建立在错误的仓库事实上，已更正。OQ-2 裁定可放宽 |
 | R5 | `integration_evaluate_v1` 读取多表，若将来进入工具热路径会增加延迟 | S2c 不进入热路径；强制执行阶段需另做性能预算与缓存设计（缓存不得成为 truth） |
 | R6 | 规范化依赖 `authorizations_v12` 的现有列语义；v12 变更会悄然改变 facts | 规范化函数写明读取列；v12 任何迁移必须同步提升 `derivation_contract` 或 facts schema 版本；T-S-3 类测试可检测 v12 函数变化 |
 | R7 | 数据库侧新 RPC 在 flag off 时若已授予 EXECUTE，就可经 PostgREST 直接调用；它们会写 Binding / v12 表（revoke），且 `transport` 可伪造 | v0.1.1 默认不授予 grant（§5.13、OQ-21）；CRV-3 标为弱证据（§10.7） |
@@ -2084,7 +2084,7 @@ v0.1.1 按独立评审的 OQ 评估增加“裁定方”列：**Owner（门控�
 | # | 问题 | 推荐选项（= 裁定前的临时执行） | 裁定方 |
 |---|---|---|---|
 | OQ-1 | 基线 §16.3 BLOCKED 示例与 §42 G-A7 要求“Candidate Set 为空 … 必须落到 BLOCKED 或更高优先级合法状态”。但安装 / 授权前（例如 Native 创建、尚未 OAuth 的 Integration）Candidate 必然为空，而 §14 的生命周期又要求先经过 `INSTALL_PENDING` / `INSTALLED`（二者优先级都低于 BLOCKED）。字面执行会使 INSTALL_PENDING 与 INSTALLED 在无授权时不可达 | **推荐 A**：`B8` 限定为“已安装且 Authn/Authz 可用时 Candidate 为空”；任何阶段 Candidate 为空都不会得到 ACTIVE / DEGRADED。备选 B（字面执行）会使 INSTALL_PENDING / INSTALLED 在无授权时不可达，与 §14 矛盾。需 Owner 确认或出基线勘误 | **已裁定**：Owner Decision `d11f19ea-c32f-48bd-a570-460347fef110`，采纳推荐选项（v0.1.4） |
-| OQ-2 | 连接级撤销应派生 Integration-level REVOKED（需显式 restore），还是 credential invalidation → REAUTH_REQUIRED（普通 OAuth 重连即可恢复）？v0.1.2 重写（MAJOR-N1）。**仓库事实：**用户在 Host（Claude / ChatGPT）中“断开连接”时，Host 向 `POST /oauth/token` 发 RFC 7009 撤销，Worker 据此调用 `revoke_issuer_v12`（审计 `'revoke_issuer'`）；`revoke_self_v12` Worker 从不调用；`'revoke'` 来自 Clued 连接管理页。**真正的取舍：**一条 `'revoke_issuer'` 审计行无法区分“用户断开”与 Host 的例行撤销（Host 卸载、登出清理、重连流程先撤旧 token 等）。**A（保守）**：一切连接撤销 → REVOKED，需 Clued 中显式 restore；满足 §39“不得因 ordinary OAuth retry 恢复”，代价是 Host 例行撤销也要 restore（UX 成本，且无法按 Host 豁免）。**B（§38 字面）**：`revoke_issuer` 归入 §38“host / provider session invalidation，但没有形成 Integration-level Revocation → REAUTH_REQUIRED”，只有 Clued 侧的 `revoke` 与 Integration revoke → REVOKED；代价是用户在 Host 中断开后，同一 DCR client 的下一次普通 OAuth 会经 SAME_PROVIDER rebind 自动回到 VERIFYING → ACTIVE，这正是 §39 禁止的恢复（若 Host 重连时换新 `client_id`，恢复会停在 `confirm_rebind`，但 Claude / ChatGPT 是否复用 DCR client_id 尚未核实，R14）。**C（按 Host 版本化）**：默认 A；S3 在真实 Host 上核实断开与例行撤销的行为后，由注册表按 Host 标记“该 Host 的 RFC 7009 撤销只表示会话失效”，仅对被标记的 Host 采用 B | **推荐 A**（= 现行临时执行），并把 C 作为 S3 的演进路径；不推荐在 S3 核实前采用 B | **已裁定**：Owner Decision `d11f19ea-c32f-48bd-a570-460347fef110`，采纳推荐选项（v0.1.4） |
+| OQ-2 | 连接级撤销应派生 Integration-level REVOKED（需显式 restore），还是 credential invalidation → REAUTH_REQUIRED（普通 OAuth 重连即可恢复）？v0.1.2 重写（MAJOR-N1）。**仓库事实：**用户在 Host（Claude / ChatGPT）中“断开连接”时，Host 向 `POST /oauth/token` 发 RFC 7009 撤销，Worker 据此调用 `revoke_issuer_v12`（审计 `'revoke_issuer'`）；`revoke_self_v12` Worker 从不调用；`'revoke'` 来自 Whimwren 连接管理页。**真正的取舍：**一条 `'revoke_issuer'` 审计行无法区分“用户断开”与 Host 的例行撤销（Host 卸载、登出清理、重连流程先撤旧 token 等）。**A（保守）**：一切连接撤销 → REVOKED，需 Whimwren 中显式 restore；满足 §39“不得因 ordinary OAuth retry 恢复”，代价是 Host 例行撤销也要 restore（UX 成本，且无法按 Host 豁免）。**B（§38 字面）**：`revoke_issuer` 归入 §38“host / provider session invalidation，但没有形成 Integration-level Revocation → REAUTH_REQUIRED”，只有 Whimwren 侧的 `revoke` 与 Integration revoke → REVOKED；代价是用户在 Host 中断开后，同一 DCR client 的下一次普通 OAuth 会经 SAME_PROVIDER rebind 自动回到 VERIFYING → ACTIVE，这正是 §39 禁止的恢复（若 Host 重连时换新 `client_id`，恢复会停在 `confirm_rebind`，但 Claude / ChatGPT 是否复用 DCR client_id 尚未核实，R14）。**C（按 Host 版本化）**：默认 A；S3 在真实 Host 上核实断开与例行撤销的行为后，由注册表按 Host 标记“该 Host 的 RFC 7009 撤销只表示会话失效”，仅对被标记的 Host 采用 B | **推荐 A**（= 现行临时执行），并把 C 作为 S3 的演进路径；不推荐在 S3 核实前采用 B | **已裁定**：Owner Decision `d11f19ea-c32f-48bd-a570-460347fef110`，采纳推荐选项（v0.1.4） |
 | OQ-3 | `INCOMPLETE_UNCLAIMED` 时是否允许普通运行时（基线 §17：“按版本化 Identity / Policy 规则处理”） | **推荐**：policy v1 = `PERMIT`（S2c 中所有真实 Host 都是 INCOMPLETE，DENY 会让其全部 BLOCKED）；由 policy 版本化，S3 可收紧 | **已裁定**：Owner Decision `d11f19ea-c32f-48bd-a570-460347fef110`，采纳推荐选项（v0.1.4） |
 | OQ-4 | 哪些 Host 身份证据算“足够强、可验证”（§14.5）；S3 之前是否接受任何 Host 自报的账户 / 租户断言 | **推荐**：S2c 不接受任何 Host 自报断言，account / tenant 记为 UNAVAILABLE；S3 评估 P5 `workspace_id` 与 Host 签名断言作为可验证来源 | Owner（非门控） |
 | OQ-5 | provider 命名与 `provider_connection_id` 来源：委托 OAuth 用 `sha256(authorizations_v12.client_id)`（`clued.oauth.v12`；`clued_agent_bindings.oauth_client_id` 对 v12 Binding 为 NULL，不可用），raw Binding 用 `binding_id`（`clued.binding.v1`）。是否需要 Host-native provider 进入 S2c 注册表 | 按提议；Host-native provider 在 S3 / S5 获得真实来源后以注册表新版本加入；S3 核实真实 Host client_id 稳定性（R14） | 评审 |
@@ -2207,7 +2207,7 @@ Gate 结论以 `G-A3 / G-A7 / G-A8 / G-A9 / G-A10 / G-A11 = PASS | FAIL | NOT_EV
 
 ### v0.1.4（2026-09-24）— 显式 Binding 所有权重构，并按第四次独立评审 FAIL（0 BLOCKER / 1 MAJOR / 2 MINOR / 6 NIT）修订
 
-基线未改动（SHA-256 `2c5950f1…baaf3`，153,289 bytes）。v0.1.3 已备份为同目录 `IntegrationRuntime.v0.1.3.bak`。Owner 决定（记录于 Clued）：
+基线未改动（SHA-256 `2c5950f1…baaf3`，153,289 bytes）。v0.1.3 已备份为同目录 `IntegrationRuntime.v0.1.3.bak`。Owner 决定（记录于 Whimwren）：
 - Decision `c5574918-936e-4836-a0ba-bfe6696ee450`：采用显式 Binding 所有权模型；OQ-13 维持“同 client 重新授权不自动撤销旧 Binding”，旧 Binding 仍归 I 所有；
 - Decision `d11f19ea-c32f-48bd-a570-460347fef110`：OQ-1、OQ-2（A）、OQ-3（PERMIT）、OQ-14、OQ-20、OQ-21 按推荐选项裁定。
 
@@ -2265,7 +2265,7 @@ Gate 结论以 `G-A3 / G-A7 / G-A8 / G-A9 / G-A10 / G-A11 = PASS | FAIL | NOT_EV
 ### v0.1.2（2026-09-24）— 按第二次独立评审 FAIL（0 BLOCKER / 2 MAJOR / 9 MINOR / 7 NIT）修订
 
 基线未改动（SHA-256 `2c5950f1…baaf3`，153,289 bytes）。v0.1.1 已备份为同目录 `IntegrationRuntime.v0.1.1.bak`。本轮在 `origin/main` `d3c2f950` 上核对的仓库事实：
-- `apps/clued-cloud/worker/delegated-oauth.ts`：`revokeIssuedBinding` 是 `clued_authorization_revoke_issuer_v12` 的唯一调用点。它只由 `revocationStorage` 在 `POST /oauth/token`、`application/x-www-form-urlencoded`、带 `token` 且无 `grant_type`（RFC 7009 撤销）时触发，并且在 provider 校验撤销客户端凭据及其对 token 的所有权之后；代码注释写明不用于刷新轮换、过期清理或普通写入。Worker 中没有任何对 `clued_authorization_revoke_self_v12` 的调用；
+- `apps/whimwren-cloud/worker/delegated-oauth.ts`：`revokeIssuedBinding` 是 `clued_authorization_revoke_issuer_v12` 的唯一调用点。它只由 `revocationStorage` 在 `POST /oauth/token`、`application/x-www-form-urlencoded`、带 `token` 且无 `grant_type`（RFC 7009 撤销）时触发，并且在 provider 校验撤销客户端凭据及其对 token 的所有权之后；代码注释写明不用于刷新轮换、过期清理或普通写入。Worker 中没有任何对 `clued_authorization_revoke_self_v12` 的调用；
 - `20260907173031_clued_connection_authorization_v12.sql`：`revoke_issuer_v12` 校验 issuer 哈希后撤销 Binding 与 Authorization，写 `'revoke_issuer'`；`revoke_self_v12` 以 token 哈希撤销，写 `'revoke_self'`，grant 给 PostgREST 调用方；`manage_v12` 只接受 `op ∈ {'revoke','reduce'}`；
 - 既有 `clued_private.resolve_binding` / `resolve_binding_action_v12` 对 Binding 行取 `FOR SHARE`，不是 `FOR UPDATE`（NIT-7 的前提按代码更正）；
 - 迁移：main 上最新为 `20260925020000_record_update_field_merge.sql`；`20260925030000` 不在任何远端 ref 中，按协调约定预留给尚未推送的 S2a-2 search PR。
@@ -2287,7 +2287,7 @@ Gate 结论以 `G-A3 / G-A7 / G-A8 / G-A9 / G-A10 / G-A11 = PASS | FAIL | NOT_EV
 | NIT-2 | §5.2 CHECK、§10.3 `covers` 表与交集定义 | `C.entries = 列表`、`A.entries = LEGACY_UNRESTRICTED` → 不覆盖；新增 `integration_ceiling_valid_v1` 形状 CHECK |
 | NIT-3 | §5.1 compatibility rules CHECK 与种子说明、§10.6 | 至少一个 `min_*` 非空；`degraded_mask` 按词表校验；`package_version` 为 null 而规则要求时 fail closed；比较与 subject digest 都读 `integrations_v1` 的列，`declare` 同事务更新这些列 |
 | NIT-4 | §10.5 | `REBIND_TO_HOLDER` 先按 id 对 I 与 H 的 CURRENT Binding 取 L1（再 L2、L4、L5），L5 下复核 |
-| NIT-5 | §10.10 `revoke_self` 范围说明 | 不再把用户指向 Worker 不暴露的 `revoke_self_v12`；只撤销本连接的路径为 Host 断开或 Clued 连接管理页 |
+| NIT-5 | §10.10 `revoke_self` 范围说明 | 不再把用户指向 Worker 不暴露的 `revoke_self_v12`；只撤销本连接的路径为 Host 断开或 Whimwren 连接管理页 |
 | NIT-6 | §10.12 末条、T-A9-12 | 写明健康 `FORBIDS_REAUTH` Integration 的 Owner 路径：先 revoke 再 restore，或由 Operator 改 policy |
 | NIT-7 | §10.10 锁等待说明、本节事实 | 按代码更正为 `FOR SHARE`；revoke 的 L1 `FOR UPDATE` 只是有界等待，不会死锁 |
 
@@ -2299,7 +2299,7 @@ Gate 结论以 `G-A3 / G-A7 / G-A8 / G-A9 / G-A10 / G-A11 = PASS | FAIL | NOT_EV
 
 ### v0.1.1（2026-09-24）— 按独立评审 FAIL（0 BLOCKER / 6 MAJOR / 12 MINOR / 5 NIT）修订
 
-基线未改动（SHA-256 `2c5950f1…baaf3`，153,289 bytes）。所引用的仓库事实已在 `apps/clued-cloud/supabase/migrations` 核对：
+基线未改动（SHA-256 `2c5950f1…baaf3`，153,289 bytes）。所引用的仓库事实已在 `apps/whimwren-cloud/supabase/migrations` 核对：
 - `authorizations_v12.created_at` 存在，`authorization_requests_v12` 没有 `created_at`；
 - `authorization_audit_v12(id, owner_id, binding_id, request_id, operation, version, selected, recorded_at)` 中，`operation` 没有 CHECK。`manage_v12` 写入 `'revoke'` / `'reduce'`，`revoke_self_v12` 写入 `'revoke_self'`，`revoke_issuer_v12` 写入 `'revoke_issuer'`（v0.1.2 更正：v0.1.1 未核对这些函数的调用方，把 `revoke_issuer` 误当作签发方侧失效，见 v0.1.2 MAJOR-N1）；
 - `clued_agent_bindings.created_at` 存在。P5 增加了 `organization_id` / `workspace_id` / `role` / `revocation_epoch` / `expires_at`，并把 scope CHECK 扩展到 `canonical:*`、`project:*`。v12 Binding 的 `oauth_client_id` 写为 NULL；
