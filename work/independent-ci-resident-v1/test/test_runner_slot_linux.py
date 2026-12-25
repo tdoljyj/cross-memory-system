@@ -1,5 +1,5 @@
 """The Linux runner slots (cbe653ca step 4; PLAN-cbe653ca-jit-runner-20261211 §2.2 Linux, §2.3, §2.5 items 2-3, §三 row 4;
-PLAN-cbe653ca-s4-blockers-20261211 items 3, 4, 7, 8, 9): linux/bin/clued-runner-slots, sent by the Windows side on stdin to a fixed
+PLAN-cbe653ca-s4-blockers-20261211 items 3, 4, 7, 8, 9): linux/bin/whimwren-runner-slots, sent by the Windows side on stdin to a fixed
 loader (src/runner-slot.mjs LINUX_LOADER) that checks its sha256 and keeps it as <state>/tool-<sha256>, run as root in the slot's
 distribution with its input on stdin, runs one JIT runner per job in a systemd-run transient unit as runner-<slot>, rootless dockerd
 (Ubuntu's rootlesskit, the distribution's own dockerd) first.
@@ -15,7 +15,7 @@ Offline, any OS (nothing on a host is touched; every command goes through a reco
   - the loader, the host packages (pinned .debs, dpkg -i when an executable is missing), the hook key and node inside the job root,
     the hook variables in the runner's .env, the subordinate ids.
 
-Node-only (NodeProbe below; real systemd, rootless docker and root, on linux-01 with CLUED_RUNNER_SLOTS_NODE_PROBE=1):
+Node-only (NodeProbe below; real systemd, rootless docker and root, on linux-01 with WHIMWREN_RUNNER_SLOTS_NODE_PROBE=1):
   job 1 leaves a `docker run -d` marker container and a `nohup sleep`, job 2 sees neither; /var/run/docker.sock is refused to the job.
 """
 import hashlib
@@ -49,9 +49,9 @@ def load(name, path):
 slots = load('clued_runner_slots', TOOL)
 TOOL_SHA256 = hashlib.sha256(TOOL.read_bytes()).hexdigest()
 
-SLOT = 'clued-ci-company-linux-01'
-USER = 'runner-' + SLOT
-PROBE_SLOT = 'clued-ci-probe-linux-99'   # the node probe's own: never a real slot's user, unit or runtime directory
+SLOT = 'whimwren-ci-company-linux-01'
+USER = 'runner-' + SLOT[len('whimwren-'):]   # runner-ci-company-linux-01: useradd's 32 leaves no room for the brand
+PROBE_SLOT = 'whimwren-ci-probe-linux-99'   # the node probe's own: never a real slot's user, unit or runtime directory
 JIT = 'eyJqaXQiOiJ0aGlzLWlzLXRoZS1zZWNyZXQtY29uZmlnIn0='
 HOOKS = {'ACTIONS_RUNNER_HOOK_JOB_STARTED': '/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE': '1'}
 
@@ -285,7 +285,7 @@ class JobUser(Scratch):
     def test_user_name_is_runner_slot(self):
         self.assertEqual(slots.slot_user(SLOT), USER)
         with self.assertRaises(slots.Refusal):
-            slots.slot_user('clued-ci-company-win-01')
+            slots.slot_user('whimwren-ci-company-win-01')
 
 
 class Cleanup(Scratch):
@@ -351,7 +351,7 @@ class JitConfig(Scratch):
         lay = slots.job_layout(SLOT, 1, self.state)
         bad = [
             self.spec(contract='x'),
-            self.spec(slot='clued-ci-company-win-01'),
+            self.spec(slot='whimwren-ci-company-win-01'),
             self.spec(sequence=0),
             self.spec(body=self.state + '/elsewhere'),
             self.spec(environment=dict(self.spec()['environment'], LD_PRELOAD='/x.so')),
@@ -400,7 +400,7 @@ class Loader(unittest.TestCase):
         self.loader = m.group(1)
         self.assertNotIn('"', self.loader); self.assertNotIn('\n', self.loader); self.assertNotIn('\\', self.loader)
         self.assertIn("'" + slots.STATE + "'", self.loader)
-        self.state = tempfile.mkdtemp(prefix='clued-loader-').replace('\\', '/')
+        self.state = tempfile.mkdtemp(prefix='whimwren-loader-').replace('\\', '/')
         self.addCleanup(slots.rmtree, self.state)   # the kept tool is read-only
 
     def run_loader(self, tool, digest, verb, rest=b''):
@@ -524,11 +524,11 @@ class OldService(Scratch):
 
     def test_slots_are_the_old_linux_runner_services(self):
         s = FakeSystem()
-        listing = (f'{slots.SERVICE_PREFIX}clued-ci-company-linux-01.service enabled enabled\n'
-                   f'{slots.SERVICE_PREFIX}clued-ci-company-linux-02.service disabled enabled\n'
-                   f'{slots.SERVICE_PREFIX}clued-ci-company-win-01.service enabled enabled\n')
+        listing = (f'{slots.SERVICE_PREFIX}whimwren-ci-company-linux-01.service enabled enabled\n'
+                   f'{slots.SERVICE_PREFIX}whimwren-ci-company-linux-02.service disabled enabled\n'
+                   f'{slots.SERVICE_PREFIX}whimwren-ci-company-win-01.service enabled enabled\n')
         s.run = lambda argv, input=None: (0, listing)
-        self.assertEqual(slots.list_slots(s)['slots'], ['clued-ci-company-linux-01', 'clued-ci-company-linux-02'])
+        self.assertEqual(slots.list_slots(s)['slots'], ['whimwren-ci-company-linux-01', 'whimwren-ci-company-linux-02'])
 
 
 class Hook(Scratch):
@@ -775,12 +775,12 @@ class Pins(unittest.TestCase):
 
 
 def _node_probe_ready():
-    return (sys.platform.startswith('linux') and os.environ.get('CLUED_RUNNER_SLOTS_NODE_PROBE') == '1' and hasattr(os, 'geteuid')
+    return (sys.platform.startswith('linux') and os.environ.get('WHIMWREN_RUNNER_SLOTS_NODE_PROBE') == '1' and hasattr(os, 'geteuid')
             and os.geteuid() == 0 and os.path.exists(slots.tool_path()) and open('/proc/1/comm').read().strip() == 'systemd')
 
 
-@unittest.skipUnless(_node_probe_ready(), 'node only: root in CluedCI-Linux with systemd, rootless docker and the loader-kept tool '
-                     '(CLUED_RUNNER_SLOTS_NODE_PROBE=1); the isolation probe workflow checks the same on linux-01')
+@unittest.skipUnless(_node_probe_ready(), 'node only: root in WhimwrenCI-Linux with systemd, rootless docker and the loader-kept tool '
+                     '(WHIMWREN_RUNNER_SLOTS_NODE_PROBE=1); the isolation probe workflow checks the same on linux-01')
 class NodeProbe(unittest.TestCase):
     """Two jobs in a row through the real tool, with a stand-in runner body (no GitHub): job 1 leaves a detached container and a
     nohup sleep, job 2 sees neither; the job cannot reach the root docker socket."""
@@ -800,9 +800,9 @@ class NodeProbe(unittest.TestCase):
         return slots.launch(json.dumps(spec), slots.System(), state=state), state
 
     def test_job_two_sees_nothing_of_job_one_and_no_root_docker(self):
-        one, _ = self.job(1, 'docker run -d --name clued-probe-marker busybox sleep 3600 && (nohup sleep 3600 >/dev/null 2>&1 &) && exit 0')
+        one, _ = self.job(1, 'docker run -d --name whimwren-probe-marker busybox sleep 3600 && (nohup sleep 3600 >/dev/null 2>&1 &) && exit 0')
         self.assertTrue(one['ok'] and one['treeZero'] and one['rootRemoved'], one)
-        two, _ = self.job(2, 'docker ps -a --format "{{.Names}}" | grep -q clued-probe-marker && exit 10; '
+        two, _ = self.job(2, 'docker ps -a --format "{{.Names}}" | grep -q whimwren-probe-marker && exit 10; '
                              'pgrep -u ' + slots.slot_user(PROBE_SLOT) + ' -x sleep && exit 11; '
                              'DOCKER_HOST=unix:///var/run/docker.sock docker ps && exit 12; exit 0')
         self.assertTrue(two['ok'], two)

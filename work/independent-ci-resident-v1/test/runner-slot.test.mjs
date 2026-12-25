@@ -150,7 +150,7 @@ test('runSlot: a carrier body that cannot be prepared leaves the old service run
 // ---- the Linux slots (cbe653ca step 4): the same loop, the verbs of linux/bin/whimwren-runner-slots as root in the slot's distribution,
 // through WhimwrenRunnerSlots.exe --operator-wsl (wsl.exe with the Owner's session token: LocalSystem sees no per-user distribution);
 // the tool itself goes first on stdin, its sha256 in the arguments, a fixed loader checks it (PLAN-cbe653ca-s4-blockers §3)
-const LINUX_SLOT = 'clued-ci-company-linux-01';
+const LINUX_SLOT = 'whimwren-ci-company-linux-01';
 const LINUX_SERVICE = `actions.runner.tdoljyj-cross-memory-system.${LINUX_SLOT}.service`;
 const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE=1'];
 const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/whimwren-runner-slots', import.meta.url));
@@ -218,14 +218,14 @@ test('Linux slot: host packages missing in the distribution: the pinned .debs th
     if (verbOf(args) === '--prepare-body') return { ok: true, body: `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}` };
     throw new Error(`unexpected ${args.join(' ')}`);
   };
-  const ports = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'CluedCI-Linux' }, tool: TOOL_BYTES, exec,
+  const ports = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }, tool: TOOL_BYTES, exec,
     fetchDeb: async p => { fetched.push(p); return deb; } });
   assert.equal(await ports.prepareBody(), `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}`);
   assert.deepEqual(fetched, [pin]);
   assert.ok(heads[0].equals(framed(TOOL_BYTES)));
   assert.ok(heads[1].equals(Buffer.concat([framed(TOOL_BYTES), framed(deb)])));
   // a fetched file that is not the pin is never sent
-  const bad = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'CluedCI-Linux' }, tool: TOOL_BYTES, exec: async (exe, args) => ({ ok: false, code: 'RUNNER_SLOT_HOST_PACKAGES_MISSING', debs: [pin] }),
+  const bad = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }, tool: TOOL_BYTES, exec: async (exe, args) => ({ ok: false, code: 'RUNNER_SLOT_HOST_PACKAGES_MISSING', debs: [pin] }),
     fetchDeb: async () => Buffer.from('other') });
   await assert.rejects(bad.prepareBody(), /RUNNER_SLOT_HOST_DEB_PIN/);
 });
@@ -237,7 +237,7 @@ test('Linux slots: the node\'s slots and their distribution from node-profiles.j
   assert.deepEqual(mine, [host.linux_runner, ...(host.additional_linux_runners ?? [])].map(r => ({ name: r.name, distro: r.distro })));
   assert.deepEqual(linuxSlotsOf(profiles, 'NO-SUCH-HOST'), []);
   assert.deepEqual(linuxSlotsOf(null, host.hostname), []);
-  const slots = [{ name: LINUX_SLOT, distro: 'CluedCI-Linux' }, { name: 'clued-ci-company-linux-02', distro: 'CluedCI-Linux' }];
+  const slots = [{ name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }, { name: 'whimwren-ci-company-linux-02', distro: 'WhimwrenCI-Linux' }];
   // no tool or no slot: nothing is asked
   const asked = [];
   const ask = async (exe, args) => { asked.push(args); return { ok: true, slots: [] }; };
@@ -250,12 +250,12 @@ test('Linux slots: the node\'s slots and their distribution from node-profiles.j
   const found = await runLinuxSlots({ root: 'C:\\r', slots, tool: TOOL_BYTES, stopped: () => n > 2, sleep: async () => {}, log: () => {},
     exec: async (exe, args) => {
       n += 1;
-      assert.equal(verbOf(args), '--slots'); assert.equal(args[3], 'CluedCI-Linux');
+      assert.equal(verbOf(args), '--slots'); assert.equal(args[3], 'WhimwrenCI-Linux');
       if (n === 1) return { ok: false, code: 'RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON' };
       if (n === 2) throw Object.assign(new Error('no answer'), { code: 'RUNNER_SLOT_VERB_UNANSWERED' });
-      return { ok: true, slots: [LINUX_SLOT, 'clued-ci-company-linux-07', 'clued-ci-company-win-01'] };
+      return { ok: true, slots: [LINUX_SLOT, 'whimwren-ci-company-linux-07', 'whimwren-ci-company-win-01'] };
     } });
-  assert.deepEqual(found, [{ name: LINUX_SLOT, distro: 'CluedCI-Linux' }]);
+  assert.deepEqual(found, [{ name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }]);
 });
 
 // ---- the supervisor's own code, compiled ----

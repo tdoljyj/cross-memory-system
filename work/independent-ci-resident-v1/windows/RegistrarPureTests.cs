@@ -38,7 +38,7 @@ public static class RegistrarPureTests {
     Ok(at("/t:Task/t:Settings/t:MultipleInstancesPolicy") == "IgnoreNew", "xml-ignore-new");
     Ok(at("/t:Task/t:Settings/t:StartWhenAvailable") == "true" && at("/t:Task/t:Settings/t:ExecutionTimeLimit") == "PT0S", "xml-start-when-available-no-limit");
     Ok(at("/t:Task/t:Settings/t:DisallowStartIfOnBatteries") == "false" && at("/t:Task/t:Settings/t:StopIfGoingOnBatteries") == "false", "xml-batteries");
-    Ok(at("/t:Task/t:Actions/t:Exec/t:Command") == Root + @"\bin\WhimwrenCompanionSupervisor.exe" && at("/t:Task/t:Actions/t:Exec/t:Arguments") == "\"" + Root + "\"", "xml-fixed-action");
+    Ok(at("/t:Task/t:Actions/t:Exec/t:Command") == Root + @"\bin\CluedCompanionSupervisor.exe" && at("/t:Task/t:Actions/t:Exec/t:Arguments") == "\"" + Root + "\"", "xml-fixed-action");
     Ok(x.SelectNodes("/t:Task/t:Actions/*", ns).Count == 1, "xml-one-action");
     Ok(RegistrarCore.PasswordTaskXml(Root, Owner).IndexOf("Password<", StringComparison.Ordinal) > 0 && RegistrarCore.PasswordTaskXml(Root, Owner).IndexOf("<Password>", StringComparison.Ordinal) < 0, "xml-holds-no-password");
     bool threw = false; try { RegistrarCore.PasswordTaskXml(Root, "S-1-5-18"); } catch (ArgumentException) { threw = true; }
@@ -168,7 +168,7 @@ public static class RegistrarPureTests {
     Ok(iscript.Contains("$proc.StartInfo.UseShellExecute = $false") && iscript.Contains("$proc.StartInfo.RedirectStandardOutput = $true; $proc.StartInfo.RedirectStandardError = $true") && iscript.Contains("16384 - [int]$rd.bytes.Length") && iscript.Contains("$b.Length -gt 65536"), "import-diagnostic-bounded-fixed-process-capture");
     Ok(iscript.Contains("$proc.StartInfo.Arguments = $av -join ' '") && !iscript.Contains("$av -join '\" \"'"), "import-wsl-options-unquoted-under-validated-token-grammar");
     Ok(iscript.Contains("[REDACTED_SENSITIVE_LINE]") && iscript.Contains("[REDACTED_LONG_VALUE]") && iscript.Contains("[Text.Encoding]::Unicode.GetString($b)") && !iscript.Contains("GetEnvironmentVariables"), "import-diagnostic-no-secret-environment-dump");
-    Ok(RegistrarCore.WslExe == @"C:\Program Files\WSL\wsl.exe" && iscript.Contains("$r.client = Get-WhimwrenMachineWslClient") && iscript.Contains("$code = 8; throw") && iscript.Contains("WSL_MACHINE_CLIENT_SIGNATURE_INVALID"), "import-validates-machine-wide-client-before-command");
+    Ok(RegistrarCore.WslExe == @"C:\Program Files\WSL\wsl.exe" && iscript.Contains("$r.client = Get-CluedMachineWslClient") && iscript.Contains("$code = 8; throw") && iscript.Contains("WSL_MACHINE_CLIENT_SIGNATURE_INVALID"), "import-validates-machine-wide-client-before-command");
     string maxVhdx = @"C:\"; for (int i = 0; i < 15; i++) maxVhdx += new string('a', 64) + @"\"; maxVhdx += "ext4.vhdx";
     Ok(RegistrarCore.ImportArguments(new string('a', 64), maxVhdx, 4294967295L).Length + RegistrarCore.PowerShellExe.Length + 3 < 32767, "import-diagnostic-action-fits-win32-command-line-at-max-input");
     Ok(ix.SelectSingleNode("//t:ExecutionTimeLimit", ins).InnerText == "PT30M" && RegistrarCore.ImportTaskSddl == "D:P(A;;FA;;;SY)(A;;FA;;;BA)", "import-task-limit-and-admin-only");
@@ -186,7 +186,7 @@ public static class RegistrarPureTests {
     XmlDocument px = new XmlDocument(); px.LoadXml(RegistrarCore.InteractiveTaskXml(Root, Owner));
     XmlNamespaceManager pns = new XmlNamespaceManager(px.NameTable); pns.AddNamespace("t", "http://schemas.microsoft.com/windows/2004/02/mit/task");
     Ok(px.SelectSingleNode("//t:Principal/t:LogonType", pns).InnerText == "InteractiveToken" && px.SelectSingleNode("//t:LogonTrigger/t:UserId", pns).InnerText == Owner && px.SelectSingleNode("//t:BootTrigger", pns) == null && px.SelectSingleNode("//t:RestartOnFailure", pns) == null
-      && px.SelectSingleNode("//t:Exec/t:Command", pns).InnerText == Root + @"\bin\WhimwrenCompanionSupervisor.exe" && px.SelectSingleNode("//t:MultipleInstancesPolicy", pns).InnerText == "IgnoreNew", "parked-definition-interactive-no-password");
+      && px.SelectSingleNode("//t:Exec/t:Command", pns).InnerText == Root + @"\bin\CluedCompanionSupervisor.exe" && px.SelectSingleNode("//t:MultipleInstancesPolicy", pns).InnerText == "IgnoreNew", "parked-definition-interactive-no-password");
     // review r1 M2/M5: the order once the password exists, with fakes for every host call
     System.Collections.Generic.List<string> calls = new System.Collections.Generic.List<string>(); string det;
     string fc = RegistrarFlow.PasswordFlow(() => { calls.Add("set"); return 0; }, () => { calls.Add("task"); return unchecked((int)0x8007052E); }, () => { calls.Add("import"); return 0; }, () => { calls.Add("park"); return true; }, out det);
@@ -271,10 +271,10 @@ public static class RegistrarPureTests {
       && RegistrarCore.CaptureDirectoryRefusal(null, true, null, 0) == "ROOT_RUN_CAPTURE_DIRECTORY_NOT_ADMIN_ONLY", "capture-directory-refuses-other-owner-inheritance-or-anyone-else");
     Ok(RegistrarCore.RootRunCaptureRefused("ROOT_RUN_OUTPUT_IS_A_LINK") == "CAPTURE_REFUSED ROOT_RUN_OUTPUT_IS_A_LINK" && RegistrarCore.RootRunCaptureRefused("free text\nROOT_RUN_EXITED 0") == "CAPTURE_REFUSED REGISTRAR_UNEXPECTED", "capture-refused-line-is-a-code-only");
     // root-run only over the task this program registers: one action, the supervisor of this root
-    Ok(RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\WhimwrenCompanionSupervisor.exe", "\"" + Root + "\"", Root) == null, "root-run-task-action-as-registered");
-    Ok(RegistrarCore.RootRunActionRefusal(2, Root + @"\bin\WhimwrenCompanionSupervisor.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(1, @"C:\other.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
-      && RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\WhimwrenCompanionSupervisor.exe", "x", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(0, null, null, Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
-      && RegistrarCore.RootRunActionRefusal(1, (Root + @"\bin\WhimwrenCompanionSupervisor.exe").ToUpperInvariant(), "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS", "root-run-task-action-differs-refused");
+    Ok(RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\CluedCompanionSupervisor.exe", "\"" + Root + "\"", Root) == null, "root-run-task-action-as-registered");
+    Ok(RegistrarCore.RootRunActionRefusal(2, Root + @"\bin\CluedCompanionSupervisor.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(1, @"C:\other.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
+      && RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\CluedCompanionSupervisor.exe", "x", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(0, null, null, Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
+      && RegistrarCore.RootRunActionRefusal(1, (Root + @"\bin\CluedCompanionSupervisor.exe").ToUpperInvariant(), "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS", "root-run-task-action-differs-refused");
     string runCmd = RegistrarCore.RootRunCommandLine("WhimwrenResident-Linux", rq);
     Ok(runCmd == "cmd.exe /d /c \"\"C:\\Program Files\\WSL\\wsl.exe\" --distribution WhimwrenResident-Linux --user root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/bash --noprofile --norc "
       + "/mnt/c/ProgramData/CluedIndependentCI/resident/install/linux-run-" + runId + "/script.sh > " + runDir + @"\out\stdout.txt 2> " + runDir + @"\out\stderr.txt" + "\"", "root-run-command-line:" + runCmd);
@@ -296,7 +296,7 @@ public static class RegistrarPureTests {
       @"C:\ProgramData\WhimwrenIndependentCI", @"C:\ProgramData\WhimwrenIndependentCI\resident", "Get-WhimwrenMachineWslClient" };
     foreach (string nm in both) {
       Ok(RegistrarCore.NodeName(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-      Ok(RegistrarCore.NodeName(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-whimwren-derives:" + nm);
+      Ok(RegistrarCore.NodeName(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
     }
     string runningName = RegistrarCore.NodeName("WhimwrenCIResidentCompanion", null);
     Ok(runningName == "WhimwrenCIResidentCompanion" || runningName == "CluedCIResidentCompanion", "running-brand-is-one-of-the-two:" + runningName);

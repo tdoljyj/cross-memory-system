@@ -40,7 +40,7 @@ const IDLE_SECONDS = 60;
 const WAIT_SECONDS = 30;
 export const WSL_EXE = 'C:\\Program Files\\WSL\\wsl.exe';
 export const LINUX_SLOTS_ROOT = '/var/lib/clued-runner-slots';
-export const LINUX_SLOT = /^clued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
+export const LINUX_SLOT = /^whimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
 
 const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code} ${detail}` : code), { code }); };
 // B7-4b: the slot helper's executable is named by the node's brand, read off the resident root the caller passes.
