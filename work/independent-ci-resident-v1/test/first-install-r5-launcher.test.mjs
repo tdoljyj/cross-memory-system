@@ -150,7 +150,7 @@ test('X1: right before Linux B a first install stops when the resident root or o
   assert.equal(made.stopped, 'FIRST_INSTALL_ROOT_PRESENT_BEFORE_LINUX_B');
   assert.deepEqual(made.codes, ['FIRST_INSTALL_ROOT_PRESENT_BEFORE_LINUX_B'], 'linux-report.json names it');
   assert.deepEqual(made.done, ['linux-A']);
-  const service = ps(LINUX_ROOT(path.join(dir, 'b'), { services: ['WhimwrenCIUpgrader'] }));
+  const service = ps(LINUX_ROOT(path.join(dir, 'b'), { services: ['CluedCIUpgrader'] }));
   assert.equal(service.stopped, 'FIRST_INSTALL_ROOT_PRESENT_BEFORE_LINUX_B', JSON.stringify(service));
   assert.deepEqual(service.calls.filter(c => c.startsWith('run:')), ['run:A']);
   // nothing there: B runs (and the stand-in's missing output stops it later, by its own code)

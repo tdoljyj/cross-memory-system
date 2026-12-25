@@ -148,7 +148,7 @@ test('T9: the event queries are accepted by the event log as written (put to the
   assert.deepEqual(got, ['accepted', 'accepted', 'accepted', 'accepted', 'accepted']);
 });
 
-// The Task Scheduler stood in: a service with \Whimwren (holding the companion's definition, whose Settings the probes take) and the probe
+// The Task Scheduler stood in: a service with \Clued (the old-brand guest root's folder, holding the companion's definition, whose Settings the probes take) and the probe
 // folder, made and removed. Each probe task behaves by its plan: ran (running at once, ready two seconds later, result 0), queued (state 2,
 // one instance queued, no engine, result 0: the default a queued instance reads), failed (ready again, result 0x80070002), logon-refused
 // (the registration refused 0x80070569), register-throws. The clock moves only when the probe sleeps.
@@ -175,7 +175,7 @@ const fakeScheduler = ({ plan, companionXml = COMPANION_XML, failDelete = false,
   function New-FakeFolder($path) {
     $f = [pscustomobject]@{ path = $path }
     $f | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($n) [void]$script:probeFake.log.Add('get-task ' + $this.path + '\\' + $n)
-      if ($this.path -ceq '\\Whimwren' -and $n -ceq 'WhimwrenCIResidentCompanion' -and $null -ne $script:probeFake.companionXml) { return [pscustomobject]@{ Xml = $script:probeFake.companionXml } }
+      if ($this.path -ceq '\\Clued' -and $n -ceq 'CluedCIResidentCompanion' -and $null -ne $script:probeFake.companionXml) { return [pscustomobject]@{ Xml = $script:probeFake.companionXml } }
       throw (New-Object IO.FileNotFoundException 'The system cannot find the file specified.') }
     $f | Add-Member -MemberType ScriptMethod -Name CreateFolder -Value { param($n) [void]$script:probeFake.log.Add('create-folder ' + $n); $script:probeFake.probeFolder = $true; New-FakeFolder ('\\' + $n) }
     $f | Add-Member -MemberType ScriptMethod -Name DeleteFolder -Value { param($n, $flags) [void]$script:probeFake.log.Add('delete-folder ' + $n); if ($script:probeFake.failDelete) { throw 'folder removal refused' }; $script:probeFake.probeFolder = $false }
@@ -226,7 +226,7 @@ test('T10: five probes, each its own answer: ran, queued, failed:<event>, ran ig
     `register P6 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\whimwren-drill-probe password=sentinel logon=1`,
     'run P1', 'run P2', 'run P3', 'runex P4 flags=2',
     'stop P2', 'delete-task P1', 'delete-task P2', 'delete-task P3', 'delete-task P4', 'delete-folder WhimwrenDrillProbe']);
-  assert.ok(got.log.includes('get-task \\Whimwren\\WhimwrenCIResidentCompanion'), 'the companion\'s own definition was read for its Settings');
+  assert.ok(got.log.includes('get-task \\Clued\\CluedCIResidentCompanion'), 'the companion\'s own definition was read for its Settings');
   assert.equal(got.folder, false, 'the probe folder is gone');
   assert.deepEqual(got.accounts, ['remove whimwren-drill-probe', 'new whimwren-drill-probe sentinel', 'remove whimwren-drill-probe']);
   // the queued probe kept the full 30 seconds of watching; the clock only moves when the probe sleeps

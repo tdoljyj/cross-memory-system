@@ -61,7 +61,7 @@ test('G2: the companion tasks\' events: since the entry started, at most 50 of 3
     $read = Read-EntryTaskEvents ${SINCE} 50 { param($x) $script:asked = $x; $events }
     [ordered]@{ asked = $script:asked; read = $read; none = (Read-EntryTaskEvents ${SINCE} 50 ${noMatch}); denied = (Read-EntryTaskEvents ${SINCE} 50 ${denied}) }`);
   assert.equal(got.asked, "*[System[TimeCreated[@SystemTime>='2026-11-24T08:51:23.000Z']]] and *[EventData[" +
-    ['WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionWslImport', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier'].map(t => `Data[@Name='TaskName']='\\Whimwren\\${t}'`).join(' or ') + ']]');
+    ['CluedCIResidentCompanion', 'CluedCIResidentCompanionWslImport', 'CluedCIResidentCompanionFallback', 'CluedCIResidentNotifier'].map(t => `Data[@Name='TaskName']='\\Clued\\${t}'`).join(' or ') + ']]');
   assert.equal(got.read.state, 'read');
   assert.equal(got.read.items.length, 50);
   assert.deepEqual({ ...got.read.items[0], message: undefined }, { at: '2026-11-24T09:40:00.0000000+00:00', id: 101, activityId: '0b5e2f3a-1111-2222-3333-444455556666', message: undefined });
@@ -108,7 +108,7 @@ test('G2 (review M1): a task engine event without a TaskName (311, 104) reaches 
     $log = @(
       [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:02Z'; Id = 311; ActivityId = $null; TaskName = $null; Message = 'Task Scheduler failed to start task engine "S-1-5-21-1-2-3-1002:WHIMWREN-DRILL\\whimwren-companion:Password:" process due to an error occurring in "LUAIsElevatedToken". Command="taskhostw.exe". Error Value: 2147943726.' },
       [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:01Z'; Id = 104; ActivityId = $null; TaskName = $null; Message = 'Task Scheduler failed to log on "WHIMWREN-DRILL\\whimwren-companion". Failure occurred in "LogonUserExEx".' },
-      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:00Z'; Id = 325; ActivityId = $null; TaskName = '\\Whimwren\\WhimwrenCIResidentCompanion'; Message = 'Task Scheduler queued instance of task "\\Whimwren\\WhimwrenCIResidentCompanion".' })
+      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:00Z'; Id = 325; ActivityId = $null; TaskName = '\\Clued\\CluedCIResidentCompanion'; Message = 'Task Scheduler queued instance of task "\\Clued\\CluedCIResidentCompanion".' })
     function Get-WinEvent([string]$LogName, [string]$FilterXPath, $ErrorAction) { [void]$script:asked.Add($LogName)
       if ($LogName -cne $script:EntryTaskSchedulerLogName) { throw 'not stood in' }
       $log | Where-Object { if ($FilterXPath.Contains("Data[@Name='TaskName']")) { $null -ne $_.TaskName -and $FilterXPath.Contains("'" + $_.TaskName + "'") } else { $FilterXPath.Contains('EventID=' + $_.Id) } } }
@@ -128,7 +128,7 @@ test('G2 (review M1): a task engine event without a TaskName (311, 104) reaches 
 test('G2: the memory, the processes (sorted, at most 50) and the WslService service, each with its own error', opts, () => {
   const got = ps(`$script:filter = $null
     $procs = @([pscustomobject]@{ Name = 'vmmemWSL'; ProcessId = 9000; ParentProcessId = 4; SessionId = 0; CreationDate = [datetime]'2026-11-24T09:00:00Z'; WorkingSetSize = 2147483648 },
-      [pscustomobject]@{ Name = 'WhimwrenCompanionSupervisor.exe'; ProcessId = 812; ParentProcessId = 1200; SessionId = 0; CreationDate = [datetime]'2026-11-24T09:40:05Z'; WorkingSetSize = 10485760 }) +
+      [pscustomobject]@{ Name = 'CluedCompanionSupervisor.exe'; ProcessId = 812; ParentProcessId = 1200; SessionId = 0; CreationDate = [datetime]'2026-11-24T09:40:05Z'; WorkingSetSize = 10485760 }) +
       @(1..60 | ForEach-Object { [pscustomobject]@{ Name = 'node.exe'; ProcessId = 7000 - $_; ParentProcessId = 812; SessionId = 0; CreationDate = $null; WorkingSetSize = 1024 } })
     [ordered]@{
       memory = (Read-EntryGuestMemory { [pscustomobject]@{ TotalVisibleMemorySize = 8388608; FreePhysicalMemory = 204800; TotalVirtualMemorySize = 9437184; FreeVirtualMemory = 307200 } })
@@ -141,11 +141,11 @@ test('G2: the memory, the processes (sorted, at most 50) and the WslService serv
       wqlAccepted = $(try { [void]@(Get-CimInstance -ClassName Win32_Process -Filter (Get-EntryGuestProcessFilter) -ErrorAction Stop); $true } catch { [string]$_.Exception.Message }) }`);
   assert.deepEqual(got.memory, { state: 'read', error: null, totalVisibleKb: 8388608, freePhysicalKb: 204800, totalVirtualKb: 9437184, freeVirtualKb: 307200 });
   assert.deepEqual(got.noMemory, { state: 'unreadable', error: 'denied' });
-  assert.equal(got.filter, ['wsl.exe', 'wslhost.exe', 'wslservice.exe', 'wslrelay.exe', 'vmmem', 'vmmemWSL', 'vmwp.exe', 'taskhostw.exe', 'WhimwrenCompanionSupervisor.exe', 'node.exe'].map(n => `Name='${n}'`).join(' OR '));
+  assert.equal(got.filter, ['wsl.exe', 'wslhost.exe', 'wslservice.exe', 'wslrelay.exe', 'vmmem', 'vmmemWSL', 'vmwp.exe', 'taskhostw.exe', 'CluedCompanionSupervisor.exe', 'node.exe'].map(n => `Name='${n}'`).join(' OR '));
   assert.equal(got.wqlAccepted, true, 'WMI accepts the filter as written');
   assert.equal(got.processes.state, 'read');
   assert.equal(got.processes.items.length, 50);
-  assert.deepEqual(got.processes.items[0], { name: 'WhimwrenCompanionSupervisor.exe', pid: 812, parentPid: 1200, sessionId: 0, created: '2026-11-24T09:40:05.0000000+00:00', workingSetKb: 10240 });
+  assert.deepEqual(got.processes.items[0], { name: 'CluedCompanionSupervisor.exe', pid: 812, parentPid: 1200, sessionId: 0, created: '2026-11-24T09:40:05.0000000+00:00', workingSetKb: 10240 });
   assert.deepEqual(got.processes.items.slice(1, 3).map(p => [p.name, p.pid, p.created]), [['node.exe', 6940, null], ['node.exe', 6941, null]]);
   assert.deepEqual(got.noProcesses, { state: 'unreadable', error: 'denied', items: [] });
   assert.deepEqual(got.wsl, { state: 'read', error: null, status: 'Running', startType: 'Automatic' });

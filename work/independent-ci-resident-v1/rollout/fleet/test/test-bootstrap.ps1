@@ -487,7 +487,7 @@ Case 'lifecycle:upgrader operation heartbeat belongs to the live service child' 
   $current = [DateTimeOffset]::Parse('2026-11-27T12:00:00Z')
   $clock = { $current }
   $at = $current.AddMinutes(-11)
-  $service = @{Name='WhimwrenCIUpgrader';State='Running';ProcessId=42}
+  $service = @{Name='CluedCIUpgrader';State='Running';ProcessId=42}
   $pulse = @{at=$current.ToUnixTimeMilliseconds();token='fixture'}
   function Get-FleetServices { $service }
   function Read-FleetConnectionJson([string]$file) {
@@ -526,7 +526,7 @@ Case 'lifecycle:reinstall cleanup stops only for a live in-place swap (task 9b1d
     # A fixed past beat, never the real clock (the debt list only sheds): the guard's own Test-FleetUpgradeInProgress
     # reads the real clock, and every check below only needs the beat to sit in the past.
     $beat = [DateTimeOffset]::Parse('2026-12-09T00:00:00Z')
-    $service = @{Name='WhimwrenCIUpgrader';State='Running';ProcessId=42}
+    $service = @{Name='CluedCIUpgrader';State='Running';ProcessId=42}
     $pulse = @{at=$beat.ToUnixTimeMilliseconds();token='fixture'}
     function Get-FleetServices { $service }
     function Read-FleetConnectionJson([string]$file) {

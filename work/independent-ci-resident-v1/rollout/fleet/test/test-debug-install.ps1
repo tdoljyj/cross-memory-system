@@ -1151,7 +1151,7 @@ if ($CompanionResume -or $StaleResume) {
             foreach ($dir in @($brokerResponses, $brokerRequests)) {
               foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Force)) { [IO.File]::Delete($file.FullName) }
             }
-            $script:fence = @{services=[ordered]@{WhimwrenCIResident=$resident; WhimwrenCISwapBroker='Running'; WhimwrenCIUpgrader='Running'}
+            $script:fence = @{services=[ordered]@{CluedCIResident=$resident; CluedCISwapBroker='Running'; CluedCIUpgrader='Running'}
               executor=($resident -ceq 'Running'); lingers=$lingers; lingered=0; currentAfterStop=$currentAfterStop; sleeps=0; slept=0; writers=0; decoy=$Decoy.IsPresent
               executorAtUpgraderStop=$null; stops=[Collections.Generic.List[string]]::new(); starts=[Collections.Generic.List[string]]::new()}
             [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"DEFERRED"},"current":' + $current + '}')
@@ -1165,7 +1165,7 @@ if ($CompanionResume -or $StaleResume) {
             }
           }
           function Get-CimInstance {
-            if ($script:fence.executor -and $script:fence.services.WhimwrenCIResident -ceq 'Stopped') {
+            if ($script:fence.executor -and $script:fence.services.CluedCIResident -ceq 'Stopped') {
               # The SCM reports Stopped before the executor's node child has left.
               if ($script:fence.lingers -gt 0) { $script:fence.lingers--; $script:fence.lingered++ } else { $script:fence.executor = $false }
             }
@@ -1177,15 +1177,15 @@ if ($CompanionResume -or $StaleResume) {
           function Stop-Service([string]$Name, $ErrorAction) {
             $script:fence.stops.Add($Name)
             $script:fence.services[$Name] = 'Stopped'
-            if ($Name -ceq 'WhimwrenCIResident') {
+            if ($Name -ceq 'CluedCIResident') {
               if ($script:fence.lingers -eq 0) { $script:fence.executor = $false }
               [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"STOPPED"},"current":' + $script:fence.currentAfterStop + '}')
-            } elseif ($Name -ceq 'WhimwrenCIUpgrader') { $script:fence.executorAtUpgraderStop = $script:fence.executor }
+            } elseif ($Name -ceq 'CluedCIUpgrader') { $script:fence.executorAtUpgraderStop = $script:fence.executor }
           }
           function Start-Service([string]$Name, $ErrorAction) {
             $script:fence.starts.Add($Name)
             $script:fence.services[$Name] = 'Running'
-            if ($Name -ceq 'WhimwrenCIResident') { $script:fence.executor = $true }
+            if ($Name -ceq 'CluedCIResident') { $script:fence.executor = $true }
           }
           # The fence's wait moves the fixture's clock instead of waiting; a wait with no end is stopped here.
           function Wait-FleetStaleReinstallClock([int]$seconds) {
@@ -1217,26 +1217,26 @@ if ($CompanionResume -or $StaleResume) {
             # R1: a running resident with no batch: stopped before the upgrader, and the handshake is never written.
             $recoveryFence = Reset-FixtureFence
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident,WhimwrenCIUpgrader' -and
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader' -and
               -not [IO.File]::Exists($notice) -and $recoveryFence.residentStoppedByUs -eq $true) ('R1_FENCE ' + $code + ' stops=' + ($script:fence.stops -join ','))
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
             # The upgrader starts first: a resident started before it could fill the inbox the upgrader's start checks empty.
-            & $check (($script:fence.starts -join ',') -ceq 'WhimwrenCIUpgrader,WhimwrenCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
+            & $check (($script:fence.starts -join ',') -ceq 'CluedCIUpgrader,CluedCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
               'R1_RESTORE starts=' + ($script:fence.starts -join ','))
             # R2: a batch the old resident holds before the stop is not waited for: stopped, its lease runs out elsewhere.
             $recoveryFence = Reset-FixtureFence -current '{"pr":1419}'
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident,WhimwrenCIUpgrader') ('R2_BUSY_BEFORE_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader') ('R2_BUSY_BEFORE_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
             # R3: the frozen status after the stop still names a batch: the same.
             $recoveryFence = Reset-FixtureFence -currentAfterStop '{"pr":1419}'
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident,WhimwrenCIUpgrader') (
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader') (
               'R3_BUSY_AFTER_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
             # R8: no resident or upgrader service (an older generation, a half-removed node): nothing to stop, and the
             # carriers are kept as the receipt installed now names them.
             $recoveryFence = Reset-FixtureFence
-            [void]$script:fence.services.Remove('WhimwrenCIResident'); [void]$script:fence.services.Remove('WhimwrenCIUpgrader'); $script:fence.executor = $false
+            [void]$script:fence.services.Remove('CluedCIResident'); [void]$script:fence.services.Remove('CluedCIUpgrader'); $script:fence.executor = $false
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
             & $check ($code -ceq 'ACCEPTED' -and $script:fence.stops.Count -eq 0 -and
               $fenceContext.recoveryCarrierReceiptSha256 -ceq (Sha256File $receipt)) ('R8_NO_SERVICES ' + $code + ' stops=' + ($script:fence.stops -join ','))
@@ -1251,7 +1251,7 @@ if ($CompanionResume -or $StaleResume) {
             $residentRoot = $root
             $code = (Get-FixtureRefusal {
               Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence
-              $script:fence.services.WhimwrenCIResident = 'Running'; $script:fence.executor = $true
+              $script:fence.services.CluedCIResident = 'Running'; $script:fence.executor = $true
               Invoke-FleetCleanup $fenceContext }).code
             & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_RESTARTED' -and $script:fence.writers -eq 0) ('R5_RESTARTED_RESIDENT ' + $code + ' writers=' + $script:fence.writers)
             # R7: the executor never leaves: after 600 seconds the fence refuses, and the release starts the resident again.
@@ -1260,7 +1260,7 @@ if ($CompanionResume -or $StaleResume) {
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
             & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' -and $script:fence.slept -ge 600 -and
-              ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident' -and ($script:fence.starts -join ',') -ceq 'WhimwrenCIResident') (
+              ($script:fence.stops -join ',') -ceq 'CluedCIResident' -and ($script:fence.starts -join ',') -ceq 'CluedCIResident') (
               'R7_EXECUTOR_NEVER_LEFT ' + $code + ' slept=' + $script:fence.slept + ' stops=' + ($script:fence.stops -join ',') +
               ' starts=' + ($script:fence.starts -join ','))
             # R6: a resident already stopped with no batch passes; it is neither stopped nor started by the fence. Another
@@ -1269,8 +1269,8 @@ if ($CompanionResume -or $StaleResume) {
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIUpgrader' -and
-              ($script:fence.starts -join ',') -ceq 'WhimwrenCIUpgrader' -and -not $recoveryFence.residentStoppedByUs) (
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIUpgrader' -and
+              ($script:fence.starts -join ',') -ceq 'CluedCIUpgrader' -and -not $recoveryFence.residentStoppedByUs) (
               'R6_ALREADY_STOPPED ' + $code + ' stops=' + ($script:fence.stops -join ',') + ' starts=' + ($script:fence.starts -join ','))
           } finally { [IO.File]::Delete($statusFile) }
           Assert-Test ($failures.Count -eq 0) ('G10 ' + ($failures -join ' | '))
@@ -3687,7 +3687,7 @@ $InstalledRoot = $ResidentRoot; $TargetRoot = $ResidentRoot; $InstalledCiRoot = 
 $CiSweepParents = @($Work); $InstalledSpool = Join-Path $Work 'formal-spool'; $Spool = Join-Path $Work 'formal-spool'
 # B7-4b: the launcher names services, tasks and the firewall rule through top-level variables derived from the brand of its root
 # (template.ps1 lines 83-91); the extracted functions read them from this scope. Over this fixture's root (a temp path) the
-# brand is whimwren and the names are the old Clued ones.
+# brand is clued and the names are the old Clued ones.
 foreach ($name in @('NodeBrand','SvcResident','SvcBroker','SvcUpgrader','FirewallRule','TaskFolder','TaskCompanion','TaskCompanionStart','TaskCompanionFallback')) {
   $assign = $ast.Find({ param($entry) $entry -is [Management.Automation.Language.AssignmentStatementAst] -and $entry.Parent -is [Management.Automation.Language.NamedBlockAst] -and $entry.Left.Extent.Text -ceq ('$' + $name) }, $false)
   Assert-Test ($null -ne $assign) ('MISSING_LAUNCHER_NAME:' + $name)
@@ -3806,12 +3806,12 @@ Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDE
   function Reset-RollbackWorld($processes) {
     $world.log.Clear()
     $world.services.Clear(); $world.tasks.Clear()
-    foreach ($row in @(@('WhimwrenCIResident', 'Auto', $true), @('WhimwrenCISwapBroker', 'Auto', $false), @('WhimwrenCIUpgrader', 'Auto', $true))) {
+    foreach ($row in @(@('CluedCIResident', 'Auto', $true), @('CluedCISwapBroker', 'Auto', $false), @('CluedCIUpgrader', 'Auto', $true))) {
       $world.services[$row[0]] = [pscustomobject]@{ Name = $row[0]; State = 'Running'; ProcessId = 4242; StartMode = $row[1]; DelayedAutoStart = $row[2]
         PathName = ('"' + $residentImage + '"') }
     }
-    foreach ($row in @(@('WhimwrenCIResidentNotifier', 'Ready'), @('WhimwrenCIFleetReinstall', 'Ready'), @('WhimwrenCIResidentCompanion', 'Disabled'))) {
-      $world.tasks[$row[0]] = [pscustomobject]@{ TaskName = $row[0]; TaskPath = '\Whimwren\'; State = $row[1] }
+    foreach ($row in @(@('CluedCIResidentNotifier', 'Ready'), @('CluedCIFleetReinstall', 'Ready'), @('CluedCIResidentCompanion', 'Disabled'))) {
+      $world.tasks[$row[0]] = [pscustomobject]@{ TaskName = $row[0]; TaskPath = '\Clued\'; State = $row[1] }
     }
     $world.processes = @($processes)
     $claim = Join-Path $FleetDeliveryRoot ('claims\' + $operation + '.json')
@@ -3865,15 +3865,15 @@ Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDE
     if ($code -cne 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT') { $failures.Add('P2_CODE ' + $code) }
     if (@($world.log | Where-Object { $_ -cmatch '^stop:' }).Count -ne 3) { $failures.Add('P2_NEVER_STOPPED ' + ($world.log -join ',')) }
     $modes = @($world.services.Values | ForEach-Object { $_.Name + '=' + $_.State + '/' + $_.StartMode + '/' + $_.DelayedAutoStart }) -join ','
-    if ($modes -cne 'WhimwrenCIResident=Running/Auto/True,WhimwrenCISwapBroker=Running/Auto/False,WhimwrenCIUpgrader=Running/Auto/True') { $failures.Add('P2_SERVICES ' + $modes) }
+    if ($modes -cne 'CluedCIResident=Running/Auto/True,CluedCISwapBroker=Running/Auto/False,CluedCIUpgrader=Running/Auto/True') { $failures.Add('P2_SERVICES ' + $modes) }
     $starts = @($world.log | Where-Object { $_ -cmatch '^start:' }) -join ','
-    if ($starts -cne 'start:WhimwrenCIUpgrader,start:WhimwrenCIResident,start:WhimwrenCISwapBroker') { $failures.Add('P2_START_ORDER ' + $starts) }
+    if ($starts -cne 'start:CluedCIUpgrader,start:CluedCIResident,start:CluedCISwapBroker') { $failures.Add('P2_START_ORDER ' + $starts) }
     $tasks = @($world.tasks.Values | ForEach-Object { $_.TaskName + '=' + $_.State }) -join ','
-    if ($tasks -cne 'WhimwrenCIResidentNotifier=Ready,WhimwrenCIFleetReinstall=Ready,WhimwrenCIResidentCompanion=Disabled') { $failures.Add('P2_TASKS ' + $tasks) }
+    if ($tasks -cne 'CluedCIResidentNotifier=Ready,CluedCIFleetReinstall=Ready,CluedCIResidentCompanion=Disabled') { $failures.Add('P2_TASKS ' + $tasks) }
     if ($claim.phase -cne 'PREFLIGHT' -or $claim.retryAt) { $failures.Add('P2_CLAIM phase=' + $claim.phase + ' retryAt=' + $claim.retryAt + ' code=' + $claim.code) }
     # P3: the same survivor, but sc.exe will not put the Broker's start type back and the resident will not start.
     Reset-RollbackWorld @(@{ ProcessId = 5000; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $residentImage })
-    $world.scFails = 'WhimwrenCISwapBroker'; $world.startFails = 'WhimwrenCIResident'
+    $world.scFails = 'CluedCISwapBroker'; $world.startFails = 'CluedCIResident'
     $caught = $null
     try { Invoke-FleetCleanup @{ reinstallOperation = $operation } } catch { $caught = $_.Exception }
     $claim = Read-RollbackClaim
@@ -3883,7 +3883,7 @@ Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDE
       $verdict = Get-StageFailure 'cleanup' $caught
       if ($verdict.code -cne 'FLEET_WRITERS_ROLLBACK_INCOMPLETE') { $failures.Add('P3_CODE ' + $verdict.code) }
       $listed = if ($verdict.Contains('detail') -and $verdict.detail.ContainsKey('restoreFailed')) { (@($verdict.detail.restoreFailed) | Sort-Object) -join ',' } else { 'NO_LIST' }
-      if ($listed -cne 'WhimwrenCIResident,WhimwrenCISwapBroker') { $failures.Add('P3_LIST ' + $listed) }
+      if ($listed -cne 'CluedCIResident,CluedCISwapBroker') { $failures.Add('P3_LIST ' + $listed) }
     }
     if ($claim.phase -cne 'PREFLIGHT' -or $claim.retryAt) { $failures.Add('P3_CLAIM phase=' + $claim.phase + ' retryAt=' + $claim.retryAt + ' code=' + $claim.code) }
   } finally { $script:FleetWriterWaitSeconds = $keptWait }

@@ -383,9 +383,10 @@ test('every reading the two inventories name is in the probe, and the main probe
   assert.match(text['guest-meminfo'], /MemTotal\|SwapTotal.*\/proc\/meminfo/);
   assert.equal(text['guest-uname'], 'uname -r');
   for (const u of ['worker', 'wsprep', 'archive']) {
-    const x = c.find(y => y.id === `systemd-verify:whimwren-ci-${u}@.service`);
+    // the unit names are derived by DrillNodeName: on this old-brand fixture root they are the clued-ci-* ones
+    const x = c.find(y => y.id === `systemd-verify:clued-ci-${u}@.service`);
     assert.ok(x); assert.match(x.script, /systemd-analyze verify "\$1"; echo "verify-exit=\$\?"/);
-    assert.deepEqual(x.args, [`/etc/systemd/system/whimwren-ci-${u}@.service`]);
+    assert.deepEqual(x.args, [`/etc/systemd/system/clued-ci-${u}@.service`]);
   }
   for (const x of c.filter(y => y.id.startsWith('file:'))) assert.match(x.script, /stat -c '%U:%G:%a:%F' -- "\$p"/, 'owner, group, mode and type of every inventory path');
   for (const x of c) assert.doesNotMatch(x.script, /systemctl (start|restart|stop|reset-failed)/, `${x.id} does not change anything`);

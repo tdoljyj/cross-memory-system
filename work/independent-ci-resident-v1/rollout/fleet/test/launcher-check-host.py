@@ -113,7 +113,7 @@ def reviewed_dry_run():
         'rootExists': False, 'servicesExist': False, 'openBatches': 0, 'residentSid': resident_sid,
         'residentManifestSha256': manifest['residentManifestSha256'],
         'ciSourceManifestSha256': manifest['ciSourceManifestSha256'],
-        'upgrader': {'service': 'WhimwrenCIUpgrader', 'account': 'LocalSystem',
+        'upgrader': {'service': 'CluedCIUpgrader', 'account': 'LocalSystem',
                      'manifestSha256': manifest['upgrader']['manifestSha256'],
                      'configSha256': files[r'upgrader\config\upgrader.json'],
                      'token': {'target': live_resident + r'\secrets\resident-upgrade.token',
@@ -129,7 +129,7 @@ def reviewed_dry_run():
 
 
 def host_query(argv, **kwargs):
-    if argv == [sc, 'query', 'WhimwrenCIUpgrader']:
+    if argv == [sc, 'query', 'CluedCIUpgrader']:
         return subprocess.CompletedProcess(argv, 0, b'')
     if argv == [sc, 'sdshow', node['runnerService']]:
         return subprocess.CompletedProcess(argv, 0, sddl)

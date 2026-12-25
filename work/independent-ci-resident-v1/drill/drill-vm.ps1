@@ -1580,12 +1580,12 @@ function New-DrillFakeCredentials {
   if ($Make -contains 'app-key.pem') { [IO.File]::WriteAllText((Join-Path $OutDir 'app-key.pem'), $pem, $enc) }
   # The companion GitHub classic token stand-in (Fable renew-key ruling, supplement "token pending" 1C), made only when the drilled package
   # requires it ($Make, Get-DrillCredentialPlan): the shape of a classic token (ghp_ and 36 letters or digits), fake at a glance
-  # (WHIMWRENDRILLFAKE), made and read in the guest only; GitHub refuses it.
+  # (WHIMWRENDRILLFAKE and 19 random letters or digits), made and read in the guest only; GitHub refuses it.
   $gh = $null
   if ($Make -contains 'companion-github.token') {
     $alnum = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-    $r22 = New-Object byte[] 22; $rng.GetBytes($r22)
-    $gh = 'ghp_WHIMWRENDRILLFAKE' + (-join ($r22 | ForEach-Object { $alnum[$_ % 62] }))
+    $r19 = New-Object byte[] 19; $rng.GetBytes($r19)
+    $gh = 'ghp_WHIMWRENDRILLFAKE' + (-join ($r19 | ForEach-Object { $alnum[$_ % 62] }))
     [IO.File]::WriteAllText((Join-Path $OutDir 'companion-github.token'), $gh, $enc)
   }
   $public = [ordered]@{

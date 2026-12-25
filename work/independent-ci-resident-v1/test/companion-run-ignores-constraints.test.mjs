@@ -284,7 +284,7 @@ $cases | ConvertTo-Json -Depth 4 -Compress`);
   assert.deepEqual(got['sddl-spelled'], [], 'the same ACEs spelled as a mask (as the Task Scheduler may read them back) pass');
 });
 
-test('T9: the start task is read from \\Whimwren\\WhimwrenCIResidentCompanionStart; not found is absent, access denied is unreadable', opts, () => {
+test('T9: the start task is read from \\Clued\\CluedCIResidentCompanionStart; not found is absent, access denied is unreadable', opts, () => {
   const got = psLoad([ACTION, { script: VERIFY, names: ['NodeName', 'Get-NodeBrand', 'Read-CompanionStartTaskFacts', 'Get-CompanionStartTaskProblems'], vars: ['Root', 'Brand'] }], `
 function New-Trigger($type, $delay, $interval) { $t = [pscustomobject]@{ Type = $type; Delay = $delay; Enabled = $true; Repetition = [pscustomobject]@{ Interval = $interval; Duration = '' } }; $t }
 $def = [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = 'S-1-5-18'; LogonType = 5; RunLevel = 1 }
@@ -305,8 +305,8 @@ $r = [ordered]@{}
 foreach ($m in @('present', 'notFound', 'denied')) { $script:mode = $m; $f = Read-CompanionStartTaskFacts; $r[$m] = @(Get-CompanionStartTaskProblems $f) }
 $r.folder = $script:folderAsked; $r.task = $script:asked
 $r | ConvertTo-Json -Depth 4 -Compress`);
-  assert.equal(got.folder, '\\Whimwren');
-  assert.equal(got.task, 'WhimwrenCIResidentCompanionStart');
+  assert.equal(got.folder, '\\Clued');
+  assert.equal(got.task, 'CluedCIResidentCompanionStart');
   assert.deepEqual(got.present, []);
   assert.deepEqual(got.notFound, ['absent']);
   assert.deepEqual(got.denied, ['unreadable']);
@@ -354,7 +354,7 @@ $folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($n)
   New-FakeTask $n }
 $svc = [pscustomobject]@{}
 $svc | Add-Member -MemberType ScriptMethod -Name Connect -Value { }
-$svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Whimwren') { throw 'UNEXPECTED_FOLDER' }; $folder }
+$svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Clued') { throw 'UNEXPECTED_FOLDER' }; $folder }
 $svc | Add-Member -MemberType ScriptMethod -Name NewTask -Value { param($f) New-FakeDefinition }
 function New-Object { $svc }
 `;
@@ -368,7 +368,7 @@ $after = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts))
 [ordered]@{ before = $before; after = $after; name = $script:registered.name; logonType = $script:registered.logonType; dacl = $script:tasks[$script:registered.name].dacl
   action = [ordered]@{ path = $script:registered.definition.Actions[0].Path; arguments = $script:registered.definition.Actions[0].Arguments } } | ConvertTo-Json -Depth 4 -Compress`);
   assert.deepEqual(got.before, ['absent']);
-  assert.equal(got.name, 'WhimwrenCIResidentCompanionStart');
+  assert.equal(got.name, 'CluedCIResidentCompanionStart');
   assert.equal(got.logonType, 5);
   assert.deepEqual(got.after, [], `verify reads what the switch registered (action ${JSON.stringify(got.action)}, DACL ${got.dacl}) with no problem`);
 });
@@ -384,10 +384,10 @@ $t = $seed.Triggers.Create(1); $t.StartBoundary = '2026-01-01T00:00:00'; $t.Repe
 $seed.Settings.MultipleInstances = 2; $seed.Settings.ExecutionTimeLimit = 'PT1M'; $seed.Settings.StartWhenAvailable = $true
 $seed.Settings.DisallowStartIfOnBatteries = $false; $seed.Settings.StopIfGoingOnBatteries = $false
 $a = $seed.Actions.Create(0); $a.Path = $CompanionStartTaskAction.path; $a.Arguments = $CompanionStartTaskAction.arguments
-$null = $folder.RegisterTaskDefinition('WhimwrenCIResidentCompanionStart', $seed, 6, $null, $null, 5, 'D:P(A;;FA;;;SY)(A;;FA;;;BA)')
-$r = [ordered]@{ seeded = $script:tasks['WhimwrenCIResidentCompanionStart'].dacl; before = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts)) }
+$null = $folder.RegisterTaskDefinition('CluedCIResidentCompanionStart', $seed, 6, $null, $null, 5, 'D:P(A;;FA;;;SY)(A;;FA;;;BA)')
+$r = [ordered]@{ seeded = $script:tasks['CluedCIResidentCompanionStart'].dacl; before = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts)) }
 $r.check = Test-CompanionStartTask 'password' $true
-$r.dacl = $script:tasks['WhimwrenCIResidentCompanionStart'].dacl
+$r.dacl = $script:tasks['CluedCIResidentCompanionStart'].dacl
 $r.after = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts))
 $r | ConvertTo-Json -Depth 4 -Compress`);
   assert.equal(got.seeded, 'D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;SY)', 'the fake stores the old way as the guest did');

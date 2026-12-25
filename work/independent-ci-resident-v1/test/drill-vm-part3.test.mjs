@@ -166,11 +166,11 @@ test('A7 (K3): the guest read counts the sessions with a user logged on, not the
       $companion = [pscustomobject]@{ State = 2; Definition = [pscustomobject]@{ Principal = [pscustomobject]@{ LogonType = 1 } } }
       $companion | Add-Member -MemberType ScriptMethod -Name GetInstances -Value { param($f) ,@([pscustomobject]@{ State = 4; EnginePID = 4120 }) }
       $start = [pscustomobject]@{ LastRunTime = ([DateTimeOffset]'2026-11-16T02:45:40Z').LocalDateTime; LastTaskResult = 0 }
-      $folder = [pscustomobject]@{ tasks = @{ WhimwrenCIResidentCompanion = $companion; WhimwrenCIResidentCompanionStart = $start } }
+      $folder = [pscustomobject]@{ tasks = @{ CluedCIResidentCompanion = $companion; CluedCIResidentCompanionStart = $start } }
       $folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($n) $this.tasks[$n] }
       $svc = [pscustomobject]@{ folder = $folder }
       $svc | Add-Member -MemberType ScriptMethod -Name Connect -Value { }
-      $svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Whimwren') { throw $p }; $this.folder }
+      $svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Clued') { throw $p }; $this.folder }
       $svc }
     (& $script:GuestReadStatus ${q(path.join(tmp, 'no-drill-root'))}).companionAfterBoot`);
   const nobody = read([]);

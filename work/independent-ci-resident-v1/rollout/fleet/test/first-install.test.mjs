@@ -344,14 +344,14 @@ test('first install refuses: residue by name, a kit not accepted, facts not this
     };
     const site = await freshSite(t, w);
     // residue: a resident service, or the root, without a receipt; and a service whose state is not known
-    await attempt(site, { serviceState: n => (n === 'WhimwrenCISwapBroker' ? 'present' : 'absent') },
-      e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.join() === 'service:WhimwrenCISwapBroker:present');
+    await attempt(site, { serviceState: n => (n === 'CluedCISwapBroker' ? 'present' : 'absent') },
+      e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.join() === 'service:CluedCISwapBroker:present');
     await attempt(site, { serviceState: () => 'unknown' }, e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.length === 3);
     await fs.mkdir(site.root);
     await attempt(site, {}, e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.join() === `directory:${site.root}`);
     await fs.rm(site.root, { recursive: true });
     // what an uninstall leaves is residue too, named: a kept root, the installer's read ACE for the resident's service SID on the CI
-    // root (sc.exe showsid WhimwrenCIResident gives this SID), and a CI root whose ACL cannot be read is not taken for a clean one
+    // root (sc.exe showsid CluedCIResident gives this SID; the old-brand root's derived name), and a CI root whose ACL cannot be read is not taken for a clean one
     assert.equal(RESIDENT_SERVICE_SID, 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629');
     const kept = path.join(site.ciRoot, 'resident-uninstalled-20261101T000000Z-abcdef012345');
     await fs.mkdir(kept);

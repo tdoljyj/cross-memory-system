@@ -216,7 +216,7 @@ test("N10 (B7-4b 3.3): Windows uninstall pairs each brand with its own helper, o
   const verb = (v) => calls.filter((c) => c.args[0] === v);
   const oldService = verb("--old-service");
   assert.equal(oldService.length, 2, `one --old-service per (service, slots root), got ${JSON.stringify(oldService)}`);
-  assert.deepEqual(oldService.map((c) => c.args[1]), ["C:\\clued-ci\\slots", "C:\\clued-ci\\slots"]);
+  assert.deepEqual(oldService.map((c) => c.args[1]), ["C:\\whimwren-ci\\slots", "C:\\whimwren-ci\\slots"]);
   assert.deepEqual(oldService.map((c) => c.exe).sort(), ["CluedRunnerSlots.exe", "WhimwrenRunnerSlots.exe"], "each service is read by its own brand's helper");
   const restore = verb("--old-service-restore");
   assert.equal(restore.length, 2, `one --old-service-restore per service, got ${JSON.stringify(restore)}`);

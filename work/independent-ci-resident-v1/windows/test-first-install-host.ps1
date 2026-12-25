@@ -90,13 +90,13 @@ Yes ($targets.Count -eq 1 -and $theirTargets.Count -eq 1 -and $targets[0].Right.
 # ---- residue
 function New-Clean { [ordered]@{ services = @(); firewallRule = $false; companionTask = $false; residentRoot = $false; residentAce = $false; keptRoots = @(); ciTokenWithoutFacts = $false; companionDistribution = 'no-account' } }
 Yes ((Get-ResidueCodes (New-Clean)).Count -eq 0) 'residue:none'
-$o = New-Clean; $o.services = @('WhimwrenCISwapBroker'); $o.firewallRule = $true; $o.companionTask = $true; $o.residentRoot = $true
+$o = New-Clean; $o.services = @('CluedCISwapBroker'); $o.firewallRule = $true; $o.companionTask = $true; $o.residentRoot = $true
 $rc = Get-ResidueCodes $o
-Yes ($rc.Count -eq 4 -and $rc -ccontains 'SERVICE:WhimwrenCISwapBroker' -and $rc -ccontains 'DIRECTORY:C:\ProgramData\CluedIndependentCI\resident') 'residue:named'
+Yes ($rc.Count -eq 4 -and $rc -ccontains 'SERVICE:CluedCISwapBroker' -and $rc -ccontains 'DIRECTORY:C:\ProgramData\CluedIndependentCI\resident') 'residue:named'
 # M5: what an uninstall leaves behind is residue too, each named
 $o = New-Clean; $o.residentAce = $true; $o.keptRoots = @('resident-uninstalled-20261101T000000Z-abc'); $o.ciTokenWithoutFacts = $true; $o.companionDistribution = 'present'
 $rc = Get-ResidueCodes $o
-foreach ($want in @('CI_ROOT_RESIDENT_ACE:WhimwrenCIResident', 'KEPT_ROOT:resident-uninstalled-20261101T000000Z-abc', 'SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token', 'WSL_DISTRIBUTION_OF_THE_COMPANION:WhimwrenResident-Linux')) { Yes ($rc -ccontains $want) ('residue:' + $want) }
+foreach ($want in @('CI_ROOT_RESIDENT_ACE:CluedCIResident', 'KEPT_ROOT:resident-uninstalled-20261101T000000Z-abc', 'SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token', 'WSL_DISTRIBUTION_OF_THE_COMPANION:WhimwrenResident-Linux')) { Yes ($rc -ccontains $want) ('residue:' + $want) }
 $o = New-Clean; $o.companionDistribution = 'unknown'
 Yes ((Get-ResidueCodes $o) -ccontains 'COMPANION_WSL_REGISTRATIONS_UNREADABLE') 'residue:unreadable-is-not-none'
 $o = New-Clean; $o.companionDistribution = 'absent'
@@ -105,8 +105,8 @@ Yes ($text -notmatch 'then run the same command') 'residue:no-run-again-after-un
 # Fixed Windows service-SID vectors (the resident vector is also pinned in rollout/fleet/test/first-install.test.mjs).
 # Never ask the executing host's service manager: these values do not depend on whether either service is installed.
 $residentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
-Yes ((Get-ServiceSid 'WhimwrenCIResident') -ceq $residentSid) 'service-sid:fixed-resident-vector'
-Yes ((Get-ServiceSid 'whimwrenciresident') -ceq $residentSid) 'service-sid:case-insensitive'
+Yes ((Get-ServiceSid 'CluedCIResident') -ceq $residentSid) 'service-sid:fixed-resident-vector'
+Yes ((Get-ServiceSid 'cluedciresident') -ceq $residentSid) 'service-sid:case-insensitive'
 Yes ((Get-ServiceSid 'TrustedInstaller') -ceq 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464') 'service-sid:fixed-trusted-installer-vector'
 $ace = '(A;;0x120080;;;' + $residentSid + ')'
 Yes (Test-CiRootHasResidentAce ((Get-CiRootSddl $operator $control) + $ace) $residentSid) 'residue:resident-ace-found'

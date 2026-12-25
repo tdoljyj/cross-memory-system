@@ -96,7 +96,7 @@ try {
     if ($ClassName -cne 'Win32_Process') { throw 'FIXTURE_HOST_PROBE_REFUSED' }
     $fixtureMachine.order.Add('readback-writers')
   }
-  function Get-NetFirewallServiceFilter { param($ErrorAction) process { @{ Service = 'WhimwrenCIResident' } } }
+  function Get-NetFirewallServiceFilter { param($ErrorAction) process { @{ Service = 'CluedCIResident' } } }
   function Disable-NetFirewallRule { param($InputObject, $ErrorAction) $fixtureMachine.order.Add('disable-firewall') }
   function Remove-NetFirewallRule { param($InputObject, $ErrorAction) $fixtureMachine.firewall = $false; $fixtureMachine.order.Add('delete-firewall') }
   function Test-FleetResidentRootAce { $fixtureMachine.acl }

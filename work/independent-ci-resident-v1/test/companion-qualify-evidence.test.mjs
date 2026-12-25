@@ -169,7 +169,7 @@ $broken = Get-CompanionTaskRunFacts { throw (New-Object Runtime.InteropServices.
 $mem = Get-CompanionMemoryFacts { [pscustomobject]@{ TotalVisibleMemorySize = 8388608; FreePhysicalMemory = 1024; TotalVirtualMemorySize = 9437184; FreeVirtualMemory = 2048 } }
 $noMem = Get-CompanionMemoryFacts { throw (New-Object UnauthorizedAccessException 'denied') }
 [ordered]@{ facts = $facts; broken = $broken; mem = $mem; noMem = $noMem; asked = @($script:askedFolder, $script:asked, $script:flags) } | ConvertTo-Json -Depth 6 -Compress`);
-  assert.deepEqual(got.asked, ['\\Whimwren', 'WhimwrenCIResidentCompanion', 0], 'the companion task, every instance (flags 0)');
+  assert.deepEqual(got.asked, ['\\Clued', 'CluedCIResidentCompanion', 0], 'the companion task, every instance (flags 0)');
   assert.deepEqual(got.facts, { state: 2, enabled: true, lastRunTime: null, nextRunTime: '2026-11-24T09:45:00.0000000+00:00', lastTaskResult: 267011, numberOfMissedRuns: 3,
     instances: [{ instanceGuid: '{AAAAAAAA-0000-0000-0000-000000000001}', state: 2, enginePid: 0, currentAction: '' },
       { instanceGuid: '{AAAAAAAA-0000-0000-0000-000000000002}', state: 4, enginePid: 812, currentAction: 'C:\\x\\WhimwrenCompanionSupervisor.exe' }] });
@@ -192,7 +192,7 @@ $ok = Watch-CompanionTaskRun { Start-CompanionTask }
 $script:refuse = $true
 $refused = Watch-CompanionTaskRun { Start-CompanionTask }
 [ordered]@{ ok = $ok; refused = $refused; task = $script:runTask; runArgs = $script:runArgs } | ConvertTo-Json -Depth 6 -Compress`);
-  assert.equal(got.task, 'WhimwrenCIResidentCompanion');
+  assert.equal(got.task, 'CluedCIResidentCompanion');
   assert.deepEqual(got.runArgs, ['$null', 2, 0, '$null'], 'K3: RunEx, ignore constraints, no session, no user');
   assert.deepEqual(got.ok.returned, { instanceGuid: '{33333333-0000-0000-0000-000000000003}', state: 2, enginePid: 0 });
   assert.equal(got.ok.runError, null);

@@ -187,7 +187,7 @@ test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实�
   const ps = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
     $ErrorActionPreference = 'Stop'
     Add-Type -Path $env:REGISTRAR_SOURCE -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
-    $distro = 'CluedResident-Linux'
+    $distro = 'WhimwrenResident-Linux'
     $program = [RegistrarCore]::ImportScript($distro, 'D:\\fixture\\ext4.vhdx', 0, ('a' * 64))
     $ast = [Management.Automation.Language.Parser]::ParseInput($program, [ref]$null, [ref]$null)
     $probe = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-IW' -and $n.CommandElements[1].Value -ceq 'probe'}, $true))

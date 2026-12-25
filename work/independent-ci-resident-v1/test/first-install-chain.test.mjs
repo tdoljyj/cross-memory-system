@@ -174,7 +174,7 @@ ${load(VERIFY, ['Get-ServiceSid', 'Test-ParentAclRule'])}
 ${load(VERIFY, ['Invoke-StateParentEnsure'], [], { optional: true })}
 ${load(HEADLESS, ['NodeName', 'Get-NodeBrand', 'Read-CompanionAccountRecord', 'Test-CompanionAccountRecord', 'Get-CompanionAccountProblem', 'Get-RelayParentAclPresence', 'Get-CompanionRelayParentPaths', 'Get-CompanionRelayParentsProblem'], ['Brand', 'CompanionCiRoot', 'CompanionAccountFile', 'CompanionAccountContract', 'CompanionSidPattern'])}
 $verify = [ordered]@{}
-$verify['ci-root-resident-read-control'] = try { Test-ParentAclRule (Get-Acl -LiteralPath $fx).Sddl (Get-ServiceSid 'WhimwrenCIResident') } catch { 'THREW:' + $_.Exception.Message }
+$verify['ci-root-resident-read-control'] = try { Test-ParentAclRule (Get-Acl -LiteralPath $fx).Sddl (Get-ServiceSid 'CluedCIResident') } catch { 'THREW:' + $_.Exception.Message }
 # companion-account: the account's own facts (it exists, enabled, not an administrator, hardened, its profile) are seams; the record and
 # formal-spool\\incoming's DACL are what the install wrote
 $nodeProfile = [pscustomobject]@{ ownerSid = ${psLiteral(COMPANION)}; ownerProfileDirectory = 'C:\\Users\\fixture'; controllerSid = ${psLiteral(CONTROLLER)} }

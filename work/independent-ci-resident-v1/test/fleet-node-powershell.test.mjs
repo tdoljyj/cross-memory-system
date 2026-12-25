@@ -102,7 +102,7 @@ for (const host of ['clean', 'resident-installed', 'resident-installed-sc-unavai
     const installed = host !== 'clean';
     const sddl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + (installed ? `(A;;0x120080;;;${residentSid})` : '');
     const scOutput = host.endsWith('sc-unavailable') ? '[SC] OpenSCManager FAILED 5: Access is denied.'
-      : `NAME: WhimwrenCIResident\nSERVICE SID: ${residentSid}`;
+      : `NAME: CluedCIResident\nSERVICE SID: ${residentSid}`;
     const prelude = `
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -118,7 +118,7 @@ function global:Get-Acl {
 function global:Get-Service {
   [CmdletBinding()] param([string[]]$Name)
   $global:HostProbeCalls.Add('Get-Service')
-  ${installed ? `[pscustomobject]@{ Name = 'WhimwrenCIResident'; Status = 'Running'; Sid = '${residentSid}' }` : ''}
+  ${installed ? `[pscustomobject]@{ Name = 'CluedCIResident'; Status = 'Running'; Sid = '${residentSid}' }` : ''}
 }`;
     const r = await powershellFile(path.join(RES, 'windows', 'test-first-install-host.ps1'), ['-Node', process.execPath], prelude);
     assert.equal(r.status, 0, r.out);
@@ -605,7 +605,7 @@ $a = Get-CompanionAccountPreflight $Work $node $f1 'x' 1 @{ threshold = 3; windo
 $b = Get-CompanionAccountPreflight $Work $node $null 'x' 0 @{ threshold = 0; windowMinutes = 0 }
 ConvertTo-Json -InputObject @{ a = @($a.refusals); b = @($b.refusals) } -Compress`, { lifecycle: false });
   assert.equal(r.status, 0, r.out);
-  const installed = ['COMPANION_GH_CONFIG_MISSING', 'COMPANION_HEADLESS_NOT_INSTALLED:bin\\WhimwrenCompanionSupervisor.exe',
+  const installed = ['COMPANION_GH_CONFIG_MISSING', 'COMPANION_HEADLESS_NOT_INSTALLED:bin\\CluedCompanionSupervisor.exe',
     'COMPANION_HEADLESS_NOT_INSTALLED:config\\companion-launch.json', 'WSL_TARGET_REFUSED'];
   assert.deepEqual(r.last, { a: ['COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED', 'COMPANION_LOCKOUT_MARGIN_INSUFFICIENT', 'COMPANION_ACCOUNT_NOT_HARDENED:NOT_HIDDEN',
     'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE', ...installed], b: ['COMPANION_ACCOUNT_MISSING', ...installed] }, r.out);

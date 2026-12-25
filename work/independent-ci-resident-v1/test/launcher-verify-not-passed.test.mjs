@@ -59,7 +59,7 @@ foreach ($name in @(${vars.map(psLiteral).join(', ') || "''"})) { if (-not $name
 // Wait-Until is a clock stand-in: it records the seconds it was given and asks the condition once. Before a pause wait it does what the
 // executor would do with a request it finds: write PAUSED.json naming that request's sha256.
 // B7-4b: Step-PauseAfterInstall stops the resident through $SvcResident, derived from the brand of $TargetRoot (the test's
-// temp root carries no Whimwren root, so the brand is clued and the name WhimwrenCIResident); the root variables are set first so that
+// temp root carries no Whimwren root, so the brand is clued and the name CluedCIResident); the root variables are set first so that
 // the template's own top-level assignments can be taken as they are.
 const pauseScript = (root, verified) => `$InstalledRoot = ${psLiteral(path.join(root, 'resident'))}; $TargetRoot = $InstalledRoot
 $InstalledCiRoot = ${psLiteral(root)}; $TargetCiRoot = $InstalledCiRoot
@@ -98,7 +98,7 @@ test('P1: verify not passed: no pause request is posted and nothing is waited fo
   assert.equal(got.report.request, null);
   assert.equal(got.report.requestSha256, null);
   assert.deepEqual(got.waits, [600], 'only the wait for the stopped service: the pause confirmation is not waited for');
-  assert.deepEqual(got.calls, ['sc stop WhimwrenCIResident']);
+  assert.deepEqual(got.calls, ['sc stop CluedCIResident']);
   assert.equal(got.report.residentStopped, true);
   assert.deepEqual([got.report.verified, got.report.confirmed, got.report.error], [false, false, null]);
   assert.deepEqual(got.done, ['pause-not-confirmed-resident-stopped']);

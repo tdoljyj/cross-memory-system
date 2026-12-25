@@ -144,8 +144,10 @@ async function execute(t, { importExit = 9, probeExit = 7, registered = true, wr
   // Substitute only the trust transport. The shared resolver has its own negative
   // tests below; the complete generated lifecycle/diagnostic program stays real.
   assert.ok(dumped.stdout.includes("$p = 'C:\\Program Files\\WSL\\wsl.exe'"));
-  assert.ok(dumped.stdout.includes('$r.client = Get-WhimwrenMachineWslClient'));
-  let program = dumped.stdout.replace('$r.client = Get-WhimwrenMachineWslClient', '$r.client = Get-FixtureWslClient');
+  // B7-4b: the registrar names the resolver by the brand of its root; this scratch registrar sits under the temp
+  // directory (an old-brand root), so its program calls the derived Get-CluedMachineWslClient.
+  assert.ok(dumped.stdout.includes('$r.client = Get-CluedMachineWslClient'));
+  let program = dumped.stdout.replace('$r.client = Get-CluedMachineWslClient', '$r.client = Get-FixtureWslClient');
   if (hang) program = program.replace("$distro, '--exec', '/bin/true') 120000", "$distro, '--exec', '/bin/true') 300");
   const adapter = `
 function Get-FixtureWslClient {
@@ -367,7 +369,10 @@ test('M5-b diagnostic capture decodes explicit non-ASCII GBK bytes independent o
 test('shared machine WSL validator is identical in Registrar and refuses unsafe fixed-path facts', { skip: !windows }, async () => {
   const tools = await fixture();
   const helper = await fs.readFile(new URL('../windows/wsl-client.ps1', import.meta.url), 'utf8');
-  assert.equal(run(tools.dump, ['--validator']).stdout.replace(/\r\n/g, '\n'), helper.replace(/\r\n/g, '\n'));
+  // B7-4b: byte for byte the package's resolver, but under the scratch registrar's old-brand root its function is the
+  // derived Get-CluedMachineWslClient (RegistrarCore.MachineWslClientName); on a Whimwren root the two are the same text.
+  assert.equal(run(tools.dump, ['--validator']).stdout.replace(/\r\n/g, '\n'),
+    helper.replace(/\r\n/g, '\n').replaceAll('function Get-WhimwrenMachineWslClient {', 'function Get-CluedMachineWslClient {'));
   const management = (await fs.readFile(new URL('../windows/companion-headless.ps1', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const embedded = management.match(/^# begin shared machine WSL client[^\n]*\n([\s\S]*?)^# end shared machine WSL client/m);
   assert.ok(embedded, 'management contains a marked shared resolver');

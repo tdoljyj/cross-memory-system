@@ -139,7 +139,7 @@ public static class UpgraderHostPureTests
             var extra = UpgraderTokenPrivileges.Disallowed(new[] { "SeTcbPrivilege", "SeChangeNotifyPrivilege", "SeImpersonatePrivilege" }, UpgraderServiceHost.AllowedPrivileges);
             Yes(extra.Length == 2 && extra[0] == "SeImpersonatePrivilege" && extra[1] == "SeTcbPrivilege", "token-extra-listed-sorted");
             Yes(UpgraderServiceHost.AllowedPrivileges.Length == 1 && UpgraderServiceHost.AllowedPrivileges[0] == "SeChangeNotifyPrivilege", "allow-list-is-change-notify-only");
-            Yes(UpgraderTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"service\":\"WhimwrenCIUpgrader\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
+            Yes(UpgraderTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"service\":\"CluedCIUpgrader\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
             Yes(UpgraderTokenPrivileges.Current().Length > 0, "token-readable");
             string rec = Path.Combine(dir, "upgrader-token.json");
             UpgraderStopGate.WriteReplace(rec, "a\n"); UpgraderStopGate.WriteReplace(rec, "b\n");
@@ -212,7 +212,7 @@ public static class UpgraderHostPureTests
                 foreach (string nm in new[] { "WhimwrenCIUpgrader", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" })
                 {
                     Yes(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-whimwren-derives:" + nm);
+                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
                 }
                 string running = N("WhimwrenCIUpgrader", null);
                 Yes(running == "WhimwrenCIUpgrader" || running == "CluedCIUpgrader", "running-brand-is-one-of-the-two:" + running);
