@@ -44,7 +44,7 @@ try {
   const manifest = createContentManifest(artifact);
   const output = resolve(args.out);
   mkdirSync(output, { recursive: false });
-  writeFileSync(resolve(output, "artifact.clued-local-rc.json"), artifact, { flag: "wx" });
+  writeFileSync(resolve(output, "artifact.whimwren-local-rc.json"), artifact, { flag: "wx" });
   writeFileSync(resolve(output, "content-manifest.json"), canonicalJson(manifest) + "\n", { flag: "wx" });
   const result = {
     schema_version: "whimwren.v15.v12-content-build-result/1",
