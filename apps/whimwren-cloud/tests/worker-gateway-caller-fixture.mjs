@@ -72,6 +72,8 @@ export const HOSTED_RPC_SIGNATURE = 'whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)
 // Script identity (20261212000000): the registration tool's RPC and the /script-identity/v1 door's two, gateway only.
 export const SCRIPT_IDENTITY_SIGNATURES = ['whimwren_script_identity_register_v1(text,jsonb)',
   'whimwren_script_identity_rpc_v1(uuid,text,text,jsonb)', 'whimwren_script_identity_trust_v1(uuid,text)'];
+// Project board (_project_board_sections_v1): the /project-board/v1 door's two, gateway only.
+export const PROJECT_BOARD_SIGNATURES = ['whimwren_project_board_key_rpc_v1(jsonb)', 'whimwren_project_board_key_trust_v1(jsonb)'];
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -120,6 +122,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.' + PR_MERGED_EVENT_SIGNATURE, GATEWAY_ROLE],
   ['public.' + HOSTED_RPC_SIGNATURE, GATEWAY_ROLE],
   ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
+  ...PROJECT_BOARD_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
   ['public.' + PR_LIFECYCLE_REPORT_SIGNATURE, 'anon'],
   ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE, 'anon'],
@@ -201,7 +204,10 @@ export async function assertGatewayCloseoutBoundary(db) {
   const signatures=async(role,definersOnly)=> (await db.query(`select p.oid::regprocedure::text signature
     from pg_proc p where p.pronamespace='public'::regnamespace
     and ($3 or p.proname not like 'clued\\_%') -- B5b: old-name shims coexist; the boundary is the new names
-    and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly,await isLegacy(db)])).rows.map(r=>r.signature.replace(/^public\./,''));
+    and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly,await isLegacy(db)])).rows.map(r=>r.signature.replace(/^public\./,'')
+    // A chain replayed on the old names creates the project board pair under clued_; neither name is in
+    // legacy-name-tokens.json (both are newer than the rename), so read them back here.
+    .replace(/^clued_(?=project_board_key_)/,'whimwren_')).sort();
   const successor = (await db.query("select to_regclass('whimwren_private.ci_scan_start_keys_v1') is not null present")).rows[0].present;
   const nodeGateway = (await db.query("select to_regclass('whimwren_private.ci_node_commands_v1') is not null present")).rows[0].present;
   const dueInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.'+WORKER_DUE_SIGNATURE])).rows[0].present;
@@ -210,12 +216,13 @@ export async function assertGatewayCloseoutBoundary(db) {
   const ownerNotify = (await db.query('select to_regprocedure($1) is not null present', ['public.' + OWNER_NOTIFY_GATEWAY_SIGNATURES[0]])).rows[0].present;
   const hostedInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + HOSTED_RPC_SIGNATURE])).rows[0].present;
   const scriptIdentity = (await db.query('select to_regprocedure($1) is not null present', ['public.' + SCRIPT_IDENTITY_SIGNATURES[1]])).rows[0].present;
+  const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const retired = (await db.query(`select array(select 'whimwren_'||substr(s,7) from unnest($1::text[]) s where to_regprocedure('public.'||s) is null and to_regprocedure('public.whimwren_'||substr(s,7)) is null) retired`,
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
     ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
-    ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : [])].sort();
+    ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');
   const self = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CONNECTION_SELF_SIGNATURE])).rows[0].present;
