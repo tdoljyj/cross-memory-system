@@ -39,8 +39,8 @@ const OFF = ['SLOT_DISABLED', 'SLOT_UNKNOWN', 'RUNNER_JIT_ISSUER_NOT_CONFIGURED'
 const IDLE_SECONDS = 60;
 const WAIT_SECONDS = 30;
 export const WSL_EXE = 'C:\\Program Files\\WSL\\wsl.exe';
-export const LINUX_SLOTS_ROOT = '/var/lib/whimwren-runner-slots';
-export const LINUX_SLOT = /^whimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
+export const LINUX_SLOTS_ROOT = '/var/lib/clued-runner-slots';
+export const LINUX_SLOT = /^clued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
 
 const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code} ${detail}` : code), { code }); };
 // B7-4b: the slot helper's executable is named by the node's brand, read off the resident root the caller passes.
@@ -202,7 +202,7 @@ const logLine = entry => process.stdout.write(JSON.stringify({ at: new Date().to
 // token. The tool goes first on stdin (8-byte big-endian length, then its bytes) with its sha256 in the arguments; LINUX_LOADER checks
 // it, keeps it as <state>/tool-<sha256> and runs it with the verb and the rest of stdin (the pinned .debs for --prepare-host, then the
 // JSON input). No installed tool path: the generation in use is the one whose bytes are sent.
-export const LINUX_LOADER = `import hashlib,json,os,runpy,sys;d=sys.argv[1];i=sys.stdin.buffer;n=int.from_bytes(i.read(8),'big');b=i.read(n);ok=len(b)==n and hashlib.sha256(b).hexdigest()==d;ok or (sys.stdout.write(json.dumps({'ok':False,'code':'RUNNER_SLOT_TOOL_DIGEST'})),sys.exit(1));s='/var/lib/whimwren-runner-slots';os.makedirs(s,0o755,exist_ok=True);p=s+'/tool-'+d;t=p+'.'+str(os.getpid());x=os.path.exists(p) and open(p,'rb').read()==b;x or (o:=os.fdopen(os.open(t,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o555),'wb'),o.write(b),o.close(),os.chmod(t,0o555),os.replace(t,p));sys.argv=[p]+sys.argv[2:];runpy.run_path(p,run_name='__main__')`;
+export const LINUX_LOADER = `import hashlib,json,os,runpy,sys;d=sys.argv[1];i=sys.stdin.buffer;n=int.from_bytes(i.read(8),'big');b=i.read(n);ok=len(b)==n and hashlib.sha256(b).hexdigest()==d;ok or (sys.stdout.write(json.dumps({'ok':False,'code':'RUNNER_SLOT_TOOL_DIGEST'})),sys.exit(1));s='/var/lib/clued-runner-slots';os.makedirs(s,0o755,exist_ok=True);p=s+'/tool-'+d;t=p+'.'+str(os.getpid());x=os.path.exists(p) and open(p,'rb').read()==b;x or (o:=os.fdopen(os.open(t,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o555),'wb'),o.write(b),o.close(),os.chmod(t,0o555),os.replace(t,p));sys.argv=[p]+sys.argv[2:];runpy.run_path(p,run_name='__main__')`;
 const DISTRO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const framed = bytes => { const h = Buffer.alloc(8); h.writeBigUInt64BE(BigInt(bytes.length)); return Buffer.concat([h, bytes]); };
 const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex');

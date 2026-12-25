@@ -87,7 +87,7 @@ export const STATE_V2 = Object.freeze({
 });
 // The package's pinned node (install-resident.ps1 runtime\node.exe = record controllerNodeSha256), not the shared system node.
 export const NODE_EXE = OWN_LAYOUT.nodeExe;
-export const ORIGINAL_BINARY = '"C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe"';
+export const ORIGINAL_BINARY = '"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe"';
 
 // Virtual service account SID: S-1-5-80 + SHA-1 of the upper-case service name (UTF-16LE).
 export function serviceSid(name) {

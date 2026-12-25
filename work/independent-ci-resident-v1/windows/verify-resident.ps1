@@ -20,7 +20,7 @@
   compared; the receipt assumes no role. The node heartbeat (DESIGN.md section 41.6a): secrets\heartbeat\ and its token file have the
   install's ACL (heartbeat-token-acl), and heartbeat-binding reports the heartbeat connection id the receipt recorded (no network).
   The App key and the ci-admission token files are checked for existence and security (owner an administrator principal, readable by SYSTEM, Administrators and the pinned controller only, no write for the
-  controller); so are the folders that hold them (WhimwrenControl\trusted, CluedIndependentCI\secrets) and every ancestor up to the drive
+  controller); so are the folders that hold them (CluedControl\trusted, CluedIndependentCI\secrets) and every ancestor up to the drive
   root, by the runtime's own rule (runtime/verify-install-acl.ps1): administrator owners and protected ancestors.
   The self-check reads back the CI token and verifies the current fingerprint. The identity at install time and the current connection are reported separately.
   First HALT of 2026-10-29 (DESIGN.md section 33): the companion's relay and bundle scripts (config\companion.json) lie under the installed
@@ -192,7 +192,7 @@ function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes, [string]$identitySh
 function Sha256Text([string]$t) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
 function Get-Field($o, [string]$k) { if (($o -is [pscustomobject]) -and (@($o.PSObject.Properties.Name) -ccontains $k)) { $o.$k } else { $null } }
 # Where the runtime reads the two controller secrets (the same literals as install-resident.ps1).
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 $SecretAdmins = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 # The runtime's rule for a private secret file (runtime/verify-install-acl.ps1, -ReadFile), plus: the pinned controller can read it.
 # The owner is an administrator principal; only an administrator principal holds a write, delete or permission right; nobody but an
@@ -989,7 +989,7 @@ try {
 $runnerSddl = try { Get-DaclPart (& $Sc sdshow $Runner | Out-String) } catch { 'unreadable' }
 Record 'runner-sddl-unchanged' $(if ($runnerSddl -eq 'unreadable') { 'unreadable' } else { $runnerSddl -ceq $receipt.runnerSddlUnchanged })
 $rq = & $Sc qc $Runner | Out-String
-Record 'runner-original-and-controller' (($rq -match 'C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe') -and ($rq -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($Node.hostname) + ')\\' + [regex]::Escape((Get-ControllerAccount $Node)))))
+Record 'runner-original-and-controller' (($rq -match 'C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe') -and ($rq -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($Node.hostname) + ')\\' + [regex]::Escape((Get-ControllerAccount $Node)))))
 # Receipt /3: the install pinned this node profile; the installed record still carries it, and this is that host.
 Record 'node-profile' (($receipt.PSObject.Properties.Name -ccontains 'node') -and (($receipt.node | ConvertTo-Json -Compress) -ceq ($Node | ConvertTo-Json -Compress)) -and [Environment]::MachineName -ceq $Node.hostname) $Node.nodeName
 

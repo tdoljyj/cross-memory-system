@@ -39,7 +39,7 @@ const ALLOWED = [
   /\/opt\/clued-independent-ci(?![a-z0-9-])/g, // install root (delta)
   /\/etc\/clued-independent-ci(?![a-z0-9-])/g, // install root (delta)
   /\/var\/lib\/clued-independent-ci(?![a-z0-9-])/g, // state root (delta)
-  /whimwren-independent-ci-trivy-cache/g, // StateDirectory of the worker unit (delta)
+  /clued-independent-ci-trivy-cache/g, // StateDirectory of the worker unit (delta)
   /CluedIndependentCI/g, // Windows install root (C:\ProgramData\CluedIndependentCI; not the Linux side)
   /whimwren-ci-\*/g, // the unit glob as the plans and the docs spell it (F5: both names are listed)
   /whimwren-ci-(?:worker|wsprep|archive)@<jobId>\.service/g, // a comment naming a package-internal unit file

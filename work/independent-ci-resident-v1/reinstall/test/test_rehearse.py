@@ -30,8 +30,8 @@ NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
 OWN = ['/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux', '/etc/systemd/system/clued-ci-worker@.service',
        '/etc/systemd/system/clued-ci-wsprep@.service', '/etc/systemd/system/clued-ci-archive@.service']
 PROFILE = {'contract': 'whimwren.independent-ci.node-profile/1', 'controllerSid': 'S-1-5-21-1-2-3-1015', 'hostname': 'NODE-B',
-           'mutationMutex': 'Global\\WhimwrenControlControllerMutationV1-NODE-B-1015', 'nodeName': 'node-b', 'ownerProfileDirectory': 'C:\\Users\\o',
-           'ownerSid': 'S-1-5-21-1-2-3-1001', 'runnerService': 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-b', 'wslDistribution': 'Ubuntu-24.04'}
+           'mutationMutex': 'Global\\CluedControlControllerMutationV1-NODE-B-1015', 'nodeName': 'node-b', 'ownerProfileDirectory': 'C:\\Users\\o',
+           'ownerSid': 'S-1-5-21-1-2-3-1001', 'runnerService': 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b', 'wslDistribution': 'Ubuntu-24.04'}
 HOST_FACTS = {'toolchainNodeSha256': 'b' * 64, 'resultPublicKeySha256': 'c' * 64}
 
 
@@ -253,7 +253,7 @@ class Rehearsal(unittest.TestCase):
     def test_a_node_installed_before_the_rename_is_rehearsed_with_its_old_names(self):
         # LEGACY transition entry (naming PR-C): facts /1 and the record resident-generation/1 name the upgrade ordinal 'generation'
         legacy = lambda d: {**{k: v for k, v in d.items() if k != 'upgradeOrdinal'}, 'generation': d['upgradeOrdinal']}
-        facts = {**legacy(self.fx.facts), 'contract': 'whimwren.independent-ci.linux-version-facts/1'}
+        facts = {**legacy(self.fx.facts), 'contract': 'clued.independent-ci.linux-version-facts/1'}
         host = FakeHost(self.fx)
         host.json[('upgrade', 'mailbox', 'responses', 'version-facts.json')] = facts
         host.live_facts = facts
@@ -793,7 +793,7 @@ class CompanionNode(unittest.TestCase):
         self.assertIn('INSTALLED_VERIFY_NOT_PASSING', codes(self.run_with(host, installed_linux_in_phase_a=True, file_locks_in_launcher=True)))
 
     def test_companion_processes_still_lock_as_external(self):
-        locker = {'pid': 4321, 'application': 'WhimwrenCompanionSupervisor', 'startedFileTime': 1, 'expected': False}
+        locker = {'pid': 4321, 'application': 'CluedCompanionSupervisor', 'startedFileTime': 1, 'expected': False}
         r = self.run_with(CompanionHost(self.fx, file_locks={'external': [locker]}))
         self.assertEqual(r['findings'], [{'code': 'EXTERNAL_RESIDENT_BINARY_LOCK', 'processes': [locker], 'companionProcessIdentity': 'UNREADABLE_NON_ELEVATED'}])
 
@@ -805,7 +805,7 @@ class CompanionNode(unittest.TestCase):
             load.assert_not_called()
 
     def test_direct_rehearsal_does_not_defer_either_lock_finding_without_fleet(self):
-        locker = {'pid': 4321, 'application': 'WhimwrenCompanionSupervisor', 'startedFileTime': 1, 'expected': False}
+        locker = {'pid': 4321, 'application': 'CluedCompanionSupervisor', 'startedFileTime': 1, 'expected': False}
         external = CompanionHost(self.fx, file_locks={'external': [locker]})
         unavailable = CompanionHost(self.fx)
         unavailable.file_locks = mock.Mock(side_effect=rehearse.RestartManagerProbeFailed(1, 'RM_GET_LIST:6'))
@@ -817,7 +817,7 @@ class CompanionNode(unittest.TestCase):
                 self.assertNotIn('fileLocksFinding', report['checks'])
 
     def test_the_package_launcher_takes_over_the_lock_finding_on_a_companion_node_only(self):
-        locker = {'pid': 4321, 'application': 'WhimwrenCompanionSupervisor', 'startedFileTime': 1, 'expected': False}
+        locker = {'pid': 4321, 'application': 'CluedCompanionSupervisor', 'startedFileTime': 1, 'expected': False}
         host = CompanionHost(self.fx, file_locks={'external': [locker]})
         args = ['config.json', '--commit', COMMIT, '--package', self.fx.pkg, '--fleet', '--file-locks-in-launcher', '--report-dir', self.fx.dir]
         with mock.patch.object(rehearse.rconfig, 'load', return_value=self.fx.cfg), mock.patch.object(rehearse, 'Host', return_value=host):
@@ -1016,7 +1016,7 @@ class Config(unittest.TestCase):
         with self.assertRaises(rconfig.ConfigError) as e:
             self.load(dict(self.doc, linux=dict(self.doc['linux'], host=dict(HOST_FACTS, v1SourceHead='f' * 40))))   # no Source v1 key any more
         self.assertEqual(e.exception.code, 'CONFIG_LINUX_HOST')
-        c = self.load(dict(self.doc, linux=dict(self.doc['linux'], distribution='WhimwrenResident-Linux')))
+        c = self.load(dict(self.doc, linux=dict(self.doc['linux'], distribution='CluedResident-Linux')))
         with self.assertRaises(rconfig.ConfigError) as e:
             rconfig.node_profile(c)
         self.assertEqual(e.exception.code, 'CONFIG_DISTRIBUTION_NOT_THE_PROFILES')
@@ -1024,7 +1024,7 @@ class Config(unittest.TestCase):
     # Z1: another node's own result signer (public half only)
     def test_signer_is_an_ed25519_public_key_only(self):
         pem = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA' + 'A' * 43 + '=\n-----END PUBLIC KEY-----\n'
-        good = {'keyId': 'node-a-result-1', 'runtimeId': 'NODE-A-whimwrenresident-independent-ci-v1', 'publicKeyPem': pem}
+        good = {'keyId': 'node-a-result-1', 'runtimeId': 'NODE-A-cluedresident-independent-ci-v1', 'publicKeyPem': pem}
         self.assertEqual(self.load(dict(self.doc, signer=good))['signer'], good)
         self.assertIsNone(self.load(self.doc)['signer'])
         for bad in (dict(good, publicKeyPem='-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEI' + 'A' * 43 + '\n-----END PRIVATE KEY-----\n'),
@@ -1036,7 +1036,7 @@ class Config(unittest.TestCase):
     # M5-b (ADR 0023): the Owner who runs the launcher (operatorSid) and where the resident distribution moves; both or neither
     def test_companion_account_operator_and_vhdx_directory(self):
         op = 'S-1-5-21-10-11-12-1000'
-        ca = {'wslVhdxDirectory': 'D:\\whimwren-resident\\wsl\\WhimwrenResident-Linux'}
+        ca = {'wslVhdxDirectory': 'D:\\clued-resident\\wsl\\CluedResident-Linux'}
         got = self.load(dict(self.doc, operatorSid=op, companionAccount=ca))
         self.assertEqual((got['operatorSid'], got['companionAccount']), (op, ca))
         plain = self.load(self.doc)
@@ -1104,9 +1104,9 @@ class Tree(unittest.TestCase):
         self.assertEqual(e.exception.code, 'TREE_NOT_THE_COMMIT_FILES')
 
 
-DESK = {'contract': 'whimwren.independent-ci.node-profile/1', 'controllerSid': 'S-1-5-21-9-8-7-1007', 'hostname': 'NODE-A',
-        'mutationMutex': 'Global\\WhimwrenControlControllerMutationV1-NODE-A-1007', 'nodeName': 'node-a', 'ownerProfileDirectory': 'C:\\Users\\Windows',
-        'ownerSid': 'S-1-5-21-9-8-7-1000', 'runnerService': 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-a', 'wslDistribution': 'WhimwrenResident-Linux'}
+DESK = {'contract': 'clued.independent-ci.node-profile/1', 'controllerSid': 'S-1-5-21-9-8-7-1007', 'hostname': 'NODE-A',
+        'mutationMutex': 'Global\\CluedControlControllerMutationV1-NODE-A-1007', 'nodeName': 'node-a', 'ownerProfileDirectory': 'C:\\Users\\Windows',
+        'ownerSid': 'S-1-5-21-9-8-7-1000', 'runnerService': 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-a', 'wslDistribution': 'CluedResident-Linux'}
 
 
 class FirstInstall(unittest.TestCase):
@@ -1176,8 +1176,8 @@ class FirstInstall(unittest.TestCase):
         companion = {'companion': {'node': PROFILE, 'nodeProfileSha256': 'old', 'distribution': PROFILE['wslDistribution'], 'relayScript': 'r'},
                      'status': {'node': 'node-b'}, 'repo': 'tdoljyj/cross-memory-system'}
         p, c = ni.derive(policy, companion, DESK, 'new', '1' * 8 + '-1111-4111-8111-' + '1' * 12, '2' * 8 + '-2222-4222-8222-' + '2' * 12)
-        self.assertEqual((p['node'], p['nodeProfileSha256'], p['companion']['userSid'], p['linux']['distribution']), (DESK, 'new', DESK['ownerSid'], 'WhimwrenResident-Linux'))
-        self.assertEqual((c['companion']['node'], c['companion']['distribution'], c['status']['node']), (DESK, 'WhimwrenResident-Linux', 'node-a'))
+        self.assertEqual((p['node'], p['nodeProfileSha256'], p['companion']['userSid'], p['linux']['distribution']), (DESK, 'new', DESK['ownerSid'], 'CluedResident-Linux'))
+        self.assertEqual((c['companion']['node'], c['companion']['distribution'], c['status']['node']), (DESK, 'CluedResident-Linux', 'node-a'))
         self.assertEqual((p['train'], p['linux']['stage'], c['repo'], c['companion']['relayScript']), ({'max': 3}, 1, 'tdoljyj/cross-memory-system', 'r'))
         self.assertEqual(p['ownerAcceptance']['decisionRef'][:8], '1' * 8)
         with self.assertRaises(SystemExit) as e:   # a base-node value left in another field (a path under its profile directory)

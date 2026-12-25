@@ -136,7 +136,7 @@ public sealed class SwapBroker : ServiceBase
         var c = new BrokerConfig { OriginalBinary = v.ContainsKey("originalBinary") ? v["originalBinary"] as string : null, StableDigest = v.ContainsKey("stableDigest") ? v["stableDigest"] as string : null,
             HelperName = helper.ContainsKey("name") ? helper["name"] as string : null, HelperSha256 = helper.ContainsKey("sha256") ? helper["sha256"] as string : null,
             AcceptanceSha256=v["acceptanceSha256"]as string};
-        if (c.OriginalBinary != "\"C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe\"" || !NodeProfileV2.Hash(c.StableDigest)
+        if (c.OriginalBinary != "\"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe\"" || !NodeProfileV2.Hash(c.StableDigest)
             || c.HelperName != "controller-formal-generic-v2.exe" || !NodeProfileV2.Hash(c.HelperSha256)||!NodeProfileV2.Hash(c.AcceptanceSha256)) throw new BrokerRefusal("BROKER_CONFIG_CHANGED");
         try{c.Node=NodeProfileV2.FromDictionary(v["node"]as Dictionary<string,object>);if(c.Node.Sha256!=expectedProfileSha256)throw new BrokerRefusal("BROKER_CONFIG_CHANGED");}
         catch(InvalidOperationException){throw new BrokerRefusal("BROKER_CONFIG_CHANGED");}

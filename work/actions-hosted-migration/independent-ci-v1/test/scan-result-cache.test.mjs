@@ -262,11 +262,11 @@ test('trivy: with the policy switch off nothing is read or written, even with a 
     assert.equal((await persist(t,run,r,resultCache)).store,null,'nothing to store with the switch off');}
   // Generation 28 (resident ADR 0021, Owner approval): a trivy role policy without the field (every installed one: the in-place
   // channel keeps a policy's exact key set) has the cache on at DEFAULT_CACHE_ROOT; { enabled: false } is the way to turn it off.
-  const absent=cacheSettings(config,'trivy',{extraRoots:['/var/lib/whimwren-independent-ci-trivy-cache']});
+  const absent=cacheSettings(config,'trivy',{extraRoots:['/var/lib/clued-independent-ci-trivy-cache']});
   assert.deepEqual([absent.enabled,absent.root,absent.role],[true,'/var/lib/clued-independent-ci/scan-result-cache','trivy'],'absent field: on at the default root');
   assert.equal(DEFAULT_CACHE_ROOT,'/var/lib/clued-independent-ci/scan-result-cache');
   const live={...config,workspaceRoot:'/var/lib/clued-independent-ci/workspaces',runsRoot:'/var/lib/clued-independent-ci/runs',trustedSourceDirectory:'/opt/clued-independent-ci/source-v2'};
-  assert.equal(cacheSettings(live,'trivy',{extraRoots:['/var/lib/whimwren-independent-ci-trivy-cache']}).enabled,true,'the installed layout: no overlap with the default root');
+  assert.equal(cacheSettings(live,'trivy',{extraRoots:['/var/lib/clued-independent-ci-trivy-cache']}).enabled,true,'the installed layout: no overlap with the default root');
   assert.equal(cacheSettings({...live,runsRoot:'/var/lib/clued-independent-ci'},'trivy').reason,'SCAN_RESULT_CACHE_ROOT_OVERLAP','the default root is still checked for overlap');
   assert.equal(cacheSettings({...config,scanResultCache:{enabled:false,root:DEFAULT_CACHE_ROOT}},'trivy').reason,'SCAN_RESULT_CACHE_DISABLED','explicit off');
   assert.equal(cacheSettings(config,'contract-placement').reason,'SCAN_RESULT_CACHE_KEY_NOT_CLOSED_FOR_ROLE','placement stays off without the field too');

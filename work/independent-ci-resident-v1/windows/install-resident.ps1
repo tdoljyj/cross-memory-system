@@ -143,7 +143,7 @@ $ServiceName = NodeName 'WhimwrenCIResident' $Brand
 $BrokerName = NodeName 'WhimwrenCISwapBroker' $Brand
 $RunnerSlotsName = NodeName 'WhimwrenRunnerSlots' $Brand   # the runner slot supervisor (RunnerSlotSupervisor.cs)
 $RunnerService = $null   # the node profile's runnerService (Get-PackageNodeProfile, below)
-$OriginalBinary = '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"'
+$OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'
 $Sc = 'C:\Windows\System32\sc.exe'
 $Csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 # upgrader\<64 hex>\... and upgrader\{config,runtime,bin}\<name>: the upgrader's own files, accepted only by this fresh install (018da927).
@@ -158,7 +158,7 @@ $GenericHelper = 'controller-formal-generic-v2.exe'
 $CompanionJobHost = NodeName 'WhimwrenCompanionJobHost.exe' $Brand
 $SourceV2Windows = 'work\actions-hosted-migration\independent-ci-v1\src\resident-v2\windows'
 # Where the runtime reads the two controller secrets (runtime/protected-files.mjs APP_KEY_FILE; resident-v2/entry-runtime.mjs).
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 function Assert-CiInstallBaseline([string]$ciRoot) {
   $file = Join-Path $ciRoot 'secrets\ci-admission.connection.json'
   try { [void][IO.File]::GetAttributes($file) }
@@ -720,7 +720,7 @@ function Get-SecretsPlan {
       if ($dirExists -and (((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw ($prefix + '_TARGET_DIRECTORY_REFUSED') }
       if (-not $dirExists) {
         # Only the secrets folder of the CI install is made here (create-only, admin write, controller read); the controller's own
-        # tree (WhimwrenControl\trusted) belongs to the controller install and must already be there.
+        # tree (CluedControl\trusted) belongs to the controller install and must already be there.
         if ($name -cne 'ciToken' -or -not (Test-Path -LiteralPath (Split-Path -Parent $dir) -PathType Container)) { throw ($prefix + '_TARGET_DIRECTORY_MISSING') }
         $entry.createsDirectory = $true; $entry.directorySddl = (Get-SecretDirectorySddl $ControllerSid)
       }

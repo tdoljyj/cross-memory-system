@@ -223,8 +223,8 @@ class TestNewRootBaseline(unittest.TestCase):
 
 OLD_CI = 'C:\\ProgramData\\CluedIndependentCI'
 NEW_CI = 'C:\\ProgramData\\WhimwrenIndependentCI'
-APP_KEY = 'C:\\ProgramData\\WhimwrenControl\\trusted\\controller-checks-app.pem'
-FIRST_INSTALL_DIR = 'C:\\ProgramData\\WhimwrenIndependentCIFirstInstall'
+APP_KEY = 'C:\\ProgramData\\CluedControl\\trusted\\controller-checks-app.pem'
+FIRST_INSTALL_DIR = 'C:\\ProgramData\\CluedIndependentCIFirstInstall'
 
 
 class TestRunParentAndCarryTokenSource(unittest.TestCase):
@@ -239,8 +239,8 @@ $srcNode = @($step.FindAll({ param($n) $n -is [Management.Automation.Language.As
 if ($srcNode.Count -ne 1) { throw ('SRC_ASSIGNMENT_NOT_ONE:' + $srcNode.Count) }
 $srcText = $srcNode[0].Extent.Text
 $OLD = 'C:\ProgramData\CluedIndependentCI'; $NEW = 'C:\ProgramData\WhimwrenIndependentCI'
-$APPKEY = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'
-$FIRST = 'C:\ProgramData\WhimwrenIndependentCIFirstInstall'
+$APPKEY = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'
+$FIRST = 'C:\ProgramData\CluedIndependentCIFirstInstall'
 $cases = @(
   @{ name = 'same-root'; installed = ($OLD + '\resident'); target = ($OLD + '\resident'); targetCi = $OLD; first = $false },
   @{ name = 'other-root'; installed = ($OLD + '\resident'); target = ($NEW + '\resident'); targetCi = $NEW; first = $false },

@@ -3704,7 +3704,7 @@ $script:ProbeLateInstance = 'r8-probe-rejected'
 function Get-DrillLateProbeCommands {
   $unit = DrillNodeName 'whimwren-ci-worker'
   $s = @'
-n="$1"; d=/var/lib/whimwren-independent-ci-trivy-cache; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-before-exit=$?"; timeout 60 systemctl start "__UNIT__@${n}.service"; echo "start-exit=$?"; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-after-exit=$?"; systemctl reset-failed "__UNIT__@${n}.service"; echo "reset-failed-exit=$?"
+n="$1"; d=/var/lib/clued-independent-ci-trivy-cache; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-before-exit=$?"; timeout 60 systemctl start "__UNIT__@${n}.service"; echo "start-exit=$?"; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-after-exit=$?"; systemctl reset-failed "__UNIT__@${n}.service"; echo "reset-failed-exit=$?"
 '@.Trim().Replace('__UNIT__', $unit)
   return @([ordered]@{ id = 'trivy-cache-by-rejected-worker'; script = $s; args = [string[]]@($script:ProbeLateInstance) })
 }

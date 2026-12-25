@@ -47,9 +47,9 @@
     ci-root        C:\ProgramData\CluedIndependentCI and formal-spool with the baseline DACL the installer appends to, formal-spool\outgoing
                    and \incoming (the v1 one-shot table, the operator in the Owner's place), first-install\, first-install\credentials\,
                    the secrets folder (installer's Get-SecretDirectorySddl): Get-CiRootDirectories, one table;
-    runner         the carrier runner binaries (actions-runner) at C:\ProgramData\WhimwrenControl\runner and its service (RunnerService.exe,
+    runner         the carrier runner binaries (actions-runner) at C:\ProgramData\CluedControl\runner and its service (RunnerService.exe,
                    Manual, Stopped, .\whimwren-control): never registered with GitHub. Expanded resumably (Expand-Verified, M5): into a new
-                   directory, every file held to the pinned zip, renamed into place, then marked (WhimwrenControl\runner.first-install-complete);
+                   directory, every file held to the pinned zip, renamed into place, then marked (CluedControl\runner.first-install-complete);
                    a runner directory without the mark (a cut-off run) is set aside, kept, and expanded again; a marked one is checked;
     distribution   WhimwrenResident-Linux from the pinned Ubuntu image (wsl --install --from-file --location --no-launch) under the
                    operator, at C:\ProgramData\CluedIndependentCI\wsl-first-install\WhimwrenResident-Linux; the switch's target
@@ -78,7 +78,7 @@
 
   The installer's needs on a new machine (install-resident.ps1 and its plan; the "v1 control base"), and where each comes from:
     CI root C:\ProgramData\CluedIndependentCI, protected, no other resident ACE (PARENT_ACL_*)       P1 ci-root (baseline DACL)
-    secrets\ for the ci-admission token, WhimwrenControl\trusted\ for the App key (*_TARGET_DIRECTORY_MISSING) P1 ci-root / runner
+    secrets\ for the ci-admission token, CluedControl\trusted\ for the App key (*_TARGET_DIRECTORY_MISSING) P1 ci-root / runner
     the App key and the ci-admission token at their targets, fingerprints = the record                   P1 credentials
     runner service: original binary, Manual, Stopped (PID 0), .\whimwren-control (RUNNER_SERVICE_NOT_...)   P1 runner
     whimwren-control: local, not admin, log on as a service, not denied (CONTROLLER_SERVICE_LOGON_RIGHT_MISSING) P1 accounts
@@ -135,8 +135,8 @@ $CiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand
 $ResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $FirstDir = NodeName 'C:\ProgramData\WhimwrenIndependentCI\first-install' $Brand
 $CredDir = NodeName 'C:\ProgramData\WhimwrenIndependentCI\first-install\credentials' $Brand
-$ControlRoot = 'C:\ProgramData\WhimwrenControl'
-$OriginalBinary = '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"'   # install-resident.ps1 $OriginalBinary
+$ControlRoot = 'C:\ProgramData\CluedControl'
+$OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'   # install-resident.ps1 $OriginalBinary
 $Distribution = 'WhimwrenResident-Linux'
 $VhdxDirectory = Join-Path $CiRoot ('wsl\' + $Distribution)   # fresh default; reinstall uses the preserved companion record
 # where P1 imports it (the operator's, until the switch): never the switch's target itself, which would make its plan 'forget' (no move,
@@ -150,7 +150,7 @@ $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $ExecutionPolicyKey = 'SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell'
 $FactsContract = 'whimwren.independent-ci.first-install-facts/1'
 # install-resident.ps1 $SecretTargets: placed here, never passed to the installer (a reinstall finds them in place the same way)
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 # The credentials a first install takes, and -CredentialDirectory's fixed input names, are data: windows\credential-files.json next to
 # this script, in the archive under its hash ("credential list source"; contract whimwren.independent-ci.credential-files/1): required (a
 # run without one stops in the credentials step: CREDENTIAL_MISSING) and optional (a first run without one records none). P1 reads it

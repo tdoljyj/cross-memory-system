@@ -15,7 +15,7 @@ What it does (acl-model.json, next to this script):
   - APPENDS a separate read-only controller ACE on resident\broker and first-level file-only read ACEs
     on its requests/responses directories. Existing broker writers, owners and all other ACEs remain;
     this grants no controller write/delete/ownership/DACL right and does not inherit from broker root;
-  - never touches secrets\, state\effects or WhimwrenControl, and never reads or changes file contents.
+  - never touches secrets\, state\effects or CluedControl, and never reads or changes file contents.
 Compare-and-swap: each target's security descriptor is re-read immediately before it is changed and
 must equal the one the plan was computed from; the result is read back. Idempotent: a target that
 already carries exactly the planned ACEs (or a created directory with the planned DACL) is skipped.

@@ -80,7 +80,7 @@ class AclModelIsRootRelative(unittest.TestCase):
         rows = list(model['add']) + list(model['addControllerRead']) + list(model['create'])
         self.assertEqual(len(rows), 16)
         for p in [r['path'] for r in rows] + list(model['neverTouched']):
-            self.assertTrue(p.startswith('C:\\ProgramData\\CluedIndependentCI\\') or p == r'C:\ProgramData\WhimwrenControl', p)
+            self.assertTrue(p.startswith('C:\\ProgramData\\CluedIndependentCI\\') or p == r'C:\ProgramData\CluedControl', p)
             self.assertNotIn('Whimwren', p)
 
     def test_migrate_acl_maps_the_model_prefix_onto_either_root(self):

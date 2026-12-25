@@ -40,7 +40,7 @@ ReadWritePaths=/var/lib/clued-independent-ci
 # User=/Group= (root:root) with StateDirectoryMode, and keeps it writable under ProtectSystem=strict. No
 # install path creates it; first install, reinstall and the universal upgrade all install this one file.
 # test/test_trivy_cache_root.py holds it to the resident tool's TRIVY_CACHE and to the role material.
-StateDirectory=whimwren-independent-ci-trivy-cache
+StateDirectory=clued-independent-ci-trivy-cache
 StateDirectoryMode=0700
 # L2 (DESIGN 70.2): every run gets a view built when the unit starts and gone when its last process exits, success or failure.
 # Each Exec line builds it again from these settings. It shows only what this one job uses:

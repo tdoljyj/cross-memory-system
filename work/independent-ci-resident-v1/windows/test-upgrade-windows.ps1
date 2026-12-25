@@ -602,6 +602,6 @@ Yes ((@($hashes.Keys) -join ',') -ceq 'ResidentServiceHostSha256,SwapBrokerSha25
 foreach ($f in @('bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', ('bin\' + $CompanionJobHost), 'helpers\controller-formal-generic-v2.exe')) { Yes (Test-Path -LiteralPath (Join-Path $Scratch ('recipe\' + $f))) ('compile-recipe-output:' + $f) }
 $bc = Get-BrokerConfigJson (& $h 'a') (& $h 'b') (ConvertTo-NodeProfileCanonical $node) $profileSha (& $h 'c')
 $bcv = $bc | ConvertFrom-Json
-Yes ($bcv.contract -ceq 'whimwren.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
+Yes ($bcv.contract -ceq 'whimwren.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
 
 [ordered]@{ status = 'UPGRADE_WINDOWS_OFFLINE_PASS'; assertions = $n; csharpAssertions = $csharp; upgradeOrdinalFilesNode = $nodeCheck; hostRead = $false; hostWrite = $false } | ConvertTo-Json -Compress

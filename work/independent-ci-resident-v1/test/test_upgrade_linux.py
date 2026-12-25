@@ -233,7 +233,7 @@ class World(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tmpl = tempfile.mkdtemp(prefix='whimwren-upg-tmpl-')
+        cls.tmpl = tempfile.mkdtemp(prefix='clued-upg-tmpl-')
         repo = os.path.join(cls.tmpl, 'repo')
         os.makedirs(repo)
         git('init', '-q', cwd=repo)
@@ -302,7 +302,7 @@ class World(unittest.TestCase):
 
     # ---- per test ----
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix='whimwren-upg-')
+        self.tmp = tempfile.mkdtemp(prefix='clued-upg-')
         self.addCleanup(rmtree, self.tmp)
         self.root = os.path.join(self.tmp, 'root')
         shutil.copytree(os.path.join(self.tmpl, 'root'), self.root, symlinks=True)
@@ -905,7 +905,7 @@ class UninstallMovesOrdinalLayout(unittest.TestCase):
     PR-G): the script no longer names it, neither in the plan text nor in the move."""
 
     def test_the_upgrade_channel_is_moved_and_the_plan_has_only_the_ordinal_layout(self):
-        with tempfile.TemporaryDirectory(prefix='whimwren-uninst-', ignore_cleanup_errors=True) as d:
+        with tempfile.TemporaryDirectory(prefix='clued-uninst-', ignore_cleanup_errors=True) as d:
             root = pathlib.Path(d).as_posix()
             opt, state = f'{root}/opt/clued-independent-ci', f'{root}/var/lib/clued-independent-ci/resident'
             files = ['upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x', 'archive/next-a/y']
@@ -998,8 +998,8 @@ class LinuxScripts(unittest.TestCase):
         # `|| return 0` would skip the drop-in, the daemon-reload and the timers. Both configuration writes
         # must therefore clobber explicitly with `>|`.
         host = text[text.index('host_packages() {'):text.index('\ncontinue_after_boot() {')]
-        self.assertIn('>| /etc/apt/apt.conf.d/52whimwren-host-packages', host)
-        self.assertIn('>| /etc/systemd/system/apt-daily-upgrade.service.d/whimwren-idle.conf', host)
+        self.assertIn('>| /etc/apt/apt.conf.d/52clued-host-packages', host)
+        self.assertIn('>| /etc/systemd/system/apt-daily-upgrade.service.d/clued-idle.conf', host)
 
 
 @unittest.skipIf(GIT is None or NODE is None, 'git or node not available')

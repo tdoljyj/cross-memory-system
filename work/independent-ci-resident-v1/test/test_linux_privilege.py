@@ -155,7 +155,7 @@ class Units(unittest.TestCase):
         # first resident trivy job ended EROFS before any container (2026-10-21, batch ed9dc331). The worker unit creates
         # that root itself (StateDirectory=, root:root 0700; test_trivy_cache_root.py), so it is never optional and no other
         # unit names it.
-        for name, paths, state in (('whimwren-ci-worker@.service', ['/var/lib/clued-independent-ci'], ['whimwren-independent-ci-trivy-cache']),
+        for name, paths, state in (('whimwren-ci-worker@.service', ['/var/lib/clued-independent-ci'], ['clued-independent-ci-trivy-cache']),
                                    ('whimwren-ci-wsprep@.service', ['/var/lib/clued-independent-ci'], []),
                                    ('whimwren-ci-archive@.service', ['/var/lib/clued-independent-ci'], [])):
             unit = (R / 'linux' / 'systemd' / name).read_text(encoding='utf8')

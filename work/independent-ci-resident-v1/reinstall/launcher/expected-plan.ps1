@@ -3,7 +3,7 @@
 # r5: expected-plan-r4.ps1 plus the two secret targets of the 91288d28 installer (plan /7 `secrets`, Get-SecretsPlan). Read-only.
 # Runs the REAL package installer in its default dry-run mode (never -Apply), either as is ('current') or with Test-Path answering
 # $false for the resident root and Get-Service returning nothing for the two resident services ('post-uninstall').
-# The Owner's non-elevated token cannot see C:\ProgramData\WhimwrenControl\trusted or ...\CluedIndependentCI\secrets (Access denied, which
+# The Owner's non-elevated token cannot see C:\ProgramData\CluedControl\trusted or ...\CluedIndependentCI\secrets (Access denied, which
 # the installer's Stop preference turns into a failure), so Test-Path answers for those two targets and their folders from
 # -AppKeyTargetExists / -CiTokenTargetExists. The launcher checks, ELEVATED and before the uninstall, that the installer's own answers
 # equal these (r5 S1); a wrong guess therefore stops the run before anything changes. Writes only to stdout.
@@ -37,8 +37,8 @@ function NodeName([string]$Name, [string]$Brand) {
   return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
 }
 $global:R5Secret = @{
-  'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem' = ($AppKeyTargetExists -ceq 'true')
-  'C:\ProgramData\WhimwrenControl\trusted' = $true   # the controller install's folder (node preparation creates it on every node)
+  'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem' = ($AppKeyTargetExists -ceq 'true')
+  'C:\ProgramData\CluedControl\trusted' = $true   # the controller install's folder (node preparation creates it on every node)
   'C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token' = ($CiTokenTargetExists -ceq 'true')
   'C:\ProgramData\CluedIndependentCI\secrets' = ($CiTokenTargetExists -ceq 'true')
 }

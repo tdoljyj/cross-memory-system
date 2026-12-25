@@ -16,7 +16,7 @@
   "companionInput": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\s34-reinstall\\r4-work\\build-inputs\\companion.r41.input.json",
   "upgradeTokenFile": "C:\\Users\\Windows\\whimwren-secrets\\resident-upgrade.token",
   "runner": {
-    "binary": "\"C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe\"",
+    "binary": "\"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe\"",
     "sddl": "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)"
   },
   "launcher": {

@@ -55,8 +55,8 @@ public static class RunnerSlotCore {
   public const string ReportContract = "whimwren.independent-ci.runner-slot-report/1";
   public const string StateContract = "whimwren.independent-ci.runner-slot-old-service/1";
   public const string SlotsRoot = @"C:\whimwren-ci\slots";
-  public const string CarrierDirectory = @"C:\ProgramData\WhimwrenControl\runner";
-  public const string CarrierMarker = @"C:\ProgramData\WhimwrenControl\runner.first-install-complete";
+  public const string CarrierDirectory = @"C:\ProgramData\CluedControl\runner";
+  public const string CarrierMarker = @"C:\ProgramData\CluedControl\runner.first-install-complete";
   public const string ServicePrefix = "actions.runner.tdoljyj-cross-memory-system.";
   public const string SlotAccount = "whimwren-runner";
   public const string JitVariable = "ACTIONS_RUNNER_INPUT_JITCONFIG";

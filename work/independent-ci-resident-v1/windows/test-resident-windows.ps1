@@ -289,7 +289,7 @@ Yes ($installText -match '(?m)^\$SecretTargets = \[ordered\]@\{[^\r\n]+\}') 'pre
 Yes ($verifyText.Contains($targetsLine)) 'verify-has-the-same-secret-targets'
 $secretTargets = & ([scriptblock]::Create(($targetsLine -replace '^\$SecretTargets = ', '')))
 $wantedCiToken = $root.Substring(0, $root.Length - '\resident'.Length) + '\secrets\ci-admission.token'
-Yes ($targetsLine.Contains("ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' `$Brand)") -and $secretTargets.appKey -ceq 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem' -and $secretTargets.ciToken -ceq $wantedCiToken) 'secret-targets-are-the-runtime-paths'
+Yes ($targetsLine.Contains("ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' `$Brand)") -and $secretTargets.appKey -ceq 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem' -and $secretTargets.ciToken -ceq $wantedCiToken) 'secret-targets-are-the-runtime-paths'
 Yes ($NodeIdentityKeys.Count -eq 16 -and $NodeIdentityRefs.Count -eq 7) 'identity-keys'
 
 # 4c-2. The node heartbeat token (merge train step 3c-2b, DESIGN.md section 41.6a): its own folder, SYSTEM and Administrators full
@@ -507,7 +507,7 @@ foreach ($pair in @(
 $ti = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'   # NT SERVICE\TrustedInstaller, an administrator principal for the runtime
 $pdFolder = 'O:SYG:SYD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x6;;;BU)(A;OICIIO;FA;;;CO)'   # C:\ProgramData like: users may create siblings
 $rootFolder = 'O:' + $ti + 'G:SYD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x4;;;AU)(A;OICIIO;0x1301bf;;;AU)'   # C:\ like
-$protFolder = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $ctrl + ')'                         # WhimwrenControl: the protected root
+$protFolder = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $ctrl + ')'                         # CluedControl: the protected root
 $secFolder = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $ctrl + ')'                          # trusted / secrets: the secret folder
 function New-ChainItem([string]$sddl, [bool]$protected, [bool]$secret) { $a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm($sddl); @{ acl = $a; protected = $protected; secret = $secret } }
 function Pick-Edit($edit, [string]$key, [string]$default) { if ($edit.ContainsKey($key)) { $edit[$key] } else { $default } }
@@ -651,11 +651,11 @@ if (Test-Path -LiteralPath $probeNode) {
 
   # The plan's secrets part, against scratch targets: nothing supplied, everything right, and every way to fail closed.
   $fakeProgramData = Join-Path $Scratch 'ProgramData'
-  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'WhimwrenControl\trusted\controller-checks-app.pem'); ciToken = (Join-Path $fakeProgramData 'CluedIndependentCI\secrets\ci-admission.token') }
+  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'CluedControl\trusted\controller-checks-app.pem'); ciToken = (Join-Path $fakeProgramData 'CluedIndependentCI\secrets\ci-admission.token') }
   $script:Identity = [pscustomobject]@{ appPublicKeySha256Base64 = $fpA; ciTokenPinSha256 = $tokenPin }
   $script:ControllerSid = $ctrl; $script:SecretBytes = @{}
   $script:AppPrivateKeyFile = ''; $script:CiAdmissionTokenFile = ''
-  [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'WhimwrenControl\trusted')); [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'CluedIndependentCI'))
+  [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'CluedControl\trusted')); [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'CluedIndependentCI'))
   $none = Get-SecretsPlan
   $script:elevated = $false
   Yes ($null -ne (Get-SecretsPlan) -and $script:SecretBytes.Count -eq 0) 'secrets-plan:nothing-supplied-needs-no-elevation'
@@ -695,9 +695,9 @@ if (Test-Path -LiteralPath $probeNode) {
   [IO.File]::WriteAllText($script:SecretTargets.appKey, 'already here')
   Yes (Test-Refused { Get-SecretsPlan } 'APP_KEY_TARGET_EXISTS_NOT_OVERWRITTEN') 'secrets-plan:existing-key-never-overwritten'
   Remove-Item -LiteralPath $script:SecretTargets.appKey -Force
-  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'WhimwrenControl\no-trusted-here\controller-checks-app.pem'); ciToken = $script:SecretTargets.ciToken }
+  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'CluedControl\no-trusted-here\controller-checks-app.pem'); ciToken = $script:SecretTargets.ciToken }
   Yes (Test-Refused { Get-SecretsPlan } 'APP_KEY_TARGET_DIRECTORY_MISSING') 'secrets-plan:controller-tree-is-not-created-by-this-install'
-  $linkTarget = Join-Path $Scratch 'elsewhere'; [void][IO.Directory]::CreateDirectory($linkTarget); $link = Join-Path $fakeProgramData 'WhimwrenControl\linked'
+  $linkTarget = Join-Path $Scratch 'elsewhere'; [void][IO.Directory]::CreateDirectory($linkTarget); $link = Join-Path $fakeProgramData 'CluedControl\linked'
   $null = New-Item -ItemType Junction -Path $link -Target $linkTarget
   $script:SecretTargets = [ordered]@{ appKey = (Join-Path $link 'controller-checks-app.pem'); ciToken = $script:SecretTargets.ciToken }
   Yes (Test-Refused { Get-SecretsPlan } 'APP_KEY_TARGET_DIRECTORY_REFUSED') 'secrets-plan:linked-target-directory-refused'

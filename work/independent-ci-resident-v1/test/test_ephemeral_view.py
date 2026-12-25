@@ -29,7 +29,7 @@ loader.exec_module(tool)
 
 WORKER_UNIT = (R / 'linux' / 'systemd' / 'whimwren-ci-worker@.service').read_text(encoding='utf8')
 STATE = '/var/lib/clued-independent-ci'
-CACHE = '/var/lib/whimwren-independent-ci-trivy-cache'
+CACHE = '/var/lib/clued-independent-ci-trivy-cache'
 B1 = '1111111111111111-111111111111'
 B2 = '2222222222222222-222222222222'
 CID = [c * 64 for c in 'abcdef']
@@ -210,7 +210,7 @@ class WorkerUnitView(unittest.TestCase):
         props = tool.namespace_properties(WORKER_UNIT, job)
         self.assertIn(f'--property=BindPaths=-{STATE}/workspaces/{job}', props)
         self.assertIn('--property=ProtectSystem=strict', props)
-        self.assertIn('--property=StateDirectory=whimwren-independent-ci-trivy-cache', props)
+        self.assertIn('--property=StateDirectory=clued-independent-ci-trivy-cache', props)
         self.assertTrue(all('%' not in p for p in props))
         keys = [p.split('=', 2)[1] for p in props]
         self.assertEqual(sorted(set(keys)), sorted(tool.VIEW_KEYS))

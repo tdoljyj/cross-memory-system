@@ -100,7 +100,7 @@
 | `upgrade\` | 升级代理 | 常驻、companion、Owner | `current.json`、`status.json`、`inbox\`（Owner 只能新建）、`mailbox\` |
 | `secrets\` | 安装 | SYSTEM、Administrators | 升级令牌；`secrets\heartbeat\`（心跳令牌，Owner 只读） |
 
-App 私钥和 ci-admission token 不在 `<root>` 下，放在 `C:\ProgramData\WhimwrenControl\trusted\` 和 `C:\ProgramData\CluedIndependentCI\secrets\`，只有 whimwren-control 能读（DESIGN §30.5）。
+App 私钥和 ci-admission token 不在 `<root>` 下，放在 `C:\ProgramData\CluedControl\trusted\` 和 `C:\ProgramData\CluedIndependentCI\secrets\`，只有 clued-control 能读（DESIGN §30.5）。
 
 ### 3.2 通道规则
 

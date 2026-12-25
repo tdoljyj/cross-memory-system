@@ -6,7 +6,7 @@
 # set back to one of them (16bedf5a). Without a marker the roots are the production ones, unchanged.
 $FleetProductionRoots = [ordered]@{
   ciRoot = 'C:\ProgramData\CluedIndependentCI'
-  controlRoot = 'C:\ProgramData\WhimwrenControl'
+  controlRoot = 'C:\ProgramData\CluedControl'
   journalRoot = 'C:\ProgramData\WhimwrenFleetLifecycle'
   evidenceRoot = 'C:\ProgramData\WhimwrenFleetEvidence'
 }

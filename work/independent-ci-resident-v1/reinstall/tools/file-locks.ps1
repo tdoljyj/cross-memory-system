@@ -181,7 +181,7 @@ function Test-UnderRoot([string]$image, [string]$residentRoot) {
 # repository (reinstall\tools\ under the work directory), and never copied here.
 # $Snapshot: rows @{ pid; parent; image; command; created }. Nothing is stopped yet, so only what will not end and the lock
 # holders block; a command line that mentions the product's path is reported and never blocks.
-function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$LockedIds = @(), [int[]]$UnendableIds = @(), [string]$RunnerRoot = 'C:\ProgramData\WhimwrenControl\runner') {
+function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$LockedIds = @(), [int[]]$UnendableIds = @(), [string]$RunnerRoot = 'C:\ProgramData\CluedControl\runner') {
   $source = $null
   foreach ($candidate in @((Join-Path $PSScriptRoot 'package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\..\rollout\fleet\package-lifecycle.ps1'))) {
     if ([IO.File]::Exists($candidate)) { $source = $candidate; break }

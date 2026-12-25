@@ -160,8 +160,8 @@ stage_copy_upgrade() {
 host_packages() {
   apt-mark unhold docker.io containerd runc >/dev/null 2>&1 || true
   install -d -o root -g root -m 0755 /etc/apt/apt.conf.d /etc/systemd/system/apt-daily-upgrade.service.d || return 0
-  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >| /etc/apt/apt.conf.d/52whimwren-host-packages || return 0
-  printf '%s\n' '[Service]' "ExecCondition=/bin/sh -c '! /usr/bin/docker ps -q 2>/dev/null | grep -q .'" >| /etc/systemd/system/apt-daily-upgrade.service.d/whimwren-idle.conf || return 0
+  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >| /etc/apt/apt.conf.d/52clued-host-packages || return 0
+  printf '%s\n' '[Service]' "ExecCondition=/bin/sh -c '! /usr/bin/docker ps -q 2>/dev/null | grep -q .'" >| /etc/systemd/system/apt-daily-upgrade.service.d/clued-idle.conf || return 0
   systemctl daemon-reload || true
   systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
 }

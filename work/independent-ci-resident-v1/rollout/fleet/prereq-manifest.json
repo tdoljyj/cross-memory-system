@@ -46,7 +46,7 @@
     },
     {
       "name": "actions-runner",
-      "use": "the carrier runner binaries at C:\\ProgramData\\WhimwrenControl\\runner (never registered with GitHub by the first install)",
+      "use": "the carrier runner binaries at C:\\ProgramData\\CluedControl\\runner (never registered with GitHub by the first install)",
       "url": "https://github.com/actions/runner/releases/download/v2.339.1/actions-runner-win-x64-2.339.1.zip",
       "fileName": "actions-runner-win-x64.zip",
       "kind": "zip",
