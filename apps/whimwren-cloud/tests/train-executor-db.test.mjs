@@ -313,3 +313,90 @@ test('丙′：队里只有 2 个而上限 5，批为 2 个成员，当拍就开
   const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(...items) });
   assert.deepEqual([batch.state, batch.members?.length], ['forming', 2], JSON.stringify(batch));
 });
+
+// 任务 5a93b325 锁顺序：有封条时，执行者资格核对拿共享角色锁。两条连接都拿着共享锁排在池锁后面，先拿到池锁的托管命令
+// 再要排他角色锁，就与后者互等成环（40P01）。统一次序是 账户 → 角色（排他）→ 池 → 节点行。
+async function sealFleet(d) {
+  const grant = d.uuid();
+  await d.admin.query('set session_replication_role=replica');
+  try {
+    await d.admin.query(`insert into whimwren_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,expires_at,
+        auto_approve_id,receipt_id,granted_session_id)
+      values($1,$2,$3,'fixture.seal',array['fixture'],clock_timestamp()+interval '1 day',$4,$5,'fixture')`,
+    [grant, d.user, d.db.binding, d.uuid(), d.uuid()]);
+    await d.admin.query(`insert into whimwren_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,
+        receipt_id,binding_id,accepted_at,sealed_at,acceptance_sha256,source_sha256,source_commit)
+      values($1,$2,'g000026',$3,$4,$5,$6,$7,clock_timestamp(),clock_timestamp(),$8,$9,$10)`,
+    [d.user, d.repository, d.digest('lock archive'), d.digest('lock request'), grant, d.uuid(), d.db.binding,
+      d.digest('lock acceptance'), d.digest('lock source'), d.sha('lock commit')]);
+  } finally { await d.admin.query('set session_replication_role=origin'); }
+  assert.equal((await d.admin.query('select 1 from whimwren_private.fleet_seals_v1($1)', [d.user])).rowCount, 1, '封条在效');
+}
+
+// 第三条连接占着池锁，依次放 first、second 进来并等到各自在等锁，再放开池锁；返回两者的结果或错误。
+async function collide(d, first, second) {
+  const holder = await d.db.connect();
+  const settle = promise => promise.then(value => ({ value }), error => ({ error: `${error.code} ${error.message}` }));
+  const waiting = async (client, label) => {
+    let seen = false;
+    for (let i = 0; i < 2000 && !seen; i++) seen = (await d.one(d.admin,
+      'select exists(select 1 from pg_locks where pid=$1 and not granted) v', [client.processID])).v;
+    assert.ok(seen, `${label}在等锁`);
+  };
+  await holder.query('begin');
+  let one, two;
+  try {
+    await holder.query('select whimwren_private.ci_policy_v1($1,$2)', [d.user, d.project]);
+    one = settle(first.run());
+    await waiting(first.client, '先到的一方');
+    two = settle(second.run());
+    await waiting(second.client, '后到的一方');
+  } finally { await holder.query('rollback'); }
+  return [await one, await two];
+}
+
+// 普通准入核验（另一条连接）：先账户锁，再共享角色锁，再等池锁入队。
+async function admission(d, pr) {
+  const item = await subject(d, pr), client = await d.db.connect('anon');
+  const at = { pr_ref: `${d.repository}#${pr}`, head_sha: item.head_sha, base_sha: d.sha('base'), target_branch: 'main' };
+  await d.legacy({ tokenHash: d.db.token }, { action: 'resolve_pr_claim', ...at, read_only: false });
+  return { client, run: async () => (await d.one(client, 'select public.whimwren_work_verify_v1($1,$2) value',
+    [d.db.token, { scope: d.scope, claim_id: item.claim_id, ...at }])).value };
+}
+const queued = result => assert.deepEqual([result.error, result.value?.verdict, result.value?.train_queue],
+  [undefined, 'ADMITTED', 'queued'], JSON.stringify(result));
+
+test('锁顺序：托管列车命令与普通准入核验同时排在池锁后面，两边都成功、不死锁', async t => {
+  const { d } = await setup(t, { nodes: 0 });
+  const hx = await d.hostedExecutor();
+  await sealFleet(d);
+  const [read, verified] = await collide(d, { client: d.anon, run: () => d.command(hx, 'work_pending') }, await admission(d, 1794));
+  assert.equal(read.error, undefined, JSON.stringify(read));
+  assert.ok(Array.isArray(read.value.queue), JSON.stringify(read));
+  queued(verified);
+});
+
+test('锁顺序：会拿账户锁的托管命令（延长认领）与普通准入核验对撞，两边都成功、不死锁', async t => {
+  const { d } = await setup(t, { nodes: 0 });
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1795);
+  await sealFleet(d);
+  const grant = await d.command(hx, 'queue_action_acquire', { ...item, purpose: 'claim_lease_extend' });
+  assert.equal(grant.status, 'leased', JSON.stringify(grant));
+  const [extended, verified] = await collide(d, { client: d.anon,
+    run: () => d.command(hx, 'claim_lease_extend', { ...leaseOf(grant), minutes: 120 }) }, await admission(d, 1796));
+  assert.equal(extended.error, undefined, JSON.stringify(extended));
+  assert.notEqual(extended.value.status, 'rejected', JSON.stringify(extended));
+  queued(verified);
+});
+
+test('锁顺序：节点网关命令与托管列车命令对撞，两边都成功、不死锁', async t => {
+  const { d, nodes: [node] } = await setup(t);
+  const hx = await d.hostedExecutor();
+  await sealFleet(d);
+  const [viaNode, hosted] = await collide(d, { client: d.transport, run: () => d.command(node, 'work_pending') },
+    { client: d.anon, run: () => d.command(hx, 'work_pending') });
+  assert.equal(viaNode.error, undefined, JSON.stringify(viaNode));
+  assert.equal(hosted.error, undefined, JSON.stringify(hosted));
+  assert.ok(Array.isArray(hosted.value.queue), JSON.stringify(hosted));
+});
