@@ -44,6 +44,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
     database text default null,username text default null,active boolean default null) returns boolean language sql as
     $$update cron.job set schedule=coalesce($2,schedule),command=coalesce($3,command),database=coalesce($4,database),
      username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;
+   create function cron.unschedule(text) returns boolean language sql as $$delete from cron.job where jobname=$1 returning true$$;
    create table public.test_storage_publication_ledger(version text primary key);
    create function public.test_storage_publication_v1(p_sql text,p_version text) returns void language plpgsql as $$begin
     execute p_sql;

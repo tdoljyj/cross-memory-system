@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
+import {HOOK_FILES,hookDirFor} from './install-hook-loader.mjs';
 
 export function verifyWindowsProtection(report) {
   assert.ok(report && report.schema==='clued.windows-hook-protection/1', 'Windows protection is unavailable');
@@ -32,8 +33,22 @@ export function verifyPosixProtection(report) {
   return {verified:true,method:'current_posix_owner_mode_and_runner_uid'};
 }
 
-const WINDOWS_TARGETS=Object.freeze(['C:\\','C:\\ProgramData','C:\\ProgramData\\CluedRunnerHook',
-  'C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs']);
+// The installed hook: the new folder and file name, or those of a host installed before the rename
+// (the loader's own choice, install-hook-loader.mjs). Only these exact paths are protection targets.
+export function installedHookPath(platform=process.platform,exists=fs.existsSync){
+  const key=platform==='win32'?'win32':'linux';
+  const join=key==='win32'?path.win32.join:path.posix.join;
+  const dir=hookDirFor(key,exists);
+  return join(dir,HOOK_FILES.find(name=>exists(join(dir,name)))??HOOK_FILES[0]);
+}
+const WINDOWS_TARGET_SETS=Object.freeze(['C:\\ProgramData\\WhimwrenRunnerHook','C:\\ProgramData\\CluedRunnerHook']
+  .flatMap(dir=>['whimwren-runner-job-started.mjs','clued-runner-job-started.mjs']
+    .map(file=>Object.freeze(['C:\\','C:\\ProgramData',dir,dir+'\\'+file]))));
+export function windowsTargetsFor(hookPath){
+  const targets=WINDOWS_TARGET_SETS.find(set=>set[3]===hookPath);
+  assert.ok(targets,'Windows hook path is not an installed hook path');
+  return targets;
+}
 const TRUSTED_INSTALLER_SID='S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464';
 const sid=value=>typeof value==='string'&&/^S-[0-9]+(?:-[0-9]+)+$/.test(value);
 export function classifyWindowsProtection(native){
@@ -43,6 +58,7 @@ export function classifyWindowsProtection(native){
   for(const values of [native.runner_group_sids,native.administrator_member_sids])
     assert.ok(Array.isArray(values)&&values.every(sid),'Windows token/member identities unavailable');
   assert.ok(Array.isArray(native.targets)&&native.targets.length===4);
+  const WINDOWS_TARGETS=windowsTargetsFor(native.targets[3]?.path);
   const runnerSids=new Set([native.runner_sid,...native.runner_group_sids]);
   const administrators=new Set(['S-1-5-18','S-1-5-32-544',...native.administrator_member_sids]);
   const targets=native.targets.map((target,index)=>{
@@ -102,7 +118,8 @@ export function windowsInspectionFailureMessage(result){
   return 'Windows protection inspection failed'+(diagnostic?' '+JSON.stringify(diagnostic):'');
 }
 
-function readWindowsProtection(){
+function readWindowsProtection(hookPath){
+  const quoted=windowsTargetsFor(hookPath).map(target=>`'${target.replace(/'/g,"''")}'`).join(',');
   const script=String.raw`
 $ErrorActionPreference = 'Stop'
 $inspectionStage='identity';$inspectionTargetIndex=-1;$inspectionAceIndex=-1;$inspectionAceType=-1
@@ -112,7 +129,7 @@ $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $inspectionStage='administrator-members'
 $adminMembers = @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | ForEach-Object { $_.SID.Value })
 $targets = @()
-foreach ($target in @('C:\','C:\ProgramData','C:\ProgramData\CluedRunnerHook','C:\ProgramData\CluedRunnerHook\clued-runner-job-started.mjs')) {
+foreach ($target in @(${quoted})) {
   # Ancestors must not let the runner rename/delete the protected subtree,
   # delete its child, or grant those rights. Creating unrelated siblings alone
   # does not permit replacement of an existing protected child.
@@ -244,9 +261,7 @@ async function main(){
 const args = process.argv.slice(2);
 const candidate = args.includes('--candidate');
 const value = name => { const at=args.indexOf(name); return at<0?null:args[at+1]; };
-const installedPath = process.platform==='win32'
-  ? 'C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs'
-  : '/opt/clued-runner-hook/clued-runner-job-started.mjs';
+const installedPath = installedHookPath();
 const hookPath = path.resolve(value('--hook') ?? installedPath);
 if (!candidate) assert.equal(hookPath, path.resolve(installedPath), 'Qualification requires the protected installed path');
 assert.equal(fs.lstatSync(hookPath).isSymbolicLink(), false, 'Redirected hook is refused');
@@ -256,7 +271,7 @@ if (!candidate) {
   for(const target of protectionPaths)
     assert.equal(fs.lstatSync(target).isSymbolicLink(),false,'Redirected hook directory or ancestor is refused');
   if(process.platform==='win32'){
-    readWindowsProtection();
+    readWindowsProtection(installedPath);
   }else{
     const targets=protectionPaths.map(target=>{
       const stat=fs.statSync(target);

@@ -7,7 +7,7 @@
 $FleetProductionRoots = [ordered]@{
   ciRoot = 'C:\ProgramData\CluedIndependentCI'
   controlRoot = 'C:\ProgramData\CluedControl'
-  journalRoot = 'C:\ProgramData\CluedFleetLifecycle'
+  journalRoot = 'C:\ProgramData\WhimwrenFleetLifecycle'
   evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
 }
 $FleetProductionCiRoot = $FleetProductionRoots.ciRoot
@@ -523,7 +523,7 @@ function Assert-FleetMaintenanceCarrierAcl($acl, [string]$controller) {
 # One self read. A connection the server no longer accepts (revoked or expired: 42501 over HTTP 401 or 403) is named
 # FLEET_MAINTENANCE_CONNECTION_DEAD and keeps its original code; every other failure passes through unchanged.
 function Invoke-FleetMaintenanceSelf($connection) {
-  try { Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope} }
+  try { Invoke-FleetNodeRpc $connection 'whimwren_ci_connection_self_v1' @{scope=$connection.scope} }
   catch {
     $code = [string]$_.Exception.Message
     if ($code -cnotmatch '\AFLEET_MAINTENANCE_REQUEST_FAILED_HTTP_40[13]_POSTGREST_42501\z') { throw }
@@ -677,13 +677,13 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
 # maintenance status for the binding it names. Nothing is taken from the Broker's cached projection; a status without
 # the target is refused, not filled in.
 function Read-FleetLiveProbe($connection) {
-  $self = Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope}
+  $self = Invoke-FleetNodeRpc $connection 'whimwren_ci_connection_self_v1' @{scope=$connection.scope}
   $registered = Get-Key $self 'node'
   if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'clued.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   $read = @{ action='fleet_maintenance'; command='status'; scope=$connection.scope
     node_id=(Get-Key $registered 'node_id'); binding_generation=(Get-Key $registered 'binding_generation') }
-  $reply = Invoke-FleetNodeRpc $connection 'clued_work_verify_v1' $read
+  $reply = Invoke-FleetNodeRpc $connection 'whimwren_work_verify_v1' $read
   # The reply is the serializer's Dictionary[string,object] (Hashtable in tests): its keys are asked with ContainsKey.
   $refused = Get-FleetMaintenanceReplyChecks $reply $read
   if ($refused.Count) { Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' $refused }
@@ -812,14 +812,14 @@ function Write-FleetSelfcheckDue {
   } catch { return $false }
 }
 
-function Invoke-FleetNodeRpc($Connection, [ValidateSet('clued_ci_connection_self_v1','clued_work_verify_v1')][string]$Rpc, $InputData) {
+function Invoke-FleetNodeRpc($Connection, [ValidateSet('whimwren_ci_connection_self_v1','whimwren_work_verify_v1')][string]$Rpc, $InputData) {
   if ($Connection['supabaseUrl'] -cnotmatch '^https://[a-z0-9]+\.supabase\.co$' -or
       $Connection['publishableKey'] -cnotmatch '^sb_publishable_[A-Za-z0-9_-]+$' -or
       $Connection['authHash'] -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   # The maintenance status can reconcile a pause whose receipt guards replays under the server lock.
   # verify_started uses operation_id to replay its receipt. delist can start a new drain with that same ID.
   $operationId = [Guid]::Empty
-  $mayRetry = $Rpc -ceq 'clued_ci_connection_self_v1' -or ($InputData['action'] -ceq 'fleet_maintenance' -and
+  $mayRetry = $Rpc -ceq 'whimwren_ci_connection_self_v1' -or ($InputData['action'] -ceq 'fleet_maintenance' -and
     ($InputData['command'] -ceq 'status' -or ($InputData['command'] -ceq 'verify_started' -and
       [Guid]::TryParseExact($InputData['operation_id'], 'D', [ref]$operationId) -and $operationId -ne [Guid]::Empty)))
   $public = $Connection['publishableKey']
@@ -855,7 +855,7 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
         $node['generation'] -lt 1 -or $Context['grantId'] -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
     if (($Context['bindingId'] -and $Context['bindingId'] -cne $node['bindingId']) -or
         ($Context['bindingGeneration'] -and $Context['bindingGeneration'] -ne $node['generation'])) { throw 'FLEET_MAINTENANCE_BINDING_REFUSED' }
-    if ($null -eq $Send) { $Send = { param($inputData) Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $inputData } }
+    if ($null -eq $Send) { $Send = { param($inputData) Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $inputData } }
     $read = @{ action='fleet_maintenance'; command='status'; scope=$node['scope']; node_id=$node['nodeId']; binding_generation=$node['generation'] }
     $requested = & $Now
     $status = & $Send $read
@@ -1110,7 +1110,7 @@ function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) 
 function Read-FleetDebugDrain($context) {
   $node = $context.nodeConnection
   $read = @{ action='fleet_maintenance'; command='status'; scope=$node.scope; node_id=$node.nodeId; binding_generation=$node.generation }
-  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  $status = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $read
   Assert-FleetMaintenanceStatus $status $read $context.debugGrantId
   if ((Get-Key $status 'operation_id') -cne (Get-FleetProgressMaintenanceId $context.drainProgress) -or
       (Get-Key $status 'receipt_id') -cne (Get-Key $context.drainProgress 'drainReceiptId') -or
@@ -1128,7 +1128,7 @@ function Assert-FleetRecoveryInstallDrain($context) {
       $receipt -ceq (Get-Key $progress 'previousDrainReceiptId')) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
   $node = $context.nodeConnection
   $read = @{ action='fleet_maintenance'; command='status'; scope=$node.scope; node_id=$node.nodeId; binding_generation=$node.generation }
-  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  $status = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $read
   Assert-FleetMaintenanceStatus $status $read $context.grantId
   if ($status.operation_id -cne $operation -or $status.receipt_id -cne $receipt -or
       $status.state -cne 'delisted' -or -not $status.install_ready) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }

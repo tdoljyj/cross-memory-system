@@ -900,7 +900,7 @@ test('prepare tells a commit not on the remote (404, or 422 no commit found) fro
 // PLAN-accept-binding-20261125 section 3: who calls the door)
 // The Owner's acceptance is one fleet.accept Grant approved on the confirm page. seal never holds a token: it opens the request with one
 // `gh workflow run` of the release workflow's fleet-accept mode (whose database login calls the door) and reads the answer anonymously
-// (public.clued_fleet_accept_status_v1); Grant id, receipt id and the time come from that answer only. The Decision record has no way in.
+// (public.whimwren_fleet_accept_status_v1); Grant id, receipt id and the time come from that answer only. The Decision record has no way in.
 const tokenVars = () => Object.keys(process.env).filter(k => /TOKEN|CLUED_SUPABASE|CLUED_FLEET/i.test(k));
 
 test('seal through the door: not approved yet it answers WAITING_OWNER with the link, no workflow run, Release and index untouched; approved, the same call seals with the door\'s three values; again already, the same bytes', async t => {
@@ -1208,7 +1208,7 @@ test('prepare refuses a Release that holds another acceptance request of this ve
 test('accept-door: the anonymous read is one POST of the resource with the repository\'s public key, no token; not deployed, refused, garbled are told apart; a network error names its cause', async () => {
   const door = await import('../accept-door.mjs');
   assert.equal(door.ACCEPT_ACTION, 'fleet.accept');
-  assert.equal(door.ACCEPT_STATUS_RPC, 'clued_fleet_accept_status_v1');
+  assert.equal(door.ACCEPT_STATUS_RPC, 'whimwren_fleet_accept_status_v1');
   const resource = door.acceptResourceOf({ repository: REPO, version: VERSION, archiveSha256: '1'.repeat(64), requestSha256: '2'.repeat(64) });
   assert.equal(resource, `fleet-node:${REPO}/${VERSION}/${'1'.repeat(64)}/${'2'.repeat(64)}`);
   const seen = [];
@@ -1221,7 +1221,7 @@ test('accept-door: the anonymous read is one POST of the resource with the repos
   const read = door.httpStatus({ supabaseUrl: 'https://db.example.test/', publishableKey: 'sb_publishable_test', fetchImpl });
   assert.deepEqual(await read(resource), reply.body);
   const [call] = seen;
-  assert.equal(call.url, 'https://db.example.test/rest/v1/rpc/clued_fleet_accept_status_v1');
+  assert.equal(call.url, 'https://db.example.test/rest/v1/rpc/whimwren_fleet_accept_status_v1');
   assert.equal(call.init.method, 'POST');
   assert.deepEqual(JSON.parse(call.init.body), { p_resource: resource });
   assert.equal(call.init.headers.apikey, 'sb_publishable_test');
@@ -1254,7 +1254,7 @@ test('accept-door: the Supabase address and key are the repository\'s one source
   const seen = [];
   const read = door.statusReader({ fetchImpl: async (url, init) => { seen.push({ url, init }); return { status: 200, text: async () => '{"status":"none"}' }; } });
   await read(`fleet-node:${REPO}/${VERSION}/${'1'.repeat(64)}/${'2'.repeat(64)}`);
-  assert.equal(seen[0].url, `${same.url}/rest/v1/rpc/clued_fleet_accept_status_v1`);
+  assert.equal(seen[0].url, `${same.url}/rest/v1/rpc/whimwren_fleet_accept_status_v1`);
   assert.equal(seen[0].init.headers.apikey, same.key);
   // a checkout without the file: refused, nothing read
   assert.throws(() => door.publicConfigOf({ root: path.join(os.tmpdir(), 'no-such-checkout-87d330d0') }), { code: 'ACCEPT_DOOR_NOT_CONFIGURED' });

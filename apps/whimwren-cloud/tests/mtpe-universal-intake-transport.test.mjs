@@ -78,9 +78,9 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
       assert.equal(response.status, 200, await response.clone().text());
     }
     assert.deepEqual(calls.map(({ rpc, body }) => [rpc, body.p_tool]), [
-      ['clued_mcp_mtpe_snapshot', undefined], ['clued_oauth_call', 'clued_mtpe_snapshot'],
-      ['clued_mcp_mtpe_validate', undefined], ['clued_oauth_call', 'clued_mtpe_validate'],
-      ['clued_mcp_mtpe_owner_pin', undefined], ['clued_oauth_call', 'clued_mtpe_owner_pin'],
+      ['whimwren_mcp_mtpe_snapshot', undefined], ['whimwren_oauth_call', 'clued_mtpe_snapshot'],
+      ['whimwren_mcp_mtpe_validate', undefined], ['whimwren_oauth_call', 'clued_mtpe_validate'],
+      ['whimwren_mcp_mtpe_owner_pin', undefined], ['whimwren_oauth_call', 'clued_mtpe_owner_pin'],
     ]);
     assert.ok(calls[0].body.p_token_hash?.match(/^[0-9a-f]{64}$/));
     assert.deepEqual(calls[0].body.p_input, {});

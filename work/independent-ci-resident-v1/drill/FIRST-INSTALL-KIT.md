@@ -73,7 +73,7 @@ kit 的接受文件给角色钉的每个主机工具（`fleetRefs.formalRoles.<�
 - **单独同步**：`pwsh -NoProfile -File drill-vm.ps1 -SyncServer [-Rebuild] -From <Release 目录> -Version <v>`，与开机前同一个函数，不开虚拟机、不占宿主；输出 `DRILL_SERVER_SYNCED` 与上面 `server.sync` 的字段。
   `-Rebuild`（清空测试库的应用对象后从空重放，`auth` 不动）只在首次和 `DRILL_SERVER_DIVERGED` 之后由 DESK 拉起；开机前的同步从不重建。
 - **演练绑定**：Owner 在测试项目建一条不带 ci-admission 角色的绑定，交一次：`pwsh -NoProfile -File drill-vm.ps1 -BindingCredential` 弹出 Windows 凭据窗口，
-  用户名填连接 id，密码贴 `clued_bnd_` 令牌（无头令牌最长 90 天，签发时选 90 天、只读、范围选 kit `record.scope` 那一项；到期后演练在开机前以 `DRILL_BINDING_REFUSED_BY_SERVER` 停，重签重交）；存到 `D:\clued-drill\drill-binding.clixml`（DPAPI，仅本 Windows 用户），与来宾管理员凭据同一处、同一个读取函数（`Get-DrillCredential`）。
+  用户名填连接 id，密码贴 `whimwren_bnd_` 令牌（12-24 前签的是 `clued_bnd_`，也认）（无头令牌最长 90 天，签发时选 90 天、只读、范围选 kit `record.scope` 那一项；到期后演练在开机前以 `DRILL_BINDING_REFUSED_BY_SERVER` 停，重签重交）；存到 `D:\clued-drill\drill-binding.clixml`（DPAPI，仅本 Windows 用户），与来宾管理员凭据同一处、同一个读取函数（`Get-DrillCredential`）。
   每轮经 PowerShell Direct 会话交给来宾写成 `ci-admission.token`，随检查点恢复消失；`public.json` 的绑定 id 与令牌指纹就是这条绑定的。升级令牌与 App 私钥仍在来宾里现造。
 - **来宾里断开生产**：包自己的代码里写死着生产地址（`windows/SwapBroker.cs` 的 `Route`：服务每次启动都向生产网关发续期探测，不读 record），换 record 管不到。
   所以建 kit 时把 tar 里出现的每个 `https://` 主机逐个判定：在 `drill-server.json` 的 `blackholeHosts`（加上 Release record 的数据库主机）里就断开，在 `allowedHosts`（不是 Whimwren 的主机）里就放行，
@@ -280,7 +280,7 @@ New-Item C:\drill\work\interactive.done -ItemType File
 
 脚本限时等这个完成信号（默认 120 分钟，范围 5–240），仍受整轮限时约束。上例的预算需要宿主待命。
 没有信号就超时失败并还原。信号本身不构成成功证据。
-A1 来自 VM 内 C:\ProgramData\CluedBootstrap\<guid>\elevated-launcher-*.txt 的最后一个 JSON，由接受版
+A1 来自 VM 内 C:\ProgramData\WhimwrenBootstrap\<guid>\elevated-launcher-*.txt 的最后一个 JSON，由接受版
 Get-LauncherVerdict 判定，要求唯一结果文件、有效 PNG 截图、tree/node 路径。证据复制到宿主本次 runs 目录后，继续
 现有验收、A7 无登录重启和 A8 同包两入口，最后关闭 VM 并还原 S0。临时登录口令随还原失效，不改宿主 DPAPI 基线凭据文件。
 

@@ -1,0 +1,70 @@
+{
+  "schema": "clued.merge-reconcile-source/1",
+  "repository": "tdoljyj/cross-memory-system",
+  "defaultBranch": "main",
+  "baseCommit": "75ed720d45fa84ed3455246b9d082ec99c146d60",
+  "executionAuthority": false,
+  "dispatchAuthority": false,
+  "productionAuthority": false,
+  "runnerHookException": false,
+  "hostQualification": "separate_required",
+  "workflow": {
+    "path": ".github/workflows/whimwren-merge-reconcile.yml",
+    "sha256": "a7a952069fe415c17837da5f149db3981c3dad8f3f0846524fb5618c36c7af51"
+  },
+  "role": {
+    "id": "reconcile",
+    "definition": {
+      "if": "github.ref == 'refs/heads/main'",
+      "name": "whimwren-merge-reconcile",
+      "runs-on": [
+        "self-hosted",
+        "Windows",
+        "X64",
+        "whimwren-controller-windows-v1",
+        "trust-internal"
+      ],
+      "timeout-minutes": 10,
+      "environment": "whimwren-admission",
+      "concurrency": {
+        "group": "clued-merge-executor",
+        "cancel-in-progress": false
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "ref": "main",
+            "persist-credentials": false
+          }
+        },
+        {
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version": "22"
+          }
+        },
+        {
+          "name": "Configure job temporary storage",
+          "uses": "./.github/actions/ci-temporary-storage"
+        },
+        {
+          "name": "Verify the exact reconciliation Source before loading operation credentials",
+          "run": "node scripts/ci/clued-merge-reconcile-source.mjs"
+        },
+        {
+          "name": "Re-observe the queue and use the original guarded operations",
+          "env": {
+            "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+            "CLUED_ADMISSION_APP_ID": "${{ secrets.WHIMWREN_ADMISSION_APP_ID }}",
+            "CLUED_ADMISSION_APP_PRIVATE_KEY": "${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}",
+            "CLUED_MERGE_ADMISSION_STATE": "${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "run": "node scripts/ci/clued-merge-reconcile.mjs"
+        }
+      ]
+    },
+    "sha256": "46c96d8c8a8fe1391a96f30b082f62fcb5b5c91623111d6086257702b6cc1240"
+  }
+}

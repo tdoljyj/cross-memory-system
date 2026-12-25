@@ -720,7 +720,7 @@ public sealed class SwapBroker : ServiceBase
 internal static class FleetPull {
     const string Kind = "fleet-pull";
     const string ReinstallKind = "fleet-reinstall";
-    const string DeliveryRoot = @"C:\ProgramData\CluedFleetDelivery";
+    const string DeliveryRoot = @"C:\ProgramData\WhimwrenFleetDelivery";
     const string RequestContract = "clued.independent-ci.resident-upgrade-request/1";
     const string Prepared = "FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED";
     const string NeedsReinstall = "FLEET_NODE_UPGRADE_NEEDS_REINSTALL";
@@ -1129,7 +1129,7 @@ internal static class FleetPull {
     const string ReinstallContract="clued.independent-ci.fleet-reinstall/1";
     const string ResultContract="clued.independent-ci.fleet-reinstall-result/1";
     const string LaunchContract="clued.independent-ci.fleet-reinstall-launch/1";
-    internal const string LifecycleJournal=@"C:\ProgramData\CluedFleetLifecycle\operation.json";
+    internal const string LifecycleJournal=@"C:\ProgramData\WhimwrenFleetLifecycle\operation.json";
 
     static Dictionary<string,object> Child(Dictionary<string,object> value,string key) {
         object item;
@@ -1872,7 +1872,7 @@ internal static class Renewal
     internal static string Stamp(DateTime t) { return t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture); }
     static string NewToken() {
         var bytes = new byte[32];
-        try { using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes); return "clued_bnd_" + Base64Url(bytes); }
+        try { using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes); return "whimwren_bnd_" + Base64Url(bytes); }
         finally { Array.Clear(bytes,0,bytes.Length); }
     }
     internal static string MatchKind(byte[] raw) {
@@ -2534,7 +2534,7 @@ internal sealed class RenewalGateway
     }
     const string SelfContract="clued.ci.connection-self/1";
     Dictionary<string,object> Self(string hash) {
-        var reply=post(rpc+"/rest/v1/rpc/clued_ci_connection_self_v1",publicKey,
+        var reply=post(rpc+"/rest/v1/rpc/whimwren_ci_connection_self_v1",publicKey,
             Renewal.Json(new { p_token_hash=hash, p_input=new {scope=scope} }));
         Renewal.Require(Renewal.Str(reply,"status")=="ok" && Renewal.Str(reply,"contract")==SelfContract &&
             reply.ContainsKey("node") && Renewal.Id(Renewal.Str(reply,"binding_id")),"RENEW_CONNECTION_MISMATCH");
@@ -2659,7 +2659,7 @@ internal sealed class RenewalGateway
             bool poll=delisted && Renewal.Str(target,"operation_id")==operation;
             Dictionary<string,object> answer;
             try {
-                answer=post(rpc+"/rest/v1/rpc/clued_work_verify_v1",publicKey,Renewal.Json(new {
+                answer=post(rpc+"/rest/v1/rpc/whimwren_work_verify_v1",publicKey,Renewal.Json(new {
                     p_token_hash=hash,p_input=new {action="fleet_maintenance",command=poll?"status":"delist",scope=scope,node_id=live.Node,
                         binding_generation=live.Generation,grant_id=grant,operation_id=operation,method="in_place"}
                 }));

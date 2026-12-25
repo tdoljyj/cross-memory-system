@@ -111,11 +111,11 @@ test('用例 3：工作流只有 workflow_dispatch，只有托管作业（target
   assert.doesNotMatch(text, /started first|steps\.claim|firstStarted/, '一次只派一处，工作流里没有“谁先开跑”那一步');
 });
 
-test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workflow_run 名单不含新工作流；作业名不与必需 context 重名', () => {
+test('用例 3：push 触发都有分支过滤且不匹配 whimwren-test/**；workflow_run 名单不含新工作流；作业名不与必需 context 重名', () => {
   const text = readWorkflow(WORKFLOW);
   const name = /^name: (.+)$/m.exec(text)?.[1].trim();
   assert.equal(name, 'whimwren-targeted-tests');
-  const ref = `clued-test/${'a'.repeat(40)}`;
+  const ref = `whimwren-test/${'a'.repeat(40)}`;
   const findings = [];
   for (const file of readdirSync(WORKFLOWS).filter((entry) => /\.ya?ml$/.test(entry))) {
     const source = readWorkflow(file);
@@ -254,10 +254,10 @@ test('用例 4：快照含未暂存修改、暂存修改与未忽略的新文件
     cached: git(dir, 'diff', '--cached', '--name-only'), branch: git(dir, 'symbolic-ref', 'HEAD') }, before);
 });
 
-test('用例 5：refspec 只能是 <sha>:refs/heads/clued-test/<sha>', async () => {
+test('用例 5：refspec 只能是 <sha>:refs/heads/whimwren-test/<sha>', async () => {
   const { refspecFor } = await remote();
   const sha = 'c'.repeat(40);
-  assert.equal(refspecFor(sha), `${sha}:refs/heads/clued-test/${sha}`);
+  assert.equal(refspecFor(sha), `${sha}:refs/heads/whimwren-test/${sha}`);
   for (const bad of ['main', 'c'.repeat(12), `+${sha}`, `${sha}:refs/heads/main`, 'C'.repeat(40)]) assert.throws(() => refspecFor(bad), bad);
 });
 
@@ -683,7 +683,7 @@ const never = () => false;
 const pushes = (calls) => calls.filter(([command, verb]) => command === 'git' && verb === 'push');
 const dispatches = (calls) => calls.filter(([command, verb, sub]) => command === 'gh' && verb === 'workflow' && sub === 'run');
 const field = (call, name) => call.find((arg) => String(arg).startsWith(`${name}=`))?.slice(name.length + 1);
-const refDeletes = (calls) => pushes(calls).filter((call) => call.join(' ') === `git push https://github.com/${REPO}.git --delete refs/heads/clued-test/${SNAP}`);
+const refDeletes = (calls) => pushes(calls).filter((call) => call.join(' ') === `git push https://github.com/${REPO}.git --delete refs/heads/whimwren-test/${SNAP}`);
 const cancelled = (calls, id) => calls.some((call) => call.join(' ') === `gh run cancel ${id} -R ${REPO}`);
 const cleanedUp = (calls, id = 77) => cancelled(calls, id) && refDeletes(calls).length > 0;
 
@@ -745,7 +745,7 @@ test('用例 5：推前检查不过（gitleaks 有发现）就不推、不派，
   const started = await start(t, passed);
   assert.ok(started.handle);
   assert.match(started.lines.join('\n'), new RegExp(`已派一处（GitHub 托管机 windows-2025）：https://github\\.test/runs/77，快照 ${SNAP}，基准 ${BASE}`));
-  assert.deepEqual(pushes(passed.calls), [['git', 'push', `https://github.com/${REPO}.git`, `${SNAP}:refs/heads/clued-test/${SNAP}`]]);
+  assert.deepEqual(pushes(passed.calls), [['git', 'push', `https://github.com/${REPO}.git`, `${SNAP}:refs/heads/whimwren-test/${SNAP}`]]);
   const [dispatch, ...more] = dispatches(passed.calls);
   assert.deepEqual(more, [], '一次只派一处');
   assert.deepEqual(dispatch.slice(1, 7), ['workflow', 'run', WORKFLOW, '-R', REPO, '--ref']);
@@ -778,7 +778,7 @@ test('用例 5c：入口用真的推送前检查——本机没有任何 gitleak
   assert.deepEqual(seen, { snapshot: 1, preflight: 1 });
   assert.equal(fetched, 1);
   assert.equal(calls.length, 1, '扫的是缓存里那份');
-  assert.deepEqual(pushes(github.calls), [['git', 'push', `https://github.com/${REPO}.git`, `${sha}:refs/heads/clued-test/${sha}`]]);
+  assert.deepEqual(pushes(github.calls), [['git', 'push', `https://github.com/${REPO}.git`, `${sha}:refs/heads/whimwren-test/${sha}`]]);
 });
 
 test('用例 6：点名文件含 [needs: 不溢出；托管有作业排队不派；gh 不可用只等发起节点并说明原因；派发失败删掉已推的 ref', async (t) => {
@@ -811,7 +811,7 @@ test('用例 6：点名文件含 [needs: 不溢出；托管有作业排队不派
   const missing = fakeGitHub({ dispatch: 1 });
   const notDispatched = await start(t, missing);
   assert.equal(notDispatched.handle, null);
-  assert.deepEqual(pushes(missing.calls).map((call) => call[3]), [`${SNAP}:refs/heads/clued-test/${SNAP}`, '--delete']);
+  assert.deepEqual(pushes(missing.calls).map((call) => call[3]), [`${SNAP}:refs/heads/whimwren-test/${SNAP}`, '--delete']);
   // 可见性读不到按公开。
   const unreadable = fakeGitHub({ visibility: { status: 1, stdout: '', stderr: 'HTTP 502' } });
   const assumed = await start(t, unreadable);
@@ -1073,20 +1073,21 @@ test('用例 7：清旧引用：运行都结束的删；没有运行、推上来
   const ok = (stdout) => ({ status: 0, stdout, stderr: '' });
   const run = async (command, args) => {
     calls.push([command, ...args]);
-    if (command === 'git' && args[0] === 'ls-remote') return ok(refs.map((each) => `${each}\trefs/heads/clued-test/${each}\n`).join(''));
+    // 改名前推的快照（sha('a')）在旧前缀下，清旧时一并扫到。
+    if (command === 'git' && args[0] === 'ls-remote') return ok(refs.map((each) => `${each}\trefs/heads/${each === sha('a') ? 'clued' : 'whimwren'}-test/${each}\n`).join(''));
     if (command === 'git') return ok('');
     if (args[0] === 'api' && args[1].includes(`actions/workflows/${WORKFLOW}/runs`)) return ok(JSON.stringify({ workflow_runs: runs }));
-    const activity = /^repos\/[^/]+\/[^/]+\/activity\?ref=refs\/heads\/clued-test\/([0-9a-f]{40})&activity_type=branch_creation/.exec(args[1] ?? '');
+    const activity = /^repos\/[^/]+\/[^/]+\/activity\?ref=refs\/heads\/(?:whimwren|clued)-test\/([0-9a-f]{40})&activity_type=branch_creation/.exec(args[1] ?? '');
     if (args[0] === 'api' && activity) {
       const at = created[activity[1]];
-      return at ? ok(JSON.stringify([{ ref: `refs/heads/clued-test/${activity[1]}`, timestamp: at, activity_type: 'branch_creation' }])) : { status: 1, stdout: '', stderr: 'HTTP 502' };
+      return at ? ok(JSON.stringify([{ ref: `refs/heads/whimwren-test/${activity[1]}`, timestamp: at, activity_type: 'branch_creation' }])) : { status: 1, stdout: '', stderr: 'HTTP 502' };
     }
     if (args[0] === 'run' && args[1] === 'cancel') return ok('');
     return { status: 1, stdout: '', stderr: `unexpected ${args.join(' ')}` };
   };
   await cleanupStale({ gh: (args) => run('gh', args), git: (args) => run('git', args), now: () => now });
   const deleted = calls.filter(([command, verb, , flag]) => command === 'git' && verb === 'push' && flag === '--delete').flatMap((call) => call.slice(4));
-  assert.deepEqual(deleted.sort(), [`refs/heads/clued-test/${sha('a')}`, `refs/heads/clued-test/${sha('b')}`]);
+  assert.deepEqual(deleted.sort(), [`refs/heads/clued-test/${sha('a')}`, `refs/heads/whimwren-test/${sha('b')}`]);
   const cancelledRuns = calls.filter(([command, verb, sub]) => command === 'gh' && verb === 'run' && sub === 'cancel').map((call) => call[3]);
   assert.deepEqual(cancelledRuns, ['3'], '只撤引用已没了、还没结束的那次');
 });

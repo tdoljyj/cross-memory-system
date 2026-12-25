@@ -58,21 +58,21 @@ test('default CI enumeration excludes only exact registered dispatch publisher b
     'an arbitrary gated dispatch is never a basename exclusion');
 });
 test('non-PR enumeration requires fresh complete fixed-family data and exact Source bytes at every observation',()=>{
-  const names=['whimwren-compute-panel.yml','whimwren-native617-admission-dispatch.yml'],
+  const names=['whimwren-compute-panel.yml','whimwren-runner-isolation-probe.yml'],
     raw=fs.readFileSync(path.join(ROOT,NON_PR_CONTROL_SOURCE_PATH)),r=parseNonPrControlCatalogue(raw);
   let reads=0;
-  const read=p=>{if(p.endsWith('clued-non-pr-control-sources.json')){reads++;return raw;}return fs.readFileSync(p);};
+  const read=p=>{if(p.endsWith('whimwren-non-pr-control-sources.json')){reads++;return raw;}return fs.readFileSync(p);};
   assert.equal(ciWorkflows(ROOT,()=>names,read).size,0);assert.equal(reads,names.length);
   assert.equal(ciWorkflows(ROOT,()=>names,read).size,0);assert.equal(reads,2*names.length,'a later call obtains new Source data');
   for(const name of names){
     const file='.github/workflows/'+name,text=fs.readFileSync(path.join(ROOT,file),'utf8');
     for(const changed of [text+'\n',text.replace('admission-gate:','changed-gate:'),text.replace('workflow_dispatch:','pull_request:')])
-      assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('clued-non-pr-control-sources.json')?raw:Buffer.from(changed)),/unregistered default non-PR control Source/);
+      assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('whimwren-non-pr-control-sources.json')?raw:Buffer.from(changed)),/unregistered default non-PR control Source/);
     const partial=structuredClone(r);partial.roles[file].pop();
-    assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('clued-non-pr-control-sources.json')?Buffer.from(JSON.stringify(partial,null,2)+'\n'):fs.readFileSync(p)),/unregistered default non-PR control Source/);
+    assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('whimwren-non-pr-control-sources.json')?Buffer.from(JSON.stringify(partial,null,2)+'\n'):fs.readFileSync(p)),/unregistered default non-PR control Source/);
   }
-  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('clued-non-pr-control-sources.json')?Buffer.alloc(524289):fs.readFileSync(p)),/exceeds bounds/);
-  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('clued-non-pr-control-sources.json')?Buffer.from([0xff]):fs.readFileSync(p)),/invalid UTF-8/);
+  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('whimwren-non-pr-control-sources.json')?Buffer.alloc(524289):fs.readFileSync(p)),/exceeds bounds/);
+  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('whimwren-non-pr-control-sources.json')?Buffer.from([0xff]):fs.readFileSync(p)),/invalid UTF-8/);
 });
 
 // The last catalogue with a registered nongated ordinary CI Source (runner-budget-policy.yml, deleted with its profile and

@@ -621,7 +621,6 @@ for (const [reader, inputs] of [
   [MODEL_TEST + 'workflow_domain_contract.py', [MODEL_TEST + 'decision_candidate_projection.py']],
   ['tests/test_naming_governance_trusted_launcher.py', ['tests/test_naming_governance_post_migration.py']],
   ['tests/test_p6_release.py', [APP_TESTS + 'p6-shadow-canary.test.mjs']],
-  [SOURCE_V2 + '/src/control-install-delta-v2/test-offline.ps1', [SOURCE_V2 + '/src/control-install-delta-v2/batch/test-pure.ps1']],
   ...['pure-v2-csharp', 'train-run'].map((name) =>
     [SOURCE_V2 + '/test/' + name + '.test.mjs', [SOURCE_V2 + '/src/resident-v2/windows/test-pure-v2.ps1']]),
   [RESIDENT + '/reinstall/test/test_docker_activating_wait.py', [RESIDENT + '/reinstall/test/test_reinstall_kit.py']],

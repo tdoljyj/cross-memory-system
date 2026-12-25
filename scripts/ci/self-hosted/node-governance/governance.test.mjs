@@ -73,7 +73,7 @@ test('both nodes render from the same parts: one standard, one governance block 
   const home = render(t, 'home-primary');
   for (const r of [company, home]) {
     assert.ok(!/__[A-Z_]+__/.test(r.text));
-    assert.match(r.text, /\$statusFile=if\(\$DryRun\)\{'C:\\ProgramData\\Clued\\node-governance\\status\.dryrun\.json'\}else\{'C:\\ProgramData\\Clued\\node-governance\\status\.json'\}/);
+    assert.match(r.text, /\$statusFile=if\(\$DryRun\)\{'C:\\ProgramData\\Whimwren\\node-governance\\status\.dryrun\.json'\}else\{'C:\\ProgramData\\Whimwren\\node-governance\\status\.json'\}/);
     assert.ok(r.text.includes(`$diskDefault=@{Yellow=${STANDARD.disk.yellow_gb};Red=${STANDARD.disk.red_gb};Recover=${STANDARD.disk.recover_gb}}; $diskLevels=@{}`));
     assert.match(r.text, /\$probeDrives=@\('C','D'\)/);
     assert.match(r.text, new RegExp(`^\\$interval=${STANDARD.schedule.probe_seconds}$`, 'm'));

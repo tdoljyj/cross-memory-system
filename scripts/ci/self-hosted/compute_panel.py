@@ -9,7 +9,8 @@ credential. It reads:
   online/offline, the disk/memory line each probe prints and the node
   governance level it reads from the node's governance status file;
 - the in-progress jobs of every workflow for busy/idle and the current job;
-- the merge train's push runs on its staging branch for the batch table;
+- the merge train's push runs on its staging branch for the batch table, and
+  its newest tick's log for the state of the dedicated runner;
 - the resident executors' info-only PR statuses (resident-queue/<node>) for
   their latest state, HALT and the batch metrics Task 7f205c71 triggers on.
 
@@ -42,6 +43,10 @@ from typing import Any, Callable
 SCHEMA = "whimwren.compute-panel/v1"
 WORKFLOW = "whimwren-compute-panel.yml"
 PROBE_PREFIX = "compute-probe / "
+# This workflow's token cannot list the repository's runners (Administration: read); every tick of the merge train does and
+# logs what it saw in one line (scripts/ci/clued-train-hosted.mjs, runners_seen).
+TRAIN_WORKFLOW = "whimwren-train-hosted.yml"
+RUNNERS_LINE = re.compile(r'^(?:\S+Z )?(\{"runners_seen":\{.*\}\})\r?$', re.MULTILINE)
 PROBE_LINE = re.compile(r"COMPUTE_PANEL_PROBE (\{.*\})")
 GOVERNANCE_LINE = re.compile(r"COMPUTE_PANEL_GOVERNANCE ([^\r\n]{1,512})")
 GOVERNANCE_LEVELS = ("green", "yellow", "red")
@@ -62,6 +67,7 @@ GATE_JOB = "admission-gate"
 RUNNER_EOL = re.compile(r"Runner Version (\S+) will no longer be able to run jobs on ([A-Z][a-z]+ \d{1,2}, \d{4})")
 
 ONLINE_WINDOW = timedelta(minutes=12)
+RUNNERS_SEEN_WINDOW = timedelta(minutes=45)  # an older runner list says nothing about now (GitHub delays the ticks)
 UNPICKED_AFTER = timedelta(minutes=4)
 UNPICKED_RUNS = 2
 LOOKBACK_RUNS = 4
@@ -150,20 +156,18 @@ POOL = [
     {"name": "whimwren-ci-home-win-01", "os": "Windows", "site": "home",
      "can_run": ["Windows 作业", "Python 3.12", "Node 24"]},
 ]
-# Current machines outside the general pool; retired machines stay in historical records.
-OTHERS = [
-    # node-profiles.json gives linux-01 the profile linux-docker-wsl2-probe-v1: registered without pool-general, it
-    # takes no general job and no probe of this panel.
-    {"name": "whimwren-ci-company-linux-01", "status": "dedicated",
-     "role": "一次性 runner 的隔离验收专用，不接通用作业，不计入通用算力池"},
-    {"name": "company-win-02", "status": "controller",
-     "role": "DESK 独立 CI 控制 runner，按阶段启停，不计入通用算力池"},
-    {"name": "home-win-02", "status": "controller",
-     "role": "TURING 独立 CI 控制 runner，按阶段启停，不计入通用算力池"},
+# Registered runners outside the general pool. node-profiles.json gives linux-01 the profile linux-docker-wsl2-probe-v1:
+# registered without pool-general, it takes no general job and no probe of this panel, so its state comes from the
+# runner list the merge train reads (runners_seen). Never counted, alerted on or sampled for utilization.
+DEDICATED = [
+    {"name": "whimwren-ci-company-linux-01", "can_run": ["一次性 runner 隔离验收"]},
 ]
+# Current machines that are not runners of this repository; retired machines stay in historical records. The two
+# control runners (company-win-02, home-win-02) were never installed and are no longer listed (Whimwren rename B7).
+OTHERS: list[dict[str, str]] = []
 STATUS_TEXT = {
     "online": "在线", "offline": "离线", "unknown": "未知",
-    "retired": "已退役", "controller": "控制机", "dedicated": "专用",
+    "retired": "已退役", "controller": "控制机",
 }
 
 
@@ -341,6 +345,48 @@ def classify_node(name: str, probe_jobs: list[dict], active: dict[str, dict], no
     }
 
 
+def runners_seen(client: GitHub) -> dict:
+    """The runner list as the newest successful merge-train tick saw it: {"at": time, "runners": {slot: {status, busy}}}."""
+    runs = (client.get(f"/actions/workflows/{TRAIN_WORKFLOW}/runs", {"status": "success", "branch": "main", "per_page": 1}) or {}).get("workflow_runs", [])
+    if not runs:
+        return {}
+    jobs = (client.get(f"/actions/runs/{runs[0]['id']}/jobs", {"filter": "latest", "per_page": 100}) or {}).get("jobs", [])
+    try:
+        lines = [line for job in jobs for line in RUNNERS_LINE.findall(client.job_log(job["id"]))]
+    except (ValueError, http.client.HTTPException) as error:  # a cut-off log must not stop the panel: attempt() catches RuntimeError
+        raise RuntimeError(f"列车日志没有读完：{type(error).__name__}") from error
+    if not lines:
+        raise RuntimeError("列车日志里没有 runner 列表")
+    try:
+        seen = json.loads(lines[-1])["runners_seen"]
+        if parse_time(seen["at"]).tzinfo is None:
+            raise ValueError("no time zone")
+        found: dict[str, dict] = {}
+        for row in seen["runners"]:
+            slot = slot_of(row["name"])
+            if row["status"] not in ("online", "offline"):
+                continue
+            # Several one-job runners may share a slot while one replaces the other: the online one speaks for it.
+            kept = found.setdefault(slot, {"status": row["status"], "busy": False})
+            if row["status"] == "online":
+                kept.update(status="online", busy=kept["busy"] or row["busy"] is True)
+        return {"at": seen["at"], "runners": found}
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise RuntimeError(f"列车日志里的 runner 列表读不懂：{type(error).__name__}") from error
+
+
+def classify_dedicated(node: dict, seen: dict, active: dict[str, dict], now: datetime) -> dict:
+    """One dedicated runner: a job it runs now proves it online; else the runner list, while recent; else unknown."""
+    at = parse_time(seen.get("at"))
+    fresh = at is not None and now - at <= RUNNERS_SEEN_WINDOW
+    listed = (seen.get("runners") or {}).get(node["name"]) if fresh else None
+    current = active.get(node["name"])
+    return {"status": "online" if current else (listed or {}).get("status", "unknown"),
+            "busy": bool(current or (listed or {}).get("busy")), "current_job": current,
+            "seen_at": seen["at"] if fresh else None, "listed": listed is not None,
+            "can_run": node["can_run"]}
+
+
 JIT_SUFFIX = re.compile(r"^(?P<slot>.+)-j\d+$")
 
 
@@ -351,7 +397,7 @@ def slot_of(runner_name: str) -> str:
     name before "-j<digits>" counts, so "<slot>0-j1" or "<slot>-0" never fall into the slot. Any other name is returned as is.
     """
     match = JIT_SUFFIX.match(runner_name)
-    if match and match.group("slot") in {node["name"] for node in POOL + OTHERS}:
+    if match and match.group("slot") in {node["name"] for node in POOL + DEDICATED + OTHERS}:
         return match.group("slot")
     return runner_name
 
@@ -1297,7 +1343,7 @@ def render(report: dict, state: dict) -> str:
         "",
         "以下按执行实例列出；同机实例共享磁盘与内存，资源数值不能累加。",
         "",
-        "| 通用 runner | 状态 | 忙/闲 | 当前作业 | 能接的活 | 磁盘空闲 | 可用内存 | 治理等级 | 24 小时利用率 | 最近探测 |",
+        "| runner | 状态 | 忙/闲 | 当前作业 | 能接的活 | 磁盘空闲 | 可用内存 | 治理等级 | 24 小时利用率 | 最近探测 |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, node in pool.items():
@@ -1315,9 +1361,21 @@ def render(report: dict, state: dict) -> str:
             f"{util}%" if util is not None else "—",
             node["last_probe"] or "—",
         ))
-    lines += ["", "控制器 company-win-02、home-win-02 不向 GitHub 报在线，这里只写用途，不判断状态；"
-              "实际状态以本机服务和阶段执行结果为准。", "",
-              "| 常驻与控制组件 | 状态或用途 | 说明 |", "|---|---|---|"]
+    dedicated = report.get("dedicated") or {}
+    for name, node in dedicated.items():
+        job = node.get("current_job")
+        lines.append("| {}（专用） | {} | {} | {} | {} | — | — | — | — | — |".format(
+            name, STATUS_TEXT[node["status"]],
+            ("忙" if node["busy"] else "闲") if node["status"] == "online" else "—",
+            cell(f"{job['workflow']} / {job['job']}") if job else "—",
+            "、".join(node["can_run"])))
+    if dedicated:
+        read_at = max((parse_time(node["seen_at"]) for node in dedicated.values() if node.get("seen_at")), default=None)
+        lines += ["", "标“专用”的不接通用作业，不计入上面的数量、告警和利用率；没有探测，状态取自 GitHub 的 runner 列表（"
+                  + (f"{read_at.astimezone(timezone(timedelta(hours=8))):%Y-%m-%d %H:%M} 北京时间读取" if read_at else "本轮没有读到近期的列表")
+                  + ("；列表里没有的机器写未知" if read_at and not all(node.get("listed") for node in dedicated.values()) else "")
+                  + "）。"]
+    lines += ["", "| 常驻组件 | 状态或用途 | 说明 |", "|---|---|---|"]
     for name, row in report["residents"].items():
         activity = {"halted": "停机", "running": "运行中", "idle": "空闲（无运行中批次）"}[row["activity"]]
         # The code the resident's own row names (执行器已停机（码）, 停摆（码）): the Owner sees which HALT without opening the PR.
@@ -1441,6 +1499,8 @@ def build(client: GitHub, now: datetime, state: dict, own_runner: str = "") -> d
         held = {flag for flag in ("disk", "memory") if f"{flag}:{node['name']}" in (state.get("alerts") or {})}
         row["flags"] = health_flags(row["health"], held) if row["status"] == "online" else []
         pool[node["name"]] = row
+    seen = {} if client.low() else attempt("runner list", lambda: runners_seen(client), {})
+    dedicated = {node["name"]: classify_dedicated(node, seen, active, now) for node in DEDICATED}
     eol = runner_eol(client, jobs, state.setdefault("runner_eol", {}), now, errors)
     utilization = record_utilization(state.setdefault("samples", {}), pool, now)
     metrics = state.get("metrics") or {}
@@ -1535,6 +1595,7 @@ def build(client: GitHub, now: datetime, state: dict, own_runner: str = "") -> d
         "schema": SCHEMA,
         "generated_at": iso(now),
         "pool": pool,
+        "dedicated": dedicated,
         "utilization": utilization,
         "residents": residents,
         "others": OTHERS,

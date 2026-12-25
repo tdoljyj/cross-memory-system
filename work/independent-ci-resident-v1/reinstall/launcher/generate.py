@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'e94861622cb22bcd6b30ec703398b81831ccd786cb2a320586802e8be07206da'   # B7 control rename step 1: the runner check's controller account follows the runner service's brand
+TEMPLATE_SHA = '5457a1ba0b0f50410e5e9a1172c9277a42406d33f4fab30f6d327cebbf53b504'   # B7: control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])

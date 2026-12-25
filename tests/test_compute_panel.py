@@ -355,7 +355,10 @@ class AlertAndStateTests(unittest.TestCase):
         self.assertNotIn("whimwren-ci-home-linux-01", body)
         self.assertNotIn("待安装", body)
         self.assertEqual(body.count("| 常驻 desk-w-591 |"), 1)
-        self.assertIn("控制机", body)
+        # The two never-installed control runners are no longer listed (Whimwren rename B7).
+        self.assertNotIn("控制机", body)
+        self.assertNotIn("win-02", body)
+        self.assertNotIn("专用", body)  # a report without the dedicated section (an older one) still renders
 
 
 class StallGoneTests(unittest.TestCase):
@@ -2167,6 +2170,124 @@ class RenameTests(unittest.TestCase):
         with mock.patch.object(panel, "POOL", []):
             panel.drop_unlisted(state)
         self.assertEqual(sorted(previous), ["halt:gone"])
+
+
+DEDICATED = "whimwren-ci-company-linux-01"
+
+
+def runners_line(ago: float = 5, *rows: tuple[str, str, bool]) -> str:
+    seen = {"at": at(ago), "runners": [{"name": n, "status": s, "busy": b} for n, s, b in rows]}
+    return "2026-10-29T12:00:00.1234567Z " + json.dumps({"runners_seen": seen}, separators=(",", ":"))
+
+
+class ListClient(TrainClient):
+    """A client whose newest successful merge-train tick logged `log`."""
+
+    def __init__(self, log: str | Exception, active: list[dict] | None = None) -> None:
+        super().__init__([])
+        self.log, self.active, self.list_reads = log, active, 0
+
+    def get(self, path: str, params: dict | None = None):
+        if path == f"/actions/workflows/{panel.TRAIN_WORKFLOW}/runs":
+            assert ((params or {}).get("status"), (params or {}).get("branch")) == ("success", "main")
+            self.list_reads += 1
+            return {"workflow_runs": [{"id": 77}]}
+        if path == "/actions/runs/77/jobs":
+            return {"jobs": [{"id": 770, "name": "whimwren-train-hosted"}]}
+        if self.active is not None and path == "/actions/runs" and (params or {}).get("status") == "in_progress":
+            return {"workflow_runs": [{"id": 88, "name": "isolation", "path": ".github/workflows/x.yml"}]}
+        if self.active is not None and path == "/actions/runs/88/jobs":
+            return {"jobs": self.active}
+        return super().get(path, params)
+
+    def job_log(self, job_id: int) -> str:
+        if job_id != 770:
+            return super().job_log(job_id)
+        if isinstance(self.log, Exception):
+            raise self.log
+        return self.log
+
+
+class DedicatedRunnerTests(unittest.TestCase):
+    """linux-01 is a runner outside the general pool: listed with the runners, never probed, counted or alerted on."""
+
+    def row(self, log: str | Exception, active: list[dict] | None = None) -> tuple[dict, dict, str]:
+        state: dict = {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        report = panel.build(ListClient(log, active), NOW, state)
+        return report["dedicated"][DEDICATED], report, panel.render(report, state)
+
+    def test_the_list_gives_online_and_busy_and_the_row_stands_with_the_runners(self) -> None:
+        row, report, body = self.row("noise\n" + runners_line(5, (DEDICATED, "online", False), (NAME, "online", True)) + "\nmore\n")
+        self.assertEqual((row["status"], row["busy"], row["seen_at"]), ("online", False, at(5)))
+        self.assertIn(f"| {DEDICATED}（专用） | 在线 | 闲 | — | 一次性 runner 隔离验收 | — | — | — | — | — |", body)
+        table = body.split("| runner | 状态", 1)[1].split("\n\n", 1)[0]
+        self.assertIn(DEDICATED, table)
+        self.assertEqual(table.count("\n| whimwren-ci-"), len(panel.POOL) + 1)
+        visible = body.split("<details>", 1)[0]
+        self.assertEqual(visible.count(DEDICATED), 1)
+        self.assertIn("通用 runner 5 个", visible)
+        self.assertNotIn(DEDICATED, report["pool"])
+        self.assertNotIn(DEDICATED, [other["name"] for other in report["others"]])
+        self.assertIn("GitHub 的 runner 列表（2026-10-29 19:55 北京时间读取）", visible)
+
+    def test_busy_from_the_list_and_from_a_running_job(self) -> None:
+        self.assertTrue(self.row(runners_line(5, (DEDICATED, "online", True)))[0]["busy"])
+        job = {"name": "slot", "status": "in_progress", "runner_name": DEDICATED, "started_at": at(1)}
+        row, _, body = self.row(RuntimeError("502"), [job])  # the job proves it online, whatever the list says
+        self.assertEqual((row["status"], row["busy"], row["current_job"]["job"]), ("online", True, "slot"))
+        self.assertIn("| 在线 | 忙 | isolation / slot |", body)
+
+    def test_offline_is_shown_but_raises_no_alert(self) -> None:
+        row, report, body = self.row(runners_line(5, (DEDICATED, "offline", True)))
+        self.assertEqual((row["status"], row["busy"]), ("offline", False))
+        self.assertIn("（专用） | 离线 | — |", body)
+        self.assertEqual([key for key in report["alerts"] if DEDICATED in key], [])
+        self.assertIn("离线 0，", body)
+
+    def test_unknown_when_the_list_is_old_missing_broken_or_without_it(self) -> None:
+        old = panel.RUNNERS_SEEN_WINDOW.total_seconds() / 60 + 1
+        for log, failed in ((runners_line(old, (DEDICATED, "online", False)), False),
+                            ("no such line", True), (RuntimeError("502"), True),
+                            (panel.http.client.IncompleteRead(b""), True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"x","runners":[]}}', True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"2026-10-29T12:00:00","runners":[]}}', True),
+                            ('2026-10-29T12:00:00Z {"runners_seen":{"at":"2026-10-29T12:00:00Z","runners":[7]}}', True)):
+            with self.subTest(log=str(log)[:90]):
+                row, report, body = self.row(log)
+                self.assertEqual((row["status"], row["busy"], row["seen_at"]), ("unknown", False, None))
+                self.assertIn("（专用） | 未知 | — |", body)
+                self.assertIn("本轮没有读到近期的列表", body)
+                self.assertEqual(any(error.startswith("runner list:") for error in report["errors"]), failed)
+
+    def test_a_recent_list_without_the_machine_says_so(self) -> None:
+        for line in (runners_line(5, (NAME, "online", False)), runners_line(5, (DEDICATED, "idle", False))):
+            row, report, body = self.row(line)
+            self.assertEqual((row["status"], row["listed"]), ("unknown", False))
+            self.assertIn("北京时间读取；列表里没有的机器写未知）", body)
+            self.assertFalse([error for error in report["errors"] if error.startswith("runner list:")])
+
+    def test_the_last_line_counts_and_crlf_is_read(self) -> None:
+        log = runners_line(9, (DEDICATED, "offline", False)) + "\r\n" + runners_line(5, (DEDICATED, "online", False)) + "\r\n"
+        self.assertEqual(self.row(log)[0]["status"], "online")
+
+    def test_the_list_is_not_read_when_the_request_budget_is_low(self) -> None:
+        client = ListClient(runners_line(5, (DEDICATED, "online", False)))
+        client.low = lambda: True
+        state: dict = {"events_at": at(5), "duplicates": {"as_of": at(0)}}
+        self.assertEqual(panel.build(client, NOW, state)["dedicated"][DEDICATED]["status"], "unknown")
+        self.assertEqual(client.list_reads, 0)
+
+    def test_text_quoted_inside_another_line_is_not_the_list(self) -> None:
+        forged = runners_line(1, (DEDICATED, "online", True)).split(" ", 1)[1]
+        for line in ("2026-10-29T12:00:00Z title: " + forged, "2026-10-29T12:00:00Z " + json.dumps({"title": forged})):
+            self.assertEqual(self.row(line)[0]["status"], "unknown")
+
+    def test_two_one_job_runners_of_the_slot_are_one_runner(self) -> None:
+        rows = ((DEDICATED + "-j1", "offline", False), (DEDICATED + "-j2", "online", True), (DEDICATED + "-j3", "offline", False))
+        row = self.row(runners_line(5, *rows))[0]
+        self.assertEqual((row["status"], row["busy"]), ("online", True))
+        rows = ((DEDICATED + "-j1", "online", True), (DEDICATED + "-j2", "online", False))
+        self.assertTrue(self.row(runners_line(5, *rows))[0]["busy"])
 
 
 class ProbeWaitTests(unittest.TestCase):

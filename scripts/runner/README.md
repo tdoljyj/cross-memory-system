@@ -194,7 +194,9 @@ so the wrappers, `.env`/drop-in/registry settings, App key, folder rights and se
 are. At every job start the loader:
 
 1. mints a token of the hook's own read-only App (`contents: read`, this repository only; the two
-   admission publishing Apps are refused);
+   admission publishing Apps are refused); loader 1.2.0 reads the App from `WHIMWREN_RUNNER_HOOK_APP_ID` /
+   `WHIMWREN_RUNNER_HOOK_APP_KEY_FILE`, and from the old `CLUED_RUNNER_HOOK_APP_ID` / `CLUED_RUNNER_HOOK_APP_KEY_FILE`
+   when a new one is unset or blank (loaders 1.0.0 and 1.1.0 read only the old names);
 2. reads `scripts/runner/whimwren-runner-job-started.mjs` (loader 1.1.0; on a 404 there, the old name `scripts/runner/clued-runner-job-started.mjs`) from the default branch
    (`CLUED_RUNNER_HOOK_DEFAULT_BRANCH`, else `main`), never from a pull request ref; network faults,
    time-outs and 500-504 are tried again (3 attempts, 2 s and 5 s apart), any other answer is final;
@@ -219,7 +221,15 @@ keeps that old name as a byte-for-byte copy (a test in `whimwren-runner-job-star
 the new file over the old one in the same pull request). Loader 1.1.0 reads the new name first and the old name only after a
 404. The wrappers `whimwren-runner-job-started.{sh,ps1}` run `whimwren-runner-job-started.mjs` next to them, else
 `clued-runner-job-started.mjs`, so a host keeps its installed names, `.env` and services; installing loader 1.1.0 below is
-the whole rollout (no restart). Once every runner shows `[loader 1.1.0]`, B8 deletes the old copy.
+the whole rollout (no restart). Once every runner shows `[loader 1.1.0]` or later, B8 deletes the old copy.
+
+### B4 rename: loader 1.2.0 and the App's new variable names
+
+Loader 1.2.0 changes only how the App is found: `WHIMWREN_RUNNER_HOOK_APP_ID` / `WHIMWREN_RUNNER_HOOK_APP_KEY_FILE` first, the
+old `CLUED_` names when a new one is unset or blank (the hook from main does the same). Installing it is the round below, with
+`[loader 1.2.0]` in place of `[loader 1.1.0]`. Until every runner shows `[loader 1.2.0]`, keep the old `CLUED_RUNNER_HOOK_APP_*`
+lines in each runner's settings: an older loader still reads only those. A host that keeps the older loader meanwhile is not
+refused for it: no check compares the installed loader with the pin in its test.
 
 ### Installing the loader (once per hook folder; `install-hook-loader.mjs`)
 
@@ -240,14 +250,14 @@ production failure is not retried, `--rollback` restores the old hook with no re
    `wsl.exe -d WhimwrenCI-Linux -u root -- <node> <repo>/scripts/runner/install-hook-loader.mjs --loader <L> --sha256 <H>`
    (`<node>`: the runners' own node, as in the drop-in's `CLUED_RUNNER_HOOK_NODE`; `<repo>` and
    `<L>` as `/mnt/...` paths). Then wait for the next job on those runners (the 15-minute heartbeat)
-   and find `[loader 1.1.0]` and the merged `[hook <version>]` in its "Set up runner" log before
+   and find `[loader 1.2.0]` and the merged `[hook <version>]` in its "Set up runner" log before
    going on.
 2. DESK Windows, one UAC:
    `Start-Process -Verb RunAs -Wait <node.exe> -ArgumentList '<repo>\scripts\runner\install-hook-loader.mjs','--loader','<L>','--sha256','<H>','--result','<result.json>'`;
    read `<result.json>` (`INSTALLED` or `ALREADY`).
 3. TURING Windows, one UAC: the same command (started there through Desktop Commander), the same check.
 
-Done when a heartbeat run shows `[loader 1.1.0]` and the same `source_sha256` on all six runners.
+Done when a heartbeat run shows `[loader 1.2.0]` and the same `source_sha256` on all six runners.
 The old hook's leftover copies and temporary files in `/opt/clued-runner-hook/` may then be removed.
 
 ### Candidate shadow check (design only; a later pull request, it changes a workflow)
@@ -315,14 +325,18 @@ The corrected permission path and `GITHUB_JOB` being present in the hook environ
    ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/whimwren-runner-hook/whimwren-runner-job-started.sh
    CLUED_RUNNER_HOOK_NODE=<runner directory>/externals/node24/bin/node
    CLUED_RUNNER_HOOK_REPOSITORY=tdoljyj/cross-memory-system
+   WHIMWREN_RUNNER_HOOK_APP_ID=<the App ID>
+   WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem
    CLUED_RUNNER_HOOK_APP_ID=<the App ID>
    CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem
    CLUED_RUNNER_HOOK_ENFORCE=false
    ```
 
+   Whimwren rename B4: `WHIMWREN_RUNNER_HOOK_APP_ID` and `WHIMWREN_RUNNER_HOOK_APP_KEY_FILE` are the primary names. The hook reads each new name first; when it is unset or blank, it still reads the old `CLUED_RUNNER_HOOK_APP_ID` / `CLUED_RUNNER_HOOK_APP_KEY_FILE`, so a runner that sets only the old names keeps working. Keep the two old lines for now as well: loaders before 1.2.0 (`whimwren-runner-hook-loader.mjs`) read only the old names to fetch the hook from `main`; loader 1.2.0 reads the new names first. The old names can go once every machine shows `[loader 1.2.0]`. On resident Linux nodes `whimwren-runner-slots` writes both names into the hook drop-in.
+
    On Windows, the hook line points to `C:\ProgramData\WhimwrenRunnerHook\whimwren-runner-job-started.ps1`, the node line points to `externals\node24\bin\node.exe`, and the key line to `C:\ProgramData\WhimwrenRunnerHook\app.pem`.
 
-   A runner installed before the App reads a token file instead (`CLUED_RUNNER_HOOK_TOKEN_FILE`). The hook uses it only when no App is configured. When moving a runner to the App, replace that line with the two App lines, then delete the token file and revoke the token.
+   A runner installed before the App reads a token file instead (`CLUED_RUNNER_HOOK_TOKEN_FILE`). The hook uses it only when no App is configured under either name. When moving a runner to the App, replace that line with the App lines, then delete the token file and revoke the token.
 4. **Check the output.** Watch one pull request run and one push to `main`. Each job log starts with a "Set up runner" section that shows `clued-runner-hook: ALLOW ...` or `WOULD REFUSE ...`, ending with the hook's version (`[hook merge-admission-step2-pr-read]`).
 5. **Turn on enforcement.** Set `CLUED_RUNNER_HOOK_ENFORCE=true` and restart the runner.
 6. **Make the setting unreachable from jobs.** Every job runs as the runner's service account, including the ungated short checks that run a pull request's own code. On a standard install that account owns the runner directory and its `.env`, so a job can delete the hook line or set `CLUED_RUNNER_HOOK_ENFORCE=false`, and the next listener restart (a self-update, a service restart, a reboot) turns the check off for every later job (re-review 7, MAJOR-4). Do one of the following:
