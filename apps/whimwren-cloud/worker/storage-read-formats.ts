@@ -1,7 +1,7 @@
 import { extractOoxmlText, OOXML_TEXT_LIMITS } from "../../../kernel/host/resource-center-ooxml-text.mjs";
 import { openZip, ZIP_LIMITS } from "../../../kernel/host/resource-center-zip-reader.mjs";
 
-/** StorageNormalUse.v0.1 §4 (N1b): format decisions for clued_storage_read.
+/** StorageNormalUse.v0.1 §4 (N1b): format decisions for whimwren_storage_read.
  * Pure functions only: no provider requests, no credentials. The read agent
  * decides scope and fetches bytes through its single content channel, then
  * hands the bytes (or a bounded range reader) to these helpers.

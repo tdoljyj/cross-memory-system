@@ -7,6 +7,8 @@ import { resolveSupabasePublicConfig } from "./supabase-public-config";
 
 // Read only these public build values, never Worker environment or server secrets.
 const { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } = resolveSupabasePublicConfig({
+  VITE_WHIMWREN_SUPABASE_URL: import.meta.env.VITE_WHIMWREN_SUPABASE_URL,
+  VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY,
   VITE_CLUED_SUPABASE_URL: import.meta.env.VITE_CLUED_SUPABASE_URL,
   VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_CLUED_SUPABASE_PUBLISHABLE_KEY,
 });

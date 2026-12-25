@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 // Since migration 20261009050000 a Binding without a v12 authorization works only when
-// clued_private.raw_binding_grants_v1 names it (P0-4 step 7b, Clued Task 9a4d6d2c). A test or fixture that inserts
-// Bindings straight into public.clued_agent_bindings therefore either calls allowRawTestBindings
+// whimwren_private.raw_binding_grants_v1 names it (P0-4 step 7b, Clued Task 9a4d6d2c). A test or fixture that inserts
+// Bindings straight into public.whimwren_agent_bindings therefore either calls allowRawTestBindings
 // (tests/raw-binding-grants-fixture.mjs), writes raw_binding_grants_v1 itself, or says why it needs neither in a
 // `raw-binding-grants:` comment. The test-only trigger never reaches non-test code.
 

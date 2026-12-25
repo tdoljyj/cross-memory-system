@@ -5,7 +5,7 @@ import { storageRootPrefix } from "./resource-center-storage-onboard-db.fixture.
 
 const sha = value => createHash("sha256").update(value).digest("hex");
 const LIST = "public.whimwren_storage_connections_v1";
-const READ_DISCLOSURE = "clued.storage-read-disclosure/1";
+const READ_DISCLOSURE = "whimwren.storage-read-disclosure/1";
 
 // Storage connection discovery (Owner Decision 1721045d). Synthetic, disposable
 // PostgreSQL only; setup follows the storage read fixture. The fixture uses its
@@ -151,7 +151,7 @@ export async function testStorageConnections(t, admin, server) {
       const write = async input => (await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
       const status = await write({ action: "status", connection_id: target.connection });
       const modify = await write({ action: "set_classes", connection_id: target.connection, classes: ["modify"], base_generation: status.policy_generation,
-        disclosure_version: "clued.storage-modify-disclosure/1", idempotency_key: randomUUID() });
+        disclosure_version: "whimwren.storage-modify-disclosure/1", idempotency_key: randomUUID() });
       assert.equal(modify.status, "committed", JSON.stringify(modify));
       let item = entry(await list(client), target);
       assert.deepEqual(item.write_levels, ["create_file", "create_topic", "modify"]);

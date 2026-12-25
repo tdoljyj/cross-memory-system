@@ -3,7 +3,7 @@
 // message content. The database read (whimwren_rules_brief_v1) is resume's own
 // query and permissions, rolled back so nothing is written.
 
-export const RULES_BRIEF_TOOL = "clued_rules_brief";
+export const RULES_BRIEF_TOOL = "whimwren_rules_brief";
 export const RULES_BRIEF_RPC = "whimwren_rules_brief_v1";
 /** Longest text handed to the model, counted on the final additionalContext. */
 export const RULES_BRIEF_LIMIT = 10_000;

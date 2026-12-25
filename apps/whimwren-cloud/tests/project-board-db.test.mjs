@@ -221,7 +221,7 @@ test('old names answer like the new names, for the same roles only', async () =>
     assert.deepEqual(acl, { anon: false, service: false, gateway: false, authenticated: true }, old);
   }
   // The overview keeps its default argument under the old name.
-  assert.equal((await me.query('select public.clued_project_overview_v1() result')).rows[0].result.status, 'ok');
+  assert.equal((await me.query('select public.whimwren_project_overview_v1() result')).rows[0].result.status, 'ok');
 });
 
 test('foreign project id is indistinguishable from a random id', async () => {

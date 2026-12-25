@@ -1,6 +1,6 @@
 /** Clued Storage binary upload staging (StorageNormalUse.v0.1 §6.2, §7.2, MAJOR-2, m-e, m-l, N-T10, N-T13).
  *
- * - `clued_storage_upload_begin` (MCP, create_file level) reserves the upload budget and returns a
+ * - `whimwren_storage_upload_begin` (MCP, create_file level) reserves the upload budget and returns a
  *   single-use, 10-minute signed PUT URL plus its token. The token is HMAC-SHA256 under its own key
  *   (WHIMWREN_STORAGE_STAGING_URL_KEY) over owner, connection, Binding, staging_id, sha256, size, MIME
  *   and expiry. It travels in the `X-Whimwren-Upload-Token` request header (489152fa B8-C: the PUT
@@ -452,16 +452,16 @@ export async function receiveStaged(runtime: StagingRuntime, claims: UploadClaim
   } catch (error) { return refuse(stagingErrorCode(error)); }
 }
 
-// ---- MCP: clued_storage_upload_begin -------------------------------------------------------
+// ---- MCP: whimwren_storage_upload_begin -------------------------------------------------------
 
 export const storageUploadBeginTool = {
-  name: "clued_storage_upload_begin",
-  description: "Start a binary file upload for clued_storage_submit (create, or replace of one registered file of the same type, at most 5 MiB). Needs the Owner's create_file level with \"normal use\" on (read access normal/1 on a connection Google granted the normal scope set). Declare the destination path, MIME type, exact byte size (at most 20 MiB) and sha256; the extension must match the type (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp). Legacy Office files (doc, xls, ppt), macro-enabled Office files, and any docx/xlsx/pptx/odt/ods/odp whose package declares VBA, ActiveX, macro sheets or a macro-enabled type are refused, as are executables, scripts, HTML and SVG (HTML/SVG only as text content). Returns a single-use upload URL and an upload token, valid for 10 minutes. A client with a shell uploads with: curl -T <local file> -H \"Content-Type: <mime_type>\" -H \"X-Clued-Upload-Token: <upload_token>\" \"<upload_url>\" and then calls clued_storage_submit with staging_id, mime_type and content_sha256. Clients without a shell (claude.ai, Claude Desktop remote connectors) cannot send PUT: use clued_storage_submit with content_base64 instead (whole request at most 1 MiB, about 700 KiB of file). The token writes only to encrypted staging; nothing reaches Drive until submit. Treat the token as a secret and never put it in a URL. ZIP files with Chinese or other non-ASCII entry names must be packaged as UTF-8 with bit 11 set in both local and central headers. Use a Unicode-aware writer such as Python zipfile, validate the archive before calculating content_sha256, and regenerate an ambiguous archive before upload; storage preserves the declared bytes and never repairs filenames silently.",
+  name: "whimwren_storage_upload_begin",
+  description: "Start a binary file upload for whimwren_storage_submit (create, or replace of one registered file of the same type, at most 5 MiB). Needs the Owner's create_file level with \"normal use\" on (read access normal/1 on a connection Google granted the normal scope set). Declare the destination path, MIME type, exact byte size (at most 20 MiB) and sha256; the extension must match the type (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp). Legacy Office files (doc, xls, ppt), macro-enabled Office files, and any docx/xlsx/pptx/odt/ods/odp whose package declares VBA, ActiveX, macro sheets or a macro-enabled type are refused, as are executables, scripts, HTML and SVG (HTML/SVG only as text content). Returns a single-use upload URL and an upload token, valid for 10 minutes. A client with a shell uploads with: curl -T <local file> -H \"Content-Type: <mime_type>\" -H \"X-Clued-Upload-Token: <upload_token>\" \"<upload_url>\" and then calls whimwren_storage_submit with staging_id, mime_type and content_sha256. Clients without a shell (claude.ai, Claude Desktop remote connectors) cannot send PUT: use whimwren_storage_submit with content_base64 instead (whole request at most 1 MiB, about 700 KiB of file). The token writes only to encrypted staging; nothing reaches Drive until submit. Treat the token as a secret and never put it in a URL. ZIP files with Chinese or other non-ASCII entry names must be packaged as UTF-8 with bit 11 set in both local and central headers. Use a Unicode-aware writer such as Python zipfile, validate the archive before calculating content_sha256, and regenerate an ambiguous archive before upload; storage preserves the declared bytes and never repairs filenames silently.",
   inputSchema: {
     type: "object", additionalProperties: false, required: ["connection_id", "destination_path", "mime_type", "size", "content_sha256"],
     properties: {
       connection_id: connectionIdSchema,
-      destination_path: { type: "string", minLength: 1, maxLength: 1000, description: "New file path (or, for a replace, the path of the file to replace), either relative to the connection's registered root (for example 90_待归类/photo.png) or the full path under it; its extension must match mime_type. The reply's destination_path is the full path; clued_storage_submit may repeat either form. A malformed or outside-root path is refused (storage_path_invalid, storage_path_outside_root)." },
+      destination_path: { type: "string", minLength: 1, maxLength: 1000, description: "New file path (or, for a replace, the path of the file to replace), either relative to the connection's registered root (for example 90_待归类/photo.png) or the full path under it; its extension must match mime_type. The reply's destination_path is the full path; whimwren_storage_submit may repeat either form. A malformed or outside-root path is refused (storage_path_invalid, storage_path_outside_root)." },
       mime_type: { type: "string", minLength: 3, maxLength: 255 },
       size: { type: "integer", minimum: 1, maximum: BINARY_UPLOAD_MAX_BYTES },
       content_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
@@ -550,9 +550,9 @@ const uploadStatus: Record<StorageUploadCode, number> = {
   storage_path_invalid: 400, storage_path_outside_root: 400,
 };
 const uploadMessage: Record<StorageUploadCode, string> = {
-  upload_url_invalid: "The upload URL or token is invalid. Call clued_storage_upload_begin again.",
-  upload_url_used: "This upload URL was already used. Call clued_storage_upload_begin again for another upload.",
-  staging_expired: "The upload URL or staged file expired. Call clued_storage_upload_begin again.",
+  upload_url_invalid: "The upload URL or token is invalid. Call whimwren_storage_upload_begin again.",
+  upload_url_used: "This upload URL was already used. Call whimwren_storage_upload_begin again for another upload.",
+  staging_expired: "The upload URL or staged file expired. Call whimwren_storage_upload_begin again.",
   storage_binary_upload_disabled: "Binary upload is not enabled for this connection (needs the create_file level and normal use).",
   content_type_mismatch: "The file content does not match the declared type, or the type is not accepted.",
   storage_job_input_invalid: "Content-Length, Content-Type, the byte count or sha256 does not match the declared values.",

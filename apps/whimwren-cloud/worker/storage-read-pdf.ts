@@ -5,7 +5,7 @@ import { PDF_MAX_BYTES, PDF_PAGES_PER_CALL, PDF_TEXT_MAX, PDF_TIME_MS, type PdfE
 export * from "./storage-read-pdf-common";
 
 /** StorageNormalUse.v0.1 §4.5 (Owner decision 7dbb4c09 Q4): PDF text by page
- * range for clued_storage_read. Pure extraction only: the read agent decides
+ * range for whimwren_storage_read. Pure extraction only: the read agent decides
  * scope, budget and download in the main Worker, which hands the whole file (at
  * most 20 MiB) to the extractor Worker (storage-pdf-extractor.ts, Owner decision
  * 7210e5a5) through the PDF_EXTRACTOR service binding. Only that Worker bundles

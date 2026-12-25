@@ -17,8 +17,8 @@ production access, no deploy, no model or provider calls.
   Tier T2 (Kong replaced by a path router) is not implemented; a shim tier is
   not qualification evidence.
 - **Principals:** two GoTrue accounts (owner U, foreign V) with real JWTs, and
-  Agent Bindings minted through `clued_authorization_prepare_v12` /
-  `clued_authorization_approve_v12` over PostgREST with U's JWT; the v12
+  Agent Bindings minted through `whimwren_authorization_prepare_v12` /
+  `whimwren_authorization_approve_v12` over PostgREST with U's JWT; the v12
   issuer row is a database fixture.
 - **Database fixtures** (`fixtures.mjs`, channel `db_fixture_setup`, setup
   only, never a pass observation): the v12 issuer registration; the E2E-13

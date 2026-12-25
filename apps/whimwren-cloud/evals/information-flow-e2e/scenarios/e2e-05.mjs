@@ -1,6 +1,6 @@
 // E2E-05: Binding scope reduction. The next compile omits the reduced scope
 // and the existing manifest fails revalidation. The reduction goes through
-// clued_authorization_manage_v12 over PostgREST with the owner's real JWT:
+// whimwren_authorization_manage_v12 over PostgREST with the owner's real JWT:
 // no Worker route exposes reduce outside the delegated-OAuth consent API.
 import { acceptPolicy, checkPack, ids, nativeNote, packExtract, packRest, policyDoc } from './common.mjs';
 
@@ -22,7 +22,7 @@ export async function run(ctx, r) {
   r.checkSet('05.before_items', 'before: notes from both scopes', [na, nb], ids(first));
   const m5 = r.alias('M5', first?.manifest?.id);
 
-  const listed = await r.postgrest('owner_jwt', 'clued_authorization_manage_v12', { p_input: { op: 'list' } },
+  const listed = await r.postgrest('owner_jwt', 'whimwren_authorization_manage_v12', { p_input: { op: 'list' } },
     { extract: (b) => ({ count: b?.bindings?.length, code: b?.code, message: b?.message }) });
   const current = listed.body?.bindings?.find((row) => row.binding_id === B.bindingId);
   r.check('05.source_protocol', 'the current Native DTO uses source-aware authorization', [200, 'sources_v1'],
@@ -39,7 +39,7 @@ export async function run(ctx, r) {
   const [sourceA] = sourcesA, [sourceB] = sourcesB;
   // Omitted sources retain consent. Revoke the exact B source, rather than
   // treating the projected A row as a complete replacement of all provenance.
-  const reduced = await r.postgrest('owner_jwt', 'clued_authorization_manage_v12', { p_input: { op: 'reduce',
+  const reduced = await r.postgrest('owner_jwt', 'whimwren_authorization_manage_v12', { p_input: { op: 'reduce',
     binding_id: B.bindingId, base_version: current.version, selection_format: 'sources_v1',
     sources: [{ source_id: sourceB.source_id, base_version: sourceB.version, action_cap: [] }], exceptions: [] } },
   { extract: (b) => ({ version: b?.version, selected: b?.selected?.map((row) => row.resource_id),

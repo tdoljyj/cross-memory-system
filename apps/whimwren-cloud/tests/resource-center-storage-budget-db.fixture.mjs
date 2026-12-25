@@ -6,7 +6,7 @@ const sha = value => createHash("sha256").update(value).digest("hex");
 const BUDGET = "public.whimwren_storage_budget_v1";
 const READ = "public.whimwren_storage_read_v1";
 const ACCESS = "public.whimwren_storage_read_access_v1";
-const CONTENT_DISCLOSURE = "clued.storage-read-content-disclosure/1";
+const CONTENT_DISCLOSURE = "whimwren.storage-read-content-disclosure/1";
 const MIB = 1024 * 1024, GIB = 1024 * MIB, IMAGE = 5 * MIB;
 
 // StorageNormalUse.v0.1 N4 (§7.3, 20261001020000): Owner-adjustable hourly
