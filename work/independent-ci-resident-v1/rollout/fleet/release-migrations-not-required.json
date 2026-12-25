@@ -32,5 +32,7 @@
   { "file": "20261219010000_whimwren_b7_dual_names_v1.sql",
     "reason": "改名窗口的 DB expand（B7-2）：暂存引用与检查名新旧都认，旧名照常、缺省仍落旧名，不在这一份里删旧名（收缩归 B8）。只补 ci_train_batch_command_v2、ci_train_command_v2、ci_publish_prepare_v1、work_claim_independent_identity_valid_v1、ci_train_wire_v2 的函数体并扩 ci_publish_keys_v1_check_name_check 约束；它认的新暂存引用与新检查名只有 B7-1a/1c 的钩子与工作流会发，节点常驻层不读这些名字，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
   { "file": "20261224130000_cron_budget_ten_minute_v1.sql",
-    "reason": "四条旧定时作业改为每 10 分钟，到期判定与接班/租约回收改由服务端在节点心跳内触发。只补服务端函数与定时节拍；节点常驻层的请求与回复格式不变，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
+    "reason": "四条旧定时作业改为每 10 分钟，到期判定与接班/租约回收改由服务端在节点心跳内触发。只补服务端函数与定时节拍；节点常驻层的请求与回复格式不变，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
+  { "file": "20261225012000_ci_train_statement_timeout_v1.sql",
+    "reason": "托管列车拍的数据库命令不再撞语句超时：队列候选只判一遍认领，settled 最后算、取不到时答 null；只补 ci_train_queue_entries_v1、ci_train_command_v2 的函数体，节点路的判定不变，答复里只有 settled 由空数组变为 null，而节点端不读 settled，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
 ]
