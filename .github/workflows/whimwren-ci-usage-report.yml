@@ -84,8 +84,8 @@ jobs:
       - name: Measure CI usage
         env:
           CI_USAGE_DAYS: ${{ inputs.days || 7 }}
-          CLUED_MEASURE_APP_ID: ${{ secrets.WHIMWREN_MEASURE_APP_ID }}
-          CLUED_MEASURE_APP_KEY: ${{ secrets.WHIMWREN_MEASURE_APP_KEY }}
+          WHIMWREN_MEASURE_APP_ID: ${{ secrets.WHIMWREN_MEASURE_APP_ID }}
+          WHIMWREN_MEASURE_APP_KEY: ${{ secrets.WHIMWREN_MEASURE_APP_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/ci-usage-report.mjs
       - name: Upload the report

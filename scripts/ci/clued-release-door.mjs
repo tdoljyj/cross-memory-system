@@ -12,7 +12,7 @@
 // covers both (PermissionSimplification §3.3).
 //
 // The door is the database function clued_private.release_door_v1(jsonb). Only
-// the database login of the clued-release environment (CLUED_MIGRATION_DATABASE_URL)
+// the database login of the clued-release environment (WHIMWREN_MIGRATION_DATABASE_URL)
 // may execute it; it is not on PostgREST and no token names the caller. The
 // workflow calls it through psql, giving this script's input as COPY data, never
 // as SQL text: migrate inside the transaction of its first file, deploy in its
@@ -73,13 +73,13 @@ const REFUSALS = [
   [/release_door_probe_failed/, () => "这条迁移执行后发布门不可用（探门失败），整条迁移已回滚，生产没有变化。修改这条迁移，不要动发布门。"],
   [/function clued_private\.release_door_v1\(jsonb\) does not exist|schema "clued_private" does not exist/, () =>
     // The install branch is gone (Task 57445713); the apply step's ::error says the same words.
-    "发布门 clued_private.release_door_v1 不在生产库里（CLUED_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"],
+    "发布门 clued_private.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"],
   [/\baccount_not_available\b/, () =>
     "发布身份登记的账号当前不可用（已停用或已删除），发布门拒绝了这次调用，生产没有变化。账号恢复可用后重跑。"],
   [/permission denied for (function|schema)/, () =>
-    "CLUED_MIGRATION_DATABASE_URL 的登录角色无权调用发布门。它必须是迁移用的数据库登录角色；不要换成别的口令。"],
+    "WHIMWREN_MIGRATION_DATABASE_URL 的登录角色无权调用发布门。它必须是迁移用的数据库登录角色；不要换成别的口令。"],
   [/psql: error|connection to server|password authentication failed|could not translate host name|Connection refused/i, () =>
-    "连不上生产库（CLUED_MIGRATION_DATABASE_URL），没有用掉任何授权。核对这个 secret 后重跑。"],
+    "连不上生产库（WHIMWREN_MIGRATION_DATABASE_URL），没有用掉任何授权。核对这个 secret 后重跑。"],
   [/\brelease_door_[a-z_]+\b/, (match) => `发布门拒绝了这次调用：${match[0]}。按这个拒绝原因改正输入后重跑。`],
 ];
 
@@ -121,7 +121,8 @@ export function explain({ mode, answerText, errorText, env }) {
         .map((m) => ({ action: m.action, request_id: typeof m.request_id === "string" ? m.request_id : null }));
     }
     if (typeof request.confirm_path === "string" && /^\/confirm\/[0-9a-f-]{36}$/.test(request.confirm_path)) {
-      result.confirm_url = (env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, "") + request.confirm_path;
+      // Whimwren rename: the new name first, the old one while callers still set it.
+      result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN || env.CLUED_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + request.confirm_path;
     }
     result.reason = `没有授权放行这次${WHAT[mode] ?? mode}（自动批准未开或不适用于这次），生产没有变化。` +
       (result.confirm_url ? `请 Owner 打开 ${result.confirm_url} 点一次“批准”，然后重跑本运行。` : "门没有给出确认链接。");

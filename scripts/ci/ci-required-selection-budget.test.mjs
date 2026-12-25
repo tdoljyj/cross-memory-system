@@ -65,7 +65,7 @@ test('fixture [needs:non-elevated]', () => { throw new Error('must be skipped');
     [`${suite.cwd}/${alphabetical[4]}`]: 10, [`${suite.cwd}/${alphabetical[5]}`]: 50 }));
   const expected = [alphabetical[1], alphabetical[3], alphabetical[5], alphabetical[2], alphabetical[4], alphabetical[0]];
   assert.deepEqual(expand(), expected);
-  const env = { ...process.env, RUNNER_TEMP: temp, CLUED_CI_HOST_LACKS: 'non-elevated' };
+  const env = { ...process.env, RUNNER_TEMP: temp, WHIMWREN_CI_HOST_LACKS: 'non-elevated' };
   const lines = [];
   assert.equal(executeSuite('resident-node', { root: temp, env, shardSecondsFile, log: (line) => lines.push(line),
     shard: { index: 1, total: 1, lane: true, concurrency: 1 } }), 0, lines.join('\n'));

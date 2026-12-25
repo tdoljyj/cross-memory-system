@@ -555,9 +555,9 @@ const REFUSALS = [
     "接受门 whimwren_private.fleet_accept_door_v1 不在这个数据库里。先触发一次 mode=migrate，migrations 填 20261125100000_fleet_accept_door_v1.sql，再重跑本次。"],
   [/release_door_identity_(missing|invalid)/, () => "发布身份没有登记或已失效（whimwren_private.release_identity_v1），接受门拒绝了这次调用。"],
   [/\baccount_not_available\b/, () => "发布身份登记的账号当前不可用，接受门拒绝了这次调用。"],
-  [/permission denied for (function|schema)/, () => "CLUED_MIGRATION_DATABASE_URL 的登录角色无权调用接受门。它必须是迁移用的数据库登录角色。"],
+  [/permission denied for (function|schema)/, () => "WHIMWREN_MIGRATION_DATABASE_URL 的登录角色无权调用接受门。它必须是迁移用的数据库登录角色。"],
   [/psql: error|connection to server|password authentication failed|could not translate host name|Connection refused/i, () =>
-    "连不上生产库（CLUED_MIGRATION_DATABASE_URL），没有开出请求。核对这个 secret 后重跑。"],
+    "连不上生产库（WHIMWREN_MIGRATION_DATABASE_URL），没有开出请求。核对这个 secret 后重跑。"],
   [/\bfleet_accept_[a-z_]+\b/, (match) => `接受门拒绝了这次调用：${match[0]}。`],
 ];
 
@@ -584,7 +584,7 @@ export function explain({ answerText, errorText, env, notice = null }) {
     result.ok = true;
     result.request_id = typeof answer.request_id === "string" ? answer.request_id : null;
     result.expires_at = typeof answer.expires_at === "string" ? answer.expires_at : null;
-    result.confirm_url = (env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
+    result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN || env.CLUED_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
     // 五件事与“是否已通知”来自通知的匿名读（public.clued_fleet_accept_notice_v1）；门自己的回答不带它们。读不到就是没有通知。
     result.owner_notice = noticeOf(answer.owner_notice) ?? noticeOf(notice?.owner_notice);
     result.owner_notified_at = [answer.owner_notified_at, notice?.owner_notified_at]

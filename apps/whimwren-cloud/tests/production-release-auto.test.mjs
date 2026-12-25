@@ -849,12 +849,12 @@ test('f6100558: every workflow step running a Worker-touching mode of release-wo
   assert.deepEqual(callers.map(({ file, id }) => `${file}/${id}`), ['release/release', 'release/release', 'release/rollback', 'recover/recover']);
   for (const { file, id, job, step } of callers) {
     const where = `${file}/${id}: ${step.name}`;
-    assert.match(step.run, /^'?"\$CLUED_NODE_BIN" scripts\/release-worker-versions\.mjs /, `${where} must start node as "$CLUED_NODE_BIN"`);
+    assert.match(step.run, /^'?"\$WHIMWREN_NODE_BIN" scripts\/release-worker-versions\.mjs /, `${where} must start node as "$WHIMWREN_NODE_BIN"`);
     assert.equal(step.env?.NODE_OPTIONS, '', where);
     assert.equal(step.env?.BASH_ENV, '', where);
     const capture = job.steps.find((s) => s.id && /command -v node/.test(s.run ?? ''));
     assert.ok(capture, `${where}: the job has a capture step`);
-    assert.equal(step.env?.CLUED_NODE_BIN, `\${{ steps.${capture.id}.outputs.path }}`, where);
+    assert.equal(step.env?.WHIMWREN_NODE_BIN, `\${{ steps.${capture.id}.outputs.path }}`, where);
     assert.ok(job.steps.indexOf(capture) < job.steps.indexOf(step), where);
   }
 });
@@ -927,7 +927,7 @@ test('PR-B 3: the called workflow decides in its own plan job; a failed replay s
   const steps = publish.steps.map(step => step.name).filter(Boolean);
   assert.ok(steps.indexOf('Record the previous package interface replay') > steps.indexOf('Require the previous package interface replay'));
   assert.match(JSON.stringify(publish.steps), /publish\.mjs publish --workflow --commit/);
-  assert.doesNotMatch(calleeText, /CLOUDFLARE_DEPLOY_TOKEN|CLUED_PRODUCTION_BACKUP_KEY/);
+  assert.doesNotMatch(calleeText, /CLOUDFLARE_DEPLOY_TOKEN|(?:CLUED|WHIMWREN)_PRODUCTION_BACKUP_KEY/);
 });
 
 // Task c7f69a04: an app directory the release workflows run in must exist in the checkout (a rename that misses a

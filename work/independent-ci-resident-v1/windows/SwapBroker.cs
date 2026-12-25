@@ -805,7 +805,8 @@ internal static class FleetPull {
         env["WINDIR"] = windows;
         env["PATH"] = Environment.SystemDirectory;
         env["TEMP"] = env["TMP"] = testTemp ?? run;
-        if (testTemp!=null) env["CLUED_UNDER_TEST"] = "1";
+        // Whimwren 改名 B4：测试标记两个名字都设，改名前的子进程脚本只认旧名 CLUED_UNDER_TEST。
+        if (testTemp!=null) { env["WHIMWREN_UNDER_TEST"] = "1"; env["CLUED_UNDER_TEST"] = "1"; }
         // d81efffe: the Release override exists only in fixture runs. Production clears every variable here.
         if (testTemp!=null && releaseBase!=null) env["FLEET_RELEASE_BASE"] = releaseBase;
         env["FLEET_UPGRADE_DEADLINE_MS"] = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + timeoutMs - 30000)

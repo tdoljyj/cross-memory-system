@@ -4,7 +4,7 @@
 // 15.4 minutes against 4.4, 4.7 and 10.2). Each shard job already prints what its units took (`<id>: file-seconds {...}` per
 // file, `<id>: whole-seconds {...}` for a command), and writeShardSeconds turns those lines into a table of medians. This
 // script finds the newest push run of the workflow on clued-train/staging whose shard jobs all passed, reads their logs and
-// hands the table to the --run-selected entry (the place job of block G2 passes it as CLUED_SHARD_SECONDS_JSON), merged over
+// hands the table to the --run-selected entry (the place job of block G2 passes it as WHIMWREN_SHARD_SECONDS_JSON), merged over
 // the checked-in table so a key this run did not measure keeps its value.
 // An aid that fails only does nothing (FABLE-hosted-win-shard-balance §1.3): no run, a red shard job, an unreadable log or a
 // network error gives { table: null, reason }, the selector falls back to the checked-in table and the shard still runs. No
@@ -61,7 +61,7 @@ export async function latestShardSeconds({ repo, workflow, token, fetchImpl = fe
   const base = baseTable instanceof Map ? Object.fromEntries(baseTable)
     : baseTable && typeof baseTable === 'object' && !Array.isArray(baseTable) ? baseTable : {};
   try {
-    if (!repo || !workflow) return none('缺 GITHUB_REPOSITORY 或 CLUED_SHARD_WORKFLOW，没取实测时长表');
+    if (!repo || !workflow) return none('缺 GITHUB_REPOSITORY 或 WHIMWREN_SHARD_WORKFLOW（旧名 CLUED_SHARD_WORKFLOW），没取实测时长表');
     if (!token) return none('没有 GITHUB_TOKEN，没取实测时长表');
     const api = `https://api.github.com/repos/${repo}`;
     const listedRuns = [];
@@ -150,7 +150,8 @@ export async function latestShardSeconds({ repo, workflow, token, fetchImpl = fe
   }
 }
 
-// The command line, for the place job: GITHUB_REPOSITORY, GITHUB_TOKEN and CLUED_SHARD_WORKFLOW (the workflow file name,
+// The command line, for the place job: GITHUB_REPOSITORY, GITHUB_TOKEN and WHIMWREN_SHARD_WORKFLOW (old name CLUED_SHARD_WORKFLOW
+// as fallback; the workflow file name,
 // whimwren-required-tests.yml or whimwren-required-tests-windows.yml) say what to read, the checked-in table is the base. With a
 // table it appends `shard_seconds=<one line of JSON>` to GITHUB_OUTPUT and prints the run and the key count (with the first
 // 12 hex of its sha256); without one it appends `shard_seconds=` (empty) and prints the reason. Both exit 0: the shards fall
@@ -158,7 +159,7 @@ export async function latestShardSeconds({ repo, workflow, token, fetchImpl = fe
 async function cli(env) {
   const { table, reason } = await latestShardSeconds({
     repo: env.GITHUB_REPOSITORY,
-    workflow: env.CLUED_SHARD_WORKFLOW,
+    workflow: env.WHIMWREN_SHARD_WORKFLOW || env.CLUED_SHARD_WORKFLOW,
     token: env.GITHUB_TOKEN,
     baseTable: Object.fromEntries(readShardSeconds().table),
     log: console.log,

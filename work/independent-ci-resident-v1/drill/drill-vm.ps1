@@ -1498,7 +1498,7 @@ function Get-DrillProductionVerdict($Receipt, $Readback) {
 # after the receipt is final (seal reads it). The Owner accepts by approving the
 # fleet.accept Grant at the confirm link it answers; nothing else here is the Owner's. Auxiliary (the board's rule: an auxiliary step that
 # fails only does not happen): whatever it answers, the drill's conclusion and receipt stay as the read-back made them, and the answer
-# says why the request is not open (accept.mjs run opens it as well). Under a test marker (NODE_TEST_CONTEXT or CLUED_UNDER_TEST, as
+# says why the request is not open (accept.mjs run opens it as well). Under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST, as
 # Request-DrillIntake) the real opener never runs -- it reaches the door and GitHub -- and only an injected one
 # ($script:DrillAcceptanceOpener: { param($Node, $Arguments) ... returns @{ exit; stdout } }) is used; without a marker an injected one
 # is refused.
@@ -1509,7 +1509,7 @@ function Open-DrillAcceptance([string]$Request, [string]$Receipt) {
   $notOpened = { param($code) [ordered]@{ status = 'NOT_OPENED'; code = $code; confirmUrl = $null
     next = "node $accept run --request <the candidate's acceptance-request.json> --drill-receipt $Receipt --work <a new directory> (it opens the request too)" } }
   if (-not $Request) { return (& $notOpened 'DRILL_FINALIZE_NO_REQUEST') }
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillAcceptanceOpener) { return (& $notOpened 'DRILL_HOST_ACCESS_UNDER_TEST') }
   if (-not $marked -and $null -ne $script:DrillAcceptanceOpener) { return (& $notOpened 'DRILL_ACCEPTANCE_OPENER_WITHOUT_TEST_MARKER') }
   $run = $null; $opened = $null
@@ -1790,12 +1790,12 @@ function Get-DrillRunnerDistributions([string]$HostName = $env:COMPUTERNAME) {
 }
 
 # The one way the drill reaches WSL: wsl.exe with fixed literals and a validated distribution name, bounded (on a time out only the client
-# this call started is ended, by its handle). Like the intake request: under a test marker (NODE_TEST_CONTEXT or CLUED_UNDER_TEST) wsl.exe
+# this call started is ended, by its handle). Like the intake request: under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST) wsl.exe
 # is never executed, only an injected runner ($script:DrillWslRunner: { param($Arguments, $TimeoutSeconds) ... returns @{ exit; stdout;
 # stderr } }); without a marker an injected runner is refused.
 $script:DrillWslRunner = $null
 function Invoke-DrillWsl([string[]]$Arguments, [int]$TimeoutSeconds = $script:Drill.WslTimeoutSeconds) {
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillWslRunner) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' "wsl $($Arguments -join ' ')") }
   if (-not $marked -and $null -ne $script:DrillWslRunner) { throw (New-DrillError 'DRILL_WSL_RUNNER_WITHOUT_TEST_MARKER') }
   if ($marked) { return & $script:DrillWslRunner $Arguments $TimeoutSeconds }
@@ -1806,7 +1806,7 @@ function Invoke-DrillWsl([string[]]$Arguments, [int]$TimeoutSeconds = $script:Dr
 # The distributions registered for this (the operator's) account: the DistributionName of each key under HKCU\...\Lxss, read only.
 # Host state: under a test marker it is not read (tests define this function), as wsl.exe is not run.
 function Get-DrillWslRegisteredNames {
-  if ($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' 'HKCU Lxss') }
+  if ($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' 'HKCU Lxss') }
   @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction Stop |
     ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath -Name DistributionName -ErrorAction Stop).DistributionName })
 }
@@ -1931,7 +1931,7 @@ function Get-DrillWslMemory([string]$HostName = $env:COMPUTERNAME, [int]$WithinS
 # <number>MB (the unit in any case), once, in bytes rounded up. No file, no such key, the key twice, or anything else in the value: $null
 # (not read) -- WSL's own default is never guessed. Never the Owner's real file under test.
 function Read-DrillWslConfigMemory([string]$Path = $script:Drill.WslConfig) {
-  if (($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST) -and [string]::Equals([IO.Path]::GetFullPath($Path),
+  if (($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST) -and [string]::Equals([IO.Path]::GetFullPath($Path),
       [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.wslconfig')), [StringComparison]::OrdinalIgnoreCase)) {
     throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' '.wslconfig')
   }
@@ -2122,7 +2122,7 @@ function Invoke-DrillProcess([string]$File, [string[]]$Arguments, [int]$TimeoutS
 
 # Clued Task fe8a2cbf (Fable renew-key ruling, supplements "test touching production" and "the test guard criterion"): the one act of
 # the drill that changes the host is executing the installed intake tool (it writes a request the service on duty acts on). Under a test
-# marker -- NODE_TEST_CONTEXT, which the node test runner gives every test process and its children inherit, or CLUED_UNDER_TEST,
+# marker -- NODE_TEST_CONTEXT, which the node test runner gives every test process and its children inherit, or WHIMWREN_UNDER_TEST (old name CLUED_UNDER_TEST),
 # honoured here as well (the one test entry is to set it for every suite: PR-丁, not yet) -- no tool is executed, whatever its paths:
 # nothing about a path is judged, so no spelling of a root can slip through. A test that needs the hold logic injects the sender
 # ($script:DrillIntakeSender: { param($Tool, $Verb, $Minutes, $Arguments) ... returns @{ exit; stdout } }), used only under a marker (without one an injected sender is refused, DRILL_INTAKE_SENDER_WITHOUT_TEST_MARKER). Reading the host status and
@@ -2138,7 +2138,7 @@ function Get-DrillIntakeArguments($Tool, [ValidateSet('pause', 'resume')][string
 function Request-DrillIntake($Tool, [ValidateSet('pause', 'resume')][string]$Verb, [int]$Minutes = 0) {
   # first, before the tool record is read: under a marker only an injected sender is used; without one an injected sender is refused
   # (production never takes a request from a stand-in: Codex review r5), so neither it nor the real tool runs
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillIntakeSender) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' "request-intake-$Verb") }
   if (-not $marked -and $null -ne $script:DrillIntakeSender) { throw (New-DrillError 'DRILL_INTAKE_SENDER_WITHOUT_TEST_MARKER' "request-intake-$Verb") }
   $argsForTool = Get-DrillIntakeArguments $Tool $Verb $Minutes

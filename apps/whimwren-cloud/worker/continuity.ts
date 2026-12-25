@@ -2132,6 +2132,14 @@ function validateEventCarrierTransitionInput(args: unknown) {
   }
 }
 
+// A Host that cached the tool schema before user_confirmed existed sends the undeclared
+// field as the string "true"; the database accepts only the boolean. Read exactly that
+// string as true, for creating a project only (Task 0b47b996).
+function withBooleanCreateConfirmation(input: object) {
+  const { operation, user_confirmed } = input as Record<string, unknown>;
+  return operation === "create" && user_confirmed === "true" ? { ...input, user_confirmed: true } : input;
+}
+
 async function callRpc(
   request: Request,
   env: ContinuityEnv,
@@ -2149,7 +2157,7 @@ async function callRpc(
   // Keep the business RPC's strict allowlist and every other argument intact.
   const payload = (name in workClaimRpcByTool || name === "clued_mtpe_owner_pin") && !Array.isArray(supplied)
     ? Object.fromEntries(Object.entries(supplied).filter(([key]) => key !== "_meta"))
-    : supplied;
+    : name === "clued_project_mutate" ? withBooleanCreateConfirmation(supplied) : supplied;
   if (name === "clued_record_list") validateRecordListInput(payload);
   if (name === "clued_event_carrier_transition") validateEventCarrierTransitionInput(payload);
   if (name === "clued_record_mutate") validateRecordMutationInput(payload);
