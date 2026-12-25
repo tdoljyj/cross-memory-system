@@ -20,24 +20,24 @@ PROBE = r'''
 param([string]$Library, [string]$File, [string]$Directory, [uint32]$Holder)
 $ErrorActionPreference = 'Stop'
 . $Library -LibraryOnly
-$items = @([CluedRehearsalLocks.Query]::Files(@($File)))
+$items = @([WhimwrenRehearsalLocks.Query]::Files(@($File)))
 $item = @($items | Where-Object { $_.Process.Pid -eq $Holder })
 if ($item.Count -ne 1) { throw 'DISPOSABLE_HOLDER_NOT_OBSERVED' }
-$rmStart = [CluedRehearsalLocks.Query]::Start($item[0])
+$rmStart = [WhimwrenRehearsalLocks.Query]::Start($item[0])
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 # Production identity reads against a genuinely held disposable file: one handle gives start, image and owner.
 $native = Read-NativeProcessFacts $Holder
 $facts = Get-ProcessFacts $Holder
 $directoryRefused = $false
-try { $null = [CluedRehearsalLocks.Query]::Files(@($Directory)) } catch { $directoryRefused = $true }
+try { $null = [WhimwrenRehearsalLocks.Query]::Files(@($Directory)) } catch { $directoryRefused = $true }
 [ordered]@{ nativeOneHandle = ($native.Error -eq 0 -and $native.Started -eq $rmStart -and $native.Owner -ceq $me -and $native.Image -like '*\powershell.exe')
   factsMatchRm = ($null -ne $facts -and $facts.startedFileTime -eq $rmStart -and $facts.precisionTicks -eq 1 -and $facts.ownerSid -ceq $me)
   foreignOwnerRefused = ((@(Get-RefusalReasons $facts @()) -join ',') -ceq 'OWNER_NOT_NODE_ACCOUNT')
   nodeOwnerAccepted = (@(Get-RefusalReasons $facts @($me)).Count -eq 0)
   goneProcessDropped = ((Read-NativeProcessFacts 0).Error -eq 87 -and $null -eq (Get-ProcessFacts 0))
-  directoryRefused = $directoryRefused; infoSize = [Runtime.InteropServices.Marshal]::SizeOf([type][CluedRehearsalLocks.Info])
-  identitySize = [Runtime.InteropServices.Marshal]::SizeOf([type][CluedRehearsalLocks.Identity])
-  emptyCount = @([CluedRehearsalLocks.Query]::Files(@())).Count } | ConvertTo-Json -Compress
+  directoryRefused = $directoryRefused; infoSize = [Runtime.InteropServices.Marshal]::SizeOf([type][WhimwrenRehearsalLocks.Info])
+  identitySize = [Runtime.InteropServices.Marshal]::SizeOf([type][WhimwrenRehearsalLocks.Identity])
+  emptyCount = @([WhimwrenRehearsalLocks.Query]::Files(@())).Count } | ConvertTo-Json -Compress
 '''
 
 
@@ -71,11 +71,11 @@ $stubs = @'
 '@
 $match = [regex]::Match($cs, $imports)
 $cs = ([regex]::Replace($cs, $imports, '')).Insert($match.Index, $stubs)
-$cs = $cs.Replace('using System.Diagnostics;', 'using Stopwatch = CluedRehearsalLocks.RetryClock;')
-$cs = $cs.Replace('using System.Threading;', 'using Thread = CluedRehearsalLocks.RetryClock;')
+$cs = $cs.Replace('using System.Diagnostics;', 'using Stopwatch = WhimwrenRehearsalLocks.RetryClock;')
+$cs = $cs.Replace('using System.Threading;', 'using Thread = WhimwrenRehearsalLocks.RetryClock;')
 $cs += @'
 
-namespace CluedRehearsalLocks {
+namespace WhimwrenRehearsalLocks {
   public sealed class RetryClock {
     public static long Now;
     readonly long started = Now;
@@ -86,23 +86,23 @@ namespace CluedRehearsalLocks {
 }
 '@
 Add-Type -TypeDefinition $cs
-$items = @([CluedRehearsalLocks.Query]::Files(@('fixture.exe')))
+$items = @([WhimwrenRehearsalLocks.Query]::Files(@('fixture.exe')))
 if ($items.Count -ne 1 -or $items[0].Process.Pid -ne 123 -or
-    [CluedRehearsalLocks.Query]::FirstCapacity -le 0 -or [CluedRehearsalLocks.Query]::GrownCapacity -le 181 -or
-    [CluedRehearsalLocks.Query]::Sessions -ne 2 -or [CluedRehearsalLocks.Query]::Closed -ne 2 -or
-    [CluedRehearsalLocks.Query]::Registered -ne 2) { throw 'RM_RETRY_DID_NOT_RECOVER_COMPLETE_LIST' }
-[CluedRehearsalLocks.Query]::PersistentFailure = $true
+    [WhimwrenRehearsalLocks.Query]::FirstCapacity -le 0 -or [WhimwrenRehearsalLocks.Query]::GrownCapacity -le 181 -or
+    [WhimwrenRehearsalLocks.Query]::Sessions -ne 2 -or [WhimwrenRehearsalLocks.Query]::Closed -ne 2 -or
+    [WhimwrenRehearsalLocks.Query]::Registered -ne 2) { throw 'RM_RETRY_DID_NOT_RECOVER_COMPLETE_LIST' }
+[WhimwrenRehearsalLocks.Query]::PersistentFailure = $true
 function Assert-PersistentFailure($expectedSessions) {
-  try { $null = [CluedRehearsalLocks.Query]::Files(@('fixture.exe')); throw 'RM_ERROR_RETURNED_AS_LIST' }
+  try { $null = [WhimwrenRehearsalLocks.Query]::Files(@('fixture.exe')); throw 'RM_ERROR_RETURNED_AS_LIST' }
   catch {
     $cause = $_.Exception.InnerException
     if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 6) { throw }
   }
-  if ([CluedRehearsalLocks.Query]::Sessions -ne $expectedSessions -or
-      [CluedRehearsalLocks.Query]::Closed -ne $expectedSessions) { throw 'RM_RETRY_NOT_BOUNDED' }
+  if ([WhimwrenRehearsalLocks.Query]::Sessions -ne $expectedSessions -or
+      [WhimwrenRehearsalLocks.Query]::Closed -ne $expectedSessions) { throw 'RM_RETRY_NOT_BOUNDED' }
 }
 Assert-PersistentFailure 8
-[CluedRehearsalLocks.Query]::CallDuration = 12000
+[WhimwrenRehearsalLocks.Query]::CallDuration = 12000
 Assert-PersistentFailure 9
 '''
 
@@ -174,9 +174,9 @@ function Get-WindowLockers {
     $started = New-Object Runtime.InteropServices.ComTypes.FILETIME
     $started.dwLowDateTime = [BitConverter]::ToInt32($bytes, 0)
     $started.dwHighDateTime = [BitConverter]::ToInt32($bytes, 4)
-    $identity = New-Object CluedRehearsalLocks.Identity
+    $identity = New-Object WhimwrenRehearsalLocks.Identity
     $identity.Pid = $id; $identity.Started = $started
-    $item = New-Object CluedRehearsalLocks.Info
+    $item = New-Object WhimwrenRehearsalLocks.Info
     $item.Process = $identity
     $items += $item
   }
@@ -186,7 +186,7 @@ function Get-WindowLockers {
 # Run the production receipt check and classification on disposable inputs.
 $source = [IO.File]::ReadAllText($Library)
 $body = $source.Substring($source.IndexOf('$processes = New-Object'))
-$rm = '[CluedRehearsalLocks.Query]::Files($files.ToArray())'
+$rm = '[WhimwrenRehearsalLocks.Query]::Files($files.ToArray())'
 if (-not $body.Contains($rm)) { throw 'PRODUCTION_RM_CALL_NOT_FOUND' }
 . ([scriptblock]::Create($body.Replace($rm, 'Get-WindowLockers')))
 '''
@@ -213,12 +213,12 @@ def service(name, pid, state):
     return {'name': name, 'pid': pid, 'state': state}
 
 
-RUNNING = [service('CluedCIResident', 39060, 'Running'), service('CluedCISwapBroker', 42936, 'Running'),
-           service('CluedCIUpgrader', 5000, 'Running')]
-PENDING = [service('CluedCIResident', 39060, 'Start Pending'), service('CluedCISwapBroker', 42936, 'Start Pending'),
-           service('CluedCIUpgrader', 5000, 'Running')]
-PREVIOUS = [service('CluedCIResident', 61001, 'Running'), service('CluedCISwapBroker', 61002, 'Running'),
-            service('CluedCIUpgrader', 5000, 'Running')]
+RUNNING = [service('WhimwrenCIResident', 39060, 'Running'), service('WhimwrenCISwapBroker', 42936, 'Running'),
+           service('WhimwrenCIUpgrader', 5000, 'Running')]
+PENDING = [service('WhimwrenCIResident', 39060, 'Start Pending'), service('WhimwrenCISwapBroker', 42936, 'Start Pending'),
+           service('WhimwrenCIUpgrader', 5000, 'Running')]
+PREVIOUS = [service('WhimwrenCIResident', 61001, 'Running'), service('WhimwrenCISwapBroker', 61002, 'Running'),
+            service('WhimwrenCIUpgrader', 5000, 'Running')]
 
 
 def desk_2104(root, before=RUNNING, extra=(), drop=(), lockers=DESK_LOCKERS, rm_start=None, exit_at_rm=(), native_denied=()):
@@ -233,14 +233,14 @@ def desk_2104(root, before=RUNNING, extra=(), drop=(), lockers=DESK_LOCKERS, rm_
         proc(39060, 1816, '21:04:30.704', root + '\\bin\\ResidentServiceHost.exe', RESIDENT),
         proc(51632, 39060, '21:04:30.845', root + '\\runtime\\node.exe', RESIDENT),
         proc(39648, 51632, '21:04:30.855', SYSTEM32 + 'conhost.exe', RESIDENT),
-        proc(50952, 2892, '20:05:43.620', root + '\\bin\\CluedCompanionSupervisor.exe', COMPANION),
+        proc(50952, 2892, '20:05:43.620', root + '\\bin\\WhimwrenCompanionSupervisor.exe', COMPANION),
         proc(14576, 50952, '21:04:32.334', root + '\\runtime\\node.exe', COMPANION),
         proc(32468, 14576, '21:04:32.400', SYSTEM32 + 'conhost.exe', COMPANION),
         proc(21964, 14576, '21:04:32.844', SYSTEM32 + 'wsl.exe', COMPANION),
         proc(38160, 21964, '21:04:32.885', SYSTEM32 + 'wslhost.exe', COMPANION),
     ] + [proc(*row) for row in extra]
     return {'companionSid': COMPANION, 'controllerSid': CONTROLLER,
-            'accounts': {'CluedCIResident': RESIDENT, 'CluedCISwapBroker': SYSTEM, 'CluedCIUpgrader': SYSTEM},
+            'accounts': {'WhimwrenCIResident': RESIDENT, 'WhimwrenCISwapBroker': SYSTEM, 'WhimwrenCIUpgrader': SYSTEM},
             'processes': [row for row in rows if row['pid'] not in drop], 'lockers': list(lockers),
             'servicesBefore': list(before), 'servicesAfter': RUNNING,
             'rmStart': {str(pid): ticks for pid, ticks in (rm_start or {}).items()},
@@ -263,7 +263,7 @@ class FileLocks(unittest.TestCase):
             root = Path(directory)
             (root / 'bin').mkdir()
             image = b'fixture supervisor'
-            (root / 'bin/CluedCompanionSupervisor.exe').write_bytes(image)
+            (root / 'bin/WhimwrenCompanionSupervisor.exe').write_bytes(image)
             (root / 'install').mkdir()
             receipt = {'companionSupervisorSha256': hashlib.sha256(image).hexdigest()}
             (root / 'install/install-receipt.json').write_text(json.dumps(receipt), encoding='ascii')
@@ -329,7 +329,7 @@ class FileLocks(unittest.TestCase):
             root = Path(directory)
             (root / 'bin').mkdir()
             image = b'fixture supervisor'
-            (root / 'bin/CluedCompanionSupervisor.exe').write_bytes(image)
+            (root / 'bin/WhimwrenCompanionSupervisor.exe').write_bytes(image)
             (root / 'install').mkdir()
             receipt = {'companionSupervisorSha256': hashlib.sha256(image).hexdigest()}
             (root / 'install/install-receipt.json').write_text(json.dumps(receipt), encoding='ascii')

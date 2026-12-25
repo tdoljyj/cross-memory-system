@@ -2,7 +2,7 @@
 // own WSL distro, Linux units) are Whimwren names; the uninstall clean-up enumerates the old Clued names AND the new
 // Whimwren names, so a host of either name is cleaned completely ("cannot upgrade, delete it all and reinstall").
 // It removes only what the resident itself installed: the host's GitHub runner (hook folder, local accounts, shared
-// runner distro CluedCI-Linux) is never touched (DESIGN.md:927 "runner 保持原样"). Every assertion below names the
+// runner distro WhimwrenCI-Linux) is never touched (DESIGN.md:927 "runner 保持原样"). Every assertion below names the
 // line that performs the action, not just a string somewhere in the file.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -57,13 +57,13 @@ test("Windows uninstall: the resident's own items are enumerated under both name
   const slotsStop = slots.indexOf("& $Sc stop $name | Out-Null");
   const slotsDelete = slots.indexOf("& $Sc delete $name | Out-Null", slotsStop);
   assert.ok(slotsStop > 0 && slotsDelete > slotsStop, "each brand's slot service is stopped and then deleted");
-  // B6: the slot helper pins its slots root to C:\clued-ci\slots (RunnerSlotCore.SlotsRoot) and refuses any other
+  // B6: the slot helper pins its slots root to C:\whimwren-ci\slots (RunnerSlotCore.SlotsRoot) and refuses any other
   // with RUNNER_SLOT_USAGE; passing a second root would abort the uninstall on its first call. Only that one root is
-  // passed, to both verbs, and the whimwren root does not appear in the script at all.
-  assert.match(psLine(slots, "$slotsRoot = "), /'C:\\clued-ci\\slots'/, "the helper's root is the one it accepts");
+  // passed, to both verbs, and the old clued root does not appear in the script at all.
+  assert.match(psLine(slots, "$slotsRoot = "), /'C:\\whimwren-ci\\slots'/, "the helper's root is the one it accepts");
   assert.ok(psLine(slots, "& $exe --old-service $slotsRoot").includes("--old-service $slotsRoot"), "--old-service takes the one root the helper accepts");
   assert.ok(psLine(slots, "& $exe --old-service-restore $slotsRoot").includes("--old-service-restore $slotsRoot"), "--old-service-restore takes the one root the helper accepts");
-  assert.ok(!/whimwren-ci\\slots/i.test(uninstall), "the helper's root is C:\\clued-ci\\slots; C:\\whimwren-ci\\slots is not a root it accepts");
+  assert.ok(!/clued-ci\\slots/i.test(uninstall), "the helper's root is C:\\whimwren-ci\\slots; the old C:\\clued-ci\\slots is not a root it accepts");
   const waited = psLine(uninstall, "$installed = @(");
   assert.ok(waited.includes("runtime\\node.exe") && waited.includes("upgrader\\runtime\\node.exe"), "$installed holds the node copies first");
   const added = psLine(uninstall, "foreach ($b in $Brands) { foreach ($n in @('WhimwrenCompanionSupervisor.exe'");
@@ -220,7 +220,7 @@ test("N10 (B7-4b 3.3): Windows uninstall pairs each brand with its own helper, o
   assert.deepEqual(oldService.map((c) => c.exe).sort(), ["CluedRunnerSlots.exe", "WhimwrenRunnerSlots.exe"], "each service is read by its own brand's helper");
   const restore = verb("--old-service-restore");
   assert.equal(restore.length, 2, `one --old-service-restore per service, got ${JSON.stringify(restore)}`);
-  assert.deepEqual(restore.map((c) => c.args[1]), ["C:\\clued-ci\\slots", "C:\\clued-ci\\slots"]);
+  assert.deepEqual(restore.map((c) => c.args[1]), ["C:\\whimwren-ci\\slots", "C:\\whimwren-ci\\slots"]);
   assert.deepEqual(restore.map((c) => c.exe).sort(), ["CluedRunnerSlots.exe", "WhimwrenRunnerSlots.exe"]);
   const deny = calls.filter((c) => c.args[0] === "--deny-machine-writes" && c.args[1] === "remove");
   assert.equal(deny.length, 1, `--deny-machine-writes remove is machine-wide: once per uninstall, got ${deny.length}`);

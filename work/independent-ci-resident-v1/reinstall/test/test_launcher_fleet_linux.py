@@ -228,7 +228,7 @@ class FleetLinuxSteps(unittest.TestCase):
         without = lambda k: {x: v for x, v in FACTS.items() if x != k}
         for bad in (changed(upgradeOrdinal=2), changed(upgradeOrdinal='1'), changed(upgradeOrdinal=True), changed(staged={'upgradeOrdinal': 2}), changed(staged=False), without('staged'),
                     changed(ciSourceManifestSha256='e' * 64), changed(manifestSha256='e' * 64), changed(pinsOk=False), changed(pinsOk='true'), changed(pinsOk=1), without('pinsOk'),
-                    changed(contract='clued.independent-ci.linux-version-facts/1'), without('contract'), without('upgradeOrdinal')):
+                    changed(contract='whimwren.independent-ci.linux-version-facts/1'), without('contract'), without('upgradeOrdinal')):
             self.assertEqual(self.rules(facts=bad), ['LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'], bad)
         self.assertEqual(self.rules(raw=json.dumps(FACTS).replace('"upgradeOrdinal": 1,', '"upgradeOrdinal": 1.0,')), ['LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'])
         for raw in ('', 'not json', '[]', '"x"', 'null'):
@@ -411,7 +411,7 @@ class FleetPlanChecks(unittest.TestCase):
         self.generate.write_text(text.replace(live, 'LIVE_ROOT = ' + repr(str(self.live))), encoding='utf-8')
         self.commit = '1' * 40
         self.pkg = d / 'pkg'
-        self.node = {'nodeName': 'node-a', 'hostname': 'NODE-A', 'ownerSid': self.OWNER, 'controllerSid': self.CONTROL, 'runnerService': 'clued-fixture-no-such-service', 'wslDistribution': 'D'}
+        self.node = {'nodeName': 'node-a', 'hostname': 'NODE-A', 'ownerSid': self.OWNER, 'controllerSid': self.CONTROL, 'runnerService': 'whimwren-fixture-no-such-service', 'wslDistribution': 'D'}
         self.files = {'resident/windows/install-resident.ps1': b"$OriginalBinary = '\"C:\\r\\RunnerService.exe\"'\n", 'resident/windows/verify-resident.ps1': b'v', self.CI + 'migrate-acl.ps1': b'm', self.CI + 'acl-model.json': b'{}',
                       'resident/windows/companion-headless.ps1': b'function New-CompanionBuildFromPackage([string]$root) { }\n', 'resident/windows/CompanionTaskRegistrar.cs': b'ParseRootRun(string[] args)\n',
                       'linux/manifest.json': b'{"contract":"x","files":[]}', 'record/source-manifest.json': json.dumps({'sourceSha': self.commit}).encode(), 'record/acceptance.json': json.dumps({'node': self.node}).encode()}
@@ -458,7 +458,7 @@ class FleetPlanChecks(unittest.TestCase):
     def companion(self, account=None, wsl=None):
         (self.live / 'install' / 'companion-account.json').write_text(json.dumps(account or {'contract': 'whimwren.independent-ci.companion-account/1', 'companionSid': self.OWNER, 'operatorSid': self.OPERATOR}), encoding='utf-8')
         (self.live / 'install' / 'companion-wsl.json').write_text(json.dumps(wsl or {'contract': 'whimwren.independent-ci.companion-wsl/1', 'stage': 'qualified', 'distro': 'D', 'companionSid': self.OWNER,
-                                                                                    'target': 'D:\\clued-resident\\wsl\\D\\ext4.vhdx'}), encoding='utf-8')
+                                                                                    'target': 'D:\\whimwren-resident\\wsl\\D\\ext4.vhdx'}), encoding='utf-8')
         return lambda plan: plan.update(companionAccount=True)
 
     def test_a_plan_of_this_package_passes_every_plan_check(self):

@@ -205,7 +205,7 @@ function Test-FleetRollbackFailedHold([string]$root) {
     $reason = [string]$hold.source.reason
     $match = [regex]::Match($reason, '\Aresident-upgrade ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) [1-9][0-9]{0,2}\z')
     if (-not $match.Success) { return $false }
-    $canonical = '{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $reason + '"}' + [char]10
+    $canonical = '{"contract":"whimwren.independent-ci.resident-pause/1","reason":"' + $reason + '"}' + [char]10
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $digest = -join ($sha.ComputeHash((New-Object Text.UTF8Encoding($false)).GetBytes($canonical)) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
     if (([string]$hold.source.requestSha256) -cne $digest) { return $false }
@@ -235,12 +235,12 @@ function Test-FleetOwnInstallHold([string]$root) {
 }
 
 function Add-FleetInteractiveDesktopType {
-  if ('CluedFleetInteractiveDesktop' -as [type]) { return }
+  if ('WhimwrenFleetInteractiveDesktop' -as [type]) { return }
   Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class CluedFleetInteractiveDesktop {
+public static class WhimwrenFleetInteractiveDesktop {
     [DllImport("wtsapi32.dll", SetLastError=true)]
     static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int type, out IntPtr data, out int bytes);
     [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr data);
@@ -275,14 +275,14 @@ public static class CluedFleetInteractiveDesktop {
 
 function Test-FleetInteractiveDesktop {
   Add-FleetInteractiveDesktopType
-  [CluedFleetInteractiveDesktop]::Active([Diagnostics.Process]::GetCurrentProcess().SessionId)
+  [WhimwrenFleetInteractiveDesktop]::Active([Diagnostics.Process]::GetCurrentProcess().SessionId)
 }
 
 # The last input in this session as a UTC time, or $null when Windows cannot say: a guess never becomes an away/return mark.
 function Get-FleetLastInputAt {
   Add-FleetInteractiveDesktopType
   try {
-    $ms = [CluedFleetInteractiveDesktop]::LastInputMilliseconds()
+    $ms = [WhimwrenFleetInteractiveDesktop]::LastInputMilliseconds()
     if ($ms -lt 0) { return $null }
     [DateTimeOffset]::UtcNow.AddMilliseconds(-[double]$ms)
   } catch { return $null }

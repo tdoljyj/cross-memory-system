@@ -87,7 +87,7 @@ try {
   if ($helperBytes.Length -ne $pins[0].bytes -or (Get-ProbeSha256 $helperBytes) -cne $pins[0].sha256) { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
 } catch { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
 . $clientHelper
-$WslClient = Get-CluedMachineWslClient
+$WslClient = Get-WhimwrenMachineWslClient
 $Wsl = [string]$WslClient.path
 $GhExe = 'C:\Program Files\GitHub CLI\gh.exe'
 $Git = 'C:\Program Files\Git\cmd\git.exe'

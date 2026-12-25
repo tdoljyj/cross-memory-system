@@ -21,7 +21,7 @@ export async function prEraWorkflow(file) {
 
 export const TEST_NODE = Object.freeze({ contract: 'whimwren.independent-ci.node-profile/1', nodeName: 'fixture-node', hostname: 'NODE-B',
   ownerSid: 'S-1-5-21-1-2-3-1001', ownerProfileDirectory: 'C:\\Users\\fixture-owner', controllerSid: 'S-1-5-21-1-2-3-1015',
-  runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b', mutationMutex: 'Global\\CluedControlControllerMutationV1-NODE-B-1015', wslDistribution: 'Ubuntu-24.04' });
+  runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-b', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-NODE-B-1015', wslDistribution: 'Ubuntu-24.04' });
 export const TEST_NODE_SHA = nodeProfileSha256(TEST_NODE);
 export const SOURCE = 'a'.repeat(64);
 export const RESIDENT = 'b'.repeat(64);
@@ -58,7 +58,7 @@ export function rawPolicy(overrides = {}) {
   };
 }
 
-export async function tempRoot(t, prefix = 'clued-resident-') {
+export async function tempRoot(t, prefix = 'whimwren-resident-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => removeTestDirectory(dir));
   return dir;

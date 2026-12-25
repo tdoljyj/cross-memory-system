@@ -1,5 +1,5 @@
-// Entry point of the CluedCIResident service (started by ResidentServiceHost.exe as
-// NT SERVICE\CluedCIResident in Session 0). Every path and pin comes from the command line that the
+// Entry point of the WhimwrenCIResident service (started by ResidentServiceHost.exe as
+// NT SERVICE\WhimwrenCIResident in Session 0). Every path and pin comes from the command line that the
 // Owner's elevated install wrote into the service configuration; nothing is read from a user profile.
 //
 //   node service-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --policy-sha256 <sha>

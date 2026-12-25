@@ -94,7 +94,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
 - `publish.mjs prepare` / `seal`（README 第 4 节）：接受前建 Release、出接受请求并挂 kit（`--workflow` 下运行）；接受后上传接受文件（`seal`）。
 - 节点取包：`gh release download fleet-node-<version> --repo tdoljyj/cross-memory-system --pattern "fleet-node-<version>.*" --dir <新目录>`，然后由 `install.mjs prepare` 核哈希。
 - 已并入 Linux 工具修复 ee68029c（合并提交 af02e893）；组件版本在最后统一用 `scripts/ci/component-version-integration.py --base 94d7e0346 --write` 重算。
-- 文档：`R/rollout/fleet/README.md`（通用重装操作说明），`R/reinstall/README.md` §7 指向它。另写一份 CluedDev-Linux 上验证真实 `statvfs` / `FS_IOC_GETVERSION` 与逐条目挂载检查的命令，只写不跑，交协调者。
+- 文档：`R/rollout/fleet/README.md`（通用重装操作说明），`R/reinstall/README.md` §7 指向它。另写一份 WhimwrenDev-Linux 上验证真实 `statvfs` / `FS_IOC_GETVERSION` 与逐条目挂载检查的命令，只写不跑，交协调者。
 
 ## 6. fleetRefs 字段清单（块 1 填写）
 
@@ -124,7 +124,7 @@ record 各文件：`source-manifest.json` 全体逐字节相同；`installation.
    块 1 的 `--fleet-plan/--installed-*/--node-linux` 形式作废。
 2. **install-plan.json 增加字段**（generate.py 必须读、缺了拒绝）：
    - `linux.outDir`（Windows 路径）；
-   - （已被第 8.1 节取代：令牌从现装节点带入，不再有令牌文件参数。）`secrets`：`{ "upgradeTokenFile": <路径>, "heartbeatTokenFile": <路径或 null>, "heartbeatBindingId": <uuid 或 null> }`。install.mjs 读已装 `install\install-receipt.json` 的 `upgradeToken`、`heartbeatToken`（placed、bindingId）；令牌源文件由 `--upgrade-token-file`、`--heartbeat-token-file` 给出，缺省 `%USERPROFILE%\clued-secrets\resident-upgrade.token`、`...\ci-node-heartbeat.token`。回执写着已装心跳令牌而文件不存在 → prepare 拒绝 `HEARTBEAT_TOKEN_FILE_MISSING`（不再静默不带心跳）；升级令牌同理 `UPGRADE_TOKEN_FILE_MISSING`。install.mjs 只查文件是否存在，从不读内容。
+   - （已被第 8.1 节取代：令牌从现装节点带入，不再有令牌文件参数。）`secrets`：`{ "upgradeTokenFile": <路径>, "heartbeatTokenFile": <路径或 null>, "heartbeatBindingId": <uuid 或 null> }`。install.mjs 读已装 `install\install-receipt.json` 的 `upgradeToken`、`heartbeatToken`（placed、bindingId）；令牌源文件由 `--upgrade-token-file`、`--heartbeat-token-file` 给出，缺省 `%USERPROFILE%\whimwren-secrets\resident-upgrade.token`、`...\ci-node-heartbeat.token`。回执写着已装心跳令牌而文件不存在 → prepare 拒绝 `HEARTBEAT_TOKEN_FILE_MISSING`（不再静默不带心跳）；升级令牌同理 `UPGRADE_TOKEN_FILE_MISSING`。install.mjs 只查文件是否存在，从不读内容。
    - `reasons`：`{ "pause", "rearm", "w1Pause" }`，固定为 `fleet-node-reinstall-<version>` 系列。
 3. **launcher 字段**：generate.py 生成时 `launcher` 为 null；launcher 只钉“生成时的 plan 哈希”，运行时不读 plan。prepare 结束后写回最终 plan（带 launcher），这是给人看的记录，不参与运行。
 4. **超时**：A=1800 秒、B=7200 秒，写在 plan 里。

@@ -1,4 +1,4 @@
-// The test boundary of the request writers (Clued Task fe8a2cbf; Fable rulings 2026-11-19 "补：测试碰生产" layer B and
+// The test boundary of the request writers (Whimwren Task fe8a2cbf; Fable rulings 2026-11-19 "补：测试碰生产" layer B and
 // "补：测试守卫判据"). On 11-19 a drill test reached the INSTALLED rearm-tool.mjs request-intake-pause and held the live DESK's
 // intake for two hours: tests run on the node, as the operator, so nothing told the two apart.
 //

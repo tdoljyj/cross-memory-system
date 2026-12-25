@@ -1,9 +1,9 @@
 // A drill from a fresh worktree (task 87d330d0, design FABLE-drill-sync-deps-20261124 §4.1, §5): the host makes a detached
 // worktree, installs nothing, and runs the steps before the boot from it. Twice (drills r10, r11) that stopped at the sync with
-// DRILL_SERVER_SYNC_TOOL_MISSING: the sync script needed apps/clued-cloud/node_modules. What the host runs before a boot may import
+// DRILL_SERVER_SYNC_TOOL_MISSING: the sync script needed apps/whimwren-cloud/node_modules. What the host runs before a boot may import
 // only node: modules and files the repository tracks.
 //
-// The fresh worktree here is a copy of the tracked files of apps/clued-cloud, work and scripts/ci (byte for byte, uncommitted edits
+// The fresh worktree here is a copy of the tracked files of apps/whimwren-cloud, work and scripts/ci (byte for byte, uncommitted edits
 // included; not git worktree add, which writes the shared .git and holds only HEAD). scripts/ci: drill-server-check.mjs reaches
 // scripts/ci/clued-merge-train-native.mjs through work/actions-hosted-migration. A tracked file missing here can only make a test
 // fail, never pass: add its directory to COPIED. The real Sync-DrillServer of the copy's drill-vm.ps1
@@ -29,10 +29,10 @@ const DB_PASSWORD = `fixture-${crypto.randomBytes(12).toString('hex')}`;
 // twice, drill-vm.ps1) and the scripts drill-vm.ps1 runs on the host before it (Invoke-Drill*Node).
 const ENTRIES = ['work/independent-ci-resident-v1/rollout/fleet/universal.mjs', 'work/independent-ci-resident-v1/rollout/fleet/publish.mjs',
   'work/independent-ci-resident-v1/drill/make-drill-kit.mjs', 'work/independent-ci-resident-v1/drill/drill-server-check.mjs',
-  cloudPathOnDisk(repository, 'apps/clued-cloud/scripts/drill-test-sync.mjs')];
+  cloudPathOnDisk(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs')];
 
 // the app from whichever directory this checkout has (B5, the app's move)
-const COPIED = [cloudPathOnDisk(repository, 'apps/clued-cloud'), 'work', 'scripts/ci'];
+const COPIED = [cloudPathOnDisk(repository, 'apps/whimwren-cloud'), 'work', 'scripts/ci'];
 
 let fresh = null;
 function freshCheckout() {

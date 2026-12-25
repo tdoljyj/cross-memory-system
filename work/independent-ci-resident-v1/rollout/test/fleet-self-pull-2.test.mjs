@@ -736,7 +736,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       }
       if (scenario === 'recover') {
         const receiptSha256 = 'f'.repeat(64), returnReceiptId = randomUUID();
-        const progress = { contract: 'clued.fleet.lifecycle-progress/1', step: 'complete', mode: 'Reinstall', bindingId,
+        const progress = { contract: 'whimwren.fleet.lifecycle-progress/1', step: 'complete', mode: 'Reinstall', bindingId,
           bindingGeneration: 1, operationId: operationId.replaceAll('-', ''), archiveSha256: targetFingerprint.archive_sha256,
           acceptanceSha256: targetFingerprint.acceptance_sha256, operatorSid: pending.operatorSid,
           completion: { grantId: randomUUID(), nodeId, sourceSha256, receiptSha256, returnReceiptId } };
@@ -976,10 +976,10 @@ test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs r
   await t.test('windows/fleet-reinstall-interactive.ps1', { skip: process.platform !== 'win32' }, async () => {
     const entry = path.join(RES, 'windows', 'fleet-reinstall-interactive.ps1').replaceAll("'", "''");
     const script = `. '${entry}'; $out = New-Object System.Collections.ArrayList; `
-      + '$list = $env:CLUED_HOLD_VERSIONS | ConvertFrom-Json; foreach ($v in $list) { [void]$out.Add((Get-FleetInstallHoldReason ([string]$v))) }; '
+      + '$list = $env:WHIMWREN_HOLD_VERSIONS | ConvertFrom-Json; foreach ($v in $list) { [void]$out.Add((Get-FleetInstallHoldReason ([string]$v))) }; '
       + 'ConvertTo-Json -Compress -InputObject $out.ToArray()';
     const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { windowsHide: true, env: { ...process.env, CLUED_HOLD_VERSIONS: JSON.stringify(all) } });
+      { windowsHide: true, env: { ...process.env, WHIMWREN_HOLD_VERSIONS: JSON.stringify(all) } });
     assert.deepEqual(JSON.parse(stdout), expected, stdout);
   });
   // 281ec901：升级器自己的暂停（reason `resident-upgrade <opId> <seq>`，摘要为其规范字节）在其操作是当前 ROLLBACK_FAILED 时，
@@ -1023,8 +1023,8 @@ test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs r
     for (const [name, ops, pause, own] of rollbackScenarios) {
       const root = await rollbackRoot(t, ops, pause);
       const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-        `. '${entry}'; if (Test-FleetOwnInstallHold $env:CLUED_HOLD_ROOT) { 'true' } else { 'false' }`],
-        { windowsHide: true, env: { ...process.env, CLUED_HOLD_ROOT: root } });
+        `. '${entry}'; if (Test-FleetOwnInstallHold $env:WHIMWREN_HOLD_ROOT) { 'true' } else { 'false' }`],
+        { windowsHide: true, env: { ...process.env, WHIMWREN_HOLD_ROOT: root } });
       assert.equal(stdout.trim(), String(own), name);
     }
   });

@@ -15,7 +15,7 @@ using Microsoft.Win32.SafeHandles;
 // The canonical hash is the existing C1a SHA256(canonical(node) UTF8), without a trailing LF.
 // Shared by the controller helper and the broker's read-only diagnostic. Check under the caller's own token.
 internal static class RenewalKeyAccessV2 {
-    internal const string Name="Clued-CI-Node-Identity-v1";
+    internal const string Name="Whimwren-CI-Node-Identity-v1";
     internal static readonly string[] Providers={"Microsoft Platform Crypto Provider","Microsoft Software Key Storage Provider"};
     internal const CngKeyOpenOptions Flags=CngKeyOpenOptions.MachineKey|CngKeyOpenOptions.Silent;
     internal static bool Absent(int error) {

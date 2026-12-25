@@ -37,9 +37,9 @@ class Instances(unittest.TestCase):
 
     def test_other_units_must_be_inactive(self):
         out = '\n'.join([
-            f'clued-ci-worker@{JOB}.service loaded inactive dead Clued job',
-            f'clued-ci-archive@{BATCH}_x.service loaded activating start Clued archive',
-            f'clued-ci-wsprep@{BATCH}.service loaded failed failed Clued prep',
+            f'clued-ci-worker@{JOB}.service loaded inactive dead Whimwren job',
+            f'clued-ci-archive@{BATCH}_x.service loaded activating start Whimwren archive',
+            f'clued-ci-wsprep@{BATCH}.service loaded failed failed Whimwren prep',
         ])
         self.assertEqual(tool.other_units_quiet(out, f'clued-ci-archive@{BATCH}_x.service'), [])
         self.assertEqual(tool.other_units_quiet(out, None), [f'clued-ci-archive@{BATCH}_x.service'])

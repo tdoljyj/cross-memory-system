@@ -62,7 +62,7 @@ const stoppedEntry = (g, { guestCheck = '', stop = "throw 'LAUNCHER_STOPPED:R4_W
   function Enable-EntryTaskSchedulerLog { $script:taskLogAsked++; [ordered]@{ state = 'enabled'; enabledBefore = $false; error = $null } }
   $script:EntryFailureGuestReader = { param($Since, $Max) $script:guestAsk = @($Since.ToString('o'), $Max); [ordered]@{ taskSchedulerLog = $script:EntryTaskLog; stood = 'in' } }
   $script:EntryFailureEventReader = { param($Since, $Max) $script:eventAsk = @($Since.ToString('o'), $Max)
-    1..60 | ForEach-Object { [pscustomobject]@{ TimeCreated = [datetime]'2026-11-21T08:52:35Z'; Id = 7000 + $_; LevelDisplayName = 'Error'; Message = ("service CluedCIResident line $_ " + ('x' * 500)) } } }
+    1..60 | ForEach-Object { [pscustomobject]@{ TimeCreated = [datetime]'2026-11-21T08:52:35Z'; Id = 7000 + $_; LevelDisplayName = 'Error'; Message = ("service WhimwrenCIResident line $_ " + ('x' * 500)) } } }
   ${guestCheck || 'function Assert-FirstInstallGuest { }'}
   function Assert-FirstInstallRelease { }
   function Set-EntryServerBlackhole { }
@@ -78,7 +78,7 @@ test('S1: an entry that ends STOPPED leaves the failure snapshot: HALT.json word
   const file = path.join(g.out, 'resident-failure-snapshot.json');
   assert.ok(fs.existsSync(file), 'no snapshot in the entry\'s output directory');
   const s = snapshotOf(g);
-  assert.equal(s.contract, 'clued.drill.resident-failure-snapshot/1');
+  assert.equal(s.contract, 'whimwren.drill.resident-failure-snapshot/1');
   assert.deepEqual(s.entry, { status: 'FIRST_INSTALL_STOPPED', stopCode: 'LAUNCHER_STOPPED:R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED' });
   assert.deepEqual(s.list, { state: 'read', code: null });
   const byLeaf = leaf => s.files.filter(f => f.path && f.path.endsWith(leaf));
@@ -139,7 +139,7 @@ test('S2: 64 KiB of one file, 1 MiB for the whole snapshot, 50 events of 300 cha
 });
 
 test('S3: a list that names a secrets or credentials directory, leaves its root or names another kind of file is refused whole', opts, () => {
-  const list = files => JSON.stringify({ contract: 'clued.drill.guest-failure-files/1', files });
+  const list = files => JSON.stringify({ contract: 'whimwren.drill.guest-failure-files/1', files });
   const cases = {
     'resident\\secrets\\ci-admission.connection.json': 'secret-path', 'secrets\\x.json': 'secret-path', 'resident\\Credentials\\public.json': 'secret-path',
     'resident\\SECRETS\\*.json': 'secret-path', 'credentials\\*.json': 'secret-path',
@@ -150,7 +150,7 @@ test('S3: a list that names a secrets or credentials directory, leaves its root 
   const names = Object.keys(cases).map((p, i) => { const f = path.join(dir, `list-${i}.json`); fs.writeFileSync(f, list([{ root: 'ci', path: 'resident\\state\\HALT.json' }, { root: 'ci', path: p }])); return f; });
   const other = { root: path.join(dir, 'root.json'), contract: path.join(dir, 'contract.json'), empty: path.join(dir, 'empty.json'), torn: path.join(dir, 'torn.json') };
   fs.writeFileSync(other.root, list([{ root: 'C:\\', path: 'x.json' }]));
-  fs.writeFileSync(other.contract, JSON.stringify({ contract: 'clued.drill.guest-probe-files/1', files: [{ root: 'ci', path: 'x.json' }] }));
+  fs.writeFileSync(other.contract, JSON.stringify({ contract: 'whimwren.drill.guest-probe-files/1', files: [{ root: 'ci', path: 'x.json' }] }));
   fs.writeFileSync(other.empty, list([]));
   fs.writeFileSync(other.torn, '{"contract":');
   const codes = ps(`@(${[...names, other.root, other.contract, other.empty, other.torn].map(f => `$(try { [void](Read-EntryFailureFiles ${q(f)}); 'accepted' } catch { [string]$_.Exception.Message })`).join(', ')})`);
@@ -178,7 +178,7 @@ test('S3: a wildcard that reaches a secrets or credentials directory reads nothi
 
 test('S3: the committed list is accepted by the entry and names no secret, credential, token or key', opts, () => {
   const doc = JSON.parse(fs.readFileSync(listFile, 'utf8'));
-  assert.equal(doc.contract, 'clued.drill.guest-failure-files/1');
+  assert.equal(doc.contract, 'whimwren.drill.guest-failure-files/1');
   assert.deepEqual(Object.keys(doc).sort(), ['contract', 'files']);
   for (const f of doc.files) {
     assert.deepEqual(Object.keys(f).sort(), ['path', 'root']);
@@ -192,14 +192,14 @@ test('S3: the committed list is accepted by the entry and names no secret, crede
   // companion's WSL import result
   assert.deepEqual(doc.files.map(f => `${f.root}:${f.path}`), ['ci:resident\\state\\HALT.json', 'ci:resident\\state\\PAUSED.json', 'ci:resident\\state\\status.json',
     'ci:reinstall-progress-*\\*.json', 'work:prepare\\launch-*\\progress\\*.json', 'work:prepare\\launch-*\\verify.stdout.json',
-    'work:prepare\\launch-*\\companion-headless.stdout.json', 'ci:resident\\install\\companion-*.json', 'users:clued-companion*\\AppData\\Local\\CluedIndependentCI\\supervisor.json',
+    'work:prepare\\launch-*\\companion-headless.stdout.json', 'ci:resident\\install\\companion-*.json', 'users:whimwren-companion*\\AppData\\Local\\CluedIndependentCI\\supervisor.json',
     'ci:wsl\\*\\companion-wsl-import-result.json']);
   assert.deepEqual(ps(`@((Read-EntryFailureFiles ${q(listFile)}) | ForEach-Object { $_.root + ':' + $_.path })`), doc.files.map(f => `${f.root}:${f.path}`));
 });
 
 test('S4: an entry refused before the drill guest is known reads nothing and writes no snapshot', opts, () => {
   const g = guest('s4');
-  // the real Assert-FirstInstallGuest: this machine is not CLUED-DRILL
+  // the real Assert-FirstInstallGuest: this machine is not WHIMWREN-DRILL
   const got = ps(stoppedEntry(g, { guestCheck: '# the real guest check' }));
   assert.deepEqual([got.result.status, got.result.stopCode], ['FIRST_INSTALL_STOPPED', 'DRILL_ENTRY_NOT_THE_ELEVATED_GUEST']);
   assert.equal(fs.existsSync(path.join(g.out, 'resident-failure-snapshot.json')), false);
@@ -292,12 +292,12 @@ test('R3: at most 50 names of 120 characters; a root that is not there has none'
 
 
 // r13 PR-2 (FABLE-r13-state-acl-fix section 3): the generic helper writes a refusal before ready to the Application log under its service
-// name (actions.runner.tdoljyj-cross-memory-system.clued-ci-<node>, an unregistered source). The snapshot's events carry those first, then
+// name (actions.runner.tdoljyj-cross-memory-system.whimwren-ci-<node>, an unregistered source). The snapshot's events carry those first, then
 // the Service Control Manager's, within the same 50. The message is the event's own text (its insertion string), named by its source.
 test('S6: the helper\'s refusal events from the Application log come first in the snapshot\'s events, by their own text', opts, () => {
   const got = ps(`$script:asked = $null
     $query = { param($xpath) $script:asked = $xpath
-      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-21T08:52:36Z'; Id = 20; LevelDisplayName = 'Error'; ProviderName = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-drill-a'; Message = $null
+      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-21T08:52:36Z'; Id = 20; LevelDisplayName = 'Error'; ProviderName = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-drill-a'; Message = $null
         Properties = @([pscustomobject]@{ Value = 'formal helper refused before ready: code=UNTRUSTED_PUBLIC_MUTATION_RIGHT_REFUSED path=C:\ProgramData\CluedIndependentCI\state stage=11' }) }
       [pscustomobject]@{ TimeCreated = [datetime]'2026-11-21T08:52:37Z'; Id = 1000; LevelDisplayName = 'Error'; ProviderName = 'Application Error'; Message = 'another program'; Properties = @() } }
     $helper = @(Read-EntryHelperEvents ([DateTimeOffset]'2026-11-21T08:44:32Z') 50 $query)
@@ -308,7 +308,7 @@ test('S6: the helper\'s refusal events from the Application log come first in th
     $both = @(& $script:EntryFailureEventReader ([DateTimeOffset]'2026-11-21T08:44:32Z') 50)
     [ordered]@{ asked = $script:asked; helper = @($helper | ForEach-Object { [ordered]@{ id = $_.Id; level = $_.LevelDisplayName; message = $_.Message } }); both = @($both | ForEach-Object { $_.Message }); none = $none.Count; denied = @($denied | ForEach-Object { $_.Message }) }`);
   assert.equal(got.asked, "*[System[TimeCreated[@SystemTime>='2026-11-21T08:44:32.000Z']]]");
-  assert.deepEqual(got.helper, [{ id: 20, level: 'Error', message: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-drill-a: formal helper refused before ready: code=UNTRUSTED_PUBLIC_MUTATION_RIGHT_REFUSED path=C:\ProgramData\CluedIndependentCI\state stage=11' }]);
+  assert.deepEqual(got.helper, [{ id: 20, level: 'Error', message: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-drill-a: formal helper refused before ready: code=UNTRUSTED_PUBLIC_MUTATION_RIGHT_REFUSED path=C:\ProgramData\CluedIndependentCI\state stage=11' }]);
   assert.equal(got.both.length, 50);
   assert.deepEqual(got.both.slice(0, 2), ['helper', 'scm 1']);
   assert.equal(got.none, 0, 'no helper event since the entry started: none in the snapshot');

@@ -1,7 +1,7 @@
-// CluedCIResident service host (DRAFT, compiled once by install-resident.ps1 with the in-box
+// WhimwrenCIResident service host (DRAFT, compiled once by install-resident.ps1 with the in-box
 // .NET Framework csc.exe; its SHA-256 is pinned in the install receipt).
 //
-// Runs as NT SERVICE\CluedCIResident in Session 0. It starts exactly one pinned node.exe with the
+// Runs as NT SERVICE\WhimwrenCIResident in Session 0. It starts exactly one pinned node.exe with the
 // pinned service-main.mjs and the policy pin from its own command line, a fixed environment and no
 // inherited handles. It never kills the executor: on Stop it only asks the executor to stop between
 // batches (a STOP-REQUESTED file) and reports how it ended. A running batch always finishes or

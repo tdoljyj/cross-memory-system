@@ -12,11 +12,11 @@
   The resident distribution's ext4.vhdx is never touched (it is not in the profile; rearm-resident.ps1 -CompanionWslRestore moves it back).
   Writes one JSON log; no secret is involved.
 
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File remove-companion-account.ps1 -LogDirectory <folder> -RegistrarSha256 <sha> [-AccountName clued-companion]
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File remove-companion-account.ps1 -LogDirectory <folder> -RegistrarSha256 <sha> [-AccountName whimwren-companion]
   -Plan: not elevated, read-only: what a run would do.
 #>
 [CmdletBinding()]
-param([ValidatePattern('^[a-z][a-z0-9-]{2,19}$')][string]$AccountName = 'clued-companion',
+param([ValidatePattern('^[a-z][a-z0-9-]{2,19}$')][string]$AccountName = 'whimwren-companion',
   [Parameter(Mandatory)][string]$LogDirectory,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$RegistrarSha256,
   [switch]$Plan)
@@ -76,7 +76,7 @@ try {
   $src = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'CompanionTaskRegistrar.cs'))
   $sha = [Security.Cryptography.SHA256]::Create()
   if (([BitConverter]::ToString($sha.ComputeHash($src))).Replace('-', '').ToLowerInvariant() -cne $RegistrarSha256) { throw 'REGISTRAR_SOURCE_NOT_THE_PINNED_ONE' }
-  $build = Join-Path 'C:\Windows\Temp' ('clued-prep-' + [Guid]::NewGuid().ToString('N'))
+  $build = Join-Path 'C:\Windows\Temp' ('whimwren-prep-' + [Guid]::NewGuid().ToString('N'))
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'); [void][IO.Directory]::CreateDirectory($build, $ds)
   $cs = Join-Path $build 'CompanionTaskRegistrar.cs'; $exe = Join-Path $build $CompanionRegistrarExe
   $f = [IO.File]::Open($cs, 'CreateNew', 'Write', 'None'); try { $f.Write($src, 0, $src.Length); $f.Flush($true) } finally { $f.Dispose() }

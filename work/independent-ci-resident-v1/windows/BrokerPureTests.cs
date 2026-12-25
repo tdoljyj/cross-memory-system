@@ -1,4 +1,4 @@
-// Offline checks of CluedCISwapBroker's pure parts (review MINOR-2), compiled with SwapBroker.cs and the
+// Offline checks of WhimwrenCISwapBroker's pure parts (review MINOR-2), compiled with SwapBroker.cs and the
 // Source v2 SCM files into a scratch directory by test-broker.ps1 (/main:BrokerPureTests). Touches only a
 // temporary directory; no service, SCM handle or host path is used.
 using System;
@@ -52,18 +52,18 @@ public static class BrokerPureTests
                 "FLEET_REINSTALL_TASK_READBACK_MISMATCH");
         };
     }
-    static Dictionary<string,object> Profile(){return new Dictionary<string,object>{{"contract",NodeProfileV2.Contract},{"nodeName","company-node"},{"hostname","COMPANY-01"},{"ownerSid","S-1-5-21-9-8-7-1105"},{"ownerProfileDirectory","C:\\Users\\company-owner"},{"controllerSid","S-1-5-21-9-8-7-1016"},{"runnerService","actions.runner.tdoljyj-cross-memory-system.clued-ci-company-01"},{"mutationMutex","Global\\CluedControlControllerMutationV1-COMPANY-01-1016"},{"wslDistribution","Company-24.04"}};}
+    static Dictionary<string,object> Profile(){return new Dictionary<string,object>{{"contract",NodeProfileV2.Contract},{"nodeName","company-node"},{"hostname","COMPANY-01"},{"ownerSid","S-1-5-21-9-8-7-1105"},{"ownerProfileDirectory","C:\\Users\\company-owner"},{"controllerSid","S-1-5-21-9-8-7-1016"},{"runnerService","actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-01"},{"mutationMutex","Global\\WhimwrenControlControllerMutationV1-COMPANY-01-1016"},{"wslDistribution","Company-24.04"}};}
     static void ProfileConfigCases(){
         var map=Profile();var node=NodeProfileV2.FromDictionary(map);string acceptance=new string('a',64);
         NodeProfileV2.BindForProcess(node,acceptance);Yes(ResidentScmV2.Name==node.RunnerService&&ResidentScmV2.ControllerSid==node.ControllerSid&&ResidentScmV2.MutationMutexName==node.MutationMutex,"company-profile-consumed");
         Func<Dictionary<string,object>,byte[]> raw=v=>Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(v));
-        var config=new Dictionary<string,object>{{"contract","whimwren.independent-ci.swap-broker-config/3"},{"helper",new Dictionary<string,object>{{"name","controller-formal-generic-v2.exe"},{"sha256",new string('b',64)}}},{"originalBinary","\"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe\""},{"stableDigest",new string('c',64)},{"node",map},{"nodeProfileSha256",node.Sha256},{"acceptanceSha256",acceptance}};
+        var config=new Dictionary<string,object>{{"contract","whimwren.independent-ci.swap-broker-config/3"},{"helper",new Dictionary<string,object>{{"name","controller-formal-generic-v2.exe"},{"sha256",new string('b',64)}}},{"originalBinary","\"C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe\""},{"stableDigest",new string('c',64)},{"node",map},{"nodeProfileSha256",node.Sha256},{"acceptanceSha256",acceptance}};
         var accepted=SwapBroker.ParseConfig(raw(config),node.Sha256);Yes(accepted.Node.CanonicalJson==node.CanonicalJson&&accepted.AcceptanceSha256==acceptance,"broker-full-profile-contract");
         var bad=new Dictionary<string,object>(config);bad["nodeProfileSha256"]=new string('d',64);Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-profile-pin");
         bad=new Dictionary<string,object>(config);bad["acceptanceSha256"]=acceptance+"\n";Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-acceptance-LF");
         bad=new Dictionary<string,object>(config);bad["contract"]="whimwren.independent-ci.swap-broker-config/2";Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","no-old-profileless-config");
         bad=new Dictionary<string,object>(config);bad["extra"]="x";Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-extra-field");
-        var n2=new Dictionary<string,object>(map);n2["controllerSid"]="S-1-5-21-9-8-7-1017";n2["mutationMutex"]="Global\\CluedControlControllerMutationV1-COMPANY-01-1017";bad=new Dictionary<string,object>(config);bad["node"]=n2;Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-cross-profile");
+        var n2=new Dictionary<string,object>(map);n2["controllerSid"]="S-1-5-21-9-8-7-1017";n2["mutationMutex"]="Global\\WhimwrenControlControllerMutationV1-COMPANY-01-1017";bad=new Dictionary<string,object>(config);bad["node"]=n2;Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-cross-profile");
         // The validated object copies strings and does not retain caller-owned mutable dictionaries.
         map["hostname"]="CHANGED";Yes(node.Hostname=="COMPANY-01"&&NodeProfileV2.Current.Hostname=="COMPANY-01","immutable-profile-after-input-mutation");
     }
@@ -303,7 +303,7 @@ public static class BrokerPureTests
         }
     }
     static void RunnerJitCases() {
-        string slot = "clued-ci-test-win-01";
+        string slot = "whimwren-ci-test-win-01";
         Func<string, string> sign = c => "sig";
         var body = RunnerJit.Body(slot, "X", "Y", new string('f', 64), new DateTime(2026, 12, 11, 1, 2, 3, DateTimeKind.Utc), c => { Yes(!c.Contains("signature"), "jit-signs-unsigned"); return "sig"; });
         Yes(string.Join(",", body.Keys) == "contract,identity_fingerprint,identity_public_jwk,issued_at,signature,slot", "jit-body-keys");
@@ -325,11 +325,11 @@ public static class BrokerPureTests
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[\"a\\nb\"]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-code-shape");
         Yes(RunnerJit.Issuer == "https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit", "jit-issuer-is-the-worker-endpoint");
         // cbe653ca step 4: the Linux slots sign through the same broker; other platforms and unpadded numbers stay refused
-        Yes(RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-01\"}") == "clued-ci-company-linux-01", "jit-request-linux");
-        Yes((string)RunnerJit.Body("clued-ci-company-linux-01", "X", "Y", new string('f', 64), DateTime.UtcNow, sign)["slot"] == "clued-ci-company-linux-01", "jit-body-linux");
-        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-mac-01\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-mac");
-        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-1\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-linux-unpadded");
-        Refused(() => RunnerJit.Body("clued-ci-company-mac-01", "X", "Y", "f", DateTime.UtcNow, sign), "RUNNER_JIT_REQUEST_REFUSED", "jit-body-mac");
+        Yes(RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"whimwren-ci-company-linux-01\"}") == "whimwren-ci-company-linux-01", "jit-request-linux");
+        Yes((string)RunnerJit.Body("whimwren-ci-company-linux-01", "X", "Y", new string('f', 64), DateTime.UtcNow, sign)["slot"] == "whimwren-ci-company-linux-01", "jit-body-linux");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"whimwren-ci-company-mac-01\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-mac");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"whimwren-ci-company-linux-1\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-linux-unpadded");
+        Refused(() => RunnerJit.Body("whimwren-ci-company-mac-01", "X", "Y", "f", DateTime.UtcNow, sign), "RUNNER_JIT_REQUEST_REFUSED", "jit-body-mac");
     }
 
     public static int Main(string[] args)
@@ -519,7 +519,7 @@ public static class BrokerPureTests
             }
             return 0;
         }
-        string dir = Path.Combine(Path.GetTempPath(), "clued-broker-pure-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "whimwren-broker-pure-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -592,7 +592,7 @@ public static class BrokerPureTests
                 foreach (string nm in new[] { "WhimwrenCISwapBroker", "WhimwrenCompanionSupervisor.exe", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" })
                 {
                     Yes(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-whimwren-derives:" + nm);
                 }
                 string running = N("WhimwrenCISwapBroker", null);
                 Yes(running == "WhimwrenCISwapBroker" || running == "CluedCISwapBroker", "running-brand-is-one-of-the-two:" + running);

@@ -1,5 +1,5 @@
-// Decision 1100a0ed: KooYomi's answer is never compared with this host's clock. Its age is the local monotonic round
-// trip (at most 30 s); the lease is KooYomi's expires_at against its own verified_at. DESK-W-591 passed and failed the
+// Decision 1100a0ed: Whimwren's answer is never compared with this host's clock. Its age is the local monotonic round
+// trip (at most 30 s); the lease is Whimwren's expires_at against its own verified_at. DESK-W-591 passed and failed the
 // same input within 0.36 s under the old `verified_at <= Date.now()`.
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -80,7 +80,7 @@ function pythonTools({ real = [], rehearsal = 'REHEARSAL_PASS', liveRoot = null,
       // pause again is confirmed at once (reusedExistingRequest), another one is refused as the real tool refuses it
       const cfg = readJson(args[0]), root = path.dirname(path.dirname(cfg.nodeExe)), reason = cfg.launcher.w1PauseReason;
       const file = path.join(root, 'state', 'PAUSED.json');
-      const want = sha(Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.resident-pause/1', reason })));
+      const want = sha(Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.resident-pause/1', reason })));
       let reused = true;
       if (!fsSync.existsSync(file)) { fsSync.mkdirSync(path.dirname(file), { recursive: true }); fsSync.writeFileSync(file, JSON.stringify({ source: { reason, requestSha256: want } })); reused = false; }
       const raw = fsSync.readFileSync(file), paused = JSON.parse(raw);
@@ -365,7 +365,7 @@ async function leaveHalfInstalled(root, { ciSourceManifestSha256, w1Reason = nul
   await fs.writeFile(path.join(responses, 'roles-public.json'), JSON.stringify(copy));
   let pausedSha256 = null;
   if (w1Reason) {
-    const paused = Buffer.from(JSON.stringify({ at: '2026-11-13T09:09:58.000Z', source: { reason: w1Reason, requestSha256: sha(Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.resident-pause/1', reason: w1Reason }))) } }));
+    const paused = Buffer.from(JSON.stringify({ at: '2026-11-13T09:09:58.000Z', source: { reason: w1Reason, requestSha256: sha(Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.resident-pause/1', reason: w1Reason }))) } }));
     await fs.mkdir(path.join(root, 'state'), { recursive: true });
     await fs.writeFile(path.join(root, 'state', 'PAUSED.json'), paused);
     pausedSha256 = sha(paused);

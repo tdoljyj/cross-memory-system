@@ -11,7 +11,7 @@ import path from 'node:path';
 const raw = process.env.ACTIONS_RUNNER_INPUT_JITCONFIG || '';
 let config = {};
 try { config = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); } catch { config = {}; }
-const slotAccount = String(process.env.USERNAME || '').toLowerCase() === 'clued-runner';
+const slotAccount = String(process.env.USERNAME || '').toLowerCase() === 'whimwren-runner';
 const out = {
   job: config.job ?? null, script: path.basename(process.argv[1] ?? ''), args: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env).sort(),
   jitInEnvironment: raw.length > 0, userProfile: process.env.USERPROFILE || null, temp: process.env.TEMP || null, tmp: process.env.TMP || null,
@@ -28,7 +28,7 @@ if (config.job === 1) {
   child.unref();
   out.childPid = child.pid;
   if (slotAccount) {
-    cp.execFileSync('cmdkey.exe', ['/generic:clued-runner-slot-probe', '/user:probe', '/pass:' + crypto.randomBytes(18).toString('base64')], { windowsHide: true });
+    cp.execFileSync('cmdkey.exe', ['/generic:whimwren-runner-slot-probe', '/user:probe', '/pass:' + crypto.randomBytes(18).toString('base64')], { windowsHide: true });
     out.cmdkey = 'stored';
   } else out.cmdkey = 'not the slot account';
 }
@@ -38,7 +38,7 @@ if (config.job === 2) {
   out.childAlive = Number.isInteger(config.childPid) ? alive(config.childPid) : null;
   if (slotAccount) {
     const list = cp.execFileSync('cmdkey.exe', ['/list'], { windowsHide: true }).toString('utf8');
-    out.cmdkeySeen = list.includes('clued-runner-slot-probe');
+    out.cmdkeySeen = list.includes('whimwren-runner-slot-probe');
   }
 }
 fs.writeSync(1, JSON.stringify(out) + '\n');

@@ -1,6 +1,6 @@
 """The upgrader configuration of a fresh install for the record's node (whimwren.independent-ci.resident-upgrader-config/1,
-DESIGN section 34.8, build-package --upgrader-config), from the claim-free record of this package. Public values only: the KooYomi project
-URL and its publishable key are the ones every page of the service carries (apps/clued-cloud/app/supabase-public-config.ts); the Grant
+DESIGN section 34.8, build-package --upgrader-config), from the claim-free record of this package. Public values only: the Whimwren project
+URL and its publishable key are the ones every page of the service carries (apps/whimwren-cloud/app/supabase-public-config.ts); the Grant
 page origin is the service origin; tokenFile is the installer's fixed target (install-resident.ps1 $UpgradeTokenTarget), never a token.
 The project URL and publishable key are read from the record's installation.json (the base package's values), not written here.
 The written file is validated by the tree's own validateUpgraderConfig before it is used. Create-only.

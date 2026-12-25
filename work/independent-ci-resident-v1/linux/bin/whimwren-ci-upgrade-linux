@@ -16,7 +16,7 @@ One JSON object on one stdout line; exit 0 only on success. Root on Linux only.
 
 Layout (spec A6): the active paths never change (loadQualifiedPolicyV2 refuses links):
   /opt/clued-independent-ci/{source-v2,resident-v1}, /etc/clued-independent-ci/{roles-v3,formal-source-manifest-v2.json},
-  /etc/systemd/system/clued-ci-{worker,wsprep,archive}@.service
+  /etc/systemd/system/whimwren-ci-{worker,wsprep,archive}@.service
   staging   /opt/clued-independent-ci/.next-<opId>/{package/, source-v2, resident-v1, roles-work/, roles-v3,
             formal-source-manifest-v2.json, units/}
   parked    /opt/clued-independent-ci/upgrade-ordinals/o<N>/<item>     (what upgrade ordinal N had live before it was replaced)

@@ -159,7 +159,7 @@ test('T1: the r12 sample (a job on both sides, 19.2 GB free) boots: the boot gat
     ['start', null, 'ACTIONS_RUNNER_JOB', 'yes', 15]);
 });
 
-// Fable renew-key ruling, supplement "drill hold and the Actions self-hosted runners on the same host" (Clued Task e71ceb33): the hold
+// Fable renew-key ruling, supplement "drill hold and the Actions self-hosted runners on the same host" (Whimwren Task e71ceb33): the hold
 // drains the resident but not the host's Actions runners. A job one of them is executing (a Runner.Worker process) no longer refuses the
 // boot (supplement "drill boot gate and the train both want DESK"), nor raises its memory gate (Fable plan 0e418483): it is recorded. Judged from the process list, not from
 // runner names; a job picked up after the boot is left to the running memory gate.
@@ -328,7 +328,7 @@ test('no automatic contention class is left in the drill', () => {
     'Get-DrillGuestCommandTimeout', 'DRILL_GUEST_COMMAND_TIMEOUT']) assert.ok(!text.includes(gone), gone);
 });
 
-// CI run 44746396297 (clued-ci-home-win-01): the WSL world's tests ran more than HostStatusStaleSeconds after this file loaded, and the
+// CI run 44746396297 (whimwren-ci-home-win-01): the WSL world's tests ran more than HostStatusStaleSeconds after this file loaded, and the
 // gate read the world's host status as stale. The world's status must not age: it is written at T0 and the gate reads it at T0
 // whenever the test runs; the gate still judges by the drill's clock, so the same status read HostStatusStaleSeconds + 1 later is stale.
 test('the WSL world does not age: its host status is written at T0 and the gate reads it at T0, however long after this file loaded', opts, () => {
@@ -1013,10 +1013,10 @@ test('a failed baseline keeps its pre-boot stages in baseline.json, and says whe
 test('the baseline action comes from the scene: only the VM whose name and notes are ours is ever touched', opts, () => {
   const r = ps(`@(
     (Get-DrillBaselineAction $null).action,
-    (Get-DrillBaselineAction @{ notes = 'clued.production-vm/1'; state = 'Off'; checkpoints = @('S0-clean-os') }).code,
-    (Get-DrillBaselineAction @{ notes = 'clued.drill-vm/1'; state = 'Running'; checkpoints = @('S0-clean-os') }).code,
-    (Get-DrillBaselineAction @{ notes = 'clued.drill-vm/1'; state = 'Off'; checkpoints = @('S0-clean-os') }).action,
-    (Get-DrillBaselineAction @{ notes = 'clued.drill-vm/1'; state = 'Off'; checkpoints = @() }).action)`);
+    (Get-DrillBaselineAction @{ notes = 'whimwren.production-vm/1'; state = 'Off'; checkpoints = @('S0-clean-os') }).code,
+    (Get-DrillBaselineAction @{ notes = 'whimwren.drill-vm/1'; state = 'Running'; checkpoints = @('S0-clean-os') }).code,
+    (Get-DrillBaselineAction @{ notes = 'whimwren.drill-vm/1'; state = 'Off'; checkpoints = @('S0-clean-os') }).action,
+    (Get-DrillBaselineAction @{ notes = 'whimwren.drill-vm/1'; state = 'Off'; checkpoints = @() }).action)`);
   assert.deepEqual(r, ['build', 'DRILL_VM_NAME_TAKEN_NOT_OURS', 'DRILL_VM_NOT_OFF', 'ready', 'rebuild']);
 });
 
@@ -1068,7 +1068,7 @@ test('the package triple: the tar must equal the acceptance file and SHA256SUMS'
 test('the prerequisites: official sources only, every byte pinned, injected from the host (nothing downloaded in the VM)', opts, () => {
   const good = prereqDir('pre-good');
   const r = ps(`$p = Read-DrillPrereq ${q(good)}; [ordered]@{ d = $p.distribution; wsl = $p.wsl; rootfs = $p.rootfs; debs = @($p.debs); v = $p.wslVersion; sha = $p.sha256 }`);
-  assert.deepEqual({ ...r, sha: undefined }, { d: 'CluedResident-Linux', wsl: 'wsl.2.7.13.0.x64.msi', rootfs: 'ubuntu-24.04.5-wsl-amd64.wsl', debs: ['debs\\docker.io_29.1.3_amd64.deb'], v: '2.7.13.0', sha: undefined });
+  assert.deepEqual({ ...r, sha: undefined }, { d: 'WhimwrenResident-Linux', wsl: 'wsl.2.7.13.0.x64.msi', rootfs: 'ubuntu-24.04.5-wsl-amd64.wsl', debs: ['debs\\docker.io_29.1.3_amd64.deb'], v: '2.7.13.0', sha: undefined });
   assert.equal(r.sha, sha(fs.readFileSync(path.join(good, 'prereq.json'))));
   const changed = prereqDir('pre-changed'); fs.writeFileSync(path.join(changed, 'debs', 'docker.io_29.1.3_amd64.deb'), 'other');
   assert.equal(psCode(`Read-DrillPrereq ${q(changed)}`), 'DRILL_PREREQ_FILE_CHANGED');
@@ -1284,7 +1284,7 @@ test('the receipt keeps the first-install step record under A1, read from the ru
 
 test('adapted kits can never become PASS_A_FULL, including after production finalization or erased per-node steps', opts, () => {
   const generated = drillKitManifest({ payloads: { 'first-install-entry.ps1': Buffer.from('entry') },
-    prereqBytes: Buffer.from('{"contract":"clued.drill.prereq/1"}') });
+    prereqBytes: Buffer.from('{"contract":"whimwren.drill.prereq/1"}') });
   for (const kit of [generated, { ...generated, perNodeSteps: [] }]) {
     const r = verdictOf(evidence({ kit }));
     assert.equal(pass(r).A10, false);

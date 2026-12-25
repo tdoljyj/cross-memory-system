@@ -68,7 +68,7 @@ function Assert-CompanionMaintenanceSubject($Subject) {
   foreach($key in @('vhdxPath','targetVhdxPath')){if($Subject[$key] -cnotmatch '^[A-Z]:\\[^\r\n"<>|]*\\ext4\.vhdx\z'){throw 'MAINTENANCE_VHD_PATH_INVALID'}}
 }
 function Assert-CompanionMaintenanceHost($Evidence,$Challenge,[DateTimeOffset]$Now,[switch]$RequireInventory) {
-  Assert-CompanionMaintenanceFields $Evidence @{contract='clued.companion-maintenance.host/1';trust='OWNER_ROOT_HOST_ATTESTATION';operationId=$Challenge.operationId;nonce=$Challenge.nonce;pid=$Challenge.pid;processStartedAt=$Challenge.processStartedAt;phase=$Challenge.phase;subject=$Challenge.subject;pausedSha256=$Challenge.pausedSha256;coveredWsl=$Challenge.coveredWsl} 'MAINTENANCE_HOST_SUBJECT_MISMATCH'
+  Assert-CompanionMaintenanceFields $Evidence @{contract='whimwren.companion-maintenance.host/1';trust='OWNER_ROOT_HOST_ATTESTATION';operationId=$Challenge.operationId;nonce=$Challenge.nonce;pid=$Challenge.pid;processStartedAt=$Challenge.processStartedAt;phase=$Challenge.phase;subject=$Challenge.subject;pausedSha256=$Challenge.pausedSha256;coveredWsl=$Challenge.coveredWsl} 'MAINTENANCE_HOST_SUBJECT_MISMATCH'
   Assert-CompanionMaintenanceFresh $Evidence $Now
   $grant=Get-CompanionMaintenanceField $Evidence 'grant'
   $brand=Get-NodeBrand $PSCommandPath
@@ -214,7 +214,7 @@ function Assert-CompanionMaintenanceNoPending([string]$Directory) {
 }
 function Start-CompanionMaintenanceLatch([string]$Directory,$Subject,[string]$OperationId,[string]$EvidenceDirectory) {
   $path=Join-Path $Directory 'active.json'
-  Write-CompanionMaintenanceNew $path @{contract='clued.companion-maintenance.active/1';machine=[Environment]::MachineName;root=(NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath));operationId=$OperationId;subject=$Subject;evidenceDirectory=$EvidenceDirectory;at=[DateTimeOffset]::UtcNow.ToString('o')}
+  Write-CompanionMaintenanceNew $path @{contract='whimwren.companion-maintenance.active/1';machine=[Environment]::MachineName;root=(NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath));operationId=$OperationId;subject=$Subject;evidenceDirectory=$EvidenceDirectory;at=[DateTimeOffset]::UtcNow.ToString('o')}
   return @{path=$path;sha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes $path))}
 }
 function Assert-CompanionMaintenanceLatch($Context) {
@@ -222,7 +222,7 @@ function Assert-CompanionMaintenanceLatch($Context) {
   if($Context.latch.path -cne $path){throw 'MAINTENANCE_ACTIVE_LATCH_SUBJECT_CHANGED'}
   $bytes=Read-CompanionMaintenanceBytes $path -OwnerSid $Context.subject.operatorSid
   if((Get-CompanionMaintenanceHash $bytes) -cne $Context.latch.sha256){throw 'MAINTENANCE_ACTIVE_LATCH_CHANGED'}
-  Assert-CompanionMaintenanceFields (ConvertFrom-CompanionMaintenanceJson $bytes) @{contract='clued.companion-maintenance.active/1';machine=[Environment]::MachineName;root=$Context.root;operationId=$Context.operationId;subject=$Context.subject;evidenceDirectory=$Context.evidenceDirectory} 'MAINTENANCE_ACTIVE_LATCH_SUBJECT_CHANGED'
+  Assert-CompanionMaintenanceFields (ConvertFrom-CompanionMaintenanceJson $bytes) @{contract='whimwren.companion-maintenance.active/1';machine=[Environment]::MachineName;root=$Context.root;operationId=$Context.operationId;subject=$Context.subject;evidenceDirectory=$Context.evidenceDirectory} 'MAINTENANCE_ACTIVE_LATCH_SUBJECT_CHANGED'
 }
 function Complete-CompanionMaintenanceLatch($Context,$Restore) {
   Assert-CompanionMaintenanceLatch $Context
@@ -241,7 +241,7 @@ function Complete-CompanionMaintenanceLatch($Context,$Restore) {
   if((Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes ($Context.root+'\state\PAUSED.json') -Live)) -cne $Context.pausedSha256){throw 'MAINTENANCE_LATCH_COMPLETION_REFUSED'}
   foreach($before in $Context.services){$current=Get-CompanionMaintenanceService $before.name;if($current.configSha256 -cne $before.configSha256 -or ($before.originallyRunning -and ($current.state -cne 'Running' -or $current.pid -le 0)) -or (-not $before.originallyRunning -and ($current.state -cne 'Stopped' -or $current.pid -ne 0))){throw 'MAINTENANCE_LATCH_FINAL_SERVICE_STATE_UNKNOWN'}}
   $directory=[IO.Path]::GetDirectoryName($Context.latch.path)
-  Write-CompanionMaintenanceNew (Join-Path $directory ('completed.'+$Context.operationId+'.json')) @{contract='clued.companion-maintenance.completed/1';operationId=$Context.operationId;latchSha256=$Context.latch.sha256;finalized=$true;restore=$Restore;at=[DateTimeOffset]::UtcNow.ToString('o')}
+  Write-CompanionMaintenanceNew (Join-Path $directory ('completed.'+$Context.operationId+'.json')) @{contract='whimwren.companion-maintenance.completed/1';operationId=$Context.operationId;latchSha256=$Context.latch.sha256;finalized=$true;restore=$Restore;at=[DateTimeOffset]::UtcNow.ToString('o')}
   # File.Move is create-only at the destination and preserves the old latch.
   # A crash before this move keeps active.json and requires an explicit audit.
   Move-CompanionMaintenanceLatch $Context.latch.path (Join-Path $directory ('history.'+$Context.operationId+'.json'))
@@ -273,9 +273,9 @@ function Test-CompanionMaintenanceRecoveryHold([string]$Root) {
         if(-not $completed.ContainsKey($id)){return $true}
         $bytes=Read-CompanionMaintenanceBytes $history[$id] -OwnerSid 'S-1-5-18' -AllowReadOnlyOthers
         $record=ConvertFrom-CompanionMaintenanceJson $bytes
-        Assert-CompanionMaintenanceFields $record @{contract='clued.companion-maintenance.active/1';machine=[Environment]::MachineName;root=$Root;operationId=$id} 'MAINTENANCE_HISTORY_UNKNOWN'
+        Assert-CompanionMaintenanceFields $record @{contract='whimwren.companion-maintenance.active/1';machine=[Environment]::MachineName;root=$Root;operationId=$id} 'MAINTENANCE_HISTORY_UNKNOWN'
         $done=ConvertFrom-CompanionMaintenanceJson (Read-CompanionMaintenanceBytes $completed[$id] -OwnerSid 'S-1-5-18' -AllowReadOnlyOthers)
-        Assert-CompanionMaintenanceFields $done @{contract='clued.companion-maintenance.completed/1';operationId=$id;latchSha256=(Get-CompanionMaintenanceHash $bytes);finalized=$true} 'MAINTENANCE_HISTORY_UNKNOWN'
+        Assert-CompanionMaintenanceFields $done @{contract='whimwren.companion-maintenance.completed/1';operationId=$id;latchSha256=(Get-CompanionMaintenanceHash $bytes);finalized=$true} 'MAINTENANCE_HISTORY_UNKNOWN'
         if(@($done.restore.Keys) -contains 'manualRecoveryRequired'){return $true}
       };return $false
     }finally{$held.Dispose()}
@@ -709,7 +709,7 @@ function Read-CompanionMaintenanceContext([string]$ContextFile,[string]$Expected
     $bytes=Read-CompanionMaintenanceBytes $ContextFile;$context=ConvertFrom-CompanionMaintenanceJson $bytes
     Assert-CompanionMaintenanceIdentity $context.subject
     if((Get-CompanionMaintenanceHash $bytes) -cne $ExpectedContextSha256){throw 'MAINTENANCE_CONTEXT_HASH_CHANGED'}
-    Assert-CompanionMaintenanceFields $context @{contract='clued.companion-maintenance.context/1';root=(NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath))} 'MAINTENANCE_CONTEXT_SCHEMA_REFUSED'
+    Assert-CompanionMaintenanceFields $context @{contract='whimwren.companion-maintenance.context/1';root=(NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath))} 'MAINTENANCE_CONTEXT_SCHEMA_REFUSED'
     if($context.operationId -cnotmatch '^[0-9a-f]{64}\z' -or $context.nonce -cnotmatch '^[0-9a-f]{64}\z' -or $context.evidenceDirectory -cne $parent){throw 'MAINTENANCE_CONTEXT_IDENTITY_REFUSED'}
     $process=Get-Process -Id $context.pid -ErrorAction Stop
     if(([DateTimeOffset]$process.StartTime).ToUniversalTime().ToString('o') -cne $context.processStartedAt){throw 'MAINTENANCE_PARENT_PROCESS_CHANGED'}
@@ -756,7 +756,7 @@ function Assert-CompanionMaintenanceShutdownGuard([string]$Path,[string]$Context
   Write-CompanionMaintenanceNew (Join-Path $context.evidenceDirectory 'release.accepted.json') @{operationId=$context.operationId;contextSha256=$ExpectedContextSha256;path=$Path;vhdAlreadyFree=[bool]$free;at=[DateTimeOffset]::UtcNow.ToString('o')}
   if($free){return @{operationId=$context.operationId;intentFile=$null;vmShutdownRequired=$false;exclusiveFileConfirmed=$true}}
   $intent=Join-Path $context.evidenceDirectory 'shutdown.intent.json'
-  Write-CompanionMaintenanceNew $intent @{contract='clued.companion-maintenance.shutdown-intent/1';operationId=$context.operationId;contextSha256=$ExpectedContextSha256;path=$Path;runningBefore=$running;at=[DateTimeOffset]::UtcNow.ToString('o');command='wsl.exe --shutdown'}
+  Write-CompanionMaintenanceNew $intent @{contract='whimwren.companion-maintenance.shutdown-intent/1';operationId=$context.operationId;contextSha256=$ExpectedContextSha256;path=$Path;runningBefore=$running;at=[DateTimeOffset]::UtcNow.ToString('o');command='wsl.exe --shutdown'}
   return @{operationId=$context.operationId;intentFile=$intent;vmShutdownRequired=$true;exclusiveFileConfirmed=$false}
 }
 function Complete-CompanionMaintenanceShutdown([string]$ContextFile,[string]$ExpectedContextSha256,$Result) {
@@ -770,9 +770,9 @@ function Complete-CompanionMaintenanceShutdown([string]$ContextFile,[string]$Exp
   $context=ConvertFrom-CompanionMaintenanceJson $bytes;Assert-CompanionMaintenanceIdentity $context.subject
   Assert-CompanionMaintenanceAcl (Get-Acl -LiteralPath $parent).Sddl $context.subject.operatorSid
   $intent=Read-CompanionMaintenanceJson (Join-Path $parent 'shutdown.intent.json')
-  Assert-CompanionMaintenanceFields $intent @{contract='clued.companion-maintenance.shutdown-intent/1';operationId=$context.operationId;contextSha256=$ExpectedContextSha256;path=$context.subject.vhdxPath;command='wsl.exe --shutdown'} 'MAINTENANCE_SHUTDOWN_INTENT_MISMATCH'
+  Assert-CompanionMaintenanceFields $intent @{contract='whimwren.companion-maintenance.shutdown-intent/1';operationId=$context.operationId;contextSha256=$ExpectedContextSha256;path=$context.subject.vhdxPath;command='wsl.exe --shutdown'} 'MAINTENANCE_SHUTDOWN_INTENT_MISMATCH'
   $resultPath=Join-Path $parent 'shutdown.result.json'
-  Write-CompanionMaintenanceNew $resultPath @{contract='clued.companion-maintenance.shutdown-result/1';operationId=$context.operationId;result=$Result;at=[DateTimeOffset]::UtcNow.ToString('o')}
+  Write-CompanionMaintenanceNew $resultPath @{contract='whimwren.companion-maintenance.shutdown-result/1';operationId=$context.operationId;result=$Result;at=[DateTimeOffset]::UtcNow.ToString('o')}
   Assert-CompanionMaintenanceFields $Result @{completed=$true;exitCode=0} 'MAINTENANCE_SHUTDOWN_FAILED_OR_UNKNOWN'
   $running=Get-CompanionMaintenanceWsl;if($running.Count -ne 0){throw 'MAINTENANCE_WSL_STILL_RUNNING'}
   $timer=[Diagnostics.Stopwatch]::StartNew();$free=$false
@@ -806,7 +806,7 @@ function Complete-CompanionMaintenanceQualification([string]$ContextFile,[string
   if([DateTimeOffset]::Parse($facts.observedAt,[Globalization.CultureInfo]::InvariantCulture) -lt $QualifiedSince){throw 'MAINTENANCE_NEW_LINUX_FACTS_UNCONFIRMED'}
   $target=Open-CompanionMaintenanceEntry $context.subject.targetVhdxPath $false -MetadataOnly;$target.Dispose()
   $qualifiedProcesses=Get-CompanionMaintenanceVerifiedCompanionTree $context.root $context.subject $QualifiedSince
-  $proof=@{contract='clued.companion-maintenance.qualification/1';operationId=$context.operationId;contextSha256=$ExpectedContextSha256;qualified=$true;recordSha256=(Get-CompanionMaintenanceHash $recordBytes);qualifiedSince=$QualifiedSince.ToString('o');task=$task;qualifiedProcesses=$qualifiedProcesses;heartbeatAt=$at;linuxFactsSha256=(Get-CompanionMaintenanceHash $factsBytes);at=[DateTimeOffset]::UtcNow.ToString('o')}
+  $proof=@{contract='whimwren.companion-maintenance.qualification/1';operationId=$context.operationId;contextSha256=$ExpectedContextSha256;qualified=$true;recordSha256=(Get-CompanionMaintenanceHash $recordBytes);qualifiedSince=$QualifiedSince.ToString('o');task=$task;qualifiedProcesses=$qualifiedProcesses;heartbeatAt=$at;linuxFactsSha256=(Get-CompanionMaintenanceHash $factsBytes);at=[DateTimeOffset]::UtcNow.ToString('o')}
   Write-CompanionMaintenanceNew (Join-Path $context.evidenceDirectory 'qualification.result.json') $proof
   return $proof
 }
@@ -821,7 +821,7 @@ function Assert-CompanionMaintenanceActionOutcome($Context,[string]$ContextSha25
   Assert-CompanionMaintenanceFields $started @{operationId=$Context.operationId;contextSha256=$ContextSha256} 'MAINTENANCE_ACTION_START_MISMATCH'
   $since=[DateTimeOffset]::Parse($started.at,[Globalization.CultureInfo]::InvariantCulture)
   $proof=Read-CompanionMaintenanceJson (Join-Path $Context.evidenceDirectory 'qualification.result.json')
-  Assert-CompanionMaintenanceFields $proof @{contract='clued.companion-maintenance.qualification/1';operationId=$Context.operationId;contextSha256=$ContextSha256;qualified=$true} 'MAINTENANCE_QUALIFICATION_PROOF_REQUIRED'
+  Assert-CompanionMaintenanceFields $proof @{contract='whimwren.companion-maintenance.qualification/1';operationId=$Context.operationId;contextSha256=$ContextSha256;qualified=$true} 'MAINTENANCE_QUALIFICATION_PROOF_REQUIRED'
   $recordBytes=Read-CompanionMaintenanceBytes ($Context.root+'\install\companion-wsl.json') -Live -OwnerSid $Context.subject.operatorSid
   $record=ConvertFrom-CompanionMaintenanceJson $recordBytes;Assert-CompanionMaintenanceQualifiedRecord $record $Context $since
   Assert-CompanionMaintenanceEqual $record $output.result.wsl 'MAINTENANCE_QUALIFIED_RESULT_NOT_ACTUAL_RECORD'
@@ -910,7 +910,7 @@ function Invoke-CompanionMaintenanceCore([string]$Root,$ExpectedSubject,[string]
       $accepted=Wait-CompanionMaintenanceHost $HostDrop ($operation+'.attestation.json') $challenge -RequireInventory
       $null=Get-CompanionMaintenanceLocal $Root $ExpectedSubject $paused -Stopped -TrackedProcesses $tracked
       Assert-CompanionMaintenanceServices $services -Stopped
-      $now=[DateTimeOffset]::UtcNow;$context=@{contract='clued.companion-maintenance.context/1';root=$Root;subject=$ExpectedSubject;operationId=$operation;nonce=$nonce;pid=$PID;processStartedAt=$challenge.processStartedAt;createdAt=$now.ToString('o');expiresAt=$accepted.value.expiresAt;pausedSha256=$paused;services=$services;trackedProcesses=$tracked;coveredWsl=$running;challenge=$challenge;host=$accepted.value;hostSha256=$accepted.sha256;evidenceDirectory=$EvidenceDirectory;latch=$latch}
+      $now=[DateTimeOffset]::UtcNow;$context=@{contract='whimwren.companion-maintenance.context/1';root=$Root;subject=$ExpectedSubject;operationId=$operation;nonce=$nonce;pid=$PID;processStartedAt=$challenge.processStartedAt;createdAt=$now.ToString('o');expiresAt=$accepted.value.expiresAt;pausedSha256=$paused;services=$services;trackedProcesses=$tracked;coveredWsl=$running;challenge=$challenge;host=$accepted.value;hostSha256=$accepted.sha256;evidenceDirectory=$EvidenceDirectory;latch=$latch}
       $contextFile=Join-Path $EvidenceDirectory 'accepted.json';Write-CompanionMaintenanceNew $contextFile $context
       $contextSha=Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes $contextFile)
       Write-CompanionMaintenanceNew (Join-Path $EvidenceDirectory 'action.started.json') @{operationId=$operation;contextSha256=$contextSha;at=[DateTimeOffset]::UtcNow.ToString('o')}
@@ -935,7 +935,7 @@ function Invoke-CompanionMaintenance([string]$Root,$ExpectedSubject,[string]$Hos
   # the first one is draining or restoring services.
   $security=New-Object Security.AccessControl.MutexSecurity
   $security.SetSecurityDescriptorSddlForm('O:BAG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)')
-  $created=$false;$mutex=[Threading.Mutex]::new($false,'Global\Clued.CompanionMaintenance.v1',[ref]$created,$security);$owned=$false
+  $created=$false;$mutex=[Threading.Mutex]::new($false,'Global\Whimwren.CompanionMaintenance.v1',[ref]$created,$security);$owned=$false
   try{
     Assert-CompanionMaintenanceAcl ($mutex.GetAccessControl().GetSecurityDescriptorSddlForm('All')) ''
     try{$owned=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$mutex.ReleaseMutex();throw 'MAINTENANCE_PREVIOUS_OWNER_INTERRUPTED'}

@@ -19,7 +19,7 @@
     residue        a first install needs a CLEAN machine. Refused by name (FIRST_INSTALL_RESIDUE_PRESENT): the three services, the
                    firewall rule, the companion task, the resident root, the resident service's ACE on the CI root (an uninstall leaves
                    it), resident-uninstalled-* kept roots, a ci-admission token at its target with no facts.json of this first install,
-                   a CluedResident-Linux registered to the companion account (its hive read elevated; not readable is refused as
+                   a WhimwrenResident-Linux registered to the companion account (its hive read elevated; not readable is refused as
                    COMPANION_WSL_REGISTRATIONS_UNREADABLE, never taken as none) (M5). A node with a resident is reinstalled
                    (prepare finds its install receipt); leftovers of an uninstalled one are removed by a person first;
     execution-policy-baseline  (not with -Reset) the first write: LocalMachine's execution policy RemoteSigned when it is Undefined,
@@ -38,22 +38,22 @@
                    not that version (msiexec /i /qn /norestart), then `wsl --version` must name it (M7); a restart: exit 3;
     features       VirtualMachinePlatform (and Microsoft-Windows-Subsystem-Linux) enabled (/norestart); a needed restart:
                    RESTART_THEN_RUN_THE_SAME_COMMAND (exit 3); standby and hibernation off;
-    accounts       .\clued-control and .\clued-runner (made when absent, random password nobody knows, not administrators), the
+    accounts       .\whimwren-control and .\whimwren-runner (made when absent, random password nobody knows, not administrators), the
                    companion account by the package's own windows\prepare-companion-account.ps1 (-RegistrarSha256: the archive's pin,
-                   L2); clued-control's right to log on as a service, and no deny-logon-as-a-service entry for it;
+                   L2); whimwren-control's right to log on as a service, and no deny-logon-as-a-service entry for it;
     node-key       neither key there: the packaged script's init-keys -ConfirmCreateKeys -KeyProvider tpm (non-exportable; the identity
                    key in the TPM, never in software; the encryption key in software, where the TPM provider leaves it), then both
                    must be found, the identity key in the TPM; both there: kept. -Reset never removes them;
     ci-root        C:\ProgramData\CluedIndependentCI and formal-spool with the baseline DACL the installer appends to, formal-spool\outgoing
                    and \incoming (the v1 one-shot table, the operator in the Owner's place), first-install\, first-install\credentials\,
                    the secrets folder (installer's Get-SecretDirectorySddl): Get-CiRootDirectories, one table;
-    runner         the carrier runner binaries (actions-runner) at C:\ProgramData\CluedControl\runner and its service (RunnerService.exe,
-                   Manual, Stopped, .\clued-control): never registered with GitHub. Expanded resumably (Expand-Verified, M5): into a new
-                   directory, every file held to the pinned zip, renamed into place, then marked (CluedControl\runner.first-install-complete);
+    runner         the carrier runner binaries (actions-runner) at C:\ProgramData\WhimwrenControl\runner and its service (RunnerService.exe,
+                   Manual, Stopped, .\whimwren-control): never registered with GitHub. Expanded resumably (Expand-Verified, M5): into a new
+                   directory, every file held to the pinned zip, renamed into place, then marked (WhimwrenControl\runner.first-install-complete);
                    a runner directory without the mark (a cut-off run) is set aside, kept, and expanded again; a marked one is checked;
-    distribution   CluedResident-Linux from the pinned Ubuntu image (wsl --install --from-file --location --no-launch) under the
-                   operator, at C:\ProgramData\CluedIndependentCI\wsl-first-install\CluedResident-Linux; the switch's target
-                   facts.companionWsl.vhdxDirectory (...\wsl\CluedResident-Linux) is never made here (filled, it is residue): the M5-b
+    distribution   WhimwrenResident-Linux from the pinned Ubuntu image (wsl --install --from-file --location --no-launch) under the
+                   operator, at C:\ProgramData\CluedIndependentCI\wsl-first-install\WhimwrenResident-Linux; the switch's target
+                   facts.companionWsl.vhdxDirectory (...\wsl\WhimwrenResident-Linux) is never made here (filled, it is residue): the M5-b
                    switch MOVES the disk there (see the note below);
     linux          as root in it (wsl --exec: no shell between): linux/first-host-prep.sh (the pinned .debs by dpkg, systemd, docker
                    with the containerd image store, the toolchain node), make-result-key.sh (create-only), first-install-facts.py;
@@ -73,27 +73,27 @@
   -Reset (no resident on the host): removes what this host preparation made and nothing else: first-install\, the App key and the
   ci-admission token only where their fingerprints are the ones facts.json records, the distribution only when companion-wsl.json says
   this operator imported it (Get-ResetPlan). Prints FIRST_INSTALL_HOST_RESET with what it removed and what it kept.
-  -StepProgress <file> (the CLUED-DRILL entry only; bootstrap.ps1 does not pass it): each step's start and end also appended to that file
+  -StepProgress <file> (the WHIMWREN-DRILL entry only; bootstrap.ps1 does not pass it): each step's start and end also appended to that file
   (the entry's stage-progress.jsonl), so a drill cut off mid-step says which step; stdout and the step lines are unchanged.
 
   The installer's needs on a new machine (install-resident.ps1 and its plan; the "v1 control base"), and where each comes from:
     CI root C:\ProgramData\CluedIndependentCI, protected, no other resident ACE (PARENT_ACL_*)       P1 ci-root (baseline DACL)
-    secrets\ for the ci-admission token, CluedControl\trusted\ for the App key (*_TARGET_DIRECTORY_MISSING) P1 ci-root / runner
+    secrets\ for the ci-admission token, WhimwrenControl\trusted\ for the App key (*_TARGET_DIRECTORY_MISSING) P1 ci-root / runner
     the App key and the ci-admission token at their targets, fingerprints = the record                   P1 credentials
-    runner service: original binary, Manual, Stopped (PID 0), .\clued-control (RUNNER_SERVICE_NOT_...)   P1 runner
-    clued-control: local, not admin, log on as a service, not denied (CONTROLLER_SERVICE_LOGON_RIGHT_MISSING) P1 accounts
+    runner service: original binary, Manual, Stopped (PID 0), .\whimwren-control (RUNNER_SERVICE_NOT_...)   P1 runner
+    whimwren-control: local, not admin, log on as a service, not denied (CONTROLLER_SERVICE_LOGON_RIGHT_MISSING) P1 accounts
     the companion account: local, not admin (COMPANION_ACCOUNT_*)                                       P1 accounts (prepare-companion-account.ps1)
     machine name = the profile's hostname (NODE_HOST_REQUIRED); the elevated operator (OWNER_ACCOUNT_REQUIRED) P1 profile / operator
     .NET Framework 4 csc.exe (every compile step), LocalAccounts / NetSecurity / ScheduledTasks modules, secedit
                                                                                                         Windows itself: checked, not addable (v1-base)
-    the firewall rule CluedCIResident-BlockOutbound absent (FIREWALL_RULE_EXISTS), no resident root/services P1 residue (refused, not removed)
+    the firewall rule WhimwrenCIResident-BlockOutbound absent (FIREWALL_RULE_EXISTS), no resident root/services P1 residue (refused, not removed)
     the CI resident's own trees, services, tasks, upgrader, upgrade ordinal 1                               the installer itself
     a registered GitHub runner                                                                          not needed: the broker swaps the
                                                                                                         stopped service's binary only
                                                                                                         (SwapBroker stable digest = SCM config)
   NOTE, the distribution: the registrar (CompanionTaskRegistrar.cs root-run / register-account) works only for an INSTALLED resident.
   Before the first install no reviewed tool can run anything as root in a distribution registered to the companion account, so P1
-  imports CluedResident-Linux to the operator's own WSL and first-install\companion-wsl.json (P1's own record, never install\) says
+  imports WhimwrenResident-Linux to the operator's own WSL and first-install\companion-wsl.json (P1's own record, never install\) says
   stage "owner-imported" with the import's ext4.vhdx; the first-install plan runs Linux A/B as the operator (companionAccount false)
   and the existing switch (rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <facts.companionWsl.vhdxDirectory>, the launcher's
   Step-CompanionHeadless) transfers it to the companion account and writes install\companion-wsl.json itself.
@@ -135,14 +135,14 @@ $CiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand
 $ResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $FirstDir = NodeName 'C:\ProgramData\WhimwrenIndependentCI\first-install' $Brand
 $CredDir = NodeName 'C:\ProgramData\WhimwrenIndependentCI\first-install\credentials' $Brand
-$ControlRoot = 'C:\ProgramData\CluedControl'
-$OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'   # install-resident.ps1 $OriginalBinary
-$Distribution = 'CluedResident-Linux'
+$ControlRoot = 'C:\ProgramData\WhimwrenControl'
+$OriginalBinary = '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"'   # install-resident.ps1 $OriginalBinary
+$Distribution = 'WhimwrenResident-Linux'
 $VhdxDirectory = Join-Path $CiRoot ('wsl\' + $Distribution)   # fresh default; reinstall uses the preserved companion record
 # where P1 imports it (the operator's, until the switch): never the switch's target itself, which would make its plan 'forget' (no move,
 # no Set-CompanionVhdxAcl) instead of the move DESK-W-591 took (companion-headless.ps1 Get-CompanionWslMovePlan)
 $ImportDirectory = Join-Path $CiRoot ('wsl-first-install\' + $Distribution)
-$CompanionAccountName = 'clued-companion'
+$CompanionAccountName = 'whimwren-companion'
 $Wsl = 'C:\Windows\System32\wsl.exe'
 $Sc = 'C:\Windows\System32\sc.exe'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -150,7 +150,7 @@ $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $ExecutionPolicyKey = 'SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell'
 $FactsContract = 'whimwren.independent-ci.first-install-facts/1'
 # install-resident.ps1 $SecretTargets: placed here, never passed to the installer (a reinstall finds them in place the same way)
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 # The credentials a first install takes, and -CredentialDirectory's fixed input names, are data: windows\credential-files.json next to
 # this script, in the archive under its hash ("credential list source"; contract whimwren.independent-ci.credential-files/1): required (a
 # run without one stops in the credentials step: CREDENTIAL_MISSING) and optional (a first run without one records none). P1 reads it
@@ -187,21 +187,21 @@ function Get-NodeProfile([string]$machineName, [string]$controllerSid, [string]$
   $nodeName = $hostname.ToLowerInvariant()
   $rid = Get-Rid $controllerSid
   $p = [ordered]@{ contract = 'whimwren.independent-ci.node-profile/1'; controllerSid = $controllerSid; hostname = $hostname
-    mutationMutex = ('Global\CluedControlControllerMutationV1-' + $hostname + '-' + $rid); nodeName = $nodeName; ownerProfileDirectory = $companionProfileDirectory
-    ownerSid = $companionSid; runnerService = ('actions.runner.tdoljyj-cross-memory-system.clued-ci-' + $nodeName); wslDistribution = $Distribution }
+    mutationMutex = ('Global\WhimwrenControlControllerMutationV1-' + $hostname + '-' + $rid); nodeName = $nodeName; ownerProfileDirectory = $companionProfileDirectory
+    ownerSid = $companionSid; runnerService = ('actions.runner.tdoljyj-cross-memory-system.whimwren-ci-' + $nodeName); wslDistribution = $Distribution }
   $ok = $null -ne $rid -and $rid -ge 1000 -and $null -ne (Get-Rid $companionSid) -and $companionSid -cne $controllerSid -and
     $nodeName -cmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$' -and $companionProfileDirectory -cmatch '^C:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$'
   if (-not $ok) { throw 'NODE_PROFILE_INVALID' }
   $p
 }
 # The node's signer by the convention: keyId <nodeName>-first-run-<yyyymmdd> (UTC day of the key), runtimeId
-# <HOSTNAME>-cluedresident-independent-ci-v1, the Ed25519 public key PEM make-result-key.sh made.
+# <HOSTNAME>-whimwrenresident-independent-ci-v1, the Ed25519 public key PEM make-result-key.sh made.
 function Get-Signer($nodeProfile, [string]$publicKeyPem, [DateTime]$keyDayUtc) {
   if ($publicKeyPem -cnotmatch '\A-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=\n-----END PUBLIC KEY-----\n\z') { throw 'RESULT_PUBLIC_KEY_NOT_ED25519_PEM' }
-  [ordered]@{ keyId = ($nodeProfile.nodeName + '-first-run-' + $keyDayUtc.ToString('yyyyMMdd')); runtimeId = ($nodeProfile.hostname + '-cluedresident-independent-ci-v1'); publicKeyPem = $publicKeyPem }
+  [ordered]@{ keyId = ($nodeProfile.nodeName + '-first-run-' + $keyDayUtc.ToString('yyyyMMdd')); runtimeId = ($nodeProfile.hostname + '-whimwrenresident-independent-ci-v1'); publicKeyPem = $publicKeyPem }
 }
 # CI root and formal-spool before any install (the v1 one-shot baseline as on DESK-W-591, 2026-11-16, read-only): protected,
-# SYSTEM and Administrators full, the operator READ_CONTROL|SYNCHRONIZE|read-attributes on this folder, clued-control read and
+# SYSTEM and Administrators full, the operator READ_CONTROL|SYNCHRONIZE|read-attributes on this folder, whimwren-control read and
 # execute inherited. The installer appends its own ACEs (companion relay parent, the resident service) to exactly this.
 function Get-CiRootSddl([string]$operatorSid, [string]$controllerSid) { 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x120080;;;' + $operatorSid + ')(A;OICI;0x1200a9;;;' + $controllerSid + ')' }
 # first-install\: the operator reads (prepare runs non-elevated); credentials\: SYSTEM and Administrators only.
@@ -270,7 +270,7 @@ function Get-PolicyProbeStart([string]$powershell, [string]$probe, [string]$temp
 # effect for it; anything else is HOST_EXECUTION_POLICY_NOT_EFFECTIVE. $run: Invoke-PolicyProbe's answer.
 function Get-PolicyProbeResult($run) {
   $out = ([string](Get-Key $run 'stdout')).Trim()
-  if ((Get-Key $run 'timedOut') -ne $true -and (Get-Key $run 'exit') -eq 0 -and ([string](Get-Key $run 'stderr')).Trim() -ceq '' -and $out -cmatch '\ACLUED_EXECUTION_POLICY_PROBE ([A-Za-z]+)\z') {
+  if ((Get-Key $run 'timedOut') -ne $true -and (Get-Key $run 'exit') -eq 0 -and ([string](Get-Key $run 'stderr')).Trim() -ceq '' -and $out -cmatch '\AWHIMWREN_EXECUTION_POLICY_PROBE ([A-Za-z]+)\z') {
     return [ordered]@{ code = $null; effective = $Matches[1] }
   }
   [ordered]@{ code = 'HOST_EXECUTION_POLICY_NOT_EFFECTIVE'; effective = $null }
@@ -318,7 +318,7 @@ function Test-CiRootHasResidentAce([string]$sddl, [string]$serviceSid) {
   try { $d = New-Object Security.AccessControl.RawSecurityDescriptor($sddl) } catch { return $false }
   @($d.DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -ceq $serviceSid }).Count -gt 0
 }
-# What of a Clued resident is on this host: the codes, each naming what was found (M5). $observed: services, firewallRule,
+# What of a Whimwren resident is on this host: the codes, each naming what was found (M5). $observed: services, firewallRule,
 # companionTask, residentRoot, residentAce, keptRoots, ciTokenWithoutFacts, companionDistribution ('no-account', 'absent', 'present',
 # 'unknown': the companion's registrations could not be read, which is never taken as none).
 function Get-ResidueCodes($observed, [string]$targetDirectory = $VhdxDirectory) {
@@ -501,7 +501,7 @@ function Get-StepLine([string]$name, [string]$result, $rejectCode, $detail) {
   try { ConvertTo-JsonLine ([ordered]@{ name = $name; result = $result; rejectCode = $rejectCode; detail = $detail; at = $at }) -Progress }
   catch { ConvertTo-JsonLine ([ordered]@{ name = $name; result = $result; rejectCode = $(if ($rejectCode -is [string]) { $rejectCode } else { $null }); detail = '<not printable>'; at = $at }) -Progress }
 }
-# -StepProgress <file> (the CLUED-DRILL entry only; bootstrap.ps1 does not pass it): a step line printed only as a step ends says
+# -StepProgress <file> (the WHIMWREN-DRILL entry only; bootstrap.ps1 does not pass it): a step line printed only as a step ends says
 # nothing while a step runs (drill 20261123T125817Z: the host stage cut off 5 minutes after node-key-check, the step it was in unknown).
 # With it, each step is also one line in that file as it starts and one as it ends -- stage host, event step-start/step-end, step, startedAt,
 # endedAt, result, code -- the entry's stage record (drill/first-install-entry.ps1 stage-progress.jsonl, pulled by the drill host while
@@ -868,7 +868,7 @@ function Read-SecureBytes([Security.SecureString]$s) {
 function Get-CredentialDialogCode([int]$rc) { if ($rc -eq 0) { $null } elseif ($rc -eq 1223) { 'CREDENTIAL_DIALOG_CANCELLED' } else { 'CREDENTIAL_DIALOG_FAILED:' + $rc } }
 $CredUiSource = @'
 using System; using System.Runtime.InteropServices; using System.Text;
-public static class CluedFirstInstallCredUi {
+public static class WhimwrenFirstInstallCredUi {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   public struct Info { public int cbSize; public IntPtr hwndParent; public string pszMessageText; public string pszCaptionText; public IntPtr hbmBanner; }
   [DllImport("credui.dll", CharSet = CharSet.Unicode)]
@@ -884,21 +884,21 @@ public static class CluedFirstInstallCredUi {
   public static int Prompt(string user, string caption, string message, IntPtr password) {
     Info i = new Info(); i.cbSize = Marshal.SizeOf(typeof(Info)); i.hwndParent = Owner(); i.pszCaptionText = caption; i.pszMessageText = message;
     StringBuilder u = new StringBuilder(user, 514); bool save = false;
-    return CredUIPromptForCredentialsW(ref i, "Clued first install", IntPtr.Zero, 0, u, 514, password, PasswordChars, ref save, Flags);
+    return CredUIPromptForCredentialsW(ref i, "Whimwren first install", IntPtr.Zero, 0, u, 514, password, PasswordChars, ref save, Flags);
   }
 }
 '@
 function Read-TokenFromDialog([string]$what) {
-  try { if (-not ('CluedFirstInstallCredUi' -as [type])) { Add-Type -TypeDefinition $CredUiSource } } catch { Stop-Host 'CREDENTIAL_DIALOG_UNAVAILABLE' $what }
-  $size = [CluedFirstInstallCredUi]::PasswordChars * 2
+  try { if (-not ('WhimwrenFirstInstallCredUi' -as [type])) { Add-Type -TypeDefinition $CredUiSource } } catch { Stop-Host 'CREDENTIAL_DIALOG_UNAVAILABLE' $what }
+  $size = [WhimwrenFirstInstallCredUi]::PasswordChars * 2
   $zero = New-Object byte[] $size
   $buf = [Runtime.InteropServices.Marshal]::AllocHGlobal($size)
   try {
     [Runtime.InteropServices.Marshal]::Copy($zero, 0, $buf, $size)
-    $rc = try { [CluedFirstInstallCredUi]::Prompt($what, 'Clued first install', ("Paste the $what token as the password (it is fingerprinted and stored for SYSTEM and Administrators only; never shown)."), $buf) } catch { -1 }
+    $rc = try { [WhimwrenFirstInstallCredUi]::Prompt($what, 'Whimwren first install', ("Paste the $what token as the password (it is fingerprinted and stored for SYSTEM and Administrators only; never shown)."), $buf) } catch { -1 }
     $code = Get-CredentialDialogCode $rc
     if ($code) { Stop-Host $code $what }
-    $n = 0; while ($n -lt [CluedFirstInstallCredUi]::PasswordChars -and [Runtime.InteropServices.Marshal]::ReadInt16($buf, $n * 2) -ne 0) { $n++ }
+    $n = 0; while ($n -lt [WhimwrenFirstInstallCredUi]::PasswordChars -and [Runtime.InteropServices.Marshal]::ReadInt16($buf, $n * 2) -ne 0) { $n++ }
     $chars = New-Object char[] $n
     if ($n) { [Runtime.InteropServices.Marshal]::Copy($buf, $chars, 0, $n) }
     try { , $Utf8.GetBytes($chars) } finally { [Array]::Clear($chars, 0, $chars.Length) }
@@ -906,12 +906,12 @@ function Read-TokenFromDialog([string]$what) {
 }
 function Read-PublicFromDialog([string]$prompt) {
   Add-Type -AssemblyName Microsoft.VisualBasic
-  $v = [Microsoft.VisualBasic.Interaction]::InputBox($prompt, 'Clued first install', '')
+  $v = [Microsoft.VisualBasic.Interaction]::InputBox($prompt, 'Whimwren first install', '')
   if ($null -eq $v) { '' } else { $v.Trim() }
 }
 function Read-AppKeyFromDialog {
   Add-Type -AssemblyName System.Windows.Forms
-  $d = New-Object Windows.Forms.OpenFileDialog; $d.Title = 'Clued first install: the GitHub App private key (.pem) you downloaded'; $d.Filter = 'PEM (*.pem)|*.pem'
+  $d = New-Object Windows.Forms.OpenFileDialog; $d.Title = 'Whimwren first install: the GitHub App private key (.pem) you downloaded'; $d.Filter = 'PEM (*.pem)|*.pem'
   if ($d.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { Stop-Host 'APP_KEY_DIALOG_CANCELLED' $null }
   $item = Get-Item -LiteralPath $d.FileName -Force
   if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -lt 1 -or $item.Length -gt 16384) { Stop-Host 'APP_KEY_FILE_REFUSED' $null }
@@ -983,7 +983,7 @@ function Assert-CompanionPrepared($prepRun) {
   }
   $pr
 }
-# clued-control's right to log on as a service, as the companion account script granted it and read it back (its steps.serviceLogon):
+# whimwren-control's right to log on as a service, as the companion account script granted it and read it back (its steps.serviceLogon):
 # granted, or the host preparation stops with the step it stopped in (resolve, open, grant, readback) and the system's raw status.
 function Assert-ServiceLogonGranted($pr) {
   $s = Get-Key (Get-Key $pr 'steps') 'serviceLogon'
@@ -1073,7 +1073,7 @@ function Set-ExecutionPolicyValue([string]$hive, [string]$key, [string]$policy) 
 # On timeout nothing is killed (timedOut; H1's rule).
 function Invoke-PolicyProbe($start, [int]$seconds = 120) {
   $probe = [string]@($start.arguments)[-1]
-  [IO.File]::WriteAllText($probe, "[Console]::Out.Write('CLUED_EXECUTION_POLICY_PROBE ' + [string](Get-ExecutionPolicy))`r`n", (New-Object Text.ASCIIEncoding))
+  [IO.File]::WriteAllText($probe, "[Console]::Out.Write('WHIMWREN_EXECUTION_POLICY_PROBE ' + [string](Get-ExecutionPolicy))`r`n", (New-Object Text.ASCIIEncoding))
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $start.file; $psi.Arguments = ((@($start.arguments) | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = 'C:\Windows\System32'
@@ -1125,7 +1125,7 @@ function Get-NodeKeyObservation([string]$registrationScript, $names = $null) {
   $tpmUsable = $false
   foreach ($entry in Get-Providers) {
     if ($entry[1] -cne 'tpm') { continue }
-    try { $null = [Security.Cryptography.CngKey]::Exists(('Clued-CI-Node-Lookup-' + [Guid]::NewGuid().ToString('N')), $entry[0], [Security.Cryptography.CngKeyOpenOptions]::MachineKey); $tpmUsable = $true } catch { }
+    try { $null = [Security.Cryptography.CngKey]::Exists(('Whimwren-CI-Node-Lookup-' + [Guid]::NewGuid().ToString('N')), $entry[0], [Security.Cryptography.CngKeyOpenOptions]::MachineKey); $tpmUsable = $true } catch { }
   }
   $o = [ordered]@{ identity = $null; encryption = $null; tpmUsable = $tpmUsable }
   foreach ($role in @('identity', 'encryption')) {
@@ -1315,7 +1315,7 @@ function Invoke-HostPreparation {
   $preserved = $null
   $preservedWsl = $null
   if ($PreservedConnectionFile -or $CheckPreservedConnection) {
-    $controller = Get-LocalUser -Name 'clued-control' -ErrorAction Stop
+    $controller = Get-LocalUser -Name 'whimwren-control' -ErrorAction Stop
     $preserved = Read-PreservedConnection $controller.SID.Value
     $preservedWsl = Get-Key $preserved 'companionWsl'
     . (Join-Path $R 'rollout\fleet\package-lifecycle.ps1')
@@ -1334,7 +1334,7 @@ function Invoke-HostPreparation {
       $script = Join-Path $R 'windows\companion-gh-login.ps1'
       $login = Invoke-CompanionGhLogin $script 'Check' @('-Offline') $profile $companion.SID.Value $gh
       if ($login.exit -ne 0 -or $login.status -cne 'COMPANION_GH_LOGIN_READY') { throw 'FLEET_PRESERVED_COMPANION_LOGIN_REFUSED' }
-      foreach ($account in @($controller, $companion, (Get-LocalUser -Name 'clued-runner' -ErrorAction SilentlyContinue))) {
+      foreach ($account in @($controller, $companion, (Get-LocalUser -Name 'whimwren-runner' -ErrorAction SilentlyContinue))) {
         if ($null -ne $account) { Assert-HostAccount $account }
       }
       if ((Sha256File (Join-Path $R 'windows\CompanionTaskRegistrar.cs')) -cne $RegistrarSha256) {
@@ -1364,7 +1364,7 @@ function Invoke-HostPreparation {
     # clean one; LocalMachine RemoteSigned when it is Undefined, Restricted or AllSigned, then proved by a probe started as the frozen
     # Source starts its PowerShell (a -Reset run only removes, and changes nothing here)
     Enter-Step 'execution-policy-baseline'
-    $probeDir = Join-Path 'C:\Windows\Temp' ('clued-p1-policy-' + [Guid]::NewGuid().ToString('N'))
+    $probeDir = Join-Path 'C:\Windows\Temp' ('whimwren-p1-policy-' + [Guid]::NewGuid().ToString('N'))
     $null = New-Dir $probeDir (Get-AdminOnlySddl)
     $probePowerShell = if ([Environment]::Is64BitProcess) { $PowerShellExe } else { 'C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe' }
     try { $baseline = Invoke-ExecutionPolicyBaseline (Get-ExecutionPolicy -List) 'LocalMachine' $ExecutionPolicyKey $probeDir $probePowerShell }
@@ -1375,7 +1375,7 @@ function Invoke-HostPreparation {
   }
   Enter-Step 'stage'
   # stage: what this elevated run uses, copied into an admin-only directory and held to the pins
-  $stage = Join-Path 'C:\Windows\Temp' ('clued-p1-' + [Guid]::NewGuid().ToString('N'))
+  $stage = Join-Path 'C:\Windows\Temp' ('whimwren-p1-' + [Guid]::NewGuid().ToString('N'))
   $null = New-Dir $stage (Get-AdminOnlySddl)
   try {
     $man = $js.DeserializeObject($Strict8.GetString([IO.File]::ReadAllBytes((Copy-Verified $PrereqManifest (Join-Path $stage 'prereq-manifest.json') $PrereqManifestSha256 $null))))
@@ -1451,20 +1451,20 @@ function Invoke-HostPreparation {
     Step 'tools' $tools
     Enter-Step 'accounts'
     # accounts
-    foreach ($name in @('clued-control', 'clued-runner')) {
+    foreach ($name in @('whimwren-control', 'whimwren-runner')) {
       $u = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
-      if ($null -eq $u) { $u = New-LocalUser -Name $name -Password (ConvertTo-Secure (New-RandomPassword)) -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires -Description 'Clued independent CI service account' }
+      if ($null -eq $u) { $u = New-LocalUser -Name $name -Password (ConvertTo-Secure (New-RandomPassword)) -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires -Description 'Whimwren independent CI service account' }
       Assert-HostAccount $u
     }
-    $controllerSid = (Get-LocalUser -Name 'clued-control').SID.Value
-    # clued-control never denied the right to log on as a service (install-resident.ps1 Test-ServiceLogonRight): read only, a USER_RIGHTS
+    $controllerSid = (Get-LocalUser -Name 'whimwren-control').SID.Value
+    # whimwren-control never denied the right to log on as a service (install-resident.ps1 Test-ServiceLogonRight): read only, a USER_RIGHTS
     # export -- the policy is never written back here (Fable renew-key ruling, supplement "service logon grant")
     $rights = Join-Path $stage 'rights'; $null = New-Dir $rights (Get-AdminOnlySddl)
     $seExport = Invoke-Native 'C:\Windows\System32\secedit.exe' @('/export', '/areas', 'USER_RIGHTS', '/cfg', (Join-Path $rights 'now.inf')) 300
     if ($seExport.exit -ne 0 -or -not [IO.File]::Exists((Join-Path $rights 'now.inf'))) { Stop-Host 'USER_RIGHTS_UNREADABLE' ([ordered]@{ exit = $seExport.exit; stdout = $seExport.stdout; stderr = $seExport.stderr }) }
     $now = [IO.File]::ReadAllText((Join-Path $rights 'now.inf'))
-    if (Test-DenyServiceLogon $now $controllerSid) { Stop-Host 'CONTROLLER_DENIED_LOGON_AS_A_SERVICE' 'SeDenyServiceLogonRight names clued-control: remove it (a policy decision, never made here)' }
-    # the companion account by the package's own tool, its registrar held to the archive's pin (L2); the same registrar grants clued-control
+    if (Test-DenyServiceLogon $now $controllerSid) { Stop-Host 'CONTROLLER_DENIED_LOGON_AS_A_SERVICE' 'SeDenyServiceLogonRight names whimwren-control: remove it (a policy decision, never made here)' }
+    # the companion account by the package's own tool, its registrar held to the archive's pin (L2); the same registrar grants whimwren-control
     # its right to log on as a service and reads it back (-ServiceLogonSid)
     # (it keeps this console: its token step may read the clipboard; its own output in the console's code page)
     $prepRun = Invoke-Native $PowerShellExe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $R 'windows\prepare-companion-account.ps1'), '-LogDirectory', (Join-Path $stage 'companion-log'), '-RegistrarSha256', $RegistrarSha256, '-AccountOnly', '-ServiceLogonSid', $controllerSid) 1800 ([Console]::OutputEncoding) $true
@@ -1487,7 +1487,7 @@ function Invoke-HostPreparation {
     foreach ($k in @($dirs.Keys)) { $ci[$k] = New-Dir $dirs[$k][0] $dirs[$k][1] -ReconcileAcl:([bool]$preserved) }
     Step 'ci-root' $ci
     Enter-Step 'runner'
-    # the carrier runner: binaries and a stopped, manual service as .\clued-control; never registered with GitHub
+    # the carrier runner: binaries and a stopped, manual service as .\whimwren-control; never registered with GitHub
     $runnerDir = Join-Path $ControlRoot 'runner'
     $null = New-Dir $ControlRoot ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')') -ReconcileAcl:([bool]$preserved)
     $null = New-Dir (Split-Path -Parent $SecretTargets['appKey']) (Get-SecretDirectorySddl $controllerSid) -ReconcileAcl:([bool]$preserved)
@@ -1498,12 +1498,12 @@ function Invoke-HostPreparation {
     if ($null -eq $svc) {
       # one new random password for the account and the service at once (CreateService keeps the binary path verbatim, quotes included)
       $sec = ConvertTo-Secure (New-RandomPassword)
-      Set-LocalUser -Name 'clued-control' -Password $sec
-      $null = New-Service -Name $nodeProfile.runnerService -BinaryPathName $OriginalBinary -StartupType Manual -Credential (New-Object Management.Automation.PSCredential('.\clued-control', $sec))
+      Set-LocalUser -Name 'whimwren-control' -Password $sec
+      $null = New-Service -Name $nodeProfile.runnerService -BinaryPathName $OriginalBinary -StartupType Manual -Credential (New-Object Management.Automation.PSCredential('.\whimwren-control', $sec))
     }
     $qc = & $Sc qc $nodeProfile.runnerService | Out-String; $q = & $Sc queryex $nodeProfile.runnerService | Out-String
     $bin = if ($qc -match 'BINARY_PATH_NAME\s*:\s*(.+)') { $Matches[1].Trim() } else { $null }
-    if ($bin -cne $OriginalBinary -or $qc -notmatch 'START_TYPE\s*:\s*3\s' -or $qc -notmatch 'SERVICE_START_NAME\s*:\s*\.\\clued-control' -or $q -notmatch 'STATE\s*:\s*1\s') { Stop-Host 'RUNNER_SERVICE_NOT_AS_THE_INSTALLER_EXPECTS' $qc }
+    if ($bin -cne $OriginalBinary -or $qc -notmatch 'START_TYPE\s*:\s*3\s' -or $qc -notmatch 'SERVICE_START_NAME\s*:\s*\.\\whimwren-control' -or $q -notmatch 'STATE\s*:\s*1\s') { Stop-Host 'RUNNER_SERVICE_NOT_AS_THE_INSTALLER_EXPECTS' $qc }
     Step 'runner' $nodeProfile.runnerService
     Enter-Step 'distribution'
     # the distribution (the operator's WSL until the M5-b switch)
@@ -1647,7 +1647,7 @@ function Get-SecretRecorded([string]$name, $facts) {
 # -Reset: what this host preparation made, removed (Get-ResetPlan); nothing else.
 function Invoke-Reset($old, $observed, [string]$operator) {
   $resident = Get-ResidueCodes ([ordered]@{ services = $observed.services; firewallRule = $observed.firewallRule; companionTask = $observed.companionTask; residentRoot = $observed.residentRoot })
-  $controllerSid = try { (Get-LocalUser -Name 'clued-control').SID.Value } catch { $null }
+  $controllerSid = try { (Get-LocalUser -Name 'whimwren-control').SID.Value } catch { $null }
   $cwFile = Join-Path $FirstDir 'companion-wsl.json'
   $cw = if ([IO.File]::Exists($cwFile)) { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($Strict8.GetString([IO.File]::ReadAllBytes($cwFile))) } else { $null }
   $registered = @((Invoke-Wsl @('--list', '--quiet') 120).stdout -split "`r?`n" | Where-Object { $_.Trim() -ceq $Distribution }).Count -gt 0

@@ -1,5 +1,5 @@
 #!/usr/bin/python3.12 -I
-"""One pass of the WSL memory guard (Task 7c2e4386), run every 60 s by clued-wsl-memguard.timer as root.
+"""One pass of the WSL memory guard (Task 7c2e4386), run every 60 s by whimwren-wsl-memguard.timer as root.
 
 Every Windows->WSL hv_sock channel needs one free block of the ring order (order 7 with the 212992-byte socket
 defaults, order 5 with the host-tuning drop-in). An allocation fails only when no zone can supply such a block
@@ -10,7 +10,7 @@ only churn the running scans; one that got the count back over the threshold sta
 count is still low it drops clean page cache (echo 1: never slab, dirty or mapped pages) and compacts again, at
 most once every DROP_INTERVAL seconds. Times are CLOCK_BOOTTIME, and /run is per boot, so they never jump.
 
-It only writes /proc/sys/vm/compact_memory and drop_caches and its own files under /run/clued-wsl-memguard; it
+It only writes /proc/sys/vm/compact_memory and drop_caches and its own files under /run/whimwren-wsl-memguard; it
 starts, stops or reads nothing of the resident CI. It prints one JSON line when it acted, and one status line
 every REPORT_INTERVAL seconds so the observation period shows how close the count runs to the threshold.
 """
@@ -48,7 +48,7 @@ HVS_MIN, HVS_MAX = 6 * PAGE, 64 * PAGE
 
 
 def ring_order(rmem, wmem):
-    """Same arithmetic as clued-wsl-host-tuning: each direction clamped to 6..64 pages, one allocation."""
+    """Same arithmetic as whimwren-wsl-host-tuning: each direction clamped to 6..64 pages, one allocation."""
     def one(buf):
         return -(-min(max(buf, HVS_MIN), HVS_MAX) // PAGE)
     return (one(rmem) + one(wmem) - 1).bit_length()

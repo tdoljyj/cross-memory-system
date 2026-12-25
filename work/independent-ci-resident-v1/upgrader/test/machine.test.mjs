@@ -108,10 +108,10 @@ test('N -> N+1: every step in order, upgradeOrdinal 2 live, upgradeOrdinal 1 kep
   await fs.access(path.join(env.root, 'resident', env.pkgs.n2.residentSha, 'src', 'service-main.mjs'));
   const receipt = JSON.parse(await live(env, RECEIPT_SLOT));
   assert.equal(receipt.contract, 'whimwren.independent-ci.resident-install-receipt/7');
-  assert.equal(receipt.writtenBy, 'CluedCIUpgrader');
+  assert.equal(receipt.writtenBy, 'WhimwrenCIUpgrader');
   assert.equal(receipt.inheritedFrom, before.installReceiptSha256);
   assert.equal(receipt.upgrade.opId, op);
-  assert.deepEqual(receipt.upgrader, { service: 'CluedCIUpgrader', manifestSha256: 'c3'.repeat(32) }, 'the upgrader block is inherited unchanged');
+  assert.deepEqual(receipt.upgrader, { service: 'WhimwrenCIUpgrader', manifestSha256: 'c3'.repeat(32) }, 'the upgrader block is inherited unchanged');
   assert.equal(current.installReceiptSha256, sha256(await live(env, RECEIPT_SLOT)));
   const rec = await readJson(path.join(env.root, 'upgrade-ordinals', 'o2', 'ordinal.json'));
   assert.equal(rec.upgradeOrdinal, 2);

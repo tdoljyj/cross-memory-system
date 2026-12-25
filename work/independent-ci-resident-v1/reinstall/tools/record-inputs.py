@@ -1,6 +1,6 @@
 """Claim-free record inputs (whimwren.independent-ci.resident-record-inputs/2) for resident-v2/prepare-record.mjs, for any node.
 
-Shared public values (repository, App and installation ids, the KooYomi public URL and publishable key, the formal role descriptors and
+Shared public values (repository, App and installation ids, the Whimwren public URL and publishable key, the formal role descriptors and
 the public signer registry) are read from the record of a reviewed package (configuration `basePackage`, normally the package installed
 on the node, or for a new node the one installed on TURING); every record file is checked against that package's own manifest. The
 node profile is the one the configuration names, read from the commit's tree; the node's own public fingerprints (configuration

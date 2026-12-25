@@ -6,10 +6,10 @@ on each node, paste each node's document, and the Owner approves each node on th
 
 What it writes, and nothing else:
 
-- `clued-node-registration.json`: the document the page's registration box accepts, with exactly the keys `binding_id`, `name`,
+- `whimwren-node-registration.json`: the document the page's registration box accepts, with exactly the keys `binding_id`, `name`,
   `profile`, `profile_sha256`, `identity_public_jwk`, `encryption_public_jwk`, `qualification_digest`, `qualification_source`,
   `publisher_requested`, `scan_signing_requested`.
-- `clued-node-registration.qualification.json`: the public qualification report (host facts, key fingerprints, the CI Source commit
+- `whimwren-node-registration.qualification.json`: the public qualification report (host facts, key fingerprints, the CI Source commit
   and manifest hash, the profile digest). `qualification_digest` is the SHA-256 of its canonical JSON. Keep it with the node's
   install record; it lets anyone recompute the digest.
 
@@ -42,7 +42,7 @@ Prerequisites:
 - The resident install's `C:\ProgramData\CluedIndependentCI\resident\record\source-manifest.json` (its `sourceSha` is the CI Source
   commit the node runs). Without a resident install pass `-SourceCommit <40-hex>` or `-SourceManifest <file>`; nothing is guessed.
 
-Keys: persisted, **non-exportable** CNG machine keys named `Clued-CI-Node-Identity-v1` and `Clued-CI-Node-Encryption-v1`. The identity
+Keys: persisted, **non-exportable** CNG machine keys named `Whimwren-CI-Node-Identity-v1` and `Whimwren-CI-Node-Encryption-v1`. The identity
 key is in the TPM (Microsoft Platform Crypto Provider) when it is usable, otherwise in the Microsoft Software Key Storage Provider; the
 encryption key is always in the Microsoft Software Key Storage Provider: the TPM provider refuses an ECDH key with key-agreement usage
 (`NTE_NOT_SUPPORTED`, 0x80090029; seen on Intel PTT and on a Hyper-V vTPM), and only the identity key is required in the TPM (M5 checks
@@ -59,8 +59,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\export-node-registration.p
 carries the TPM's error; `tpm` refuses instead of falling back (the host preparation uses it). The encryption key is made in software
 whatever `-KeyProvider` says. `-SelfTest -KeyProvider tpm` makes both keys the same way, unelevated, in the current user's store under
 names only that run uses, deletes them, and prints each key's origin: the tests run it on the real providers. If a run is
-interrupted hard (power loss) between the two keys, delete the leftover one by name (`Clued-CI-Node-Identity-v1`,
-`Clued-CI-Node-Encryption-v1`, machine scope) before running it again; a normal failure already deletes it.
+interrupted hard (power loss) between the two keys, delete the leftover one by name (`Whimwren-CI-Node-Identity-v1`,
+`Whimwren-CI-Node-Encryption-v1`, machine scope) before running it again; a normal failure already deletes it.
 
 Export:
 
@@ -83,7 +83,7 @@ Prerequisites:
 
 - Node.js 20 or later. Under `sudo`, a Node installed per user (nvm) is not on root's `PATH`: call it by its full path
   (`sudo "$(command -v node)" ...`).
-- `root` (or `sudo`) for the default key directory `/etc/clued-ci-node/keys`, which is 0700: `export` needs to enter it, read the two
+- `root` (or `sudo`) for the default key directory `/etc/whimwren-ci-node/keys`, which is 0700: `export` needs to enter it, read the two
   `.pub.pem` files and look at (not open) the private files. Any user can use a key directory it owns (`--key-dir`).
 - The CI Source commit: `--source-manifest <record/source-manifest.json>` of the resident install, or `--source-commit <40-hex>`.
   There is no default on Linux; without one the tool stops with `SOURCE_UNAVAILABLE`.
@@ -101,7 +101,7 @@ before running `init-keys` again. A normal failure already removes what it creat
 Create the keys (approved install wave only):
 
 ```sh
-sudo node export-node-registration.mjs init-keys --confirm-create-keys [--key-dir /etc/clued-ci-node/keys]
+sudo node export-node-registration.mjs init-keys --confirm-create-keys [--key-dir /etc/whimwren-ci-node/keys]
 ```
 
 Export:
@@ -136,7 +136,7 @@ Owner's approval and the later qualification decide what a node may do.
    does not hold one: take it from where the connection was issued (the person or Agent who created it). A connection picker on the
    page is a separate change.
 2. Run the export on the node (above). It prints the paths and the two key fingerprints.
-3. Open `clued-node-registration.json`, copy its whole contents, paste them into the page's registration box and submit. The page
+3. Open `whimwren-node-registration.json`, copy its whole contents, paste them into the page's registration box and submit. The page
    checks the document again; any change by hand makes the digests stop matching.
 4. The node appears as **待批准** (pending). The Owner checks the name and the two fingerprints against the ones the export printed
    on the node, then approves it on the page (two-step confirmation).
@@ -159,6 +159,6 @@ node --test test/registration-core.test.mjs test/export-cli.test.mjs
 ```
 
 The Windows conversion test runs only on Windows (it uses ephemeral CNG keys; no key store is touched). The Linux file-mode and link
-checks run only on Linux. The byte-for-byte comparison with the Worker candidate needs `npm ci` in `apps/clued-cloud` (it transpiles
+checks run only on Linux. The byte-for-byte comparison with the Worker candidate needs `npm ci` in `apps/whimwren-cloud` (it transpiles
 the TypeScript with the app's own compiler) and is skipped otherwise. Persisted keys (`init-keys` on either platform, the TPM provider)
 are not exercised by the tests: that is a key operation, checked on the first node of an approved install wave.

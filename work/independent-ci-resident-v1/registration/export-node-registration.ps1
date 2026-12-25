@@ -17,7 +17,7 @@
 #                           never left with one key. It is a key operation: run it only in an install wave the Owner approved.
 #   -SelfTest               creates the two keys the way init-keys does (Get-KeyProviders, New-NodeKey; -KeyProvider as there,
 #                           software when not given) but in the current user's store (no elevation) under names only this run uses
-#                           (Clued-SelfTest-<role>-<guid>), deletes them again before it exits, and prints their public JWKs and
+#                           (Whimwren-SelfTest-<role>-<guid>), deletes them again before it exits, and prints their public JWKs and
 #                           origins, one signature and the parsed list parameters, so the tests check the real providers, the blob
 #                           conversion and the argument handling. The node's keys and the machine store are never touched.
 #
@@ -42,7 +42,7 @@ param(
   # under any third root is never tried.
   [string]$SourceManifest = '',
   [string]$SourceCommit,
-  [string]$Out = 'clued-node-registration.json',
+  [string]$Out = 'whimwren-node-registration.json',
   [string]$ReportOut,
   [string]$Node = 'node',
   [switch]$FactsOnly,
@@ -55,7 +55,7 @@ function Fail([string]$Code, [string]$Detail) { [Console]::Error.WriteLine("${Co
 trap { Fail 'INTERNAL' $_.Exception.Message }
 Add-Type -AssemblyName System.Core
 
-$KeyNames = [ordered]@{ identity = 'Clued-CI-Node-Identity-v1'; encryption = 'Clued-CI-Node-Encryption-v1' }
+$KeyNames = [ordered]@{ identity = 'Whimwren-CI-Node-Identity-v1'; encryption = 'Whimwren-CI-Node-Encryption-v1' }
 $TpmProviderName = 'Microsoft Platform Crypto Provider'
 # BCRYPT_ECCKEY_BLOB magics (bcrypt.h): ECDSA public P-256 'ECS1', ECDH public P-256 'ECK1'.
 $Magic = @{ identity = [uint32]0x31534345; encryption = [uint32]0x314B4345 }
@@ -169,14 +169,14 @@ if ($SelfTest) {
     foreach ($keyRole in $KeyNames.Keys) {
       $errors = @()
       foreach ($entry in @(Get-KeyProviders $keyRole $selfProvider)) {
-        $selfName = 'Clued-SelfTest-' + $keyRole + '-' + [Guid]::NewGuid().ToString('N')
+        $selfName = 'Whimwren-SelfTest-' + $keyRole + '-' + [Guid]::NewGuid().ToString('N')
         try { $key = New-NodeKey $keyRole $entry $selfName ([System.Security.Cryptography.CngKeyCreationOptions]::None) }
         catch { $errors += "$($entry[1]): $($_.Exception.Message)"; continue }
         $selfKeys += $key; $names += $selfName; $made[$keyRole] = $key; $origins[$keyRole] = $entry[1]; break
       }
       if (-not $made.ContainsKey($keyRole)) { throw "KEY_CREATE_FAILED: $($keyRole): $($errors -join '; ')" }
     }
-    $message = [Text.Encoding]::UTF8.GetBytes('clued-ci-node-registration self-test')
+    $message = [Text.Encoding]::UTF8.GetBytes('whimwren-ci-node-registration self-test')
     $ecdsa = New-Object System.Security.Cryptography.ECDsaCng $made.identity
     $ecdsa.HashAlgorithm = [System.Security.Cryptography.CngAlgorithm]::Sha256
     $answer = [ordered]@{
@@ -280,7 +280,7 @@ $facts = [ordered]@{
 $factsJson = $facts | ConvertTo-Json -Depth 5 -Compress
 if ($FactsOnly) { $factsJson; exit 0 }
 
-if ([string]::IsNullOrEmpty($BindingId)) { Fail 'USAGE' '-BindingId is required (the connection id of the node''s BeamingFace connection)' }
+if ([string]::IsNullOrEmpty($BindingId)) { Fail 'USAGE' '-BindingId is required (the connection id of the node''s Whimwren connection)' }
 if ($SlotCount -lt 1) { Fail 'USAGE' '-SlotCount is required (1..64)' }
 $nodeCommand = Get-Command $Node -ErrorAction SilentlyContinue
 if ($null -eq $nodeCommand) { Fail 'NODE_MISSING' "Node.js not found as '$Node'; pass -Node <path to node.exe>" }
@@ -310,7 +310,7 @@ foreach ($argument in $arguments) {
   if ($argument -match '"' -or $argument -match '\\$') { Fail 'USAGE' "a value may not contain a double quote or end with a backslash: $argument" }
 }
 $code = 2
-$factsFile = Join-Path ([IO.Path]::GetTempPath()) ("clued-node-facts-" + [guid]::NewGuid().ToString('N') + '.json')
+$factsFile = Join-Path ([IO.Path]::GetTempPath()) ("whimwren-node-facts-" + [guid]::NewGuid().ToString('N') + '.json')
 [IO.File]::WriteAllText($factsFile, $factsJson, (New-Object System.Text.UTF8Encoding $false))
 try {
   & $nodeCommand.Source @arguments --facts $factsFile

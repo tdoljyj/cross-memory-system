@@ -2,7 +2,7 @@
 # Owner uninstall of the Linux half (DRAFT). Run as root. Keeps all evidence.
 #   uninstall-resident-linux.sh --plan
 #   uninstall-resident-linux.sh --apply PLAN_SHA256 [--restore-wsl-conf]
-# Refuses while any clued-ci unit is active. Unit files and the tool are renamed into
+# Refuses while any whimwren-ci unit is active. Unit files and the tool are renamed into
 # /var/lib/clued-independent-ci/resident-uninstalled-<UTC>/ (never deleted); state, receipts and
 # archives stay where they are. /etc/wsl.conf is restored from the saved copy only with
 # --restore-wsl-conf (the current file is renamed, not removed), followed by an Owner wsl --shutdown.
@@ -30,7 +30,7 @@ UNIT_DIR=/etc/systemd/system
 # cleaned: the units of either name are moved into the kept directory (never deleted), and so are the directories that hold
 # the resident's own binaries (resident-v1/bin and upgrade-v2/bin, whatever name the binaries inside carry). Nothing is
 # named here for the resident's binaries on their own: linux/bin/clued-ci-install-source-v2 is run once from the package and
-# never installed, and linux/bin/clued-runner-slots is sent to the slot's distribution by the Windows side (not a file here).
+# never installed, and linux/bin/whimwren-runner-slots is sent to the slot's distribution by the Windows side (not a file here).
 # Only what the resident itself installed is removed. The host's GitHub runner stays untouched (DESIGN.md:927): its hook
 # folder under /opt (scripts/runner/install-hook-loader.mjs), its runner units and its shared WSL distro
 # are never moved, deleted or unregistered here.
@@ -77,7 +77,7 @@ main() {
   plan_sha=$(printf '%s' "$plan_text" | sha256sum | cut -d' ' -f1)
   if [ "${1:-}" = --plan ]; then printf '%s\n' "$plan_text"; echo "{\"status\":\"DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN\",\"planSha256\":\"$plan_sha\"}"; exit 0; fi
   [ "${1:-}" = --apply ] && [ "${2:-}" = "$plan_sha" ] || { echo '{"status":"REFUSED","code":"PLAN_CHANGED_SINCE_REVIEW"}'; exit 1; }
-  [ -z "$active" ] || { echo '{"status":"REFUSED","code":"CLUED_CI_UNIT_ACTIVE"}'; exit 1; }
+  [ -z "$active" ] || { echo '{"status":"REFUSED","code":"WHIMWREN_CI_UNIT_ACTIVE"}'; exit 1; }
   keep=$STATE/resident-uninstalled-$(date -u +%Y%m%dT%H%M%SZ)
   install -d -o root -g root -m 0700 "$keep" "$keep/units"
   for u in $UNITS; do

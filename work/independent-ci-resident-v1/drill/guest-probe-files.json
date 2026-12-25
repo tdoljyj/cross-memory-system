@@ -1,5 +1,5 @@
 {
-  "contract": "clued.drill.guest-probe-files/1",
+  "contract": "whimwren.drill.guest-probe-files/1",
   "paths": [
     "/usr/bin/python3.12",
     "/usr/bin/git",
@@ -12,7 +12,7 @@
     "/etc/clued-independent-ci/roles-v3/trivy.json",
     "/etc/clued-independent-ci/roles-v3/contract-placement.json",
     "/etc/clued-independent-ci/formal-source-manifest-v2.json",
-    "/var/lib/clued-independent-ci-trivy-cache",
+    "/var/lib/whimwren-independent-ci-trivy-cache",
     "/var/lib/clued-independent-ci/formal-spool",
     "/var/lib/clued-independent-ci/workspaces",
     "/var/lib/clued-independent-ci/runs",

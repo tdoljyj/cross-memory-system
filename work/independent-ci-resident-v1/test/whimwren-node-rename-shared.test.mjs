@@ -108,7 +108,7 @@ test("fleet install: the Linux pins' unit names are whimwren-ci-* under the Whim
     ["whimwren-ci-worker@.service", "whimwren-ci-wsprep@.service", "whimwren-ci-archive@.service"]);
   assert.deepEqual(mod.linuxUnits("C:\\ProgramData\\CluedIndependentCI\\resident"),
     ["clued-ci-worker@.service", "clued-ci-wsprep@.service", "clued-ci-archive@.service"]);
-  // the default root is still the old one in this PR (it moves with the root switch), so the default brand is clued
+  // the default root is still the old one in this PR (it moves with the root switch), so the default brand is whimwren
   assert.deepEqual(mod.linuxUnits(mod.DEFAULT_ROOT), ["clued-ci-worker@.service", "clued-ci-wsprep@.service", "clued-ci-archive@.service"]);
 });
 

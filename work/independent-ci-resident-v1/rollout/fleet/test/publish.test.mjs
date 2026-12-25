@@ -1250,7 +1250,7 @@ test('accept-door: the anonymous read is one POST of the resource with the repos
     { kind: 'pending', confirmUrl: 'https://whimwren.com/confirm/0b0b0b0b-1111-4111-8111-000000000001', expiresAt: '2099-01-01T00:00:00Z' });
 });
 
-test('accept-door: the Supabase address and key are the repository\'s one source (apps/clued-cloud/app/supabase-public-config.ts), never the environment; no token anywhere', async t => {
+test('accept-door: the Supabase address and key are the repository\'s one source (apps/whimwren-cloud/app/supabase-public-config.ts), never the environment; no token anywhere', async t => {
   const door = await import('../accept-door.mjs');
   const here = path.dirname(fileURLToPath(import.meta.url));
   const { resolvePublicSupabaseConfig } = await import(new URL('../../../../../scripts/ci/clued-work-admission.mjs', import.meta.url));

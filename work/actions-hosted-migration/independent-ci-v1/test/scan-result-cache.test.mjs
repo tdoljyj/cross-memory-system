@@ -51,7 +51,7 @@ const placementUrl=new URL('../worker/formal-contract-placement-v2/adapter.mjs',
 const {regressionExecutePlacement}=await isolated(placementUrl,[["import {observeUnsignedContainer} from '../verify-once/verify-worker.mjs';",
   [`export async function observeUnsignedContainer(){throw Error('ACTUAL_DOCKER_NOT_ALLOWED_IN_REGRESSION');}`]]],'export {executePlacement as regressionExecutePlacement};');
 
-async function tempDir(t,prefix='clued-scan-cache-'){const dir=await fs.mkdtemp(path.join(os.tmpdir(),prefix));t.after(()=>removeTestDirectory(dir));return dir;}
+async function tempDir(t,prefix='whimwren-scan-cache-'){const dir=await fs.mkdtemp(path.join(os.tmpdir(),prefix));t.after(()=>removeTestDirectory(dir));return dir;}
 // The qualified result key, as the role policy holds it (publicKeyPem, keyId, runtimeIdentity) and the Windows issuer's signer table.
 const KEYS=generateKeyPairSync('ed25519'),OTHER=generateKeyPairSync('ed25519');
 const CONTEXT={runtimeIdentity:'isolated-regression',hostAcceptanceRef:'host-acceptance-ref-0001',sourceAcceptanceRef:'source-acceptance-ref-0001'};
@@ -123,7 +123,7 @@ function trivyRun(t,{headSha=H1,testSha=headSha,files=[{path:'README.md',sha256:
 // A run through the real persistence step: observation.json, result-cache.json, then (only for a real success) the store
 // the bridge calls with the signed result. writes lists every file written, in order.
 async function persist(t,run,r,resultCache){
-  const dir=await tempDir(t,'clued-scan-run-'),writes=[];
+  const dir=await tempDir(t,'whimwren-scan-run-'),writes=[];
   const write=async(file,value)=>{writes.push(path.basename(file));await fs.writeFile(file,canonical(value),{flag:'wx'});};
   const store=await regressionFinishObservation({run:dir,job:run.job,observation:r.observation,result:r,resultCache,write});
   return {dir,writes,store,read:async name=>JSON.parse(await fs.readFile(path.join(dir,name),'utf8'))};
@@ -262,11 +262,11 @@ test('trivy: with the policy switch off nothing is read or written, even with a 
     assert.equal((await persist(t,run,r,resultCache)).store,null,'nothing to store with the switch off');}
   // Generation 28 (resident ADR 0021, Owner approval): a trivy role policy without the field (every installed one: the in-place
   // channel keeps a policy's exact key set) has the cache on at DEFAULT_CACHE_ROOT; { enabled: false } is the way to turn it off.
-  const absent=cacheSettings(config,'trivy',{extraRoots:['/var/lib/clued-independent-ci-trivy-cache']});
+  const absent=cacheSettings(config,'trivy',{extraRoots:['/var/lib/whimwren-independent-ci-trivy-cache']});
   assert.deepEqual([absent.enabled,absent.root,absent.role],[true,'/var/lib/clued-independent-ci/scan-result-cache','trivy'],'absent field: on at the default root');
   assert.equal(DEFAULT_CACHE_ROOT,'/var/lib/clued-independent-ci/scan-result-cache');
   const live={...config,workspaceRoot:'/var/lib/clued-independent-ci/workspaces',runsRoot:'/var/lib/clued-independent-ci/runs',trustedSourceDirectory:'/opt/clued-independent-ci/source-v2'};
-  assert.equal(cacheSettings(live,'trivy',{extraRoots:['/var/lib/clued-independent-ci-trivy-cache']}).enabled,true,'the installed layout: no overlap with the default root');
+  assert.equal(cacheSettings(live,'trivy',{extraRoots:['/var/lib/whimwren-independent-ci-trivy-cache']}).enabled,true,'the installed layout: no overlap with the default root');
   assert.equal(cacheSettings({...live,runsRoot:'/var/lib/clued-independent-ci'},'trivy').reason,'SCAN_RESULT_CACHE_ROOT_OVERLAP','the default root is still checked for overlap');
   assert.equal(cacheSettings({...config,scanResultCache:{enabled:false,root:DEFAULT_CACHE_ROOT}},'trivy').reason,'SCAN_RESULT_CACHE_DISABLED','explicit off');
   assert.equal(cacheSettings(config,'contract-placement').reason,'SCAN_RESULT_CACHE_KEY_NOT_CLOSED_FOR_ROLE','placement stays off without the field too');
@@ -350,7 +350,7 @@ test('signer and issuer: cacheHit only for trivy and only well formed, with the 
     'original not a success':(()=>{const x=structuredClone(o.cacheHit);x.originalObservation.conclusion='failure';x.originalObservationSha256=digest(x.originalObservation);return x;})()};
   for(const [name,cacheHit] of Object.entries(bad))assert.throws(()=>observationFacts(issue,{...o,cacheHit}),{code:'SCAN_RESULT_CACHE_HIT_EVIDENCE_REQUIRED'},name);
   assert.throws(()=>observationFacts(issue,{...o,scans:o.cacheHit.originalObservation.scans}),{code:'SCAN_RESULT_CACHE_HIT_EVIDENCE_REQUIRED'},'no scans of its own beside cacheHit');
-  const gl={...o,contract:'clued.independent-ci.formal-scanner-observation/2',profile:'required-gitleaks-history/1'};
+  const gl={...o,contract:'whimwren.independent-ci.formal-scanner-observation/2',profile:'required-gitleaks-history/1'};
   assert.throws(()=>observationFacts({...issue,job:{...issue.job,role:'gitleaks'}},gl),{code:/ACTUAL_FORMAL_PROFILE_REQUIRED|SCAN_RESULT_CACHE_HIT_ROLE_REFUSED/});
   assert.throws(()=>validateCacheHitEvidence(o.cacheHit,'gitleaks',o),{code:'SCAN_RESULT_CACHE_HIT_ROLE_REFUSED'});
   assert.throws(()=>validateCacheHitEvidence(o.cacheHit,'contract-placement',o),{code:'SCAN_RESULT_CACHE_HIT_ROLE_REFUSED'});

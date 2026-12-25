@@ -92,8 +92,8 @@ const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.e
 export const WINDOWS_POWERSHELL_MODULES = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules';
 export async function readSddl(dir) {
   const { stdout, stderr } = await execFileP(POWERSHELL, powershellArgs('-Command',
-    "$ErrorActionPreference='Stop'; (Get-Acl -LiteralPath $env:CLUED_RELAY_PARENT).Sddl"),
-  { windowsHide: true, timeout: 60_000, env: { ...process.env, PSModulePath: WINDOWS_POWERSHELL_MODULES, CLUED_RELAY_PARENT: dir } });
+    "$ErrorActionPreference='Stop'; (Get-Acl -LiteralPath $env:WHIMWREN_RELAY_PARENT).Sddl"),
+  { windowsHide: true, timeout: 60_000, env: { ...process.env, PSModulePath: WINDOWS_POWERSHELL_MODULES, WHIMWREN_RELAY_PARENT: dir } });
   const sddl = stdout.trim();
   if (stderr.trim() !== '' || !sddl.startsWith('O:')) throw new Error('RELAY_PARENT_SDDL_UNREADABLE');
   return sddl;

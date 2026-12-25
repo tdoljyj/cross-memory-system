@@ -1,4 +1,4 @@
-// CluedCIUpgrader service host (018da927 B2; DRAFT). Compiled once by install-resident.ps1 (step upgrader-host) with the in-box
+// WhimwrenCIUpgrader service host (018da927 B2; DRAFT). Compiled once by install-resident.ps1 (step upgrader-host) with the in-box
 // .NET Framework csc.exe from upgrader\bin\UpgraderServiceHost.cs; its SHA-256 is pinned in the install receipt (/6, upgrader.hostSha256).
 // FROZEN with the upgrade channel: it changes only with a full reinstall (a package that changes it is refused by the upgrader with
 // UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL).

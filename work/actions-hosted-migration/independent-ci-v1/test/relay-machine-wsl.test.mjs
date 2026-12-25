@@ -9,13 +9,13 @@ const helperUrl = new URL('../../../independent-ci-resident-v1/windows/wsl-clien
 
 test('Source relay embeds the same reviewed machine WSL trust validator and has no inbox stub fallback', async () => {
   const [relay, helper] = await Promise.all([fs.readFile(relayUrl, 'utf8'), fs.readFile(helperUrl, 'utf8')]);
-  const body = helper.slice(helper.indexOf('function Get-CluedMachineWslClient {')).trim().replaceAll('\r\n', '\n');
-  const embedded = relay.slice(relay.indexOf('function Get-CluedMachineWslClient {'), relay.indexOf('# END fixed machine WSL validator.')).trim().replaceAll('\r\n', '\n');
+  const body = helper.slice(helper.indexOf('function Get-WhimwrenMachineWslClient {')).trim().replaceAll('\r\n', '\n');
+  const embedded = relay.slice(relay.indexOf('function Get-WhimwrenMachineWslClient {'), relay.indexOf('# END fixed machine WSL validator.')).trim().replaceAll('\r\n', '\n');
   assert.equal(embedded, body, 'Registrar, companion and standalone relay must make the same trust decision');
   assert.equal(relay.includes('C:\\Windows\\System32\\wsl.exe'), false);
-  assert.equal((relay.match(/\$WslClient=Get-CluedMachineWslClient/g) ?? []).length, 1);
+  assert.equal((relay.match(/\$WslClient=Get-WhimwrenMachineWslClient/g) ?? []).length, 1);
   assert.equal((relay.match(/\$psi\.FileName=/g) ?? []).length, 1);
-  const validated = relay.indexOf('$WslClient=Get-CluedMachineWslClient');
+  const validated = relay.indexOf('$WslClient=Get-WhimwrenMachineWslClient');
   assert.ok(validated > relay.indexOf("throw 'ACCEPTED_SOURCE_CHANGED'"), 'the relay checks its accepted Source before using embedded code');
   assert.ok(validated < relay.indexOf('$psi.FileName=[string]$WslClient.path'));
   assert.ok(relay.indexOf('$psi.FileName=[string]$WslClient.path') < relay.indexOf('$proc.Start()'));

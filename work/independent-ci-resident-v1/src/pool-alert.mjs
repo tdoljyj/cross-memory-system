@@ -87,7 +87,7 @@ export function alertText({ line, reading: p, rate, now, config, node = '' }) {
   const toHard = growing && p.bytes < config.hardBytes ? (config.hardBytes - p.bytes) / rate.perMs : null;
   const toCommit = growing ? headroom / rate.perMs : null;
   const who = node ? `${node} ` : '';
-  const title = line === 'hard' ? `Clued：${who}内核池到硬线，请尽快重启` : `Clued：${who}内核池到软线，请安排重启`;
+  const title = line === 'hard' ? `Whimwren：${who}内核池到硬线，请尽快重启` : `Whimwren：${who}内核池到软线，请安排重启`;
   const parts = [
     `分页池共 ${gib(p.pagedPoolBytes)}，最大标签 ${p.tag} ${gib(p.bytes)}（软线 ${gib(config.softBytes)}，硬线 ${gib(config.hardBytes)}）。`,
     `离提交上限还有 ${gib(headroom)}（已提交 ${gib(p.commitBytes)} / 上限 ${gib(p.commitLimitBytes)}）。`,

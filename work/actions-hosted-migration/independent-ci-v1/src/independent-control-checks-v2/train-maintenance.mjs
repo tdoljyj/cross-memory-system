@@ -1,12 +1,12 @@
 // Stage 10 entry of Source v2, "train maintenance" (resident quota redesign phase 2, step 3c-1; design v0.5 §5.5;
-// DESIGN §21, §41; Owner decisions 2eea28a1, 263f9701). Run by the generic helper as clued-control, outside any batch:
+// DESIGN §21, §41; Owner decisions 2eea28a1, 263f9701). Run by the generic helper as whimwren-control, outside any batch:
 //   node train-maintenance.mjs --run --stage <nonce> --config-sha256 <sha>
-// It reads KooYomi's merge-slot holder (which doubles as the on-duty probe), main, main's rules, the front PR and its
+// It reads Whimwren's merge-slot holder (which doubles as the on-duty probe), main, main's rules, the front PR and its
 // test merge, and the green ledger; computes what the train WOULD do (train-facts.mjs); writes one record per run
 // (train-shadow-store.mjs) and returns the facts to the resident. The train-run job's mode decides what else it does:
 //   shadow       reads only (sideEffects 0). It also computes the incremental and the segmented full sweep
 //                (train-sweep.mjs) and records what they would revoke, with calls and time; it writes nothing to GitHub
-//                or KooYomi, only its own cursor (state\v2\train-sweep, full-shadow records: never counted for on).
+//                or Whimwren, only its own cursor (state\v2\train-sweep, full-shadow records: never counted for on).
 //   on           (ACTIVE only; DESIGN §41.2-41.6) Source check over ci_nodes_status; the take-over sweep (always a full
 //                sweep since onSince: no watermark short cut, review R2 B1); the incremental sweep and a full-sweep
 //                segment, with revocations confirmed twice; the sweep proof; keepalive once; adopt, return or touch
@@ -122,8 +122,8 @@ const freshFull = () => ({ state: 'none', via: null, startedAt: null, completedA
   heads: 0, revoked: 0, unconfirmed: 0, wouldRevoke: 0, calls: 0, ms: 0, reason: null, scope: 'all', scopeReason: null });
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 // PLAN-85203b96（租约到期另一台接手）。演练：成员 head 提交带这一行 trailer，列车在该批以代次 2 取得后放弃、不归还（租约自然到期，下一拍接手）。
-export const DRILL_TRAILER = 'Clued-Drill: batch-lease-expiry';
-const DRILL_LINE = /^Clued-Drill:[ \t]*batch-lease-expiry[ \t]*$/m;
+export const DRILL_TRAILER = 'Whimwren-Drill: batch-lease-expiry';
+const DRILL_LINE = /^Whimwren-Drill:[ \t]*batch-lease-expiry[ \t]*$/m;
 // B 项：拍内读到 ci_head_lease_held 带 ci_retry_after，距到期不超过一个批租约（90 秒）时原地等到点再接手，不留给下一次触发（cron 最长 10 分钟）。
 // 到期点还须落在本拍 STAGE_WORK_BEFORE_MS 之内，等完留得下接手后的工作。多等 1 秒：服务端按 expires_at<=t 判到期，防两端钟差。
 export const LEASE_WAIT_MAX_MS = 90_000;
@@ -935,7 +935,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
   // 租约到期后由下一拍接手（代次 3）。每批最多放弃一次；读不到提交按没有 trailer 算（辅助，出错只是不做）。
   if (batch.generation === 2 && await drillRequested(members, github)) {
     fx.drill = { batchId: batch.batchId, generation: batch.generation, expiresAt: batch.expiresAt };
-    notice(`::notice::CLUED_DRILL batch-lease-expiry abandoned batch=${batch.batchId} generation=2 expires_at=${batch.expiresAt}`);
+    notice(`::notice::WHIMWREN_DRILL batch-lease-expiry abandoned batch=${batch.batchId} generation=2 expires_at=${batch.expiresAt}`);
     return true;
   }
   const handle = batchHandle(batch);

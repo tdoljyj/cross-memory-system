@@ -454,7 +454,7 @@ for (const [version, requestPad] of [['g000023', 0], ['g000024', 0], ['g000023',
       acceptance: { decisionRef: decision }, linux: { manifestSha256: facts.manifestSha256, sourceV2: { commit: source.commit } } };
     current.packageManifestSha256 = sha(JSON.stringify(manifest));
     const installedReceipt = { ...policy, contract: 'whimwren.independent-ci.resident-install-receipt/7', upgradeOrdinal: 2,
-      writtenBy: 'CluedCIUpgrader', upgrade: { opId: op, decisionRef: decision, grantId: receipt },
+      writtenBy: 'WhimwrenCIUpgrader', upgrade: { opId: op, decisionRef: decision, grantId: receipt },
       policySha256: current.policySha256, packageManifestSha256: current.packageManifestSha256 };
     current.installReceiptSha256 = sha(JSON.stringify(installedReceipt));
     current.opId = op;

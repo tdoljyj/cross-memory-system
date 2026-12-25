@@ -6,7 +6,7 @@ Every check runs the node's real tools or reads its real files, non-elevated, an
               every field the template reads; no upgrade op recorded; upgraderService = the service's presence
   verify      the INSTALLED verify-resident.ps1, real run against the installed receipt: VERIFIED, or PARTIALLY (admin-only parts)
   status      state/status.json, upgrade/status.json, upgrade/current.json: the fields and contracts the template and prep.py read
-  upgrader    an installed CluedCIUpgrader must be stopped through SCM by the template's quiesce (never killed)
+  upgrader    an installed WhimwrenCIUpgrader must be stopped through SCM by the template's quiesce (never killed)
   linux       the Linux version facts (Windows side) agree with the upgrade ordinal record; the configuration's root-made copies of the
               installed Linux resident manifest and roles-v3 are the installed ones (facts: manifestSha256, roles policy/qualification)
   pins        the package's Linux resident manifest: the installed shape, its source-v2 pins = the NEW commit's files (linux-pins.py check)
@@ -710,7 +710,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
             # The same derive-roles.py with this Windows Python on the companion's public copy (checked above), no WSL. Its private
             # temporary directory (the six files, the tool's create-only output) is removed afterwards.
             role_user, git = 'windows-non-elevated-operator', shutil.which('git')
-            tmp = tempfile.mkdtemp(prefix='clued-rehearsal-roles-')
+            tmp = tempfile.mkdtemp(prefix='whimwren-rehearsal-roles-')
             try:
                 os.mkdir(os.path.join(tmp, 'installed'))
                 for name, data in role_files.items():
@@ -725,7 +725,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
             finally:
                 remove_tree(tmp)
         else:
-            out_dir = '/tmp/clued-rehearsal-roles-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + os.urandom(4).hex()
+            out_dir = '/tmp/whimwren-rehearsal-roles-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + os.urandom(4).hex()
             # review 1-9: role derivation must really run as a normal user. An
             # explicit existing rehearsalUser avoids changing a root-default distro.
             role_user = cfg['linux'].get('rehearsalUser')

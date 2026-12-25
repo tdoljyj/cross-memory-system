@@ -21,7 +21,7 @@
 # atomically by rename):
 #   /var/lib/clued-independent-ci/resident-staging.<random>/            root 0700, the copy that is installed (kept)
 #   /opt/clued-independent-ci/resident-v1/{bin/clued-ci-resident-linux,manifest.json}  root 0755/0644
-#   /etc/systemd/system/clued-ci-{worker,wsprep,archive}@.service                     root 0644, never enabled
+#   /etc/systemd/system/whimwren-ci-{worker,wsprep,archive}@.service                     root 0644, never enabled
 #   /var/lib/clued-independent-ci/resident/install-plan.json                          the reviewed plan
 #   /etc/wsl.conf: only when systemd is not enabled yet. If a [boot] section already exists without
 #     systemd=true, the script refuses (the Owner edits it); it never merges sections.
@@ -133,7 +133,7 @@ stage_copy() {
 }
 
 # B7-4b: one package unit file installed under the node's own name: its Description and its install root carry the brand,
-# every other byte is the package file's own (on a clued node the written bytes are the package file's, byte for byte).
+# every other byte is the package file's own (on a whimwren node the written bytes are the package file's, byte for byte).
 install_unit() {
   local src=$1 dst=$2
   sed -e "s#^Description=Clued #Description=$(nodeName Whimwren) #" \
@@ -160,8 +160,8 @@ stage_copy_upgrade() {
 host_packages() {
   apt-mark unhold docker.io containerd runc >/dev/null 2>&1 || true
   install -d -o root -g root -m 0755 /etc/apt/apt.conf.d /etc/systemd/system/apt-daily-upgrade.service.d || return 0
-  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >| /etc/apt/apt.conf.d/52clued-host-packages || return 0
-  printf '%s\n' '[Service]' "ExecCondition=/bin/sh -c '! /usr/bin/docker ps -q 2>/dev/null | grep -q .'" >| /etc/systemd/system/apt-daily-upgrade.service.d/clued-idle.conf || return 0
+  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >| /etc/apt/apt.conf.d/52whimwren-host-packages || return 0
+  printf '%s\n' '[Service]' "ExecCondition=/bin/sh -c '! /usr/bin/docker ps -q 2>/dev/null | grep -q .'" >| /etc/systemd/system/apt-daily-upgrade.service.d/whimwren-idle.conf || return 0
   systemctl daemon-reload || true
   systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
 }
@@ -209,7 +209,7 @@ main() {
       install -d -o root -g root -m 0755 "$OPT" "$OPT/bin"
       install -o root -g root -m 0755 "$st/bin/clued-ci-resident-linux" "$OPT/bin/clued-ci-resident-linux"
       install -o root -g root -m 0644 "$st/manifest.json" "$OPT/manifest.json"
-      for u in $UNITS; do install_unit "$st/systemd/$(nodeName "$u" clued)" "/etc/systemd/system/$u"; done
+      for u in $UNITS; do install_unit "$st/systemd/$(nodeName "$u" whimwren)" "/etc/systemd/system/$u"; done
       if [ "$(boot_state)" != enabled ]; then
         stamp=$(date -u +%Y%m%dT%H%M%SZ)
         new=/etc/wsl.conf.resident-new-$stamp

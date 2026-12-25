@@ -42,14 +42,14 @@ public static class RunnerSlotPureTests {
   static void Same(object want, object got, string what) { count++; if (!Equals(want, got)) throw new Exception("FAILED: " + what + ": want " + want + ", got " + got); }
   static string Refusal(Action a) { try { a(); return null; } catch (SlotRefusal r) { return r.Code; } }
 
-  const string Slots = @"C:\clued-ci\slots";
-  const string Slot = "clued-ci-test-win-01";
+  const string Slots = @"C:\whimwren-ci\slots";
+  const string Slot = "whimwren-ci-test-win-01";
   static Dictionary<string, object> GoodSpec() {
     string job = Slots + "\\" + Slot + @"\4";
     Dictionary<string, object> env = new Dictionary<string, object>();
     env["TEMP"] = job + @"\_work\_tmp"; env["TMP"] = job + @"\_work\_tmp"; env["RUNNER_TOOL_CACHE"] = Slots + @"\cache\tool";
     env["npm_config_cache"] = job + @"\_work\_npm-cache"; env["ACTIONS_RUNNER_INPUT_JITCONFIG"] = "eyJhIjoxfQ==";
-    env["ACTIONS_RUNNER_HOOK_JOB_STARTED"] = @"C:\clued-ci\hooks\started.ps1"; env["CLUED_RUNNER_HOOK_ENFORCE"] = "1";
+    env["ACTIONS_RUNNER_HOOK_JOB_STARTED"] = @"C:\whimwren-ci\hooks\started.ps1"; env["CLUED_RUNNER_HOOK_ENFORCE"] = "1";
     Dictionary<string, object> d = new Dictionary<string, object>();
     d["contract"] = RunnerSlotCore.LaunchContract; d["slot"] = Slot; d["sequence"] = 4; d["body"] = Slots + @"\runner-bin\" + new string('a', 64); d["environment"] = env;
     return d;
@@ -67,7 +67,7 @@ public static class RunnerSlotPureTests {
       new[] { "not json", "RUNNER_SLOT_LAUNCH_NOT_JSON" }, new[] { "[1]", "RUNNER_SLOT_LAUNCH_NOT_JSON" },
       new[] { Spec(d => d["extra"] = 1), "RUNNER_SLOT_LAUNCH_KEYS" }, new[] { Spec(d => d.Remove("body")), "RUNNER_SLOT_LAUNCH_KEYS" },
       new[] { Spec(d => d["contract"] = "x/1"), "RUNNER_SLOT_LAUNCH_CONTRACT" },
-      new[] { Spec(d => d["slot"] = @"..\..\x"), "RUNNER_SLOT_LAUNCH_SLOT" }, new[] { Spec(d => d["slot"] = "clued-ci-test-win-1"), "RUNNER_SLOT_LAUNCH_SLOT" },
+      new[] { Spec(d => d["slot"] = @"..\..\x"), "RUNNER_SLOT_LAUNCH_SLOT" }, new[] { Spec(d => d["slot"] = "whimwren-ci-test-win-1"), "RUNNER_SLOT_LAUNCH_SLOT" },
       new[] { Spec(d => d["sequence"] = 0), "RUNNER_SLOT_LAUNCH_SEQUENCE" }, new[] { Spec(d => d["sequence"] = "4"), "RUNNER_SLOT_LAUNCH_SEQUENCE" },
       new[] { Spec(d => d["sequence"] = 1.5), "RUNNER_SLOT_LAUNCH_SEQUENCE" },
       new[] { Spec(d => d["body"] = @"C:\Windows"), "RUNNER_SLOT_LAUNCH_BODY" }, new[] { Spec(d => d["body"] = Slots + @"\runner-bin\..\..\x" + new string('a', 56)), "RUNNER_SLOT_LAUNCH_BODY" },
@@ -93,9 +93,9 @@ public static class RunnerSlotPureTests {
   static void Environment() {
     Same("\"" + Slots + "\\" + Slot + "\\4\\bin\\Runner.Listener.exe\" run", RunnerSlotCore.CommandLine(Slots + "\\" + Slot + @"\4"), "command line");
     Hashtable account = new Hashtable();
-    account["Path"] = @"C:\Windows"; account["USERPROFILE"] = @"C:\Users\clued-runner"; account["=C:"] = @"C:\"; account["RUNNER_ALLOW_RUNASROOT"] = "1";
+    account["Path"] = @"C:\Windows"; account["USERPROFILE"] = @"C:\Users\whimwren-runner"; account["=C:"] = @"C:\"; account["RUNNER_ALLOW_RUNASROOT"] = "1";
     account["Actions_Runner_Input_Url"] = "x"; account["npm_config_prefix"] = @"C:\x"; account["NPM_CONFIG_CACHE"] = @"C:\y"; account["CLUED_RUNNER_HOOK_OLD"] = "o"; account["WHIMWREN_RUNNER_HOOK_OLD"] = "o";
-    account["TEMP"] = @"C:\Users\clued-runner\AppData\Local\Temp";
+    account["TEMP"] = @"C:\Users\whimwren-runner\AppData\Local\Temp";
     RunnerSlotLaunch s = RunnerSlotCore.ParseLaunch(Spec(d => { }), Slots);
     SortedDictionary<string, string> env = RunnerSlotCore.RunnerEnvironment(account, s.Environment);
     Same(string.Join(",", new[] { "ACTIONS_RUNNER_HOOK_JOB_STARTED", "ACTIONS_RUNNER_INPUT_JITCONFIG", "CLUED_RUNNER_HOOK_ENFORCE", "npm_config_cache", "Path", "RUNNER_TOOL_CACHE", "TEMP", "TMP", "USERPROFILE" }),
@@ -115,18 +115,18 @@ public static class RunnerSlotPureTests {
     string slot, code;
     string p = RunnerSlotCore.ServicePrefix;
     List<KeyValuePair<string, string>> one = new List<KeyValuePair<string, string>> {
-      Svc(p + "clued-ci-alpha-win-01", @".\clued-runner"), Svc(p + "clued-ci-alpha-win-02", @".\clued-control"), Svc("Spooler", "LocalSystem"),
-      Svc(p + "carrier", @".\clued-runner") };
-    Same(p + "clued-ci-alpha-win-01", RunnerSlotCore.OldServiceOf(one, out slot, out code), "one old service");
-    Same("clued-ci-alpha-win-01", slot, "its slot"); Same(null, code, "no code");
-    one.Add(Svc(p + "clued-ci-alpha-win-03", System.Environment.MachineName + @"\clued-runner"));
+      Svc(p + "whimwren-ci-alpha-win-01", @".\whimwren-runner"), Svc(p + "whimwren-ci-alpha-win-02", @".\whimwren-control"), Svc("Spooler", "LocalSystem"),
+      Svc(p + "carrier", @".\whimwren-runner") };
+    Same(p + "whimwren-ci-alpha-win-01", RunnerSlotCore.OldServiceOf(one, out slot, out code), "one old service");
+    Same("whimwren-ci-alpha-win-01", slot, "its slot"); Same(null, code, "no code");
+    one.Add(Svc(p + "whimwren-ci-alpha-win-03", System.Environment.MachineName + @"\whimwren-runner"));
     Same(null, RunnerSlotCore.OldServiceOf(one, out slot, out code), "two old services");
     Same("RUNNER_SLOT_OLD_SERVICE_AMBIGUOUS", code, "ambiguous"); Same(null, slot, "no slot when ambiguous");
-    List<KeyValuePair<string, string>> none = new List<KeyValuePair<string, string>> { Svc(p + "clued-ci-alpha-win-02", @".\clued-control"), Svc(p + "clued-ci-alpha-win-04", @"OTHER\clued-runner") };
+    List<KeyValuePair<string, string>> none = new List<KeyValuePair<string, string>> { Svc(p + "whimwren-ci-alpha-win-02", @".\whimwren-control"), Svc(p + "whimwren-ci-alpha-win-04", @"OTHER\whimwren-runner") };
     Same(null, RunnerSlotCore.OldServiceOf(none, out slot, out code), "the carrier is not the old service");
     Same("RUNNER_SLOT_NO_OLD_SERVICE", code, "none");
-    Same(@"C:\clued-ci\runner-home-win-01", RunnerSlotCore.ServiceRootOf("\"C:\\clued-ci\\runner-home-win-01\\bin\\RunnerService.exe\""), "quoted image path");
-    Same(@"C:\clued-ci\r", RunnerSlotCore.ServiceRootOf(@"C:\clued-ci\r\bin\RunnerService.exe --x"), "unquoted image path");
+    Same(@"C:\whimwren-ci\runner-home-win-01", RunnerSlotCore.ServiceRootOf("\"C:\\whimwren-ci\\runner-home-win-01\\bin\\RunnerService.exe\""), "quoted image path");
+    Same(@"C:\whimwren-ci\r", RunnerSlotCore.ServiceRootOf(@"C:\whimwren-ci\r\bin\RunnerService.exe --x"), "unquoted image path");
     Same(null, RunnerSlotCore.ServiceRootOf(@"C:\Windows\system32\svchost.exe -k x"), "not a runner");
     Same("running", RunnerSlotCore.StateName("Running"), "state"); Same("stop-pending", RunnerSlotCore.StateName("StopPending"), "state 2");
     Same("auto", RunnerSlotCore.StartTypeName(2), "auto"); Same("demand", RunnerSlotCore.StartTypeName(3), "demand"); Same("disabled", RunnerSlotCore.StartTypeName(4), "disabled");
@@ -181,7 +181,7 @@ public static class RunnerSlotPureTests {
   static void Small() {
     int[] want = { 0, 5, 10, 20, 40, 60, 60 }; int[] at = { 0, 1, 2, 3, 4, 5, 9 };
     for (int i = 0; i < at.Length; i++) Same(want[i], RunnerSlotCore.BackoffSeconds(at[i]), "backoff " + at[i]);
-    Same(@"C:\clued-ci\slots", RunnerSlotCore.Normalize(@"C:\clued-ci\slots\"), "normalize");
+    Same(@"C:\whimwren-ci\slots", RunnerSlotCore.Normalize(@"C:\whimwren-ci\slots\"), "normalize");
     Same("RUNNER_SLOT_ROOT_REFUSED", Refusal(() => RunnerSlotCore.Normalize(@"relative\x")), "relative root");
     Same("RUNNER_SLOT_ROOT_REFUSED", Refusal(() => RunnerSlotCore.Normalize(@"\\server\share\x")), "UNC root");
   }
@@ -190,18 +190,18 @@ public static class RunnerSlotPureTests {
   // logged-on session only; each refusal its own code. The new P/Invokes bind (Marshal.Prelink) without running anything.
   static void Operator() {
     string wsl = RunnerSlotCore.WslExe;
-    List<string> distros = new List<string> { "CluedCI-Linux" };
-    string[] good = { "--operator-wsl", wsl, "--distribution", "CluedCI-Linux", "--user", "root", "--exec", "/usr/bin/python3.12", "-I", "-c", "import sys;print(1)", new string('a', 64), "--slots" };
-    Same("\"" + wsl + "\" --distribution CluedCI-Linux --user root --exec /usr/bin/python3.12 -I -c \"import sys;print(1)\" " + new string('a', 64) + " --slots",
+    List<string> distros = new List<string> { "WhimwrenCI-Linux" };
+    string[] good = { "--operator-wsl", wsl, "--distribution", "WhimwrenCI-Linux", "--user", "root", "--exec", "/usr/bin/python3.12", "-I", "-c", "import sys;print(1)", new string('a', 64), "--slots" };
+    Same("\"" + wsl + "\" --distribution WhimwrenCI-Linux --user root --exec /usr/bin/python3.12 -I -c \"import sys;print(1)\" " + new string('a', 64) + " --slots",
       RunnerSlotCore.OperatorCommandLine(good, distros), "operator command line");
     string[] other = (string[])good.Clone(); other[1] = @"C:\Windows\System32\cmd.exe";
     Same("RUNNER_SLOT_OPERATOR_PROGRAM", Refusal(() => RunnerSlotCore.OperatorCommandLine(other, distros)), "not wsl.exe");
-    string[] outside = (string[])good.Clone(); outside[3] = "CluedDev-Linux";
+    string[] outside = (string[])good.Clone(); outside[3] = "WhimwrenDev-Linux";
     Same("RUNNER_SLOT_OPERATOR_DISTRIBUTION", Refusal(() => RunnerSlotCore.OperatorCommandLine(outside, distros)), "distribution outside the profile");
     Same("RUNNER_SLOT_OPERATOR_DISTRIBUTION", Refusal(() => RunnerSlotCore.OperatorCommandLine(good, new List<string>())), "no profile: nothing allowed");
     string[] user = (string[])good.Clone(); user[4] = "--cd";
     Same("RUNNER_SLOT_OPERATOR_ARGS", Refusal(() => RunnerSlotCore.OperatorCommandLine(user, distros)), "other wsl arguments");
-    Same("RUNNER_SLOT_OPERATOR_ARGS", Refusal(() => RunnerSlotCore.OperatorCommandLine(new[] { "--operator-wsl", wsl, "--distribution", "CluedCI-Linux" }, distros)), "short");
+    Same("RUNNER_SLOT_OPERATOR_ARGS", Refusal(() => RunnerSlotCore.OperatorCommandLine(new[] { "--operator-wsl", wsl, "--distribution", "WhimwrenCI-Linux" }, distros)), "short");
 
     string sid = "S-1-5-21-1-2-3-1001";
     Same(3, RunnerSlotCore.OperatorSession(new[] { 1, 2, 3 }, new[] { "S-1-5-21-1-2-3-1002", sid, sid }, new[] { true, false, true }, sid), "the active session of the Owner");
@@ -213,10 +213,10 @@ public static class RunnerSlotPureTests {
     Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"x\",\"operatorSid\":\"" + sid + "\"}")), "other contract");
     Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"whimwren.independent-ci.companion-account/1\",\"operatorSid\":\"S-1-5-18\"}")), "not a user sid");
 
-    string profiles = "{\"hosts\":[{\"hostname\":\"DESK-W-591\",\"linux_runner\":{\"name\":\"clued-ci-company-linux-01\",\"distro\":\"CluedCI-Linux\"},"
-      + "\"additional_linux_runners\":[{\"name\":\"clued-ci-company-linux-02\",\"distro\":\"CluedCI-Linux\"},{\"name\":\"clued-ci-company-linux-03\",\"distro\":\"Other-Linux\"}]},"
-      + "{\"hostname\":\"Turing\",\"linux_runner\":{\"name\":\"clued-ci-turing-linux-01\",\"distro\":\"Ubuntu-24.04\"}}]}";
-    Same("CluedCI-Linux,Other-Linux", string.Join(",", RunnerSlotCore.OperatorDistributions(profiles, "desk-w-591").ToArray()), "this host's slot distributions");
+    string profiles = "{\"hosts\":[{\"hostname\":\"DESK-W-591\",\"linux_runner\":{\"name\":\"whimwren-ci-company-linux-01\",\"distro\":\"WhimwrenCI-Linux\"},"
+      + "\"additional_linux_runners\":[{\"name\":\"whimwren-ci-company-linux-02\",\"distro\":\"WhimwrenCI-Linux\"},{\"name\":\"whimwren-ci-company-linux-03\",\"distro\":\"Other-Linux\"}]},"
+      + "{\"hostname\":\"Turing\",\"linux_runner\":{\"name\":\"whimwren-ci-turing-linux-01\",\"distro\":\"Ubuntu-24.04\"}}]}";
+    Same("WhimwrenCI-Linux,Other-Linux", string.Join(",", RunnerSlotCore.OperatorDistributions(profiles, "desk-w-591").ToArray()), "this host's slot distributions");
     Same("", string.Join(",", RunnerSlotCore.OperatorDistributions(profiles, "elsewhere").ToArray()), "unknown host");
     Same("", string.Join(",", RunnerSlotCore.OperatorDistributions("not json", "DESK-W-591").ToArray()), "unreadable profiles");
 
@@ -229,7 +229,7 @@ public static class RunnerSlotPureTests {
   // The file work: a body deeper than MAX_PATH with a read-only file, hard-linked into a job root and deleted again (the body keeps
   // its files); a junction is deleted, never followed; leftover job roots; the carrier body.
   static void Files() {
-    string tmp = Path.Combine(Path.GetTempPath(), "clued-rs-pure-" + Guid.NewGuid().ToString("N"));
+    string tmp = Path.Combine(Path.GetTempPath(), "whimwren-rs-pure-" + Guid.NewGuid().ToString("N"));
     RunnerSlotNative.NewDirectory(tmp, null);
     try {
       string body = tmp + @"\body", deep = body + @"\externals";
@@ -308,7 +308,7 @@ public static class RunnerSlotPureTests {
     Func<string, string, string> N = (nm, b) => (string)brandRule.Invoke(null, new object[] { nm, b });
     foreach (string nm in new[] { "WhimwrenRunnerSlots", "WhimwrenRunnerSlots.exe", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" }) {
       Check(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-      Check(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+      Check(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-whimwren-derives:" + nm);
     }
     string running = N("WhimwrenRunnerSlots", null);
     Check(running == "WhimwrenRunnerSlots" || running == "CluedRunnerSlots", "running-brand-is-one-of-the-two:" + running);

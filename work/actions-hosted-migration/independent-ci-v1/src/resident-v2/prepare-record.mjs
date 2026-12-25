@@ -30,7 +30,7 @@ import { revocationQualification } from './revocation-run.mjs';
 import { validTrainInstall } from './train-transport.mjs';
 
 export const RECORD_INPUTS_CONTRACT = 'whimwren.independent-ci.resident-record-inputs/2';
-export const RECORD_MANIFEST_CONTRACT = 'clued.independent-ci.resident-record/2';
+export const RECORD_MANIFEST_CONTRACT = 'whimwren.independent-ci.resident-record/2';
 export const INSTALLATION_CONTRACT_V2 = 'whimwren.independent-ci.one-shot/2';
 export const ACCEPTANCE_CONTRACT_V2 = 'whimwren.independent-ci.accepted-installation/2';
 export const SOURCES_SCHEMA_V2 = 'independent-ci.sources.v2';
@@ -59,14 +59,14 @@ const noSecrets = v => { if (plain(v)) { check(!Object.keys(v).some(k => /privat
 // installers (install/verify/uninstall-resident.ps1), the controller read lease (hold-record.ps1, held-record.mjs)
 // and the v2 entries' secret reads (entry-runtime.mjs) take the host identity from it; every node's profile lives only
 // in its own install record. Every rule is a shape rule except mutationMutex, which must be the name derived from the
-// host and the controller account's RID (Global\CluedControlControllerMutationV1-<HOSTNAME>-<RID>, or the Whimwren row's
+// host and the controller account's RID (Global\WhimwrenControlControllerMutationV1-<HOSTNAME>-<RID>, or the Whimwren row's
 // prefix: CONTROL_NAMES; one fixed name per host). install-resident.ps1#Assert-NodeProfile is
 // the PowerShell twin; test/fixtures/node-profile-cases.json holds both to the same answers and refusal codes.
 //   nodeName              lower-case node label (resident-queue/<nodeName> on the PR page, design §5.2)
 //   hostname              NetBIOS computer name, upper-case (COMPUTERNAME, Environment.MachineName)
 //   ownerSid              the Owner's account (companion, relay, incoming spool writer)
 //   ownerProfileDirectory the Owner's profile directory (USERPROFILE of the WSL relay call)
-//   controllerSid         .\clued-control (the generic helper, the v2 entries, the outgoing spool writer)
+//   controllerSid         .\whimwren-control (the generic helper, the v2 entries, the outgoing spool writer)
 //   runnerService         the carrier runner service the broker swaps (never routed a workflow)
 //   wslDistribution       the Owner's WSL distribution that holds the Linux half
 // B7 control-machine rename, step 1: the controller's Windows names, one row per brand. The live control nodes run the

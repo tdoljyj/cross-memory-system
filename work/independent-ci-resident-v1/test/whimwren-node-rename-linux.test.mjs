@@ -39,27 +39,27 @@ const ALLOWED = [
   /\/opt\/clued-independent-ci(?![a-z0-9-])/g, // install root (delta)
   /\/etc\/clued-independent-ci(?![a-z0-9-])/g, // install root (delta)
   /\/var\/lib\/clued-independent-ci(?![a-z0-9-])/g, // state root (delta)
-  /clued-independent-ci-trivy-cache/g, // StateDirectory of the worker unit (delta)
+  /whimwren-independent-ci-trivy-cache/g, // StateDirectory of the worker unit (delta)
   /CluedIndependentCI/g, // Windows install root (C:\ProgramData\CluedIndependentCI; not the Linux side)
-  /clued-ci-\*/g, // the unit glob as the plans and the docs spell it (F5: both names are listed)
-  /clued-ci-(?:worker|wsprep|archive)@<jobId>\.service/g, // a comment naming a package-internal unit file
-  /clued-ci-\[a-z0-9\]\+\(\?:-\[a-z0-9\]\+\)\*-linux-\[0-9\]\{2\}/g, // the runner name pattern, as source text (GitHub registration)
-  /(?<![a-z])clued-ci-(?:resident-linux|upgrade-linux|sign-qualification-v2\.mjs|install-source-v2)/g, // package file names
-  /(?:linux|upgrade-v2|systemd|bin|tools)\/clued-ci-/g, // package-internal paths
-  /clued-ci-(?:worker|wsprep|archive)@\.service/g, // package-internal unit file names (linux/systemd/clued-ci-*.service)
-  /clued-ci-\{worker,wsprep,archive\}@\.service/g, // docs of the package-internal names
-  /clued-ci-(?:first-install|reinstall)-/g, // staging directories under /root
-  /clued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}/g, // runner name (GitHub registration)
-  /clued-ci-home-linux-01/g, // an old runner service name in the host checks
-  /clued-ci-hvsock-memory/g, // package file name of the sysctl drop-in
-  /clued-ci-\*\@\*\.service/g, // the comment that describes the unit glob in the checks
-  /clued-runner(?:-slots)?/g, // runner account, distro, its state root
+  /whimwren-ci-\*/g, // the unit glob as the plans and the docs spell it (F5: both names are listed)
+  /whimwren-ci-(?:worker|wsprep|archive)@<jobId>\.service/g, // a comment naming a package-internal unit file
+  /whimwren-ci-\[a-z0-9\]\+\(\?:-\[a-z0-9\]\+\)\*-linux-\[0-9\]\{2\}/g, // the runner name pattern, as source text (GitHub registration)
+  /(?<![a-z])whimwren-ci-(?:resident-linux|upgrade-linux|sign-qualification-v2\.mjs|install-source-v2)/g, // package file names
+  /(?:linux|upgrade-v2|systemd|bin|tools)\/whimwren-ci-/g, // package-internal paths
+  /whimwren-ci-(?:worker|wsprep|archive)@\.service/g, // package-internal unit file names (linux/systemd/whimwren-ci-*.service)
+  /whimwren-ci-\{worker,wsprep,archive\}@\.service/g, // docs of the package-internal names
+  /whimwren-ci-(?:first-install|reinstall)-/g, // staging directories under /root
+  /whimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}/g, // runner name (GitHub registration)
+  /whimwren-ci-home-linux-01/g, // an old runner service name in the host checks
+  /whimwren-ci-hvsock-memory/g, // package file name of the sysctl drop-in
+  /whimwren-ci-\*\@\*\.service/g, // the comment that describes the unit glob in the checks
+  /whimwren-runner(?:-slots)?/g, // runner account, distro, its state root
   /CLUED_RUNNER_HOOK/g, // runner hook environment variables of the host runner
-  /CluedRunnerSlots/g, // the Windows helper's class name
-  /CluedCI(?:Resident|SwapBroker|Upgrader|Linux)?/g, // Windows-side service/class names, and CluedCI-Linux (runner distro)
+  /WhimwrenRunnerSlots/g, // the Windows helper's class name
+  /WhimwrenCI(?:Resident|SwapBroker|Upgrader|Linux)?/g, // Windows-side service/class names, and WhimwrenCI-Linux (runner distro)
 ];
 
-const OLD = /(clued-ci-|clued-independent-ci|CluedIndependentCI|clued-runner|CluedRunner|CluedCI)/;
+const OLD = /(whimwren-ci-|clued-independent-ci|CluedIndependentCI|whimwren-runner|WhimwrenRunner|WhimwrenCI)/;
 
 function uncovered(line) {
   let rest = line;
@@ -84,7 +84,7 @@ test("Linux side: an old installed node name appears only in the C-class excepti
 
 // The one rule, inline in every bash and python script that writes an installed name: the copies must agree on every input.
 const INPUTS = ["whimwren-ci-worker@.service", "whimwren-ci-wsprep@.service", "whimwren-ci-archive@.service", "whimwren-ci-registry-mirror.service", "WhimwrenCI", "whimwren-runner-slots", "WHIMWREN_CI", "no-brand-here"];
-const EXPECT_CLUED = ["clued-ci-worker@.service", "clued-ci-wsprep@.service", "clued-ci-archive@.service", "clued-ci-registry-mirror.service", "CluedCI", "clued-runner-slots", "CLUED_CI", "no-brand-here"];
+const EXPECT_WHIMWREN = ["clued-ci-worker@.service", "clued-ci-wsprep@.service", "clued-ci-archive@.service", "clued-ci-registry-mirror.service", "CluedCI", "clued-runner-slots", "CLUED_CI", "no-brand-here"];
 
 test("nodeName: every python copy gives the old name for the old brand and the name as written for the new one", async () => {
   const py = ["linux/bin/whimwren-ci-resident-linux", "linux/bin/whimwren-ci-upgrade-linux", "linux/bin/whimwren-runner-slots", "linux/host-tuning/whimwren-wsl-host-tuning",
@@ -108,7 +108,7 @@ test("nodeName: every python copy gives the old name for the old brand and the n
     if (!r) continue;
     assert.equal(r.status, 0, `${rel}: ${r.stderr}`);
     const got = JSON.parse(r.stdout);
-    assert.deepEqual(got.map((x) => x[0]), EXPECT_CLUED, `${rel} node_name(name, 'clued')`);
+    assert.deepEqual(got.map((x) => x[0]), EXPECT_WHIMWREN, `${rel} node_name(name, 'clued')`);
     assert.deepEqual(got.map((x) => x[1]), INPUTS, `${rel} node_name(name, 'whimwren')`);
   }
 });
@@ -126,7 +126,7 @@ test("nodeName: every bash copy gives the same answers as the python copies", ()
     if (r.error) continue; // no bash on this host
     assert.equal(r.status, 0, `${rel}: ${r.stderr}`);
     const rows = r.stdout.trim().split("\n").map((l) => l.split("|"));
-    assert.deepEqual(rows.map((x) => x[0]), EXPECT_CLUED, `${rel} nodeName(name, clued)`);
+    assert.deepEqual(rows.map((x) => x[0]), EXPECT_WHIMWREN, `${rel} nodeName(name, clued)`);
     assert.deepEqual(rows.map((x) => x[1]), INPUTS, `${rel} nodeName(name, whimwren)`);
   }
 });

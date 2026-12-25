@@ -49,7 +49,7 @@ const ABORT_AT_SWITCH = new Set([U.LINUX_QUIESCENCE_UNCONFIRMED, U.LINUX_HOST_FA
 const LINUX_STAGE_CODES = new Set([U.LINUX_STAGE_REFUSED, U.LINUX_HOST_FACTS_CHANGED]);
 // The receipt fields /5 names after the files the install compiled (install-resident.ps1 'service-hosts', 'broker-config').
 const COMPILED_RECEIPT_KEYS = Object.freeze({ 'bin\\ResidentServiceHost.exe': 'ResidentServiceHostSha256', 'bin\\SwapBroker.exe': 'SwapBrokerSha256',
-  'bin\\CluedCompanionJobHost.exe': 'companionJobHostSha256', 'helpers\\controller-formal-generic-v2.exe': 'genericHelperSha256', 'config\\broker.json': 'brokerConfigSha256' });
+  'bin\\WhimwrenCompanionJobHost.exe': 'companionJobHostSha256', 'helpers\\controller-formal-generic-v2.exe': 'genericHelperSha256', 'config\\broker.json': 'brokerConfigSha256' });
 
 // ---- the pure part ----
 
@@ -428,7 +428,7 @@ export class Machine {
       companionTaskAction: { path: scm.companionTask.path, arguments: scm.companionTask.arguments },
       linux: { upgradeOrdinal: plan.toUpgradeOrdinal, manifestSha256: plan.target.linux.manifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256,
         qualificationsSha256: rolesOf ?? prev.linux?.qualificationsSha256 ?? {} },
-      upgrader: prev.upgrader ?? null, writtenBy: 'CluedCIUpgrader', inheritedFrom: prevSha,
+      upgrader: prev.upgrader ?? null, writtenBy: 'WhimwrenCIUpgrader', inheritedFrom: prevSha,
       upgrade: { opId: this.opId, requestId: j.request.requestId, grantId: grant.detail.grantId, grantReceiptId: grant.detail.receiptId, decisionRef: plan.acceptanceDecisionRef,
         fromUpgradeOrdinal: plan.fromUpgradeOrdinal, startedAt: grant.at, completedAt: intent.at } };
     for (const [slot, key] of Object.entries(COMPILED_RECEIPT_KEYS)) if (newShas[slot]) out[key] = newShas[slot];

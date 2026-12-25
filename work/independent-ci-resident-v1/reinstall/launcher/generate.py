@@ -658,7 +658,7 @@ if not FLEET_PLAN and not linux_live: refusals.append('FINAL_NEEDS_LINUX_EVIDENC
 if not token_file_present: refusals.append('UPGRADE_TOKEN_FILE_MISSING')
 if HB and not hb_file_present: refusals.append('HEARTBEAT_TOKEN_FILE_MISSING')
 if not FLEET_PLAN and not facts_sha: refusals.append('FINAL_NEEDS_LINUX_VERSION_FACTS')
-# r7: CluedCIUpgrader is expected here (the r5c2 install); uninstall-resident.ps1 stops and deletes it, the after-uninstall check stays
+# r7: WhimwrenCIUpgrader is expected here (the r5c2 install); uninstall-resident.ps1 stops and deletes it, the after-uninstall check stays
 R5C_REPORT = {'packageContract': pkg['contract'], 'upgraderManifestSha256': UPG_SECTION['manifestSha256'], 'upgraderTargets': len(upg_targets), 'upgraderConfig': ucfg,
               'upgraderConfigSha256': ucfg_entry[0]['sha256'], 'tokenFile': TOKEN_FILE, 'tokenFilePresent': token_file_present, 'tokenTarget': TOKEN_TARGET,
               'linuxManifestSha256': pkg['linux']['manifestSha256'], 'linuxVersionFacts': FACTS, 'linuxVersionFactsSha256': facts_sha,

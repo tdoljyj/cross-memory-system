@@ -64,7 +64,7 @@ import { installedPackageView, versionOrderOf, parseInstalledPackage, parseSelfc
 import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
   consistent as versionsConsistent } from './upgrade-mailbox.mjs';
 
-// Contract /8 (optimisation plan P1, Clued bf57ff10): a new top-level key `timing` (stage-timing.mjs): the newest finished batch's segment
+// Contract /8 (optimisation plan P1, Whimwren bf57ff10): a new top-level key `timing` (stage-timing.mjs): the newest finished batch's segment
 // times (`last`), the batch in flight so far (`current`), the median and P90 of each segment over the newest 20 finished batches
 // (`stats`), the day's push-to-first-green figures (`pushToGreen`), stage 10's rounds (`train`), and `done` / `open`, the records the
 // service reads back on start (restore) so a restart keeps them. Every existing field keeps its meaning. The reader accepts /5 to /8;

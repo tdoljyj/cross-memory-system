@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Installed by install-resident.ps1 at C:\ProgramData\CluedIndependentCI\resident\upgrader\<upgrader manifest SHA-256>\windows\ and run
-  only from there, by the CluedCIUpgrader service (LocalSystem; upgrader/src/windows-port.mjs). It changes only with a full reinstall: a
+  only from there, by the WhimwrenCIUpgrader service (LocalSystem; upgrader/src/windows-port.mjs). It changes only with a full reinstall: a
   package that changes it, the compile recipe, the layout, an ACL or the protocol is refused by the upgrader
   (UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL), and a rollback is always executed by this same frozen copy.
 
@@ -88,7 +88,7 @@ $BrokerName = NodeName 'WhimwrenCISwapBroker' $Brand
 $UpgraderName = NodeName 'WhimwrenCIUpgrader' $Brand
 $TaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
-$OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'
+$OriginalBinary = '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"'
 $Sc = 'C:\Windows\System32\sc.exe'
 $Csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $Fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
@@ -132,8 +132,8 @@ function Assert-NodeProfile($n) {
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or
     $n.hostname -cnotmatch '^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?\z' -or $n.ownerSid -cnotmatch $sid -or $null -eq $rid -or [long]$rid -lt 1000 -or $n.ownerSid -ceq $n.controllerSid -or
     $n.ownerProfileDirectory -cnotmatch '^C:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z' -or
-    $n.runnerService -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.clued-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -or
-    $n.mutationMutex -cne ('Global\CluedControlControllerMutationV1-' + $n.hostname + '-' + $rid) -or
+    $n.runnerService -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.whimwren-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -or
+    $n.mutationMutex -cne ('Global\WhimwrenControlControllerMutationV1-' + $n.hostname + '-' + $rid) -or
     $n.wslDistribution -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z') { throw 'NODE_PROFILE_INVALID' }
 }
 function ConvertTo-NodeProfileCanonical($n) {
@@ -168,7 +168,7 @@ function Invoke-CompileRecipe([string]$compiler, [string]$fw, [string]$binOut, [
       $hashes[($pair[0] + 'Sha256')] = Sha256File $exe
     }
     $helper = Join-Path $helpersOut $GenericHelper
-    & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ /main:CluedWindowsFormalEntryV2 "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $helper) (Join-Path $v2 'FormalPublicBoundaryV2.cs') (Join-Path $v2 'FormalSession0V2.cs') (Join-Path $v2 'ScmPidHandshakeV2.cs') (Join-Path $v2 'NodeProfileV2.cs') | Out-Null
+    & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ /main:WhimwrenWindowsFormalEntryV2 "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $helper) (Join-Path $v2 'FormalPublicBoundaryV2.cs') (Join-Path $v2 'FormalSession0V2.cs') (Join-Path $v2 'ScmPidHandshakeV2.cs') (Join-Path $v2 'NodeProfileV2.cs') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'GENERIC_HELPER_COMPILE_FAILED' }
     $hashes.genericHelperSha256 = Sha256File $helper
     # The companion's job host (DESIGN section 24), with the generic helper's flags (winexe: never a console window of its own).
@@ -506,7 +506,7 @@ function Read-CurrentRecord([string]$root) {
 
 # ---- The content-addressed directories' ACLs (PR-1 review M2) ----
 # resident\<sha> and source\<sha> are moved in from upgrade\staged\ by one rename each (upgrade-ordinals.mjs placeDirs), and a rename keeps the
-# security descriptor: the tree would keep what it inherited under upgrade\ and miss, for one, .\clued-control's read on source\. Every item
+# security descriptor: the tree would keep what it inherited under upgrade\ and miss, for one, .\whimwren-control's read on source\. Every item
 # of such a tree must hold exactly what its live parent passes down: not protected, no explicit ACE, the parent's inheritable ACEs (SID and
 # mask) and nothing else. Test-ContentAcl is shared with verify-resident.ps1 (one text, held identical by test-upgrade-windows.ps1).
 function Get-InheritableAceKeys([string]$parentSddl, [int]$flag) {
@@ -669,7 +669,7 @@ function Invoke-Compile($plan) {
   }
   $script:Touched = $true
   [void][IO.Directory]::CreateDirectory($out)
-  # Each output directory is created with the DACL of the live directory its files will go to (helpers\ grants .\clued-control).
+  # Each output directory is created with the DACL of the live directory its files will go to (helpers\ grants .\whimwren-control).
   foreach ($sub in @('bin', 'helpers', 'config')) {
     $sec = New-Object Security.AccessControl.DirectorySecurity
     $sec.SetSecurityDescriptorSddlForm((Get-Acl -LiteralPath (Join-Path $Root $sub)).Sddl)

@@ -166,7 +166,7 @@ Yes ((Get-Match 'x' 'x' 'y') -ceq 'from' -and (Get-Match 'y' 'x' 'y') -ceq 'to' 
 $Root = Join-Path $Scratch 'root'
 $opId = '11111111-2222-4333-8444-555555555555'
 $node = [pscustomobject][ordered]@{ contract = 'whimwren.independent-ci.node-profile/1'; nodeName = 'company'; hostname = 'COMPANY-PC'; ownerSid = 'S-1-5-21-1-2-3-1001'; ownerProfileDirectory = 'C:\Users\owner'
-  controllerSid = 'S-1-5-21-1-2-3-1015'; runnerService = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-a'; mutationMutex = 'Global\CluedControlControllerMutationV1-COMPANY-PC-1015'; wslDistribution = 'Ubuntu-24.04' }
+  controllerSid = 'S-1-5-21-1-2-3-1015'; runnerService = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-a'; mutationMutex = 'Global\WhimwrenControlControllerMutationV1-COMPANY-PC-1015'; wslDistribution = 'Ubuntu-24.04' }
 $profileSha = Sha256Text (ConvertTo-NodeProfileCanonical $node)
 function Put([string]$rel, [string]$text) { $p = Join-Path $Root $rel; [void][IO.Directory]::CreateDirectory((Split-Path -Parent $p)); [IO.File]::WriteAllText($p, $text, (New-Object Text.UTF8Encoding($false))); Sha256File $p }
 $r1 = & $h '1'; $r2 = & $h '2'; $c2 = & $h 'd'
@@ -375,7 +375,7 @@ Yes ((& $at 'if (-not $Apply) {') -lt (& $at "Step 'directories'")) 'install-dry
 $order = @("Step 'directories'", "Step 'package-copy'", "Step 'service-hosts'", "Step 'services'", "Step 'companion-task'", "Step 'upgrader-files'", "Step 'upgrader-host'", "Step 'upgrader-service'", "Step 'node-secrets'", "Step 'runner-slots'", "Step 'runner-unchanged'",
   "Write-New `$out", "`$ordinalDir = Join-Path `$Root 'upgrade-ordinals\o1'", "Write-New (Join-Path `$Root 'upgrade\current.json')", "'UPGRADER_SERVICE_START_FAILED'")
 for ($k = 1; $k -lt $order.Count; $k++) { Yes ((& $at $order[$k - 1]) -lt (& $at $order[$k])) ('install-order:' + $order[$k]) }
-Yes ($install.Contains("'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_CLUEDCIUPGRADER_REQUEST_UPGRADE'") -and -not $install.Contains('FRESH_INSTALL_REQUIRED_USE_UPGRADE_PATH')) 'install-refusal-points-at-the-upgrader'
+Yes ($install.Contains("'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_WHIMWRENCIUPGRADER_REQUEST_UPGRADE'") -and -not $install.Contains('FRESH_INSTALL_REQUIRED_USE_UPGRADE_PATH')) 'install-refusal-points-at-the-upgrader'
 Yes ($install.Contains("@('create', `$UpgraderName, 'binPath=', `$u.binaryPath.Replace('`"', '\`"'), 'start=', 'delayed-auto', 'type=', 'own')") -and $install.Contains("Assert-ServiceBinary `$UpgraderName `$u.binaryPath")) 'install-upgrader-service-created-and-read-back'
 foreach ($call in @("'privs', `$UpgraderName", "'failure', `$UpgraderName", "'failureflag', `$UpgraderName", "'sdset', `$UpgraderName", "'qprivs', `$UpgraderName", "'sdshow', `$UpgraderName")) { Yes ($install.Contains($call)) ('install-upgrader:' + $call) }
 $installRaw = @([regex]::Matches($install, '& \$Sc (?!@scArgs)([a-z]+)') | ForEach-Object { $_.Groups[1].Value })
@@ -602,6 +602,6 @@ Yes ((@($hashes.Keys) -join ',') -ceq 'ResidentServiceHostSha256,SwapBrokerSha25
 foreach ($f in @('bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', ('bin\' + $CompanionJobHost), 'helpers\controller-formal-generic-v2.exe')) { Yes (Test-Path -LiteralPath (Join-Path $Scratch ('recipe\' + $f))) ('compile-recipe-output:' + $f) }
 $bc = Get-BrokerConfigJson (& $h 'a') (& $h 'b') (ConvertTo-NodeProfileCanonical $node) $profileSha (& $h 'c')
 $bcv = $bc | ConvertFrom-Json
-Yes ($bcv.contract -ceq 'whimwren.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
+Yes ($bcv.contract -ceq 'whimwren.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
 
 [ordered]@{ status = 'UPGRADE_WINDOWS_OFFLINE_PASS'; assertions = $n; csharpAssertions = $csharp; upgradeOrdinalFilesNode = $nodeCheck; hostRead = $false; hostWrite = $false } | ConvertTo-Json -Compress

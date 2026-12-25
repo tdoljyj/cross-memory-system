@@ -17,7 +17,7 @@
 // operation on an Owner-writable tree ever runs elevated (independent review X1).
 // Under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST) a request is written only inside the temporary directory, judged by
 // file system identity on the folder it goes into, in the writers below; anything else is REFUSED_UNDER_TEST and nothing is
-// written (src/production-root-guard.mjs; Clued Task fe8a2cbf). Without a marker nothing changes.
+// written (src/production-root-guard.mjs; Whimwren Task fe8a2cbf). Without a marker nothing changes.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -110,7 +110,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     minutes: { type: 'string' }, ref: { type: 'string' } } });
   try {
     check(typeof values.root === 'string' && path.isAbsolute(values.root), 'ROOT_REQUIRED');
-    // Clued Task fe8a2cbf (layer B): every mode but inspect writes a request a running resident acts on. Under a test marker the
+    // Whimwren Task fe8a2cbf (layer B): every mode but inspect writes a request a running resident acts on. Under a test marker the
     // root is judged first, so a test aimed outside the temporary directory is refused before anything else is checked; the
     // writers judge the folder they actually write into again (production-root-guard.mjs).
     if (positionals[0] !== 'inspect') refuseUnderTest(values.root);

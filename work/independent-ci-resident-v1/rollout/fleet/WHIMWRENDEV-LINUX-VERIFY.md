@@ -1,8 +1,8 @@
-# CluedDev-Linux 上验证 Linux 升级工具的真实 statvfs、FS_IOC_GETVERSION 与逐条目挂载检查
+# WhimwrenDev-Linux 上验证 Linux 升级工具的真实 statvfs、FS_IOC_GETVERSION 与逐条目挂载检查
 
 对象：`R/linux/bin/clued-ci-upgrade-linux`（ee68029c 修复，本分支合并提交 af02e893）。`R = work/independent-ci-resident-v1`。
 
-**状态：只写不跑。协调者同意后才跑。** 只在非生产发行版 `CluedDev-Linux` 里跑，不碰生产发行版，不碰 `/opt/clued-independent-ci`、`/etc/clued-independent-ci` 的真实目录；所有演练树都在 `$W`（发行版里的临时目录，ext4）下，用工具自己的 `paths(prefix)` 把 `/` 换成这个前缀。
+**状态：只写不跑。协调者同意后才跑。** 只在非生产发行版 `WhimwrenDev-Linux` 里跑，不碰生产发行版，不碰 `/opt/clued-independent-ci`、`/etc/clued-independent-ci` 的真实目录；所有演练树都在 `$W`（发行版里的临时目录，ext4）下，用工具自己的 `paths(prefix)` 把 `/` 换成这个前缀。
 
 ## 工具里要验证的三处
 
@@ -20,14 +20,14 @@
 
 ```powershell
 wsl.exe -l -v
-wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c 'cat /etc/os-release | head -2; ls -d /opt/clued-independent-ci /etc/clued-independent-ci 2>&1; python3.12 -V'
+wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c 'cat /etc/os-release | head -2; ls -d /opt/clued-independent-ci /etc/clued-independent-ci 2>&1; python3.12 -V'
 ```
 
-- 做什么：列出发行版，确认目标就是 CluedDev-Linux，并确认里面没有生产布局，有 python3.12。
-- 预期：列表里有 `CluedDev-Linux`；两个 `ls -d` 都输出 `No such file or directory`；`Python 3.12.x`。
+- 做什么：列出发行版，确认目标就是 WhimwrenDev-Linux，并确认里面没有生产布局，有 python3.12。
+- 预期：列表里有 `WhimwrenDev-Linux`；两个 `ls -d` 都输出 `No such file or directory`；`Python 3.12.x`。
 - 通过：三项都满足。只要 `/opt/clued-independent-ci` 存在或名字不对，就停，不继续。
 
-以下命令都在发行版里以 root 运行，写成 `wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C /usr/bin/bash --noprofile --norc -c '<命令>'`，或先进入发行版。
+以下命令都在发行版里以 root 运行，写成 `wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C /usr/bin/bash --noprofile --norc -c '<命令>'`，或先进入发行版。
 
 ## 1. 准备：工具副本与临时目录
 
@@ -82,9 +82,9 @@ print(tool.fs_id('/nonexistent-x'))"
 在 Windows（非提权）：
 
 ```powershell
-wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
-wsl.exe --terminate CluedDev-Linux
-wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
+wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
+wsl.exe --terminate WhimwrenDev-Linux
+wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
 ```
 
 - 做什么：终止并重启发行版（虚拟机重新挂载 ext4.vhdx），比较前后根文件系统的 fsid 与 st_dev。`--terminate` 只终止这一个发行版。

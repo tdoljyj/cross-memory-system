@@ -253,7 +253,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       : id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
     readBranchHead: async name => { assert.equal(name, 'main'); return { sha: refs.main }; },
     readPullRequest: async pr => pullOf(pr),
-    readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: paths[job.pr] ?? [`apps/clued-cloud/lib/pr-${job.pr}.ts`] }),
+    readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: paths[job.pr] ?? [`apps/whimwren-cloud/lib/pr-${job.pr}.ts`] }),
     readCompare: async (baseSha, headSha) => (members.some(m => m.headSha === headSha && behind.includes(m.pr))
       ? { baseSha, headSha, mergeBaseSha: sha('older main'), status: 'diverged', behindBy: 1 }
       : { baseSha, headSha, mergeBaseSha: baseSha, status: 'ahead', behindBy: 0 }),
@@ -490,7 +490,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       case 'batch_reserve': {
         if (state.batches.length) return leaseHeld();
         // 同服务端 clued_private.ci_train_batch_members_v2（M/20261204010000_train_batch_skip_rank_v1.sql 改后）：每个成员在队、
-        // 名次严格递增才收，不要求从第 1 名起；否则 ci_work_lease_stale。真库同规则：apps/clued-cloud/tests/train-executor-db.test.mjs“名次”用例。
+        // 名次严格递增才收，不要求从第 1 名起；否则 ci_work_lease_stale。真库同规则：apps/whimwren-cloud/tests/train-executor-db.test.mjs“名次”用例。
         const ranks = payload.members.map(m => queued.findIndex(q => q.pr === m.pr && q.headSha === m.headSha && q.claimId === m.claimId));
         if (ranks.some((rank, i) => rank < 0 || i > 0 && rank <= ranks[i - 1]))
           return { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' };
@@ -892,7 +892,7 @@ async function nodeBeat(w) {
   return result;
 }
 
-// The hosted entry: its transport over the Clued RPC (one action of whimwren_work_verify_v1), then one tick.
+// The hosted entry: its transport over the Whimwren RPC (one action of whimwren_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
   layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null, bringUp = null,
   clock: tickClock = clock, reader = null } = {}) {

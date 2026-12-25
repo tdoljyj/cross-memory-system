@@ -25,7 +25,7 @@ const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEX
 for (const [file, status, needs = ''] of [['test-companion-relay-parent-acl.ps1', 'COMPANION_RELAY_PARENT_TEMP_PASS'],
   ['test-verify-relay-parents-ensure.ps1', 'VERIFY_RELAY_PARENTS_ENSURE_TEMP_PASS', ' [needs:non-elevated]']]) {
   test(`windows/${file}: passes on real NTFS in a new temporary scratch${needs}`, { skip, timeout: 900_000 }, (t) => {
-    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-relay-parent-'));
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-relay-parent-'));
     t.after(() => removeTestDirectory(parent));
     const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(RES, 'windows', file), '-Scratch', path.join(parent, 'scratch')],
       { cwd: RES, env: childEnv(), encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true, timeout: 850_000 });

@@ -13,7 +13,7 @@ using Microsoft.Win32.SafeHandles;
 // Generic, installed-once stage helper boundary (DESIGN S12, with S3, S5, S6). It is the reviewed v1
 // FormalPublicBoundary.cs with these changes only:
 //   - no compiled ExpectedConfigSha256: the plan digest arrives as the helper's second start argument
-//     (from CluedCISwapBroker) and is checked against resident\stage\<nonce>\formal-service-entry.json;
+//     (from WhimwrenCISwapBroker) and is checked against resident\stage\<nonce>\formal-service-entry.json;
 //     so ONE helper binary serves every stage and every batch (no per-batch csc, no rNN archives);
 //   - the install facts come from the claim-free record (resident\record\*, admin-only), the Source from
 //     resident\source\<sourceManifestSha256>\ only (S12: code only from source\<sha>);
@@ -40,7 +40,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
  // Stage 9 is a reserved number (the hosted relay, removed; resident DESIGN §76): it has no entry role, no jobs and
  // no cap, so PlanStage, SelectedJobRoles and BoundedDeadline refuse it. Stages 10-12 keep their numbers.
  // Stage 10 (quota phase 2 step 3c-1, DESIGN §22.1): train maintenance, outside every batch. Its one job is a train run
- // (train-run.mjs: contract clued.independent-ci.train-run/4, mode shadow, on or revoke-only), never a formal job (of contract /3).
+ // (train-run.mjs: contract whimwren.independent-ci.train-run/4, mode shadow, on or revoke-only), never a formal job (of contract /3).
  public const int TrainStage=10;
  public const int RoleProbeStage=11;
  public const int RevocationStage=12;
@@ -155,14 +155,14 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
   byte[] raw=new UTF8Encoding(false).GetBytes(new JavaScriptSerializer().Serialize(identity));using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(raw)).Replace("-","").ToLowerInvariant();
  }
  // Train run /2 (step 3c-2b, DESIGN §41.7; train-run.mjs is the same table, test/fixtures/train-run-cases.json runs on both):
- // id = sha256(JSON(["clued.independent-ci.train-run/4",repo,runId,mode,sourceManifestSha256,slotHardCapMinutes,frontBatchBudgetMs,
+ // id = sha256(JSON(["whimwren.independent-ci.train-run/4",repo,runId,mode,sourceManifestSha256,slotHardCapMinutes,frontBatchBudgetMs,
  // sweepFreshMs,fullSweepMaxMs,onSince,frontPr,frontHeadSha,frontTestSha,frontAttempt,frontCode,frontFailed,revokeHeadRequestId,sweep])).
  // /3 (strict-permanent mode, resident DESIGN §65): /2 plus sweep (gate|audit|off, the policy's train.sweep); /2 is refused.
  // R3 batch 2 (task 04f9b91b): frontFailed (a bool) after frontCode; set with the other front fields, null with them. That is /4; /3 is refused.
  static readonly string[] TrainRunFields={"contract","id","repo","runId","mode","sourceManifestSha256","createdAt","slotHardCapMinutes","frontBatchBudgetMs","sweepFreshMs","fullSweepMaxMs","onSince","frontPr","frontHeadSha","frontTestSha","frontAttempt","frontCode","frontFailed","revokeHeadRequestId","sweep"};
  static readonly string[] TrainRunFront={"frontPr","frontHeadSha","frontTestSha","frontAttempt","frontCode","frontFailed"};
  public static string TrainRunId(Dictionary<string,object> job){
-  var identity=new List<object>{"clued.independent-ci.train-run/4"};foreach(string f in TrainRunFields)if(f!="contract"&&f!="id"&&f!="createdAt")identity.Add(At(job,f));
+  var identity=new List<object>{"whimwren.independent-ci.train-run/4"};foreach(string f in TrainRunFields)if(f!="contract"&&f!="id"&&f!="createdAt")identity.Add(At(job,f));
   byte[] raw=new UTF8Encoding(false).GetBytes(new JavaScriptSerializer().Serialize(identity));using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(raw)).Replace("-","").ToLowerInvariant();
  }
  static void Within(Dictionary<string,object> m,string k,long lo,long hi){long v=Int(m,k);if(v<lo||v>hi)Deny("TRAIN_RUN_PARAMS_REQUIRED");}
@@ -171,7 +171,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
  public static bool LowerUuid(object v){var s=v as string;if(s==null||s.Length!=36)return false;for(int i=0;i<36;i++){char c=s[i];if(i==8||i==13||i==18||i==23){if(c!='-')return false;}else if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;}return true;}
  public static bool UpperCode(object v){var s=v as string;if(s==null||s.Length<2||s.Length>80||s[0]<'A'||s[0]>'Z')return false;foreach(char c in s)if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'))return false;return true;}
  public static Dictionary<string,object> ValidateTrainRun(Dictionary<string,object> job,string sourceManifest,string batchId){
-  Fields(job,TrainRunFields);Exact(job,"contract","clued.independent-ci.train-run/4");Exact(job,"repo","tdoljyj/cross-memory-system");
+  Fields(job,TrainRunFields);Exact(job,"contract","whimwren.independent-ci.train-run/4");Exact(job,"repo","tdoljyj/cross-memory-system");
   string mode=Text(job,"mode");if(mode!="shadow"&&mode!="on"&&mode!="revoke-only")Deny("FIXED_PUBLIC_IDENTITY_REFUSED");Sha(job,"id");string run=Text(job,"runId");
   if(run!=batchId||run.Length!=29||run[16]!='-'||!LowerHex(run.Substring(0,16))||!LowerHex(run.Substring(17))||Sha(job,"sourceManifestSha256")!=sourceManifest)Deny("FIXED_TRAIN_RUN_REQUIRED");
   DateTimeOffset created;if(!DateTimeOffset.TryParse(Text(job,"createdAt"),CultureInfo.InvariantCulture,DateTimeStyles.None,out created)||created>DateTimeOffset.UtcNow.AddMinutes(5))Deny("FIXED_FORMAL_JOB_TIME_REQUIRED");
@@ -187,7 +187,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
  // C2 probe /1: no PR/head/claim/attempt fields. The complete current node profile is independently pinned by plan /3.
  // Generation 12 (resident DESIGN 56.2), the queue watch: /2 adds only watchPr (1..9999999999), the one PR whose merge-slot holding the
  // probe reports as one bit; its identity appends watchPr exactly as role-probe-run.mjs#roleProbeRunId does. /1 is unchanged.
- public const string RoleProbeRunV1="clued.independent-ci.role-probe-run/1",RoleProbeRunV2="clued.independent-ci.role-probe-run/2";
+ public const string RoleProbeRunV1="whimwren.independent-ci.role-probe-run/1",RoleProbeRunV2="whimwren.independent-ci.role-probe-run/2";
  public static string RoleProbeRunId(Dictionary<string,object> job){
   bool watch=(At(job,"contract") as string)==RoleProbeRunV2;
   var identity=new List<object>{watch?RoleProbeRunV2:RoleProbeRunV1,At(job,"repo"),At(job,"runId"),At(job,"sourceManifestSha256"),At(job,"nodeProfileSha256")};
@@ -204,11 +204,11 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
   if(RoleProbeRunId(job)!=Text(job,"id"))Deny("DETERMINISTIC_JOB_ID_REQUIRED");return job;
  }
  public static string RevocationRunId(Dictionary<string,object> job){
-  var identity=new List<object>{"clued.independent-ci.revocation-maintenance-run/1",At(job,"repo"),At(job,"runId"),At(job,"sourceManifestSha256"),At(job,"nodeProfileSha256")};
+  var identity=new List<object>{"whimwren.independent-ci.revocation-maintenance-run/1",At(job,"repo"),At(job,"runId"),At(job,"sourceManifestSha256"),At(job,"nodeProfileSha256")};
   byte[] raw=new UTF8Encoding(false).GetBytes(new JavaScriptSerializer().Serialize(identity));using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(raw)).Replace("-","").ToLowerInvariant();
  }
  public static Dictionary<string,object> ValidateRevocationRun(Dictionary<string,object> job,string sourceManifest,string batchId,string profileSha){
-  Fields(job,new[]{"contract","id","repo","runId","sourceManifestSha256","nodeProfileSha256","createdAt"});Exact(job,"contract","clued.independent-ci.revocation-maintenance-run/1");Exact(job,"repo","tdoljyj/cross-memory-system");Sha(job,"id");
+  Fields(job,new[]{"contract","id","repo","runId","sourceManifestSha256","nodeProfileSha256","createdAt"});Exact(job,"contract","whimwren.independent-ci.revocation-maintenance-run/1");Exact(job,"repo","tdoljyj/cross-memory-system");Sha(job,"id");
   string run=Text(job,"runId");if(run!=batchId||run.Length!=29||run[16]!='-'||!LowerHex(run.Substring(0,16))||!LowerHex(run.Substring(17))||Sha(job,"sourceManifestSha256")!=sourceManifest||Sha(job,"nodeProfileSha256")!=profileSha)Deny("FIXED_REVOCATION_RUN_REQUIRED");
   DateTimeOffset created;if(!DateTimeOffset.TryParse(Text(job,"createdAt"),CultureInfo.InvariantCulture,DateTimeStyles.None,out created)||created>DateTimeOffset.UtcNow.AddMinutes(5))Deny("FIXED_FORMAL_JOB_TIME_REQUIRED");
   if(RevocationRunId(job)!=Text(job,"id"))Deny("DETERMINISTIC_JOB_ID_REQUIRED");return job;

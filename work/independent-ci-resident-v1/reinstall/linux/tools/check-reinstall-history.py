@@ -141,9 +141,9 @@ def capture_locked(plan_text, facts, groups, windows):
     fields = parse_plan(plan_text)
     # The ordinal is named 'upgradeOrdinal' by the facts /2 and current /2, 'generation' by the facts /1 and current /1 of a node installed
     # before the rename (LEGACY transition entry, read for good): the contract says which, never both.
-    legacy = facts.get('contract') == 'clued.independent-ci.linux-version-facts/1'
+    legacy = facts.get('contract') == 'whimwren.independent-ci.linux-version-facts/1'
     key = 'generation' if legacy else 'upgradeOrdinal'
-    need(facts.get('contract') in ('clued.independent-ci.linux-version-facts/1', 'whimwren.independent-ci.linux-version-facts/2') and
+    need(facts.get('contract') in ('whimwren.independent-ci.linux-version-facts/1', 'whimwren.independent-ci.linux-version-facts/2') and
          type(facts.get(key)) is int and facts[key] > 0 and
          'staged' in facts and facts['staged'] is None and facts.get('pinsOk') is True, 'HISTORY_FACTS_NOT_SETTLED')
     ordinal = facts[key]

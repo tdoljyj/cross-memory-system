@@ -28,7 +28,7 @@ def sha(b):
 @unittest.skipIf(GIT is None, 'git not available')
 class Package(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix='clued-src-v2-')
+        self.tmp = tempfile.mkdtemp(prefix='whimwren-src-v2-')
         self.addCleanup(shutil.rmtree, self.tmp, True)
         # A throwaway fixture repository, isolated from the user's git configuration (no hooks, no global config).
         env = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@x', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@x',

@@ -18,7 +18,7 @@ $Held=New-Object 'Collections.Generic.List[Microsoft.Win32.SafeHandles.SafeFileH
 $Opened=@{};$ReadCache=@{};$code=2
 Add-Type -TypeDefinition @'
 using System;using System.IO;using System.Text;using System.Runtime.InteropServices;using Microsoft.Win32.SafeHandles;
-public static class CluedRecordLease {
+public static class WhimwrenRecordLease {
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern SafeFileHandle CreateFileW(string p,uint a,uint s,IntPtr x,uint c,uint f,IntPtr t);
  [DllImport("kernel32.dll",SetLastError=true)]static extern bool GetFileInformationByHandle(SafeFileHandle h,out Info i);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern uint GetFinalPathNameByHandleW(SafeFileHandle h,StringBuilder p,uint n,uint f);
@@ -57,14 +57,14 @@ function Hold-Read([string]$File,[string]$ProtectedRoot){
  $chain=New-Object 'Collections.Generic.List[string]';for($p=$target;;$p=[IO.Path]::GetDirectoryName($p)){$chain.Insert(0,$p);if($p -eq [IO.Path]::GetPathRoot($p)){break}}
  foreach($p in $chain){
   if($Opened.ContainsKey($p)){continue}
-  $leaf=$p -ieq $target;$h=[CluedRecordLease]::Open($p,$leaf);$Held.Add($h)
-  $security=[CluedRecordLease]::Security($h);$raw=New-Object Security.AccessControl.RawSecurityDescriptor($security,0);if($null -eq $raw.DiscretionaryAcl){throw 'SOURCE_NULL_DACL_REFUSED'}
+  $leaf=$p -ieq $target;$h=[WhimwrenRecordLease]::Open($p,$leaf);$Held.Add($h)
+  $security=[WhimwrenRecordLease]::Security($h);$raw=New-Object Security.AccessControl.RawSecurityDescriptor($security,0);if($null -eq $raw.DiscretionaryAcl){throw 'SOURCE_NULL_DACL_REFUSED'}
   $acl=New-Object Security.AccessControl.FileSecurity;$acl.SetSecurityDescriptorBinaryForm($security);if($Admins -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value){throw 'SOURCE_OWNER_REFUSED'}
   $rights=$Replace;if($p -ieq $Root -or $p.StartsWith($Root+'\',[StringComparison]::OrdinalIgnoreCase)){$rights=$Write}
   foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){continue};if(($rule.FileSystemRights -band $rights) -ne 0 -and $Admins -notcontains $rule.IdentityReference.Value){throw 'SOURCE_WRITABLE_ANCESTOR_REFUSED'}}
   $Opened[$p]=$h
  }
- if(-not $ReadCache.ContainsKey($target)){$ReadCache[$target]=[CluedRecordLease]::Read($Opened[$target])};return ,$ReadCache[$target]
+ if(-not $ReadCache.ContainsKey($target)){$ReadCache[$target]=[WhimwrenRecordLease]::Read($Opened[$target])};return ,$ReadCache[$target]
 }
 try{
  if($Source -cnotmatch '^C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI\\resident\\source\\[0-9a-f]{64}$'){throw 'INSTALLED_SOURCE_ROOT_REQUIRED'}
@@ -81,7 +81,7 @@ try{
   $b=Hold-Read (Join-Path $Source $pin.path.Replace('/','\')) $Root;$actual=Hash $b;if($actual -cne $pin.sha256){throw 'SOURCE_BYTES_CHANGED'};$hashes[$pin.path]=$actual
  }
  $policy=Hold-Read (Join-Path $Source 'config\merge-admission-policy.json') $Root
- [Console]::Out.WriteLine(([ordered]@{contract='clued.independent-ci.held-record-bytes/1';controllerSid=$Controller;sourceRoot=$Source;expiresAt=$expiry.ToString('o');documents=$documents;sourceHashes=$hashes;policyBase64=[Convert]::ToBase64String($policy)}|ConvertTo-Json -Depth 8 -Compress));[Console]::Out.Flush()
+ [Console]::Out.WriteLine(([ordered]@{contract='whimwren.independent-ci.held-record-bytes/1';controllerSid=$Controller;sourceRoot=$Source;expiresAt=$expiry.ToString('o');documents=$documents;sourceHashes=$hashes;policyBase64=[Convert]::ToBase64String($policy)}|ConvertTo-Json -Depth 8 -Compress));[Console]::Out.Flush()
  $release=[Console]::In.ReadLineAsync()
  while(-not $release.Wait(250)){if([DateTimeOffset]::UtcNow -ge $expiry){throw 'SOURCE_LEASE_EXPIRED'}}
  $line=$release.GetAwaiter().GetResult();if($null -ne $line -and $line -cne 'RELEASE'){throw 'SOURCE_RELEASE_REFUSED'};$code=0

@@ -22,7 +22,7 @@ INSIDE = base.LINUX_DONE + ['uninstall-preflight', 'parent-acl-checked', 'quiesc
 INSTALLED = base.UNINSTALLED + ['install']
 UNINSTALL_SHA = 'e' * 64
 RECEIPT_BYTES = b'{"receipt":1}'
-PAUSE_SHA = sha(b'{"contract":"clued.independent-ci.resident-pause/1","reason":"reinstall pause"}')   # the driver's $PauseReason
+PAUSE_SHA = sha(b'{"contract":"whimwren.independent-ci.resident-pause/1","reason":"reinstall pause"}')   # the driver's $PauseReason
 MAIN_TAIL_INSIDE = '  $archiveNeeded = Step-Preflight\n'
 
 
@@ -220,7 +220,7 @@ class Generation(unittest.TestCase):
     def test_the_pause_body_is_the_launchers(self):
         template = (LAUNCHER / 'template.ps1').read_text(encoding='utf-8')
         fragment = (LAUNCHER / 'continue-install.ps1').read_text(encoding='utf-8')
-        body = """$U8.GetBytes('{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}')"""
+        body = """$U8.GetBytes('{"contract":"whimwren.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}')"""
         self.assertIn(body, template); self.assertIn(body, fragment)
 
 
@@ -263,7 +263,7 @@ class Steps(unittest.TestCase):
     def installed_case(self, post, start, change=None, pinned=(), **case):
         """run_step keywords: the prior launch installed (post: its later steps), the node with the install's receipt and the pause in force."""
         scene_kw = {k: case.pop(k) for k in list(case) if k in SCENE_KEYS}
-        case.setdefault('servicesPresent', ['CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader'])   # installed
+        case.setdefault('servicesPresent', ['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader'])   # installed
 
         def lay(s):
             (s.ci / 'resident' / 'state').mkdir(parents=True, exist_ok=True)
@@ -288,7 +288,7 @@ class Steps(unittest.TestCase):
         # a stopped resident at the start is started again only when the prior launch stopped it itself
         stopped = ['runner-quiet', 'verify', 'pause-not-confirmed-resident-stopped']
         r, _, _ = self.run_step(**self.installed_case(stopped, 'verify', pinned=['runner-quiet-report.json'], residentState=1, startWorks=True))
-        self.assertEqual((r['stopped'], r['sc'], r['done']), (None, ['start CluedCIResident'], ['runner-quiet', 'continued-after-install']))
+        self.assertEqual((r['stopped'], r['sc'], r['done']), (None, ['start WhimwrenCIResident'], ['runner-quiet', 'continued-after-install']))
         r, _ = self.stops('CONTINUE_RESIDENT_NOT_STARTED', **self.installed_case(stopped, 'verify', pinned=['runner-quiet-report.json'], residentState=1))
         r, _ = self.stops('CONTINUE_RESIDENT_STOPPED_NOT_BY_THE_PRIOR_LAUNCH', **self.installed_case(['runner-quiet', 'verify'], 'pause', pinned=['runner-quiet-report.json', 'verify.stdout.json'], residentState=1))
         self.assertEqual(r['sc'], [])

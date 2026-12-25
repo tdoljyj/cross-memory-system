@@ -918,7 +918,7 @@ test('25282558：只有 residentHeartbeat 探针检 lastHeartbeatAt，旧探针�
 // 拒收整条心跳。发布门的必需迁移登记与探针由 PR-A 自己带；PR-B 只守一条：树里必须已有这条迁移，PR-B 才合得进去。
 const FLEET_VERSION_MIGRATION = /^[0-9]{14}_fleet_version_v2\.sql$/;
 test('b886f783：树里必须存在 *_fleet_version_v2.sql（PR-A 的迁移），否则节点发 schemaVersion 2 的这一版不得合入', () => {
-  const dir = new URL(`${cloudPathOnDisk(fileURLToPath(root), 'apps/clued-cloud/supabase/migrations')}/`, root);
+  const dir = new URL(`${cloudPathOnDisk(fileURLToPath(root), 'apps/whimwren-cloud/supabase/migrations')}/`, root);
   const found = readdirSync(dir).filter(file => FLEET_VERSION_MIGRATION.test(file));
   assert.equal(found.length, 1, `树里没有 PR-A 的 *_fleet_version_v2.sql：先合 PR-A，再合这一版（现有：${found.join(',') || '无'}）`);
 });
@@ -1135,7 +1135,7 @@ test('B5b：探针同时认旧名（clued_*）与新名（whimwren_*）', () => 
 test('B5：迁移从提交里实际有的应用目录读，新目录优先；两种布局得出同一份计划', () => {
   const manifest = 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json';
   const real = planOf('a'.repeat(40));
-  const bytesOf = new Map(real.map(row => [row.file, readFileSync(new URL(`${cloudPathOnDisk(fileURLToPath(root), 'apps/clued-cloud/supabase/migrations')}/${row.file}`, root))]));
+  const bytesOf = new Map(real.map(row => [row.file, readFileSync(new URL(`${cloudPathOnDisk(fileURLToPath(root), 'apps/whimwren-cloud/supabase/migrations')}/${row.file}`, root))]));
   for (const dir of CLOUD_APP_DIRS) {
     const asked = [];
     const plan = releaseRequirements('a'.repeat(40), file => {

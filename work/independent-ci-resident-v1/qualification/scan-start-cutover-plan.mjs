@@ -4,15 +4,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {validateRegistry,registryDigestOf,REGISTRY_CONTRACT_V2,REPOSITORY,REPOSITORY_ID,REQUIRED_CHECK_NAMES,safeRepoPath}
+import {validateRegistry,registryDigestOf,REGISTRY_CONTRACT_V2,REGISTRY_CONTRACT_V3,REPOSITORY,REPOSITORY_ID,REQUIRED_CHECK_NAMES,safeRepoPath}
   from '../../actions-hosted-migration/independent-ci-v1/src/scan-start-v1/registry.mjs';
 import {gitObjectReader,gitBlobSha1} from './git-objects.mjs';
 import {TRUSTED_WORKFLOW_PATHS,trustedWorkflowSha256s} from '../../actions-hosted-migration/independent-ci-v1/worker/trusted-workflows.mjs';
 import {canonicalJson} from '../src/canonical.mjs';
 
-export const PLAN_CONTRACT='clued.ci-scan-start-cutover-policy-plan/1';
-// Where the registry sat in the frozen commit the plan reads (it lives in src/scan-start-v1/ today, same bytes).
+export const PLAN_CONTRACT='whimwren.ci-scan-start-cutover-policy-plan/1';
+// Drafts written before the B7 rename carry the old contract name; they still read.
+export const PLAN_CONTRACT_LEGACY='clued.ci-scan-start-cutover-policy-plan/1';
+const PLAN_CONTRACTS=[PLAN_CONTRACT,PLAN_CONTRACT_LEGACY];
+// History: where the /2 registry sat in the frozen commits the plan reads (today's /2 copy is src/scan-start-v1/registry.json).
 export const REGISTRY_PATH='work/actions-hosted-migration/independent-ci-v1/src/hosted-relay-v1/registry.json';
+// The Whimwren-named /3 registry (B7). A frozen commit that holds it is read from here, else from REGISTRY_PATH.
+export const REGISTRY_V3_PATH='work/actions-hosted-migration/independent-ci-v1/src/scan-start-v1/registry-v3.json';
+const REGISTRY_CONTRACT_AT={[REGISTRY_PATH]:REGISTRY_CONTRACT_V2,[REGISTRY_V3_PATH]:REGISTRY_CONTRACT_V3};
 const HEX40=/^[a-f0-9]{40}$/,HEX64=/^[a-f0-9]{64}$/,UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const ROLES=['contract-placement','gitleaks','trivy'];
 const GATES=['OWNER_AND_EXACT_SOURCE_ACCEPTANCE','ALL_THREE_NATIVE_ROLES_POLICY_ACCEPTANCE','QUALIFIED_CONSUMER_AND_HANDOVER_SEAM','NATIVE_ONLY_FIRST_REAL_PROOF',
@@ -64,12 +70,12 @@ function rolesValid(roles,hostedEnabled){
 
 export function validateCutoverPolicyPlan(plan){
   exact(plan,['contract','state','installability','liveQualified','accepted','activated','frozenSource','policy','hostedQualificationPolicy','allHeadsPolicy','qualificationSubject','bindingAuthority','missingExactInputs','remainingGates','cutover','credentialHandling','qualificationNotice','draftSha256'],'CUTOVER_PLAN_SHAPE');
-  need(plan.contract===PLAN_CONTRACT&&plan.state==='DRAFT_NOT_ACCEPTED_NOT_ACTIVATED'&&plan.installability==='NOT_INSTALLABLE'
+  need(PLAN_CONTRACTS.includes(plan.contract)&&plan.state==='DRAFT_NOT_ACCEPTED_NOT_ACTIVATED'&&plan.installability==='NOT_INSTALLABLE'
     &&plan.liveQualified===false&&plan.accepted===false&&plan.activated===false,'CUTOVER_DRAFT_ONLY');
   exact(plan.frozenSource,['commit','tree','registryPath','registryBlob','registryRawSha256','registryStructuralDigestForAuditOnly','workflowFreezeCommit','workflowFreezeTree',
     'hostedClosuresVerifiedAgainstBothCommits','sourceHashInputIsNotQualification'],'CUTOVER_FROZEN_SOURCE_SHAPE');
   const f=plan.frozenSource;need([f.commit,f.tree,f.registryBlob,f.workflowFreezeCommit,f.workflowFreezeTree].every(v=>typeof v==='string'&&HEX40.test(v))
-    &&f.registryPath===REGISTRY_PATH&&HEX64.test(f.registryRawSha256)&&HEX64.test(f.registryStructuralDigestForAuditOnly)
+    &&Object.hasOwn(REGISTRY_CONTRACT_AT,f.registryPath)&&HEX64.test(f.registryRawSha256)&&HEX64.test(f.registryStructuralDigestForAuditOnly)
     &&f.hostedClosuresVerifiedAgainstBothCommits===true&&f.sourceHashInputIsNotQualification===true,'CUTOVER_FROZEN_SOURCE_BINDING');
   const policyFields=['repository_id','repository_owner_id','repository','user_id','project_id','scope','source_manifest_sha256','registry_sha256','roles','hosted_head_sha','activated_at','disabled_at'];
   exact(plan.policy,policyFields,'CUTOVER_POLICY_SHAPE');
@@ -125,9 +131,11 @@ export function buildScanStartCutoverPlan(input){
   need(qualificationHeadSha===null||typeof qualificationHeadSha==='string'&&HEX40.test(qualificationHeadSha),'CUTOVER_QUALIFICATION_HEAD');
   need(qualificationHoldEvidenceSha256===null||typeof qualificationHoldEvidenceSha256==='string'&&HEX64.test(qualificationHoldEvidenceSha256),'CUTOVER_QUALIFICATION_HOLD_EVIDENCE');
   const reader=gitObjectReader(repoDir),frozen=reader.resolve(frozenCommit);need(frozen.commit===frozenCommit,'CUTOVER_FIXED_GIT_COMMIT_REQUIRED');
-  const raw=pinned(reader,frozenCommit,REGISTRY_PATH);need(raw.bytes.length<=262144,'CUTOVER_REGISTRY_BOUND');
+  const registryPath=reader.entry(frozenCommit,REGISTRY_V3_PATH)===null?REGISTRY_PATH:REGISTRY_V3_PATH;
+  const raw=pinned(reader,frozenCommit,registryPath);need(raw.bytes.length<=262144,'CUTOVER_REGISTRY_BOUND');
   const registry=validateRegistry(JSON.parse(raw.bytes.toString('utf8')),{domain:'production'});
-  need(registry.contract===REGISTRY_CONTRACT_V2&&registry.requireCheckRunIdClaim===true,'CUTOVER_REGISTRY_V2_REQUIRED');
+  // Each path holds only its own contract: /2 at the history path, /3 at the v3 path.
+  need(registry.contract===REGISTRY_CONTRACT_AT[registryPath]&&registry.requireCheckRunIdClaim===true,'CUTOVER_REGISTRY_V2_REQUIRED');
   const rawSha=sha(raw.bytes);need(expectedRawRegistrySha256===null||expectedRawRegistrySha256===rawSha,'CUTOVER_RAW_REGISTRY_SHA_MISMATCH');
   const workflowFreeze=reader.resolve(registry.sourceCommit);need(workflowFreeze.tree===registry.sourceTree,'CUTOVER_WORKFLOW_TREE_MISMATCH');
   const roles={};
@@ -153,7 +161,7 @@ export function buildScanStartCutoverPlan(input){
   const nativeOnlyPolicy={...clone(qualificationPolicy),hosted_head_sha:null};
   for(const role of Object.values(nativeOnlyPolicy.roles))role.hosted_allowed=false;
   const body={contract:PLAN_CONTRACT,state:'DRAFT_NOT_ACCEPTED_NOT_ACTIVATED',installability:'NOT_INSTALLABLE',liveQualified:false,accepted:false,activated:false,
-    frozenSource:{commit:frozen.commit,tree:frozen.tree,registryPath:REGISTRY_PATH,registryBlob:raw.pin.blob,registryRawSha256:rawSha,
+    frozenSource:{commit:frozen.commit,tree:frozen.tree,registryPath,registryBlob:raw.pin.blob,registryRawSha256:rawSha,
       registryStructuralDigestForAuditOnly:registryDigestOf(registry),workflowFreezeCommit:registry.sourceCommit,workflowFreezeTree:registry.sourceTree,
       hostedClosuresVerifiedAgainstBothCommits:true,sourceHashInputIsNotQualification:true},
     policy:nativeOnlyPolicy,hostedQualificationPolicy:qualificationHeadSha===null?null:qualificationPolicy,allHeadsPolicy:null,

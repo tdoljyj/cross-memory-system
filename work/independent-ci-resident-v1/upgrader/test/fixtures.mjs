@@ -23,7 +23,7 @@ const MIN = 60_000;
 
 export const json = v => Buffer.from(canonicalJson(v) + '\n', 'utf8');
 
-export async function tempDir(t, prefix = 'clued-upgrader-') {
+export async function tempDir(t, prefix = 'whimwren-upgrader-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => removeTestDirectory(dir));
   return dir;
@@ -31,7 +31,7 @@ export async function tempDir(t, prefix = 'clued-upgrader-') {
 
 export function testConfig(root, over = {}) {
   return { contract: 'whimwren.independent-ci.resident-upgrader-config/1', node: NODE, nodeProfileSha256: NODE_PROFILE, ownerSid: OWNER_SID, root,
-    supabaseUrl: 'https://fixture-project.supabase.co', publishableKey: 'sb_publishable_FIXTUREONLY', confirmOrigin: 'https://kooyumi.pixelgrav.com',
+    supabaseUrl: 'https://fixture-project.supabase.co', publishableKey: 'sb_publishable_FIXTUREONLY', confirmOrigin: 'https://whimwren.com',
     tokenFile: path.join(root, 'secrets', 'resident-upgrade.token'),
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600_000, verifyMaxMs: 2_700_000, grantPollMs: [30_000, 120_000] },
     keepUpgradeOrdinals: 3, ...over };
@@ -92,7 +92,7 @@ export async function installUpgradeOrdinal1(root, pkg, { at = T0, upgraderManif
   const receipt = { contract: 'whimwren.independent-ci.resident-install-receipt/7', upgradeOrdinal: 1, packageManifestSha256: pkg.sha, windowsLayout: WINDOWS_LAYOUT,
     stateCompat: pkg.manifest.stateCompat, nodeProfileSha256: nodeProfile, nodeIdentitySha256: nodeIdentity, policySha256: pkg.policySha,
     acceptanceSha256: sha256(pkg.files.get('record/acceptance.json')), installationSha256: sha256(pkg.files.get('record/installation.json')),
-    upgrader: { service: 'CluedCIUpgrader', manifestSha256: upgraderManifest }, writtenBy: 'install-resident.ps1', inheritedFrom: null, upgrade: null,
+    upgrader: { service: 'WhimwrenCIUpgrader', manifestSha256: upgraderManifest }, writtenBy: 'install-resident.ps1', inheritedFrom: null, upgrade: null,
     linux: { upgradeOrdinal: 1, manifestSha256: pkg.linuxSha, ciSourceManifestSha256: pkg.ciSource, qualificationsSha256: {} } };
   const receiptBytes = json(receipt);
   await put(live(root, RECEIPT_SLOT), receiptBytes);
@@ -142,7 +142,7 @@ export class FakeDoor {
     if (this.reject) return { kind: 'refused', code: U.GRANT_REJECTED, requestId };
     if (this.expire) return { kind: 'refused', code: U.GRANT_EXPIRED, requestId };
     if (this.revoked) return { kind: 'refused', code: U.GRANT_REVOKED, requestId };
-    if (this.approveAt === null || now < this.approveAt) return { kind: 'pending', requestId, status: 'pending', confirmUrl: `https://kooyumi.pixelgrav.com/confirm/${requestId}`, expiresAt: null };
+    if (this.approveAt === null || now < this.approveAt) return { kind: 'pending', requestId, status: 'pending', confirmUrl: `https://whimwren.com/confirm/${requestId}`, expiresAt: null };
     const grant = { grantId: derivedRequestId('grant', opId), receiptId: derivedRequestId('receipt', opId), use: 1, maxUses: 1, expiresAt: new Date(now + 86_400_000).toISOString(), replayed: false, resource };
     this.consumed.set(opId, grant);
     return { kind: 'consumed', grant };

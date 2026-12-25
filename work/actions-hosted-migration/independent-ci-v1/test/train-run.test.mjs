@@ -16,7 +16,7 @@ const ON = { mode: 'on', onSince: '2026-10-23T04:00:00.000Z' };
 
 test('train run /4: contract, fields in order, id over every field but contract, id and createdAt', () => {
   const job = run();
-  assert.equal(job.contract, 'clued.independent-ci.train-run/4');
+  assert.equal(job.contract, 'whimwren.independent-ci.train-run/4');
   assert.deepEqual(Object.keys(job), [...TRAIN_RUN_FIELDS]);
   assert.deepEqual(TRAIN_RUN_FIELDS, ['contract', 'id', 'repo', 'runId', 'mode', 'sourceManifestSha256', 'createdAt', 'slotHardCapMinutes', 'frontBatchBudgetMs', 'sweepFreshMs',
     'fullSweepMaxMs', 'onSince', 'frontPr', 'frontHeadSha', 'frontTestSha', 'frontAttempt', 'frontCode', 'frontFailed', 'revokeHeadRequestId', 'sweep']);
@@ -29,7 +29,7 @@ test('train run /4: contract, fields in order, id over every field but contract,
   for (const o of [{ runId: `${key.slice(0, 16)}-ffffffffffff` }, { slotHardCapMinutes: 121 }, { sweepFreshMs: 900001 }, { ...ON }, { mode: 'revoke-only' }, { sweep: 'audit' }, { sweep: 'off' }])
     assert.notEqual(run(o).id, job.id, JSON.stringify(o));
   for (const bad of [{ ...job, mode: 'off' }, { ...job, id: '0'.repeat(64) }, { ...job, runId: 'x' }, { ...job, extra: 1 }, { ...job, repo: 'a' }, { ...job, contract: 'whimwren.independent-ci.train-run/1' },
-    { ...job, contract: 'clued.independent-ci.train-run/2' }, { ...job, sweep: 'full' }])
+    { ...job, contract: 'whimwren.independent-ci.train-run/2' }, { ...job, sweep: 'full' }])
     assert.throws(() => validateTrainRun(bad), e => e.code === 'invalid_train_run');
   assert.throws(() => run({ mode: 'on' }), e => e.code === 'invalid_train_run', 'on names onSince');
   // makeTrainRun takes every param and nothing else
@@ -51,7 +51,7 @@ test('train run /4: the shared table (test/fixtures/train-run-cases.json) as the
     assert.match(fs.readFileSync(ps('test-pure-v2.ps1'), 'utf8'), /trainRunCases:trainRunCases\(\)/);
     const cs = fs.readFileSync(ps('PureTestsV2.cs'), 'utf8');
     assert.match(cs, /fixture\["trainRunCases"\]/);
-    assert.match(fs.readFileSync(ps('FormalPublicBoundaryV2.cs'), 'utf8'), /"clued\.independent-ci\.train-run\/4"/);
+    assert.match(fs.readFileSync(ps('FormalPublicBoundaryV2.cs'), 'utf8'), /"whimwren\.independent-ci\.train-run\/4"/);
   });
 });
 
@@ -83,7 +83,7 @@ test('stage 10: a train row outside the batch, with its own entry and state dire
   assert.match(STATE_V2.trainSweep, /\\state\\v2\\train-sweep$/);
 });
 
-test('state\\v2\\train-sweep: created by migrate-acl.ps1 for clued-control only, like train-shadow', async () => {
+test('state\\v2\\train-sweep: created by migrate-acl.ps1 for whimwren-control only, like train-shadow', async () => {
   const fs = (await import('node:fs')).default;
   const model = JSON.parse(fs.readFileSync(new URL('../src/resident-v2/acl-model.json', import.meta.url), 'utf8'));
   const row = p => model.create.find(c => c.path === `C:\\ProgramData\\CluedIndependentCI\\state\\v2\\${p}`);

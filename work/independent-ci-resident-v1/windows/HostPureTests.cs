@@ -97,7 +97,7 @@ public static class HostPureTests
         // A short directory of its own, not the caller's scratch: under a deep scratch path the fake executor's
         // rename target (...\state\locks\stop-<ms>-<pid>) is longer than .NET Framework paths may be (MAX_PATH,
         // 260 with the terminator).
-        string dir = Path.Combine(Path.GetTempPath(), "clued-host-pure-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "whimwren-host-pure-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -296,7 +296,7 @@ public static class HostPureTests
                 foreach (string nm in new[] { "WhimwrenCIResident", "WhimwrenCompanionSupervisor.exe", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" })
                 {
                     Yes(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-whimwren-derives:" + nm);
                 }
                 string running = N("WhimwrenCIResident", null);
                 Yes(running == "WhimwrenCIResident" || running == "CluedCIResident", "running-brand-is-one-of-the-two:" + running);

@@ -53,7 +53,7 @@
 //      kept, other bytes refused, never replaced: the release workflow's fleet-accept mode reads it from the Release, PLAN-accept-binding-
 //      20261125 section 3), then into --out. Files are written whole or not at all.
 // seal (never touches a node or takes a kit; PLAN-accept-auto-seal-20261125 2.2): the Owner's acceptance is one fleet.accept Grant the Owner
-//   approves on the Clued confirm page, never a sentence in a chat and never a Decision written by hand (--decision-record is gone: USAGE).
+//   approves on the Whimwren confirm page, never a sentence in a chat and never a Decision written by hand (--decision-record is gone: USAGE).
 //   First everything seal refuses on its own (the request and the acceptance it becomes, fleetRefs naming the drill's stand-in among it,
 //   --drill-receipt, the commit on main, checkRequestOnRelease, the request asset on the Release), so the Owner is never asked
 //   for what would be refused. Then the acceptance door (accept-door.mjs; PLAN-accept-binding-20261125: no token on this machine) is read

@@ -1,8 +1,8 @@
-// Mailbox between the CluedCIResident service (writes requests, reads responses) and the companion
+// Mailbox between the WhimwrenCIResident service (writes requests, reads responses) and the companion
 // in the Owner's non-elevated logon session (reads requests, writes responses). Both directions are
 // create-only files with exact shapes. Neither side treats the other's records as authority:
 // the companion only transports and starts fixed, installed units; every Linux unit re-checks its own
-// preconditions as root, and every Windows stage re-checks its own facts as clued-control.
+// preconditions as root, and every Windows stage re-checks its own facts as whimwren-control.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';

@@ -11,7 +11,7 @@
 //                               reinstall/launcher/, reinstall/linux/, reinstall/tools/ and reinstall/rehearse.py (never reinstall/test/
 //                               or reinstall/config/: no node's configuration), registration/export-node-registration.ps1 (the first
 //                               install's node keys), rollout/precheck.mjs, rollout/fleet/ (install.mjs,
-//                               upgrade.mjs; excludes tests and the CluedDev-Linux verification note), the CI Source closure
+//                               upgrade.mjs; excludes tests and the WhimwrenDev-Linux verification note), the CI Source closure
 //                               (source-closure.json) with the closure file itself, prepare-record.mjs and record.mjs,
 //                               scripts/ci/self-hosted/node-profiles.json at its repository path (the capacity profiles
 //                               wsl-capacity.mjs writes from: their one source, never a copy), and every file these .mjs reach by relative import;
@@ -48,7 +48,7 @@ export const TREE_PREFIXES = Object.freeze(['src/', 'tools/', 'windows/', 'linux
   'reinstall/launcher/', 'reinstall/linux/', 'reinstall/tools/'].map(p => `${RESIDENT}/${p}`));
 export const TREE_EXCLUDED = Object.freeze([`${RESIDENT}/rollout/fleet/test/`]);
 // Coordinator's development verification instructions. No node preparation step reads this note.
-const DEV_VERIFY_NOTE = `${RESIDENT}/rollout/fleet/CLUEDDEV-LINUX-VERIFY.md`;
+const DEV_VERIFY_NOTE = `${RESIDENT}/rollout/fleet/WHIMWRENDEV-LINUX-VERIFY.md`;
 // Below reinstall/ no test directory or Python byte-code (never under src/, tools/, windows/: those are the resident manifest's, whole).
 const EXCLUDED_PART = /^reinstall\/(?:.*\/)?(?:test|tests|__pycache__)\//;
 export const TREE_FILES = Object.freeze([`${RESIDENT}/rollout/precheck.mjs`, `${RESIDENT}/rollout/fleet/upgrade.mjs`, `${RESIDENT}/rollout/fleet/install.mjs`,

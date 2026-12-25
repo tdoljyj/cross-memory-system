@@ -13,9 +13,9 @@
 - **背景**：companion 是 AtLogOn、InteractiveToken 的计划任务。Owner 没登录（重启后、注销后）时它不在，执行器以 `COMPANION_NOT_READY` 推迟一切，冷启动到能干活没有时间上界；Owner 没登录时的原地升级也拉不起它（本文 §1）。
 - **决定**：
   - companion 任务改为 Owner 本人、密码登录（`TASK_LOGON_PASSWORD`）、LUA；触发器只有开机加 30 秒和每 15 分钟一次，没有 LogonTrigger、没有 RestartOnFailure；SDDL 里 Owner 只有读（本文 §4.1）。
-  - 任务的动作固定为管理员专用 `bin\` 里的 `CluedCompanionSupervisor.exe`，它按管理员专用的 launch 文件启动 companion，核对哈希、拒绝重解析点、环境用白名单、退避重启永不放弃（本文 §4.2）。
-  - 通知改为写队列，由只在登录时运行的新任务 `\Clued\CluedCIResidentNotifier` 显示（本文 §4.3）。
-  - 密码只由 `CluedCompanionTaskRegistrar.exe` 在安全桌面上收取，直接交给任务计划程序，不进 PowerShell；切换先写待验收标记并登记 SYSTEM 回退任务，8 分钟内由提权一侧实测，不通过就自动退回（本文 §4.4）。
+  - 任务的动作固定为管理员专用 `bin\` 里的 `WhimwrenCompanionSupervisor.exe`，它按管理员专用的 launch 文件启动 companion，核对哈希、拒绝重解析点、环境用白名单、退避重启永不放弃（本文 §4.2）。
+  - 通知改为写队列，由只在登录时运行的新任务 `\Whimwren\WhimwrenCIResidentNotifier` 显示（本文 §4.3）。
+  - 密码只由 `WhimwrenCompanionTaskRegistrar.exe` 在安全桌面上收取，直接交给任务计划程序，不进 PowerShell；切换先写待验收标记并登记 SYSTEM 回退任务，8 分钟内由提权一侧实测，不通过就自动退回（本文 §4.4）。
   - 新升级通道不再注册 companion 任务：升级、回滚、Recover 只写 launch 文件、重启子进程（本文 §4.4）。
   - companion 用只限本仓库的细粒度令牌，放在它自己的 gh 配置里（本文 §11）。
 - **理由**：只有通知需要交互桌面，其余都只要 Owner 的身份、档案和 DPAPI 能用的登录（本文 §2）；B2 不换账户，ACL、发行版、令牌、出网都不变（本文 §3、§4.6）。
@@ -25,12 +25,12 @@
 
 ### 1. 现状与问题
 
-- 现在的任务（§8.4）：`\Clued\CluedCIResidentCompanion`。
+- 现在的任务（§8.4）：`\Whimwren\WhimwrenCIResidentCompanion`。
   - 配方：`install-resident.ps1#Register-CompanionTask`，冻结升级通道 `upgrade-apply.ps1` 用的是同一配方。
   - 2026-11-07 在 DESK-W-591 只读回读：主体 Owner SID，`LogonType=InteractiveToken`，RunLevel LUA，只有一个 `LogonTrigger`，`RestartOnFailure` 3 次、间隔 1 分钟，`IgnoreNew`。
   - 动作：`conhost --headless node resident\<sha>\src\companion-main.mjs …`。
 - 后果：
-  1. 开机后没人登录：三个 SCM 服务（`CluedCIResident`、`CluedCISwapBroker`、`CluedCIUpgrader`）在跑，companion 不在。执行器只推迟（`companionReady` 要新鲜心跳），不出错，也不干活。
+  1. 开机后没人登录：三个 SCM 服务（`WhimwrenCIResident`、`WhimwrenCISwapBroker`、`WhimwrenCIUpgrader`）在跑，companion 不在。执行器只推迟（`companionReady` 要新鲜心跳），不出错，也不干活。
   2. Owner 注销：companion 随交互会话结束。节点心跳 30 分钟后算失联，触发接班（§41.6a）。
   3. 崩溃：任务计划程序最多补 3 次，之后要等下一次登录。
   4. Owner 没登录时的原地升级：`upgrade-apply.ps1#Invoke-RestartCompanion` 的 `$task.Run()` 拉不起 InteractiveToken 任务，结果是 `COMPANION_NOT_STARTED`。回滚时 `machine.mjs` 进入有界等待，节点停着（`restart-companion`）。
@@ -45,7 +45,7 @@
 
 | # | 用到的东西 | 在哪里 | 需要什么 |
 |---|---|---|---|
-| 1 | **WSL 发行版归属**。发行版按 Windows 用户注册在 HKCU `Lxss` 下，vhdx 在 Owner 档案里：DESK 是 `CluedResident-Linux`，位于 `C:\Users\Windows\WSL\CluedResident-Linux`；TURING 是 `Ubuntu-24.04`。所有 root 工具都经 `wsl --distribution <D> --user root --exec …` 运行，另有保活进程 `wsl --exec /bin/sleep infinity` | `companion.mjs#argv`（`wsl(...)`、`keepalive`）、`companion-main.mjs#keepalive` | 身份、HKCU |
+| 1 | **WSL 发行版归属**。发行版按 Windows 用户注册在 HKCU `Lxss` 下，vhdx 在 Owner 档案里：DESK 是 `WhimwrenResident-Linux`，位于 `C:\Users\Windows\WSL\WhimwrenResident-Linux`；TURING 是 `Ubuntu-24.04`。所有 root 工具都经 `wsl --distribution <D> --user root --exec …` 运行，另有保活进程 `wsl --exec /bin/sleep infinity` | `companion.mjs#argv`（`wsl(...)`、`keepalive`）、`companion-main.mjs#keepalive` | 身份、HKCU |
 | 2 | **DrvFs**：Linux 经 `/mnt/c` 读写 bundles、formal-spool、upgrade 的 staged，用的是发行版所属用户的 Windows 令牌，所以 ACL 里写的是 Owner SID | §8.3，`install-resident.ps1#Get-AclPlan` | 身份 |
 | 3 | **git 凭据**：`credential.helper = !gh auth git-credential`，令牌在 gh 的 keyring 里（凭据管理器，用户 DPAPI）。`build-bundle.ps1` 在不提权时用它 fetch 私有仓库，提权就拒绝（`NON_ELEVATED_RUN_REQUIRED`） | Source `resident-v2/build-bundle.ps1` | DPAPI 能用的登录（带密码凭据）；不需要桌面 |
 | 4 | **gh 登录**。**不是只读**，和第 3 项是同一个令牌，scope 为 `repo`、`workflow`、`gist`、`read:org`（`gh auth status` 只看 scope，没看令牌）。<br>读：poller、`pr-head`、main 的分支规则、提示模式的 check-runs。<br>写：`POST statuses`（`pr-status.mjs`）、`POST actions/runs/<id>/rerun`（`admission-rerun.mjs`）、`POST …/dispatches`（`panel-dispatch.mjs`）、`POST issues/<n>/comments`（`companion-heartbeat.mjs#ghHandoverPort`） | 见左 | 同第 3 项 |
@@ -63,7 +63,7 @@
 
 ### 3. 方案比较
 
-**A. 专用低权限本地账户（例如 `.\clued-companion`），以计划任务或服务运行**
+**A. 专用低权限本地账户（例如 `.\whimwren-companion`），以计划任务或服务运行**
 
 - 不可行的子方案：
   - gMSA：要求 AD 域，两台节点都是工作组（`net accounts`：`WORKSTATION`）。
@@ -133,7 +133,7 @@
 
 #### 4.1 companion 计划任务：只在提权路径里写，自动路径永不改写
 
-- 名称不变：`\Clued\CluedCIResidentCompanion`。
+- 名称不变：`\Whimwren\WhimwrenCIResidentCompanion`。
 - 主体：Owner SID，`LogonType=Password`（1），`RunLevel=LUA`（0）。
 - 触发器：
   - `BootTrigger`，Delay `PT30S`；
@@ -148,7 +148,7 @@
   - 通知任务能读 `State` 和 `LastTaskResult`；
   - 需要手动拉起时，从提权窗口操作。
   - 相应地，`replace-heartbeat-token.ps1` 的提示要改成“在提权窗口里重启任务”。
-- **动作固定**：`<root>\bin\CluedCompanionSupervisor.exe "<root>"`，不含升级序号目录名。
+- **动作固定**：`<root>\bin\WhimwrenCompanionSupervisor.exe "<root>"`，不含升级序号目录名。
 - **锁定的账**：
   - 计数在最后一次失败后经过一个观察窗口（10 分钟）清零。
   - 自动触发里只有开机和每 15 分钟一次两类，间隔都大于观察窗口。同一窗口里最多有：开机 1 次、重复 1 次、SYSTEM 升级器重启 1 次、Owner 提权手动运行若干次。
@@ -156,7 +156,7 @@
     - 阈值 = 0（不锁定）；
     - 阈值 ≥ 6，且观察窗口 < 15 分钟。
 
-#### 4.2 监督进程 `CluedCompanionSupervisor.exe`（新，C#）
+#### 4.2 监督进程 `WhimwrenCompanionSupervisor.exe`（新，C#）
 
 - 编译：随安装编译进管理员专用的 `bin\`，做法与作业宿主（§24）相同：`/noconfig`、引用写全路径、`winexe`。
 - **launch 文件**：只读管理员专用的 `config\companion-launch.json`。
@@ -192,7 +192,7 @@
   - 一条一个文件，只新建；文本按 `toastArgv` 截断到 400 字；
   - 上限 500 个文件、2 MB，超出就丢掉最旧的，并记一条“已丢弃 N 条”；
   - “已通知”的记忆改为“已入队”。
-- **通知任务 `\Clued\CluedCIResidentNotifier`（新）**：
+- **通知任务 `\Whimwren\WhimwrenCIResidentNotifier`（新）**：
   - 配置：InteractiveToken、LUA、AtLogOn。动作是 `conhost --headless node resident\<sha>\src\notifier-main.mjs`。它不存密码，新通道可以照常改写。
   - 每 5 秒显示一次队列里的通知，显示完删除。
   - 登录时和之后每 5 分钟检查一次，各情况的提示：
@@ -206,7 +206,7 @@
 
 #### 4.4 凭据输入、安装、复位、升级通道、校验、卸载
 
-- **凭据输入：一个专用的 C# 小程序 `CluedCompanionTaskRegistrar.exe`**
+- **凭据输入：一个专用的 C# 小程序 `WhimwrenCompanionTaskRegistrar.exe`**
   - 随安装编译进管理员专用的 `bin\`，只在提权时运行；不提权就拒绝。
   - 用 `CredUIPromptForWindowsCredentials` 加 `CREDUIWIN_SECURE_PROMPT`，在**安全桌面**上弹凭据框（和 UAC 同一个桌面，中等完整性的进程既画不上去，也读不到）。
   - 用户名预填为 Owner；`LookupAccountName` 解析出的 SID 必须等于节点档案里的 `ownerSid`，否则拒绝。
@@ -427,7 +427,7 @@ Q1 或 Q2 不成立，就不发 B2，改走 M5-b 或 D2，并重新设计。
 | 级别 | 意见 | 处理 |
 |---|---|---|
 | BLOCKER | 验收的起点在凭据框之前，旧的交互实例在 Owner 输密码期间继续写心跳和 version-facts，新进程一出现就会被判通过 | 改正。起点改到旧实例结束、任务不再处于运行状态之后；心跳和 version-facts 必须晚于新 node 子进程自己的启动时间，子进程早于切换起点也不算 |
-| MAJOR | 待验收标记只在提权 verify 或再次切换时才回退；验收中重启或脚本出错，未验收的密码任务会一直跑 | 改正。写标记的同时登记一次性的 SYSTEM 回退任务 `\Clued\CluedCIResidentCompanionFallback`（开机后 2 分钟、开始后第 16 分钟），由已安装的 `companion-headless-fallback.ps1` 回退超过 15 分钟的标记并删除自己；验收通过即删除 |
+| MAJOR | 待验收标记只在提权 verify 或再次切换时才回退；验收中重启或脚本出错，未验收的密码任务会一直跑 | 改正。写标记的同时登记一次性的 SYSTEM 回退任务 `\Whimwren\WhimwrenCIResidentCompanionFallback`（开机后 2 分钟、开始后第 16 分钟），由已安装的 `companion-headless-fallback.ps1` 回退超过 15 分钟的标记并删除自己；验收通过即删除 |
 | MAJOR | 直接运行 rearm 时，注册小程序（.NET）会继承 HKCU\Environment 里的 `COR_ENABLE_PROFILING` 等变量，可被注入探查器截获密码 | 改正。注册小程序一律以清空后的固定环境启动（只有 SystemRoot、windir、SystemDrive、PATH）；预检发现这类变量（进程环境或 HKCU\Environment）就拒绝：`COMPANION_HEADLESS_INJECTION_VARIABLES` |
 | MINOR | 升级通道的 Verify（SYSTEM）遇到过期标记会重注册 companion 任务 | 改正。SYSTEM 运行的 verify 不碰任务，只确认回退任务在；Owner 提权运行的 verify 仍按本文 §4.4 先退回 |
 | MINOR | Stop 之后立即 Run，IgnoreNew 可能忽略这次 Run | 改正。Run 前等任务不再处于运行状态（至多 30 秒） |

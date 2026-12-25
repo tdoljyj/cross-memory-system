@@ -98,7 +98,7 @@ function assets(debs, { formalRoles = PINS, extra = [], legacyNames = false } = 
     version, archive_sha256: sha(archive), firstInstallKitSha256: sha(kit), ciSourceManifestSha256: 'a'.repeat(64), fleetRefs: { formalRoles } }));
   fs.writeFileSync(path.join(root, 'images', image), 'fake image fixture');
   const prereq = path.join(root, 'prereq.json');
-  fs.writeFileSync(prereq, JSON.stringify({ contract: 'clued.drill.prereq/1', wsl: { path: 'wsl.msi', sha256: sha('wsl') }, rootfs: { path: 'ubuntu.wsl', sha256: sha('rootfs') },
+  fs.writeFileSync(prereq, JSON.stringify({ contract: 'whimwren.drill.prereq/1', wsl: { path: 'wsl.msi', sha256: sha('wsl') }, rootfs: { path: 'ubuntu.wsl', sha256: sha('rootfs') },
     debs: Object.entries(debs).map(([p, b]) => ({ path: `debs\\${p}`, sha256: sha(b) })), tools: [{ path: 'gh.msi', sha256: sha('gh') }, { path: 'git.exe', sha256: sha('git') }] }));
   fs.mkdirSync(path.join(root, 'debs'));
   for (const [name, b] of [['wsl.msi', 'wsl'], ['ubuntu.wsl', 'rootfs'], ['gh.msi', 'gh'], ['git.exe', 'git'], ...Object.entries(debs).map(([p, b]) => [`debs/${p}`, b])]) fs.writeFileSync(path.join(root, name), b);
@@ -173,7 +173,7 @@ const NODE = Buffer.from('node-v24 win-x64 zip fixture\n');
 const NODE_ITEM = { name: 'node', url: 'https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip', fileName: 'node-v24.21.0-win-x64.zip', kind: 'zip',
   sha256: sha(NODE), bytes: NODE.length };
 const PY_DEBS = { 'py.deb': PYTHON_DEB };
-// the package names nodejs.org (its manifest's address): the drill's server registers it as not Clued's, as drill-server.json does
+// the package names nodejs.org (its manifest's address): the drill's server registers it as not Whimwren's, as drill-server.json does
 const withNode = () => { const f = assets(PY_DEBS, { extra: [NODE_ITEM] }); return { ...f, server: { ...f.server, allowedHosts: ['nodejs.org'] } }; };
 
 test('P1: an item only the manifest pins (node) is fetched once from its address into the host cache and carried in the kit', async () => {

@@ -824,7 +824,7 @@ function Get-SpoolLeftovers([string]$spool) {
 # than incoming, outgoing and archive|failed|completed-* directories. A remainder makes every later
 # completed-protocol archive of the resident (success-close, between-roles-N) refuse, so it is checked here.
 function Get-SpoolRemainder([string]$spool, $found) {
-  $keep = '^(?:[0-9a-f]{64}\.json(?:\.lock|\.[0-9a-f-]{36}\.tmp)?|observations\.jsonl|active\.lock\.clued-[a-z0-9-]+\.bak)$'
+  $keep = '^(?:[0-9a-f]{64}\.json(?:\.lock|\.[0-9a-f-]{36}\.tmp)?|observations\.jsonl|active\.lock\.whimwren-[a-z0-9-]+\.bak)$'
   $rem = @()
   foreach ($folder in @('incoming', 'outgoing')) { foreach ($e in [IO.Directory]::GetFileSystemEntries((Join-Path $spool $folder))) {
     $leaf = [IO.Path]::GetFileName($e); if ($found.Contains($folder + '/' + $leaf)) { continue }
@@ -1324,10 +1324,10 @@ function Step-WaitRunnerQuiet {
   $r
 }
 # R5/F2 (from r3, unchanged): after install + verify and BEFORE the companion starts: one ordinary pause request,
-# contract clued.independent-ci.resident-pause/1 with exactly {contract, reason}, written create-only into this run's
+# contract whimwren.independent-ci.resident-pause/1 with exactly {contract, reason}, written create-only into this run's
 # admin-only staging directory with the DACL a request in requests\ inherits ($PauseRequestDacl), read back, closed and
 # only then moved atomically into requests\. Confirmed when state\PAUSED.json names this request's sha256 within
-# $PauseWaitSeconds. Not confirmed, or verify not passed: CluedCIResident is stopped and the companion is not started. Verify not passed:
+# $PauseWaitSeconds. Not confirmed, or verify not passed: WhimwrenCIResident is stopped and the companion is not started. Verify not passed:
 # stopped at once, without a request.
 function Find-PauseRequest([string]$name) {
   $f = [ordered]@{ pendingInRequests = $false; archived = @() }
@@ -1345,7 +1345,7 @@ function Step-PauseAfterInstall([bool]$verified) {
   # Verify not passed (r9, task 0e418483): the ending is the same whether the pause is confirmed or not (the resident is stopped below), so
   # no request is posted and nothing is waited for: request stays null, waitSeconds 0, and the resident does not run on meanwhile.
   if ($verified) { try {
-    $body = $U8.GetBytes('{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}')
+    $body = $U8.GetBytes('{"contract":"whimwren.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}')
     $rnd = New-Object byte[] 6; $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($rnd) } finally { $rng.Dispose() }
     $name = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()).ToString('0000000000000') + '-' + ([BitConverter]::ToString($rnd)).Replace('-', '').ToLowerInvariant() + '.json'
     $r.request = $name; $r.requestSha256 = Sha256Bytes $body
@@ -1636,7 +1636,7 @@ function Step-Rearm {
   $r
 }
 # M5 (ADR 0022 section 4.4): the last step. The installed, package-pinned rearm-resident.ps1 -CompanionHeadless: preflight, pending
-# marker, the credential box on the secure desktop (CluedCompanionTaskRegistrar.exe; the password goes from there to the Task Scheduler
+# marker, the credential box on the secure desktop (WhimwrenCompanionTaskRegistrar.exe; the password goes from there to the Task Scheduler
 # and nowhere else), the elevated side's qualification for up to 8 minutes, and the fall-back to the interactive token when it does not
 # pass. A failure is recorded; the node then runs as before the switch (interactive token) and the Owner can run the step again.
 # M5-b (ADR 0023): the account switch's record (install\companion-wsl.json and the owner registration export it names) is the

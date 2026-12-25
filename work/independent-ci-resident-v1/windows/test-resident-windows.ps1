@@ -91,7 +91,7 @@ $res = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
 $acl = Get-AclPlan $res
 $fileWrite = 0x2 -bor 0x4 -bor 0x10 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000
 function Aces([string]$sddl) { @((New-Object Security.AccessControl.RawSecurityDescriptor($sddl)).DiscretionaryAcl) }
-# The generic helper (clued-control) must be able to open the resident root for READ_CONTROL, and nothing more.
+# The generic helper (whimwren-control) must be able to open the resident root for READ_CONTROL, and nothing more.
 $rootCtrl = @(Aces $acl[''] | Where-Object { $_.SecurityIdentifier.Value -ceq $ControllerSid })
 Yes ($rootCtrl.Count -eq 1 -and $rootCtrl[0].AccessMask -eq 0x120080 -and [int]$rootCtrl[0].AceFlags -eq 0) 'root:controller-read-control-only'
 # It runs the package's node (FormalPublicBoundaryV2.Node = resident\runtime\node.exe): read+execute there, never write.
@@ -113,7 +113,7 @@ foreach ($a in @($broker | Where-Object { $_.SecurityIdentifier.Value -ceq $res 
   if (([int]$a.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) -ne 0) { Yes (($a.AccessMask -band $fileWrite) -eq 0) 'broker-requests:resident-files-read-only' }
 }
 Yes (@($broker | Where-Object { $_.SecurityIdentifier.Value -ceq 'S-1-3-4' }).Count -eq 1) 'broker-requests:owner-rights'
-# DESIGN.md section 41.7: clued-control reads the Owner's train-shadow review mark in owner\train-review only, never owner\ itself.
+# DESIGN.md section 41.7: whimwren-control reads the Owner's train-shadow review mark in owner\train-review only, never owner\ itself.
 $keys = @($acl.Keys)
 Yes ($keys.IndexOf('owner') -ge 0 -and $keys.IndexOf('owner') -lt $keys.IndexOf('owner\train-review')) 'train-review:planned-after-owner'
 Yes (@(Aces $acl['owner'] | Where-Object { $_.SecurityIdentifier.Value -ceq $ControllerSid }).Count -eq 0) 'owner:no-controller-ace'
@@ -216,8 +216,8 @@ $turingText = [IO.File]::ReadAllText((Join-Path $here '..\test\fixtures\node-pro
 $nodeB = $turingText | ConvertFrom-Json
 Assert-NodeProfile $nodeB; $n++
 Yes ((ConvertTo-NodeProfileCanonical $nodeB) -ceq $turingText) 'profile-canonical-original-bytes'
-Yes ((Sha256Bytes ([Text.Encoding]::UTF8.GetBytes((ConvertTo-NodeProfileCanonical $nodeB)))) -ceq 'b47a313e05f471de6d70de84cefc7e275f0fb79a65a8252db941bcc5f8ab54ce') 'profile-canonical-original-hash'
-Yes ($nodeB.hostname -ceq 'NODE-B' -and $nodeB.ownerSid -ceq $OwnerSid -and $nodeB.controllerSid -ceq $ControllerSid -and $nodeB.runnerService -ceq 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b' -and $nodeB.wslDistribution -ceq 'Ubuntu-24.04') 'node-b-profile-is-todays-values'
+Yes ((Sha256Bytes ([Text.Encoding]::UTF8.GetBytes((ConvertTo-NodeProfileCanonical $nodeB)))) -ceq 'a657b8ad38739f3b1a81a50613f6ce91e5afec467501820c827731f6dce4e4ac') 'profile-canonical-original-hash'
+Yes ($nodeB.hostname -ceq 'NODE-B' -and $nodeB.ownerSid -ceq $OwnerSid -and $nodeB.controllerSid -ceq $ControllerSid -and $nodeB.runnerService -ceq 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-b' -and $nodeB.wslDistribution -ceq 'Ubuntu-24.04') 'node-b-profile-is-todays-values'
 function Test-Refused([scriptblock]$body, [string]$code) { try { & $body; return $false } catch { return $_.Exception.Message -ceq $code } }
 # The shared cases (independent-ci-v1/test/fixtures/node-profile-cases.json): the JS validator is held to the same answers
 # and refusal codes (test/resident-v2-node-profile.test.mjs), so the two cannot drift apart.
@@ -234,8 +234,8 @@ function New-CaseProfile($case) {
 $i = 0; foreach ($case in @($cases.accepted)) { $i++; $p = New-CaseProfile $case; Assert-NodeProfile $p; $n++ }
 $i = 0; foreach ($case in @($cases.refused)) { $i++; $p = New-CaseProfile $case; Yes (Test-Refused { Assert-NodeProfile $p } $case.code) ('node-profile-refused:' + $i + ':' + $case.code) }
 Yes (Test-Refused { Assert-NodeProfile $null } 'NODE_PROFILE_FIELDS_REQUIRED') 'node-profile-refused:null'
-# B7 control rename, step 1: the controller account follows the profile's brand (today's nodes: clued-control).
-Yes ((Get-ControllerAccount $nodeB) -ceq 'clued-control') 'controller-account-clued'
+# B7 control rename, step 1: the controller account follows the profile's brand (today's nodes: whimwren-control).
+Yes ((Get-ControllerAccount $nodeB) -ceq 'whimwren-control') 'controller-account-whimwren'
 $renamed = New-CaseProfile ([pscustomobject]@{ set = [pscustomobject]@{ runnerService = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-win-02'; mutationMutex = 'Global\WhimwrenControlControllerMutationV1-FIXTURE-NODE-1015' } })
 Assert-NodeProfile $renamed; $n++
 Yes ((Get-ControllerAccount $renamed) -ceq 'whimwren-control') 'controller-account-whimwren'
@@ -256,7 +256,7 @@ Write-NodePackage ('{"accepted":true,"hostname":"OTHER","node":' + $turingText +
 Yes ($functions['install-resident.ps1:Assert-Owner'].Contains("throw 'NODE_HOST_REQUIRED'") -and $functions['install-resident.ps1:Assert-Owner'].Contains("throw 'NODE_PROFILE_ACCOUNTS_MISMATCH'")) 'install-host-and-accounts-from-profile'
 foreach ($s in @('install-resident.ps1', 'verify-resident.ps1', 'uninstall-resident.ps1')) {
   $code = @((Get-Content -LiteralPath (Join-Path $here $s)) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
-  Yes (-not ($code -match 'clued-ci-node-b|S-1-5-21-\d+-\d+-\d+-\d+|''NODE-B''|\(\\\.\|NODE-B\)')) ('no-host-constant:' + $s)
+  Yes (-not ($code -match 'whimwren-ci-node-b|S-1-5-21-\d+-\d+-\d+-\d+|''NODE-B''|\(\\\.\|NODE-B\)')) ('no-host-constant:' + $s)
 }
 
 # The same-buffer review pin must be checked before consuming any node-bearing public JSON.
@@ -289,7 +289,7 @@ Yes ($installText -match '(?m)^\$SecretTargets = \[ordered\]@\{[^\r\n]+\}') 'pre
 Yes ($verifyText.Contains($targetsLine)) 'verify-has-the-same-secret-targets'
 $secretTargets = & ([scriptblock]::Create(($targetsLine -replace '^\$SecretTargets = ', '')))
 $wantedCiToken = $root.Substring(0, $root.Length - '\resident'.Length) + '\secrets\ci-admission.token'
-Yes ($targetsLine.Contains("ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' `$Brand)") -and $secretTargets.appKey -ceq 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem' -and $secretTargets.ciToken -ceq $wantedCiToken) 'secret-targets-are-the-runtime-paths'
+Yes ($targetsLine.Contains("ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' `$Brand)") -and $secretTargets.appKey -ceq 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem' -and $secretTargets.ciToken -ceq $wantedCiToken) 'secret-targets-are-the-runtime-paths'
 Yes ($NodeIdentityKeys.Count -eq 16 -and $NodeIdentityRefs.Count -eq 7) 'identity-keys'
 
 # 4c-2. The node heartbeat token (merge train step 3c-2b, DESIGN.md section 41.6a): its own folder, SYSTEM and Administrators full
@@ -507,7 +507,7 @@ foreach ($pair in @(
 $ti = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'   # NT SERVICE\TrustedInstaller, an administrator principal for the runtime
 $pdFolder = 'O:SYG:SYD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x6;;;BU)(A;OICIIO;FA;;;CO)'   # C:\ProgramData like: users may create siblings
 $rootFolder = 'O:' + $ti + 'G:SYD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x4;;;AU)(A;OICIIO;0x1301bf;;;AU)'   # C:\ like
-$protFolder = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $ctrl + ')'                         # CluedControl: the protected root
+$protFolder = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $ctrl + ')'                         # WhimwrenControl: the protected root
 $secFolder = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $ctrl + ')'                          # trusted / secrets: the secret folder
 function New-ChainItem([string]$sddl, [bool]$protected, [bool]$secret) { $a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm($sddl); @{ acl = $a; protected = $protected; secret = $secret } }
 function Pick-Edit($edit, [string]$key, [string]$default) { if ($edit.ContainsKey($key)) { $edit[$key] } else { $default } }
@@ -570,7 +570,7 @@ Yes (-not $installCode.Contains('Open-PackageFileHeld') -and -not ($functions['i
 $workParentScratch = Join-Path $Scratch 'secret-work'; [void][IO.Directory]::CreateDirectory($workParentScratch)
 $workTestSddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $me + ')'   # this account stands in for the elevated Owner
 $wd1 = New-SecretWorkDirectory $workParentScratch $workTestSddl; $wd2 = New-SecretWorkDirectory $workParentScratch $workTestSddl
-Yes ((Split-Path -Leaf $wd1) -cmatch '^clued-secret-check-[0-9a-f]{32}$' -and $wd1 -cne $wd2 -and (Test-Path -LiteralPath $wd1 -PathType Container)) 'fingerprint-work:random-name'
+Yes ((Split-Path -Leaf $wd1) -cmatch '^whimwren-secret-check-[0-9a-f]{32}$' -and $wd1 -cne $wd2 -and (Test-Path -LiteralPath $wd1 -PathType Container)) 'fingerprint-work:random-name'
 $fixedLeaf = New-SecretWorkDirectory $workParentScratch $workTestSddl 'fixed-leaf'
 Yes (Test-Refused { New-SecretWorkDirectory $workParentScratch $workTestSddl 'fixed-leaf' } 'SECRET_WORK_DIRECTORY_EXISTS') 'fingerprint-work:an-existing-directory-is-never-reused'
 Write-New (Join-Path $fixedLeaf 'node.exe') ([byte[]](1..20))
@@ -619,7 +619,7 @@ if (Test-Path -LiteralPath $probeNode) {
   Yes ($null -eq (Get-SecretFingerprint 'app-key' $enc.GetBytes('not a key')) -and $null -eq (Get-SecretFingerprint 'ci-token' $enc.GetBytes('clued_bnd_x')) -and $null -eq (Get-SecretFingerprint 'app-key' $tokenBytes)) 'fingerprint:not-a-key-not-a-token-refused'
   # C7 review MINOR-1: nothing is run from the package directory (usually writable by non-admins; node.exe loads DLLs from its own directory
   # first). Control first: planted DLLs next to a node.exe do break that node when it is run from there (error mode set so no dialog opens).
-  Add-Type -Namespace CluedResidentTest -Name ErrorMode -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+  Add-Type -Namespace WhimwrenResidentTest -Name ErrorMode -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
   $dlls = @('WINMM', 'IPHLPAPI', 'USERENV', 'dbghelp')
   $oldMode = [CluedResidentTest.ErrorMode]::SetErrorMode(0x8003)
   try {
@@ -651,11 +651,11 @@ if (Test-Path -LiteralPath $probeNode) {
 
   # The plan's secrets part, against scratch targets: nothing supplied, everything right, and every way to fail closed.
   $fakeProgramData = Join-Path $Scratch 'ProgramData'
-  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'CluedControl\trusted\controller-checks-app.pem'); ciToken = (Join-Path $fakeProgramData 'CluedIndependentCI\secrets\ci-admission.token') }
+  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'WhimwrenControl\trusted\controller-checks-app.pem'); ciToken = (Join-Path $fakeProgramData 'CluedIndependentCI\secrets\ci-admission.token') }
   $script:Identity = [pscustomobject]@{ appPublicKeySha256Base64 = $fpA; ciTokenPinSha256 = $tokenPin }
   $script:ControllerSid = $ctrl; $script:SecretBytes = @{}
   $script:AppPrivateKeyFile = ''; $script:CiAdmissionTokenFile = ''
-  [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'CluedControl\trusted')); [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'CluedIndependentCI'))
+  [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'WhimwrenControl\trusted')); [void][IO.Directory]::CreateDirectory((Join-Path $fakeProgramData 'CluedIndependentCI'))
   $none = Get-SecretsPlan
   $script:elevated = $false
   Yes ($null -ne (Get-SecretsPlan) -and $script:SecretBytes.Count -eq 0) 'secrets-plan:nothing-supplied-needs-no-elevation'
@@ -695,9 +695,9 @@ if (Test-Path -LiteralPath $probeNode) {
   [IO.File]::WriteAllText($script:SecretTargets.appKey, 'already here')
   Yes (Test-Refused { Get-SecretsPlan } 'APP_KEY_TARGET_EXISTS_NOT_OVERWRITTEN') 'secrets-plan:existing-key-never-overwritten'
   Remove-Item -LiteralPath $script:SecretTargets.appKey -Force
-  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'CluedControl\no-trusted-here\controller-checks-app.pem'); ciToken = $script:SecretTargets.ciToken }
+  $script:SecretTargets = [ordered]@{ appKey = (Join-Path $fakeProgramData 'WhimwrenControl\no-trusted-here\controller-checks-app.pem'); ciToken = $script:SecretTargets.ciToken }
   Yes (Test-Refused { Get-SecretsPlan } 'APP_KEY_TARGET_DIRECTORY_MISSING') 'secrets-plan:controller-tree-is-not-created-by-this-install'
-  $linkTarget = Join-Path $Scratch 'elsewhere'; [void][IO.Directory]::CreateDirectory($linkTarget); $link = Join-Path $fakeProgramData 'CluedControl\linked'
+  $linkTarget = Join-Path $Scratch 'elsewhere'; [void][IO.Directory]::CreateDirectory($linkTarget); $link = Join-Path $fakeProgramData 'WhimwrenControl\linked'
   $null = New-Item -ItemType Junction -Path $link -Target $linkTarget
   $script:SecretTargets = [ordered]@{ appKey = (Join-Path $link 'controller-checks-app.pem'); ciToken = $script:SecretTargets.ciToken }
   Yes (Test-Refused { Get-SecretsPlan } 'APP_KEY_TARGET_DIRECTORY_REFUSED') 'secrets-plan:linked-target-directory-refused'
@@ -730,7 +730,7 @@ if (Test-Path -LiteralPath $probeNode) {
   Yes (Test-Refused { Get-HeartbeatTokenPlan } 'HEARTBEAT_TOKEN_UNREADABLE') 'heartbeat-token:a-clued_bnd_-token-is-not-a-heartbeat-token'
   $HeartbeatTokenFile = ''; $HeartbeatBindingId = ''; $OwnerSid = $savedOwnerSid; $script:SecretBytes = @{}
 
-  # Placement: create-only, the exact bytes, the final security descriptor (here: this account stands in for .\clued-control).
+  # Placement: create-only, the exact bytes, the final security descriptor (here: this account stands in for .\whimwren-control).
   $placeSddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $me + ')'
   $placed = Join-Path $Scratch 'secrets-fs\placed.bin'
   Write-NewSecret $placed $keyBytes $placeSddl
@@ -754,7 +754,7 @@ if (Test-Path -LiteralPath $probeNode) {
 foreach ($name in @('install-resident.ps1:Get-ServiceSid', 'install-resident.ps1:Get-DaclShape', 'install-resident.ps1:Get-ParentAce', 'install-resident.ps1:Get-AceKeys', 'install-resident.ps1:Get-ParentAclState', 'install-resident.ps1:Add-ParentAce')) { Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name])) }
 foreach ($name in @('Get-ServiceSid', 'Test-ParentAclRule', 'Test-CompanionSourceScripts')) { Yes ($functions.ContainsKey('verify-resident.ps1:' + $name)) ('verify-present:' + $name); . ([scriptblock]::Create($functions['verify-resident.ps1:' + $name])) }
 Yes ($functions['install-resident.ps1:Get-ServiceSid'] -ceq $functions['verify-resident.ps1:Get-ServiceSid']) 'service-sid-function-identical'
-$svcSid = Get-ServiceSid 'CluedCIResident'
+$svcSid = Get-ServiceSid 'WhimwrenCIResident'
 Yes ($svcSid -ceq 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629') 'service-sid-is-the-one-the-plan-and-the-spool-helpers-use'
 
 # (a) the companion's Source scripts, over the shared cases.
@@ -900,7 +900,7 @@ foreach ($name in @('Test-ServiceLogonRight', 'Read-ServiceLogonRight')) {   # i
   Yes ($functions.ContainsKey('install-resident.ps1:' + $name) -and $functions['install-resident.ps1:' + $name] -ceq $functions['verify-resident.ps1:' + $name]) ('same-copy:' + $name)
 }
 $hex = { param([string]$s) [byte[]]@($s -split ' ' | ForEach-Object { [Convert]::ToByte($_, 16) }) }
-# the SCM's value on NODE-B after `sc failure CluedCISwapBroker reset= 86400 actions= restart/60000/restart/300000//300000`
+# the SCM's value on NODE-B after `sc failure WhimwrenCISwapBroker reset= 86400 actions= restart/60000/restart/300000//300000`
 $installed = [byte[]](& $hex '80 51 01 00 00 00 00 00 00 00 00 00 03 00 00 00 14 00 00 00 01 00 00 00 60 ea 00 00 01 00 00 00 e0 93 04 00 00 00 00 00 e0 93 04 00')
 Yes ((ConvertFrom-FailureActions $installed).actions -ceq '1/60000,1/300000,0/300000') 'failure-actions-parsed'
 Yes (Test-BrokerFailureActions $installed 1) 'failure-actions-as-installed'
@@ -918,18 +918,18 @@ $viaGroup = "[Privilege Rights]`r`nSeServiceLogonRight = *S-1-5-80-0,*S-1-5-21-9
 Yes (Test-ServiceLogonRight $viaGroup $ctl @{ 'S-1-5-21-9-8-7-1010' = @($ctl) }) 'logon-right-through-a-local-group'
 Yes (-not (Test-ServiceLogonRight $viaGroup $ctl @{ 'S-1-5-21-9-8-7-1010' = @('S-1-5-21-9-8-7-1000') })) 'logon-right-group-without-it'
 Yes (-not (Test-ServiceLogonRight "[Privilege Rights]`r`nSeNetworkLogonRight = *$ctl`r`n" $ctl @{})) 'logon-right-only-another-right'
-Yes (-not (Test-ServiceLogonRight "[Privilege Rights]`r`nSeServiceLogonRight = clued-control`r`n" $ctl @{})) 'logon-right-name-without-a-resolution'
+Yes (-not (Test-ServiceLogonRight "[Privilege Rights]`r`nSeServiceLogonRight = whimwren-control`r`n" $ctl @{})) 'logon-right-name-without-a-resolution'
 # secedit writes local accounts by name (NODE-B, 2026-10-31); Read-ServiceLogonRight resolves each name to its SID
-$nodeB = "[Privilege Rights]`r`nSeServiceLogonRight = clued-runner,clued-control,*S-1-5-80-0,*S-1-5-83-0`r`n"
-$resolved = @{ 'clued-runner' = 'S-1-5-21-9-8-7-1008'; 'clued-control' = $ctl }
+$nodeB = "[Privilege Rights]`r`nSeServiceLogonRight = whimwren-runner,whimwren-control,*S-1-5-80-0,*S-1-5-83-0`r`n"
+$resolved = @{ 'whimwren-runner' = 'S-1-5-21-9-8-7-1008'; 'whimwren-control' = $ctl }
 Yes (Test-ServiceLogonRight $nodeB $ctl @{} $resolved) 'logon-right-by-name-as-node-b-exports-it'
-Yes (Test-ServiceLogonRight "[Privilege Rights]`r`nSeServiceLogonRight = NODE-B\clued-control`r`n" $ctl @{} @{ 'NODE-B\clued-control' = $ctl }) 'logon-right-by-qualified-name'
+Yes (Test-ServiceLogonRight "[Privilege Rights]`r`nSeServiceLogonRight = NODE-B\whimwren-control`r`n" $ctl @{} @{ 'NODE-B\whimwren-control' = $ctl }) 'logon-right-by-qualified-name'
 Yes (-not (Test-ServiceLogonRight $nodeB 'S-1-5-21-9-8-7-1000' @{} $resolved)) 'logon-right-by-name-other-account'
-Yes (-not (Test-ServiceLogonRight $nodeB $ctl @{} @{ 'clued-runner' = 'S-1-5-21-9-8-7-1008'; 'clued-control' = $null })) 'logon-right-unresolved-name-grants-nothing'
-Yes (Test-ServiceLogonRight "[Privilege Rights]`r`nSeServiceLogonRight = clued-ci-hosts`r`n" $ctl @{ 'S-1-5-21-9-8-7-1012' = @($ctl) } @{ 'clued-ci-hosts' = 'S-1-5-21-9-8-7-1012' }) 'logon-right-through-a-group-by-name'
-Yes (-not (Test-ServiceLogonRight ($nodeB + "SeDenyServiceLogonRight = clued-control`r`n") $ctl @{} $resolved)) 'logon-right-denied-by-name'
+Yes (-not (Test-ServiceLogonRight $nodeB $ctl @{} @{ 'whimwren-runner' = 'S-1-5-21-9-8-7-1008'; 'whimwren-control' = $null })) 'logon-right-unresolved-name-grants-nothing'
+Yes (Test-ServiceLogonRight "[Privilege Rights]`r`nSeServiceLogonRight = whimwren-ci-hosts`r`n" $ctl @{ 'S-1-5-21-9-8-7-1012' = @($ctl) } @{ 'whimwren-ci-hosts' = 'S-1-5-21-9-8-7-1012' }) 'logon-right-through-a-group-by-name'
+Yes (-not (Test-ServiceLogonRight ($nodeB + "SeDenyServiceLogonRight = whimwren-control`r`n") $ctl @{} $resolved)) 'logon-right-denied-by-name'
 Yes (-not (Test-ServiceLogonRight ($nodeB + "SeDenyServiceLogonRight = gone-account`r`n") $ctl @{} ($resolved + @{ 'gone-account' = $null }))) 'logon-right-unresolved-deny-fails-closed'
-Yes (Test-ServiceLogonRight ($nodeB + "SeDenyServiceLogonRight = clued-runner`r`n") $ctl @{} $resolved) 'logon-right-deny-by-name-for-another-account'
+Yes (Test-ServiceLogonRight ($nodeB + "SeDenyServiceLogonRight = whimwren-runner`r`n") $ctl @{} $resolved) 'logon-right-deny-by-name-for-another-account'
 Yes (-not (Test-ServiceLogonRight ($inf + "SeDenyServiceLogonRight = *$ctl`r`n") $ctl @{})) 'logon-right-denied-directly'
 Yes (-not (Test-ServiceLogonRight ($inf + "SeDenyServiceLogonRight = *S-1-5-21-9-8-7-1011`r`n") $ctl @{ 'S-1-5-21-9-8-7-1011' = @($ctl) })) 'logon-right-denied-through-a-group'
 Yes (Test-ServiceLogonRight ($inf + "SeDenyServiceLogonRight = *S-1-5-21-9-8-7-1000`r`n") $ctl @{}) 'logon-right-deny-for-another-account'
@@ -965,11 +965,11 @@ $serviceHostCsharp = [int](($out | ConvertFrom-Json).assertions)
 #    This checks the node on this machine, not the packaged runtime; the result says whether it ran.
 $uptimeClock = 'skipped-no-node'
 if (Test-Path -LiteralPath $probeNode) {
-  Add-Type -Namespace CluedResidentTest -Name Tick -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern ulong GetTickCount64();'
+  Add-Type -Namespace WhimwrenResidentTest -Name Tick -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern ulong GetTickCount64();'
   $lockUrl = ([Uri][IO.Path]::GetFullPath((Join-Path $here '..\src\instance-lock.mjs'))).AbsoluteUri
-  $before = [CluedResidentTest.Tick]::GetTickCount64()
+  $before = [WhimwrenResidentTest.Tick]::GetTickCount64()
   $nodeMs = [uint64](& $probeNode --input-type=module -e 'const m = await import(process.argv[1]); process.stdout.write(String(m.uptimeMs()));' $lockUrl)
-  $after = [CluedResidentTest.Tick]::GetTickCount64()
+  $after = [WhimwrenResidentTest.Tick]::GetTickCount64()
   Yes ($LASTEXITCODE -eq 0 -and $nodeMs -ge $before -and $nodeMs -le $after) ('node-uptime-is-gettickcount64:' + $before + '/' + $nodeMs + '/' + $after)
   $uptimeClock = 'checked'
 }

@@ -225,7 +225,7 @@ export function workerRanSince(f, baseline = null) {
   return fresh && (f.mainStartMonotonic > baseline.mainStartMonotonic || f.activeState === 'failed');
 }
 
-// The pre-stage memory gate (DESIGN §32, Task 25851665): the same arithmetic as linux/host-tuning/clued-wsl-memguard. Every
+// The pre-stage memory gate (DESIGN §32, Task 25851665): the same arithmetic as linux/host-tuning/whimwren-wsl-memguard. Every
 // Windows->WSL hv_sock channel needs one free block of the ring order: each direction's socket default clamped to 6..64 pages,
 // both in one allocation (order 7 at the 212992-byte defaults, order 5 with host tuning P1). An allocation fails only when no
 // zone has such a block, so the count is the free blocks of at least that order summed over the zones of /proc/buddyinfo.
@@ -1160,7 +1160,7 @@ export class UpgradeLane {
   retentionAlerts() {
     const r = this.retention;
     if (!r?.partial) return [];
-    return [{ key: 'upgrade-mailbox-retention', at: this.clock(), title: 'Clued：升级信箱应答清理失败',
+    return [{ key: 'upgrade-mailbox-retention', at: this.clock(), title: 'Whimwren：升级信箱应答清理失败',
       body: `${r.code}。升级信箱旧应答 ${String(r.partial).slice(0, 8)} 删不掉；应答会继续堆积，不影响升级。` }];
   }
 

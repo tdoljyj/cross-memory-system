@@ -227,7 +227,7 @@ import fs from 'node:fs';
 import {{ UpgradeLane }} from '{src}/companion.mjs';
 import {{ UpgradeMailbox, UPGRADE_TOOL_PATH }} from '{src}/upgrade-mailbox.mjs';
 const [mailbox, roles, factsJson] = process.argv.slice(2);
-const cfg = {{ wslExe: 'C:\\\\Windows\\\\System32\\\\wsl.exe', distribution: 'CluedResident-Linux' }};
+const cfg = {{ wslExe: 'C:\\\\Windows\\\\System32\\\\wsl.exe', distribution: 'WhimwrenResident-Linux' }};
 const reads = [];
 const run = async a => {{
   const linux = a.slice(a.indexOf('LC_ALL=C') + 1);

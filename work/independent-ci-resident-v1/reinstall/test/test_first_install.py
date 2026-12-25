@@ -155,7 +155,7 @@ class FirstInstallConfigFromFacts(unittest.TestCase):
         self.m = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.m)
         cfg = json.load(open(os.path.join(RE, 'config', 'new-node.example.json'), encoding='utf-8'))
         cfg['nodeRecord'] = {}
-        cfg['signer'] = {'keyId': 'new-node-first-run-20261030', 'runtimeId': 'NEW-NODE-cluedresident-independent-ci-v1'}
+        cfg['signer'] = {'keyId': 'new-node-first-run-20261030', 'runtimeId': 'NEW-NODE-whimwrenresident-independent-ci-v1'}
         self.cfg = cfg
 
     def tearDown(self):

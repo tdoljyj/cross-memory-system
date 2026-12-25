@@ -77,7 +77,7 @@ class SignFromInstalled(unittest.TestCase):
 
     def policy(self, role, manifest, ref, worker='4' * 64, pins=None):
         return {'schema': 'independent-ci.linux-policy.v3', 'role': role, 'formalEnabled': True, 'signingKeyFile': '/etc/clued-independent-ci/verify-result-key.pem',
-                'publicKeyFile': '/etc/clued-independent-ci/verify-result-public.pem', 'nodeExecutable': NODE, 'runtimeIdentity': 'NODE-cluedresident-independent-ci-v1',
+                'publicKeyFile': '/etc/clued-independent-ci/verify-result-public.pem', 'nodeExecutable': NODE, 'runtimeIdentity': 'NODE-whimwrenresident-independent-ci-v1',
                 'sourceManifestSha256': manifest, 'image': 'img@sha256:' + '1' * 64, 'entrySha256': '2' * 64, 'qualificationSha256': '3' * 64,
                 'executionMode': 'scanner', 'entryFile': '/opt/clued-independent-ci/source-v2/entry.mjs', 'workerSha256': worker, 'proofSha256': '5' * 64,
                 'jobSha256': '6' * 64, 'keyId': 'node-first-run-20261030', 'hostAcceptanceRef': ref, 'sourceAcceptanceRef': ref,
@@ -209,7 +209,7 @@ def build_prep(d, verified_word=None):
              'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs': b'upgrade sign\n', 'linux/upgrade-v2/manifest.json': b'{"u":1}',
              'linux/manifest.json': b'{"r":1}', 'linux/bin/clued-ci-resident-linux': b'resident\n'}
     for u in ('worker', 'wsprep', 'archive'):
-        files['linux/systemd/clued-ci-%s@.service' % u] = b'[Unit]\n'
+        files['linux/systemd/whimwren-ci-%s@.service' % u] = b'[Unit]\n'
     files['record/acceptance.json'] = json.dumps({'sourceAcceptanceRef': 'dddddddd-1111-4111-8111-111111111111', 'hostQualificationRef': 'dddddddd-1111-4111-8111-111111111111',
                                                   'installationReceiptRef': 'eeeeeeee-1111-4111-8111-111111111111', 'ownerReceiptRef': 'eeeeeeee-1111-4111-8111-111111111111',
                                                   'ownerDecisionRef': 'dddddddd-1111-4111-8111-111111111111'}).encode()
@@ -224,7 +224,7 @@ def build_prep(d, verified_word=None):
     copies = {('record', f): ('record', f) for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json')}
     copies.update({('tools', 'clued-ci-install-source-v2'): ('linux', 'bin', 'clued-ci-install-source-v2')})
     copies.update({('linux-pkg', 'upgrade-v2', *f.split('/')): ('linux', 'upgrade-v2', *f.split('/')) for f in ('bin/clued-ci-upgrade-linux', 'bin/clued-ci-sign-qualification-v2.mjs', 'manifest.json')})
-    for f in ['manifest.json', 'bin/clued-ci-resident-linux'] + ['systemd/clued-ci-%s@.service' % u for u in ('worker', 'wsprep', 'archive')]:
+    for f in ['manifest.json', 'bin/clued-ci-resident-linux'] + ['systemd/whimwren-ci-%s@.service' % u for u in ('worker', 'wsprep', 'archive')]:
         copies[('linux-res-pkg', *f.split('/'))] = ('linux', *f.split('/'))
     for dst, src in copies.items():
         os.makedirs(os.path.join(ind, *dst[:-1]), exist_ok=True)
@@ -435,7 +435,7 @@ class Prep(unittest.TestCase):
         self.assertEqual(verdict['codes'], ['REHEARSAL_FILE_LOCKS_DEFERRED_TO_FLEET_LAUNCHER'])
 
     def test_phase_a_manifest_rejects_a_bundle_changed_after_staging(self):
-        bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
+        bash = os.environ.get('WHIMWREN_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
             self.skipTest('needs non-WSL Git Bash on Windows or ordinary POSIX bash')
         argv, w, _ = self.source_v2_inputs()
@@ -507,7 +507,7 @@ class Prep(unittest.TestCase):
         self.assertIn('"$STG/tools/first-node-facts.py"', text)
 
     def test_generated_bundle_staging_actually_copies_the_pinned_bytes(self):
-        bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
+        bash = os.environ.get('WHIMWREN_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
             self.skipTest('needs non-WSL Git Bash on Windows or ordinary POSIX bash')
         argv, w, manifest = self.source_v2_inputs()

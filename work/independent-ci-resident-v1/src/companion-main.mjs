@@ -1,6 +1,6 @@
-// Entry point of the companion. M5 (ADR 0022): the scheduled task "\Clued\CluedCIResidentCompanion" (principal = the Owner,
+// Entry point of the companion. M5 (ADR 0022): the scheduled task "\Whimwren\WhimwrenCIResidentCompanion" (principal = the Owner,
 // RunLevel LeastPrivilege; a password logon at boot and every 15 minutes, or, before the switch and after a fall-back, the Owner's
-// interactive token at log-on) runs bin\CluedCompanionSupervisor.exe, which starts this entry with a whitelisted environment and
+// interactive token at log-on) runs bin\WhimwrenCompanionSupervisor.exe, which starts this entry with a whitelisted environment and
 // restarts it. Code and config live in the admin-only resident directory: the Owner can read and run them but not change them.
 //
 //   node companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 <sha>

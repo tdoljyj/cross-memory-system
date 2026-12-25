@@ -17,7 +17,7 @@ function compile(root, cs, exe) {
 }
 
 async function makeSupervisor(t, instrument) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-supervisor-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-supervisor-'));
   // CloseHandle(job) ends the child asynchronously; Windows can still hold its image at test teardown.
   t.after(() => removeTestDirectory(root));
   const bin = path.join(root, 'bin');

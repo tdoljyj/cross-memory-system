@@ -36,7 +36,7 @@ def finish_import(tool, paths, host, windows):
         require(tool.pins_ok(paths), 'FIRST_INSTALL_IMPORT_PINS_CHANGED')
 
         # 此副本在源端 verify-resident-linux 成功之后写入，随已核验的 tar 一起到达。
-        base = Path(paths['prefix'] + '/root/clued-ci-first-install-' + commit[:8])
+        base = Path(paths['prefix'] + '/root/whimwren-ci-first-install-' + commit[:8])
         original = tool.read_json(str(base / 'transfer-o1.json'), 'FIRST_INSTALL_IMPORT_PROOF_MISSING')
         issued = tool.read_ordinal(paths, 1)
         for key in ('sourceCommit', 'packageManifestSha256', 'linuxManifestSha256', 'ciSourceManifestSha256', 'opId', 'upgradeOrdinal'):

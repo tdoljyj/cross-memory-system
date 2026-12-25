@@ -91,7 +91,7 @@ test('inactive and empty cgroups cannot hide a dependency-waiting worker, wsprep
 
 test('known unrelated system jobs do not block the original CI unit scope; every related job type does',()=>{
   const kinds=['start','verify-active','stop','reload','reload-or-start','restart','try-restart','try-reload','nop'];
-  const cases=[{jobs:{stdout:'12 docker.service start waiting\n13 apt-daily.timer start running\n14 clued-ci-unrelated@abc.service start waiting\n'}},
+  const cases=[{jobs:{stdout:'12 docker.service start waiting\n13 apt-daily.timer start running\n14 whimwren-ci-unrelated@abc.service start waiting\n'}},
     ...kinds.map(kind=>({jobs:{stdout:`15 clued-ci-worker@${'a'.repeat(64)}.service ${kind} waiting\n`}}))];
   const results=evaluate(cases);
   assert.equal(results[0].answer.pendingJobsQuiet,true);

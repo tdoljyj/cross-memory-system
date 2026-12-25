@@ -135,7 +135,7 @@ export async function reclaimStaleLock({ root, state, leftovers, proof, protect 
   await durable(file, receipt); await syncDir(dir);
   const removed = [];
   for (const name of leftovers.names) { check(STAGING_NAME.test(name), 'CACHE_RECLAIM_NAME_REFUSED'); await removeCacheTree(path.join(root, 'staging', name)); removed.push(name); }
-  await durable(path.join(dir, 'lock-' + id + '.done.json'), { contract: 'clued.independent-ci.trivy-cache-lock-reclaimed-done/1', receipt: path.basename(file), stagingRemoved: removed, at: new Date(clock()).toISOString() });
+  await durable(path.join(dir, 'lock-' + id + '.done.json'), { contract: 'whimwren.independent-ci.trivy-cache-lock-reclaimed-done/1', receipt: path.basename(file), stagingRemoved: removed, at: new Date(clock()).toISOString() });
   await syncDir(dir);
   return { ...receipt, stagingRemoved: removed, receipt: path.basename(file) };
 }
@@ -220,7 +220,7 @@ export async function createActualStorage(root) {
         : fresh.contentSha256 === facts.contentSha256 && fresh.metadataSha256 === facts.metadataSha256, 'CACHE_GENERATION_BYTES_CHANGED');
       const activation = kind === 'db' ? cachePromotionPlan({ decision, generationDirectory: directory, currentPointerFile: originalPointer.file,
         expectedCurrentPointerSha256: originalPointer.sha256, currentPointer: originalPointer.value }) : null;
-      const next = activation?.nextPointer ?? { contract: 'clued.independent-ci.trivy-checks-generation/1', directory,
+      const next = activation?.nextPointer ?? { contract: 'whimwren.independent-ci.trivy-checks-generation/1', directory,
         contentSha256: fresh.contentSha256, metadataSha256: fresh.metadataSha256, digest: fresh.metadata.Digest, activatedAt: new Date().toISOString() };
       const nextFile = originalPointer.file + '.next-' + randomBytes(32).toString('hex'); await durable(nextFile, next); await syncDirectory(directory);
       const after = await activatePointer({ next, originalPointer, readPointer: () => readPointer(kind),

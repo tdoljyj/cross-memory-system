@@ -22,12 +22,12 @@ function Read-IsolatedSc {
   param([string]$verb,[string]$name,[int]$buffer)
   if($verb -cne 'qc'){throw 'UNEXPECTED_SCM_OBSERVATION'}
   $scm=Get-Content -LiteralPath (Join-Path $Root 'fake-scm.json') -Raw|ConvertFrom-Json
-  $key=if($name -ceq 'CluedCIResident'){'resident'}elseif($name -ceq 'CluedCISwapBroker'){'broker'}else{throw 'UNEXPECTED_SERVICE'}
+  $key=if($name -ceq 'WhimwrenCIResident'){'resident'}elseif($name -ceq 'WhimwrenCISwapBroker'){'broker'}else{throw 'UNEXPECTED_SERVICE'}
   'BINARY_PATH_NAME : '+$scm.$key.binPath
 }
 function Get-ScheduledTask {
   param([string]$TaskPath,[string]$TaskName,[string]$ErrorAction)
-  if($TaskPath -cne '\Clued\' -or $TaskName -cne 'CluedCIResidentCompanion'){throw 'UNEXPECTED_TASK'}
+  if($TaskPath -cne '\Whimwren\' -or $TaskName -cne 'WhimwrenCIResidentCompanion'){throw 'UNEXPECTED_TASK'}
   $scm=Get-Content -LiteralPath (Join-Path $Root 'fake-scm.json') -Raw|ConvertFrom-Json
   [pscustomobject]@{Actions=@([pscustomobject]@{Arguments=$scm.companionTask.arguments})}
 }

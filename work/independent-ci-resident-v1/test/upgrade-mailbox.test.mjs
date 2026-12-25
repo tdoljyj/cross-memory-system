@@ -162,10 +162,10 @@ test('upgrade-resume request and the lenient upgrade status reader', () => {
   assert.throws(() => validateUpgradeResume({ ...v, by: 'S-1' }), { code: 'OWNER_REQUEST_REFUSED' });
   assert.throws(() => validateUpgradeResume({ ...v, upgradeOrdinal: 0 }), { code: 'OWNER_REQUEST_REFUSED' });
   const status = { contract: UPGRADE_STATUS_CONTRACT, writtenAt: new Date(T0).toISOString(), upgraderPid: 1, current: { upgradeOrdinal: 3, packageManifestSha256: H('a') },
-    op: { opId: OP, state: 'WAITING_GRANT', phase: 'grant', phaseSince: new Date(T0).toISOString(), code: null, grant: { confirmUrl: `https://kooyumi.pixelgrav.com/confirm/${OP}` }, pausedBy: null },
+    op: { opId: OP, state: 'WAITING_GRANT', phase: 'grant', phaseSince: new Date(T0).toISOString(), code: null, grant: { confirmUrl: `https://whimwren.com/confirm/${OP}` }, pausedBy: null },
     recent: [], upgradeOrdinals: [] };
   const parsed = parseUpgradeStatus(Buffer.from(JSON.stringify(status)));
-  assert.equal(parsed.op.confirmUrl, `https://kooyumi.pixelgrav.com/confirm/${OP}`);
+  assert.equal(parsed.op.confirmUrl, `https://whimwren.com/confirm/${OP}`);
   assert.equal(parsed.current.upgradeOrdinal, 3);
   const bad = parseUpgradeStatus(Buffer.from(JSON.stringify({ ...status, op: { ...status.op, grant: { confirmUrl: 'javascript:alert(1)' }, state: 'BOGUS' } })));
   assert.equal(bad.op, null);

@@ -40,8 +40,8 @@ export const CACHE_POLICY_FIELD = 'scanResultCache';
 // B7 delta 1s (FABLE revision 41): the state root of the root this Source sits in (/var/lib/clued-independent-ci in a
 // development tree and under the legacy root, /var/lib/whimwren-independent-ci under the Whimwren root).
 export const DEFAULT_CACHE_ROOT = `${LINUX_STATE}/scan-result-cache`;
-export const CACHE_KEY_CONTRACT = 'clued.independent-ci.scan-result-cache-key/1';
-export const CACHE_RECORD_CONTRACT = 'clued.independent-ci.scan-result-cache-record/2';
+export const CACHE_KEY_CONTRACT = 'whimwren.independent-ci.scan-result-cache-key/1';
+export const CACHE_RECORD_CONTRACT = 'whimwren.independent-ci.scan-result-cache-record/2';
 export const CACHE_HIT_CONTRACT = 'whimwren.independent-ci.scan-result-cache-hit/2';
 // Roles with a cache key. Of these, only CACHE_HIT_ROLES may ever be served from the cache (cacheSettings) and only their
 // cacheHit is accepted by the signer and the Windows issuer (validateCacheHitEvidence).
@@ -56,7 +56,7 @@ export const ORPHAN_TEMPORARY_AGE_MS = 10 * 60_000;
 // formal-contract-placement-v2; literals here so this module imports no adapter).
 export const CACHED_OBSERVATION = Object.freeze({
   trivy: Object.freeze({ contract: 'whimwren.independent-ci.formal-scanner-observation/3', profile: 'required-trivy-three-scanners/1' }),
-  'contract-placement': Object.freeze({ contract: 'clued.independent-ci.formal-check-observation/2', profile: 'required-contract-placement/1' }),
+  'contract-placement': Object.freeze({ contract: 'whimwren.independent-ci.formal-check-observation/2', profile: 'required-contract-placement/1' }),
 });
 export const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 const SHA1 = /^[a-f0-9]{40}$/, SHA256 = /^[a-f0-9]{64}$/, IMAGE = /^(?:sha256:[a-f0-9]{64}|[^\s,@]+@sha256:[a-f0-9]{64})$/;

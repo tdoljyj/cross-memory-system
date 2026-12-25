@@ -57,7 +57,7 @@ def complete_linux_b():
     tail = next(ast.literal_eval(v) for k, v in zip(form.keys, form.values) if k.value == 'B_DONE')
     tail = tail.replace('/var/lib/clued-independent-ci/resident/upgrade/o1.json', '"$SOURCE/var/lib/clued-independent-ci/resident/upgrade/o1.json"')
     tail = tail.replace('/etc/clued-independent-ci/formal-source-manifest-v2.json', '"$SOURCE/etc/clued-independent-ci/formal-source-manifest-v2.json"')
-    base = Path(source['prefix']) / 'root' / ('clued-ci-first-install-' + commit[:8])
+    base = Path(source['prefix']) / 'root' / ('whimwren-ci-first-install-' + commit[:8])
     base.mkdir(parents=True)
     git_core = subprocess.check_output(['git', '--exec-path'], text=True).strip()
     bash = find_git_bash(git_core, os.environ.get('ProgramFiles'))
@@ -92,8 +92,8 @@ shutil.copytree(source['prefix'], target['prefix'])
 with patch.object(tool, 'fs_id', return_value='2222'):
     before = tool.version_facts(target, host)
     assert before['pinsOk'] and before['liveMatchesCurrent'] is False
-    if command != ['--distribution', 'CluedResident-Linux', '--exec', '/bin/true']:
-        args = ['--distribution', 'CluedResident-Linux', '--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-B']
+    if command != ['--distribution', 'WhimwrenResident-Linux', '--exec', '/bin/true']:
+        args = ['--distribution', 'WhimwrenResident-Linux', '--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-B']
         assert command[:-1] == args, command
         rel = Path(command[-1]).relative_to('/opt/clued-independent-ci/source-v2/work/independent-ci-resident-v1')
         finish = runpy.run_path(str(resident / rel))['finish_import']

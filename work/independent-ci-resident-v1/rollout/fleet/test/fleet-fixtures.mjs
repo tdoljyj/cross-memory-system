@@ -57,7 +57,7 @@ export function git(cwd, ...args) {
 export function profileOf(letter) {
   const name = `fixture-${letter}`, host = `FIXTURE-${letter.toUpperCase()}`;
   return nodeProfile({ nodeName: name, hostname: host, ownerSid: `S-1-5-21-1-2-3-${2000 + letter.charCodeAt(0)}`, ownerProfileDirectory: `C:\\Users\\owner-${letter}`,
-    runnerService: `actions.runner.tdoljyj-cross-memory-system.clued-ci-${name}`, mutationMutex: `Global\\CluedControlControllerMutationV1-${host}-1015` });
+    runnerService: `actions.runner.tdoljyj-cross-memory-system.whimwren-ci-${name}`, mutationMutex: `Global\\WhimwrenControlControllerMutationV1-${host}-1015` });
 }
 
 // The checkout's universal subset (tracked files and this assembler's untracked ones), as one commit. No node profile:

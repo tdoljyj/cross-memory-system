@@ -56,7 +56,7 @@ node R/rollout/fleet/accept.mjs run --request <目录>\fleet-node-<version>.acce
 2. **本机**：`upgrade.mjs fetch --version <version> --work <work>\node`（0.3 同一条），先**不带** `--allow-active-upgrade`。本机从本次封存的暂存目录取包并复验 SHA-256。本命令对本机发过什么记在 `<work>\requested-fleet-node-<version>.json`；找到记录的重跑只读、不再问 `upgrade.mjs`，所以回滚之后重跑不会再投。每次可能发请求之前先写一份“将要请求”的记录：进程在发出请求和写记录之间丢了，重跑先等最多 5 分钟看升级代理是否已接手，接手了就跟着读，看不到才再问。
    - 待命（`FLEET_NODE_UPGRADE_REQUESTED`）：记下请求（请求号就是升级代理的 opId），读 `upgrade\status.json` 到这次操作的终态，再核 `upgrade\current.json` 两侧 Source 等于接受的 Source。
      - 请求被升级代理归档为 `rejected` 或 `ignored`（`upgrade\inbox-archive`：空文件、读不了、当天新开操作已到上限）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_REQUEST_NOT_TAKEN`、`disposition`；它没有变成操作，记录删掉，原样重跑会再请求一次。
-     - 请求还在 `upgrade\inbox`、`status.json` 15 分钟没刷新（升级代理每一轮都重写它，间隔不超过 60 秒）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_UPGRADER_NOT_RUNNING`；记录保留，CluedCIUpgrader 起来后原样重跑，跟的还是这一个请求。
+     - 请求还在 `upgrade\inbox`、`status.json` 15 分钟没刷新（升级代理每一轮都重写它，间隔不超过 60 秒）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_UPGRADER_NOT_RUNNING`；记录保留，WhimwrenCIUpgrader 起来后原样重跑，跟的还是这一个请求。
    - 在途（`FLEET_NODE_UPGRADE_IN_PROGRESS`）：同样记下（按它的 opId）再照读，它回滚了重跑也不再投。它若以成功结束而本机不在接受的 Source（那是别的包的操作），记录删掉，再请求本机一次。
    - 当班（`FLEET_NODE_UPGRADE_HAND_OVER_FIRST`）等当前包健康备班接手，再按服务端维护回读处理旧装。
    - 已到位：照读；其他回答（要重装、预检拒绝、拒绝）即停。
@@ -201,7 +201,7 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
 node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.acceptance-request.json [--drill-receipt <候选演练定稿的 receipt.json>] [--wait <分钟>] [--repo tdoljyj/cross-memory-system]
 ```
 
-`seal` 不带任何令牌：读门是匿名的，开请求走发布工作流。门的地址与公开 key 只从仓库的 `apps/clued-cloud/app/supabase-public-config.ts` 读（与 `scripts/ci/clued-work-admission.mjs` 同一来源），不读环境；读不到即 `ACCEPT_DOOR_NOT_CONFIGURED`，什么都不读、不调。
+`seal` 不带任何令牌：读门是匿名的，开请求走发布工作流。门的地址与公开 key 只从仓库的 `apps/whimwren-cloud/app/supabase-public-config.ts` 读（与 `scripts/ci/clued-work-admission.mjs` 同一来源），不读环境；读不到即 `ACCEPT_DOOR_NOT_CONFIGURED`，什么都不读、不调。
 
 只读接受请求，**不碰节点、不取 kit**。先做它自己能拒的全部核对：请求的合同与文件名、`fleetRefs` 不是演练保留值、请求变成接受文件后的整份合同、`--drill-receipt`、候选 commit 已在 main 上、同一个“请求对 Release”的核对，以及 Release 上的接受请求资产与本地文件同字节（`SEAL_REQUEST_NOT_ON_RELEASE`）。都过了才问门，所以 Owner 不会被请去批一个 `seal` 会拒的东西。门（`rollout/fleet/accept-door.mjs`）两个出口：
 
@@ -352,14 +352,14 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 ```powershell
 # 节点，使用已构建或已检出的调试提交里的 bootstrap.ps1
-& C:\w\fleet-debug\bootstrap.ps1 -DebugFrom C:\ProgramData\CluedFleetDebug\inbox -DebugPublisherSid <节点识别的投递账号SID>
+& C:\w\fleet-debug\bootstrap.ps1 -DebugFrom C:\ProgramData\WhimwrenFleetDebug\inbox -DebugPublisherSid <节点识别的投递账号SID>
 ```
 
-用现有 Windows SMB 连接访问该节点的 `C:\ProgramData\CluedFleetDebug`。本机 DESK 可直接用本地路径，远程 TURING 可用为该目录配置的共享。共享权限允许 DESK 的投递账号写入 `inbox`，节点脚本设置 NTFS 权限，允许该账号读取 `results`。Windows 登录和 UAC 使用原生界面。能够投递包即能够以管理员身份执行该包。Owner 只需让有权操作调试节点的账号使用该目录。
+用现有 Windows SMB 连接访问该节点的 `C:\ProgramData\WhimwrenFleetDebug`。本机 DESK 可直接用本地路径，远程 TURING 可用为该目录配置的共享。共享权限允许 DESK 的投递账号写入 `inbox`，节点脚本设置 NTFS 权限，允许该账号读取 `results`。Windows 登录和 UAC 使用原生界面。能够投递包即能够以管理员身份执行该包。Owner 只需让有权操作调试节点的账号使用该目录。
 
 ```powershell
 $fleet = 'work/independent-ci-resident-v1/rollout/fleet'
-$nodeDrop = '\\TURING\CluedFleetDebug'
+$nodeDrop = '\\TURING\WhimwrenFleetDebug'
 # DESK 每轮提交后执行。--base 为该节点现行封存包的接受文件、kit、首装 SHA256SUMS 和角色镜像所在目录
 node "$fleet/debug-install.mjs" deliver --repo . --commit (git rev-parse HEAD) --base D:\w\fleet-sealed --to $nodeDrop --out D:\w\fleet-debug-out
 # 使用上一步给出的 round

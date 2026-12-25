@@ -10,7 +10,7 @@ const phases=['SOURCE','SPOOL','CLIENT','START','TRANSFER','RESULT'];
 test('failure diagnostics mark six bounded phases without changing the refusal or terminal gates',async()=>{
   const source=(await fs.readFile(relayUrl,'utf8')).replaceAll('\r\n','\n');
   assert.deepEqual([...source.matchAll(/^  \$phase='([A-Z]+)'$/gm)].map(m=>m[1]),phases);
-  const boundaries=["if($FixedSource -cnotmatch",'Hold-Parents $Spool;','$WslClient=Get-CluedMachineWslClient','$proc=New-Object Diagnostics.Process;', '$ot=[CluedFormalRelayIO]::Read', '$v=$stdout|ConvertFrom-Json'];
+  const boundaries=["if($FixedSource -cnotmatch",'Hold-Parents $Spool;','$WslClient=Get-WhimwrenMachineWslClient','$proc=New-Object Diagnostics.Process;', '$ot=[WhimwrenFormalRelayIO]::Read', '$v=$stdout|ConvertFrom-Json'];
   for(let i=0;i<phases.length;i++){
     const at=source.indexOf(`  $phase='${phases[i]}'`),effect=source.indexOf(boundaries[i],at);
     assert.ok(effect>at&&(!phases[i+1]||effect<source.indexOf(`  $phase='${phases[i+1]}'`)),phases[i]);

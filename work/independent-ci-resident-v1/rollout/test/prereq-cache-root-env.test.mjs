@@ -1,4 +1,4 @@
-// CLUED_FLEET_PREREQ_CACHE_ROOT: the guarded prereq step's cache root override (task e4117208 T4).
+// WHIMWREN_FLEET_PREREQ_CACHE_ROOT: the guarded prereq step's cache root override (task e4117208 T4).
 //
 // Red before the fix: candidate-preflight.mjs does not export prereqCacheRootFromEnv yet.
 // Every case is a must: a link that cannot be created fails the test, it is never skipped.
@@ -21,18 +21,18 @@ test('prereq cache root from env', async t => {
   });
 
   await t.test('empty is null', () => {
-    assert.equal(prereqCacheRootFromEnv({ CLUED_FLEET_PREREQ_CACHE_ROOT: '' }), null);
+    assert.equal(prereqCacheRootFromEnv({ WHIMWREN_FLEET_PREREQ_CACHE_ROOT: '' }), null);
   });
 
   await t.test('a directory under the temp dir is returned as an absolute path', async () => {
     const dir = path.join(root, 'cache');
     await fs.mkdir(dir);
-    assert.equal(prereqCacheRootFromEnv({ CLUED_FLEET_PREREQ_CACHE_ROOT: dir }), dir);
+    assert.equal(prereqCacheRootFromEnv({ WHIMWREN_FLEET_PREREQ_CACHE_ROOT: dir }), dir);
   });
 
   await t.test('outside the temp dir is null', () => {
     // C:\ProgramData\x is the production cache's neighbourhood; it must never be honoured as an override
-    assert.equal(prereqCacheRootFromEnv({ CLUED_FLEET_PREREQ_CACHE_ROOT: 'C:\\ProgramData\\clued-t4-outside' }), null);
+    assert.equal(prereqCacheRootFromEnv({ WHIMWREN_FLEET_PREREQ_CACHE_ROOT: 'C:\\ProgramData\\whimwren-t4-outside' }), null);
   });
 
   await t.test('a link under the temp dir pointing outside is null (a junction on Windows)', async () => {
@@ -44,6 +44,6 @@ test('prereq cache root from env', async t => {
     } catch (error) {
       assert.fail(`the link could not be created, and this test does not skip: ${error?.code ?? error?.message}`);
     }
-    assert.equal(prereqCacheRootFromEnv({ CLUED_FLEET_PREREQ_CACHE_ROOT: link }), null);
+    assert.equal(prereqCacheRootFromEnv({ WHIMWREN_FLEET_PREREQ_CACHE_ROOT: link }), null);
   });
 });

@@ -43,13 +43,13 @@ $sidBase = 'S-1-5-21-111111111-2222222222-3333333333-'
 $control = $sidBase + '1007'; $companion = $sidBase + '1008'; $operator = $sidBase + '1000'
 
 # ---- the node profile from the machine name: the same rule as prepare-record.mjs#validateNodeProfile
-$p = Get-NodeProfile 'desk-w-591' $control $companion 'C:\Users\clued-companion'
-Yes ($p.hostname -ceq 'DESK-W-591' -and $p.nodeName -ceq 'desk-w-591' -and $p.mutationMutex -ceq 'Global\CluedControlControllerMutationV1-DESK-W-591-1007' -and
-  $p.runnerService -ceq 'actions.runner.tdoljyj-cross-memory-system.clued-ci-desk-w-591' -and $p.wslDistribution -ceq 'CluedResident-Linux' -and $p.ownerSid -ceq $companion) 'profile:derived'
+$p = Get-NodeProfile 'desk-w-591' $control $companion 'C:\Users\whimwren-companion'
+Yes ($p.hostname -ceq 'DESK-W-591' -and $p.nodeName -ceq 'desk-w-591' -and $p.mutationMutex -ceq 'Global\WhimwrenControlControllerMutationV1-DESK-W-591-1007' -and
+  $p.runnerService -ceq 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-desk-w-591' -and $p.wslDistribution -ceq 'WhimwrenResident-Linux' -and $p.ownerSid -ceq $companion) 'profile:derived'
 $mod = ([Uri](Join-Path (Split-Path -Parent $res) 'actions-hosted-migration\independent-ci-v1\src\resident-v2\prepare-record.mjs')).AbsoluteUri
-$env:CLUED_TEST_PROFILE = $js.Serialize($p)   # by the environment: Windows PowerShell 5.1 drops the quotes of a JSON argument
-$check = & $Node --input-type=module -e ("import { validateNodeProfile } from '" + $mod + "'; try { validateNodeProfile(JSON.parse(process.env.CLUED_TEST_PROFILE)); console.log('VALID') } catch (e) { console.log(e.code ?? e.message) }") | Out-String
-Remove-Item Env:CLUED_TEST_PROFILE
+$env:WHIMWREN_TEST_PROFILE = $js.Serialize($p)   # by the environment: Windows PowerShell 5.1 drops the quotes of a JSON argument
+$check = & $Node --input-type=module -e ("import { validateNodeProfile } from '" + $mod + "'; try { validateNodeProfile(JSON.parse(process.env.WHIMWREN_TEST_PROFILE)); console.log('VALID') } catch (e) { console.log(e.code ?? e.message) }") | Out-String
+Remove-Item Env:WHIMWREN_TEST_PROFILE
 Yes ($check.Trim() -ceq 'VALID') ('profile:validateNodeProfile accepts it (' + $check.Trim() + ')')
 Throws { Get-NodeProfile 'DESK_W_591' $control $companion 'C:\Users\c' } 'HOSTNAME_NOT_A_NODE_NAME:*' 'profile:underscore-refused'
 Throws { Get-NodeProfile 'ABCDEFGHIJKLMNOP' $control $companion 'C:\Users\c' } 'HOSTNAME_NOT_A_NODE_NAME:*' 'profile:16-characters-refused'
@@ -60,7 +60,7 @@ Throws { Get-NodeProfile 'NODE1' $control $companion 'D:\Users\c' } 'NODE_PROFIL
 # ---- the signer convention
 $pem = "-----BEGIN PUBLIC KEY-----`nMCowBQYDK2VwAyEA" + ('Q' * 43) + "=`n-----END PUBLIC KEY-----`n"
 $sg = Get-Signer $p $pem ([DateTime]::new(2026, 11, 16, 0, 0, 0, [DateTimeKind]::Utc))
-Yes ($sg.keyId -ceq 'desk-w-591-first-run-20261116' -and $sg.runtimeId -ceq 'DESK-W-591-cluedresident-independent-ci-v1' -and $sg.publicKeyPem -ceq $pem) 'signer:convention'
+Yes ($sg.keyId -ceq 'desk-w-591-first-run-20261116' -and $sg.runtimeId -ceq 'DESK-W-591-whimwrenresident-independent-ci-v1' -and $sg.publicKeyPem -ceq $pem) 'signer:convention'
 Throws { Get-Signer $p ($pem.Replace("`n", "`r`n")) ([DateTime]::UtcNow) } 'RESULT_PUBLIC_KEY_NOT_ED25519_PEM' 'signer:crlf-pem-refused'
 
 # ---- DACLs: the CI root baseline is DESK-W-591's CI root without the two ACEs the installer appends (same shape, synthetic SIDs)
@@ -90,13 +90,13 @@ Yes ($targets.Count -eq 1 -and $theirTargets.Count -eq 1 -and $targets[0].Right.
 # ---- residue
 function New-Clean { [ordered]@{ services = @(); firewallRule = $false; companionTask = $false; residentRoot = $false; residentAce = $false; keptRoots = @(); ciTokenWithoutFacts = $false; companionDistribution = 'no-account' } }
 Yes ((Get-ResidueCodes (New-Clean)).Count -eq 0) 'residue:none'
-$o = New-Clean; $o.services = @('CluedCISwapBroker'); $o.firewallRule = $true; $o.companionTask = $true; $o.residentRoot = $true
+$o = New-Clean; $o.services = @('WhimwrenCISwapBroker'); $o.firewallRule = $true; $o.companionTask = $true; $o.residentRoot = $true
 $rc = Get-ResidueCodes $o
-Yes ($rc.Count -eq 4 -and $rc -ccontains 'SERVICE:CluedCISwapBroker' -and $rc -ccontains 'DIRECTORY:C:\ProgramData\CluedIndependentCI\resident') 'residue:named'
+Yes ($rc.Count -eq 4 -and $rc -ccontains 'SERVICE:WhimwrenCISwapBroker' -and $rc -ccontains 'DIRECTORY:C:\ProgramData\CluedIndependentCI\resident') 'residue:named'
 # M5: what an uninstall leaves behind is residue too, each named
 $o = New-Clean; $o.residentAce = $true; $o.keptRoots = @('resident-uninstalled-20261101T000000Z-abc'); $o.ciTokenWithoutFacts = $true; $o.companionDistribution = 'present'
 $rc = Get-ResidueCodes $o
-foreach ($want in @('CI_ROOT_RESIDENT_ACE:CluedCIResident', 'KEPT_ROOT:resident-uninstalled-20261101T000000Z-abc', 'SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token', 'WSL_DISTRIBUTION_OF_THE_COMPANION:CluedResident-Linux')) { Yes ($rc -ccontains $want) ('residue:' + $want) }
+foreach ($want in @('CI_ROOT_RESIDENT_ACE:WhimwrenCIResident', 'KEPT_ROOT:resident-uninstalled-20261101T000000Z-abc', 'SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token', 'WSL_DISTRIBUTION_OF_THE_COMPANION:WhimwrenResident-Linux')) { Yes ($rc -ccontains $want) ('residue:' + $want) }
 $o = New-Clean; $o.companionDistribution = 'unknown'
 Yes ((Get-ResidueCodes $o) -ccontains 'COMPANION_WSL_REGISTRATIONS_UNREADABLE') 'residue:unreadable-is-not-none'
 $o = New-Clean; $o.companionDistribution = 'absent'
@@ -105,8 +105,8 @@ Yes ($text -notmatch 'then run the same command') 'residue:no-run-again-after-un
 # Fixed Windows service-SID vectors (the resident vector is also pinned in rollout/fleet/test/first-install.test.mjs).
 # Never ask the executing host's service manager: these values do not depend on whether either service is installed.
 $residentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
-Yes ((Get-ServiceSid 'CluedCIResident') -ceq $residentSid) 'service-sid:fixed-resident-vector'
-Yes ((Get-ServiceSid 'cluedciresident') -ceq $residentSid) 'service-sid:case-insensitive'
+Yes ((Get-ServiceSid 'WhimwrenCIResident') -ceq $residentSid) 'service-sid:fixed-resident-vector'
+Yes ((Get-ServiceSid 'whimwrenciresident') -ceq $residentSid) 'service-sid:case-insensitive'
 Yes ((Get-ServiceSid 'TrustedInstaller') -ceq 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464') 'service-sid:fixed-trusted-installer-vector'
 $ace = '(A;;0x120080;;;' + $residentSid + ')'
 Yes (Test-CiRootHasResidentAce ((Get-CiRootSddl $operator $control) + $ace) $residentSid) 'residue:resident-ace-found'
@@ -141,7 +141,7 @@ Yes ($cp.mode -ceq 'refused' -and $cp.code -ceq 'SECRET_IN_PLACE_IS_NOT_THE_FACT
 function New-ResetState { [ordered]@{ resident = @(); factsPresent = $true; appKey = 'match'; ciToken = 'match'; companionWsl = [ordered]@{ stage = 'owner-imported'; importedBy = $operator }; operator = $operator; distributionRegistered = $true } }
 $rp = Get-ResetPlan (New-ResetState)
 Yes ($null -eq $rp.code -and (@($rp.actions) -join ',') -ceq 'remove-app-key,remove-ci-token,unregister-distribution,remove-import-directory,remove-first-install-directory') ('reset:all-ours ' + (@($rp.actions) -join ','))
-$st = New-ResetState; $st.resident = @('SERVICE:CluedCIResident')
+$st = New-ResetState; $st.resident = @('SERVICE:WhimwrenCIResident')
 Yes ((Get-ResetPlan $st).code -ceq 'RESET_REFUSED_RESIDENT_PRESENT') 'reset:never-with-a-resident'
 $st = New-ResetState; $st.appKey = 'differs'; $st.companionWsl.importedBy = $control
 $rp = Get-ResetPlan $st
@@ -180,8 +180,8 @@ Yes ($null -eq (Get-TokenFingerprint ([byte[]]@()) 'ci-token')) 'fingerprint:emp
 # ---- the facts document: built here, checked by install.mjs (readFirstInstallFacts, the one rule; M1)
 function New-Good {
   $sh = [Security.Cryptography.SHA256]::Create(); $pk = -join ($sh.ComputeHash([Text.Encoding]::ASCII.GetBytes($pem)) | ForEach-Object { $_.ToString('x2') })
-  $pp = Get-NodeProfile 'desk-w-591' $control $companion 'C:\Users\clued-companion'; $ss = Get-Signer $pp $pem ([DateTime]::new(2026, 11, 16, 0, 0, 0, [DateTimeKind]::Utc))
-  New-FirstInstallFacts $pp $operator 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux' ([ordered]@{ appKeyId = 5099457; appPublicKeySha256Base64 = ('A' * 43 + '=')
+  $pp = Get-NodeProfile 'desk-w-591' $control $companion 'C:\Users\whimwren-companion'; $ss = Get-Signer $pp $pem ([DateTime]::new(2026, 11, 16, 0, 0, 0, [DateTimeKind]::Utc))
+  New-FirstInstallFacts $pp $operator 'C:\ProgramData\CluedIndependentCI\wsl\WhimwrenResident-Linux' ([ordered]@{ appKeyId = 5099457; appPublicKeySha256Base64 = ('A' * 43 + '=')
       ciPrincipalBindingId = '44dc0846-de45-40ca-b29b-423658e46b10'; ciPrincipalQualificationRef = '4611384b-8df1-4d3d-bdac-839787dcb5cd'; ciPrincipalRoleRef = '4611384b-8df1-4d3d-bdac-839787dcb5cd'; ciTokenPinSha256 = ('1' * 64) }) `
     ([ordered]@{ heartbeatToken = [ordered]@{ bindingId = $null; fingerprint = ('2' * 64) }; upgradeToken = [ordered]@{ fingerprint = ('3' * 64) } }) $ss `
     ([ordered]@{ resultPublicKeySha256 = $pk; toolchainNodeSha256 = ('4' * 64) }) '2026-11-16T01:02:03Z'
@@ -205,9 +205,9 @@ if ([IO.File]::ReadAllText($installMjs).Contains('first-install-facts-check')) {
     $script:NodeExe = (Get-Command $Node -CommandType Application).Source
     $script:InstallMjs = $installMjs
     $reinstallFacts = New-Good
-    $reinstallFacts.node = Get-NodeProfile ([Environment]::MachineName) $control $companion 'C:\Users\clued-companion'
+    $reinstallFacts.node = Get-NodeProfile ([Environment]::MachineName) $control $companion 'C:\Users\whimwren-companion'
     $reinstallFacts.signer = Get-Signer $reinstallFacts.node $pem ([DateTime]::new(2026, 11, 16, 0, 0, 0, [DateTimeKind]::Utc))
-    $reinstallFacts.companionWsl.vhdxDirectory = 'D:\clued-resident\wsl\CluedResident-Linux'
+    $reinstallFacts.companionWsl.vhdxDirectory = 'D:\whimwren-resident\wsl\WhimwrenResident-Linux'
     [IO.File]::WriteAllText($draft, $js.Serialize($reinstallFacts))
     $PreservedConnectionFile = $draft + '.preserved'
     $importedRecord = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
@@ -253,7 +253,7 @@ Yes ($loc.Success) 'switch:p1-import-location-found'
 $varOf = { param([string]$n) $as = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] -and $x.Left.Extent.Text -ceq ('$' + $n) }, $false)); if ($as.Count -ne 1) { return $null }; & ([scriptblock]::Create($as[0].Right.Extent.Text)) }
 $importAt = & $varOf $loc.Groups[1].Value
 $target = & $varOf 'VhdxDirectory'
-Yes ($target -ceq 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux') 'switch:target-is-the-facts-vhdx-directory'
+Yes ($target -ceq 'C:\ProgramData\CluedIndependentCI\wsl\WhimwrenResident-Linux') 'switch:target-is-the-facts-vhdx-directory'
 $plan = & {
   . (Join-Path $here 'companion-headless.ps1')
   Get-CompanionWslMovePlan ([pscustomobject]@{ basePath = $importAt }) $true $target $false
@@ -262,7 +262,7 @@ Yes ($plan.action -ceq 'move' -and $plan.sameVolume -eq $true) ('switch:the-impo
 Yes ($main -notmatch 'New-Dir \$VhdxDirectory\b' -and $main -notmatch 'New-Dir \(Split-Path -Parent \$VhdxDirectory\)') 'switch:p1-never-makes-the-target'
 Yes ($text -match "target = \(\`$ImportDirectory \+ '\\ext4\.vhdx'\)") 'switch:p1-record-names-the-import'
 $o = New-Clean; $o['vhdxTargetNotEmpty'] = $true
-Yes ((Get-ResidueCodes $o) -ccontains 'DIRECTORY_NOT_EMPTY:C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux') 'switch:a-filled-target-is-residue'
+Yes ((Get-ResidueCodes $o) -ccontains 'DIRECTORY_NOT_EMPTY:C:\ProgramData\CluedIndependentCI\wsl\WhimwrenResident-Linux') 'switch:a-filled-target-is-residue'
 Yes ($text -match "'remove-import-directory'" -and $text -notmatch "'remove-vhdx-directory'") 'switch:reset-removes-the-import-only'
 
 # ---- independent review of 29c53c38c (REPORT-api-review-first-install.md)
@@ -412,14 +412,14 @@ try {
   # Where-Object, Split-Path) is a string in a PSObject shell, which JavaScriptSerializer walks as an object and refuses with a
   # PSParameterizedProperty circular reference: Step 'stage' (Join-Path) ended P1 in the guest, and the READY line (facts = Join-Path)
   # would have ended it after a whole install. Every line and file P1 writes goes through ConvertTo-JsonLine, which takes the shell off.
-  $jp = Join-Path 'C:\Windows\Temp' 'clued-p1-0123'
+  $jp = Join-Path 'C:\Windows\Temp' 'whimwren-p1-0123'
   Case 't1:cmdlet-output-round-trips' {
     $dir = (Get-Item -LiteralPath $tmp).FullName
     $two = @('SERVICE:A', 'SERVICE:B') | Where-Object { $_ }
     $one = @(Split-Path -Parent 'C:\a\b')
     $str = { param($s) $js.Serialize([string]$s) }   # a plain .NET string, as the serializer writes it
-    Yes ((ConvertTo-JsonLine $jp) -ceq (& $str 'C:\Windows\Temp\clued-p1-0123')) 't1:join-path'
-    Yes ($js.DeserializeObject((ConvertTo-JsonLine ([ordered]@{ v = $jp })))['v'] -ceq 'C:\Windows\Temp\clued-p1-0123') 't1:join-path-parsed-back'
+    Yes ((ConvertTo-JsonLine $jp) -ceq (& $str 'C:\Windows\Temp\whimwren-p1-0123')) 't1:join-path'
+    Yes ($js.DeserializeObject((ConvertTo-JsonLine ([ordered]@{ v = $jp })))['v'] -ceq 'C:\Windows\Temp\whimwren-p1-0123') 't1:join-path-parsed-back'
     Yes ((ConvertTo-JsonLine $two) -ceq '["SERVICE:A","SERVICE:B"]') 't1:where-object-array'
     Yes ((ConvertTo-JsonLine ([ordered]@{ one = $one })) -ceq ('{"one":[' + (& $str 'C:\a') + ']}')) 't1:one-element-array-stays-an-array'
     $ready = [ordered]@{ status = 'FIRST_INSTALL_HOST_READY'; facts = $jp; node = 'desk-w-591'; list = $two
@@ -480,7 +480,7 @@ try {
     Yes ($text -match "catch \{ Stop-Host 'CREDENTIAL_DIALOG_UNAVAILABLE'") 'c1:unavailable-by-name'
     # the type compiles under Windows PowerShell 5.1 (no window is opened here)
     $src = [regex]::Match($text, "(?s)\`$CredUiSource = @'\r?\n(.*?)\r?\n'@").Groups[1].Value
-    $compiled = try { if (-not ('CluedFirstInstallCredUi' -as [type])) { Add-Type -TypeDefinition $src }; [CluedFirstInstallCredUi]::PasswordChars -eq 257 } catch { $false }
+    $compiled = try { if (-not ('WhimwrenFirstInstallCredUi' -as [type])) { Add-Type -TypeDefinition $src }; [WhimwrenFirstInstallCredUi]::PasswordChars -eq 257 } catch { $false }
     Yes $compiled 'c1:the-dialog-type-compiles'
   }
   # 7ff9b7b6 T6 (PLAN-7ff9b7b6 3): the elevated stage's console is hidden (Start-ShellRunAs), so the credential dialog's owner is the
@@ -497,13 +497,13 @@ try {
       [IO.File]::WriteAllText($child, @'
 param([string]$Source, [string]$Out)
 Add-Type -TypeDefinition ([IO.File]::ReadAllText($Source))
-Add-Type -Namespace CluedT6 -Name W -MemberDefinition @"
+Add-Type -Namespace WhimwrenT6 -Name W -MemberDefinition @"
 [DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
 "@
-$h = [CluedT6.W]::GetConsoleWindow()
-$owner = $(if ([CluedFirstInstallCredUi].GetMethod('Owner')) { [string][long][CluedFirstInstallCredUi]::Owner() } else { 'missing' })
-[IO.File]::WriteAllText($Out, ('{0} {1} {2}' -f [long]$h, [CluedT6.W]::IsWindowVisible($h), $owner))
+$h = [WhimwrenT6.W]::GetConsoleWindow()
+$owner = $(if ([WhimwrenFirstInstallCredUi].GetMethod('Owner')) { [string][long][WhimwrenFirstInstallCredUi]::Owner() } else { 'missing' })
+[IO.File]::WriteAllText($Out, ('{0} {1} {2}' -f [long]$h, [WhimwrenT6.W]::IsWindowVisible($h), $owner))
 exit 0
 '@)
       $si = New-Object Diagnostics.ProcessStartInfo
@@ -538,7 +538,7 @@ exit 0
     # fleet's one fact: a hive whose original and protected copy both fail with 1009 is companionHiveUnloadable and
     # counts 0 rows ('absent'), never a reading path of the host's own.
     Yes ($body -cmatch 'Get-FleetWslRegistryRows \$sid' -and ($body -cnotmatch 'Invoke-FleetWslRegistry' -and $body -cnotmatch 'RegLoadAppKey')) 't13:reads-the-fleet-entry-with-the-owner-sid'
-    $CompanionAccountName = 'clued-companion'
+    $CompanionAccountName = 'whimwren-companion'
     function Get-LocalUser { [pscustomobject]@{ SID = [pscustomobject]@{ Value = $companion } } }
     # the fleet entry names the distribution: present
     function Get-FleetWslRegistryRows([string]$sid) { @(@{ name = $Distribution }) }

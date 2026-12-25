@@ -1,6 +1,6 @@
-// CluedRunnerSlots.exe (cbe653ca step 3; PLAN-cbe653ca-jit-runner-20261211 §2.2 Windows, §2.5): the Windows runner slot supervisor.
+// WhimwrenRunnerSlots.exe (cbe653ca step 3; PLAN-cbe653ca-jit-runner-20261211 §2.2 Windows, §2.5): the Windows runner slot supervisor.
 //
-//   CluedRunnerSlots.exe "C:\ProgramData\CluedIndependentCI\resident"        the service CluedRunnerSlots (LocalSystem)
+//   WhimwrenRunnerSlots.exe "C:\ProgramData\CluedIndependentCI\resident"        the service WhimwrenRunnerSlots (LocalSystem)
 //
 // Compiled by install-resident.ps1 (step 'runner-slots') into the admin-only bin\ from the installed resident copy, together with
 // CompanionJobHost.cs, whose job-object code it uses (one source: the same suspended start inside a KILL_ON_JOB_CLOSE job, the same
@@ -12,12 +12,12 @@
 //   --old-service-restore <slots>   stdin {"service"}: new password for the account and the service, the start type back, start it
 //   --prepare-body <slots>          the runner body runner-bin\<sha256 of the carrier runner archive> (bin and externals, read-only)
 //   --launch <slots>                stdin: the launch spec (with the JIT config): one runner job, see RunnerSlotJob.Launch
-//   --deny-machine-writes add|remove  the three deny ACEs for clued-runner (C:\ProgramData root, C:\Users\Public, C:\Windows\Temp)
+//   --deny-machine-writes add|remove  the three deny ACEs for whimwren-runner (C:\ProgramData root, C:\Users\Public, C:\Windows\Temp)
 //   --operator-wsl "C:\Program Files\WSL\wsl.exe" --distribution <d> --user root --exec /usr/bin/python3.12 -I -c <loader> <sha256> <verb> ...
 //                                   wsl.exe as the logged-on Owner (a distribution is per user), stdin and stdout passed through: the
 //                                   Linux slots' verbs (src/runner-slot.mjs linuxPorts, RunnerSlotOperator)
-// Each job: a new job root <slots>\<slot>\<n> created with its final ACL (clued-runner reads; only _work and _diag are writable), the
-// body hard-linked into it (the files keep the body's read-only ACL), clued-runner's password set to a new random value nobody keeps,
+// Each job: a new job root <slots>\<slot>\<n> created with its final ACL (whimwren-runner reads; only _work and _diag are writable), the
+// body hard-linked into it (the files keep the body's read-only ACL), whimwren-runner's password set to a new random value nobody keeps,
 // LogonUser and a new profile, the runner started suspended inside a KILL_ON_JOB_CLOSE job with only the launch spec's variables on
 // top of the account's own environment, the JIT config in its environment and never on a command line; when it exits the job is
 // terminated and drained, the profile unloaded and deleted (HKCU and the credential store with it) and the job root deleted.
@@ -54,14 +54,14 @@ public static class RunnerSlotCore {
   public const string LaunchContract = "whimwren.independent-ci.runner-slot-launch/1";
   public const string ReportContract = "whimwren.independent-ci.runner-slot-report/1";
   public const string StateContract = "whimwren.independent-ci.runner-slot-old-service/1";
-  public const string SlotsRoot = @"C:\clued-ci\slots";
-  public const string CarrierDirectory = @"C:\ProgramData\CluedControl\runner";
-  public const string CarrierMarker = @"C:\ProgramData\CluedControl\runner.first-install-complete";
+  public const string SlotsRoot = @"C:\whimwren-ci\slots";
+  public const string CarrierDirectory = @"C:\ProgramData\WhimwrenControl\runner";
+  public const string CarrierMarker = @"C:\ProgramData\WhimwrenControl\runner.first-install-complete";
   public const string ServicePrefix = "actions.runner.tdoljyj-cross-memory-system.";
-  public const string SlotAccount = "clued-runner";
+  public const string SlotAccount = "whimwren-runner";
   public const string JitVariable = "ACTIONS_RUNNER_INPUT_JITCONFIG";
   public const string EntryPath = "src/runner-slot.mjs";
-  public static readonly Regex SlotName = new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-win-[0-9]{2}\z");
+  public static readonly Regex SlotName = new Regex(@"\Awhimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-win-[0-9]{2}\z");
   // Whimwren rename B4: the hook settings under their new WHIMWREN_RUNNER_HOOK_ names too (runner-slot.mjs HOOK).
   public static readonly Regex Hook = new Regex(@"\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_|WHIMWREN_RUNNER_HOOK_)[A-Z0-9_]+\z");
   public static readonly Regex Hex64 = new Regex(@"\A[0-9a-f]{64}\z");
@@ -145,8 +145,8 @@ public static class RunnerSlotCore {
     return b.ToString();
   }
 
-  // The old service of this node's slot: services named "actions.runner.tdoljyj-cross-memory-system.<slot>" that run as clued-runner
-  // (the carrier runner of the first install runs as clued-control and is never one). Exactly one, or none (code says why).
+  // The old service of this node's slot: services named "actions.runner.tdoljyj-cross-memory-system.<slot>" that run as whimwren-runner
+  // (the carrier runner of the first install runs as whimwren-control and is never one). Exactly one, or none (code says why).
   public static string OldServiceOf(IList<KeyValuePair<string, string>> servicesWithAccount, out string slot, out string code) {
     slot = null; code = null; string found = null; int n = 0;
     foreach (KeyValuePair<string, string> s in servicesWithAccount) {
@@ -166,7 +166,7 @@ public static class RunnerSlotCore {
     string domain = objectName.Substring(0, at), user = objectName.Substring(at + 1);
     return Same(user, SlotAccount) && (domain == "." || Same(domain, System.Environment.MachineName));
   }
-  // ImagePath "C:\clued-ci\runner-x\bin\RunnerService.exe" (quoted or not) -> C:\clued-ci\runner-x
+  // ImagePath "C:\whimwren-ci\runner-x\bin\RunnerService.exe" (quoted or not) -> C:\whimwren-ci\runner-x
   public static string ServiceRootOf(string imagePath) {
     if (imagePath == null) return null;
     string p = imagePath.Trim();
@@ -179,8 +179,8 @@ public static class RunnerSlotCore {
   public static string StateName(string status) { return Regex.Replace(status ?? "unknown", "(?<=[a-z])([A-Z])", "-$1").ToLowerInvariant(); }
   public static string StartTypeName(int start) { return start == 2 ? "auto" : start == 3 ? "demand" : start == 4 ? "disabled" : start == 0 ? "boot" : start == 1 ? "system" : "unknown"; }
 
-  // ACLs. The job root: SYSTEM and Administrators full, clued-runner reads and runs, may add files to the root itself (the runner
-  // writes its JIT settings there) and has modify on what it created. _work and _diag: clued-runner modify.
+  // ACLs. The job root: SYSTEM and Administrators full, whimwren-runner reads and runs, may add files to the root itself (the runner
+  // writes its JIT settings there) and has modify on what it created. _work and _diag: whimwren-runner modify.
   public static string RootSddl(string sid) { return "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;" + sid + ")(A;;0x2;;;" + sid + ")(A;OICIIO;0x1301bf;;;CO)"; }
   public static string WritableSddl(string sid) { return "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;" + sid + ")"; }
   public static string BodySddl(string sid) { return "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;" + sid + ")"; }
@@ -294,7 +294,7 @@ public static class RunnerSlotCore {
   }
 }
 
-// Who runs the job. The node: clued-runner with a new password, a service logon and a new profile (SlotAccountIdentity). The local
+// Who runs the job. The node: whimwren-runner with a new password, a service logon and a new profile (SlotAccountIdentity). The local
 // test: the caller itself with a profile directory of its own (RunnerSlotPureTests.cs CurrentUserIdentity).
 public interface ISlotIdentity {
   void Begin(string slotDir, int sequence);
@@ -696,7 +696,7 @@ public static class OldRunnerService {
     }
     return RunnerSlotCore.Json(d);
   }
-  // The slot is off again: a new password for clued-runner and the service at once (the jobs changed it), its start type back, started.
+  // The slot is off again: a new password for whimwren-runner and the service at once (the jobs changed it), its start type back, started.
   public static string Restore(string slotsRoot, string json) {
     string service = Named(json), slot = service.Substring(RunnerSlotCore.ServicePrefix.Length), file = StateFile(slotsRoot, slot);
     if (!File.Exists(file)) throw new SlotRefusal("RUNNER_SLOT_NOT_DISABLED_BY_SUPERVISOR");
@@ -718,7 +718,7 @@ public static class OldRunnerService {
 
 // The runner body (verb --prepare-body): bin and externals of the carrier runner the first install expanded and checked against the
 // pinned archive (its marker holds the archive's SHA-256), copied once into runner-bin\<that SHA-256> with a read-only ACL for
-// clued-runner. Bodies of other versions are deleted (no job runs while the body is prepared).
+// whimwren-runner. Bodies of other versions are deleted (no job runs while the body is prepared).
 public static class RunnerBody {
   static readonly string[] Parts = { "bin", "externals" };
   public static string Prepare(string carrier, string marker, string slotsRoot, string sddl) {
@@ -807,7 +807,7 @@ public static class RunnerSlotOperator {
   }
 
   public static int Run(string[] args) {
-    // <root>\bin\CluedRunnerSlots.exe
+    // <root>\bin\WhimwrenRunnerSlots.exe
     string root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(System.Reflection.Assembly.GetEntryAssembly().Location)));
     string commandLine = RunnerSlotCore.OperatorCommandLine(args, Distributions(root));
     string account;

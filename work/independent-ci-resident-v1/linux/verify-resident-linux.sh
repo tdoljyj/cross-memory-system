@@ -47,7 +47,7 @@ chk upgrade-v2-owner '[ ! -L "$UPG" ] && [ ! -L "$UPG/bin" ] && [ "$(stat -c %U:
 chk upgrade-v2-pins 'python3.12 -I -c "$UPG_PINS"'
 # The frozen tool verifies the live upgrade ordinal read-only: identities, contents, pins, roles, loadQualifiedPolicyV2.
 chk upgrade-ordinal-current 'gen=$(python3.12 -I -c "$GEN_OF" "$CURRENT") && python3.12 -I "$UPG/bin/clued-ci-upgrade-linux" verify --upgrade-ordinal "$gen"'
-chk old-runner-disabled '! systemctl is-enabled --quiet actions.runner.tdoljyj-cross-memory-system.clued-ci-home-linux-01.service'
+chk old-runner-disabled '! systemctl is-enabled --quiet actions.runner.tdoljyj-cross-memory-system.whimwren-ci-home-linux-01.service'
 status=$([ $ok = 1 ] && echo RESIDENT_LINUX_VERIFIED || echo RESIDENT_LINUX_VERIFICATION_FAILED)
 echo "{\"status\":\"$status\",$(IFS=,; echo "${out[*]}")}"
 [ $ok = 1 ]

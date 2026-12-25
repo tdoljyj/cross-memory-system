@@ -40,7 +40,7 @@ const MIN = 60_000;
 // ---- packages ----
 
 async function buildPackages(t, count) {
-  const root = await tempDir(t, 'clued-drill-pkg-');
+  const root = await tempDir(t, 'whimwren-drill-pkg-');
   const node = path.join(root, 'node.exe');
   await fs.writeFile(node, 'not really node');
   const record = path.join(root, 'record');
@@ -218,7 +218,7 @@ class DrillCompanion {
 // ---- one node ----
 
 async function makeNode(t, shared, { failVerify = () => false } = {}) {
-  const root = await tempDir(t, 'clued-drill-root-');
+  const root = await tempDir(t, 'whimwren-drill-root-');
   const clock = fakeClock(T0);
   const [base] = shared.pkgs;
   await installUpgradeOrdinal1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256, nodeProfile: base.manifest.nodeProfileSha256, nodeIdentity: base.manifest.nodeIdentitySha256 });

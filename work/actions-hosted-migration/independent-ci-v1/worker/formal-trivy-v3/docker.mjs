@@ -118,7 +118,7 @@ export async function runCacheContainer({ spec, docker, dockerRootDirectory, dea
       cleanupConfirmed = [removed, named].every(good) && sweep.ok && named.stdout.trim() === '';
     } catch { cleanupConfirmed = false; }
   }
-  return { contract: 'clued.independent-ci.trivy-cache-execution/1', requestSha256: digest(request), nonce: request.nonce,
+  return { contract: 'whimwren.independent-ci.trivy-cache-execution/1', requestSha256: digest(request), nonce: request.nonce,
     touched,
     outcome: reason || !cleanupConfirmed ? 'unknown' : state.ExitCode === 0 ? 'success' : 'failure', reason,
     exitCode: state?.ExitCode ?? null, containerId: id, imageId: image?.imageId ?? null, cleanupConfirmed,

@@ -31,7 +31,7 @@ export const nodeName = (name, brand) => brand === 'whimwren' ? name
   : name.replace(/WHIMWREN/g, 'CLUED').replace(/Whimwren/g, 'Clued').replace(/whimwren/g, 'clued');
 export const generatedSlots = brand => Object.freeze(['bin\\ResidentServiceHost.exe', 'bin\\SwapBroker.exe',
   'bin\\' + nodeName('WhimwrenCompanionJobHost.exe', brand), 'helpers\\controller-formal-generic-v2.exe', 'config\\broker.json']);
-// The list of a node installed before B7-4b's root switch (clued): what the tables below and the existing tests hold.
+// The list of a node installed before B7-4b's root switch (whimwren): what the tables below and the existing tests hold.
 export const GENERATED_SLOTS = generatedSlots('clued');
 export const RECEIPT_SLOT = 'install\\install-receipt.json';
 export const ALL_SLOTS = Object.freeze([...PACKAGE_SLOTS, ...GENERATED_SLOTS, RECEIPT_SLOT]);

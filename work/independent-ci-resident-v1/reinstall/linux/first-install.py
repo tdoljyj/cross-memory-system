@@ -228,7 +228,7 @@ sums = ''.join('%s  %s\n' % (sha(os.path.join(IN, *f.split('/'))), f) for f in f
 NODE_IN = WSL_IN if FLEET else ARGV[8] if len(ARGV) > 8 else '/mnt/' + IN[0].lower() + '/' + IN[3:].replace('\\', '/')
 assert re.fullmatch(r'/[A-Za-z0-9._/-]+', NODE_IN) and '..' not in NODE_IN.split('/'), 'NODE_IN_DIR_SHAPE'
 W = shlex.quote(NODE_IN)
-BASE = '/root/clued-ci-first-install-' + COMMIT[:8]   # one staging per commit: the package path continues in it (CONTINUE below)
+BASE = '/root/whimwren-ci-first-install-' + COMMIT[:8]   # one staging per commit: the package path continues in it (CONTINUE below)
 MODS = ['worker/qualification-v2.mjs', 'src/worker-v2.mjs', 'src/job-v2.mjs', 'src/proof.mjs', 'src/queue.mjs']
 CI = 'work/actions-hosted-migration/independent-ci-v1'
 

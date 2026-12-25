@@ -1,6 +1,6 @@
-// CluedCompanionSupervisor.exe (ADR 0022 §4.2, M5): the fixed action of the companion task "\Clued\CluedCIResidentCompanion".
+// WhimwrenCompanionSupervisor.exe (ADR 0022 §4.2, M5): the fixed action of the companion task "\Whimwren\WhimwrenCIResidentCompanion".
 //
-//   CluedCompanionSupervisor.exe "C:\ProgramData\CluedIndependentCI\resident"
+//   WhimwrenCompanionSupervisor.exe "C:\ProgramData\CluedIndependentCI\resident"
 //
 // Compiled by install-resident.ps1 into the admin-only bin\ (/noconfig, full reference paths, winexe), like the job host (§24). It
 // carries no resident hash: the upgrade ordinal it starts is named by config\companion-launch.json, which only the installer and the

@@ -20,7 +20,7 @@ export const PROTECTED_INSTALL_ROOTS = Object.freeze([
 ]);
 const rootKey = p => (typeof p === 'string' ? p.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase() : '');
 export const isProtectedInstallRoot = p => PROTECTED_INSTALL_ROOTS.some(r => rootKey(r) === rootKey(p));
-export const APP_KEY_FILE = process.platform === 'win32' ? 'C:\\ProgramData\\CluedControl\\trusted\\controller-checks-app.pem' : '/etc/clued-control/trusted/controller-checks-app.pem';
+export const APP_KEY_FILE = process.platform === 'win32' ? 'C:\\ProgramData\\WhimwrenControl\\trusted\\controller-checks-app.pem' : '/etc/whimwren-control/trusted/controller-checks-app.pem';
 const stop = code => { throw Object.assign(new Error(code), { code }); };
 export const regular = async file => {
   const stat = await fsp.lstat(file);

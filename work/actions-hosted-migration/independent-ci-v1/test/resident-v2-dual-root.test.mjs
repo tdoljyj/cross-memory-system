@@ -136,7 +136,7 @@ test('the module constants equal the legacy literals when loaded from a developm
   assert.equal(layout.STATE_V2.trainSweep, `${OLD_WIN}\\state\\v2\\train-sweep`);
   assert.equal(layout.outcomeFile('abc'), `${OLD_WIN}\\state\\v2\\receipts\\outcome-abc.json`);
   assert.equal(layout.LINUX_WSPREP('n1'), '/var/lib/clued-independent-ci/ws-prep-n1');
-  // the module's own location decides: this test file is under a development tree, so clued
+  // the module's own location decides: this test file is under a development tree, so whimwren
   assert.equal(layout.brandOfPath(fileURLToPath(import.meta.url)), 'clued');
 });
 
@@ -163,7 +163,7 @@ test('protected-files: both install roots are accepted as protected, a third roo
     'C:\\ProgramData\\ThirdIndependentCI\\resident',
     '/opt/whimwren-independent-ci',
     '/opt/clued-independent-ci',
-    '/etc/clued-ci',
+    '/etc/whimwren-ci',
     '/home/runner/work/cross-memory-system',
     '',
     undefined,

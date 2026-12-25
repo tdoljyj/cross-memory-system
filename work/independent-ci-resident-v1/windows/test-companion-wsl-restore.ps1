@@ -5,19 +5,19 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'companion-headless.ps1')
 $script:count = 0
 $script:sid = 'S-1-5-21-1-2-3-1008'
-$script:dir = 'D:\CluedWSL\Distro'
+$script:dir = 'D:\WhimwrenWSL\Distro'
 $script:source = 'C:\Owner\ext4.vhdx'
 $script:node = [pscustomobject]@{ ownerSid = $script:sid }
 function Yes([bool]$value, [string]$label) { if (-not $value) { throw ('FAILED:' + $label) }; $script:count++ }
 function Reset-World {
   $script:items = @{}
-  foreach ($p in @('C:\', 'C:\Owner', 'D:\', 'D:\CluedWSL', $script:dir)) { $script:items[$p] = [pscustomobject]@{ PSIsContainer = $true; Attributes = [IO.FileAttributes]::Directory; Name = (Split-Path -Leaf $p) } }
+  foreach ($p in @('C:\', 'C:\Owner', 'D:\', 'D:\WhimwrenWSL', $script:dir)) { $script:items[$p] = [pscustomobject]@{ PSIsContainer = $true; Attributes = [IO.FileAttributes]::Directory; Name = (Split-Path -Leaf $p) } }
   $script:items[$script:source] = [pscustomobject]@{ PSIsContainer = $false; Attributes = [IO.FileAttributes]::Normal; Name = 'ext4.vhdx' }
   $script:sddls = @{}
-  foreach ($p in @('C:\', 'C:\Owner', 'D:\', 'D:\CluedWSL')) { $script:sddls[$p] = $CompanionVhdxParentSddl }
+  foreach ($p in @('C:\', 'C:\Owner', 'D:\', 'D:\WhimwrenWSL')) { $script:sddls[$p] = $CompanionVhdxParentSddl }
   $script:sddls[$script:dir] = Get-CompanionVhdxSddl $script:sid
   $script:children = @(); $script:setCalls = 0; $script:setMode = 'ok'; $script:readbackMode = 'ok'
-  $script:record = [ordered]@{ contract = $CompanionWslContract; source = $script:source; target = ($script:dir + '\ext4.vhdx'); companionSid = $script:sid; parentsCreated = @('D:\CluedWSL', $script:dir) }
+  $script:record = [ordered]@{ contract = $CompanionWslContract; source = $script:source; target = ($script:dir + '\ext4.vhdx'); companionSid = $script:sid; parentsCreated = @('D:\WhimwrenWSL', $script:dir) }
 }
 # The actual restore logic and ACL decision functions remain unchanged.
 function Test-Path([string]$LiteralPath, [string]$PathType) {
@@ -76,7 +76,7 @@ foreach ($proof in @('missing', 'string', 'mixed', 'wrong-leaf')) {
     missing { $script:record.Remove('parentsCreated') }
     string { $script:record.parentsCreated = $script:dir }
     mixed { $script:record.parentsCreated = @($script:dir, 42) }
-    wrong-leaf { $script:record.parentsCreated = @('D:\CluedWSL') }
+    wrong-leaf { $script:record.parentsCreated = @('D:\WhimwrenWSL') }
   }
   Expect-Failure 'WSL_RESTORE_TARGET_OWNERSHIP_UNCONFIRMED'
 }
@@ -102,7 +102,7 @@ foreach ($kind in @('unknown-file', 'subdirectory', 'link')) {
 Reset-World
 $script:items[$script:record.target] = [pscustomobject]@{ PSIsContainer = $false; Attributes = [IO.FileAttributes]::Normal }
 Expect-Failure 'WSL_RESTORE_TARGET_VHDX_REMAINS'
-foreach ($p in @($script:dir, 'D:\CluedWSL')) {
+foreach ($p in @($script:dir, 'D:\WhimwrenWSL')) {
   Reset-World; $script:items[$p].Attributes = [IO.FileAttributes]::ReparsePoint
   Expect-Failure 'WSL_RESTORE_TARGET_NOT_PLAIN'
 }
@@ -112,7 +112,7 @@ foreach ($p in @($script:source, 'C:\Owner')) {
 }
 Reset-World; $script:items.Remove($script:source)
 Expect-Failure 'WSL_RESTORE_SOURCE_NOT_PLAIN'
-Reset-World; $script:sddls['D:\CluedWSL'] = 'O:BAG:BAD:P(A;;FA;;;WD)'
+Reset-World; $script:sddls['D:\WhimwrenWSL'] = 'O:BAG:BAD:P(A;;FA;;;WD)'
 Expect-Failure 'WSL_RESTORE_TARGET_PARENT_UNSAFE'
 foreach ($bad in @(
     ('O:' + $script:sid + 'G:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'),

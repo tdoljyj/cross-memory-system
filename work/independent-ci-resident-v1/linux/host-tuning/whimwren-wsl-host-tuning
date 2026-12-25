@@ -18,7 +18,7 @@ UNCERTAIN. The drop-in (60-whimwren-ci-hvsock-memory.conf; installed under the n
 Sub-commands (each prints one JSON object; exit 0 only on success):
   plan --conf FILE                    read-only: live values, target values, drop-in state, boot overrides,
                                       planSha256
-  apply --conf FILE --plan SHA256     root: refuses while a clued-ci unit runs, when another sysctl file would
+  apply --conf FILE --plan SHA256     root: refuses while a whimwren-ci unit runs, when another sysctl file would
                                       override a key at boot, or when an earlier apply was not rolled back;
                                       saves the live values and the existing hv_sock devices, creates the drop-in
                                       (create-only, never overwritten) and writes the values to /proc/sys
@@ -82,7 +82,7 @@ REAL = {
 APPLY_ORDER = ('vm.watermark_boost_factor', 'vm.watermark_scale_factor', 'net.core.rmem_default', 'net.core.wmem_default')
 ROLLBACK_ORDER = ('vm.watermark_scale_factor', 'vm.watermark_boost_factor', 'net.core.rmem_default', 'net.core.wmem_default')
 GUARD_SERVICE, GUARD_TIMER = node_name('whimwren-wsl-memguard.service', BRAND), node_name('whimwren-wsl-memguard.timer', BRAND)
-GUARD_CONTRACT = 'clued.wsl-host-tuning-guard-previous/1'
+GUARD_CONTRACT = 'whimwren.wsl-host-tuning-guard-previous/1'
 MAX_GUARD_FILE = 65536
 SYSTEMCTL = '/usr/bin/systemctl'
 ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C', 'LC_ALL': 'C'}
@@ -94,7 +94,7 @@ BOUNDS = {'net.core.rmem_default': (HVS_MIN, HVS_MAX), 'net.core.wmem_default': 
 KEYS = tuple(BOUNDS)
 MAX_CONF = 4096
 MAX_SAVED = 65536
-SAVED_CONTRACT = 'clued.wsl-host-tuning-previous/2'
+SAVED_CONTRACT = 'whimwren.wsl-host-tuning-previous/2'
 DEVICE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 CONF_LINE = re.compile(r'^([a-z_.]+)\s*=\s*([0-9]{1,7})$')
 # F5 (B7-4b): a running unit of either installed name (clued on an old node, whimwren on a reinstalled one) blocks tuning.

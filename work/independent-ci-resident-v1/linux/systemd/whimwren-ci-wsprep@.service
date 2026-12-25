@@ -6,7 +6,7 @@
 # exact refs, only 100644/100755 blobs, hooks off) and creates root:root 0700 workspaces.
 # PR content is never executed by this unit.
 [Unit]
-Description=Clued independent CI workspace preparation %i
+Description=Whimwren independent CI workspace preparation %i
 
 [Service]
 Type=oneshot

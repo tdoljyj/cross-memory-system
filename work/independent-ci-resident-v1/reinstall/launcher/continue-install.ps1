@@ -317,7 +317,7 @@ function Step-ContinueAfterInstall {
 # fixed too: a pause in force that names it is this step already done, and no second request is written. Anything else: the launcher's
 # own Step-PauseAfterInstall, unchanged.
 function Step-ContinuePauseAfterInstall([bool]$verified) {
-  $want = Sha256Bytes ($U8.GetBytes('{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}'))
+  $want = Sha256Bytes ($U8.GetBytes('{"contract":"whimwren.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}'))
   $pausedFile = Join-Path $InstalledRoot 'state\PAUSED.json'
   $named = try { if ([IO.File]::Exists($pausedFile)) { [string](Get-Key (Get-Key (Parse-Json ([IO.File]::ReadAllText($pausedFile))) 'source') 'requestSha256') } else { $null } } catch { $null }
   if (-not ($verified -and $named -ceq $want)) { return (Step-PauseAfterInstall $verified) }

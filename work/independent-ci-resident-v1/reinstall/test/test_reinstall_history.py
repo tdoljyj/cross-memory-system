@@ -38,7 +38,7 @@ class History(unittest.TestCase):
         self.write(self.opt / 'archive/old-evidence', b'kept evidence')
         self.write(self.state / 'install-plan.json', b'{}')
         self.write(self.state / ('upgrade-v1-install-plan.json' if L else 'upgrade-v2-install-plan.json'), b'{}')
-        self.facts = {'contract': ('clued.independent-ci.linux-version-facts/1' if L else 'whimwren.independent-ci.linux-version-facts/2'), self.key: 1, 'staged': None,
+        self.facts = {'contract': ('whimwren.independent-ci.linux-version-facts/1' if L else 'whimwren.independent-ci.linux-version-facts/2'), self.key: 1, 'staged': None,
                       'pinsOk': True, 'sourceCommit': 'a' * 40, 'ciSourceManifestSha256': 'b' * 64, 'manifestSha256': 'c' * 64}
         self.cur = {'contract': 'whimwren.independent-ci.linux-upgrade-current/' + ('1' if L else '2'), self.key: 1,
                     'opId': 'historical-completed-op', 'sourceCommit': 'a' * 40,
@@ -150,7 +150,7 @@ class History(unittest.TestCase):
             self.capture()
 
     def test_actual_keep_function_moves_complete_history_without_deleting(self):
-        bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
+        bash = os.environ.get('WHIMWREN_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
             self.skipTest('needs non-WSL bash')
         if self.LEGACY:

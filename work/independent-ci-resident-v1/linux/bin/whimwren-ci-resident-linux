@@ -765,7 +765,7 @@ CONTAINER_ID = re.compile(r'^[0-9a-f]{64}$')
 SWEEP_CONTRACT = 'whimwren.independent-ci.resident-linux-container-sweep/1'
 VIEW_CONTRACT = 'whimwren.independent-ci.worker-view-check/1'
 MAX_DOCKER_OUT = 1 << 20
-TRIVY_CACHE = '/var/lib/clued-independent-ci-trivy-cache'
+TRIVY_CACHE = '/var/lib/whimwren-independent-ci-trivy-cache'
 WORKER_UNIT_FILE = '/etc/systemd/system/' + node_name('whimwren-ci-worker@.service', node_brand())
 # The [Service] settings that build the worker's file-system view; view-properties hands exactly these to systemd-run.
 # StateDirectory= is one of them: it creates the trivy cache root (TRIVY_CACHE) and is what keeps it writable under ProtectSystem=strict.
@@ -1107,7 +1107,7 @@ def main(argv):
         unit, inst = args.get('--unit'), args.get('--instance', '')
         parsed = parse_instance(unit, inst)
         verify_pins(json.load(open(f'{OPT}/manifest.json')))
-        need(not other_units_quiet(list_units(), unit_name(unit, inst)), 'ANOTHER_CLUED_CI_UNIT_ACTIVE')
+        need(not other_units_quiet(list_units(), unit_name(unit, inst)), 'ANOTHER_WHIMWREN_CI_UNIT_ACTIVE')
         if unit == 'worker':
             issue = json.load(open(f'{SPOOL}/incoming/issue.json'))
             need(issue.get('job', {}).get('id') == parsed['jobId'], 'WORKER_INSTANCE_NOT_THE_ISSUED_JOB')

@@ -81,9 +81,9 @@
 
 ### 4. 身份与凭据
 
-- **不新增任何秘密。** 落地端口（Source v2 `train-landing-port.mjs`）与检查端口用同一个私钥提供者：clued-control 进程里 `controllerPrincipal` 读到的 App 5368905 私钥（现有的签发器；Agent、worker、PR、日志都拿不到）。它向 `POST /app/installations/{id}/access_tokens` 申请**只含** `{contents: 'write', workflows: 'write'}` 的仓库级安装令牌（回答的权限集必须恰好是这两项加 metadata read，仓库恰好是本仓库，否则 `unexpected_installation_token_scope`）。要 `workflows: write` 是审查指出的：没有它，GitHub 拒绝任何带 `.github/workflows/**` 改动的提交被推上任何分支，这类 PR 在 `push` 下就永远落不了地（PR 页面又被本文第 8 节第 3 条封住）。这类改动本来就是受保护层，要 Owner 对精确 head 的 Grant，第 8 段的实时准入照旧核对。检查端口照旧申请 checks write/contents read/pull_requests read，所以检查令牌推不了 main，落地令牌写不了检查、合不了 PR、关不了 PR。
+- **不新增任何秘密。** 落地端口（Source v2 `train-landing-port.mjs`）与检查端口用同一个私钥提供者：whimwren-control 进程里 `controllerPrincipal` 读到的 App 5368905 私钥（现有的签发器；Agent、worker、PR、日志都拿不到）。它向 `POST /app/installations/{id}/access_tokens` 申请**只含** `{contents: 'write', workflows: 'write'}` 的仓库级安装令牌（回答的权限集必须恰好是这两项加 metadata read，仓库恰好是本仓库，否则 `unexpected_installation_token_scope`）。要 `workflows: write` 是审查指出的：没有它，GitHub 拒绝任何带 `.github/workflows/**` 改动的提交被推上任何分支，这类 PR 在 `push` 下就永远落不了地（PR 页面又被本文第 8 节第 3 条封住）。这类改动本来就是受保护层，要 Owner 对精确 head 的 Grant，第 8 段的实时准入照旧核对。检查端口照旧申请 checks write/contents read/pull_requests read，所以检查令牌推不了 main，落地令牌写不了检查、合不了 PR、关不了 PR。
 - 只有 `push` 下的第 8 段（推 main）和第 10 段（暂存 ref、累积合并）构造它；`github-merge` 下不构造、不铸令牌。
-- 为什么是 App 5368905 而不是 clued-admission（5164952）：5164952 的私钥在 GitHub Actions 的秘密里，工作流够得着，检查端口也明确禁用它；5368905 的私钥只在 clued-control。代价：5368905 的私钥一旦泄露，攻击者能直接推 main（今天只能把 PR 的六项检查刷绿，还要有人点合并）。本文第 8 节第 2 条用一个 bypass 为空的“main 只许快进”规则集兜底：即使私钥泄露也只能让 main 前进，不能改写历史或删除 main。
+- 为什么是 App 5368905 而不是 clued-admission（5164952）：5164952 的私钥在 GitHub Actions 的秘密里，工作流够得着，检查端口也明确禁用它；5368905 的私钥只在 whimwren-control。代价：5368905 的私钥一旦泄露，攻击者能直接推 main（今天只能把 PR 的六项检查刷绿，还要有人点合并）。本文第 8 节第 2 条用一个 bypass 为空的“main 只许快进”规则集兜底：即使私钥泄露也只能让 main 前进，不能改写历史或删除 main。
 
 ### 5. 落地的状态机（第 8 段）
 
@@ -174,6 +174,6 @@
 | 9 | 建议 | 第 8 段核对规则集里有只许快进、禁止删除、train-landed；检查端口拒绝发布 train-landed | 都已实现（`github.mjs#createCheck`；规则核对 2026-11-20 改为三态 `landingRoute`，见 §2 L2 第 7 条） |
 | 10 | 建议 | 切换模式时撤遗留 merge-slot 绿 | 不做（2026-11-21 改写理由，Fable 应修 1）：读到 `kooyumi-train-landed` 后（路线为推送或停靠）第 10 段不再把 H 上的合并位绿灯当成绿（`train-facts.mjs#frontPullFacts` 只在现行路径上算绿），PR 页面也合不进去；遗留绿灯在 H 离开车头且不在 main 时由撤销账本照常撤 |
 | 11 | 建议 | PATCH 只能用 `job.testSha`；5xx 后不要记 `not_sent`；S 先被暂存 ref 钉住 | PATCH 用 `job.testSha`；5xx 记 `uncertain`（本文第 5 节）；开批时先把 `clued-train/staging` 指向 S |
-| 12 | 建议 | `train-landing.json` 不在 C# 边界里；`batchChain` 只许夹具注入 | 与 train-mode.json 同一信任级别（常驻层写、clued-control 读）；`batchChain` 只是 `runTrain` 的参数，生产入口 `main()` 从不传，取常量 false |
+| 12 | 建议 | `train-landing.json` 不在 C# 边界里；`batchChain` 只许夹具注入 | 与 train-mode.json 同一信任级别（常驻层写、whimwren-control 读）；`batchChain` 只是 `runTrain` 的参数，生产入口 `main()` 从不传，取常量 false |
 
 审查确认与代码一致的事实：`requiredCheckFailure` 把未知名字判成读不出（所以代码认得 `kooyumi-train-landed`）、`TEST_COMMIT_PARENTS_REQUIRED`、`test_parents_ok`、令牌权限集核对。审查结论“L1 在拓扑上成立”。

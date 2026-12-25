@@ -1,4 +1,4 @@
-// The Windows runner slot loop (cbe653ca step 3; PLAN-cbe653ca-jit-runner-20261211 §2.2 Windows, §2.5). CluedRunnerSlots
+// The Windows runner slot loop (cbe653ca step 3; PLAN-cbe653ca-jit-runner-20261211 §2.2 Windows, §2.5). WhimwrenRunnerSlots
 // (windows/RunnerSlotSupervisor.cs, LocalSystem) starts it with the package's runtime\node.exe, after checking this file against the
 // generation's installed manifest:
 //
@@ -15,8 +15,8 @@
 // cache, a per-job npm cache and the JIT config; the config goes on stdin to --launch and into the runner's environment, never on a
 // command line (待查 8).
 // The Linux slots (cbe653ca step 4, §2.2 Linux; PLAN-cbe653ca-s4-blockers): the same loop per Linux slot of this host in
-// node-profiles.json, its verbs those of linux/bin/clued-runner-slots run as root in the slot's own distribution through
-// CluedRunnerSlots.exe --operator-wsl, the tool and its input (the launch spec with the JIT config) on stdin, never in the arguments;
+// node-profiles.json, its verbs those of linux/bin/whimwren-runner-slots run as root in the slot's own distribution through
+// WhimwrenRunnerSlots.exe --operator-wsl, the tool and its input (the launch spec with the JIT config) on stdin, never in the arguments;
 // the JIT request is the same SwapBroker verb.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -39,8 +39,8 @@ const OFF = ['SLOT_DISABLED', 'SLOT_UNKNOWN', 'RUNNER_JIT_ISSUER_NOT_CONFIGURED'
 const IDLE_SECONDS = 60;
 const WAIT_SECONDS = 30;
 export const WSL_EXE = 'C:\\Program Files\\WSL\\wsl.exe';
-export const LINUX_SLOTS_ROOT = '/var/lib/clued-runner-slots';
-export const LINUX_SLOT = /^clued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
+export const LINUX_SLOTS_ROOT = '/var/lib/whimwren-runner-slots';
+export const LINUX_SLOT = /^whimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
 
 const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code} ${detail}` : code), { code }); };
 // B7-4b: the slot helper's executable is named by the node's brand, read off the resident root the caller passes.
@@ -87,7 +87,7 @@ export function slotLayout(slotsRoot, slot, sequence) {
     toolCache: path.win32.join(slotsRoot, 'cache', 'tool') };
 }
 
-// The same shape in CluedCI-Linux (clued-runner-slots' job_layout: the paths --launch checks the environment against).
+// The same shape in WhimwrenCI-Linux (whimwren-runner-slots' job_layout: the paths --launch checks the environment against).
 export function linuxSlotLayout(slotsRoot, slot, sequence) {
   const slotDir = path.posix.join(slotsRoot, slot);
   const jobRoot = path.posix.join(slotDir, String(sequence));
@@ -198,11 +198,11 @@ const sleepSeconds = seconds => new Promise(resolve => setTimeout(resolve, secon
 const logLine = entry => process.stdout.write(JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
 
 // One Linux slot's ports: the tool's verbs as root in the slot's own distribution. A distribution is the Owner's (WSL keeps them per
-// user), so the spawn is CluedRunnerSlots.exe --operator-wsl, which starts wsl.exe --exec (no shell between) with the Owner's session
+// user), so the spawn is WhimwrenRunnerSlots.exe --operator-wsl, which starts wsl.exe --exec (no shell between) with the Owner's session
 // token. The tool goes first on stdin (8-byte big-endian length, then its bytes) with its sha256 in the arguments; LINUX_LOADER checks
 // it, keeps it as <state>/tool-<sha256> and runs it with the verb and the rest of stdin (the pinned .debs for --prepare-host, then the
 // JSON input). No installed tool path: the generation in use is the one whose bytes are sent.
-export const LINUX_LOADER = `import hashlib,json,os,runpy,sys;d=sys.argv[1];i=sys.stdin.buffer;n=int.from_bytes(i.read(8),'big');b=i.read(n);ok=len(b)==n and hashlib.sha256(b).hexdigest()==d;ok or (sys.stdout.write(json.dumps({'ok':False,'code':'RUNNER_SLOT_TOOL_DIGEST'})),sys.exit(1));s='/var/lib/clued-runner-slots';os.makedirs(s,0o755,exist_ok=True);p=s+'/tool-'+d;t=p+'.'+str(os.getpid());x=os.path.exists(p) and open(p,'rb').read()==b;x or (o:=os.fdopen(os.open(t,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o555),'wb'),o.write(b),o.close(),os.chmod(t,0o555),os.replace(t,p));sys.argv=[p]+sys.argv[2:];runpy.run_path(p,run_name='__main__')`;
+export const LINUX_LOADER = `import hashlib,json,os,runpy,sys;d=sys.argv[1];i=sys.stdin.buffer;n=int.from_bytes(i.read(8),'big');b=i.read(n);ok=len(b)==n and hashlib.sha256(b).hexdigest()==d;ok or (sys.stdout.write(json.dumps({'ok':False,'code':'RUNNER_SLOT_TOOL_DIGEST'})),sys.exit(1));s='/var/lib/whimwren-runner-slots';os.makedirs(s,0o755,exist_ok=True);p=s+'/tool-'+d;t=p+'.'+str(os.getpid());x=os.path.exists(p) and open(p,'rb').read()==b;x or (o:=os.fdopen(os.open(t,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o555),'wb'),o.write(b),o.close(),os.chmod(t,0o555),os.replace(t,p));sys.argv=[p]+sys.argv[2:];runpy.run_path(p,run_name='__main__')`;
 const DISTRO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const framed = bytes => { const h = Buffer.alloc(8); h.writeBigUInt64BE(BigInt(bytes.length)); return Buffer.concat([h, bytes]); };
 const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex');

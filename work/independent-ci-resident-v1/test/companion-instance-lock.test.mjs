@@ -18,7 +18,7 @@ const ROOT = 'C:\\ProgramData\\CluedIndependentCI\\resident';
 const NODE = path.join(ROOT, 'runtime', 'node.exe');
 const COMPANION = { executablePath: NODE,
   commandLine: `${ROOT}\\runtime\\node.exe ${ROOT}\\resident\\${'7'.repeat(64)}\\src\\companion-main.mjs --root ${ROOT} --config-sha256 ${'d'.repeat(64)}` };
-const tempDir = async t => { const d = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-companion-lock-')); t.after(() => removeTestDirectory(d)); return d; };
+const tempDir = async t => { const d = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-companion-lock-')); t.after(() => removeTestDirectory(d)); return d; };
 // processes: pid -> what Win32_Process says (absent: the pid is gone); 'unreadable' -> null.
 const world = processes => ({
   alive: async pid => Object.hasOwn(processes, pid),

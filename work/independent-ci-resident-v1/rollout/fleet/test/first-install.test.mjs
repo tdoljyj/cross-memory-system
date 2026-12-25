@@ -40,14 +40,14 @@ function freshFacts({ toolchainNodeSha256, host = HOST }) {
   const nodeName = host.toLowerCase(), controllerRid = 1015;
   const pem = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
   return { contract: 'whimwren.independent-ci.first-install-facts/1', observedAt: '2026-11-16T00:00:00Z',
-    node: { contract: 'whimwren.independent-ci.node-profile/1', nodeName, hostname: host, ownerSid: 'S-1-5-21-7-8-9-1016', ownerProfileDirectory: 'C:\\Users\\clued-companion',
-      controllerSid: `S-1-5-21-7-8-9-${controllerRid}`, runnerService: `actions.runner.tdoljyj-cross-memory-system.clued-ci-${nodeName}`,
-      mutationMutex: `Global\\CluedControlControllerMutationV1-${host}-${controllerRid}`, wslDistribution: 'CluedResident-Linux' },
-    operatorSid: 'S-1-5-21-7-8-9-1001', companionWsl: { distribution: 'CluedResident-Linux', vhdxDirectory: FIRST_INSTALL_VHDX_DIRECTORY },
+    node: { contract: 'whimwren.independent-ci.node-profile/1', nodeName, hostname: host, ownerSid: 'S-1-5-21-7-8-9-1016', ownerProfileDirectory: 'C:\\Users\\whimwren-companion',
+      controllerSid: `S-1-5-21-7-8-9-${controllerRid}`, runnerService: `actions.runner.tdoljyj-cross-memory-system.whimwren-ci-${nodeName}`,
+      mutationMutex: `Global\\WhimwrenControlControllerMutationV1-${host}-${controllerRid}`, wslDistribution: 'WhimwrenResident-Linux' },
+    operatorSid: 'S-1-5-21-7-8-9-1001', companionWsl: { distribution: 'WhimwrenResident-Linux', vhdxDirectory: FIRST_INSTALL_VHDX_DIRECTORY },
     nodeRecord: { appKeyId: 7654321, appPublicKeySha256Base64: Buffer.alloc(32, 7).toString('base64'), ciPrincipalBindingId: randomUUID(), ciPrincipalRoleRef: randomUUID(),
       ciPrincipalQualificationRef: randomUUID(), ciTokenPinSha256: 'c'.repeat(64) },
     credentials: { upgradeToken: { fingerprint: 'a'.repeat(64) }, heartbeatToken: { fingerprint: 'b'.repeat(64), bindingId: randomUUID() } },
-    signer: { keyId: `${nodeName}-first-run-20261116`, runtimeId: `${host}-cluedresident-independent-ci-v1`, publicKeyPem: pem },
+    signer: { keyId: `${nodeName}-first-run-20261116`, runtimeId: `${host}-whimwrenresident-independent-ci-v1`, publicKeyPem: pem },
     linuxHost: { toolchainNodeSha256, resultPublicKeySha256: sha(Buffer.from(pem, 'ascii')) } };
 }
 
@@ -57,9 +57,9 @@ function freshFacts({ toolchainNodeSha256, host = HOST }) {
 test('first-install facts: the carrier runner under the Clued or the Whimwren prefix, nothing else', () => {
   const f = freshFacts({ toolchainNodeSha256: 'd'.repeat(64) });
   const read = node => readFirstInstallFacts(Buffer.from(JSON.stringify({ ...f, node: { ...f.node, ...node } })), { hostname: HOST });
-  assert.equal(read({}).node.runnerService, 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-f');
+  assert.equal(read({}).node.runnerService, 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-f');
   // B7 rename: facts written before the rename carry the node profile's clued name; it is still read
-  assert.equal(read({ contract: 'clued.independent-ci.node-profile/1' }).node.contract, 'clued.independent-ci.node-profile/1');
+  assert.equal(read({ contract: 'whimwren.independent-ci.node-profile/1' }).node.contract, 'whimwren.independent-ci.node-profile/1');
   assert.throws(() => read({ contract: 'whimwren.independent-ci.node-profile/2' }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
   const renamed = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-f', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-F-1015' };
   assert.deepEqual(read(renamed).node, { ...f.node, ...renamed });
@@ -135,7 +135,7 @@ const prepareFresh = (w, site, work, over = {}) => prepareInstall({ artifactPath
 
 test('debug prepare consumes the committed archive and produces the real install package without a sealed identity', async t => {
   const w = await getWorld();
-  const directory = 'D:\\clued-resident\\wsl\\CluedResident-Linux';
+  const directory = 'D:\\whimwren-resident\\wsl\\WhimwrenResident-Linux';
   const site = await freshSite(t, w, f => ({ companionWsl: { ...f.companionWsl, vhdxDirectory: directory } }));
   const factsFile = path.join(site.ciRoot, 'first-install', 'facts.json');
   const preserved = path.join(site.d, 'preserved-connection.json');
@@ -226,7 +226,7 @@ test('first install: no receipt, the same command: the node from this machine\'s
     assert.deepEqual(signers.map(s => [s.keyId, s.runtimeId, s.publicKeyPem, s.sourceAcceptanceRef, s.qualificationRef]),
       [[site.facts.signer.keyId, site.facts.signer.runtimeId, site.facts.signer.publicKeyPem, w.acceptance.fleetRefs.sourceAcceptanceRef, w.acceptance.fleetRefs.hostQualificationRef]]);
     const policy = JSON.parse(pkg.bytesByPath.get(pkg.manifest.files.find(f => f.target === 'config\\policy.json').path).toString('utf8'));
-    assert.deepEqual([policy.node, policy.companion.userSid, policy.linux.distribution], [site.facts.node, site.facts.node.ownerSid, 'CluedResident-Linux']);
+    assert.deepEqual([policy.node, policy.companion.userSid, policy.linux.distribution], [site.facts.node, site.facts.node.ownerSid, 'WhimwrenResident-Linux']);
     assert.ok(pkg.manifest.files.some(f => f.target === 'upgrader\\config\\upgrader.json'));
     // the Linux inputs: the kit's template and every local role image's archive, as the version shipped them
     const linuxIn = plan.linux.inDir;
@@ -274,7 +274,7 @@ test('first install, the package\'s first-install.py for real: A.sh, B.sh, B-res
     // A stopped first install continues: a prepare again finds this commit's staging (one per commit, never per prepare) and A, when
     // the staging is this package's and unchanged and the new in-directory carries exactly the staged inputs, stages nothing; B goes
     // on from where it stopped. Run the continuation of the real A.sh in Git's own bash (never WSL), in a sandbox.
-    assert.match(text['A.sh'], new RegExp(`^BASE=/root/clued-ci-first-install-${w.commit.slice(0, 8)}$`, 'm'));
+    assert.match(text['A.sh'], new RegExp(`^BASE=/root/whimwren-ci-first-install-${w.commit.slice(0, 8)}$`, 'm'));
     assert.ok(text['A.sh'].includes('mv -n -T "$BASE" "$BASE.cut-'), 'an A cut off before it completed is kept aside, not refused for ever');
     const gitBash = path.resolve(spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim(), '..', '..', '..', 'bin', 'bash.exe');
     if (!fsSync.existsSync(gitBash)) return t.diagnostic('no Git bash: the continuation is checked as text only');
@@ -344,14 +344,14 @@ test('first install refuses: residue by name, a kit not accepted, facts not this
     };
     const site = await freshSite(t, w);
     // residue: a resident service, or the root, without a receipt; and a service whose state is not known
-    await attempt(site, { serviceState: n => (n === 'CluedCISwapBroker' ? 'present' : 'absent') },
-      e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.join() === 'service:CluedCISwapBroker:present');
+    await attempt(site, { serviceState: n => (n === 'WhimwrenCISwapBroker' ? 'present' : 'absent') },
+      e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.join() === 'service:WhimwrenCISwapBroker:present');
     await attempt(site, { serviceState: () => 'unknown' }, e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.length === 3);
     await fs.mkdir(site.root);
     await attempt(site, {}, e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.join() === `directory:${site.root}`);
     await fs.rm(site.root, { recursive: true });
     // what an uninstall leaves is residue too, named: a kept root, the installer's read ACE for the resident's service SID on the CI
-    // root (sc.exe showsid CluedCIResident gives this SID), and a CI root whose ACL cannot be read is not taken for a clean one
+    // root (sc.exe showsid WhimwrenCIResident gives this SID), and a CI root whose ACL cannot be read is not taken for a clean one
     assert.equal(RESIDENT_SERVICE_SID, 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629');
     const kept = path.join(site.ciRoot, 'resident-uninstalled-20261101T000000Z-abcdef012345');
     await fs.mkdir(kept);
@@ -368,7 +368,7 @@ test('first install refuses: residue by name, a kit not accepted, facts not this
     // the facts: this machine, the derivation rules, the signer
     await attempt(site, { hostname: () => 'OTHER-HOST' }, { code: 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE' });
     const nodeOver = n => ({ node: { ...site.facts.node, ...n } });
-    for (const [over, code] of [[nodeOver({ runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-company-win-02' }), 'FIRST_INSTALL_PROFILE_NOT_DERIVED'],
+    for (const [over, code] of [[nodeOver({ runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-win-02' }), 'FIRST_INSTALL_PROFILE_NOT_DERIVED'],
       [nodeOver({ wslDistribution: 'Ubuntu-24.04' }), 'FIRST_INSTALL_PROFILE_NOT_DERIVED'], [nodeOver({ nodeName: 'another' }), 'FIRST_INSTALL_PROFILE_NOT_DERIVED'],
       [{ signer: { ...site.facts.signer, keyId: 'template-key-20261116' } }, 'FIRST_INSTALL_SIGNER_NOT_DERIVED'],
       [{ linuxHost: { ...site.facts.linuxHost, resultPublicKeySha256: 'f'.repeat(64) } }, 'FIRST_INSTALL_SIGNER_NOT_THE_RESULT_KEY'],
@@ -442,8 +442,8 @@ test('readKit reads a kit whose template facts are linux-version-facts/1: the fa
   // B7 rename: a kit sealed before the rename carries the clued contract name; it reads the same
   const k = JSON.parse(w.kitBytes.toString('utf8'));
   assert.equal(k.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
-  const cluedKit = readKit(Buffer.from(JSON.stringify({ ...k, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' })));
-  assert.deepEqual([cluedKit.record, cluedKit.configCi, cluedKit.images], [same.record, same.configCi, same.images]);
+  const whimwrenKit = readKit(Buffer.from(JSON.stringify({ ...k, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' })));
+  assert.deepEqual([whimwrenKit.record, whimwrenKit.configCi, whimwrenKit.images], [same.record, same.configCi, same.images]);
   assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'whimwren.independent-ci.fleet-node-first-install-kit/2' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
 });
 

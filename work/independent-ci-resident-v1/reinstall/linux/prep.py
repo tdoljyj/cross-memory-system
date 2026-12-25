@@ -81,7 +81,7 @@ _facts = json.load(open(ARGV[7], encoding='utf-8'))
 _gen = json.load(open(ARGV[8], encoding='utf-8'))
 # LEGACY transition entry (naming PR-C, task b886f783; PR-G deletes it): the facts and the record of a node installed before the rename name the
 # upgrade ordinal 'generation' (facts /1, resident-generation/1); read them as the new names so the rest of this file sees one shape.
-if _facts.get('contract') == 'clued.independent-ci.linux-version-facts/1':
+if _facts.get('contract') == 'whimwren.independent-ci.linux-version-facts/1':
     assert 'upgradeOrdinal' not in _facts and type(_facts.get('generation')) is int, 'INSTALLED_FACTS_LEGACY_SHAPE'
     _facts = {**{k: v for k, v in _facts.items() if k != 'generation'}, 'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOrdinal': _facts['generation']}
 if _gen.get('contract') == 'whimwren.independent-ci.resident-generation/1':
@@ -247,7 +247,7 @@ HOW = (['#   run by the elevated reinstall launcher only (no argument): ' + n fo
 # waiting may still be running (its staging has no phaseA.sha256 yet); two at once are refused. A process counts when it runs a
 # linux-run-<32hex>/script.sh and is neither this shell nor a child of it (a command substitution has this shell's command line).
 A_GUARD = r"""command -v pgrep >/dev/null || refuse PGREP_REQUIRED
-for d in /root/clued-ci-reinstall-*/stg; do
+for d in /root/whimwren-ci-reinstall-*/stg; do
   [ -d "$d" ] && [ "$d" != "$STG" ] && [ ! -e "$d/phaseA.sha256" ] || continue
   for p in $(pgrep -f 'linux-run-[0-9a-f]{32}/script\.sh' || true); do
     [ "$p" != "$$" ] || continue
@@ -269,7 +269,7 @@ print(json.dumps({"installedShape":ok,"installed":len(a["files"]),"package":len(
 WANT_A_GATE = ('[ -s "$STG/phaseA.sha256" ] || refuse PHASE_A_NOT_DONE\n' if FLEET else
                'WANT_A="${1:?phase A manifest sha256 required}"\n')
 WANT_A_CHECK = '' if FLEET else '[ "$(sha256sum "$STG/phaseA.sha256" | cut -d\' \' -f1)" = "$WANT_A" ] || refuse PHASE_A_NOT_AS_REVIEWED\n'
-BASE = '/root/clued-ci-reinstall-' + COMMIT[:8] + '-' + SUFFIX
+BASE = '/root/whimwren-ci-reinstall-' + COMMIT[:8] + '-' + SUFFIX
 # r8 (task d81efffe): the installed policy's host pins are out of date after a system package update, and being out of date is not
 # tampering. Phase A derives into $STG/roles-derived (the derive still carries the INSTALLED pins, and they are still checked against the
 # package's rolesDerivedSha256), then decides this node's own three pins from the live root-protected files with the FIRST INSTALL's tool

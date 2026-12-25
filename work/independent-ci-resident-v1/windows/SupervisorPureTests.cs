@@ -119,7 +119,7 @@ public static class SupervisorPureTests {
     Ok(exits.Count == 50 && (int)exits[0]["i"] == 10, "exits-bounded");
 
     // a real junction on the way is refused (mklink /J needs no elevation)
-    string tmp = Path.Combine(Path.GetTempPath(), "clued-sup-test-" + Guid.NewGuid().ToString("N"));
+    string tmp = Path.Combine(Path.GetTempPath(), "whimwren-sup-test-" + Guid.NewGuid().ToString("N"));
     string real = Path.Combine(tmp, "real"), fakeRoot = Path.Combine(tmp, "root");
     Directory.CreateDirectory(Path.Combine(real, "x"));
     Directory.CreateDirectory(fakeRoot);
@@ -143,7 +143,7 @@ public static class SupervisorPureTests {
     string[] both = { "WhimwrenIndependentCI", "WhimwrenCompanionSupervisor.exe", "Whimwren", "WhimwrenCIResidentCompanion", @"C:\ProgramData\WhimwrenIndependentCI\resident" };
     foreach (string nm in both) {
       Ok(SupervisorCore.NodeName(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-      Ok(SupervisorCore.NodeName(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+      Ok(SupervisorCore.NodeName(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-whimwren-derives:" + nm);
     }
     string runningBrand = SupervisorCore.NodeName("WhimwrenIndependentCI", null) == "WhimwrenIndependentCI" ? "whimwren" : "clued";
     Ok(SupervisorCore.FixedRoot == SupervisorCore.NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident", runningBrand), "fixed-root-follows-the-running-brand:" + runningBrand);

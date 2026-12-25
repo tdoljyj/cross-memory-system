@@ -2005,7 +2005,7 @@ test('30cd4cbe ⑤ 队中有一个红：跳过它，收满 5 个 [51, 52, 54, 55
 
 // 队首名次（任务 92483ad3，PLAN-train-head-rank-stall-20261203 §3.4、§4.4）：替身的 batch_reserve 与服务端
 // clued_private.ci_train_batch_members_v2（M/20261204010000_train_batch_skip_rank_v1.sql 改后）同规则：每个成员在队、名次严格递增才收，
-// 不要求从第 1 名起；乱序或不在队回 ci_work_lease_stale。真库同规则见 apps/clued-cloud/tests/train-executor-db.test.mjs“名次”用例。
+// 不要求从第 1 名起；乱序或不在队回 ci_work_lease_stale。真库同规则见 apps/whimwren-cloud/tests/train-executor-db.test.mjs“名次”用例。
 // 修前红：替身只看有无未结批，乱序与不在队的成员照样成批。
 test('名次 ① 替身自测：batch_reserve 乱序或成员不在队被拒；跳过队首、名次递增的照收', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });

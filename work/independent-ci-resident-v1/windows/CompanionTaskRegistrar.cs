@@ -1,6 +1,6 @@
-// CluedCompanionTaskRegistrar.exe (ADR 0022 §4.4, M5): the only place the Owner's Windows password ever is.
+// WhimwrenCompanionTaskRegistrar.exe (ADR 0022 §4.4, M5): the only place the Owner's Windows password ever is.
 //
-//   CluedCompanionTaskRegistrar.exe register-password "C:\ProgramData\CluedIndependentCI\resident"
+//   WhimwrenCompanionTaskRegistrar.exe register-password "C:\ProgramData\CluedIndependentCI\resident"
 //       Elevated only. Shows the Windows credential box on the SECURE desktop (CredUIPromptForWindowsCredentials with
 //       CREDUIWIN_SECURE_PROMPT: the desktop of UAC, which a medium-integrity process can neither draw on nor read), the user name
 //       pre-filled with the Owner; the account given must resolve (LookupAccountName) to the node profile's ownerSid. The password is
@@ -9,26 +9,26 @@
 //       the buffer, the BSTR and the packed credential are zeroed right after. Nothing of it reaches PowerShell, a file, a plan, a receipt,
 //       a log, an environment variable or a command line. The output is one line of JSON with a code only: REGISTERED,
 //       CREDENTIAL_NOT_GIVEN, ACCOUNT_MISMATCH, LOGON_REJECTED, ...
-//   CluedCompanionTaskRegistrar.exe token-facts <pid>
+//   WhimwrenCompanionTaskRegistrar.exe token-facts <pid>
 //       Elevated only. The real token of one process, for rearm-resident.ps1's qualification (read from the elevated side, never the
 //       process's own report): user SID, elevation type, whether Administrators is deny-only, session id and image path.
 //   M5-b (ADR 0023), the companion's own non-administrator local account (the node profile's ownerSid); elevated only; no password
 //   is ever typed or shown: each mode draws a new random one in an unmanaged buffer and zeroes it at the end.
-//   CluedCompanionTaskRegistrar.exe prepare-account <name>
+//   WhimwrenCompanionTaskRegistrar.exe prepare-account <name>
 //       Before the reinstall: creates the local account (random password, Users only), grants SeBatchLogonRight and denies network
 //       and remote-desktop logon, creates its profile. An existing account is only checked. Prints its SID and profile directory.
-//   CluedCompanionTaskRegistrar.exe register-account "C:\ProgramData\CluedIndependentCI\resident" [<distro> <ext4.vhdx>]
+//   WhimwrenCompanionTaskRegistrar.exe register-account "C:\ProgramData\CluedIndependentCI\resident" [<distro> <ext4.vhdx>]
 //       Sets a new random password on the account (NetUserSetInfo 1003) and registers the companion password task with it (and,
 //       with distro and vhdx, the one-shot task that runs wsl --import-in-place as the account). Refused unless the account is local,
 //       enabled, not an administrator and not the caller, and unless the switch that started it holds the pending marker.
-//   CluedCompanionTaskRegistrar.exe root-shell "C:\ProgramData\CluedIndependentCI\resident"
+//   WhimwrenCompanionTaskRegistrar.exe root-shell "C:\ProgramData\CluedIndependentCI\resident"
 //       A new random password for the account and its existing password task, then wsl.exe --distribution <D> --user root in a new
 //       console as the account: the Owner's way into the resident distribution's root.
-//   CluedCompanionTaskRegistrar.exe terminate-distribution <companionSid>
+//   WhimwrenCompanionTaskRegistrar.exe terminate-distribution <companionSid>
 //       During drained fleet removal, use the same native account logon to
-//       terminate only CluedResident-Linux. The caller has stopped its tasks
+//       terminate only WhimwrenResident-Linux. The caller has stopped its tasks
 //       and checked the registered VHDX before asking for termination.
-//   CluedCompanionTaskRegistrar.exe root-run "C:\ProgramData\CluedIndependentCI\resident" <scriptPath> <sha256hex> <outDir> <timeoutSeconds>
+//   WhimwrenCompanionTaskRegistrar.exe root-run "C:\ProgramData\CluedIndependentCI\resident" <scriptPath> <sha256hex> <outDir> <timeoutSeconds>
 //       One pinned root script in the resident distribution as the companion account (a reinstall's Linux steps; no console). The
 //       script is <root>\install\linux-run-<32hex>\script.sh and outDir is that directory's out\ (both made by the elevated caller: the
 //       directory admin-only, out\ writable by the account). root-shell's checks, then the script's SHA-256, then a new random password
@@ -40,29 +40,29 @@
 //       (FILE_FLAG_OPEN_REPARSE_POINT), must be a plain file with one name (no reparse point, no directory, link count 1) of at most
 //       4 MiB, and those bytes are written, create-only, into <directory>\captured\ (SYSTEM and Administrators only, made by the caller).
 //       The caller reads captured\ and never out\, which the account can write.
-//   CluedCompanionTaskRegistrar.exe write-probe "C:\ProgramData\CluedIndependentCI\resident" <probeDir> <timeoutSeconds>
+//   WhimwrenCompanionTaskRegistrar.exe write-probe "C:\ProgramData\CluedIndependentCI\resident" <probeDir> <timeoutSeconds>
 //       The same path with no Linux in it, before a reinstall changes anything: <probeDir> is <root>\install\linux-run-<32hex>-probe,
 //       laid out and protected exactly as a real run directory; root-run's checks and password change, then, as the account,
 //       cmd.exe /d /c "echo x> out\stdout.txt 2> out\stderr.txt", the same wait and the same capture. Proves on this node that the
 //       account can write the two files the caller made for it. The same one stdout line.
 //       A capture that is refused does not hide the exit code: stdout is then two lines, ROOT_RUN_EXITED <code> and
 //       CAPTURE_REFUSED <CODE> (the caller reads nothing and may capture again later with capture-file).
-//   CluedCompanionTaskRegistrar.exe capture-file <source> <destination>
+//   WhimwrenCompanionTaskRegistrar.exe capture-file <source> <destination>
 //       One file the account could write, captured the same way (no link followed, one name, at most 4 MiB), create-only, under the same
 //       leaf name. Source: C:\ProgramData\CluedIndependentCI\reinstall-linux-out-<32hex>\<leaf> (a Linux step's output), or
 //       <root>\install\linux-run-<32hex>\out\stdout.txt | stderr.txt (a run's own output, e.g. of a run that outlived its launcher).
 //       Destination: <root>\install\linux-run-<32hex>\captured\<leaf> or ...\captured-<32hex>\<leaf> (a new capture directory the
 //       elevated caller made); for a run's own output, in that same run directory. The destination directory must be there, plain,
 //       owned by Administrators with a protected DACL of SYSTEM and Administrators only.
-//   CluedCompanionTaskRegistrar.exe account-facts <sid>
+//   WhimwrenCompanionTaskRegistrar.exe account-facts <sid>
 //       Read-only facts of the account: local, enabled, administrator, rights held directly, profile directory.
-//   CluedCompanionTaskRegistrar.exe grant-service-logon <sid>
-//       Elevated only. SeServiceLogonRight for one local account (the first install's clued-control), by the account-rights interface:
+//   WhimwrenCompanionTaskRegistrar.exe grant-service-logon <sid>
+//       Elevated only. SeServiceLogonRight for one local account (the first install's whimwren-control), by the account-rights interface:
 //       the same grant prepare-account gives the companion its batch logon with (GrantRights), never by writing back the security policy
 //       (Fable renew-key ruling, supplement "service logon grant"). RIGHT_GRANTED, or RIGHT_NOT_GRANTED with the step it stopped in and
 //       the system's raw status: "resolve" (not a local account), "open:<NTSTATUS>:<win32>" (LsaOpenPolicy), "grant:<NTSTATUS>:<win32>"
 //       (LsaAddAccountRights). The caller reads the account's rights back (account-facts) before it counts the grant.
-//   CluedCompanionTaskRegistrar.exe vtable-selftest
+//   WhimwrenCompanionTaskRegistrar.exe vtable-selftest
 //       Read-only: proves the vtable slots this program calls by reading the root folder's Path (slot 8) and asking for a task that
 //       does not exist (GetTask, slot 13). RegistrarPureTests.cs runs it offline.
 //
@@ -104,7 +104,7 @@ public static class RegistrarCore {
     if (!ValidSid(ownerSid)) throw new ArgumentException("OWNER_SID_INVALID");
     return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>"
       + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
-      + "<RegistrationInfo><Description>Clued CI resident companion (supervisor). ADR 0022.</Description></RegistrationInfo>"
+      + "<RegistrationInfo><Description>Whimwren CI resident companion (supervisor). ADR 0022.</Description></RegistrationInfo>"
       + "<Triggers><BootTrigger><Enabled>true</Enabled><Delay>PT30S</Delay></BootTrigger>"
       + "<TimeTrigger><Enabled>true</Enabled><StartBoundary>2026-01-01T00:00:00</StartBoundary><Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition></TimeTrigger></Triggers>"
       + "<Principals><Principal id=\"Author\"><UserId>" + X(ownerSid) + "</UserId><LogonType>Password</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
@@ -203,7 +203,7 @@ public static class RegistrarCore {
   internal const string ImportFallbackName = "companion-wsl-import-fallback.json";
   public const string ImportTaskSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
   public const string WslExe = @"C:\Program Files\WSL\wsl.exe";
-  public static string TerminateDistributionCommandLine() { return "\"" + WslExe + "\" --terminate CluedResident-Linux"; }
+  public static string TerminateDistributionCommandLine() { return "\"" + WslExe + "\" --terminate WhimwrenResident-Linux"; }
   public static readonly string MachineWslClientScript = @"# Shared with RegistrarCore.MachineWslClientScript; tests hold the resolver identical.
 # Definitions only. No WSL command, installation or account change occurs here.
 function " + MachineWslClientName + @" {
@@ -257,7 +257,7 @@ function " + MachineWslClientName + @" {
   // d81efffe: rebuild-profile keeps the companion account and its SID and rebuilds only its profile (the reinstall's cleanup step
   // when the profile hive no longer loads). The comment prefix remove-account recognises (one constant, not a copy), the same
   // account checks as AccountRefusal minus "disabled"; null: rebuildable; else the refusal code.
-  public const string PrepareCommentPrefix = "Clued CI resident companion (ADR 0023)";
+  public const string PrepareCommentPrefix = "Whimwren CI resident companion (ADR 0023)";
   public static string RebuildProfileGuard(string comment, bool administrator, bool isCaller, bool local) {
     if (comment == null || !comment.StartsWith(PrepareCommentPrefix, StringComparison.Ordinal)) return "ACCOUNT_NOT_MADE_BY_PREPARE";
     if (administrator) return "COMPANION_ACCOUNT_IS_ADMINISTRATOR";
@@ -286,7 +286,7 @@ function " + MachineWslClientName + @" {
   }
   static string ImportProgram(string distro, string vhdx, long defaultUid, string archiveSha256, string fallbackPath, bool encodeBody) {
     if (!ValidDistro(distro) || !ValidVhdx(vhdx) || defaultUid < 0 || defaultUid > 4294967295L ||
-        (archiveSha256 != null && (distro != "CluedResident-Linux" || !Regex.IsMatch(archiveSha256, @"\A[0-9a-f]{64}\z"))))
+        (archiveSha256 != null && (distro != "WhimwrenResident-Linux" || !Regex.IsMatch(archiveSha256, @"\A[0-9a-f]{64}\z"))))
       throw new ArgumentException("IMPORT_ARGUMENTS_INVALID");
     // WSL parses its leading options from the raw command line, unlike a CRT
     // argv consumer: quoting "--version" makes it a Linux command. Every token
@@ -606,7 +606,7 @@ $code = 6
     string arguments = ImportArguments(distro, vhdx, defaultUid, archiveSha256, fallbackPath);
     return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>"
       + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
-      + "<RegistrationInfo><Description>Clued CI: one-shot WSL registration of the resident distribution for the companion account. ADR 0023.</Description></RegistrationInfo>"
+      + "<RegistrationInfo><Description>Whimwren CI: one-shot WSL registration of the resident distribution for the companion account. ADR 0023.</Description></RegistrationInfo>"
       + "<Principals><Principal id=\"Author\"><UserId>" + X(accountSid) + "</UserId><LogonType>Password</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
       + "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
       + "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable>"
@@ -623,7 +623,7 @@ $code = 6
     if (!ValidSid(accountSid)) throw new ArgumentException("ACCOUNT_SID_INVALID");
     return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>"
       + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
-      + "<RegistrationInfo><Description>Clued CI resident companion (supervisor), parked: interactive token. ADR 0023.</Description></RegistrationInfo>"
+      + "<RegistrationInfo><Description>Whimwren CI resident companion (supervisor), parked: interactive token. ADR 0023.</Description></RegistrationInfo>"
       + "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + X(accountSid) + "</UserId></LogonTrigger></Triggers>"
       + "<Principals><Principal id=\"Author\"><UserId>" + X(accountSid) + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
       + "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
@@ -1000,7 +1000,7 @@ public static class WhimwrenCompanionTaskRegistrar {
       if (!CredPackAuthenticationBufferW(0, ownerAccount, "", inBuf, ref inSize)) { Print("CREDENTIAL_PREFILL_FAILED", null); return 1; }
       CREDUI_INFO ui = new CREDUI_INFO();
       ui.cbSize = Marshal.SizeOf(typeof(CREDUI_INFO));
-      ui.pszCaptionText = "Clued companion";
+      ui.pszCaptionText = "Whimwren companion";
       ui.pszMessageText = "Enter your own Windows password for " + ownerAccount + ". The Task Scheduler keeps it for the companion task (ADR 0022). This box is on the secure desktop: you started this yourself and approved UAC.";
       step = "prompt";
       uint package = 0; bool save = false;
@@ -1188,7 +1188,7 @@ public static class WhimwrenCompanionTaskRegistrar {
     }
   }
   static int TerminateDistribution(string sid) {
-    string account = Environment.MachineName + @"\clued-companion";
+    string account = Environment.MachineName + @"\whimwren-companion";
     if (SidOf(account) != sid) { Print("COMPANION_ACCOUNT_SID_REFUSED", null); return 2; }
     string why = AccountRefusalOf(sid) ?? RegistrarCore.MachineWslClientRefusal();
     if (why != null) { Print(why, null); return 2; }
@@ -1197,11 +1197,11 @@ public static class WhimwrenCompanionTaskRegistrar {
     try {
       int parmErr;
       IntPtr info = pw;
-      int result = NetUserSetInfo(null, "clued-companion", 1003, ref info, out parmErr);
+      int result = NetUserSetInfo(null, "whimwren-companion", 1003, ref info, out parmErr);
       if (result != 0) { Print("ACCOUNT_PASSWORD_NOT_SET", result.ToString()); return 1; }
       STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
       var cmd = new StringBuilder(RegistrarCore.TerminateDistributionCommandLine());
-      if (!CreateProcessWithLogonW("clued-companion", Environment.MachineName, pw, 1, RegistrarCore.WslExe,
+      if (!CreateProcessWithLogonW("whimwren-companion", Environment.MachineName, pw, 1, RegistrarCore.WslExe,
           cmd, 0x08000000, IntPtr.Zero, @"C:\Windows\System32", ref si, out pi)) {
         Print("COMPANION_WSL_TERMINATE_NOT_STARTED", Marshal.GetLastWin32Error().ToString()); return 1;
       }
@@ -1449,7 +1449,7 @@ public static class WhimwrenCompanionTaskRegistrar {
       }
       if (rootShell) {
         step = "shell";
-        STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO)); si.lpTitle = "Clued resident root shell: " + nodeDistro;
+        STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO)); si.lpTitle = "Whimwren resident root shell: " + nodeDistro;
         PROCESS_INFORMATION pi;
         StringBuilder cmd = new StringBuilder("\"" + RegistrarCore.WslExe + "\" --distribution " + nodeDistro + " --user root");
         bool ok = CreateProcessWithLogonW(acct[1], acct[0], pw, 1, RegistrarCore.WslExe, cmd, 0x10, IntPtr.Zero, @"C:\Windows\System32", ref si, out pi);   // LOGON_WITH_PROFILE, CREATE_NEW_CONSOLE
@@ -1497,7 +1497,7 @@ public static class WhimwrenCompanionTaskRegistrar {
         step = "create";
         USER_INFO_1 u = new USER_INFO_1();
         u.name = name; u.password = pw; u.priv = 1;   // USER_PRIV_USER
-        u.comment = "Clued CI resident companion (ADR 0023): runs the companion task only; random password known to nobody";
+        u.comment = "Whimwren CI resident companion (ADR 0023): runs the companion task only; random password known to nobody";
         u.flags = 0x1 | 0x40 | 0x200 | 0x10000;   // UF_SCRIPT | UF_PASSWD_CANT_CHANGE | UF_NORMAL_ACCOUNT | UF_DONT_EXPIRE_PASSWD
         int parmErr;
         int rc = NetUserAdd(null, 1, ref u, out parmErr);
@@ -1703,7 +1703,7 @@ public static class WhimwrenCompanionTaskRegistrar {
       int hr = Slot<GetPathFn>(p, SlotPath)(p, out b);
       string path = hr == 0 ? Marshal.PtrToStringBSTR(b) : null;
       if (hr == 0) Marshal.FreeBSTR(b);
-      IntPtr name = Marshal.StringToBSTR("clued-no-such-task-" + Guid.NewGuid().ToString("N")), t;
+      IntPtr name = Marshal.StringToBSTR("whimwren-no-such-task-" + Guid.NewGuid().ToString("N")), t;
       int hr2;
       try { hr2 = Slot<GetTaskFn>(p, SlotGetTask)(p, name, out t); } finally { Marshal.FreeBSTR(name); }
       if (hr2 == 0 && t != IntPtr.Zero) Marshal.Release(t);

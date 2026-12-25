@@ -74,10 +74,10 @@ async function openFixed({side,root,fixtureOnly=false,nodeProfileSha256=null,acl
     else for(const dir of [root,path.join(root,'incoming'),path.join(root,'outgoing')])await protectedPath(dir,{directory:true});}
   if(acl)await acl(spoolAclArgs([root],root,nodeProfileSha256));
   const box=Object.freeze({side,fixture:fixtureOnly,
-    async lock(){await exclusive(path.join(root,'outgoing','active.lock'),Buffer.from(canonical({contract:'clued.independent-ci.formal-bridge-lock/2',pid:process.pid,automaticRetryAllowed:false})));},
+    async lock(){await exclusive(path.join(root,'outgoing','active.lock'),Buffer.from(canonical({contract:'whimwren.independent-ci.formal-bridge-lock/2',pid:process.pid,automaticRetryAllowed:false})));},
     async write(name,bytes){check(names(name)&&Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=MAX,'FORMAL_MAILBOX_FIXED_WRITE_REQUIRED');
       const file=path.join(root,'outgoing',name+'.json'),ready=path.join(root,'outgoing',name+'.ready.json');
-      await exclusive(file,bytes);await exclusive(ready,Buffer.from(canonical({contract:'clued.independent-ci.complete-public-file/1',bytes:bytes.length,sha256:hash(bytes)})));
+      await exclusive(file,bytes);await exclusive(ready,Buffer.from(canonical({contract:'whimwren.independent-ci.complete-public-file/1',bytes:bytes.length,sha256:hash(bytes)})));
       if(process.platform==='linux'){const h=await fsp.open(path.dirname(file),'r');try{await h.sync();}finally{await h.close();}}
       return{bytes:bytes.length,sha256:hash(bytes)};
     },
@@ -94,7 +94,7 @@ async function openFixed({side,root,fixtureOnly=false,nodeProfileSha256=null,acl
         if(both){try{await guard([readyFile,dataFile],root,o);checked=true;}catch{jointRefused=true;/* the old order decides which refusal */}}}
       const pendingReady=!jointRefused;
       const ready=checked?await stableRead(readyFile,{pendingReady}):await safeFile(readyFile,root,{...o,pendingReady}),r=JSON.parse(ready.toString('utf8'));
-      check(canonical(r)===ready.toString('utf8')&&Object.keys(r).sort().join('|')==='bytes|contract|sha256'&&r.contract==='clued.independent-ci.complete-public-file/1'&&Number.isSafeInteger(r.bytes)&&r.bytes>0&&r.bytes<=MAX&&/^[a-f0-9]{64}$/.test(r.sha256??''),'FORMAL_MAILBOX_READY_REQUIRED');
+      check(canonical(r)===ready.toString('utf8')&&Object.keys(r).sort().join('|')==='bytes|contract|sha256'&&r.contract==='whimwren.independent-ci.complete-public-file/1'&&Number.isSafeInteger(r.bytes)&&r.bytes>0&&r.bytes<=MAX&&/^[a-f0-9]{64}$/.test(r.sha256??''),'FORMAL_MAILBOX_READY_REQUIRED');
       const bytes=checked?await stableRead(dataFile):await safeFile(dataFile,root,o);check(bytes.length===r.bytes&&hash(bytes)===r.sha256,'FORMAL_MAILBOX_PACKET_CHANGED');check(!jointRefused,'FORMAL_MAILBOX_ACL_JOINT_REFUSED');return bytes;
     },
     async wait(name,{deadline,signal}={}){check(Number.isFinite(deadline),'FORMAL_MAILBOX_DEADLINE_REQUIRED');while(true){check(!signal?.aborted&&Date.now()<deadline,'FORMAL_MAILBOX_WAIT_UNCONFIRMED');try{return await box.read(name);}catch(e){if(e.code!=='ENOENT')throw e;}await new Promise(resolve=>setTimeout(resolve,100));}}

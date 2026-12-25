@@ -20,7 +20,7 @@ config = importlib.util.module_from_spec(spec); spec.loader.exec_module(config)
 ROOT = r'C:\ProgramData\CluedIndependentCI\resident'
 # B7-delta1 (task 489152fa): this tool still takes the old CI root only (ROOT, the default of --root). Dual acceptance of the new root (the
 # installed node under either CI root) is left to delta2; no second root is compared here yet.
-PAUSE_CONTRACT = 'clued.independent-ci.resident-pause/1'
+PAUSE_CONTRACT = 'whimwren.independent-ci.resident-pause/1'
 STATUS_CONTRACTS = {'whimwren.independent-ci.resident-status/' + str(n) for n in (5, 6, 7, 8)}
 EXECUTOR_STATES = {'STARTING', 'IDLE', 'RUNNING', 'WAITING', 'PARKED', 'DEFERRED', 'HALTED', 'PAUSED',
                    'BACKFILL_PENDING', 'STOPPED', 'COMPLETED', 'FAILED_CLEAN', 'NOT_ADMITTED', 'NOT_EXECUTED', 'IGNORED'}

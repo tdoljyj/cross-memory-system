@@ -963,7 +963,7 @@ export const KIT_CONTRACT = 'whimwren.independent-ci.fleet-node-first-install-ki
 export const KIT_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-first-install-kit/1';
 export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT, KIT_CONTRACT_LEGACY]);
 export const FIRST_INSTALL_FACTS_CONTRACT = 'whimwren.independent-ci.first-install-facts/1';
-export const FIRST_INSTALL_DISTRIBUTION = 'CluedResident-Linux';
+export const FIRST_INSTALL_DISTRIBUTION = 'WhimwrenResident-Linux';
 export const FIRST_INSTALL_VHDX_DIRECTORY = `${CI_ROOT}\\wsl\\${FIRST_INSTALL_DISTRIBUTION}`;
 export const RESIDENT_SERVICES = Object.freeze(['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader'].map(n => nodeName(n, brandOfRoot(DEFAULT_ROOT))));
 // The two connection tokens the host preparation leaves for the installer (SYSTEM and Administrators only; the launcher checks each against
@@ -1096,7 +1096,7 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
   const n = f.node, H = String(hostname ?? '');
   need(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_CONTRACTS.includes(n.contract), 'FIRST_INSTALL_FACTS_REFUSED', 'node');
   // the derivation rules (first-install-host.ps1): the machine's own name; the carrier runner named after the node; the one distribution.
-  // B7 control rename, step 1: the carrier runner may carry either brand's prefix (node-profile.mjs CONTROL_NAMES; today's hosts: clued).
+  // B7 control rename, step 1: the carrier runner may carry either brand's prefix (node-profile.mjs CONTROL_NAMES; today's hosts: whimwren).
   need(H !== '' && n.hostname === H.toUpperCase(), 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });
   need(n.nodeName === H.toLowerCase() && Object.values(CONTROL_NAMES).some(row => n.runnerService === `${row.runnerServicePrefix}${n.nodeName}`) && n.wslDistribution === FIRST_INSTALL_DISTRIBUTION,
     'FIRST_INSTALL_PROFILE_NOT_DERIVED', { nodeName: n.nodeName, runnerService: n.runnerService, wslDistribution: n.wslDistribution });
@@ -1117,8 +1117,8 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
   need(r.ciTokenPinSha256 !== up.fingerprint && r.ciTokenPinSha256 !== hb?.fingerprint, 'FIRST_INSTALL_FACTS_REFUSED', 'one token for two connections');
   const s = f.signer;
   need(exact(s, ['keyId', 'runtimeId', 'publicKeyPem']) && SIGNER_PEM.test(s.publicKeyPem ?? ''), 'FIRST_INSTALL_FACTS_REFUSED', 'signer');
-  // the README section 8c convention, now the rule: keyId <node>-first-run-<yyyymmdd>, runtimeId <NODE>-cluedresident-independent-ci-v1
-  need(new RegExp(`^${n.nodeName}-first-run-20[0-9]{6}$`).test(s.keyId) && s.runtimeId === `${n.hostname}-cluedresident-independent-ci-v1`, 'FIRST_INSTALL_SIGNER_NOT_DERIVED', { keyId: s.keyId, runtimeId: s.runtimeId });
+  // the README section 8c convention, now the rule: keyId <node>-first-run-<yyyymmdd>, runtimeId <NODE>-whimwrenresident-independent-ci-v1
+  need(new RegExp(`^${n.nodeName}-first-run-20[0-9]{6}$`).test(s.keyId) && s.runtimeId === `${n.hostname}-whimwrenresident-independent-ci-v1`, 'FIRST_INSTALL_SIGNER_NOT_DERIVED', { keyId: s.keyId, runtimeId: s.runtimeId });
   const lh = f.linuxHost;
   need(exact(lh, ['toolchainNodeSha256', 'resultPublicKeySha256']) && HEX64.test(lh.toolchainNodeSha256 ?? '') && lh.resultPublicKeySha256 === sha(Buffer.from(s.publicKeyPem, 'ascii')),
     'FIRST_INSTALL_SIGNER_NOT_THE_RESULT_KEY');
@@ -1306,7 +1306,7 @@ export async function sourceHashOf({ artifactPath, artifactSha256, acceptance, n
     const f = acceptance.fleetRefs, z = '0'.repeat(64);
     const references = Object.fromEntries(['sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef', 'ciPrincipalQualificationRef',
       'ownerPackageAcceptanceRef', 'installationReceiptRef'].map(k => [k, f[k] ?? f.ownerDecisionRef]));
-    const standIn = { repository: acceptance.repository, sourceCommit: universal.commit, formalRoles: f.formalRoles, references, controllerAccount: 'clued-control',
+    const standIn = { repository: acceptance.repository, sourceCommit: universal.commit, formalRoles: f.formalRoles, references, controllerAccount: 'whimwren-control',
       node: { hostname: 'source-hash' }, appId: 1, installationId: 1, repositoryId: 1, appKeyId: 1, ciPrincipalBindingId: f.ownerDecisionRef, ciPrincipalRoleRef: f.ownerDecisionRef,
       ciTokenPinSha256: z, appPublicKeySha256Base64: '', scope: 'global', supabaseUrl: '', publishableKey: '', controllerNodeSha256: z, signers: { signers: [] },
       owner: { ownerDecisionRef: f.ownerDecisionRef, ownerReceiptRef: f.ownerReceiptRef, acceptedAt: acceptance.acceptedAt, validUntil: null } };

@@ -13,7 +13,7 @@
 import { canonicalJson, sha256 } from './canonical.mjs';
 import { brandOfRoot, nodeName } from './node-names.mjs';
 
-export const PAUSE_CONTRACT = 'clued.independent-ci.resident-pause/1';
+export const PAUSE_CONTRACT = 'whimwren.independent-ci.resident-pause/1';
 export const PAUSE_KINDS = Object.freeze(['upgrade', 'reinstall', 'latch']);
 // PR-A (task 53326f79, plan S8 癸′-2 2.1): executor.mjs owned the Owner's two resumes and went with the old road. The slimmed resident
 // keeps both doors (the fleet reinstall's Resume and the upgrader's own resume), so their contracts live here, unchanged.

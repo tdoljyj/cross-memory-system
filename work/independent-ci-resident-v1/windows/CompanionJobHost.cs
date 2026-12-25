@@ -5,9 +5,9 @@ using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
-// Companion job host (DESIGN §24, Task 8e1f07d3). Compiled once at install into bin\CluedCompanionJobHost.exe (admin-only,
+// Companion job host (DESIGN §24, Task 8e1f07d3). Compiled once at install into bin\WhimwrenCompanionJobHost.exe (admin-only,
 // read and run by the Owner). The companion starts every child through it:
-//   CluedCompanionJobHost.exe <nonce: 32 hex> <time limit ms> <absolute application> [arguments...]
+//   WhimwrenCompanionJobHost.exe <nonce: 32 hex> <time limit ms> <absolute application> [arguments...]
 // The host creates ONE child suspended and directly inside a job object of its own (PROC_THREAD_ATTRIBUTE_JOB_LIST: the
 // child is never outside that job, not even before it runs), checks that it is there and only then lets it run, so the
 // child and every process it starts belong to that job and nothing else does (no breakaway is allowed). When the child has exited
@@ -16,7 +16,7 @@ using Microsoft.Win32.SafeHandles;
 // outside the job is looked at or touched, and no process tree is walked.
 // The child inherits exactly three handles: NUL as stdin and the host's own stdout and stderr, so the companion reads the
 // child's output unchanged. The host's report is the last line it writes on stderr:
-//   clued-job-host <nonce> {"contract":"whimwren.independent-ci.companion-job-host-report/1",...}
+//   whimwren-job-host <nonce> {"contract":"whimwren.independent-ci.companion-job-host-report/1",...}
 // The host exits with the child's exit code when the child ended on its own, 121 when it outlived the limit, 120 when no
 // child ran and 122 otherwise; the companion reads the report, not the code. The job closes with the host
 // (KILL_ON_JOB_CLOSE), so a host that is itself ended takes every process of its job with it.
@@ -81,7 +81,7 @@ public static class WhimwrenCompanionJobHost {
  }
  static string Num(uint? v){return v.HasValue?v.Value.ToString():"null";}
  public static string Report(string nonce,bool started,string failure,uint? pid,bool timedOut,uint? exit,uint? leftover,uint? active,uint? total,bool treeZero,long? elapsedMs=null){
-  return "clued-job-host "+(ValidNonce(nonce)?nonce:"-")+" {\"contract\":\""+Contract+"\",\"started\":"+(started?"true":"false")+",\"failure\":"+(failure==null?"null":"\""+failure+"\"")+
+  return "whimwren-job-host "+(ValidNonce(nonce)?nonce:"-")+" {\"contract\":\""+Contract+"\",\"started\":"+(started?"true":"false")+",\"failure\":"+(failure==null?"null":"\""+failure+"\"")+
    ",\"childPid\":"+Num(pid)+",\"timedOut\":"+(timedOut?"true":"false")+",\"exitCode\":"+Num(exit)+",\"leftover\":"+Num(leftover)+",\"activeProcesses\":"+Num(active)+
    ",\"totalProcesses\":"+Num(total)+(elapsedMs.HasValue?",\"hostElapsedMs\":"+elapsedMs.Value.ToString(System.Globalization.CultureInfo.InvariantCulture):"")+",\"treeZero\":"+(treeZero?"true":"false")+"}";
  }
@@ -111,7 +111,7 @@ public static class WhimwrenCompanionJobHost {
  }
 
  public static int Main(string[] args){
-  var timing=Environment.GetEnvironmentVariable("CLUED_QUIESCENCE_TIMING")=="1"?System.Diagnostics.Stopwatch.StartNew():null;
+  var timing=Environment.GetEnvironmentVariable("WHIMWREN_QUIESCENCE_TIMING")=="1"?System.Diagnostics.Stopwatch.StartNew():null;
   string nonce=args.Length>0?args[0]:null,failure=null;bool started=false,timedOut=false,treeZero=false,exitKnown=false,attributesReady=false;
   uint timeout=0,exit=0,leftover=uint.MaxValue,active=uint.MaxValue,total=uint.MaxValue;uint? pid=null;
   IntPtr job=IntPtr.Zero,input=IntPtr.Zero,output=IntPtr.Zero,error=IntPtr.Zero,attributes=IntPtr.Zero,handles=IntPtr.Zero,jobs=IntPtr.Zero;ProcessInfo p=new ProcessInfo();

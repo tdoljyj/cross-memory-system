@@ -1,5 +1,5 @@
 // The acceptance door (PLAN-accept-auto-seal-20261125 section 2 and 5; PLAN-accept-binding-20261125 section 3: who calls it; part A serves it,
-// this is part B's client). The Owner accepts one universal node package by approving one fleet.accept Grant on the Clued confirm page;
+// this is part B's client). The Owner accepts one universal node package by approving one fleet.accept Grant on the Whimwren confirm page;
 // publish.mjs seal seals only on the door's "accepted". Its own small file on purpose: the frozen upgrader's grant-client.mjs is not
 // imported (it ships inside the package and changes only with a package).
 //

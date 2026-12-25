@@ -33,9 +33,9 @@ export function fixedCommands(job,tools){
   validateEntryJob(job);validateTools(tools);
   return Object.freeze([
     {id:'python-placement-fixtures',executable:tools.python.path,args:['-m','unittest','scripts/ci/test_check_contract_placement.py','-v']},
-    {id:'bootstrap-fixtures',executable:tools.node.path,args:['--test','apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs']},
-    {id:'actual-bootstrap-build',executable:tools.node.path,args:[tools.esbuildJs.path,'apps/clued-cloud/worker/continuity.ts','--bundle','--platform=node','--format=esm','--external:js-tiktoken/*',`--define:__CLUED_BUILD_SHA__=${JSON.stringify(job.testSha)}`,'--outfile=/scratch/contract-bootstrap.mjs']},
-    {id:'actual-and-synthetic-renderer',executable:tools.node.path,args:['apps/clued-cloud/scripts/render-agent-contract-budget.mjs','--worker-module','/scratch/contract-bootstrap.mjs','--output','/scratch/contract-responses.json']},
+    {id:'bootstrap-fixtures',executable:tools.node.path,args:['--test','apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs']},
+    {id:'actual-bootstrap-build',executable:tools.node.path,args:[tools.esbuildJs.path,'apps/whimwren-cloud/worker/continuity.ts','--bundle','--platform=node','--format=esm','--external:js-tiktoken/*',`--define:__CLUED_BUILD_SHA__=${JSON.stringify(job.testSha)}`,'--outfile=/scratch/contract-bootstrap.mjs']},
+    {id:'actual-and-synthetic-renderer',executable:tools.node.path,args:['apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs','--worker-module','/scratch/contract-bootstrap.mjs','--output','/scratch/contract-responses.json']},
     {id:'placement-and-production-floor',executable:tools.python.path,args:['scripts/ci/check_contract_placement.py','--base',job.baseSha,'--head',job.testSha,'--minimum-service-version','0.4.5','--rendered-responses','/scratch/contract-responses.json']},
   ].map(v=>Object.freeze({...v,args:Object.freeze(v.args)})));
 }
@@ -57,7 +57,7 @@ async function regularPin(tool){
 async function main(){
   check(process.platform==='linux'&&process.getuid?.()===65532&&process.versions.node==='24.19.0'&&process.cwd()==='/scratch','FIXED_NONROOT_CONTAINER_REQUIRED');
   const raw=await fs.readFile('/request/job.json');check(raw.length<=65536,'CONTROL_REQUEST_BOUND');const request=JSON.parse(raw.toString('utf8'));
-  check(exact(request,['contract','job','tools'])&&request.contract==='clued.independent-ci.contract-placement-container/2','FIXED_CONTAINER_REQUEST_REQUIRED');
+  check(exact(request,['contract','job','tools'])&&request.contract==='whimwren.independent-ci.contract-placement-container/2','FIXED_CONTAINER_REQUEST_REQUIRED');
   const job=validateEntryJob(request.job),tools=validateTools(request.tools);check(process.execPath===tools.node.path,'CONTAINER_NODE_PATH_CHANGED');
   for(const tool of Object.values(tools))await regularPin(tool);
   const env={PATH:[...new Set([path.dirname(tools.git.path),path.dirname(tools.node.path),path.dirname(tools.python.path),'/usr/bin','/bin'])].join(':'),HOME:'/scratch/home',TMPDIR:'/scratch',TMP:'/scratch',TEMP:'/scratch',LANG:'C',LC_ALL:'C',CI:'true',PYTHONDONTWRITEBYTECODE:'1',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',ESBUILD_BINARY_PATH:tools.esbuildBinary.path};
@@ -73,6 +73,6 @@ async function main(){
   const version=await execute({executable:tools.esbuildBinary.path,args:['--version']},true);
   check(version.code===0&&version.signal===null&&!version.error&&version.output.trim()==='0.28.1','PINNED_ESBUILD_VERSION_REQUIRED');
   const result=await executeSequence(job,tools,command=>execute(command));
-  console.log(JSON.stringify({contract:'clued.independent-ci.contract-placement-container-summary/1',profile:PROFILE,...result}));process.exitCode=result.exitCode;
+  console.log(JSON.stringify({contract:'whimwren.independent-ci.contract-placement-container-summary/1',profile:PROFILE,...result}));process.exitCode=result.exitCode;
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1]))main().catch(()=>{process.stderr.write('CONTRACT_PLACEMENT_CONTAINER_REFUSED\n');process.exitCode=125;});

@@ -206,7 +206,7 @@ function basePending() {
   }
 }
 
-const beforeB7Rename = (file) => file.replace(/^(work\/independent-ci-resident-v1\/linux\/(?:bin|systemd|host-tuning)\/)whimwren-/, '$1clued-');
+const beforeB7Rename = (file) => file.replace(/^(work\/independent-ci-resident-v1\/linux\/(?:bin|systemd|host-tuning)\/)whimwren-/, '$1whimwren-');
 
 test('naming: pending 计数与现状相等', () => {
   const problems = [];

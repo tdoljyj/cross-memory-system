@@ -56,7 +56,7 @@ if (-not $InstallScript) { $InstallScript = Join-Path $Here 'install-resident.ps
 if (-not $SourceV2Dir) { $SourceV2Dir = Join-Path (Split-Path -Parent (Split-Path -Parent $Here)) 'actions-hosted-migration\independent-ci-v1\src\resident-v2\windows' }
 $PlanContract = 'whimwren.independent-ci.upgrade-system-test-plan/1'
 $ResultContract = 'whimwren.independent-ci.upgrade-system-test-result/1'
-$TaskName = 'CluedCIUpgradeSystemTest'
+$TaskName = 'WhimwrenCIUpgradeSystemTest'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $Csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $CandidateFiles = [ordered]@{ resident = 'ResidentServiceHost.cs'; broker = 'SwapBroker.cs'; jobHost = 'CompanionJobHost.cs' }
@@ -133,7 +133,7 @@ $ErrorActionPreference = 'Stop'
 $envNames = @(Get-ChildItem Env: | ForEach-Object { $_.Name } | Sort-Object)
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 $GenericHelper = 'controller-formal-generic-v2.exe'
-$CompanionJobHost = 'CluedCompanionJobHost.exe'
+$CompanionJobHost = 'WhimwrenCompanionJobHost.exe'
 $Csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $Fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
 function Sha256File([string]$p) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([IO.File]::ReadAllBytes($p)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
@@ -251,7 +251,7 @@ function Invoke-Apply($view) {
   # The one-shot task: SYSTEM, highest; registered, run, and ALWAYS deleted.
   $name = $TaskName + '-' + $jobSha.Substring(0, 8)
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $folder = try { $svc.GetFolder('\Clued') } catch { $svc.GetFolder('\').CreateFolder('Clued') }
+  $folder = try { $svc.GetFolder('\Whimwren') } catch { $svc.GetFolder('\').CreateFolder('Clued') }
   $result = $null; $workerNote = $null; $timedOut = $false
   try {
     $def = $svc.NewTask(0)

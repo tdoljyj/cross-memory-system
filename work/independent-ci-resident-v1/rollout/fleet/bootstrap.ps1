@@ -41,7 +41,7 @@
   -Reset (a first install only, no resident on the host): the install stage runs first-install-host.ps1 -Reset, which removes what this
   host preparation made and nothing else.
   -StaleReinstall (an ELEVATED window; a node whose debug installation a formal upgrade has replaced): after steps 1-3 it copies
-  the node's present facts into C:\ProgramData\CluedFleetDebug\recovery\<operation>\approval.json and the assets into its assets\
+  the node's present facts into C:\ProgramData\WhimwrenFleetDebug\recovery\<operation>\approval.json and the assets into its assets\
   (New-FleetStaleReinstallApproval, in package-lifecycle.ps1; everything that differs is refused at once, before anything is written), then runs that copy
   of this file with -StaleReinstallApproval, the formal lane, whose checks are the ones that decide. -ZeroNodeConsent is the
   operator's consent to CI being unavailable when this is the only healthy node. Interrupted: the same command again.
@@ -68,7 +68,7 @@ $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 $CredentialDirectory = 'C:\ProgramData\CluedIndependentCI\first-install\credentials'
 $WorkParent = 'C:\ProgramData\WhimwrenBootstrap'
 $ProtectedToolCache = 'C:\ProgramData\WhimwrenBootstrapTools'
-$FleetDebugRoot = 'C:\ProgramData\CluedFleetDebug'
+$FleetDebugRoot = 'C:\ProgramData\WhimwrenFleetDebug'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $TarExe = 'C:\Windows\System32\tar.exe'
 $Resident = 'tree/work/independent-ci-resident-v1'
@@ -2444,7 +2444,7 @@ function Read-FleetStaleReinstallJournal([string]$file, $context) {
   $record = Read-FleetRecoveryEvidence $file 4096 -Optional
   if (-not $record) { return }
   $value = $record.value
-  if ((Get-Key $value 'contract') -cne 'clued.fleet.lifecycle-progress/1' -or (Get-Key $value 'operationId') -cnotmatch '^[0-9a-f]{32}$') {
+  if ((Get-Key $value 'contract') -cne 'whimwren.fleet.lifecycle-progress/1' -or (Get-Key $value 'operationId') -cnotmatch '^[0-9a-f]{32}$') {
     throw 'FLEET_PROGRESS_REFUSED'
   }
   foreach ($key in @('machine','operatorSid')) {

@@ -56,7 +56,7 @@ export function fullAdmissionFailureV2(facts) {
 //     github_transport_unconfirmed (withdrawal-text.mjs#verificationUnavailable, the read-retry set);
 //   - a bare network failure (read-retry.mjs#networkFault) or a timeout;
 //   - scripts/ci/clued-work-admission.mjs: githubJson's "GitHub API <route> returned 502" and the Native RPC's
-//     "Clued <rpc> returned 503" or "... returned 503: <detail>" (describe(): the status, then ": " and the details).
+//     "Whimwren <rpc> returned 503" or "... returned 503: <detail>" (describe(): the status, then ": " and the details).
 //   - the Native PR binding resolver reports the HTTP status on its typed refusal and keeps its stable error code.
 // Anything else (a credential refused, 401, 403, 404, 429, an evaluator fault) is not.
 const RETURNED_5XX = / returned (?:500|502|503|504)(?::|$)/;

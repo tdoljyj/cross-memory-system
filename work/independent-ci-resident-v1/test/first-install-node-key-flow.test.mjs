@@ -38,7 +38,7 @@ $CiRoot = Join-Path $Tree 'ci'
 $VhdxDirectory = Join-Path $Tree 'companion-wsl'
 $PrereqManifestSha256 = $KitSha256 = $ToolchainNodeSha256 = $RegistrarSha256 = 'a' * 64
 $ExpectedOperatorSid = ${psLiteral(OPERATOR)}
-$CompanionAccountName = 'clued-companion'
+$CompanionAccountName = 'whimwren-companion'
 $PreservedConnectionFile = 'fixture'; $ResumePreservedConnection = $true; $Reset = $false
 function Join-Path($Path, $ChildPath) {
   if (-not $Path -and $ChildPath -ceq 'credential-files.json') { $Path = $Tree }
@@ -53,7 +53,7 @@ function Get-ExecutionPolicyCheck { @{ code = $null; scopes = @{} } }
 function Get-HostElevatedOperator { $ExpectedOperatorSid }
 function Assert-CiInstallBaseline { }
 function Get-LocalUser($Name) {
-  $sid = if ($Name -ceq 'clued-companion') { ${psLiteral(COMPANION)} } else { ${psLiteral(CONTROLLER)} }
+  $sid = if ($Name -ceq 'whimwren-companion') { ${psLiteral(COMPANION)} } else { ${psLiteral(CONTROLLER)} }
   @{ SID = @{ Value = $sid } }
 }
 function New-LocalUser { throw 'UNEXPECTED_ACCOUNT_CREATION' }

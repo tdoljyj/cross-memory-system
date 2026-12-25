@@ -25,7 +25,7 @@ const now = Date.parse('2026-12-06T00:00:00Z');
 const clock = () => now;
 const hex = c => c.repeat(64);
 
-const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-resident-drill-'));
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-resident-drill-'));
 const state = path.join(root, 'state');
 const owner = path.join(root, 'owner');
 await fs.mkdir(state, { recursive: true });

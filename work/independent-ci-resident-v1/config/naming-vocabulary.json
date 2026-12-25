@@ -89,7 +89,7 @@
       "tokens": [
         "job_id,generation,holder_node_id"
       ],
-      "where": "apps/clued-cloud/tests/fleet-evidence-window-db.test.mjs",
+      "where": "apps/whimwren-cloud/tests/fleet-evidence-window-db.test.mjs",
       "meaning": "作业租约表 ci_job_leases_v1 的列名 generation（租约轮次，非空无默认值，插入必须点名），与版本无关"
     }
   ],
@@ -104,7 +104,7 @@
       "inactiveReason": "名字不含禁词，没有命中可认领，仅作记录，保持未启用",
       "files": [
         "work/independent-ci-resident-v1/src/selfcheck.mjs",
-        "apps/clued-cloud/app/merge-queue/train-view.ts",
+        "apps/whimwren-cloud/app/merge-queue/train-view.ts",
         "work/independent-ci-resident-v1/windows/install-resident.ps1",
         "work/independent-ci-resident-v1/reinstall/launcher/generate.py",
         "work/independent-ci-resident-v1/reinstall/launcher/template.ps1",
@@ -147,9 +147,9 @@
       "inactiveReason": "不在扫描路径（scan.migrationsFrom 之前的迁移不扫），本来就没有命中；此条只作记录",
       "outsideScan": true,
       "files": [
-        "apps/clued-cloud/supabase/migrations/20261127120000_fleet_delivery_seal_v1.sql",
-        "apps/clued-cloud/supabase/migrations/20261205010000_merge_train_fleet_package_v1.sql",
-        "apps/clued-cloud/supabase/migrations/20261205030000_fleet_package_timestamp_v1.sql"
+        "apps/whimwren-cloud/supabase/migrations/20261127120000_fleet_delivery_seal_v1.sql",
+        "apps/whimwren-cloud/supabase/migrations/20261205010000_merge_train_fleet_package_v1.sql",
+        "apps/whimwren-cloud/supabase/migrations/20261205030000_fleet_package_timestamp_v1.sql"
       ],
       "pattern": "generation|Generation"
     },
@@ -176,20 +176,20 @@
       "files": [
         "work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs",
         "work/independent-ci-resident-v1/rollout/test/fleet-release-admission.test.mjs",
-        "apps/clued-cloud/tests/fleet-version-gates-db.test.mjs",
-        "apps/clued-cloud/tests/fleet-version-order-db.test.mjs"
+        "apps/whimwren-cloud/tests/fleet-version-gates-db.test.mjs",
+        "apps/whimwren-cloud/tests/fleet-version-order-db.test.mjs"
       ],
       "pattern": "[Gg]eneration"
     }
   ],
   "pending": {
-    "apps/clued-cloud/app/merge-queue/page.tsx": 6,
-    "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 3,
-    "apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs": 19,
-    "apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs": 9,
-    "apps/clued-cloud/tests/fleet-node-contract-db.test.mjs": 4,
-    "apps/clued-cloud/tests/fleet-node-contract-fixture.mjs": 1,
-    "apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs": 3,
+    "apps/whimwren-cloud/app/merge-queue/page.tsx": 6,
+    "apps/whimwren-cloud/tests/fleet-delivery-db-fixture.mjs": 3,
+    "apps/whimwren-cloud/tests/fleet-delivery-release-db-2.test.mjs": 19,
+    "apps/whimwren-cloud/tests/fleet-delivery-release-db.test.mjs": 9,
+    "apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs": 4,
+    "apps/whimwren-cloud/tests/fleet-node-contract-fixture.mjs": 1,
+    "apps/whimwren-cloud/tests/fleet-previous-contract-db.test.mjs": 3,
     "scripts/ci/clued-fleet-accept.mjs": 9,
     "work/independent-ci-resident-v1/DESIGN.md": 12,
     "work/independent-ci-resident-v1/docs/adr/0024-retention-settings-and-notifications.md": 1,

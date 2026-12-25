@@ -118,8 +118,8 @@ test('网络类失败（500/503）下一拍照样带；各告警源给出的同 
   const n = await node(t, { answers: [500, 503] });
   await n.readings(2);
   n.sources.push(() => [
-    { key: 'pool-alert:hard:fixture', title: 'Clued：node-b 内核池到硬线，请尽快重启', body: '第一条', at: NOW },
-    { key: 'pool-alert:hard:fixture', title: 'Clued：node-b 内核池到硬线，请尽快重启', body: '第二条', at: NOW }]);
+    { key: 'pool-alert:hard:fixture', title: 'Whimwren：node-b 内核池到硬线，请尽快重启', body: '第一条', at: NOW },
+    { key: 'pool-alert:hard:fixture', title: 'Whimwren：node-b 内核池到硬线，请尽快重启', body: '第二条', at: NOW }]);
   n.start();
   await n.time.advance(MIN / 2);
   assert.equal(n.requests.length, 1);
@@ -138,8 +138,8 @@ test('网络类失败（500/503）下一拍照样带；各告警源给出的同 
 test('告警文字走心跳的凭据过滤和长度上限；不在上云范围内的、读失败的告警源不上云', async t => {
   const n = await node(t);
   n.sources.push(() => [
-    { key: 'pool-alert:soft:x', title: 'Clued：请输入密码', body: '在这里输入你的 Windows 密码', at: NOW },
-    { key: 'pool-alert:hard:y', title: 'Clued：硬线', body: '长'.repeat(2 * NOTIFY_TEXT_MAX), at: NOW },
+    { key: 'pool-alert:soft:x', title: 'Whimwren：请输入密码', body: '在这里输入你的 Windows 密码', at: NOW },
+    { key: 'pool-alert:hard:y', title: 'Whimwren：硬线', body: '长'.repeat(2 * NOTIFY_TEXT_MAX), at: NOW },
     { key: 'heartbeat-failing:1', title: '节点心跳发不出去', body: '已连续 3 次发不出心跳。', at: NOW }],
   () => { throw new Error('a broken source'); });
   n.start();
@@ -221,7 +221,7 @@ test('心跳 alerts 的 kind 只在 pool-alert、retention、fleet-reinstall、u
   await retention.step();
   n.sources.push(() => [{ key: `fleet-lag:unreadable:${sha}`, title: '节点更新核验不可用', body: '新版本超 12 小时没装齐', at: NOW }],
     () => retention.active(),
-    () => [{ key: 'upgrade-op:0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b', title: 'Clued：升级回滚失败，节点需重装', body: 'ROLLBACK_FAILED。升级操作 0f3a5c2e 需要处理。', at: NOW }]);
+    () => [{ key: 'upgrade-op:0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b', title: 'Whimwren：升级回滚失败，节点需重装', body: 'ROLLBACK_FAILED。升级操作 0f3a5c2e 需要处理。', at: NOW }]);
   n.start();
   await n.time.advance(MIN / 2);
   const alerts = n.requests[0]?.alerts ?? [];
@@ -230,7 +230,7 @@ test('心跳 alerts 的 kind 只在 pool-alert、retention、fleet-reinstall、u
   assert.deepEqual(alerts.map(a => [a.kind, a.key]), [
     ['retention', 'retention:size'], ['retention', 'retention:windows:RETENTION_FIXTURE'], ['retention', 'retention:upgrade-ordinals:UPGRADE_ORDINALS_FIXTURE'],
     ['upgrade-op', 'upgrade-op:0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b']]);
-  assert.ok(alerts[0].text.startsWith('Clued：归档空间需要检查\n') && alerts[2].text.startsWith('Clued：旧升级归档需要检查\n'), JSON.stringify(alerts));
+  assert.ok(alerts[0].text.startsWith('Whimwren：归档空间需要检查\n') && alerts[2].text.startsWith('Whimwren：旧升级归档需要检查\n'), JSON.stringify(alerts));
   assert.ok(alerts.every(a => a.at === at), JSON.stringify(alerts));
   assert.deepEqual(await queueFiles(n.profile), []);
 });
@@ -277,7 +277,7 @@ test('带告警的一拍被服务端拒（400）：同一轮改发不带 alerts 
 
 test('单次 step 接口同样：带告警被拒即改发不带 alerts 的一拍，之后不再带', async t => {
   const n = await node(t, { reject: p => 'alerts' in p });
-  n.sources.push(() => [{ key: 'pool-alert:hard:step', title: 'Clued：硬线', body: '正文', at: NOW }]);
+  n.sources.push(() => [{ key: 'pool-alert:hard:step', title: 'Whimwren：硬线', body: '正文', at: NOW }]);
   const r = await n.hb.step();
   assert.equal(r.sent, true, JSON.stringify(r));
   assert.equal(n.requests.length, 2);

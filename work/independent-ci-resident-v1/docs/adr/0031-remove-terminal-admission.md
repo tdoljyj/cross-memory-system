@@ -3,8 +3,8 @@
 - 状态：已实现（分支 `claude/remove-terminal-admission`，未发布、未安装；迁移待应用）
 - 日期：2026-11-13
 - Owner Decision：统领原则（`42d5bf8d`：最终系统极简、低耗、高效，错误从机制上堵死）；Owner 同意用极简自动释放取代终态准入，不再靠代理记得释放
-- 代码：迁移 `apps/clued-cloud/supabase/migrations/20261113151000_work_claim_terminal_admission_removed_v1.sql`；常驻 `src/full-admission-v2.mjs`、`src/admission-facts-v2.mjs`、`src/batch-claim-v2.mjs`、`src/independent-control-checks-v2/train-maintenance.mjs`、`train-sweep-store.mjs`；`scripts/ci/clued-merge-train-native.mjs`；Worker `apps/clued-cloud/worker/work-claims.ts`；钩子 `scripts/hooks/clued_work_write_set.py`；Agent 合同 v59
-- 测试：`apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs`（四个场景，见 §3）；常驻 `test/resident-v2-admission.test.mjs`、`test/scan-start-native-port.test.mjs`、`test/batch-claim-rewrite.test.mjs`、`test/train-sweep.test.mjs` 各一条“terminal admission removed”
+- 代码：迁移 `apps/whimwren-cloud/supabase/migrations/20261113151000_work_claim_terminal_admission_removed_v1.sql`；常驻 `src/full-admission-v2.mjs`、`src/admission-facts-v2.mjs`、`src/batch-claim-v2.mjs`、`src/independent-control-checks-v2/train-maintenance.mjs`、`train-sweep-store.mjs`；`scripts/ci/clued-merge-train-native.mjs`；Worker `apps/whimwren-cloud/worker/work-claims.ts`；钩子 `scripts/hooks/clued_work_write_set.py`；Agent 合同 v59
+- 测试：`apps/whimwren-cloud/tests/work-claims-pr-end-release-db.test.mjs`（四个场景，见 §3）；常驻 `test/resident-v2-admission.test.mjs`、`test/scan-start-native-port.test.mjs`、`test/batch-claim-rewrite.test.mjs`、`test/train-sweep.test.mjs` 各一条“terminal admission removed”
 
 ## 1. 背景
 

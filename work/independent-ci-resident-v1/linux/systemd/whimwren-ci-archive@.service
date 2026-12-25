@@ -1,6 +1,6 @@
 # Resident independent CI: rename-only archive of the Linux side of one batch. DRAFT.
 # Instance = "<batchId>_<reason>" (reason: lower-case code, e.g. formal-bridge-stage-deadline or
-# success-close). The tool proves quiescence itself before moving anything: every clued-ci unit is
+# success-close). The tool proves quiescence itself before moving anything: every whimwren-ci unit is
 # inactive and its cgroup is empty, no container carrying the bridge nonce label is running, and no
 # process names the worker or a run directory. This replaces today's "kernel booted after the last
 # write" proof, which needed `wsl --shutdown`. No file is deleted; renames use RENAME_NOREPLACE.
@@ -8,7 +8,7 @@
 # nonce label (inspect + diff, under resident/container-sweep/<instance>/) and removes it; a completed scope that meets one
 # refuses and changes nothing.
 [Unit]
-Description=Clued independent CI Linux archive %i
+Description=Whimwren independent CI Linux archive %i
 
 [Service]
 Type=oneshot

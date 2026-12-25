@@ -49,7 +49,7 @@ const signed = (payload, keyPem) => ({ payload, signature: sign(null, Buffer.fro
 const writeJson = (file, v) => fs.writeFileSync(file, canonicalJson(v) + '\n');
 
 function world({ installedKey = K, v1 = true } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-signer-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-signer-'));
   const dirs = Object.fromEntries(['v1', 'v2', 'in'].map(d => [d, path.join(root, d)]));
   for (const d of Object.values(dirs)) fs.mkdirSync(d);
   const derived = {};
@@ -68,9 +68,9 @@ const refusal = code => err => err.code === code;
 
 // Task 38140843: under a simulated Linux (process.platform faked on NTFS by the force-linux preload) chmod is not honoured and a
 // symlink needs a privilege, so the POSIX checks cannot hold; the tests that depend on them are skipped there with this reason.
-// On real Linux (CluedDev-Linux) and on Windows they run.
+// On real Linux (WhimwrenDev-Linux) and on Windows they run.
 const POSIX_UNHONOURED = process.platform !== 'win32' && await (async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-posix-probe-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-posix-probe-'));
   try { const f = path.join(dir, 'p'); fs.writeFileSync(f, ''); fs.chmodSync(f, 0o600); return (fs.statSync(f).mode & 0o777) !== 0o600; }
   finally { await removeTestDirectory(dir); }
 })() && 'POSIX modes are not honoured by this file system (simulated Linux)';

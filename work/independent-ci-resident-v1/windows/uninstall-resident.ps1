@@ -48,7 +48,7 @@ function NodeName([string]$name, [string]$brand) {
 # old runner service back (one --old-service and at most one --old-service-restore per service), and the machine-wide
 # deny-write entries are removed once for the whole uninstall. Only the one slot root the helper accepts is passed.
 function Invoke-RunnerSlotCleanup([string]$Root, [string]$Sc, [string[]]$Brands) {
-  $slotsRoot = 'C:\clued-ci\slots'
+  $slotsRoot = 'C:\whimwren-ci\slots'
   $present = @(foreach ($b in @($Brands)) { $e = Join-Path $Root ('bin\' + (NodeName 'WhimwrenRunnerSlots.exe' $b)); if (Test-Path -LiteralPath $e) { $e } })
   $used = @()
   foreach ($b in @($Brands)) {
@@ -85,7 +85,7 @@ Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks
 # a new install writes only the Whimwren names. Evidence stays as it always did.
 # Only what the resident itself installed is removed. The host's GitHub runner stays untouched (DESIGN section 927): its
 # hook folder (C:\ProgramData\Clued/WhimwrenRunnerHook, scripts/runner/install-hook-loader.mjs), its local accounts
-# (clued-runner) and the shared runner distro (CluedCI-Linux) are never deleted, moved or unregistered here.
+# (whimwren-runner) and the shared runner distro (WhimwrenCI-Linux) are never deleted, moved or unregistered here.
 $CiRoot = 'C:\ProgramData\WhimwrenIndependentCI'
 $LegacyCiRoot = 'C:\ProgramData\CluedIndependentCI'
 $Root = Join-Path $(if (Test-Path -LiteralPath (Join-Path $CiRoot 'resident') -PathType Container) { $CiRoot } else { $LegacyCiRoot }) 'resident'
@@ -97,7 +97,7 @@ $TaskFolders = @(foreach ($b in $Brands) { '\' + (NodeName 'Whimwren' $b) + '\' 
 $TaskNames = @(foreach ($b in $Brands) { foreach ($n in @('WhimwrenCIResidentCompanionStart', 'WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier', 'WhimwrenCIFleetReinstall')) { NodeName $n $b } })
 $FirewallRuleNames = @(foreach ($b in $Brands) { NodeName 'WhimwrenCIResident-BlockOutbound' $b })
 # The resident's OWN WSL distro only (scripts/ci/self-hosted/node-profiles.json resident_distro = CluedResident-Linux, plus its
-# new name). The shared Windows-node runner distro CluedCI-Linux belongs to the host's GitHub runner and is never unregistered.
+# new name). The shared Windows-node runner distro WhimwrenCI-Linux belongs to the host's GitHub runner and is never unregistered.
 $WslDistros = @('WhimwrenResident-Linux', 'CluedResident-Linux')
 if (-not ([IO.Path]::GetFullPath($PSCommandPath)).StartsWith((Join-Path $Root 'resident\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'RUN_THE_INSTALLED_COPY' }
 $Sc = 'C:\Windows\System32\sc.exe'
@@ -171,7 +171,7 @@ if ($plan.upgraderService) {
 
 # The runner slot supervisor (task cbe653ca), either name: stopped first (its job ends the slot's node child and any job runner),
 # then the slot's old runner service is given back when the supervisor disabled it. Only the one slot root the helper accepts is
-# passed, C:\clued-ci\slots: the helper pins its root there (RunnerSlotCore.SlotsRoot) and refuses any other root with
+# passed, C:\whimwren-ci\slots: the helper pins its root there (RunnerSlotCore.SlotsRoot) and refuses any other root with
 # RUNNER_SLOT_USAGE, which would abort the uninstall on the first call. The three
 # deny-write entries for the runner account are removed. The helper binary is probed under both names: a node installed before the
 # rename has only bin\CluedRunnerSlots.exe, a node installed after it only bin\WhimwrenRunnerSlots.exe; with both present both are used.
@@ -207,7 +207,7 @@ $retire = Join-Path $Root 'config\companion-supervisor-retired'
 # The companion runs as conhost --headless -> node (install-resident.ps1 Get-CompanionAction); ending or
 # unregistering its task ends conhost, not node. With both services stopped only the companion can still run
 # the installed node copy, so every such process is stopped before the resident directory is renamed. The companion's
-# job hosts (bin\CluedCompanionJobHost.exe, DESIGN section 24) end with node's job, but asynchronously: they are waited for too.
+# job hosts (bin\WhimwrenCompanionJobHost.exe, DESIGN section 24) end with node's job, but asynchronously: they are waited for too.
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
 $installed = @((Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'))
 $procNames = @('node.exe')
@@ -225,7 +225,7 @@ Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\Ne
 foreach ($rule in $FirewallRuleNames) { Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
 # Only what the resident itself installed goes with it. The host's GitHub runner stays untouched (DESIGN section 927): its hook
 # folder (C:\ProgramData\WhimwrenRunnerHook / C:\ProgramData\CluedRunnerHook, scripts/runner/install-hook-loader.mjs, holds the
-# runner hooks and app.pem), its local accounts (whimwren-runner / clued-runner) and the shared runner distro CluedCI-Linux are
+# runner hooks and app.pem), its local accounts (whimwren-runner / clued-runner) and the shared runner distro WhimwrenCI-Linux are
 # never removed, moved or unregistered here; install-resident.ps1 never created any of them.
 # The resident's own WSL distro (node-profiles.json resident_distro, old and new name; its systemd units and binaries go with
 # the distro) is unregistered. wsl.exe prints UTF-16LE through PowerShell 5.1, so the NULs come off every line before the name

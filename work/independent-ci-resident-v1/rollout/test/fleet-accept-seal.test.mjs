@@ -2641,8 +2641,8 @@ test('发布端前置件缓存根与 bootstrap 普通窗口通道的缓存根是
 
 // ---- Task 976a131c: the previous generation's node contract (previous-interface-check.mjs, contract path) ----
 const previousCheckModule = () => import('../fleet/previous-interface-check.mjs');
-const CONTRACT = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
-const CONTRACT_FIXTURE_FILE = 'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs';
+const CONTRACT = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
+const CONTRACT_FIXTURE_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-fixture.mjs';
 const contractSource = (body = "await seams.ready;\n") => "import test from 'node:test';\n" +
   "import { contractFixture } from './fleet-node-contract-fixture.mjs';\n" +
   "import { client } from '../../../work/independent-ci-resident-v1/src/client.mjs';\n" + body;
@@ -2673,7 +2673,7 @@ test('assertContractShape: a database handle, the internal schema and a platform
 // previousDir, candidateDir (B5): the cloud app's directory in the previous commit and in the candidate; when they differ the candidate
 // moves the app (git mv) after the previous commit, and the replay tree (the previous commit) must get the candidate's files under its
 // own directory.
-async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear', previousDir = 'apps/clued-cloud', candidateDir = previousDir } = {}) {
+async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear', previousDir = 'apps/whimwren-cloud', candidateDir = previousDir } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
   t.after(() => removeTestDirectory(root));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -2687,7 +2687,7 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
     return git('rev-parse', 'HEAD');
   };
-  const inDir = (dir, file) => file.replace(/^apps\/clued-cloud\//, `${dir}/`);
+  const inDir = (dir, file) => file.replace(/^apps\/whimwren-cloud\//, `${dir}/`);
   const contractAt = inDir(previousDir, CONTRACT), fixtureAt = inDir(previousDir, CONTRACT_FIXTURE_FILE);
   const migrations = `${previousDir}/supabase/migrations`, helper = `${previousDir}/tests/contract-helper.mjs`;
   git('init', '--template=');
@@ -2753,8 +2753,8 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
   }
   if (candidateDir !== previousDir) git('mv', previousDir, candidateDir);
-  await write(`${inDir(candidateDir, migrations.replace(previousDir, 'apps/clued-cloud'))}/0002_b.sql`, 'select 2;\n');
-  await write(inDir(candidateDir, 'apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\n");
+  await write(`${inDir(candidateDir, migrations.replace(previousDir, 'apps/whimwren-cloud'))}/0002_b.sql`, 'select 2;\n');
+  await write(inDir(candidateDir, 'apps/whimwren-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\n");
   const commit = commitFixture('候选版本');
   return { root, commit, previous, run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
 }
@@ -2768,7 +2768,7 @@ for (const [previousDir, candidateDir] of [['apps/clued-cloud', 'apps/clued-clou
     const { root, commit, previous, run } = await prepareContractReplay(t, { layout: 'previousHasContract', previousDir, candidateDir });
     const { migrationTreeDigest } = await previousCheckModule();
     assert.deepEqual(await run(), { status: 'PASS', commit, previousCommit: previous, migrationsSha256: migrationTreeDigest(commit, root),
-      files: [CONTRACT.replace(/^apps\/clued-cloud\//, `${previousDir}/`)] });
+      files: [CONTRACT.replace(/^apps\/whimwren-cloud\//, `${previousDir}/`)] });
   });
 }
 

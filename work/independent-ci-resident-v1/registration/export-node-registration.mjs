@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { RegistrationError, buildRegistration, check, databaseRefuses, jwkFromPublicPem, keyFingerprint, sourceFromManifest, validateFacts }
   from './registration-core.mjs';
 
-export const LINUX_KEY_DIR = '/etc/clued-ci-node/keys';
+export const LINUX_KEY_DIR = '/etc/whimwren-ci-node/keys';
 // B7-delta1 (task 489152fa): the installed resident's record is read from the new root when one is installed there, else from the old
 // root (the same order as rollout/fleet/install.mjs resolveInstalledRoot). A third root is not this tool's resident: no path is guessed.
 export const WINDOWS_SOURCE_MANIFEST_OLD = 'C:\\ProgramData\\CluedIndependentCI\\resident\\record\\source-manifest.json';
@@ -253,7 +253,7 @@ export function main(argv, io = { stdout: process.stdout, stderr: process.stderr
       return 0;
     }
     const result = exportRegistration(options);
-    const out = options.out ?? 'clued-node-registration.json';
+    const out = options.out ?? 'whimwren-node-registration.json';
     const reportOut = options['report-out'] ?? out.replace(/\.json$/i, '') + '.qualification.json';
     writeOutputs(result, out, reportOut);
     io.stdout.write(`registration: ${path.resolve(out)}\nqualification report: ${path.resolve(reportOut)}\n`

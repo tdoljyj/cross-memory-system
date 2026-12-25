@@ -1,4 +1,4 @@
-// The Windows slot supervisor (cbe653ca step 3; PLAN-cbe653ca-jit-runner-20261211 §2.2 Windows, §三 row 3): CluedRunnerSlots runs
+// The Windows slot supervisor (cbe653ca step 3; PLAN-cbe653ca-jit-runner-20261211 §2.2 Windows, §三 row 3): WhimwrenRunnerSlots runs
 // src/runner-slot.mjs, which asks SwapBroker for one JIT config per job (verb --runner-jit) and has the supervisor run the runner in a
 // fresh job root, profile and job object (verb --launch). Here, offline and not elevated:
 //   - the decisions of runner-slot.mjs (slot off: nothing; slot on: old service off, JIT; slot off again: old service back);
@@ -11,7 +11,7 @@
 //   - the generic upgrade routes a node without the supervisor to the reinstall that installs it (rollout/fleet/upgrade.mjs);
 //   - CompanionJobHost.cs, which the supervisor compiles in, still builds alone with the frozen recipe and behaves as before.
 // What needs LocalSystem, LogonUser and a real slot account (the profile and its credential store, password rotation, ACLs, deny ACEs,
-// the old service) runs only on a node: the fake runner itself stores and looks for a cmdkey credential when it runs as clued-runner.
+// the old service) runs only on a node: the fake runner itself stores and looks for a cmdkey credential when it runs as whimwren-runner.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -35,13 +35,13 @@ const windows = process.platform === 'win32';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const windowsDir = path.join(here, '..', 'windows');
 const framework = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
-const SLOT = 'clued-ci-test-win-01';
+const SLOT = 'whimwren-ci-test-win-01';
 const SERVICE = `actions.runner.tdoljyj-cross-memory-system.${SLOT}`;
-const HOOKS = { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\clued-ci\\hooks\\clued-runner-job-started.ps1', CLUED_RUNNER_HOOK_REPOSITORY: 'tdoljyj/cross-memory-system',
+const HOOKS = { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\whimwren-ci\\hooks\\clued-runner-job-started.ps1', CLUED_RUNNER_HOOK_REPOSITORY: 'tdoljyj/cross-memory-system',
   CLUED_RUNNER_HOOK_ENFORCE: '1' };
 
 async function scratch(t, name) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), `clued-${name}-`));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), `whimwren-${name}-`));
   t.after(() => removeTestDirectory(dir));
   return dir;
 }
@@ -85,16 +85,16 @@ test('environment: only the hook variables, TEMP/TMP in the work root, the tool 
   const hooks = hookEnvironment(['ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\h.ps1', 'CLUED_RUNNER_HOOK_TOKEN_FILE=C:\\t', 'PATH=C:\\evil',
     'GITHUB_TOKEN=nope', 'ACTIONS_RUNNER_INPUT_JITCONFIG=smuggled', 'RUNNER_ALLOW_RUNASROOT=1', 'broken']);
   assert.deepEqual(hooks, { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\h.ps1', CLUED_RUNNER_HOOK_TOKEN_FILE: 'C:\\t' });
-  const layout = slotLayout('C:\\clued-ci\\slots', SLOT, 3);
-  assert.equal(layout.jobRoot, `C:\\clued-ci\\slots\\${SLOT}\\3`);
-  assert.equal(layout.tmp, `C:\\clued-ci\\slots\\${SLOT}\\3\\_work\\_tmp`);
+  const layout = slotLayout('C:\\whimwren-ci\\slots', SLOT, 3);
+  assert.equal(layout.jobRoot, `C:\\whimwren-ci\\slots\\${SLOT}\\3`);
+  assert.equal(layout.tmp, `C:\\whimwren-ci\\slots\\${SLOT}\\3\\_work\\_tmp`);
   const env = runnerEnvironment({ hooks, layout, jitConfig: 'Y29uZmln' });
   assert.deepEqual(Object.keys(env).sort(), ['ACTIONS_RUNNER_HOOK_JOB_STARTED', 'ACTIONS_RUNNER_INPUT_JITCONFIG', 'CLUED_RUNNER_HOOK_TOKEN_FILE',
     'RUNNER_TOOL_CACHE', 'TEMP', 'TMP', 'npm_config_cache']);
   assert.equal(env.TEMP, layout.tmp); assert.equal(env.TMP, layout.tmp);
-  assert.equal(env.RUNNER_TOOL_CACHE, 'C:\\clued-ci\\slots\\cache\\tool');
-  assert.equal(env.npm_config_cache, `C:\\clued-ci\\slots\\${SLOT}\\3\\_work\\_npm-cache`);
-  const spec = launchSpec({ slot: SLOT, sequence: 3, body: 'C:\\clued-ci\\slots\\runner-bin\\' + 'a'.repeat(64), environment: env });
+  assert.equal(env.RUNNER_TOOL_CACHE, 'C:\\whimwren-ci\\slots\\cache\\tool');
+  assert.equal(env.npm_config_cache, `C:\\whimwren-ci\\slots\\${SLOT}\\3\\_work\\_npm-cache`);
+  const spec = launchSpec({ slot: SLOT, sequence: 3, body: 'C:\\whimwren-ci\\slots\\runner-bin\\' + 'a'.repeat(64), environment: env });
   assert.equal(spec.contract, LAUNCH_CONTRACT);
   assert.deepEqual(Object.keys(spec).sort(), ['body', 'contract', 'environment', 'sequence', 'slot']);
   assert.equal(spec.environment[JIT_VARIABLE], 'Y29uZmln');
@@ -108,10 +108,10 @@ test('environment: Whimwren rename B4: the hook settings under their new WHIMWRE
     'WHIMWREN_RUNNER_HOOK_=empty-suffix', 'whimwren_runner_hook_app_id=lower', 'WHIMWREN_OTHER=x']);
   assert.deepEqual(hooks, { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\h.ps1', WHIMWREN_RUNNER_HOOK_APP_ID: '5231716',
     WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem', CLUED_RUNNER_HOOK_APP_ID: '5231716', CLUED_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem' });
-  const env = runnerEnvironment({ hooks, layout: slotLayout('C:\\clued-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' });
+  const env = runnerEnvironment({ hooks, layout: slotLayout('C:\\whimwren-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' });
   assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_ID, '5231716');
   assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_KEY_FILE, 'C:\\k.pem');
-  assert.throws(() => runnerEnvironment({ hooks: { WHIMWREN_OTHER: 'x' }, layout: slotLayout('C:\\clued-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' }),
+  assert.throws(() => runnerEnvironment({ hooks: { WHIMWREN_OTHER: 'x' }, layout: slotLayout('C:\\whimwren-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' }),
     /RUNNER_SLOT_ENVIRONMENT_REFUSED/);
 });
 
@@ -124,13 +124,13 @@ test('runSlot: off -> nothing touched; on -> the old service is disabled before 
     stopped: () => turn >= replies.length,
     oldService: async () => state,
     requestJit: async slot => { calls.push(`jit:${slot}`); return replies[turn++]; },
-    prepareBody: async () => { calls.push('body'); return 'C:\\clued-ci\\slots\\runner-bin\\' + 'b'.repeat(64); },
+    prepareBody: async () => { calls.push('body'); return 'C:\\whimwren-ci\\slots\\runner-bin\\' + 'b'.repeat(64); },
     disableOld: async o => { calls.push(`disable:${o.service}`); state = old(); },
     restoreOld: async o => { calls.push(`restore:${o.service}`); state = old({ state: 'running', startType: 'auto', disabledBySupervisor: false }); },
     launch: async spec => { calls.push(`launch:${spec.sequence}:${Object.keys(spec.environment).includes(JIT_VARIABLE)}`); return { ok: true }; },
     sleep: async () => {}, log: () => {},
   };
-  await runSlot(ports, { slotsRoot: 'C:\\clued-ci\\slots' });
+  await runSlot(ports, { slotsRoot: 'C:\\whimwren-ci\\slots' });
   assert.deepEqual(calls, [`jit:${SLOT}`, `jit:${SLOT}`, 'body', `disable:${SERVICE}`, `jit:${SLOT}`, 'body', 'launch:1:true', `jit:${SLOT}`, `restore:${SERVICE}`]);
 });
 
@@ -143,14 +143,14 @@ test('runSlot: a carrier body that cannot be prepared leaves the old service run
     prepareBody: async () => { calls.push('body'); throw Object.assign(new Error('carrier missing'), { code: 'RUNNER_SLOT_CARRIER_MISSING' }); },
     disableOld: async () => calls.push('disable'), restoreOld: async () => calls.push('restore'), launch: async () => calls.push('launch'),
     sleep: async () => {}, log: () => {},
-  }, { slotsRoot: 'C:\\clued-ci\\slots' });
+  }, { slotsRoot: 'C:\\whimwren-ci\\slots' });
   assert.deepEqual(calls, ['body', 'body']);
 });
 
-// ---- the Linux slots (cbe653ca step 4): the same loop, the verbs of linux/bin/clued-runner-slots as root in the slot's distribution,
-// through CluedRunnerSlots.exe --operator-wsl (wsl.exe with the Owner's session token: LocalSystem sees no per-user distribution);
+// ---- the Linux slots (cbe653ca step 4): the same loop, the verbs of linux/bin/whimwren-runner-slots as root in the slot's distribution,
+// through WhimwrenRunnerSlots.exe --operator-wsl (wsl.exe with the Owner's session token: LocalSystem sees no per-user distribution);
 // the tool itself goes first on stdin, its sha256 in the arguments, a fixed loader checks it (PLAN-cbe653ca-s4-blockers §3)
-const LINUX_SLOT = 'clued-ci-company-linux-01';
+const LINUX_SLOT = 'whimwren-ci-company-linux-01';
 const LINUX_SERVICE = `actions.runner.tdoljyj-cross-memory-system.${LINUX_SLOT}.service`;
 const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE=1'];
 const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/whimwren-runner-slots', import.meta.url));
@@ -158,7 +158,7 @@ const TOOL_SHA = createHash('sha256').update(TOOL_BYTES).digest('hex');
 const verbOf = args => args[args.indexOf('-c') + 3];
 const framed = bytes => { const h = Buffer.alloc(8); h.writeBigUInt64BE(BigInt(bytes.length)); return Buffer.concat([h, bytes]); };
 
-test('Linux slot: through CluedRunnerSlots --operator-wsl into the slot\'s own distribution, the tool on stdin, the JIT config never in arguments', async () => {
+test('Linux slot: through WhimwrenRunnerSlots --operator-wsl into the slot\'s own distribution, the tool on stdin, the JIT config never in arguments', async () => {
   const seen = [];
   let state = { ok: true, slot: LINUX_SLOT, service: LINUX_SERVICE, state: 'running', startType: 'auto', busy: false, disabledBySupervisor: false, environment: LINUX_HOOKS };
   const replies = [refused('RUNNER_ONLINE'), issued('c2VjcmV0LWppdA=='), refused('SLOT_DISABLED')];
@@ -204,7 +204,7 @@ test('Linux slot: through CluedRunnerSlots --operator-wsl into the slot\'s own d
   assert.equal(launched.environment.ACTIONS_RUNNER_HOOK_JOB_STARTED, '/opt/clued-runner-hook/clued-runner-job-started.sh');
   // the JIT request is SwapBroker's, for this slot
   assert.deepEqual(seen.filter(s => s.exe.endsWith('SwapBroker.exe')).map(s => s.input.slot), [LINUX_SLOT, LINUX_SLOT, LINUX_SLOT]);
-  assert.throws(() => linuxPorts({ root: 'C:\\r', slot: { name: 'clued-ci-company-win-01', distro: 'X-Linux' }, tool: TOOL_BYTES, exec }), /RUNNER_SLOT_NO_SLOT/);
+  assert.throws(() => linuxPorts({ root: 'C:\\r', slot: { name: 'whimwren-ci-company-win-01', distro: 'X-Linux' }, tool: TOOL_BYTES, exec }), /RUNNER_SLOT_NO_SLOT/);
   assert.throws(() => linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'a b' }, tool: TOOL_BYTES, exec }), /RUNNER_SLOT_NO_SLOT/);
 });
 
@@ -218,14 +218,14 @@ test('Linux slot: host packages missing in the distribution: the pinned .debs th
     if (verbOf(args) === '--prepare-body') return { ok: true, body: `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}` };
     throw new Error(`unexpected ${args.join(' ')}`);
   };
-  const ports = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'CluedCI-Linux' }, tool: TOOL_BYTES, exec,
+  const ports = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }, tool: TOOL_BYTES, exec,
     fetchDeb: async p => { fetched.push(p); return deb; } });
   assert.equal(await ports.prepareBody(), `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}`);
   assert.deepEqual(fetched, [pin]);
   assert.ok(heads[0].equals(framed(TOOL_BYTES)));
   assert.ok(heads[1].equals(Buffer.concat([framed(TOOL_BYTES), framed(deb)])));
   // a fetched file that is not the pin is never sent
-  const bad = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'CluedCI-Linux' }, tool: TOOL_BYTES, exec: async (exe, args) => ({ ok: false, code: 'RUNNER_SLOT_HOST_PACKAGES_MISSING', debs: [pin] }),
+  const bad = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }, tool: TOOL_BYTES, exec: async (exe, args) => ({ ok: false, code: 'RUNNER_SLOT_HOST_PACKAGES_MISSING', debs: [pin] }),
     fetchDeb: async () => Buffer.from('other') });
   await assert.rejects(bad.prepareBody(), /RUNNER_SLOT_HOST_DEB_PIN/);
 });
@@ -237,7 +237,7 @@ test('Linux slots: the node\'s slots and their distribution from node-profiles.j
   assert.deepEqual(mine, [host.linux_runner, ...(host.additional_linux_runners ?? [])].map(r => ({ name: r.name, distro: r.distro })));
   assert.deepEqual(linuxSlotsOf(profiles, 'NO-SUCH-HOST'), []);
   assert.deepEqual(linuxSlotsOf(null, host.hostname), []);
-  const slots = [{ name: LINUX_SLOT, distro: 'CluedCI-Linux' }, { name: 'clued-ci-company-linux-02', distro: 'CluedCI-Linux' }];
+  const slots = [{ name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }, { name: 'whimwren-ci-company-linux-02', distro: 'WhimwrenCI-Linux' }];
   // no tool or no slot: nothing is asked
   const asked = [];
   const ask = async (exe, args) => { asked.push(args); return { ok: true, slots: [] }; };
@@ -250,12 +250,12 @@ test('Linux slots: the node\'s slots and their distribution from node-profiles.j
   const found = await runLinuxSlots({ root: 'C:\\r', slots, tool: TOOL_BYTES, stopped: () => n > 2, sleep: async () => {}, log: () => {},
     exec: async (exe, args) => {
       n += 1;
-      assert.equal(verbOf(args), '--slots'); assert.equal(args[3], 'CluedCI-Linux');
+      assert.equal(verbOf(args), '--slots'); assert.equal(args[3], 'WhimwrenCI-Linux');
       if (n === 1) return { ok: false, code: 'RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON' };
       if (n === 2) throw Object.assign(new Error('no answer'), { code: 'RUNNER_SLOT_VERB_UNANSWERED' });
-      return { ok: true, slots: [LINUX_SLOT, 'clued-ci-company-linux-07', 'clued-ci-company-win-01'] };
+      return { ok: true, slots: [LINUX_SLOT, 'whimwren-ci-company-linux-07', 'whimwren-ci-company-win-01'] };
     } });
-  assert.deepEqual(found, [{ name: LINUX_SLOT, distro: 'CluedCI-Linux' }]);
+  assert.deepEqual(found, [{ name: LINUX_SLOT, distro: 'WhimwrenCI-Linux' }]);
 });
 
 // ---- the supervisor's own code, compiled ----
@@ -263,7 +263,7 @@ let compiled = null;
 after(() => compiled && removeTestDirectory(compiled.dir));
 async function harness(t) {
   if (compiled) return compiled;
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-runner-slot-cs-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-runner-slot-cs-'));
   const out = path.join(dir, 'runner-slot-pure.exe');
   const refs = ['System.dll', 'System.Core.dll', 'System.ServiceProcess.dll', 'System.Web.Extensions.dll'].map(n => `/reference:${path.join(framework, n)}`);
   const files = ['RunnerSlotSupervisor.cs', 'CompanionJobHost.cs', 'RunnerSlotPureTests.cs'].map(n => path.join(windowsDir, n));
@@ -401,7 +401,7 @@ test('SwapBroker runner-jit: the request is signed as the renewal is, and the is
   const { crv, kty, x, y } = body.identity_public_jwk;
   assert.equal(createHash('sha256').update(JSON.stringify({ crv, kty, x, y })).digest('hex'), body.identity_fingerprint);
   // a changed slot no longer verifies
-  const moved = new TextEncoder().encode(worker.canonicalJson({ ...unsigned, slot: 'clued-ci-test-win-02' }));
+  const moved = new TextEncoder().encode(worker.canonicalJson({ ...unsigned, slot: 'whimwren-ci-test-win-02' }));
   assert.equal(await worker.verifyIdentitySignature(body.identity_public_jwk, body.identity_fingerprint, signature, moved), false);
 });
 
@@ -457,11 +457,11 @@ test('upgrade.mjs: the supervisor arrives by the reinstall; a node that has it u
 // the same host from it alone, which behaves as before
 test('CompanionJobHost.cs alone, with the frozen recipe: refuses bad arguments, passes output and exit code, drains its job', { skip: !windows }, async t => {
   const dir = await scratch(t, 'job-host');
-  const out = path.join(dir, 'CluedCompanionJobHost.exe');
+  const out = path.join(dir, 'WhimwrenCompanionJobHost.exe');
   await exec(path.join(framework, 'csc.exe'), ['/nologo', '/noconfig', '/target:winexe', '/platform:x64', '/optimize+', `/reference:${path.join(framework, 'System.dll')}`,
     `/out:${out}`, path.join(windowsDir, 'CompanionJobHost.cs')], { windowsHide: true });
   const nonce = 'a'.repeat(32);
-  const reportOf = stderr => JSON.parse(stderr.trim().split(/\r?\n/).at(-1).replace(/^clued-job-host \S+ /, ''));
+  const reportOf = stderr => JSON.parse(stderr.trim().split(/\r?\n/).at(-1).replace(/^whimwren-job-host \S+ /, ''));
   const refused = await run(out, [nonce, '10', process.execPath], '', process.env);
   assert.equal(refused.code, 120);
   assert.equal(reportOf(refused.stderr).failure, 'JOB_HOST_ARGUMENTS_REFUSED');

@@ -2,8 +2,8 @@ import { createHash, createSign } from 'node:crypto';
 import { collectPRPaths } from '../../../../scripts/ci/clued-pr-write-set.mjs';
 // Shared with the optional modern controller's retry wrapper without adding a
 // module dependency to the legacy v1 Source's frozen closure.
-const READ_REQUEST_DEADLINE = Symbol.for('clued-read-request-deadline');
-const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
+const READ_REQUEST_DEADLINE = Symbol.for('whimwren-read-request-deadline');
+const READ_REQUEST_GUARD = Symbol.for('whimwren-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
@@ -126,7 +126,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
   // Optional telemetry is injected by the modern controller. A legacy consumer
   // has no observer/capability and keeps its original request behavior.
   let budgetBroken = false, fallbackRequests = 0, fallbackGraphql = 0;
-  const unknownBudget = () => ({ contract: 'clued.independent-ci.train-provider-budget/1', state: 'unknown', requests: fallbackRequests,
+  const unknownBudget = () => ({ contract: 'whimwren.independent-ci.train-provider-budget/1', state: 'unknown', requests: fallbackRequests,
     restRequests: fallbackRequests - fallbackGraphql, graphqlRequests: fallbackGraphql, rest: null, graphql: null,
     retryAt: null, observedAt: null, extraSlicesAllowed: false });
   const budgetCall = (method, ...args) => {

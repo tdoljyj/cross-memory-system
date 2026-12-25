@@ -18,7 +18,7 @@
                                         whimwren_bnd_ or clued_bnd_ tokens) or another length is refused. Same as the installed token: refused as a
                                         no-op unless -AllowSameToken. The downloaded copy is the Owner's to delete; this tool never
                                         deletes the source.
-    -ConnectionId <uuid>                optional, informational: the heartbeat connection's id (shown when the token is issued on KooYomi's /oauth/connections). It is
+    -ConnectionId <uuid>                optional, informational: the heartbeat connection's id (shown when the token is issued on Whimwren's /oauth/connections). It is
                                         recorded in THIS tool's receipt only. The install receipt (install\install-receipt.json) is
                                         NOT updated: upgrade\current.json and the upgrade-ordinal records pin its SHA-256, so editing it
                                         would break the in-place upgrade channel and verify-resident.ps1's upgrade-ordinal-current check.

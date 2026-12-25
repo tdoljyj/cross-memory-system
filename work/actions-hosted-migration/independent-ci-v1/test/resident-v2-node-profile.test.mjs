@@ -52,7 +52,7 @@ test('record inputs /2: `node` replaces `hostname`; the acceptance carries the p
   const { node, ...legacy } = recordInputs();
   assert.throws(() => validateRecordInputs({ ...legacy, hostname: 'NODE-B' }, NOW), { code: 'EXACT_RECORD_INPUT_FIELDS_REQUIRED' });
   assert.throws(() => validateRecordInputs(recordInputs({ node: nodeProfile({ hostname: 'lower' }) }), NOW), { code: 'NODE_PROFILE_INVALID' });
-  const r = fixtureRecord({ node: nodeProfile({ nodeName: 'company-01', hostname: 'CO-01', mutationMutex: 'Global\\CluedControlControllerMutationV1-CO-01-1015' }) });
+  const r = fixtureRecord({ node: nodeProfile({ nodeName: 'company-01', hostname: 'CO-01', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-CO-01-1015' }) });
   const accepted = JSON.parse(r.files['acceptance.json']);
   assert.deepEqual(accepted.node, r.inputs.node);
   assert.equal(accepted.hostname, 'CO-01');
@@ -82,13 +82,13 @@ test('install record: a missing, invalid or inconsistent node profile is refused
   const bad = assembleRecord({ ...r.inputs, node: nodeProfile({ runnerService: 'svc' }) }, sourceFiles());
   assert.throws(() => validateRecordV2(Object.fromEntries(Object.entries(bad.files).map(([n, t]) => [n, Buffer.from(t)])), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
   // the host identity of an entry is still the record's hostname, now the profile's
-  assert.doesNotThrow(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'clued-control', hostname: 'fixture-node' } }));
-  assert.throws(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'clued-control', hostname: 'NODE-B' } }), { code: 'RECORD_HOST_IDENTITY_REQUIRED' });
+  assert.doesNotThrow(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'whimwren-control', hostname: 'fixture-node' } }));
+  assert.throws(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'whimwren-control', hostname: 'NODE-B' } }), { code: 'RECORD_HOST_IDENTITY_REQUIRED' });
 });
 
 function heldBytes(docs, controllerSid, o = {}) {
   const policy = Buffer.from('{"fixture":true}');
-  return Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.held-record-bytes/1', controllerSid, sourceRoot: `C:\\ProgramData\\CluedIndependentCI\\resident\\source\\${'a'.repeat(64)}`,
+  return Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.held-record-bytes/1', controllerSid, sourceRoot: `C:\\ProgramData\\CluedIndependentCI\\resident\\source\\${'a'.repeat(64)}`,
     expiresAt: new Date(Date.now() + 3600_000).toISOString(), documents: Object.fromEntries(Object.entries(docs).map(([n, b]) => [n, b.toString('base64')])),
     sourceHashes: { 'config/merge-admission-policy.json': hash(policy) }, policyBase64: policy.toString('base64'), ...o }));
 }
@@ -116,7 +116,7 @@ test('current node consumers contain no host constant', () => {
     `${RESIDENT}src/companion.mjs`,`${RESIDENT}src/runner.mjs`];
   for(const f of current){
     const code=read(f).split(/\r?\n/).filter(l=>!/^\s*(#|\/\/)/.test(l)).join('\n');
-    assert.doesNotMatch(code,/S-1-5-21-\d+-\d+-\d+-\d+|clued-ci-[a-z]+-win-\d+|Ubuntu-24\.04/,f);
+    assert.doesNotMatch(code,/S-1-5-21-\d+-\d+-\d+-\d+|whimwren-ci-[a-z]+-win-\d+|Ubuntu-24\.04/,f);
   }
 });
 
@@ -130,7 +130,7 @@ test('resident and Source validators use the same actual shared vectors and cano
 });
 
 test('verify-install-acl.ps1: a secret read needs the pinned controller SID, given in its exact shape', { skip: process.platform !== 'win32' }, async t => {
-  const dir = await tempDir(t, 'clued-acl-');
+  const dir = await tempDir(t, 'whimwren-acl-');
   const secrets = path.join(dir, 'secrets'), file = path.join(secrets, 'x.token');
   fs.mkdirSync(secrets); fs.writeFileSync(file, 'x');
   const run = extra => {
@@ -155,11 +155,10 @@ test('hold-record.ps1: the record is read and held before the identity check, an
   assert.match(text, /\$Controller=\[string\]\$accepted\.node\.controllerSid/);
 });
 
-// B7 control-machine rename, step 1: the validators accept the Whimwren controller names next to the Clued ones the live control
-// nodes run (clued-ci-home-win-02 on TURING, clued-ci-company-win-02; account clued-control; mutex Global\CluedControlControllerMutationV1-…).
-// A profile is all one brand, and the record's controller account is that brand's. Nothing a live node reads changes: its profile
-// still resolves to the Clued row and to clued-control, the very value the old fixed check compared.
-const WHIMWREN_PROFILE = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-win-02', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-NODE-1015' };
+// B7 control-machine rename: the validators accept the Whimwren controller names the control nodes run since the runners moved
+// (whimwren-ci-home-win-02 on TURING, whimwren-ci-company-win-02; account whimwren-control; mutex Global\WhimwrenControlControllerMutationV1-…),
+// and still the Clued row of before the rename. A profile is all one brand, and the record's controller account is that brand's.
+const CLUED_PROFILE = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02', mutationMutex: 'Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015' };
 
 test('control names: one row per brand, the legacy row is the live nodes\' names, and the resident twin carries the same rows', async () => {
   assert.equal(LEGACY_CONTROL_BRAND, 'clued');
@@ -172,38 +171,38 @@ test('control names: one row per brand, the legacy row is the live nodes\' names
   assert.equal(resident.LEGACY_CONTROL_BRAND, LEGACY_CONTROL_BRAND);
 });
 
-test('control names: today\'s TURING and company profiles resolve to the Clued row and clued-control, unchanged', () => {
-  const turing = nodeProfile({ nodeName: 'turing', hostname: 'TURING', runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-home-win-02', mutationMutex: 'Global\\CluedControlControllerMutationV1-TURING-1015' });
-  const company = nodeProfile({ nodeName: 'desk-w-591', hostname: 'DESK-W-591', runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-company-win-02', mutationMutex: 'Global\\CluedControlControllerMutationV1-DESK-W-591-1015' });
+test('control names: today\'s TURING and company profiles resolve to the Whimwren row and whimwren-control, unchanged', () => {
+  const turing = nodeProfile({ nodeName: 'turing', hostname: 'TURING', runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-home-win-02', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-TURING-1015' });
+  const company = nodeProfile({ nodeName: 'desk-w-591', hostname: 'DESK-W-591', runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-win-02', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-DESK-W-591-1015' });
   for (const p of [turing, company, nodeProfile()]) {
     assert.doesNotThrow(() => validateNodeProfile(p));
-    assert.equal(controlBrandOf(p), 'clued');
-    assert.equal(controllerAccountOf(p), 'clued-control');
+    assert.equal(controlBrandOf(p), 'whimwren');
+    assert.equal(controllerAccountOf(p), 'whimwren-control');
   }
 });
 
-test('control names: a renamed profile is accepted only whole (service, mutex and record account of one brand)', () => {
-  const renamed = nodeProfile(WHIMWREN_PROFILE);
-  assert.doesNotThrow(() => validateNodeProfile(renamed));
-  assert.equal(controlBrandOf(renamed), 'whimwren');
-  assert.equal(controllerAccountOf(renamed), 'whimwren-control');
-  for (const mixed of [nodeProfile({ runnerService: WHIMWREN_PROFILE.runnerService }), nodeProfile({ mutationMutex: WHIMWREN_PROFILE.mutationMutex })]) {
+test('control names: a profile of either brand is accepted only whole (service, mutex and record account of one brand)', () => {
+  const old = nodeProfile(CLUED_PROFILE);
+  assert.doesNotThrow(() => validateNodeProfile(old));
+  assert.equal(controlBrandOf(old), 'clued');
+  assert.equal(controllerAccountOf(old), 'clued-control');
+  for (const mixed of [nodeProfile({ runnerService: CLUED_PROFILE.runnerService }), nodeProfile({ mutationMutex: CLUED_PROFILE.mutationMutex })]) {
     assert.equal(controlBrandOf(mixed), null);
     assert.equal(controllerAccountOf(mixed), null);
     assert.throws(() => validateNodeProfile(mixed), { code: 'NODE_PROFILE_INVALID' });
   }
   for (const bad of [null, {}, nodeProfile({ controllerSid: 'S-1-5-18' }), nodeProfile({ runnerService: 7 })]) assert.equal(controlBrandOf(bad), null);
   // record inputs: the account must be the profile's brand's
-  assert.doesNotThrow(() => validateRecordInputs(recordInputs({ node: renamed, controllerAccount: 'whimwren-control' }), NOW));
-  assert.throws(() => validateRecordInputs(recordInputs({ node: renamed }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
-  assert.throws(() => validateRecordInputs(recordInputs({ controllerAccount: 'whimwren-control' }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
-  // the install record: read as the renamed controller, refused with the other brand's account
-  const r = fixtureRecord({ node: renamed, controllerAccount: 'whimwren-control' });
-  assert.equal(validateRecordV2(r.docs, { now: NOW }).accepted.controllerAccount, 'whimwren-control');
-  assert.doesNotThrow(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'whimwren-control', hostname: 'FIXTURE-NODE' } }));
-  assert.throws(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'clued-control', hostname: 'FIXTURE-NODE' } }), { code: 'RECORD_HOST_IDENTITY_REQUIRED' });
-  assert.throws(() => validateRecordV2(rebound(r.files, a => ({ ...a, controllerAccount: 'clued-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
-  assert.throws(() => validateRecordV2(rebound(fixtureRecord().files, a => ({ ...a, controllerAccount: 'whimwren-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
+  assert.doesNotThrow(() => validateRecordInputs(recordInputs({ node: old, controllerAccount: 'clued-control' }), NOW));
+  assert.throws(() => validateRecordInputs(recordInputs({ node: old }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
+  assert.throws(() => validateRecordInputs(recordInputs({ controllerAccount: 'clued-control' }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
+  // the install record: read as the old-brand controller, refused with the other brand's account
+  const r = fixtureRecord({ node: old, controllerAccount: 'clued-control' });
+  assert.equal(validateRecordV2(r.docs, { now: NOW }).accepted.controllerAccount, 'clued-control');
+  assert.doesNotThrow(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'clued-control', hostname: 'FIXTURE-NODE' } }));
+  assert.throws(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'whimwren-control', hostname: 'FIXTURE-NODE' } }), { code: 'RECORD_HOST_IDENTITY_REQUIRED' });
+  assert.throws(() => validateRecordV2(rebound(r.files, a => ({ ...a, controllerAccount: 'whimwren-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
+  assert.throws(() => validateRecordV2(rebound(fixtureRecord().files, a => ({ ...a, controllerAccount: 'clued-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
 });
 
 test('control names: the C# and PowerShell twins carry the same rows and take the controller account from the profile', () => {
@@ -213,13 +212,13 @@ test('control names: the C# and PowerShell twins carry the same rows and take th
   assert.match(cs, /\|\|ControlBrand\(\(string\)v\["runnerService"\],\(string\)v\["mutationMutex"\],host,c\.Groups\[1\]\.Value\)==null\n/);
   assert.match(cs, /ControllerAccount=ControllerAccountOf\(ControlBrandName\);/);
   const scm = read(`${CI}src/resident-v2/windows/ResidentScmV2.cs`), boundary = read(`${CI}src/resident-v2/windows/FormalPublicBoundaryV2.cs`);
-  assert.ok(!scm.includes('"clued-control"') && !scm.includes('\\\\clued-control'), 'ResidentScmV2.cs names no fixed controller account');
+  assert.ok(!scm.includes('"whimwren-control"') && !scm.includes('\\\\whimwren-control'), 'ResidentScmV2.cs names no fixed controller account');
   assert.match(scm, /new NTAccount\(NodeProfileV2\.Current\.Hostname,NodeProfileV2\.Current\.ControllerAccount\)/);
   assert.match(boundary, /Exact\(accepted,"controllerAccount",NodeProfileV2\.Current\.ControllerAccount\);/);
   for (const f of ['install-resident.ps1', 'verify-resident.ps1']) {
     const ps = read(`${RESIDENT}windows/${f}`);
     for (const [brand, r] of rows) assert.ok(ps.includes(`@('${brand}', '${r.controllerAccount}', '${r.runnerServicePrefix}', '${r.mutationMutexPrefix}')`), `${f} row ${brand}`);
     assert.match(ps, /\n    \$null -eq \(Get-ControlNames \$n \$rid\) -or\n/, `${f}: Assert-NodeProfile asks the rows`);
-    assert.ok(!/\\\\clued-control[$')]/.test(ps.split('\n').filter(l => !/^\s*#/.test(l)).join('\n')), `${f}: no fixed controller account in a check`);
+    assert.ok(!/\\\\whimwren-control[$')]/.test(ps.split('\n').filter(l => !/^\s*#/.test(l)).join('\n')), `${f}: no fixed controller account in a check`);
   }
 });

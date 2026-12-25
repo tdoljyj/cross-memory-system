@@ -125,7 +125,7 @@ test('the guest-side fake credentials match the package fingerprint formulas and
   // the companion GitHub classic token stand-in: the shape of a classic token, fake at a glance, generated and read in the guest only
   const gh = fs.readFileSync(path.join(out, 'companion-github.token'), 'utf8');
   assert.match(gh, /^ghp_[A-Za-z0-9]{36}$/);
-  assert.match(gh, /^ghp_CLUEDDRILLFAKE/);
+  assert.match(gh, /^ghp_WHIMWRENDRILLFAKE/);
   assert.equal(pub.files.companionGithubToken, 'companion-github.token');
   const printed = JSON.stringify(pub);
   for (const secret of [ci, up, pem.split('\n')[1], gh]) assert.ok(!printed.includes(secret));
@@ -435,7 +435,7 @@ test('the real clock is read only through Get-DrillTime; the reads that predate 
   }, { newDate: 0, dateNow: 0, [NOW]: 5, dateTimeNow: 0, [GET_DATE]: 0, [SW]: 1 },
   'Use the constant 2026-11-19T02:00:00Z in fixtures and Get-DrillTime inside PowerShell snippets.');
   // The drill's machine-wide mutex names stay out of the tests (Fable clock-seam points ruling, point 5): fixtures use their own names.
-  const mutexName = word('CluedFirst', 'InstallDrill');
+  const mutexName = word('WhimwrenFirst', 'InstallDrill');
   const named = tests.flatMap((text, i) => text.includes(mutexName) ? [tests.where[i]] : []);
   assert.deepEqual(named, [], `drill-vm-*.mjs names the drill's machine-wide mutex (lines ${named.join(', ')}); fixtures take their own names`);
 });
@@ -720,7 +720,7 @@ test('fix1 low 5: a running PSRemotingJob is stopped without waiting and removed
   // Whether the job still runs is decided by the event, not by how fast the machine is. The test holds its handle to the end, and sets
   // it in a finally too, so an early failure leaves no job waiting out its 60 s.
   const out = ps(`$mark = Join-Path ([IO.Path]::GetTempPath()) ('lowfive-' + [guid]::NewGuid().ToString('N'))
-    $name = 'CluedDrillTest-lowfive-' + [guid]::NewGuid().ToString('N')
+    $name = 'WhimwrenDrillTest-lowfive-' + [guid]::NewGuid().ToString('N')
     $release = [Threading.EventWaitHandle]::new($false, 'ManualReset', $name)
     try {
       $j = Start-Job { param($m, $n) $e = [Threading.EventWaitHandle]::new($false, 'ManualReset', $n); Set-Content -LiteralPath $m 'in'; [void]$e.WaitOne(60000)

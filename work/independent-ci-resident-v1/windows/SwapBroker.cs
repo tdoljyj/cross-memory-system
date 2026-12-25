@@ -1,8 +1,8 @@
-// CluedCISwapBroker (DESIGN S1, §8.2). LocalSystem service, installed and pinned once by the Owner's
+// WhimwrenCISwapBroker (DESIGN S1, §8.2). LocalSystem service, installed and pinned once by the Owner's
 // elevated install. It is the only principal that changes the runner service's configuration, and it
 // does exactly one thing: point the runner at the ONE installed generic helper (Source v2 S12), start it
 // once with (nonce, configSha256), wait for it to stop, and point it back at the original binary. It
-// never changes the account (always .\clued-control), start type, dependencies or DACL. The one stop it sends to the runner is the Owner
+// never changes the account (always .\whimwren-control), start type, dependencies or DACL. The one stop it sends to the runner is the Owner
 // abort of DESIGN §6.5: a single SERVICE_CONTROL_STOP to the runner while it runs the helper of the swap in
 // flight, asked for by a stop request bound to exactly that swap (StopRequest); the helper handles it on its
 // own (STOP_REQUESTED: it drains the job object it created), and the swap then ends as usual.
@@ -11,7 +11,7 @@
 // FixedScm checks: full stable snapshot, mutation mutex, binary-only change, one start, independent PID
 // observation) and ScmPidHandshakeV2.cs (the PID ACK event, owner SYSTEM).
 //
-// The resident executor (NT SERVICE\CluedCIResident) talks to it through two directories:
+// The resident executor (NT SERVICE\WhimwrenCIResident) talks to it through two directories:
 //   broker\requests\<uuid>.json   writable by the resident SID only
 //   broker\responses\<uuid>.json  writable by the broker only (plus <uuid>.taken claim markers)
 //   broker\requests\<uuid>.stop   Owner abort: stop request of the swap <uuid>, written by the resident
@@ -50,7 +50,7 @@ public sealed class SwapBroker : ServiceBase
     const string ConfigContract = "whimwren.independent-ci.swap-broker-config/3";
     const int MaxRequestBytes = 4096;
     // Review MAJOR-1: LocalSystem cannot be made unprivileged by DACLs (its SID keeps every SY grant), but its
-    // token privileges can be cut to these (`sc privs CluedCISwapBroker SeChangeNotifyPrivilege/SeCreateGlobalPrivilege`):
+    // token privileges can be cut to these (`sc privs WhimwrenCISwapBroker SeChangeNotifyPrivilege/SeCreateGlobalPrivilege`):
     // no SeTcb, SeDebug, SeImpersonate, SeAssignPrimaryToken, SeBackup, SeRestore, SeTakeOwnership or SeLoadDriver.
     // The broker only needs DACL-granted SCM access and its own files.
     public static readonly string[] AllowedPrivileges = { "SeChangeNotifyPrivilege", "SeCreateGlobalPrivilege" };
@@ -136,7 +136,7 @@ public sealed class SwapBroker : ServiceBase
         var c = new BrokerConfig { OriginalBinary = v.ContainsKey("originalBinary") ? v["originalBinary"] as string : null, StableDigest = v.ContainsKey("stableDigest") ? v["stableDigest"] as string : null,
             HelperName = helper.ContainsKey("name") ? helper["name"] as string : null, HelperSha256 = helper.ContainsKey("sha256") ? helper["sha256"] as string : null,
             AcceptanceSha256=v["acceptanceSha256"]as string};
-        if (c.OriginalBinary != "\"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe\"" || !NodeProfileV2.Hash(c.StableDigest)
+        if (c.OriginalBinary != "\"C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe\"" || !NodeProfileV2.Hash(c.StableDigest)
             || c.HelperName != "controller-formal-generic-v2.exe" || !NodeProfileV2.Hash(c.HelperSha256)||!NodeProfileV2.Hash(c.AcceptanceSha256)) throw new BrokerRefusal("BROKER_CONFIG_CHANGED");
         try{c.Node=NodeProfileV2.FromDictionary(v["node"]as Dictionary<string,object>);if(c.Node.Sha256!=expectedProfileSha256)throw new BrokerRefusal("BROKER_CONFIG_CHANGED");}
         catch(InvalidOperationException){throw new BrokerRefusal("BROKER_CONFIG_CHANGED");}
@@ -1165,7 +1165,7 @@ internal static class FleetPull {
             string reason=Renewal.Str(source,"reason");
             var match=reason==null ? null : UpgradeHoldReason.Match(reason);
             if (match==null || !match.Success) return false;
-            if (Renewal.Str(source,"requestSha256")!=Renewal.Digest("{\"contract\":\"clued.independent-ci.resident-pause/1\",\"reason\":\""+reason+"\"}\n")) return false;
+            if (Renewal.Str(source,"requestSha256")!=Renewal.Digest("{\"contract\":\"whimwren.independent-ci.resident-pause/1\",\"reason\":\""+reason+"\"}\n")) return false;
             string opId=match.Groups[1].Value, ops=Path.Combine(root,"upgrade","ops"), dir=Path.Combine(ops,opId);
             if (!PlainDirectory(root) || !PlainDirectory(ops) || !PlainDirectory(dir)) return false;
             var failed=OpTerminal(dir);
@@ -1382,7 +1382,7 @@ internal static class FleetPull {
         var receipt=Renewal.Str(proof,"receiptSha256");
         var returnReceipt=Renewal.Str(proof,"returnReceiptId");
         var source=Renewal.Str(pending,"sourceSha256");
-        if (Renewal.Str(progress,"contract")!="clued.fleet.lifecycle-progress/1" || Renewal.Str(progress,"step")!="complete" ||
+        if (Renewal.Str(progress,"contract")!="whimwren.fleet.lifecycle-progress/1" || Renewal.Str(progress,"step")!="complete" ||
             Renewal.Str(progress,"mode")!="Reinstall" || JournalOperation(progress)!=operation ||
             Renewal.Str(progress,"archiveSha256")!=Renewal.Str(fingerprint,"archive_sha256") ||
             Renewal.Str(progress,"acceptanceSha256")!=Renewal.Str(fingerprint,"acceptance_sha256") ||
@@ -2115,7 +2115,7 @@ internal sealed class RenewalKey : IDisposable
                 using(var key=Open(open ?? OpenProvider,failure)) {
                     failure.Step="active-receipt";
                     checkReceipt();
-                    key.Sign("clued.ci.renew-key-selfcheck/1",failure);
+                    key.Sign("whimwren.ci.renew-key-selfcheck/1",failure);
                     provider=key.Provider;
                 }
             }
@@ -2188,7 +2188,7 @@ internal sealed class RenewalKey : IDisposable
 
 // cbe653ca step 3 (PLAN-cbe653ca §2.1 interface 1, §2.2 Windows): one JIT runner config per job for this node's runner slot.
 // The node key signs the request exactly as it signs the connection renewal (canonical JSON without "signature", raw r||s
-// base64url); only LocalSystem opens that key, so the slot supervisor CluedRunnerSlots (LocalSystem) asks through the verb
+// base64url); only LocalSystem opens that key, so the slot supervisor WhimwrenRunnerSlots (LocalSystem) asks through the verb
 //   SwapBroker.exe --runner-jit    stdin {"contract":"whimwren.independent-ci.runner-jit-request/1","slot":"<slot>"}
 // which answers one JSON line {ok,codes,encoded_jit_config,runner_id} on stdout: the config goes nowhere else.
 internal static class RunnerJit {
@@ -2196,7 +2196,7 @@ internal static class RunnerJit {
     // The issuing Worker (scripts/ci/runner-jit, POST /v1/runner/jit). A slot the Worker has not enabled answers 404 SLOT_DISABLED,
     // which the slot supervisor reads as "slot off" (the old runner service stays).
     internal static readonly string Issuer="https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";
-    internal static readonly Regex SlotName=new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-(?:win|linux)-[0-9]{2}\z");
+    internal static readonly Regex SlotName=new Regex(@"\Awhimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-(?:win|linux)-[0-9]{2}\z");
     static readonly Regex Code=new Regex(@"\A[A-Z][A-Z0-9_]{1,79}\z");
 
     // The signed body (worker.ts issue): every member but "signature" in canonical (ordinal-sorted) JSON is what is signed.

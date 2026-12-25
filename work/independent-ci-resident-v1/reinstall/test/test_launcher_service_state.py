@@ -43,7 +43,7 @@ foreach ($name in @('Get-DaclPart', 'Get-RunnerState', 'Wait-RunnerState')) {
 }
 $RunnerService = $(if ($c.PSObject.Properties.Name -ccontains 'service') { $c.service } else { 'actions.runner.fixture' }); $RunnerBinary = '"C:\actions-runner\bin\RunnerService.exe"'; $NodeHostname = 'FIXTURE'
 $RunnerSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)'
-$account = $(if ($c.PSObject.Properties.Name -ccontains 'account') { $c.account } else { 'clued-control' })
+$account = $(if ($c.PSObject.Properties.Name -ccontains 'account') { $c.account } else { 'whimwren-control' })
 $script:readings = 0
 function FakeSc([string]$verb) {
   if ($verb -ceq 'qc') { $script:readings++ }

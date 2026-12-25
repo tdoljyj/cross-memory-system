@@ -1,6 +1,6 @@
 // r13 HALT (Fable ruling 0e418483, option 戊): the first install made C:\ProgramData\CluedIndependentCI\state only as a side effect of
 // migrate-acl.ps1's CreateDirectory("state\v2", ds), and Windows PowerShell 5.1 gives the intermediate folder the same DACL, so state itself
-// carried (A;OICI;0x1301bf;;;clued-control): the generic helper's Validate (FormalPublicBoundaryV2.cs:270, the Parents chain of StateV2)
+// carried (A;OICI;0x1301bf;;;whimwren-control): the generic helper's Validate (FormalPublicBoundaryV2.cs:270, the Parents chain of StateV2)
 // refused it with UNTRUSTED_PUBLIC_MUTATION_RIGHT_REFUSED before ready, and the first role probe HALTed. The fix: install-resident.ps1's
 // rule state-parent-acl owns state's DACL (step before source-v2-acl; verify-resident.ps1 runs the same rule as SYSTEM in an upgrade).
 // End to end on an offline fixture under TEMP, real files only (the shared fixture, first-install-fixture.mjs): the host
