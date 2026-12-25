@@ -67,7 +67,7 @@ export async function computeUniversalFacts({ tree }) {
   const residentManifestSha256 = manifestSha({ contract: INSTALLED_MANIFEST_CONTRACT, root: 'resident', files: residentEntries });
 
   const closure = JSON.parse((await fs.readFile(path.join(tree, ...CLOSURE.split('/')))).toString('utf8'));
-  if (closure?.contract !== 'clued.independent-ci.source-closure/2' || !Array.isArray(closure.paths)) fail('SOURCE_CLOSURE_REFUSED');
+  if (closure?.contract !== 'whimwren.independent-ci.source-closure/2' || !Array.isArray(closure.paths)) fail('SOURCE_CLOSURE_REFUSED');
   const sourceEntries = [];
   for (const rel of closure.paths) sourceEntries.push(await fileEntry(path.join(tree, ...rel.split('/')), rel));
   let bridgeManifestSha256 = null;

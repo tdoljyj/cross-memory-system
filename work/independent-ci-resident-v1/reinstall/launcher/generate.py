@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'eb4b0f436774a09960646525f06820db85f153933d2cc036a619420d8167f6a1'   # B7: control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes
+TEMPLATE_SHA = 'a4641b7fe655285855ad42ac1a7587c38d537b3fbb275137ada7bd90e6521bb9'   # B7: control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
@@ -337,7 +337,7 @@ if FLEET_PLAN:
             _acct = json.load(_stream)
         with open(_wsl_file, encoding='utf-8-sig') as _stream:
             _wslr = json.load(_stream)
-        assert (isinstance(_acct, dict) and set(_acct) == {'contract', 'companionSid', 'operatorSid'} and _acct['contract'] == 'clued.independent-ci.companion-account/1' and _acct['companionSid'] == OWNER
+        assert (isinstance(_acct, dict) and set(_acct) == {'contract', 'companionSid', 'operatorSid'} and _acct['contract'] == 'whimwren.independent-ci.companion-account/1' and _acct['companionSid'] == OWNER
                 and isinstance(_acct['operatorSid'], str) and rconfig.USER_SID.fullmatch(_acct['operatorSid']) and _acct['operatorSid'] != OWNER), 'COMPANION_ACCOUNT_RECORD_REFUSED'
         assert (isinstance(_wslr, dict) and _wslr.get('contract') == 'whimwren.independent-ci.companion-wsl/1' and _wslr.get('stage') == 'qualified' and _wslr.get('distro') == node['wslDistribution']
                 and _wslr.get('companionSid') == OWNER and isinstance(_wslr.get('target'), str) and _wslr['target'].endswith(BS + 'ext4.vhdx')

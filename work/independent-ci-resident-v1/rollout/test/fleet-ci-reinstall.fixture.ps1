@@ -184,7 +184,7 @@ $residentSource = 'f' * 64
 Write-JsonFixture (Join-Path $ResidentRoot 'upgrade\current.json') ([ordered]@{ installReceiptSha256 = $InstalledReceiptSha256; packageManifestSha256 = 'e' * 64; ciSourceManifestSha256 = $residentSource })
 $record = [ordered]@{
   activatedAt = '2026-11-27T00:00:00.000Z'; baseNodeIdentitySha256 = $OldIdentitySha; bindingGeneration = 3
-  bindingId = '11111111-1111-4111-8111-111111111111'; contract = 'clued.independent-ci.ci-connection/1'; previousSha256 = '9' * 64
+  bindingId = '11111111-1111-4111-8111-111111111111'; contract = 'whimwren.independent-ci.ci-connection/1'; previousSha256 = '9' * 64
   rebindReceiptId = '22222222-2222-4222-8222-222222222222'; tokenPinSha256 = (Get-CiAdmissionTokenPin (Read-CiPrivateBytes $TokenFile $ControllerSid))
 }
 Write-NewSecret $RecordFile ($U8.GetBytes(($record | ConvertTo-Json -Compress))) $fixtureSddl

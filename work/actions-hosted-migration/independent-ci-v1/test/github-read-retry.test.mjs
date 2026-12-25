@@ -197,11 +197,11 @@ test('controllerPorts: every GitHub read of the controller is retried; its write
 const claim = (o = {}) => ({ claimId: randomUUID(), fence: 3, epoch: 1, expiresAt: iso(Date.now() + 3600_000), ...o });
 const jobsFor = (attempt = 1) => batchJobsV2({ repo: REPO, pr: 888, headSha: HEAD, baseSha: BASE, testSha: HEAD, sourceManifestSha256: 'd'.repeat(64), createdAt: iso(Date.now() - 60_000), attempt });
 const SLOT_UNTIL = iso(FAR_FUTURE);
-const blocked = (reason, diagnostic) => ({ contract: 'clued.independent-ci.full-admission/2', status: 'BLOCKED', admitted: false, reason, ...(diagnostic ? { diagnostic } : {}) });
+const blocked = (reason, diagnostic) => ({ contract: 'whimwren.independent-ci.full-admission/2', status: 'BLOCKED', admitted: false, reason, ...(diagnostic ? { diagnostic } : {}) });
 // Native unreachable inside the evaluation: what full-admission-v2.mjs reports for a caught transport fault (generation 10).
 const NATIVE_DOWN = Object.freeze({ phase: 'native', transport: true });
 function admitted(job, observed, packet, { batchClaim = null, mode = {} } = {}) {
-  const facts = { contract: 'clued.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
     domain: 'fixture', repository: REPO, scope: 'project:x', prRef: `${REPO}#${job.pr}`, headSha: job.headSha, baseSha: job.baseSha, jobId: job.id, role: job.role, attempt: job.attempt,
     claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: batchClaim ? claimGeneration(batchClaim) : null,
     sourceManifestSha256: job.sourceManifestSha256, executionPolicy: 'staged', guarded: false, executionHandoverPending: false, mergeQueueHead: false,

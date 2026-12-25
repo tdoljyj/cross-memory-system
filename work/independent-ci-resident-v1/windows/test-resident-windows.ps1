@@ -223,7 +223,7 @@ function Test-Refused([scriptblock]$body, [string]$code) { try { & $body; return
 # and refusal codes (test/resident-v2-node-profile.test.mjs), so the two cannot drift apart.
 $casesText = [IO.File]::ReadAllText((Join-Path $here '..\..\actions-hosted-migration\independent-ci-v1\test\fixtures\node-profile-cases.json'), (New-Object Text.UTF8Encoding($false, $true)))
 $cases = $casesText | ConvertFrom-Json
-Yes ($cases.contract -ceq 'clued.independent-ci.node-profile-cases/1' -and @($cases.accepted).Count -ge 5 -and @($cases.refused).Count -ge 40) 'node-profile-cases'
+Yes ($cases.contract -ceq 'whimwren.independent-ci.node-profile-cases/1' -and @($cases.accepted).Count -ge 5 -and @($cases.refused).Count -ge 40) 'node-profile-cases'
 function New-CaseProfile($case) {
   $p = ($casesText | ConvertFrom-Json).base
   if ($case.PSObject.Properties.Name -ccontains 'set') { foreach ($f in $case.set.PSObject.Properties) { $p.($f.Name) = $f.Value } }

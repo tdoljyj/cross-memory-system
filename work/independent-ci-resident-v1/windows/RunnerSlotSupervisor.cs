@@ -232,7 +232,7 @@ public static class RunnerSlotCore {
   // exact shape (as root, the fixed python3.12 -I -c loader, the tool's sha256, one of the tool's verbs) and only a distribution of
   // this node's Linux slots in node-profiles.json.
   public const string WslExe = @"C:\Program Files\WSL\wsl.exe";
-  public const string CompanionAccountContract = "clued.independent-ci.companion-account/1";
+  public const string CompanionAccountContract = "whimwren.independent-ci.companion-account/1";
   static readonly Regex UserSid = new Regex(@"\AS-1-5-21-[0-9]+-[0-9]+-[0-9]+-[0-9]+\z");
   static readonly Regex Plain = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\z");
   static readonly string[] OperatorShape = { "--distribution", null, "--user", "root", "--exec", "/usr/bin/python3.12", "-I", "-c" };

@@ -322,7 +322,7 @@ test('M5-b relay parents: the SDDL rule is install-resident.ps1 Get-RelayParentA
 });
 
 // A node whose resident root is <tmp>\ci\resident, so its relay parents are <tmp>\ci and <tmp>\ci\formal-spool (never the OS temp dir).
-const RECORD = { contract: 'clued.independent-ci.companion-account/1', companionSid: COMPANION, operatorSid: 'S-1-5-21-10-11-12-1000' };
+const RECORD = { contract: 'whimwren.independent-ci.companion-account/1', companionSid: COMPANION, operatorSid: 'S-1-5-21-10-11-12-1000' };
 // ensures: the target package's verify-resident.ps1 defines Invoke-CompanionRelayParentsEnsure (true), only something else (false),
 // or the package has no verify-resident.ps1 at all (null).
 async function relayWorld(t, { record = RECORD, spool = true, ensures = false } = {}) {

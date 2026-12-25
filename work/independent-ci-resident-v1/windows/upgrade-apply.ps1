@@ -126,7 +126,7 @@ $NodeProfileKeys = @('contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfi
 function Assert-NodeProfile($n) {
   $names = @(if ($n -is [pscustomobject]) { $n.PSObject.Properties.Name })
   if ($names.Count -ne $NodeProfileKeys.Count -or @($NodeProfileKeys | Where-Object { $names -cnotcontains $_ -or $n.$_ -isnot [string] }).Count -ne 0 -or
-    $n.contract -cne 'clued.independent-ci.node-profile/1') { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
+    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z'
   $rid = if ($n.controllerSid -cmatch $sid) { $Matches[1] } else { $null }
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or

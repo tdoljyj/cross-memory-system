@@ -159,7 +159,7 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
     sourceCommit: 'c'.repeat(40), manifestSha256: m.linux.manifestSha256, roles: factsRoles, pinsOk: true, staged: null, upgradeToolSha256: sha(await fs.readFile(TOOL)), observedAt: at }));
   await put(path.join(responses, 'roles-public.json'), JSON.stringify({ contract: 'whimwren.independent-ci.linux-roles-public/2', upgradeOrdinal: 1, factsObservedAt: at, observedAt: at, files: copy }));
   if (companionAccount) {
-    await put(path.join(root, 'install', 'companion-account.json'), JSON.stringify({ contract: 'clued.independent-ci.companion-account/1',
+    await put(path.join(root, 'install', 'companion-account.json'), JSON.stringify({ contract: 'whimwren.independent-ci.companion-account/1',
       companionSid: profile.ownerSid, operatorSid: `S-1-5-21-1-2-3-${3000 + letter.charCodeAt(0)}` }));
     await put(path.join(root, 'install', 'companion-wsl.json'), JSON.stringify({ contract: 'whimwren.independent-ci.companion-wsl/1', distro: profile.wslDistribution,
       target: `D:\\fixture-resident\\wsl\\${profile.wslDistribution}\\ext4.vhdx`, companionSid: profile.ownerSid, stage: 'qualified', imported: true }));

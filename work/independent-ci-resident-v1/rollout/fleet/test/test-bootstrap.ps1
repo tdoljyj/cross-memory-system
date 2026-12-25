@@ -2652,9 +2652,9 @@ Case 'first-install:stage failure keeps the original refusal' {
 }
 # the constants the functions read, from the script itself
 foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] }, $false)) {
-  if ($a.Left.Extent.Text -cin @('$PrereqContract', '$PrereqNames', '$PowerShellExe', '$WorkParent')) { . ([scriptblock]::Create($a.Extent.Text)) }
+  if ($a.Left.Extent.Text -cin @('$PrereqContract', '$PrereqLegacyContract', '$PrereqNames', '$PowerShellExe', '$WorkParent')) { . ([scriptblock]::Create($a.Extent.Text)) }
 }
-Yes ($PrereqContract -ceq 'clued.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 10 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows' -and $PrereqNames -ccontains 'pwsh') 'constants'
+Yes ($PrereqContract -ceq 'whimwren.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqLegacyContract -ceq 'clued.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 10 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows' -and $PrereqNames -ccontains 'pwsh') 'constants'
 $text = [IO.File]::ReadAllText($file)
 $js = New-Object Web.Script.Serialization.JavaScriptSerializer; $js.MaxJsonLength = [int]::MaxValue   # reads lines longer than the default 2,097,152
 $h1 = 'a' * 64; $h2 = 'b' * 64; $h3 = 'c' * 64; $img = 'd' * 64

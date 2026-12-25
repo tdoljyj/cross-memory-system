@@ -703,7 +703,7 @@ function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe
   $ciPin = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-token' (Join-Path $root $FleetResources.admissionAssets[0])
   $sidecar = Read-FleetConnectionJson (Join-Path $root $FleetResources.admissionAssets[1])
   if ($sidecar) {
-    if ($sidecar['contract'] -cne 'clued.independent-ci.ci-connection/1' -or
+    if ($sidecar['contract'] -cne 'whimwren.independent-ci.ci-connection/1' -or
         $sidecar['bindingId'] -cne $Context.bindingId -or $sidecar['bindingGeneration'] -ne $Context.bindingGeneration -or
         $sidecar['tokenPinSha256'] -cne $ciPin) { throw 'FLEET_PRESERVED_BINDING_REFUSED' }
   } elseif ((Get-Key $record 'ciPrincipalBindingId') -cne $Context.bindingId -or (Get-Key $record 'ciTokenPinSha256') -cne $ciPin) {
@@ -1084,7 +1084,7 @@ function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) 
   $inputData = $js.DeserializeObject([IO.File]::ReadAllText($inputFile))
   $base = $js.DeserializeObject([IO.File]::ReadAllText($baseFile))
   if ((Get-Key $inputData 'contract') -cne 'whimwren.independent-ci.fleet-debug-input/1' -or
-      (Get-Key $base 'contract') -cne 'clued.independent-ci.fleet-node-acceptance/1' -or
+      (Get-Key $base 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1', 'clued.independent-ci.fleet-node-acceptance/1') -or
       (Get-Key $base 'version') -cnotmatch '^(?:v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))$' -or (Get-Key $base 'archive_sha256') -cnotmatch '^[a-f0-9]{64}$' -or
       (Get-Key $base 'cluedDecision') -cne $context.grantId -or (Get-Key $base 'repository') -cne $context.repository -or
       (Get-Key $base 'firstInstallKitSha256') -cne (Get-Key $inputData 'firstInstallKitSha256') -or

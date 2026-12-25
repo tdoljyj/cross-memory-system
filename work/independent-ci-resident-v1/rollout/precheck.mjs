@@ -53,7 +53,7 @@ const OP_MOVING = ['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROL
 // that does not, or a parent the installer's rule refuses = PRECHECK_REFUSED (build-upgrade.ps1 then prints no request command).
 // relayParentAclPresence is install-resident.ps1 Get-RelayParentAclPresence on the SDDL text, never looser: any deny ACE that is not
 // inherit-only is refused unless its hex mask provably misses the metadata/generic-read/generic-all rights.
-export const COMPANION_ACCOUNT_CONTRACT = 'clued.independent-ci.companion-account/1';
+export const COMPANION_ACCOUNT_CONTRACT = 'whimwren.independent-ci.companion-account/1';
 const SID = /^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}$/;
 const RELAY_METADATA = 0x120080;
 const DENY_RELEVANT = (RELAY_METADATA | 0x80000000 | 0x10000000) >>> 0;

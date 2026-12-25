@@ -1038,7 +1038,7 @@ internal static class FleetPull {
     static string ReinstallOperator(string root,string ownerSid,bool fixture) {
         var account=ReadReinstallInstallRecord(Path.Combine(root,"install","companion-account.json"),4096,fixture,optional:true);
         string sid=account==null ? ownerSid : Renewal.Str(account,"operatorSid");
-        Renewal.Require((account==null || Renewal.Str(account,"contract")=="clued.independent-ci.companion-account/1") &&
+        Renewal.Require((account==null || Renewal.Str(account,"contract")=="whimwren.independent-ci.companion-account/1") &&
             Regex.IsMatch(sid ?? "",@"\AS-1-5-21-(?:[0-9]+-){3}[0-9]+\z"),"FLEET_REINSTALL_OPERATOR_REFUSED");
         return sid;
     }
@@ -1944,7 +1944,7 @@ internal static class Renewal
             Require(previous.Count==8 && previous.ContainsKey("previousSha256") && Json(sorted)==record &&
                 (previous["previousSha256"]==null || NodeProfileV2.Hash(Str(previous,"previousSha256"))) &&
                 Id(Str(previous,"rebindReceiptId")) && Stamp(Expires(Str(previous,"activatedAt")))==Str(previous,"activatedAt") &&
-                Str(previous,"contract")=="clued.independent-ci.ci-connection/1" && Str(previous,"baseNodeIdentitySha256")==ctx.Identity &&
+                Str(previous,"contract")=="whimwren.independent-ci.ci-connection/1" && Str(previous,"baseNodeIdentitySha256")==ctx.Identity &&
                 Str(previous,"bindingId")==old.Binding && Number(previous,"bindingGeneration")==old.Generation && Str(previous,"tokenPinSha256")==Pin(actual),
                 "RENEW_CURRENT_TOKEN_REFUSED");
         } else if(ctx.BaselineBinding!=null) {
@@ -2028,7 +2028,7 @@ internal static class Renewal
         string nextRecord=null;
         if(ctx.Kind=="ci") {
             nextRecord=Json(new SortedDictionary<string,object>(StringComparer.Ordinal) {
-                {"contract","clued.independent-ci.ci-connection/1"},{"activatedAt",intent.At},{"baseNodeIdentitySha256",ctx.Identity},
+                {"contract","whimwren.independent-ci.ci-connection/1"},{"activatedAt",intent.At},{"baseNodeIdentitySha256",ctx.Identity},
                 {"bindingGeneration",next.Generation},{"bindingId",next.Binding},{"previousSha256",intent.Previous},
                 {"rebindReceiptId",next.Receipt},{"tokenPinSha256",Pin(intent.Token)}
             });

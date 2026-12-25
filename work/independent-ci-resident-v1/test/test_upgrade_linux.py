@@ -99,7 +99,7 @@ def git(*args, cwd=None):
 
 def source_manifest(commit, version):
     pins = [{'path': p, 'sha256': sha(d)} for p, d in sorted(SOURCE[version].items())]
-    relay = {'contract': 'clued.independent-ci.protected-os-relay/2', 'sourceAcceptanceRef': REF[version], 'hostQualificationRef': HOST_REF}
+    relay = {'contract': 'whimwren.independent-ci.protected-os-relay/2', 'sourceAcceptanceRef': REF[version], 'hostQualificationRef': HOST_REF}
     roles = {r: {'sourceFiles': pins, 'controllerRelay': relay} for r in ROLES + ('work-admission',)}
     return tool.canonical_bytes({'schema': 'independent-ci.sources.v2', 'repo': 'tdoljyj/cross-memory-system', 'sourceSha': commit, 'roles': roles})
 

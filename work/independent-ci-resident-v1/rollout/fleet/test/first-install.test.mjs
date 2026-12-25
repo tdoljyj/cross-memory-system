@@ -40,7 +40,7 @@ function freshFacts({ toolchainNodeSha256, host = HOST }) {
   const nodeName = host.toLowerCase(), controllerRid = 1015;
   const pem = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
   return { contract: 'whimwren.independent-ci.first-install-facts/1', observedAt: '2026-11-16T00:00:00Z',
-    node: { contract: 'clued.independent-ci.node-profile/1', nodeName, hostname: host, ownerSid: 'S-1-5-21-7-8-9-1016', ownerProfileDirectory: 'C:\\Users\\clued-companion',
+    node: { contract: 'whimwren.independent-ci.node-profile/1', nodeName, hostname: host, ownerSid: 'S-1-5-21-7-8-9-1016', ownerProfileDirectory: 'C:\\Users\\clued-companion',
       controllerSid: `S-1-5-21-7-8-9-${controllerRid}`, runnerService: `actions.runner.tdoljyj-cross-memory-system.clued-ci-${nodeName}`,
       mutationMutex: `Global\\CluedControlControllerMutationV1-${host}-${controllerRid}`, wslDistribution: 'CluedResident-Linux' },
     operatorSid: 'S-1-5-21-7-8-9-1001', companionWsl: { distribution: 'CluedResident-Linux', vhdxDirectory: FIRST_INSTALL_VHDX_DIRECTORY },
@@ -58,6 +58,9 @@ test('first-install facts: the carrier runner under the Clued or the Whimwren pr
   const f = freshFacts({ toolchainNodeSha256: 'd'.repeat(64) });
   const read = node => readFirstInstallFacts(Buffer.from(JSON.stringify({ ...f, node: { ...f.node, ...node } })), { hostname: HOST });
   assert.equal(read({}).node.runnerService, 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-f');
+  // B7 rename: facts written before the rename carry the node profile's clued name; it is still read
+  assert.equal(read({ contract: 'clued.independent-ci.node-profile/1' }).node.contract, 'clued.independent-ci.node-profile/1');
+  assert.throws(() => read({ contract: 'whimwren.independent-ci.node-profile/2' }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
   const renamed = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-f', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-F-1015' };
   assert.deepEqual(read(renamed).node, { ...f.node, ...renamed });
   for (const runnerService of ['actions.runner.tdoljyj-cross-memory-system.kooyumi-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-other',
@@ -107,7 +110,7 @@ async function getWorld() {
   await fs.writeFile(path.join(from, `fleet-node-${VERSION}.first-install-kit.json`), kitBytes);
   for (const l of kit.images.local) await fs.writeFile(path.join(from, l.asset), `docker save of ${l.id}\n`);
   const decision = randomUUID(), receipt = randomUUID();
-  const draft = { contract: 'clued.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: release.source.archive_sha256, commit,
+  const draft = { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: release.source.archive_sha256, commit,
     repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z',
     fleetRefs: { sourceAcceptanceRef: decision, hostQualificationRef: randomUUID(), ownerAuthorizationRef: decision, publisherQualificationRef: decision,
       ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt, formalRoles: roles() },
@@ -436,6 +439,12 @@ test('readKit reads a kit whose template facts are linux-version-facts/1: the fa
   // everything else of the kit reads as before
   const same = readKit(w.kitBytes);
   assert.deepEqual([kit.record, kit.configCi, kit.images, kit.keyId, kit.toolchainNodeSha256], [same.record, same.configCi, same.images, same.keyId, same.toolchainNodeSha256]);
+  // B7 rename: a kit sealed before the rename carries the clued contract name; it reads the same
+  const k = JSON.parse(w.kitBytes.toString('utf8'));
+  assert.equal(k.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
+  const cluedKit = readKit(Buffer.from(JSON.stringify({ ...k, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' })));
+  assert.deepEqual([cluedKit.record, cluedKit.configCi, cluedKit.images], [same.record, same.configCi, same.images]);
+  assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'whimwren.independent-ci.fleet-node-first-install-kit/2' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
 });
 
 test('readKit: only the old FORMAT is let through, never an unsettled template or another format', async () => {

@@ -72,7 +72,9 @@ $FleetDebugRoot = 'C:\ProgramData\CluedFleetDebug'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $TarExe = 'C:\Windows\System32\tar.exe'
 $Resident = 'tree/work/independent-ci-resident-v1'
-$PrereqContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
+$PrereqContract = 'whimwren.independent-ci.fleet-node-prereq-manifest/1'
+# B7 rename: a manifest published before the rename carries the clued name; both are read.
+$PrereqLegacyContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
 $PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh')
 $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $InstallProgressRoot = 'C:\ProgramData\WhimwrenInstallProgress'
@@ -158,7 +160,7 @@ function Get-DeliveryReadyProblems([string]$dir, [string]$version, [hashtable]$h
 #   install). Every item's shape is checked whatever the run.
 function Test-PrereqManifest($m, [string[]]$needed = $PrereqNames, [bool]$debsNeeded = $true) {
   $codes = @()
-  if ((Get-Key $m 'contract') -cne $PrereqContract -or $null -eq (Get-Key $m 'items')) { return , @('PREREQ_MANIFEST_SHAPE') }
+  if ((Get-Key $m 'contract') -cnotin @($PrereqContract, $PrereqLegacyContract) -or $null -eq (Get-Key $m 'items')) { return , @('PREREQ_MANIFEST_SHAPE') }
   $names = @()
   foreach ($i in @($m['items'])) {
     if ($i -isnot [Collections.IDictionary]) { $codes += 'PREREQ_ITEM_SHAPE'; continue }
@@ -704,7 +706,7 @@ function Get-FleetReinstallEntryEvidence {
       Assert-FleetLocalPath $account
       Assert-FleetDeliveryTrust $account
       $record = Read-FleetConnectionJson $account
-      if ($record.contract -cne 'clued.independent-ci.companion-account/1') {
+      if ($record.contract -cne 'whimwren.independent-ci.companion-account/1') {
         return @{ problem = 'FLEET_REINSTALL_OPERATOR_REFUSED' }
       }
       $sid = $record.operatorSid

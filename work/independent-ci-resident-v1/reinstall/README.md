@@ -216,7 +216,7 @@ python -I rehearse.py <本机生成的配置> --commit <40hex> --package <包目
 
 ### companion 账户节点（M5-b，ADR 0023；按记录判定，各节点通用）
 
-节点有 `install\companion-account.json`（`clued.independent-ci.companion-account/1`）或 `install\companion-wsl.json` 任一时，即按 companion 账户节点预演。常驻发行版注册在 companion 账户下，Owner 自己的 WSL 看不到它，所以预演**完全不调用 wsl**（不调用 `wsl_python`，也不调用显式快照的现场复核）。
+节点有 `install\companion-account.json`（`whimwren.independent-ci.companion-account/1`）或 `install\companion-wsl.json` 任一时，即按 companion 账户节点预演。常驻发行版注册在 companion 账户下，Owner 自己的 WSL 看不到它，所以预演**完全不调用 wsl**（不调用 `wsl_python`，也不调用显式快照的现场复核）。
 
 - 两份记录严格核对，不合即 finding（fail closed，不回退到 Owner 的 WSL）：账户记录恰为 `contract`、`companionSid`、`operatorSid` 三键，无重复键，两个 SID 为本地用户 SID 形状且不相同，`companionSid` 等于节点档案的 `ownerSid`（否则 `COMPANION_ACCOUNT_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`COMPANION_NOT_THE_PROFILE_OWNER`/`UNREADABLE`）；WSL 记录合同为 `whimwren.independent-ci.companion-wsl/1`、`stage=qualified`、`distro` 等于配置的发行版、`companionSid` 等于账户记录（否则 `COMPANION_WSL_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`NOT_QUALIFIED`/`NOT_THIS_DISTRIBUTION_AND_ACCOUNT`）。配置的 `operatorSid` 不等于记录时为 `COMPANION_ACCOUNT_NOT_THE_CONFIGURED`。
 - linux：facts 仍用默认的 Windows 侧副本，原有检查全部保留。角色文件改取 companion 的公开副本 `upgrade\mailbox\responses\roles-public.json`（`whimwren.independent-ci.linux-roles-public/2`）：形状、无重复键、规范 base64、每个文件的 sha256 等于其条目（否则 `ROLES_PUBLIC_COPY_INVALID`），`upgradeOrdinal` 等于 facts（否则 `ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL`），每个文件等于 facts 里的 policy/qualification sha（否则 `ROLES_PUBLIC_COPY_NOT_THE_FACTS`）；缺失或不可读为 `ROLES_PUBLIC_COPY_MISSING`/`UNREADABLE`。配置 `linux.installedRoles` 里有同名文件时必须逐字节相同（否则 `INSTALLED_ROLES_COPY_NOT_THE_COMPANION_COPY`）；`formal-source-manifest-v2.json` 仍取配置目录并照旧比对 facts。报告 `checks.linux.rolesCopySource=companion-roles-public`。

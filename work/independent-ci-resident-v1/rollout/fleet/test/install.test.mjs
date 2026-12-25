@@ -38,7 +38,7 @@ export function acceptanceOf(release, over = {}) {
   const decision = randomUUID(), receipt = randomUUID();
   const fleetRefs = { sourceAcceptanceRef: decision, hostQualificationRef: randomUUID(), ownerAuthorizationRef: decision, publisherQualificationRef: decision,
     ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt, formalRoles: roles() };
-  return { contract: 'clued.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
+  return { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
     commit: release.source.commit, repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z', fleetRefs, firstInstallKitSha256: 'd'.repeat(64), ...over };
 }
 
@@ -687,6 +687,8 @@ test('the target version\'s acceptance without firstInstallKitSha256 is refused 
     const { ciSourceManifestSha256, ...draft } = noKit;
     validateAcceptance(draft, Date.now(), { draft: true });   // source-hash reads the draft before the kit exists
     validateAcceptance(w.acceptance);
+    // B7 rename: an acceptance published before the rename carries the clued name; it is still read
+    assert.equal(validateAcceptance({ ...w.acceptance, contract: 'clued.independent-ci.fleet-node-acceptance/1' }).contract, 'clued.independent-ci.fleet-node-acceptance/1');
   });
 const fixtureCiConnection = node => ({
   state: 'current',

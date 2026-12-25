@@ -57,11 +57,14 @@ export const POLICY_CONTRACT_V8 = 'whimwren.independent-ci.resident-policy/8';
 export const POLICY_CONTRACT_V9 = 'whimwren.independent-ci.resident-policy/9';
 // /10 (generation 13, DESIGN §57.1, Owner Decision 2907d858): /9 and roleProbe.interruptedMax, the role probes (a queue watch is one)
 // interrupted in a row (a restart or a power cut in the middle of one) after which the executor HALTs; fewer are recovered by itself.
-export const POLICY_CONTRACT_V10 = 'clued.independent-ci.resident-policy/10';
+export const POLICY_CONTRACT_V10 = 'whimwren.independent-ci.resident-policy/10';
+// B7 rename: a /10 policy written before the rename (published packages, installed nodes) carries the clued name; both are read.
+export const POLICY_CONTRACT_V10_LEGACY = 'clued.independent-ci.resident-policy/10';
+const V10_CONTRACTS = Object.freeze([POLICY_CONTRACT_V10, POLICY_CONTRACT_V10_LEGACY]);
 export const POLICY_CONTRACT = POLICY_CONTRACT_V7;
-export const POLICY_CONTRACTS = Object.freeze([POLICY_CONTRACT_V7, POLICY_CONTRACT_V8, POLICY_CONTRACT_V9, POLICY_CONTRACT_V10]);
+export const POLICY_CONTRACTS = Object.freeze([POLICY_CONTRACT_V7, POLICY_CONTRACT_V8, POLICY_CONTRACT_V9, ...V10_CONTRACTS]);
 // The contracts that carry breaker.network (/9 and later).
-const NETWORK_CONTRACTS = Object.freeze([POLICY_CONTRACT_V9, POLICY_CONTRACT_V10]);
+const NETWORK_CONTRACTS = Object.freeze([POLICY_CONTRACT_V9, ...V10_CONTRACTS]);
 export const REMINDER_BYTES_DEFAULT = 50 * 1024 ** 3;
 
 // The fixed eight stages of the six-check batch (stages.json of the installed Source).
@@ -94,7 +97,7 @@ const int = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
 
 export function validatePolicy(p) {
   exactKeys(p, ['contract', 'repo', 'baseBranch', 'sourceManifestSha256', 'ciSourceManifestSha256', 'residentManifestSha256', 'ownerAcceptance', 'validUntil', 'limits', 'breaker', 'stage8', 'park', 'companion', 'stageRunMilliseconds', 'linux', 'automaticAttempt2', 'retention', 'node', 'nodeProfileSha256',
-    ...(p?.contract === POLICY_CONTRACT_V10 ? ['roleProbe'] : []), ...LEGACY_POLICY_KEYS.filter(k => Object.hasOwn(p ?? {}, k))], 'POLICY_KEYS_INVALID');
+    ...(V10_CONTRACTS.includes(p?.contract) ? ['roleProbe'] : []), ...LEGACY_POLICY_KEYS.filter(k => Object.hasOwn(p ?? {}, k))], 'POLICY_KEYS_INVALID');
   check(POLICY_CONTRACTS.includes(p.contract), 'POLICY_CONTRACT_INVALID');
   const node = pinnedNodeProfile(p.node, p.nodeProfileSha256);
   check(REPO.test(p.repo), 'POLICY_REPO_INVALID');
@@ -126,7 +129,7 @@ export function validatePolicy(p) {
   check(int(p.breaker.consecutive, 1, 10) && int(p.breaker.windowCount, 1, 20) && int(p.breaker.windowMs, 60_000, 86_400_000)
     && delayList(p.breaker.backoffMs), 'POLICY_BREAKER_INVALID');
   if (NETWORK_CONTRACTS.includes(p.contract)) validateBreakerNetwork(p.breaker);
-  if (p.contract === POLICY_CONTRACT_V10) validateRoleProbe(p.roleProbe);
+  if (V10_CONTRACTS.includes(p.contract)) validateRoleProbe(p.roleProbe);
   exactKeys(p.stage8, ['mode'], 'POLICY_STAGE8_KEYS_INVALID');
   check(p.stage8.mode === 'park', 'POLICY_STAGE8_MODE_INVALID');
   exactKeys(p.park, ['maxParked', 'maxParkedOutsideTop2', 'maxMs', 'stage8MaxTries', 'stage8RetriesPer24h'], 'POLICY_PARK_KEYS_INVALID');

@@ -113,7 +113,7 @@ const writeJson = (file, value) => fs.writeFile(file, canonicalJson(value) + '\n
 const RECORD_FILES = ['installation.json', 'acceptance.json', 'source-manifest.json', 'signers.json', 'record-manifest.json'];
 const BRIDGE_DIR = 'work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4';
 const BRIDGE_FILES = ['boundary.mjs', 'formal-spool-acl.ps1', 'issue-job.mjs', 'linux-worker.mjs', 'mailbox.mjs', 'protocol.mjs', 'relay-public.ps1', 'relay-record.mjs', 'signed-result.mjs', 'windows-issuer.mjs'];
-export const BRIDGE_MANIFEST_CONTRACT = 'clued.independent-ci.protected-job-bridge-source/4';
+export const BRIDGE_MANIFEST_CONTRACT = 'whimwren.independent-ci.protected-job-bridge-source/4';
 
 // ---- package /4 (DESIGN §34) ----
 export const PACKAGE_CONTRACT = 'whimwren.independent-ci.resident-package/4';

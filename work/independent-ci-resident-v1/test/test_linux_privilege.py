@@ -32,7 +32,7 @@ BATCH = '0123456789abcdef-0123456789ab'
 
 
 def descriptor(**over):
-    d = {'contract': 'clued.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'a' * 48,
+    d = {'contract': 'whimwren.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'a' * 48,
          'repo': 'tdoljyj/cross-memory-system', 'pr': 884, 'headSha': '1' * 40, 'baseSha': '2' * 40, 'testSha': '1' * 40, 'attempt': 1,
          'ciSourceManifestSha256': 'e' * 64, 'sourceCommit': 'c' * 40, 'gitleaksTomlSha256': '9' * 64, 'createdAt': '2026-10-21T08:00:00.000Z'}
     d['linuxJobIds'] = [tool.job_id_v2(d, r) for r in tool.LINUX_ROLES]
@@ -54,7 +54,7 @@ class ArchiveDescriptor(unittest.TestCase):
         other['linuxJobIds'] = [tool.job_id_v2(other, r) for r in tool.LINUX_ROLES]
         self.assertNotEqual(other['linuxJobIds'], d['linuxJobIds'])
         self.assertEqual([tool.job_id_v2(other, r) for r in tool.LINUX_ROLES], [wsprep.job_id_v2(other, r) for r in tool.LINUX_ROLES])
-        for bad in ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/2'}, {k: v for k, v in d.items() if k != 'testSha'}):
+        for bad in ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/2'}, {k: v for k, v in d.items() if k != 'testSha'}):
             with self.assertRaises(tool.Refused):
                 tool.descriptor_job_ids(json.dumps(bad).encode(), BATCH)
 
@@ -62,12 +62,12 @@ class ArchiveDescriptor(unittest.TestCase):
         # ADR 0019: a batch of several PRs comes with descriptor /4; its job ids are /3's formula (S names the chain), and the archive
         # re-derives them from content exactly as for /3; the workspace preparation of the same Source takes it too.
         members = [{'pr': 884, 'headSha': '1' * 40}, {'pr': 885, 'headSha': '3' * 40}]
-        d = descriptor(contract='clued.independent-ci.resident-batch-descriptor/4', testSha='4' * 40, testTree='5' * 40, members=members)
+        d = descriptor(contract='whimwren.independent-ci.resident-batch-descriptor/4', testSha='4' * 40, testTree='5' * 40, members=members)
         d['linuxJobIds'] = [tool.job_id_v2(d, r) for r in tool.LINUX_ROLES]
         self.assertEqual(tool.DESCRIPTOR_CHAIN_CONTRACT, wsprep.DESCRIPTOR_CHAIN_CONTRACT)
         self.assertEqual(tool.descriptor_job_ids(json.dumps(d).encode(), BATCH), d['linuxJobIds'])
         self.assertEqual(list(wsprep.validate_descriptor(d, BATCH).values()), d['linuxJobIds'])
-        for bad in ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/5'}, {**d, 'linuxJobIds': d['linuxJobIds'][::-1]}):
+        for bad in ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/5'}, {**d, 'linuxJobIds': d['linuxJobIds'][::-1]}):
             with self.assertRaises(tool.Refused):
                 tool.descriptor_job_ids(json.dumps(bad).encode(), BATCH)
 
@@ -104,7 +104,7 @@ class ArchiveDescriptor(unittest.TestCase):
         with self.assertRaises(tool.Refused):
             tool.descriptor_job_ids(json.dumps(moved).encode(), BATCH)
         for raw in [b'', b'not json', json.dumps(descriptor(batchId='f' * 16 + '-' + 'f' * 12)).encode(), json.dumps(descriptor(attempt=3)).encode(),
-                    json.dumps(descriptor(contract='clued.independent-ci.resident-batch-descriptor/1')).encode()]:
+                    json.dumps(descriptor(contract='whimwren.independent-ci.resident-batch-descriptor/1')).encode()]:
             with self.assertRaises(tool.Refused):
                 tool.descriptor_job_ids(raw, BATCH)
 

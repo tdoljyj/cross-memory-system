@@ -66,7 +66,7 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
       if (taskEnabled !== null) await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: taskEnabled }));
     }
     await fs.writeFile(path.join(node.root, 'install', 'companion-account.json'), json({
-      contract: 'clued.independent-ci.companion-account/1',
+      contract: 'whimwren.independent-ci.companion-account/1',
       companionSid: 'S-1-5-21-1-2-3-2001', operatorSid: 'S-1-5-21-1-2-3-3001',
     }));
     const lane = await fixtureLanes({ node, release: candidate, broker, deliveryRoot, loadLanes });
@@ -272,7 +272,7 @@ test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发�
   await fs.writeFile(path.join(deliveryRoot, 'interactive.ps1'), '# fixture');
   await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: true }));
   await fs.writeFile(path.join(node.root, 'install', 'companion-account.json'), json({
-    contract: 'clued.independent-ci.companion-account/1',
+    contract: 'whimwren.independent-ci.companion-account/1',
     companionSid: 'S-1-5-21-1-2-3-2001', operatorSid: 'S-1-5-21-1-2-3-3001',
   }));
   const fleetTarget = { ...target, other_sources: [], holder_package: { classification: 'previous', maintenance: 'delisted' },
@@ -561,6 +561,28 @@ test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭�
   assert.equal((await read(state)).reinstall.phase, 'PREPARING');
   await resident.tick(idle);
   assert.equal(submissions.length, 2, '同一拒绝凭据只提交一次');
+});
+
+// B7 改名：改名前封存的版本，接受文件带 clued 旧名，按封存哈希认出；序号 25 之前未封存的旧版本按旧名重建；新封存的用 whimwren。
+test('B7 改名：接受文件新旧两个合约名都能从台账目标重建', async () => {
+  const { acceptanceFromTarget } = await lanes();
+  const grant = { decision: '44e3032d-8288-402c-b7de-1050ea6f7745', receipt: 'e869cc57-eda0-4f3a-96a5-c38377176383', acceptedAt: '2026-11-29T08:49:15Z' };
+  const requestOf = version => ({ contract: REQUEST_CONTRACT, repository, version, commit: 'aedd6ecff64fe4b77e9ccba09dc5ff0b4b7a6954',
+    archive_sha256: '424e7d49bee0434637be605268997757a83843dcd99cb487605ec9a8118174bd',
+    ciSourceManifestSha256: '820b249e29577223e9f2949c58fd20c73d5151796d5458ddf274a7175c2c8bb8',
+    firstInstallKitSha256: '684780a4833fade2e4669641d2a221eed53720119f3f17c4e317d19ca7d00e8b',
+    fleetRefs: { ...fleetFacts(), ownerAuthorizationRef: randomUUID(), publisherQualificationRef: randomUUID(), ownerPackageAcceptanceRef: randomUUID() } });
+  const targetOf = (request, acceptance_sha256) => ({ repository, version: request.version, grant_id: grant.decision, receipt_id: grant.receipt,
+    accepted_at: '2026-11-29T08:49:15.410524+00:00', archive_sha256: request.archive_sha256, request_sha256: sha(json(request)), acceptance_sha256, other_sources: [] });
+  const OLD = 'clued.independent-ci.fleet-node-acceptance/1', NEW = 'whimwren.independent-ci.fleet-node-acceptance/1';
+  const sealed = requestOf('g000033');
+  const legacy = acceptanceOf(sealed, grant, OLD), current = acceptanceOf(sealed, grant);
+  assert.equal(current.contract, NEW);
+  assert.deepEqual(acceptanceFromTarget(targetOf(sealed, sha(acceptanceBytes(legacy))), json(sealed)), legacy);
+  assert.deepEqual(acceptanceFromTarget(targetOf(sealed, sha(acceptanceBytes(current))), json(sealed)), current);
+  assert.throws(() => acceptanceFromTarget(targetOf(sealed, 'c'.repeat(64)), json(sealed)), { code: 'FLEET_ACCEPTANCE_SEAL_MISMATCH' });
+  const unsealed = requestOf('g000020');
+  assert.equal(acceptanceFromTarget(targetOf(unsealed, null), json(unsealed)).contract, OLD);
 });
 
 test('DESK 待命且仅有排队工作时能确认重装启动空闲', async t => {

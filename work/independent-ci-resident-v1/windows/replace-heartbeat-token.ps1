@@ -214,7 +214,7 @@ function Get-HeartbeatOperatorSid([string]$root, [string]$ownerSid) {
   $a = try { (New-Object Text.UTF8Encoding($false, $true)).GetString([IO.File]::ReadAllBytes($f)) | ConvertFrom-Json } catch { throw 'COMPANION_ACCOUNT_RECORD_REFUSED' }
   $names = @(if ($a -is [pscustomobject]) { $a.PSObject.Properties.Name })
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z'
-  if ($names.Count -ne 3 -or [string]$a.contract -cne 'clued.independent-ci.companion-account/1' -or [string]$a.companionSid -cne $ownerSid -or
+  if ($names.Count -ne 3 -or [string]$a.contract -cne 'whimwren.independent-ci.companion-account/1' -or [string]$a.companionSid -cne $ownerSid -or
     [string]$a.operatorSid -cnotmatch $sid -or [string]$a.operatorSid -ceq $ownerSid) { throw 'COMPANION_ACCOUNT_RECORD_REFUSED' }
   [string]$a.operatorSid
 }

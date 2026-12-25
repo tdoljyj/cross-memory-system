@@ -415,7 +415,7 @@ test('upgrade.mjs: the supervisor arrives by the reinstall; a node that has it u
   const built = await buildUniversal({ repo, commit, version: 'g000024', out: path.join(d, 'out') });
   const release = JSON.parse(await fs.readFile(built.release, 'utf8'));
   const decision = randomUUID(), receiptRef = randomUUID();
-  const draft = { contract: 'clued.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
+  const draft = { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
     commit, repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-13T00:00:00Z', firstInstallKitSha256: 'd'.repeat(64),
     fleetRefs: { sourceAcceptanceRef: fleet.sourceAcceptanceRef, hostQualificationRef: fleet.hostQualificationRef, ownerAuthorizationRef: decision,
       publisherQualificationRef: decision, ownerPackageAcceptanceRef: decision, installationReceiptRef: receiptRef, ownerDecisionRef: decision, ownerReceiptRef: receiptRef,

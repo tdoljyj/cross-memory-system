@@ -263,6 +263,21 @@ test('policy: a /10 policy without a train block passes validatePolicy', async t
   assert.doesNotThrow(() => validatePolicy(v10));
 });
 
+// B7 rename: a /10 policy and a companion configuration written before the rename (installed nodes, published packages) carry the clued
+// names; both still validate, the policy with its /10 roleProbe, while the examples (what is written now) carry whimwren.
+test('policy and companion configuration: the clued names of before the rename are still read', async () => {
+  const policy = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'policy.v10.example.json'), 'utf8'));
+  assert.equal(policy.contract, 'whimwren.independent-ci.resident-policy/10');
+  const old = validatePolicy({ ...policy, contract: 'clued.independent-ci.resident-policy/10' });
+  assert.deepEqual(old.roleProbe, validatePolicy(policy).roleProbe);
+  assert.throws(() => validatePolicy({ ...policy, contract: 'whimwren.independent-ci.resident-policy/11' }));
+  const companion = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'companion.example.json'), 'utf8')).companion;
+  assert.equal(companion.contract, 'whimwren.independent-ci.resident-companion-config/2');
+  const { validateCompanionConfig } = await import('../src/companion.mjs');
+  assert.equal(validateCompanionConfig({ ...companion, contract: 'clued.independent-ci.resident-companion-config/2' }).contract, 'clued.independent-ci.resident-companion-config/2');
+  assert.throws(() => validateCompanionConfig({ ...companion, contract: 'whimwren.independent-ci.resident-companion-config/3' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
+});
+
 test('policy: an installed old policy that still carries train still passes validatePolicy (the compatibility surface is unchanged)', async t => {
   const i = await inputs(t);
   const v10 = await v10PolicyFor(i);
@@ -447,7 +462,8 @@ test('升级器副本与节点本机升级序号改名后的冻结通道（命�
   // B7-4b γ r3：upgrade-apply.ps1 的 Get-CompanionLaunchFacts / Invoke-RestartCompanion 取任务文件夹改按品牌推出
   //（GetFolder('\' + (NodeName 'Whimwren' $Brand))，旧根逐字仍是 '\Clued'）；上一个值 bcb3eed3…。
   // B7 常驻程序合约名改 whimwren.independent-ci.*：闭包里的合约名随之改，现无节点装着常驻程序（12-25 核过），随重装上线；上一个值 c7cc4bdb…。
-  assert.equal(manifestSha256, '01b2822aaa40e95e4165466745f2f5690206311c0b8db910ded654367711aedf');
+  // B7 已发布版本里的 8 个合约名新写 whimwren、读时新旧都认（闭包里只有 upgrade-apply.ps1 的节点档案读取改成新旧都认），同样随重装上线；上一个值 01b2822a…。
+  assert.equal(manifestSha256, 'c9126dcfc6940ca3d6210cac87420703a595888184477b3340ddf7f4265df003');
 });
 
 // f3333ba4: store.mjs is in the frozen upgrader copy, so this lands with the reinstall of naming PR-C. readBounded allocates the file's own

@@ -34,7 +34,7 @@ function Get-CluedMachineWslClient {
   try { $h = (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $p -Algorithm SHA256 -ErrorAction Stop).Hash }
   catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   if ($h -cnotmatch '^[0-9A-Fa-f]{64}$') { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
-  [pscustomobject]@{ contract = 'clued.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
+  [pscustomobject]@{ contract = 'whimwren.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
 }
 # end shared machine WSL client
 
@@ -886,7 +886,7 @@ function Invoke-CompanionHeadless([string]$root, $node, [string]$mode) {
 # qualification's token check) already names that account; the Owner is the install's operator, recorded by the install in
 # install\companion-account.json. The account's password is random and known to nobody (CompanionTaskRegistrar.cs register-account).
 $CompanionAccountFile = 'install\companion-account.json'
-$CompanionAccountContract = 'clued.independent-ci.companion-account/1'
+$CompanionAccountContract = 'whimwren.independent-ci.companion-account/1'
 $CompanionWslFile = 'install\companion-wsl.json'
 $CompanionWslContract = 'whimwren.independent-ci.companion-wsl/1'
 $CompanionImportTaskName = NodeName 'WhimwrenCIResidentCompanionWslImport' $Brand

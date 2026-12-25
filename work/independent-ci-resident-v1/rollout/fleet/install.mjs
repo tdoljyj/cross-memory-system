@@ -17,7 +17,7 @@
 // The command is the same on every node (section 8): no node-specific argument; the root is always C:\ProgramData\CluedIndependentCI\resident.
 //
 // prepare (BATCH1-INTERFACES.md sections 3, 7 and 8):
-//   1. the acceptance (contract clued.independent-ci.fleet-node-acceptance/1, fleetRefs: FLEET_REF_KEYS + formalRoles); the archive's
+//   1. the acceptance (contract whimwren.independent-ci.fleet-node-acceptance/1 or, published before the rename, clued.independent-ci.fleet-node-acceptance/1; fleetRefs: FLEET_REF_KEYS + formalRoles); the archive's
 //      sha256 is --artifact-sha and the acceptance's archive_sha256; it is read strictly (tar.mjs) and every entry checked against
 //      universal-manifest.json (version and commit the acceptance's) BEFORE anything is written; this file and the modules it imports must
 //      be the archive's own bytes.
@@ -63,12 +63,15 @@ import { extractTar, readTar } from './tar.mjs';
 import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
 import { versionOrderOf } from '../../src/selfcheck.mjs';
 import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
-import { CONTROL_NAMES } from '../../src/node-profile.mjs';
+import { CONTROL_NAMES, NODE_PROFILE_CONTRACTS } from '../../src/node-profile.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
 
-export const ACCEPTANCE_CONTRACT = 'clued.independent-ci.fleet-node-acceptance/1';
+export const ACCEPTANCE_CONTRACT = 'whimwren.independent-ci.fleet-node-acceptance/1';
+// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
+export const ACCEPTANCE_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-acceptance/1';
+export const ACCEPTANCE_CONTRACTS = Object.freeze([ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACT_LEGACY]);
 export const DEBUG_INPUT_CONTRACT = 'whimwren.independent-ci.fleet-debug-input/1';
 export const PLAN_CONTRACT = 'whimwren.independent-ci.fleet-node-install-plan/1';
 export const CONFIG_CONTRACT = 'whimwren.independent-ci.reinstall-config/1';
@@ -174,7 +177,7 @@ export const ACCEPTANCE_KEYS = Object.freeze(['contract', 'version', 'archive_sh
 export function validateAcceptance(a, now = Date.now(), { draft = false, requireKit = true } = {}) {
   const keys = [...(draft ? ACCEPTANCE_KEYS.filter(k => k !== 'ciSourceManifestSha256' || Object.hasOwn(a ?? {}, k)) : ACCEPTANCE_KEYS),
     ...(Object.hasOwn(a ?? {}, 'firstInstallKitSha256') ? ['firstInstallKitSha256'] : [])];
-  need(exact(a, keys) && a.contract === ACCEPTANCE_CONTRACT, 'FLEET_ACCEPTANCE_REFUSED', 'shape');
+  need(exact(a, keys) && ACCEPTANCE_CONTRACTS.includes(a.contract), 'FLEET_ACCEPTANCE_REFUSED', 'shape');
   need(a.firstInstallKitSha256 === undefined || HEX64.test(a.firstInstallKitSha256), 'FLEET_ACCEPTANCE_REFUSED', 'firstInstallKitSha256');
   need(draft || !requireKit || a.firstInstallKitSha256 !== undefined, 'FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT');
   need(VERSION.test(a.version ?? '') && HEX64.test(a.archive_sha256 ?? '') && /^[0-9a-f]{40}$/.test(a.commit ?? ''), 'FLEET_ACCEPTANCE_REFUSED', 'archive');
@@ -410,7 +413,7 @@ export function recordInputsFor(node, acceptance) {
   const references = { sourceAcceptanceRef: f.sourceAcceptanceRef, hostQualificationRef: f.hostQualificationRef, ownerAuthorizationRef: f.ownerAuthorizationRef,
     publisherQualificationRef: f.publisherQualificationRef, ciPrincipalQualificationRef: acc.ciPrincipalQualificationRef,
     ownerPackageAcceptanceRef: f.ownerPackageAcceptanceRef, installationReceiptRef: f.installationReceiptRef };
-  return { contract: 'clued.independent-ci.resident-record-inputs/2', repository: inst.repository, sourceCommit: acceptance.commit, scope: inst.scope,
+  return { contract: 'whimwren.independent-ci.resident-record-inputs/2', repository: inst.repository, sourceCommit: acceptance.commit, scope: inst.scope,
     node: node.profile, controllerAccount: acc.controllerAccount, appId: inst.appId, installationId: inst.installationId, repositoryId: inst.repositoryId,
     appKeyId: inst.appKeyId, ciPrincipalBindingId: inst.ciPrincipalBindingId, ciPrincipalRoleRef: inst.ciPrincipalRoleRef, ciTokenPinSha256: inst.ciTokenPinSha256,
     appPublicKeySha256Base64: inst.appPublicKeySha256Base64, supabaseUrl: inst.supabaseUrl, publishableKey: inst.publishableKey,
@@ -701,7 +704,7 @@ async function readVisibleCiConnection({ root, node, now }) {
     const after = await handle.stat();
     need(bytesRead === bytes.length && opened.size === after.size && opened.mtimeMs === after.mtimeMs, 'CI_CONNECTION_RECORD_REFUSED');
     const record = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
-    need(record.contract === 'clued.independent-ci.ci-connection/1' && record.baseNodeIdentitySha256 === node.receipt.nodeIdentitySha256 &&
+    need(record.contract === 'whimwren.independent-ci.ci-connection/1' && record.baseNodeIdentitySha256 === node.receipt.nodeIdentitySha256 &&
       Buffer.from(pyCanonical(record)).equals(bytes), 'CI_CONNECTION_RECORD_REFUSED');
     return { state: 'current', receiptSha256: node.current.installReceiptSha256, recordSha256: sha(bytes),
       bindingId: record.bindingId, bindingGeneration: record.bindingGeneration, rebindReceiptId: record.rebindReceiptId };
@@ -948,14 +951,17 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
 //   <CI root>\first-install\facts.json  whimwren.independent-ci.first-install-facts/1, this machine's own facts, written by the elevated
 //       host preparation (windows/first-install-host.ps1): the profile (derived from the machine name and its accounts; the rules below
 //       hold it to that), the operator, the node's own record values and token fingerprints, its result signer and Linux host facts.
-//   fleet-node-<v>.first-install-kit.json  clued.independent-ci.fleet-node-first-install-kit/1, the same file for every new node of a
+//   fleet-node-<v>.first-install-kit.json  whimwren.independent-ci.fleet-node-first-install-kit/1, the same file for every new node of a
 //       version, taken read-only from any installed node (install.mjs first-install-kit) and accepted with the version
 //       (acceptance.firstInstallKitSha256): the template's signed roles-v3 and version facts, its Source manifest and public key, the
 //       fleet's shared record values, the template's policy and companion configuration, the role images.
 // Its local role images (an image id, not a registry digest: contract-placement) come with the version as role-image-<id>.tar.gz
 // (docker save | gzip, made once for the fleet): Linux B loads it and docker holds the loaded content to the id, so no node is
 // asked to export anything for another.
-export const KIT_CONTRACT = 'clued.independent-ci.fleet-node-first-install-kit/1';
+export const KIT_CONTRACT = 'whimwren.independent-ci.fleet-node-first-install-kit/1';
+// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
+export const KIT_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-first-install-kit/1';
+export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT, KIT_CONTRACT_LEGACY]);
 export const FIRST_INSTALL_FACTS_CONTRACT = 'whimwren.independent-ci.first-install-facts/1';
 export const FIRST_INSTALL_DISTRIBUTION = 'CluedResident-Linux';
 export const FIRST_INSTALL_VHDX_DIRECTORY = `${CI_ROOT}\\wsl\\${FIRST_INSTALL_DISTRIBUTION}`;
@@ -1038,7 +1044,7 @@ export async function firstInstallKitOf({ root = DEFAULT_ROOT, now = Date.now() 
 // The kit as a new node reads it: every file held to the template's own version facts, every claim derived again from those files.
 export function readKit(bytes) {
   const k = jsonOf(bytes);
-  need(exact(k, ['contract', 'template', 'record', 'config', 'images']) && k.contract === KIT_CONTRACT, 'FIRST_INSTALL_KIT_REFUSED', 'shape');
+  need(exact(k, ['contract', 'template', 'record', 'config', 'images']) && KIT_CONTRACTS.includes(k.contract), 'FIRST_INSTALL_KIT_REFUSED', 'shape');
   const t = k.template;
   need(exact(t, ['versionFacts', 'roles', 'formalSourceManifest', 'publicKeyPem', 'keyId', 'toolchainNodeSha256']), 'FIRST_INSTALL_KIT_REFUSED', 'template');
   let factsBytes = unb64(t.versionFacts, 'FIRST_INSTALL_KIT_REFUSED', 'versionFacts');
@@ -1088,7 +1094,7 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
   need(exact(f, ['contract', 'observedAt', 'node', 'operatorSid', 'companionWsl', 'nodeRecord', 'credentials', 'signer', 'linuxHost']) && f.contract === FIRST_INSTALL_FACTS_CONTRACT
     && typeof f.observedAt === 'string' && ISO_Z.test(f.observedAt), 'FIRST_INSTALL_FACTS_REFUSED', 'shape');
   const n = f.node, H = String(hostname ?? '');
-  need(exact(n, NODE_PROFILE_KEYS) && n.contract === 'clued.independent-ci.node-profile/1', 'FIRST_INSTALL_FACTS_REFUSED', 'node');
+  need(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_CONTRACTS.includes(n.contract), 'FIRST_INSTALL_FACTS_REFUSED', 'node');
   // the derivation rules (first-install-host.ps1): the machine's own name; the carrier runner named after the node; the one distribution.
   // B7 control rename, step 1: the carrier runner may carry either brand's prefix (node-profile.mjs CONTROL_NAMES; today's hosts: clued).
   need(H !== '' && n.hostname === H.toUpperCase(), 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });

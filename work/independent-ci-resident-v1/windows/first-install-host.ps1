@@ -178,7 +178,7 @@ function Test-ExpectedOperator([string]$actualSid, [string]$expectedSid) {
   if ($actualSid -cne $expectedSid) { return 'ELEVATED_ACCOUNT_IS_NOT_THE_OPERATOR' }
   $null
 }
-# The node profile (clued.independent-ci.node-profile/1) from this machine's name and the three accounts. Throws HOSTNAME_NOT_A_NODE_NAME
+# The node profile (whimwren.independent-ci.node-profile/1) from this machine's name and the three accounts. Throws HOSTNAME_NOT_A_NODE_NAME
 # (a machine name that cannot be one: rename the machine) or NODE_PROFILE_INVALID. install.mjs readFirstInstallFacts and prepare-record.mjs
 # validateNodeProfile hold the result to the rule (first-install-facts-check).
 function Get-NodeProfile([string]$machineName, [string]$controllerSid, [string]$companionSid, [string]$companionProfileDirectory) {
@@ -186,7 +186,7 @@ function Get-NodeProfile([string]$machineName, [string]$controllerSid, [string]$
   if ($hostname -cnotmatch '^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?$') { throw ('HOSTNAME_NOT_A_NODE_NAME:' + $machineName) }
   $nodeName = $hostname.ToLowerInvariant()
   $rid = Get-Rid $controllerSid
-  $p = [ordered]@{ contract = 'clued.independent-ci.node-profile/1'; controllerSid = $controllerSid; hostname = $hostname
+  $p = [ordered]@{ contract = 'whimwren.independent-ci.node-profile/1'; controllerSid = $controllerSid; hostname = $hostname
     mutationMutex = ('Global\CluedControlControllerMutationV1-' + $hostname + '-' + $rid); nodeName = $nodeName; ownerProfileDirectory = $companionProfileDirectory
     ownerSid = $companionSid; runnerService = ('actions.runner.tdoljyj-cross-memory-system.clued-ci-' + $nodeName); wslDistribution = $Distribution }
   $ok = $null -ne $rid -and $rid -ge 1000 -and $null -ne (Get-Rid $companionSid) -and $companionSid -cne $controllerSid -and

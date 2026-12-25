@@ -29,7 +29,7 @@ WORKER = 'work/actions-hosted-migration/independent-ci-v1/worker/protected-job-b
 NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
 OWN = ['/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux', '/etc/systemd/system/clued-ci-worker@.service',
        '/etc/systemd/system/clued-ci-wsprep@.service', '/etc/systemd/system/clued-ci-archive@.service']
-PROFILE = {'contract': 'clued.independent-ci.node-profile/1', 'controllerSid': 'S-1-5-21-1-2-3-1015', 'hostname': 'NODE-B',
+PROFILE = {'contract': 'whimwren.independent-ci.node-profile/1', 'controllerSid': 'S-1-5-21-1-2-3-1015', 'hostname': 'NODE-B',
            'mutationMutex': 'Global\\CluedControlControllerMutationV1-NODE-B-1015', 'nodeName': 'node-b', 'ownerProfileDirectory': 'C:\\Users\\o',
            'ownerSid': 'S-1-5-21-1-2-3-1001', 'runnerService': 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b', 'wslDistribution': 'Ubuntu-24.04'}
 HOST_FACTS = {'toolchainNodeSha256': 'b' * 64, 'resultPublicKeySha256': 'c' * 64}
@@ -589,7 +589,7 @@ class CompanionHost(FakeHost):
     the test. The role derivation runs through windows_python."""
     def __init__(self, fx, **kw):
         super().__init__(fx, **kw)
-        self.json[ACCOUNT_KEY] = {'contract': 'clued.independent-ci.companion-account/1', 'companionSid': PROFILE['ownerSid'], 'operatorSid': OPERATOR}
+        self.json[ACCOUNT_KEY] = {'contract': 'whimwren.independent-ci.companion-account/1', 'companionSid': PROFILE['ownerSid'], 'operatorSid': OPERATOR}
         self.json[WSL_KEY] = {'contract': 'whimwren.independent-ci.companion-wsl/1', 'distro': fx.cfg['linux']['distribution'], 'target': 'D:\\w\\ext4.vhdx',
                               'companionSid': PROFILE['ownerSid'], 'stage': 'qualified', 'imported': True, 'qualifiedAt': '2026-11-10T10:30:00Z'}
         self.json[ROLES_PUBLIC_KEY] = self.roles_public()

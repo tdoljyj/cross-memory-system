@@ -4,7 +4,7 @@
   "nodes": {
     "node-b": {
       "installation": {
-        "contract": "clued.independent-ci.one-shot/2",
+        "contract": "whimwren.independent-ci.one-shot/2",
         "enabled": true,
         "scope": "global",
         "appId": 5368905,
@@ -17,7 +17,7 @@
         "acceptanceSha256": "6abece06d2e7218814cd50e1c607678faf3bdf686cab775f3b1d26eadfc630d3"
       },
       "accepted": {
-        "contract": "clued.independent-ci.accepted-installation/2",
+        "contract": "whimwren.independent-ci.accepted-installation/2",
         "domain": "production",
         "accepted": true,
         "hostname": "NODE-B",
@@ -70,7 +70,7 @@
     },
     "company": {
       "installation": {
-        "contract": "clued.independent-ci.one-shot/2",
+        "contract": "whimwren.independent-ci.one-shot/2",
         "enabled": true,
         "scope": "global",
         "appId": 5368905,
@@ -83,12 +83,12 @@
         "acceptanceSha256": "07af2530bd599749e3d53c6c5debd571ba18de5db8a3a9616b72e5afc5c89c18"
       },
       "accepted": {
-        "contract": "clued.independent-ci.accepted-installation/2",
+        "contract": "whimwren.independent-ci.accepted-installation/2",
         "domain": "production",
         "accepted": true,
         "hostname": "COMPANY-PC",
         "node": {
-          "contract": "clued.independent-ci.node-profile/1",
+          "contract": "whimwren.independent-ci.node-profile/1",
           "nodeName": "company",
           "hostname": "COMPANY-PC",
           "ownerSid": "S-1-5-21-111111111-222222222-333333333-1001",

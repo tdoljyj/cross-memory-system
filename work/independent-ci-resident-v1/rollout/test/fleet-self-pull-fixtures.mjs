@@ -67,7 +67,7 @@ export function sealReinstallAssets(release, { sumsPad = 0, requestPad = 0 } = {
   const image = '11'.repeat(32);
   const imageName = `role-image-${image}.tar.gz`;
   const kitName = `${tag}.first-install-kit.json`;
-  const fixtureKit = json({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1',
+  const fixtureKit = json({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1',
     images: { local: [{ id: image, asset: imageName }] } });
   const sums = pairs => Buffer.from(pairs.sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
     .map(([name, bytes]) => `${sha(bytes)}  ${name}\n`).join(''));

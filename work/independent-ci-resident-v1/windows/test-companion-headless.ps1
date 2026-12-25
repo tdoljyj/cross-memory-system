@@ -447,19 +447,19 @@ $acct = 'S-1-5-21-10-11-12-1010'; $opr = 'S-1-5-21-10-11-12-1000'; $ctl = 'S-1-5
 $nodeB = [pscustomobject]@{ ownerSid = $acct; ownerProfileDirectory = (Join-Path $Scratch 'companion-profile'); wslDistribution = 'CluedResident-Linux' }
 # the record: exactly three keys, the account is the profile's ownerSid, the operator another user SID
 $rec = { param($c, $a, $o) [pscustomobject]([ordered]@{ contract = $c; companionSid = $a; operatorSid = $o }) }
-Yes (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $acct $opr) $nodeB) 'account-record-accepted'
-Yes (-not (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $opr $opr) $nodeB)) 'account-record-not-the-profile-owner-refused'
-Yes (-not (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $acct $acct) $nodeB)) 'account-record-operator-equals-account-refused'
+Yes (Test-CompanionAccountRecord (& $rec 'whimwren.independent-ci.companion-account/1' $acct $opr) $nodeB) 'account-record-accepted'
+Yes (-not (Test-CompanionAccountRecord (& $rec 'whimwren.independent-ci.companion-account/1' $opr $opr) $nodeB)) 'account-record-not-the-profile-owner-refused'
+Yes (-not (Test-CompanionAccountRecord (& $rec 'whimwren.independent-ci.companion-account/1' $acct $acct) $nodeB)) 'account-record-operator-equals-account-refused'
 Yes (-not (Test-CompanionAccountRecord (& $rec 'whimwren.independent-ci.companion-account/2' $acct $opr) $nodeB)) 'account-record-contract-refused'
-Yes (-not (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $acct 'S-1-5-18') $nodeB)) 'account-record-operator-shape-refused'
-$extra = & $rec 'clued.independent-ci.companion-account/1' $acct $opr; $extra | Add-Member -NotePropertyName more -NotePropertyValue 1
+Yes (-not (Test-CompanionAccountRecord (& $rec 'whimwren.independent-ci.companion-account/1' $acct 'S-1-5-18') $nodeB)) 'account-record-operator-shape-refused'
+$extra = & $rec 'whimwren.independent-ci.companion-account/1' $acct $opr; $extra | Add-Member -NotePropertyName more -NotePropertyValue 1
 Yes (-not (Test-CompanionAccountRecord $extra $nodeB)) 'account-record-extra-key-refused'
 # operator: from the record on an M5-b node, the profile's ownerSid elsewhere (Get-CompanionOperatorSid reads install\companion-account.json)
 $rootB = Join-Path $Scratch 'root-m5b'; [void][IO.Directory]::CreateDirectory((Join-Path $rootB 'install'))
 Yes ((Get-CompanionOperatorSid $rootB $nodeB) -ceq $acct) 'operator-is-owner-without-a-record'
-[IO.File]::WriteAllText((Join-Path $rootB 'install\companion-account.json'), ((& $rec 'clued.independent-ci.companion-account/1' $acct $opr) | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText((Join-Path $rootB 'install\companion-account.json'), ((& $rec 'whimwren.independent-ci.companion-account/1' $acct $opr) | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
 Yes ((Get-CompanionOperatorSid $rootB $nodeB) -ceq $opr) 'operator-from-the-record'
-[IO.File]::WriteAllText((Join-Path $rootB 'install\companion-account.json'), ((& $rec 'clued.independent-ci.companion-account/1' $opr $ctl) | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText((Join-Path $rootB 'install\companion-account.json'), ((& $rec 'whimwren.independent-ci.companion-account/1' $opr $ctl) | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
 $threw = try { $null = Get-CompanionOperatorSid $rootB $nodeB; $false } catch { $_.Exception.Message -ceq 'COMPANION_ACCOUNT_RECORD_REFUSED' }
 Yes $threw 'operator-record-that-does-not-fit-throws'
 # the WSL move plan
@@ -565,7 +565,7 @@ $pf = Get-CompanionAccountPreflight $rootB $nodeB $bad 'D:\x y' 0 $lockGood
 foreach ($code in @('COMPANION_ACCOUNT_IS_ADMINISTRATOR', 'COMPANION_ACCOUNT_BATCH_LOGON_RIGHT_MISSING', 'COMPANION_ACCOUNT_BATCH_LOGON_DENIED', 'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE', 'WSL_TARGET_REFUSED')) { Yes (@($pf.refusals) -ccontains $code) ('account-preflight-refuses:' + $code) }
 Yes (@((Get-CompanionAccountPreflight $rootB $nodeB $null 'D:\a' 0 $lockGood).refusals) -ccontains 'COMPANION_ACCOUNT_MISSING') 'account-preflight-no-facts-refused'
 # verify's account check (pure)
-$recB = & $rec 'clued.independent-ci.companion-account/1' $acct $opr
+$recB = & $rec 'whimwren.independent-ci.companion-account/1' $acct $opr
 $user = [pscustomobject]@{ Enabled = $true }
 $incomingAfter = "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$acct)(A;OICI;0x1200a9;;;$ctl)"
 $incomingBefore = "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$opr)(A;OICI;0x1200a9;;;$ctl)"
@@ -607,7 +607,7 @@ Yes ($inst.IndexOf("Step 'companion-account'") -gt $inst.IndexOf("Step 'source-v
 # rearm, request-upgrade, gh login, the launcher
 $rm = & $codeOf $texts['rearm-resident.ps1']
 Yes ($rm.Contains("if (`$me.User.Value -cne (Get-CompanionOperatorSid `$Root `$node)) { throw 'OWNER_ACCOUNT_REQUIRED' }") -and $rm.Contains("throw 'COMPANION_ACCOUNT_NODE_USE_COMPANION_ACCOUNT'") -and $rm.Contains("Invoke-CompanionAccountSwitch `$Root `$node `$WslVhdxDirectory")) 'rearm-operator-and-account-modes'
-Yes ($texts['request-upgrade.ps1'].Contains("-cne (Get-OperatorSid `$node)) { throw 'OWNER_ACCOUNT_REQUIRED' }") -and $texts['request-upgrade.ps1'].Contains("'clued.independent-ci.companion-account/1'")) 'request-upgrade-operator'
+Yes ($texts['request-upgrade.ps1'].Contains("-cne (Get-OperatorSid `$node)) { throw 'OWNER_ACCOUNT_REQUIRED' }") -and $texts['request-upgrade.ps1'].Contains("'whimwren.independent-ci.companion-account/1'")) 'request-upgrade-operator'
 $gl = & $codeOf $texts['companion-gh-login.ps1']
 Yes ($gl.Contains("throw 'RUN_ELEVATED_FOR_THE_COMPANION_ACCOUNT'") -and $gl.Contains("throw 'PROFILE_DIRECTORY_NOT_THE_ACCOUNTS'") -and $gl.Contains('$ownerSid = $AccountSid') -and $gl.Contains("throw 'RUN_NOT_ELEVATED_IN_YOUR_OWN_WINDOW'")) 'gh-login-for-the-account-elevated-only'
 # M5-b: the account's token is the Owner's existing companion token when there is a classic one (fake tokens, scratch files only).
@@ -934,13 +934,13 @@ R1 'm5-hardening-in-preflight-and-verify' {
   $f2 = $factsR.PSObject.Copy(); $f2.hardening = @('PASSWORD_EXPIRES', 'NOT_HIDDEN')
   $p = Get-CompanionAccountPreflight $rootR $nodeR $f2 'D:\clued-resident\wsl\CluedResident-Linux' 0 $lockOk
   if (-not (@($p.refusals) -ccontains 'COMPANION_ACCOUNT_NOT_HARDENED:PASSWORD_EXPIRES,NOT_HIDDEN')) { throw (@($p.refusals) -join ',') }
-  $recH = [pscustomobject]@{ contract = 'clued.independent-ci.companion-account/1'; companionSid = $acctR; operatorSid = $oprR }
+  $recH = [pscustomobject]@{ contract = 'whimwren.independent-ci.companion-account/1'; companionSid = $acctR; operatorSid = $oprR }
   $inc = "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$acctR)"
   if ((Get-CompanionAccountProblem $nodeR $recH ([pscustomobject]@{ Enabled = $true }) @($oprR) $profR $inc @('GROUPS_NOT_USERS_ONLY')) -cne 'ACCOUNT_NOT_HARDENED:GROUPS_NOT_USERS_ONLY') { throw 'VERIFY_HARDENING' }
   if (-not (Test-Path -LiteralPath (Join-Path $here 'remove-companion-account.ps1'))) { throw 'NO_ROLLBACK_SCRIPT' }
 }
 R1 'm6-administrators-read-without-throwing' {
-  $recH = [pscustomobject]@{ contract = 'clued.independent-ci.companion-account/1'; companionSid = $acctR; operatorSid = $oprR }
+  $recH = [pscustomobject]@{ contract = 'whimwren.independent-ci.companion-account/1'; companionSid = $acctR; operatorSid = $oprR }
   $inc = "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$acctR)"
   if ((Get-CompanionAccountProblem $nodeR $recH ([pscustomobject]@{ Enabled = $true }) $null $profR $inc @()) -cne 'ADMINISTRATORS_UNREADABLE') { throw 'UNREADABLE_SEEN_AS_ADMIN' }
   foreach ($file in @('install-resident.ps1', 'verify-resident.ps1', 'companion-headless.ps1')) { if ((& $codeOf $texts[$file]).Contains('Get-LocalGroupMember')) { throw ('GET_LOCALGROUPMEMBER:' + $file) } }

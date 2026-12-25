@@ -2335,7 +2335,7 @@ function Step-CarryCiAdmission {
     $receiptBytes = Read-FleetFileChecked (Join-Path $InstalledRoot 'install') 'install-receipt.json' 1048576
     if (-not $receiptBytes) { throw 'CI_ADMISSION_CARRY_RECEIPT_MISSING' }
     $receipt = $Strict8.GetString($receiptBytes) | ConvertFrom-Json
-    if ($doc.contract -cne 'clued.independent-ci.ci-connection/1' -or $doc.baseNodeIdentitySha256 -cne $receipt.nodeIdentitySha256) { throw 'CI_ADMISSION_CARRY_RECORD_REFUSED' }
+    if ($doc.contract -cne 'whimwren.independent-ci.ci-connection/1' -or $doc.baseNodeIdentitySha256 -cne $receipt.nodeIdentitySha256) { throw 'CI_ADMISSION_CARRY_RECORD_REFUSED' }
     $recordSha = Sha256Bytes $recordBytes
     $dir = Join-Path $TargetCiRoot 'secrets'
     $dirSddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $ControllerSid + ')'   # install-resident.ps1 Get-SecretDirectorySddl

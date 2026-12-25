@@ -1894,7 +1894,7 @@ Owner Decision `2eea28a1` 把 3c 拆成两步。3c-1 只做影子模式（设计
 
 - 第 10 段是批次之外的一个正式段，照旧由通用助手以 clued-control 运行，经 SwapBroker 和 C# 边界，上限 5 分钟。
 - 一次运行叫一次“列车维护”（train run）。它的阶段包和批次的阶段包同一套格式（计划、作业列表、工作清单、密封），区别只在作业：
-  - 作业合同 `clued.independent-ci.train-run/1`，字段 `contract, id, repo, runId, mode, sourceManifestSha256, createdAt`；id = sha256(JSON([合同, repo, runId, mode, sourceManifestSha256]))。
+  - 作业合同 `whimwren.independent-ci.train-run/1`，字段 `contract, id, repo, runId, mode, sourceManifestSha256, createdAt`；id = sha256(JSON([合同, repo, runId, mode, sourceManifestSha256]))。
   - `runId` 是常驻层生成的 16+12 位十六进制（和批次 id 同形），`batchKey` 由它推出；`mode` 只能是 `shadow`（3c-2 才放开 `on`）。
   - 作业角色 `train-run`，入口角色 `train-maintenance`，阶段号 10，种类 `train`，不属于任何批次的八段。
 - `derive-batch.mjs --train-run <runId> --train-key <key> --mode shadow --out <新目录>` 推出这个包，放在 `resident\work\train\<runId>`。常驻层 `engine-windows.mjs` 的 `runTrainStage` 照第 R 段的做法推导、调用、解析；run key 和 run id 是新的随机值，推导只核对形状。
@@ -2205,7 +2205,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
 | EXISTING | Receive* 的 `EXISTING_RECORD_PRESERVED_NO_RETRY` | 只有完整的同名记录才算已到，其他一律永久失败 |
 | PERMANENT | 其余一切：身份、位置、清单类；`FORMAL_SPOOL_ACL_REFUSED`；`PUBLIC_PARENT_*`、`PUBLIC_INPUT_*`、`PUBLIC_READY_CHANGED`、`PUBLIC_RECORD_*`、`PUBLIC_IMPORT_UNCONFIRMED_NO_RETRY`；`childError` 的其他 reason，或 stage 为 BINDING、RECORD、COMPLETE；`tree unconfirmed`；runner 的其他拒绝；回执无法解析 | `RELAY_REFUSED_NO_RETRY`（码和失败表行都不变） |
 
-- OK 与 NOT_YET 按字段读取，和改动前一样；可能导致重试的类别（NO_CHILD 的回执形状、CHILD_FAILED、AMBIGUOUS、EXISTING）还要求回执的 `contract` 是 `clued.independent-ci.formal-public-relay-receipt/2`，因为它们的安全论证依赖 /2 的语义。
+- OK 与 NOT_YET 按字段读取，和改动前一样；可能导致重试的类别（NO_CHILD 的回执形状、CHILD_FAILED、AMBIGUOUS、EXISTING）还要求回执的 `contract` 是 `whimwren.independent-ci.formal-public-relay-receipt/2`，因为它们的安全论证依赖 /2 的语义。
 - 作业宿主报 `tree unconfirmed` 时，即使回执写着已转移，也判 PERMANENT（设计 r3 §1.6：不在没证明结束的进程上叠新调用）。这比改动前严：改动前这种回执算成功。
 
 ### 25.3 到达核对与残留进程检查
@@ -4155,7 +4155,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
 1. **干净失败。** DB 或 checks 容器结局不明（超时、断线、退出读不到），但**移除已确认**时，它只能写过自己新建的 staging 目录（唯一的可写挂载 `/cache`），而 staging 只在成功并核对后才会被提升，所以这是一次干净的失败尝试：DB 继续下一次尝试（4 次：两个仓库各 2 次，规则不变），四次都失败时走已有的“72 小时内旧 DB 回退”（`databaseDecision`）；checks 是干净的 `BLOCKED`（`PINNED_CHECKS_DOWNLOAD_FAILED`），锁释放。只有移除**没有**确认的，才照旧 `UNCERTAIN` 并保留锁。
 2. **时间预留。** 只在作业还剩 `DB_ATTEMPT_MS`（310 秒，一次下载的上限）+ `SCAN_RESERVE_MS`（420 秒，扫描 300 秒加核对与清理）时才开始一次 DB 下载；没时间的尝试记为 `skipped: NO_TIME_LEFT` 的失败，由同一条回退规则决定。以前四次下载可能吃光 25 分钟，扫描没有时间，或以 `CACHE_AUTHORITY_EXPIRED` 结束。
 3. **新鲜的 DB 直接用。** 不变：当前 DB 可用且 `NextUpdate` 未到时不下载（`databaseDecision` 的第一条）。
-4. **旧锁回收。** 拿锁遇到 `EEXIST` 时读旧锁（`readLockState`：不跟随链接；只有 `lock()` 写出的 `{pid, nonce}` 形状才有 pid）。同时满足：锁里的 pid 已不存在（`process.kill(pid, 0)` 得 `ESRCH`；锁由 worker 进程自己写，pid 不存在即该角色的 worker 进程已结束）、没有任何带 `clued.verify.nonce` 标签的容器（`docker container ls --all`）、`staging/` 下每一项都是 `db-`/`checks-` 形状的真实目录（`stagingLeftovers`）——才回收（`reclaimStaleLock`）：先把锁用一次原子 rename 认领到缓存根的 `reclaimed/claim-<随机>`（同一把锁只有一个回收者能成功），核对认领到的仍是判断时那一份字节与 inode（不是就放回并拒绝）；再写一条持久、只创建的回执（`clued.independent-ci.trivy-cache-lock-reclaimed/1`：时间、锁的摘要与 pid、认领文件名、将要删除的残留 `stagingToRemove`、三条证明）；再删残留（不跟随链接）；最后写完成记录（`…-done/1`，实际删掉的 `stagingRemoved`），然后正常拿锁继续。拿锁遇到 `EEXIST` 而再读时锁已消失，立即重试拿锁，不等一个轮询周期。任何一条不满足（pid 还在、有容器、残留不可验证、锁形状不对）都不回收：每 15 秒再看一次，最多 5 分钟（且不越过下载与扫描的预留），之后干净地 `BLOCKED`（`CACHE_PREPARATION_LOCK_BUSY`），绝不 `UNCERTAIN`、绝不保留锁。
+4. **旧锁回收。** 拿锁遇到 `EEXIST` 时读旧锁（`readLockState`：不跟随链接；只有 `lock()` 写出的 `{pid, nonce}` 形状才有 pid）。同时满足：锁里的 pid 已不存在（`process.kill(pid, 0)` 得 `ESRCH`；锁由 worker 进程自己写，pid 不存在即该角色的 worker 进程已结束）、没有任何带 `clued.verify.nonce` 标签的容器（`docker container ls --all`）、`staging/` 下每一项都是 `db-`/`checks-` 形状的真实目录（`stagingLeftovers`）——才回收（`reclaimStaleLock`）：先把锁用一次原子 rename 认领到缓存根的 `reclaimed/claim-<随机>`（同一把锁只有一个回收者能成功），核对认领到的仍是判断时那一份字节与 inode（不是就放回并拒绝）；再写一条持久、只创建的回执（`whimwren.independent-ci.trivy-cache-lock-reclaimed/1`：时间、锁的摘要与 pid、认领文件名、将要删除的残留 `stagingToRemove`、三条证明）；再删残留（不跟随链接）；最后写完成记录（`…-done/1`，实际删掉的 `stagingRemoved`），然后正常拿锁继续。拿锁遇到 `EEXIST` 而再读时锁已消失，立即重试拿锁，不等一个轮询周期。任何一条不满足（pid 还在、有容器、残留不可验证、锁形状不对）都不回收：每 15 秒再看一次，最多 5 分钟（且不越过下载与扫描的预留），之后干净地 `BLOCKED`（`CACHE_PREPARATION_LOCK_BUSY`），绝不 `UNCERTAIN`、绝不保留锁。
 5. 测试钩子只经 `fixtureCachePort`；`actualCachePort` 先拒绝带钩子的选项（`ACTUAL_CACHE_HOOKS_REFUSED`），并在构造时把四个输入复制成冻结副本，之后调用方再改选项对象（加钩子、换存储或 docker 客户端）都影响不到准备过程。真实存储对象本身在打品牌之前冻结，方法不能被替换。回收竞争中输掉的一方（认领那一次 rename 得到 ENOENT，或 rename 报告成功但随后认领文件并不存在——并发 rename 时某些系统会这样，实测 Windows 上出现过——即对方已认领：`CACHE_LOCK_CLAIM_LOST`）不算错误，回到拿锁；认领之后的任何错误照常抛出、干净拒绝。
 
 ### 53.12 第 4、6 段失败为什么不能有第 2 次尝试，以及不用新提交的恢复路径（安全说明）
@@ -5016,7 +5016,7 @@ Task `98bddf93-f1ed-4983-b39e-bcbe10be1672`，基于main `08e2efd5`。Owner决�
 
 旧编号版本 16 的旧图反例只证明strict不能保证只剩一个绿，不能单凭它推出strict持续开启时会合入未经测试的树。严格检查、required检查来源、既定合并规范与Runbook持续成立时，当前front可采用独立的strict当前subject路径。它仍运行现有试合并提交S的本地角色；每次发布保持实时T/H/S/tree、当前Source、duty、holder、真实Native claim 围栏号、Owner准入、ticket/current/settlement和补偿检查。
 
-`sweep.strictFrontReadiness` 是合同 `clued.independent-ci.train-strict-front-readiness/1` 的调度观察，显式 `historyCoverage=false`，绑定repo/T/Source/settings/onSince/front PR/H/claim/since及有界时效。只有自身耐久enqueue记录绑定的S可用，不能让其它行绕过等待。它不表示旧绿已全部枚举或撤销，不改 `sweep.complete`、旧v1 `proofWritten`、`fullSweep.sinceOn` 或 `trainTakeoverDone` 的原义。重启、Source/duty/身份/期限变化后，先由Source刷新；磁盘上的轻量观察不恢复发布授权。
+`sweep.strictFrontReadiness` 是合同 `whimwren.independent-ci.train-strict-front-readiness/1` 的调度观察，显式 `historyCoverage=false`，绑定repo/T/Source/settings/onSince/front PR/H/claim/since及有界时效。只有自身耐久enqueue记录绑定的S可用，不能让其它行绕过等待。它不表示旧绿已全部枚举或撤销，不改 `sweep.complete`、旧v1 `proofWritten`、`fullSweep.sinceOn` 或 `trainTakeoverDone` 的原义。重启、Source/duty/身份/期限变化后，先由Source刷新；磁盘上的轻量观察不恢复发布授权。
 
 ### 62.2 快路径必须单独拒绝的状态
 
@@ -5177,7 +5177,7 @@ version facts 本来就是 companion（Owner 会话、非提权的计划任务�
 - 现在上一个扫描器的“后”准入直接当下一个扫描器的“前”准入，最后一个的“后”准入当最终准入（`carriedAdmission`）：5 轮。角色开头的那次准入仍单独一轮（它和第一个扫描器之间有扫描许可的取得与记录）。
 - **复用规则与 §64.2 相同**：从请求那次准入起不超过 30 秒单调时钟（`CARRIED_ADMISSION_MAX_AGE_MS` = `FRESH_MS`），并且此刻仍通过完整的 v2 检查（同一批次 claim 围栏号）；否则重新发挑战。“每个扫描器前后都有新鲜准入”这一性质不变。
 - **观察里每个扫描器记录两项**：`scans[i].preAdmissionSha256`、`scans[i].postAdmissionSha256`；复用时 `scans[i+1].preAdmissionSha256 = scans[i].postAdmissionSha256`，观察的 `postAdmissionSha256` 等于 `scans[2].postAdmissionSha256`。超出窗口重发时两者不同。扫描未完整提前结束时，该项只有 `preAdmissionSha256`（那是 uncertain 记录，不是观察）。
-- **trivy 观察合同升到 `/3`**（Owner 决定，Whimwren decision 已记）：生产方 `formal-trivy-v4/adapter.mjs` 写 `clued.independent-ci.formal-scanner-observation/3`（`TRIVY_OBSERVATION_CONTRACT`）。校验方一起改，trivy **只接受 `/3`**：
+- **trivy 观察合同升到 `/3`**（Owner 决定，Whimwren decision 已记）：生产方 `formal-trivy-v4/adapter.mjs` 写 `whimwren.independent-ci.formal-scanner-observation/3`（`TRIVY_OBSERVATION_CONTRACT`）。校验方一起改，trivy **只接受 `/3`**：
   1. Linux 签名器与 Windows 签发方收结果的校验共用 `protected-job-bridge-v4/signed-result.mjs#observationFacts`（签名前由 `signActualBridgeResult` 调用；Windows 侧 `windows-issuer.mjs` 经 `verifySignedBridgeResult` 调用）：trivy 要求 `/3`，并要求观察的 `preAdmissionSha256`、`postAdmissionSha256` 和每个扫描器的 `preAdmissionSha256`、`postAdmissionSha256` 都是 64 位小写十六进制（否则 `ACTUAL_TRIVY_SCAN_ADMISSIONS_REQUIRED`）；不要求 `scans[i+1].pre = scans[i].post`，因为超出窗口重发时两者本来就不同。gitleaks 仍是 scanner-observation `/2`，contract-placement 仍是 check-observation `/2`，trivy 的 `/2` 和 gitleaks 的 `/3` 都以 `ACTUAL_FORMAL_PROFILE_REQUIRED` 拒绝。
   2. 角色串行槽 `formal-fixed-role-policy-v3/policy.mjs#validateCleanupObservation`（`session.finish`）：trivy 观察必须是 `/3`，否则 `ACTUAL_ROLE_CLEANUP_UNCONFIRMED`。
   3. 再往后没有按观察合同号分派的地方：发布段（`resident-v2/invoke-stage.mjs#readSpoolResult`）只取签名信封，`proof-v2.mjs` 核对的是载荷（`profile`、`executionObservationSha256` 等），载荷里没有观察合同号；merge-admission、Native 侧（`scripts/ci`）不读观察。所以信封与结果合同（`protected-job-result/2`、信封 `/2`）不变。
@@ -5407,7 +5407,7 @@ GitHub 的 `mergeStateStatus` 为 `BEHIND` 时，strict 不会合入车头；需
 命中发生在“第一个扫描器本该启动”的位置，前面的步骤一步不省：角色开头的完整准入、扫描许可的取得与落盘、启动前的燃烧许可复核都照做，所以 **head 照样被记为已执行**，executed-heads 台账、“失败的 head 永远烧掉”、“同一提交的同一检查只真跑一次”都不变。之后不启动容器，做一次新的“后”准入，生成一份**本次 job 的新观察**：
 
 - 观察自己的字段只描述本次：主体、nonce、请求摘要、本次的前后准入、快照与清理；**没有 `scans`**。原来的三个扫描器记录及其逐扫描器准入哈希不再冒充本次的准入（审查意见 MINOR 2），只在 `cacheHit.originalObservation` 里；
-- `cacheHit = {contract: clued.independent-ci.scan-result-cache-hit/2, keySha256, recordSha256, originalObservationSha256, originalObservation, originalEnvelope, storedAt, servedAt}`；
+- `cacheHit = {contract: whimwren.independent-ci.scan-result-cache-hit/2, keySha256, recordSha256, originalObservationSha256, originalObservation, originalEnvelope, storedAt, servedAt}`；
 - 签名窗口是本次的：起点 `cacheHit.servedAt`，终点本次清理时刻；退出码与日志摘要取自原始扫描器。
 
 校验：
@@ -6067,7 +6067,7 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
 ## 83. 批次路由戳：落后 main 的 head 按合并基跑，只由批次出生时的一个事实决定（C3 返修方案“戊”，FABLE-c3-batch-rule-channel-20261122 §3，分支 `claude/push-mode-merge-base`）
 
 1. **来源只有一处。** 执行器入队时（`intake` 的 `queue.offer`、`enqueueFront` 的 `queue.offerFront`、`readmit`）调 `executor.mjs#batchRoute()`：列车开着、第 10 段自己现读的生效路由 `trainLast.landing.route` 为 push、且读到的 `trainLast.appScans` 是空数组（三项扫描都已不由本 App 出，§82），才返回 `'push'`，否则 null。结果写进队列行 `current.batchRoute`（只存 `'push'`，没有就是没有），之后不再改；`candidates`、`begin`、批次 subject、`attempt2Subject` 都从行上带出。安装值 `train.landing`、触发器内容都决定不了它。状态板 `train.batchRoute` 只在 `batchRoute()` 为 push 时写，轮询器（`companion-main.mjs` → `status.mjs#pollerLandingOf`）只认这个键；读不到状态即 github-merge。
-2. **读戳的地方。** 引擎 `derive`：subject 带戳且 S = H 才写描述符 `baseRule: 'on-main'`，并把 `batchRoute` 带到返回的批次上；`stageArgs(1|8, batch)` 对带戳批次加 `--batch-route push`，调用器写只建不改的 `batch-route.json`（契约 `clued.independent-ci.stage-batch-route/1`，`batch-route.mjs`），第 1、8 段 `startup.mjs` 读它传给端口：第 1 段 S = H 不要求 `pr.base.sha === job.baseSha` 而必须过 `baseOnMain`，`frontSlot` 只在带戳时转换，`readChangedPaths` 带戳 S = H 接受任意 base；第 8 段带戳且非车头时 main 前进不报 `RESIDENT_BASE_MOVED`。第 2–7 段不读。文件缺失、超长、值不认识、不是精确字节都读成 null，即 origin/main 的尖端规则。
+2. **读戳的地方。** 引擎 `derive`：subject 带戳且 S = H 才写描述符 `baseRule: 'on-main'`，并把 `batchRoute` 带到返回的批次上；`stageArgs(1|8, batch)` 对带戳批次加 `--batch-route push`，调用器写只建不改的 `batch-route.json`（契约 `whimwren.independent-ci.stage-batch-route/1`，`batch-route.mjs`），第 1、8 段 `startup.mjs` 读它传给端口：第 1 段 S = H 不要求 `pr.base.sha === job.baseSha` 而必须过 `baseOnMain`，`frontSlot` 只在带戳时转换，`readChangedPaths` 带戳 S = H 接受任意 base；第 8 段带戳且非车头时 main 前进不报 `RESIDENT_BASE_MOVED`。第 2–7 段不读。文件缺失、超长、值不认识、不是精确字节都读成 null，即 origin/main 的尖端规则。
 3. **stopBase。** 执行器恢复无条件调用；`queue.mjs#stopBase` 只跳过“带戳且 S = H”的行，同一旧尖端上的车头行和不带戳的行照旧停（L1）。
 4. **失败去向（B1/B2 返修，FABLE-c3-b1b2-20261122 §2、§3、§5）。** 原则：批次怎么走只由戳决定；出生时不确定就不盖戳、按尖端规则跑；尖端规则下零副作用的停不是终局。
    - 出生时没盖上戳（重启后本进程还没有第 10 段读数：trainLast 只在内存；某次第 10 段读不到规则；状态板旧了；路由由 github-merge 切到 push 的那一天）：行按尖端规则走，打包阶段或 `stopBase` 以 `RESIDENT_BASE_MOVED` 零副作用停下（stopKind `burned`、stopClass `superseded`）。轮询器（`pr:head:base` 去重）与队列（`row.seen`）都不会再送同一个 head，两道去重不动；改由执行器每轮 `intake()` 之后、路由为 push 时调 `restampStopped`：只挑 S = H、无戳、零副作用停下的行，补盖 `batchRoute: 'push'`、清停止字段、排到队尾 `QUEUED`，队列满就留到下一轮；落盘，每行一条回执 `batch-route-restamped`（pr、headSha、baseSha）。复活后的行带戳，不再满足条件，所以每个 head 至多一次；账本把打包停下的 head 记为未执行释放（SUPERSEDED），照常可跑。升级暂停分支不调。

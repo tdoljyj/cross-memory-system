@@ -41,7 +41,7 @@ function siteOf(t) {
   fs.mkdirSync(journalRoot, { recursive: true });
   fs.mkdirSync(path.join(profile, 'AppData', 'Local', 'wsl', 'data'), { recursive: true });
   fs.writeFileSync(path.join(install, 'backfill-manifest.json'), '{"contract":"whimwren.independent-ci.resident-backfill-manifest/1","sources":[]}');
-  fs.writeFileSync(path.join(install, 'companion-account.json'), JSON.stringify({ contract: 'clued.independent-ci.companion-account/1', companionSid: COMPANION, operatorSid: OPERATOR }));
+  fs.writeFileSync(path.join(install, 'companion-account.json'), JSON.stringify({ contract: 'whimwren.independent-ci.companion-account/1', companionSid: COMPANION, operatorSid: OPERATOR }));
   fs.writeFileSync(path.join(install, 'install-receipt.json'), JSON.stringify({ node: { nodeId: NODE, ownerSid: COMPANION, ownerProfileDirectory: profile } }));
   // 坏的 NTUSER.DAT（头块完好、hive bin 是垃圾）：真实的 RegLoadAppKey 只读试载给 1009；配置目录里留着一个数据盘 .vhdx。
   fs.writeFileSync(path.join(profile, 'NTUSER.DAT'), corruptHive());
@@ -356,7 +356,7 @@ test('伴随 WSL 记录：judgeNode 与门同一份纯判定；DESK facts 判出
   await fsp.rm(live);
   assert.deepEqual((await same('活的、保留根里都没有', 'none')).refusals.map(r => r.code), ['NODE_COMPANION_WSL_RECORD_REFUSED']);
   // 判不了的：只在 SYSTEM 列父目录时看到的保留根、保留根里记录的内容、policy 的 distribution
-  const account = { contract: 'clued.independent-ci.companion-account/1', companionSid: b.profile.ownerSid, operatorSid: OPERATOR };
+  const account = { contract: 'whimwren.independent-ci.companion-account/1', companionSid: b.profile.ownerSid, operatorSid: OPERATOR };
   const noKept = { parentListable: true, code: null, named: [], roots: [] };
   const kept = source => ({ install: { listable: true, code: null, files: [{ name: 'companion-account.json' }], records: { 'companion-account.json': account } },
     keptRoots: { ...noKept, roots: [{ name: 'resident-uninstalled-20261201T000000Z-ab', source, companionWsl: { exists: true, sha256: 'a'.repeat(64) } }] } });

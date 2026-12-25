@@ -99,7 +99,7 @@ function Get-ControllerAccount($n) {
 function Assert-NodeProfile($n) {
   $names = @(if ($n -is [pscustomobject]) { $n.PSObject.Properties.Name })
   if ($names.Count -ne $NodeProfileKeys.Count -or @($NodeProfileKeys | Where-Object { $names -cnotcontains $_ -or $n.$_ -isnot [string] }).Count -ne 0 -or
-    $n.contract -cne 'clued.independent-ci.node-profile/1') { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
+    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z'
   $rid = if ($n.controllerSid -cmatch $sid) { $Matches[1] } else { $null }
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or
@@ -174,7 +174,7 @@ function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes, [string]$identitySh
     foreach ($key in @('bindingId','rebindReceiptId')) {
       if ($v.$key -isnot [string] -or $v.$key -cnotmatch $uuid) { throw 'id' }
     }
-    if ($v.contract -isnot [string] -or -not [string]::Equals($v.contract, 'clued.independent-ci.ci-connection/1', [StringComparison]::Ordinal) -or $v.tokenPinSha256 -isnot [string] -or $v.tokenPinSha256 -cnotmatch $hash -or
+    if ($v.contract -isnot [string] -or -not [string]::Equals($v.contract, 'whimwren.independent-ci.ci-connection/1', [StringComparison]::Ordinal) -or $v.tokenPinSha256 -isnot [string] -or $v.tokenPinSha256 -cnotmatch $hash -or
         $v.baseNodeIdentitySha256 -isnot [string] -or -not [string]::Equals($v.baseNodeIdentitySha256, $identitySha256, [StringComparison]::Ordinal) -or $v.activatedAt -isnot [string] -or
         ($null -ne $v.previousSha256 -and ($v.previousSha256 -isnot [string] -or $v.previousSha256 -cnotmatch $hash)) -or
         ($v.bindingGeneration -isnot [int] -and $v.bindingGeneration -isnot [long]) -or $v.bindingGeneration -lt 1 -or $v.bindingGeneration -gt 9007199254740991) { throw 'fields' }

@@ -267,7 +267,7 @@ function CoreFixture([string]$Mode='success',[switch]$KeepLatch){
   $script:subject.residentManifestSha256=Get-CompanionMaintenanceHash $script:fs[$r+'\config\resident-installed-manifest.json']
   foreach($entry in $residentFiles){$script:fs[$r+'\resident\'+$script:subject.residentManifestSha256+'\'+$entry.path.Replace('/','\')]=[Text.Encoding]::UTF8.GetBytes($entry.path);if($entry.path -ceq 'windows/rearm-resident.ps1'){$script:subject.rearmSha256=$entry.sha256}}
   Put-Core ($r+'\record\acceptance.json') @{node=@{nodeName=$script:subject.node;hostname=[Environment]::MachineName;runnerService='FixtureRunner';ownerSid=$script:subject.companionSid;wslDistribution='CluedLinux'}}
-  Put-Core ($r+'\install\companion-account.json') @{contract='clued.independent-ci.companion-account/1';operatorSid=$script:subject.operatorSid;companionSid=$script:subject.companionSid}
+  Put-Core ($r+'\install\companion-account.json') @{contract='whimwren.independent-ci.companion-account/1';operatorSid=$script:subject.operatorSid;companionSid=$script:subject.companionSid}
   $configHashes=@{};foreach($path in @('config\policy.json','config\companion.json','config\broker.json','upgrader\config\upgrader.json')){Put-Core ($r+'\'+$path) @{kind=$path};$configHashes[$path]=Get-CompanionMaintenanceHash $script:fs[$r+'\'+$path]}
   foreach($file in @('bin\CluedCompanionSupervisor.exe','bin\CluedCompanionTaskRegistrar.exe','runtime\node.exe')){$script:fs[$r+'\'+$file]=[Text.Encoding]::UTF8.GetBytes($file)}
   foreach($image in @('C:\Program Files\WSL\wsl.exe','C:\Program Files\WSL\wslhost.exe','C:\Windows\System32\conhost.exe')){$script:fs[$image]=[Text.Encoding]::UTF8.GetBytes($image)}

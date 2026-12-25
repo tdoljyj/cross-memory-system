@@ -69,7 +69,7 @@ FACTS_MAX_AGE = datetime.timedelta(hours=1)
 FACTS_FUTURE_TOLERANCE = datetime.timedelta(seconds=30)
 FACTS_ROLES = ('gitleaks', 'trivy', 'contract-placement')
 # M5-b (ADR 0023): the install's records of a companion account and of the resident distribution registered to it
-COMPANION_ACCOUNT_CONTRACT = 'clued.independent-ci.companion-account/1'
+COMPANION_ACCOUNT_CONTRACT = 'whimwren.independent-ci.companion-account/1'
 COMPANION_WSL_CONTRACT = 'whimwren.independent-ci.companion-wsl/1'
 COMPANION_RECORD_MAX_BYTES = 64 * 1024
 USER_SID = re.compile(r'S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}')

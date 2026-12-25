@@ -9,14 +9,14 @@
 - 正式构建由 main 推送触发的发布工作流（`publish.mjs publish --workflow --commit <main SHA> --dir <构建目录> --out <请求目录>`）自动分配版本并执行。独立演练可用 `universal.mjs build --version drill-<演练标识>`。
 - 产出（即 Release 资产，内容不可变）：
   - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/<提交子集>`、`bundle/accepted.bundle`、`universal-manifest.json`；
-  - `fleet-node-<version>.release.json`（合同 `clued.independent-ci.fleet-node-release/1`）：版本、commit、tar 的 sha256、各通用哈希、文件清单；
+  - `fleet-node-<version>.release.json`（合同 `whimwren.independent-ci.fleet-node-release/1`）：版本、commit、tar 的 sha256、各通用哈希、文件清单；
   - `SHA256SUMS`。
 - tree 子集必须覆盖重装需要的一切：`R/src`、`R/tools`、`R/windows`（含 `install-resident.ps1`、`verify-resident.ps1`、`uninstall-resident.ps1`、`CompanionTaskRegistrar.cs`）、`R/linux`、`R/upgrader/src`、`R/config`、`R/reinstall/**`（launcher、linux、tools，不含 test）、`R/rollout/precheck.mjs`、`R/rollout/fleet/**`（不含 test）、CI Source 闭包与 `prepare-record.mjs`。
 - 包里没有任何节点值：不含 record 引用、节点档案选择、SID、路径。
 
 ## 2. 接受文件（Owner 接受一次，全体适用）
 
-`fleet-node-<version>.acceptance.json`，合同 `clued.independent-ci.fleet-node-acceptance/1`：
+`fleet-node-<version>.acceptance.json`，合同 `whimwren.independent-ci.fleet-node-acceptance/1`（改名前的旧名 `clued.independent-ci.fleet-node-acceptance/1` 仍可读）：
 
 ```
 { "contract", "version", "archive_sha256", "commit", "repository": "<owner/name，等于 record 的仓库>",

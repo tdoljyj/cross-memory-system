@@ -164,7 +164,7 @@ def node_profile(cfg):
     raw = open(os.path.join(base, 'record', 'acceptance.json'), 'rb').read()
     need(hashlib.sha256(raw).hexdigest() == pins.get('record\\acceptance.json'), 'BASE_RECORD_FILE_NOT_ITS_PACKAGE', 'acceptance.json')
     prof = json.loads(raw.decode('utf-8')).get('node')
-    need(isinstance(prof, dict) and prof.get('contract') == 'clued.independent-ci.node-profile/1', 'INSTALLED_NODE_PROFILE_MISSING')
+    need(isinstance(prof, dict) and prof.get('contract') in ('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1'), 'INSTALLED_NODE_PROFILE_MISSING')
     need(prof.get('wslDistribution') == cfg['linux']['distribution'], 'CONFIG_DISTRIBUTION_NOT_THE_PROFILES', prof.get('wslDistribution'))   # review 1-10
     return prof, hashlib.sha256(canonical(prof).encode('utf-8')).hexdigest()
 

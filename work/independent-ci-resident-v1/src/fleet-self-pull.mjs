@@ -5,7 +5,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { check, HEX64, sha256, UUID } from './canonical.mjs';
 import { writeObservation } from './connection-renewal.mjs';
-import { acceptanceBytes, acceptanceOf, REQUEST_CONTRACT, REQUEST_FLEET_REFS } from './fleet-acceptance.mjs';
+import { acceptanceBytes, acceptanceCandidatesOf, REQUEST_CONTRACT, REQUEST_FLEET_REFS } from './fleet-acceptance.mjs';
 import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
@@ -95,8 +95,11 @@ export function acceptanceFromTarget(target, bytes) {
   // Match seal's seconds precision, including PostgREST's offsets and fractional seconds.
   const at = Date.parse(target.accepted_at);
   const acceptedAt = new Date(Math.floor(at / 1000) * 1000).toISOString().replace('.000Z', 'Z');
-  const acceptance = acceptanceOf(r, { decision: target.grant_id, receipt: target.receipt_id, acceptedAt });
-  check(!needsSeal(target) || sha256(acceptanceBytes(acceptance)) === target.acceptance_sha256, 'FLEET_ACCEPTANCE_SEAL_MISMATCH');
+  // B7 rename: the sealed hash says which name a sealed version's acceptance carries; an unsealed version (before order 25) was
+  // published before the rename, so its acceptance carries the clued name its own package reads.
+  const [current, legacy] = acceptanceCandidatesOf(r, { decision: target.grant_id, receipt: target.receipt_id, acceptedAt });
+  const acceptance = !needsSeal(target) ? legacy : [current, legacy].find(a => sha256(acceptanceBytes(a)) === target.acceptance_sha256);
+  check(acceptance, 'FLEET_ACCEPTANCE_SEAL_MISMATCH');
   return acceptance;
 }
 

@@ -1775,7 +1775,7 @@ if ($ZeroNodeConsentRound) {
   $binding = '00000000-0000-4000-8000-000000000002'
   $grant = '00000000-0000-4000-8000-000000000003'
   $drained = '00000000-0000-4000-8000-000000000004'
-  $base = [ordered]@{ contract='clued.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
+  $base = [ordered]@{ contract='whimwren.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
     archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
   [IO.File]::WriteAllText($baseFile, ($base | ConvertTo-Json -Compress))
   $round = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
@@ -1845,7 +1845,7 @@ if ($ConsentResume) {
   $inputFile = Join-Path $Work 'round.debug.json'
   $journal = Join-Path $Work 'operation.json'
   $grant = '00000000-0000-4000-8000-000000000003'
-  $base = [ordered]@{ contract='clued.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
+  $base = [ordered]@{ contract='whimwren.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
     archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
   $round = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
     archive_sha256=('c' * 64); cluedDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256

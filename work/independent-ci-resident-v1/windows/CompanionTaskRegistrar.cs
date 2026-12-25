@@ -225,7 +225,7 @@ function " + MachineWslClientName + @" {
   try { $h = (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $p -Algorithm SHA256 -ErrorAction Stop).Hash }
   catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   if ($h -cnotmatch '^[0-9A-Fa-f]{64}$') { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
-  [pscustomobject]@{ contract = 'clued.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
+  [pscustomobject]@{ contract = 'whimwren.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
 }
 ";
   const string PwUpper = "ABCDEFGHJKLMNPQRSTUVWXYZ", PwLower = "abcdefghijkmnopqrstuvwxyz", PwDigits = "23456789", PwSymbols = "!#%+-.:=?@^_~";

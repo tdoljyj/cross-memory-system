@@ -394,7 +394,7 @@ function Assert-CompanionMaintenanceSource([string]$Root,$Subject) {
   Assert-CompanionMaintenanceManifestFiles ($Root+'\source\'+$Subject.ciSourceManifestSha256) $installedSource
   Assert-CompanionMaintenanceRegisteredConfigs $Root $receipt
   $acceptance=ConvertFrom-CompanionMaintenanceJson (Read-CompanionMaintenancePublishedSlot $Root 'record\acceptance.json' (Get-CompanionMaintenanceField $receipt 'acceptanceSha256'));if($acceptance.node.nodeName -cne $Subject.node -or $acceptance.node.wslDistribution -cne $Subject.wslDistribution -or $acceptance.node.runnerService -cne $Subject.runnerService -or $acceptance.node.ownerSid -cne $Subject.companionSid -or [Environment]::MachineName -cne $acceptance.node.hostname){throw 'MAINTENANCE_NODE_CHANGED'}
-  Assert-CompanionMaintenanceFields (Read-CompanionMaintenanceJson ($Root+'\install\companion-account.json')) @{contract='clued.independent-ci.companion-account/1';operatorSid=$Subject.operatorSid;companionSid=$Subject.companionSid} 'MAINTENANCE_INSTALLED_OPERATOR_CHANGED'
+  Assert-CompanionMaintenanceFields (Read-CompanionMaintenanceJson ($Root+'\install\companion-account.json')) @{contract='whimwren.independent-ci.companion-account/1';operatorSid=$Subject.operatorSid;companionSid=$Subject.companionSid} 'MAINTENANCE_INSTALLED_OPERATOR_CHANGED'
   $manifestBytes=Read-CompanionMaintenancePublishedSlot $Root 'config\resident-installed-manifest.json' $Subject.residentManifestSha256
   $manifest=ConvertFrom-CompanionMaintenanceJson $manifestBytes;$seen=@{}
   foreach($entry in (Get-CompanionMaintenanceField $manifest 'files')){

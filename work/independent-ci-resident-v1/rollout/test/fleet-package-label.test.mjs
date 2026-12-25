@@ -206,7 +206,7 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
       path: e.path, bytes: e.data.length, sha256: sha(e.data),
     })) };
     const tar = writeTar([...entries, { path: MANIFEST_NAME, data: Buffer.from(JSON.stringify(manifest)) }]);
-    const release = { contract: 'clued.independent-ci.fleet-node-release/1',
+    const release = { contract: 'whimwren.independent-ci.fleet-node-release/1',
       source: { version, release_tag: releaseTag, commit, archive_sha256: sha(tar), built_at: '2026-11-26T12:00:00.000Z' },
       archive: { name: `${releaseTag}.tar`, sha256: sha(tar), bytes: tar.length } };
     const metadata = Buffer.from(JSON.stringify(release));
@@ -228,6 +228,16 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
   assert.equal((await prep()).requestSha256, prepared.requestSha256);
   assert.equal(builds, 1);
   const release = (await publish.readBuild(dir)).release;
+  // B7 rename: release.json is written with whimwren; a build of before the rename (clued) reads the same
+  assert.equal(release.contract, 'whimwren.independent-ci.fleet-node-release/1');
+  const oldDir = path.join(w.d, 'generated-clued');
+  await fs.mkdir(oldDir);
+  const digest = b => createHash('sha256').update(b).digest('hex');
+  const oldBytes = Buffer.from(JSON.stringify({ ...release, contract: 'clued.independent-ci.fleet-node-release/1' }));
+  await fs.copyFile(path.join(dir, release.archive.name), path.join(oldDir, release.archive.name));
+  await fs.writeFile(path.join(oldDir, `${source.release_tag}.release.json`), oldBytes);
+  await fs.writeFile(path.join(oldDir, 'SHA256SUMS'), `${release.source.archive_sha256}  ${release.archive.name}\n${digest(oldBytes)}  ${source.release_tag}.release.json\n`);
+  assert.equal((await publish.readBuild(oldDir)).release.contract, 'clued.independent-ci.fleet-node-release/1');
   const created = (await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'create');
   assert.equal(created.length, 1);
   assert.equal(created[0].args[2], source.release_tag);
@@ -434,7 +444,8 @@ for (const [version, requestPad] of [['g000023', 0], ['g000024', 0], ['g000023',
     if (version === 'g000023') {
       const dir = 'bundles/fleet-pull/' + requestHash + '/' + identity.releaseTag;
       await write(dir + '.acceptance-request.json', req);
-      await write(dir + '.acceptance.json', acceptanceOf(req, { decision, receipt, acceptedAt }));
+      // B7 rename: g000023 is unsealed (before order 25), published before the rename: the node rebuilds its acceptance under the clued name
+      await write(dir + '.acceptance.json', acceptanceOf(req, { decision, receipt, acceptedAt }, 'clued.independent-ci.fleet-node-acceptance/1'));
       await write('broker/renew-ci.json', { at, code: null, onDuty: false, fleetTarget: target });
     } else { policy.ownerAcceptance.installedPackage = identity; }
     current.policySha256 = sha(JSON.stringify(policy));

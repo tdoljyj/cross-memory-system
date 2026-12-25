@@ -209,9 +209,9 @@ public static class RunnerSlotPureTests {
     Same("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON", Refusal(() => RunnerSlotCore.OperatorSession(new[] { 1 }, new[] { "S-1-5-21-1-2-3-1002" }, new[] { true }, sid)), "Owner not logged on");
     Same("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON", Refusal(() => RunnerSlotCore.OperatorSession(new int[0], new string[0], new bool[0], sid)), "nobody logged on");
 
-    Same(sid, RunnerSlotCore.OperatorSid("{\"contract\":\"clued.independent-ci.companion-account/1\",\"companionSid\":\"S-1-5-21-1-2-3-1003\",\"operatorSid\":\"" + sid + "\"}"), "operator sid");
+    Same(sid, RunnerSlotCore.OperatorSid("{\"contract\":\"whimwren.independent-ci.companion-account/1\",\"companionSid\":\"S-1-5-21-1-2-3-1003\",\"operatorSid\":\"" + sid + "\"}"), "operator sid");
     Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"x\",\"operatorSid\":\"" + sid + "\"}")), "other contract");
-    Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"clued.independent-ci.companion-account/1\",\"operatorSid\":\"S-1-5-18\"}")), "not a user sid");
+    Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"whimwren.independent-ci.companion-account/1\",\"operatorSid\":\"S-1-5-18\"}")), "not a user sid");
 
     string profiles = "{\"hosts\":[{\"hostname\":\"DESK-W-591\",\"linux_runner\":{\"name\":\"clued-ci-company-linux-01\",\"distro\":\"CluedCI-Linux\"},"
       + "\"additional_linux_runners\":[{\"name\":\"clued-ci-company-linux-02\",\"distro\":\"CluedCI-Linux\"},{\"name\":\"clued-ci-company-linux-03\",\"distro\":\"Other-Linux\"}]},"

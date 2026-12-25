@@ -103,7 +103,7 @@ export function firstInstallAssets(label, { candidate = false, credentialFiles =
   const version = '1.2.3', tag = `fleet-node-${version}`, id = 'b'.repeat(64);
   const image = `role-image-${id}.tar.gz`;
   // record: the two public server fields a real kit carries (prepare-record.mjs), here the stand-in for production (PRODUCTION_SERVER)
-  const kit = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', images: { local: [{ id, asset: image }] },
+  const kit = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', images: { local: [{ id, asset: image }] },
     record: { ...PRODUCTION_SERVER, node: 'fixture', ...RECORD_NAMES } }));
   const archive = writeTar([...['bootstrap.ps1', 'prereq-manifest.json'].map(n => ({
     path: `tree/work/independent-ci-resident-v1/rollout/fleet/${n}`,
@@ -330,11 +330,11 @@ export async function sealWorld(t) {
   const version = '2026.11.12-1', tag = `fleet-node-${version}`, commit = 'a1'.repeat(20), fleet = 'tree/work/independent-ci-resident-v1/rollout/fleet/';
   const out = path.join(d, 'out'); fs.mkdirSync(out);
   const tar = writeTar([{ path: `${fleet}bootstrap.ps1`, data: Buffer.from('# bootstrap\r\n') },
-    { path: `${fleet}prereq-manifest.json`, data: Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-prereq-manifest/1', items: [] }) + '\n') },
+    { path: `${fleet}prereq-manifest.json`, data: Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-prereq-manifest/1', items: [] }) + '\n') },
     { path: 'universal-manifest.json', data: Buffer.from('{}') }]);
   const source = { version, release_tag: tag, archive_sha256: sha(tar), commit, resident_manifest_sha256: '2'.repeat(64), source_manifest_sha256: '3'.repeat(64),
     upgrader_manifest_sha256: '4'.repeat(64), bundle_sha256: '5'.repeat(64), universal_files_sha256: '6'.repeat(64) };
-  const release = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }) + '\n');
+  const release = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }) + '\n');
   fs.writeFileSync(path.join(out, `${tag}.tar`), tar);
   fs.writeFileSync(path.join(out, `${tag}.release.json`), release);
   fs.writeFileSync(path.join(out, 'SHA256SUMS'), `${sha(release)}  ${tag}.release.json\n${sha(tar)}  ${tag}.tar\n`);
@@ -348,7 +348,7 @@ export async function sealWorld(t) {
   const image = 'e'.repeat(64), imageFile = path.join(d, `role-image-${image}.tar.gz`); fs.writeFileSync(imageFile, 'gzip of a docker save');
   const U = n => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
   const deps = { readKit: () => ({}), sourceHash: async () => ({ ciSourceManifestSha256: S }),
-    kitOf: async () => ({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', template: {}, config: { ciSourceManifestSha256: L }, images: { pull: [], local: [{ id: image, asset: `role-image-${image}.tar.gz` }] } }),
+    kitOf: async () => ({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', template: {}, config: { ciSourceManifestSha256: L }, images: { pull: [], local: [{ id: image, asset: `role-image-${image}.tar.gz` }] } }),
     fleetMaterial: async () => ({ formalRoles: { gitleaks: {}, trivy: {}, 'contract-placement': {} },
       installed: { sourceAcceptanceRef: U(5), hostQualificationRef: U(6), ownerAuthorizationRef: U(5), publisherQualificationRef: U(5), ownerPackageAcceptanceRef: U(5), ciSourceManifestSha256: L } }) };
   const accept = path.join(d, 'accept');
@@ -517,7 +517,7 @@ export function packageDir(name, { tarBytes = 'tar', accSha, sumsSha } = {}) {
   const v = '1.2.3'; const tag = `fleet-node-${v}`;
   fs.writeFileSync(path.join(dir, `${tag}.tar`), tarBytes);
   const s = sha(tarBytes);
-  fs.writeFileSync(path.join(dir, `${tag}.acceptance.json`), JSON.stringify({ contract: 'clued.independent-ci.fleet-node-acceptance/1', version: v,
+  fs.writeFileSync(path.join(dir, `${tag}.acceptance.json`), JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: v,
     archive_sha256: accSha ?? s, ciSourceManifestSha256: '5'.repeat(64) }));
   fs.writeFileSync(path.join(dir, 'SHA256SUMS'), `${sumsSha ?? s}  ${tag}.tar\n`);
   return { dir, v, s };

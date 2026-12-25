@@ -165,7 +165,7 @@ Yes ((Get-Match 'x' 'x' 'y') -ceq 'from' -and (Get-Match 'y' 'x' 'y') -ceq 'to' 
 # 4b. The plan (upgrader/src/plan.mjs buildPlan's shape) and the upgrade ordinal records, read from a scratch root.
 $Root = Join-Path $Scratch 'root'
 $opId = '11111111-2222-4333-8444-555555555555'
-$node = [pscustomobject][ordered]@{ contract = 'clued.independent-ci.node-profile/1'; nodeName = 'company'; hostname = 'COMPANY-PC'; ownerSid = 'S-1-5-21-1-2-3-1001'; ownerProfileDirectory = 'C:\Users\owner'
+$node = [pscustomobject][ordered]@{ contract = 'whimwren.independent-ci.node-profile/1'; nodeName = 'company'; hostname = 'COMPANY-PC'; ownerSid = 'S-1-5-21-1-2-3-1001'; ownerProfileDirectory = 'C:\Users\owner'
   controllerSid = 'S-1-5-21-1-2-3-1015'; runnerService = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-a'; mutationMutex = 'Global\CluedControlControllerMutationV1-COMPANY-PC-1015'; wslDistribution = 'Ubuntu-24.04' }
 $profileSha = Sha256Text (ConvertTo-NodeProfileCanonical $node)
 function Put([string]$rel, [string]$text) { $p = Join-Path $Root $rel; [void][IO.Directory]::CreateDirectory((Split-Path -Parent $p)); [IO.File]::WriteAllText($p, $text, (New-Object Text.UTF8Encoding($false))); Sha256File $p }

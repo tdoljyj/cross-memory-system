@@ -148,7 +148,7 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 此命令用于独立演练。正式版本由 4.1 的发布工作流（`publish.mjs prepare`）分配版本串并构建，输入为选定的 main 提交。构建产出包括：
 
 - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/`、`bundle/accepted.bundle`、`universal-manifest.json`
-- `fleet-node-<version>.release.json`：合同 `clued.independent-ci.fleet-node-release/1`
+- `fleet-node-<version>.release.json`：合同 `whimwren.independent-ci.fleet-node-release/1`（改名前发布的版本是旧名 `clued.independent-ci.fleet-node-release/1`，读时两个都认）
 - `SHA256SUMS`
 
 每个版本只构建一次；节点不构建、不检出仓库。包内路径只许可打印 ASCII（`UNIVERSAL_TREE_PATH_NOT_ASCII`）：节点入口用 Windows 自带的 `tar.exe` 解包，它写不了非 ASCII 文件名。
@@ -243,10 +243,10 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 **交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）在 `seal` 之后用 `gh release download fleet-node-<version> --dir <新目录>` 把该版 Release 整包取进一个新目录。bootstrap 只按两份校验单核其中列出的文件（缺了或摘要不符就拒），目录里其他文件（接受请求、candidate 清单、运输附件等）不看、不复制。角色镜像不在该版 Release 时，这条命令取不到它（其余资产照常取到）；bootstrap 发现首装校验单列了而目录里没有，就按摘要从共享 Release `fleet-role-images`（资产名 `sha256-<摘要>.tar.gz`）取进前置件缓存，再以原名放进交付目录。
 
-接受文件（合同 `clued.independent-ci.fleet-node-acceptance/1`，文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
+接受文件（合同 `whimwren.independent-ci.fleet-node-acceptance/1`，改名前封存的版本是旧名 `clued.independent-ci.fleet-node-acceptance/1`，读时两个都认；文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
 
 ```json
-{ "contract": "clued.independent-ci.fleet-node-acceptance/1",
+{ "contract": "whimwren.independent-ci.fleet-node-acceptance/1",
   "version": "<version>",
   "archive_sha256": "<tar 的 sha256，与 release.json 一致>",
   "commit": "<40 位 hex>",

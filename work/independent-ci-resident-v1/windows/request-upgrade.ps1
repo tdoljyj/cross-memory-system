@@ -106,7 +106,7 @@ function Get-OperatorSid($node) {
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return [string](Get-Field $node 'ownerSid') }
   $a = (New-Object Text.UTF8Encoding($false, $true)).GetString([IO.File]::ReadAllBytes($f)) | ConvertFrom-Json
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z'
-  if ([string](Get-Field $a 'contract') -cne 'clued.independent-ci.companion-account/1' -or [string](Get-Field $a 'companionSid') -cne [string](Get-Field $node 'ownerSid') -or
+  if ([string](Get-Field $a 'contract') -cne 'whimwren.independent-ci.companion-account/1' -or [string](Get-Field $a 'companionSid') -cne [string](Get-Field $node 'ownerSid') -or
     [string](Get-Field $a 'operatorSid') -cnotmatch $sid -or [string](Get-Field $a 'operatorSid') -ceq [string](Get-Field $a 'companionSid')) { throw 'COMPANION_ACCOUNT_RECORD_REFUSED' }
   [string](Get-Field $a 'operatorSid')
 }
