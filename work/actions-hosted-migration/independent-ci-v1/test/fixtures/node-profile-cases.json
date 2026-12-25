@@ -18,11 +18,10 @@
     { "set": { "controllerSid": "S-1-5-21-1-2-3-1016", "mutationMutex": "Global\\WhimwrenControlControllerMutationV1-FIXTURE-NODE-1016" } },
     { "set": { "nodeName": "company-01", "hostname": "CO-01", "mutationMutex": "Global\\WhimwrenControlControllerMutationV1-CO-01-1015" } },
     { "set": { "ownerSid": "S-1-5-21-9-8-7-1105", "ownerProfileDirectory": "C:\\Users\\first.last.CORP" } },
-    { "set": { "nodeName": "a2345678901234567890123456789012", "hostname": "A23456789012345", "mutationMutex": "Global\\WhimwrenControlControllerMutationV1-A23456789012345-1015" } },
-    { "set": { "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02", "mutationMutex": "Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015" } },
-    { "set": { "nodeName": "company-01", "hostname": "CO-01", "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-win-02", "mutationMutex": "Global\\CluedControlControllerMutationV1-CO-01-1015" } }
+    { "set": { "nodeName": "a2345678901234567890123456789012", "hostname": "A23456789012345", "mutationMutex": "Global\\WhimwrenControlControllerMutationV1-A23456789012345-1015" } }
   ],
   "refused": [
+    { "set": { "contract": "clued.independent-ci.node-profile/1" }, "code": "NODE_PROFILE_FIELDS_REQUIRED" },
     { "set": { "contract": "clued.independent-ci.node-profile/2" }, "code": "NODE_PROFILE_FIELDS_REQUIRED" },
     { "set": { "contract": "whimwren.independent-ci.node-profile/2" }, "code": "NODE_PROFILE_FIELDS_REQUIRED" },
     { "set": { "nodeName": 7 }, "code": "NODE_PROFILE_FIELDS_REQUIRED" },
@@ -71,6 +70,8 @@
     { "set": { "runnerService": "actions.runner.tdoljyj-cross-memory-system.Clued-ci-fixture-win-02", "mutationMutex": "Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015" }, "code": "NODE_PROFILE_INVALID" },
     { "set": { "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02", "mutationMutex": "Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015\n" }, "code": "NODE_PROFILE_INVALID" },
     { "set": { "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02", "mutationMutex": "Global\\cluedControlControllerMutationV1-FIXTURE-NODE-1015" }, "code": "NODE_PROFILE_INVALID" },
-    { "set": { "runnerService": "actions.runner.tdoljyj-cross-memory-system.kooyumi-ci-fixture-win-02", "mutationMutex": "Global\\KooyumiControlControllerMutationV1-FIXTURE-NODE-1015" }, "code": "NODE_PROFILE_INVALID" }
+    { "set": { "runnerService": "actions.runner.tdoljyj-cross-memory-system.kooyumi-ci-fixture-win-02", "mutationMutex": "Global\\KooyumiControlControllerMutationV1-FIXTURE-NODE-1015" }, "code": "NODE_PROFILE_INVALID" },
+    { "set": { "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02", "mutationMutex": "Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015" }, "code": "NODE_PROFILE_INVALID" },
+    { "set": { "nodeName": "company-01", "hostname": "CO-01", "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-win-02", "mutationMutex": "Global\\CluedControlControllerMutationV1-CO-01-1015" }, "code": "NODE_PROFILE_INVALID" }
   ]
 }

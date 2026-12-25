@@ -64,15 +64,14 @@ $NodeProfileKeys = @('contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfi
 # .NET regex differs from JS here: `$` also matches before a final newline and `\d` matches any Unicode digit, so every
 # pattern is anchored with \z and spells digits [0-9]. The shared cases (independent-ci-v1/test/fixtures/
 # node-profile-cases.json) hold both validators to the same answers and refusal codes.
-# B7 control-machine rename, step 1: the controller's Windows names per brand, the rows of Source
-# resident-v2/prepare-record.mjs CONTROL_NAMES (brand, controller account, runner service prefix, mutex prefix). The live
-# control nodes run the Whimwren row; the Clued row stays while prepare-record.mjs (its twin) still carries it. A profile is
-# all one brand: its runner service and its mutex name the same row, and that row's account is its controller account.
+# The controller's Windows names per brand, the rows of Source resident-v2/prepare-record.mjs CONTROL_NAMES (brand,
+# controller account, runner service prefix, mutex prefix). Whimwren rename, round C: the control nodes run the Whimwren
+# row and it is the only one. A profile is all one brand: its runner service and its mutex name the same row, and that
+# row's account is its controller account.
 # The rows live inside the function so a harness that loads Assert-NodeProfile needs only this one function besides it.
 function Get-ControlNames($n, $rid) {
   $rows = @(
-    @('whimwren', 'whimwren-control', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', 'Global\WhimwrenControlControllerMutationV1-'),
-    @('clued', 'clued-control', 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', 'Global\CluedControlControllerMutationV1-'))
+    , @('whimwren', 'whimwren-control', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', 'Global\WhimwrenControlControllerMutationV1-'))
   if ($null -eq $rid -or $n.runnerService -isnot [string] -or $n.mutationMutex -isnot [string]) { return $null }
   foreach ($row in $rows) {
     if ($n.runnerService.StartsWith($row[2], [StringComparison]::Ordinal) -and $n.runnerService.Substring($row[2].Length) -cmatch '^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -and

@@ -19,7 +19,7 @@ import { transportFault } from '../src/full-admission-v2.mjs';
 import { sanitizeAdmissionDiagnosticV2 } from '../src/admission-facts-v2.mjs';
 import { createStagedCheckPublisherV2, MAX_REPUBLICATIONS, republicationKey } from '../src/staged-check-publisher-v2.mjs';
 import { readRolePublication } from '../src/effect-journal.mjs';
-import { independentCheckBindsPullRequest } from '../../../../scripts/ci/clued-merge-slot-ci.mjs';
+import { independentCheckBindsPullRequest } from '../../../../scripts/ci/whimwren-merge-slot-ci.mjs';
 import { recordBatchClaim, readBatchClaim } from '../src/batch-claim-v2.mjs';
 import { withReadRetry, READ_RETRY_DELAYS_MS, READ_RETRY_BUDGET_MS } from '../src/read-retry.mjs';
 import { withdrawalTitle, verificationUnavailable, admissionVerificationRetryable, ADMISSION_REREAD_REASONS, withdrawnForUnavailability } from '../src/withdrawal-text.mjs';
@@ -201,7 +201,7 @@ const blocked = (reason, diagnostic) => ({ contract: 'whimwren.independent-ci.fu
 // Native unreachable inside the evaluation: what full-admission-v2.mjs reports for a caught transport fault (generation 10).
 const NATIVE_DOWN = Object.freeze({ phase: 'native', transport: true });
 function admitted(job, observed, packet, { batchClaim = null, mode = {} } = {}) {
-  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/whimwren-work-admission.mjs#evaluate',
     domain: 'fixture', repository: REPO, scope: 'project:x', prRef: `${REPO}#${job.pr}`, headSha: job.headSha, baseSha: job.baseSha, jobId: job.id, role: job.role, attempt: job.attempt,
     claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: batchClaim ? claimGeneration(batchClaim) : null,
     sourceManifestSha256: job.sourceManifestSha256, executionPolicy: 'staged', guarded: false, executionHandoverPending: false, mergeQueueHead: false,
@@ -327,7 +327,7 @@ test('work admission v2 (gen 10): what is not a passing cause is never read agai
 
 test('full admission v2 (gen 10): the catch-all says whether it caught a transport fault, and the diagnostic keeps that flag', () => {
   const net = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' }) });
-  // the shapes the evaluation's own code throws: Source github.mjs (coded), githubJson and the Native RPC (clued-work-admission.mjs describe())
+  // the shapes the evaluation's own code throws: Source github.mjs (coded), githubJson and the Native RPC (whimwren-work-admission.mjs describe())
   const coded = code => Object.assign(new Error(code), { code });
   for (const e of [net, Object.assign(new Error('timed out'), { name: 'TimeoutError' }), coded('github_http_502'), coded('github_http_503'), coded('github_transport_unconfirmed'),
     new Error('GitHub API /repos/x/pulls/1 returned 502'), new Error('Whimwren whimwren_work_verify_v1 returned 503'),

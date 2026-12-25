@@ -7,7 +7,7 @@
 //     the batch claim is the queue head, the merge slot is held for this base and still valid — only then
 //     does it publish both checks. If the window min(45 min merge slot, claim lease, install validUntil,
 //     stage cap) ends first, it stops cleanly with RESIDENT_QUEUE_HEAD_NOT_REACHED and publishes nothing.
-//     The observations are read-only. Renewing the claim / merge slot (clued_work_renew) stays the claim holder's job
+//     The observations are read-only. Renewing the claim / merge slot (whimwren_work_renew) stays the claim holder's job
 //     (agent contract A.6). Generation 12 (resident DESIGN 56.4): the only writes besides the pair are two CI-door actions
 //     (claim-assist-native.mjs), each after an observation that passed: joining the claim to the merge queue and extending
 //     its lease; a join is followed by one more observation, which may come after the window, and a ready head then
@@ -17,7 +17,7 @@
 //   - journal and observation log in state\v2\effects-control (S13);
 //   - PR-A integration: the durable producer identity sourceBindingSha256 (v1's rule: everything but the
 //     renewable lease and slot timestamps) is journaled, and consume() is the v2 control consumer the merge
-//     gate reads through (consumer.mjs; scripts/ci/clued-work-admission.mjs provider independent-control-checks-v2).
+//     gate reads through (consumer.mjs; scripts/ci/whimwren-work-admission.mjs provider independent-control-checks-v2).
 //   - Resident quota redesign phase 2, step 2 (parking, design v0.5 §4.9; Owner decision e1e19e2e item 4): the resident
 //     no longer waits inside the stage. It parks the batch after stage 7 and runs stage 8 again on its own back-off,
 //     so one stage-8 run only checks (STAGE8_CHECK_MS: the first observation and the polls inside it) and says why it is
@@ -63,7 +63,7 @@
 //     rulesets are recorded as the rehearsal of push (the outcome's rehearsal, resident-v2/stage-inputs.mjs; S's checks are read by the
 //     precheck before the Owner saves C, never here: Fable 11-21 应修 2);
 //     anything else parks with TRAIN_LANDING_RULES_MISSING and the missing items (the outcome's landingMissing).
-import { prepareNativePublication, nativePublicationNoPostProof } from '../../../../../scripts/ci/clued-independent-publication-port.mjs';
+import { prepareNativePublication, nativePublicationNoPostProof } from '../../../../../scripts/ci/whimwren-independent-publication-port.mjs';
 import { STAGE8_LEASE_MINUTES, extendLeaseIfShort, leaseAfter } from './claim-assist-native.mjs';
 import { digest } from '../proof.mjs';
 import { freshStamp } from '../clock-skew.mjs';
@@ -235,7 +235,7 @@ function sourceBinding(job, packet, facts, authority) {
 // latestProof, frontBatches, refused) and pullsUpdatedSince(cursorIso) -> {complete, pulls: [{number, updatedAt}]}
 // (github.mjs readPullsUpdatedSince). Any of them missing is "not proven", never a green.
 // executorAppId (己′＋乙′, PLAN-cicd-endstate-v3-20261130 §2.2): the App the v2 landing reads main's rules and the bypass as and lands with;
-// the node entry leaves it (this App), the train tick (scripts/ci/clued-train-hosted.mjs) passes the hosted admission App.
+// the node entry leaves it (this App), the train tick (scripts/ci/whimwren-train-hosted.mjs) passes the hosted admission App.
 function engine({ github, journal, admission, assertLive, record, authority, batchClaim, greenLedger = null, trainMode = TRAIN_MODE_DEFAULT, trainModeUnreadable = false,
   executorAppId = APP_ID, slotNative = null, sweepStore = null, pullsUpdatedSince = null, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), claimAssist = null,
   trainLanding = null, landing = null, batchRoute = null, trainV2 = null }, production) {

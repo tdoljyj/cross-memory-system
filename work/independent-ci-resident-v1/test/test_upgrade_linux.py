@@ -67,7 +67,7 @@ GIT_ENV = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@x', 'GIT
 ENTRY = CI + 'worker/protected-job-bridge-v4/linux-worker.mjs'
 SOURCE = {
     'A': {CI + 'worker/qualification-v2.mjs': b'// qualification A\n', CI + 'src/worker-v2.mjs': b'// worker A\n', CI + 'src/proof.mjs': b'// proof\n',
-          CI + 'src/job-v2.mjs': b'// job\n', ENTRY: b'// entry A\n', 'scripts/ci/clued-work-admission.mjs': b'// evaluator\n'},
+          CI + 'src/job-v2.mjs': b'// job\n', ENTRY: b'// entry A\n', 'scripts/ci/whimwren-work-admission.mjs': b'// evaluator\n'},
 }
 SOURCE['B'] = {**SOURCE['A'], CI + 'worker/qualification-v2.mjs': b'// qualification B\n', CI + 'src/worker-v2.mjs': b'// worker B\n', ENTRY: b'// entry B\n'}
 HOST_FILES = {'/usr/bin/docker': b'docker', '/usr/bin/git': b'git', tool.PRODUCTION['node']: b'pinned node'}

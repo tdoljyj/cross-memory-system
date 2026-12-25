@@ -41,7 +41,7 @@ export async function tempDir(t, prefix = 'whimwren-v2-') {
   return dir;
 }
 
-export const SOURCE_PATHS = Object.freeze(['scripts/ci/clued-work-admission.mjs', 'scripts/ci/clued-pr-task-binding.mjs', 'config/merge-admission-policy.json', ...Object.values(ENTRY_V2),
+export const SOURCE_PATHS = Object.freeze(['scripts/ci/whimwren-work-admission.mjs', 'scripts/ci/whimwren-pr-task-binding.mjs', 'config/merge-admission-policy.json', ...Object.values(ENTRY_V2),
   'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/proof-v2.mjs',
   'work/actions-hosted-migration/independent-ci-v1/src/full-admission-v2.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/batch-claim-v2.mjs',
   'work/actions-hosted-migration/independent-ci-v1/src/resident-v2/layout.mjs', '.gitleaks.toml']);
@@ -112,7 +112,7 @@ export function signResult(job, signer, { conclusion = 'success', finishedAt = N
 
 // A complete admitted v2 observation for `job` under the observed claim (shape of full-admission-v2 facts).
 export function admittedFacts(job, observed, packet, { domain = 'production', mergeQueueHead = false, slotUntil = Date.now() + 3600_000, batchClaim = null, observedAt = Date.now() } = {}) {
-  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/whimwren-work-admission.mjs#evaluate',
     domain, repository: job.repo, scope: 'project:00000000-0000-4000-8000-000000000000', prRef: `${job.repo}#${job.pr}`, headSha: job.headSha, baseSha: job.baseSha, jobId: job.id, role: job.role, attempt: job.attempt,
     claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: batchClaim ? claimGeneration(batchClaim) : null,
     sourceManifestSha256: job.sourceManifestSha256, executionPolicy: 'staged', guarded: false, executionHandoverPending: false, mergeQueueHead,

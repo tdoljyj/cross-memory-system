@@ -123,7 +123,7 @@ export async function runFailureAnnotations({ runGh, repository, runId }) {
   } catch { return null; }
 }
 
-// The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/clued-work-admission.mjs
+// The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/whimwren-work-admission.mjs
 // resolvePublicSupabaseConfig reads its default (not imported: this file ships in the package, scripts/ci does not). seal runs in a checkout.
 // PUBLIC_CONFIG_SOURCE is in its old form: the checkout's own app directory is read, the new one first (readCloudPath, B5).
 export function publicConfigOf({ root = CHECKOUT, readFile = readFileSync } = {}) {
@@ -145,7 +145,7 @@ export function httpStatus({ supabaseUrl, publishableKey, fetchImpl = globalThis
     try {
       response = await fetchImpl(endpoint, {
         method: 'POST',
-        headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'clued-fleet-accept' },
+        headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'whimwren-fleet-accept' },
         body: JSON.stringify(payload ?? { p_resource: resource }),
         signal: AbortSignal.timeout(Math.min(CALL_TIMEOUT_MS, timeoutMs)),
         redirect: 'error',

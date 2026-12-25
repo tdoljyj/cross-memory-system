@@ -5,7 +5,7 @@
 //
 // The fresh worktree here is a copy of the tracked files of apps/whimwren-cloud, work and scripts/ci (byte for byte, uncommitted edits
 // included; not git worktree add, which writes the shared .git and holds only HEAD). scripts/ci: drill-server-check.mjs reaches
-// scripts/ci/clued-merge-train-native.mjs through work/actions-hosted-migration. A tracked file missing here can only make a test
+// scripts/ci/whimwren-merge-train-native.mjs through work/actions-hosted-migration. A tracked file missing here can only make a test
 // fail, never pass: add its directory to COPIED. The real Sync-DrillServer of the copy's drill-vm.ps1
 // runs the copy's own sync script with a fixture password; production's list is this test's file (GitHub is not this test's
 // business) and the copy's drill-server.json names no pooler host, so the script stops there: after its client is loaded, before

@@ -1,7 +1,7 @@
 name: whimwren-boarding
 
 # The boarding gate's light checks (PLAN-cicd-endstate-v3-20261130 §2.2 戊′, §1.3): gitleaks, trivy and contract-placement on every
-# pull request into main, on GitHub-hosted runners. The merge train's tick (scripts/ci/clued-train-hosted.mjs) composes a member
+# pull request into main, on GitHub-hosted runners. The merge train's tick (scripts/ci/whimwren-train-hosted.mjs) composes a member
 # only when these jobs are green on its head (the boarding list in scripts/ci/merge-admission-policy.mjs names them by workflow file,
 # job and App); they are not a ruleset's required checks and do not run on the composed S (whimwren-required-tests.yml runs the tests
 # there). Their finishing is a trigger of clued-train-hosted.yml.
@@ -56,8 +56,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
           set -euo pipefail
@@ -344,8 +344,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
           if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
@@ -560,8 +560,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         working-directory: candidate
         shell: bash
         run: |
@@ -576,8 +576,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
           set -euo pipefail
@@ -782,8 +782,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -979,8 +979,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
           PLAN: ${{ needs.affected-plan.result }}
           LINUX: ${{ needs.affected-part.result }}
           WINDOWS: ${{ needs.affected-part-windows.result }}

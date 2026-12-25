@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { canonical } from '../src/proof.mjs';
-import { CONTROL_NAMES, LEGACY_CONTROL_BRAND, NODE_PROFILE_KEYS, assembleRecord, controlBrandOf, controllerAccountOf, hash, validateNodeProfile, validateRecordInputs } from '../src/resident-v2/prepare-record.mjs';
+import { CONTROL_NAMES, NODE_PROFILE_KEYS, assembleRecord, controlBrandOf, controllerAccountOf, hash, validateNodeProfile, validateRecordInputs } from '../src/resident-v2/prepare-record.mjs';
 import { validateRecordV2 } from '../src/resident-v2/record.mjs';
 import { decodeHeldRecord } from '../src/resident-v2/held-record.mjs';
 import { NOW, fixtureRecord, nodeProfile, recordInputs, sourceFiles, tempDir } from './resident-v2-fixtures.mjs';
@@ -155,20 +155,20 @@ test('hold-record.ps1: the record is read and held before the identity check, an
   assert.match(text, /\$Controller=\[string\]\$accepted\.node\.controllerSid/);
 });
 
-// B7 control-machine rename: the validators accept the Whimwren controller names the control nodes run since the runners moved
-// (whimwren-ci-home-win-02 on TURING, whimwren-ci-company-win-02; account whimwren-control; mutex Global\WhimwrenControlControllerMutationV1-…),
-// and still the Clued row of before the rename. A profile is all one brand, and the record's controller account is that brand's.
+// Whimwren rename, round C: the validators accept the Whimwren controller names the control nodes run (whimwren-ci-home-win-02 on
+// TURING, whimwren-ci-company-win-02; account whimwren-control; mutex Global\WhimwrenControlControllerMutationV1-…) and no other: the
+// Clued row of before the rename is gone, as no node carries it. A profile is all one brand, and the record's controller account is
+// that brand's.
 const CLUED_PROFILE = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02', mutationMutex: 'Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015' };
 
-test('control names: one row per brand, the legacy row is the live nodes\' names, and the resident twin carries the same rows', async () => {
-  assert.equal(LEGACY_CONTROL_BRAND, 'clued');
-  assert.deepEqual(Object.keys(CONTROL_NAMES).sort(), ['clued', 'whimwren']);
-  assert.deepEqual(CONTROL_NAMES.clued, { controllerAccount: 'clued-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', mutationMutexPrefix: 'Global\\CluedControlControllerMutationV1-' });
+test('control names: the Whimwren row is the only one, and the resident twin carries the same rows', async () => {
+  assert.deepEqual(Object.keys(CONTROL_NAMES), ['whimwren']);
   assert.deepEqual(CONTROL_NAMES.whimwren, { controllerAccount: 'whimwren-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', mutationMutexPrefix: 'Global\\WhimwrenControlControllerMutationV1-' });
   assert.ok(Object.isFrozen(CONTROL_NAMES) && Object.values(CONTROL_NAMES).every(Object.isFrozen));
   const resident = await import('../../../independent-ci-resident-v1/src/node-profile.mjs');
   assert.deepEqual(resident.CONTROL_NAMES, CONTROL_NAMES);
-  assert.equal(resident.LEGACY_CONTROL_BRAND, LEGACY_CONTROL_BRAND);
+  assert.equal(resident.LEGACY_CONTROL_BRAND, undefined);
+  assert.deepEqual([...resident.NODE_PROFILE_CONTRACTS], ['whimwren.independent-ci.node-profile/1']);
 });
 
 test('control names: today\'s TURING and company profiles resolve to the Whimwren row and whimwren-control, unchanged', () => {
@@ -181,27 +181,19 @@ test('control names: today\'s TURING and company profiles resolve to the Whimwre
   }
 });
 
-test('control names: a profile of either brand is accepted only whole (service, mutex and record account of one brand)', () => {
+test('control names: the Clued names of before the rename are refused, whole or mixed, in the profile, the record inputs and the record', () => {
   const old = nodeProfile(CLUED_PROFILE);
-  assert.doesNotThrow(() => validateNodeProfile(old));
-  assert.equal(controlBrandOf(old), 'clued');
-  assert.equal(controllerAccountOf(old), 'clued-control');
-  for (const mixed of [nodeProfile({ runnerService: CLUED_PROFILE.runnerService }), nodeProfile({ mutationMutex: CLUED_PROFILE.mutationMutex })]) {
-    assert.equal(controlBrandOf(mixed), null);
-    assert.equal(controllerAccountOf(mixed), null);
-    assert.throws(() => validateNodeProfile(mixed), { code: 'NODE_PROFILE_INVALID' });
+  for (const p of [old, nodeProfile({ runnerService: CLUED_PROFILE.runnerService }), nodeProfile({ mutationMutex: CLUED_PROFILE.mutationMutex })]) {
+    assert.equal(controlBrandOf(p), null);
+    assert.equal(controllerAccountOf(p), null);
+    assert.throws(() => validateNodeProfile(p), { code: 'NODE_PROFILE_INVALID' });
   }
+  assert.throws(() => validateNodeProfile(nodeProfile({ contract: 'clued.independent-ci.node-profile/1' })), { code: 'NODE_PROFILE_FIELDS_REQUIRED' });
   for (const bad of [null, {}, nodeProfile({ controllerSid: 'S-1-5-18' }), nodeProfile({ runnerService: 7 })]) assert.equal(controlBrandOf(bad), null);
-  // record inputs: the account must be the profile's brand's
-  assert.doesNotThrow(() => validateRecordInputs(recordInputs({ node: old, controllerAccount: 'clued-control' }), NOW));
-  assert.throws(() => validateRecordInputs(recordInputs({ node: old }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
+  // record inputs: the account must be the profile's brand's, and the old account is no brand's
+  assert.throws(() => validateRecordInputs(recordInputs({ node: old, controllerAccount: 'clued-control' }), NOW));
   assert.throws(() => validateRecordInputs(recordInputs({ controllerAccount: 'clued-control' }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
-  // the install record: read as the old-brand controller, refused with the other brand's account
-  const r = fixtureRecord({ node: old, controllerAccount: 'clued-control' });
-  assert.equal(validateRecordV2(r.docs, { now: NOW }).accepted.controllerAccount, 'clued-control');
-  assert.doesNotThrow(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'clued-control', hostname: 'FIXTURE-NODE' } }));
-  assert.throws(() => validateRecordV2(r.docs, { now: NOW, identity: { arch: 'x64', account: 'whimwren-control', hostname: 'FIXTURE-NODE' } }), { code: 'RECORD_HOST_IDENTITY_REQUIRED' });
-  assert.throws(() => validateRecordV2(rebound(r.files, a => ({ ...a, controllerAccount: 'whimwren-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
+  // the install record: an account other than the profile's brand's is refused
   assert.throws(() => validateRecordV2(rebound(fixtureRecord().files, a => ({ ...a, controllerAccount: 'clued-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
 });
 

@@ -22,7 +22,7 @@ export const LOCAL_FILES=Object.freeze(['boundary.mjs','protocol.mjs','mailbox.m
 // runtime. Every path must be pinned by the accepted Source manifest of the role.
 export const REQUIRED_SOURCE_PATHS=Object.freeze([...LOCAL_FILES.map(n=>P+'worker/protected-job-bridge-v4/'+n),
   '.github/workflows/contract-placement.yml','.github/workflows/gitleaks.yml','.github/workflows/trivy.yml','.gitleaks.toml',
-  'config/merge-admission-policy.json','scripts/ci/clued-work-admission.mjs','scripts/ci/reviewed_gitleaks.py',
+  'config/merge-admission-policy.json','scripts/ci/whimwren-work-admission.mjs','scripts/ci/reviewed_gitleaks.py',
   ...['src/proof.mjs','src/proof-v2.mjs','src/job-v2.mjs','src/admission-facts-v2.mjs','src/scan-start-v1/grant.mjs','src/scan-start-v1/native-port.mjs',
     'src/scan-start-v1/registry.mjs','src/scan-start-v1/registry-v3.json','src/full-admission-v2.mjs','src/batch-claim-v2.mjs','src/worker-v2.mjs','src/worker.mjs',
     'src/independent-control-checks-v2/queue-facts.mjs','src/github.mjs','runtime/protected-files.mjs',

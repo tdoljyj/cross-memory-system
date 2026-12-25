@@ -519,7 +519,7 @@ function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, staging
     const runsMatch = /^\/actions\/workflows\/([^/]+)\/runs$/.exec(parsed.pathname);
     if (runsMatch) {
       const file = '.github/workflows/' + runsMatch[1];
-      // 托管 Actions 端口对不存在的工作流文件的报法（clued-train-hosted.mjs actionsPort）：只有 status，没有 code。
+      // 托管 Actions 端口对不存在的工作流文件的报法（whimwren-train-hosted.mjs actionsPort）：只有 status，没有 code。
       if (missing.includes(file)) throw Object.assign(new Error('actions_github_404'), { status: 404 });
       const count = stagingCounts[file] ?? 0;
       const workflow_runs = [];

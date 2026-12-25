@@ -45,7 +45,7 @@ import {
   rangeOf,
   windowOf,
 } from "./ci-usage-report.mjs";
-import { gateFindings, workflowFormFindings } from "./clued-work-admission.mjs";
+import { gateFindings, workflowFormFindings } from "./whimwren-work-admission.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REPO = "tdoljyj/cross-memory-system";

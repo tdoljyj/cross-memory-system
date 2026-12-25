@@ -50,13 +50,13 @@ export function validateRecordV2(docs, { now = Date.now(), required = [], identi
     && accepted.ciTokenPinSha256 === config.ciTokenPinSha256 && accepted.appPublicKeySha256Base64 === config.appPublicKeySha256Base64
     && Date.parse(accepted.acceptedAt) <= now && (accepted.validUntil === null || Date.parse(accepted.validUntil) > now), 'RECORD_ACCEPTANCE_REQUIRED');
   // The pinned node profile (inputs /2, design §9 C1): `hostname` is its hostname, the controller account the one of the
-  // profile's brand (prepare-record.mjs CONTROL_NAMES: clued-control on the live nodes, whimwren-control on a renamed one).
+  // profile's brand (prepare-record.mjs CONTROL_NAMES: whimwren-control, the one row).
   try { validateNodeProfile(accepted.node); } catch { fail('RECORD_NODE_PROFILE_REQUIRED'); }
   check(accepted.hostname === accepted.node.hostname && accepted.controllerAccount === controllerAccountOf(accepted.node), 'RECORD_NODE_PROFILE_REQUIRED');
   if (identity) check(accepted.arch === identity.arch && accepted.controllerAccount === identity.account && /^[A-Za-z0-9-]+$/.test(accepted.hostname ?? '')
     && accepted.hostname.toLowerCase() === String(identity.hostname).toLowerCase(), 'RECORD_HOST_IDENTITY_REQUIRED');
   const pins = validateSourcePinsV2(accepted.sourceFiles, required);
-  check(pins.get('scripts/ci/clued-work-admission.mjs') === config.evaluatorSha256 && pins.get('config/merge-admission-policy.json') === config.policySha256, 'RECORD_EVALUATOR_CHANGED');
+  check(pins.get('scripts/ci/whimwren-work-admission.mjs') === config.evaluatorSha256 && pins.get('config/merge-admission-policy.json') === config.policySha256, 'RECORD_EVALUATOR_CHANGED');
   check(plain(manifest) && manifest.schema === SOURCES_SCHEMA_V2 && manifest.repo === REPO && /^[a-f0-9]{40}$/.test(manifest.sourceSha ?? '')
     && plain(manifest.roles) && Object.keys(CHECKS_V2).every(r => plain(manifest.roles[r]) && canonical(manifest.roles[r].sourceFiles) === canonical(accepted.sourceFiles)
       && manifest.roles[r].controllerRelay?.sourceAcceptanceRef === accepted.sourceAcceptanceRef && manifest.roles[r].controllerRelay?.hostQualificationRef === accepted.hostQualificationRef), 'RECORD_SOURCE_MANIFEST_REQUIRED');

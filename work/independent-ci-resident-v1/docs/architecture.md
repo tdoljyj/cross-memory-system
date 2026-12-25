@@ -196,7 +196,7 @@ trivy 的扫描结果缓存（M4，DESIGN §68）：同一棵树、同样的工�
 
 ### 4.4 第 1 段：准入
 
-代码：`CI/formal-work-admission-check-v2/`、`CI/full-admission-v2.mjs`、`scripts/ci/clued-work-admission.mjs`
+代码：`CI/formal-work-admission-check-v2/`、`CI/full-admission-v2.mjs`、`scripts/ci/whimwren-work-admission.mjs`
 
 whimwren-control 用本节点的 ci-admission Binding 做完整的 Native 准入，核对：
 
@@ -576,7 +576,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本
 | 心跳 | 30 秒检查，每 1 分钟发一次（ADR 0026） | 用本节点专用的心跳令牌上报自身状态（§10.3） |
 | 面板触发 | 30 秒 | 当班节点每 5 分钟对算力面板发一次 `workflow_dispatch` |
 | 准入补跑 | 1 分钟 | `admission-gate` 以 `ADMISSION_PENDING` 结束时，用 Owner 的 gh 登录点一次 "Re-run all jobs"，每个 head 最多一次（Decision `207c0cd0`） |
-| 合并对账 | 30 秒 | 唤醒原合并控制器（`clued-merge-reconcile.yml`），不做任何合并判断。**默认关闭**：只有 companion.json 写了 `mergeReconcile.enabled=true` 的包才运行，仓库里现有配置都没有打开 |
+| 合并对账 | 30 秒 | 唤醒原合并控制器（`whimwren-merge-reconcile.yml`），不做任何合并判断。**默认关闭**：只有 companion.json 写了 `mergeReconcile.enabled=true` 的包才运行，仓库里现有配置都没有打开 |
 | 信箱心跳 | 每 10 秒 | 执行器据此判断 companion 是否活着；超过 120 秒没更新算失联（信号 D） |
 | 内核池到线通知 | 每 10 分钟 | 内核分页池最大标签过软线或硬线，只通知 Owner，绝不自动重启（§9.1） |
 

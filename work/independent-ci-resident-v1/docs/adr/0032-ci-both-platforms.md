@@ -4,14 +4,14 @@
 - 日期：2026-11-14
 - 编号：0030 是通用升级（#1092），0031 是去掉终态准入（#1093），所以取 0032
 - Owner Decision：统领原则（`42d5bf8d`：最终系统极简、低耗、高效，错误从机制上堵死）；看板缺陷第 14 行（重大），Owner 已批“开做”
-- 代码：`scripts/ci/ci-required-selection.mjs`（`SUITE_PLATFORMS`、`selectSuites` 的 `platform`、`runSelected`、`--run-selected`）、`.github/workflows/clued-required-tests-windows.yml`、`scripts/ci/main-entry-realpath.test.mjs`（`buildsFileUrlByHand`）、`src/service-main.mjs`、`src/companion-main.mjs`、`work/twentyfirst-forward/derive-getter-module.mjs`
+- 代码：`scripts/ci/ci-required-selection.mjs`（`SUITE_PLATFORMS`、`selectSuites` 的 `platform`、`runSelected`、`--run-selected`）、`.github/workflows/whimwren-required-tests-windows.yml`、`scripts/ci/main-entry-realpath.test.mjs`（`buildsFileUrlByHand`）、`src/service-main.mjs`、`src/companion-main.mjs`、`work/twentyfirst-forward/derive-getter-module.mjs`
 - 测试（修复前都失败）：`scripts/ci/ci-required-selection.test.mjs` “a change that breaks only on Windows fails ci-suites-windows and passes the Linux side …”（第 2 步起从 `.github/workflows` 里的工作流读出作业、检查名和命令；没有这个工作流就失败）、“each platform is selected only the suites declared for it …”、“the Windows job of the workflow selects and runs with the trusted selection …”；`scripts/ci/main-entry-realpath.test.mjs` “no source file builds a file: URL by hand …”、“a file: URL built by hand is recognised …”
 
 ## 1. 现场
 
 - #1092 推送前跑了本地验证（默认模式，只跑 Windows），全绿；推上去后 Linux 的 `ci-suites` 失败。根因：`tools/build-package.mjs` 用手拼的 `file:///` URL 判断自己是不是入口，POSIX 路径永远对不上，命令行在 Linux 上什么也不做却返回 0（已在 `3e2da768` 修好）。
 - 查实的现状是两个平台各缺一半：
-  - 三项测试检查 `ci-suites`、`clued-cloud-tests`、`migration-verify` 只在自建 Linux 池上跑（`clued-required-tests.yml`）。常驻层和 Source v2 在生产里跑在 Windows 上的代码，CI 从来不在 Windows 上测。
+  - 三项测试检查 `ci-suites`、`clued-cloud-tests`、`migration-verify` 只在自建 Linux 池上跑（`whimwren-required-tests.yml`）。常驻层和 Source v2 在生产里跑在 Windows 上的代码，CI 从来不在 Windows 上测。
   - 本地验证默认只跑 Windows，Linux 侧的问题本地发现不了。
 - 所以“推送前本地验证”这条规矩挡不住这类错：它靠人记得跑、靠人跑对模式，而且就算跑了也只覆盖一半。
 
@@ -49,9 +49,9 @@
   - **收据**：check run（App `15368`）和作业日志、步骤摘要（逐套件写 passed / failed）。
 - 常驻包因此**不需要改**，不碰冻结通道（`upgrader/src`、`upgrade-apply.ps1`），不需要重装或升级任何节点。
 
-**为什么是单独的工作流文件**（`clued-required-tests-windows.yml`），而不是给 `clued-required-tests.yml` 加一个作业：
+**为什么是单独的工作流文件**（`whimwren-required-tests-windows.yml`），而不是给 `whimwren-required-tests.yml` 加一个作业：
 
-- `clued-required-tests.yml` 的逐字节内容是登记过的复合 Source（`clued-workflow-profile.mjs#REQUIRED_TESTS_SOURCE`：blob、三个角色各自的摘要；`clued-gated-proof.mjs` 写死“四个作业、三个 primary”）。加一个作业要重写这套证明。
+- `whimwren-required-tests.yml` 的逐字节内容是登记过的复合 Source（`whimwren-workflow-profile.mjs#REQUIRED_TESTS_SOURCE`：blob、三个角色各自的摘要；`whimwren-gated-proof.mjs` 写死“四个作业、三个 primary”）。加一个作业要重写这套证明。
 - 单独的文件可以单独停用：Windows 侧出问题时在 GitHub 上禁用这一个工作流（再由 Owner 把它从规则集里拿掉），Linux 三项不受影响。
 - 代价是每个 PR 多一个准入门作业（Linux runner 上轮询约半分钟）。
 
@@ -83,22 +83,22 @@
 最少三个 PR。评估过把第 2 步并进第 1 步，并不进去，硬性原因写在第 2 步下面。
 
 1. **PR 1（本分支）。** 选择逻辑认平台、`--run-selected`、候选工作流文件（`work/ci-required-tests-v1/clued-required-tests-windows.candidate.yml`，还不是工作流）、端到端测试、静态检查与三处修复。没有新检查，main 不受影响。**本地验证的规则不动。**
-2. **PR 2：让工作流生效。** 把候选文件去掉头四行，放到 `.github/workflows/clued-required-tests-windows.yml`，同一个 PR 里做完登记（在本分支上实测过，下面每一项都是测试实际要求的）：
+2. **PR 2：让工作流生效。** 把候选文件去掉头四行，放到 `.github/workflows/whimwren-required-tests-windows.yml`，同一个 PR 里做完登记（在本分支上实测过，下面每一项都是测试实际要求的）：
    - `.github/actions/ci-temporary-storage/coverage.json` 加这个工作流；
-   - `clued-work-admission.test.mjs` 的“用独立 Linux 准入门的工作流”名单加这个文件（门作业摘要 `9c582144…` 已登记，不变）；
-   - `clued-gated-proof-profiles.json` 与 `clued-gated-proof-role-specs.json` 登记它的 Source 和角色（`compileRegisteredWorkflow`，一个 primary `ci-suites-windows`）；`clued-workflow-profile-codec.test.mjs`、`clued-scan-start-prereg.test.mjs` 还原历史目录时把它剔除，`clued-gated-proof.test.mjs` 的适用工作流名单加上它；
+   - `whimwren-work-admission.test.mjs` 的“用独立 Linux 准入门的工作流”名单加这个文件（门作业摘要 `9c582144…` 已登记，不变）；
+   - `whimwren-gated-proof-profiles.json` 与 `whimwren-gated-proof-role-specs.json` 登记它的 Source 和角色（`compileRegisteredWorkflow`，一个 primary `ci-suites-windows`）；`whimwren-workflow-profile-codec.test.mjs`、`whimwren-scan-start-prereg.test.mjs` 还原历史目录时把它剔除，`whimwren-gated-proof.test.mjs` 的适用工作流名单加上它；
    - `merge-admission-four-sources.test.mjs` 的 Full 夹具（“五个原有工作流加 required-tests”）要按新的适用集合改；
-   - `clued-merge-slot-ci.yml` 的 `workflow_run.workflows` 名单：它是登记过的 control Source（`clued-control-workflow-source.mjs:802`），改它的 PR 只有在 main 的目录里已有这次变更时才被准入（`clued-work-admission.mjs:789-796`、`1514-1516`，`control_Source_not_registered`）。报告器已停用（Decision `928e6638`，GitHub 上 `disabled_manually`），所以 PR 2 不改它，在 `clued-merge-slot-ci.test.mjs` 里写明这一个名字暂不在名单里；
+   - `clued-merge-slot-ci.yml` 的 `workflow_run.workflows` 名单：它是登记过的 control Source（`whimwren-control-workflow-source.mjs:802`），改它的 PR 只有在 main 的目录里已有这次变更时才被准入（`whimwren-work-admission.mjs:789-796`、`1514-1516`，`control_Source_not_registered`）。报告器已停用（Decision `928e6638`，GitHub 上 `disabled_manually`），所以 PR 2 不改它，在 `whimwren-merge-slot-ci.test.mjs` 里写明这一个名字暂不在名单里；
    - reconcile、R9 登记与组件版本由自动生成器重算；
    - 都是受保护路径，需要 Owner 的 `repo.protected_change` Grant 和 Source 接受。
    - 规则集里此时**没有**这项检查，本地验证的规则仍不动。
-   - 实际做的时候多出的一处：候选文件转正后，`ci-required-selection.mjs` 里指向候选文件的路径删掉，这个文件的字节被 `clued-required-applicability.mjs#REQUIRED_SELECTOR_SOURCE` 钉住，所以同一个 PR 里重钉（blob、sha256）。
-   - **非必需期间它挡不挡合入（已查实）。** 不挡。现行合入路径（常驻列车、第 8 段、合并位）读的是实际规则集，规则集里没有它。读 Full 证明集合（`applicableCI`、`qualifiedCI`、`ciWorkflows`）的只有 `clued-merge-executor.mjs` 和 `clued-merge-slot-ci.mjs`，两个托管工作流都已停用（Decision `928e6638`）；Merge Admission 是候选、未接受。**如果在第 4 步之前重新启用这两个托管工作流，它们会把这项检查当成每个 PR 都要有的成员**，那时要先完成第 4 步，或先停用本工作流。
+   - 实际做的时候多出的一处：候选文件转正后，`ci-required-selection.mjs` 里指向候选文件的路径删掉，这个文件的字节被 `whimwren-required-applicability.mjs#REQUIRED_SELECTOR_SOURCE` 钉住，所以同一个 PR 里重钉（blob、sha256）。
+   - **非必需期间它挡不挡合入（已查实）。** 不挡。现行合入路径（常驻列车、第 8 段、合并位）读的是实际规则集，规则集里没有它。读 Full 证明集合（`applicableCI`、`qualifiedCI`、`ciWorkflows`）的只有 `whimwren-merge-executor.mjs` 和 `whimwren-merge-slot-ci.mjs`，两个托管工作流都已停用（Decision `928e6638`）；Merge Admission 是候选、未接受。**如果在第 4 步之前重新启用这两个托管工作流，它们会把这项检查当成每个 PR 都要有的成员**，那时要先完成第 4 步，或先停用本工作流。
    - 常驻包不改，不出新包，两台节点不用升级。
 
    **为什么并不进 PR 1（硬性原因）：**
    - **新工作流必须有登记过的 Source。** `apps/whimwren-cloud/tests/ci-proof-profiles.test.mjs:47-49` 要求 `ciWorkflows()` 列出的每个带准入门的工作流都有登记的 Source 身份；没有就过不了 `clued-cloud-tests`。
-   - **登记了就进入 Merge Admission 的 Full 证明集合。** `clued-gated-proof.mjs` 的 `applicableCI` 把登记过、没有路径过滤的工作流算作每个 PR 都适用（`clued-gated-proof.test.mjs:301-308`）；`merge-admission-four-sources.test.mjs:382-386`、`592` 的夹具写死了这个集合的大小。也就是说，工作流一登记，它的运行就成了那套证明的一员，不等规则集。
+   - **登记了就进入 Merge Admission 的 Full 证明集合。** `whimwren-gated-proof.mjs` 的 `applicableCI` 把登记过、没有路径过滤的工作流算作每个 PR 都适用（`whimwren-gated-proof.test.mjs:301-308`）；`merge-admission-four-sources.test.mjs:382-386`、`592` 的夹具写死了这个集合的大小。也就是说，工作流一登记，它的运行就成了那套证明的一员，不等规则集。
    - **而引入它的那个 PR 自己的 Windows 运行必然失败。** 作业跑的是 trusted base 上的选择文件（工作流里的 `node trusted/scripts/ci/ci-required-selection.mjs --run-selected …`），base 上的这个文件还不认识 `--run-selected`，退出码 2。两件事放进同一个 PR，这个 PR 自己的 Full 证明里就有一个注定失败的成员。先合 PR 1（入口先到 main），PR 2 的 Windows 运行才可能是绿的。
    - 另外，这也是观察的前提：PR 2 自己的那次运行就是第一次真实结果，它红了就不合。
 3. **观察**（清单，逐项记结果）：

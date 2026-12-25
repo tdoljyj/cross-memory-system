@@ -100,7 +100,7 @@
 | **只撤模式（revoke-only）** | PAUSE 或暂停接新期间，第 10 段只撤绿、不开批次。 | `train.mjs#RUN_MODES` |
 | **合并位（merge slot）/ 合并队位** | Whimwren 合并队列里车头的位子：<br>- running：车头批次在跑，时钟最长 90 分钟；<br>- green：第 8 段发了绿，服务端给 30 分钟合并时间；<br>- failed：车头批次最终失败。 | `clued_work_merge_slot_*_v1` |
 | **保活（keepalive）** | 服务端延长排队认领的租约，不越过 24 小时硬截止。 | `clued_work_merge_queue_keepalive_v1` |
-| **守队程序** | `.github` 里的合并执行工作流。列车模式下只合车头，只用 merge 方式。 | `scripts/ci/clued-merge-executor.mjs` |
+| **守队程序** | `.github` 里的合并执行工作流。列车模式下只合车头，只用 merge 方式。 | `scripts/ci/whimwren-merge-executor.mjs` |
 | **bors 式** | 让列车自己把测过的合并提交快进推上 main，支持批量测试、失败二分和并行预测。Owner 已预授权，等触发条件满足再做。 | [ADR 0010](adr/0010-bors-preauthorized.md) |
 
 ## 节点

@@ -14,16 +14,16 @@ import { createGitHubChecksPort } from '../github.mjs';
 import { createGitHubBudgetObserver, guardedGitHubBudgetObserver } from '../github-budget.mjs';
 import { createFullAdmissionPortV2 } from '../full-admission-v2.mjs';
 import { effectiveGuard } from '../admission-facts-v2.mjs';
-import { resolvePRTaskBinding } from '../../../../../scripts/ci/clued-pr-task-binding.mjs';
+import { resolvePRTaskBinding } from '../../../../../scripts/ci/whimwren-pr-task-binding.mjs';
 import { INSTALL_ROOT, APP_KEY_FILE, assertProtectedPaths, readProtected } from '../../runtime/protected-files.mjs';
 import { openHeldRecord, takeHeldRecord, assertOwnSourceRoot, sourceRootOfModule } from './held-record.mjs';
 import { loadStageInputs, parseEntryArgs, writeOutcome } from './stage-inputs.mjs';
 import { STATE_V2 } from './layout.mjs';
 import { FIXED_APP } from './record.mjs';
 import { readCiCredential } from './ci-principal.mjs';
-import { cluedRpc, mainMergeSource } from '../../../../../scripts/ci/clued-work-admission.mjs';
-import { createIndependentPublicationPortsForJobs, independentControllerId } from '../../../../../scripts/ci/clued-independent-publication-port.mjs';
-import { registerIndependentController } from '../../../../../scripts/ci/clued-independent-revoker.mjs';
+import { cluedRpc, mainMergeSource } from '../../../../../scripts/ci/whimwren-work-admission.mjs';
+import { createIndependentPublicationPortsForJobs, independentControllerId } from '../../../../../scripts/ci/whimwren-independent-publication-port.mjs';
+import { registerIndependentController } from '../../../../../scripts/ci/whimwren-independent-revoker.mjs';
 import { revocationQualification } from './revocation-run.mjs';
 import { ALL_STAGE_CODES } from './stage-fact.mjs';
 import { withReadRetry } from '../read-retry.mjs';
@@ -239,10 +239,9 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
     modeProvider: () => github.readAdmissionMode(),
     tokenProvider: async () => ({ githubToken: await github.getInstallationToken(), ciAdmissionToken: nativeToken, ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: record.config.ciPrincipalQualificationRef }),
     recorderProvider: async () => ({ domain: 'production', kind: 'independent-controller', observedAt: new Date().toISOString(), observationRef: randomUUID(), recorder: { newId: randomUUID, record: log } }) });
-  // Whimwren 改名 B4: the Supabase address and key under both names (the admission functions read the new one first once
-  // they know it, the old one until then).
-  const env = { CLUED_CONTEXT_READ_TOKEN: nativeToken, WHIMWREN_SUPABASE_URL: record.config.supabaseUrl, CLUED_SUPABASE_URL: record.config.supabaseUrl,
-    WHIMWREN_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey, CLUED_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
+  // Whimwren 改名：the admission functions read the WHIMWREN_ names first (renamedSetting), so only those are set.
+  const env = { WHIMWREN_CONTEXT_READ_TOKEN: nativeToken, WHIMWREN_SUPABASE_URL: record.config.supabaseUrl,
+    WHIMWREN_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
   const commands = new Set(['publication_begin_independent','publication_finish','publication_abort_independent','publication_reconcile','revocations_list',
     'independent_revocation_heads','independent_legacy_drain_finish','scan_start_independent','resolve_pr_claim']);
   const trainCommands = new Set(['role_probe', 'batch_reserve', 'batch_seal', 'batch_bisect', 'staging_publish',

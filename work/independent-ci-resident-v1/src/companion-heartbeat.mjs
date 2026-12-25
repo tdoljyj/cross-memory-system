@@ -243,7 +243,7 @@ export function parseHeartbeatReply(v) {
 }
 
 // The one wire call (the transport interface: send({ payload }, { token }) -> parseHeartbeatReply's shape). Same call shape as every
-// other node RPC (scripts/ci/clued-work-admission.mjs#cluedRpc): POST <supabaseUrl>/rest/v1/rpc/whimwren_work_verify_v1, apikey and
+// other node RPC (scripts/ci/whimwren-work-admission.mjs#cluedRpc): POST <supabaseUrl>/rest/v1/rpc/whimwren_work_verify_v1, apikey and
 // Bearer the publishable key, body { p_token_hash: sha256 hex of the token, p_input: payload }. 401/403 (binding_not_authorized,
 // authorization_revoked_or_expired): the token is refused. Anything else that is not a 200 (400 work_claim_ci_command_invalid, 404
 // before the migration, a timeout) is a failed beat. The token itself never leaves the process; no body is ever logged.
@@ -303,7 +303,7 @@ export async function readHeartbeatToken(root, fsImpl = fs, { throwOnReadError =
 
 // SCM: whether the resident service runs (sc.exe query; null when the answer cannot be read). B7-4b: the service name
 // follows the node's brand, read off the install root; until the root switch the caller's root is the old one.
-export const scQueryArgv = (scExe, root = 'C:\\ProgramData\\CluedIndependentCI\\resident') => [scExe, 'query', nodeName('WhimwrenCIResident', brandOfRoot(root))];
+export const scQueryArgv = (scExe, root = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident') => [scExe, 'query', nodeName('WhimwrenCIResident', brandOfRoot(root))];
 export function serviceRunningFrom(r) {
   const out = String(r?.stdout ?? '');
   if (/STATE\s*:\s*4\s+RUNNING/.test(out)) return true;

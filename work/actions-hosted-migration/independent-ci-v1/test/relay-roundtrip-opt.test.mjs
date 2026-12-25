@@ -245,12 +245,12 @@ test('C: the relay context passes for the accepted policy and refuses whatever l
   assert.throws(() => relayContextOf(entry.job, entry.loaded), { code: 'FORMAL_LINUX_ENTRY_NOT_ACCEPTED' });
   const relay = relayWorld({ descriptorRef: randomUUID() });
   assert.throws(() => relayContextOf(relay.job, relay.loaded), { code: 'ACCEPTED_FORMAL_RELAY_MISSING' });
-  // B7 rename: a Source manifest written before the rename names the relay contract clued; it is still read, another name is not
+  // Whimwren rename: the relay contract is read under the Whimwren name; another name is not
   const whimwrenRelay = relayWorld({ relayContract: 'whimwren.independent-ci.protected-os-relay/2' });
   assert.equal(relayContextOf(whimwrenRelay.job, whimwrenRelay.loaded).side, 'linux-relay');
   const otherRelay = relayWorld({ relayContract: 'whimwren.independent-ci.protected-os-relay/3' });
   assert.throws(() => relayContextOf(otherRelay.job, otherRelay.loaded), { code: 'ACCEPTED_FORMAL_RELAY_MISSING' });
-  const pin = relayWorld({ dropPin: 'scripts/ci/clued-work-admission.mjs' });
+  const pin = relayWorld({ dropPin: 'scripts/ci/whimwren-work-admission.mjs' });
   assert.throws(() => relayContextOf(pin.job, pin.loaded), { code: 'BRIDGE_ACCEPTED_SOURCE_INCOMPLETE' }, 'the bridge closure pins stay complete');
   const rolePin = relayWorld({ dropPin: requiredSourcePaths('gitleaks')[0] });
   assert.throws(() => relayContextOf(rolePin.job, rolePin.loaded), { code: 'FIXED_SELECTOR_SOURCE_NOT_ACCEPTED' });

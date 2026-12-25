@@ -69,15 +69,13 @@ const noSecrets = v => { if (plain(v)) { check(!Object.keys(v).some(k => /privat
 //   controllerSid         .\whimwren-control (the generic helper, the v2 entries, the outgoing spool writer)
 //   runnerService         the carrier runner service the broker swaps (never routed a workflow)
 //   wslDistribution       the Owner's WSL distribution that holds the Linux half
-// B7 control-machine rename, step 1: the controller's Windows names, one row per brand. The live control nodes run the
-// Clued names (LEGACY_CONTROL_BRAND) and keep them until their reinstall; a node installed with the Whimwren names is
-// accepted as well. A profile is all one brand: its runner service and its mutex name the same row, and the record's
-// controllerAccount is that row's account (controllerAccountOf). resident src/node-profile.mjs, NodeProfileV2.cs and the
-// PowerShell twins (install-resident.ps1, verify-resident.ps1) carry the same rows.
-export const LEGACY_CONTROL_BRAND = 'clued';
+// The controller's Windows names, one row per brand. Whimwren rename, round C: the control nodes run the Whimwren names and
+// no node carries the names of before the rename, so the Whimwren row is the only one. A profile is all one brand: its runner
+// service and its mutex name the same row, and the record's controllerAccount is that row's account (controllerAccountOf).
+// resident src/node-profile.mjs, NodeProfileV2.cs and the PowerShell twins (install-resident.ps1, verify-resident.ps1) carry
+// the same rows.
 export const CONTROL_NAMES = Object.freeze({
   whimwren: Object.freeze({ controllerAccount: 'whimwren-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', mutationMutexPrefix: 'Global\\WhimwrenControlControllerMutationV1-' }),
-  clued: Object.freeze({ controllerAccount: 'clued-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', mutationMutexPrefix: 'Global\\CluedControlControllerMutationV1-' }),
 });
 const USER_SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-(\d{1,10})$/;
 const RUNNER_SUFFIX = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -94,9 +92,8 @@ export function controlBrandOf(n) {
 // The controller account a valid profile's install record must name.
 export const controllerAccountOf = n => CONTROL_NAMES[controlBrandOf(n)]?.controllerAccount ?? null;
 export const NODE_PROFILE_CONTRACT = 'whimwren.independent-ci.node-profile/1';
-// B7 rename: profiles written before the rename (installed records, published packages) carry the clued name; both are read.
-export const NODE_PROFILE_CONTRACT_LEGACY = 'clued.independent-ci.node-profile/1';
-export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT, NODE_PROFILE_CONTRACT_LEGACY]);
+// Whimwren rename, round C: no installed record carries the name of before the rename, so only the Whimwren name is read.
+export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT]);
 export const NODE_PROFILE_KEYS = Object.freeze(['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution']);
 export function validateNodeProfile(n) {
   check(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_KEYS.every(k => typeof n[k] === 'string') && NODE_PROFILE_CONTRACTS.includes(n.contract), 'NODE_PROFILE_FIELDS_REQUIRED');
@@ -185,7 +182,7 @@ export function assembleRecord(inputs, sourceFiles) {
     installationId: inputs.installationId, appKeyId: inputs.appKeyId, appPublicKeySha256Base64: inputs.appPublicKeySha256Base64, scope: inputs.scope,
     ciPrincipalBindingId: inputs.ciPrincipalBindingId, ciPrincipalQualificationRef: inputs.references.ciPrincipalQualificationRef, ciPrincipalRoleRef: inputs.ciPrincipalRoleRef,
     ciTokenPinSha256: inputs.ciTokenPinSha256, supabaseUrl: inputs.supabaseUrl, publishableKey: inputs.publishableKey,
-    evaluatorSha256: pin('scripts/ci/clued-work-admission.mjs'), policySha256: pin('config/merge-admission-policy.json'),
+    evaluatorSha256: pin('scripts/ci/whimwren-work-admission.mjs'), policySha256: pin('config/merge-admission-policy.json'),
     controllerNodeSha256: inputs.controllerNodeSha256, acceptanceSha256: null, sourceManifestSha256: hash(manifestText), checks: CHECKS_V2,
     ...Object.fromEntries(['mergeTrainProtocolVersion', 'mergeTrainNode'].filter(k => Object.hasOwn(inputs, k)).map(k => [k, inputs[k]])) };
   const signersText = canonical(inputs.signers);

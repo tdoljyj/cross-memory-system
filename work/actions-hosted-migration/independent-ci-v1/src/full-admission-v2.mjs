@@ -18,17 +18,17 @@ import { verificationUnavailable } from './withdrawal-text.mjs';
 import { freshStamp, serverAnswerCurrent, retainServerAnswerForFacts } from './clock-skew.mjs';
 import { validateJobV2, claimGeneration, sameClaimGeneration, prBaseAcceptedV2, isTrainFrontJobV2 } from './job-v2.mjs';
 import { isCurrentMergeQueueHeadV2 } from './independent-control-checks-v2/queue-facts.mjs';
-import { evaluate, githubJson, mergeSlotState, VERIFY_RPC } from '../../../../scripts/ci/clued-work-admission.mjs';
-import { normalizePRTaskBinding, PRTaskBindingError } from '../../../../scripts/ci/clued-pr-task-binding.mjs';
+import { evaluate, githubJson, mergeSlotState, VERIFY_RPC } from '../../../../scripts/ci/whimwren-work-admission.mjs';
+import { normalizePRTaskBinding, PRTaskBindingError } from '../../../../scripts/ci/whimwren-pr-task-binding.mjs';
 import { TRAIN_FAILURE } from './merge-train-v2-contract.mjs';
 
 import { FULL_ADMISSION_CONTRACT_V2, FULL_ADMISSION_CONTRACT_V3, effectiveGuard, supportedNativeExecution, ownerKind, reasonCodes, sanitizeAdmissionDiagnosticV2, sanitizeSchedulingV2, schedulingFactsV2, verdict } from './admission-facts-v2.mjs';
 const REPO = 'tdoljyj/cross-memory-system';
-const ENGINE = 'scripts/ci/clued-work-admission.mjs#evaluate';
+const ENGINE = 'scripts/ci/whimwren-work-admission.mjs#evaluate';
 // Whimwren 改名（B4）：观测报出的变量名新旧都认；给准入的环境两个名字都写，新旧准入脚本都读得到。
 const VARIABLE = 'WHIMWREN_MERGE_ADMISSION_STATE';
 const VARIABLES = Object.freeze([VARIABLE, 'CLUED_MERGE_ADMISSION_STATE']);
-const CORE = new URL('../../../../scripts/ci/clued-work-admission.mjs', import.meta.url);
+const CORE = new URL('../../../../scripts/ci/whimwren-work-admission.mjs', import.meta.url);
 const sha = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const plain = value => value && Object.getPrototypeOf(value) === Object.prototype;
@@ -55,7 +55,7 @@ export function fullAdmissionFailureV2(facts) {
 //   - Source github.mjs (the mode read, the installation token): a coded error github_http_500/502/503/504 or
 //     github_transport_unconfirmed (withdrawal-text.mjs#verificationUnavailable, the read-retry set);
 //   - a bare network failure (read-retry.mjs#networkFault) or a timeout;
-//   - scripts/ci/clued-work-admission.mjs: githubJson's "GitHub API <route> returned 502" and the Native RPC's
+//   - scripts/ci/whimwren-work-admission.mjs: githubJson's "GitHub API <route> returned 502" and the Native RPC's
 //     "Whimwren <rpc> returned 503" or "... returned 503: <detail>" (describe(): the status, then ": " and the details).
 //   - the Native PR binding resolver reports the HTTP status on its typed refusal and keeps its stable error code.
 // Anything else (a credential refused, 401, 403, 404, 429, an evaluator fault) is not.
@@ -209,10 +209,9 @@ export function createFullAdmissionPortV2({ protectedConfig, tokenProvider, mode
           || !fresh(observation.observedAt, recorderReturnedAt) || typeof observation.observationRef !== 'string' || !observation.observationRef
           || typeof baseRecorder?.newId !== 'function' || typeof baseRecorder?.record !== 'function') return blocked('full_admission_observer_unknown');
         const env = { GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: credentials.githubToken,
-          // Whimwren 改名 B4: the Supabase address and key under both names (the admission script reads the new one first once
-          // it knows it, the old one until then).
-          CLUED_CONTEXT_READ_TOKEN: credentials.ciAdmissionToken, WHIMWREN_SUPABASE_URL: config.supabaseUrl, CLUED_SUPABASE_URL: config.supabaseUrl,
-          WHIMWREN_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, CLUED_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, ...Object.fromEntries(VARIABLES.map(name => [name, mode.exists ? mode.value : ''])) };
+          // Whimwren 改名：the admission script reads the WHIMWREN_ names first (renamedSetting), so only those are set.
+          WHIMWREN_CONTEXT_READ_TOKEN: credentials.ciAdmissionToken, WHIMWREN_SUPABASE_URL: config.supabaseUrl,
+          WHIMWREN_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, ...Object.fromEntries(VARIABLES.map(name => [name, mode.exists ? mode.value : ''])) };
         phase = 'pull_request'; if (prResult.status === 'rejected') throw prResult.reason;
         const pr = prResult.value;
         if (!samePr(pr, job, null, routePush)) return blocked('full_admission_subject_changed');
