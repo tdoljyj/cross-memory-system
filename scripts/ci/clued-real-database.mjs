@@ -149,7 +149,9 @@ export async function realDatabase({ argv = process.argv.slice(2), env = process
     work = runtime.tempDir();
     child = { ...env, GITHUB_RUN_ID: String(id), GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: head.stdout.trim(),
       GITHUB_REPOSITORY: 'clued/real-database', RUNNER_TEMP: work, GITHUB_ENV: path.join(work, 'github-env'),
-      CLUED_G4_FRESH_PROJECT: `clued-g4-${id}-1`, DOCKER_HOST: SOCKET, DOCKER_CONTEXT: 'default', CLUED_G4_START_LOCK_FD: '9' };
+      // Whimwren 改名 B4: both names; clued-g4-fresh-start.mjs reads the new one first.
+      WHIMWREN_G4_FRESH_PROJECT: `clued-g4-${id}-1`, CLUED_G4_FRESH_PROJECT: `clued-g4-${id}-1`, DOCKER_HOST: SOCKET,
+      DOCKER_CONTEXT: 'default', WHIMWREN_G4_START_LOCK_FD: '9', CLUED_G4_START_LOCK_FD: '9' };
     const options = { cwd, env: child };
     const exec = (argv, extra = {}, more = {}) => runtime.run(argv, { cwd, env: { ...child, ...extra }, ...more }).status;
     const fresh = (mode) => exec(['node', FRESH, mode], {}, { lock });

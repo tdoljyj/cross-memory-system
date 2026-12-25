@@ -705,6 +705,28 @@ test('post-start inspection rejects a real published host port missing from the 
   } finally { f.dispose(); }
 });
 
+// Whimwren 改名 B4: the start lock and the project are read under WHIMWREN_<name> first, the old CLUED_<name> as fallback (the
+// gated workflow still exports only the old ones), and prepare hands the project on under both names.
+test('the start-lock and project names: the new one first, the old one alone still works', async () => {
+  const stub = { fstatSync: () => { throw new Error('past the name check'); }, lstatSync: () => { throw new Error('past the name check'); } };
+  for (const env of [{ WHIMWREN_G4_START_LOCK_FD: '9' }, { CLUED_G4_START_LOCK_FD: '9' }]) {
+    assert.throws(() => verifyStartupLock('g4-name-test', env, stub), /past the name check/, JSON.stringify(env));
+  }
+  assert.throws(() => verifyStartupLock('g4-name-test', { WHIMWREN_G4_START_LOCK_FD: '8', CLUED_G4_START_LOCK_FD: '9' }, stub),
+    /fresh_start_lock_required/, 'a non-empty new name wins');
+  const f = workflowFixture(191);
+  try {
+    await prepare(f.e, f.runtime);
+    const project = f.e.CLUED_G4_FRESH_PROJECT;
+    const written = fs.readFileSync(f.e.GITHUB_ENV, 'utf8');
+    assert.ok(written.includes(`WHIMWREN_G4_FRESH_PROJECT=${project}\n`), written);
+    assert.ok(written.includes(`\nCLUED_G4_FRESH_PROJECT=${project}\n`), written);
+    const { CLUED_G4_FRESH_PROJECT: _old, ...renamed } = f.e;
+    assert.doesNotThrow(() => verifyConfiguration({ ...renamed, WHIMWREN_G4_FRESH_PROJECT: project }, f.runtime));
+    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project' }, f.runtime), /fresh_cleanup_target_missing/);
+  } finally { f.dispose(); }
+});
+
 const moduleURL = process.env.CLUED_G4_TEST_MODULE_PATH ? pathToFileURL(process.env.CLUED_G4_TEST_MODULE_PATH).href : new URL('./clued-g4-fresh-start.mjs', import.meta.url).href;
 const lockChild = `
 import fs from 'node:fs';

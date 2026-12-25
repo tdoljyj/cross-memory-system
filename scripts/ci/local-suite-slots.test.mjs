@@ -259,8 +259,10 @@ test('L: a failing suite writes its full output to a log file; the terminal show
   // explicit full-output request, so the test hits the same branch on a machine and in a CI job.
   const actions = process.env.GITHUB_ACTIONS;
   const fullOutput = process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+  const newFullOutput = process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
   process.env.GITHUB_ACTIONS = '';
   delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+  delete process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
   try {
     // captureOutput swallows strings only and lets Buffers through, so the test runner's reports to its parent survive.
     ({ result: status, text: terminal } = await captureOutput(() => slots.withLocalSuiteSlot('ci-suites', {
@@ -271,6 +273,8 @@ test('L: a failing suite writes its full output to a log file; the terminal show
     else process.env.GITHUB_ACTIONS = actions;
     if (fullOutput === undefined) delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
     else process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = fullOutput;
+    if (newFullOutput === undefined) delete process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
+    else process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT = newFullOutput;
   }
   assert.equal(status, 1);
   const files = readdirSync(logs);
@@ -322,10 +326,11 @@ test('M: a log directory that does not exist falls back to piping; the verdict a
   assert.match(terminal, /not ok 1 - the one that failed/);
 });
 
-// Task db810e43 (plan v2, option d): a programmatic reader declares itself. CLUED_LOCAL_SUITE_FULL_OUTPUT=1 makes the entry
+// Task db810e43 (plan v2, option d): a programmatic reader declares itself. WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 makes the entry
 // pipe the suite's whole output through even outside a CI job: no log file, every line on the terminal (the nested replay
-// reads the ℹ summaries and the failing block from the same stream).
-test('N: CLUED_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no log file', async (t) => {
+// reads the ℹ summaries and the failing block from the same stream). Whimwren 改名 B4: the old CLUED_LOCAL_SUITE_FULL_OUTPUT=1
+// alone still does.
+async function fullOutputThrough(t, name, other) {
   const base = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-full-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const queue = path.join(base, 'queue');
@@ -344,9 +349,11 @@ test('N: CLUED_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no 
     sample: async () => ({ physical: 64 * GIB, commit: 64 * GIB, cpu: 8 }) };
   // The full-output contract is explicit intent, not a job attribute: force the job flag off and set the variable.
   const actions = process.env.GITHUB_ACTIONS;
-  const fullOutput = process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+  const fullOutput = process.env[name];
+  const otherOutput = process.env[other];
   process.env.GITHUB_ACTIONS = '';
-  process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = '1';
+  process.env[name] = '1';
+  delete process.env[other];
   let terminal = '';
   let status;
   try {
@@ -357,8 +364,10 @@ test('N: CLUED_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no 
   } finally {
     if (actions === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = actions;
-    if (fullOutput === undefined) delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
-    else process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = fullOutput;
+    if (fullOutput === undefined) delete process.env[name];
+    else process.env[name] = fullOutput;
+    if (otherOutput === undefined) delete process.env[other];
+    else process.env[other] = otherOutput;
   }
   assert.equal(status, 1);
   assert.deepEqual(readdirSync(logs), [], `no log file when the caller asked for the full output, found ${readdirSync(logs)}`);
@@ -366,4 +375,8 @@ test('N: CLUED_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no 
   assert.match(terminal, /ℹ skipped 0/);
   assert.match(terminal, /✖ failing tests:/);
   assert.match(terminal, /test at fake\/fleet-node-contract-db\.test\.mjs:5:3/);
-});
+}
+test('N: WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no log file', (t) =>
+  fullOutputThrough(t, 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT', 'CLUED_LOCAL_SUITE_FULL_OUTPUT'));
+test('N: the old CLUED_LOCAL_SUITE_FULL_OUTPUT=1 alone still pipes the whole output through', (t) =>
+  fullOutputThrough(t, 'CLUED_LOCAL_SUITE_FULL_OUTPUT', 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT'));

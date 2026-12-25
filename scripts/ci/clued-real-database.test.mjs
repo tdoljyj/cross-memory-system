@@ -93,6 +93,9 @@ test('a passing run: lock, prepare, start, verify, the three checks each say the
   assert.equal(prepare.options.env.CLUED_G4_START_LOCK_FD, '9');
   assert.equal(prepare.options.env.GITHUB_SHA, 'a'.repeat(40));
   assert.equal(prepare.options.env.CLUED_G4_FRESH_PROJECT, 'clued-g4-4242-1');
+  // Whimwren 改名 B4: both names.
+  assert.equal(prepare.options.env.WHIMWREN_G4_START_LOCK_FD, '9');
+  assert.equal(prepare.options.env.WHIMWREN_G4_FRESH_PROJECT, 'clued-g4-4242-1');
   const backup = result.calls.find(({ step }) => step === 'backup');
   assert.equal(backup.options.env.CLUED_BACKUP_TEST_IMAGE, BACKUP_IMAGES[0]);
   assert.deepEqual(backup.argv.slice(-2), ['--test', BACKUP_TEST]);

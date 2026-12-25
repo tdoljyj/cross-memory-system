@@ -128,8 +128,11 @@ export function startupLockPath(daemon) {
 
 // FD 9 is inherited from the workflow's flock, across prepare/start/verify.
 // fdinfo proves this same open file description holds an exclusive lock.
+// Whimwren 改名 B4: the G4 settings are read under WHIMWREN_<name> first, the old
+// CLUED_<name> as fallback (the gated workflow still exports only the old names).
+export const g4Setting = (env, rest) => env[`WHIMWREN_${rest}`] || env[`CLUED_${rest}`];
 export function verifyStartupLock(daemon, env = process.env, filesystem = fs) {
-  need(env.CLUED_G4_START_LOCK_FD === '9', 'fresh_start_lock_required');
+  need(g4Setting(env, 'G4_START_LOCK_FD') === '9', 'fresh_start_lock_required');
   const file = startupLockPath(daemon), descriptor = filesystem.fstatSync(9), named = filesystem.lstatSync(file);
   need(named.isFile() && !named.isSymbolicLink() && descriptor.isFile() &&
     descriptor.dev === named.dev && descriptor.ino === named.ino && named.nlink === 1 &&
@@ -312,7 +315,9 @@ export async function prepare(env = process.env, overrides) {
   fs.writeFileSync(markerPath(env), JSON.stringify(marker) + '\n', { flag: 'wx' });
   fs.writeFileSync(configAt(root), config);
   need(env.GITHUB_ENV, 'fresh_github_environment_required');
-  fs.appendFileSync(env.GITHUB_ENV, `CLUED_G4_FRESH_PROJECT=${id.project}\nDOCKER_HOST=${endpointOf(env)}\nDOCKER_CONTEXT=default\n`);
+  // Both names: the gated workflow's cleanup steps read env.CLUED_G4_FRESH_PROJECT.
+  fs.appendFileSync(env.GITHUB_ENV, `WHIMWREN_G4_FRESH_PROJECT=${id.project}\nCLUED_G4_FRESH_PROJECT=${id.project}\n` +
+    `DOCKER_HOST=${endpointOf(env)}\nDOCKER_CONTEXT=default\n`);
   marker.prepared = true;
   fs.writeFileSync(markerPath(env), JSON.stringify(marker) + '\n');
   return { project: id.project, fresh_inventory: true, migrations: migrations.length, port_base: base, ports };
@@ -329,7 +334,7 @@ export function verifyConfiguration(env, overrides) {
     dirty: git('status', '--porcelain', '--untracked-files=no') });
   const source = git('show', `HEAD:${configIn(cloudAppDir(root))}`);
   verifyPreparedConfiguration(source, fs.readFileSync(configAt(root), 'utf8'), env, marker);
-  need(env.CLUED_G4_FRESH_PROJECT === marker.project, 'fresh_cleanup_target_missing');
+  need(g4Setting(env, 'G4_FRESH_PROJECT') === marker.project, 'fresh_cleanup_target_missing');
   return { root, marker };
 }
 

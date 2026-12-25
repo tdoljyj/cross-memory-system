@@ -410,13 +410,15 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 // The suites whose commands need an application's npm dependencies in the checkout, and that application (Clued Task
 // 10399304). This is the only place that says so. --check writes app_deps=<json> for the suites it selected; the job that
 // runs them installs those applications (scripts/ci/ci-deps.mjs install, offline) and then sets APP_DEPS_MARKER=1 for the
-// suites' processes. The selection test fails a required-tests job that can run one of these suites without that step.
+// suites' processes (Whimwren 改名 B4: WHIMWREN_CI_APP_DEPS, read first; the old CLUED_CI_APP_DEPS still counts, and the
+// workflows set both while a trusted entry that predates the rename reads only the old one). The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/clued-cloud',
   'fleet-contract': 'apps/clued-cloud',
   'fleet-publish-chain': 'apps/clued-cloud',
 };
-export const APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
+export const APP_DEPS_MARKER = 'WHIMWREN_CI_APP_DEPS';
+export const LEGACY_APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
 export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
 // A command that needs files of an application's dependencies (paths under the checkout) and finds one missing. With the
 // marker the job said it installed them, so that is a failure; without it this run did not provide them, and the command
@@ -425,8 +427,8 @@ export function appDependencyGap(root, needs, env = process.env) {
   // Whimwren 改名 B5-T1 过渡：云端应用下的依赖文件按本检出里实际存在的应用目录找。
   const missing = needs.map((file) => cloudPathIn(root, file)).find((file) => !existsSync(path.join(root, file)));
   if (!missing) return null;
-  return env[APP_DEPS_MARKER] === '1'
-    ? { fail: true, reason: `${missing} is missing although this job provided the application dependencies (${APP_DEPS_MARKER}=1)` }
+  return renamedSetting(env, 'CI_APP_DEPS') === '1'
+    ? { fail: true, reason: `${missing} is missing although this job provided the application dependencies (${settingName(env, 'CI_APP_DEPS')}=1)` }
     : { fail: false, reason: `${missing} is missing: this run did not provide the application dependencies (${APP_DEPS_MARKER} is not set)` };
 }
 
@@ -637,11 +639,12 @@ export const knownKey = ({ file, path: names, fingerprint }) => `${file} :: ${na
 // suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
 // anonymous read QUARANTINE_RPC (withQuarantine, from jobStart: both CI entries, --run and --run-selected) and hands it to
 // every suite of the job (lanes, the candidate pass) in the file
-// QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
+// QUARANTINE_FILE_VARIABLE names (Whimwren 改名 B4: set under both names, read new name first). An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
 // plain log line, and a record that cannot be written is left out.
 export const FLAKY_RECORD_DIR = 'clued-flaky-record';
 export const QUARANTINE_RPC = 'whimwren_ci_flaky_quarantine_v1';
-export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+export const QUARANTINE_FILE_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
+export const LEGACY_QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 // The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
 // clued-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.
 // B5-T1 过渡：应用目录在旧位置 apps/clued-cloud 或新位置 apps/whimwren-cloud，哪个在读哪个（cloud-app.mjs）。
@@ -706,18 +709,19 @@ export async function withQuarantine(env, { read = readQuarantine, log = console
     log(answer.problem ? `隔离名单取不到，按空名单跑：${answer.problem}` : `隔离名单 ${entries.length} 条`);
     const file = path.join(env.RUNNER_TEMP || os.tmpdir(), `clued-quarantine-${randomUUID()}.json`);
     writeFileSync(file, JSON.stringify(entries));
-    return { ...env, [QUARANTINE_FILE_VARIABLE]: file };
+    return { ...env, [QUARANTINE_FILE_VARIABLE]: file, [LEGACY_QUARANTINE_FILE_VARIABLE]: file };
   } catch (error) {
     log(`隔离名单取不到，按空名单跑：${error?.message ?? error}`);
     const rest = { ...env };
     delete rest[QUARANTINE_FILE_VARIABLE];
+    delete rest[LEGACY_QUARANTINE_FILE_VARIABLE];
     return rest;
   }
 }
 
 // The list the job's start wrote; none, or one that cannot be read, is empty.
 export function readQuarantineFile(env = process.env) {
-  const file = env[QUARANTINE_FILE_VARIABLE];
+  const file = renamedSetting(env, 'CI_QUARANTINE_FILE');
   if (!file) return [];
   try {
     const entries = JSON.parse(readFileSync(file, 'utf8'));
@@ -1085,7 +1089,9 @@ export function markTestRun(argv, env) {
   // Both names: an installed request tool or resident script that predates the rename reads only CLUED_UNDER_TEST.
   env.WHIMWREN_UNDER_TEST = '1';
   env.CLUED_UNDER_TEST = '1';
-  env.CLUED_TEST_IDENTITY_DIR = ownIdentityDir(env);
+  const identityDir = ownIdentityDir(env);
+  env.WHIMWREN_TEST_IDENTITY_DIR = identityDir;
+  env.CLUED_TEST_IDENTITY_DIR = identityDir;
 }
 // A run whose identity directory cannot be made does not start (ruling 11-20 "补：止血 PR 第四轮" §1).
 export const TEST_IDENTITY_EXIT = 71;
@@ -1899,10 +1905,11 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   }
   const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
   const queuedAt = performance.now();
-  // The slot guard copies the environment when it starts, after acquiring the slot.
-  const workerEnv = targetedTiming ? { ...env, get CLUED_CI_TARGETED_WAIT_MS() {
-    return String(Math.round(performance.now() - queuedAt));
-  } } : env;
+  // The slot guard copies the environment when it starts, after acquiring the slot. Both names (Whimwren 改名 B4): the
+  // worker reads WHIMWREN_CI_TARGETED_WAIT_MS first.
+  const waited = () => String(Math.round(performance.now() - queuedAt));
+  const workerEnv = targetedTiming ? { ...env, get WHIMWREN_CI_TARGETED_WAIT_MS() { return waited(); },
+    get CLUED_CI_TARGETED_WAIT_MS() { return waited(); } } : env;
   try {
     return await withLocalSuiteSlot(id, {
       root, env: workerEnv, timeoutExit: LOCAL_TIMEOUT_EXIT, beforeStart,
@@ -2157,7 +2164,9 @@ export function repoGuardListProblems(root) {
   return problems;
 }
 
-const CANDIDATE_PASS = 'CLUED_CI_CANDIDATE_PASS';
+// Whimwren 改名 B4: the candidate pass is marked under both names (a candidate entry that predates the rename reads only the
+// old one) and read new name first.
+const candidatePass = (env) => renamedSetting(env, 'CI_CANDIDATE_PASS') === '1';
 
 // The shard the candidate pass runs for trusted shard {index, total} (task 40fd3aed): half a ring on, so a file the trusted
 // pass ran in shard i is run by the candidate in another shard. A shift on the ring is a permutation for any total.
@@ -2166,7 +2175,7 @@ export function candidateShard({ index, total }) {
 }
 
 function runCandidateSuite(id, { root, env = process.env, log = console.log, shard = null }) {
-  if (env[CANDIDATE_PASS] === '1') return 0;
+  if (candidatePass(env)) return 0;
   const trusted = fileURLToPath(import.meta.url);
   const candidate = candidateSelectorOf(root, trusted, `the candidate entry for ${id}`);
   if (!candidate) return 0;
@@ -2185,9 +2194,11 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
   // the rename reads only the CLUED_ ones.
   const hostLacksValue = renamedSetting(env, 'CI_HOST_LACKS');
   const shardSeconds = renamedSetting(env, 'SHARD_SECONDS_JSON');
+  const quarantineFile = renamedSetting(env, 'CI_QUARANTINE_FILE');
   const childEnv = { ...testEnv(env), GITHUB_ACTIONS: env.GITHUB_ACTIONS, RUNNER_TEMP: env.RUNNER_TEMP,
     [HOST_LACKS_VARIABLE]: hostLacksValue, [LEGACY_HOST_LACKS_VARIABLE]: hostLacksValue,
-    [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1',
+    [QUARANTINE_FILE_VARIABLE]: quarantineFile, [LEGACY_QUARANTINE_FILE_VARIABLE]: quarantineFile,
+    WHIMWREN_CI_CANDIDATE_PASS: '1', CLUED_CI_CANDIDATE_PASS: '1',
     ...(shardSeconds ? { WHIMWREN_SHARD_SECONDS_JSON: shardSeconds, CLUED_SHARD_SECONDS_JSON: shardSeconds } : {}) };
   const logFile = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-candidate-${randomUUID()}.log`);
   log(`${id}: 可信入口已通过，开始用候选入口再跑一遍`);
@@ -2897,7 +2908,7 @@ export function buildResidue(before, after) {
 // The CI process or the already guarded worker executes the suite here.
 export function executeSuite(id, options) {
   const { env = process.env, log = console.log } = options;
-  const wait = env.CLUED_CI_TARGETED_WAIT_MS;
+  const wait = renamedSetting(env, 'CI_TARGETED_WAIT_MS');
   if (!/^\d+$/.test(wait ?? '')) return executeSuiteCommands(id, options);
   const start = performance.now();
   log('run-files ' + id + ' 等槽 ' + wait + ' ms');
@@ -3717,7 +3728,7 @@ async function main(argv, env = process.env) {
 // quarantine list, once, for every suite the step runs (withQuarantine). A candidate pass has the file its trusted entry
 // wrote (runCandidateSuite) and does not read it again; outside Actions there is no list.
 async function jobStart(env) {
-  return env.GITHUB_ACTIONS === 'true' && env[CANDIDATE_PASS] !== '1' ? withQuarantine(env) : env;
+  return env.GITHUB_ACTIONS === 'true' && !candidatePass(env) ? withQuarantine(env) : env;
 }
 
 // The entry runs main without a top-level await (task 0d2fb345). A module main loads that imports this one (check-tests-
