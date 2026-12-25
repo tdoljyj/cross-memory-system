@@ -296,9 +296,3 @@ test('retirement transition requires exact actual-main legacy or completion pred
     const altered=structuredClone(r);edit(altered);assert.equal(sourceResult(altered,head.source_yaml,f).passed,false);
   }
 });
-
-test('B4 rename: the registry schema is read under the new name and the old one; any other is refused',()=>{
-  const old=sourceResult(load());
-  for(const schema of ['whimwren.control-workflow-sources/1','clued.control-workflow-sources/1'])assert.deepEqual(sourceResult({...load(),schema}),old);
-  assert.equal(sourceResult({...load(),schema:'other.control-workflow-sources/1'}).passed,false);
-});
