@@ -1,6 +1,6 @@
 # Whimwren Agent Contract
 
-Contract version: 72
+Contract version: 73
 
 This file is the single normative source for how any Agent, on any Host, uses Whimwren. The Whimwren service serves it at `/whimwren-agent.md`; the `whimwren` Skill, repository `AGENTS.md` files and the MCP server instructions point here instead of restating it. Host- or repository-specific procedures may add steps; they never relax this contract. A working Binding or scope is required for every protected call but is never, by itself, a reason to read or write.
 
@@ -55,7 +55,7 @@ Not material: drafts, exploration, options the Owner has not chosen, narration o
 
 Rules for every capture:
 
-1. Authority is the source of the record's main claim. The Owner's own words in this conversation are `user_explicit`; send `user_confirmed: true`, because those words are the confirmation, and do not ask again. Facts you verified from a system (merge API, CI, database) are `observed`; cite the source in `confidence_reason`. Your own judgement is `inferred` with a `confidence`. Never change authority to get a write accepted.
+1. Authority is the source of the record's main claim. The Owner's own words in this conversation are `user_explicit`; send `user_confirmed: true`, because those words are the confirmation, and do not ask again. A retained Owner message from another session counts too once you have checked in that session's own record that the Owner typed it: write it as `user_explicit` with `user_confirmed: true`, cite the original session and time, and write one record per retained message, with its retention number in `type_fields.rule_ref` and in the idempotency key `<origin-session>:rule-<retention-number>:record`; if the check fails, do not write it, list it to the Owner. Facts you verified from a system (merge API, CI, database) are `observed`; cite the source in `confidence_reason`. Your own judgement is `inferred` with a `confidence`. Never change authority to get a write accepted.
 2. `create` requires `mutation.title`, `mutation.content`, the type field in `mutation.type_fields` (`rationale`, `state_kind`, `execution_bucket`, `fact_kind` or `note_kind`), `source_refs` (`[]` when there are no Evidence IDs) and `source_unavailable_reason` (a truthful string, or `null`). Create active, without `base_version`. Never invent Evidence IDs.
 3. Mutations of an existing record pass that record's `version` as `base_version`. Every operation on an existing record merges the top-level keys you send in `mutation.type_fields` and `mutation.relations` into the stored ones: omitted keys are kept, a key sent as `null` is removed, and nested values are replaced whole. Send `field_mode: "replace"` only when you mean to replace the object you send wholesale; an object you omit is kept either way. `relations.supersedes` changes only through `whimwren_decision_supersede`.
 4. Use a stable idempotency key built from the originating session, the subject and the outcome, for example `<origin-session>:<subject-id>:<outcome>`. Retries of the same outcome reuse it, including after an uncertain result such as a timeout, so the original operation is recovered rather than duplicated. A corrected request uses a new key.
@@ -74,7 +74,7 @@ Rules for every capture:
 
 | Error | Meaning | Action |
 |---|---|---|
-| `authority_escalation_forbidden` | `user_explicit` without `user_confirmed: true`, including in `error.invalid_fields` | Add `user_confirmed: true` when the record's main claim is the Owner's own words in this conversation (§3.1); do not ask the Owner again. Otherwise use the actual `observed` / `inferred` authority; never add the flag to get a write accepted |
+| `authority_escalation_forbidden` | `user_explicit` without `user_confirmed: true`, including in `error.invalid_fields` | Add `user_confirmed: true` when the record's main claim is the Owner's own words, in this conversation or in a checked retained message (§3.1); do not ask the Owner again. Otherwise use the actual `observed` / `inferred` authority; never add the flag to get a write accepted |
 | `terminal_record_read_only` | The record is completed, cancelled or archived | Follow-up note (§3) |
 | `record_version_conflict` | Someone changed the record | Re-read and reconcile meaning; never overwrite a newer decision |
 | `stale_base_version` (checkpoint) | Wrong counter, or another session checkpointed this context since your resume or last checkpoint | Retry with the `expected_version` the error returns; your session token stays valid |
