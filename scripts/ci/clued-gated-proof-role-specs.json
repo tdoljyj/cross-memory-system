@@ -83,6 +83,16 @@
             "job_id": "untrusted-hosted",
             "definition_sha256": "b1b320f1ace563fc87f779da0a318b865f6658c8a39b21ab5d569d1cb0488ee8"
           }
+        ],
+        "e9ffe18ff5c0ad18004755b53afa25acb3a3dca2": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "54fda3d642bc4e38afa27b3cd1dc9aebbebf862302dae987e76155b5bbf73f92"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "e7362465aedbbf9e60d60b4cc57aa364cc77947eed665d1698bb4f238758c45a"
+          }
         ]
       }
     },
@@ -296,6 +306,16 @@
           {
             "job_id": "database-gate-untrusted-hosted",
             "definition_sha256": "56e8caa64e9e59e3f5fba8a9021fb117e42fe1651af4aadc89c82db98df8e5da"
+          }
+        ],
+        "418b54e30d9a8b5e622accd91ba701d4d6f52ef6": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "3808250a7d99944164ea24d3873dbe9a3ee6685d833157ac91120cd944aee0b2"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "5be10353d2df55bc121333f9bdba5bcd702e74b2c608518f047904475703e031"
           }
         ]
       }
@@ -587,6 +607,78 @@
               ]
             }
           }
+        ],
+        "faec357c3488ac765cce61214188723ef2751ce1": [
+          {
+            "job_id": "contract-placement",
+            "definition_sha256": "bac7d5bc1adcba947f6a668af3b00b8baf9a12e1dcefbec8a7d009d509caf8d2",
+            "definition": {
+              "name": "contract-placement-hosted-executor",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true'",
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": 5,
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "if": "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))",
+                  "with": {
+                    "persist-credentials": false,
+                    "fetch-depth": 0
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Require a qualified ordinary CI subject before candidate execution",
+                  "env": {
+                    "WHIMWREN_AUTOMATION_SELF_HOSTED": "${{ needs.admission-gate.outputs.automation_self_hosted }}",
+                    "CLUED_AUTOMATION_SELF_HOSTED": "${{ needs.admission-gate.outputs.automation_self_hosted }}"
+                  },
+                  "run": "node --input-type=module - <<'NODE'\nimport fs from 'node:fs';\nconst e=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));\nconst own=process.env.GITHUB_REPOSITORY==='tdoljyj/cross-memory-system' && e.repository?.full_name===process.env.GITHUB_REPOSITORY;\nconst trustedPush=process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/main';\nconst trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.CLUED_AUTOMATION_SELF_HOSTED==='true');\nif(!own || (!trustedPush && !trustedPr)){console.error('contract-placement: subject is not qualified for the persistent internal CI pool');process.exit(1);}\nNODE\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Placement and renderer fixtures",
+                  "run": "python3 -I -B -m unittest discover -s scripts/ci -p test_check_contract_placement.py -v\nnode --test apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs\n"
+                },
+                {
+                  "name": "Build actual public bootstrap without the application dependency tree",
+                  "env": {
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "npm install --prefix \"$RUNNER_TEMP/contract-build\" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1\nnode \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/whimwren-cloud/worker/continuity.ts \\\n  --bundle --platform=node --format=esm --external:js-tiktoken/* \\\n  --define:__CLUED_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --outfile=\"$RUNNER_TEMP/contract-bootstrap.mjs\"\n"
+                },
+                {
+                  "name": "Render all actual and synthetic contract parts",
+                  "run": "node apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\""
+                },
+                {
+                  "name": "Enforce placement and one-time production gate",
+                  "env": {
+                    "BASE": "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}",
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "python3 -I -B scripts/ci/check_contract_placement.py --base \"$BASE\" --head \"$CANDIDATE\" --minimum-service-version 0.4.5 --rendered-responses \"$RUNNER_TEMP/contract-responses.json\""
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\njwt=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"])')\"\necho \"::notice title=clued-hosted-relay-v1::$jwt\"\n"
+                }
+              ]
+            }
+          }
         ]
       }
     },
@@ -680,6 +772,16 @@
           }
         ],
         "4b352f2e22f71942f8e6fe3786f4ecba6006eefe": [
+          {
+            "job_id": "design-refs-trusted-self-hosted",
+            "definition_sha256": "b48e1469ed8465a842ad7fb2500520065654b45a7eb5ba52785733cf636d4ce5"
+          },
+          {
+            "job_id": "design-refs-untrusted-hosted",
+            "definition_sha256": "7b6618632196ea0b9e89a001a8ff126b8248ffb7c6d03920546c0f002ebfcc09"
+          }
+        ],
+        "d60f69069c03a9560ec4bde287262db59a0a6c7d": [
           {
             "job_id": "design-refs-trusted-self-hosted",
             "definition_sha256": "b48e1469ed8465a842ad7fb2500520065654b45a7eb5ba52785733cf636d4ce5"
@@ -1228,6 +1330,68 @@
                 {
                   "name": "Scan complete history with Gitleaks 8.30.1",
                   "run": "set -eu\nscan=\"$RUNNER_TEMP/clued-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"61b4af25bf5aea6dbc40591245d736f6ff26f7103f7c1d9bd16b878614a935fd  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\ntokenhex=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"].encode(\"ascii\").hex())')\"\necho \"::notice title=clued-hosted-relay-v1::$tokenhex\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "b625fd5dcc32f09b40d047524f8ecb0e5edb478a": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "7ed9340fe7ea3e4ea0ceec6044a3de28f30f46a8f9c2beb05081245531fcdf11",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks-hosted-executor' || 'gitleaks-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'pull_request' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))))",
+              "runs-on": "ubuntu-latest",
+              "permissions": {
+                "contents": "read",
+                "actions": "read",
+                "checks": "read",
+                "pull-requests": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false,
+                    "ref": "${{ github.event.pull_request.base.sha || github.sha }}"
+                  }
+                },
+                {
+                  "name": "Acquire one-time scan permission",
+                  "env": {
+                    "GITHUB_TOKEN": "${{ github.token }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha }}"
+                  },
+                  "run": "set -euC\numask 077\ntest \"$GITHUB_EVENT_NAME\" = pull_request\ntest \"${#BASE_SHA}\" -eq 40\ncase \"$BASE_SHA\" in *[!0-9a-f]*) exit 2 ;; esac\ncurl -fsS --proto '=https' --max-time 30 \\\n  -H \"Authorization: Bearer $GITHUB_TOKEN\" \\\n  -H 'Accept: application/vnd.github.raw+json' \\\n  -H 'X-GitHub-Api-Version: 2022-11-28' \\\n  \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA\" \\\n  > \"$RUNNER_TEMP/whimwren-scan-start.mjs\"\necho \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/whimwren-scan-start.mjs\" | sha256sum -c --quiet -\nnode \"$RUNNER_TEMP/whimwren-scan-start.mjs\" --run\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare the required history",
+                  "env": {
+                    "FETCH_TOKEN": "${{ github.token }}",
+                    "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha || '' }}"
+                  },
+                  "run": "set -eu\numask 022\nexport LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1\nscan=\"$RUNNER_TEMP/whimwren-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\nmkdir \"$scan\" \"$repo\" \"$control\"\necho \"f21a46cb2a0c2a61a63e0ebaf9115759cd244abcd99682c1d83da36d3b78061b  .gitleaks.toml\" | sha256sum -c --quiet -\necho \"4441bbee3b022be40a0e6533ee6f56241621babc961b0389c25d4484a298d67f  scripts/ci/reviewed_gitleaks.py\" | sha256sum -c --quiet -\necho \"d395d46b18aa0dd642ecd5417d846750647152e1a97a20597b2bd295fd630870  scripts/ci/reviewed_gitleaks_historical.py\" | sha256sum -c --quiet -\nsed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml | sort -u > \"$control/reviewed-commits\"\necho \"576a86a6061e6c4331ec952b4bc498570fe614b46131d1387c871c59d2cf80cb  $control/reviewed-commits\" | sha256sum -c --quiet -\ngit init --quiet --template= \"$repo\"\nauth=\"$(printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64 -w0)\"\nfetch() {\n  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic $auth\" \\\n    git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-whimwren-hooks -c protocol.allow=never \\\n    -c protocol.https.allow=always fetch --quiet --no-tags --no-recurse-submodules --no-auto-gc --update-head-ok \\\n    \"https://github.com/$GITHUB_REPOSITORY\" \"$@\"\n}\nfetch '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'\nfetch \"$HEAD_SHA\" \"$GITHUB_SHA\" $(cat \"$control/reviewed-commits\")\nrm -f \"$repo/.git/FETCH_HEAD\"\ngit -C \"$repo\" -c core.logAllRefUpdates=false update-ref --no-deref HEAD \"$HEAD_SHA\"\ntest \"$(git -C \"$repo\" cat-file -t \"$HEAD_SHA\")\" = commit\n# The scanned head is the second parent of the merge commit this run belongs to.\ntest \"$GITHUB_EVENT_NAME\" != pull_request || test \"$(git -C \"$repo\" rev-parse --verify --quiet \"$GITHUB_SHA^2\")\" = \"$HEAD_SHA\"\ntest -z \"$BASE_SHA\" || test \"$(git -C \"$repo\" rev-parse --verify --quiet refs/heads/main)\" = \"$BASE_SHA\"\ntest \"$(git -C \"$repo\" cat-file --batch-check='%(objecttype)' < \"$control/reviewed-commits\" | sort -u)\" = commit\ntest -z \"$(git -C \"$repo\" for-each-ref --format='%(refname)' | grep -Ev '^refs/(heads|tags)/' || true)\"\nfor indirect in shallow info/grafts objects/info/alternates objects/info/http-alternates logs; do test ! -e \"$repo/.git/$indirect\"; done\ngit -C \"$repo\" fsck --full --strict --no-reflogs --no-progress\ninstall -m 0444 .gitleaks.toml \"$repo/.gitleaks.toml\"\nprintf '[safe]\\n\\tdirectory = /repo\\n\\tdirectory = /test\\n' > \"$control/git-safe.config\"\nchmod -R a+rX \"$repo\" && chmod 0444 \"$control/git-safe.config\"\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 -I -B scripts/ci/reviewed_gitleaks.py \\\n  --config \"$RUNNER_TEMP/whimwren-gitleaks/repo/.gitleaks.toml\" \\\n  --output \"$RUNNER_TEMP/whimwren-gitleaks/control/reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "set -eu\nscan=\"$RUNNER_TEMP/whimwren-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"61b4af25bf5aea6dbc40591245d736f6ff26f7103f7c1d9bd16b878614a935fd  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
                 },
                 {
                   "name": "Emit relay identity",
@@ -2657,6 +2821,249 @@
               ]
             }
           }
+        ],
+        "3fdcc36103c1cd3cf907f722dc332a2657e6d896": [
+          {
+            "job_id": "e2e-trusted-self-hosted",
+            "definition_sha256": "24631aaa817f4fb2bf6a9119527a960dd826ce725051315ce99d0944078a5068",
+            "definition": {
+              "needs": [
+                "admission-gate",
+                "push-reuse"
+              ],
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (!cancelled() && needs.admission-gate.result == 'success' &&\n (github.event_name != 'push' || needs.push-reuse.result != 'success' ||\n  needs.push-reuse.outputs.run_heavy != 'false') &&\n((github.event_name == 'workflow_dispatch' &&\n github.actor == github.repository_owner) ||\n(github.event_name == 'push' &&\n github.actor == github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n github.event.pull_request.head.repo.full_name == github.repository &&\n github.actor == github.repository_owner)))",
+              "name": "Information Flow E2E over the local Worker and Supabase stack",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "whimwren",
+                "pool-general",
+                "trust-internal",
+                "cap-docker-linux"
+              ],
+              "timeout-minutes": 35,
+              "steps": [
+                {
+                  "name": "Check out repository",
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "cloud_app=apps/whimwren-cloud\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Set up Node.js",
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Install application dependencies",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "npm ci --cache \"$HOME/.npm\" --prefer-offline",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Isolate local Supabase ports",
+                  "env": {
+                    "WHIMWREN_IFE2E_RUN_ID": "${{ github.run_id }}",
+                    "CLUED_IFE2E_RUN_ID": "${{ github.run_id }}"
+                  },
+                  "run": "python3 - <<'PY'\nimport os\nimport re\nfrom pathlib import Path\n\nrun_id = int(os.environ['CLUED_IFE2E_RUN_ID'])\nport_base = 45000 + (run_id % 1000) * 10\nconfig = Path('supabase/config.toml')\nsource = config.read_text(encoding='utf-8')\nproject = 'project_id = \"clued-cloud\"'\nif source.count(project) != 1:\n    raise RuntimeError('Unexpected Supabase project ID')\nsource = source.replace(project, f'project_id = \"clued-ife2e-{run_id}\"')\nsource, count = re.subn(\n    r'(?m)^([ \\t]*(?:port|shadow_port)[ \\t]*=[ \\t]*)5432([0-9])$',\n    lambda match: match.group(1) + str(port_base + int(match.group(2))),\n    source,\n)\nif count != 7:\n    raise RuntimeError(f'Expected seven Supabase ports, found {count}')\nconfig.write_text(source, encoding='utf-8')\nprint(f'IF E2E Supabase project and ports isolated for run {run_id}')\nPY\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start the local Supabase stack (db, Kong, PostgREST, GoTrue)",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Deny loopback proxy ports to the harness isolation guard",
+                  "run": "# Any loopback HTTP(S) proxy port is refused by the guard; \"none\" when\n# the runner has no loopback proxy (IFE2E_DENY_PORTS is recorded in run.json).\nports=$(python3 - <<'PY'\nimport os, urllib.parse\nout = set()\nfor name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'):\n    value = os.environ.get(name)\n    if not value:\n        continue\n    url = urllib.parse.urlparse(value if '://' in value else 'http://' + value)\n    if url.hostname in ('127.0.0.1', 'localhost', '::1') and url.port:\n        out.add(str(url.port))\nprint(','.join(sorted(out)) or 'none')\nPY\n)\necho \"IFE2E_DENY_PORTS=$ports\" >> \"$GITHUB_ENV\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Run the Information Flow E2E harness",
+                  "run": "npm run test:information-flow:e2e -- --evidence-dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Recompute normalized evidence digests",
+                  "if": "always()",
+                  "run": "npm run information-flow:e2e:verify -- --dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Upload E2E evidence",
+                  "if": "always()",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "information-flow-e2e-evidence",
+                    "path": "${{ runner.temp }}/ife2e",
+                    "retention-days": 30,
+                    "if-no-files-found": "warn"
+                  }
+                },
+                {
+                  "name": "Capture safe failure diagnostics",
+                  "if": "failure()",
+                  "run": "docker ps -a --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}'\ndocker system df\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop the local Supabase stack",
+                  "if": "always()",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Record the actual PR test tree",
+                  "id": "tested-tree",
+                  "if": "success() && github.event_name == 'pull_request'",
+                  "env": {
+                    "REUSE_WORKFLOW": "information-flow-e2e.yml",
+                    "REUSE_REPORT_PATH": "${{ runner.temp }}/whimwren-tested-tree.json"
+                  },
+                  "run": "node ../../scripts/ci/clued-push-reuse.mjs --report",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Upload the actual PR test tree",
+                  "if": "success() && github.event_name == 'pull_request' && steps.tested-tree.outputs.written == 'true'",
+                  "continue-on-error": true,
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "whimwren-tested-tree-information-flow-e2e.yml-${{ github.run_attempt }}",
+                    "path": "${{ runner.temp }}/whimwren-tested-tree.json",
+                    "if-no-files-found": "error",
+                    "compression-level": 0,
+                    "retention-days": 7
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "e2e-untrusted-hosted",
+            "definition_sha256": "eb44fd54d09f0fcbca9b1fa2e7a3ff3934cbe7749f9546b3a7e76bf10a7b20df",
+            "definition": {
+              "needs": [
+                "admission-gate",
+                "push-reuse"
+              ],
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (!cancelled() && needs.admission-gate.result == 'success' &&\n (github.event_name != 'push' || needs.push-reuse.result != 'success' ||\n  needs.push-reuse.outputs.run_heavy != 'false') &&\n((github.event_name == 'workflow_dispatch' &&\n github.actor != github.repository_owner) ||\n(github.event_name == 'push' &&\n github.actor != github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n (github.event.pull_request.head.repo.full_name != github.repository ||\n  github.actor != github.repository_owner))))",
+              "name": "Information Flow E2E over the local Worker and Supabase stack (hosted)",
+              "runs-on": "ubuntu-24.04",
+              "timeout-minutes": 35,
+              "steps": [
+                {
+                  "name": "Check out repository",
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "cloud_app=apps/whimwren-cloud\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Set up Node.js",
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/*-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Install application dependencies",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "npm ci",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start the local Supabase stack (db, Kong, PostgREST, GoTrue)",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Deny loopback proxy ports to the harness isolation guard",
+                  "run": "# Any loopback HTTP(S) proxy port is refused by the guard; \"none\" when\n# the runner has no loopback proxy (IFE2E_DENY_PORTS is recorded in run.json).\nports=$(python3 - <<'PY'\nimport os, urllib.parse\nout = set()\nfor name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'):\n    value = os.environ.get(name)\n    if not value:\n        continue\n    url = urllib.parse.urlparse(value if '://' in value else 'http://' + value)\n    if url.hostname in ('127.0.0.1', 'localhost', '::1') and url.port:\n        out.add(str(url.port))\nprint(','.join(sorted(out)) or 'none')\nPY\n)\necho \"IFE2E_DENY_PORTS=$ports\" >> \"$GITHUB_ENV\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Run the Information Flow E2E harness",
+                  "run": "npm run test:information-flow:e2e -- --evidence-dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Recompute normalized evidence digests",
+                  "if": "always()",
+                  "run": "npm run information-flow:e2e:verify -- --dir \"$RUNNER_TEMP/ife2e\"",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Upload E2E evidence",
+                  "if": "always()",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "information-flow-e2e-evidence",
+                    "path": "${{ runner.temp }}/ife2e",
+                    "retention-days": 30,
+                    "if-no-files-found": "warn"
+                  }
+                },
+                {
+                  "name": "Capture safe failure diagnostics",
+                  "if": "failure()",
+                  "run": "docker ps -a --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}'\ndocker system df\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop the local Supabase stack",
+                  "if": "always()",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                }
+              ]
+            }
+          }
         ]
       }
     },
@@ -2700,6 +3107,16 @@
           {
             "job_id": "untrusted-linux",
             "definition_sha256": "64d577a93366bfde9622d48c8c4f59171181dd8770dc3be93c27a890afbae2e6"
+          }
+        ],
+        "c03570f640f681fbd71e6e18c59c0ec316c19a68": [
+          {
+            "job_id": "trusted-windows",
+            "definition_sha256": "e50eb40abea1442e867611f711a5fcdf1f11ea735e3e67779a5461086ac02e5f"
+          },
+          {
+            "job_id": "untrusted-linux",
+            "definition_sha256": "06ed33eea14dee76613d513d0de33806fcacf6e0da91dd9ea30f197d9c44a826"
           }
         ]
       }
@@ -3550,6 +3967,240 @@
                   },
                   "shell": "bash",
                   "run": "if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/*-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage",
+                  "with": {
+                    "isolate-promptfoo": "true"
+                  }
+                },
+                {
+                  "name": "Prepare hosted Docker capacity",
+                  "run": "node --test ../../scripts/ci/public-mcp-hosted-space.test.mjs\nnode ../../scripts/ci/public-mcp-hosted-space.mjs\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm ci",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Isolate this run's Supabase project and ports",
+                  "run": "node --test ../../scripts/ci/public-mcp-supabase-isolation.test.mjs\nnode ../../scripts/ci/public-mcp-supabase-isolation.mjs prepare\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db reset --local --no-seed",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Allocate a behavior-only loopback port",
+                  "run": "mcp_port=\"$(node evals/public-mcp/start-isolated.mjs allocate)\"\necho \"MCP_ISOLATED_PORT=$mcp_port\" >> \"$GITHUB_ENV\"\necho \"MCP_ISOLATED_URL=http://127.0.0.1:$mcp_port/mcp\" >> \"$GITHUB_ENV\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start isolated MCP",
+                  "timeout-minutes": 2,
+                  "run": "setsid node evals/public-mcp/start-isolated.mjs &\nnode evals/public-mcp/start-isolated.mjs record \"$!\" > \"$RUNNER_TEMP/public-mcp.pid\"\nnode evals/public-mcp/start-isolated.mjs ready \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:eval:positive",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:eval:negative",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run test:p5:postgres",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop isolated services",
+                  "if": "always()",
+                  "timeout-minutes": 2,
+                  "run": "cleanup_result=0\nif [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  node evals/public-mcp/start-isolated.mjs stop \"$mcp_pid\" || cleanup_result=1\nfi\nif [ -f \"$RUNNER_TEMP/public-mcp-supabase-isolation.json\" ]; then\n  if node ../../scripts/ci/public-mcp-supabase-isolation.mjs verify; then\n    npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup || cleanup_result=1\n  else\n    cleanup_result=1\n  fi\nfi\nexit \"$cleanup_result\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                }
+              ]
+            }
+          }
+        ],
+        "8427712ec544df804f3e224de8fa03f1212e54b7": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "18f1c0377d4d02a6c25a45ea35e7e71f579c2a405ed1b709ed0ac0528ca0a084",
+            "definition": {
+              "name": "${{ (((github.event_name == 'push' && github.actor == github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        github.event.pull_request.head.repo.full_name == github.repository &&\n        github.actor == github.repository_owner)))\n    && 'public-mcp-behavior' || 'public-mcp-behavior-self-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ( (github.event_name == 'push' &&\n github.actor == github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n github.event.pull_request.head.repo.full_name == github.repository &&\n github.actor == github.repository_owner))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "whimwren",
+                "pool-general",
+                "trust-internal",
+                "cap-docker-linux",
+                "site-company"
+              ],
+              "timeout-minutes": 25,
+              "env": {
+                "PROMPTFOO_DISABLE_TELEMETRY": "true",
+                "MCP_BEARER_TOKEN": "whimwren_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_NEG_OWNER_A_TOKEN": "whimwren_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_SESSION_TOKEN": "whimwren_ses_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "cloud_app=apps/whimwren-cloud\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage",
+                  "with": {
+                    "isolate-promptfoo": "true"
+                  }
+                },
+                {
+                  "run": "npm ci --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=5",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Serialize fixed public MCP ports with other runners on this host",
+                  "run": "\"$GITHUB_WORKSPACE/scripts/ci/self-hosted/host-port-lock.sh\" acquire public-mcp-ports\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Isolate this run's Supabase project and ports",
+                  "run": "node --test ../../scripts/ci/public-mcp-supabase-isolation.test.mjs\nnode ../../scripts/ci/public-mcp-supabase-isolation.mjs prepare\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db reset --local --no-seed",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Allocate a behavior-only loopback port",
+                  "run": "mcp_port=\"$(node evals/public-mcp/start-isolated.mjs allocate)\"\necho \"MCP_ISOLATED_PORT=$mcp_port\" >> \"$GITHUB_ENV\"\necho \"MCP_ISOLATED_URL=http://127.0.0.1:$mcp_port/mcp\" >> \"$GITHUB_ENV\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start isolated MCP",
+                  "timeout-minutes": 2,
+                  "run": "setsid node evals/public-mcp/start-isolated.mjs &\nnode evals/public-mcp/start-isolated.mjs record \"$!\" > \"$RUNNER_TEMP/public-mcp.pid\"\nnode evals/public-mcp/start-isolated.mjs ready \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:eval:positive",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:eval:negative",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run test:p5:postgres",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop isolated services",
+                  "if": "always()",
+                  "timeout-minutes": 2,
+                  "run": "cleanup_result=0\nif [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  node evals/public-mcp/start-isolated.mjs stop \"$mcp_pid\" || cleanup_result=1\nfi\nif [ -f \"$RUNNER_TEMP/public-mcp-supabase-isolation.json\" ]; then\n  if node ../../scripts/ci/public-mcp-supabase-isolation.mjs verify; then\n    npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup || cleanup_result=1\n  else\n    cleanup_result=1\n  fi\nfi\n\"$GITHUB_WORKSPACE/scripts/ci/self-hosted/host-port-lock.sh\" release public-mcp-ports\nexit \"$cleanup_result\"\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "116f91741b0ed928e4e9945b95ae9d830628290bec5b58bd9fca77fea93feb01",
+            "definition": {
+              "name": "${{ (((github.event_name == 'push' && github.actor != github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        (github.event.pull_request.head.repo.full_name != github.repository ||\n         github.actor != github.repository_owner))))\n    && 'public-mcp-behavior' || 'public-mcp-behavior-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ( (github.event_name == 'push' &&\n github.actor != github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n (github.event.pull_request.head.repo.full_name != github.repository ||\n  github.actor != github.repository_owner)))",
+              "runs-on": "ubuntu-latest",
+              "env": {
+                "PROMPTFOO_DISABLE_TELEMETRY": "true",
+                "MCP_BEARER_TOKEN": "whimwren_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_NEG_OWNER_A_TOKEN": "whimwren_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_SESSION_TOKEN": "whimwren_ses_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "cloud_app=apps/whimwren-cloud\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
                 },
                 {
                   "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
@@ -4556,6 +5207,201 @@
               ]
             }
           }
+        ],
+        "7d702910287ccd0203667b1c6bf944ad7184ed54": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "24f6e289cc81a41b98e0ee4b027c932f7e76c99b7590fa825dc29903214eedd0",
+            "definition": {
+              "name": "${{ (((github.event_name == 'push' && github.actor == github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        github.event.pull_request.head.repo.full_name == github.repository &&\n        github.actor == github.repository_owner)))\n    && 'public-mcp-protocol' || 'public-mcp-protocol-self-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ( (github.event_name == 'push' &&\n github.actor == github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n github.event.pull_request.head.repo.full_name == github.repository &&\n github.actor == github.repository_owner))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "whimwren",
+                "pool-general",
+                "trust-internal"
+              ],
+              "timeout-minutes": 25,
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "cloud_app=apps/whimwren-cloud\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify gate terminal-state and timeout regressions",
+                  "run": "npm run mcp:gate-receipt:test",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Install dependencies from runner cache",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "timeout --signal=TERM --kill-after=15s 8m npm ci --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=2 --fetch-timeout=30000",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Verify governed Resource Center mutation contract",
+                  "run": "node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Allocate a protocol-only loopback port",
+                  "run": "rm -f \"$RUNNER_TEMP/public-mcp.pid\"\nnode --input-type=module <<'NODE'\nimport net from 'node:net';\nimport fs from 'node:fs';\nconst server = net.createServer();\nawait new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });\nconst port = server.address().port;\nawait new Promise((resolve) => server.close(resolve));\nfs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\\n`);\nNODE\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start isolated MCP",
+                  "run": "printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\\n' > evals/public-mcp/.dev.vars.public-mcp\nsetsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port \"$MCP_ISOLATED_PORT\" --inspector-port 0 --define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --local --show-interactive-dev-session false --log-level error &\necho $! > \"$RUNNER_TEMP/public-mcp.pid\"\nfor attempt in $(seq 1 30); do\n  kill -0 \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\" 2>/dev/null || exit 1\n  if node --input-type=module <<'NODE'\nimport assert from 'node:assert/strict';\nconst response = await fetch(new URL('/.well-known/whimwren-continuity', process.env.MCP_ISOLATED_URL), { signal: AbortSignal.timeout(1000) });\nassert.equal(response.status, 200);\nassert.equal((await response.json()).components.source_commit, process.env.GITHUB_SHA);\nNODE\n  then exit 0; fi\n  sleep 1\ndone\nexit 1\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Inspector strict schema validation",
+                  "run": "npx mcp-inspector --cli --server-url \"$MCP_ISOLATED_URL\" --transport http --header \"Authorization: Bearer whimwren_bnd_$(printf 'a%.0s' {1..43})\" --method tools/list --format json --strict",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:protocol:verify",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:tools:verify",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:flags:verify",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop isolated MCP",
+                  "if": "always()",
+                  "run": "if [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  kill -- \"-$mcp_pid\" 2>/dev/null || true\nfi\nrm -f evals/public-mcp/.dev.vars.public-mcp\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "d9baf0279fef2dae9e921731d77b944d35866128ec20ca19696d915159881cd6",
+            "definition": {
+              "name": "${{ (((github.event_name == 'push' && github.actor != github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        (github.event.pull_request.head.repo.full_name != github.repository ||\n         github.actor != github.repository_owner))))\n    && 'public-mcp-protocol' || 'public-mcp-protocol-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ( (github.event_name == 'push' &&\n github.actor != github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n (github.event.pull_request.head.repo.full_name != github.repository ||\n  github.actor != github.repository_owner)))",
+              "runs-on": "ubuntu-latest",
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Resolve cloud app directory",
+                  "timeout-minutes": 1,
+                  "env": {
+                    "TMPDIR": "${{ runner.temp }}",
+                    "TMP": "${{ runner.temp }}",
+                    "TEMP": "${{ runner.temp }}",
+                    "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                    "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  },
+                  "shell": "bash",
+                  "run": "cloud_app=apps/whimwren-cloud\necho \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/*-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify gate terminal-state and timeout regressions",
+                  "run": "npm run mcp:gate-receipt:test",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm ci",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Verify governed Resource Center mutation contract",
+                  "run": "node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Allocate a protocol-only loopback port",
+                  "run": "rm -f \"$RUNNER_TEMP/public-mcp.pid\"\nnode --input-type=module <<'NODE'\nimport net from 'node:net';\nimport fs from 'node:fs';\nconst server = net.createServer();\nawait new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });\nconst port = server.address().port;\nawait new Promise((resolve) => server.close(resolve));\nfs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\\n`);\nNODE\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Start the allocated protocol instance",
+                  "run": "printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\\n' > evals/public-mcp/.dev.vars.public-mcp\nsetsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port \"$MCP_ISOLATED_PORT\" --inspector-port 0 --define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --local --show-interactive-dev-session false --log-level error &\necho $! > \"$RUNNER_TEMP/public-mcp.pid\"\nfor attempt in $(seq 1 30); do\n  kill -0 \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\" 2>/dev/null || exit 1\n  if node --input-type=module <<'NODE'\nimport assert from 'node:assert/strict';\nconst response = await fetch(new URL('/.well-known/whimwren-continuity', process.env.MCP_ISOLATED_URL), { signal: AbortSignal.timeout(1000) });\nassert.equal(response.status, 200);\nassert.equal((await response.json()).components.source_commit, process.env.GITHUB_SHA);\nNODE\n  then exit 0; fi\n  sleep 1\ndone\nexit 1\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Inspector strict schema validation",
+                  "run": "npx mcp-inspector --cli --server-url \"$MCP_ISOLATED_URL\" --transport http --header \"Authorization: Bearer whimwren_bnd_$(printf 'a%.0s' {1..43})\" --method tools/list --format json --strict",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:protocol:verify",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:tools:verify",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "run": "npm run mcp:flags:verify",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                },
+                {
+                  "name": "Stop isolated MCP",
+                  "if": "always()",
+                  "run": "if [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  kill -- \"-$mcp_pid\" 2>/dev/null || true\nfi\nrm -f evals/public-mcp/.dev.vars.public-mcp\n",
+                  "working-directory": "${{ env.CLOUD_APP }}"
+                }
+              ]
+            }
+          }
         ]
       }
     },
@@ -5012,6 +5858,82 @@
                   "name": "Misconfiguration (HIGH/CRITICAL)",
                   "timeout-minutes": 5,
                   "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\ntokenhex=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"].encode(\"ascii\").hex())')\"\necho \"::notice title=clued-hosted-relay-v1::$tokenhex\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "97ab267f21af23ba541df70fd40f63ff14ad0c77": [
+          {
+            "job_id": "trivy-trusted-self-hosted",
+            "definition_sha256": "66592eda6117b69c09001415a52d30e9c687875f8b46e01a5d6ac8b30a396827",
+            "definition": {
+              "needs": "admission-gate",
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'trivy-hosted-executor' || 'trivy-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'pull_request' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))))",
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": 25,
+              "permissions": {
+                "contents": "read",
+                "actions": "read",
+                "checks": "read",
+                "pull-requests": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Acquire one-time scan permission",
+                  "env": {
+                    "GITHUB_TOKEN": "${{ github.token }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha }}"
+                  },
+                  "run": "set -euC\numask 077\ntest \"$GITHUB_EVENT_NAME\" = pull_request\ntest \"${#BASE_SHA}\" -eq 40\ncase \"$BASE_SHA\" in *[!0-9a-f]*) exit 2 ;; esac\ncurl -fsS --proto '=https' --max-time 30 \\\n  -H \"Authorization: Bearer $GITHUB_TOKEN\" \\\n  -H 'Accept: application/vnd.github.raw+json' \\\n  -H 'X-GitHub-Api-Version: 2022-11-28' \\\n  \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA\" \\\n  > \"$RUNNER_TEMP/whimwren-scan-start.mjs\"\necho \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/whimwren-scan-start.mjs\" | sha256sum -c --quiet -\nnode \"$RUNNER_TEMP/whimwren-scan-start.mjs\" --run\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Refuse symlinks, submodules and other non-regular tree entries",
+                  "run": "set -eu\ngit ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/whimwren-trivy-tree\"\nif tr '\\0' '\\n' < \"$RUNNER_TEMP/whimwren-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n  echo \"::error title=trivy-hosted-executor::the tree has a symlink, submodule or other non-regular entry\"\n  exit 1\nfi\ngit ls-files -z > \"$RUNNER_TEMP/whimwren-trivy-paths\"\nif grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/whimwren-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a path has a backslash, colon or control character, or is too long\"\n  exit 1\nfi\nif grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/whimwren-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a Java archive needs the Java DB the local role does not prepare\"\n  exit 1\nfi\ntest \"$(tr -cd '\\0' < \"$RUNNER_TEMP/whimwren-trivy-paths\" | wc -c)\" -le 100000\n"
+                },
+                {
+                  "name": "Snapshot the tree for the scanners",
+                  "run": "set -eu\nsnap=\"$RUNNER_TEMP/whimwren-trivy-snapshot\"\nmkdir \"$snap\"\ngit ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C \"$snap\"\nchmod -R a+rX \"$snap\"\n"
+                },
+                {
+                  "name": "Prepare the vulnerability DB and the pinned checks bundle",
+                  "timeout-minutes": 10,
+                  "env": {
+                    "TRIVY_IMAGE": "ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
+                    "CHECKS_DIGEST": "sha256:b0e12d009b01dcc8ca2ebbc199b9caf3922491978d21c17b61c1d7f6dc75220b"
+                  },
+                  "run": "set -eu\ndocker pull --quiet \"$TRIVY_IMAGE\" > /dev/null\ncache_run() {\n  docker run --rm --pull=never --network=host --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n    --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n    --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n    --env=TMPDIR=/scratch --env=GODEBUG=http2client=0 \\\n    --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \"$@\"\n}\nread_back() {\n  docker run --rm --pull=never --network=none --user=65532:65532 --read-only --cap-drop=ALL \\\n    --security-opt=no-new-privileges:true --mount \"type=bind,src=$1,dst=/cache,readonly\" --entrypoint \"$2\" \"$TRIVY_IMAGE\" \"$3\"\n}\ndb=\"\"\nn=0\nfor repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do\n  for attempt in 1 2; do\n    n=$((n + 1)); stage=\"$RUNNER_TEMP/whimwren-trivy-db-$n\"\n    mkdir -m 0777 \"$stage\"\n    if cache_run --mount \"type=bind,src=$stage,dst=/cache,bind-propagation=rprivate\" --workdir=/scratch \\\n      --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n      fs --download-db-only --timeout 5m --cache-dir /cache --db-repository \"$repository\"; then\n      db=\"$stage\"; break 2\n    fi\n  done\ndone\ntest -n \"$db\"\nread_back \"$db\" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime(\"%Y-%m-%dT%H:%M:%S\", time.gmtime()); u, n = m[\"UpdatedAt\"], m[\"NextUpdate\"]; sys.exit(0 if m.get(\"Version\") == 2 and u.endswith(\"Z\") and n.endswith(\"Z\") and u[:19] <= now < n[:19] else 1)'\nchecks=\"$RUNNER_TEMP/whimwren-trivy-checks\"; empty=\"$RUNNER_TEMP/whimwren-trivy-empty\"\nmkdir -m 0777 \"$checks\"\nmkdir \"$empty\"\ncache_run --mount \"type=bind,src=$checks,dst=/cache,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$empty,dst=/empty,readonly,bind-propagation=rprivate\" --workdir=/scratch \\\n  --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n  fs --cache-dir /cache --checks-bundle-repository \"ghcr.io/aquasecurity/trivy-checks@$CHECKS_DIGEST\" \\\n  --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /empty\nread_back \"$checks\" /bin/cat /cache/policy/metadata.json | python3 -I -B -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if m.get(\"Digest\") == sys.argv[1] and m.get(\"MajorVersion\") == 2 and m.get(\"CustomBuild\") is not True else 1)' \"$CHECKS_DIGEST\"\nread_back \"$checks\" /bin/ls -R /cache/policy/content | grep -q '\\.rego$'\necho \"CLUED_TRIVY_DB=$db/db\" >> \"$GITHUB_ENV\"\necho \"CLUED_TRIVY_POLICY=$checks/policy\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Vulnerabilities (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Secrets",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --scanners secret --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Misconfiguration (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
                 },
                 {
                   "name": "Emit relay identity",

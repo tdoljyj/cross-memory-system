@@ -1,0 +1,463 @@
+{
+  "_comment": "Whimwren 改名 B4（预登记）：十个门控工作流只做文件内安全改名的下一版。before 是登记时已装的字节，after 是预登记的后一个 Source；swaps 是 before 到 after 的逐字替换 [旧文本, 新文本, 出现次数]（都是整行，新文本为空即删掉该行）。工作流 PR 装上 after 后，测试按 swaps 反向投回 before。",
+  "rows": [
+    {
+      "file": ".github/workflows/contract-placement.yml",
+      "before": "0f00c642b813551f15a7617a5af50397b66f4528",
+      "after": "faec357c3488ac765cce61214188723ef2751ce1",
+      "sha256": "d25631de575fae617529b3ecd60bc6eb825f8b10a6f3a49c25b55146e132f241",
+      "gate": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+      "roles": [
+        [
+          "contract-placement",
+          "bac7d5bc1adcba947f6a668af3b00b8baf9a12e1dcefbec8a7d009d509caf8d2"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": false,
+      "placement": true,
+      "swaps": [
+        [
+          "          node --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs\n",
+          "          node --test apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs\n",
+          1
+        ],
+        [
+          "          node \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/clued-cloud/worker/continuity.ts \\\n",
+          "          node \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/whimwren-cloud/worker/continuity.ts \\\n",
+          1
+        ],
+        [
+          "        run: node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\"\n",
+          "        run: node apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\"\n",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/design-refs.yml",
+      "before": "4b352f2e22f71942f8e6fe3786f4ecba6006eefe",
+      "after": "d60f69069c03a9560ec4bde287262db59a0a6c7d",
+      "sha256": "63f98efb01ef19df8760dc264065afb360fe0ff9ca7cb75637a2d88c70de1610",
+      "gate": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+      "roles": [
+        [
+          "design-refs-trusted-self-hosted",
+          "b48e1469ed8465a842ad7fb2500520065654b45a7eb5ba52785733cf636d4ce5"
+        ],
+        [
+          "design-refs-untrusted-hosted",
+          "7b6618632196ea0b9e89a001a8ff126b8248ffb7c6d03920546c0f002ebfcc09"
+        ]
+      ],
+      "definitions": false,
+      "ordinary": false,
+      "placement": false,
+      "swaps": [
+        [
+          "# every deferral sentence in development/contracts/** names its Clued Task or\n",
+          "# every deferral sentence in development/contracts/** names its Whimwren Task or\n",
+          1
+        ],
+        [
+          "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+          "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+          1
+        ],
+        [
+          "  # Clued token (this job runs PR code): it waits for the trusted\n",
+          "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/gitleaks.yml",
+      "before": "e17e18a6fc581e47e42884119a0a4fe4ad8cc64c",
+      "after": "b625fd5dcc32f09b40d047524f8ecb0e5edb478a",
+      "sha256": "85dd6982d4b977d9f6cce5eddf31efd819e2613e4ea90dbbee96b018492c57c1",
+      "gate": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+      "roles": [
+        [
+          "gitleaks-trusted-self-hosted",
+          "7ed9340fe7ea3e4ea0ceec6044a3de28f30f46a8f9c2beb05081245531fcdf11"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "            > \"$RUNNER_TEMP/clued-scan-start.mjs\"\n",
+          "            > \"$RUNNER_TEMP/whimwren-scan-start.mjs\"\n",
+          1
+        ],
+        [
+          "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/clued-scan-start.mjs\" | sha256sum -c --quiet -\n",
+          "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/whimwren-scan-start.mjs\" | sha256sum -c --quiet -\n",
+          1
+        ],
+        [
+          "          node \"$RUNNER_TEMP/clued-scan-start.mjs\" --run\n",
+          "          node \"$RUNNER_TEMP/whimwren-scan-start.mjs\" --run\n",
+          1
+        ],
+        [
+          "          scan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\n",
+          "          scan=\"$RUNNER_TEMP/whimwren-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\n",
+          1
+        ],
+        [
+          "              git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n",
+          "              git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-whimwren-hooks -c protocol.allow=never \\\n",
+          1
+        ],
+        [
+          "            --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n",
+          "            --config \"$RUNNER_TEMP/whimwren-gitleaks/repo/.gitleaks.toml\" \\\n",
+          1
+        ],
+        [
+          "            --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n",
+          "            --output \"$RUNNER_TEMP/whimwren-gitleaks/control/reviewed.ignore\" \\\n",
+          1
+        ],
+        [
+          "          scan=\"$RUNNER_TEMP/clued-gitleaks\"\n",
+          "          scan=\"$RUNNER_TEMP/whimwren-gitleaks\"\n",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/information-flow-e2e.yml",
+      "before": "b94079eb97311d200158836f79da672af3565747",
+      "after": "3fdcc36103c1cd3cf907f722dc332a2657e6d896",
+      "sha256": "15bd85868f34c376187b60f5a0856c045505513644de4f5997c987e5b3ad929a",
+      "gate": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+      "roles": [
+        [
+          "e2e-trusted-self-hosted",
+          "24631aaa817f4fb2bf6a9119527a960dd826ce725051315ce99d0944078a5068"
+        ],
+        [
+          "e2e-untrusted-hosted",
+          "eb44fd54d09f0fcbca9b1fa2e7a3ff3934cbe7749f9546b3a7e76bf10a7b20df"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+          "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+          1
+        ],
+        [
+          "  # Clued token (this job runs PR code): it waits for the trusted\n",
+          "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+          1
+        ],
+        [
+          "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n",
+          "",
+          2
+        ],
+        [
+          "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+          "          cloud_app=apps/whimwren-cloud\n",
+          2
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/model-program-m2-scoped-consumer.yml",
+      "before": "5625caa83d644a841709cca0c63f4d414ca6796e",
+      "after": "c03570f640f681fbd71e6e18c59c0ec316c19a68",
+      "sha256": "77175cceb73899775c53aa603e726e9212f591113124abacaebd27638bd35917",
+      "gate": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+      "roles": [
+        [
+          "trusted-windows",
+          "e50eb40abea1442e867611f711a5fcdf1f11ea735e3e67779a5461086ac02e5f"
+        ],
+        [
+          "untrusted-linux",
+          "06ed33eea14dee76613d513d0de33806fcacf6e0da91dd9ea30f197d9c44a826"
+        ]
+      ],
+      "definitions": false,
+      "ordinary": false,
+      "placement": false,
+      "swaps": [
+        [
+          "  # Base code reads the trusted pull_request_target result; no Clued token.\n",
+          "  # Base code reads the trusted pull_request_target result; no Whimwren token.\n",
+          1
+        ],
+        [
+          "          $m2VenvPath = Join-Path $env:RUNNER_TEMP (\"clued-m2-scoped-\" + $env:GITHUB_RUN_ID + \"-\" + $env:GITHUB_RUN_ATTEMPT)\n",
+          "          $m2VenvPath = Join-Path $env:RUNNER_TEMP (\"whimwren-m2-scoped-\" + $env:GITHUB_RUN_ID + \"-\" + $env:GITHUB_RUN_ATTEMPT)\n",
+          1
+        ],
+        [
+          "          m2_venv_path=\"$RUNNER_TEMP/clued-m2-scoped-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT\"\n",
+          "          m2_venv_path=\"$RUNNER_TEMP/whimwren-m2-scoped-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT\"\n",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/public-mcp-behavior.yml",
+      "before": "ee63d664323e425fe05e6e7ec7dc647515893682",
+      "after": "8427712ec544df804f3e224de8fa03f1212e54b7",
+      "sha256": "4e80c3a350abe0f456ecf62615455c39d0eae81088d713a4a0197644bcd8b383",
+      "gate": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+      "roles": [
+        [
+          "trusted-self-hosted",
+          "18f1c0377d4d02a6c25a45ea35e7e71f579c2a405ed1b709ed0ac0528ca0a084"
+        ],
+        [
+          "untrusted-hosted",
+          "116f91741b0ed928e4e9945b95ae9d830628290bec5b58bd9fca77fea93feb01"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+          "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+          1
+        ],
+        [
+          "  # Clued token (this job runs PR code): it waits for the trusted\n",
+          "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+          1
+        ],
+        [
+          "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n",
+          "",
+          2
+        ],
+        [
+          "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+          "          cloud_app=apps/whimwren-cloud\n",
+          2
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/public-mcp-protocol.yml",
+      "before": "901528fa81d97734e12def329bddaf3a42868cd3",
+      "after": "7d702910287ccd0203667b1c6bf944ad7184ed54",
+      "sha256": "b1fa4e654d87dff2050db78f927c95b6b40cc829e7e1337a873e343c75051001",
+      "gate": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+      "roles": [
+        [
+          "trusted-self-hosted",
+          "24f6e289cc81a41b98e0ee4b027c932f7e76c99b7590fa825dc29903214eedd0"
+        ],
+        [
+          "untrusted-hosted",
+          "d9baf0279fef2dae9e921731d77b944d35866128ec20ca19696d915159881cd6"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+          "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+          1
+        ],
+        [
+          "  # Clued token (this job runs PR code): it waits for the trusted\n",
+          "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+          1
+        ],
+        [
+          "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n",
+          "",
+          2
+        ],
+        [
+          "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+          "          cloud_app=apps/whimwren-cloud\n",
+          2
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/trivy.yml",
+      "before": "1f7382c531bbd20e3a67fea71c05cce9a2033b87",
+      "after": "97ab267f21af23ba541df70fd40f63ff14ad0c77",
+      "sha256": "17e42a0469ccccdc06336d13a805dbe588020c2db31a63ed7b117c1560b1ba80",
+      "gate": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+      "roles": [
+        [
+          "trivy-trusted-self-hosted",
+          "66592eda6117b69c09001415a52d30e9c687875f8b46e01a5d6ac8b30a396827"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "            > \"$RUNNER_TEMP/clued-scan-start.mjs\"\n",
+          "            > \"$RUNNER_TEMP/whimwren-scan-start.mjs\"\n",
+          1
+        ],
+        [
+          "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/clued-scan-start.mjs\" | sha256sum -c --quiet -\n",
+          "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/whimwren-scan-start.mjs\" | sha256sum -c --quiet -\n",
+          1
+        ],
+        [
+          "          node \"$RUNNER_TEMP/clued-scan-start.mjs\" --run\n",
+          "          node \"$RUNNER_TEMP/whimwren-scan-start.mjs\" --run\n",
+          1
+        ],
+        [
+          "          git ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/clued-trivy-tree\"\n",
+          "          git ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/whimwren-trivy-tree\"\n",
+          1
+        ],
+        [
+          "          if tr '\\0' '\\n' < \"$RUNNER_TEMP/clued-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n",
+          "          if tr '\\0' '\\n' < \"$RUNNER_TEMP/whimwren-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n",
+          1
+        ],
+        [
+          "          git ls-files -z > \"$RUNNER_TEMP/clued-trivy-paths\"\n",
+          "          git ls-files -z > \"$RUNNER_TEMP/whimwren-trivy-paths\"\n",
+          1
+        ],
+        [
+          "          if grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n",
+          "          if grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/whimwren-trivy-paths\"; then\n",
+          1
+        ],
+        [
+          "          if grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n",
+          "          if grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/whimwren-trivy-paths\"; then\n",
+          1
+        ],
+        [
+          "          test \"$(tr -cd '\\0' < \"$RUNNER_TEMP/clued-trivy-paths\" | wc -c)\" -le 100000\n",
+          "          test \"$(tr -cd '\\0' < \"$RUNNER_TEMP/whimwren-trivy-paths\" | wc -c)\" -le 100000\n",
+          1
+        ],
+        [
+          "          snap=\"$RUNNER_TEMP/clued-trivy-snapshot\"\n",
+          "          snap=\"$RUNNER_TEMP/whimwren-trivy-snapshot\"\n",
+          1
+        ],
+        [
+          "              n=$((n + 1)); stage=\"$RUNNER_TEMP/clued-trivy-db-$n\"\n",
+          "              n=$((n + 1)); stage=\"$RUNNER_TEMP/whimwren-trivy-db-$n\"\n",
+          1
+        ],
+        [
+          "          checks=\"$RUNNER_TEMP/clued-trivy-checks\"; empty=\"$RUNNER_TEMP/clued-trivy-empty\"\n",
+          "          checks=\"$RUNNER_TEMP/whimwren-trivy-checks\"; empty=\"$RUNNER_TEMP/whimwren-trivy-empty\"\n",
+          1
+        ],
+        [
+          "            --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n",
+          "            --mount \"type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n",
+          3
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/whimwren-cloud-node22-install.yml",
+      "before": "3c36e3128fa5e7acd44224195f3c8330906edb7b",
+      "after": "e9ffe18ff5c0ad18004755b53afa25acb3a3dca2",
+      "sha256": "ebe5bc079d2fa20f17147c5b9ddfdf6153ea8632c0d37882499fad84f95c18d3",
+      "gate": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+      "roles": [
+        [
+          "trusted-self-hosted",
+          "54fda3d642bc4e38afa27b3cd1dc9aebbebf862302dae987e76155b5bbf73f92"
+        ],
+        [
+          "untrusted-hosted",
+          "e7362465aedbbf9e60d60b4cc57aa364cc77947eed665d1698bb4f238758c45a"
+        ]
+      ],
+      "definitions": false,
+      "ordinary": false,
+      "placement": false,
+      "swaps": [
+        [
+          "# apps/clued-cloud declares engines node >=22.22.0, but every other workflow\n",
+          "# apps/whimwren-cloud declares engines node >=22.22.0, but every other workflow\n",
+          1
+        ],
+        [
+          "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+          "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+          1
+        ],
+        [
+          "  # Clued token (this job runs PR code): it waits for the trusted\n",
+          "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+          1
+        ],
+        [
+          "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n",
+          "",
+          2
+        ],
+        [
+          "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+          "          cloud_app=apps/whimwren-cloud\n",
+          2
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/whimwren-g4-database.yml",
+      "before": "7ad3cadd18fa88404b6c71785ea40459c7fe4061",
+      "after": "418b54e30d9a8b5e622accd91ba701d4d6f52ef6",
+      "sha256": "21d8008f629aa0293e294bc9b1b25b8db0655c814f6a55ba301ef157aeda6421",
+      "gate": "104912c7993d76961b6ba08a56e51adaf39ad8f7a2408ef1c5e9e10e9d4143a9",
+      "roles": [
+        [
+          "database-gate-trusted-self-hosted",
+          "3808250a7d99944164ea24d3873dbe9a3ee6685d833157ac91120cd944aee0b2"
+        ],
+        [
+          "database-gate-untrusted-hosted",
+          "5be10353d2df55bc121333f9bdba5bcd702e74b2c608518f047904475703e031"
+        ]
+      ],
+      "definitions": false,
+      "ordinary": false,
+      "placement": false,
+      "swaps": [
+        [
+          "  # bounded 600-second wait, trusted base code and no Clued token. An all-jobs\n",
+          "  # bounded 600-second wait, trusted base code and no Whimwren token. An all-jobs\n",
+          1
+        ],
+        [
+          "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n",
+          "",
+          2
+        ],
+        [
+          "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+          "          cloud_app=apps/whimwren-cloud\n",
+          2
+        ]
+      ]
+    }
+  ]
+}
