@@ -2156,6 +2156,12 @@ export function repoGuardListProblems(root) {
 
 const CANDIDATE_PASS = 'CLUED_CI_CANDIDATE_PASS';
 
+// The shard the candidate pass runs for trusted shard {index, total} (task 40fd3aed): half a ring on, so a file the trusted
+// pass ran in shard i is run by the candidate in another shard. A shift on the ring is a permutation for any total.
+export function candidateShard({ index, total }) {
+  return { index: ((index - 1 + Math.floor(total / 2)) % total) + 1, total };
+}
+
 function runCandidateSuite(id, { root, env = process.env, log = console.log, shard = null }) {
   if (env[CANDIDATE_PASS] === '1') return 0;
   const trusted = fileURLToPath(import.meta.url);
@@ -2166,7 +2172,12 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
   if (unchanged) return 0;
 
   const argv = [real(candidate), '--run', id, '--root', root];
-  if (shard) argv.push('--shard', `${shard.index}/${shard.total}`);
+  const candidateAt = shard?.check ? candidateShard(shard) : shard;
+  if (candidateAt) argv.push('--shard', `${candidateAt.index}/${candidateAt.total}`);
+  if (shard?.check) {
+    argv.push('--shard-plan', shard.check);
+    log(`${id}: 候选入口分第 ${candidateAt.index}/${candidateAt.total} 片（可信第 ${shard.index}/${shard.total} 片），按 ${shard.check} 整份计划分片`);
+  }
   // The candidate's shard packs by the table this run packs by (task 33670baf). Both names: a candidate entry that predates
   // the rename reads only the CLUED_ ones.
   const hostLacksValue = renamedSetting(env, 'CI_HOST_LACKS');
@@ -2894,6 +2905,24 @@ export function executeSuite(id, options) {
   }
 }
 
+// A candidate pass shards by the full plan of its check (task 40fd3aed), so the suite's units land in the shards the trusted
+// pass gave them. An unknown check, or a plan without this suite, falls back to the suite's own plan and says why; it never
+// counts as zero units.
+function shardStepsOf(id, shard, { root, env, platform, table, log }) {
+  if (shard.check) {
+    let reason;
+    try {
+      const plans = planShards(shard.check, { root, env, platform, total: shard.total, seconds: table, log });
+      if (plans.has(id)) return plans.get(id);
+      reason = `检查 ${shard.check} 的整份计划里没有套件 ${id}`;
+    } catch (error) {
+      reason = error.message;
+    }
+    log(`${id}: 整份计划分片不可用（${reason}），退回按单套件分片`);
+  }
+  return planSuiteShards([id], { root, env, total: shard.total, seconds: table, log }).get(id);
+}
+
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
   files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
@@ -2924,7 +2953,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
   if (shard) {
     if (!shardPlan) {
       const { table, info } = shardTiming(shardSecondsFile);
-      const steps = planSuiteShards([id], { root, env, total: shard.total, seconds: table, log }).get(id);
+      const steps = shardStepsOf(id, shard, { root, env, platform, table, log });
       shardPlan = { steps, info };
     }
     const { problem, size, digest } = shardPlan.info;
@@ -3357,7 +3386,7 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
     let status = 1;
     const tally = { units: 0, ran: 0 };
     try {
-      status = await run(id, shard ? { root, env, log, shard: { index: shard.index, total: shard.total, tally, plan: planFor(id) } } : { root, env, log });
+      status = await run(id, shard ? { root, env, log, shard: { index: shard.index, total: shard.total, tally, plan: planFor(id), check } } : { root, env, log });
     } catch (error) {
       // e.g. a candidate selector whose command list cannot be read: this suite fails, the next ones still run
       log(`::error title=${id}::${error.message}`);
@@ -3470,7 +3499,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n> [--shard-plan <check>]] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
 const LOCAL_INTERRUPTED_EXIT = 130;
 
@@ -3559,6 +3588,23 @@ async function main(argv, env = process.env) {
       return 2;
     }
   }
+  // --shard-plan <check>: the full plan a candidate pass shards by (runCandidateSuite). Only with --run and --shard, given once.
+  const planFlags = argv.filter((arg) => arg === '--shard-plan' || arg.startsWith('--shard-plan='));
+  let shardPlanCheck = null;
+  if (planFlags.length > 0) {
+    const planAt = argv.indexOf('--shard-plan');
+    const value = planAt >= 0 ? argv[planAt + 1] : undefined;
+    if (planFlags.length > 1 || planFlags[0] !== '--shard-plan' || value === undefined || value.startsWith('--')) {
+      console.error(`--shard-plan takes one check name as its own argument (--shard-plan ci-suites), given once\n${USAGE}`);
+      return 2;
+    }
+    const runAt = argv.indexOf('--run');
+    if (shardIndex < 0 || runAt < 0 || argv.includes('--run-selected') || String(argv[runAt + 1]).startsWith('--')) {
+      console.error(`--shard-plan goes with --run <suite> --shard i/n only\n${USAGE}`);
+      return 2;
+    }
+    shardPlanCheck = value;
+  }
   if (argv.includes('--run-prepush')) {
     const rootIndex = argv.indexOf('--root');
     const tree = rootIndex >= 0 ? argv[rootIndex + 1] : undefined;
@@ -3632,7 +3678,8 @@ async function main(argv, env = process.env) {
     // A shard packs by the table the plan packed by (task 33670baf): the affected-plan job hands it over as
     // WHIMWREN_SHARD_SECONDS_JSON (or the old CLUED_ name); empty or unusable, both ends use the checked-in table.
     const jobEnv = await jobStart(env);
-    return runSuiteWithCandidate(target, { root, env: jobEnv, shard, ...(shard ? { shardSecondsFile: shardSecondsFileFromEnv(jobEnv) } : {}) });
+    const shardWithPlan = shard && shardPlanCheck ? { ...shard, check: shardPlanCheck } : shard;
+    return runSuiteWithCandidate(target, { root, env: jobEnv, shard: shardWithPlan, ...(shard ? { shardSecondsFile: shardSecondsFileFromEnv(jobEnv) } : {}) });
   }
   const index = selectedIndex >= 0 ? selectedIndex : argv.indexOf('--check');
   const check = index >= 0 ? argv[index + 1] : undefined;
