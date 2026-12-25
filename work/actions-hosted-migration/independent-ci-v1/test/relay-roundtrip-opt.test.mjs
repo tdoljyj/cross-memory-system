@@ -250,7 +250,7 @@ test('C: the relay context passes for the accepted policy and refuses whatever l
   assert.equal(relayContextOf(cluedRelay.job, cluedRelay.loaded).side, 'linux-relay');
   const otherRelay = relayWorld({ relayContract: 'whimwren.independent-ci.protected-os-relay/3' });
   assert.throws(() => relayContextOf(otherRelay.job, otherRelay.loaded), { code: 'ACCEPTED_FORMAL_RELAY_MISSING' });
-  const pin = relayWorld({ dropPin: 'scripts/ci/clued-work-admission.mjs' });
+  const pin = relayWorld({ dropPin: 'scripts/ci/whimwren-work-admission.mjs' });
   assert.throws(() => relayContextOf(pin.job, pin.loaded), { code: 'BRIDGE_ACCEPTED_SOURCE_INCOMPLETE' }, 'the bridge closure pins stay complete');
   const rolePin = relayWorld({ dropPin: requiredSourcePaths('gitleaks')[0] });
   assert.throws(() => relayContextOf(rolePin.job, rolePin.loaded), { code: 'FIXED_SELECTOR_SOURCE_NOT_ACCEPTED' });

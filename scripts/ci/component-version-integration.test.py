@@ -20,7 +20,7 @@ integration = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(integration)
 
 
-REAL_POLICY = json.loads((ROOT / "config/clued-mechanical-files.json").read_text(encoding="utf-8"))
+REAL_POLICY = json.loads((ROOT / "config/whimwren-mechanical-files.json").read_text(encoding="utf-8"))
 GENERATOR = "scripts/ci/whimwren-control-source-pins.mjs"  # any fixed generator slot the integrator runs
 
 
@@ -31,9 +31,9 @@ class CandidateIntegrationTest(unittest.TestCase):
         self.repo.git("init", "-q")
         write(self.repo.dir / "scripts/ci/check-pinned-registries.mjs",
               'console.log("fixture pinned verification executed");\n')
-        write(self.repo.dir / "config/clued-mechanical-files.json", json.dumps(dict(
+        write(self.repo.dir / "config/whimwren-mechanical-files.json", json.dumps(dict(
             REAL_POLICY, mechanical_paths=["control-source-observed.json"],
-            marker_paths=["config/clued-components.json", "pkg/SKILL.md"])))
+            marker_paths=["config/whimwren-components.json", "pkg/SKILL.md"])))
         self.commit("base")
         self.base = self.head()
         write(self.repo.dir / "tool.py", "print(2)\n")
@@ -86,7 +86,7 @@ class CandidateIntegrationTest(unittest.TestCase):
 import fs from 'node:fs';
 const args=process.argv.slice(2), at=args.indexOf('--base');
 if(at<0 || !args.includes('--write')) process.exit(3);
-const manifest=JSON.parse(fs.readFileSync('config/clued-components.json','utf8'));
+const manifest=JSON.parse(fs.readFileSync('config/whimwren-components.json','utf8'));
 fs.writeFileSync('control-source-observed.json',JSON.stringify({
   base:args[at+1], version:manifest.components.find(c=>c.id==='tool').version
 })+'\n');
@@ -103,12 +103,12 @@ fs.writeFileSync('control-source-observed.json',JSON.stringify({
 
     def test_unregistered_generated_file_fails_with_the_registration_hint(self):
         self.generator("fs.writeFileSync('scripts/ci/new-registry.json','{}\\n');\n")
-        with self.assertRaisesRegex(ValueError, "scripts/ci/new-registry.json 未登记到 config/clued-mechanical-files.json"):
+        with self.assertRaisesRegex(ValueError, "scripts/ci/new-registry.json 未登记到 config/whimwren-mechanical-files.json"):
             integration.integrate_candidate(self.repo.dir, self.base, self.head(), write=True)
 
     def test_registered_directory_output_is_accepted(self):
-        write(self.repo.dir / "config/clued-mechanical-files.json", json.dumps(dict(
-            REAL_POLICY, mechanical_paths=["gen/**"], marker_paths=["config/clued-components.json", "pkg/SKILL.md"])))
+        write(self.repo.dir / "config/whimwren-mechanical-files.json", json.dumps(dict(
+            REAL_POLICY, mechanical_paths=["gen/**"], marker_paths=["config/whimwren-components.json", "pkg/SKILL.md"])))
         self.generator("fs.mkdirSync('gen/a',{recursive:true});fs.writeFileSync('gen/a/out.ts','x\\n');\n")
         report = integration.integrate_candidate(self.repo.dir, self.base, self.head(), write=True)
         self.assertIn("gen/a/out.ts", report["output_sha256"])
@@ -121,9 +121,9 @@ fs.writeFileSync('control-source-observed.json',JSON.stringify({
         with self.assertRaisesRegex(ValueError, "pkg/SKILL.md 未登记"):
             integration.integrate_candidate(self.repo.dir, self.base, self.head(), write=True)
 
-    RENDER_PKG_VERSION = ("const m=JSON.parse(fs.readFileSync('config/clued-components.json','utf8'));\n"
+    RENDER_PKG_VERSION = ("const m=JSON.parse(fs.readFileSync('config/whimwren-components.json','utf8'));\n"
                           "m.components.find(c=>c.id==='pkg').version='1.0.1';\n"
-                          "fs.writeFileSync('config/clued-components.json',JSON.stringify(m,null,2)+'\\n');\n"
+                          "fs.writeFileSync('config/whimwren-components.json',JSON.stringify(m,null,2)+'\\n');\n"
                           "const t=fs.readFileSync('pkg/SKILL.md','utf8');\n"
                           "fs.writeFileSync('pkg/SKILL.md',t.replace('version: \"1.0.0\"','version: \"1.0.1\"'));\n")
 
@@ -133,8 +133,8 @@ fs.writeFileSync('control-source-observed.json',JSON.stringify({
         self.assertIn("pkg/SKILL.md", report["output_sha256"])
 
     def test_marker_file_missing_from_marker_paths_fails(self):
-        write(self.repo.dir / "config/clued-mechanical-files.json", json.dumps(dict(
-            REAL_POLICY, mechanical_paths=["control-source-observed.json"], marker_paths=["config/clued-components.json"])))
+        write(self.repo.dir / "config/whimwren-mechanical-files.json", json.dumps(dict(
+            REAL_POLICY, mechanical_paths=["control-source-observed.json"], marker_paths=["config/whimwren-components.json"])))
         self.generator(self.RENDER_PKG_VERSION)
         with self.assertRaisesRegex(ValueError, "pkg/SKILL.md 未登记"):
             integration.integrate_candidate(self.repo.dir, self.base, self.head(), write=True)
@@ -147,9 +147,9 @@ fs.writeFileSync('control-source-observed.json',JSON.stringify({
     def test_hand_written_manifest_structure_is_not_generated(self):
         # The manifest's component entries are hand-written: integration may
         # recompute version/content_sha256 only, never drop or add a component.
-        self.generator("const m=JSON.parse(fs.readFileSync('config/clued-components.json','utf8'));\n"
+        self.generator("const m=JSON.parse(fs.readFileSync('config/whimwren-components.json','utf8'));\n"
                        "m.components=m.components.filter(c=>c.id!=='svc');\n"
-                       "fs.writeFileSync('config/clued-components.json',JSON.stringify(m));\n")
+                       "fs.writeFileSync('config/whimwren-components.json',JSON.stringify(m));\n")
         with self.assertRaises(ValueError):
             integration.integrate_candidate(self.repo.dir, self.base, self.head(), write=True)
 

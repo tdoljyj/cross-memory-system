@@ -94,7 +94,7 @@ archive/work/recovery-root9/stage2c/root9_apply_once.sealed.sql -text
 archive/work/recovery-root9/stage2c/runtime-series-guard.sealed.fragment.sql -text
 
 # Preserve exact independently reviewed bytes pinned by the formal CI installation.
-scripts/ci/clued-work-admission.mjs -text
+scripts/ci/whimwren-work-admission.mjs -text
 work/actions-hosted-migration/independent-ci-v1/runtime/one-shot.mjs -text
 work/actions-hosted-migration/independent-ci-v1/src/formal-work-admission-check-v1/publisher.mjs -text
 work/actions-hosted-migration/independent-ci-v1/src/full-admission.mjs -text

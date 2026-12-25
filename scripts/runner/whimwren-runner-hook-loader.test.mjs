@@ -272,7 +272,7 @@ const LOADER_SHA256 = "d8ad7a2d4c60e33099914e2176a9cd973f2422f584851fbc0193f2f1a
 test("the loader's bytes are pinned, and its component version is the one it prints", () => {
   const bytes = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.mjs"));
   assert.equal(createHash("sha256").update(bytes).digest("hex"), LOADER_SHA256);
-  const manifest = JSON.parse(fs.readFileSync(path.join(HERE, "../../config/clued-components.json"), "utf8"));
+  const manifest = JSON.parse(fs.readFileSync(path.join(HERE, "../../config/whimwren-components.json"), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-loader");
   assert.deepEqual([component?.version, component?.files], [LOADER_VERSION, ["whimwren-runner-hook-loader.mjs"]]);
   assert.ok(bytes.length < 12_000, "the loader stays small");

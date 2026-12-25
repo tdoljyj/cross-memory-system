@@ -76,21 +76,25 @@ class WorkflowDomainContractTests(unittest.TestCase):
         pull = text.split("  pull_request:\n", 1)[1].split("\npermissions:\n", 1)[0]
         for pattern in additions: self.assertIn('      - "' + pattern + '"', pull)
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
-        profiles = json.loads((ROOT / "scripts/ci/clued-gated-proof-profiles.json").read_bytes())
+        profiles = json.loads((ROOT / "scripts/ci/whimwren-gated-proof-profiles.json").read_bytes())
         root = profiles["workflows"][workflow]
         selected = [entry for entry in [root, *root.get("accepted_sources", [])] if entry["workflow_blob"] == blob]
         self.assertEqual(len(selected), 1)
         self.assertEqual("\n".join(selected[0]["source_yaml_lines"]), text)
         self.assertEqual(selected[0]["source_sha256"], hashlib.sha256(raw).hexdigest())
         self.assertTrue(set(additions) <= set(selected[0]["pull_request"]["paths"]))
-        roles = json.loads((ROOT / "scripts/ci/clued-gated-proof-role-specs.json").read_bytes())
+        roles = json.loads((ROOT / "scripts/ci/whimwren-gated-proof-role-specs.json").read_bytes())
         current = {job["job_id"]: job["definition_sha256"] for job in roles["workflows"][workflow]["sources"][blob]}
         rooted = {job["job_id"]: job["definition_sha256"] for job in roles["workflows"][workflow]["sources"][root["workflow_blob"]]}
         self.assertEqual(set(current), set(rooted))
-        self.assertEqual(current["untrusted-linux"], rooted["untrusted-linux"])
+        # Whimwren 改名 B4（PR-2）：装上预登记的安全改名终版后，untrusted-linux 作业里的旧名也换成新名，定义摘要随之变成登记的这一版。
+        self.assertIn(current["untrusted-linux"], {rooted["untrusted-linux"],
+                      "06ed33eea14dee76613d513d0de33806fcacf6e0da91dd9ea30f197d9c44a826"})
         # B7: the trusted job's runner label moved from clued to whimwren, which changes only its definition.
         self.assertIn(current["trusted-windows"], {rooted["trusted-windows"],
-                      "c361ef077b1eaef7574155923671c9e42752de94236f894d226e62b8b00e0791"})
+                      "c361ef077b1eaef7574155923671c9e42752de94236f894d226e62b8b00e0791",
+                      # Whimwren 改名 B4（PR-2）：预登记的安全改名终版。
+                      "e50eb40abea1442e867611f711a5fcdf1f11ea735e3e67779a5461086ac02e5f"})
 
     def test_domain_reference_grades_are_discrete_zero_through_three(self):
         for grade in (4, 0.5, True, -1):

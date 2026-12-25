@@ -50,7 +50,7 @@ export const INDEX_DIRECTORY = 'index';
 export const PASS_EVERY_MS = DAY;
 export const PASS_BUDGET_MS = 20_000;
 // Seven days, not one (review R2 minor 7): the flat-path readers by nonce (invoke-stage.mjs, and the supervisor's stop bundle
-// Read-StopFiles of an old nonce, scripts/ci/clued-independent-supervisor.mjs) never look in a month directory, so an outcome
+// Read-StopFiles of an old nonce, scripts/ci/whimwren-independent-supervisor.mjs) never look in a month directory, so an outcome
 // a stop request or a late reader may still need stays flat for a week after its month ended.
 export const CLOSE_MARGIN_MS = 7 * DAY;
 export const MAX_MOVES_PER_PASS = 10_000;

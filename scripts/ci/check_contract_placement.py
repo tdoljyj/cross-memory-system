@@ -20,7 +20,7 @@ from typing import Callable
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = "config/clued-components.json"
+MANIFEST = "config/whimwren-components.json"
 # The pre-split layout (contract inside the Skill) only exists in history, under the Skill's old path.
 LEGACY = "skills/clued/references/agent-contract.md"
 COPY = "integrations/claude-code/clued/skills/clued/references/agent-contract.md"
