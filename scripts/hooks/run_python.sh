@@ -8,13 +8,17 @@
 # (exec), so its stdin, output and exit status pass through unchanged.
 #
 # Usage: sh run_python.sh <script.py> [args...]
-# CLUED_HOOK_PYTHON names an interpreter to use instead of probing.
-# Version: 1.0.3
+# WHIMWREN_HOOK_PYTHON names an interpreter to use instead of probing.
+# Version: 1.0.4
 
 probe() {
   "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' </dev/null >/dev/null 2>&1
 }
 
+if [ -n "${WHIMWREN_HOOK_PYTHON:-}" ]; then
+  exec "$WHIMWREN_HOOK_PYTHON" "$@"
+fi
+# Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
 if [ -n "${CLUED_HOOK_PYTHON:-}" ]; then
   exec "$CLUED_HOOK_PYTHON" "$@"
 fi

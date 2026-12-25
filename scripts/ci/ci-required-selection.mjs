@@ -147,7 +147,7 @@ const AUTHORIZATION_DB_TESTS = [
   'issuer-credentials-db', 'k-cont-db', 'model-domain-bootstrap-db', 'mtpe-frontier-eligibility-v2-1-db', 'mtpe-frontier-eligibility-v2-db',
   'mtpe-owner-pin-consistency-db', 'mtpe-universal-intake-db', 'now-conflict-null-project-db', 'owner-grants-db', 'owner-grants-release-door-db',
   'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-confirm-auto-approve-db', 'owner-grants-scope-db', 'owner-notify-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
-  'project-board-db', 'project-invitations-db', 'project-owner-create-db',
+  'project-board-db', 'project-board-sections-db', 'project-invitations-db', 'project-owner-create-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
   'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-recall-db', 'search-context-rereview-db', 'search-text-partition-parallel-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
@@ -216,6 +216,8 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'archive/scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',
   'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json',
+  // B7 adds the re-pinned plan; the old one stays listed until B8 re-pins and deletes it.
+  'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
   'apps/clued-cloud/scripts/kooyumi-issuer-provision.mjs', 'apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs',
   // B6 PR-6b: issuer-credentials-db.test.mjs runs the release issuer step's SQL builders, so the step script and what it
   // imports (projection-postflight.mjs) select production-schema too.

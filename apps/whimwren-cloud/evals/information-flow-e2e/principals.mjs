@@ -94,7 +94,7 @@ export function scopeEntry(scope, actions = ['read', 'write']) {
 
 export function newBindingToken(tag) {
   // Real random secret with the product prefix; only its sha256 is stored.
-  return `clued_bnd_${tag}${crypto.randomBytes(24).toString('base64url')}`;
+  return `whimwren_bnd_${tag}${crypto.randomBytes(24).toString('base64url')}`;
 }
 
 // clued_authorization_prepare_v12 + clued_authorization_approve_v12 over the

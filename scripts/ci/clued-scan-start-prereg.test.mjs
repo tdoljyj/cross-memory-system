@@ -257,9 +257,23 @@ const tokenUnswap = (file, text) => {
 };
 // Whimwren 改名 B4：五个门控工作流的作业变量改名版（B4_ENV_SOURCES）已在盘上；往前比对的各段先还原成各自已装的前一版。
 // Whimwren 改名 B7（G4 docker 前缀）：G4 盘上又往后走了一版（B7_G4_PREFIX），先还原那几处，就是 B4 作业变量改名那一版。
-const readDiskB4 = file => tokenUnswap(file, b4EnvUnrenameFile(file, g4PrefixUnrenameFile(file, readRaw(file))));
+const readDiskB4 = file => tokenUnswap(file, b4EnvUnrenameFile(file, g4PrefixUnrenameFile(file, fixturePrefixUnswap(file, readRaw(file)))));
 // 盘上原样读出后只还原 G4 前缀与 B4 作业变量名（其余各段按自己的改名往前还原）。
-const readInstalledB4 = file => b4EnvUnrenameFile(file, g4PrefixUnrenameFile(file, fs.readFileSync(new URL(file, ROOT), 'utf8')));
+// Whimwren 改名 B8-J：两个 public-mcp 工作流里写死的测试令牌前缀 clued_bnd_ / clued_ses_ 改成 whimwren_bnd_ / whimwren_ses_，
+// 别的字节不变。盘上文件是这一版；往前比对的各段先还原前缀，回到 B7 标签那一版。
+const B8J_FIXTURE_PREFIX = [
+  { file: '.github/workflows/public-mcp-behavior.yml', before: '491cd992ff9af50b9719f3223c9c1dc766fdf79c',
+    after: 'ee63d664323e425fe05e6e7ec7dc647515893682', sha256: 'e0a05b7f2cd26b53171bd9d43b43c3e811dad649f4fb13ec47dbcdaf04d0be3f',
+    roles: [['trusted-self-hosted', 'db82e63afe3076460b372757a44b4c0ea466e4ab33a0fd50615b6a383bc4486c'],
+      ['untrusted-hosted', '2e626e6b9440859731322a8ff97e5ed31c2008b76fc60abef9fe11f65c5250b3']] },
+  { file: '.github/workflows/public-mcp-protocol.yml', before: '22ad7cb87dc883511795767dc150734f282e3581',
+    after: '901528fa81d97734e12def329bddaf3a42868cd3', sha256: 'a6bb52620af2444f03864ebd558bda16db52fe005b7fe8d94b40bdf94cf77a1c',
+    roles: [['trusted-self-hosted', 'b08cf5dd9351b657e79dee8ae150a042d9f0f5016045f7b905990ea9bbf86df3'],
+      ['untrusted-hosted', '47f6389dbc85b29aa1eec5cb12481ade8843439e1ab43f14cd6df040b0942e37']] },
+];
+const fixturePrefixSwap = text => text.replace(/\bclued_(bnd|ses)_/g, 'whimwren_$1_');
+const fixturePrefixUnswap = (file, text) => B8J_FIXTURE_PREFIX.some(row => row.file === file) ? text.replace(/\bwhimwren_(bnd|ses)_/g, 'clued_$1_') : text;
+const readInstalledB4 = file => b4EnvUnrenameFile(file, g4PrefixUnrenameFile(file, fixturePrefixUnswap(file, fs.readFileSync(new URL(file, ROOT), 'utf8'))));
 // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件 ${{ runner.temp }}/clued-tested-tree.json 改成 whimwren-tested-tree.json
 // （REUSE_REPORT_PATH 与上传 path 两处），别的字节不变，同一 PR 登记。盘上文件就是这一版；改回旧值就是 B7_ART_G4 的 after。
 const B7_TMP_G4 = { file: '.github/workflows/whimwren-g4-database.yml',
@@ -799,6 +813,22 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
     delete rolesBefore.workflows[row.file].sources[row.after];
   }
+  // Whimwren 改名 B8-J：令牌前缀改名版就是盘上文件，能重编译，等于登记的前一版只改前缀；先剥掉。
+  for (const row of B8J_FIXTURE_PREFIX) {
+    const text = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
+    assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+    assert.equal(source(row.file, row.after), text, row.file);
+    assert.equal(text, fixturePrefixSwap(source(row.file, row.before)), `${row.file} differs from its predecessor only in the fixture prefixes`);
+    assert.doesNotMatch(text, /clued_(?:bnd|ses)_/, row.file);
+    const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
+    assert.equal(picked.length, 1, row.file);
+    const roles = rolesBefore.workflows[row.file].sources[row.after];
+    assert.deepEqual(roles.map(role => [role.job_id, role.definition_sha256]), row.roles, row.file);
+    assert.equal(roles.every(role => Object.hasOwn(role, 'definition')), true, row.file);
+    assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
+    profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
+    delete rolesBefore.workflows[row.file].sources[row.after];
+  }
   for (const row of B7_LABEL_SOURCES) {
     const text = readDisk(row.file), predecessor = source(row.file, row.before);
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
@@ -1069,7 +1099,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const anchor = 'const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze(';
   const start = admission.indexOf(anchor) + anchor.length, end = admission.indexOf(']);', start);
   const descriptors = JSON.parse(admission.slice(start, end + 1));
-  assert.equal(descriptors.length, 30);
+  assert.equal(descriptors.length, 32);
   assert.equal(roleDefinitionDigest(descriptors.slice(0, 13)), 'fd91deb730baa43753ecd06acf169f030ea8be747de65613f3da8d774012b95b');
   assert.deepEqual(descriptors.slice(13,15), SOURCES.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
@@ -1123,7 +1153,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     candidate_blob: B7_TAIL_IFE2E.after, candidate_sha256: B7_TAIL_IFE2E.sha256, gate_sha256: B7_TAIL_IFE2E.gate,
     roles: B7_TAIL_IFE2E.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })) });
   // Whimwren 改名 B4（预登记）：gitleaks / trivy / IFE2E 的作业变量改名版各跟在已装的前一版后面；gitleaks / trivy 的冻结门是改名版。
-  assert.deepEqual(descriptors.slice(27), B4_ENV_SOURCES.filter(row => row.ordinary).map(row => ({
+  assert.deepEqual(descriptors.slice(27, 30), B4_ENV_SOURCES.filter(row => row.ordinary).map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
     gate_sha256: row.gate, roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
   })));
@@ -1131,6 +1161,16 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     const gate = text => sha256Hex(workflowJobs(text).find(job => job.name === 'admission-gate').lines.join('\n'));
     assert.equal(gate(source(row.file, row.before)), row.file === B7_TAIL_IFE2E.file ? B7_TAIL_IFE2E.gate : GATE_SHA, row.file);
     assert.equal(gate(source(row.file, row.after)), row.gate, row.file);
+  }
+  // Whimwren 改名 B8-J：两个 public-mcp 工作流的令牌前缀改名版，各跟在已装的前一版后面，门不变。
+  assert.deepEqual(descriptors.slice(30), B8J_FIXTURE_PREFIX.map(row => ({
+    file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
+    gate_sha256: B7_LABEL_GATE_SHA, roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
+  })));
+  for (const row of B8J_FIXTURE_PREFIX) {
+    const gate = text => sha256Hex(workflowJobs(text).find(job => job.name === 'admission-gate').lines.join('\n'));
+    assert.equal(gate(source(row.file, row.before)), B7_LABEL_GATE_SHA, row.file);
+    assert.equal(gate(source(row.file, row.after)), B7_LABEL_GATE_SHA, row.file);
   }
   for (const row of B7_STEP3_SCAN_START.rows) {
     const gate = text => sha256Hex(workflowJobs(text).find(job => job.name === 'admission-gate').lines.join('\n'));

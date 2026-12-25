@@ -88,6 +88,7 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
       return result;
     };
     const tasks = new Map();
+    const leaseKeys = new Map();
     // priority: the Task's automatic priority before the claim joins (null: no projection row).
     const claim = async (who, title, extra = {}, priority) => {
       const task = committed(await agent(who, 'whimwren_record_mutate', {
@@ -99,9 +100,11 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
       if (priority === null) await admin.query('delete from whimwren_private.mtpe_intake_projection where record_id=$1', [task]);
       else if (priority !== undefined) assert.equal((await admin.query(`update whimwren_private.mtpe_intake_projection
         set algorithm_priority=$2 where record_id=$1`, [task, priority])).rowCount, 1, `a projection row for ${title}`);
-      const c = committed(await agent(who, 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(), task_id: task,
+      const claimed = committed(await agent(who, 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(), task_id: task,
         write_set: [`merge-train/${uuid()}`], holder_label: title, holder_session_ref: `session-${title}`,
-        trigger_refs: [SLOT], ...extra })).claim;
+        trigger_refs: [SLOT], ...extra }));
+      const c = claimed.claim;
+      leaseKeys.set(c.claim_id, claimed.lease_key);
       tasks.set(title, task);
       return c;
     };
@@ -120,6 +123,20 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
       const result = await admin.query(`update whimwren_private.mtpe_intake_projection set algorithm_priority=$2
         where record_id=$1`, [tasks.get(title), value]);
       assert.equal(result.rowCount, 1, `a projection row for ${title}`);
+    };
+    // 20261108161615_work_claim_pr_task_binding_v1: claims_v1.bound_pr can no longer be written directly; the holder's
+    // head authorization records the PR/Task binding, and the CI identity's resolve_pr_claim makes it active.
+    const bindPr = async (who, c, number, ci, head = 'a'.repeat(40)) => {
+      const now = (await admin.query('select fence,lease_version from whimwren_private.work_claims_v1 where claim_id=$1',
+        [c.claim_id])).rows[0];
+      const bound = committed(await agent(who, 'whimwren_work_renew_v1', { scope: 'global', action: 'authorize_head',
+        claim_id: c.claim_id, fence: Number(now.fence), lease_version: Number(now.lease_version), repository: REPO,
+        ...(leaseKeys.get(c.claim_id) ? { lease_key: leaseKeys.get(c.claim_id) } : {}),
+        head_sha: head, target_branch: 'main', pr_ref: `${REPO}#${number}`, idempotency_key: uuid() }));
+      assert.ok(bound.binding_receipt_id, JSON.stringify(bound));
+      const resolved = await agent(ci, 'whimwren_work_verify_v1', { action: 'resolve_pr_claim', scope: 'global',
+        pr_ref: `${REPO}#${number}`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main' });
+      assert.equal(resolved.binding_status, 'bound', JSON.stringify(resolved));
     };
     // Moves every queue time of the account back, as if the minutes had passed
     // (leases stay). Triggers are off while the clocks move, so nothing records midway.
@@ -299,12 +316,16 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     assert.deepEqual(await markers(), markerBefore, 'no FIFO marker is written once the front is recorded');
 
     // --- Merge-slot calls: resident-node Bindings only (and the earlier open behaviour without any mark). ---
-    await admin.query(`update whimwren_private.work_claims_v1 set bound_pr=$2 where claim_id=$1`, [d.claim_id, `${REPO}#1`]);
+    const roleReceipt = async () => (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,metadata)
+      values($1,'global','binding_role_set','binding','fixture','{}'::jsonb) returning id`, [userId])).rows[0].id;
+    // Only a ci-admission identity can resolve; the mark is removed again so the account is unmarked below.
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+      values($1,$2,'ci-admission',now()-interval '10 minutes',$3,now()-interval '5 minutes','resident-node')`, [userId, ids.node, await roleReceipt()]);
+    await bindPr('a4', d, 1, 'node');
+    assert.equal((await admin.query('delete from whimwren_private.binding_roles_v1 where user_id=$1', [userId])).rowCount, 1);
     const touchInput = { scope: 'global', pr_ref: `${REPO}#1`, head_sha: 'a'.repeat(40), ci_state: 'running', hard_cap_minutes: 120 };
     assert.equal((await agent('envci', 'whimwren_work_merge_slot_touch_v1', touchInput)).touched, true,
       'before any ci-admission mark every Binding keeps the earlier behaviour');
-    const roleReceipt = async () => (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,metadata)
-      values($1,'global','binding_role_set','binding','fixture','{}'::jsonb) returning id`, [userId])).rows[0].id;
     await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
       values($1,$2,'ci-admission',now()-interval '10 minutes',$3,now()-interval '5 minutes','resident-node')`, [userId, ids.node, await roleReceipt()]);
     await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
@@ -327,9 +348,9 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     const row = async (x) => (await admin.query(`select status,expires_at,hard_deadline_at,lease_version,renewals,fence,
       progress_ref,merge_slot_at,merge_slot_ci_at from whimwren_private.work_claims_v1 where claim_id=$1`, [x.claim_id])).rows[0];
     const lone = await claim('a4', 'H', { trigger_refs: [] }); // bound to a PR but not in any queue
-    await admin.query(`update whimwren_private.work_claims_v1 set bound_pr=x.pr,expires_at=now()+interval '10 minutes'
-      from (values ($1::uuid,'${REPO}#2'),($2::uuid,'${REPO}#3'),($3::uuid,'${REPO}#4'),($4::uuid,'${REPO}#5')) x(id,pr)
-      where claim_id=x.id`, [g.claim_id, e.claim_id, f.claim_id, lone.claim_id]);
+    for (const [who, c, number] of [['a3', g, 2], ['a1', e, 3], ['a2', f, 4], ['a4', lone, 5]]) await bindPr(who, c, number, 'node');
+    await admin.query(`update whimwren_private.work_claims_v1 set expires_at=now()+interval '10 minutes'
+      where claim_id=any($1)`, [[g.claim_id, e.claim_id, f.claim_id, lone.claim_id]]);
     // E is close to its hard deadline; F's lease has already run out (an ACTIVE row past expires_at).
     await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=now()+interval '30 minutes' where claim_id=$1`, [e.claim_id]);
     await admin.query(`update whimwren_private.work_claims_v1 set issued_at=now()-interval '20 minutes',expires_at=now()-interval '1 minute' where claim_id=$1`, [f.claim_id]);
@@ -428,7 +449,7 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     }
 
     // The front leaves by adopt (both of its queues).
-    await admin.query('update whimwren_private.work_claims_v1 set bound_pr=$2 where claim_id=$1', [y.claim_id, `${REPO}#21`]);
+    await bindPr('q4', y, 21, 'rnode');
     const adoptInput = { scope: 'global', pr_ref: `${REPO}#21`, merge_sha: 'c'.repeat(40) };
     assert.deepEqual(await agent('rpark', 'whimwren_work_claim_adopt_v1', adoptInput),
       { status: 'ok', adopted: false, reason: 'admission_binding_required' }, 'a parking spot is refused');
@@ -440,8 +461,8 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     const w1 = await claim('q1', 'W1', {}, 1);
     const w2 = await claim('q2', 'W2', {}, 2);
     assert.equal((await front(u3)).claim_id, w1.claim_id, 'the first to join an empty queue is recorded as front');
-    await admin.query(`update whimwren_private.work_claims_v1 set bound_pr=x.pr
-      from (values ($1::uuid,'${REPO}#22'),($2::uuid,'${REPO}#23')) x(id,pr) where claim_id=x.id`, [w1.claim_id, w2.claim_id]);
+    await bindPr('q1', w1, 22, 'runspec');
+    await bindPr('q2', w2, 23, 'runspec', 'd'.repeat(40));
     assert.deepEqual(await agent('rpark', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${REPO}#22` }),
       { status: 'ok', returned: false, reason: 'admission_binding_required' });
     assert.deepEqual((await agent('runspec', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${REPO}#22` }))

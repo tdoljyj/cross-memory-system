@@ -24,7 +24,7 @@ TASK_ID = "178ff66c-1432-46e2-8b27-d8a7a1755be5"
 
 
 def load_guard():
-    spec = importlib.util.spec_from_file_location("clued_work_claim_guard", HOOK)
+    spec = importlib.util.spec_from_file_location("whimwren_work_claim_guard", HOOK)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -66,6 +66,7 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.project.mkdir()
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project)}
         for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
+                     "WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM",
                      "WHIMWREN_CONTEXT_READ_TOKEN", "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY",
                      "WHIMWREN_SUPABASE_URL", "WHIMWREN_SUPABASE_PUBLISHABLE_KEY"):
             self.env.pop(name, None)
@@ -90,7 +91,7 @@ class WorkClaimGuardTest(unittest.TestCase):
                               "tool_input": tool_input or {}, "tool_response": response})
 
     def stored(self) -> dict:
-        path = self.project / ".clued" / "work-claim.json"
+        path = self.project / ".whimwren" / "work-claim.json"
         return json.loads(path.read_text(encoding="utf-8"))["claims"] if path.exists() else {}
 
     # PreToolUse -------------------------------------------------------------
@@ -99,12 +100,12 @@ class WorkClaimGuardTest(unittest.TestCase):
         first = self.bash("git push -u origin claude/x")
         self.assertEqual(first.returncode, 2)
         self.assertIn("Native binds the PR to its Task", first.stderr)
-        self.assertIn("clued_work_claim", first.stderr)
+        self.assertIn("whimwren_work_claim", first.stderr)
         self.assertEqual(self.bash("git push -u origin claude/x").returncode, 0)
         self.assertEqual(self.bash("git push -u origin claude/x", session="s2").returncode, 2)
 
     def test_spend_and_publish_are_reported_separately(self):
-        self.assertEqual(self.bash("cd apps/clued-cloud && npm run build").returncode, 2)
+        self.assertEqual(self.bash("cd apps/whimwren-cloud && npm run build").returncode, 2)
         self.assertEqual(self.bash("node --test tests/a.test.mjs").returncode, 0)
         self.assertEqual(self.bash("gh pr create --fill").returncode, 2)
 
@@ -235,7 +236,7 @@ class WorkClaimGuardTest(unittest.TestCase):
         ("& npm run build", "spend"),
         ("& npx.cmd tsc --noEmit", "spend"),
         ("pytest.exe -q", "spend"),
-        ("cd apps\\clued-cloud; npm ci", "spend"),
+        ("cd apps\\whimwren-cloud; npm ci", "spend"),
         ("gh workflow run g4.yml", "spend"),
         ("git status", None),
         ("git fetch origin main", None),
@@ -328,7 +329,7 @@ class WorkClaimGuardTest(unittest.TestCase):
                 first = self.powershell(command, session=f"ps-{n}")
                 self.assertEqual(first.returncode, 2)
                 self.assertIn("Native binds the PR to its Task", first.stderr)
-                self.assertIn("clued_work_claim", first.stderr)
+                self.assertIn("whimwren_work_claim", first.stderr)
                 self.assertEqual(self.powershell(command, session=f"ps-{n}").returncode, 0)
         self.assertEqual(self.powershell("npm.cmd run build", session="ps-spend").returncode, 2)
         self.assertEqual(self.powershell("Write-Host 'git push'", session="ps-data").returncode, 0)
@@ -336,7 +337,7 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.assertEqual(self.bash("git push", session="ps-0").returncode, 0)
 
     def test_powershell_claim_allows_and_env_off_switch_skip(self):
-        self.post("mcp__Clued__clued_work_claim", committed(claim()))
+        self.post("mcp__Whimwren__whimwren_work_claim", committed(claim()))
         for command in ("git push", "& git push", "npm.cmd test"):
             with self.subTest(command=command):
                 self.assertEqual(self.powershell(command, session=command).returncode, 0)
@@ -474,7 +475,8 @@ class WorkClaimGuardTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("changes a repository file", result.stderr)
         outside = str(Path(self.tmp.name) / "scratch" / "notes.md")
-        for tool_input in ({"file_path": outside}, {"file_path": str(self.project / ".clued" / "x.json")},
+        for tool_input in ({"file_path": outside}, {"file_path": str(self.project / ".whimwren" / "x.json")},
+                           {"file_path": str(self.project / ".clued" / "x.json")},
                            {"file_path": str(self.project / ".git" / "config")},
                            {"file_path": str(self.project / ".." / "elsewhere.txt")}, {}):
             with self.subTest(tool_input=tool_input):
@@ -485,16 +487,16 @@ class WorkClaimGuardTest(unittest.TestCase):
         # A unique own-session cached claim can clear the local coverage
         # reminder only; Native holder/key authorization remains separate.
         current={**claim(),"write_set":["scripts/x.py"]}
-        self.post("mcp__Clued__clued_work_claim", committed(current))
+        self.post("mcp__Whimwren__whimwren_work_claim", committed(current))
         self.assertEqual(self.pre("Edit", {"file_path": inside}).returncode, 0)
 
     def test_structured_uncovered_edits_block_every_time_even_with_a_live_claim_or_env_id(self):
-        self.post("mcp__Clued__clued_work_claim",committed(claim()))
+        self.post("mcp__Whimwren__whimwren_work_claim",committed(claim()))
         for name,tool_input in [("Edit",{"file_path":"source/new.py"}),
                                ("Write",{"file_path":"source/new.py"}),
                                ("NotebookEdit",{"notebook_path":"source/new.ipynb"})]:
             for unused in range(2):
-                result=self.pre(name,tool_input,env={**self.env,"CLUED_WORK_CLAIM":CLAIM_ID})
+                result=self.pre(name,tool_input,env={**self.env,"WHIMWREN_WORK_CLAIM":CLAIM_ID})
                 self.assertEqual(result.returncode,2)
                 self.assertIn("generated write_set union",result.stderr)
                 self.assertIn("scripts/hooks/whimwren_work_claim_guard.py",result.stderr)
@@ -504,10 +506,10 @@ class WorkClaimGuardTest(unittest.TestCase):
         current={**claim(),"context_key":"project:55555555-5555-4555-8555-555555555555",
                  "write_set":["source/other-pr.py","planned/**","record:fixture"]}
         body={**committed(current),"lease_key":"fixture-only-private-key"}
-        self.post("mcp__Clued__clued_work_claim",body)
+        self.post("mcp__Whimwren__whimwren_work_claim",body)
         result=self.pre("Write",{"file_path":"source/new.py"})
         self.assertEqual(result.returncode,2)
-        line=next(line for line in result.stderr.splitlines() if line.startswith("clued_work_renew public arguments: "))
+        line=next(line for line in result.stderr.splitlines() if line.startswith("whimwren_work_renew public arguments: "))
         proposal=json.loads(line.split(": ",1)[1])
         self.assertEqual(proposal,{"scope":current["context_key"],"claim_id":CLAIM_ID,"fence":1,"lease_version":1,
                                    "write_set":["planned/**","record:fixture","source/new.py","source/other-pr.py"]})
@@ -517,18 +519,18 @@ class WorkClaimGuardTest(unittest.TestCase):
     def test_other_session_draining_expired_or_ambiguous_claims_cannot_select_an_edit_renewal(self):
         for current,session in [(claim(),"other-session"),(claim(status="DRAINING"),"s1"),
                                 (claim(expires=timedelta(seconds=-2)),"s1")]:
-            self.post("mcp__Clued__clued_work_claim",committed(current))
+            self.post("mcp__Whimwren__whimwren_work_claim",committed(current))
             result=self.pre("Write",{"file_path":"source/new.py"},session=session)
             self.assertEqual(result.returncode,2)
-            self.assertNotIn("clued_work_renew public arguments: ",result.stderr)
-        self.post("mcp__Clued__clued_work_claim",committed(claim()))
-        self.post("mcp__Clued__clued_work_claim",committed(claim(claim_id="22222222-2222-4222-8222-222222222222")))
+            self.assertNotIn("whimwren_work_renew public arguments: ",result.stderr)
+        self.post("mcp__Whimwren__whimwren_work_claim",committed(claim()))
+        self.post("mcp__Whimwren__whimwren_work_claim",committed(claim(claim_id="22222222-2222-4222-8222-222222222222")))
         ambiguous=self.pre("Edit",{"file_path":"source/new.py"})
         self.assertEqual(ambiguous.returncode,2)
-        self.assertNotIn("clued_work_renew public arguments: ",ambiguous.stderr)
+        self.assertNotIn("whimwren_work_renew public arguments: ",ambiguous.stderr)
 
     def test_structured_patch_move_derives_both_targets_and_preserves_existing_resources(self):
-        self.post("mcp__Clued__clued_work_claim",committed({**claim(),"write_set":["source/old.py","source/other.py"]}))
+        self.post("mcp__Whimwren__whimwren_work_claim",committed({**claim(),"write_set":["source/old.py","source/other.py"]}))
         patch="*** Begin Patch\n*** Update File: source/old.py\n*** Move to: source/new.py\n@@\n-a\n+b\n*** End Patch"
         result=self.pre("functions.apply_patch",{"patch":patch})
         self.assertEqual(result.returncode,2)
@@ -544,18 +546,23 @@ class WorkClaimGuardTest(unittest.TestCase):
     def test_edit_uses_actual_host_cwd_and_a_successful_union_update_clears_only_the_local_finding(self):
         (self.project/"nested").mkdir()
         current={**claim(),"write_set":["nested/old.py"]}
-        self.post("mcp__Clued__clued_work_claim",committed(current))
+        self.post("mcp__Whimwren__whimwren_work_claim",committed(current))
         payload={"hook_event_name":"PreToolUse","cwd":str(self.project/"nested"),"tool_name":"Write","tool_input":{"file_path":"new.py"}}
         blocked=self.run_hook(payload);self.assertEqual(blocked.returncode,2)
         self.assertIn('"nested/new.py"',blocked.stderr)
         current["write_set"].append("nested/new.py");current["lease_version"]=2
-        self.post("mcp__Clued__clued_work_renew",committed(current))
+        self.post("mcp__Whimwren__whimwren_work_renew",committed(current))
         self.assertEqual(self.run_hook(payload).returncode,0)
         self.assertNotIn("holder_edit_authorized",json.dumps(self.stored()))
 
     def test_env_claim_and_off_switch_allow(self):
-        self.assertEqual(self.bash("git push", env={**self.env, "CLUED_WORK_CLAIM": CLAIM_ID}).returncode, 0)
-        self.assertEqual(self.bash("git push", env={**self.env, "CLUED_WORK_CLAIM_GUARD": "off"}).returncode, 0)
+        # Whimwren rename B7: the old CLUED_ names are still read.
+        for prefix in ("WHIMWREN_", "CLUED_"):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self.bash("git push", session=f"{prefix}claim",
+                                           env={**self.env, prefix + "WORK_CLAIM": CLAIM_ID}).returncode, 0)
+                self.assertEqual(self.bash("git push", session=f"{prefix}off",
+                                           env={**self.env, prefix + "WORK_CLAIM_GUARD": "off"}).returncode, 0)
 
     # PostToolUse -> PreToolUse ----------------------------------------------
 
@@ -568,52 +575,64 @@ class WorkClaimGuardTest(unittest.TestCase):
         }
         for label, response in shapes.items():
             with self.subTest(shape=label):
-                (self.project / ".clued" / "work-claim.json").unlink(missing_ok=True)
-                self.assertEqual(self.post("mcp__Clued__clued_work_claim", response).returncode, 0)
+                (self.project / ".whimwren" / "work-claim.json").unlink(missing_ok=True)
+                self.assertEqual(self.post("mcp__Whimwren__whimwren_work_claim", response).returncode, 0)
                 self.assertIn(CLAIM_ID, self.stored())
                 self.assertEqual(self.bash("git push", session=f"after-{label}").returncode, 0)
 
     def test_rejected_claim_is_not_recorded(self):
         rejected = {"status": "rejected", "error_code": "work_claim_conflict", "conflicts": []}
-        self.post("mcp__Clued__clued_work_claim", rejected)
+        self.post("mcp__Whimwren__whimwren_work_claim", rejected)
         self.assertEqual(self.stored(), {})
         self.assertEqual(self.bash("git push").returncode, 2)
 
     def test_expired_claim_does_not_count(self):
-        self.post("mcp__Clued__clued_work_claim", committed(claim(expires=-timedelta(minutes=1))))
+        self.post("mcp__Whimwren__whimwren_work_claim", committed(claim(expires=-timedelta(minutes=1))))
         self.assertEqual(self.bash("git push").returncode, 2)
 
     def test_release_and_draining(self):
-        self.post("mcp__Clued__clued_work_claim", committed(claim()))
-        self.post("mcp__Clued__clued_work_release", committed(claim(status="DRAINING")))
+        self.post("mcp__Whimwren__whimwren_work_claim", committed(claim()))
+        self.post("mcp__Whimwren__whimwren_work_release", committed(claim(status="DRAINING")))
         self.assertEqual(self.stored()[CLAIM_ID]["status"], "DRAINING")
         self.assertEqual(self.bash("git push", session="draining").returncode, 0)
-        self.post("mcp__Clued__clued_work_release", committed(claim(status="RELEASED")))
+        self.post("mcp__Whimwren__whimwren_work_release", committed(claim(status="RELEASED")))
         self.assertEqual(self.stored(), {})
         self.assertEqual(self.bash("git push", session="released").returncode, 2)
 
     def test_renew_updates_and_takeover_replaces(self):
-        self.post("mcp__Clued__clued_work_claim", committed(claim()))
+        self.post("mcp__Whimwren__whimwren_work_claim", committed(claim()))
         renewed = {**claim(), "lease_version": 2}
-        self.post("mcp__Clued__clued_work_renew", committed(renewed))
+        self.post("mcp__Whimwren__whimwren_work_renew", committed(renewed))
         self.assertEqual(self.stored()[CLAIM_ID]["lease_version"], 2)
         new_id = "2bd72d4d-d2f8-4459-b3a7-c0521258e405"
-        self.post("mcp__Clued__clued_work_takeover", committed(claim(claim_id=new_id)), {"claim_id": CLAIM_ID})
+        self.post("mcp__Whimwren__whimwren_work_takeover", committed(claim(claim_id=new_id)), {"claim_id": CLAIM_ID})
         self.assertEqual(set(self.stored()), {new_id})
 
     def test_lease_key_is_never_stored(self):
         # The claim's private lease key (contract §1.7, migration 20261005190000)
         # stays in the session: neither the answer's key nor a renewal's input
-        # reaches .clued/work-claim.json.
+        # reaches .whimwren/work-claim.json.
         key = "clued_lk_" + "a" * 64
-        self.post("mcp__Clued__clued_work_claim", {**committed(claim()), "lease_key": key})
-        self.post("mcp__Clued__clued_work_renew", {**committed({**claim(), "lease_version": 2}), "transferred": True},
+        self.post("mcp__Whimwren__whimwren_work_claim", {**committed(claim()), "lease_key": key})
+        self.post("mcp__Whimwren__whimwren_work_renew", {**committed({**claim(), "lease_version": 2}), "transferred": True},
                   {"claim_id": CLAIM_ID, "lease_key": key})
         self.assertEqual(self.stored()[CLAIM_ID]["lease_version"], 2)
-        self.assertNotIn(key, (self.project / ".clued" / "work-claim.json").read_text(encoding="utf-8"))
+        self.assertNotIn(key, (self.project / ".whimwren" / "work-claim.json").read_text(encoding="utf-8"))
+
+    def test_old_claim_file_is_read_until_the_new_one_is_written(self):
+        # Whimwren rename B7: an older checkout's .clued/work-claim.json is still read; removed in the final clean-up batch.
+        old = self.project / ".clued" / "work-claim.json"
+        old.parent.mkdir()
+        old.write_text(json.dumps({"claims": {CLAIM_ID: {**claim(), "session_id": "s1"}}}), encoding="utf-8")
+        self.assertEqual(self.bash("git push", session="old-file").returncode, 0)
+        renewed = {**claim(), "lease_version": 2}
+        self.post("mcp__Whimwren__whimwren_work_renew", committed(renewed))
+        self.assertEqual(self.stored()[CLAIM_ID]["lease_version"], 2)
+        old.unlink()
+        self.assertEqual(self.bash("git push", session="new-file").returncode, 0)
 
     def test_other_tools_are_ignored(self):
-        self.post("mcp__Clued__clued_record_mutate", committed(claim()))
+        self.post("mcp__Whimwren__whimwren_record_mutate", committed(claim()))
         self.assertEqual(self.stored(), {})
 
     # SessionStart -----------------------------------------------------------
@@ -626,12 +645,12 @@ class WorkClaimGuardTest(unittest.TestCase):
         return output["additionalContext"]
 
     def test_session_start_without_token(self):
-        self.post("mcp__Clued__clued_work_claim", committed(claim()))
+        self.post("mcp__Whimwren__whimwren_work_claim", committed(claim()))
         text = self.session_start()
-        self.assertIn("clued_work_claim", text)
+        self.assertIn("whimwren_work_claim", text)
         self.assertIn("Native resolves a discovered PR", text)
         self.assertIn(CLAIM_ID, text)
-        self.assertIn("clued_session_resume", text)
+        self.assertIn("whimwren_session_resume", text)
 
     def test_session_start_reads_live_claims(self):
         seen = {}
@@ -678,28 +697,19 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(renamed))
         self.assertEqual(seen["apikey"], "sb_publishable_new")
 
-    def test_session_start_degrades_when_clued_is_unreachable(self):
-        env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test",
-               "CLUED_SUPABASE_URL": "http://127.0.0.1:9", "CLUED_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}
+    def test_session_start_degrades_when_whimwren_is_unreachable(self):
+        env = {**self.env, "WHIMWREN_CONTEXT_READ_TOKEN": "whimwren_bnd_test",
+               "WHIMWREN_SUPABASE_URL": "http://127.0.0.1:9", "WHIMWREN_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}
         self.assertIn("unavailable", self.session_start(env))
-        insecure = {**env, "CLUED_SUPABASE_URL": "http://example.com"}
+        insecure = {**env, "WHIMWREN_SUPABASE_URL": "http://example.com"}
         self.assertIn("unavailable", self.session_start(insecure))
 
     def test_public_config_is_read_from_the_repository_file(self):
-        source = self.project / "apps" / "clued-cloud" / "app"
-        source.mkdir(parents=True)
-        (source / "supabase-public-config.ts").write_text(
-            'x\n    return { url: "https://127.0.0.1:9", key: "sb_publishable_test" };\n', encoding="utf-8")
-        env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test"}
-        self.assertIn("reading live claims failed", self.session_start(env))
-
-    def test_public_config_is_read_from_the_new_app_directory(self):
-        # Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 后，公开配置从新位置读。
         source = self.project / "apps" / "whimwren-cloud" / "app"
         source.mkdir(parents=True)
         (source / "supabase-public-config.ts").write_text(
             'x\n    return { url: "https://127.0.0.1:9", key: "sb_publishable_test" };\n', encoding="utf-8")
-        env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test"}
+        env = {**self.env, "WHIMWREN_CONTEXT_READ_TOKEN": "whimwren_bnd_test"}
         self.assertIn("reading live claims failed", self.session_start(env))
 
     def test_bad_payloads_are_ignored(self):
@@ -718,7 +728,7 @@ EMPTY_INBOX = {"unread_count": 0, "open_request_count": 0, "awaiting_reply_count
 
 def call(use_id: str, name: str, tool_input: dict | None = None) -> dict:
     return {"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": use_id, "name": f"mcp__Clued__{name}", "input": tool_input or {}}]}}
+        {"type": "tool_use", "id": use_id, "name": f"mcp__Whimwren__{name}", "input": tool_input or {}}]}}
 
 
 def result(use_id: str, body: dict, is_error: bool = False) -> dict:
@@ -732,6 +742,7 @@ class AgentInboxTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": self.tmp.name}
+        self.env.pop("WHIMWREN_WORK_CLAIM_GUARD", None)
         self.env.pop("CLUED_WORK_CLAIM_GUARD", None)
         self.transcript = Path(self.tmp.name) / "session.jsonl"
 
@@ -745,12 +756,12 @@ class AgentInboxTest(unittest.TestCase):
                               "stop_hook_active": False})
 
     def post(self, name: str, response) -> subprocess.CompletedProcess:
-        return self.run_hook({"hook_event_name": "PostToolUse", "tool_name": f"mcp__Clued__{name}",
+        return self.run_hook({"hook_event_name": "PostToolUse", "tool_name": f"mcp__Whimwren__{name}",
                               "tool_input": {}, "tool_response": response})
 
     def test_resume_and_renew_with_waiting_messages_add_a_reminder(self):
-        for name, body in (("clued_session_resume", {"session_token": "t", "agent_inbox": INBOX}),
-                           ("clued_work_renew", {"status": "committed", "claim": claim(), "agent_inbox": INBOX})):
+        for name, body in (("whimwren_session_resume", {"session_token": "t", "agent_inbox": INBOX}),
+                           ("whimwren_work_renew", {"status": "committed", "claim": claim(), "agent_inbox": INBOX})):
             for response in (body, [{"type": "text", "text": json.dumps(body)}]):
                 with self.subTest(name=name, shape=type(response).__name__):
                     out = self.post(name, response)
@@ -758,28 +769,28 @@ class AgentInboxTest(unittest.TestCase):
                     context = json.loads(out.stdout)["hookSpecificOutput"]
                     self.assertEqual(context["hookEventName"], "PostToolUse")
                     self.assertIn("1 request(s) to you not yet answered", context["additionalContext"])
-                    self.assertIn("clued_agent_message_send reply_to", context["additionalContext"])
-                    self.assertIn("reconnect the BeamingFace connector", context["additionalContext"])
+                    self.assertIn("whimwren_agent_message_send reply_to", context["additionalContext"])
+                    self.assertIn("reconnect the Whimwren connector", context["additionalContext"])
 
     def test_disabled_inbox_reminder_requires_reading_without_replies(self):
         disabled = {**INBOX, "messages_enabled": False}
-        for name, body in (("clued_session_resume", {"session_token": "t", "agent_inbox": disabled}),
-                           ("clued_work_renew", {"status": "committed", "claim": claim(), "agent_inbox": disabled})):
+        for name, body in (("whimwren_session_resume", {"session_token": "t", "agent_inbox": disabled}),
+                           ("whimwren_work_renew", {"status": "committed", "claim": claim(), "agent_inbox": disabled})):
             for response in (body, {"structuredContent": body}, [{"type": "text", "text": json.dumps(body)}]):
                 with self.subTest(name=name, shape=type(response).__name__):
                     out = self.post(name, response)
                     self.assertEqual(out.returncode, 0, out.stderr)
                     text = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
-                    self.assertIn("read them with clued_agent_inbox", text)
+                    self.assertIn("read them with whimwren_agent_inbox", text)
                     self.assertIn("do not send or reply", text)
                     self.assertIn("Tell the Owner in one line whom you need to reach and why", text)
                     self.assertIn("Do not ask the Owner to turn the switch on", text)
-                    self.assertNotIn("clued_agent_message_send", text)
+                    self.assertNotIn("whimwren_agent_message_send", text)
                     self.assertNotIn("answer each request", text)
 
     def test_disabled_unread_or_open_requests_still_need_a_read(self):
         for unread in (0, 1):
-            for name in ("clued_session_resume", "clued_work_renew"):
+            for name in ("whimwren_session_resume", "whimwren_work_renew"):
                 with self.subTest(unread=unread, name=name):
                     use_id = f"disabled-{name}-{unread}"
                     inbox = {**INBOX, "unread_count": unread, "messages_enabled": False}
@@ -789,9 +800,9 @@ class AgentInboxTest(unittest.TestCase):
                     self.assertEqual(out.returncode, 2, out.stderr)
                     self.assertIn("you have not read them", out.stderr)
                     self.assertIn("do not send or reply", out.stderr)
-                    self.assertNotIn("clued_agent_message_send", out.stderr)
+                    self.assertNotIn("whimwren_agent_message_send", out.stderr)
                     self.assertNotIn("answered them in another way", out.stderr)
-                    read = entries + [call("i1", "clued_agent_inbox"), result("i1", {"status": "ok"})]
+                    read = entries + [call("i1", "whimwren_agent_inbox"), result("i1", {"status": "ok"})]
                     self.assertIsNone(GUARD.inbox_finding(read), "disabled open requests need no reply")
                     self.assertEqual(self.stop(read).returncode, 0)
 
@@ -801,13 +812,13 @@ class AgentInboxTest(unittest.TestCase):
             with self.subTest(body=body):
                 use_id = f"disabled-read-{index}"
                 inbox = {**INBOX, "messages_enabled": False}
-                entries = [call(use_id, "clued_session_resume"),
+                entries = [call(use_id, "whimwren_session_resume"),
                            result(use_id, {"session_token": "t", "agent_inbox": inbox}),
-                           call("i1", "clued_agent_inbox"), result("i1", body, is_error)]
+                           call("i1", "whimwren_agent_inbox"), result("i1", body, is_error)]
                 out = self.stop(entries)
                 self.assertEqual(out.returncode, 2, out.stderr)
                 self.assertIn("you have not read them", out.stderr)
-                self.assertNotIn("clued_agent_message_send", out.stderr)
+                self.assertNotIn("whimwren_agent_message_send", out.stderr)
 
     def test_disabled_send_overrides_a_prior_enabled_summary(self):
         rejection = {"status": "rejected", "error_code": "agent_messages_disabled"}
@@ -817,17 +828,17 @@ class AgentInboxTest(unittest.TestCase):
                      {"content": [{"type": "text", "text": json.dumps(rejection)}], "isError": True})
         for response in responses:
             with self.subTest(response=response):
-                entries = [call("r1", "clued_session_resume"),
+                entries = [call("r1", "whimwren_session_resume"),
                            result("r1", {"session_token": "t", "agent_inbox": {**INBOX, "messages_enabled": True}}),
-                           call("i1", "clued_agent_inbox"), result("i1", {"status": "ok"}),
-                           call("s1", "clued_agent_message_send", {"reply_to": "m1"}), result("s1", response, True)]
+                           call("i1", "whimwren_agent_inbox"), result("i1", {"status": "ok"}),
+                           call("s1", "whimwren_agent_message_send", {"reply_to": "m1"}), result("s1", response, True)]
                 self.assertIsNone(GUARD.inbox_finding(entries))
                 self.assertEqual(self.stop(entries).returncode, 0)
                 unread = entries[:2] + entries[4:]
                 finding = GUARD.inbox_finding(unread)
                 self.assertIsNotNone(finding, "a refused send does not settle an unread inbox")
                 self.assertIn("do not send or reply", finding[1])
-                self.assertNotIn("clued_agent_message_send", finding[1])
+                self.assertNotIn("whimwren_agent_message_send", finding[1])
 
     def test_newest_enabled_summary_requires_replies_again(self):
         disabled = {**INBOX, "messages_enabled": False}
@@ -835,20 +846,20 @@ class AgentInboxTest(unittest.TestCase):
             with self.subTest(explicit=explicit):
                 enabled = {**INBOX, **({"messages_enabled": True} if explicit else {})}
                 use_id = f"reenabled-{explicit}"
-                entries = [call("r1", "clued_session_resume"),
+                entries = [call("r1", "whimwren_session_resume"),
                            result("r1", {"session_token": "t", "agent_inbox": disabled}),
-                           call("i1", "clued_agent_inbox"), result("i1", {"status": "ok"}),
-                           call("s1", "clued_agent_message_send", {"reply_to": "m1"}),
+                           call("i1", "whimwren_agent_inbox"), result("i1", {"status": "ok"}),
+                           call("s1", "whimwren_agent_message_send", {"reply_to": "m1"}),
                            result("s1", {"status": "rejected", "error_code": "agent_messages_disabled"}),
-                           call(use_id, "clued_work_renew"),
+                           call(use_id, "whimwren_work_renew"),
                            result(use_id, {"status": "committed", "claim": claim(), "agent_inbox": enabled}),
-                           call("i2", "clued_agent_inbox"), result("i2", {"status": "ok"})]
+                           call("i2", "whimwren_agent_inbox"), result("i2", {"status": "ok"})]
                 out = self.stop(entries)
                 self.assertEqual(out.returncode, 2, out.stderr)
                 self.assertIn("you have not answered any of the requests", out.stderr)
-                self.assertIn("clued_agent_message_send reply_to", out.stderr)
+                self.assertIn("whimwren_agent_message_send reply_to", out.stderr)
                 self.assertNotIn("Agent messages are disabled", out.stderr)
-                replied = entries + [call("s2", "clued_agent_message_send", {"reply_to": "m1"}),
+                replied = entries + [call("s2", "whimwren_agent_message_send", {"reply_to": "m1"}),
                                      result("s2", {"status": "committed"})]
                 self.assertIsNone(GUARD.inbox_finding(replied))
                 self.assertEqual(self.stop(replied).returncode, 0)
@@ -857,65 +868,65 @@ class AgentInboxTest(unittest.TestCase):
         for body in ({"session_token": "t", "agent_inbox": EMPTY_INBOX},
                      {"session_token": "t", "agent_inbox": None, "agent_inbox_unavailable": True},
                      {"session_token": "t"}):
-            out = self.post("clued_session_resume", body)
+            out = self.post("whimwren_session_resume", body)
             self.assertEqual((out.returncode, out.stdout), (0, ""), out.stderr)
-        out = self.post("clued_record_list", {"agent_inbox": INBOX})
+        out = self.post("whimwren_record_list", {"agent_inbox": INBOX})
         self.assertEqual((out.returncode, out.stdout), (0, ""))
 
     def test_stop_blocks_once_while_messages_are_unread(self):
-        entries = [call("r1", "clued_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX})]
+        entries = [call("r1", "whimwren_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX})]
         first = self.stop(entries)
         self.assertEqual(first.returncode, 2)
         self.assertIn("you have not read them", first.stderr)
         self.assertEqual(self.stop(entries).returncode, 0, "reported once")
 
     def test_a_read_without_a_reply_still_owes_the_answer(self):
-        entries = [call("r1", "clued_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX}),
-                   call("i1", "clued_agent_inbox", {"session_ref": "s1"}), result("i1", {"status": "ok", "messages": []})]
+        entries = [call("r1", "whimwren_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX}),
+                   call("i1", "whimwren_agent_inbox", {"session_ref": "s1"}), result("i1", {"status": "ok", "messages": []})]
         out = self.stop(entries)
         self.assertEqual(out.returncode, 2)
         self.assertIn("you have not answered any of the requests", out.stderr)
 
     def test_a_committed_reply_settles_it(self):
-        entries = [call("n1", "clued_work_renew"),
+        entries = [call("n1", "whimwren_work_renew"),
                    result("n1", {"status": "committed", "claim": claim(), "agent_inbox": INBOX}),
-                   call("i1", "clued_agent_inbox"), result("i1", {"status": "ok", "messages": []}),
-                   call("s1", "clued_agent_message_send", {"reply_to": "m1", "body": "releasing now"}),
+                   call("i1", "whimwren_agent_inbox"), result("i1", {"status": "ok", "messages": []}),
+                   call("s1", "whimwren_agent_message_send", {"reply_to": "m1", "body": "releasing now"}),
                    result("s1", {"status": "committed", "receipt_id": "x"})]
         self.assertEqual(self.stop(entries).returncode, 0)
 
     def test_failed_reads_and_replies_do_not_count(self):
-        base = [call("r1", "clued_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX})]
-        out = self.stop(base + [call("i1", "clued_agent_inbox"), result("i1", {"error": "insufficient_scope"}, True)])
+        base = [call("r1", "whimwren_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX})]
+        out = self.stop(base + [call("i1", "whimwren_agent_inbox"), result("i1", {"error": "insufficient_scope"}, True)])
         self.assertIn("you have not read them", out.stderr)
-        out = self.stop(base + [call("i1", "clued_agent_inbox"), result("i1", {"status": "ok"}),
-                                call("s1", "clued_agent_message_send", {"reply_to": "m1"}),
+        out = self.stop(base + [call("i1", "whimwren_agent_inbox"), result("i1", {"status": "ok"}),
+                                call("s1", "whimwren_agent_message_send", {"reply_to": "m1"}),
                                 result("s1", {"status": "rejected", "error_code": "agent_message_not_participant"})])
         self.assertIn("you have not answered", out.stderr)
-        out = self.stop(base[:0] + [call("r2", "clued_session_resume"),
+        out = self.stop(base[:0] + [call("r2", "whimwren_session_resume"),
                                     result("r2", {"session_token": "t", "agent_inbox": INBOX}),
-                                    call("i1", "clued_agent_inbox"), result("i1", {"status": "ok"}),
-                                    call("s1", "clued_agent_message_send", {"to": {"claim_id": CLAIM_ID}}),
+                                    call("i1", "whimwren_agent_inbox"), result("i1", {"status": "ok"}),
+                                    call("s1", "whimwren_agent_message_send", {"to": {"claim_id": CLAIM_ID}}),
                                     result("s1", {"status": "committed"})])
         self.assertIn("you have not answered", out.stderr, "a new message is not a reply")
 
     def test_a_later_empty_report_clears_an_earlier_one(self):
-        entries = [call("r1", "clued_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX}),
-                   call("r2", "clued_session_resume"), result("r2", {"session_token": "t", "agent_inbox": EMPTY_INBOX})]
+        entries = [call("r1", "whimwren_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX}),
+                   call("r2", "whimwren_session_resume"), result("r2", {"session_token": "t", "agent_inbox": EMPTY_INBOX})]
         self.assertEqual(self.stop(entries).returncode, 0)
 
     def test_unread_info_needs_only_a_read(self):
         info = {**INBOX, "open_request_count": 0}
-        entries = [call("r1", "clued_session_resume"), result("r1", {"session_token": "t", "agent_inbox": info})]
+        entries = [call("r1", "whimwren_session_resume"), result("r1", {"session_token": "t", "agent_inbox": info})]
         self.assertEqual(self.stop(entries).returncode, 2)
-        self.assertEqual(self.stop(entries + [call("i1", "clued_agent_inbox"),
+        self.assertEqual(self.stop(entries + [call("i1", "whimwren_agent_inbox"),
                                               result("i1", {"status": "ok"})]).returncode, 0)
 
     def test_off_switch_and_odd_transcripts(self):
-        entries = [call("r1", "clued_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX})]
-        self.env["CLUED_WORK_CLAIM_GUARD"] = "off"
+        entries = [call("r1", "whimwren_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX})]
+        self.env["WHIMWREN_WORK_CLAIM_GUARD"] = "off"
         self.assertEqual(self.stop(entries).returncode, 0)
-        self.env.pop("CLUED_WORK_CLAIM_GUARD")
+        self.env.pop("WHIMWREN_WORK_CLAIM_GUARD")
         self.transcript.write_text("not json\n{\"type\": \"user\", \"message\": 5}\n", encoding="utf-8")
         out = self.run_hook({"hook_event_name": "Stop", "transcript_path": str(self.transcript)})
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -956,9 +967,10 @@ class HookLauncherTest(unittest.TestCase):
         path.write_text(body, encoding="utf-8", newline="\n")
         path.chmod(0o755)
 
-    def launch(self) -> subprocess.CompletedProcess:
-        env = {k: v for k, v in os.environ.items() if k != "CLUED_HOOK_PYTHON"}
+    def launch(self, **overrides: str) -> subprocess.CompletedProcess:
+        env = {k: v for k, v in os.environ.items() if k not in {"WHIMWREN_HOOK_PYTHON", "CLUED_HOOK_PYTHON"}}
         env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "")
+        env.update(overrides)
         return subprocess.run([self.sh, str(LAUNCHER), str(self.script)], input="payload", text=True,
                               capture_output=True, env=env, timeout=60)
 
@@ -981,6 +993,15 @@ class HookLauncherTest(unittest.TestCase):
         result = self.launch()
         self.assertEqual((result.returncode, result.stdout), (3, "PAYLOAD"), result.stderr)
 
+    def test_named_interpreter_is_used_without_probing(self):
+        for name in ("python3", "python", "py"):
+            self.fake(name, STUB)
+        # Whimwren rename B7: the old CLUED_ name is still read.
+        for variable in ("WHIMWREN_HOOK_PYTHON", "CLUED_HOOK_PYTHON"):
+            with self.subTest(variable=variable):
+                result = self.launch(**{variable: sys.executable})
+                self.assertEqual((result.returncode, result.stdout), (3, "PAYLOAD"), result.stderr)
+
     def test_no_working_interpreter_is_reported(self):
         for name in ("python3", "python", "py"):
             self.fake(name, STUB)
@@ -997,13 +1018,13 @@ class RuntimeBoundaryTest(unittest.TestCase):
         value = {**claim(), "holder_session_ref": "session_test",
                  "expires_at": (self.now + timedelta(minutes=5)).isoformat(),
                  "hard_deadline_at": (self.now + timedelta(hours=2)).isoformat(), **changes}
-        return {"session_id": "session_test", "tool_name": "mcp__clued__clued_session_resume",
+        return {"session_id": "session_test", "tool_name": "mcp__whimwren__whimwren_session_resume",
                 "tool_response": {"status": "restored", "active_work_claims": [value]}}
 
     def test_own_near_lease_directs_agent_to_normal_renewal_without_owner_approval(self):
         text = GUARD.runtime_reminder(self.payload(), self.now)
         self.assertIn(CLAIM_ID, text)
-        self.assertIn("clued_work_renew", text)
+        self.assertIn("whimwren_work_renew", text)
         self.assertIn("real fresh progress", text)
         self.assertIn("do not require an Owner", text)
 
@@ -1024,21 +1045,21 @@ class RuntimeBoundaryTest(unittest.TestCase):
         text = GUARD.runtime_reminder(self.payload(hard_deadline_at=self.now.isoformat()), self.now)
         self.assertIn("Stop new protected spending", text)
         self.assertIn("Do not renew or reclaim", text)
-        self.assertNotIn("clued_work_renew", text)
+        self.assertNotIn("whimwren_work_renew", text)
         self.assertIn("not an Owner-imposed", text)
 
     def test_expired_lease_stays_expired_and_requires_lawful_recovery(self):
         text = GUARD.runtime_reminder(self.payload(expires_at=self.now.isoformat()), self.now)
         self.assertIn("lease has expired", text)
         self.assertIn("Stop work protected", text)
-        self.assertNotIn("clued_work_renew", text)
+        self.assertNotIn("whimwren_work_renew", text)
 
     def test_error_and_unrelated_tool_responses_cannot_look_like_fresh_claims(self):
         payload = self.payload()
         payload["tool_response"]["status"] = "refused"
         self.assertIsNone(GUARD.runtime_reminder(payload, self.now))
         payload = self.payload()
-        payload["tool_name"] = "mcp__clued__clued_record_list"
+        payload["tool_name"] = "mcp__whimwren__whimwren_record_list"
         self.assertIsNone(GUARD.runtime_reminder(payload, self.now))
 
     def test_real_post_hook_combines_inbox_with_renewal_and_keeps_capability_private(self):
@@ -1046,16 +1067,17 @@ class RuntimeBoundaryTest(unittest.TestCase):
             value = {**claim(expires=timedelta(minutes=5)), "hard_deadline_at": stamp(timedelta(hours=2)),
                      "lease_key": "private-capability-must-not-appear"}
             payload = {"hook_event_name": "PostToolUse", "session_id": "session_test", "cwd": directory,
-                       "tool_name": "mcp__clued__clued_work_renew", "tool_response": {
+                       "tool_name": "mcp__whimwren__whimwren_work_renew", "tool_response": {
                            **committed(value), "agent_inbox": INBOX, "lease_key": "private-capability-must-not-appear"}}
             env = {**os.environ, "CLAUDE_PROJECT_DIR": directory}
+            env.pop("WHIMWREN_WORK_CLAIM_GUARD", None)
             env.pop("CLUED_WORK_CLAIM_GUARD", None)
             result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True,
                                     capture_output=True, env=env, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-            self.assertIn("clued_agent_inbox", context)
-            self.assertIn("clued_work_renew", context)
+            self.assertIn("whimwren_agent_inbox", context)
+            self.assertIn("whimwren_work_renew", context)
             self.assertNotIn("private-capability", result.stdout)
             saved = (Path(directory) / GUARD.CLAIM_FILE).read_text(encoding="utf-8")
             self.assertNotIn("private-capability", saved)
@@ -1069,7 +1091,7 @@ class RuntimeBoundaryTest(unittest.TestCase):
                 payload["tool_response"] = {**wrapper, "isError": True}
                 self.assertIsNone(GUARD.runtime_reminder(payload, self.now))
                 payload["tool_response"] = {**wrapper, "isError": False}
-                self.assertIn("clued_work_renew", GUARD.runtime_reminder(payload, self.now))
+                self.assertIn("whimwren_work_renew", GUARD.runtime_reminder(payload, self.now))
 
 
 # Publish trailers (Decision 349f6e42 item 2a): before a push or a pull request,
@@ -1100,7 +1122,7 @@ class PublishBindingTest(unittest.TestCase):
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project),
                     "GIT_CEILING_DIRECTORIES": self.tmp.name}
         for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
-                     "WHIMWREN_CONTEXT_READ_TOKEN"):
+                     "WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN"):
             self.env.pop(name, None)
         self.git("init", "-q")
         for key, value in (("user.name", "Test"), ("user.email", "test@example.invalid"),
@@ -1122,7 +1144,7 @@ class PublishBindingTest(unittest.TestCase):
 
     def post(self, response, session: str = "s1") -> None:
         self.run_hook({"hook_event_name": "PostToolUse", "session_id": session,
-                       "tool_name": "mcp__Clued__clued_work_claim", "tool_input": {}, "tool_response": response})
+                       "tool_name": "mcp__Whimwren__whimwren_work_claim", "tool_input": {}, "tool_response": response})
 
     def pre(self, name: str, tool_input: dict, session: str = "s1", env: dict | None = None):
         return self.run_hook({"hook_event_name": "PreToolUse", "session_id": session, "tool_name": name,
@@ -1267,7 +1289,7 @@ class MechanicalClaimDisplayTest(unittest.TestCase):
     def test_generated_paths_do_not_appear_as_exclusive_source_occupancy(self):
         current = {**claim(), "context_key": self.policy["context_keys"][0],
                    "write_set": ["source/a.py", self.generated, self.marker,
-                                 "apps/clued-cloud/worker/generated/**"]}
+                                 "apps/whimwren-cloud/worker/generated/**"]}
         rendered = GUARD.describe(current, root=self.root)
         self.assertIn("source/a.py", rendered)
         self.assertNotIn(self.generated, rendered)
@@ -1284,7 +1306,7 @@ class MechanicalClaimDisplayTest(unittest.TestCase):
     def test_exact_typed_repository_is_filtered_but_broad_source_glob_is_not(self):
         current = {**claim(), "context_key": self.policy["context_keys"][0], "write_set": [
             "repo:tdoljyj/cross-memory-system/" + self.generated, "apps/**",
-            "apps/clued-cloud/worker/generated-neighbour/source.ts"]}
+            "apps/whimwren-cloud/worker/generated-neighbour/source.ts"]}
         rendered = GUARD.describe(current, root=self.root)
         self.assertNotIn(self.generated, rendered)
         self.assertIn("apps/**", rendered)

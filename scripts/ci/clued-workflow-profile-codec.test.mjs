@@ -70,10 +70,13 @@ const b4EnvUnrename=(file,text)=>(B4_ENV_SWAPS[file]??[]).reduce((t,[now,old])=>
 const readDiskB4=file=>b4EnvUnrename(file,readDiskPrefix(file));
 const readDiskTmp=file=>{const text=readDiskB4(file);
   return file===G4_FILE?g4TmpUnrename(text):file===IFE2E_FILE?ife2eTailUnrename(text):text;};
+// Whimwren 改名 B8-J：两个 public-mcp 工作流的测试令牌前缀改名版；还原前缀就是它的前一版（B7 标签那一版）。
+const PUBLIC_MCP_FILES=['.github/workflows/public-mcp-behavior.yml','.github/workflows/public-mcp-protocol.yml'];
+const fixturePrefixUnswap=text=>text.replace(/\bwhimwren_(bnd|ses)_/g,'clued_$1_');
 const readDiskArt=file=>{const text=readDiskTmp(file);
   return file===G4_FILE?g4ArtUnrename(text):text;};
 const readDisk=file=>{const text=readDiskArt(file);
-  return file===NODE22_FILE?node22Unrename(text):file===G4_FILE?g4Unrename(text):text;};
+  return file===NODE22_FILE?node22Unrename(text):file===G4_FILE?g4Unrename(text):PUBLIC_MCP_FILES.includes(file)?fixturePrefixUnswap(text):text;};
 const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));
 // External2 交接演习退役（2026-12-24）：两个交接工作流的登记和三份 native617 待审 Source 已从 profiles / role-specs 删除。
 // 往前投历史时先把它们原样放回（fixture 是被删条目的逐字拷贝），回到退役前那一版。
@@ -118,7 +121,8 @@ test('all original sources and complete successors roundtrip without losing byte
   // External2 退役删了两个交接工作流（共三个 Source）和三份 native617 待审 Source：盘上少 6 个，放回后是退役前的 80 个。
   // Whimwren 改名 B4：五个门控工作流只改作业变量名（CLUED_* -> WHIMWREN_*），预登记过五个，工作流 PR 已装上（数目不变）。
   // Whimwren 改名 B7（本地开发目录与 G4 docker 前缀）：G4 的 whimwren-g4 前缀那一版同一 PR 登记一个（下面先剥掉，还是 79 个）。
-  assert.equal(sources(decoded).length,80);
+  // Whimwren 改名 B8-J 预登记了两个（public-mcp 两个工作流的测试令牌前缀改成 whimwren_*）。
+  assert.equal(sources(decoded).length,82);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
@@ -131,6 +135,17 @@ test('all original sources and complete successors roundtrip without losing byte
     original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_PREFIX_BLOB);
     assert.equal(oldRoles.workflows[G4_FILE].sources[G4_PREFIX_BLOB].length,2,G4_FILE);
     delete oldRoles.workflows[G4_FILE].sources[G4_PREFIX_BLOB];
+  }
+  // Whimwren 改名 B8-J：两个 public-mcp 工作流的令牌前缀改名版在盘上，它的前一版（B7 标签那一版）仍登记着；先剥掉。
+  for(const [file,before,blob] of [['.github/workflows/public-mcp-behavior.yml','491cd992ff9af50b9719f3223c9c1dc766fdf79c','ee63d664323e425fe05e6e7ec7dc647515893682'],
+    ['.github/workflows/public-mcp-protocol.yml','22ad7cb87dc883511795767dc150734f282e3581','901528fa81d97734e12def329bddaf3a42868cd3']]) {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readDisk(file)),before,file);
+    const picked=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob);
+    assert.equal(picked.length,1,file);assert.equal(workflowBlob(fixturePrefixUnswap(picked[0].source_yaml)),before,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
+    delete oldRoles.workflows[file].sources[blob];
   }
   assert.equal(sources(original).length,79);
   // Whimwren 改名 B4：五个作业变量改名的 Source 已在盘上，把新名改回旧名就是各自已装的前一版；先剥掉，再往前投历史。

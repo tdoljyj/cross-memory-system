@@ -7,7 +7,7 @@ async function liveTools() {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer clued_bnd_${"a".repeat(43)}`,
+      authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`,
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
   });

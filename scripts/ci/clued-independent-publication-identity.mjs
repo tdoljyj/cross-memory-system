@@ -3,7 +3,13 @@
 import { createHash } from 'node:crypto';
 
 export const COMPONENT_VERSION = '1.0.0';
+// Whimwren rename (B4, database contract names): Native's work_claim_independent_identity_valid_v1 checks this schema and
+// the job contract below. Readers accept both names; a new identity still carries the old schema until the switch PR, because
+// a stored identity (Native reply, ticket journal, revocation record) is compared by digest with one made again from the same
+// job, and the digest covers the schema. See whimwren_改名_20261215/B4_数据库合约名准备_20261225.md.
 export const IDENTITY_SCHEMA = 'clued.independent-ci.publication-identity/1';
+export const IDENTITY_SCHEMA_NEW = 'whimwren.independent-ci.publication-identity/1';
+const IDENTITY_SCHEMAS = Object.freeze([IDENTITY_SCHEMA, IDENTITY_SCHEMA_NEW]);
 export const APP_ID = 5368905;
 // Whimwren rename B7 step 3: the App posts the new names. A new identity always carries the new name.
 export const CHECKS = Object.freeze({
@@ -24,7 +30,10 @@ export const STORED_OLD_CHECK_NAMES = Object.freeze({
   'control-merge-slot': 'kooyumi-merge-slot',
 });
 const nameOfRole = (role, name) => name === CHECKS[role] || (Object.hasOwn(STORED_OLD_CHECK_NAMES, role) && name === STORED_OLD_CHECK_NAMES[role]);
-const JOB_CONTRACT = 'clued.independent-ci.job/3';
+// The job id is sha256 of [contract, ...fields], so it is domain-separated by the job's own contract string. A job carries its
+// contract; each name is checked with its own formula, so a job made under either name keeps its id. The writer
+// (job-v2.mjs makeJobV2) still makes the old name.
+export const JOB_CONTRACTS = Object.freeze(['clued.independent-ci.job/3', 'whimwren.independent-ci.job/3']);
 const JOB_KEYS = ['contract', 'id', 'repo', 'pr', 'headSha', 'baseSha', 'testSha', 'role', 'sourceManifestSha256', 'createdAt', 'attempt'];
 const JOB_ID_FIELDS = ['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt'];
 const CLAIM_KEYS = ['claim_id', 'fence', 'execution_epoch'];
@@ -50,14 +59,14 @@ function claimValid(claim) {
   return exact(claim, CLAIM_KEYS) && pattern(claim.claim_id, UUID) && positive(claim.fence) && positive(claim.execution_epoch);
 }
 function jobValid(job) {
-  if (!exact(job, JOB_KEYS) || job.contract !== JOB_CONTRACT || job.repo !== 'tdoljyj/cross-memory-system'
+  if (!exact(job, JOB_KEYS) || !JOB_CONTRACTS.includes(job.contract) || job.repo !== 'tdoljyj/cross-memory-system'
     || !positive(job.pr) || job.pr > 9_999_999_999 || !pattern(job.id, HASH)
     || !['headSha', 'baseSha', 'testSha'].every(key => pattern(job[key], SHA))
     || !pattern(job.sourceManifestSha256, HASH) || !Object.hasOwn(CHECKS, job.role)
     || ![1, 2].includes(job.attempt) || typeof job.createdAt !== 'string'
     || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(job.createdAt)
     || !Number.isFinite(Date.parse(job.createdAt))) return false;
-  return job.id === createHash('sha256').update(JSON.stringify([JOB_CONTRACT, ...JOB_ID_FIELDS.map(key => job[key])])).digest('hex');
+  return job.id === createHash('sha256').update(JSON.stringify([job.contract, ...JOB_ID_FIELDS.map(key => job[key])])).digest('hex');
 }
 // Preserve Source v2's spending rule: scanner effects belong to content/attempt,
 // while the three admission/control effects also belong to the claim generation.
@@ -72,7 +81,7 @@ function publicationKey(effect) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 export function validateIndependentPublicationIdentity(value) {
-  if (!exact(value, IDENTITY_KEYS) || value.schema !== IDENTITY_SCHEMA || value.provider !== 'independent-ci'
+  if (!exact(value, IDENTITY_KEYS) || !IDENTITY_SCHEMAS.includes(value.schema) || value.provider !== 'independent-ci'
     || !jobValid(value.job) || !claimValid(value.claim) || value.app_id !== APP_ID
     || !nameOfRole(value.job.role, value.check_name) || !pattern(value.controller_id, UUID)) fail('independent_publication_identity_invalid');
   const effect = effectKey(value.job, value.claim, value.check_name);
