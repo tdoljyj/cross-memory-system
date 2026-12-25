@@ -66,7 +66,8 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.project.mkdir()
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project)}
         for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
-                     "WHIMWREN_CONTEXT_READ_TOKEN", "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY"):
+                     "WHIMWREN_CONTEXT_READ_TOKEN", "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY",
+                     "WHIMWREN_SUPABASE_URL", "WHIMWREN_SUPABASE_PUBLISHABLE_KEY"):
             self.env.pop(name, None)
 
     def run_hook(self, payload: dict, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -670,6 +671,12 @@ class WorkClaimGuardTest(unittest.TestCase):
         only_new = {**both, "CLUED_CONTEXT_READ_TOKEN": ""}
         self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(only_new))
         self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"whimwren_bnd_test").hexdigest())
+        # Whimwren 改名 B4: the Supabase address and key under the new names first; a non-empty new name wins.
+        renamed = {**only_new, "CLUED_SUPABASE_URL": "http://127.0.0.1:9", "CLUED_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_old",
+                   "WHIMWREN_SUPABASE_URL": f"http://127.0.0.1:{server.server_port}",
+                   "WHIMWREN_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_new"}
+        self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(renamed))
+        self.assertEqual(seen["apikey"], "sb_publishable_new")
 
     def test_session_start_degrades_when_clued_is_unreachable(self):
         env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test",

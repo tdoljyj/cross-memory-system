@@ -1189,7 +1189,8 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
     const once = () => cluedRpc(fetchImpl, env, workspace, name, input);
     let reply;
     if (HOSTED_REPLAYABLE.includes(action)) {
-      const opts = { baseMs: retryBaseMs(env?.CLUED_RPC_RETRY_BASE_MS), label: `${name} ${action}` };
+      // Whimwren 改名 B4: the test switch under WHIMWREN_RPC_RETRY_BASE_MS first, the old CLUED_RPC_RETRY_BASE_MS as fallback.
+      const opts = { baseMs: retryBaseMs(env?.WHIMWREN_RPC_RETRY_BASE_MS || env?.CLUED_RPC_RETRY_BASE_MS), label: `${name} ${action}` };
       if (sleep) opts.sleep = sleep;
       if (log) opts.log = log;
       const { response, failure } = await withTransientRetry(once, opts);
