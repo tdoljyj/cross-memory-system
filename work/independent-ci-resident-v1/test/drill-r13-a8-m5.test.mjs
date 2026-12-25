@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { opts, ps, q, tmp, script, evidence, verdictOf, pass } from './drill-vm-fixtures.mjs';
 import { DRILL_PASS_CONCLUSIONS } from '../rollout/fleet/publish.mjs';
+import { deleteInTest } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const resident = fileURLToPath(new URL('../', import.meta.url));
 const drillDir = path.join(resident, 'drill');
@@ -150,8 +151,8 @@ const routeHost = () => /const\s+string\s+Route\s*=\s*"https:\/\/([^/"]+)\//.exe
 const AT = '2026-11-25T00:00:00.000Z', NOW = '2026-11-25T00:05:00.000Z';
 // The seven files of an M5 directory as a first install leaves them (no connection record), the probe's code given; network: the host's
 // m5/network.json, or undefined for none.
-function m5Dir(name, code, network) {
-  const dir = path.join(tmp, name); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+async function m5Dir(name, code, network) {
+  const dir = path.join(tmp, name); await deleteInTest(dir); fs.mkdirSync(dir, { recursive: true });
   const at = AT, row = sid => ({ at, sid, tpm: 'DENIED', software: 'ABSENT' });
   const put = (n, v) => fs.writeFileSync(path.join(dir, n), JSON.stringify(v));
   put('profile.json', PROFILE);
@@ -169,30 +170,30 @@ const check = (dir, checker = path.join(resident, 'test', 'renewal-drill.mjs'), 
   return { ...out, exit: r.status };
 };
 
-test('M5 checker: the gateway host cut off and UNAVAILABLE passes as not verified; cut off and a 403 or another code fails', () => {
+test('M5 checker: the gateway host cut off and UNAVAILABLE passes as not verified; cut off and a 403 or another code fails', async () => {
   const cut = { blackholeHosts: ['clued.pixelgrav.com', routeHost()] };
-  const ok = check(m5Dir('m5-cut-unavailable', 'RENEW_GATEWAY_UNAVAILABLE', cut));
+  const ok = check(await m5Dir('m5-cut-unavailable', 'RENEW_GATEWAY_UNAVAILABLE', cut));
   assert.equal(ok.result, 'PASS', JSON.stringify(ok));
   assert.equal(ok.gateway, 'NOT_VERIFIED_GATEWAY_CUT_OFF');
   assert.equal(ok.exit, 0);
   assert.equal(ok.record.denial, 'NOT_VERIFIED_RECORD_ABSENT');
   for (const code of ['RENEW_IDENTITY_REFUSED', 'RENEW_RATE_LIMITED', 'RENEW_RESPONSE_UNAVAILABLE', null]) {
-    const r = check(m5Dir('m5-cut-' + code, code, cut));
+    const r = check(await m5Dir('m5-cut-' + code, code, cut));
     assert.equal(r.result, 'FAIL', `${code}: ${JSON.stringify(r)}`);
     assert.equal(r.gateway, false, String(code));
     assert.equal(r.exit, 1);
   }
 });
 
-test('M5 checker: the gateway host not cut off still requires the 403', () => {
+test('M5 checker: the gateway host not cut off still requires the 403', async () => {
   for (const network of [{ blackholeHosts: ['clued.pixelgrav.com'] }, { blackholeHosts: [] }]) {
-    const refused = check(m5Dir('m5-open-403', 'RENEW_IDENTITY_REFUSED', network));
+    const refused = check(await m5Dir('m5-open-403', 'RENEW_IDENTITY_REFUSED', network));
     assert.equal(refused.result, 'PASS', JSON.stringify(refused));
     assert.equal(refused.gateway, true);
     // the same observations two days before the checker's "now" are stale: the 403 no longer counts
-    const stale = check(m5Dir('m5-open-403-stale', 'RENEW_IDENTITY_REFUSED', network), undefined, '2026-11-27T00:00:00.000Z');
+    const stale = check(await m5Dir('m5-open-403-stale', 'RENEW_IDENTITY_REFUSED', network), undefined, '2026-11-27T00:00:00.000Z');
     assert.deepEqual({ result: stale.result, gateway: stale.gateway }, { result: 'FAIL', gateway: false });
-    const unavailable = check(m5Dir('m5-open-unavailable', 'RENEW_GATEWAY_UNAVAILABLE', network));
+    const unavailable = check(await m5Dir('m5-open-unavailable', 'RENEW_GATEWAY_UNAVAILABLE', network));
     assert.equal(unavailable.result, 'FAIL');
     assert.equal(unavailable.gateway, false);
   }
@@ -200,9 +201,9 @@ test('M5 checker: the gateway host not cut off still requires the 403', () => {
 
 // Task d81efffe follow-up: nothing writes state\v2\receipts\renew-key-controller.json on a fresh node any more, so M5 must not read
 // controller.json at all: a directory without it, every other observation present and valid, passes on the rest.
-test('M5 checker: no controller.json in the directory, the other observations complete and valid, passes on the rest', () => {
+test('M5 checker: no controller.json in the directory, the other observations complete and valid, passes on the rest', async () => {
   const dir = path.join(tmp, 'm5-no-controller');
-  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  await deleteInTest(dir); fs.mkdirSync(dir, { recursive: true });
   const at = AT, row = sid => ({ at, sid, tpm: 'DENIED', software: 'ABSENT' });
   const put = (n, v) => fs.writeFileSync(path.join(dir, n), JSON.stringify(v));
   put('profile.json', PROFILE);
@@ -217,11 +218,11 @@ test('M5 checker: no controller.json in the directory, the other observations co
   assert.equal(r.exit, 0);
 });
 
-test('M5 checker: no network.json, or a gateway Route it cannot read, fails', () => {
-  const none = check(m5Dir('m5-no-network', 'RENEW_GATEWAY_UNAVAILABLE', undefined));
+test('M5 checker: no network.json, or a gateway Route it cannot read, fails', async () => {
+  const none = check(await m5Dir('m5-no-network', 'RENEW_GATEWAY_UNAVAILABLE', undefined));
   assert.deepEqual({ result: none.result, code: none.code, exit: none.exit }, { result: 'FAIL', code: 'DRILL_EVIDENCE_UNAVAILABLE', exit: 1 });
   for (const bad of [{}, { blackholeHosts: 'kooyumi.pixelgrav.com' }, { blackholeHosts: [1] }]) {
-    const r = check(m5Dir('m5-bad-network', 'RENEW_GATEWAY_UNAVAILABLE', bad));
+    const r = check(await m5Dir('m5-bad-network', 'RENEW_GATEWAY_UNAVAILABLE', bad));
     assert.equal(r.result, 'FAIL', JSON.stringify(bad));
   }
   // a host tree whose windows/SwapBroker.cs is missing, then names no Route: the checker cannot know the gateway's host
@@ -230,7 +231,7 @@ test('M5 checker: no network.json, or a gateway Route it cannot read, fails', ()
     fs.mkdirSync(path.dirname(path.join(tree, f)), { recursive: true });
     fs.copyFileSync(path.join(resident, f), path.join(tree, f));
   }
-  const dir = m5Dir('m5-route', 'RENEW_GATEWAY_UNAVAILABLE', { blackholeHosts: [routeHost()] });
+  const dir = await m5Dir('m5-route', 'RENEW_GATEWAY_UNAVAILABLE', { blackholeHosts: [routeHost()] });
   const missing = check(dir, path.join(tree, 'test', 'renewal-drill.mjs'));
   assert.deepEqual({ result: missing.result, code: missing.code }, { result: 'FAIL', code: 'DRILL_GATEWAY_ROUTE_UNREADABLE' });
   fs.mkdirSync(path.join(tree, 'windows'), { recursive: true });
@@ -244,9 +245,9 @@ test('M5 checker: no network.json, or a gateway Route it cannot read, fails', ()
 
 // The host's half end to end: the real guest collection over a guest root, the host's network.json from the kit's list, the real checker
 // in this tree (with the real SwapBroker.cs Route) through Get-DrillM5Verdict.
-function guestRoot(name, code) {
+async function guestRoot(name, code) {
   const root = path.join(tmp, name, 'guest'), res = path.join(root, 'resident');
-  fs.rmSync(path.join(tmp, name), { recursive: true, force: true });
+  await deleteInTest(path.join(tmp, name));
   const at = AT, row = sid => ({ at, sid, tpm: 'DENIED', software: 'ABSENT' });
   const put = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(data)); };
   put(path.join(res, 'record', 'acceptance.json'), { node: { ...PROFILE } });
@@ -257,8 +258,8 @@ function guestRoot(name, code) {
   const runDir = path.join(tmp, name, 'run'); fs.mkdirSync(runDir, { recursive: true });
   return { res, runDir };
 }
-const hostM5 = (name, code, hosts) => {
-  const { res, runDir } = guestRoot(name, code);
+const hostM5 = async (name, code, hosts) => {
+  const { res, runDir } = await guestRoot(name, code);
   const r = ps(`$script:Drill.GuestRoot = ${q(res)}
     function Invoke-DrillGuest { param($Credential, $Script, $ArgumentList, $TimeoutMinutes, $Code, $Step, [switch]$Restartable) & $Script $ArgumentList }
     $script:realDrillNode = \${function:Invoke-DrillNode}
@@ -270,16 +271,16 @@ const hostM5 = (name, code, hosts) => {
   return { ...r, network: fs.existsSync(network) ? JSON.parse(fs.readFileSync(network, 'utf8')) : null };
 };
 
-test('M5 on the host: network.json is the kit\'s list as given, and the verdict follows it through the real checker', opts, () => {
+test('M5 on the host: network.json is the kit\'s list as given, and the verdict follows it through the real checker', opts, async () => {
   const hosts = ['clued.pixelgrav.com', routeHost(), 'prod0000000000000000.supabase.co'];
-  const cut = hostM5('m5-host-cut', 'RENEW_GATEWAY_UNAVAILABLE', hosts);
+  const cut = await hostM5('m5-host-cut', 'RENEW_GATEWAY_UNAVAILABLE', hosts);
   assert.deepEqual(cut.network, { blackholeHosts: hosts });
   assert.deepEqual(cut.missing, []);
   assert.ok(cut.files.includes('network.json') && cut.files.length === 7, JSON.stringify(cut.files));
   assert.deepEqual({ result: cut.result, gateway: cut.gateway }, { result: 'PASS', gateway: 'NOT_VERIFIED_GATEWAY_CUT_OFF' });
-  const touched = hostM5('m5-host-cut-403', 'RENEW_IDENTITY_REFUSED', hosts);
+  const touched = await hostM5('m5-host-cut-403', 'RENEW_IDENTITY_REFUSED', hosts);
   assert.deepEqual({ result: touched.result, gateway: touched.gateway }, { result: 'FAIL', gateway: false });
-  const open = hostM5('m5-host-open', 'RENEW_GATEWAY_UNAVAILABLE', ['clued.pixelgrav.com']);
+  const open = await hostM5('m5-host-open', 'RENEW_GATEWAY_UNAVAILABLE', ['clued.pixelgrav.com']);
   assert.deepEqual(open.network, { blackholeHosts: ['clued.pixelgrav.com'] });
   assert.deepEqual({ result: open.result, gateway: open.gateway }, { result: 'FAIL', gateway: false });
   // the run hands Copy-DrillM5 the kit's list (the one it cut off in the guest), and this tree's own drill server cuts the gateway off,

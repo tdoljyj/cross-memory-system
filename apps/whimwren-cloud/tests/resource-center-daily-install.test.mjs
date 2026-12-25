@@ -8,10 +8,11 @@ import { spawnSync } from "node:child_process";
 import { installDailyHost } from "../scripts/install-resource-center-daily-runner.mjs";
 import { loadDailyHostConfig } from "../scripts/resource-center-daily-runner.mjs";
 import { assertResourceCenterNotStopped } from "../../../kernel/host/resource-center-renewal.mjs";
+import { removeTestDirectory } from './cluster-cleanup.mjs';
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 async function fixture(t) {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "clued-install-test-"));
-  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(base));
   const artifacts = {};
   for (const key of ["bundle", "consumer", "probe", "bwrap"]) {
     const p = path.join(base, key);await fs.writeFile(p, key);artifacts[key] = {path:p,sha256:hash(key)};

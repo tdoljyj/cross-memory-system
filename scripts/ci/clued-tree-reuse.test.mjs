@@ -1,12 +1,13 @@
 // K9（PLAN-pr-to-merge-latency-20261202 C 节）：列车 staging 提交的树与另一次已验证的 staging 运行的树相同时，复用那次结果。
 // 判定是 evaluateStagingRun 的 staging 推送分支；place 在 staging 推送时问它，命中输出 run=false、reuse=true。
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { evaluateStagingRun, TARGETS } from './clued-tree-reuse.mjs';
 import { main } from './clued-place.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const REPO = 'o/r';
 const TREE = 'a'.repeat(40);
@@ -97,7 +98,7 @@ test('K9 非列车名单的推送者、别的引用 → 不读、照跑', async 
 
 test('K9 place：staging 推送命中 → run=false、reuse=true、reuse_source 写明来源运行与尝试；不命中 → run=true、reuse=false', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'k9-place-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   let n = 0;
   const place = async (g) => {
     const eventPath = path.join(dir, 'event.json');

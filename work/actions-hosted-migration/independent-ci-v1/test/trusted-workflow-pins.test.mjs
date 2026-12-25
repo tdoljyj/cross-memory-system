@@ -32,6 +32,7 @@ import { TABLE_FILE, FIXTURE_FILE, readVersions, fixtureText, tableText, readGit
 import { TRIVY_SUCCESSOR, trivySuccessorWorkflowBytes } from './fixtures/trusted-workflows.mjs';
 import { TRIVY_SUCCESSOR_WORKFLOW, activeTrivyWorkflowSha256s } from '../worker/trusted-workflows.mjs';
 import { readTrivySuccessor, trivySuccessorTableText } from './fixtures/repin-trusted-workflows.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../../..');
@@ -103,7 +104,7 @@ test('the fixture bytes are the git objects of its two commits (re-pin tool, rea
 
 test('a malformed table refuses to load: duplicate, non-hex, unknown path, or a workflow without a row', async t => {
   const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'clued-trusted-table-'));
-  t.after(() => fsp.rm(directory, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(directory));
   const text = fs.readFileSync(TABLE_FILE, 'utf8'), [mainGitleaks] = acceptedSha256s(GITLEAKS);
   const row = WORKFLOWS.versions.main.files[GITLEAKS];
   const line = `  ['${GITLEAKS}', '${mainGitleaks}', '${row.blob}', 'main ${WORKFLOWS.versions.main.commit}'],\n`;
@@ -215,7 +216,7 @@ test('gitleaks v4 prepare: only the active successor workflow with the 737 helpe
   t.after(async () => {
     const open = async p => { const s = await fsp.lstat(p); await fsp.chmod(p, s.isDirectory() ? 0o700 : 0o600);
       if (s.isDirectory()) for (const name of await fsp.readdir(p)) await open(path.join(p, name)); };
-    await open(directory).catch(() => {}); await fsp.rm(directory, { recursive: true, force: true });
+    await open(directory).catch(() => {}); await removeTestDirectory(directory);
   });
   const store = path.join(directory, 'store.git'); git(['init', '--bare', '--quiet', '--template=', store]);
   const tree = git(['--git-dir=' + store, 'mktree'], '');
