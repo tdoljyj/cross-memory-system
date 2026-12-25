@@ -107,8 +107,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/model-program-source-lock.json",
-      "sha256": "d98887bad4fd065c5e3da538d30fd48fa8c1fd68048eacd20ca3c8c7470e4fd5",
-      "bytes": 6869
+      "sha256": "746a5f5f215a957bde6a3ee61ea19ba944b042ebf93c92fed49ca826e9bf848f",
+      "bytes": 6872
     },
     {
       "path": "development/contracts/model-program/m0/MODEL-SOURCE-POLICY.json",

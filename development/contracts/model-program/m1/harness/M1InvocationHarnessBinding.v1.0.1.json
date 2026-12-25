@@ -13,7 +13,7 @@
     "required_result": "PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED"
   },
   "binding_identity": {
-    "program": "CLUED-FIRST-PARTY-MODEL",
+    "program": "WHIMWREN-FIRST-PARTY-MODEL",
     "stage": "M1",
     "task": "M1-04",
     "revision": "v1.0.1",
@@ -21,7 +21,7 @@
     "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
     "runtime_revision": "bdcbaaf6e7520b68c8c60ff724c67409970d70e1"
   },
-  "binding_identity_sha256": "sha256:4c341f30c6fbaca6f3c36dbb99ae507d5ce084db645efbdf34aebc80c786baa8",
+  "binding_identity_sha256": "sha256:585f945dafdefe2e2e65058d221ab77ff7afe6a7c7919dcf1ff5869991a41f30",
   "upstream_contracts": {
     "model_invocation_request": {
       "path": "protocol/continuity/v1/schemas/model/model-invocation-request.schema.json",
