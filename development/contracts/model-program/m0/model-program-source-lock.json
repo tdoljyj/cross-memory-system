@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-program-source-lock/3",
+  "schema_version": "whimwren.model-program-source-lock/3",
   "program_id": "CLUED-FIRST-PARTY-MODEL",
   "stage_id": "MODEL-PROGRAM-M0",
   "status": "LOCKED_FOR_NON_PRODUCTION_M0_TARGETED_REPAIR_SUCCESSOR",

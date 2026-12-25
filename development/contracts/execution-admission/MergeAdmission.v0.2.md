@@ -28,7 +28,7 @@
   - 作用于默认分支，`active`，绕过名单为空；
   - 禁止删除，禁止非快进推送，要求经 PR 合入（0 个批准）；
   - 允许 merge、squash、rebase；
-  - 六项必需检查 `gitleaks`、`trivy`、`contract-placement`、`kooyumi-work-admission`、`kooyumi-admission-verified`、`kooyumi-merge-slot`，都钉 integration `5368905`；
+  - 六项必需检查 `gitleaks`、`trivy`、`contract-placement`、`whimwren-work-admission`、`whimwren-admission-verified`、`whimwren-merge-slot`，都钉 integration `5368905`；
   - `strict_required_status_checks_policy: true`。
 - 仓库：个人账号名下的私有仓库（用不了 GitHub 原生合并队列），`allow_auto_merge: true`，`allow_update_branch: false`。
 - 常驻执行器：代码做到第 3c-1 步（#920，第 10 段只读、影子模式）。开车所需的撤销、全量清扫和车头批次（第 3c-2 步）还没合入，所以本文现在还不可能生效。
@@ -41,7 +41,7 @@ Owner 于 2026-11-17 13:55 决定按预授权 Decision `9e2511fe` 第 6 项准�
 
 合入 main 只有两条路：一是经 PR 由 GitHub 合并（`train.landing=github-merge` 时）；二是合并列车以 App 5368905 把它测过、并在推送前逐项实时准入过的提交快进推上 main（`train.landing=push` 时）。main 主规则集的 bypass 名单只含 App 5368905；“main 只许快进”规则集的 bypass 名单为空；其它任何人或自动化都不得直接推 main。
 
-push 上线必须满足 [ADR 0018 §8](../../../work/independent-ci-resident-v1/docs/adr/0018-bors-landing.md)：App 权限、暂存分支保护、无 bypass 的 main 快进保护、S 上原名三项 Actions 检查、runner 钩子、#292 修订和守队程序门控。strict 保持 true。`FLEET_TRAIN` 随通用包下发，取代一次 UAC 写策略；修改 landing 的代码 PR 与生产规则集、包发布分开执行。仅在 main 规则集出现 `kooyumi-train-landed@5368905` 后，守队程序停止 update-branch 和合并车头。
+push 上线必须满足 [ADR 0018 §8](../../../work/independent-ci-resident-v1/docs/adr/0018-bors-landing.md)：App 权限、暂存分支保护、无 bypass 的 main 快进保护、S 上原名三项 Actions 检查、runner 钩子、#292 修订和守队程序门控。strict 保持 true。`FLEET_TRAIN` 随通用包下发，取代一次 UAC 写策略；修改 landing 的代码 PR 与生产规则集、包发布分开执行。仅在 main 规则集出现 `whimwren-train-landed@5368905` 后，守队程序停止 update-branch 和合并车头。
 
 第 8 段推送前对车头和每个骑乘成员逐项实时准入，验证队列、精确 head、Source、Owner Grant（受保护层）和 S 本身的外部检查，失败关闭。push 下不发布 merge-slot 或 train-landed 绿，PR 不再由人或 auto-merge 合并；auto-merge 的现有选择加入检查仍是合并意愿条件，不能据此假定已授权所有排队 PR。多人批次通过 ADR 0019 的成员链核对，随车头一起合入，坏成员经二分剔除；受保护层 head 仍须含 T，Native 发布票据边界不因本文扩权。
 
@@ -51,7 +51,7 @@ push 上线必须满足 [ADR 0018 §8](../../../work/independent-ci-resident-v1/
 
 列车开着时，合并仍然一次只放行一个 PR：Whimwren 合并队列的队首，也就是车头。车头不再需要作者把 main 合进分支：执行器直接测 GitHub 为它算好的试合并提交 S（父提交是 [main 尖端 T, 车头 head H]），测完立即把六项发在 H 上。
 
-v0.1 靠 GitHub 的 `strict` 保证“合并结果就是测过的”，列车模式下改由一个按提交的不变量保证：不在 main 里、又带着 App `5368905` 成功 `kooyumi-merge-slot` 的提交，任何时刻至多一个；它就是车头的当前 head，并且 main 尖端正好是它测过的 T（§3）。
+v0.1 靠 GitHub 的 `strict` 保证“合并结果就是测过的”，列车模式下改由一个按提交的不变量保证：不在 main 里、又带着 App `5368905` 成功 `whimwren-merge-slot` 的提交，任何时刻至多一个；它就是车头的当前 head，并且 main 尖端正好是它测过的 T（§3）。
 
 所以 Owner 在列车开好、清扫干净之后关掉 `strict`，合并方式只留 merge。分层、三个全局状态、受保护层的基线（v0.1 §3–§6 的 I1–I4）都不变。
 
@@ -60,7 +60,7 @@ v0.1 靠 GitHub 的 `strict` 保证“合并结果就是测过的”，列车模
 ## 1. 与 v0.1 的关系
 
 - 本文按 v0.1 的小节编号写改动（§2）。没提到的小节，以及 v0.1 §14“不保护什么”的全部条目，原样沿用。本文另外加的条目见 §5。
-- v0.1 正文里的检查名和来源（`clued-*`、GitHub Actions `15368`、App `5164952`）是 2026-10-08 的写法。之后按 Owner 决定 `89945332`、`4fedfc84`，六项改为钉 App `5368905`，只由常驻执行器发布（[docs/maintenance/independent-ci.md](../../../docs/maintenance/independent-ci.md)）。列车的全部保证都以“六项钉 `5368905`”为前提（§3）。
+- v0.1 正文里的检查名和来源（`whimwren-*`、GitHub Actions `15368`、App `5164952`）是 2026-10-08 的写法。之后按 Owner 决定 `89945332`、`4fedfc84`，六项改为钉 App `5368905`，只由常驻执行器发布（[docs/maintenance/independent-ci.md](../../../docs/maintenance/independent-ci.md)）。列车的全部保证都以“六项钉 `5368905`”为前提（§3）。
 - 本文不改任何技术标识：策略列名和取值（`up_to_date`、`strict_only`、`check_and_strict`、`merge_slot` 等）、检查名、配置文件路径都沿用。§2.4 只改 `strict_only` 在列车模式下的含义。
 - 列车关掉或 `strict` 开回（回退 §4.2、应急 §4.3）以后，§2 不再适用，v0.1 的对应小节照旧适用；文首第 1 层（§3.3、§4）仍然有效，所以“全量清扫完成后才再关 `strict`”这类规则照样约束 Owner。
 
@@ -76,7 +76,7 @@ v0.1 靠 GitHub 的 `strict` 保证“合并结果就是测过的”，列车模
 | 对哪些路径 | 受保护层必须；其他层顺带得到 | 受保护层必须；普通层和文档层在列车模式下也得到“合入的树 = 测过的树” |
 | 谁强制 | GitHub 规则集 `strict`（合并时实时判断） | GitHub 规则集（§3.1 的 G-a、G-b、G-c）、常驻执行器维持的按提交不变量 R-b（§3.2），以及第 8 段在发绿之前、之后各核对一次 main 尖端仍是 T、GitHub 的试合并仍是 [T, H] 且树等于 S 的树（设计 §5.3）。`strict` 不再参与 |
 
-合并提交有两个输入。head 由 GitHub 钉住：合并 API 的 `sha` 和 auto-merge 都钉 PR head。base 是合入那一刻的 main 尖端：v0.1 由 `strict` 钉住，列车模式下由 R-b 加第 8 段的“基础没动”核对钉住。关 `strict`，就是把“钉 base”从 GitHub 的原子检查移到 `kooyumi-merge-slot` 这项必需检查和维持它的机制上（设计 §5.9）。
+合并提交有两个输入。head 由 GitHub 钉住：合并 API 的 `sha` 和 auto-merge 都钉 PR head。base 是合入那一刻的 main 尖端：v0.1 由 `strict` 钉住，列车模式下由 R-b 加第 8 段的“基础没动”核对钉住。关 `strict`，就是把“钉 base”从 GitHub 的原子检查移到 `whimwren-merge-slot` 这项必需检查和维持它的机制上（设计 §5.9）。
 
 ### 2.2 §2 G5：合并串行化不浪费 CI
 
@@ -84,7 +84,7 @@ v0.1 靠 GitHub 的 `strict` 保证“合并结果就是测过的”，列车模
 | --- | --- | --- |
 | 保证 | `strict` 开着，每次合并都让其他“已跟上 main”的 PR 过期；同一时间只有一个 PR 做最后一轮（并入 main → CI → 合并） | 合并许可仍然只放一个（队首）。只有车头做最后一轮，测的是 GitHub 的试合并提交，作者不用并入 main、不用推新提交、不用整批重跑；main 也不会在车头批次中途移动（设计 §5.2）。车头以外的 PR 测不测，看策略 `train.nonFrontRuns`：Owner 选的是只在当车头时测（`false`，Decision `e1e19e2e` 第 3 条；第 5 步开车前按影子数据复核这个选择，设计 §5.2），这样 main 移动不再让排队中的 PR 白跑 |
 | 对哪些路径 | `normal`、`frozen` 下三层都适用；`efficiency` 下只有受保护层 | 三个状态下三层都适用（§2.8） |
-| 谁强制 | Whimwren 合并位或合并队列，加 `clued-merge-slot` 必需检查 | Whimwren 合并队列（FIFO，队首持位），加 `kooyumi-merge-slot` 必需检查：第 8 段只给车头发绿（设计 §5.3） |
+| 谁强制 | Whimwren 合并位或合并队列，加 `whimwren-merge-slot` 必需检查 | Whimwren 合并队列（FIFO，队首持位），加 `whimwren-merge-slot` 必需检查：第 8 段只给车头发绿（设计 §5.3） |
 
 第 5、6 步期间 `train.nonFrontRuns` 固定为 `true`（照旧一推就测），因为新版 Agent 合同到第 6 步才发布，旧合同下 Agent 要等 CI 变绿才入队。第 7 步关 `strict` 的同时，由 Owner 改成自己选的值（设计 §6）。
 
@@ -124,7 +124,7 @@ v0.2：
 v0.1 §7.2 的“队列头的工作：并入 main（如果 head 还不含 tip）→ CI → 合并”，和 §7.4 的“GitHub 在全部必需检查通过且 head 含 tip 时合并”，列车模式下改为：
 
 - **队列头不用并入 main。** 入队之前也不用为列车并入 main。只有两种情况要并入：受保护层（`check_and_strict`），以及 PR 页面提示“你仍是车头：请合 main”的时候（车头与 main 冲突，或者上线过渡期 `strict` 仍开着而 head 落后，设计 §5.2）。
-- **执行器从不合并。** 托管的 `clued-merge-executor.yml`（会把 main 并入车头分支、打开 auto-merge 或直接合并）、`clued-merge-slot-ci.yml`、`clued-work-admission.yml`、`clued-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造（设计 §5.10）。v0.1 §7.2、§7.3 第 5 步实施说明里执行器的“并入 main”“打开 auto-merge”“直接合并”，在列车模式下不适用。
+- **执行器从不合并。** 托管的 `clued-merge-executor.yml`（会把 main 并入车头分支、打开 auto-merge 或直接合并）、`clued-merge-slot-ci.yml`、`whimwren-work-admission.yml`、`clued-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造（设计 §5.10）。v0.1 §7.2、§7.3 第 5 步实施说明里执行器的“并入 main”“打开 auto-merge”“直接合并”，在列车模式下不适用。
 - **auto-merge 什么时候开**：合并已获批，并且 PR 已是车头之后。车头的标志是执行器在 PR 上写的“仅供参考”状态 `resident-queue/<节点> (info only)`（旧安装为 `resident-queue (info only)`）显示“车头：正在测”。这时持有者用 `gh pr merge --auto --merge` 打开，不要一入队就开。理由（设计 §5.8）：
   - 只测车头时，排队中的 PR 还没跑过 CI；
   - Owner 应急停用规则集时没有任何必需检查，所有开着 auto-merge 的 PR 会立即合入；
@@ -136,7 +136,7 @@ v0.1 §7.2 的“队列头的工作：并入 main（如果 head 还不含 tip）
 
 ### 2.7 §7.5：重新考虑“`strict` 必须开着”
 
-v0.1 §7.5 的结论：“在合并这一步不能，只要 `strict` 开着；而 `strict` 必须开着。”理由是“靠队列独占来替代在 GitHub 侧同样不可强制：别的 PR 的 `clued-merge-slot` 检查是判定时的结论，不是合并时的”。
+v0.1 §7.5 的结论：“在合并这一步不能，只要 `strict` 开着；而 `strict` 必须开着。”理由是“靠队列独占来替代在 GitHub 侧同样不可强制：别的 PR 的 `whimwren-merge-slot` 检查是判定时的结论，不是合并时的”。
 
 **v0.2 的结论（列车模式）：合并这一步的串行化可以不靠 `strict`，改靠单一发布者维持的队列独占；但合并许可仍然只放一个，所以并没有换来并行合并。**
 
@@ -147,7 +147,7 @@ v0.1 §7.5 的结论：“在合并这一步不能，只要 `strict` 开着；�
   - 旧绿可以从 GitHub 枚举出来（全量清扫）；
   - 这正是 v0.1 说做不到的“队列独占”。推理见 §3。
 - 代价：这条保证由我们自己的代码维持，不再由 GitHub 的原子检查维持。所以有测试（设计 §7）、关 `strict` 之前的全量清扫（§3.3），并且随时可以回退（§4.2）。
-- 列车换来的是“车头不用并入 main、不用重推、不用整批重跑”，不是并行合并：合并许可只放一个，才有 §3 的不变量；放多个，`kooyumi-merge-slot` 就不能再担保合并时 main 没动（设计 §5.8）。
+- 列车换来的是“车头不用并入 main、不用重推、不用整批重跑”，不是并行合并：合并许可只放一个，才有 §3 的不变量；放多个，`whimwren-merge-slot` 就不能再担保合并时 main 没动（设计 §5.8）。
 - v0.1 列的 `write_set` 并行性三处用途，列车模式下：
   - （a）最后一轮之前的 CI 全部并行：只测车头时不再提前测；`train.nonFrontRuns=true` 时照旧；
   - （b）`efficiency` 下普通层与文档层免合并位：不再成立（§2.8）；
@@ -176,8 +176,8 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
 
 ### 3.2 执行器保证的
 
-- **R-a**：`kooyumi-merge-slot` 的成功只由第 8 段发，只发给通过设计 §5.3 第 1–5 条的车头的当前 head：队首、基础没动、试合并没变、只有一个绿、规则集现读符合要求。
-- **R-b（I6）**：在 `strict=false` 的任何时刻，不在 main 里、又带着 App `5368905` 成功 `kooyumi-merge-slot` 的提交至多一个；它是当前车头 PR 的当前 head（Whimwren 队列已空时，是最后一任车头的 head），并且 main 尖端等于它测过的基础 T。为什么按提交说：必需检查挂在提交上，任何一个六项全绿、不在 main 里的提交，只要重新成为某个 PR 的 head，就会被当作可以合（强推回旧提交、从旧提交新开 PR、重新打开 PR、改 base）。维持它的七条机制见设计 §5.4：
+- **R-a**：`whimwren-merge-slot` 的成功只由第 8 段发，只发给通过设计 §5.3 第 1–5 条的车头的当前 head：队首、基础没动、试合并没变、只有一个绿、规则集现读符合要求。
+- **R-b（I6）**：在 `strict=false` 的任何时刻，不在 main 里、又带着 App `5368905` 成功 `whimwren-merge-slot` 的提交至多一个；它是当前车头 PR 的当前 head（Whimwren 队列已空时，是最后一任车头的 head），并且 main 尖端等于它测过的基础 T。为什么按提交说：必需检查挂在提交上，任何一个六项全绿、不在 main 里的提交，只要重新成为某个 PR 的 head，就会被当作可以合（强推回旧提交、从旧提交新开 PR、重新打开 PR、改 base）。维持它的七条机制见设计 §5.4：
   1. 只发给车头；
   2. 开车头批次之前、发新绿之前，先撤销所有旧绿：读回，30 秒后再读回，仍是失败才算确认；
   3. 车头换 head、离开队列没合入、新车头要开批次而上一任的绿还在、main 在列车之外移动时，立即撤销；
@@ -191,7 +191,7 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
 
 1. 由 G-a 和 R-b：车头 H 带着绿的期间，别的提交都合不进去，所以 main 一直是 T，直到 H 合入或它的绿被撤销。
 2. H 合入时，由 G-c，合并提交是 GitHub 对 [T, H] 的合并。第 8 段写之前、写之后都核对过，GitHub 对同一对父提交的试合并就是 S。所以落地的树就是测过的树。第 10 段在合入后再核对一次，不符就停车、通知 Owner（`TRAIN_LANDED_TREE_MISMATCH`）。
-3. H 上各项检查说的分别是：`trivy`、`contract-placement`：S 的树通过了，而 S 的树就是落地的树；`gitleaks`：H 的提交历史；`kooyumi-work-admission`、`kooyumi-admission-verified`：H 的准入；`kooyumi-merge-slot`：车头、main@T、落地就是 S 的树。
+3. H 上各项检查说的分别是：`trivy`、`contract-placement`：S 的树通过了，而 S 的树就是落地的树；`gitleaks`：H 的提交历史；`whimwren-work-admission`、`whimwren-admission-verified`：H 的准入；`whimwren-merge-slot`：车头、main@T、落地就是 S 的树。
 4. 受保护层的 H 含 T，S 的树就是 H 的树，合入的就是 Owner 批过的 head（G2、G3 不变）。
 
 **上线前提**（全部满足之后才可以关 `strict`）：
@@ -225,7 +225,7 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
 
 列车开着（`train.enabled=on`）时，Owner 应急停用规则集、或灾备切换必需检查的来源，都必须先做这些前置步骤：
 
-- **暂停执行器**：写 PAUSE 请求（合同 `clued.independent-ci.resident-pause/1`，写进 `requests\`，只有提权的 Owner 能恢复）。不能用“暂停接新”代替：它不停正在跑的批次和停在 B 点的批次，它们仍可能在第 8 段发出新绿。等状态显示已暂停、没有批次在跑，再做下一步。写请求的命令、怎么确认已暂停、事后怎么恢复（提权运行 `rearm-resident.ps1 -Request Resume`），见 `docs/maintenance/independent-ci.md`。
+- **暂停执行器**：写 PAUSE 请求（合同 `whimwren.independent-ci.resident-pause/1`，写进 `requests\`，只有提权的 Owner 能恢复）。不能用“暂停接新”代替：它不停正在跑的批次和停在 B 点的批次，它们仍可能在第 8 段发出新绿。等状态显示已暂停、没有批次在跑，再做下一步。写请求的命令、怎么确认已暂停、事后怎么恢复（提权运行 `rearm-resident.ps1 -Request Resume`），见 `docs/maintenance/independent-ci.md`。
 - **跑一次第 10 段**，撤销车头的绿并读回确认。第 3c-2 步必须让只做撤销和清扫的第 10 段在 PAUSE 期间也能运行（设计 §4.3）；第 3c-1 步的 PAUSE 期间第 10 段不跑（`work/independent-ci-resident-v1/DESIGN.md` §22.3）。做不到时，按下面第 1 条的“没能撤销并读回确认”处理。
 - **关掉所有打开 PR 的 auto-merge。**
 - 灾备切换还要先把 `strict` 开回 true，再改来源。
@@ -239,7 +239,7 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
    - 以前已合入、带着六项绿的 head 不再在 main 里，从它新开一个 PR 就能合入（`strict` 开着时，只要它含 X 也能）；
    - 车头的 head 也可能不经测过的基础，直接落下它自己的树。
 
-   万一必须回退：停用之前先把 `strict` 开回 true，并把 `CLUED_MERGE_ADMISSION_STATE` 切到 `frozen`（按 v0.1 §4.1 第 2 条写 Decision；Agent 在 `frozen` 下不合并、不开 auto-merge），直到全量清扫完成，再切回、关 `strict`。
+   万一必须回退：停用之前先把 `strict` 开回 true，并把 `WHIMWREN_MERGE_ADMISSION_STATE` 切到 `frozen`（按 v0.1 §4.1 第 2 条写 Decision；Agent 在 `frozen` 下不合并、不开 auto-merge），直到全量清扫完成，再切回、关 `strict`。
 
 规则集停用期间，也建议都切到 `frozen`：Owner 的脚本只能在停用之前关一次 auto-merge，挡不住之后有人再打开或手动合并。
 
@@ -253,7 +253,7 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
 为什么必须这样（设计 §5.10）：
 
 - 规则集停用期间没有任何必需检查，开着 auto-merge 的 PR 会立即合入；
-- 旧的灾备流程把 `kooyumi-merge-slot` 改钉 App `5164952`、重新启用 `clued-work-admission.yml`，而它的 `mergeSlotCheck` 把 head 不含 main 尖端（`not_needed`）、`not_required`、`not_reported` 都判成功。`strict=false` 时照旧流程走，任何不含 main 尖端的 PR 都会拿到绿。
+- 旧的灾备流程把 `whimwren-merge-slot` 改钉 App `5164952`、重新启用 `whimwren-work-admission.yml`，而它的 `mergeSlotCheck` 把 head 不含 main 尖端（`not_needed`）、`not_required`、`not_reported` 都判成功。`strict=false` 时照旧流程走，任何不含 main 尖端的 PR 都会拿到绿。
 
 ---
 

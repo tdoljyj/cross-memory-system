@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-performance-type-registry/1",
+  "schema_version": "whimwren.model-performance-type-registry/1",
   "status": "M0_BOUND",
   "types": {
     "PERF-B": {
