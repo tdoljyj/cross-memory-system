@@ -197,17 +197,25 @@ test('B8 independent CI contract ids: both names accepted, job id hash follows t
         const first = rebuilt(job, 'clued'), second = rebuilt(job, 'whimwren');
         assert.equal(await otherName(a, first), false, 'nothing is there yet');
         assert.equal((await publish(a, first)).rows.length, 1);
+        const bPid = Number((await b.query('select pg_backend_pid() pid')).rows[0].pid);
         let secondSaw;
+        await b.query('begin');
         const waiting = (async () => {
-          await b.query('begin');
           await b.query('select whimwren_private.work_claim_lock($1)', [user]);
           secondSaw = await otherName(b, second);
           await b.query('rollback');
-        })();
-        await new Promise((r) => setTimeout(r, 300));
-        assert.equal(secondSaw, undefined, 'the second copy is still waiting on the lock');
+        })().then(() => ({}), (error) => ({ error }));
+        // Read the wait graph instead of sleeping; each poll is one round trip, no clock involved.
+        let blocked = false;
+        for (let n = 0; n < 20000 && !blocked; n += 1) {
+          blocked = (await admin.query('select exists(select 1 from pg_locks where pid=$1 and not granted) blocked',
+            [bPid])).rows[0].blocked;
+        }
+        assert.equal(blocked, true, 'the second copy waits on the per-user lock');
+        assert.equal(secondSaw, undefined, 'the second copy has not looked yet');
         await a.query('commit');
-        await waiting;
+        const done = await waiting;
+        if (done.error) throw done.error;
         assert.equal(secondSaw, true, 'once the first commits, the second copy is refused');
       } finally {
         await a.query('rollback').catch(() => {});
