@@ -99,3 +99,9 @@ test('another publication, claim generation or Actions provider cannot reconcile
  }
  assert.equal(f.calls.length,1);assert.equal(f.posts,0);
 });
+test('B4 rename: a journaled witness is read under the new contract name and the old one; any other is refused',async t=>{
+ const f=await fixture(t);
+ for(const contract of ['whimwren.independent-ci.controller-supervision/1','clued.independent-ci.controller-supervision/1'])
+  assert.equal(observeIndependentControllerStop(f.identity,{...f.witness,contract},f.bundle).stopped,true,contract);
+ assert.throws(()=>observeIndependentControllerStop(f.identity,{...f.witness,contract:'other.independent-ci.controller-supervision/1'},f.bundle),/witness_invalid/);
+});

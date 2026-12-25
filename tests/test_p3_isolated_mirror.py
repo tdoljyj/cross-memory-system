@@ -181,7 +181,7 @@ def recovery_validator_for(capsule: Path):
         def validate_expected(path: Path):
             manifest, errors = basic_validator(path)
             try:
-                generation = json.loads((path / ".clued-mirror-generation.json").read_text(encoding="utf-8"))
+                generation = json.loads((path / ".whimwren-mirror-generation.json").read_text(encoding="utf-8"))
             except Exception as exc:
                 return manifest, [*errors, f"recovery:generation-invalid:{exc}"]
             comparisons = {
@@ -358,7 +358,7 @@ class F02F03IsolatedRead(GitReadFixture):
         with mock.patch.object(sync, "run", side_effect=recording_run):
             self.assertEqual(0, self.run_read(sync))
         self.assertEqual(1, sum(call[:2] == ("git", "ls-remote") for call in observed))
-        self.assertEqual(remote_sha, json.loads((self.target / ".clued-mirror-generation.json").read_text(encoding="utf-8"))["remote_head"])
+        self.assertEqual(remote_sha, json.loads((self.target / ".whimwren-mirror-generation.json").read_text(encoding="utf-8"))["remote_head"])
         self.assertEqual("snapshot-b", (self.target / "data.txt").read_text(encoding="utf-8"))
         self.assertEqual(head_before, self._git("rev-parse", "HEAD", cwd=self.endpoint).stdout.strip())
         self.assertEqual(index_before, hashlib.sha256((self.endpoint / ".git" / "index").read_bytes()).hexdigest())
@@ -402,7 +402,7 @@ class F04ConflictPacket(GitReadFixture):
             with self.assertRaises(sync.GitConflictPacketError) as raised:
                 sync.cmd_align_and_verify("PROJECT")
         packet = raised.exception.packet
-        self.assertEqual("clued.git-conflict-packet.v1", packet["contract"])
+        self.assertEqual("whimwren.git-conflict-packet.v1", packet["contract"])
         self.assertEqual(remote_sha, packet["remote"])
         self.assertNotEqual(packet["local"], packet["remote"])
         self.assertRegex(packet["base"], r"^[0-9a-f]{40}$")
@@ -485,7 +485,7 @@ class F27NoopIdentity(TempFixture):
 
     def test_generation_change_invalidates_noop_and_full_revalidates(self):
         capsule, target, backups = self._fixture()
-        metadata_path = target / ".clued-mirror-generation.json"
+        metadata_path = target / ".whimwren-mirror-generation.json"
         metadata_path.chmod(stat.S_IREAD | stat.S_IWRITE)
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         metadata["order_key"][0] = "2026-08-26T02:00:01Z"
@@ -498,6 +498,29 @@ class F27NoopIdentity(TempFixture):
         metadata_path.chmod(stat.S_IREAD)
         with self.assertRaisesRegex(MirrorError, "Mirror Generation changed"):
             apply_capsule(capsule, target, backups, self.policy, "2" * 40)
+
+    def test_old_name_generation_file_is_still_read(self):
+        # Whimwren rename B7: Mirrors written before the rename keep the old file name and contract.
+        import verification_context
+
+        _, target, _ = self._fixture()
+        current = target / ".whimwren-mirror-generation.json"
+        legacy = target / ".clued-mirror-generation.json"
+        payload = json.loads(current.read_text(encoding="utf-8"))
+        self.assertEqual("whimwren.local-mirror-generation.v1", payload["contract"])
+        target.chmod(stat.S_IREAD | stat.S_IWRITE | stat.S_IEXEC)
+        try:
+            current.chmod(stat.S_IREAD | stat.S_IWRITE)
+            current.unlink()
+            legacy.write_text(json.dumps({**payload, "contract": "clued.local-mirror-generation.v1"}), encoding="utf-8")
+            self.assertEqual(legacy, verification_context.mirror_generation_path(target))
+            loaded = isolated_mirror._load_generation(target)
+            self.assertEqual(payload["generation_id"], loaded["generation_id"])
+            isolated_mirror._remove_legacy_generation(target)
+            self.assertFalse(legacy.exists())
+            self.assertIsNone(isolated_mirror._load_generation(target))
+        finally:
+            target.chmod(stat.S_IREAD | stat.S_IEXEC)
 
 
 def worker_apply(spec_path: Path):
@@ -1188,7 +1211,7 @@ class F32ConcurrencyRollbackRetention(TempFixture):
                 self._communicate(old_process)
                 self._communicate(new_process)
                 self.assertEqual("new\n", (target / "data.txt").read_text(encoding="utf-8"))
-                metadata = json.loads((target / ".clued-mirror-generation.json").read_text(encoding="utf-8"))
+                metadata = json.loads((target / ".whimwren-mirror-generation.json").read_text(encoding="utf-8"))
                 self.assertEqual("snap_new", metadata["snapshot_version"])
 
     def test_abnormal_lock_holder_releases_without_changing_lkg(self):
