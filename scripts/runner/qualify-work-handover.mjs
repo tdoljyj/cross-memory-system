@@ -9,7 +9,7 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import {HOOK_FILES,hookDirFor} from './install-hook-loader.mjs';
 
 export function verifyWindowsProtection(report) {
-  assert.ok(report && report.schema==='clued.windows-hook-protection/1', 'Windows protection is unavailable');
+  assert.ok(report && report.schema==='whimwren.windows-hook-protection/1', 'Windows protection is unavailable');
   assert.equal(report.runner_is_administrator,false,'An administrator runner can replace its pre-job protection');
   assert.ok(Array.isArray(report.targets)&&report.targets.length===4,'Windows protection targets or their ancestors are unavailable');
   for(const target of report.targets){
@@ -52,7 +52,7 @@ export function windowsTargetsFor(hookPath){
 const TRUSTED_INSTALLER_SID='S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464';
 const sid=value=>typeof value==='string'&&/^S-[0-9]+(?:-[0-9]+)+$/.test(value);
 export function classifyWindowsProtection(native){
-  assert.equal(native?.schema,'clued.windows-hook-native-protection/1','Windows native protection is unavailable');
+  assert.equal(native?.schema,'whimwren.windows-hook-native-protection/1','Windows native protection is unavailable');
   assert.equal(typeof native.runner_is_administrator,'boolean');
   assert.ok(sid(native.runner_sid));
   for(const values of [native.runner_group_sids,native.administrator_member_sids])
@@ -86,7 +86,7 @@ export function classifyWindowsProtection(native){
     return {owner_is_administrator:trusted.has(target.owner_sid),runner_owns_target:runnerSids.has(target.owner_sid),
       untrusted_write_aces:untrustedWrites,runner_write_aces:runnerWrites};
   });
-  return verifyWindowsProtection({schema:'clued.windows-hook-protection/1',
+  return verifyWindowsProtection({schema:'whimwren.windows-hook-protection/1',
     runner_is_administrator:native.runner_is_administrator,targets});
 }
 
@@ -102,7 +102,7 @@ export function decodeWindowsInspectionFailure(result){
   let value;try{value=JSON.parse(result.stdout);}catch{return null;}
   if(!value||typeof value!=='object'||Array.isArray(value)||
     JSON.stringify(Object.keys(value).sort())!==JSON.stringify([...WINDOWS_INSPECTION_FIELDS].sort())||
-    value.schema!=='clued.windows-hook-inspection-failure/1'||value.status!=='inspection_failed'||
+    value.schema!=='whimwren.windows-hook-inspection-failure/1'||value.status!=='inspection_failed'||
     !WINDOWS_INSPECTION_STAGES.includes(value.stage)||
     !Number.isInteger(value.target_index)||value.target_index< -1||value.target_index>3||
     !Number.isInteger(value.ace_index)||value.ace_index< -1||value.ace_index>4095||
@@ -162,7 +162,7 @@ foreach ($target in @(${quoted})) {
     dacl_non_null=($null -ne $rawDescriptor.DiscretionaryAcl)}
 }
 $inspectionStage='serialize'
-[ordered]@{schema='clued.windows-hook-native-protection/1';runner_is_administrator=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);
+[ordered]@{schema='whimwren.windows-hook-native-protection/1';runner_is_administrator=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);
   runner_sid=$identity.User.Value;runner_group_sids=@($identity.Groups | ForEach-Object { $_.Value });administrator_member_sids=$adminMembers;targets=$targets} | ConvertTo-Json -Depth 6 -Compress
 } catch {
   $inspectionType=$_.Exception.GetType().FullName
@@ -173,7 +173,7 @@ $inspectionStage='serialize'
   if(@('UNKNOWN','FullLanguage','ConstrainedLanguage','RestrictedLanguage','NoLanguage') -notcontains $inspectionLanguage){$inspectionLanguage='UNKNOWN'}
   $inspectionMajor=$PSVersionTable.PSVersion.Major
   if($inspectionMajor -isnot [int] -or $inspectionMajor -lt 1 -or $inspectionMajor -gt 99){$inspectionMajor=0}
-  [ordered]@{schema='clued.windows-hook-inspection-failure/1';status='inspection_failed';stage=$inspectionStage;
+  [ordered]@{schema='whimwren.windows-hook-inspection-failure/1';status='inspection_failed';stage=$inspectionStage;
     target_index=$inspectionTargetIndex;ace_index=$inspectionAceIndex;ace_type=$inspectionAceType;
     exception_type=$inspectionType;error_category=$inspectionCategory;language_mode=$inspectionLanguage;ps_major=$inspectionMajor} |
     ConvertTo-Json -Depth 3 -Compress
@@ -349,7 +349,7 @@ for(const [name,overrides,expectedStatus,pattern] of [
   cases.push({name,outcome:'pass',observation:'isolated_cli',expected:expectedStatus===0?'allow':'deny'});
 }
 assert.equal(digest(),before,'Hook changed during CLI qualification');
-console.log(JSON.stringify({schema:'clued.installed-handover-hook-qualification/1',status:'pass',
+console.log(JSON.stringify({schema:'whimwren.installed-handover-hook-qualification/1',status:'pass',
   boundary:candidate?'source_candidate':'protected_installed_code',machine:os.hostname(),platform:process.platform,
   node:process.version,uid:process.getuid?.()??null,source_commit:source.source_commit,source_path:source.source_path,source_sha256:before,
   hook_version:hook.HOOK_VERSION,protection_verified:!candidate,cases,live_pr_qualified:false,live_dispatch_qualified:false,
