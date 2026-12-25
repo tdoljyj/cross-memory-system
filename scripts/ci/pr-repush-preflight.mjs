@@ -18,8 +18,8 @@
 // --claim is diagnostic only. --body-governs is accepted as deprecated, without authority.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolvePullRequestBinding, cluedRpc } from './clued-work-admission.mjs';
-import { collectPRPaths, planPRWriteSet } from './clued-pr-write-set.mjs';
+import { resolvePullRequestBinding, cluedRpc } from './whimwren-work-admission.mjs';
+import { collectPRPaths, planPRWriteSet } from './whimwren-pr-write-set.mjs';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const SCOPE = /^(global|project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;

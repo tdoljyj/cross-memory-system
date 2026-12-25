@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const source = 'work/actions-hosted-migration/independent-ci-v1/';
 const resolver = source + 'src/resident-v2/ci-principal.mjs';
 const reasons = new Map([
-  ['scripts/ci/clued-independent-revocation-controller.mjs', '接收方比较：服务端撤销回包与已解析的端口编号'],
+  ['scripts/ci/whimwren-independent-revocation-controller.mjs', '接收方比较：服务端撤销回包与已解析的端口编号'],
   [source+'src/full-admission-v2.mjs','接收方比较：配置与凭据端口的有效编号'],
   [source+'src/staged-check-publisher-v2.mjs','接收方比较：已解析的部署编号与 facts，并将比较过的编号绑定到发布摘要'],
   [source+'src/resident-v2/record.mjs','安装记录内部自洽：加载两份安装记录'],

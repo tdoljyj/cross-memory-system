@@ -21,8 +21,8 @@ import { JOB_PREFIX as FLEET_JOB_PREFIX } from '../../../work/independent-ci-res
 import * as haltModule from '../scripts/release-halt.mjs';
 import * as workerVersions from '../scripts/release-worker-versions.mjs';
 import { deflateRawSync, crc32 } from 'node:zlib';
-import { compilePublisherSource } from '../../../scripts/ci/clued-production-publisher-source.mjs';
-import { roleDefinitionDigest } from '../../../scripts/ci/clued-workflow-profile.mjs';
+import { compilePublisherSource } from '../../../scripts/ci/whimwren-production-publisher-source.mjs';
+import { roleDefinitionDigest } from '../../../scripts/ci/whimwren-workflow-profile.mjs';
 
 const yaml = createRequire(import.meta.url)('yaml');
 const parseYaml = (text) => {
@@ -257,7 +257,7 @@ test('only a change to a release input is something to release', () => {
     assert.equal(isReleaseInput(file), true, file);
   }
   for (const file of ['apps/clued-cloud/tests/production-release-gate.test.mjs', 'apps/clued-cloud/docs/x.md', 'apps/clued-cloud/AGENTS.md',
-    'apps/clued-cloud/worker/generated/components.ts', 'config/clued-components.json', 'apps/clued-cloud/scripts/production-release-gate.mjs',
+    'apps/clued-cloud/worker/generated/components.ts', 'config/whimwren-components.json', 'apps/clued-cloud/scripts/production-release-gate.mjs',
     'apps/clued-cloud/scripts/release-plan.mjs', 'apps/clued-cloud/supabase/ledger/production-history.json', MIGRATION_FILE,
     'apps/whimwren-connect/tests/worker.test.mjs', 'apps/whimwren-connect/README.md', '.github/workflows/whimwren-cloud-production-release.yml',
     '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/affected-plan.mjs', 'development/contracts/storage/StorageNormalUse.v0.1.md']) {
@@ -276,7 +276,7 @@ test('every file the Worker sources import is a release input', async () => {
     'apps/whimwren-cloud/schemas', 'apps/whimwren-cloud/build', 'apps/whimwren-cloud/vite.config.ts',
     'apps/whimwren-cloud/scripts/build-pdf-extractor.mjs', 'apps/whimwren-cloud/scripts/generate-agent-contract.mjs',
     'apps/whimwren-connect/worker.mjs', 'apps/whimwren-connect/build-release.mjs'];
-  const exceptions = new Set(['config/clued-components.json', 'apps/whimwren-cloud/worker/generated/components.ts']);
+  const exceptions = new Set(['config/whimwren-components.json', 'apps/whimwren-cloud/worker/generated/components.ts']);
   const source = /\.(?:[cm]?[jt]sx?)$/;
   const queue = [];
   const walk = async (relative) => {

@@ -25,7 +25,7 @@ Task `869d2db7`, Owner Decision `b0c53143`. Every self-hosted runner that serves
 `resident-queue/<节点>` 最新一条的描述接在拒绝原因后面（`; admission side's status: resident-queue/turing (info only): 当班：等待中（CLAIM_NOT_CURRENT，当前提交未授权：…）`）。
 原因只有常驻准入发布器写的那一处，钩子只照抄。用钩子现有的令牌读（仓库公开，状态同其他公开数据一样可读），不新取令牌、
 不加 App 权限；读失败、没有这条状态或描述为空，原因逐字照旧。判定一个字不改：准入存在（成功、失败或未完成）时不读状态。
-admission-gate 作业（`scripts/ci/clued-work-admission.mjs` 的 `independentGateOutcome`）同样把这段接在
+admission-gate 作业（`scripts/ci/whimwren-work-admission.mjs` 的 `independentGateOutcome`）同样把这段接在
 `has posted no check` 后面，进注解和作业摘要；两边的 `residentSaying` 逐字一致（测试比对）。
 合入即发布（loader 从 main 读）；拒绝时 “Set up runner” 显示 `[hook native-admission-no-wait-v1]`。
 
@@ -82,7 +82,7 @@ that is, was skipped or failed only in the runner's own setup ("Set up job",
 or this hook's "Set up runner", which always comes right after it) with every
 later step skipped but "Complete job". A job list that cannot be read in full
 counts as having run. One admitted head still runs once. The gate
-(`clued-work-admission.mjs#diedInSetup`) and the companion's copy
+(`whimwren-work-admission.mjs#diedInSetup`) and the companion's copy
 (`env-failure.mjs`) count a refused "Set up runner" as a setup death too, so
 the companion asks for that one re-run by itself.
 
@@ -281,7 +281,7 @@ The installed copy does not follow the repository. To roll out a new version, ke
 `merge-admission-step2-pr-read` was rolled out in this order:
 
 1. **Grant the hook App Pull requests: read and approve that permission for its repository installation.** Keep Actions: read and Contents: read. Do this before installing the new check: GitHub refuses a token request for a permission the installation has not been granted. Keep the installation limited to this repository.
-2. **Merge the repair into `main` in two PRs, tracked by Task `fb97ebd5`.** The [gate guard](../ci/clued-work-admission.mjs) requires the new exact gate digest to be registered first. The first PR registers that digest and changes the hook token request while keeping all workflow files at their base version. After it merges, a second PR adds `pull-requests: read` only to the ten `admission-gate` job tokens; other jobs and workflow-wide permissions do not need an increase. Both PRs belong to the same root Task.
+2. **Merge the repair into `main` in two PRs, tracked by Task `fb97ebd5`.** The [gate guard](../ci/whimwren-work-admission.mjs) requires the new exact gate digest to be registered first. The first PR registers that digest and changes the hook token request while keeping all workflow files at their base version. After it merges, a second PR adds `pull-requests: read` only to the ten `admission-gate` job tokens; other jobs and workflow-wide permissions do not need an increase. Both PRs belong to the same root Task.
 3. **Copy the new check to every runner, keeping the old one.** On each runner, first keep the installed `clued-runner-job-started.mjs` for rollback (for example as `clued-runner-job-started.mjs.prev` in the same directory), then copy only `clued-runner-job-started.mjs` from the merged `main` commit over the installed copy (the directory of Install step 2 below). The wrappers (`.sh`, `.ps1`), the App key and the `.env` lines stay as they are. The runner starts the script afresh for every job, so no restart is needed.
 4. **Confirm the version on each runner.** Every `ALLOW` / `REFUSE` line ends with `[hook <version>]`. Find `[hook merge-admission-step2-pr-read]` in a "Set up runner" log of a job on each runner; the runner heartbeat (`clued-ci-runner-heartbeat`, every 15 minutes on `main`) shows it in each runner's "Set up runner" section.
 5. **Verify one live re-run of a new pull request run that includes the corrected workflow permissions.** Select a run created by a new PR event on the current head after the added job permission is present, for example after actually merging the corrected `main` into the PR branch and pushing that merge. Do not create an empty commit just to get a new run. After that head's admission is green, use "Re-run all jobs" within its allowed attempts, and check both the hook's pull request read and the gate's read. Re-running an older run replays its original workflow and job permissions even when the gate checks out newer code. The failed PR #630 design-refs run 37761411890 attempt 2 is spent; do not use its attempt 3 for this verification.

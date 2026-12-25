@@ -9,9 +9,9 @@ const predecessor='062543d943b65be1a88baed653f7999f25649668',historical='59522b4
 const expected={
   predecessor_config:{commit:predecessor,path:'scripts/ci/merge-admission-r9-source.json',bytes:33363,
     sha256:'4bd3caccde0a2d03c99068e2891796e1e49646be2321eacf9ed1a8605d63a58d'},
-  historical_profiles:{commit:historical,path:'scripts/ci/clued-gated-proof-profiles.json',bytes:468322,
+  historical_profiles:{commit:historical,path:'scripts/ci/whimwren-gated-proof-profiles.json',bytes:468322,
     sha256:'64e5e972644ad7da5dfdf541072362807e498000b4ff99ecce0102940ec37c20'},
-  historical_roles:{commit:historical,path:'scripts/ci/clued-gated-proof-role-specs.json',bytes:40005,
+  historical_roles:{commit:historical,path:'scripts/ci/whimwren-gated-proof-role-specs.json',bytes:40005,
     sha256:'9b76ef307b00ac2d8352e021d4f19cd65ea97fbc751d4ecb8e052fa23bd76f1a'},
   historical_workflow_tree:{commit:historical,path:'.github/workflows',bytes:5438,
     sha256:'76f6ee501a0af89a202b23ad6ba021d90b294bd2711daf52bcb5dd1a5f758e1e'},
