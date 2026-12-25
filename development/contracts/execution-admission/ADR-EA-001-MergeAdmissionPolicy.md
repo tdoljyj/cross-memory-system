@@ -9,7 +9,7 @@
 
 ## 1. 背景
 
-2026-10-01 起，为多 Agent 并发开发加的执行准入（认领、`clued-work-admission` 必需检查、Owner 复核、合并位、每小时复核、重跑禁令）在六天里改了 26 个迁移、合同从 v7 到 v38，10-06 一天四个 Decision（`0edf7889`、`2ea795e4`、`cd84d455`、`f303f861`）。每次都是按单点痛点修补，没有一次说清「合并到 main 到底要保证什么」。2026-10-07 的审计（Task `ada1334c`）量化了代价：最近 60 个合并 PR 中位合并时长从 0.67 h 升到 1.5 h（受保护）/ 1.22 h（非受保护）；Owner 复核强制后 10 个受保护 PR 全部关闭重开（19 次）；合并位 45 分钟定时器与每 10 分钟轮询占用 Agent 会话；自托管 runner 排队（截图 10 个检查排队）是实际瓶颈。Owner 决定先研究、写经独立复审的规范、再按规范实施，并要求模式切换采用「路径分级 × 全局状态」。
+2026-10-01 起，为多 Agent 并发开发加的执行准入（认领、`whimwren-work-admission` 必需检查、Owner 复核、合并位、每小时复核、重跑禁令）在六天里改了 26 个迁移、合同从 v7 到 v38，10-06 一天四个 Decision（`0edf7889`、`2ea795e4`、`cd84d455`、`f303f861`）。每次都是按单点痛点修补，没有一次说清「合并到 main 到底要保证什么」。2026-10-07 的审计（Task `ada1334c`）量化了代价：最近 60 个合并 PR 中位合并时长从 0.67 h 升到 1.5 h（受保护）/ 1.22 h（非受保护）；Owner 复核强制后 10 个受保护 PR 全部关闭重开（19 次）；合并位 45 分钟定时器与每 10 分钟轮询占用 Agent 会话；自托管 runner 排队（截图 10 个检查排队）是实际瓶颈。Owner 决定先研究、写经独立复审的规范、再按规范实施，并要求模式切换采用「路径分级 × 全局状态」。
 
 ## 2. 决策
 
@@ -42,7 +42,7 @@
 
 **正面**：以后调规则是改配置 + 写 Decision，不改脚本、不发合同版本；受保护层的安全边界有代码与表驱动测试双重保证；Agent 不再为合并位轮询与守 CI；Owner 授权后不再关闭重开；CI 用量有数据可依。
 
-**负面与代价**：准入脚本一次较大的重构（常量 + 分支 → 读表），测试改为表驱动；新增 1–2 个迁移（位时效上报、队列）；执行器需要扩大 clued-admission App 权限（Owner 决定是否做）；`efficiency` 下普通层与文档层缺认领的 PR 不计量、插队会让队列头白跑一轮；`frozen` 的「只有 Owner 合并」在 GitHub 侧不可强制，靠合规与 Decision 记录；两个 ENFORCE 变量删除前仍是受保护层之外的放宽开关。
+**负面与代价**：准入脚本一次较大的重构（常量 + 分支 → 读表），测试改为表驱动；新增 1–2 个迁移（位时效上报、队列）；执行器需要扩大 whimwren-admission App 权限（Owner 决定是否做）；`efficiency` 下普通层与文档层缺认领的 PR 不计量、插队会让队列头白跑一轮；`frozen` 的「只有 Owner 合并」在 GitHub 侧不可强制，靠合规与 Decision 记录；两个 ENFORCE 变量删除前仍是受保护层之外的放宽开关。
 
 **对现有文档的影响**：WorkClaimAdmission v0.1 §4.4 合并位段落在实施后被 MergeAdmission §7 取代；合同 §1.7 合并位与重跑段落改写并缩短；CONTRIBUTING「Work claims」「Protected paths and Owner grants」按分层改写；`docs/maintenance/main-admission-self-test-deadlock.md` 不变。
 
@@ -56,4 +56,4 @@
 
 - 合同：[MergeAdmission.v0.1.md](MergeAdmission.v0.1.md)、[WorkClaimAdmission.v0.1.md](WorkClaimAdmission.v0.1.md)、[GenericWorkClaim.v0.1.md](GenericWorkClaim.v0.1.md)、[GitConnectorWriteContract.v0.1.md](../repository/GitConnectorWriteContract.v0.1.md)。
 - Whimwren：Decision `8e767ed8`、`f303f861` → `610eeaaa`、`22c20e14`（准入自检死锁只用临时放行解锁）、`d130195e`（接受）、Task `ada1334c`；实施 Task 见 MergeAdmission §13 表。
-- 代码：`scripts/ci/clued-work-admission.mjs`、`.github/workflows/clued-work-admission*.yml`、迁移 `20261006120000_work_claims_merge_slot.sql`。
+- 代码：`scripts/ci/clued-work-admission.mjs`、`.github/workflows/whimwren-work-admission*.yml`、迁移 `20261006120000_work_claims_merge_slot.sql`。

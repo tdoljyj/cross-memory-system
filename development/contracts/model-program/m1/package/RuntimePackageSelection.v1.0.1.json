@@ -1,6 +1,6 @@
 {
   "schema_version": "whimwren.model-m1-runtime-package-selection/1",
-  "record_id": "CLUED-MODEL-M1-RUNTIME-PACKAGE-SELECTION-v1-20260918",
+  "record_id": "WHIMWREN-MODEL-M1-RUNTIME-PACKAGE-SELECTION-v1-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-05",
   "status": "SUCCESSOR_SELECTED_FOR_PACKAGE_PREPARATION",

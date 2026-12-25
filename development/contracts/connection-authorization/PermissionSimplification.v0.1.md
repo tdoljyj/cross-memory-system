@@ -55,7 +55,7 @@
 - 结果里固定包含：
   - `error_code`：沿用现有错误码（`insufficient_scope`、`binding_not_authorized`、`resource_action_not_authorized`）；
   - `missing`：缺的上下文和动作，例如 `{"context": "project:<id>", "action": "write"}`，以及项目名；
-  - `suggested_request`：可以直接原样提交的 `clued_owner_request` 参数（`action: connection.permission` 和 `resources`）；
+  - `suggested_request`：可以直接原样提交的 `whimwren_owner_request` 参数（`action: connection.permission` 和 `resources`）；
   - `suggested_role`：能覆盖这次操作的最小预设角色，例如"M2 项目开发者"。
 - `connection.permission` 申请除了逐项写 `permission:<context>/<action>`，也可以写角色，例如 `permission:project:<id>/developer`。确认页把角色展开成具体的勾选给 Owner 看，批准后仍落成同样的条目。
 - 合同 §6.7 随之简化为一句：被拒时把结果里的 `suggested_request` 原样提交，把返回的链接交给 Owner。
@@ -66,9 +66,9 @@
 - 一个申请可以包含多个动作，针对同一个提交：迁移（每个迁移文件一项资源）和部署（提交一项资源）。
 - 确认页一次批准，为每个动作分别生成授权；发布门口仍按动作各自扣减，每次使用仍有独立回执。
 - 发布流程在没有授权时自己开的申请，也改为一次列出这次要用的全部动作和资源。
-- 顺带修正合同 §6.6：迁移授权的资源是 `repo:<owner>/<name>/<commit>/apps/clued-cloud/supabase/migrations/<file>`，不是提交本身。
+- 顺带修正合同 §6.6：迁移授权的资源是 `repo:<owner>/<name>/<commit>/apps/whimwren-cloud/supabase/migrations/<file>`，不是提交本身。
 - 实现（迁移 `20261004200000_owner_request_bundles`）：一批申请是几条普通申请共用一个 `bundle_id`，每条仍有自己的动作、范围、状态、授权和回执，门口照旧各自扣减。
-  - Agent 用 `clued_owner_request` 的 `actions: [{action, resources}, ...]`（2 到 5 个不同动作，不含 `connection.permission`）一次发起，得到一个链接；
+  - Agent 用 `whimwren_owner_request` 的 `actions: [{action, resources}, ...]`（2 到 5 个不同动作，不含 `connection.permission`）一次发起，得到一个链接；
   - 发布 workflow 的 migrate 模式在没有授权时，把同一提交的部署（`with`）一起开进这一批，已有有效授权的动作不再申请；
   - 确认页把这一批里所有待确认的项平级列出，每项一个勾选框，默认全选；整批共用的“给谁、期限、次数”只写一次。"批准"对勾选的每一项各走一遍两步确认，用的是每项自己的视图；成批时不提供范围收窄和放宽（Decision `383c2144`）。
   - 没勾的项保持待确认，批准后页面列出它们的链接；"拒绝"仍拒绝整批。勾了部署、没勾同批迁移时，页面提示"部署通常依赖同批迁移，只批部署可能出错"，但不阻止。
@@ -80,8 +80,8 @@
 ### 3.5 令牌轮换提示要同步的位置
 
 - 带角色的 Headless 连接（`ci-admission`、`release-door`）在连接管理页标出它在 GitHub 里对应的位置：
-  - `ci-admission` → 环境 `clued-admission` 的 secret `CLUED_ADMISSION_CLUED_TOKEN`；
-  - `release-door` → 环境 `clued-release` 的 secret `CLUED_RELEASE_TOKEN`。
+  - `ci-admission` → 环境 `whimwren-admission` 的 secret `CLUED_ADMISSION_CLUED_TOKEN`；
+  - `release-door` → 环境 `whimwren-release` 的 secret `CLUED_RELEASE_TOKEN`。
 - 轮换成功页把新令牌和"请更新到哪个 secret"放在一起显示，并提示旧令牌 60 分钟后失效。
 - 准入检查读到空令牌或角色不符时，失败信息直接写出应该更新哪个 secret，而不是只报 `admission_binding_required`。
 

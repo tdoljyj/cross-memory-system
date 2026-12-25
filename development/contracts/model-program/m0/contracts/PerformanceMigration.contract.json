@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-performance-migration/1",
+  "schema_version": "whimwren.model-performance-migration/1",
   "status": "M0_BOUND",
   "performance_types_ref": "../registries/PerformanceObjectTypeRegistry.json",
   "profiles": {

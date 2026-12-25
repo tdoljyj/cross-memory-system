@@ -162,28 +162,28 @@
   },
   "toolchain": {
     "status": "OBSERVED_FIXED_CODE_ENVIRONMENT_CLOSURE_PINNED_REQUIRES_ROOT_REVIEW",
-    "converter_root": "C:/Users/Public/Clued/ModelProgram/M1/packages/Qwen_Qwen3.5-0.8B/m1pkg002/toolchain/llama.cpp",
-    "venv_root": "C:/Users/Public/Clued/ModelProgram/M1/packages/Qwen_Qwen3.5-0.8B/m1pkg002/toolchain/venv",
+    "converter_root": "C:/Users/Public/Whimwren/ModelProgram/M1/packages/Qwen_Qwen3.5-0.8B/m1pkg002/toolchain/llama.cpp",
+    "venv_root": "C:/Users/Public/Whimwren/ModelProgram/M1/packages/Qwen_Qwen3.5-0.8B/m1pkg002/toolchain/venv",
     "base_python_root": "C:/Users/Windows/AppData/Local/Programs/Python/Python312",
     "closure": {
       "tree_algorithm": "SHA256_CANONICAL_UTF8_SORTED_RELATIVE_PATH_BYTES_SHA256_ROWS_V1",
       "roots": [
         {
-          "path": "C:\\Users\\Public\\Clued\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\llama.cpp\\conversion",
+          "path": "C:\\Users\\Public\\Whimwren\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\llama.cpp\\conversion",
           "files": 97,
           "bytes": 1272479,
           "tree_sha256": "f1f377ceb9f4d3de18d9a14e6fd8e175bb4dde71f098b83ba680447a1cb252cb",
           "excluded_relative_directories": []
         },
         {
-          "path": "C:\\Users\\Public\\Clued\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\llama.cpp\\gguf-py\\gguf",
+          "path": "C:\\Users\\Public\\Whimwren\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\llama.cpp\\gguf-py\\gguf",
           "files": 28,
           "bytes": 1494235,
           "tree_sha256": "f02af7e8ea36a1321dbbb23b570ebd59b109ed2de185d559957d212ed635180e",
           "excluded_relative_directories": []
         },
         {
-          "path": "C:\\Users\\Public\\Clued\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\venv",
+          "path": "C:\\Users\\Public\\Whimwren\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\venv",
           "files": 27148,
           "bytes": 778326826,
           "tree_sha256": "8fd754cd661c69168330229d4fc42c3719554eac9025d3fcb08d7dcdbe3863df",
@@ -208,7 +208,7 @@
       ],
       "files": [
         {
-          "path": "C:\\Users\\Public\\Clued\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\llama.cpp\\convert_hf_to_gguf.py",
+          "path": "C:\\Users\\Public\\Whimwren\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\toolchain\\llama.cpp\\convert_hf_to_gguf.py",
           "bytes": 13324,
           "sha256": "c2b8d1f31a9007be75d6850aa1db47dedcaedee0eeebe00aa978eac6f2cc89ad"
         },
