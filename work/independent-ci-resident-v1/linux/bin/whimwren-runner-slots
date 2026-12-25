@@ -144,8 +144,8 @@ class Refusal(Exception):
 def slot_user(slot):
     if not isinstance(slot, str) or not SLOT_RE.match(slot):
         raise Refusal('RUNNER_SLOT_LAUNCH_SLOT')
-    # B7: the slot names are whimwren-ci-<node>-linux-NN now; 'runner-' + the whole name would pass useradd's 32, so the user
-    # is runner-ci-<node>-linux-NN (the brand left out, as under the old clued-ci- names the user was runner-clued-ci-...).
+    # B7: with the brand in the slot name, 'runner-' + the whole name would pass useradd's 32, so the user is
+    # runner-ci-<node>-linux-NN: the slot name without its brand.
     user = 'runner-' + slot[len('whimwren-'):]
     if len(user) > USER_NAME_MAX:
         raise Refusal('RUNNER_SLOT_USER_NAME_TOO_LONG')
