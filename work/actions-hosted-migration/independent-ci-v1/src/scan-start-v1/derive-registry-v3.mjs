@@ -7,7 +7,7 @@
 //   node derive-registry-v3.mjs --check    exit 1 when registry-v3.json is not exactly the derived bytes
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { validateRegistry, REGISTRY_CONTRACT_V2, REGISTRY_CONTRACT_V3, REGISTRY_V3_GENERATED_BY,
   RELAY_AUDIENCE_V3, SCAN_START_WORKFLOW_GATE } from './registry.mjs';
 
@@ -43,4 +43,4 @@ export function main(argv = process.argv.slice(2), out = process.stdout) {
   fs.writeFileSync(TARGET_FILE, derived);
   return 0;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.exitCode = main();
+if (import.meta.main) process.exitCode = main();
