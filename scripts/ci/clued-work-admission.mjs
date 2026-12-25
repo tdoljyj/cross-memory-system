@@ -503,6 +503,11 @@ export const GATE_JOB_SHA256 = new Set([
   // the two outputs that say where the heavy jobs run (runner, node_shadow). Registered here first; the workflows change in the
   // pull request after this one.
   "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6",
+  // Whimwren 改名 B4（预登记）：门的两个作业变量只设新名 WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（读取方 gateSetting
+  // 先认新名、旧名兜底），别的字节不变。先在 main 上登记这两版，gitleaks / trivy / contract-placement（3f48159e… 的改名版）
+  // 和 whimwren-g4-database（9c582144… 的改名版，盘上的 whimwren 标签按上面的换标签规则对回 clued）下一个 PR 再改。
+  "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+  "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33",
 ]);
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml";
@@ -521,6 +526,20 @@ const PLACEMENT_SUCCESSOR_BLOB = "3640f0895cc72caffb8b2bc0c1df21b76b4b5340";
 const PLACEMENT_SUCCESSOR_SHA256 = "4898299bee3e804a19acfef51d15b582e5a52526a655a290cf09bb56c39de84b";
 const PLACEMENT_ROLE_SHA256 = "01d8c96aed0a55154156254899bd2e08dffaf7ec7ea8041acfaf6b2be5307e78";
 const PLACEMENT_GATE_SHA256 = "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9";
+// Whimwren 改名 B4（预登记）：PLACEMENT_SUCCESSOR 之后的下一版只改两处作业变量名：门里只设
+// WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（门 9b78998f…），contract-placement 作业先设
+// WHIMWREN_AUTOMATION_SELF_HOSTED、旧名 CLUED_AUTOMATION_SELF_HOSTED 照设（行内脚本仍读旧名）。
+// 它的前一版只能是已装的 PLACEMENT_SUCCESSOR 或它自己；跳代和回滚都不认。
+const PLACEMENT_SUCCESSORS = Object.freeze([
+  Object.freeze({ blob: PLACEMENT_SUCCESSOR_BLOB, sha256: PLACEMENT_SUCCESSOR_SHA256, role: PLACEMENT_ROLE_SHA256,
+    gate: PLACEMENT_GATE_SHA256, bases: Object.freeze([PLACEMENT_PREDECESSOR_BLOB, PLACEMENT_DRAFT_V1_BLOB,
+      PLACEMENT_SELF_HOSTED_SUCCESSOR_BLOB, PLACEMENT_SUCCESSOR_BLOB]) }),
+  Object.freeze({ blob: "0f00c642b813551f15a7617a5af50397b66f4528",
+    sha256: "8b105a255724073920855af6d5eb3776692f433afa587cc3eba6fc6e19788c93",
+    role: "ca5a266ac5533bbf114f48a5c93a4e2792c64b651607bd581c9ef7846b52606c",
+    gate: "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+    bases: Object.freeze([PLACEMENT_SUCCESSOR_BLOB, "0f00c642b813551f15a7617a5af50397b66f4528"]) }),
+]);
 
 // Only this independently reviewed Source/FullRole can cross the old ungated
 // boundary. Keep checking later gated edits: a retained gate cannot authorize
@@ -532,8 +551,8 @@ export function registeredPlacementSuccessor({file,headText,baseText,profiles,ro
       file.previous_filename && file.previous_filename!==PLACEMENT_WORKFLOW ||
       typeof baseText!=="string" || typeof headText!=="string")return no("placement exact modified path/base required");
     const baseBlob=workflowBlob(baseText),headBlob=workflowBlob(headText);
-    if(![PLACEMENT_PREDECESSOR_BLOB,PLACEMENT_DRAFT_V1_BLOB,PLACEMENT_SELF_HOSTED_SUCCESSOR_BLOB,PLACEMENT_SUCCESSOR_BLOB].includes(baseBlob) ||
-      headBlob!==PLACEMENT_SUCCESSOR_BLOB || sha256Hex(headText)!==PLACEMENT_SUCCESSOR_SHA256)
+    const successor=PLACEMENT_SUCCESSORS.find(row=>row.blob===headBlob);
+    if(!successor || !successor.bases.includes(baseBlob) || sha256Hex(headText)!==successor.sha256)
       return no("placement exact predecessor/successor bytes required");
     const before=registeredWorkflowSource(profiles,PLACEMENT_WORKFLOW,baseBlob),
       after=registeredWorkflowSource(profiles,PLACEMENT_WORKFLOW,headBlob);
@@ -541,7 +560,7 @@ export function registeredPlacementSuccessor({file,headText,baseText,profiles,ro
       return no("placement Sources must already be registered on main");
     const profile=after.profile,roles=rolesForSource(roleSpecs,PLACEMENT_WORKFLOW,headBlob),role=roles?.[0];
     if(roles?.length!==1 || role.job_id!=="contract-placement" || !role.definition ||
-      role.definition_sha256!==PLACEMENT_ROLE_SHA256 || roleDefinitionDigest(role.definition)!==PLACEMENT_ROLE_SHA256)
+      role.definition_sha256!==successor.role || roleDefinitionDigest(role.definition)!==successor.role)
       return no("placement independent complete Role required");
     // The exact Source hash binds the complete YAML. Recompile route/command
     // metadata from its separately accepted FullRole without executing a PR
@@ -549,7 +568,7 @@ export function registeredPlacementSuccessor({file,headText,baseText,profiles,ro
     const compiled=compileRegisteredWorkflow(headText,{primary_ids:["contract-placement"],accepted_roles:roles,
       parseYaml:()=>({name:"contract-placement",on:{pull_request:null},jobs:{"admission-gate":{},"contract-placement":role.definition}})});
     if(!isDeepStrictEqual(compiled,profile) ||
-      sha256Hex(workflowJobs(headText).find(job=>job.name===GATE_JOB)?.lines.join("\n")??"")!==PLACEMENT_GATE_SHA256)
+      sha256Hex(workflowJobs(headText).find(job=>job.name===GATE_JOB)?.lines.join("\n")??"")!==successor.gate)
       return no("placement compiled Source/FrozenGate differs");
     return {passed:true,registeredPlacementTransition:before.profile.gated===false,profile,role};
   }catch{return no("placement Source/Role invalid");}
@@ -978,6 +997,49 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "e2e-trusted-self-hosted",
         "definition_sha256": "04b9261c33910ada160f404af2e1ff763e52e5a0ea6d2bbd91f9486d3cf5dd41"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "c7e58a7a1e9bc383aac38105fd14639498bffdc2",
+    "candidate_blob": "e17e18a6fc581e47e42884119a0a4fe4ad8cc64c",
+    "candidate_sha256": "59cd67f72d6eda22ad4d5d454b4021f148da0536f7085976e8b9434055cfbb08",
+    "gate_sha256": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "26b339bf5c61c0b9b570e8a598c91c7ce9ef63bbb567da4f8dc05bd0ec6cb14d"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "c4b2a0b5d26c77c42dd4dcceb7393f467a608921",
+    "candidate_blob": "1f7382c531bbd20e3a67fea71c05cce9a2033b87",
+    "candidate_sha256": "980dcc442258cc1dbd08d729c58fe434a67fed35e53a67848c80799efdb40162",
+    "gate_sha256": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "26234638a1899a84b554e69665d78d4c3b878802837cfa8782419fde1b535f0b"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e",
+    "candidate_blob": "b94079eb97311d200158836f79da672af3565747",
+    "candidate_sha256": "c1ad41cf047e86d37752589c49f6f8302925a3919efb1d5a03e53e55ce0ae5e0",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "c63bf2e736ef040af138199c343c7079b1f40aa8aa75a9c516713c8026191822"
       },
       {
         "job_id": "e2e-untrusted-hosted",

@@ -385,7 +385,8 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
 }
 
 export function residentSelfPull({ root, repository, clock = Date.now,
-  deliveryRoot = process.platform === 'win32' && !process.env.CLUED_UNDER_TEST && !process.env.NODE_TEST_CONTEXT ? DELIVERY_ROOT : null,
+  deliveryRoot = process.platform === 'win32' && !process.env.WHIMWREN_UNDER_TEST && !process.env.CLUED_UNDER_TEST && !process.env.NODE_TEST_CONTEXT
+    ? DELIVERY_ROOT : null,
   submit = (id, payload) => dropFleetRequest(root, id, payload) }) {
   const at = (...parts) => path.join(root, ...parts);
   const ledger = at('state', 'fleet-pull.json');

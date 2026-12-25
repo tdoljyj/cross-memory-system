@@ -458,7 +458,7 @@ public static class BrokerPureTests
             typeof(Console).GetField("_inputEncoding", BindingFlags.NonPublic | BindingFlags.Static)
                 .SetValue(null, Encoding.UTF8);
             var now=DateTime.Parse(args[2]).ToUniversalTime().AddMilliseconds(1);
-            string releaseBase=args[4]; // d81efffe: test-only Release override, injected only with CLUED_UNDER_TEST
+            string releaseBase=args[4]; // d81efffe: test-only Release override, injected only with WHIMWREN_UNDER_TEST (and the old CLUED_UNDER_TEST)
             var initial=Path.Combine(root,"broker","renew-ci.json");
             var latest=Path.Combine(root,"broker","renew-ci-recheck.fixture.json");
             int reads=0;

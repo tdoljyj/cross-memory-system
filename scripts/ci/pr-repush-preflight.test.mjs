@@ -144,6 +144,22 @@ test('head authorization and handover waits are exit 3; current Task/claim confl
   ]) assert.equal((await run(ARGV, { reply })).code, 1);
 });
 
+// Whimwren 改名 B4：只设新名 WHIMWREN_CONTEXT_READ_TOKEN 也能读；两个名字都设时新名优先（带去 Native 的是新名的令牌）。
+test('the read token is WHIMWREN_CONTEXT_READ_TOKEN first, the old CLUED_CONTEXT_READ_TOKEN as fallback', async () => {
+  const { CLUED_CONTEXT_READ_TOKEN: _old, ...rest } = env;
+  const onlyNew = await run(ARGV, { transportEnv: { ...rest, WHIMWREN_CONTEXT_READ_TOKEN: 'synthetic-new-name-token' } });
+  assert.equal(onlyNew.code, 0, onlyNew.err); assert.equal(onlyNew.calls.length, 2);
+  const seen = [];
+  const f = fixture({ transportEnv: { ...env, WHIMWREN_CONTEXT_READ_TOKEN: 'synthetic-new-name-token' } });
+  const fetchImpl = f.ports.fetchImpl;
+  f.ports.fetchImpl = async (url, init) => { seen.push(init.body); return fetchImpl(url, init); };
+  assert.equal(await main(ARGV, f.ports, capture(), capture()), 0);
+  const { createHash } = await import('node:crypto');
+  const hash = (v) => createHash('sha256').update(v).digest('hex');
+  assert.ok(seen.length === 1 && seen[0].includes(hash('synthetic-new-name-token')) && !seen[0].includes(hash(env.CLUED_CONTEXT_READ_TOKEN)));
+  assert.equal((await run(ARGV, { transportEnv: { ...rest, WHIMWREN_CONTEXT_READ_TOKEN: '' } })).code, 2);
+});
+
 test('missing authorized transport is unconfirmed exit 2, with no GitHub or Native read', async () => {
   const r = await run(ARGV, { transportEnv: {} });
   assert.equal(r.code, 2); assert.match(r.err, /UNCONFIRMED/); assert.deepEqual(r.calls, []);
