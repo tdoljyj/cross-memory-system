@@ -79,7 +79,7 @@ export function createGoogleDriveAdoptEffect({
     const before = await resolveProviderIdentity({ profile, mutation });
     if (!isDeepStrictEqual(before, started.provider) || !adoptProviderBefore(shape, before)) fail("DRIVE_NATIVE_PROVIDER_CHANGED");
     await item(shape, before);
-    const attempt = Object.freeze({ contract: "clued.storage-adopt-attempt/1", intent_id: started.intent_id,
+    const attempt = Object.freeze({ contract: "whimwren.storage-adopt-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, operation: "adopt", target_kind: shape.target_kind,
       provider_file_id: shape.source_file_id, source_path: shape.source, provider_file_version: before.source_file_version,
       parent_id: before.source_parent_id, binding: structuredClone(binding) });

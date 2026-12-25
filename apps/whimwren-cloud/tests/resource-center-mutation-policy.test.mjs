@@ -323,7 +323,7 @@ test("Host preflight binds exact operation, paths, artifact role, profile and po
   assert.equal(result.admission.binding.artifact_role, "clued_resource");
   assert.equal(result.admission.binding.profile_id, "resource-center-primary");
   assert.equal(result.admission.binding.profile_version, "resource-center-profile/1");
-  assert.equal(result.admission.binding.policy_version, "clued.resource-center-mutation-policy/1");
+  assert.equal(result.admission.binding.policy_version, "whimwren.resource-center-mutation-policy/1");
   assert.equal(result.admission.binding.currentness_identity, "canonical:cv_155");
   assert.equal(result.admission.binding.workspace_version, "snapshot:snap_f6134235591bfcbfe4ba3a674383c3e0");
   assert.match(result.admission.binding.request_sha256, /^[0-9a-f]{64}$/);

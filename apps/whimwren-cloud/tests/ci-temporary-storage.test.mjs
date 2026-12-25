@@ -192,7 +192,7 @@ test("repository discovery rejects new workflows, jobs, composite actions and st
   mkdirSync(path.join(base, ".github", "actions"), { recursive: true });
   const source = "jobs:\n  control:\n    steps:\n      - run: python check.py\n        env:\n" + Object.entries(PLATFORM_TEMP_ENVIRONMENT).map(([key, value]) => `          ${key}: ${value}\n`).join("");
   writeFileSync(path.join(workflows, "control.yml"), source);
-  const catalog = { schema: "clued.ci-temporary-storage-coverage/1", workflows: { "control.yml": { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } } }, local_actions: {} };
+  const catalog = { schema: "whimwren.ci-temporary-storage-coverage/1", workflows: { "control.yml": { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } } }, local_actions: {} };
   assert.deepEqual(checkRepositoryWorkflows(workflows, catalog), []);
   writeFileSync(path.join(workflows, "new.yaml"), source);
   assert.match(checkRepositoryWorkflows(workflows, catalog).join("\n"), /no reviewed/);
@@ -230,7 +230,7 @@ test("a reviewed local call admits only the exact workflow file it names", () =>
   writeFileSync(path.join(workflows, "called.yml"), called);
   const caller = (uses, extra = "") => "jobs:\n  migrate:\n" + extra + "    uses: " + uses + "\n";
   writeFileSync(path.join(workflows, "caller.yml"), caller("./.github/workflows/called.yml"));
-  const catalog = { schema: "clued.ci-temporary-storage-coverage/1", local_actions: {}, workflows: {
+  const catalog = { schema: "whimwren.ci-temporary-storage-coverage/1", local_actions: {}, workflows: {
     "called.yml": { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } },
     "caller.yml": { jobs: { migrate: { mode: "local-call", calls: "./.github/workflows/called.yml" } } } } };
   assert.deepEqual(checkRepositoryWorkflows(workflows, catalog), []);

@@ -324,7 +324,7 @@ export function repositoryTemporaryStorageFindings(document, name, audit, contex
 }
 
 export function checkRepositoryWorkflows(directory, catalog = JSON.parse(readFileSync(new URL("coverage.json", import.meta.url), "utf8"))) {
-  if (catalog.schema !== "clued.ci-temporary-storage-coverage/1") return ["temporary-data audit schema is invalid"];
+  if (catalog.schema !== "whimwren.ci-temporary-storage-coverage/1") return ["temporary-data audit schema is invalid"];
   const files = readdirSync(directory).filter(name => /\.ya?ml$/.test(name));
   const findings = [];
   const root = path.resolve(directory, "../..");

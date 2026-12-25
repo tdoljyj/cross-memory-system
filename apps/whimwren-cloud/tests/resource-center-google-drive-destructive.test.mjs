@@ -91,8 +91,8 @@ test("destructiveShape: one item by Drive ID, path and version; untrash relocati
     { ...suffixMutation, restore_mode: "folder" }]) {
     assert.equal(destructiveShape(bad), null, JSON.stringify(bad));
   }
-  assert.equal(DESTRUCTIVE_PROOF_CONTRACTS.delete, "clued.storage-trash-verified/1");
-  assert.equal(DESTRUCTIVE_PROOF_CONTRACTS.restore, "clued.storage-untrash-verified/1");
+  assert.equal(DESTRUCTIVE_PROOF_CONTRACTS.delete, "whimwren.storage-trash-verified/1");
+  assert.equal(DESTRUCTIVE_PROOF_CONTRACTS.restore, "whimwren.storage-untrash-verified/1");
   assert.ok(suffixedName("a.txt", "a (1).txt")); assert.ok(suffixedName("a.tar.gz", "a.tar (12).gz"));
   assert.ok(suffixedName("README", "README (3)")); assert.ok(suffixedName(".env", ".env (1)"));
   for (const bad of ["a (100).txt", "a(1).txt", "a (1)", "b (1).txt", "a (01).txt"]) assert.equal(suffixedName("a.txt", bad), false, bad);
@@ -123,7 +123,7 @@ test("trash records the exact attempt, then sets trashed=true by one PATCH and r
   const f = effectFixture(trashMutation);
   const result = await f.effect(f.request);
   assert.deepEqual(f.events, ["persist", "patch"]);
-  assert.deepEqual(f.attempt(), { contract: "clued.storage-destructive-attempt/1", intent_id: intent,
+  assert.deepEqual(f.attempt(), { contract: "whimwren.storage-destructive-attempt/1", intent_id: intent,
     request_sha256: f.request.admission.binding.request_sha256, profile_id: profile.profile_id, operation: "delete", target_kind: "file",
     provider_file_id: "file", source_path: trashMutation.source_path, source_file_version: "5", destination_path: null, restore_mode: null,
     parent_id: "track", content: CONTENT, binding: f.request.admission.binding });
@@ -203,7 +203,7 @@ const effectResult = (operation, extra = {}) => ({ operation, source_path: TRACK
 test("trash verifier proves trashed, same parent and content, name vacated and a stable version", async () => {
   const d = drive({ trashed: true }); d.files.get("file").version = "9"; // Drive may jump by more than one.
   const result = await verifier(d)({ profile, mutation: trashMutation, provider_before: before(), effect_result: effectResult("delete") });
-  assert.deepEqual(result.verified_proof, { contract: "clued.storage-trash-verified/1", path: TRACK + "/a.txt", parent_id: "track",
+  assert.deepEqual(result.verified_proof, { contract: "whimwren.storage-trash-verified/1", path: TRACK + "/a.txt", parent_id: "track",
     provider_file_id: "file", provider_file_version: "9", operation: "delete", target_kind: "file", source_path: TRACK + "/a.txt",
     source_file_version: "5", restore_mode: null, trashed: true, content: CONTENT, provider_before: before(),
     checks: { identity: true, ancestors: true, stable_state: true, trashed: true, parent: true, name_vacated: true, content_unchanged: true } });
@@ -212,7 +212,7 @@ test("trash verifier proves trashed, same parent and content, name vacated and a
 test("untrash verifier: the only entry of its (final) name in the expected folder", async () => {
   const d = drive();
   const result = await verifier(d)({ profile, mutation: untrashMutation, provider_before: before(), effect_result: effectResult("restore") });
-  assert.equal(result.verified_proof.contract, "clued.storage-untrash-verified/1");
+  assert.equal(result.verified_proof.contract, "whimwren.storage-untrash-verified/1");
   assert.equal(result.verified_proof.trashed, false); assert.equal(result.verified_proof.checks.unique_name, true);
   const moved = drive(); moved.files.get("file").parents = ["other"];
   const relocated = await verifier(moved)({ profile, mutation: folderMutation,
