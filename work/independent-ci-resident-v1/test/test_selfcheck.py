@@ -106,7 +106,7 @@ class SelfcheckAnswers(unittest.TestCase):
         self.assertNotIn('containers', out)
 
     def test_the_command_is_wired_to_the_worker_unit_file_and_the_real_ports(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             unit = pathlib.Path(d) / 'clued-ci-worker@.service'
             unit.write_text(WORKER_UNIT, encoding='utf8')
             seen = []

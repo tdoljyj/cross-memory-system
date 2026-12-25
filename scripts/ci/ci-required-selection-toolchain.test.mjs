@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 function fixture(t, policy = {
   git: '2.43.0', // Legacy declaration, so the same fixture exercises the pre-fix selector.
@@ -12,7 +13,7 @@ function fixture(t, policy = {
   windows: { git: '2.55.0' },
 }) {
   const root = mkdtempSync(path.join(tmpdir(), 'ci-toolchain-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const scripts = path.join(root, 'scripts/ci');
   mkdirSync(scripts, { recursive: true });
   for (const file of ['ci-required-selection.mjs', 'test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'cloud-app.mjs']) {

@@ -115,7 +115,7 @@ class ConfAndRing(unittest.TestCase):
 
 class Host(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         self.p = {'proc_sys': str(r / 'proc'), 'target': str(r / 'etc' / TARGET_NAME), 'state': str(r / 'state'),
                   'hv_sock': str(r / 'hv_sock'), 'buddyinfo': str(r / 'buddyinfo'), 'zoneinfo': str(r / 'zoneinfo'),
@@ -327,7 +327,7 @@ LITTLE_GAIN = ('Node 0, zone    DMA32   5131   2227    703    424    335    263 
 
 class MemGuard(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         self.proc = r / 'proc'
         (self.proc / 'vm').mkdir(parents=True)
@@ -463,7 +463,7 @@ class FakeSystemctl:
 
 class GuardInstall(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         self.p = {'state': str(r / 'state'),
                   'guard_files': (('whimwren-wsl-memguard', str(r / 'lib' / 'clued-wsl-memguard'), 0o755),

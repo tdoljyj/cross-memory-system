@@ -152,7 +152,9 @@ try {
     return { contract: body.contract };
   });
 } finally {
-  await fs.rm(root, { recursive: true, force: true });
+  // The drill's verdict is its steps: a scratch directory Windows still holds is retried, then reported and left.
+  try { await fs.rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
+  catch (error) { console.warn(`offline-drill: could not remove ${root}: ${error.message}`); }
 }
 
 const failed = steps.filter(entry => !entry.ok);
