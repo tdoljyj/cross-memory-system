@@ -150,7 +150,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // the database p_tool of whimwren_oauth_call and the pinned permission/sanitization helpers still get the old spelling
   // through legacyToolName, so the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (rules brief, before that rename): b0b0277d70748b654abc8c1d423cf798ccb36a951361a205ffafdc05921a1139.
-  assert.equal(hash(workerSource),'f322df72269450b606624ea04719804065a3e40232cc6c773a327225edc0d72c');
+  // The B8 build-constant rename only reads __WHIMWREN_BUILD_SHA__ before the old define, accepts whimwren_ rc token prefixes beside
+  // clued_ ones and emits whimwren_components beside clued_components; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the build-constant rename): f322df72269450b606624ea04719804065a3e40232cc6c773a327225edc0d72c.
+  assert.equal(hash(workerSource),'e85c075514489e021c886bba4e9a17eae8ec2fe9c27beac324ef9ed102c7ecd9');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
