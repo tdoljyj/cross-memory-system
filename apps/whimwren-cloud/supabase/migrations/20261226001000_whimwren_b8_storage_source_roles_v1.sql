@@ -13,8 +13,17 @@
 -- Rollback: drop role whimwren_storage_source_runtime_v2; drop role whimwren_storage_source_reader_v2
 -- (after revoking their grants). Nothing else changes.
 
+-- A database built only up to before the rename expand (some test replays) still has the old names, where these
+-- copies would be the old roles themselves; there is nothing to copy then. The schema name is built so that a
+-- whole-word whimwren_ to clued_ translation of this file does not change it.
 do $$
+declare
+  v_old text;
+  v_new text;
 begin
+  if to_regnamespace('whim' || 'wren_private') is null then
+    return;
+  end if;
   if exists(select 1 from pg_catalog.pg_roles where rolname in ('whimwren_storage_source_reader_v2','whimwren_storage_source_runtime_v2')) then
     raise exception 'whimwren_storage_source_role_already_exists' using errcode='42501';
   end if;
@@ -23,23 +32,17 @@ begin
   create role whimwren_storage_source_runtime_v2 login
     nosuperuser nocreatedb nocreaterole inherit noreplication nobypassrls
     connection limit 2 password null;
-end $$;
 
-grant usage on schema whimwren_storage_source to whimwren_storage_source_reader_v2;
-grant execute on function whimwren_storage_source.authorization_request_snapshot_v2(uuid) to whimwren_storage_source_reader_v2;
-grant whimwren_storage_source_reader_v2 to whimwren_storage_source_runtime_v2;
+  grant usage on schema whimwren_storage_source to whimwren_storage_source_reader_v2;
+  grant execute on function whimwren_storage_source.authorization_request_snapshot_v2(uuid) to whimwren_storage_source_reader_v2;
+  grant whimwren_storage_source_reader_v2 to whimwren_storage_source_runtime_v2;
 
-alter role whimwren_storage_source_runtime_v2 set default_transaction_read_only = on;
-alter role whimwren_storage_source_runtime_v2 set statement_timeout = '15s';
-alter role whimwren_storage_source_runtime_v2 set idle_in_transaction_session_timeout = '15s';
-alter role whimwren_storage_source_runtime_v2 set lock_timeout = '5s';
+  alter role whimwren_storage_source_runtime_v2 set default_transaction_read_only = on;
+  alter role whimwren_storage_source_runtime_v2 set statement_timeout = '15s';
+  alter role whimwren_storage_source_runtime_v2 set idle_in_transaction_session_timeout = '15s';
+  alter role whimwren_storage_source_runtime_v2 set lock_timeout = '5s';
 
--- Readback: the new pair grants exactly what the old pair grants (the shim schema excepted).
-do $$
-declare
-  v_old text;
-  v_new text;
-begin
+  -- Readback: the new pair grants exactly what the old pair grants (the shim schema excepted).
   select string_agg(x, ',' order by x) into v_old from (
     select 'fn:' || p.oid::regprocedure::text x from pg_proc p, aclexplode(p.proacl) a
       where a.grantee = 'clued_storage_source_reader_v2'::regrole
