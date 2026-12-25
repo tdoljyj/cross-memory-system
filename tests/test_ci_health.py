@@ -23,9 +23,9 @@ def load_module(name: str, relative: str):
     return module
 
 
-health = load_module("clued_ci_health", "scripts/ci/self-hosted/ci_health.py")
-transport = load_module("clued_ci_health_transport", "scripts/ci/self-hosted/ci_health_transport.py")
-analyzer = load_module("clued_ci_health_analyzer", "scripts/ci/self-hosted/ci_health_analyze.py")
+health = load_module("whimwren_ci_health", "scripts/ci/self-hosted/ci_health.py")
+transport = load_module("whimwren_ci_health_transport", "scripts/ci/self-hosted/ci_health_transport.py")
+analyzer = load_module("whimwren_ci_health_analyzer", "scripts/ci/self-hosted/ci_health_analyze.py")
 
 
 class WhimwrenCiHealthTests(unittest.TestCase):
@@ -251,7 +251,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         gate = self.routed_job(
             1, name, t0 - timedelta(minutes=2), t0 - timedelta(minutes=2), t0 + timedelta(minutes=12),
             labels=["self-hosted", "Windows", "X64", "whimwren", "pool-general", "trust-internal", "cap-node24"],
-            name="clued-g4-database",
+            name="whimwren-g4-database",
         )
         probe = self.routed_job(
             2, name, t0, t0 + timedelta(minutes=12, seconds=4), t0 + timedelta(minutes=12, seconds=14),
@@ -260,7 +260,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         entry = self.slow_entries(self.secretless_report([gate, probe]))["2"]
         self.assertEqual(entry["wait_cause"], "runner_occupied")
         self.assertEqual(entry["runner_name"], name)
-        self.assertEqual([item["name"] for item in entry["occupied_by"]], ["clued-g4-database"])
+        self.assertEqual([item["name"] for item in entry["occupied_by"]], ["whimwren-g4-database"])
 
     def test_idle_runner_while_eligible_work_queued_notifies(self):
         idle = "whimwren-ci-company-linux-03"
@@ -436,7 +436,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
             "os": "Linux",
             "status": "online",
             "busy": False,
-            "labels": [{"name": "clued"}],
+            "labels": [{"name": "whimwren"}],
         }]
         report = health.build_report(
             "tdoljyj/cross-memory-system", inventory, registered, [],
@@ -498,7 +498,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
             "os": "Linux",
             "status": "offline",
             "busy": False,
-            "labels": [{"name": "clued"}],
+            "labels": [{"name": "whimwren"}],
         }]
         self.assertEqual(self.report(runners=registered)["anomalies"], [])
         # Leftover queued probes for it never make its route unavailable.

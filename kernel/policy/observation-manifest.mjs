@@ -1,4 +1,3 @@
-import { isContractId } from "./resource-center-contract-ids.mjs";
 function invariant(condition, code) {
   if (!condition) {
     const error = new Error(code);
@@ -18,7 +17,7 @@ function requiredStrings(object, fields, prefix) {
 }
 
 export function validateFaultToolManifest(manifest) {
-  invariant(manifest && isContractId(manifest.schema_version, 'clued.fault-tool-manifest/1'), 'FAULT_MANIFEST_SCHEMA');
+  invariant(manifest && manifest.schema_version === 'whimwren.fault-tool-manifest/1', 'FAULT_MANIFEST_SCHEMA');
   requiredStrings(manifest, ['tool_id', 'tool_version', 'script_id', 'fault_profile', 'target_environment'], 'FAULT');
   requireDigest(manifest.tool_digest, 'FAULT_TOOL_DIGEST_REQUIRED');
   requireDigest(manifest.script_digest, 'FAULT_SCRIPT_DIGEST_REQUIRED');
@@ -30,7 +29,7 @@ export function validateFaultToolManifest(manifest) {
 }
 
 export function validateFuzzManifest(manifest) {
-  invariant(manifest && isContractId(manifest.schema_version, 'clued.fuzz-assurance-manifest/1'), 'FUZZ_MANIFEST_SCHEMA');
+  invariant(manifest && manifest.schema_version === 'whimwren.fuzz-assurance-manifest/1', 'FUZZ_MANIFEST_SCHEMA');
   for (const field of ['candidate_digest', 'tool_digest', 'corpus_digest', 'security_profile_digest', 'dictionary_digest', 'seed_partition_digest']) {
     requireDigest(manifest[field], 'FUZZ_' + field.toUpperCase() + '_REQUIRED');
   }
@@ -56,7 +55,7 @@ export function validateFuzzManifest(manifest) {
 }
 
 export function validateShadowManifest(manifest) {
-  invariant(manifest && isContractId(manifest.schema_version, 'clued.shadow-observation-manifest/1'), 'SHADOW_MANIFEST_SCHEMA');
+  invariant(manifest && manifest.schema_version === 'whimwren.shadow-observation-manifest/1', 'SHADOW_MANIFEST_SCHEMA');
   for (const field of ['candidate_digest', 'baseline_digest', 'eligible_traffic_digest', 'normalization_digest', 'policy_digest']) {
     requireDigest(manifest[field], 'SHADOW_' + field.toUpperCase() + '_REQUIRED');
   }
@@ -71,7 +70,7 @@ export function validateShadowManifest(manifest) {
 }
 
 export function validateSoakManifest(manifest) {
-  invariant(manifest && isContractId(manifest.schema_version, 'clued.soak-capacity-observation-manifest/1'), 'SOAK_MANIFEST_SCHEMA');
+  invariant(manifest && manifest.schema_version === 'whimwren.soak-capacity-observation-manifest/1', 'SOAK_MANIFEST_SCHEMA');
   for (const field of ['candidate_digest', 'load_model_digest', 'quota_profile_digest', 'resource_cap_digest', 'slo_digest', 'policy_digest']) {
     requireDigest(manifest[field], 'SOAK_' + field.toUpperCase() + '_REQUIRED');
   }

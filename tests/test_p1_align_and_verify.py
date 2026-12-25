@@ -355,7 +355,7 @@ class UnifiedEntryContract(unittest.TestCase):
     def test_sync_entry_has_no_git_write_path(self):
         # Every change reaches main through a merged PR (#292); sync-memory only reads.
         entry = SYNC_PATH.read_text(encoding="utf-8")
-        self.assertIn('_CluedPath(__file__).resolve().parent / "scripts" / "sync-memory.py"', entry)
+        self.assertIn('_WhimwrenPath(__file__).resolve().parent / "scripts" / "sync-memory.py"', entry)
         source = (ROOT / "scripts" / "sync-memory.py").read_text(encoding="utf-8")
         for forbidden in ('"push", "origin"', "HEAD:main", '"add", "-A"', '"commit", "-m"'):
             self.assertNotIn(forbidden, source)

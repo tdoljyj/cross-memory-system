@@ -1201,7 +1201,7 @@ def render_summary(manifest: dict[str, Any], findings: list[dict[str, Any]]) -> 
     github = manifest.get("github_inventory")
     coverage = manifest["coverage"]
     lines = [
-        "# Clued Naming Surface Inventory — Structure Freeze Preparation",
+        "# Whimwren Naming Surface Inventory — Structure Freeze Preparation",
         "",
         f"- Schema: `{SUMMARY_SCHEMA}`",
         f"- Generated: `{manifest['generated_at_utc']}`",
@@ -1350,7 +1350,7 @@ def main() -> int:
 
     manifest = {
         "schema": SCHEMA,
-        "record_id": f"CLUED_NAMING_SURFACE_INVENTORY_{commit_sha[:12].upper()}",
+        "record_id": f"WHIMWREN_NAMING_SURFACE_INVENTORY_{commit_sha[:12].upper()}",
         "generated_at_utc": utc_now(),
         "status": "INVENTORY_CANDIDATE_NOT_CLOSEOUT",
         "authority_effect": "NONE",
@@ -1403,7 +1403,7 @@ def main() -> int:
 
     findings_doc = {
         "schema": FINDINGS_SCHEMA,
-        "record_id": f"CLUED_NAMING_SURFACE_INVENTORY_FINDINGS_{commit_sha[:12].upper()}",
+        "record_id": f"WHIMWREN_NAMING_SURFACE_INVENTORY_FINDINGS_{commit_sha[:12].upper()}",
         "generated_at_utc": manifest["generated_at_utc"],
         "source_manifest_record_id": manifest["record_id"],
         "source_lock": manifest["source_lock"],

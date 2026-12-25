@@ -97,11 +97,27 @@ test('the uncovered table only shrinks against the base: an entry the base does 
   assert.deepEqual(fixture(t, { ...files, 't/b.test.mjs': '' }, { tracked: ['t/a.test.mjs', 't/b.test.mjs', 'u/c.test.mjs'],
     table: { schema: SHRINKS, tests: [entry('u/c.test.mjs', { kind: 'environment' })] }, baseline: both }).problems, []);
   // Once the base has the rule, the candidate keeps it.
-  assert.deepEqual(fixture(t, files, { table: { schema: 'clued.ci-uncovered-tests/1', tests: [entry('u/b.test.mjs'), entry('u/c.test.mjs')] },
+  assert.deepEqual(fixture(t, files, { table: { schema: 'whimwren.ci-uncovered-tests/1', tests: [entry('u/b.test.mjs'), entry('u/c.test.mjs')] },
     baseline: both }).problems, ['scripts/ci/ci-uncovered-tests.json: schema must stay clued.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
   // The change that brings the rule lists today's gaps: its base has no rule yet.
   assert.deepEqual(fixture(t, files, { table: { schema: SHRINKS, tests: [entry('u/b.test.mjs'), entry('u/c.test.mjs')] },
-    baseline: { base: 'b0', table: { schema: 'clued.ci-uncovered-tests/1', tests: [] } } }).problems, []);
+    baseline: { base: 'b0', table: { schema: 'whimwren.ci-uncovered-tests/1', tests: [] } } }).problems, []);
+});
+
+test('B4 rename: whimwren.ci-uncovered-tests/2 is the same shrinking rule as the old name, in the base and in the candidate', (t) => {
+  const NEW = 'whimwren.ci-uncovered-tests/2';
+  const files = { 't/a.test.mjs': '', 'u/b.test.mjs': '', 'u/c.test.mjs': '', 'u/d.test.mjs': '' };
+  const both = [entry('u/b.test.mjs'), entry('u/c.test.mjs')];
+  for (const [from, to] of [[SHRINKS, NEW], [NEW, SHRINKS], [NEW, NEW]]) {
+    const baseline = { base: 'b1', table: { schema: from, tests: both }, files: Object.keys(files) };
+    assert.deepEqual(fixture(t, files, { tracked: ['t/a.test.mjs', 'u/b.test.mjs', 'u/c.test.mjs'], table: { schema: to, tests: both }, baseline }).problems, [],
+      `${from} -> ${to}`);
+    assert.deepEqual(fixture(t, files, { table: { schema: to, tests: [...both, entry('u/d.test.mjs')] }, baseline }).problems,
+      ['u/d.test.mjs: the base (b1) does not list it; scripts/ci/ci-uncovered-tests.json only shrinks: make a required suite run it'], `${from} -> ${to}`);
+  }
+  assert.deepEqual(fixture(t, files, { tracked: ['t/a.test.mjs', 'u/b.test.mjs', 'u/c.test.mjs'], table: { schema: 'whimwren.ci-uncovered-tests/1', tests: both },
+    baseline: { base: 'b1', table: { schema: NEW, tests: both }, files: Object.keys(files) } }).problems,
+  ['scripts/ci/ci-uncovered-tests.json: schema must stay clued.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
 });
 
 // B8 renames (clued -> whimwren): an entry, or a file under a sealed archive, that git sees as renamed from one of the base

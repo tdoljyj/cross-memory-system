@@ -35,6 +35,8 @@ import path from "node:path";
 
 export const POLICY_PATH = "config/merge-admission-policy.json";
 export const POLICY_SCHEMA = "clued.merge-admission-policy/1";
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；config/merge-admission-policy.json 被钉住，换写新名另一个 PR。
+export const POLICY_SCHEMAS = Object.freeze(["whimwren.merge-admission-policy/1", POLICY_SCHEMA]);
 // Whimwren 改名（B4）：状态变量先认新名，旧名兜底（映射表 b4-admission-variables），旧名在 B4 收尾 PR 删。
 export const STATE_VARIABLE = "WHIMWREN_MERGE_ADMISSION_STATE";
 export const OLD_STATE_VARIABLE = "CLUED_MERGE_ADMISSION_STATE";
@@ -262,7 +264,7 @@ export function loadPolicy(text) {
   if (!isObject(doc)) return { policy: null, errors: [`${POLICY_PATH} is not a JSON object`] };
   unknownKeys(doc, ["schema", "version", "about", "state_variable", "merge_slot_hard_cap_minutes", "boarding", "layers", "rules"], "policy", errors);
   const boarding = Object.hasOwn(doc, "boarding") ? checkBoarding(doc.boarding, errors) : BOARDING_DEFAULT;
-  if (doc.schema !== POLICY_SCHEMA) errors.push(`policy.schema: must be ${POLICY_SCHEMA}`);
+  if (!POLICY_SCHEMAS.includes(doc.schema)) errors.push(`policy.schema: must be ${POLICY_SCHEMA}`);
   if (!Number.isInteger(doc.version) || doc.version < 1) errors.push("policy.version: must be a positive integer");
   if (Object.hasOwn(doc, "about") && typeof doc.about !== "string") errors.push("policy.about: must be a string");
   if (!STATE_VARIABLES.includes(doc.state_variable)) errors.push(`policy.state_variable: must be ${STATE_VARIABLES.join(" or ")}`);

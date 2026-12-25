@@ -6,8 +6,8 @@
 export const POLICY = Object.freeze({
   scope: 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f',
   task: '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a',
-  service: 'clued-cloud/supabase',
-  subject: Object.freeze({ definition_id: 'clued.model-program.DatasetSplit', version: 'v0.1',
+  service: 'whimwren-cloud/supabase',
+  subject: Object.freeze({ definition_id: 'whimwren.model-program.DatasetSplit', version: 'v0.1',
     definition_sha256: 'f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77',
     instance_schema_sha256: '062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f' }),
   registry: 'b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc',
@@ -64,7 +64,7 @@ function protectedAuthority(value, input, now) {
     const rows = value.native_grants.filter(g => g.action === action);
     assertContract(rows.length === 1, 'INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS');
     const g = rows[0];
-    assertContract(g.storage_source === 'clued_private.owner_grants_v1' && uuid.test(g.id) && uuid.test(g.token_id) && uuid.test(g.receipt_id), 'GRANT_NOT_NATIVE_PROTECTED_SOURCE');
+    assertContract(g.storage_source === 'whimwren_private.owner_grants_v1' && uuid.test(g.id) && uuid.test(g.token_id) && uuid.test(g.receipt_id), 'GRANT_NOT_NATIVE_PROTECTED_SOURCE');
     assertContract(g.user_id === auth.principal.subject_id && g.grantee_binding_id === auth.principal.binding_id && g.task_id === POLICY.task, 'GRANT_PRINCIPAL_OR_TASK');
     assertContract(g.revoked_at === null && time(g.granted_at) <= now && now < time(g.expires_at) && time(g.expires_at) - time(g.granted_at) <= POLICY.maxWindowMs, 'GRANT_REVOKED_EXPIRED_OR_WINDOW');
     assertContract(g.max_uses === null && Number.isSafeInteger(g.uses) && g.uses >= 0, 'READ_GRANT_MUST_BE_TIME_BOUND_NOT_SINGLE_USE_CONSUMPTION');

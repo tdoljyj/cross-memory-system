@@ -7,8 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "59ce5224b18bad502184a26e8c00f9e51521e41e"
-# Whimwren 改名 B5-T1 过渡：云端应用取检出里实际存在的目录（apps/whimwren-cloud 优先，否则 apps/clued-cloud）。
-APP = next((ROOT / d for d in ("apps/whimwren-cloud", "apps/clued-cloud") if (ROOT / d).is_dir()), ROOT / "apps" / "clued-cloud")
+APP = ROOT / "apps" / "whimwren-cloud"
 
 
 ALLOWED_EXACT = {

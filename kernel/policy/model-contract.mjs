@@ -1,4 +1,3 @@
-import { isContractId } from "./resource-center-contract-ids.mjs";
 export const LOCAL_PROVIDER_NONE_PROFILE = Object.freeze({
   schema_version: "whimwren.v15.model-provider-none-profile/1",
   provider_kind: "none",
@@ -179,8 +178,7 @@ export function assertProviderNoneProfile(profile) {
   requireCondition(profile && typeof profile === "object" && !Array.isArray(profile), "MODEL_PROVIDER_NONE_PROFILE_INVALID");
   const required = LOCAL_PROVIDER_NONE_PROFILE;
   for (const [key, expected] of Object.entries(required)) {
-    requireCondition(own(profile, key) && (equal(profile[key], expected) ||
-      ("schema_version" === key && isContractId(profile[key], expected))), "MODEL_PROVIDER_NONE_EFFECT_SURFACE_OPEN", [key]);
+    requireCondition(own(profile, key) && equal(profile[key], expected), "MODEL_PROVIDER_NONE_EFFECT_SURFACE_OPEN", [key]);
   }
   const allowed = new Set(Object.keys(required));
   for (const key of Object.keys(profile)) {

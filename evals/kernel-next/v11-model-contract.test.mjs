@@ -259,9 +259,6 @@ function schemaRejected(name, value) {
 test("V11-POS-01 provider descriptor schema and provider-none effect surface", () => {
   schemaAccepted("provider", fixtures.provider);
   assert.deepEqual(assertProviderNoneProfile(LOCAL_PROVIDER_NONE_PROFILE), LOCAL_PROVIDER_NONE_PROFILE);
-  // B8 新旧并存：写侧已换新名 whimwren.*，旧名 clued.* 仍然认，别的前缀不认。
-  const renamed = { ...LOCAL_PROVIDER_NONE_PROFILE, schema_version: "clued.v15.model-provider-none-profile/1" };
-  assert.deepEqual(assertProviderNoneProfile(renamed), renamed);
   assert.throws(() => assertProviderNoneProfile({ ...LOCAL_PROVIDER_NONE_PROFILE, schema_version: "other.v15.model-provider-none-profile/1" }),
     (error) => error instanceof ModelContractError && error.code === "MODEL_PROVIDER_NONE_EFFECT_SURFACE_OPEN");
   assert.throws(

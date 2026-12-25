@@ -8,6 +8,8 @@ const WORKFLOW=ACTOR_WORKFLOW;
 export const COMPONENT_VERSION='1.0.0';
 export const ACTOR_SOURCE_PATH='scripts/ci/clued-standard-runner-actor-sources.json';
 export const ACTOR_SOURCE_SCHEMA='clued.standard-runner-actor-sources/1';
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；登记表本身仍写旧名，换写新名另一个 PR。
+export const ACTOR_SOURCE_SCHEMAS=Object.freeze(['whimwren.standard-runner-actor-sources/1',ACTOR_SOURCE_SCHEMA]);
 export const MAX_ACTOR_WORKFLOW_BYTES=262144;
 const CHECKOUT='actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -48,7 +50,7 @@ export function compileActorSource(file,raw,{parseYaml,roles,rows}={}){
 export function classifyActorSource(registry,file,raw,{repository='tdoljyj/cross-memory-system'}={}){
  try{
   need(exact(registry,['schema','repository','default_branch','source','roles','adapter','tool_epoch']),'ACTOR_CATALOGUE_SHAPE');
-  need(registry.schema===ACTOR_SOURCE_SCHEMA&&registry.repository===repository&&repository==='tdoljyj/cross-memory-system'&&registry.default_branch==='main','ACTOR_CATALOGUE_IDENTITY');
+  need(ACTOR_SOURCE_SCHEMAS.includes(registry.schema)&&registry.repository===repository&&repository==='tdoljyj/cross-memory-system'&&registry.default_branch==='main','ACTOR_CATALOGUE_IDENTITY');
   const s=registry.source;
   need(exact(s,['file','source_yaml','definition','rows','profile'])&&file===WORKFLOW&&s.file===file&&raw===s.source_yaml,'ACTOR_EXACT_SOURCE_REQUIRED');
   const profile=compileActorSource(file,raw,{parseYaml:()=>s.definition,roles:registry.roles,rows:s.rows});
