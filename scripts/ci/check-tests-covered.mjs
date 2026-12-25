@@ -603,7 +603,7 @@ for (const [reader, inputs] of [
   ['scripts/ci/ci-required-selection.test.mjs', ['scripts/ci/main-entry-realpath.test.mjs',
     ...['local-dev-tools', 'integration-runtime-derivation-db'].map((name) => APP_TESTS + name + '.test.mjs')]],
   ['scripts/ci/ci-required-selection-runfiles.test.mjs', [APP_TESTS + 'storage-semantic-recovery-db.test.mjs']],
-  ['scripts/ci/whimwren-control-workflow-reconcile-source.test.mjs', ['clued-pr-task-binding', 'clued-pr-write-set']
+  ['scripts/ci/whimwren-control-workflow-reconcile-source.test.mjs', ['whimwren-pr-task-binding', 'whimwren-pr-write-set']
     .map((name) => 'scripts/ci/' + name + '.test.mjs')],
   [QUALIFICATION + '/docker-engineering-observation/test_observation.py', [QUALIFICATION + '/linux-docker-driver/test_candidate.py']],
   ...['test_attempt_scope_fix.py', 'test_commit_identity_fix.py'].map((file) =>

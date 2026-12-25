@@ -781,7 +781,7 @@
         "docs/maintenance/whimwren-merge-executor.md",
         "scripts/ci/whimwren-merge-executor.mjs",
         "scripts/ci/whimwren-merge-executor.test.mjs",
-        "scripts/ci/clued-merge-reconcile*",
+        "scripts/ci/whimwren-merge-reconcile*",
         "scripts/ci/whimwren-merge-reconcile-source.json",
         "work/independent-ci-resident-v1/src/companion-main.mjs",
         "work/independent-ci-resident-v1/src/merge-reconcile*.mjs",
