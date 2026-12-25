@@ -227,13 +227,28 @@ test('V2 R1：真红退队后重新入队、再经 merge_slot_return 退回，se
 });
 
 // V2 返修 R1b：settled 是辅助对账，出错只能“不做”。修前：ci_train_settled_v1 一抛错整个 work_pending 失败。
-test('V2 R1b：ci_train_settled_v1 抛错时 work_pending 仍答 ok，settled 为空数组', async t => {
+// 任务 5a93b325：没取到的答 null（不是没有），与真的没有（[]）区分开。
+test('V2 R1b：ci_train_settled_v1 抛错时 work_pending 仍答 ok，settled 为 null（没取到，不是没有）', async t => {
   const s = await setup(t, { nodes: 0 }), { d } = s;
   const hx = await d.hostedExecutor();
   await d.admin.query(`create or replace function whimwren_private.ci_train_settled_v1(u uuid,p uuid,repo_id bigint,branch text)
     returns jsonb language plpgsql set search_path='' as $$ begin raise exception 'settled_probe_failure'; end $$`);
   const pending = await d.command(hx, 'work_pending').catch(error => ({ thrown: error.message }));
-  assert.deepEqual([pending.status, pending.settled], ['ok', []], JSON.stringify(pending));
+  assert.deepEqual([pending.status, pending.settled], ['ok', null], JSON.stringify(pending));
+});
+
+// 任务 5a93b325 用例 1：合并列车的数据库命令撞语句超时（57014）。修前：exception when others 接不住 57014，整条 work_pending 抛错（500）。
+// 修后：settled 单独捕获，答 null；队列与主答复照常。
+test('5a93b325 ①：ci_train_settled_v1 抛 57014（语句超时）时 work_pending 仍答 ok、settled 为 null，队列照常含该成员', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  await d.admin.query(`create or replace function whimwren_private.ci_train_settled_v1(u uuid,p uuid,repo_id bigint,branch text)
+    returns jsonb language plpgsql set search_path='' as $$ begin
+      raise exception 'canceling statement due to statement timeout' using errcode='57014'; end $$`);
+  const pending = await d.command(hx, 'work_pending').catch(error => ({ thrown: error.message }));
+  assert.deepEqual([pending.status, pending.settled], ['ok', null], JSON.stringify(pending));
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.claimId]), [[item.pr, item.claim_id]], JSON.stringify(pending.queue));
 });
 
 // F2（PLAN-train-fail-fast-20261203 第 1.2、3、5 节）：暂存批上分片一红，失败组的汇总作业随即出终结红；这时另一个平台的必需名
