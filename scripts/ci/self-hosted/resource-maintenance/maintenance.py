@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clued managed-cache maintenance. Unregistered caches are never adopted.
+"""Whimwren managed-cache maintenance. Unregistered caches are never adopted.
 
 The worker and cache producers share an OS lease; immutable receipts live outside
 cache generations. This module does not prune Docker, compact VHDX, stop services,
