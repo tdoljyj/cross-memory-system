@@ -255,7 +255,10 @@ const tokenUnswap = (file, text) => {
   assert.equal(text.split(B4_TOKEN.swap[0]).length, 2, file);
   return text.replace(B4_TOKEN.swap[0], B4_TOKEN.swap[1]);
 };
-const readDiskB4 = file => tokenUnswap(file, readRaw(file));
+// Whimwren 改名 B4：五个门控工作流的作业变量改名版（B4_ENV_SOURCES）已在盘上；往前比对的各段先还原成各自已装的前一版。
+const readDiskB4 = file => tokenUnswap(file, b4EnvUnrenameFile(file, readRaw(file)));
+// 盘上原样读出后只还原 B4 作业变量名（其余各段按自己的改名往前还原）。
+const readInstalledB4 = file => b4EnvUnrenameFile(file, fs.readFileSync(new URL(file, ROOT), 'utf8'));
 // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件 ${{ runner.temp }}/clued-tested-tree.json 改成 whimwren-tested-tree.json
 // （REUSE_REPORT_PATH 与上传 path 两处），别的字节不变，同一 PR 登记。盘上文件就是这一版；改回旧值就是 B7_ART_G4 的 after。
 const B7_TMP_G4 = { file: '.github/workflows/whimwren-g4-database.yml',
@@ -321,7 +324,7 @@ const readPreStep3 = file => step3Unrename(envUnrename(file, gateUnrename(file, 
 const preB7 = file => b7LabelUnswap(readPreStep3(file));
 // Whimwren 改名 B4（预登记）：五个门控工作流只改作业变量名，别的字节不变：门里的 CLUED_ADMISSION_GATE_SOURCE /
 // _WAIT_SECONDS 只设新名 WHIMWREN_*（IFE2E 的门没有这两行，不动）；contract-placement 作业和 IFE2E 的“Isolate local
-// Supabase ports”一步先设新名、旧名照设（行内脚本仍读旧名）。每个都是预登记的后一个 Source，盘上仍是已装的前一版；
+// Supabase ports”一步先设新名、旧名照设（行内脚本仍读旧名）。每个都是预登记的后一个 Source，工作流 PR 已装上（盘上就是这一版）；
 // gitleaks / trivy / IFE2E 另各有一条普通 CI 目录行（gitleaks / trivy 的冻结门是 3f48159e… 的改名版）。
 const B4_ENV_GATE = [["          CLUED_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:"],
   ["          CLUED_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:"]];
@@ -353,6 +356,13 @@ const B4_ENV_SOURCES = [
 ];
 const b4EnvRename = (text, row) => row.swaps.reduce((t, [from, to]) => {
   assert.equal(t.split(from).length, 2, `${row.file}: ${from}`); return t.replace(from, to); }, text);
+// 工作流 PR 已装上：反过来把新名还原成旧名，就是已装的前一版。
+const b4EnvUnrename = (text, row) => row.swaps.reduceRight((t, [from, to]) => {
+  assert.equal(t.split(to).length, 2, `${row.file}: ${to}`); return t.replace(to, from); }, text);
+function b4EnvUnrenameFile(file, text) {
+  const row = B4_ENV_SOURCES.find(item => item.file === file);
+  return row ? b4EnvUnrename(text, row) : text;
+}
 function parseYaml(text) {
   assert.equal(require('yaml/package.json').version, '2.9.0', 'the registration parser is lockfile-pinned');
   const doc = yaml.parseDocument(text, { version: '1.2', uniqueKeys: true, strict: true, merge: false });
@@ -455,11 +465,14 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
-  // Whimwren 改名 B4（预登记）：每个后一个 Source 用锁定解析器从登记簿文本复编译，就是盘上已装的前一版只改了作业变量名；先剥掉。
+  // Whimwren 改名 B4：工作流 PR 已装上作业变量改名版，盘上就是登记的后一个 Source；用锁定解析器从登记簿文本复编译，
+  // 等于前一版只改了作业变量名；先剥掉。
   for (const row of B4_ENV_SOURCES) {
-    const installed = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
-    assert.equal(workflowBlob(installed), row.before, `${row.file} is still its installed predecessor`);
+    const disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = b4EnvUnrename(disk, row);
+    assert.equal(workflowBlob(disk), row.after, `${row.file} is the preregistered env rename`);
+    assert.equal(workflowBlob(installed), row.before, `${row.file} restores to its installed predecessor`);
     const text = source(row.file, row.after);
+    assert.equal(text, disk, row.file); assert.equal(source(row.file, row.before), installed, row.file);
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
     assert.equal(text, b4EnvRename(installed, row), `${row.file} differs from its predecessor only in the env names`);
     assert.doesNotMatch(text, /^\s*CLUED_ADMISSION_GATE_/m, row.file);
@@ -640,7 +653,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   {
     // Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 改名版已在盘上，从登记文本重编译，等于前一版只改临时文件名与工件名；先剥掉。
     {
-      const row = B7_TAIL_IFE2E, disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = tailUnrename(disk, row);
+      const row = B7_TAIL_IFE2E, disk = readInstalledB4(row.file), installed = tailUnrename(disk, row);
       assert.equal(workflowBlob(disk), row.after, `${row.file} is the tested-tree rename`);
       assert.equal(workflowBlob(installed), row.before, `${row.file} restores to its predecessor`);
       const text = source(row.file, row.after);
@@ -661,7 +674,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     }
     // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件改名那一版同一 PR 登记，已在盘上；从登记文本重编译，先剥掉。
     {
-      const tmp = B7_TMP_G4, now = fs.readFileSync(new URL(tmp.file, ROOT), 'utf8'), prior = tmpUnrenameOne(now, tmp);
+      const tmp = B7_TMP_G4, now = readInstalledB4(tmp.file), prior = tmpUnrenameOne(now, tmp);
       assert.equal(workflowBlob(now), tmp.after, tmp.file); assert.equal(sha256Hex(now), tmp.sha256, tmp.file);
       assert.equal(workflowBlob(prior), tmp.before, tmp.file);
       assert.equal(source(tmp.file, tmp.after), now, tmp.file); assert.equal(source(tmp.file, tmp.before), prior, tmp.file);
@@ -728,7 +741,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // Whimwren 改名 B7 第 3 步：gitleaks / trivy 的 scan-start 钉住值换新版，已在盘上；从登记文本重编译，等于前一版只换那一个
   // sha256；FullRole 带完整定义（普通 CI 后继），先剥掉。
   for (const row of B7_STEP3_SCAN_START.rows) {
-    const disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = scanStartUnpin(disk);
+    const disk = readInstalledB4(row.file), installed = scanStartUnpin(disk);
     assert.equal(workflowBlob(disk), row.after, `${row.file} is the preregistered repin`);
     assert.equal(workflowBlob(installed), row.before, `${row.file} restores to its predecessor`);
     const text = source(row.file, row.after);

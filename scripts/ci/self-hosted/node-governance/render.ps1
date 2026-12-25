@@ -8,8 +8,7 @@
 #   and memory and its in-distribution sweep; an active Windows runner is reported, never started).
 # The rendered script probes memory and the declared drives every probe_seconds, judges each drive green/yellow/red,
 # runs the hourly and daily classes of the standard while the executors are idle (pressure sweeps on yellow/red), and
-# writes the one status file every reader takes (C:\ProgramData\Whimwren\node-governance\status.json; a node not yet reinstalled still writes
-# C:\ProgramData\Clued\node-governance\status.json, which readers take only while the new file is missing).
+# writes the one status file every reader takes (C:\ProgramData\Whimwren\node-governance\status.json).
 param(
     [Parameter(Mandatory = $true)]
     [string]$HostId,
@@ -25,7 +24,8 @@ if (-not $ProfilesPath) { $ProfilesPath = Join-Path (Split-Path -Parent $PSScrip
 if (-not $StandardPath) { $StandardPath = Join-Path $PSScriptRoot '..\..\..\..\config\node-governance-standard.json' }
 $data = Get-Content $ProfilesPath -Raw | ConvertFrom-Json
 $standard = Get-Content $StandardPath -Raw | ConvertFrom-Json
-if ($standard.schema -ne 'clued.node-governance-standard/1') { throw "Not a node governance standard: $StandardPath" }
+# The standard's schema; the name from before the Whimwren rename is still taken, so an older standard file keeps working.
+if (@('whimwren.node-governance-standard/1', 'clued.node-governance-standard/1') -notcontains $standard.schema) { throw "Not a node governance standard: $StandardPath" }
 $hosts = @($data.hosts | Where-Object { $_.host_id -eq $HostId })
 if ($hosts.Count -ne 1) { throw "Unknown or duplicate HostId: $HostId" }
 $hostRecord = $hosts[0]
@@ -372,7 +372,7 @@ $mutex=New-Object System.Threading.Mutex($false,('Local\WhimwrenNodeGovernance-{
 $interval=__INTERVAL__
 # BEGIN notify
 function Show-Toast([string]$title,[string]$text){
-  if($env:CLUED_WATCHDOG_NO_TOAST -or $DryRun){return}
+  if($env:WHIMWREN_WATCHDOG_NO_TOAST -or $DryRun){return}
   try{
     $registered='HKCU:\Software\Classes\AppUserModelId\Whimwren node governance'
     if(-not (Test-Path -LiteralPath $registered)){[void](New-Item -Path $registered -Force); [void](New-ItemProperty -Path $registered -Name DisplayName -Value 'Whimwren node governance' -PropertyType String -Force)}
@@ -469,7 +469,7 @@ function Invoke-Sweep([string]$name,[string]$user,[object[]]$sweepArgs){
 # BEGIN windows-sweep
 # This account's rebuildable files on Windows (standard 7, 8, 13): never inside a protected folder, never through a link,
 # a file in use is left; at most $maxSeconds per root.
-$protectedRoots=@('C:\ProgramData\CluedIndependentCI','C:\ProgramData\Whimwren','C:\ProgramData\Clued','C:\clued-resident','C:\w','D:\w',(Join-Path $env:TEMP 'claude'),__PROTECTED_EXTRA__)
+$protectedRoots=@('C:\ProgramData\WhimwrenIndependentCI','C:\ProgramData\Whimwren','C:\w','D:\w',(Join-Path $env:TEMP 'claude'),__PROTECTED_EXTRA__)
 function Test-Protected([string]$p){
   $f=[IO.Path]::GetFullPath($p).TrimEnd('\')+'\'
   foreach($r in $protectedRoots){$x=$r.TrimEnd('\')+'\'; if($f.StartsWith($x,[StringComparison]::OrdinalIgnoreCase) -or $x.StartsWith($f,[StringComparison]::OrdinalIgnoreCase)){return $true}}
@@ -498,7 +498,7 @@ function Invoke-WindowsSweep([switch]$Pressure){
   $d=if($Pressure){$pressureDays}else{$null}
   $verb=if($DryRun){'would remove'}else{'removed'}
   $roots=@(@($env:TEMP,(Pick $d $C.temp.days)),@((Join-Path $env:LOCALAPPDATA 'npm-cache'),(Pick $d $C.package_caches.days)),@((Join-Path $env:LOCALAPPDATA 'pip\Cache'),(Pick $d $C.package_caches.days)),
-    @((Join-Path $env:LOCALAPPDATA 'NuGet\v3-cache'),(Pick $d $C.package_caches.days)),@($logDir,$C.logs.days),@('C:\clued-ci\logs',$C.logs.days))
+    @((Join-Path $env:LOCALAPPDATA 'NuGet\v3-cache'),(Pick $d $C.package_caches.days)),@($logDir,$C.logs.days))
   foreach($r in $roots){$x=Remove-OldFiles $r[0] $r[1]; if($x.Files -gt 0){Log ("Windows sweep, {0}: {1} {2} file(s), {3} MB" -f $r[0],$verb,$x.Files,[math]::Round($x.Bytes/1MB)); Add-Action ("windows:{0}" -f $r[0]) ("{0} file(s), {1} MB" -f $x.Files,[math]::Round($x.Bytes/1MB))}}
 }
 # END windows-sweep
@@ -556,7 +556,7 @@ function Invoke-DriveRound{
 $nodeLevel='green'; $pressureDue=$false; $pressureDrives=@()
 # END drive-round
 # BEGIN status
-# The one status file (contract clued.node-governance-status/1), rewritten whole every probe, UTF-8 without a byte order
+# The one status file (contract whimwren.node-governance-status/1), rewritten whole every probe, UTF-8 without a byte order
 # mark: the executor (red on its drive holds new batches), the PR page, the compute panel and the Owner read it.
 # Beside it, at most one line an hour into logs\history-<host>.csv: the same round's free memory, each probed drive's
 # free GiB and whether the Linux runners are held; the history the status file does not keep. An aid: a line it cannot
@@ -578,7 +578,7 @@ function Write-Status{
   $intake=@($script:driveFacts | Where-Object {$_.drive -eq $intakeDrive})
   $intakeLevel=if($intake.Count){$intake[0].level}else{'green'}
   $status=[ordered]@{
-    contract='clued.node-governance-status/1'; host=$hostId; writtenAt=(Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); dryRun=[bool]$DryRun
+    contract='whimwren.node-governance-status/1'; host=$hostId; writtenAt=(Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); dryRun=[bool]$DryRun
     level=$script:nodeLevel; intake=[ordered]@{drive=$intakeDrive;level=$intakeLevel}; drives=@($script:driveFacts)
     memoryFreeGb=[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory*1KB/1GB,2)
     linuxRunners=$script:linuxHold
@@ -597,10 +597,12 @@ __BODIES__
 # The resident CI's WSL disk: the install record's target (companion-headless.ps1; the distribution may belong to the
 # companion account), else this account's registration of resident_distro, else C:. Only its drive is judged here: the
 # resident distribution's own cleanup is the resident's (its executor and companion), never this task's.
+# The record's contract: the Whimwren name, or the one the resident's installer still writes from before the rename.
 $residentDrive='C'
-try{$rec=Get-Content -LiteralPath 'C:\ProgramData\CluedIndependentCI\resident\install\companion-wsl.json' -Raw -ErrorAction Stop | ConvertFrom-Json
-  if($rec.contract -eq 'clued.independent-ci.companion-wsl/1' -and [string]$rec.target -match '^([A-Za-z]):\\'){$residentDrive=$Matches[1].ToUpper()}}catch{}
-if(-not (Test-Path -LiteralPath 'C:\ProgramData\CluedIndependentCI\resident\install\companion-wsl.json')){$rd=Get-DistroDisk $residentDistro; if($rd){$residentDrive=$rd.Drive}}
+$residentRecord='C:\ProgramData\WhimwrenIndependentCI\resident\install\companion-wsl.json'
+try{$rec=Get-Content -LiteralPath $residentRecord -Raw -ErrorAction Stop | ConvertFrom-Json
+  if(@('whimwren.independent-ci.companion-wsl/1','clued.independent-ci.companion-wsl/1') -contains $rec.contract -and [string]$rec.target -match '^([A-Za-z]):\\'){$residentDrive=$Matches[1].ToUpper()}}catch{}
+if(-not (Test-Path -LiteralPath $residentRecord)){$rd=Get-DistroDisk $residentDistro; if($rd){$residentDrive=$rd.Drive}}
 if($probeDrives -notcontains $residentDrive){$probeDrives+=$residentDrive}
 Log ("Whimwren node governance of {0} started; drives {1}; resident {2} on {3}:" -f $hostId,($probeDrives -join ','),$(if($residentDistro){$residentDistro}else{'none'}),$residentDrive)
 $lastHourly=[datetime]::MinValue; $lastDailyDate=''; $nextDaily=''
