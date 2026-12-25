@@ -148,7 +148,7 @@ export function nativeReadPost(supabaseUrl) {
 // MINOR 4): a path word or query key outside it becomes {seg} / {key}; the repository, SHAs, numbers, file paths and
 // compare ranges are placeholders; query values are never kept; another host than api.github.com is 'native'.
 const PATH_WORDS = new Set(['repos', 'pulls', 'files', 'commits', 'check-runs', 'compare', 'contents', 'branches', 'actions', 'variables',
-  'environments', 'clued-admission', 'app', 'installations', 'access_tokens', 'installation', 'repositories', 'git', 'trees', 'rate_limit',
+  'environments', 'whimwren-admission', 'clued-admission', 'app', 'installations', 'access_tokens', 'installation', 'repositories', 'git', 'trees', 'rate_limit',
   'graphql', 'annotations', 'runs', 'jobs', 'rules', 'events', 'issues', 'comments', 'timeline', 'rest', 'v1', 'rpc']);
 const RPC_WORDS = new Set(['whimwren_work_verify_v1', HOLDERS_RPC]);
 const QUERY_WORDS = new Set(['per_page', 'page', 'ref', 'filter', 'check_name', 'app_id', 'state', 'sort', 'direction', 'select']);
