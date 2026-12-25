@@ -469,5 +469,5 @@ test('CompanionJobHost.cs alone, with the frozen recipe: refuses bad arguments, 
   assert.match(ok.stdout, /from the child/);
   const report = reportOf(ok.stderr);
   assert.deepEqual([report.contract, report.started, report.failure, report.exitCode, report.treeZero, report.timedOut],
-    ['clued.independent-ci.companion-job-host-report/1', true, null, 7, true, false]);
+    ['whimwren.independent-ci.companion-job-host-report/1', true, null, 7, true, false]);
 });

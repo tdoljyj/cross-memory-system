@@ -62,8 +62,8 @@ $CompanionLocalDir = NodeName 'WhimwrenIndependentCI' $Brand
 $CompanionResidentDistro = 'CluedResident-Linux'   # C class (PLAN section 2.2 C): the per-host WSL distribution, not a node name
 $CompanionTaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
 $NotifierTaskName = NodeName 'WhimwrenCIResidentNotifier' $Brand
-$CompanionLaunchContract = 'clued.independent-ci.companion-launch/1'
-$CompanionPendingContract = 'clued.independent-ci.companion-headless-pending/1'
+$CompanionLaunchContract = 'whimwren.independent-ci.companion-launch/1'
+$CompanionPendingContract = 'whimwren.independent-ci.companion-headless-pending/1'
 $CompanionPendingFile = 'install\companion-headless-pending.json'
 $CompanionPendingStaleMinutes = 15
 $CompanionQualifySeconds = 480
@@ -118,13 +118,13 @@ function Get-CompanionGhDirs([string]$profileDir) {
 }
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
 function Get-CompanionPathDirs([string]$ghExe) { @((Split-Path -Parent $ghExe), 'C:\Program Files\Git\cmd') }
-# config\companion-launch.json, the one input of the supervisor (contract clued.independent-ci.companion-launch/1), keys in this order.
+# config\companion-launch.json, the one input of the supervisor (contract whimwren.independent-ci.companion-launch/1), keys in this order.
 function Get-CompanionLaunchJson([string]$root, [int]$upgradeOrdinal, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
   foreach ($h in @($nodeSha, $residentSha, $entrySha, $configSha)) { if ($h -cnotmatch '^[0-9a-f]{64}\z') { throw 'COMPANION_LAUNCH_HASH_REFUSED' } }
   if ($upgradeOrdinal -lt 1) { throw 'COMPANION_LAUNCH_UPGRADE_ORDINAL_REFUSED' }
   $gh = Get-CompanionGhDirs $profileDir
   $q = { param([string]$s) ConvertTo-Json -InputObject $s -Compress }
-  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"upgradeOrdinal":' + $upgradeOrdinal + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
+  '{"contract":' + (& $q 'whimwren.independent-ci.companion-launch/1') + ',"upgradeOrdinal":' + $upgradeOrdinal + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
   ',"nodeExeSha256":"' + $nodeSha + '","entry":' + (& $q (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs'))) + ',"entrySha256":"' + $entrySha +
   '","configSha256":"' + $configSha + '","ghConfigDir":' + (& $q $gh.gh) + ',"homeDir":' + (& $q $gh.home) + ',"pathDirs":[' + ((@($pathDirs) | ForEach-Object { & $q $_ }) -join ',') + ']}'
 }
@@ -651,7 +651,7 @@ function Get-CompanionSupervisorEvidence([string]$sid, [DateTimeOffset]$since) {
       } finally { $stream.Dispose() }
     } finally { $handle.Dispose() }
     $at = ConvertTo-CompanionSupervisorTime $row['at']
-    if ($row['contract'] -cne 'clued.independent-ci.companion-supervisor/1' -or $null -eq $at) {
+    if ($row['contract'] -cne 'whimwren.independent-ci.companion-supervisor/1' -or $null -eq $at) {
       return @{status='SUPERVISOR_JOURNAL_SHAPE_REFUSED'}
     }
     if ($at -lt $since) { return @{status='SUPERVISOR_JOURNAL_STALE'; at=$at.ToString('o')} }

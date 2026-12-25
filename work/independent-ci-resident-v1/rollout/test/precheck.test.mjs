@@ -70,7 +70,7 @@ async function world(t, nextOptions = {}) {
 }
 
 async function writeFacts(root, over) {
-  const facts = { contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal: 1, ciSourceManifestSha256: 'a'.repeat(64), sourceCommit: null, manifestSha256: 'b'.repeat(64),
+  const facts = { contract: 'whimwren.independent-ci.linux-version-facts/2', upgradeOrdinal: 1, ciSourceManifestSha256: 'a'.repeat(64), sourceCommit: null, manifestSha256: 'b'.repeat(64),
     roles: {}, pinsOk: true, staged: null, upgradeToolSha256: sha256(Buffer.from(FROZEN_LINUX[TOOL])), observedAt: new Date(T).toISOString(), ...over };
   await fs.mkdir(path.join(root, 'upgrade', 'mailbox', 'responses'), { recursive: true });
   await fs.writeFile(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'), JSON.stringify(facts));

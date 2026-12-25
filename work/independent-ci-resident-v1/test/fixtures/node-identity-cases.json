@@ -1,5 +1,5 @@
 {
-  "contract": "clued.independent-ci.node-identity-cases/1",
+  "contract": "whimwren.independent-ci.node-identity-cases/1",
   "note": "Shared cases for the three node identity derivations: src/node-identity.mjs#nodeIdentityOf, and Get-NodeIdentity in install-resident.ps1 and verify-resident.ps1 (test/node-identity.test.mjs, windows/test-resident-windows.ps1). Every value is a fake fixture value derived from a label; the node-b node uses the fake node profile test/fixtures/node-profile.json with fake fingerprints and ids, the company node a fixture profile. A case edits a copy of the named node: installation and accepted take set (dotted paths allowed) and remove; pin replaces the acceptance bytes hash passed in.",
   "nodes": {
     "node-b": {
@@ -49,7 +49,7 @@
       },
       "acceptancePin": "6abece06d2e7218814cd50e1c607678faf3bdf686cab775f3b1d26eadfc630d3",
       "identity": {
-        "contract": "clued.independent-ci.node-identity/1",
+        "contract": "whimwren.independent-ci.node-identity/1",
         "nodeName": "node-b",
         "appKeyId": 1000001,
         "appPublicKeySha256Base64": "Zr7bHG6rT4UmA0MLu1WqEgJTZHc4NQUIuEVQDK6i+Jg=",
@@ -66,7 +66,7 @@
         "ownerDecisionRef": "e5792aef-9692-428a-8fe5-c04a7eac8016",
         "ownerReceiptRef": "adda9933-a05a-4fae-8ddf-228032309821"
       },
-      "identitySha256": "57b3d86572603b98616c3273b98168b9426938e696283f9bc1743173e514494e"
+      "identitySha256": "bf8b9ca5810eb5ec23cfe2c3dcfeccff3ba2a50bd16cd5fd14ed79aba0195f47"
     },
     "company": {
       "installation": {
@@ -115,7 +115,7 @@
       },
       "acceptancePin": "07af2530bd599749e3d53c6c5debd571ba18de5db8a3a9616b72e5afc5c89c18",
       "identity": {
-        "contract": "clued.independent-ci.node-identity/1",
+        "contract": "whimwren.independent-ci.node-identity/1",
         "nodeName": "company",
         "appKeyId": 1000002,
         "appPublicKeySha256Base64": "QqkPltNHo63tgnlKiBbjHih8MKAHe1rXq9lQ1G9SWeQ=",
@@ -132,7 +132,7 @@
         "ownerDecisionRef": "d0812d21-f29c-4aef-8c0a-bcc450e6589c",
         "ownerReceiptRef": "035fd78d-e086-4c4e-8f78-fab682e0ec03"
       },
-      "identitySha256": "603e163f23dc3fcbaae47c86d4781adc2bec8fa4e0cd1759f4373f0b59fdef86"
+      "identitySha256": "d467635e78e165a4aa824077b0936f30ee0bf021f8c5b2f2c0241cd658a387ea"
     }
   },
   "refused": [

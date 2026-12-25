@@ -201,7 +201,7 @@ $script:Drill = [ordered]@{
   PrereqDir = 'D:\clued-drill\prereq'
   PrereqContract = 'clued.drill.prereq/1'
   PrereqTimeoutMinutes = 40
-  ReceiptContract = 'clued.independent-ci.drill-receipt/1'
+  ReceiptContract = 'whimwren.independent-ci.drill-receipt/1'
   ReadbackContract = 'clued.drill.production-readback/1'
   # The read-only guest probe (4.3 of Fable ruling 0e418483): the distribution the first install makes (windows/first-install-host.ps1 $Distribution,
   # checked by test/drill-guest-probe.test.mjs) and the one file inventory it reads.

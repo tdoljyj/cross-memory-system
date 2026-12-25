@@ -33,7 +33,7 @@ import { cloudPathWhere } from '../../src/cloud-app-dir.mjs';
 import { pyCanonical } from './pyjson.mjs';
 import { extractTar, writeTar } from './tar.mjs';
 
-export const UNIVERSAL_CONTRACT = 'clued.independent-ci.fleet-universal/1';
+export const UNIVERSAL_CONTRACT = 'whimwren.independent-ci.fleet-universal/1';
 export const RELEASE_CONTRACT = 'clued.independent-ci.fleet-node-release/1';
 export const MANIFEST_NAME = 'universal-manifest.json';
 export const BUNDLE_NAME = 'bundle/accepted.bundle';

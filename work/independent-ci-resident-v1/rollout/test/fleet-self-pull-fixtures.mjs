@@ -340,7 +340,7 @@ export async function installHoldFixture(root, { reason, staleReceipt = false })
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, bytes);
   };
-  const receipt = json({ contract: 'clued.independent-ci.resident-install-receipt/7', installedPackage: { version: 'g000036' } });
+  const receipt = json({ contract: 'whimwren.independent-ci.resident-install-receipt/7', installedPackage: { version: 'g000036' } });
   await put(path.join(root, 'install', 'install-receipt.json'), receipt);
   await put(path.join(root, 'upgrade', 'current.json'), json({ upgradeOrdinal: 1,
     installReceiptSha256: staleReceipt ? sha(Buffer.from('an earlier receipt')) : sha(receipt) }));

@@ -39,7 +39,7 @@ const CI_CRED = 'C:\\ProgramData\\CluedIndependentCI\\first-install\\credentials
 function freshFacts({ toolchainNodeSha256, host = HOST }) {
   const nodeName = host.toLowerCase(), controllerRid = 1015;
   const pem = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
-  return { contract: 'clued.independent-ci.first-install-facts/1', observedAt: '2026-11-16T00:00:00Z',
+  return { contract: 'whimwren.independent-ci.first-install-facts/1', observedAt: '2026-11-16T00:00:00Z',
     node: { contract: 'clued.independent-ci.node-profile/1', nodeName, hostname: host, ownerSid: 'S-1-5-21-7-8-9-1016', ownerProfileDirectory: 'C:\\Users\\clued-companion',
       controllerSid: `S-1-5-21-7-8-9-${controllerRid}`, runnerService: `actions.runner.tdoljyj-cross-memory-system.clued-ci-${nodeName}`,
       mutationMutex: `Global\\CluedControlControllerMutationV1-${host}-${controllerRid}`, wslDistribution: 'CluedResident-Linux' },
@@ -428,7 +428,7 @@ test('readKit reads a kit whose template facts are linux-version-facts/1: the fa
   assert.equal(old.contract, LEGACY_FACTS);
   assert.ok(Object.hasOwn(old, LEGACY_KEY) && !Object.hasOwn(old, 'upgradeOrdinal'), 'the fixture is the old shape');
   const kit = readKit(oldBytes);
-  assert.equal(kit.facts.contract, 'clued.independent-ci.linux-version-facts/2');
+  assert.equal(kit.facts.contract, 'whimwren.independent-ci.linux-version-facts/2');
   assert.equal(kit.facts.upgradeOrdinal, old.generation);
   assert.ok(!Object.hasOwn(kit.facts, LEGACY_KEY));
   assert.equal(kit.factsBytes.toString('utf8'), pyDumps(kit.facts), 'the bytes handed on are the /2 document, written as readNode writes a node\'s own');
@@ -446,8 +446,8 @@ test('readKit: only the old FORMAT is let through, never an unsettled template o
   assert.throws(() => readKit(legacyKitBytes(w, { pinsOk: undefined })), REFUSED, '/1 without pinsOk');
   assert.throws(() => readKit(legacyKitBytes(w, { generation: undefined })), REFUSED, '/1 without a generation');
   assert.throws(() => readKit(legacyKitBytes(w, { generation: 0 })), REFUSED, '/1 with an ordinal that is not one');
-  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'clued.independent-ci.linux-version-facts/3' })), REFUSED, 'a format that is neither');
-  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'clued.independent-ci.linux-version-facts/0' })), REFUSED, 'a format that is neither');
+  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'whimwren.independent-ci.linux-version-facts/3' })), REFUSED, 'a format that is neither');
+  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'whimwren.independent-ci.linux-version-facts/0' })), REFUSED, 'a format that is neither');
   // the later checks still hold on the converted facts
   assert.throws(() => readKit(legacyKitBytes(w, { ciSourceManifestSha256: 'b'.repeat(64) })), { code: 'FIRST_INSTALL_KIT_MANIFEST_NOT_THE_FACTS' });
   const rolesOf = factsOfKit(w.kitBytes).roles;
@@ -486,7 +486,7 @@ test('first install from a kit with /1 template facts: the template facts the ne
   assert.equal(r.status, 'FLEET_NODE_FIRST_INSTALL_PREPARED');
   const fiArgs = py.calls[0].args;
   const given = readJson(fiArgs[fiArgs.indexOf('--template-facts') + 1]);
-  assert.equal(given.contract, 'clued.independent-ci.linux-version-facts/2');
+  assert.equal(given.contract, 'whimwren.independent-ci.linux-version-facts/2');
   assert.equal(given.upgradeOrdinal, factsOfKit(oldBytes).generation);
   assert.ok(!Object.hasOwn(given, LEGACY_KEY));
   assert.equal(given.staged, null);

@@ -87,7 +87,7 @@ $Brand = Get-NodeBrand $PSCommandPath
 $CompanionTaskFolder = NodeName 'Whimwren' $Brand
 $CompanionTaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
 $DefaultRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
-$ReceiptContract = 'clued.independent-ci.heartbeat-token-replace/1'
+$ReceiptContract = 'whimwren.independent-ci.heartbeat-token-replace/1'
 $TokenBody = 43     # base64url characters after the prefix ('clued_hbt_' or 'whimwren_hbt_')
 # ---- Shared with install-resident.ps1 (test_replace_heartbeat_token.py holds the copies identical) ----
 function Get-HeartbeatDirectorySddl([string]$owner) { 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $owner + ')' }
@@ -252,7 +252,7 @@ function Get-HeartbeatReplacePlan([string]$root, [string]$tokenFile, [string]$co
       if ($same -and -not $allowSame) { throw 'HEARTBEAT_TOKEN_SAME_AS_INSTALLED_NOTHING_TO_DO' }
     }
   }
-  [ordered]@{ contract = 'clued.independent-ci.heartbeat-token-replace-plan/1'; root = $root; target = $target; directory = $dir
+  [ordered]@{ contract = 'whimwren.independent-ci.heartbeat-token-replace-plan/1'; root = $root; target = $target; directory = $dir
     nodeOwnerSid = [string]$node.ownerSid; nodeHostname = [string]$node.hostname
     tokenSupplied = $tokenFileGiven; tokenLength = $(if ($tokenFileGiven) { $tokenBytes.Length } else { $null })
     directoryExists = $dirExists; createsDirectory = ($tokenFileGiven -and -not $dirExists); directorySddl = $directorySddl; fileSddl = $fileSddl

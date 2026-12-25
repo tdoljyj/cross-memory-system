@@ -1,5 +1,5 @@
 {
-  "contract": "clued.independent-ci.resident-upgrader-config/1",
+  "contract": "whimwren.independent-ci.resident-upgrader-config/1",
   "node": "node-b",
   "nodeProfileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "ownerSid": "S-1-5-21-1-2-3-1001",

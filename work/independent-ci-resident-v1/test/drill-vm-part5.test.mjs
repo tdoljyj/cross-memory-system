@@ -19,7 +19,7 @@ test('each of the two PASS drill receipts is refused off main and seals on main 
     const w = await sealWorld(t);
     const setCompare = c => { const f = process.env.FAKE_GH_STATE; const st = JSON.parse(fs.readFileSync(f, 'utf8')); st.compare = c; fs.writeFileSync(f, JSON.stringify(st)); };
     const receiptFile = path.join(w.d, `receipt-${conclusion}.json`);
-    const bytes = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.drill-receipt/1', version: w.version, candidate: true, conclusion,
+    const bytes = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.drill-receipt/1', version: w.version, candidate: true, conclusion,
       tarSha256: w.request.archive_sha256, ciSourceManifestSha256: w.request.ciSourceManifestSha256, firstInstallKitSha256: w.request.firstInstallKitSha256, kitSha256: 'd'.repeat(64) }));
     fs.writeFileSync(receiptFile, bytes);
     for (const compare of ['ahead', 'diverged']) {
@@ -441,7 +441,7 @@ test('fix1 medium 4: the newest receipt of this version unreadable or without it
   const root = fs.mkdtempSync(path.join(tmp, 'ladder-unreadable-'));
   const put = (dir, text) => { fs.mkdirSync(path.join(root, dir)); if (text !== null) fs.writeFileSync(path.join(root, dir, 'receipt.json'), text); };
   put('20261123T010000Z-1.2.3-aaaaaaaa', JSON.stringify(clean));
-  put('20261123T020000Z-1.2.3-bbbbbbbb', '{"contract":"clued.independent-ci.drill-receipt/fixture","version":"1.2.3","kitSha256":"kit-la');
+  put('20261123T020000Z-1.2.3-bbbbbbbb', '{"contract":"whimwren.independent-ci.drill-receipt/fixture","version":"1.2.3","kitSha256":"kit-la');
   put('20261123T030000Z-1.2.3-cccccccc', null);                     // no receipt: passed over
   put('20261123T040000Z-9.9.9-dddddddd', '{ broken');                // another version: not this package's
   const step = () => ps(`${ladderStubs}

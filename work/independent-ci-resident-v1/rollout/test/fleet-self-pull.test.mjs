@@ -98,7 +98,7 @@ test('d81efffe：VERIFYING 无 Broker 结果、已装达标且 Linux 实况合�
   await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
     json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
   await fs.writeFile(path.join(root, 'delivery', 'pending.json'), json({
-    contract: 'clued.independent-ci.fleet-reinstall/1', operationId: randomUUID(), requestSha256: target.request_sha256,
+    contract: 'whimwren.independent-ci.fleet-reinstall/1', operationId: randomUUID(), requestSha256: target.request_sha256,
     sourceSha256, nodeId: 'node-1', bindingGeneration: 28, installReceiptSha256: '7'.repeat(64),
     targetFingerprint: targetFingerprint(target), expiresAt: new Date(now + 600_000).toISOString() }));
   // 带外重装已把目标版本装上（标记写着它）；current.json 源摘要等于指针且回执已变 → 构成 VERIFYING，但没有 result.json（无 Broker 结果）。
@@ -107,7 +107,7 @@ test('d81efffe：VERIFYING 无 Broker 结果、已装达标且 Linux 实况合�
   await fs.writeFile(path.join(root, 'upgrade', 'current.json'),
     json({ upgradeOrdinal: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { upgradeOrdinal: 28 } }));
   await fs.writeFile(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'),
-    json({ contract: 'clued.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256, upgradeOrdinal: 28,
+    json({ contract: 'whimwren.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256, upgradeOrdinal: 28,
       staged: null, pinsOk: true, liveMatchesCurrent: true, observedAt: new Date(now).toISOString() }));
   await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: version, grantId: target.grant_id,
     phase: 'NEEDS_REINSTALL', code: 'FLEET_NEEDS_REINSTALL', requestId: null,
@@ -133,7 +133,7 @@ test('d81efffe：VERIFYING 而 Linux 实况缺失或 staged 非空，仍停在 V
   await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
     json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
   await fs.writeFile(path.join(root, 'delivery', 'pending.json'), json({
-    contract: 'clued.independent-ci.fleet-reinstall/1', operationId: randomUUID(), requestSha256: target.request_sha256,
+    contract: 'whimwren.independent-ci.fleet-reinstall/1', operationId: randomUUID(), requestSha256: target.request_sha256,
     sourceSha256, nodeId: 'node-1', bindingGeneration: 28, installReceiptSha256: '7'.repeat(64),
     targetFingerprint: targetFingerprint(target), expiresAt: new Date(now + 600_000).toISOString() }));
   await fs.writeFile(path.join(root, 'config', 'installed-version.json'),
@@ -144,7 +144,7 @@ test('d81efffe：VERIFYING 而 Linux 实况缺失或 staged 非空，仍停在 V
   const pull = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: path.join(root, 'delivery') });
   await pull.tick({ queueEmpty: true });
   assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).reinstall.phase, 'VERIFYING', 'Linux 实况缺失不得收口');
-  await fs.writeFile(linuxFile, json({ contract: 'clued.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256,
+  await fs.writeFile(linuxFile, json({ contract: 'whimwren.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256,
     upgradeOrdinal: 28, staged: '2'.repeat(64), pinsOk: true, liveMatchesCurrent: true, observedAt: new Date(now).toISOString() }));
   await pull.tick({ queueEmpty: true });
   assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).reinstall.phase, 'VERIFYING', 'staged 非空不得收口');

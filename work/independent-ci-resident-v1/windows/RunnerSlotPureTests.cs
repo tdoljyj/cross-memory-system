@@ -164,7 +164,7 @@ public static class RunnerSlotPureTests {
   static void Entry() {
     byte[] entry = Utf8("export {};\n");
     string row = "{\"path\":\"src/runner-slot.mjs\",\"sha256\":\"" + RunnerSlotCore.Sha256(entry) + "\",\"bytes\":" + entry.Length + "}";
-    byte[] manifest = Utf8("{\"contract\":\"clued.independent-ci.resident-installed-manifest/1\",\"root\":\"resident\",\"files\":[{\"path\":\"src/a.mjs\",\"sha256\":\"" + new string('0', 64) + "\",\"bytes\":1}," + row + "]}");
+    byte[] manifest = Utf8("{\"contract\":\"whimwren.independent-ci.resident-installed-manifest/1\",\"root\":\"resident\",\"files\":[{\"path\":\"src/a.mjs\",\"sha256\":\"" + new string('0', 64) + "\",\"bytes\":1}," + row + "]}");
     string current = "{\"residentManifestSha256\":\"" + RunnerSlotCore.Sha256(manifest) + "\",\"other\":1}";
     string g;
     Same(null, RunnerSlotCore.CheckEntry(current, manifest, entry, out g), "entry fine"); Same(RunnerSlotCore.Sha256(manifest), g, "resident");

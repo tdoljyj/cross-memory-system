@@ -29,7 +29,7 @@ export const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 // ships in its archive (windows/credential-files.json), the companion token required, the heartbeat token the only optional one.
 export const PACKAGE_CREDENTIALS = { required: { appKey: 'app-private-key.pem', ciToken: 'ci-admission.token', upgradeToken: 'resident-upgrade.token', public: 'public.json', companionToken: 'companion-github.token' },
   optional: { heartbeatToken: 'ci-node-heartbeat.token' } };
-export const CREDENTIAL_FILES_CONTRACT = 'clued.independent-ci.credential-files/1';
+export const CREDENTIAL_FILES_CONTRACT = 'whimwren.independent-ci.credential-files/1';
 export const credentialFilesJson = (c = PACKAGE_CREDENTIALS) => JSON.stringify({ contract: CREDENTIAL_FILES_CONTRACT, ...c }, null, 2) + '\n';
 
 // The drill's server stand-in (drill/drill-server.json in a real run) and the fixtures' "production": what a Release kit names, what the
@@ -115,7 +115,7 @@ export function firstInstallAssets(label, { candidate = false, credentialFiles =
     // the package's own code names the production gateway and a host that is not Clued's (SwapBroker.cs Route; any case)
     { path: 'tree/work/independent-ci-resident-v1/windows/SwapBroker.cs', data: Buffer.from(`const string Route = "https://${PRODUCTION_GATEWAY}/v1/ci/node/renew"; // HTTPS://API.GitHub.com/x\n`) },
     ...tarExtra,
-    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
+    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
   fs.writeFileSync(path.join(root, 'build', `${tag}.tar`), archive);
   fs.writeFileSync(path.join(root, 'build', `${tag}.release.json`), '{}');
   fs.writeFileSync(path.join(root, 'build', 'SHA256SUMS'), `${sha(archive)}  ${tag}.tar\n${sha('{}')}  ${tag}.release.json\n`);
@@ -277,7 +277,7 @@ export function m5DrillReceipt(name, paths, { checker = 'FAIL', missing = ['prob
     : `console.log(JSON.stringify({ result: 'FAIL' })); process.exitCode = 1;`);
   const archive = path.join(root, 'package.tar');
   const files = ['tree/work/independent-ci-resident-v1/windows/install-resident.ps1', ...paths].map(p => ({ path: p, data: Buffer.from(p) }));
-  const manifest = { contract: 'clued.independent-ci.fleet-universal/1', version,
+  const manifest = { contract: 'whimwren.independent-ci.fleet-universal/1', version,
     files: files.map(({ path, data }) => ({ path, sha256: sha(data), bytes: data.length })) };
   fs.writeFileSync(archive, writeTar([...files, { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify(manifest)) }]));
   const e = JSON.parse(evidence());
@@ -641,7 +641,7 @@ export const startedAt = '2026-11-16T02:00:00Z';
 export const readbackRow = { nodes_changed: 0, failover_marked: 0, roles_changed: 0, bindings_created: 0, drill_liveness: 0, live_sources: [S] };
 export const readbackFor = (row = readbackRow, start = startedAt) => ({ contract: 'clued.drill.production-readback/1', startedAt: start, row });
 export function finalize(name, fields, row = readbackRow) {
-  const receipt = { contract: 'clued.independent-ci.drill-receipt/1', startedAt, evidence: { localSource: S },
+  const receipt = { contract: 'whimwren.independent-ci.drill-receipt/1', startedAt, evidence: { localSource: S },
     failure: null, restoredToCheckpoint: true, conclusion: 'PENDING_PRODUCTION_READBACK', m5: { result: 'PASS' }, ...fields };
   const receiptFile = path.join(tmp, `${name}.json`);
   const readback = path.join(tmp, 'readback.json');
@@ -790,7 +790,7 @@ export const ladderStubs = `${candidateStubs}
 export function ladderReceipt({ minutes = 10, failure = null, conclusion = 'FAIL', stages = [], version = LADDER_VERSION, kit = LADDER_KIT } = {}) {
   const rows = stages.map(([stage, result, code = null], i) => ({ n: i + 1, stage, result, code, label: result === 'aborted-in-progress' ? '进行中被中止' : null }));
   const cut = rows.find(r => r.result === 'aborted-in-progress');
-  return { contract: 'clued.independent-ci.drill-receipt/fixture', version, kitSha256: kit, runTimeoutMinutes: minutes, failure, conclusion, restoredToCheckpoint: true,
+  return { contract: 'whimwren.independent-ci.drill-receipt/fixture', version, kitSha256: kit, runTimeoutMinutes: minutes, failure, conclusion, restoredToCheckpoint: true,
     evidence: { stageTimeline: { source: 'stage-progress', reached: rows.length ? rows.at(-1).stage : null, abortedIn: cut ? cut.stage : null, stages: rows } } };
 }
 export const foregroundStop = minutes => ({ code: 'DRILL_RUN_TIMEOUT', detail: { by: 'foreground', deadline: '2026-11-23T03:00:00Z', evidenceWindowMinutes: Math.min(5, minutes * 0.3) } });

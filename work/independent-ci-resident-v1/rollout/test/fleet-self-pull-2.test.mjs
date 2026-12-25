@@ -140,7 +140,7 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
     json({ installedVersion: { version: 'g000028' }, packageManifestSha256: '0'.repeat(64), installReceiptSha256: '0'.repeat(64) }));
   const resultFile = path.join(path.dirname(installedAssets), 'result.json');
   const result = {
-    contract: 'clued.independent-ci.fleet-reinstall-result/1', operationId, grantId, requestSha256, sourceSha256,
+    contract: 'whimwren.independent-ci.fleet-reinstall-result/1', operationId, grantId, requestSha256, sourceSha256,
     nodeId, bindingGeneration, phase: 'COMPLETE', receiptSha256, returnReceiptId: randomUUID(), at: observedAt,
   };
   await fs.writeFile(resultFile, json(result));
@@ -155,7 +155,7 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.equal((await lane.state()).reinstall.phase, 'VERIFYING');
   const linuxFile = path.join(node.root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
   const linuxFacts = {
-    contract: 'clued.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256, upgradeOrdinal: next.linux.upgradeOrdinal,
+    contract: 'whimwren.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256, upgradeOrdinal: next.linux.upgradeOrdinal,
     staged: null, pinsOk: true, observedAt,
   };
   for (const live of [{ liveMatchesCurrent: null }, {}]) {
@@ -672,7 +672,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       const targetFingerprint = { repository, version: 'g000028', grant_id: grantId, receipt_id: randomUUID(),
         accepted_at: new Date(now - 1000).toISOString(), request_sha256: requestSha256,
         archive_sha256: 'd'.repeat(64), acceptance_sha256: 'e'.repeat(64) };
-      const pending = { contract: 'clued.independent-ci.fleet-reinstall/1', requestSha256, operationId, grantId, nodeId,
+      const pending = { contract: 'whimwren.independent-ci.fleet-reinstall/1', requestSha256, operationId, grantId, nodeId,
         bindingId, bindingGeneration: 1, upgradeOrdinal: 1, installReceiptSha256, sourceSha256, targetFingerprint,
         operatorSid: 'S-1-5-21-1-2-3-3001', onDuty: scenario === 'on-duty', hasPeer: true, expiresAt: new Date(now + 60_000).toISOString() };
       // on-duty：当班且有健康同伴的节点重装启动不等交接（重装不分当班）。
@@ -701,7 +701,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       await put(`${claims}/${operationId}.launch.json`, { operationId, nonce: launchNonce, at: observe.at });
       const oldNonce = randomUUID();
       if (scenario.startsWith('renew-') || scenario === 'spent-without-ack') {
-        await put(`${opDir}/launch-permit.json`, { contract: 'clued.independent-ci.fleet-reinstall-launch/1', operationId,
+        await put(`${opDir}/launch-permit.json`, { contract: 'whimwren.independent-ci.fleet-reinstall-launch/1', operationId,
           nonce: oldNonce, requestSha256, bindingId, bindingGeneration: 1, installReceiptSha256, hasPeer: true,
           expiresAt: new Date(now - 1000).toISOString() });
       }

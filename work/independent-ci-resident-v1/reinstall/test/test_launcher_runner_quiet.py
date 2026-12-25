@@ -79,7 +79,7 @@ def poll(status, original_binary=True, stopped_pid0=True):
 
 def slimmed(executor='IDLE'):
     """The resident of PR-A, as its StatusBoard writes it: no role, node source null, train off, queue null, a fixed probe time."""
-    return {'contract': 'clued.independent-ci.resident-status/8',
+    return {'contract': 'whimwren.independent-ci.resident-status/8',
             'executor': {'state': executor, 'reason': None}, 'current': None, 'pending': [], 'halt': None, 'queue': None,
             'train': {'enabled': 'off', 'last': None},
             'node': {'name': 'node-a', 'source': None, 'mode': 'STANDBY',

@@ -175,7 +175,7 @@ $live = [ordered]@{ node = (Put 'runtime\node.exe' 'node-1'); entry = (Put ('res
 $null = Put 'record\acceptance.json' (([ordered]@{ node = $node }) | ConvertTo-Json -Depth 4 -Compress)
 # The staged package (stage-windows writes it, upgrade\staged\<sha of its manifest>\): the job host source under its package path.
 $jobCs = 'class CompanionJobHostStandIn {}'
-$stagedManifest = ([ordered]@{ contract = 'clued.independent-ci.resident-package/4'; files = @([ordered]@{ path = 'resident/windows/CompanionJobHost.cs'; target = ('resident\' + $r2 + '\windows\CompanionJobHost.cs'); sha256 = (Sha256Text $jobCs) }) } | ConvertTo-Json -Depth 5 -Compress)
+$stagedManifest = ([ordered]@{ contract = 'whimwren.independent-ci.resident-package/4'; files = @([ordered]@{ path = 'resident/windows/CompanionJobHost.cs'; target = ('resident\' + $r2 + '\windows\CompanionJobHost.cs'); sha256 = (Sha256Text $jobCs) }) } | ConvertTo-Json -Depth 5 -Compress)
 $pkg = Sha256Text $stagedManifest
 $null = Put ('upgrade\staged\' + $pkg + '\package-manifest.json') $stagedManifest
 $null = Put ('upgrade\staged\' + $pkg + '\resident\windows\CompanionJobHost.cs') $jobCs
@@ -199,7 +199,7 @@ function New-Slots {
 function New-Plan([hashtable]$top = @{}, [hashtable]$tgt = @{}, $slots = (New-Slots)) {
   $compat = [ordered]@{ schema = 6; readableBySchemas = @(5, 6) }
   $t = [ordered]@{ residentManifestSha256 = $r2; ciSourceManifestSha256 = $c2; sourceManifestSha256 = (& $h 'e'); bridgeManifestSha256 = $null; policySha256 = (& $h '5'); companionConfigSha256 = (& $h 'a')
-    nodeSha256 = (& $h '6'); residentEntrySha256 = (& $h '8'); companionEntrySha256 = (& $h '9'); stateCompat = $compat; windowsLayout = 'clued.independent-ci.resident-layout/1'; nodeIdentitySha256 = (& $h 'f')
+    nodeSha256 = (& $h '6'); residentEntrySha256 = (& $h '8'); companionEntrySha256 = (& $h '9'); stateCompat = $compat; windowsLayout = 'whimwren.independent-ci.resident-layout/1'; nodeIdentitySha256 = (& $h 'f')
     nodeProfileSha256 = $profileSha; linux = [ordered]@{ manifestSha256 = (& $h 'e'); sourceCommit = $null } }
   foreach ($k in $tgt.Keys) { $t[$k] = $tgt[$k] }
   $p = [ordered]@{ contract = $PlanContract; opId = $opId; node = 'company'; requestSha256 = (& $h 'c'); packageManifestSha256 = $pkg; packageDirectory = 'C:\pkg'; fromUpgradeOrdinal = 1; toUpgradeOrdinal = 2
@@ -225,7 +225,7 @@ $slotEdit = { param([string]$target, [hashtable]$set) $s = New-Slots; foreach ($
 $extraSlot = New-Slots; $extraSlot += ,([ordered]@{ target = 'upgrader\config\upgrader.json'; kind = 'package'; from = 'x'; sha256 = (& $h 'b'); oldSha256 = (& $h '1') })
 $missingSlot = @((New-Slots) | Where-Object { $_.target -cne 'record\signers.json' })
 $cases = @(
-  @(@{ contract = 'clued.independent-ci.resident-upgrade-plan/3' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:contract'),
+  @(@{ contract = 'whimwren.independent-ci.resident-upgrade-plan/3' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:contract'),
   @(@{ opId = '99999999-2222-4333-8444-555555555555' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:opId'),
   @(@{ node = 'Company' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:node'),
   @(@{ packageManifestSha256 = 'x' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:packageManifestSha256'),
@@ -308,7 +308,7 @@ $otherCurrent = New-Plan @{ current = [ordered]@{ residentManifestSha256 = $r2; 
 $s = Write-Plan $otherCurrent
 Yes (Test-Refused { Get-PlanUpgradeOrdinal (Read-UpgradePlan $Root $opId $s) 1 } 'UPGRADE_ORDINAL_RECORD_NOT_THE_PLAN') 'upgrade-ordinal-from-not-the-plans-current-refused'
 $planSha = Write-Plan (New-Plan)
-$null = Put 'upgrade\current.json' (([ordered]@{ contract = 'clued.independent-ci.resident-upgrade-ordinal/1'; upgradeOrdinal = 1; residentManifestSha256 = $r1; installReceiptSha256 = (& $h '0') }) | ConvertTo-Json -Compress)
+$null = Put 'upgrade\current.json' (([ordered]@{ contract = 'whimwren.independent-ci.resident-upgrade-ordinal/1'; upgradeOrdinal = 1; residentManifestSha256 = $r1; installReceiptSha256 = (& $h '0') }) | ConvertTo-Json -Compress)
 Yes ((Read-CurrentRecord $Root).upgradeOrdinal -eq 1) 'current-record-read'
 $null = Put 'upgrade\current.json' (([ordered]@{ contract = 'x'; upgradeOrdinal = 1; residentManifestSha256 = $r1; installReceiptSha256 = (& $h '0') }) | ConvertTo-Json -Compress)
 Yes (Test-Refused { Read-CurrentRecord $Root } 'CURRENT_RECORD_REFUSED') 'current-record-refused'
@@ -368,7 +368,7 @@ $Root = $ProdRoot
 
 # 5. install-resident.ps1: plan /9, receipt /7, the dry run, the plan hash and the new steps.
 Yes ($install -notmatch '(?i)supabase') 'install-never-names-supabase'
-Yes ($install.Contains("contract = 'clued.independent-ci.resident-install-plan/9'") -and $install.Contains("contract = 'clued.independent-ci.resident-install-receipt/7'")) 'install-plan-9-receipt-7'
+Yes ($install.Contains("contract = 'whimwren.independent-ci.resident-install-plan/9'") -and $install.Contains("contract = 'whimwren.independent-ci.resident-install-receipt/7'")) 'install-plan-9-receipt-7'
 Yes (([regex]::Matches($install, [regex]::Escape('$planSha = Sha256Text ($plan | ConvertTo-Json -Depth 8)'))).Count -eq 1 -and $install.Contains("if (`$ExpectedPlanSha256 -cne `$planSha) { throw 'PLAN_CHANGED_SINCE_REVIEW' }")) 'install-plan-hash-unchanged'
 $at = { param([string]$needle) $k = $install.IndexOf($needle); Yes ($k -gt 0) ('install-has:' + $needle); $k }
 Yes ((& $at 'if (-not $Apply) {') -lt (& $at "Step 'directories'")) 'install-dry-run-before-any-write'
@@ -397,14 +397,14 @@ function Write-ScratchPackage([string]$name, [hashtable]$contents, [hashtable]$e
   $dir = Join-Path $Scratch ('pkg-' + $name); [void][IO.Directory]::CreateDirectory($dir)
   $list = @(); $k = 0
   foreach ($t in @($contents.Keys | Sort-Object)) { $k++; $rel = 'f' + $k; [IO.File]::WriteAllText((Join-Path $dir $rel), $contents[$t], (New-Object Text.UTF8Encoding($false))); $list += ,([ordered]@{ path = $rel; target = $t; sha256 = (Sha256File (Join-Path $dir $rel)) }) }
-  $manifest = [ordered]@{ contract = 'clued.independent-ci.resident-package/4'; files = $list }
+  $manifest = [ordered]@{ contract = 'whimwren.independent-ci.resident-package/4'; files = $list }
   foreach ($e in $extra.Keys) { $manifest[$e] = $extra[$e] }
   [IO.File]::WriteAllText((Join-Path $dir 'package-manifest.json'), ($manifest | ConvertTo-Json -Depth 8 -Compress), (New-Object Text.UTF8Encoding($false)))
   $script:PackageRoot = $dir; $script:pkgBytes = [IO.File]::ReadAllBytes((Join-Path $dir 'package-manifest.json')); $script:ExpectedPackageManifestSha256 = Sha256Bytes $script:pkgBytes
   [Text.Encoding]::UTF8.GetString($script:pkgBytes) | ConvertFrom-Json
 }
 $decision = 'abcdef01-2345-4678-9abc-def012345678'
-$cfg = [ordered]@{ contract = 'clued.independent-ci.resident-upgrader-config/1'; node = 'company'; nodeProfileSha256 = $profileSha; ownerSid = $node.ownerSid; root = $ProdRoot; tokenFile = $UpgradeTokenTarget; keepUpgradeOrdinals = 3 }
+$cfg = [ordered]@{ contract = 'whimwren.independent-ci.resident-upgrader-config/1'; node = 'company'; nodeProfileSha256 = $profileSha; ownerSid = $node.ownerSid; root = $ProdRoot; tokenFile = $UpgradeTokenTarget; keepUpgradeOrdinals = 3 }
 function Get-UpgraderContents([hashtable]$cfgOverride = @{}, [hashtable]$more = @{}) {
   $c = [ordered]@{}; foreach ($k in $cfg.Keys) { $c[$k] = $cfg[$k] }; foreach ($k in $cfgOverride.Keys) { $c[$k] = $cfgOverride[$k] }
   $out = @{ ('upgrader\' + $m + '\upgrader\src\upgrader-main.mjs') = 'main'; ('upgrader\' + $m + '\src\canonical.mjs') = 'canonical'; ('upgrader\' + $m + '\windows\upgrade-apply.ps1') = 'apply'; 'upgrader\config\upgrader.json' = ($c | ConvertTo-Json -Compress)
@@ -433,14 +433,14 @@ Yes (Test-Refused { Get-UpgraderPlan $p } ('PACKAGE_UPGRADER_FILE_REQUIRED:upgra
 $e = @{}; foreach ($k in $extra4.Keys) { $e[$k] = $extra4[$k] }; $e.upgrader = $null
 $p = Write-ScratchPackage 'no-section' (Get-UpgraderContents) $e
 Yes (Test-Refused { Get-UpgraderPlan $p } 'PACKAGE_UPGRADER_SECTION_REQUIRED') 'upgrader-section-required'
-foreach ($c in @(@('layout', 'windowsLayout', 'clued.independent-ci.resident-layout/2', 'PACKAGE_WINDOWS_LAYOUT_REFUSED'), @('compat', 'stateCompat', [ordered]@{ schema = 0; readableBySchemas = @() }, 'PACKAGE_STATE_COMPAT_REFUSED'),
+foreach ($c in @(@('layout', 'windowsLayout', 'whimwren.independent-ci.resident-layout/2', 'PACKAGE_WINDOWS_LAYOUT_REFUSED'), @('compat', 'stateCompat', [ordered]@{ schema = 0; readableBySchemas = @() }, 'PACKAGE_STATE_COMPAT_REFUSED'),
     @('compat2', 'stateCompat', [ordered]@{ schema = 6; readableBySchemas = @('5') }, 'PACKAGE_STATE_COMPAT_REFUSED'), @('acceptance', 'acceptance', [ordered]@{ decisionRef = '00000000-2345-4678-9abc-def012345678' }, 'PACKAGE_ACCEPTANCE_REFUSED'),
     @('linux', 'linux', $null, 'PACKAGE_LINUX_MANIFEST_REQUIRED'))) {
   $e = @{}; foreach ($k in $extra4.Keys) { $e[$k] = $extra4[$k] }; $e[$c[1]] = $c[2]
   $p = Write-ScratchPackage ('p4-' + $c[0]) (Get-UpgraderContents) $e
   Yes (Test-Refused { Assert-Package4 $p } $c[3]) ('package-4-refused:' + $c[0])
 }
-$p = Write-ScratchPackage 'p3' (Get-UpgraderContents) $extra4; $p.contract = 'clued.independent-ci.resident-package/3'
+$p = Write-ScratchPackage 'p3' (Get-UpgraderContents) $extra4; $p.contract = 'whimwren.independent-ci.resident-package/3'
 Yes (Test-Refused { Assert-Package4 $p } 'RESIDENT_PACKAGE_4_REQUIRED') 'package-3-refused'
 
 # 5c. The new directories, ACE by ACE, then created in the scratch directory and read back.
@@ -530,13 +530,13 @@ $vf = Get-VerifyInputFailure 'owner-free-text' 'private-path-or-token-value'
 Yes ($vf.check -ceq 'verify-inputs' -and $vf.detail -ceq 'VERIFY_INPUT_UNREADABLE') 'verify-input-failure-never-exports-raw-exception'
 $vf = Get-VerifyInputFailure 'record-acceptance' "INSTALL_RECEIPT_CHANGED`n"
 Yes ($vf.check -ceq 'record-acceptance' -and $vf.detail -ceq 'VERIFY_INPUT_UNREADABLE') 'verify-input-failure-refuses-trailing-newline'
-Yes ($verify.Contains("'clued.independent-ci.resident-install-receipt/5', 'clued.independent-ci.resident-install-receipt/7'") -and $verify.Contains('$ReceiptContracts -cnotcontains $receipt.contract')) 'verify-accepts-5-and-7'
+Yes ($verify.Contains("'whimwren.independent-ci.resident-install-receipt/5', 'whimwren.independent-ci.resident-install-receipt/7'") -and $verify.Contains('$ReceiptContracts -cnotcontains $receipt.contract')) 'verify-accepts-5-and-7'
 foreach ($name in @("Record 'paused-as-expected'", "Record 'not-paused'", "Record 'upgrader-service'", "Record 'upgrader-pin'", "Record 'upgrade-ordinal-current'", "Record 'two-sides-consistent'", '[string]$LinuxVersionFactsFile', "[ValidatePattern('^[0-9a-f]{64}$')][string]`$ExpectPausedSha256")) { Yes ($verify.Contains($name)) ('verify-has:' + $name) }
-Yes ($verify.IndexOf("if (`$receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/7') {") -lt $verify.IndexOf("Record 'upgrader-service'")) 'verify-upgrade-checks-only-for-7'
+Yes ($verify.IndexOf("if (`$receipt.contract -ceq 'whimwren.independent-ci.resident-install-receipt/7') {") -lt $verify.IndexOf("Record 'upgrader-service'")) 'verify-upgrade-checks-only-for-7'
 . (Use 'verify-resident.ps1' @('Test-VersionFacts', 'Test-AdminOnlySddl'))
 $now = [DateTimeOffset]::Parse('2026-10-29T12:00:00Z')
 $cur = [pscustomobject]@{ upgradeOrdinal = 1; ciSourceManifestSha256 = (& $h 'c'); linux = [pscustomobject]@{ upgradeOrdinal = 1; manifestSha256 = (& $h 'e'); ciSourceManifestSha256 = (& $h 'c') } }
-function New-Facts([hashtable]$o = @{}) { $f = [ordered]@{ contract = 'clued.independent-ci.linux-version-facts/2'; upgradeOrdinal = 1; ciSourceManifestSha256 = (& $h 'c'); sourceCommit = $null; manifestSha256 = (& $h 'e'); roles = @{}; pinsOk = $true; staged = $null; upgradeToolSha256 = (& $h 'f'); observedAt = '2026-10-29T11:55:00.000Z' }; foreach ($k in $o.Keys) { $f[$k] = $o[$k] }; ($f | ConvertTo-Json -Compress) | ConvertFrom-Json }
+function New-Facts([hashtable]$o = @{}) { $f = [ordered]@{ contract = 'whimwren.independent-ci.linux-version-facts/2'; upgradeOrdinal = 1; ciSourceManifestSha256 = (& $h 'c'); sourceCommit = $null; manifestSha256 = (& $h 'e'); roles = @{}; pinsOk = $true; staged = $null; upgradeToolSha256 = (& $h 'f'); observedAt = '2026-10-29T11:55:00.000Z' }; foreach ($k in $o.Keys) { $f[$k] = $o[$k] }; ($f | ConvertTo-Json -Compress) | ConvertFrom-Json }
 Yes ((Test-VersionFacts $cur (New-Facts) $now $true) -ceq 'ok') 'facts-consistent'
 foreach ($c in @(@(@{ upgradeOrdinal = 2 }, 'UPGRADE_ORDINAL'), @(@{ upgradeOrdinal = $null }, 'UPGRADE_ORDINAL'), @(@{ ciSourceManifestSha256 = (& $h 'd') }, 'CI_SOURCE'), @(@{ manifestSha256 = (& $h 'd') }, 'LINUX_MANIFEST'), @(@{ pinsOk = $false }, 'PINS'),
     @(@{ pinsOk = 'true' }, 'PINS'), @(@{ contract = 'x' }, 'FACTS_CONTRACT'), @(@{ observedAt = '2026-10-29T11:44:59.000Z' }, 'FACTS_STALE'), @(@{ observedAt = '2026-10-29T12:06:00.000Z' }, 'FACTS_STALE'), @(@{ observedAt = 'yesterday' }, 'FACTS_STALE'))) {
@@ -569,12 +569,12 @@ $reqBytes = New-UpgradeRequestBytes '33333333-2222-4333-8444-555555555555' 'comp
 $reqText = (New-Object Text.UTF8Encoding($false, $true)).GetString($reqBytes)
 $req = $reqText | ConvertFrom-Json
 Yes ((@($req.PSObject.Properties.Name) -join ',') -ceq 'contract,requestId,node,packageManifestSha256,packageDirectory,acceptanceDecisionRef,drainMaxMinutes,note,requestedAt,nonce') 'request-keys-in-a3-order'
-Yes ($req.contract -ceq 'clued.independent-ci.resident-upgrade-request/1' -and $req.packageDirectory -ceq 'C:\Users\owner\pkg' -and $req.drainMaxMinutes -eq 120 -and $req.note -ceq 'note "quoted" ok' -and $req.nonce -cmatch '^[0-9a-f]{32}$' -and $reqBytes.Length -le 2048 -and $reqBytes[0] -ne 0xEF) 'request-bytes'
+Yes ($req.contract -ceq 'whimwren.independent-ci.resident-upgrade-request/1' -and $req.packageDirectory -ceq 'C:\Users\owner\pkg' -and $req.drainMaxMinutes -eq 120 -and $req.note -ceq 'note "quoted" ok' -and $req.nonce -cmatch '^[0-9a-f]{32}$' -and $reqBytes.Length -le 2048 -and $reqBytes[0] -ne 0xEF) 'request-bytes'
 Yes (Test-Refused { New-UpgradeRequestBytes '33333333-2222-4333-8444-555555555555' 'company' (& $h 'a') 'C:\pkg' $decision 9 '' 'x' (New-Hex 16) } 'UPGRADE_REQUEST_REFUSED') 'request-drain-range'
 Yes (Test-Refused { New-UpgradeRequestBytes '33333333-2222-4333-8444-555555555555' 'company' (& $h 'a') '\\s\x' $decision 60 '' 'x' (New-Hex 16) } 'UPGRADE_REQUEST_REFUSED') 'request-unc-refused'
 Yes (Test-Refused { New-UpgradeRequestBytes '33333333-2222-4333-8444-555555555555' 'company' (& $h 'a') 'C:\pkg' $decision 60 (([string][char]1) * 500) 'x' (New-Hex 16) } 'UPGRADE_REQUEST_TOO_LARGE') 'request-2kib-bound'
 $cancel = ((New-Object Text.UTF8Encoding($false)).GetString((New-CancelRequestBytes '33333333-2222-4333-8444-555555555555' '2026-10-29T12:00:00.000Z' (New-Hex 16)))) | ConvertFrom-Json
-Yes ((@($cancel.PSObject.Properties.Name) -join ',') -ceq 'contract,requestId,requestedAt,nonce' -and $cancel.contract -ceq 'clued.independent-ci.resident-upgrade-cancel/1') 'cancel-bytes'
+Yes ((@($cancel.PSObject.Properties.Name) -join ',') -ceq 'contract,requestId,requestedAt,nonce' -and $cancel.contract -ceq 'whimwren.independent-ci.resident-upgrade-cancel/1') 'cancel-bytes'
 
 # 8. C#: the host compiled with install's own function, its pure tests, the shared recipe, and the command line as the SCM hands it over.
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'; $csc = Join-Path $fw 'csc.exe'
@@ -602,6 +602,6 @@ Yes ((@($hashes.Keys) -join ',') -ceq 'ResidentServiceHostSha256,SwapBrokerSha25
 foreach ($f in @('bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', ('bin\' + $CompanionJobHost), 'helpers\controller-formal-generic-v2.exe')) { Yes (Test-Path -LiteralPath (Join-Path $Scratch ('recipe\' + $f))) ('compile-recipe-output:' + $f) }
 $bc = Get-BrokerConfigJson (& $h 'a') (& $h 'b') (ConvertTo-NodeProfileCanonical $node) $profileSha (& $h 'c')
 $bcv = $bc | ConvertFrom-Json
-Yes ($bcv.contract -ceq 'clued.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
+Yes ($bcv.contract -ceq 'whimwren.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
 
 [ordered]@{ status = 'UPGRADE_WINDOWS_OFFLINE_PASS'; assertions = $n; csharpAssertions = $csharp; upgradeOrdinalFilesNode = $nodeCheck; hostRead = $false; hostWrite = $false } | ConvertTo-Json -Compress

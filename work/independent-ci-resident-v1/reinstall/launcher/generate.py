@@ -26,7 +26,7 @@ scripts are reinstall/linux/first-install.py's --in-dir form; the operator and t
 launcher and prints FLEET_PLAN_CHECK_PASSED or the refusals. Without it the node must be paused by exactly the plan's W1 pause:
 state/PAUSED.json there, its sha256 the plan's `w1Paused.sha256`, its reason the plan's `reasons.w1Pause`.
 
-Always FINAL. The plan (clued.independent-ci.fleet-node-install-plan/1) names the node's /4 package and the three Linux scripts; this
+Always FINAL. The plan (whimwren.independent-ci.fleet-node-install-plan/1) names the node's /4 package and the three Linux scripts; this
 file is run from the unpacked package tree, so nothing is rebuilt or read from a repository here. Pinned: the package, the scripts'
 paths and hashes, the in and out directories the scripts themselves name, the plan's own hash (as it was when this ran: the caller adds
 its `launcher` entry afterwards, so the launcher never reads the plan again) and what is installed now. NOT pinned: phase B's evidence
@@ -73,7 +73,7 @@ if FLEET_PLAN:
     with open(FLEET_PLAN, 'rb') as _stream:
         _plan_raw = _stream.read()
     PLAN = json.loads(_plan_raw.decode('utf-8'))
-    assert isinstance(PLAN, dict) and PLAN.get('contract') == 'clued.independent-ci.fleet-node-install-plan/1', 'FLEET_PLAN_CONTRACT'
+    assert isinstance(PLAN, dict) and PLAN.get('contract') == 'whimwren.independent-ci.fleet-node-install-plan/1', 'FLEET_PLAN_CONTRACT'
     CHECK = '--check' in sys.argv[1:]
     assert (CHECK != ('--out' in sys.argv[1:-1])) and not any(x in sys.argv for x in ('--final', '--commit', '--package', '--package-sha', '--linux-evidence', '--linux-version-facts', '--launch-dir')), 'FLEET_PLAN_USAGE'
     A = ['--final', '--commit', PLAN['commit'], '--package', PLAN['packageDir'], '--package-sha', PLAN['packageManifestSha256']] + sys.argv[1:]
@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '5457a1ba0b0f50410e5e9a1172c9277a42406d33f4fab30f6d327cebbf53b504'   # B7: control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes
+TEMPLATE_SHA = 'eb4b0f436774a09960646525f06820db85f153933d2cc036a619420d8167f6a1'   # B7: control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
@@ -196,7 +196,7 @@ TEMPLATE_ROOT = LIVE_ROOT
 TEMPLATE_CI = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
 SPOOL = BS.join([TEMPLATE_CI, 'formal-spool'])
 ARCHIVE_REASON = 'v1-leftover-none-r4'
-ARCHIVE_KEY = hashlib.sha256(b'clued.independent-ci.v1-leftover/r4').hexdigest()
+ARCHIVE_KEY = hashlib.sha256(b'whimwren.independent-ci.v1-leftover/r4').hexdigest()
 REARM_REASON = CFG['launcher']['rearmReason']
 PAUSE_REASON = CFG['launcher']['pauseReason']
 PAUSE_WAIT_SECONDS = 420          # Q3
@@ -324,7 +324,7 @@ if FLEET_PLAN:
         with open(_ff, 'rb') as _stream:
             _fraw = _stream.read()
         _facts = json.loads(_fraw.decode('utf-8'))
-        assert (hashlib.sha256(_fraw).hexdigest() == FIRST['factsSha256'] and _facts.get('contract') == 'clued.independent-ci.first-install-facts/1' and _facts.get('node') == node
+        assert (hashlib.sha256(_fraw).hexdigest() == FIRST['factsSha256'] and _facts.get('contract') == 'whimwren.independent-ci.first-install-facts/1' and _facts.get('node') == node
                 and _facts.get('operatorSid') == FIRST['operatorSid'] and (_facts.get('companionWsl') or {}).get('vhdxDirectory') == FIRST['wslVhdxDirectory']
                 and FIRST['operatorSid'] != OWNER), 'FIRST_INSTALL_FACTS_NOT_THE_PLANS'
         OPERATOR, VHDX_DIR = FIRST['operatorSid'], FIRST['wslVhdxDirectory']
@@ -399,7 +399,7 @@ if MAINTENANCE_HOST_DROP:
         guard_text = open(os.path.join(PKG, *rel.split('/')), encoding='utf8').read()
         assert 'MaintenanceContextFile' in guard_text and 'Expected' in guard_text, 'MAINTENANCE_FINAL_GUARD_NOT_WIRED'
 # ---- r5c: package /4 placing the upgrader (fresh install), its configuration, the installer's token constants ----
-assert pkg['contract'] == 'clued.independent-ci.resident-package/4', ('PACKAGE_4_REQUIRED', pkg['contract'])
+assert pkg['contract'] == 'whimwren.independent-ci.resident-package/4', ('PACKAGE_4_REQUIRED', pkg['contract'])
 UPG_SECTION = pkg['upgrader']
 upg_targets = [f for f in pkg['files'] if f['target'].startswith('upgrader' + BS)]
 assert len(upg_targets) == len(UPG_SECTION['files']) + 3, ('UPGRADER_NOT_PLACED_BY_THIS_PACKAGE', len(upg_targets))
@@ -412,7 +412,7 @@ SECRET_WORK_SDDL = installer_name('SecretWorkSddl')
 assert TOKEN_TARGET and SECRET_WORK_PARENT and SECRET_WORK_SDDL, ('INSTALLER_CONSTANTS_NOT_READ', TOKEN_TARGET, SECRET_WORK_PARENT, SECRET_WORK_SDDL)
 assert TOKEN_TARGET == LIVE_ROOT + BS + 'secrets' + BS + 'resident-upgrade.token', TOKEN_TARGET
 PKG_INST = json.load(open(os.path.join(PKG, 'record', 'installation.json'), encoding='utf8'))
-UCFG_WANT = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': pkg['nodeProfileSha256'], 'ownerSid': OWNER,
+UCFG_WANT = {'contract': 'whimwren.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': pkg['nodeProfileSha256'], 'ownerSid': OWNER,
              'root': LIVE_ROOT, 'supabaseUrl': PKG_INST['supabaseUrl'], 'publishableKey': PKG_INST['publishableKey'],   # the package record's public values
              'confirmOrigin': 'https://whimwren.com', 'tokenFile': TOKEN_TARGET,
              'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},
@@ -532,7 +532,7 @@ assert plan['packageManifestSha256'] == pkg_sha and plan['installScriptSha256'] 
 assert plan['ownerSid'] == OWNER and plan['controllerSid'] == CONTROLLER and plan['rootExists'] is False and plan['servicesExist'] is False and plan['openBatches'] == 0
 assert plan['residentManifestSha256'] == pkg['residentManifestSha256'] and plan['ciSourceManifestSha256'] == pkg['ciSourceManifestSha256']
 # r5c: plan /9, the upgrader, upgrade ordinal 1, and no token in the reviewed (non-elevated) plan
-assert plan['contract'] == 'clued.independent-ci.resident-install-plan/9', plan['contract']
+assert plan['contract'] == 'whimwren.independent-ci.resident-install-plan/9', plan['contract']
 pu = plan['upgrader']
 assert pu['service'] == node_name('WhimwrenCIUpgrader', NODE_BRAND) and pu['account'] == 'LocalSystem' and pu['manifestSha256'] == UPG_SECTION['manifestSha256'] and pu['configSha256'] == ucfg_entry[0]['sha256'], pu
 assert pu['token']['target'] == TOKEN_TARGET and pu['token']['supplied'] is False and pu['token']['targetExists'] is False and pu['token']['fingerprint'] is None, pu['token']
@@ -582,7 +582,7 @@ if FACTS:
     FACTS = os.path.abspath(FACTS)
     assert re.fullmatch(r'[A-Za-z]:\\[^\s"\']+', FACTS), ('FACTS_PATH_SHAPE', FACTS)
     facts_doc = json.load(open(FACTS, encoding='utf-8'))
-    assert (facts_doc.get('contract') == 'clued.independent-ci.linux-version-facts/2' and type(facts_doc.get('upgradeOrdinal')) is int and facts_doc.get('upgradeOrdinal') == 1 and facts_doc.get('staged') is None
+    assert (facts_doc.get('contract') == 'whimwren.independent-ci.linux-version-facts/2' and type(facts_doc.get('upgradeOrdinal')) is int and facts_doc.get('upgradeOrdinal') == 1 and facts_doc.get('staged') is None
             and facts_doc.get('ciSourceManifestSha256') == pkg['ciSourceManifestSha256'] and facts_doc.get('manifestSha256') == pkg['linux']['manifestSha256']
             and facts_doc.get('pinsOk') is True), ('LINUX_VERSION_FACTS_NOT_THIS_PACKAGE', facts_doc)
     facts_sha = sha(FACTS)

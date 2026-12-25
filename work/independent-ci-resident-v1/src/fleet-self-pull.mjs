@@ -299,8 +299,8 @@ export async function dropFleetRequest(root, id, payload) {
 }
 
 const DELIVERY_ROOT = 'C:\\ProgramData\\WhimwrenFleetDelivery';
-const REINSTALL_CONTRACT = 'clued.independent-ci.fleet-reinstall/1';
-const RESULT_CONTRACT = 'clued.independent-ci.fleet-reinstall-result/1';
+const REINSTALL_CONTRACT = 'whimwren.independent-ci.fleet-reinstall/1';
+const RESULT_CONTRACT = 'whimwren.independent-ci.fleet-reinstall-result/1';
 const RETRY_BROKER = new Set(['RENEW_BUSY', 'FLEET_BROKER_BUSY', 'BROKER_REQUEST_INTERRUPTED_NOT_REPEATED',
   'BROKER_REQUEST_PREDATES_START', 'FLEET_WAITING_FOR_IDLE', 'FLEET_WAITING_FOR_HANDOVER', 'FLEET_MAINTENANCE_BLOCKED',
   'FLEET_REINSTALL_DISK_FULL']);
@@ -338,7 +338,7 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
     if (broker?.nodeId === reply.nodeId && broker.bindingGeneration === reply.bindingGeneration &&
         broker.installReceiptSha256 === current.installReceiptSha256 && broker.upgradeOrdinal === current.upgradeOrdinal &&
         broker.windowsSourceSha256 === pointer.sourceSha256 && freshDeliveryTime(broker.observedAt, clock()) &&
-        linux?.contract === 'clued.independent-ci.linux-version-facts/2' &&
+        linux?.contract === 'whimwren.independent-ci.linux-version-facts/2' &&
         linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.upgradeOrdinal === current.linux?.upgradeOrdinal &&
         linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true && freshDeliveryTime(linux.observedAt, clock()))
       return { phase: 'COMPLETE', at: reply.at };
@@ -349,7 +349,7 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
   // 防的是 install-resident.ps1 装包时已把目标版本写进 config\installed-version.json、Linux 还没读回就提前 CURRENT。
   if (reply === null && installed && await installedReached(root, target.version)) {
     const linux = await read(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'));
-    if (linux?.contract === 'clued.independent-ci.linux-version-facts/2' &&
+    if (linux?.contract === 'whimwren.independent-ci.linux-version-facts/2' &&
         linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.upgradeOrdinal === current.linux?.upgradeOrdinal &&
         linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true &&
         freshDeliveryTime(linux.observedAt, clock()))

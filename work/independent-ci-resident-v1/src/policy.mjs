@@ -52,9 +52,9 @@ import { HEX64, REPO, UUID, check, exactKeys } from './canonical.mjs';
 import { parseInstalledPackage } from './selfcheck.mjs';
 import { pinnedNodeProfile } from './node-profile.mjs';
 
-export const POLICY_CONTRACT_V7 = 'clued.independent-ci.resident-policy/7';
-export const POLICY_CONTRACT_V8 = 'clued.independent-ci.resident-policy/8';
-export const POLICY_CONTRACT_V9 = 'clued.independent-ci.resident-policy/9';
+export const POLICY_CONTRACT_V7 = 'whimwren.independent-ci.resident-policy/7';
+export const POLICY_CONTRACT_V8 = 'whimwren.independent-ci.resident-policy/8';
+export const POLICY_CONTRACT_V9 = 'whimwren.independent-ci.resident-policy/9';
 // /10 (generation 13, DESIGN §57.1, Owner Decision 2907d858): /9 and roleProbe.interruptedMax, the role probes (a queue watch is one)
 // interrupted in a row (a restart or a power cut in the middle of one) after which the executor HALTs; fewer are recovered by itself.
 export const POLICY_CONTRACT_V10 = 'clued.independent-ci.resident-policy/10';

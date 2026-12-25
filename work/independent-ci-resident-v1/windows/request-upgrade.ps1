@@ -40,8 +40,8 @@ function Get-NodeBrand([string]$path) {
   if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
   return 'clued'
 }
-$RequestContract = 'clued.independent-ci.resident-upgrade-request/1'
-$CancelContract = 'clued.independent-ci.resident-upgrade-cancel/1'
+$RequestContract = 'whimwren.independent-ci.resident-upgrade-request/1'
+$CancelContract = 'whimwren.independent-ci.resident-upgrade-cancel/1'
 $MaxRequestBytes = 2048
 # Clued Task fe8a2cbf (ruling 11-19, layer B): the root above is always the production root, so a process that carries a test marker
 # (the names are production-root-guard.mjs TEST_MARKERS; a test keeps the two lists equal) is refused before any file is read or written.
@@ -131,7 +131,7 @@ if (-not (Test-PackageDirectory $dir) -or -not (Test-Path -LiteralPath $dir -Pat
 $manifestBytes = Read-Once (Join-Path $dir 'package-manifest.json') 16MB   # read ONCE: hashed and parsed from the same bytes
 if ((Sha256Bytes $manifestBytes) -cne $ExpectedPackageManifestSha256) { throw 'PACKAGE_CHANGED' }
 $pkg = (New-Object Text.UTF8Encoding($false, $true)).GetString($manifestBytes) | ConvertFrom-Json
-if ((Get-Field $pkg 'contract') -cne 'clued.independent-ci.resident-package/4') { throw 'PACKAGE_CONTRACT_REFUSED' }
+if ((Get-Field $pkg 'contract') -cne 'whimwren.independent-ci.resident-package/4') { throw 'PACKAGE_CONTRACT_REFUSED' }
 # Every listed file again, here: a package that does not hash is never requested.
 $count = 0; $total = [long]0; $acceptanceBytes = $null
 foreach ($f in @(Get-Field $pkg 'files')) {

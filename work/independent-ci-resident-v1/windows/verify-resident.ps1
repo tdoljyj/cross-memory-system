@@ -143,7 +143,7 @@ function Get-NodeIdentity($installation, $accepted, [string]$acceptanceSha256) {
   foreach ($k in @('ciPrincipalBindingId', 'ciTokenPinSha256', 'appPublicKeySha256Base64', 'ciPrincipalQualificationRef')) {
     if ((& $get $accepted $k) -cne (& $get $installation $k)) { throw 'NODE_IDENTITY_RECORDS_DISAGREE' }
   }
-  $id = [ordered]@{ contract = 'clued.independent-ci.node-identity/1'; nodeName = $node.nodeName; appKeyId = [long]$keyId
+  $id = [ordered]@{ contract = 'whimwren.independent-ci.node-identity/1'; nodeName = $node.nodeName; appKeyId = [long]$keyId
     appPublicKeySha256Base64 = $installation.appPublicKeySha256Base64; ciTokenPinSha256 = $installation.ciTokenPinSha256
     ciPrincipalBindingId = $installation.ciPrincipalBindingId; ciPrincipalRoleRef = $installation.ciPrincipalRoleRef }
   foreach ($k in $NodeIdentityRefs) { $id[$k] = $accepted.$k }
@@ -386,7 +386,7 @@ function Read-CiReinstallProof([string]$file, [string]$ciRoot, $plan, [string]$p
   if ([IO.Path]::GetDirectoryName($file) -cne $ciRoot -or $leaf -cnotmatch '^reinstall-ci-([0-9a-f]{64})\.json$') { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
   $fleetPlanSha = $Matches[1]
   $proof = Read-CiReinstallEvidence $file $expectedSha256
-  if ($proof.contract -cne 'clued.independent-ci.ci-reinstall-proof/1' -or $proof.fleetPlanSha256 -cne $fleetPlanSha -or
+  if ($proof.contract -cne 'whimwren.independent-ci.ci-reinstall-proof/1' -or $proof.fleetPlanSha256 -cne $fleetPlanSha -or
       $proof.packageManifestSha256 -cne $packageSha256 -or $proof.oldIdentitySha256 -cnotmatch '^[0-9a-f]{64}$' -or
       $proof.newIdentitySha256 -cnotmatch '^[0-9a-f]{64}$' -or $proof.newRecordSha256 -cnotmatch '^[0-9a-f]{64}$' -or
       $proof.oldInstallationSha256 -cnotmatch '^[0-9a-f]{64}$' -or $proof.newInstallationSha256 -cnotmatch '^[0-9a-f]{64}$' -or
@@ -405,7 +405,7 @@ function Read-CiReinstallApplyProof([string]$file, [string]$stage, [string]$sha,
   if (-not $file -or $sha -cnotmatch '^[0-9a-f]{64}$') { throw 'CI_CONNECTION_PROTECTED_PROOF_REQUIRED' }
   if ($file -cne (Join-Path $stage 'ci-reinstall-apply.json')) { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
   $proof = Read-CiReinstallEvidence $file $sha
-  if ($proof.contract -cne 'clued.independent-ci.ci-reinstall-apply/1' -or $proof.phase -cne 'before-windows-apply' -or
+  if ($proof.contract -cne 'whimwren.independent-ci.ci-reinstall-apply/1' -or $proof.phase -cne 'before-windows-apply' -or
       $proof.installPlanSha256 -cne $applyPlanSha -or $proof.linuxBProofSha256 -cnotmatch '^[0-9a-f]{64}$') {
     throw 'CI_CONNECTION_APPLY_PROOF_CHANGED'
   }
@@ -605,7 +605,7 @@ function Test-UpgradeOrdinalCurrent([string]$root, $receipt, [string]$receiptSha
   try {
     $cur = Get-Content -LiteralPath (Join-Path $root 'upgrade\current.json') -Raw | ConvertFrom-Json
     $g = Get-Field $cur 'upgradeOrdinal'
-    if ((Get-Field $cur 'contract') -cne 'clued.independent-ci.resident-upgrade-ordinal/1' -or -not (($g -is [int]) -or ($g -is [long])) -or $g -ne (Get-Field $receipt 'upgradeOrdinal')) { return & $no 'CURRENT_UPGRADE_ORDINAL' }
+    if ((Get-Field $cur 'contract') -cne 'whimwren.independent-ci.resident-upgrade-ordinal/1' -or -not (($g -is [int]) -or ($g -is [long])) -or $g -ne (Get-Field $receipt 'upgradeOrdinal')) { return & $no 'CURRENT_UPGRADE_ORDINAL' }
     foreach ($k in @('packageManifestSha256', 'residentManifestSha256', 'policySha256')) { if ((Get-Field $cur $k) -cne (Get-Field $receipt $k)) { return & $no ('CURRENT_' + $k) } }
     if ((Get-Field $cur 'installReceiptSha256') -cne $receiptSha) { return & $no 'CURRENT_RECEIPT' }
     $gen = Get-Content -LiteralPath (Join-Path $root ('upgrade-ordinals\o' + $g + '\ordinal.json')) -Raw | ConvertFrom-Json
@@ -628,7 +628,7 @@ function Test-UpgradeOrdinalCurrent([string]$root, $receipt, [string]$receiptSha
 # nothing once older than 15 minutes or more than 5 minutes ahead (VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS); a file given by
 # the caller is taken as it is.
 function Test-VersionFacts($current, $facts, [DateTimeOffset]$now, [bool]$checkAge) {
-  if ((Get-Field $facts 'contract') -cne 'clued.independent-ci.linux-version-facts/2') { return 'FACTS_CONTRACT' }
+  if ((Get-Field $facts 'contract') -cne 'whimwren.independent-ci.linux-version-facts/2') { return 'FACTS_CONTRACT' }
   if ($checkAge) {
     $at = [DateTimeOffset]::MinValue
     if (-not [DateTimeOffset]::TryParse([string](Get-Field $facts 'observedAt'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at) -or ($now - $at).TotalMinutes -gt 15 -or ($at - $now).TotalMinutes -gt 5) { return 'FACTS_STALE' }
@@ -784,7 +784,7 @@ try {
 $receiptFile = Join-Path $Root 'install\install-receipt.json'
 $receipt = Read-ReviewedPublicJson $receiptFile $ExpectedInstallReceiptSha256
 Record 'install-receipt' $true
-$ReceiptContracts = @('clued.independent-ci.resident-install-receipt/5', 'clued.independent-ci.resident-install-receipt/7')
+$ReceiptContracts = @('whimwren.independent-ci.resident-install-receipt/5', 'whimwren.independent-ci.resident-install-receipt/7')
 if ($ReceiptContracts -cnotcontains $receipt.contract -or $receipt.nodeProfileSha256 -cnotmatch '^[0-9a-f]{64}\z' -or $receipt.acceptanceSha256 -cnotmatch '^[0-9a-f]{64}\z') { throw 'INSTALLED_NODE_PROFILE_REFUSED' }
 $acceptancePath=Join-Path $Root 'record\acceptance.json'
 $script:VerifyInputCheck = 'record-acceptance'
@@ -953,7 +953,7 @@ function Test-ExactPrivileges($have, $want) { (@($have | Sort-Object -CaseSensit
 # A host's own token record: the privileges it holds are a subset of the allow-list (SeChangeNotify at least).
 function Test-TokenRecord([string]$json, $allowed) {
   try { $v = $json | ConvertFrom-Json } catch { return $false }
-  if ($null -eq $v -or $v.contract -cne 'clued.independent-ci.service-token-privileges/1') { return $false }
+  if ($null -eq $v -or $v.contract -cne 'whimwren.independent-ci.service-token-privileges/1') { return $false }
   $have = @($v.privileges); ($have -ccontains 'SeChangeNotifyPrivilege') -and (@($have | Where-Object { $allowed -cnotcontains $_ }).Count -eq 0)
 }
 # `sc qc` of the broker: exactly "<Root>\bin\SwapBroker.exe" "<Root>" <broker.json SHA-256>.
@@ -1231,7 +1231,7 @@ $proc = [Diagnostics.Process]::Start($psi); $chain = $proc.StandardOutput.ReadTo
 Record 'receipt-chain' ($proc.ExitCode -eq 0) ($chain.Trim())
 
 # ---- Receipt /7: the upgrade channel (018da927) ----
-if ($receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/7') {
+if ($receipt.contract -ceq 'whimwren.independent-ci.resident-install-receipt/7') {
   $u = Get-Field $receipt 'upgrader'
   # upgrader-service: the SCM's view and the host's own token record.
   $uq = Get-ScText @('qc', $UpgraderName, '8192')

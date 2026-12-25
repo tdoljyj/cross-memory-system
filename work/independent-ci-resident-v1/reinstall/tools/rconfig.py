@@ -1,4 +1,4 @@
-"""The reinstall build configuration (clued.independent-ci.reinstall-config/1, README.md section 2): one JSON file per run, written on
+"""The reinstall build configuration (whimwren.independent-ci.reinstall-config/1, README.md section 2): one JSON file per run, written on
 the node from what it has installed (rollout/fleet/install.mjs), that names every input the tools used to carry as constants (work directory, repository, base package, runner facts,
 pause/rearm reasons, Linux installed-state copies). Public values and paths only: a secret-looking key or value is refused here, so no
 token, key or password can enter a configuration, a generated script or a report through it.
@@ -9,7 +9,7 @@ Used by the reinstall tools (loaded by path; the tools run under python -I):
 """
 import hashlib, json, os, re
 
-CONTRACT = 'clued.independent-ci.reinstall-config/1'
+CONTRACT = 'whimwren.independent-ci.reinstall-config/1'
 KEYS = {'contract', 'workDir', 'repo', 'basePackage', 'nodeRecord', 'nodeExe', 'policyInput', 'companionInput',
         'upgradeTokenFile', 'heartbeat', 'runner', 'launcher', 'linux', 'secretTargetsExist', 'signer', 'operatorSid', 'companionAccount'}
 # M5-b (ADR 0023), optional and only together: operatorSid is the Owner who runs the launcher when the node profile's ownerSid is the

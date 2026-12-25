@@ -117,7 +117,7 @@ Yes ($null -eq (ConvertFrom-NetAccounts 'garbage') -and -not (Test-LockoutMargin
 # the pending marker: create-only, read back, stale after 15 minutes (T6)
 Write-CompanionPending $root 'headless' 'S-1-5-21-1-2-3-1001'
 $pm = Read-CompanionPending $root
-Yes ($pm.contract -ceq 'clued.independent-ci.companion-headless-pending/1' -and $pm.mode -ceq 'headless' -and $pm.fallback.logonType -ceq 'InteractiveToken') 'pending-written'
+Yes ($pm.contract -ceq 'whimwren.independent-ci.companion-headless-pending/1' -and $pm.mode -ceq 'headless' -and $pm.fallback.logonType -ceq 'InteractiveToken') 'pending-written'
 $again = try { Write-CompanionPending $root 'headless' 'S-1-5-21-1-2-3-1001'; $false } catch { $true }
 Yes $again 'pending-create-only'
 Yes (-not (Test-CompanionPendingStale $pm ([DateTimeOffset]::UtcNow.AddMinutes(14)))) 'pending-fresh'
@@ -219,7 +219,7 @@ Yes (-not (Test-Path -LiteralPath $stale)) 'build-deletes-a-cut-off-switch-build
 $acl = (Get-Acl -LiteralPath $b.directory).Sddl
 Yes ($acl.Contains('D:P') -and -not $acl.Contains('ID;')) ('build-directory-protected:' + $acl)
 $v = (& $b.registrar.exe vtable-selftest | Out-String).Trim()
-Yes ($v.StartsWith('{"contract":"clued.independent-ci.companion-registrar/1","code":"VTABLE_OK"')) ('build-registrar-runs:' + $v)
+Yes ($v.StartsWith('{"contract":"whimwren.independent-ci.companion-registrar/1","code":"VTABLE_OK"')) ('build-registrar-runs:' + $v)
 $v = (& $b.registrar.exe register-password 'C:\Temp' | Out-String).Trim()
 Yes ($v.Contains('REGISTRAR_ELEVATION_REQUIRED') -or $v.Contains('REGISTRAR_ARGS_REFUSED')) ('build-registrar-refuses-other-root:' + $v)
 Remove-CompanionBuild $b.directory
@@ -306,7 +306,7 @@ $runSwitch = {
   try { $r = Invoke-CompanionHeadless $dir ([pscustomobject]@{ ownerSid = 'S-1-5-21-1-2-3-1001' }) 'headless' } catch { $thrown = $_.Exception.Message }
   [ordered]@{ result = $r; thrown = $thrown; calls = (@($fakeCalls) -join ','); markerLeft = (Test-Path -LiteralPath (Join-Path $dir $CompanionPendingFile)); buildLeft = (Test-Path -LiteralPath $fakeBuild) }
 }
-$regOut = { param([string]$code, [string]$detail) $o = [ordered]@{ contract = 'clued.independent-ci.companion-registrar/1'; code = $code }; if ($detail) { $o.detail = $detail }; $o | ConvertTo-Json -Compress }
+$regOut = { param([string]$code, [string]$detail) $o = [ordered]@{ contract = 'whimwren.independent-ci.companion-registrar/1'; code = $code }; if ($detail) { $o.detail = $detail }; $o | ConvertTo-Json -Compress }
 $s = & $runSwitch (& $regOut 'REGISTERED' ('e' * 64))
 Yes ($s.result.qualified -and $s.result.registrar -ceq 'REGISTERED' -and $s.result.build.registrarSourceSha256 -ceq ('1' * 64) -and $s.result.build.registrarSha256 -ceq ('2' * 64) -and -not $s.buildLeft -and -not $s.markerLeft) ('switch-with-the-build-qualifies:' + $s.calls)
 Yes ($s.calls -ceq 'preflight,build,fallback-task,registrar:register-password:build,stop-task,run-task,qualify:build,remove-fallback-task') ('switch-with-the-build-order:' + $s.calls)
@@ -450,7 +450,7 @@ $rec = { param($c, $a, $o) [pscustomobject]([ordered]@{ contract = $c; companion
 Yes (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $acct $opr) $nodeB) 'account-record-accepted'
 Yes (-not (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $opr $opr) $nodeB)) 'account-record-not-the-profile-owner-refused'
 Yes (-not (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $acct $acct) $nodeB)) 'account-record-operator-equals-account-refused'
-Yes (-not (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/2' $acct $opr) $nodeB)) 'account-record-contract-refused'
+Yes (-not (Test-CompanionAccountRecord (& $rec 'whimwren.independent-ci.companion-account/2' $acct $opr) $nodeB)) 'account-record-contract-refused'
 Yes (-not (Test-CompanionAccountRecord (& $rec 'clued.independent-ci.companion-account/1' $acct 'S-1-5-18') $nodeB)) 'account-record-operator-shape-refused'
 $extra = & $rec 'clued.independent-ci.companion-account/1' $acct $opr; $extra | Add-Member -NotePropertyName more -NotePropertyValue 1
 Yes (-not (Test-CompanionAccountRecord $extra $nodeB)) 'account-record-extra-key-refused'

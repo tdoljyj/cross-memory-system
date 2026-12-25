@@ -106,7 +106,7 @@ test('publish：新 tag 注释合同为 fleet-node-version-claim/1，旧 tag 读
   assert.deepEqual(await publish.reservePackageVersion(oldTags, source), { already: true });
   assert.equal(legacy.get(source.release_tag).contract, 'clued.independent-ci.fleet-package-generation/1', '旧合同不改写');
   // 别的合同名不算同一份认领
-  const other = new Map([[source.release_tag, { contract: 'clued.independent-ci.fleet-node-version-claim/2', ...source }]]);
+  const other = new Map([[source.release_tag, { contract: 'whimwren.independent-ci.fleet-node-version-claim/2', ...source }]]);
   await assert.rejects(publish.reservePackageVersion({ list: async () => [baselineTag, ...other.keys()],
     read: async tag => other.get(tag) ?? null, create: async () => false }, source), { code: 'PUBLISH_VERSION_CONFLICT' });
 });
@@ -438,11 +438,11 @@ for (const [version, requestPad] of [['g000023', 0], ['g000024', 0], ['g000023',
       await write('broker/renew-ci.json', { at, code: null, onDuty: false, fleetTarget: target });
     } else { policy.ownerAcceptance.installedPackage = identity; }
     current.policySha256 = sha(JSON.stringify(policy));
-    const manifest = { contract: 'clued.independent-ci.resident-package/4', ...policy,
+    const manifest = { contract: 'whimwren.independent-ci.resident-package/4', ...policy,
       files: [{ path: 'config/policy.json', target: 'config\\policy.json', sha256: current.policySha256 }],
       acceptance: { decisionRef: decision }, linux: { manifestSha256: facts.manifestSha256, sourceV2: { commit: source.commit } } };
     current.packageManifestSha256 = sha(JSON.stringify(manifest));
-    const installedReceipt = { ...policy, contract: 'clued.independent-ci.resident-install-receipt/7', upgradeOrdinal: 2,
+    const installedReceipt = { ...policy, contract: 'whimwren.independent-ci.resident-install-receipt/7', upgradeOrdinal: 2,
       writtenBy: 'CluedCIUpgrader', upgrade: { opId: op, decisionRef: decision, grantId: receipt },
       policySha256: current.policySha256, packageManifestSha256: current.packageManifestSha256 };
     current.installReceiptSha256 = sha(JSON.stringify(installedReceipt));
@@ -450,7 +450,7 @@ for (const [version, requestPad] of [['g000023', 0], ['g000024', 0], ['g000023',
     await write('upgrade/current.json', current);
     await write('install/install-receipt.json', installedReceipt);
     await write('upgrade/staged/' + current.packageManifestSha256 + '/package-manifest.json', manifest);
-    const plan = { contract: 'clued.independent-ci.resident-upgrade-plan/2', opId: op, fromUpgradeOrdinal: 1, toUpgradeOrdinal: 2,
+    const plan = { contract: 'whimwren.independent-ci.resident-upgrade-plan/2', opId: op, fromUpgradeOrdinal: 1, toUpgradeOrdinal: 2,
       acceptanceDecisionRef: decision, packageManifestSha256: current.packageManifestSha256, target: { ...policy,
         policySha256: current.policySha256, linux: { manifestSha256: facts.manifestSha256, sourceCommit: source.commit } } };
     const dir = 'upgrade/ops/' + op;

@@ -67,7 +67,7 @@ $staged = Join-Path $Stage 'linux-version-facts.phase-B.json'
 '''
 EVIDENCE = ('source: reinstall-linux-B (root, Owner)\npackage: %s\ncapturedAt: 2026-11-12T10:00:00Z\n'
             'command: /usr/bin/sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json\nexit: 0\nsha256: %s\n' % (PACKAGE, SOURCE))
-FACTS = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE,
+FACTS = {'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE,
          'manifestSha256': LINUX_MANIFEST, 'pinsOk': True, 'sourceCommit': 'f' * 40}
 E_NAME, F_NAME = 'linux-live-manifest.20261112T100000Z.txt', 'linux-version-facts.20261112T100000Z.json'
 A_OK = {'outcome': 'EXITED', 'exit': 0, 'stdout': '{"status":"ROOT_STAGING_VERIFIED"}\n{"status":"PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED","phaseAManifestSha256":"%s"}\n' % ('1' * 64)}
@@ -431,7 +431,7 @@ class FleetPlanChecks(unittest.TestCase):
         sha = lambda b: hashlib.sha256(b).hexdigest()
         for rel, data in self.files.items():
             (self.pkg / rel).parent.mkdir(parents=True, exist_ok=True); (self.pkg / rel).write_bytes(data)
-        manifest = {'contract': 'clued.independent-ci.resident-package/4', 'ciSourceManifestSha256': sha(self.files['record/source-manifest.json']), 'linux': {'manifestSha256': sha(self.files['linux/manifest.json'])},
+        manifest = {'contract': 'whimwren.independent-ci.resident-package/4', 'ciSourceManifestSha256': sha(self.files['record/source-manifest.json']), 'linux': {'manifestSha256': sha(self.files['linux/manifest.json'])},
                     'files': [{'path': rel, 'sha256': sha(data), 'target': rel.replace('/', chr(92))} for rel, data in self.files.items()]}
         (self.pkg / 'package-manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
         pkg_sha = sha((self.pkg / 'package-manifest.json').read_bytes())
@@ -439,7 +439,7 @@ class FleetPlanChecks(unittest.TestCase):
         entries = {}
         for k, data in self.scripts.items():
             path = self.d / 'linux' / (k + '.sh'); path.write_bytes(data); entries[k] = {'path': str(path), 'sha256': sha(data)}
-        plan = {'contract': 'clued.independent-ci.fleet-node-install-plan/1', 'node': 'node-a', 'version': '2026.11.12-11111111', 'archive_sha256': 'a' * 64, 'commit': self.commit,
+        plan = {'contract': 'whimwren.independent-ci.fleet-node-install-plan/1', 'node': 'node-a', 'version': '2026.11.12-11111111', 'archive_sha256': 'a' * 64, 'commit': self.commit,
                 'packageDir': str(self.pkg), 'packageManifestSha256': pkg_sha, 'ciSourceManifestSha256': manifest['ciSourceManifestSha256'], 'linuxManifestSha256': manifest['linux']['manifestSha256'],
                 'companionAccount': False, 'linux': {'distribution': 'D', 'inDir': str(self.ind), 'wslInDir': self.wsl(self.ind), 'outDir': str(self.out), 'scripts': entries, 'timeoutSeconds': {'A': 1800, 'B': 7200}},
                 'secrets': {'source': 'installed', 'upgradeToken': {'target': str(self.live / 'secrets' / 'resident-upgrade.token'), 'fingerprint': '7' * 64}, 'heartbeatToken': None},
@@ -523,7 +523,7 @@ class FleetPlanChecks(unittest.TestCase):
         b = ('#!/bin/bash\nDRAFT=0\nW=%s\nO=%s\nBASE=/root/x\necho LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1\n' % (self.wsl(self.ind), self.wsl(self.out))).encode()
         self.scripts = {'A': a, 'B': b, 'BResume': b}
         vhdx = 'C:\\ProgramData\\CluedIndependentCI\\wsl\\D'
-        raw = json.dumps({'contract': 'clued.independent-ci.first-install-facts/1', 'node': self.node, 'operatorSid': self.OPERATOR,
+        raw = json.dumps({'contract': 'whimwren.independent-ci.first-install-facts/1', 'node': self.node, 'operatorSid': self.OPERATOR,
                           'companionWsl': {'distribution': 'D', 'vhdxDirectory': vhdx}}).encode()
         (self.d / 'first-install').mkdir(exist_ok=True); (self.d / 'first-install' / 'facts.json').write_bytes(raw)
         cred = 'C:\\ProgramData\\CluedIndependentCI\\first-install\\credentials\\'
@@ -646,7 +646,7 @@ class CarriedTokens(unittest.TestCase):
 
     @staticmethod
     def fingerprint(kind, token):
-        domain = {'ci-token': 'clued.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'clued.independent-ci.heartbeat-token-pin/1\0'}[kind]
+        domain = {'ci-token': 'clued.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'whimwren.independent-ci.heartbeat-token-pin/1\0'}[kind]
         return hashlib.sha256((domain + token.strip()).encode()).hexdigest()
 
     def carry(self, upgrade=None, heartbeat=None, pins=None, with_heartbeat=True, remove=False, first_install=False):
@@ -721,7 +721,7 @@ class CarriedTokens(unittest.TestCase):
     def test_the_fingerprint_rule_and_the_wiring_are_the_installers(self):
         template = TEMPLATE.read_text(encoding='utf-8')
         tool = (ROOT.parent / 'tools' / 'secret-fingerprint.mjs').read_text(encoding='utf-8')
-        for domain, shape in (('clued.independent-ci.ci-binding-pin/1', '(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}'), ('clued.independent-ci.heartbeat-token-pin/1', 'clued_hbt_[A-Za-z0-9_-]{43}')):
+        for domain, shape in (('clued.independent-ci.ci-binding-pin/1', '(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}'), ('whimwren.independent-ci.heartbeat-token-pin/1', 'clued_hbt_[A-Za-z0-9_-]{43}')):
             self.assertIn("'" + domain + "\\0'", tool); self.assertIn('/^' + shape + '$/', tool)
             self.assertIn('"' + domain + '`0", \'^' + shape + "\\z'", template)
         main = template.split('#region main', 1)[1]
@@ -959,7 +959,7 @@ class ProgressRecordsAndCheckedReads(unittest.TestCase):
         self.assertEqual(r['launch'][:2], ['002-output.json', '003-runner-quiet.json'])   # numbered by completion; the step before the launch directory has no record
         self.assertEqual(r['elevated'], ['002-output.json', '003-runner-quiet.json', '004-install.json'])
         rec = r['record']
-        self.assertEqual((rec['contract'], rec['index'], rec['step'], rec['pid'], rec['pins']['sourceSha'], r['same']), ('clued.independent-ci.reinstall-launch-progress/1', 2, 'output', r['pid'], '1' * 40, True))
+        self.assertEqual((rec['contract'], rec['index'], rec['step'], rec['pid'], rec['pins']['sourceSha'], r['same']), ('whimwren.independent-ci.reinstall-launch-progress/1', 2, 'output', r['pid'], '1' * 40, True))
         self.assertRegex(rec['processStart'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$')
         self.assertTrue(r['junction'])
         self.assertEqual(r['read'], {'plain': 5, 'missing': None, 'directory': None, 'tooLarge': None, 'throughALink': None, 'badLeaf': None})

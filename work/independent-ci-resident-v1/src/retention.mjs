@@ -34,7 +34,7 @@ import { CODE, check, fail } from './canonical.mjs';
 export const REMINDER_RECEIPT = 'archive-retention-reminder';
 export const PRUNE_RECEIPT = 'archive-retention-prune';
 export const ALERT_RECEIPT = 'archive-retention-alert';
-export const KEEP_CONTRACT = 'clued.independent-ci.archive-retention-keep/1';
+export const KEEP_CONTRACT = 'whimwren.independent-ci.archive-retention-keep/1';
 export const KEEP_FILE = 'retention-keep.json';
 const DAY = 86_400_000;
 const GIB = 1024 ** 3;

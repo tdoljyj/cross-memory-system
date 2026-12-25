@@ -44,7 +44,7 @@ $verdict = Get-VerifyVerdict $checks
 
 
 def manifest(entries):
-    return {'contract': 'clued.independent-ci.resident-linux-manifest/2', 'files': [{'installedPath': p, 'sha256': s} for p, s in entries]}
+    return {'contract': 'whimwren.independent-ci.resident-linux-manifest/2', 'files': [{'installedPath': p, 'sha256': s} for p, s in entries]}
 
 
 class Fixture:
@@ -75,7 +75,7 @@ class Fixture:
             self.facts_roles[role] = {'policySha256': sha(b'policy ' + role.encode()), 'qualificationSha256': sha(b'q ' + role.encode())}
         src_manifest = b'{"installed":"source manifest"}'
         open(os.path.join(inst_dir, 'roles-v3', 'formal-source-manifest-v2.json'), 'wb').write(src_manifest)
-        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'pinsOk': True, 'sourceCommit': 'c' * 40,
+        self.facts = {'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'pinsOk': True, 'sourceCommit': 'c' * 40,
                       'ciSourceManifestSha256': sha(src_manifest), 'manifestSha256': sha(im), 'roles': self.facts_roles,
                       'upgradeToolSha256': 'd' * 64,
                       'observedAt': datetime.datetime.now(datetime.timezone.utc).isoformat()}
@@ -86,7 +86,7 @@ class Fixture:
         json.dump({'node': PROFILE, 'sourceAcceptanceRef': '1' * 8 + '-1111-4111-8111-' + '1' * 12, 'hostQualificationRef': '1' * 8 + '-1111-4111-8111-' + '1' * 12},
                   open(os.path.join(pkg, 'record', 'acceptance.json'), 'w'))
         open(os.path.join(pkg, 'record', 'source-manifest.json'), 'w').write('{}')
-        open(os.path.join(pkg, 'package-manifest.json'), 'w').write('{"contract":"clued.independent-ci.resident-package/4"}')
+        open(os.path.join(pkg, 'package-manifest.json'), 'w').write('{"contract":"whimwren.independent-ci.resident-package/4"}')
         os.makedirs(os.path.join(pkg, 'resident', 'windows'))
         open(os.path.join(pkg, 'resident', 'windows', 'verify-resident.ps1'), 'w').write(VERIFY_TAIL)
         self.cfg_path = os.path.join(self.dir, 'config.json')
@@ -115,12 +115,12 @@ class FakeHost:
         self.probe = {'checkHostExit': 0, 'checkHost': '{"status":"HOST_PINS_AS_DERIVED"}',
                       'v2Qualifications': {'gitleaks': True, 'trivy': True, 'contract-placement': True}, **(probe or {})}
         self.probe_argv = None
-        self.locks = {'contract': 'clued.independent-ci.rehearsal-file-locks/1', 'status': 'OBSERVED',
+        self.locks = {'contract': 'whimwren.independent-ci.rehearsal-file-locks/1', 'status': 'OBSERVED',
                       'coverage': 'installed-public-binaries-only', 'fileCount': 3, 'secretsEnumerated': False,
                       'directoryHandlesCovered': False, 'lockers': (file_locks or {}).get('external', []),
                       'external': [], **(file_locks or {})}
         self.upgrader = upgrader
-        plan = {'contract': 'clued.independent-ci.resident-uninstall-plan/%d' % uninstall_contract, 'openBatches': 0, 'runnerOriginalStopped': True,
+        plan = {'contract': 'whimwren.independent-ci.resident-uninstall-plan/%d' % uninstall_contract, 'openBatches': 0, 'runnerOriginalStopped': True,
                 'runnerSddlUnchanged': True, 'renameTo': 'resident-uninstalled-<UTC>-<hex>', 'deletesEvidence': False}
         if uninstall_contract == 3:
             plan.update({'upgraderService': upgrader, 'upgradeOpState': None, 'executorAlive': True})
@@ -131,7 +131,7 @@ class FakeHost:
             ('install', 'install-receipt.json'): {'residentManifestSha256': '9' * 64},
             ('state', 'status.json'): {'writtenAt': 'x', 'executor': {'state': 'PAUSED'}, 'current': None, 'halt': None},
             ('upgrade', 'status.json'): {'op': None},
-            ('upgrade', 'current.json'): {'contract': 'clued.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': '8' * 64, 'linux': gen_linux},
+            ('upgrade', 'current.json'): {'contract': 'whimwren.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': '8' * 64, 'linux': gen_linux},
             ('upgrade', 'mailbox', 'responses', 'version-facts.json'): fx.facts,
         }
         self.live_facts = json.loads(json.dumps(fx.facts))
@@ -258,7 +258,7 @@ class Rehearsal(unittest.TestCase):
         host.json[('upgrade', 'mailbox', 'responses', 'version-facts.json')] = facts
         host.live_facts = facts
         cur = host.json[('upgrade', 'current.json')]
-        host.json[('upgrade', 'current.json')] = {**legacy(cur), 'contract': 'clued.independent-ci.resident-generation/1', 'linux': legacy(cur['linux'])}
+        host.json[('upgrade', 'current.json')] = {**legacy(cur), 'contract': 'whimwren.independent-ci.resident-generation/1', 'linux': legacy(cur['linux'])}
         report = self.run_with(host)
         self.assertEqual((report['status'], report['findings']), ('REHEARSAL_PASS', []))
         self.assertEqual(report['checks']['linux']['upgradeOrdinal'], 1)
@@ -435,7 +435,7 @@ class Rehearsal(unittest.TestCase):
     def test_uninstall_contract_the_launcher_does_not_accept(self):
         old = os.path.join(self.fx.dir, 'template-f3.ps1')
         text = open(os.path.join(RE, 'launcher', 'template.ps1'), encoding='utf-8').read()
-        f3 = text.replace("'clued.independent-ci.resident-uninstall-plan/3'", "'clued.independent-ci.resident-uninstall-plan/2'")
+        f3 = text.replace("'whimwren.independent-ci.resident-uninstall-plan/3'", "'whimwren.independent-ci.resident-uninstall-plan/2'")
         self.assertNotEqual(f3, text)
         open(old, 'w', encoding='utf-8').write(f3)
         r = self.run_with(FakeHost(self.fx, uninstall_contract=3), template_path=old)
@@ -562,7 +562,7 @@ class Rehearsal(unittest.TestCase):
     # record-only reinstall (README 8b): same CI Source and Linux half as installed, so no Linux phase and nothing to derive
     def test_record_only_package_needs_no_role_derivation(self):
         pm = os.path.join(self.fx.pkg, 'package-manifest.json')
-        json.dump({'contract': 'clued.independent-ci.resident-package/4', 'ciSourceManifestSha256': self.fx.facts['ciSourceManifestSha256'],
+        json.dump({'contract': 'whimwren.independent-ci.resident-package/4', 'ciSourceManifestSha256': self.fx.facts['ciSourceManifestSha256'],
                    'linux': {'manifestSha256': self.fx.facts['manifestSha256']}}, open(pm, 'w'))
         r = self.run_with(FakeHost(self.fx, derive={'status': 'REFUSED', 'code': 'MANIFESTS_NOT_OLD_AND_NEW'}))
         self.assertEqual(r['status'], 'REHEARSAL_PASS', r['findings'])
@@ -597,7 +597,7 @@ class CompanionHost(FakeHost):
 
     def roles_public(self, upgrade_ordinal=1, files=None):
         files = files or {name: (b'q ' if name.endswith('.qualification.json') else b'policy ') + name.split('.')[0].encode() for name in rehearse.ROLES_PUBLIC_NAMES}
-        return {'contract': 'clued.independent-ci.linux-roles-public/2', 'upgradeOrdinal': upgrade_ordinal, 'factsObservedAt': self.fx.facts['observedAt'],
+        return {'contract': 'whimwren.independent-ci.linux-roles-public/2', 'upgradeOrdinal': upgrade_ordinal, 'factsObservedAt': self.fx.facts['observedAt'],
                 'observedAt': '2026-11-12T12:00:00.123Z', 'files': {n: {'sha256': sha(b), 'base64': base64.b64encode(b).decode()} for n, b in files.items()}}
 
     def read_bounded(self, p, limit):
@@ -733,7 +733,7 @@ class CompanionNode(unittest.TestCase):
             ({ACCOUNT_KEY: dict(account, extra=1)}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'SHAPE'),
             ({ACCOUNT_KEY: dict(account, operatorSid=PROFILE['ownerSid'])}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'SHAPE'),
             ({ACCOUNT_KEY: dict(account, operatorSid='S-1-5-18')}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'SHAPE'),
-            ({ACCOUNT_KEY: dict(account, contract='clued.independent-ci.companion-account/2')}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'SHAPE'),
+            ({ACCOUNT_KEY: dict(account, contract='whimwren.independent-ci.companion-account/2')}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'SHAPE'),
             ({ACCOUNT_KEY: json.dumps(account).replace('"operatorSid"', '"operatorSid": "%s", "operatorSid"' % OPERATOR, 1).encode()}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'SHAPE'),
             ({ACCOUNT_KEY: b'{'}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'SHAPE'),
             ({ACCOUNT_KEY: dict(account, companionSid='S-1-5-21-1-2-3-1009')}, 'COMPANION_ACCOUNT_RECORD_REFUSED', 'COMPANION_NOT_THE_PROFILE_OWNER'),

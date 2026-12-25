@@ -139,7 +139,7 @@ $hex = -join ((1..8) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
 $now = [DateTimeOffset]::UtcNow
 $body = if ($Request -eq 'Resume') {
   if (-not $ExpectedPausedSha256) { throw 'REVIEWED_PAUSE_REQUIRED' }
-  [ordered]@{ by = $me.User.Value; contract = 'clued.independent-ci.resident-owner-resume/1'; nonce = $hex; pausedSha256 = $ExpectedPausedSha256; requestedAt = $now.ToString('o') }
+  [ordered]@{ by = $me.User.Value; contract = 'whimwren.independent-ci.resident-owner-resume/1'; nonce = $hex; pausedSha256 = $ExpectedPausedSha256; requestedAt = $now.ToString('o') }
 } else { throw 'REQUEST_MODE_REMOVED' }
 $name = $now.ToUnixTimeMilliseconds().ToString().PadLeft(13, '0') + '-' + $hex.Substring(0, 12) + '.json'
 $file = Join-Path (Join-Path $Root 'owner') $name

@@ -635,7 +635,7 @@ async function publishAssets({ ghCommand, repo, s, assets, verifyMain }) {
 // such a file never reaches a Release and no real node (which reads the Release, or the operator's own --from) can read one. acceptedAt is a
 // stand-in time, not reserved. Shapes a node accepts: UUIDs, not 00000000- (validateAcceptance) nor dddddddd-/eeeeeeee- (generate.py).
 export const DRILL_RESERVED = Object.freeze({ decision: 'ca7d1da7-d2e1-4c1d-8000-000000000001', receipt: 'ca7d1da7-d2e1-4c1d-8000-000000000002', acceptedAt: '2026-01-01T00:00:00Z' });
-export const DRILL_RECEIPT_CONTRACT = 'clued.independent-ci.drill-receipt/1';
+export const DRILL_RECEIPT_CONTRACT = 'whimwren.independent-ci.drill-receipt/1';
 export const NOT_DRILLED = '首装未演练';
 // a candidate drill's conclusions seal takes (FABLE-renew-key-algorithm-ruling-20261119.md section 4.3): defined here only; drill/drill-vm.ps1's
 // conclusion function is held to the same two by PR-甲's test. A8 has no skip (FABLE-drill-r13-a8-m5-20261125.md section 1.2), so the

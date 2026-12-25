@@ -305,10 +305,10 @@ test('package /4: layout, state compatibility, acceptance, the Linux section wit
   assert.equal(bytes.toString('utf8'), canonicalJson(JSON.parse(bytes.toString('utf8'))) + '\n', 'canonical JSON plus a newline (A1)');
   const pkg = JSON.parse(bytes.toString('utf8'));
   assert.equal(pkg.contract, PACKAGE_CONTRACT);
-  assert.equal(PACKAGE_CONTRACT, 'clued.independent-ci.resident-package/4');
+  assert.equal(PACKAGE_CONTRACT, 'whimwren.independent-ci.resident-package/4');
   assert.deepEqual(Object.keys(pkg).sort(), ['acceptance', 'bridgeManifestSha256', 'ciSourceManifestSha256', 'contract', 'files', 'linux', 'nodeIdentitySha256', 'nodeProfileSha256',
     'residentManifestSha256', 'sourceManifestSha256', 'stateCompat', 'upgrader', 'windowsLayout']);
-  assert.equal(pkg.windowsLayout, 'clued.independent-ci.resident-layout/1');
+  assert.equal(pkg.windowsLayout, 'whimwren.independent-ci.resident-layout/1');
   assert.deepEqual(pkg.stateCompat, { schema: 2, readableBySchemas: [1, 2] });
   assert.deepEqual(pkg.acceptance, { decisionRef: i.policyInput.ownerAcceptance.decisionRef });
   assert.equal(pkg.nodeProfileSha256, nodeProfileSha256(i.profile));
@@ -328,7 +328,7 @@ test('package /4: layout, state compatibility, acceptance, the Linux section wit
   }
   // the frozen Linux upgrade tool and the signer: the repository's bytes, pinned at their installed paths
   const tool = JSON.parse(await fs.readFile(path.join(out, 'linux', 'upgrade-v2', 'manifest.json'), 'utf8'));
-  assert.equal(tool.contract, 'clued.independent-ci.linux-upgrade-tool-manifest/1');
+  assert.equal(tool.contract, 'whimwren.independent-ci.linux-upgrade-tool-manifest/1');
   assert.deepEqual(tool.files.map(f => f.installedPath).sort(), ['/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux']);
   assert.equal(r.linuxSignerSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'whimwren-ci-sign-qualification-v2.mjs'))));
   assert.equal(r.linuxUpgradeToolSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'whimwren-ci-upgrade-linux'))));
@@ -446,7 +446,8 @@ test('升级器副本与节点本机升级序号改名后的冻结通道（命�
   // machine.mjs 等其余闭包文件不动；随重装上线，上一个值 bced58a1…。
   // B7-4b γ r3：upgrade-apply.ps1 的 Get-CompanionLaunchFacts / Invoke-RestartCompanion 取任务文件夹改按品牌推出
   //（GetFolder('\' + (NodeName 'Whimwren' $Brand))，旧根逐字仍是 '\Clued'）；上一个值 bcb3eed3…。
-  assert.equal(manifestSha256, 'c7cc4bdbb66a638cc7a0781df2af406f27672f8794fb3520f22662a741876cd0');
+  // B7 常驻程序合约名改 whimwren.independent-ci.*：闭包里的合约名随之改，现无节点装着常驻程序（12-25 核过），随重装上线；上一个值 c7cc4bdb…。
+  assert.equal(manifestSha256, '01b2822aaa40e95e4165466745f2f5690206311c0b8db910ded654367711aedf');
 });
 
 // f3333ba4: store.mjs is in the frozen upgrader copy, so this lands with the reinstall of naming PR-C. readBounded allocates the file's own

@@ -114,7 +114,7 @@ test('the real holder is still alive: the start is refused, nothing is taken ove
   assert.equal((await read(path.join(root, 'state', 'executor.lock', 'holder.json'))).pid, holder.pid);
   const refused = await read(path.join(root, 'state', START_REFUSED_FILE));
   assert.deepEqual([refused.contract, refused.code, refused.detail, typeof refused.pid, Number.isFinite(Date.parse(refused.at))],
-    ['clued.independent-ci.start-refused/1', 'EXECUTOR_ALREADY_RUNNING', holder.pid, 'number', true]);
+    ['whimwren.independent-ci.start-refused/1', 'EXECUTOR_ALREADY_RUNNING', holder.pid, 'number', true]);
   // The holder ends; the next start takes the lock over and the old refusal no longer stands.
   delete processes[holder.pid];
   holder.kill();

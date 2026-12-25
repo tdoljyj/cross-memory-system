@@ -131,8 +131,8 @@ foreach ($name in @('Get-DaclPart', 'ConvertFrom-ScPrivs', 'Test-ExactPrivileges
 }
 Yes (Test-ExactPrivileges (ConvertFrom-ScPrivs $qprivs) $BrokerPrivileges) 'verify-qprivs-broker'
 Yes (-not (Test-ExactPrivileges (ConvertFrom-ScPrivs $qprivs) $ResidentPrivileges)) 'verify-qprivs-resident-refuses-extra'
-Yes (Test-TokenRecord '{"contract":"clued.independent-ci.service-token-privileges/1","pid":4,"privileges":["SeChangeNotifyPrivilege"]}' $ResidentPrivileges) 'token-minimal'
-Yes (-not (Test-TokenRecord '{"contract":"clued.independent-ci.service-token-privileges/1","pid":4,"privileges":["SeChangeNotifyPrivilege","SeImpersonatePrivilege"]}' $ResidentPrivileges)) 'token-impersonate-refused'
+Yes (Test-TokenRecord '{"contract":"whimwren.independent-ci.service-token-privileges/1","pid":4,"privileges":["SeChangeNotifyPrivilege"]}' $ResidentPrivileges) 'token-minimal'
+Yes (-not (Test-TokenRecord '{"contract":"whimwren.independent-ci.service-token-privileges/1","pid":4,"privileges":["SeChangeNotifyPrivilege","SeImpersonatePrivilege"]}' $ResidentPrivileges)) 'token-impersonate-refused'
 Yes (-not (Test-TokenRecord '{"contract":"x","privileges":["SeChangeNotifyPrivilege"]}' $ResidentPrivileges)) 'token-contract'
 Yes (-not (Test-TokenRecord 'not json' $ResidentPrivileges)) 'token-garbage'
 $root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand; $sha = 'a' * 64; $profileSha = 'c' * 64
@@ -243,7 +243,7 @@ Yes ((Get-ControllerAccount $renamed) -ceq 'whimwren-control') 'controller-accou
 $PackageRoot = Join-Path $Scratch 'node-package'; [void][IO.Directory]::CreateDirectory((Join-Path $PackageRoot 'record'))
 function Write-NodePackage([string]$acceptance) {
   $ab = (New-Object Text.UTF8Encoding($false)).GetBytes($acceptance); [IO.File]::WriteAllBytes((Join-Path $PackageRoot 'record\acceptance.json'), $ab)
-  $script:pkgBytes = (New-Object Text.UTF8Encoding($false)).GetBytes('{"contract":"clued.independent-ci.resident-package/3","files":[{"path":"record/acceptance.json","target":"record\\acceptance.json","sha256":"' + (Sha256Bytes $ab) + '"}]}')
+  $script:pkgBytes = (New-Object Text.UTF8Encoding($false)).GetBytes('{"contract":"whimwren.independent-ci.resident-package/3","files":[{"path":"record/acceptance.json","target":"record\\acceptance.json","sha256":"' + (Sha256Bytes $ab) + '"}]}')
   $script:ExpectedPackageManifestSha256 = Sha256Bytes $script:pkgBytes
 }
 Write-NodePackage ('{"accepted":true,"hostname":"NODE-B","node":' + $turingText + '}')
@@ -375,7 +375,7 @@ $OwnerSid = $savedOwnerSid
 # The shared cases: this PowerShell derivation is held to the JavaScript one (test/node-identity.test.mjs reads the same file).
 $idCasesText = [IO.File]::ReadAllText((Join-Path $here '..\test\fixtures\node-identity-cases.json'), (New-Object Text.UTF8Encoding($false, $true)))
 $idCases = $idCasesText | ConvertFrom-Json
-Yes ($idCases.contract -ceq 'clued.independent-ci.node-identity-cases/1' -and @($idCases.refused).Count -ge 30) 'node-identity-cases'
+Yes ($idCases.contract -ceq 'whimwren.independent-ci.node-identity-cases/1' -and @($idCases.refused).Count -ge 30) 'node-identity-cases'
 function Set-CasePath($object, [string]$dotted, $value) {
   $parts = $dotted.Split('.'); $at = $object
   for ($i = 0; $i -lt $parts.Count - 1; $i++) { $at = $at.($parts[$i]) }
@@ -414,7 +414,7 @@ function Write-IdentityPackage([string]$dir, $nd, [string]$identitySha, [switch]
   if ($Disagree) { $inst.ciTokenPinSha256 = 'f' * 64 }
   $instBytes = $enc.GetBytes(($inst | ConvertTo-Json -Depth 8 -Compress))
   [IO.File]::WriteAllBytes((Join-Path $dir 'record\acceptance.json'), $accBytes); [IO.File]::WriteAllBytes((Join-Path $dir 'record\installation.json'), $instBytes)
-  $manifest = [ordered]@{ contract = 'clued.independent-ci.resident-package/3'; files = @(
+  $manifest = [ordered]@{ contract = 'whimwren.independent-ci.resident-package/3'; files = @(
     [ordered]@{ path = 'record/installation.json'; target = 'record\installation.json'; sha256 = (Sha256Bytes $instBytes) },
     [ordered]@{ path = 'record/acceptance.json'; target = 'record\acceptance.json'; sha256 = (Sha256Bytes $accBytes) }) }
   if ($identitySha) { $manifest.nodeIdentitySha256 = $identitySha }
@@ -595,7 +595,7 @@ if (Test-Path -LiteralPath $probeNode) {
   Copy-Item -LiteralPath $probeNode -Destination (Join-Path $sp 'runtime\node.exe')
   Copy-Item -LiteralPath (Join-Path $here '..\tools\secret-fingerprint.mjs') -Destination (Join-Path $sp 'resident\tools\secret-fingerprint.mjs')
   function Write-SecretPackage {
-    $m = [ordered]@{ contract = 'clued.independent-ci.resident-package/3'; files = @(
+    $m = [ordered]@{ contract = 'whimwren.independent-ci.resident-package/3'; files = @(
       [ordered]@{ path = 'runtime/node.exe'; target = 'runtime\node.exe'; sha256 = (Sha256File (Join-Path $sp 'runtime\node.exe')) },
       [ordered]@{ path = 'resident/tools/secret-fingerprint.mjs'; target = ('resident\' + $residentSha + '\tools\secret-fingerprint.mjs'); sha256 = (Sha256File (Join-Path $sp 'resident\tools\secret-fingerprint.mjs')) }) }
     $script:pkgBytes = $enc.GetBytes(($m | ConvertTo-Json -Depth 6)); $script:PackageRoot = $sp; $script:ExpectedPackageManifestSha256 = Sha256Bytes $script:pkgBytes
@@ -711,7 +711,7 @@ if (Test-Path -LiteralPath $probeNode) {
   # The heartbeat token with and without its connection id (step 2b review): fingerprinted like the ci-admission token, the id recorded
   # lower case, nothing secret in the plan or the next step. A heartbeat token is a clued_hbt_ token with its own fingerprint kind.
   $hbTokenText = 'clued_hbt_' + 'HeartbeatFixtureValue0123456789abcdefghijkl'; $hbTokenFile = Join-Path $Scratch 'secrets-fs\heartbeat-token.txt'; [IO.File]::WriteAllText($hbTokenFile, $hbTokenText + "`r`n")
-  $hbPin = Sha256Text ("clued.independent-ci.heartbeat-token-pin/1`0" + $hbTokenText)
+  $hbPin = Sha256Text ("whimwren.independent-ci.heartbeat-token-pin/1`0" + $hbTokenText)
   Yes ((Get-SecretFingerprint 'heartbeat-token' $enc.GetBytes($hbTokenText)) -ceq $hbPin -and $null -eq (Get-SecretFingerprint 'heartbeat-token' $enc.GetBytes('clued_bnd_' + 'HeartbeatFixtureValue0123456789abcdefghijkl')) -and $null -eq (Get-SecretFingerprint 'ci-token' $enc.GetBytes($hbTokenText))) 'fingerprint:heartbeat-token-kind-accepts-only-clued_hbt_'
   $savedOwnerSid = $OwnerSid; $OwnerSid = $hbOwner; $HeartbeatTokenDirectory = Join-Path $Scratch 'hb-plan-4e\secrets\heartbeat'; $HeartbeatTokenTarget = $HeartbeatTokenDirectory + '\ci-node-heartbeat.token'
   $script:SecretBytes = @{}; $HeartbeatTokenFile = $hbTokenFile
@@ -759,7 +759,7 @@ Yes ($svcSid -ceq 'S-1-5-80-692288205-3332018704-1695520346-2980220175-362598262
 
 # (a) the companion's Source scripts, over the shared cases.
 $srcCases = [IO.File]::ReadAllText((Join-Path $here '..\test\fixtures\companion-source-cases.json'), (New-Object Text.UTF8Encoding($false, $true))) | ConvertFrom-Json
-Yes ($srcCases.contract -ceq 'clued.independent-ci.companion-source-cases/1' -and @($srcCases.accepted).Count -ge 4 -and @($srcCases.refused).Count -ge 19) 'companion-source-cases'
+Yes ($srcCases.contract -ceq 'whimwren.independent-ci.companion-source-cases/1' -and @($srcCases.accepted).Count -ge 4 -and @($srcCases.refused).Count -ge 19) 'companion-source-cases'
 $vroot = Join-Path $Scratch 'verify-root'
 function Expand-CaseText($text, [string]$root) { if ($text -isnot [string]) { return $text }; $text.Replace('{base}', $root + '\source\' + $srcCases.sha).Replace('{root}', $root).Replace('{sha}', $srcCases.sha).Replace('{other}', $srcCases.other) }
 function Test-HasProperty($o, [string]$k) { @($o.PSObject.Properties | Where-Object { $_.Name -ceq $k }).Count -gt 0 }

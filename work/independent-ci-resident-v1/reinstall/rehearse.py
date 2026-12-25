@@ -18,7 +18,7 @@ install\\companion-wsl.json, stage qualified) is not visible to the Owner's WSL:
 roles come from the companion's public copy (upgrade\\mailbox\\responses\\roles-public.json, checked against the facts), the derivation
 runs the same derive-roles.py with this Windows Python, and the root host probe is deferred to launch phase A (it checks the host as
 root before anything changes).
-Output: one create-only JSON report (clued.independent-ci.reinstall-rehearsal/1) with `findings` (the difference list) and every
+Output: one create-only JSON report (whimwren.independent-ci.reinstall-rehearsal/1) with `findings` (the difference list) and every
 observed value; exit 0 only on REHEARSAL_PASS.
 
   python -I rehearse.py <config.json> --commit <40hex> --package <dir> [--report-dir <dir>] [--skip-roles]
@@ -47,16 +47,16 @@ ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
 # installed node under either CI root) is left to delta2; no second root is compared here yet.
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 SC = BS.join(['C:', 'Windows', 'System32', 'sc.exe'])
-CONTRACT = 'clued.independent-ci.reinstall-rehearsal/1'
+CONTRACT = 'whimwren.independent-ci.reinstall-rehearsal/1'
 VERIFY_OK = ('RESIDENT_VERIFIED', 'RESIDENT_PARTIALLY_VERIFIED_RUN_ELEVATED')
-FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
+FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/2'
 # LEGACY transition entries (naming PR-C, task b886f783; PR-G deletes them): a node installed before the rename has its facts (/1), its
 # companion roles copy (/1) and the Windows record (resident-generation/1) naming the upgrade ordinal 'generation'. They are read as the
 # new names so the checks below see one shape; a document of the new contract that still carries the old key is refused as unknown.
 LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1'
-LEGACY_ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1'
-LEGACY_ORDINAL_RECORD_CONTRACT = 'clued.independent-ci.resident-generation/1'
-ORDINAL_RECORD_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal/1'
+LEGACY_ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/1'
+LEGACY_ORDINAL_RECORD_CONTRACT = 'whimwren.independent-ci.resident-generation/1'
+ORDINAL_RECORD_CONTRACT = 'whimwren.independent-ci.resident-upgrade-ordinal/1'
 
 
 def rename_ordinal(doc, legacy_contract, contract):
@@ -74,7 +74,7 @@ COMPANION_WSL_CONTRACT = 'whimwren.independent-ci.companion-wsl/1'
 COMPANION_RECORD_MAX_BYTES = 64 * 1024
 USER_SID = re.compile(r'S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}')
 # the companion's public copy of the live roles-v3 (src/roles-public.mjs; its other reader is rollout/tools/roles-derived.py)
-ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2'
+ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/2'
 ROLES_PUBLIC_NAMES = tuple(r + s for r in FACTS_ROLES for s in ('.json', '.qualification.json'))
 ROLES_PUBLIC_MAX_BYTES = 192 * 1024
 ROLES_PUBLIC_FILE_MAX_BYTES = 16 * 1024
@@ -342,7 +342,7 @@ def template_contract(template_text):
     if not m:
         return None, []
     body = m.group(1)
-    contracts = re.findall(r"clued\.independent-ci\.resident-uninstall-plan/(\d+)", body)
+    contracts = re.findall(r"whimwren\.independent-ci\.resident-uninstall-plan/(\d+)", body)
     fields = sorted(set(re.findall(r"Get-Key \$plan '([A-Za-z]+)'", body)) | set(re.findall(r"ContainsKey\('([A-Za-z]+)'\)", body)))
     return (contracts[0] if len(contracts) == 1 else None), fields
 
@@ -401,7 +401,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
     try:
         locks = host.file_locks()
         checks['fileLocks'] = locks
-        if (not isinstance(locks, dict) or locks.get('contract') != 'clued.independent-ci.rehearsal-file-locks/1'
+        if (not isinstance(locks, dict) or locks.get('contract') != 'whimwren.independent-ci.rehearsal-file-locks/1'
                 or locks.get('status') != 'OBSERVED' or locks.get('coverage') != 'installed-public-binaries-only'
                 or type(locks.get('fileCount')) is not int or locks['fileCount'] < 1
                 or locks.get('secretsEnumerated') is not False or locks.get('directoryHandlesCovered') is not False
@@ -444,7 +444,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
     if code != 0 or not isinstance(plan, dict) or u.get('status') != 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN':
         find('INSTALLED_UNINSTALL_DRY_RUN_FAILED', exit=code)
     else:
-        got = (re.fullmatch(r'clued\.independent-ci\.resident-uninstall-plan/(\d+)', str(plan.get('contract'))) or [None, None])[1]
+        got = (re.fullmatch(r'whimwren\.independent-ci\.resident-uninstall-plan/(\d+)', str(plan.get('contract'))) or [None, None])[1]
         if want_contract is None or got != want_contract:
             find('UNINSTALL_PLAN_CONTRACT_NOT_ACCEPTED_BY_LAUNCHER', installed=plan.get('contract'), launcherAccepts=want_contract)
         missing = [k for k in want_fields if k not in plan]
@@ -565,7 +565,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
     lin = {'factsContract': facts.get('contract'), 'upgradeOrdinal': facts.get('upgradeOrdinal'), 'sourceCommit': facts.get('sourceCommit'),
            'ciSourceManifestSha256': facts.get('ciSourceManifestSha256'), 'manifestSha256': facts.get('manifestSha256'), 'pinsOk': facts.get('pinsOk'), 'staged': facts.get('staged')}
     checks['linux'] = lin
-    if not (facts.get('contract') == 'clued.independent-ci.linux-version-facts/2' and facts.get('staged') is None and facts.get('pinsOk') is True):
+    if not (facts.get('contract') == 'whimwren.independent-ci.linux-version-facts/2' and facts.get('staged') is None and facts.get('pinsOk') is True):
         find('LINUX_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL', facts=lin)
     # The generic node package (DESIGN section 73): each side is replaced from what it is now, so the Linux side need not be the
     # upgrade ordinal the Windows record names (a launch that stopped after Linux B leaves exactly that). It is recorded, not refused; the

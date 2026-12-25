@@ -627,7 +627,7 @@ export class Companion {
       case 'archive-usage': {
         const r = await this.run(this.a.archiveUsage(), { timeoutMs: 2 * 60_000 });
         const v = r.code === 0 ? json(r.stdout) : null;
-        const ok = v?.contract === 'clued.independent-ci.linux-archive-usage/1' && Number.isSafeInteger(v.bytes) && v.bytes >= 0 && Number.isSafeInteger(v.directories) && v.directories >= 0;
+        const ok = v?.contract === 'whimwren.independent-ci.linux-archive-usage/1' && Number.isSafeInteger(v.bytes) && v.bytes >= 0 && Number.isSafeInteger(v.directories) && v.directories >= 0;
         return ok ? { ok: true, usage: { bytes: v.bytes, directories: v.directories } } : { ok: false, code: 'LINUX_ARCHIVE_USAGE_UNCONFIRMED' };
       }
       // DESIGN §35: the root tool's facts of one retention pass, carried as they are (exact shape) with the usage after it. A
@@ -636,7 +636,7 @@ export class Companion {
         const r = await this.run(this.a.archivePrune(), { timeoutMs: 9 * 60_000 });
         const v = 'tree' in r ? null : json(r.stdout);
         let prune = null;
-        try { prune = v?.contract === 'clued.independent-ci.linux-archive-prune/1' ? validatePrune(v.prune) : null; } catch { prune = null; }
+        try { prune = v?.contract === 'whimwren.independent-ci.linux-archive-prune/1' ? validatePrune(v.prune) : null; } catch { prune = null; }
         const usage = v?.usage && Number.isSafeInteger(v.usage.bytes) && v.usage.bytes >= 0 && Number.isSafeInteger(v.usage.directories) && v.usage.directories >= 0
           ? { bytes: v.usage.bytes, directories: v.usage.directories } : null;
         if (!prune) return { ok: false, code: 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED' };

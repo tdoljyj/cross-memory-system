@@ -120,7 +120,7 @@ $Done.add_CollectionChanged({ param($sender, $e)
       $Progress.count++
       if (-not $Progress.out) { continue }   # before the launch directory exists (Step-Output): nothing of this launch has changed anything yet
       $leaf = $Progress.count.ToString('000') + '-' + ([string]$step -replace '[^A-Za-z0-9-]', '_') + '.json'
-      $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes(([ordered]@{ contract = 'clued.independent-ci.reinstall-launch-progress/1'; index = $Progress.count; step = [string]$step
+      $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes(([ordered]@{ contract = 'whimwren.independent-ci.reinstall-launch-progress/1'; index = $Progress.count; step = [string]$step
             at = [DateTimeOffset]::UtcNow.ToString('o'); pid = $PID; processStart = [Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().ToString('o'); pins = $Progress.pins } | ConvertTo-Json -Depth 4 -Compress))
       foreach ($dir in @((Join-Path $Progress.out 'progress'), $Progress.elevated)) {
         if (-not $dir) { continue }
@@ -256,7 +256,7 @@ function Stop-Launch([string]$code, $detail) {
   # and whether the W1 pause was lifted again (only while armed: nothing of the node has changed). Asked for by name: the launcher
   # always defines $W1Restore; a harness that runs this function alone need not.
   $w1 = $null; if (Test-Path -LiteralPath 'variable:W1Restore') { Restore-W1Pause; $w1 = $W1Restore.result }
-  Write-Json 'terminal.json' ([ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'; status = 'STOPPED'; code = $code; detail = $detail; completed = @($Done); sourceSha = $SourceSha; packageHead = $PackageHead; carriedTokens = $CarriedTokens; w1Pause = $w1; at = [DateTimeOffset]::UtcNow.ToString('o') })
+  Write-Json 'terminal.json' ([ordered]@{ contract = 'whimwren.independent-ci.source-v2-windows-launch-terminal/1'; status = 'STOPPED'; code = $code; detail = $detail; completed = @($Done); sourceSha = $SourceSha; packageHead = $PackageHead; carriedTokens = $CarriedTokens; w1Pause = $w1; at = [DateTimeOffset]::UtcNow.ToString('o') })
   throw $code
 }
 
@@ -439,7 +439,7 @@ function Get-FleetCiVerified([string]$ciRoot, [string]$keptRoot, $priorProof) {
   $newRecord = [ordered]@{}
   foreach ($entry in $snap.record.PSObject.Properties) { $newRecord[$entry.Name] = $entry.Value }
   $newRecord['baseNodeIdentitySha256'] = $candidate.identitySha256
-  $proof = [ordered]@{ contract = 'clued.independent-ci.ci-reinstall-proof/1'; fleetPlanSha256 = $FleetPlanSha256; packageManifestSha256 = $PackageManifestSha256
+  $proof = [ordered]@{ contract = 'whimwren.independent-ci.ci-reinstall-proof/1'; fleetPlanSha256 = $FleetPlanSha256; packageManifestSha256 = $PackageManifestSha256
     plan = $plan; connection = $snap.connection; oldIdentitySha256 = $old.nodeIdentitySha256; newIdentitySha256 = $candidate.identitySha256
     oldInstallationSha256 = $old.installationSha256; newInstallationSha256 = $candidate.installationSha256
     newRecordSha256 = (Sha256Text ($newRecord | ConvertTo-Json -Compress)); nodeId = $remote.nodeId; identityFingerprint = $remote.identityFingerprint }
@@ -522,7 +522,7 @@ function Confirm-FleetCiBeforeApply([string]$keptRoot) {
   $until = $now.AddMinutes(5)
   if ($fresh.expiresAt -lt $until) { $until = $fresh.expiresAt }
   if ($until -le $now) { throw 'CI_CONNECTION_SERVER_EVIDENCE_REFUSED' }
-  $apply = [ordered]@{ contract = 'clued.independent-ci.ci-reinstall-apply/1'; phase = 'before-windows-apply'
+  $apply = [ordered]@{ contract = 'whimwren.independent-ci.ci-reinstall-apply/1'; phase = 'before-windows-apply'
     linuxBProofSha256 = $sha; installPlanSha256 = $R5c.applyPlanSha256
     observedAt = $now.ToString('o'); expiresAt = $until.ToString('o'); serviceExpiresAt = $fresh.expiresAt.ToString('o') }
   $path = Join-Path $Stage 'ci-reinstall-apply.json'
@@ -556,7 +556,7 @@ function Confirm-FleetCiAfterInstall([string]$receiptSha256, [string]$requestSha
     if (-not $bytes -or (Sha256Bytes $bytes) -cne $receiptSha256) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
     $actual = $Strict8.GetString($bytes) | ConvertFrom-Json
     $carry = $actual.ciConnectionReinstall
-    if ($actual.contract -cne 'clued.independent-ci.resident-install-receipt/7' -or
+    if ($actual.contract -cne 'whimwren.independent-ci.resident-install-receipt/7' -or
         $actual.packageManifestSha256 -cne $PackageManifestSha256 -or $actual.nodeIdentitySha256 -cne $proof.newIdentitySha256 -or
         $actual.installationSha256 -cne $proof.newInstallationSha256 -or $carry.previousInstallReceiptSha256 -cne $proof.connection.receiptSha256 -or
         $carry.previousRecordSha256 -cne $proof.connection.recordSha256 -or $carry.recordSha256 -cne $proof.newRecordSha256 -or
@@ -681,7 +681,7 @@ function Step-Output([switch]$ForBaselineRefusal) {
   [void][IO.Directory]::CreateDirectory($Out)
   $Progress.pins = [ordered]@{ sourceSha = $SourceSha; packageHead = $PackageHead; packageManifestSha256 = $PackageManifestSha256; planSha256 = $PlanSha256; fleetPlanSha256 = $FleetPlanSha256; installedReceiptSha256 = $InstalledReceiptSha256 }
   $Progress.out = $Out; $Progress.elevated = $elevated
-  Write-Json 'intent.json' ([ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launch-intent/1'; status = 'APPROVED_SOURCE_V2_WINDOWS_INSTALL_INTENT'
+  Write-Json 'intent.json' ([ordered]@{ contract = 'whimwren.independent-ci.source-v2-windows-launch-intent/1'; status = 'APPROVED_SOURCE_V2_WINDOWS_INSTALL_INTENT'
     sourceSha = $SourceSha; packageHead = $PackageHead; packageManifestSha256 = $PackageManifestSha256; planSha256 = $PlanSha256; stageParent = $StageParent; archiveReason = $ArchiveReason; at = [DateTimeOffset]::UtcNow.ToString('o') })
   $Done.Add('output')
   if ($ForBaselineRefusal) { return $true }
@@ -1185,7 +1185,7 @@ function Test-UninstallPlan($plan) {
   # ROLLING_BACK or unreadable would refuse the -Apply), the upgrader service present (stopped by the quiesce, deleted by the uninstall).
   # executorAlive is the caller's: true before the quiesce, false required after it (Step-Uninstall).
   $hasOp = ($plan -is [Collections.IDictionary]) -and $(if ($plan.PSObject.Methods['ContainsKey']) { $plan.ContainsKey('upgradeOpState') } else { $plan.Contains('upgradeOpState') })
-  ((Get-Key $plan 'contract') -ceq 'clued.independent-ci.resident-uninstall-plan/3') -and ((Get-Key $plan 'openBatches') -eq 0) -and ((Get-Key $plan 'runnerOriginalStopped') -eq $true) -and ((Get-Key $plan 'runnerSddlUnchanged') -eq $true) -and ((Get-Key $plan 'deletesEvidence') -eq $false) -and ((Get-Key $plan 'upgraderService') -is [bool]) -and ((Get-Key $plan 'upgraderService') -eq $true) -and $hasOp -and ($null -eq (Get-Key $plan 'upgradeOpState'))
+  ((Get-Key $plan 'contract') -ceq 'whimwren.independent-ci.resident-uninstall-plan/3') -and ((Get-Key $plan 'openBatches') -eq 0) -and ((Get-Key $plan 'runnerOriginalStopped') -eq $true) -and ((Get-Key $plan 'runnerSddlUnchanged') -eq $true) -and ((Get-Key $plan 'deletesEvidence') -eq $false) -and ((Get-Key $plan 'upgraderService') -is [bool]) -and ((Get-Key $plan 'upgraderService') -eq $true) -and $hasOp -and ($null -eq (Get-Key $plan 'upgradeOpState'))
 }
 # ---- r4 (Owner Decision 8b823b95): Q1 old-root quiet check, Q2 runner-quiet wait; F2/R5 pause after install (from r3) ----
 # Q1: read-only. The old resident must be between batches and paused, with no HALT: status.json `current` null (or
@@ -1713,7 +1713,7 @@ function Test-FleetLinuxOutput([string]$evidenceText, [string]$factsText) {
   if ($pk.Count -ne 1 -or $pk[0] -cne $PackageManifestSha256) { $codes += 'LINUX_ADOPTED_ANOTHER_PACKAGE' }
   $f = $null; try { $f = $Js.DeserializeObject([string]$factsText) } catch { $f = $null }
   if ($f -isnot [Collections.Generic.IDictionary[string, object]]) { $codes += 'LINUX_VERSION_FACTS_UNREADABLE' }
-  elseif (-not ($f.ContainsKey('contract') -and $f['contract'] -is [string] -and $f['contract'] -ceq 'clued.independent-ci.linux-version-facts/2' -and
+  elseif (-not ($f.ContainsKey('contract') -and $f['contract'] -is [string] -and $f['contract'] -ceq 'whimwren.independent-ci.linux-version-facts/2' -and
       $f.ContainsKey('upgradeOrdinal') -and $f['upgradeOrdinal'] -is [int] -and $f['upgradeOrdinal'] -eq 1 -and $f.ContainsKey('staged') -and $null -eq $f['staged'] -and
       $f.ContainsKey('ciSourceManifestSha256') -and $f['ciSourceManifestSha256'] -is [string] -and $f['ciSourceManifestSha256'] -ceq $CiSourceManifestSha256 -and
       $f.ContainsKey('manifestSha256') -and $f['manifestSha256'] -is [string] -and $f['manifestSha256'] -ceq $FleetLinuxManifestSha256 -and
@@ -2146,7 +2146,7 @@ function Step-WindowsPreflightBeforeLinux {
 # (-UpgradeTokenFile / -HeartbeatTokenFile) and fingerprints them itself; Test-TokenPlan requires those to be the pinned ones too. A
 # token's bytes exist here only in memory and in that directory: never in a report, a log, the plan or the output.
 function Get-FleetTokenFingerprint([byte[]]$bytes, [string]$kind) {
-  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("clued.independent-ci.heartbeat-token-pin/1`0", '^(?:clued|whimwren)_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
+  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("whimwren.independent-ci.heartbeat-token-pin/1`0", '^(?:clued|whimwren)_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
   if ($null -eq $spec -or $null -eq $bytes -or $bytes.Length -lt 1 -or $bytes.Length -gt 4096) { return $null }
   $token = try { $Strict8.GetString($bytes).Trim() } catch { return $null }
   if ($token -cnotmatch $spec[1]) { return $null }
@@ -2263,7 +2263,7 @@ function Step-SweepCarry {
   if ($found.Count) {
     # its own record, beside what was swept (written elevated; the launch directory does not exist yet and is the Owner's)
     $record = Join-Path $InstalledCiRoot ('reinstall-carry-sweep-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
-    Write-New $record ($U8.GetBytes(([ordered]@{ contract = 'clued.independent-ci.reinstall-carry-sweep/1'; parent = $InstalledCiRoot; parents = @($CiSweepParents); directories = $found; at = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Depth 6)))
+    Write-New $record ($U8.GetBytes(([ordered]@{ contract = 'whimwren.independent-ci.reinstall-carry-sweep/1'; parent = $InstalledCiRoot; parents = @($CiSweepParents); directories = $found; at = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Depth 6)))
     $Done.Add('carry-swept')
   }
   , $found
@@ -2394,7 +2394,7 @@ function Read-VerifiedResidentLocks([string]$phase) {
     $v = $null; try { $v = $Js.DeserializeObject(([string]$c.stdout).Trim()) } catch {}
     $report = [ordered]@{ exit = $c.exit; observation = $v; stderr = (Tail $c.stderr) }
     Write-Json ($name + '-report.json') $report
-    if ($c.exit -ne 0 -or $v -isnot [Collections.IDictionary] -or $v['contract'] -cne 'clued.independent-ci.rehearsal-file-locks/1' -or
+    if ($c.exit -ne 0 -or $v -isnot [Collections.IDictionary] -or $v['contract'] -cne 'whimwren.independent-ci.rehearsal-file-locks/1' -or
         $v['status'] -cne 'OBSERVED' -or $v['coverage'] -cne 'installed-public-binaries-only' -or $v['fileCount'] -isnot [int] -or $v['fileCount'] -lt 1 -or
         $v['secretsEnumerated'] -isnot [bool] -or $v['secretsEnumerated'] -or $v['directoryHandlesCovered'] -isnot [bool] -or $v['directoryHandlesCovered'] -or
         $v['external'] -isnot [Array] -or $v['lockers'] -isnot [Array] -or $v['rootProcesses'] -isnot [Array] -or $v['unknownProcesses'] -isnot [Array]) {
@@ -2695,7 +2695,7 @@ try {
   $failure = $_
   Remove-FleetCarry
   Restore-W1Pause
-  if (-not [IO.File]::Exists((Join-Path $Out 'terminal.json'))) { Write-Json 'terminal.json' ([ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'; status = 'STOPPED'; code = 'LAUNCHER_EXCEPTION'; detail = $_.Exception.Message; completed = @($Done); sourceSha = $SourceSha; packageHead = $PackageHead; carriedTokens = $CarriedTokens; w1Pause = $W1Restore.result; at = [DateTimeOffset]::UtcNow.ToString('o') }) }
+  if (-not [IO.File]::Exists((Join-Path $Out 'terminal.json'))) { Write-Json 'terminal.json' ([ordered]@{ contract = 'whimwren.independent-ci.source-v2-windows-launch-terminal/1'; status = 'STOPPED'; code = 'LAUNCHER_EXCEPTION'; detail = $_.Exception.Message; completed = @($Done); sourceSha = $SourceSha; packageHead = $PackageHead; carriedTokens = $CarriedTokens; w1Pause = $W1Restore.result; at = [DateTimeOffset]::UtcNow.ToString('o') }) }
   $terminalText = Get-Content -LiteralPath (Join-Path $Out 'terminal.json') -Raw -Encoding UTF8   # Write-Json's UTF-8 without BOM (5.1 reads ANSI otherwise)
   if ($DebugDiagnosticsScript) {
     try { $terminalText = Get-FleetDebugLauncherTerminal $DebugDiagnosticsScript $terminalText $failure } catch { }
@@ -2709,7 +2709,7 @@ try {
   Remove-FleetCarry
   if ($CarriedTokens.directory -and -not [IO.File]::Exists((Join-Path $Out 'carried-tokens-report.json'))) { try { Write-Json 'carried-tokens-report.json' $CarriedTokens } catch { } }
 }
-$terminal = [ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'
+$terminal = [ordered]@{ contract = 'whimwren.independent-ci.source-v2-windows-launch-terminal/1'
   status = $(if ($verify.status -cne 'RESIDENT_VERIFIED') { 'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED' } elseif (-not $pause.confirmed) { 'PAUSE_NOT_CONFIRMED' } else { 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' })
   runnerQuiet = $quiet   # the runner-quiet wait's (executor not RUNNING and the runner on its original binary, stopped)
   sourceSha = $SourceSha; packageHead = $PackageHead; planSha256 = $PlanSha256; uninstall = $uninstall; archive = $archive; install = $install; parentAcl = $parentAcl; verify = $verify; pause = $pause; companion = $companion; rearm = $rearm; companionHeadless = $companionHeadless; fileLocks = $fileLocks; linux = $linux; carriedTokens = $CarriedTokens

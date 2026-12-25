@@ -404,7 +404,7 @@ if ($CompanionResume -or $StaleResume) {
     ciSourceManifestSha256=$source; installReceiptSha256=(Sha256File $receipt)}
   $factsFile = Join-Path $root 'upgrade\mailbox\responses\version-facts.json'
   [void][IO.Directory]::CreateDirectory((Split-Path -Parent $factsFile))
-  $facts = @{contract='clued.independent-ci.linux-version-facts/2'; upgradeOrdinal=1; staged=$null; pinsOk=$true
+  $facts = @{contract='whimwren.independent-ci.linux-version-facts/2'; upgradeOrdinal=1; staged=$null; pinsOk=$true
     ciSourceManifestSha256=$source; sourceCommit=$head; manifestSha256=$linuxManifest; liveMatchesCurrent=$true}
   Save-FixtureJson $factsFile $facts
   $plan = [ordered]@{archive_sha256=$archive; commit=$head; ciSourceManifestSha256=$source; packageManifestSha256=$package;
@@ -429,7 +429,7 @@ if ($CompanionResume -or $StaleResume) {
   Save-LauncherPlan $plan $dryPlanSha
   # Successful Windows/WSL install with a failed companion switch, in the
   # terminal format emitted by the round-12 launcher at 89060217f.
-  $terminal = [ordered]@{contract='clued.independent-ci.source-v2-windows-launch-terminal/1'
+  $terminal = [ordered]@{contract='whimwren.independent-ci.source-v2-windows-launch-terminal/1'
     status='R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; role='held'; sourceSha=$head; packageHead=$head
     planSha256=$dryPlanSha; uninstall=@{}; archive=@{}
     install=@{status='RESIDENT_INSTALLED'; receiptSha256=(Sha256File $receipt); started=$true; installedPackage=$null}
@@ -472,16 +472,16 @@ if ($CompanionResume -or $StaleResume) {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $trustFile))
     Save-FixtureJson $trustFile @{ownerDecisionRef=$sealedGrant}
     $newPackage = 'f' * 64
-    $newReceipt = @{contract='clued.independent-ci.resident-install-receipt/7'; upgradeOrdinal=2; inheritedFrom=$oldReceipt;
+    $newReceipt = @{contract='whimwren.independent-ci.resident-install-receipt/7'; upgradeOrdinal=2; inheritedFrom=$oldReceipt;
       writtenBy='CluedCIUpgrader'; node=@{nodeName=$nodeName}; packageManifestSha256=$newPackage;
       acceptanceSha256=(Sha256File $trustFile); ciSourceManifestSha256=$newSource;
       residentManifestSha256=(Sha256File $residentManifest); upgrade=@{opId=$replacement;requestId=$replacement;
         grantId=$upgradeGrant; decisionRef=$sealedGrant; fromUpgradeOrdinal=1}; linux=@{upgradeOrdinal=2;
         ciSourceManifestSha256=$newSource; manifestSha256=$linuxManifest}}
     $requestFile = Join-Path $op '000-request.json'
-    Save-FixtureJson $requestFile @{contract='clued.independent-ci.resident-upgrade-request/1';requestId=$replacement;
+    Save-FixtureJson $requestFile @{contract='whimwren.independent-ci.resident-upgrade-request/1';requestId=$replacement;
       node=$nodeName; packageManifestSha256=$newPackage; acceptanceDecisionRef=$sealedGrant}
-    $upgradePlan = @{contract='clued.independent-ci.resident-upgrade-plan/2';opId=$replacement;node=$nodeName;
+    $upgradePlan = @{contract='whimwren.independent-ci.resident-upgrade-plan/2';opId=$replacement;node=$nodeName;
       requestSha256=(Sha256File $requestFile);fromUpgradeOrdinal=1;toUpgradeOrdinal=2;acceptanceDecisionRef=$sealedGrant;
       packageManifestSha256=$newPackage; current=@{installReceiptSha256=$oldReceipt;packageManifestSha256=$package;
         ciSourceManifestSha256=$source}; target=@{ciSourceManifestSha256=$newSource;
@@ -489,7 +489,7 @@ if ($CompanionResume -or $StaleResume) {
     $upgradePlanFile = Join-Path $op '010-accept.plan.json'
     Save-FixtureJson $upgradePlanFile $upgradePlan
     Save-FixtureJson $receipt $newReceipt
-    $current = @{contract='clued.independent-ci.resident-upgrade-ordinal/1';upgradeOrdinal=2;opId=$replacement;
+    $current = @{contract='whimwren.independent-ci.resident-upgrade-ordinal/1';upgradeOrdinal=2;opId=$replacement;
       installReceiptSha256=(Sha256File $receipt);residentManifestSha256=(Sha256File $residentManifest);
       packageManifestSha256=$newPackage;ciSourceManifestSha256=$newSource;linux=$newReceipt.linux}
     Save-FixtureJson $currentFile $current
@@ -497,7 +497,7 @@ if ($CompanionResume -or $StaleResume) {
     $facts.ciSourceManifestSha256 = $newSource
     $facts.sourceCommit = $newHead
     Save-FixtureJson $factsFile $facts
-    $contract = 'clued.independent-ci.resident-upgrade-journal/1'
+    $contract = 'whimwren.independent-ci.resident-upgrade-journal/1'
     $terminalFile = Join-Path $op '900-terminal.json'
     Save-FixtureJson $terminalFile @{contract=$contract;opId=$replacement;seq=900;step='terminal';kind='terminal';
       outcome='SUCCEEDED';upgradeOrdinal=2;grantId=$upgradeGrant}
@@ -511,7 +511,7 @@ if ($CompanionResume -or $StaleResume) {
         after=@{plan=@{sha256=(Sha256File $upgradePlanFile)}; current=@{sha256=(Sha256File $currentFile)};
           'live:install\install-receipt.json'=@{sha256=(Sha256File $receipt)}}}
     }
-    Save-FixtureJson (Join-Path $root 'upgrade\status.json') @{contract='clued.independent-ci.resident-upgrade-status/2';op=$null}
+    Save-FixtureJson (Join-Path $root 'upgrade\status.json') @{contract='whimwren.independent-ci.resident-upgrade-status/2';op=$null}
     [IO.File]::Delete($pause)
     function Assert-FleetDebugAttemptIdle($subject) {
       Assert-Test ($subject.operationId -ceq $operation -and $subject.archiveSha256 -ceq $archive) 'STALE_LAUNCH_IDLE_SUBJECT'
@@ -605,7 +605,7 @@ if ($CompanionResume -or $StaleResume) {
       $target = @{repository='fixture/repo';version='g000034'; grant_id=$nextGrant; receipt_id=$returned;
         accepted_at='2026-11-29T14:00:00Z'; request_sha256=('2'*64); archive_sha256=(Sha256File $archiveFile);
         acceptance_sha256=(Sha256File $acceptFile)}
-      $approval = @{contract='clued.independent-ci.stale-reinstall-approval/1';operatorSid=$sid; journalId=$operation;
+      $approval = @{contract='whimwren.independent-ci.stale-reinstall-approval/1';operatorSid=$sid; journalId=$operation;
         maintenanceOperationId=$newOp; bindingGeneration=1; zeroNodeConsent=$true; nodeId=$nodeId;bindingId=$binding;
         replacementOperationId=$replacement;previousGrantId=$sealedGrant;previousOperationId=$previousOp;previousDrainReceiptId=$previousDrain;
         debugBaseSha256=$oldContext.debugBaseSha256;replacedReceiptSha256=$oldReceipt;replacementCurrentSha256=(Sha256File $currentFile);
@@ -1277,7 +1277,7 @@ if ($CompanionResume -or $StaleResume) {
         }
         # G7 (second half): the journal is gone after completion: the one directory with this acceptance and a receipt is
         # replayed while that completion still holds: this install receipt in place, the server returned under its operation.
-        Save-FixtureJson (Join-Path $targetDir 'lifecycle-receipt.json') @{contract='clued.independent-ci.fleet-reinstall-completion/1'
+        Save-FixtureJson (Join-Path $targetDir 'lifecycle-receipt.json') @{contract='whimwren.independent-ci.fleet-reinstall-completion/1'
           status='FLEET_LIFECYCLE_COMPLETE'; mode='Reinstall'; maintenanceOperationId=$newOp; receiptSha256=(Sha256File $receipt)
           returnReceiptId=$returned; nodeId=$nodeId; bindingId=$binding; bindingGeneration=1}
         # The serializer refuses Split-Path's wrapped string: the server's view holds plain strings.
@@ -1778,7 +1778,7 @@ if ($ZeroNodeConsentRound) {
   $base = [ordered]@{ contract='clued.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
     archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
   [IO.File]::WriteAllText($baseFile, ($base | ConvertTo-Json -Compress))
-  $round = [ordered]@{ contract='clued.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
+  $round = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
     archive_sha256=('c' * 64); cluedDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
     ciSourceManifestSha256=('d' * 64); commit='0123456789ab0123456789ab0123456789ab0123' }
   $case = @{ operation=$null; ready=$false; hasPeer=$false; writes=[Collections.Generic.List[object]]::new() }
@@ -1847,7 +1847,7 @@ if ($ConsentResume) {
   $grant = '00000000-0000-4000-8000-000000000003'
   $base = [ordered]@{ contract='clued.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
     archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
-  $round = [ordered]@{ contract='clued.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
+  $round = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
     archive_sha256=('c' * 64); cluedDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
     ciSourceManifestSha256=('d' * 64); commit='0123456789ab0123456789ab0123456789ab0123'; zeroNodeConsent=$true }
   [IO.File]::WriteAllText($baseFile, ($base | ConvertTo-Json -Compress))
@@ -3674,7 +3674,7 @@ $CiSourceManifestSha256 = '1' * 64
 $FleetLinuxManifestSha256 = '2' * 64
 $DebugLinuxCheckpoint = Join-Path $Work 'debug-linux.json'
 $evidence = "sha256: $CiSourceManifestSha256`npackage: $PackageManifestSha256`nexit: 0`n"
-$facts = @{contract='clued.independent-ci.linux-version-facts/2'; upgradeOrdinal=1; staged=$null; ciSourceManifestSha256=$CiSourceManifestSha256;
+$facts = @{contract='whimwren.independent-ci.linux-version-facts/2'; upgradeOrdinal=1; staged=$null; ciSourceManifestSha256=$CiSourceManifestSha256;
   sourceCommit=$PackageHead; manifestSha256=$FleetLinuxManifestSha256; pinsOk=$true; liveMatchesCurrent=$true}
 [IO.File]::WriteAllText($DebugLinuxCheckpoint, (ConvertTo-Json -InputObject @{
   packageManifestSha256=$PackageManifestSha256; evidence=$evidence; facts=(ConvertTo-Json -InputObject $facts -Compress)

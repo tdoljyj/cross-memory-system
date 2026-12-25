@@ -463,7 +463,7 @@ function Write-FleetDebugFailure($verdict, $bootstrapTail, [string]$hostLog, [st
     try { Get-FleetDebugLogTail @(Get-Content -LiteralPath $hostLog -Encoding UTF8 -Tail 30) }
     catch { $hostLogError = $_.Exception.GetType().FullName }
   }
-  $evidence = [ordered]@{ contract='clued.independent-ci.fleet-debug-failure/1'
+  $evidence = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-failure/1'
     verdict=(ConvertTo-FleetDebugDiagnostic $verdict)
     logs=@{bootstrap=@(Get-FleetDebugLogTail $bootstrapTail); host=@($hostTail); hostLogError=$hostLogError} }
   $child = Get-Key $verdict 'child'
@@ -689,8 +689,8 @@ function Get-FleetReinstallEntryEvidence {
     try { $digest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
     $receipt = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([Text.Encoding]::UTF8.GetString($raw))
-    if ($current.contract -cne 'clued.independent-ci.resident-upgrade-ordinal/1' -or
-        $receipt.contract -cnotmatch '^clued\.independent-ci\.resident-install-receipt/[1-7]$' -or
+    if ($current.contract -cne 'whimwren.independent-ci.resident-upgrade-ordinal/1' -or
+        $receipt.contract -cnotmatch '^whimwren\.independent-ci\.resident-install-receipt/[1-7]$' -or
         $current.installReceiptSha256 -cne $digest) {
       throw 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED'
     }
@@ -739,7 +739,7 @@ function Get-FleetDeliverySubject([string]$operatorSid, [string]$operationId, [s
   $f = try { $p.targetFingerprint } catch { $null }
   $d = try { Join-Path $FleetDeliveryRoot ([string]$p.requestSha256 + '\' + $p.operationId + '\assets') } catch { '' }
   $problems = New-Object Collections.Generic.List[string]
-  foreach ($t in @(@('contract', { $p.contract -ceq 'clued.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
+  foreach ($t in @(@('contract', { $p.contract -ceq 'whimwren.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
       @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
       @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }), @('version', { $f.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
       @('upgradeOrdinal', { $co = $c.PSObject.Properties['upgradeOrdinal']; $po = $p.PSObject.Properties['upgradeOrdinal']; $co -and $po -and $co.Value -eq $po.Value }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
@@ -866,7 +866,7 @@ function Copy-FleetDebugSnapshot([string]$source, [string]$target, [string]$cach
   }
   $js = New-Object Web.Script.Serialization.JavaScriptSerializer
   $inputData = $js.DeserializeObject([IO.File]::ReadAllText((Join-Path $target "$tag.debug.json")))
-  if ((Get-Key $inputData 'contract') -cne 'clued.independent-ci.fleet-debug-input/1' -or
+  if ((Get-Key $inputData 'contract') -cne 'whimwren.independent-ci.fleet-debug-input/1' -or
       (Get-Key $inputData 'commit') -cnotmatch '^[0-9a-f]{40}$' -or $version -cne ('debug-' + $inputData.commit.Substring(0,12)) -or
       (Get-Key $inputData 'version') -cne $version -or (Get-Key $inputData 'archive_sha256') -cnotmatch '^[0-9a-f]{64}$' -or
       $inputData.archive_sha256 -cne (Get-Key $sums "$tag.tar")) { throw 'FLEET_DEBUG_INPUT_REFUSED' }
@@ -889,7 +889,7 @@ function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]
     foreach ($item in $pending) {
       $file = Join-Path $results ($item.Name + '.json')
       if ([IO.File]::Exists($file)) { continue }
-      $result = @{ contract='clued.independent-ci.fleet-debug-result/1'; round=$item.Name; machine=[Environment]::MachineName
+      $result = @{ contract='whimwren.independent-ci.fleet-debug-result/1'; round=$item.Name; machine=[Environment]::MachineName
         status='FLEET_DEBUG_ROUND_FAILED'; at=[DateTimeOffset]::UtcNow.ToString('o') }
       Write-Host ('Round ' + $item.Name + ' started.')
       try { & $Apply $item.FullName $result } catch {
@@ -2209,7 +2209,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   $acceptance = Get-Key $launch 'acceptanceSha256'
   $step = Get-Key $launch 'step'
   $sha256 = '^[0-9a-f]{64}$'
-  $contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'
+  $contract = 'whimwren.independent-ci.source-v2-windows-launch-terminal/1'
   $paused = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'
   Assert-FleetLocalPath $log
   $hasLog = [IO.File]::Exists($log)
@@ -2354,7 +2354,7 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
   $record = Read-FleetRecoveryEvidence $path 16384
   $approval = $record.value
   $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-  if ((Get-Key $approval 'contract') -cne 'clued.independent-ci.stale-reinstall-approval/1' -or
+  if ((Get-Key $approval 'contract') -cne 'whimwren.independent-ci.stale-reinstall-approval/1' -or
       (Get-Key $approval 'operatorSid') -cne $operator -or
       (Get-Key $approval 'journalId') -cnotmatch '^[0-9a-f]{32}$' -or
       (Get-Key $approval 'maintenanceOperationId') -cne (Split-Path -Leaf $directory) -or
@@ -2399,7 +2399,7 @@ function Get-FleetStaleReinstallOperationId([string]$journalId, [string]$nodeId,
     [string]$previousOperationId, [string]$grantId) {
   $digest = [Security.Cryptography.SHA256]::Create()
   try {
-    $bytes = $digest.ComputeHash([Text.Encoding]::UTF8.GetBytes((@('clued.independent-ci.stale-reinstall-approval/1', $journalId,
+    $bytes = $digest.ComputeHash([Text.Encoding]::UTF8.GetBytes((@('whimwren.independent-ci.stale-reinstall-approval/1', $journalId,
       $nodeId, $bindingId, [string]$bindingGeneration, $previousOperationId, $grantId) -join '|')))
   } finally { $digest.Dispose() }
   $bytes[6] = ($bytes[6] -band 0x0f) -bor 0x80
@@ -2646,7 +2646,7 @@ function Exit-FleetStaleReinstallFence([string]$residentRoot, $approval, $recove
 function Read-FleetStaleReinstallCompletion([string]$path, $context, $record) {
   $approval = $record.value
   $receipt = (Read-FleetRecoveryEvidence $path 16384).value
-  if ((Get-Key $receipt 'contract') -cne 'clued.independent-ci.fleet-reinstall-completion/1' -or
+  if ((Get-Key $receipt 'contract') -cne 'whimwren.independent-ci.fleet-reinstall-completion/1' -or
       $receipt.recoveryApprovalSha256 -cne $record.sha256 -or $receipt.operationId -cne $approval.journalId -or
       $receipt.maintenanceOperationId -cne $approval.maintenanceOperationId -or $receipt.grantId -cne $context.grantId -or
       $receipt.nodeId -cne $context.nodeConnection.nodeId -or $receipt.sourceSha256 -cne $context.sourceSha256 -or
@@ -2735,7 +2735,7 @@ function Test-FleetInstalledLinuxUpgradeOrdinal([string]$root, $current, [string
   $manifest = Get-Key $linux 'manifestSha256'
   $match = Get-Key $facts 'liveMatchesCurrent'
   $pins = Get-Key $facts 'pinsOk'
-  return ((Get-Key $facts 'contract') -ceq 'clued.independent-ci.linux-version-facts/2' -and
+  return ((Get-Key $facts 'contract') -ceq 'whimwren.independent-ci.linux-version-facts/2' -and
     (Get-Key $facts 'upgradeOrdinal') -eq $UpgradeOrdinal -and (Get-Key $linux 'upgradeOrdinal') -eq $UpgradeOrdinal -and
     $match -is [bool] -and $match -and $pins -is [bool] -and $pins -and $facts.ContainsKey('staged') -and $null -eq $facts.staged -and
     (Get-Key $facts 'sourceCommit') -ceq $commit -and (Get-Key $facts 'ciSourceManifestSha256') -ceq $sourceSha -and
@@ -2774,7 +2774,7 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
 
 function Write-FleetDeliveryResult([string]$path, $delivery, [string]$phase, [string]$code, [string]$receiptSha, [string]$returnReceiptId = '') {
   Write-FleetJournalJson $path @{
-    contract = 'clued.independent-ci.fleet-reinstall-result/1'; operationId = $delivery.operationId
+    contract = 'whimwren.independent-ci.fleet-reinstall-result/1'; operationId = $delivery.operationId
     grantId = $delivery.grantId; requestSha256 = $delivery.requestSha256; sourceSha256 = $delivery.sourceSha256
     nodeId = $delivery.nodeId; bindingGeneration = $delivery.bindingGeneration
     phase = $phase; receiptSha256 = $receiptSha; returnReceiptId = $returnReceiptId; code = $code; pid = $PID; at = [DateTimeOffset]::UtcNow.ToString('o')
@@ -2798,7 +2798,7 @@ function Confirm-FleetDeliveryComplete([string]$path, $delivery, $progress, $ins
 }
 
 function Assert-FleetDeliveryResult($back, $delivery, [string]$receiptSha, [string]$returned) {
-  if ((Get-Key $back 'contract') -cne 'clued.independent-ci.fleet-reinstall-result/1' -or
+  if ((Get-Key $back 'contract') -cne 'whimwren.independent-ci.fleet-reinstall-result/1' -or
       $back.phase -cne 'COMPLETE' -or $back.operationId -cne $delivery.operationId -or $back.grantId -cne $delivery.grantId -or
       $back.requestSha256 -cne $delivery.requestSha256 -or $back.sourceSha256 -cne $delivery.sourceSha256 -or
       $back.nodeId -cne $delivery.nodeId -or $back.bindingGeneration -ne $delivery.bindingGeneration -or
@@ -2856,7 +2856,7 @@ function Complete-FleetReinstall([string]$progressFile, $context, $delivery, [st
   if (Get-Key $context 'recoveryResult') {
     Assert-FleetLocalPath $context.recoveryResult
     Write-FleetJournalJson $context.recoveryResult @{
-      contract='clued.independent-ci.fleet-reinstall-completion/1'; status='FLEET_LIFECYCLE_COMPLETE'; mode='Reinstall'
+      contract='whimwren.independent-ci.fleet-reinstall-completion/1'; status='FLEET_LIFECYCLE_COMPLETE'; mode='Reinstall'
       recoveryApprovalSha256=$progress.recoveryApprovalSha256; operationId=$progress.operationId
       maintenanceOperationId=(Get-FleetProgressMaintenanceId $progress); grantId=$proof.grantId; nodeId=$proof.nodeId
       bindingId=$progress.bindingId; bindingGeneration=$progress.bindingGeneration; sourceSha256=$proof.sourceSha256
@@ -2924,7 +2924,7 @@ function Assert-FleetCompletedReinstallCanRetarget($progress, $context, $deliver
       Assert-FleetDeliveryTrust $pendingFile
       $pending = Read-FleetConnectionJson $pendingFile
       $pendingOperation = Get-Key $pending 'operationId'
-      if ((Get-Key $pending 'contract') -cne 'clued.independent-ci.fleet-reinstall/1' -or
+      if ((Get-Key $pending 'contract') -cne 'whimwren.independent-ci.fleet-reinstall/1' -or
           $pendingOperation -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
           $pendingOperation -ceq (Get-FleetProgressMaintenanceId $progress)) {
         throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET'
@@ -3195,7 +3195,7 @@ function Invoke-Stage {
         if ($progress.step -ceq 'launcher') {
           $terminal = (Read-StageResult $freshOutput).last
           $terminalStatus = Get-Key $terminal 'status'
-          $launcherTerminal = (Get-Key $terminal 'contract') -ceq 'clued.independent-ci.source-v2-windows-launch-terminal/1' -and
+          $launcherTerminal = (Get-Key $terminal 'contract') -ceq 'whimwren.independent-ci.source-v2-windows-launch-terminal/1' -and
             $terminalStatus -cin @('STOPPED','R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED','PAUSE_NOT_CONFIRMED','R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED')
           # Old journals could already say launcher when prepare refused.
           if ($terminalStatus -ceq 'FLEET_NODE_INSTALL_REFUSED' -or
@@ -3370,7 +3370,7 @@ function Invoke-Stage {
             Assert-FleetDeliveryTrust $pendingFile
             Read-FleetConnectionJson $pendingFile
           } catch { $null }
-          if ($pending -and (Get-Key $pending 'contract') -ceq 'clued.independent-ci.fleet-reinstall/1' -and
+          if ($pending -and (Get-Key $pending 'contract') -ceq 'whimwren.independent-ci.fleet-reinstall/1' -and
               (Get-Key $pending 'operationId') -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
               (-not $progress -or (Get-Key $pending 'operationId') -ceq (Get-FleetProgressMaintenanceId $progress)) -and
               (Get-Key $pending 'requestSha256') -cmatch '^[0-9a-f]{64}$' -and

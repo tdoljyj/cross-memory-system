@@ -1,4 +1,4 @@
-// The upgrader's configuration (clued.independent-ci.resident-upgrader-config/1), installed admin-only at
+// The upgrader's configuration (whimwren.independent-ci.resident-upgrader-config/1), installed admin-only at
 // upgrader\config\upgrader.json; its SHA-256 is a command-line argument of the service host, and a file that does not hash
 // to it is refused. Only public values live here: the token is a separate admin-only file (tokenFile), read when the door is
 // called and never logged or copied.
@@ -7,7 +7,7 @@ import { readBounded } from '../../src/store.mjs';
 // The node name (node-duty.mjs NODE_NAME; spec A2's resource name): kept here so the frozen upgrader loads only a few resident modules.
 export const NODE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 
-export const UPGRADER_CONFIG_CONTRACT = 'clued.independent-ci.resident-upgrader-config/1';
+export const UPGRADER_CONFIG_CONTRACT = 'whimwren.independent-ci.resident-upgrader-config/1';
 export const UPGRADER_CONFIG_MAX_BYTES = 16 * 1024;
 export const PAUSE_CONFIRM_MIN_MS = 420_000;
 export const DEFAULT_TIMEOUTS = Object.freeze({ drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600_000, verifyMaxMs: 2_700_000,

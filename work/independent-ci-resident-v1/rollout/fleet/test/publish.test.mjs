@@ -606,7 +606,7 @@ test('seal --drill-receipt: one of the two PASS conclusions of a candidate with 
   assert.equal(publishModule.namesDrillReserved?.(acceptanceOf(request, DRILL_RESERVED)), true);
   assert.equal(publishModule.namesDrillReserved?.(acceptanceOf(request, { decision: FIX_DECISION, receipt: FIX_RECEIPT, acceptedAt: FIX_ACCEPTED_AT })), false);
   const receiptFile = path.join(w.d, 'receipt.json');
-  const pass = { contract: 'clued.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'PASS_A_FULL', tarSha256: request.archive_sha256,
+  const pass = { contract: 'whimwren.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'PASS_A_FULL', tarSha256: request.archive_sha256,
     ciSourceManifestSha256: request.ciSourceManifestSha256, firstInstallKitSha256: request.firstInstallKitSha256, kitSha256: 'd'.repeat(64) };
   const before = await fs.readFile(w.index), n = (await w.calls()).length;
   for (const [over, code] of [[{ conclusion: 'FAIL' }, 'SEAL_DRILL_RECEIPT_NOT_PASS'], [{ conclusion: 'PENDING_PRODUCTION_READBACK' }, 'SEAL_DRILL_RECEIPT_NOT_PASS'],
@@ -1175,7 +1175,7 @@ test('seal refuses before the door is read or a request opened: fleetRefs naming
   }
   await fs.writeFile(w.requestFile, requestBytes);
   const receipt = path.join(w.d, 'fail-receipt.json');
-  await fs.writeFile(receipt, JSON.stringify({ contract: 'clued.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'FAIL' }));
+  await fs.writeFile(receipt, JSON.stringify({ contract: 'whimwren.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'FAIL' }));
   await assert.rejects(w.sealDoor({ drillReceipt: receipt }), { code: 'SEAL_DRILL_RECEIPT_NOT_PASS' });
   // the request the workflow reads is the Release's asset: missing there, or other bytes, is refused before anything is opened
   await w.setState(st => { st.assets = st.assets.filter(a => a.name !== REQUEST_ASSET); });

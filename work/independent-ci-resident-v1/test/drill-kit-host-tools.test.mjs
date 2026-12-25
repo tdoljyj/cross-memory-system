@@ -86,8 +86,8 @@ function assets(debs, { formalRoles = PINS, extra = [] } = {}) {
     { path: 'tree/work/independent-ci-resident-v1/rollout/fleet/prereq-manifest.json', data: Buffer.from(JSON.stringify({ items,
       debs: Object.entries(debs).map(([fileName, b]) => ({ fileName, sha256: sha(b), bytes: b.length })) })) },
     { path: 'tree/work/independent-ci-resident-v1/windows/credential-files.json', data: Buffer.from(JSON.stringify({
-      contract: 'clued.independent-ci.credential-files/1', required: { appKey: 'app-private-key.pem' }, optional: {} })) },
-    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
+      contract: 'whimwren.independent-ci.credential-files/1', required: { appKey: 'app-private-key.pem' }, optional: {} })) },
+    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
   fs.writeFileSync(path.join(root, 'build', `${tag}.tar`), archive);
   fs.writeFileSync(path.join(root, 'build', `${tag}.release.json`), '{}');
   fs.writeFileSync(path.join(root, 'build', 'SHA256SUMS'), `${sha(archive)}  ${tag}.tar\n${sha('{}')}  ${tag}.release.json\n`);

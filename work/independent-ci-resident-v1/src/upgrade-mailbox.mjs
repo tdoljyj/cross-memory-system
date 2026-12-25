@@ -19,12 +19,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CODE, HEX40, HEX64, UUID, canonicalJson, check, exactKeys, isoNow, parseBoundedJson } from './canonical.mjs';
 import { TEMP_PREFIX, ensureDir, exists, nonce, readBounded, sweepTemp, writeNewAtomic } from './store.mjs';
 
-export const UPGRADE_MAILBOX_REQUEST_CONTRACT = 'clued.independent-ci.upgrade-mailbox-request/2';
-export const UPGRADE_MAILBOX_RESPONSE_CONTRACT = 'clued.independent-ci.upgrade-mailbox-response/2';
-export const LINUX_VERSION_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2';
-export const UPGRADE_ORDINAL_CURRENT_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal/1';
-export const UPGRADE_STATUS_CONTRACT = 'clued.independent-ci.resident-upgrade-status/2';
-export const UPGRADE_RESUME_CONTRACT = 'clued.independent-ci.resident-upgrade-resume/2';
+export const UPGRADE_MAILBOX_REQUEST_CONTRACT = 'whimwren.independent-ci.upgrade-mailbox-request/2';
+export const UPGRADE_MAILBOX_RESPONSE_CONTRACT = 'whimwren.independent-ci.upgrade-mailbox-response/2';
+export const LINUX_VERSION_FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/2';
+export const UPGRADE_ORDINAL_CURRENT_CONTRACT = 'whimwren.independent-ci.resident-upgrade-ordinal/1';
+export const UPGRADE_STATUS_CONTRACT = 'whimwren.independent-ci.resident-upgrade-status/2';
+export const UPGRADE_RESUME_CONTRACT = 'whimwren.independent-ci.resident-upgrade-resume/2';
 
 const MIN = 60_000;
 // linux-upgrade-retain (added with the review of PR-1): the RETENTION step's Linux half, the tool's `retain` (it keeps 3).

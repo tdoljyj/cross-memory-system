@@ -60,7 +60,7 @@ export function candidateAcceptance({ from, version, request, now = Date.now() }
 // in the archive, read as it is and recorded in the kit with its bytes' hash; a package without it is refused (no kit). drill-vm.ps1
 // Get-DrillCredentialPlan then refuses before any boot a required name the drill cannot make, and an optional name it has no decision for.
 export const CREDENTIAL_FILES = 'tree/work/independent-ci-resident-v1/windows/credential-files.json';
-export const CREDENTIAL_FILES_CONTRACT = 'clued.independent-ci.credential-files/1';
+export const CREDENTIAL_FILES_CONTRACT = 'whimwren.independent-ci.credential-files/1';
 // The drill injects every item of the package's prereq-manifest.json and the guest downloads none (Fable ruling 0e418483, node-install
 // batch section 3.3 A). These two the package's bootstrap requires, so its manifest must declare each exactly once.
 export const INJECTED_TOOLS = Object.freeze(['gh', 'git-for-windows']);

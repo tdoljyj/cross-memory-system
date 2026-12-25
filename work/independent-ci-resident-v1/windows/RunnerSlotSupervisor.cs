@@ -51,9 +51,9 @@ public sealed class RunnerSlotLaunch {
 
 // Pure: no file, registry, service or process is touched here (RunnerSlotPureTests.cs).
 public static class RunnerSlotCore {
-  public const string LaunchContract = "clued.independent-ci.runner-slot-launch/1";
-  public const string ReportContract = "clued.independent-ci.runner-slot-report/1";
-  public const string StateContract = "clued.independent-ci.runner-slot-old-service/1";
+  public const string LaunchContract = "whimwren.independent-ci.runner-slot-launch/1";
+  public const string ReportContract = "whimwren.independent-ci.runner-slot-report/1";
+  public const string StateContract = "whimwren.independent-ci.runner-slot-old-service/1";
   public const string SlotsRoot = @"C:\clued-ci\slots";
   public const string CarrierDirectory = @"C:\ProgramData\CluedControl\runner";
   public const string CarrierMarker = @"C:\ProgramData\CluedControl\runner.first-install-complete";

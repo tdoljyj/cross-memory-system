@@ -54,7 +54,7 @@ public static class SupervisorCore {
     return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
   }
   public static readonly string FixedRoot = NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident");
-  public const string LaunchContract = "clued.independent-ci.companion-launch/1";
+  public const string LaunchContract = "whimwren.independent-ci.companion-launch/1";
   public static readonly string[] LaunchKeys = { "contract", "upgradeOrdinal", "nodeExe", "nodeExeSha256", "entry", "entrySha256", "configSha256", "ghConfigDir", "homeDir", "pathDirs" };
   static readonly Regex Hex64 = new Regex(@"\A[0-9a-f]{64}\z");
   static readonly Regex Profile = new Regex(@"\AC:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z");
@@ -444,7 +444,7 @@ public static class WhimwrenCompanionSupervisor {
       string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), SupervisorCore.NodeName("WhimwrenIndependentCI"));
       Directory.CreateDirectory(dir);
       Dictionary<string, object> v = new Dictionary<string, object>();
-      v["contract"] = "clued.independent-ci.companion-supervisor/1";
+      v["contract"] = "whimwren.independent-ci.companion-supervisor/1";
       v["pid"] = System.Diagnostics.Process.GetCurrentProcess().Id;
       v["sessionId"] = System.Diagnostics.Process.GetCurrentProcess().SessionId;
       v["at"] = DateTime.UtcNow.ToString("o");

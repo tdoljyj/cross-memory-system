@@ -39,7 +39,7 @@
 //   5. <work>\linux-in\ (port of reinstall/linux/assemble.py: the package's record, Linux files and upgrade tool, the tree's Linux scripts
 //      and reviewed helper tools, src.git from the bundle); the scripts' output directory is a new C:\ProgramData\CluedIndependentCI\
 //      reinstall-linux-out-<32hex> that the elevated launcher makes (and gives the companion account its rights): prepare changes no ACL.
-//   6. <work>\inputs\reinstall-config.json: a clued.independent-ci.reinstall-config/1 synthesized from the node (reinstallConfigFor; no
+//   6. <work>\inputs\reinstall-config.json: a whimwren.independent-ci.reinstall-config/1 synthesized from the node (reinstallConfigFor; no
 //      hand-written per-node file), the installed copies it names under <work>\inputs\installed\, <work>\rehearsal\src-<c8>.git from the
 //      bundle; then the package's reinstall/rehearse.py --file-locks-in-launcher --fleet (REHEARSAL_PASS or REHEARSAL_FAILED with its findings),
 //      the package's reinstall/linux/prep.py in its --in-dir/--out-dir form (A.sh, B.sh, B-resume.sh in <work>\linux\), then W1: the
@@ -69,9 +69,9 @@ import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
 
 export const ACCEPTANCE_CONTRACT = 'clued.independent-ci.fleet-node-acceptance/1';
-export const DEBUG_INPUT_CONTRACT = 'clued.independent-ci.fleet-debug-input/1';
-export const PLAN_CONTRACT = 'clued.independent-ci.fleet-node-install-plan/1';
-export const CONFIG_CONTRACT = 'clued.independent-ci.reinstall-config/1';
+export const DEBUG_INPUT_CONTRACT = 'whimwren.independent-ci.fleet-debug-input/1';
+export const PLAN_CONTRACT = 'whimwren.independent-ci.fleet-node-install-plan/1';
+export const CONFIG_CONTRACT = 'whimwren.independent-ci.reinstall-config/1';
 export const DEFAULT_ROOT = 'C:\\ProgramData\\CluedIndependentCI\\resident';
 export const CI_ROOT = 'C:\\ProgramData\\CluedIndependentCI';   // where the launcher makes the Linux out directory (always the live one)
 // B7-delta1 (task 489152fa): the installed root and the target root are two answers. The target root is still the old root above; the
@@ -122,7 +122,7 @@ const need = (ok, code, detail) => { if (!ok) throw new Refused(code, detail); }
 // ---- the installed node's upgrade ordinal (naming PR-G, task b886f783: the reads of the old names are deleted) ----
 // upgradecurrent.json names its ordinal `upgradeOrdinal` and so does its `linux` record; a record without it (or with anything but a positive
 // integer) is refused before W1 (the node is not described). The old key and the old contract are no longer read: both nodes carry the new layout.
-const FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2';
+const FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/2';
 const isOrdinal = v => Number.isSafeInteger(v) && v >= 1;
 const isRecord = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 function requireOrdinals(current) {
@@ -353,7 +353,7 @@ export function judgeNode(f, { now = Date.now() } = {}) {
     input(factsBytes, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
     try { facts = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(factsBytes)); } catch { throw new Refused('LINUX_VERSION_FACTS_REFUSED'); }
   })) {
-    check(() => need(facts?.contract === 'clued.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true, 'LINUX_VERSION_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL'));
+    check(() => need(facts?.contract === 'whimwren.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true, 'LINUX_VERSION_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL'));
     const named = check(() => need(Number.isSafeInteger(facts?.upgradeOrdinal) && facts.upgradeOrdinal >= 1 && HEX64.test(facts.manifestSha256 ?? '') && HEX64.test(facts.ciSourceManifestSha256 ?? ''), 'LINUX_VERSION_FACTS_REFUSED'));
     check(() => need(typeof facts?.observedAt === 'string' && Math.abs(now - Date.parse(facts.observedAt)) <= FACTS_MAX_AGE_MS, 'LINUX_VERSION_FACTS_NOT_FRESH', { observedAt: facts?.observedAt }));
     let copy = null;
@@ -452,7 +452,7 @@ export async function upgraderConfigFor({ recordDir, residentTree }) {
   };
   const target = installedName('UpgradeTokenTarget');
   const root = installedName('Root');
-  const cfg = { contract: 'clued.independent-ci.resident-upgrader-config/1', node: node.nodeName, nodeProfileSha256: manifest.nodeProfileSha256,
+  const cfg = { contract: 'whimwren.independent-ci.resident-upgrader-config/1', node: node.nodeName, nodeProfileSha256: manifest.nodeProfileSha256,
     ownerSid: node.ownerSid, root, supabaseUrl: inst.supabaseUrl, publishableKey: inst.publishableKey, confirmOrigin: CONFIRM_ORIGIN, tokenFile: target,
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600000, verifyMaxMs: 2700000, grantPollMs: [30000, 120000] },
     keepUpgradeOrdinals: 3 };
@@ -484,7 +484,7 @@ export function installedSecretsOf(receipt, renewed) {
   if (renewed !== undefined) {
     const id = value => typeof value === 'string' && UUID.test(value) && value !== '00000000-0000-0000-0000-000000000000';
     need(exact(renewed, ['contract','baseNodeIdentitySha256','bindingGeneration','bindingId','receiptId','tokenPinSha256'])
-      && renewed.contract === 'clued.independent-ci.upgrade-connection/1' && HEX64.test(receipt.nodeIdentitySha256 ?? '')
+      && renewed.contract === 'whimwren.independent-ci.upgrade-connection/1' && HEX64.test(receipt.nodeIdentitySha256 ?? '')
       && renewed.baseNodeIdentitySha256 === receipt.nodeIdentitySha256 && id(renewed.bindingId)
       && Number.isSafeInteger(renewed.bindingGeneration) && renewed.bindingGeneration > 1
       && (renewed.receiptId === null || id(renewed.receiptId)) && typeof renewed.tokenPinSha256 === 'string' && HEX64.test(renewed.tokenPinSha256),
@@ -554,7 +554,7 @@ export const defaultScm = service => {
   return { sddl: d };
 };
 
-// clued.independent-ci.reinstall-config/1 (reinstall/tools/rconfig.py) of this node, from the node alone (sections 7.1, 8): the work
+// whimwren.independent-ci.reinstall-config/1 (reinstall/tools/rconfig.py) of this node, from the node alone (sections 7.1, 8): the work
 // directory and the copies under it, the bare repository of the archive's bundle, the new package (its record is the base), the installed
 // runtime and configuration, the installed tokens' targets (paths only; the launcher carries them, section 8.1), the runner (the package
 // installer's original binary, the live DACL), the fleet reasons, the Linux host facts (the one signing path: the installed roles-v3, 7.5)
@@ -945,7 +945,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
 // ---------------------------------------------------------------- first install (no install receipt)
 // A node with no install receipt is installed by the same command (section 8). What a reinstall reads from the installed record it
 // reads from two files instead, each checked whole:
-//   <CI root>\first-install\facts.json  clued.independent-ci.first-install-facts/1, this machine's own facts, written by the elevated
+//   <CI root>\first-install\facts.json  whimwren.independent-ci.first-install-facts/1, this machine's own facts, written by the elevated
 //       host preparation (windows/first-install-host.ps1): the profile (derived from the machine name and its accounts; the rules below
 //       hold it to that), the operator, the node's own record values and token fingerprints, its result signer and Linux host facts.
 //   fleet-node-<v>.first-install-kit.json  clued.independent-ci.fleet-node-first-install-kit/1, the same file for every new node of a
@@ -956,7 +956,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
 // (docker save | gzip, made once for the fleet): Linux B loads it and docker holds the loaded content to the id, so no node is
 // asked to export anything for another.
 export const KIT_CONTRACT = 'clued.independent-ci.fleet-node-first-install-kit/1';
-export const FIRST_INSTALL_FACTS_CONTRACT = 'clued.independent-ci.first-install-facts/1';
+export const FIRST_INSTALL_FACTS_CONTRACT = 'whimwren.independent-ci.first-install-facts/1';
 export const FIRST_INSTALL_DISTRIBUTION = 'CluedResident-Linux';
 export const FIRST_INSTALL_VHDX_DIRECTORY = `${CI_ROOT}\\wsl\\${FIRST_INSTALL_DISTRIBUTION}`;
 export const RESIDENT_SERVICES = Object.freeze(['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader'].map(n => nodeName(n, brandOfRoot(DEFAULT_ROOT))));
@@ -1051,7 +1051,7 @@ export function readKit(bytes) {
     try { facts = readLegacyLinuxFacts(facts); } catch (e) { if (e instanceof Refused) throw new Refused('FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_UPGRADE_ORDINAL', e.detail); throw e; }
     factsBytes = Buffer.from(pyDumps(facts), 'utf8');
   }
-  need(facts?.contract === 'clued.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true && HEX64.test(facts.ciSourceManifestSha256 ?? ''),
+  need(facts?.contract === 'whimwren.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true && HEX64.test(facts.ciSourceManifestSha256 ?? ''),
     'FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_UPGRADE_ORDINAL');
   const manifestBytes = unb64(t.formalSourceManifest, 'FIRST_INSTALL_KIT_REFUSED', 'formalSourceManifest');
   need(sha(manifestBytes) === facts.ciSourceManifestSha256, 'FIRST_INSTALL_KIT_MANIFEST_NOT_THE_FACTS');

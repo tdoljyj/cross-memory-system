@@ -18,7 +18,7 @@ import { exists } from '../../src/store.mjs';
 import { writeBytesNew } from './journal.mjs';
 import { U } from './codes.mjs';
 
-export const UPGRADE_ORDINAL_RECORD_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal-record/1';
+export const UPGRADE_ORDINAL_RECORD_CONTRACT = 'whimwren.independent-ci.resident-upgrade-ordinal-record/1';
 const O = /^o([1-9][0-9]{0,8})$/;
 // archive\ keeps this many plain archives (Decision 3457378e); rolled-back (o<N>-rolled-back-<label>) and any other name are never deleted.
 export const ARCHIVE_KEEP = 3;

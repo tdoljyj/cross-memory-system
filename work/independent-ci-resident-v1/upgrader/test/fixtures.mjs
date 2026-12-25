@@ -29,7 +29,7 @@ export async function tempDir(t, prefix = 'clued-upgrader-') {
 }
 
 export function testConfig(root, over = {}) {
-  return { contract: 'clued.independent-ci.resident-upgrader-config/1', node: NODE, nodeProfileSha256: NODE_PROFILE, ownerSid: OWNER_SID, root,
+  return { contract: 'whimwren.independent-ci.resident-upgrader-config/1', node: NODE, nodeProfileSha256: NODE_PROFILE, ownerSid: OWNER_SID, root,
     supabaseUrl: 'https://fixture-project.supabase.co', publishableKey: 'sb_publishable_FIXTUREONLY', confirmOrigin: 'https://kooyumi.pixelgrav.com',
     tokenFile: path.join(root, 'secrets', 'resident-upgrade.token'),
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600_000, verifyMaxMs: 2_700_000, grantPollMs: [30_000, 120_000] },
@@ -60,7 +60,7 @@ export async function buildTestPackage(out, { tag, stateCompat = { schema: 1, re
   put('config/companion.json', json({ tag, companion: { node: NODE } }));
   put('runtime/node.exe', `node runtime ${tag === 'n3' ? 'v2' : 'v1'}\n`);
   put('linux/bin/clued-ci-resident-linux', `#!/usr/bin/python3 ${sourceTag}\n`);
-  put('linux/manifest.json', json({ contract: 'clued.independent-ci.resident-linux-manifest/2', files: [{ installedPath: '/opt/x', sha256: sha256(f.get('linux/bin/clued-ci-resident-linux')) }] }));
+  put('linux/manifest.json', json({ contract: 'whimwren.independent-ci.resident-linux-manifest/2', files: [{ installedPath: '/opt/x', sha256: sha256(f.get('linux/bin/clued-ci-resident-linux')) }] }));
   const files = [];
   for (const p of [...f.keys()].sort()) {
     if (p.startsWith('resident/')) files.push({ path: p, target: `resident\\${residentSha}\\${p.slice(9).replace(/\//g, '\\')}`, sha256: sha256(f.get(p)) });
@@ -88,7 +88,7 @@ async function put(file, bytes) { await fs.mkdir(path.dirname(file), { recursive
 export async function installUpgradeOrdinal1(root, pkg, { at = T0, upgraderManifest = UPGRADER_MANIFEST, nodeProfile = NODE_PROFILE, nodeIdentity = NODE_IDENTITY } = {}) {
   for (const e of pkg.manifest.files) await put(live(root, e.target), pkg.files.get(e.path));
   for (const slot of GENERATED_SLOTS) await put(live(root, slot), fakeCompiled(slot, pkg.residentSha));
-  const receipt = { contract: 'clued.independent-ci.resident-install-receipt/7', upgradeOrdinal: 1, packageManifestSha256: pkg.sha, windowsLayout: WINDOWS_LAYOUT,
+  const receipt = { contract: 'whimwren.independent-ci.resident-install-receipt/7', upgradeOrdinal: 1, packageManifestSha256: pkg.sha, windowsLayout: WINDOWS_LAYOUT,
     stateCompat: pkg.manifest.stateCompat, nodeProfileSha256: nodeProfile, nodeIdentitySha256: nodeIdentity, policySha256: pkg.policySha,
     acceptanceSha256: sha256(pkg.files.get('record/acceptance.json')), installationSha256: sha256(pkg.files.get('record/installation.json')),
     upgrader: { service: 'CluedCIUpgrader', manifestSha256: upgraderManifest }, writtenBy: 'install-resident.ps1', inheritedFrom: null, upgrade: null,

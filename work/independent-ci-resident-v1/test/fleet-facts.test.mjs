@@ -40,7 +40,7 @@ function siteOf(t) {
   fs.mkdirSync(install, { recursive: true });
   fs.mkdirSync(journalRoot, { recursive: true });
   fs.mkdirSync(path.join(profile, 'AppData', 'Local', 'wsl', 'data'), { recursive: true });
-  fs.writeFileSync(path.join(install, 'backfill-manifest.json'), '{"contract":"clued.independent-ci.resident-backfill-manifest/1","sources":[]}');
+  fs.writeFileSync(path.join(install, 'backfill-manifest.json'), '{"contract":"whimwren.independent-ci.resident-backfill-manifest/1","sources":[]}');
   fs.writeFileSync(path.join(install, 'companion-account.json'), JSON.stringify({ contract: 'clued.independent-ci.companion-account/1', companionSid: COMPANION, operatorSid: OPERATOR }));
   fs.writeFileSync(path.join(install, 'install-receipt.json'), JSON.stringify({ node: { nodeId: NODE, ownerSid: COMPANION, ownerProfileDirectory: profile } }));
   // 坏的 NTUSER.DAT（头块完好、hive bin 是垃圾）：真实的 RegLoadAppKey 只读试载给 1009；配置目录里留着一个数据盘 .vhdx。
