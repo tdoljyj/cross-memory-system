@@ -83,7 +83,7 @@ test("current-state answers are sourced from Whimwren on every injected surface 
       )
       .then((r) => r.json()),
   ]);
-  const manifest = JSON.parse(await readFile(new URL("../../../config/clued-components.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(await readFile(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"));
   assert.equal(contractVersionOf(contract), Number(manifest.components.find((component) => component.id === "agent-contract").version));
   // Owner auto-approval switch and Owner answers (OwnerCredential §12, §13; Task ce42fc18).
   assert.match(contract, /That result is the receipt: go on with the gated step and do not hand the Owner a link/);
@@ -338,10 +338,10 @@ test("the served contract is version 74 and names only published whimwren_ tools
 });
 
 // Task 6dfd7560: the service reports the component versions of
-// config/clued-components.json, so a client can tell whether its Skill, hooks
+// config/whimwren-components.json, so a client can tell whether its Skill, hooks
 // and scripts are current (scripts/hooks/clued_version_check.py).
-test("the Worker reports the component versions of config/clued-components.json", async () => {
-  const manifest = JSON.parse(await readFile(new URL("../../../config/clued-components.json", import.meta.url), "utf8"));
+test("the Worker reports the component versions of config/whimwren-components.json", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"));
   const versions = Object.fromEntries(manifest.components.map((c) => [c.id, String(c.version)]));
   const { renderComponentsModule } = await import("../scripts/generate-agent-contract.mjs");
   const committed = await readFile(new URL("../worker/generated/components.ts", import.meta.url), "utf8");

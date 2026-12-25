@@ -29,7 +29,7 @@ const blocked = reason => ({ contract: 'whimwren.independent-ci.full-admission/2
 
 // A complete admitted v2 observation (shape of full-admission-v2 facts); every field a test varies is a parameter.
 function admitted(job, observed, packet, { mergeQueueHead = false, slot = {}, batchClaim = null, observedAt = Date.now(), mode = {}, ownerReview = null, executionPolicy = 'staged' } = {}) {
-  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/whimwren-work-admission.mjs#evaluate',
     domain: 'fixture', repository: REPO, scope: 'project:x', prRef: `${REPO}#${job.pr}`, headSha: job.headSha, baseSha: job.baseSha, jobId: job.id, role: job.role, attempt: job.attempt,
     claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: batchClaim ? claimGeneration(batchClaim) : null,
     sourceManifestSha256: job.sourceManifestSha256, executionPolicy, guarded: false, executionHandoverPending: false, mergeQueueHead,

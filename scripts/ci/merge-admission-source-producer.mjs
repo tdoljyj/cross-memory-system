@@ -286,7 +286,7 @@ export function admissionEnvelopeInput({finalEvent,inputEvent,claimEvent,appEven
     required_before_formal_use:'actual Native App/attempt evidence, executed source blobs/role, complete selection journal and all population transcripts'};
 }
 
-const SOURCE_PATHS=Object.freeze({admission:'scripts/ci/clued-work-admission.mjs',slot:'scripts/ci/clued-merge-slot-ci.mjs',executor:'scripts/ci/clued-merge-executor.mjs'});
+const SOURCE_PATHS=Object.freeze({admission:'scripts/ci/whimwren-work-admission.mjs',slot:'scripts/ci/whimwren-merge-slot-ci.mjs',executor:'scripts/ci/whimwren-merge-executor.mjs'});
 const STREAM_LIMIT=32*1024*1024;
 const artifactIdentity=env=>{
   const repository=safe(env.GITHUB_REPOSITORY),run_id=id(env.GITHUB_RUN_ID),attempt=number(env.GITHUB_RUN_ATTEMPT),job=env.GITHUB_JOB;

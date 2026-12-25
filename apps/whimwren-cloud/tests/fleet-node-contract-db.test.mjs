@@ -15,8 +15,8 @@ import { contractFixture } from './fleet-node-contract-fixture.mjs';
 import { ACCEPT_NOTICE_RPC, VERSION_PREFIX_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
-import { OWNER_REVIEW_ACTION, cluedRpc, ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
-import { createMergeTrainNativeWriter } from '../../../scripts/ci/clued-merge-train-native.mjs';
+import { OWNER_REVIEW_ACTION, cluedRpc, ownerReviewDoor } from '../../../scripts/ci/whimwren-work-admission.mjs';
+import { createMergeTrainNativeWriter } from '../../../scripts/ci/whimwren-merge-train-native.mjs';
 import { createMergeSlotNative } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/merge-slot-native.mjs';
 
 const fleet = fileURLToPath(new URL('../../../work/independent-ci-resident-v1/rollout/fleet/', import.meta.url));
@@ -129,7 +129,7 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.deepEqual(await writer.lifecycleReport({ prs: [] }), { onDuty: true, deployed: true, tracked: [] });
   });
 
-  // The package still names these three old RPCs: scripts/ci/clued-control-workflow-sources.json is pinned byte-for-byte
+  // The package still names these three old RPCs: scripts/ci/whimwren-control-workflow-sources.json is pinned byte-for-byte
   // by config/whimwren-rename-map.json (keep-ci-pinned-histories) and still spells them, so the coverage gate requires
   // this file to call them. The old-name shims stand (20261217000000, 20261218000000): the same writes the merge train
   // writer sends above, sent to the old names with the node's own token and the writer's own body shape
@@ -153,7 +153,7 @@ test('fleet node contract: the package clients against the migrations', async t 
 
   // B7 (task 3d4589fe): the node clients now call the new names (whimwren_work_verify_v1, whimwren_work_merge_slot_holders_v1,
   // whimwren_fleet_accept_notice_v1). The package still spells the three old names: the pinned history
-  // scripts/ci/clued-control-workflow-sources.json, the merge train inventory (merge-train-v2-contract.mjs) and the release
+  // scripts/ci/whimwren-control-workflow-sources.json, the merge train inventory (merge-train-v2-contract.mjs) and the release
   // probe text (release-migrations.mjs), so the coverage gate requires this file to call them. The old-name shims stand
   // (20261217000000): the same read sent to the old and the new name answers the same.
   await t.test('node read old-name shims (clued_work_verify_v1, holders, accept notice still answer)', async () => {

@@ -17,13 +17,13 @@ const CI = 'work/actions-hosted-migration/independent-ci-v1/';
 export const WALK_ENTRIES = Object.freeze([...Object.values(ENTRY_V2),
   ...['worker/protected-job-bridge-v4/linux-worker.mjs', 'worker/protected-job-bridge-v4/relay-record.mjs', 'worker/protected-job-bridge-v4/windows-issuer.mjs',
     'worker/protected-job-bridge-v4/bridge-manifest.mjs', 'src/resident-v2/derive-batch.mjs', 'src/resident-v2/invoke-stage.mjs'].map(p => CI + p),
-  'scripts/ci/clued-work-admission.mjs'].sort());
+  'scripts/ci/whimwren-work-admission.mjs'].sort());
 // Files the entries execute or read without importing them.
 export const FIXED_FILES = Object.freeze([
   '.gitleaks.toml', '.github/workflows/gitleaks.yml', '.github/workflows/trivy.yml', '.github/workflows/contract-placement.yml',
   'config/merge-admission-policy.json', 'scripts/ci/reviewed_gitleaks.py', 'scripts/ci/reviewed_gitleaks_historical.py',
-  'scripts/ci/clued-control-workflow-sources.json', 'scripts/ci/clued-gated-proof-profiles.json', 'scripts/ci/clued-gated-proof-role-specs.json',
-  'scripts/ci/clued-production-publisher-sources.json', 'scripts/ci/clued-publisher-qualification-sources.json',
+  'scripts/ci/whimwren-control-workflow-sources.json', 'scripts/ci/whimwren-gated-proof-profiles.json', 'scripts/ci/whimwren-gated-proof-role-specs.json',
+  'scripts/ci/whimwren-production-publisher-sources.json', 'scripts/ci/whimwren-publisher-qualification-sources.json',
   ...['runtime/verify-install-acl.ps1',
     'src/resident-v2/acl-model.json', 'src/resident-v2/archive-windows-spool.ps1', 'src/resident-v2/build-bundle.ps1', 'src/resident-v2/hold-record.ps1',
     'src/resident-v2/migrate-acl.ps1', 'src/resident-v2/prepare-workspaces.py',

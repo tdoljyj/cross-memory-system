@@ -30,8 +30,8 @@ export function configureTemporaryStorage(env = process.env) {
   }
   const values = {
     TMPDIR: root, TMP: root, TEMP: root,
-    PYTHONPYCACHEPREFIX: path.join(root, "clued-pycache"),
-    WRANGLER_LOG_PATH: path.join(root, "clued-wrangler-logs"),
+    PYTHONPYCACHEPREFIX: path.join(root, "whimwren-pycache"),
+    WRANGLER_LOG_PATH: path.join(root, "whimwren-wrangler-logs"),
   };
   if (env.CI_TEMP_ISOLATE_PROMPTFOO === "true") values.PROMPTFOO_CONFIG_DIR = path.join(root, "clued-promptfoo");
   else if (env.CI_TEMP_ISOLATE_PROMPTFOO && env.CI_TEMP_ISOLATE_PROMPTFOO !== "false") throw new Error("isolate-promptfoo must be true or false");

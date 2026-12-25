@@ -72,7 +72,7 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(bundle.__version__, "1.0.12")
 
     def test_bundle_version_matches_the_component_registry(self):
-        registry = json.loads((Path(__file__).absolute().parents[2] / "config/clued-components.json")
+        registry = json.loads((Path(__file__).absolute().parents[2] / "config/whimwren-components.json")
                               .read_text(encoding="utf-8"))
         component = next(c for c in registry["components"] if c["id"] == "script.whimwren-plugin-bundle")
         self.assertEqual(component["root"], "plugins/whimwren")
@@ -238,10 +238,10 @@ class ReleaseGateTests(unittest.TestCase):
     def test_build_refuses_a_changed_skill_under_its_released_version(self):
         sys.path.insert(0, str(Path(bundle.__file__).absolute().parents[2] / "scripts"))
         try:
-            import clued_components
+            import whimwren_components
         finally:
             sys.path.pop(0)
-        with patch.object(clued_components, "unreleased_change", lambda *_: "skill.whimwren 1.0.25: its files differ"):
+        with patch.object(whimwren_components, "unreleased_change", lambda *_: "skill.whimwren 1.0.25: its files differ"):
             with self.assertRaisesRegex(bundle.BundleError, "skill_changed_without_version"):
                 bundle.build_archive(self.directory / "out.zip")
         self.assertFalse((self.directory / "out.zip").exists())

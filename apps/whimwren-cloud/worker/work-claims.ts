@@ -106,7 +106,7 @@ const verifyNormalProperties = {
   },
   mechanical_policy: {
     type: "object", additionalProperties: false, required: ["text", "sha256", "base_sha", "base_committed_at"],
-    description: "CI-admission Binding only: the exact bytes of config/clued-mechanical-files.json at the trusted main commit the gate runs from. Native keeps the newest commit's list and reads only it; other callers cannot publish.",
+    description: "CI-admission Binding only: the exact bytes of config/whimwren-mechanical-files.json at the trusted main commit the gate runs from. Native keeps the newest commit's list and reads only it; other callers cannot publish.",
     properties: {
       text: { type: "string", maxLength: 65536 }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
       base_sha: { type: "string", pattern: "^[0-9a-f]{40}$" }, base_committed_at: { type: "string", minLength: 20, maxLength: 40, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T" },

@@ -11,7 +11,7 @@ const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/,
 // Task 6dfd7560: every resume reports the component versions the build was made from.
 const CLUED_COMPONENTS = {
   schema: "whimwren.components/1",
-  versions: Object.fromEntries(JSON.parse(readFileSync(new URL("../../../config/clued-components.json", import.meta.url), "utf8"))
+  versions: Object.fromEntries(JSON.parse(readFileSync(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"))
     .components.map((c) => [c.id, String(c.version)])),
   source_commit: null,
 };

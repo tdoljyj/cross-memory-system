@@ -212,12 +212,12 @@ def released_skill():
     """ComponentVersioning v0.4: a host compares only the version number, so the same number never ships other files."""
     sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "scripts"))
     try:
-        import clued_components
+        import whimwren_components
     finally:
         sys.path.pop(0)
     try:
-        reason = clued_components.unreleased_change("skill.whimwren", REPOSITORY_ROOT)
-    except (clued_components.BaseRefError, OSError, ValueError, KeyError) as error:
+        reason = whimwren_components.unreleased_change("skill.whimwren", REPOSITORY_ROOT)
+    except (whimwren_components.BaseRefError, OSError, ValueError, KeyError) as error:
         raise BundleError("skill_release_unknown") from error
     require(reason is None, "skill_changed_without_version")
 

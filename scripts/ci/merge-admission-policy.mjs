@@ -1,6 +1,6 @@
 // Merge Admission v0.1 (development/contracts/execution-admission/
 // MergeAdmission.v0.1.md, accepted in Owner Decision d130195e), §3, §4 and §6:
-// the merge admission policy that clued-work-admission.mjs reads instead of
+// the merge admission policy that whimwren-work-admission.mjs reads instead of
 // holding its own branch constants.
 //
 // Every pull request into the default branch falls into one of three layers

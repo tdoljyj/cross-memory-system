@@ -11,7 +11,7 @@ const require=createRequire(import.meta.url);
 const YAML=require('yaml');
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const workflow='.github/workflows/whimwren-g4-database.yml';
-const registry=JSON.parse(fs.readFileSync(path.join(root,'scripts/ci/clued-gated-proof-profiles.json'),'utf8'));
+const registry=JSON.parse(fs.readFileSync(path.join(root,'scripts/ci/whimwren-gated-proof-profiles.json'),'utf8'));
 const record=registry.workflows[workflow];
 // The registry stores workflow bytes as source_yaml_lines (clued-workflow-profile-codec); older records carry source_yaml.
 const yamlOf=source=>source.source_yaml??source.source_yaml_lines.join('\n');
@@ -67,6 +67,7 @@ docker() {
 node() {
   [[ "$#" == 3 && "$1" == scripts/run-tests.mjs &&
      "$2" == --test && "$3" == tests/production-backup-scope-db.test.mjs ]] || return 92
+  # Whimwren 改名 B4（PR-2）：这里跑的是登记过的各版 G4 步骤字节，较早的版本只设旧名 CLUED_BACKUP_TEST_IMAGE，所以替身两个都认。
   image="$WHIMWREN_BACKUP_TEST_IMAGE"; [[ -n "$image" ]] || image="$CLUED_BACKUP_TEST_IMAGE"
   printf 'test %s\n' "$image" >> "$CALL_LOG"
   return "$TEST_EXIT"

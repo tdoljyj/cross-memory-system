@@ -7,7 +7,7 @@ import { TrainSweepStore } from '../src/independent-control-checks-v2/train-swee
 import { GreenLedger } from '../src/independent-control-checks-v2/green-ledger.mjs';
 import { TRAIN_RUN_SHADOW_DEFAULTS, makeTrainRun } from '../src/resident-v2/train-run.mjs';
 import { tempDir } from './resident-v2-fixtures.mjs';
-import { resolvePRTaskBinding } from '../../../../scripts/ci/clued-pr-task-binding.mjs';
+import { resolvePRTaskBinding } from '../../../../scripts/ci/whimwren-pr-task-binding.mjs';
 import { scanExternalIdV2 } from '../src/job-v2.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system', APP = 5368905, SLOT = 'whimwren-merge-slot';
