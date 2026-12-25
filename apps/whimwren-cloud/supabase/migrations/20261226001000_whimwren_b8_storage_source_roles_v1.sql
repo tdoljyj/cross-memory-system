@@ -57,9 +57,14 @@ begin
   if v_old is distinct from v_new then
     raise exception 'whimwren_storage_source_reader_grants_differ old=% new=%', v_old, v_new;
   end if;
+  -- The old LOGIN role was made outside the migrations, so it is compared only where it exists (production).
   if (select array_agg(c order by c) from unnest((select rolconfig from pg_roles where rolname = 'whimwren_storage_source_runtime_v2')) c)
-     is distinct from
-     (select array_agg(c order by c) from unnest((select rolconfig from pg_roles where rolname = 'clued_storage_source_runtime_v2')) c) then
+     is distinct from array['default_transaction_read_only=on','idle_in_transaction_session_timeout=15s',
+                            'lock_timeout=5s','statement_timeout=15s']
+     or (exists(select 1 from pg_roles where rolname = 'clued_storage_source_runtime_v2')
+         and (select array_agg(c order by c) from unnest((select rolconfig from pg_roles where rolname = 'whimwren_storage_source_runtime_v2')) c)
+             is distinct from
+             (select array_agg(c order by c) from unnest((select rolconfig from pg_roles where rolname = 'clued_storage_source_runtime_v2')) c)) then
     raise exception 'whimwren_storage_source_runtime_settings_differ';
   end if;
   if (select rolconnlimit from pg_roles where rolname = 'whimwren_storage_source_runtime_v2') <> 2
