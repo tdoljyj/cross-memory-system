@@ -34,7 +34,7 @@
 //   - after this baseline collection, the independent measurement App may
 //     read admission-check history and merged-PR commit ancestry within the
 //     same remaining budget. Unknown state/layer stays unknown, ancestry is
-//     only a candidate proxy, and Clued historical queue/claim metrics and
+//     only a candidate proxy, and Whimwren historical queue/claim metrics and
 //     causal cancellation reasons remain unmeasured.
 //
 // GitHub requests per run: the run list of the window (one per 100 runs), the
@@ -93,7 +93,7 @@ export const NOT_MEASURED = Object.freeze({
   admission_failures_by_reason: "needs complete authoritative admission reason evidence per head; an App verdict title does not identify failure causes",
   update_main_rounds: "needs actual branch-update evidence and the main ref at the historical update; partial commit ancestry and later main membership do not prove update-main rounds",
   wasted_final_rounds: "needs complete run/head lineage and causal replacement evidence with the historical main ref; ancestry candidates or a later head alone do not prove wasted work",
-  queue_depth_p95: "needs complete historical Clued FIFO queue observations; GitHub job queue time and recent claim snapshots are not a merge queue depth series",
+  queue_depth_p95: "needs complete historical Whimwren FIFO queue observations; GitHub job queue time and recent claim snapshots are not a merge queue depth series",
   unclaimed_admitted: "needs authoritative claim status and admission policy at the actual admission time; a missing current claim or an App verdict alone does not prove unclaimed admission",
 });
 
@@ -663,7 +663,7 @@ export function renderSummary(report) {
   for (const [name, reason] of Object.entries(NOT_MEASURED)) if (metrics[name].status === "not_measured") lines.push(`- \`${name}\`: ${reason}`);
   if (metrics.attribution) lines.push("", "Merged-PR attribution coverage:", "",
     `\`\`\`json\n${JSON.stringify(metrics.attribution, null, 2)}\n\`\`\``,
-    "Cancellation observations and failure verdicts are not causal reasons. Unobserved layer/state remain unknown; no Clued historical queue depth or unclaimed-admission count is inferred.");
+    "Cancellation observations and failure verdicts are not causal reasons. Unobserved layer/state remain unknown; no Whimwren historical queue depth or unclaimed-admission count is inferred.");
   return `${lines.join("\n")}\n`;
 }
 

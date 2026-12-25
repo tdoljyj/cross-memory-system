@@ -12,12 +12,12 @@ import tempfile
 import zipfile
 
 
-__version__ = "1.0.9"
+__version__ = "1.0.10"
 REPOSITORY_ROOT = Path(__file__).absolute().parents[2]
 APP_ID = "asdk_app_6ad0cb1db0c48191a97bd2bd158836e3"
 PACKAGE_NAME = "dev-6ad0cb1db0c48191a97bd2bd158836e3"
-PACKAGE_VERSION = "1.0.10"
-SKILL_VERSION = "1.0.31"
+PACKAGE_VERSION = "1.0.11"
+SKILL_VERSION = "1.0.32"
 DESCRIPTION = "Whimwren：授权的个人与项目上下文服务"
 INTERFACE = {
     "capabilities": [], "category": "Other", "defaultPrompt": None,

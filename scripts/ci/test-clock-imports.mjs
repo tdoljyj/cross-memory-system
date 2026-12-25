@@ -1,5 +1,5 @@
 // What the real-clock guard (test-clock-guard.mjs) and the scan (test-clock-scan.mjs) both read: which files are JavaScript,
-// and whether a test reaches a listed file through its relative imports (Clued Task 11092b8b). Its own module, so that the
+// and whether a test reaches a listed file through its relative imports (Whimwren Task 11092b8b). Its own module, so that the
 // guard, which every suite command preloads, never loads the scan: a scan evaluated during the preload is not the entry
 // point when the entry runs it (--check), and would exit 0 without reading anything.
 import path from 'node:path';
