@@ -11,9 +11,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tests.test_clued_components import Fixture, write
+from tests.test_whimwren_components import Fixture, write
 sys.path.insert(0, str(ROOT / "scripts"))
-import clued_components as cc
+import whimwren_components as cc
 
 spec = importlib.util.spec_from_file_location("component_version_integration", Path(__file__).with_name("component-version-integration.py"))
 integration = importlib.util.module_from_spec(spec)
