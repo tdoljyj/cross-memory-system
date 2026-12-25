@@ -96,7 +96,7 @@ if (production) {
   await client.connect();
   try {
     await client.query('begin');
-    await client.query(`insert into clued_private.currentness_transport_attestations
+    await client.query(`insert into whimwren_private.currentness_transport_attestations
       (environment,source_commit,test_digest,all_paths_enforced,evidence,verified_at,verified_by)
       values('production',$1,$2,true,$3::jsonb,now(),$4)
       on conflict (environment) do update set source_commit=excluded.source_commit,

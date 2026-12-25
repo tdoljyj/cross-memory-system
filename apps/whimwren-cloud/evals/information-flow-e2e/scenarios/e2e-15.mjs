@@ -32,7 +32,7 @@ export async function run(ctx, r) {
     const res = await r.postgrest('owner_jwt', 'clued_candidate_promote_v1', { p_input: input,
       p_received_payload_hash: sha256(JSON.stringify(input)) }, { ...options,
       extract: (b) => ({ status: b?.status, error_code: b?.error_code ?? null }) });
-    const receipt = await r.observe('Receipt status', 'select status from public.clued_audit_receipts where id=$1',
+    const receipt = await r.observe('Receipt status', 'select status from public.whimwren_audit_receipts where id=$1',
       [res.body?.receipt_id ?? '00000000-0000-0000-0000-000000000000']);
     r.check(`15.${tag}.receipt`, `${tag}: rejected with a rejected Receipt`, ['rejected', ['rejected']],
       [res.body?.status, receipt.map((row) => row.status)]);

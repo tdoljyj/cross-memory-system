@@ -114,13 +114,13 @@ function record(file, scenario, details) {
 }
 
 function deployedProductionPr8Sql(repairedMigrationSql) {
-  const repairedJoin = `left join public.clued_project_resolution_v2 r
+  const repairedJoin = `left join public.whimwren_project_resolution_v2 r
         on r.user_id=e.user_id
        and r.source_project_id=(substring(
              e.event_scope
              from '^project:([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$'
            ))::uuid`;
-  const deployedJoin = `left join public.clued_project_resolution_v2 r
+  const deployedJoin = `left join public.whimwren_project_resolution_v2 r
         on r.user_id=e.user_id and r.source_project_id=e.project_id`;
   const repairedFilter = `where e.user_id=p_user_id
         and e.audit_visibility='work_log'
@@ -250,7 +250,7 @@ async function seed(client) {
       ? `array['canonical:read','project:read','audit:read']`
       : `array['canonical:read','canonical:write','project:read','project:write','audit:read']`;
     await client.query(`
-      insert into public.clued_agent_bindings(
+      insert into public.whimwren_agent_bindings(
         id,user_id,vendor,agent_name,token_hash,scopes,context_keys,organization_id,workspace_id,
         active_context_key,role,purpose,policy_version,revocation_epoch,expires_at,actor_kind
       ) values ($1,$2,'codex',$3,$4,${scopes},array['project:p5'],$5,$6,'project:p5',$7,
@@ -260,19 +260,19 @@ async function seed(client) {
   const recordsA = Object.entries(IDS).filter(([name]) => name.startsWith('record') && name !== 'recordTenantB' && name !== 'recordWsA2');
   for (const [name, id] of recordsA) {
     const visibility = name === 'recordPrivate' ? 'private' : 'workspace';
-    await client.query(`insert into public.clued_memories(
+    await client.query(`insert into public.whimwren_memories(
       id,user_id,title,content,record_type,scope,status,version,organization_id,workspace_id,p5_visibility
     ) values ($1,$2,$3,$4,'note','global','active',1,$5,$6,$7)`,
     [id, IDS.userOwner, name, `${name}-v1`, IDS.orgA, IDS.wsA, visibility]);
   }
-  await client.query(`insert into public.clued_memories(
+  await client.query(`insert into public.whimwren_memories(
     id,user_id,title,content,record_type,scope,status,version,organization_id,workspace_id,p5_visibility
   ) values
     ($1,$2,'tenant-b','tenant-b-v1','note','global','active',1,$3,$4,'workspace'),
     ($5,$6,'workspace-a2','workspace-a2-v1','note','global','active',1,$7,$8,'workspace')`,
   [IDS.recordTenantB, IDS.userTenantB, IDS.orgB, IDS.wsB,
     IDS.recordWsA2, IDS.userOwner, IDS.orgA, IDS.wsA2]);
-  await client.query(`insert into public.clued_projects(
+  await client.query(`insert into public.whimwren_projects(
     id,user_id,name,normalized_name,certainty_status,progress_status,context_key,confirmed_at,version,
     organization_id,workspace_id,p5_visibility
   ) values
@@ -326,7 +326,7 @@ async function openSession(client, token, ctx) {
 }
 
 async function row(client, id) {
-  return (await client.query('select version,content from public.clued_memories where id=$1', [id])).rows[0];
+  return (await client.query('select version,content from public.whimwren_memories where id=$1', [id])).rows[0];
 }
 
 async function counts(client, idempotencyKey) {
@@ -594,7 +594,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     await seed(admin);
     const pgVersion = (await admin.query('select version() as version')).rows[0].version;
 
-    await admin.query(`insert into public.clued_context_events(
+    await admin.query(`insert into public.whimwren_context_events(
       id,user_id,context_key,event_type,payload,event_schema_version,
       committed_canonical_version,canonical_event_type,target_refs,event_scope,
       change_summary,result,audit_visibility,evidence_refs,artifact_refs,content_hash
@@ -607,7 +607,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
         null,null,null,null,null,null,null,null,null,null,null)`,
     [IDS.userOwner, IDS.userTenantB, 'a'.repeat(64)]);
     const logList = (await admin.query(
-      `select clued_private.record_list_core($1,'{"level":"global","record_type":"log","limit":200}') as result`,
+      `select whimwren_private.record_list_core($1,'{"level":"global","record_type":"log","limit":200}') as result`,
       [IDS.userOwner],
     )).rows[0].result.records;
     equal(logList.length, 1, 'log list keeps another tenant event isolated');
@@ -625,7 +625,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       post_upgrade_global_isolation: logList.length === 1,
       post_upgrade_expected_event: logList[0].canonical_event_type,
     });
-    await admin.query('delete from public.clued_context_events where id in (880580,880581)');
+    await admin.query('delete from public.whimwren_context_events where id in (880580,880581)');
 
     // Independent-review repair: every public P5 RPC is denied to Data API
     // roles even when the caller knows a valid Binding hash. Only the minimal
@@ -1677,7 +1677,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
         await admin.query('set local role authenticated');
         await admin.query(`select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)`,
           [userId, JSON.stringify(claims)]);
-        return (await admin.query('select id from public.clued_memories order by id')).rows.map((item) => item.id);
+        return (await admin.query('select id from public.whimwren_memories order by id')).rows.map((item) => item.id);
       } finally { await admin.query('rollback'); }
     }
     const ownerVisible = await rlsRead(IDS.userOwner, IDS.bindOwner, IDS.orgA, IDS.wsA);
@@ -1689,7 +1689,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     check(!editorVisible.includes(IDS.recordPrivate), 'editor cannot see another user private record');
     const forgedRls = await rlsRead(IDS.userOwner, IDS.bindOwner, IDS.orgB, IDS.wsB);
     equal(forgedRls, [], 'forged tenant/workspace claims are denied by RLS');
-    await admin.query('grant update(content) on public.clued_memories to authenticated');
+    await admin.query('grant update(content) on public.whimwren_memories to authenticated');
     let rlsWriteError;
     let rlsWriteRowCount = null;
     await admin.query('begin');
@@ -1700,10 +1700,10 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
         clued_policy_version: '1', clued_revocation_epoch: '1' } };
       await admin.query(`select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)`,
         [IDS.userOwner, JSON.stringify(claims)]);
-      rlsWriteRowCount = (await admin.query('update public.clued_memories set content=$1 where id=$2', ['rls-forbidden', IDS.recordTenantB])).rowCount;
+      rlsWriteRowCount = (await admin.query('update public.whimwren_memories set content=$1 where id=$2', ['rls-forbidden', IDS.recordTenantB])).rowCount;
     } catch (error) { rlsWriteError = error; }
     await admin.query('rollback');
-    await admin.query('revoke update(content) on public.clued_memories from authenticated');
+    await admin.query('revoke update(content) on public.whimwren_memories from authenticated');
     check(Boolean(rlsWriteError) || rlsWriteRowCount === 0, 'direct cross-tenant write is rejected by actual RLS');
     equal((await row(admin, IDS.recordTenantB)).content, 'tenant-b-v1');
     record('tenant_workspace_rls_evidence.jsonl', 'F24_service_and_real_rls', {
@@ -1721,7 +1721,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     clients.push(revokedClient);
     const revokedSession = await openSession(revokedClient, TOKENS.revoked, context());
     const revokedCtx = context({ sessionToken: revokedSession });
-    await admin.query('update public.clued_agent_bindings set revoked_at=now(),revocation_epoch=revocation_epoch+1 where id=$1', [IDS.bindRevoked]);
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now(),revocation_epoch=revocation_epoch+1 where id=$1', [IDS.bindRevoked]);
     const revokedRetry = await rpc(revokedClient, 'clued_p5_mutate', TOKENS.revoked,
       mutation(revokedCtx, IDS.recordAuth, 1, 'f22-revoked-old-session', 'forbidden'));
     equal(revokedRetry.error.type, 'P5_BINDING_REVOKED');

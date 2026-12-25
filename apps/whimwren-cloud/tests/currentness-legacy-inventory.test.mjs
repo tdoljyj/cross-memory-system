@@ -54,19 +54,19 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     const projectGammaId = uuid();
     await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',
       [owner, 'legacy-inventory@example.invalid']);
-    await db.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,
+    await db.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       certainty_status,confirmed_at) values($1,$2,'Alpha','alpha',$3,'confirmed',now())`,
       [projectId, owner, `project:${projectId}`]);
-    await db.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,
+    await db.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       certainty_status,confirmed_at) values($1,$2,'Beta','beta',$3,'confirmed',now())`,
       [projectBId, owner, `project:${projectBId}`]);
-    await db.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,
+    await db.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       aliases,certainty_status,confirmed_at)
       values($1,$2,'Gamma','gamma',$3,array['shared'],'confirmed',now())`,
       [projectGammaId, owner, `project:${projectGammaId}`]);
-    await db.query(`update public.clued_projects set aliases=array['shared'] where id=$1`,
+    await db.query(`update public.whimwren_projects set aliases=array['shared'] where id=$1`,
       [projectId]);
-    const events = (await db.query(`insert into public.clued_context_events
+    const events = (await db.query(`insert into public.whimwren_context_events
       (user_id,context_key,event_type,payload,version,audit_visibility)
       values ($1,'global','decision','{"text":"current decision"}',1,'work_log'),
              ($1,'project:alpha','blocker','{"text":"open blocker"}',2,'work_log'),
@@ -94,7 +94,7 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     await db.query('reset role');
 
     const candidates = (await db.query(`select event_id,canonical_scope,disposition,dimensions
-      from clued_private.legacy_event_candidates order by event_id`)).rows;
+      from whimwren_private.legacy_event_candidates order by event_id`)).rows;
     assert.equal(candidates.length, 6);
     assert.equal(candidates[0].event_id, ids.decision);
     assert.equal(candidates[0].disposition, 'LEGACY_ACTIVE_UNSTRUCTURED');
@@ -109,28 +109,28 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     assert.equal(candidates[4].disposition, 'LEGACY_UNBOUND');
     assert.equal(candidates[5].canonical_scope, `legacy-unbound:${ids.correction}`);
     const ambiguousImpacts = (await db.query(`select project_scope from
-      clued_private.legacy_event_project_impacts where event_id=$1 order by project_scope`,
+      whimwren_private.legacy_event_project_impacts where event_id=$1 order by project_scope`,
       [ids.correction])).rows.map((row) => row.project_scope);
     assert.deepEqual(ambiguousImpacts,
       [`project:${projectId}`, `project:${projectGammaId}`].sort());
     const receipts = (await db.query(`select candidate_count,inventory_sha256,
       scan_completed_revision,append_cutover_revision
-      from clued_private.legacy_carrier_inventory_receipts`)).rows;
+      from whimwren_private.legacy_carrier_inventory_receipts`)).rows;
     assert.equal(receipts.reduce((sum, receipt) => sum + Number(receipt.candidate_count), 0), 6);
     assert.ok(receipts.every((receipt) => /^[0-9a-f]{64}$/.test(receipt.inventory_sha256)));
     assert.ok(receipts.every((receipt) => receipt.scan_completed_revision === receipt.append_cutover_revision));
     const aliasProjection = (await db.query(`select projection_key,invalidation_revision
-      from clued_private.projection_invalidation_heads
+      from whimwren_private.projection_invalidation_heads
       where user_id=$1 and target_scope='global' and projection_key='global.__aggregate__'`,
       [owner])).rows[0];
     assert.equal(aliasProjection.projection_key, 'global.__aggregate__');
     assert.equal(Number(aliasProjection.invalidation_revision), 2);
     const betaRecordId = uuid();
-    await db.query(`insert into public.clued_memories
+    await db.query(`insert into public.whimwren_memories
       (id,user_id,title,content,record_type,scope,project_id,canonical_scope,lifecycle_status)
       values($1,$2,'Beta state','Independent project state','state','project',$3,$4,'active')`,
       [betaRecordId, owner, projectBId, `project:${projectBId}`]);
-    const betaList = (await db.query(`select clued_private.record_list_core($1,$2,$3) result`,
+    const betaList = (await db.query(`select whimwren_private.record_list_core($1,$2,$3) result`,
       [owner, { level: 'project', project_id: projectBId, record_type: 'state' },
         [`project:${projectBId}`]])).rows[0].result;
     assert.equal(betaList.records.length, 1);
@@ -139,15 +139,15 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     // T-CUR-35 successor: the unresolved legacy source precedes this Record,
     // yet the default list must omit it and history must label it non-current.
     const recordId = uuid();
-    await db.query(`insert into public.clued_memories
+    await db.query(`insert into public.whimwren_memories
       (id,user_id,title,content,record_type,scope,canonical_scope,lifecycle_status,
        updated_at)
       values($1,$2,'Later state','A later state record','state','global','global',
         'active',now()+interval '1 second')`, [recordId, owner]);
-    const currentList = (await db.query(`select clued_private.record_list_core($1,$2,$3) result`,
+    const currentList = (await db.query(`select whimwren_private.record_list_core($1,$2,$3) result`,
       [owner, { level: 'global', record_type: 'state' }, ['global']])).rows[0].result;
     assert.equal(currentList.records.length, 0);
-    const historyList = (await db.query(`select clued_private.record_list_core($1,$2,$3) result`,
+    const historyList = (await db.query(`select whimwren_private.record_list_core($1,$2,$3) result`,
       [owner, { level: 'global', record_type: 'state', include_history: true }, ['global']])).rows[0].result;
     assert.equal(historyList.records.length, 1);
     assert.equal(historyList.records[0].id, recordId);
@@ -155,10 +155,10 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     assert.equal(historyList.records[0].record_currentness, 'SHADOWED_BY_ACTIVE_EVENT');
 
     const receiptId = uuid();
-    await assert.rejects(db.query(`select clued_private.transition_event_carrier($1,2,
+    await assert.rejects(db.query(`select whimwren_private.transition_event_carrier($1,2,
       'RESOLVED_CONTINUITY_ONLY',null,$2)`, [ids.decision, receiptId]), /carrier_transition_conflict/);
     await db.query('begin');
-    await db.query(`insert into public.clued_audit_receipts
+    await db.query(`insert into public.whimwren_audit_receipts
       (id,user_id,context_key,operation,object_type,object_id,version,metadata)
       values ($1,$2,'global','carrier_transition','event',$3,1,
         jsonb_build_object('target_state','RESOLVED_CONTINUITY_ONLY',
@@ -166,21 +166,21 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
           'transaction_id',txid_current()::text))`,
       [receiptId, owner, String(ids.decision)]);
     const before = (await db.query(`select carrier_state,transition_version from
-      clued_private.event_truth_carriers where event_id=$1`, [ids.decision])).rows[0];
+      whimwren_private.event_truth_carriers where event_id=$1`, [ids.decision])).rows[0];
     assert.equal(before.carrier_state, 'ACTIVE_UNSTRUCTURED');
-    const changed = (await db.query(`select clued_private.transition_event_carrier($1,1,
+    const changed = (await db.query(`select whimwren_private.transition_event_carrier($1,1,
       'RESOLVED_CONTINUITY_ONLY',null,$2) as version`, [ids.decision, receiptId])).rows[0];
     assert.equal(Number(changed.version), 2);
     await db.query('commit');
-    await assert.rejects(db.query(`select clued_private.transition_event_carrier($1,1,
+    await assert.rejects(db.query(`select whimwren_private.transition_event_carrier($1,1,
       'RESOLVED_CONTINUITY_ONLY',null,$2)`, [ids.decision, receiptId]), /carrier_transition_conflict/);
     const after = (await db.query(`select carrier_state,transition_version from
-      clued_private.event_truth_carriers where event_id=$1`, [ids.decision])).rows[0];
+      whimwren_private.event_truth_carriers where event_id=$1`, [ids.decision])).rows[0];
     assert.equal(after.carrier_state, 'RESOLVED_CONTINUITY_ONLY');
     assert.equal(Number(after.transition_version), 2);
 
     const tokenHash = crypto.randomBytes(32).toString('hex');
-    await db.query(`insert into public.clued_agent_bindings
+    await db.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','carrier transition test',$2,
         array['context:read','context:write','audit:read'],array['global',$3,$4,$5])`,
@@ -196,17 +196,17 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
       base_version: restored.version, idempotency_key: uuid(),
     };
     const readOnlyToken = crypto.randomBytes(32).toString('hex');
-    await db.query(`insert into public.clued_agent_bindings
+    await db.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','read-only carrier test',$2,
         array['context:read'],array[$3])`,
       [owner, readOnlyToken, `project:${projectId}`]);
     await assert.rejects(db.query(`select public.clued_mcp_event_carrier_transition($1,$2)`,
       [readOnlyToken, input]), /binding_not_authorized/);
-    const countBefore = Number((await db.query('select count(*) from public.clued_context_events')).rows[0].count);
+    const countBefore = Number((await db.query('select count(*) from public.whimwren_context_events')).rows[0].count);
     await assert.rejects(db.query(`select public.clued_mcp_event_carrier_transition($1,$2)`,
       [tokenHash, { ...input, expected_transition_version: 2 }]), /carrier_transition_conflict/);
-    assert.equal(Number((await db.query('select count(*) from public.clued_context_events')).rows[0].count), countBefore);
+    assert.equal(Number((await db.query('select count(*) from public.whimwren_context_events')).rows[0].count), countBefore);
     const replaced = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
       [tokenHash, input])).rows[0].result;
     assert.equal(replaced.status, 'transitioned');
@@ -214,8 +214,8 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     const duplicate = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
       [tokenHash, input])).rows[0].result;
     assert.equal(duplicate.status, 'duplicate');
-    assert.equal(Number((await db.query('select count(*) from public.clued_context_events')).rows[0].count), countBefore + 1);
-    const replacement = (await db.query(`select event_type,payload from public.clued_context_events
+    assert.equal(Number((await db.query('select count(*) from public.whimwren_context_events')).rows[0].count), countBefore + 1);
+    const replacement = (await db.query(`select event_type,payload from public.whimwren_context_events
       where id=$1`, [replaced.successor_event_id])).rows[0];
     assert.equal(replacement.payload.supersedes_event_id, String(ids.blocker));
     const retracted = (await db.query(`select public.clued_mcp_event_carrier_transition($1,$2) result`,
@@ -227,7 +227,7 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
         idempotency_key: uuid(),
       }])).rows[0].result;
     assert.equal(retracted.status, 'transitioned');
-    const retractionEvent = (await db.query(`select event_type,payload from public.clued_context_events
+    const retractionEvent = (await db.query(`select event_type,payload from public.whimwren_context_events
       where id=$1`, [retracted.successor_event_id])).rows[0];
     assert.equal(retractionEvent.event_type, 'retraction');
     assert.equal(retractionEvent.payload.retracts_event_id, String(replaced.successor_event_id));
@@ -239,10 +239,10 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     await assert.rejects(db.query(`select public.clued_mcp_event_carrier_transition($1,$2)`,
       [tokenHash, resolveInput]), /continuity_only_proof_required/);
     const proofState = (await db.query(`select carrier_state from
-      clued_private.event_truth_carriers where event_id=$1`,
+      whimwren_private.event_truth_carriers where event_id=$1`,
       [retracted.successor_event_id])).rows[0].carrier_state;
     assert.equal(proofState, 'ACTIVE_UNSTRUCTURED');
-    await db.query(`insert into public.clued_audit_receipts
+    await db.query(`insert into public.whimwren_audit_receipts
       (id,user_id,context_key,operation,object_type,object_id,version,metadata)
       values($1,$2,$3,'continuity_only_resolution_authorized','event',$4,1,
         '{"proof":"verified"}')`,
@@ -255,47 +255,47 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
       [tokenHash, resolveInput])).rows[0].result;
     assert.equal(resolvedAgain.status, 'duplicate');
 
-    const hiddenEvent = (await db.query(`insert into public.clued_context_events
+    const hiddenEvent = (await db.query(`insert into public.whimwren_context_events
       (user_id,context_key,event_type,payload,audit_visibility)
       values($1,'global','decision','{"text":"hidden"}','audit_only') returning id`,
       [owner])).rows[0].id;
-    await db.query(`insert into clued_private.event_truth_carriers
+    await db.query(`insert into whimwren_private.event_truth_carriers
       (event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state)
       values($1,$2,'global',array['decision'],'audit_only','legacy','ACTIVE_UNSTRUCTURED')`,
       [hiddenEvent, owner]);
     const revisionBefore = (await db.query(`select snapshot_revision from
-      clued_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
+      whimwren_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
       [owner])).rows[0].snapshot_revision;
     const hiddenReceipt = uuid();
     await db.query('begin');
-    await db.query(`insert into public.clued_audit_receipts
+    await db.query(`insert into public.whimwren_audit_receipts
       (id,user_id,context_key,operation,object_type,object_id,version,metadata)
       values($1,$2,'global','carrier_transition','event',$3,1,
         jsonb_build_object('target_state','RESOLVED_CONTINUITY_ONLY',
           'expected_transition_version','1','continuity_only_proof','verified',
           'transaction_id',txid_current()::text))`, [hiddenReceipt, owner, String(hiddenEvent)]);
-    await db.query(`select clued_private.transition_event_carrier($1,1,
+    await db.query(`select whimwren_private.transition_event_carrier($1,1,
       'RESOLVED_CONTINUITY_ONLY',null,$2)`, [hiddenEvent, hiddenReceipt]);
     await db.query('commit');
     const revisionAfter = (await db.query(`select snapshot_revision from
-      clued_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
+      whimwren_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
       [owner])).rows[0].snapshot_revision;
     assert.equal(revisionAfter, revisionBefore);
 
     // T-CUR-66: scoped uncertainty blocks Alpha; unknown aliases stale only
     // Global aggregate. Independent Beta remains eligible for local admission.
     await db.query(await fs.readFile(path.join(migrationDir, admissionName), 'utf8'));
-    const bindingId = (await db.query(`select id from public.clued_agent_bindings
+    const bindingId = (await db.query(`select id from public.whimwren_agent_bindings
       where token_hash=$1`, [tokenHash])).rows[0].id;
-    const alphaVector = (await db.query(`select clued_private.currentness_vector($1,$2,$3) v`,
+    const alphaVector = (await db.query(`select whimwren_private.currentness_vector($1,$2,$3) v`,
       [owner, `project:${projectId}`, bindingId])).rows[0].v;
-    const betaVector = (await db.query(`select clued_private.currentness_vector($1,$2,$3) v`,
+    const betaVector = (await db.query(`select whimwren_private.currentness_vector($1,$2,$3) v`,
       [owner, `project:${projectBId}`, bindingId])).rows[0].v;
-    const globalVector = (await db.query(`select clued_private.currentness_vector($1,$2,$3) v`,
+    const globalVector = (await db.query(`select whimwren_private.currentness_vector($1,$2,$3) v`,
       [owner, 'global', bindingId])).rows[0].v;
     assert.equal(alphaVector.legacy_unbound, true);
     assert.equal(betaVector.legacy_unbound, false);
-    const gammaVector = (await db.query(`select clued_private.currentness_vector($1,$2,$3) v`,
+    const gammaVector = (await db.query(`select whimwren_private.currentness_vector($1,$2,$3) v`,
       [owner, `project:${projectGammaId}`, bindingId])).rows[0].v;
     assert.equal(alphaVector.legacy_alias_unknown, true);
     assert.equal(gammaVector.legacy_alias_unknown, true);
@@ -304,31 +304,31 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     assert.ok(globalVector.projection.some((item) =>
       item.key === 'global.__aggregate__' &&
       Number(item.invalidation_revision) > Number(item.resolved_through_revision)));
-    const betaEligible = (await db.query(`select clued_private.currentness_vector_eligible($1) ok`,
+    const betaEligible = (await db.query(`select whimwren_private.currentness_vector_eligible($1) ok`,
       [betaVector])).rows[0].ok;
     assert.equal(betaEligible, true);
-    const activeSessionId = (await db.query(`select id from public.clued_continuity_sessions
+    const activeSessionId = (await db.query(`select id from public.whimwren_continuity_sessions
       where user_id=$1 and binding_id=$2 and context_key=$3 limit 1`,
       [owner, bindingId, `project:${projectId}`])).rows[0].id;
-    const postCutoverEventId = (await db.query(`insert into public.clued_context_events
+    const postCutoverEventId = (await db.query(`insert into public.whimwren_context_events
       (user_id,context_key,event_type,payload,audit_visibility,session_id)
       values($1,$2,'decision','{"text":"between migrations"}','work_log',$3) returning id`,
       [owner, `project:${projectId}`, activeSessionId])).rows[0].id;
-    assert.equal((await db.query(`select count(*) from clued_private.legacy_event_candidates
+    assert.equal((await db.query(`select count(*) from whimwren_private.legacy_event_candidates
       where event_id=$1`, [postCutoverEventId])).rows[0].count, '0');
     await db.query(await fs.readFile(path.join(migrationDir, projectionName), 'utf8'));
     await db.query(await fs.readFile(path.join(migrationDir, readSurfacesName), 'utf8'));
     const inventoryWatermark = Number((await db.query(`select cutover_event_id from
-      clued_private.legacy_inventory_epoch`)).rows[0].cutover_event_id);
+      whimwren_private.legacy_inventory_epoch`)).rows[0].cutover_event_id);
     assert.ok(inventoryWatermark < Number(postCutoverEventId));
     assert.equal((await db.query(`select carrier_state from
-      clued_private.event_truth_carriers where event_id=$1`,
+      whimwren_private.event_truth_carriers where event_id=$1`,
       [postCutoverEventId])).rows[0].carrier_state, 'ACTIVE_UNSTRUCTURED');
-    assert.equal((await db.query(`select clued_private.legacy_inventory_complete($1) ok`,
+    assert.equal((await db.query(`select whimwren_private.legacy_inventory_complete($1) ok`,
       [owner])).rows[0].ok, true);
     const gammaRecordId = uuid();
     const alphaRecordId = uuid();
-    await db.query(`insert into public.clued_memories
+    await db.query(`insert into public.whimwren_memories
       (id,user_id,title,content,record_type,scope,project_id,canonical_scope,lifecycle_status)
       values($1,$2,'Alpha state','Old Alpha truth','state','project',$3,$4,'active'),
             ($5,$2,'Gamma state','Old Gamma truth','state','project',$6,$7,'active')`,
@@ -336,22 +336,22 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
         gammaRecordId, projectGammaId, `project:${projectGammaId}`]);
     for (const candidateId of [projectId, projectGammaId]) {
       const scope = `project:${candidateId}`;
-      const result = (await db.query(`select clued_private.record_list_core($1,$2,$3) result`,
+      const result = (await db.query(`select whimwren_private.record_list_core($1,$2,$3) result`,
         [owner, { level: 'project', project_id: candidateId, record_type: 'state' },
           [scope]])).rows[0].result;
       assert.deepEqual(result.records, []);
     }
-    assert.equal((await db.query(`select clued_private.record_currentness_fence(
+    assert.equal((await db.query(`select whimwren_private.record_currentness_fence(
       $1,$2,array[$3]::text[]) status`, [owner, gammaRecordId,
       `project:${projectGammaId}`])).rows[0].status, 'UNKNOWN');
-    const betaStillCurrent = (await db.query(`select clued_private.record_list_core($1,$2,$3) result`,
+    const betaStillCurrent = (await db.query(`select whimwren_private.record_list_core($1,$2,$3) result`,
       [owner, { level: 'project', project_id: projectBId, record_type: 'state' },
         [`project:${projectBId}`]])).rows[0].result;
     assert.equal(betaStillCurrent.records.length, 1);
     assert.equal(betaStillCurrent.records[0].id, betaRecordId);
-    assert.equal((await db.query(`select clued_private.authoritative_current_action_v1($1,$2) result`,
+    assert.equal((await db.query(`select whimwren_private.authoritative_current_action_v1($1,$2) result`,
       [owner, `project:${projectGammaId}`])).rows[0].result.status, 'UNKNOWN');
-    assert.equal((await db.query(`select clued_private.currentness_vector_eligible($1) ok`,
+    assert.equal((await db.query(`select whimwren_private.currentness_vector_eligible($1) ok`,
       [gammaVector])).rows[0].ok, false);
     const gammaRestored = (await db.query(`select public.clued_mcp_restore($1,$2) result`,
       [tokenHash, { context_key: `project:${projectGammaId}`, response_view: 'structured' }]))
@@ -364,9 +364,9 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
     assert.equal(gammaAdmission.receipt_kind, 'CURRENTNESS_OBSERVATION');
     await db.query('begin');
     await db.query('savepoint inventory_tamper');
-    await db.query(`delete from clued_private.legacy_event_project_impacts where event_id=$1`,
+    await db.query(`delete from whimwren_private.legacy_event_project_impacts where event_id=$1`,
       [ids.correction]);
-    assert.equal((await db.query(`select clued_private.legacy_inventory_complete($1) ok`,
+    assert.equal((await db.query(`select whimwren_private.legacy_inventory_complete($1) ok`,
       [owner])).rows[0].ok, false);
     await db.query('rollback to savepoint inventory_tamper');
     await db.query('commit');

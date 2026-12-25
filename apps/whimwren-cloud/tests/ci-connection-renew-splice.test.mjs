@@ -136,7 +136,7 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
   try {
     const sql = async (q, args) => (await f.admin.query(q, args)).rows[0];
     const contract = JSON.parse(await readFile(contractFile, 'utf8'));
-    assert.equal((await sql('select count(*)::int n from clued_private.ci_renew_standing_decision_v1')).n, 0, 'no standing Decision');
+    assert.equal((await sql('select count(*)::int n from whimwren_private.ci_renew_standing_decision_v1')).n, 0, 'no standing Decision');
     // Since 76b9825e a renewal follows the Owner's automatic approval switch (on in the fixture): with it on the first ask is
     // approved and committed in the same call. The Owner turns it off through the real switch, as ci-connection-renew-db.test.mjs
     // does, so the request waits for the Owner's own confirmation.
@@ -171,10 +171,10 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
     const node = f.committed(await f.native('clued_ci_node_registration_v1', { ...f.registration(), name: 'Splice node',
       binding_id: old.binding_id, identity_public_jwk: { crv: pub.crv, kty: pub.kty, x: pub.x, y: pub.y } }));
     await f.approve(node.node_id);
-    const { identity_fingerprint: fingerprint } = await sql('select identity_fingerprint from clued_private.ci_nodes_v1 where node_id=$1', [node.node_id]);
-    await sql("update clued_private.authorizations_v12 set expires_at=now()-interval '1 day' where binding_id=$1", [old.binding_id]);
-    await sql('update clued_private.authorization_sources_v2 s set expires_at=a.expires_at from clued_private.authorizations_v12 a where a.binding_id=s.binding_id and a.binding_id=$1', [old.binding_id]);
-    await sql('select clued_private.binding_expiry_sweep_v1()');
+    const { identity_fingerprint: fingerprint } = await sql('select identity_fingerprint from whimwren_private.ci_nodes_v1 where node_id=$1', [node.node_id]);
+    await sql("update whimwren_private.authorizations_v12 set expires_at=now()-interval '1 day' where binding_id=$1", [old.binding_id]);
+    await sql('update whimwren_private.authorization_sources_v2 s set expires_at=a.expires_at from whimwren_private.authorizations_v12 a where a.binding_id=s.binding_id and a.binding_id=$1', [old.binding_id]);
+    await sql('select whimwren_private.binding_expiry_sweep_v1()');
 
     // The loopback edge: renewal -> Worker, self-check -> database as anon, control -> the test.
     const anon = await f.connect('anon');

@@ -346,7 +346,7 @@ const masked = (email) => (typeof email === 'string' && /^[^@]+@[^@]+$/.test(ema
 async function seedProject(client, scope, users) {
   if (!scope.startsWith('project:')) return { project: null, project_account: null };
   const id = scope.slice('project:'.length);
-  const holder = (await client.query('select user_id from public.clued_projects where id = $1', [id])).rows[0]?.user_id ?? null;
+  const holder = (await client.query('select user_id from public.whimwren_projects where id = $1', [id])).rows[0]?.user_id ?? null;
   if (holder !== null) {
     const owner = users.find((user) => user.id === holder);
     if (!owner) throw new Error('fixture_project_owner_unknown');
@@ -355,8 +355,8 @@ async function seedProject(client, scope, users) {
   const [owner] = users;
   if (!owner) return { project: null, project_account: null };
   await transaction(client, async () => {
-    await client.query('select clued_private.authorization_writer_guard_v2($1)', [owner.id]);
-    await client.query(`insert into public.clued_projects(id, user_id, name, normalized_name, context_key)
+    await client.query('select whimwren_private.authorization_writer_guard_v2($1)', [owner.id]);
+    await client.query(`insert into public.whimwren_projects(id, user_id, name, normalized_name, context_key)
       values ($1, $2, 'drill', 'drill', $3)`, [id, owner.id, scope]);
   });
   return { project: 'seeded', project_account: masked(owner.email) };
@@ -367,7 +367,7 @@ async function seedProject(client, scope, users) {
 // (binding_role_admits_v1) and the drill guest's probe reads "held".
 export async function seedFixtures(client, { scope }) {
   checkedScope(scope);
-  const users = (await client.query(`select u.id, u.email, exists (select 1 from clued_private.binding_roles_v1 r
+  const users = (await client.query(`select u.id, u.email, exists (select 1 from whimwren_private.binding_roles_v1 r
       where r.user_id = u.id and r.role = 'ci-admission' and r.purpose = 'parking' and r.revoked_at is null) as parked
     from auth.users u where u.deleted_at is null order by u.created_at, u.id`)).rows;
   let seeded = 0;

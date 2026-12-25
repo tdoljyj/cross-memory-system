@@ -154,7 +154,7 @@ test('exact DB read uses read-only transaction and parameters, never emits priva
   assert.equal(calls[0].sql, 'begin read only'); assert.equal(calls.at(-1).sql, 'commit');
   assert.deepEqual(calls[2].args, [requestId]);
   assert.equal(calls[2].sql, 'select * from clued_storage_source.authorization_request_snapshot_v2($1::uuid)');
-  assert.doesNotMatch(calls[2].sql, /clued_private|clued_agent_bindings|issuer_hash|owner_id/);
+  assert.doesNotMatch(calls[2].sql, /clued_private|whimwren_agent_bindings|issuer_hash|owner_id/);
   assert.doesNotMatch(calls.map(call => call.sql).join('\n'), /for share|for update|insert |update |delete /i);
 });
 

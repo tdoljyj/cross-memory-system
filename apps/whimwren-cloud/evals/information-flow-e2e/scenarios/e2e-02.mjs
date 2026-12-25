@@ -6,7 +6,7 @@ import { issueCandidate, item, key, promoteCandidate, submitAgent, submitNative 
 export const id = 'E2E-02';
 export const TTL_WAIT_MS = 301 * 1000;
 
-const receiptsSql = 'select count(*)::int n from public.clued_audit_receipts where user_id=$1';
+const receiptsSql = 'select count(*)::int n from public.whimwren_audit_receipts where user_id=$1';
 
 async function status(r, U, scope, candidateId) {
   const listed = await r.rest(U, 'GET', `/v1/intake?scope=${encodeURIComponent(scope)}&limit=200`, undefined, {
@@ -96,7 +96,7 @@ export async function run(ctx, r) {
     + '&limit=200', undefined, { extract: (b) => ({ statuses: b?.candidates?.map((c) => c.status) ?? null }) });
   r.check('02.foreign_pending', 'V\'s candidate stays pending', ['pending'],
     (foreignListed.body?.candidates ?? []).map((c) => c.status));
-  const t3Row = await r.observe('token row', 'select consumed_at is null live from clued_private.candidate_confirmation_tokens where id=$1',
+  const t3Row = await r.observe('token row', 'select consumed_at is null live from whimwren_private.candidate_confirmation_tokens where id=$1',
     [t3.body?.token_id ?? '00000000-0000-0000-0000-000000000000']);
   r.check('02.foreign_not_burned', 'the owner\'s token is not burned by the foreign presentation (observer)', [true],
     t3Row.map((row) => row.live));

@@ -91,7 +91,7 @@ for (const profile of ['complete-repository', 'production-installed-shape']) tes
     const shape = (await db.query(`select
       to_regclass('clued_private.context_spaces_v11') is null old_absent,
       to_regclass('clued_private.context_publications_v11') is null publication_absent,
-      to_regclass('clued_private.development_spaces_v14') is not null successor_present,
+      to_regclass('whimwren_private.development_spaces_v14') is not null successor_present,
       to_regprocedure('public.clued_context_owner(jsonb)') is null old_owner_absent,
       to_regprocedure('public.clued_development_owner_v14(jsonb)') is not null successor_owner_present`)).rows[0];
     for (const [name, valid] of Object.entries(shape)) assert.equal(valid, true, name);

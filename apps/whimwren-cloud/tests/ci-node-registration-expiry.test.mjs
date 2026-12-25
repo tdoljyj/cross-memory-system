@@ -1,7 +1,7 @@
 // clued_ci_node_registration_v1 must not read b.expires_at directly (Task bae1899f): production's
-// public.clued_agent_bindings has no expires_at column, so every /ci-nodes registration failed there with
+// public.whimwren_agent_bindings has no expires_at column, so every /ci-nodes registration failed there with
 // `record "b" has no field "expires_at"` (TURING, 2026-10-31). The fix reads it through to_jsonb(b), like
-// clued_private.binding_live_v1, and changes nothing else.
+// whimwren_private.binding_live_v1, and changes nothing else.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

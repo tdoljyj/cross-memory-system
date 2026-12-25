@@ -123,14 +123,14 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
     assert.deepEqual(await snapshotCallerCatalog(admin),callerCatalog);
     await assertGatewayCloseoutBoundary(admin);
     // test-only registry rows (§13.0)
-    await admin.query(`insert into clued_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
+    await admin.query(`insert into whimwren_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
         tenant_evidence_kinds, account_evidence_kinds, first_authorization_required, registry_version, capability_snapshot_ref)
       values ('test.complete', 'NOT_APPLICABLE', 'NOT_APPLICABLE', '{}', '{}', true, 1, 'test')`);
-    await admin.query(`insert into clued_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
+    await admin.query(`insert into whimwren_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
       values ('test.complete', 'default', $1::text[], '{"mcp_tools":true,"oauth":true,"hooks":false}', 1)`, [FULL]);
     await admin.query("insert into auth.users(id, email, email_confirmed_at) values ($1, 'owner@clued.test', now())", [OWNER]);
     const issuer = crypto.randomBytes(32).toString('hex');
-    await admin.query(`insert into clued_private.authorization_issuers_v12(token_hash, resource, name)
+    await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash, resource, name)
       values ($1, $2, 'Integration transport fixture')`, [sha(issuer), resource]);
     const human = await connect();
     const gateway = await connect();
@@ -214,7 +214,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         redirect_uri: 'https://host.example/callback', code_verifier: verifier, resource }));
       assert.equal(token.status, 200, await token.clone().text());
       const issued = await token.json();
-      const bindingId = (await admin.query(`select binding_id from clued_private.authorizations_v12 where client_id = $1
+      const bindingId = (await admin.query(`select binding_id from whimwren_private.authorizations_v12 where client_id = $1
         order by created_at desc limit 1`, [clientId])).rows[0].binding_id;
       return { ...issued, bindingId };
     };
@@ -226,10 +226,10 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       const body = text ? JSON.parse(text) : null;
       return { status: response.status, body, result: body?.result?.structuredContent };
     };
-    const evaluate = async (id) => (await admin.query('select clued_private.integration_evaluate_v1($1, clock_timestamp()) e', [id])).rows[0].e;
-    const version = async (id) => Number((await admin.query('select version from clued_private.integrations_v1 where integration_id = $1',
+    const evaluate = async (id) => (await admin.query('select whimwren_private.integration_evaluate_v1($1, clock_timestamp()) e', [id])).rows[0].e;
+    const version = async (id) => Number((await admin.query('select version from whimwren_private.integrations_v1 where integration_id = $1',
       [id])).rows[0].version);
-    const issuerAudit = async () => Number((await admin.query(`select count(*) n from clued_private.authorization_audit_v12
+    const issuerAudit = async () => Number((await admin.query(`select count(*) n from whimwren_private.authorization_audit_v12
       where operation = 'revoke_issuer'`)).rows[0].n);
     const install = (accessToken, intent, extra = {}) => mcp(accessToken, 'whimwren_integration_install', {
       request_key: key('request-key'), intent, host: 'test.complete', host_surface: 'default', adapter_family: 'test-adapter',
@@ -250,7 +250,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         idempotency_key: key('verify'), integration_id: id, base_version: await version(id) });
       assert.equal(verified.result.status, 'committed', JSON.stringify(verified.result));
       assert.equal(verified.result.supplemental.result, 'PASS', JSON.stringify(verified.result.supplemental));
-      const checks = (await admin.query(`select checks from clued_private.integration_canonical_verifications_v1
+      const checks = (await admin.query(`select checks from whimwren_private.integration_canonical_verifications_v1
         where integration_id = $1 order by verified_at desc limit 1`, [id])).rows[0]?.checks;
       assert.ok(JSON.stringify(checks ?? {}).includes('2025-06-18'), 'the Worker-observed protocol version was recorded');
       assert.equal((await evaluate(id)).integration_state, 'ACTIVE');
@@ -268,7 +268,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       assert.equal(revoked.status, 200, await revoked.clone().text());
       assert.ok(rpcLog.includes('whimwren_authorization_revoke_issuer_v12'), rpcLog.join());
       assert.equal(await issuerAudit(), audit + 1);
-      const row = (await admin.query(`select binding_id from clued_private.authorization_audit_v12 where operation = 'revoke_issuer'
+      const row = (await admin.query(`select binding_id from whimwren_private.authorization_audit_v12 where operation = 'revoke_issuer'
         order by recorded_at desc limit 1`)).rows[0];
       assert.equal(row.binding_id, tokens.bindingId);
       const evaluation = await evaluate(id);
@@ -291,9 +291,9 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         assert.match(refused.result.error.hint, /restored only by the Owner/, intent);
       }
       assert.equal((await evaluate(id)).integration_state, 'REVOKED');
-      assert.equal(Number((await admin.query('select count(*) n from clued_private.integration_revocations_v1 where integration_id = $1',
+      assert.equal(Number((await admin.query('select count(*) n from whimwren_private.integration_revocations_v1 where integration_id = $1',
         [id])).rows[0].n), 0, 'nothing was materialized or cleared');
-      assert.equal(Number((await admin.query(`select count(*) n from clued_private.integration_connections_v1
+      assert.equal(Number((await admin.query(`select count(*) n from whimwren_private.integration_connections_v1
         where binding_id = $1`, [again.bindingId])).rows[0].n), 0, 'the new Binding is not linked');
     });
 
@@ -314,7 +314,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       assert.equal((await evaluate(id)).integration_state, 'ACTIVE');
 
       // the Clued authorization expires: the provider refuses the token and the refresh, nothing is revoked
-      await admin.query(`update clued_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
+      await admin.query(`update whimwren_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
         where binding_id = $1`, [tokens.bindingId]);
       const expiredCall = await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id });
       assert.ok(expiredCall.status >= 400, String(expiredCall.status));

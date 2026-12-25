@@ -10,14 +10,14 @@ import { delegatedShapedJwt } from '../principals.mjs';
 export const id = 'E2E-14';
 
 const stateSql = `select
-  (select md5(coalesce(string_agg(to_jsonb(w)::text,',' order by id),'')) from clued_private.evidence_withdrawals w where w.user_id=$1) withdrawals,
-  (select count(*)::int from clued_private.evidence_withdrawals w where w.user_id=$1) withdrawal_count,
-  (select md5(coalesce(string_agg(to_jsonb(s)::text,',' order by record_id,record_version,evidence_id),'')) from clued_private.record_evidence_status s where s.user_id=$1) flags,
-  (select md5(coalesce(string_agg(to_jsonb(l)::text,',' order by knowledge_record_id,knowledge_version,source_record_id),'')) from clued_private.knowledge_lineage l where l.user_id=$1) lineage,
-  (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from clued_private.information_candidates where user_id=$1) info,
-  (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from clued_private.knowledge_candidates where user_id=$1) know,
-  (select md5(coalesce(string_agg(to_jsonb(p)::text,',' order by id),'')) from clued_private.context_policies p where p.user_id=$1) policies,
-  (select md5(coalesce(string_agg(id::text||stale::text||version,',' order by id),'')) from clued_private.context_pack_manifests where user_id=$1) manifests`;
+  (select md5(coalesce(string_agg(to_jsonb(w)::text,',' order by id),'')) from whimwren_private.evidence_withdrawals w where w.user_id=$1) withdrawals,
+  (select count(*)::int from whimwren_private.evidence_withdrawals w where w.user_id=$1) withdrawal_count,
+  (select md5(coalesce(string_agg(to_jsonb(s)::text,',' order by record_id,record_version,evidence_id),'')) from whimwren_private.record_evidence_status s where s.user_id=$1) flags,
+  (select md5(coalesce(string_agg(to_jsonb(l)::text,',' order by knowledge_record_id,knowledge_version,source_record_id),'')) from whimwren_private.knowledge_lineage l where l.user_id=$1) lineage,
+  (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from whimwren_private.information_candidates where user_id=$1) info,
+  (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from whimwren_private.knowledge_candidates where user_id=$1) know,
+  (select md5(coalesce(string_agg(to_jsonb(p)::text,',' order by id),'')) from whimwren_private.context_policies p where p.user_id=$1) policies,
+  (select md5(coalesce(string_agg(id::text||stale::text||version,',' order by id),'')) from whimwren_private.context_pack_manifests where user_id=$1) manifests`;
 
 export async function run(ctx, r) {
   const { U, B_main: B, projects } = ctx;
