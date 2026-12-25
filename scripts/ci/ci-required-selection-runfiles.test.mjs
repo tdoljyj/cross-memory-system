@@ -374,7 +374,7 @@ test('run-files 5: validators, lint, typecheck and build are skipped; the test r
 });
 
 test('run-files 6: known failures count only for the named files', (t) => {
-  const a = 'scripts/ci/clued-work-admission.test.mjs';
+  const a = 'scripts/ci/whimwren-work-admission.test.mjs';
   const b = 'scripts/ci/merge-admission-policy.test.mjs';
   const entry = (file) => ({ file, path: ['old'], fingerprint: '2'.repeat(16), reason: 'r' });
   const known = { 'admission-self-tests': [entry(a), entry(b)] };

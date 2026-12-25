@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Same current 412e admission pattern as clued-components.
-  # Base code reads the trusted pull_request_target result; no Clued token.
+  # Same current 412e admission pattern as whimwren-components.
+  # Base code reads the trusted pull_request_target result; no Whimwren token.
   admission-gate:
     name: admission-gate
     runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
@@ -49,7 +49,7 @@ jobs:
       - id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-work-admission.mjs --mode gate
+        run: node scripts/ci/whimwren-work-admission.mjs --mode gate
 
   trusted-windows:
     name: >-
@@ -82,7 +82,7 @@ jobs:
       - name: Install fixed official validation wheels in temporary venv
         shell: powershell
         run: |
-          $m2VenvPath = Join-Path $env:RUNNER_TEMP ("clued-m2-scoped-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          $m2VenvPath = Join-Path $env:RUNNER_TEMP ("whimwren-m2-scoped-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
           python -m venv $m2VenvPath
           if ($LASTEXITCODE -ne 0) { throw "M2 temporary venv creation failed" }
           & "$m2VenvPath\Scripts\python.exe" -m pip --isolated install --disable-pip-version-check --require-hashes --only-binary=:all: --index-url https://pypi.org/simple -r development/contracts/model-program/stage-admission/m2-scoped-successor/requirements.ci.lock.txt
@@ -124,7 +124,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          m2_venv_path="$RUNNER_TEMP/clued-m2-scoped-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          m2_venv_path="$RUNNER_TEMP/whimwren-m2-scoped-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python -m venv "$m2_venv_path"
           "$m2_venv_path/bin/python" -m pip --isolated install --disable-pip-version-check --require-hashes --only-binary=:all: --index-url https://pypi.org/simple -r development/contracts/model-program/stage-admission/m2-scoped-successor/requirements.ci.lock.txt
           echo "$m2_venv_path/bin" >> "$GITHUB_PATH"

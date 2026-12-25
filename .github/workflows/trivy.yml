@@ -49,7 +49,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
           WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"
-        run: node scripts/ci/clued-work-admission.mjs --mode gate
+        run: node scripts/ci/whimwren-work-admission.mjs --mode gate
 
   trivy-trusted-self-hosted:
     needs: admission-gate
@@ -84,10 +84,10 @@ jobs:
             -H "Authorization: Bearer $GITHUB_TOKEN" \
             -H 'Accept: application/vnd.github.raw+json' \
             -H 'X-GitHub-Api-Version: 2022-11-28' \
-            "https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA" \
-            > "$RUNNER_TEMP/clued-scan-start.mjs"
-          echo "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/clued-scan-start.mjs" | sha256sum -c --quiet -
-          node "$RUNNER_TEMP/clued-scan-start.mjs" --run
+            "https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/whimwren-scan-start.mjs?ref=$BASE_SHA" \
+            > "$RUNNER_TEMP/whimwren-scan-start.mjs"
+          echo "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/whimwren-scan-start.mjs" | sha256sum -c --quiet -
+          node "$RUNNER_TEMP/whimwren-scan-start.mjs" --run
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       # The local role's input refusals: only regular blobs (prepare-workspaces.py tree_modes_regular),
@@ -97,26 +97,26 @@ jobs:
       - name: Refuse symlinks, submodules and other non-regular tree entries
         run: |
           set -eu
-          git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/clued-trivy-tree"
-          if tr '\0' '\n' < "$RUNNER_TEMP/clued-trivy-tree" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then
+          git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/whimwren-trivy-tree"
+          if tr '\0' '\n' < "$RUNNER_TEMP/whimwren-trivy-tree" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then
             echo "::error title=trivy-hosted-executor::the tree has a symlink, submodule or other non-regular entry"
             exit 1
           fi
-          git ls-files -z > "$RUNNER_TEMP/clued-trivy-paths"
-          if grep -qzE '[\\:[:cntrl:]]|.{4096,}' "$RUNNER_TEMP/clued-trivy-paths"; then
+          git ls-files -z > "$RUNNER_TEMP/whimwren-trivy-paths"
+          if grep -qzE '[\\:[:cntrl:]]|.{4096,}' "$RUNNER_TEMP/whimwren-trivy-paths"; then
             echo "::error title=trivy-hosted-executor::a path has a backslash, colon or control character, or is too long"
             exit 1
           fi
-          if grep -qziE '\.(jar|war|ear|par)$' "$RUNNER_TEMP/clued-trivy-paths"; then
+          if grep -qziE '\.(jar|war|ear|par)$' "$RUNNER_TEMP/whimwren-trivy-paths"; then
             echo "::error title=trivy-hosted-executor::a Java archive needs the Java DB the local role does not prepare"
             exit 1
           fi
-          test "$(tr -cd '\0' < "$RUNNER_TEMP/clued-trivy-paths" | wc -c)" -le 100000
+          test "$(tr -cd '\0' < "$RUNNER_TEMP/whimwren-trivy-paths" | wc -c)" -le 100000
       # The local role scans a copy of the checked-out tree without .git (formal-trivy-v4 snapshotTree).
       - name: Snapshot the tree for the scanners
         run: |
           set -eu
-          snap="$RUNNER_TEMP/clued-trivy-snapshot"
+          snap="$RUNNER_TEMP/whimwren-trivy-snapshot"
           mkdir "$snap"
           git ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C "$snap"
           chmod -R a+rX "$snap"
@@ -149,7 +149,7 @@ jobs:
           n=0
           for repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do
             for attempt in 1 2; do
-              n=$((n + 1)); stage="$RUNNER_TEMP/clued-trivy-db-$n"
+              n=$((n + 1)); stage="$RUNNER_TEMP/whimwren-trivy-db-$n"
               mkdir -m 0777 "$stage"
               if cache_run --mount "type=bind,src=$stage,dst=/cache,bind-propagation=rprivate" --workdir=/scratch \
                 --entrypoint /usr/local/bin/trivy "$TRIVY_IMAGE" \
@@ -160,7 +160,7 @@ jobs:
           done
           test -n "$db"
           read_back "$db" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()); u, n = m["UpdatedAt"], m["NextUpdate"]; sys.exit(0 if m.get("Version") == 2 and u.endswith("Z") and n.endswith("Z") and u[:19] <= now < n[:19] else 1)'
-          checks="$RUNNER_TEMP/clued-trivy-checks"; empty="$RUNNER_TEMP/clued-trivy-empty"
+          checks="$RUNNER_TEMP/whimwren-trivy-checks"; empty="$RUNNER_TEMP/whimwren-trivy-empty"
           mkdir -m 0777 "$checks"
           mkdir "$empty"
           cache_run --mount "type=bind,src=$checks,dst=/cache,bind-propagation=rprivate" \
@@ -170,8 +170,8 @@ jobs:
             --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /empty
           read_back "$checks" /bin/cat /cache/policy/metadata.json | python3 -I -B -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if m.get("Digest") == sys.argv[1] and m.get("MajorVersion") == 2 and m.get("CustomBuild") is not True else 1)' "$CHECKS_DIGEST"
           read_back "$checks" /bin/ls -R /cache/policy/content | grep -q '\.rego$'
-          echo "CLUED_TRIVY_DB=$db/db" >> "$GITHUB_ENV"
-          echo "CLUED_TRIVY_POLICY=$checks/policy" >> "$GITHUB_ENV"
+          echo "WHIMWREN_TRIVY_DB=$db/db" >> "$GITHUB_ENV"
+          echo "WHIMWREN_TRIVY_POLICY=$checks/policy" >> "$GITHUB_ENV"
       # The three scanners exactly as the local role (required-trivy-v3/plans.mjs requiredTrivyPlans,
       # verify-worker.mjs createArguments): no network, read-only root and mounts, uid 65532, cwd
       # /scratch, the prepared DB and checks only, no update of either, five minutes each.
@@ -183,9 +183,9 @@ jobs:
             --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
-            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
             ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
             fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
@@ -198,9 +198,9 @@ jobs:
             --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
-            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
             ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
             fs --scanners secret --exit-code 1 \
@@ -213,9 +213,9 @@ jobs:
             --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
-            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
             ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
             fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \

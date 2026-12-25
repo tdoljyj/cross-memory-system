@@ -13,8 +13,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as hosted from './clued-train-hosted.mjs';
-import { APP_CHECK_NAME, executionEpochCurrent, gate, workflowJobs, workflowTriggers } from './clued-work-admission.mjs';
+import * as hosted from './whimwren-train-hosted.mjs';
+import { APP_CHECK_NAME, executionEpochCurrent, gate, workflowJobs, workflowTriggers } from './whimwren-work-admission.mjs';
 import { GATE_JOB, decide, decideWithCurrentEpoch } from '../runner/whimwren-runner-job-started.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -45,7 +45,7 @@ const ranGate = id => refusedGate(id, { steps: [
   { number: 1, name: 'Set up job', status: 'completed', conclusion: 'success' },
   { number: 2, name: 'Set up runner', status: 'completed', conclusion: 'success' },
   { number: 3, name: 'Run actions/checkout', status: 'completed', conclusion: 'success' },
-  { number: 4, name: 'Run node scripts/ci/clued-work-admission.mjs --mode gate', status: 'completed', conclusion: 'failure' },
+  { number: 4, name: 'Run node scripts/ci/whimwren-work-admission.mjs --mode gate', status: 'completed', conclusion: 'failure' },
   { number: 5, name: 'Complete job', status: 'completed', conclusion: 'success' }] });
 
 const hostedCheck = (overrides = {}) => ({ id: 90, name: APP_CHECK_NAME, app: { id: HOSTED_EXECUTOR_APP_ID, slug: 'clued-admission' },
@@ -83,7 +83,7 @@ function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.
     const method = init.method ?? 'GET';
     const u = new URL(String(url));
     // 两个真实调用方打同一个假服务端：scripts/runner/whimwren-runner-job-started.mjs（decideWithCurrentEpoch）、
-    // clued-work-admission.mjs 与 clued-train-hosted.mjs 都已发新名 whimwren_work_verify_v1（VERIFY_RPC / HOSTED_TRAIN_RPC）；
+    // whimwren-work-admission.mjs 与 whimwren-train-hosted.mjs 都已发新名 whimwren_work_verify_v1（VERIFY_RPC / HOSTED_TRAIN_RPC）；
     // 旧名 clued_work_verify_v1 仍按同一桩应答，供旧调用方。
     if ((u.pathname.endsWith('/rest/v1/rpc/whimwren_work_verify_v1') || u.pathname.endsWith('/rest/v1/rpc/clued_work_verify_v1')) && method === 'POST') {
       const input = JSON.parse(String(init.body ?? '{}'))?.p_input ?? null;
@@ -198,7 +198,7 @@ const hook = (w, job, attempt) => decide({ env: hookEnv(job, attempt), fetchImpl
 test('E1 G4: refused attempt 1, hosted admission arrives, one train beat re-runs it, attempt 2 hook admits gate and heavy, the gate ADMITTED', async () => {
   assert.ok(g4Gate && heavyJob, 'G4 has an admission-gate job and a heavy job that needs it');
   const step = gateStep(g4Gate);
-  assert.equal(step.run, 'node scripts/ci/clued-work-admission.mjs --mode gate');
+  assert.equal(step.run, 'node scripts/ci/whimwren-work-admission.mjs --mode gate');
   // Whimwren 改名 B4：G4 门作业只设新名 WHIMWREN_ADMISSION_GATE_SOURCE，旧名不再设。
   assert.equal(step.env.WHIMWREN_ADMISSION_GATE_SOURCE, 'independent-ci-native-work-admission', 'the G4 gate keeps its declared source');
   assert.equal(Object.hasOwn(step.env, 'CLUED_ADMISSION_GATE_SOURCE'), false, 'the G4 gate no longer sets the old name');
@@ -483,6 +483,6 @@ test('a failed read or rerun is one log line and never throws', async () => {
 });
 
 test('hostedBeat calls hostedGateRerun right after hostedRequeue in its finally', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'scripts/ci/whimwren-train-hosted.mjs'), 'utf8');
   assert.match(source, /await hostedRequeue\(\{ actions, rpc, repository, log \}\);\s*\n\s*await hostedGateRerun\(\{ actions, log, clock \}\);/);
 });

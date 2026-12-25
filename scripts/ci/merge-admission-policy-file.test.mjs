@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { boardingWorkflowsOf, loadPolicy, OLD_STATE_VARIABLE, POLICY_PATH, readPolicy, STATE_VARIABLE, STATE_VARIABLES } from "./merge-admission-policy.mjs";
 import { RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { SUITE_COMMANDS } from "./ci-required-selection.mjs";
-import { ADMISSION_MODES } from "./clued-work-admission.mjs";
+import { ADMISSION_MODES } from "./whimwren-work-admission.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -48,7 +48,7 @@ test("workflows: the admission and re-verification jobs read the state variable;
   // the code can reach the default branch, the file's own test included.
   assert.ok(!read("whimwren-work-admission.yml").includes("node --test"), "no self-test step before admission");
   const suite = SUITE_COMMANDS["admission-self-tests"][0].argv;
-  for (const file of ["scripts/ci/clued-work-admission.test.mjs", "scripts/ci/merge-admission-policy.test.mjs",
+  for (const file of ["scripts/ci/whimwren-work-admission.test.mjs", "scripts/ci/merge-admission-policy.test.mjs",
     "scripts/ci/clued-release-door.test.mjs", "scripts/runner/whimwren-runner-job-started.test.mjs"])
     assert.ok(suite.includes(file), `${file} runs in the admission-self-tests suite`);
   assert.ok(suite.includes("scripts/ci/merge-admission-policy-file.test.mjs"));

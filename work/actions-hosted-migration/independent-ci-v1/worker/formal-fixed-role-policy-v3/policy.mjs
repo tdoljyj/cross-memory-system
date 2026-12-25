@@ -81,7 +81,7 @@ export function validateTreePins(tree,pins){
 // fixed file may exceed the ordinary source-file limit; byte and Git pins still
 // have to agree. This check issues no actual-policy brand or qualification.
 export async function validateTrackedSourceBytes(pin,bytes,readGitObject,expectedObject){
-  const maxBytes=pin.path==='scripts/ci/clued-gated-proof-profiles.json'?2097152:1048576;
+  const maxBytes=pin.path==='scripts/ci/whimwren-gated-proof-profiles.json'?2097152:1048576;
   check(Buffer.isBuffer(bytes)&&bytes.length<=maxBytes&&hash(bytes)===pin.sha256,'ACTUAL_TRACKED_SOURCE_BYTES_CHANGED');
   check((await readGitObject()).trim()===expectedObject,'ACTUAL_TRACKED_SOURCE_BYTES_CHANGED');
 }

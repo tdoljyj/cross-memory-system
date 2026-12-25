@@ -158,10 +158,10 @@ const RAW_EXEMPT_PREFIXES = [
   "scripts/ci/fixtures/", // frozen profile snapshots
 ];
 const RAW_EXEMPT_FILES = [
-  "scripts/ci/clued-control-workflow-source.mjs", // frozen source snapshots
-  "scripts/ci/clued-control-workflow-sources.json",
-  "scripts/ci/clued-production-publisher-sources.json",
-  "scripts/ci/clued-production-publisher-source.test.mjs", // negative case injects the old token on purpose
+  "scripts/ci/whimwren-control-workflow-source.mjs", // frozen source snapshots
+  "scripts/ci/whimwren-control-workflow-sources.json",
+  "scripts/ci/whimwren-production-publisher-sources.json",
+  "scripts/ci/whimwren-production-publisher-source.test.mjs", // negative case injects the old token on purpose
   "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md", // review history
   "development/contracts/connection-authorization/PermissionSimplification.v0.1.md", // superseded design record, outside this cleanup
   "apps/clued-cloud/tests/binding-roles-ui.test.mjs", // retirement assertions

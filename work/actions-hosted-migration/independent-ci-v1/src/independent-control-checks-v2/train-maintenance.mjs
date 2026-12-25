@@ -65,7 +65,7 @@ import { TrainSweepStore } from './train-sweep-store.mjs';
 import { runStrictLane, strictIdentity, strictSettingsDigest, strictReadiness, strictFrontReadiness, strictFrontSourceHealthy, sealedHolderStop, sweepProgress, recordFollows } from './train-strict.mjs';
 import { ScanProgress } from './train-scan-progress.mjs';
 import { layerOf, loadPolicy } from '../../../../../scripts/ci/merge-admission-policy.mjs';
-import { resolvePRTaskBinding } from '../../../../../scripts/ci/clued-pr-task-binding.mjs';
+import { resolvePRTaskBinding } from '../../../../../scripts/ci/whimwren-pr-task-binding.mjs';
 import { BATCH_MAX_LIMIT, WHIMWREN_STAGING_REF, WHIMWREN_STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
   invalidateTrainIntent, publishTrainStaging, reconcileTrainIntent, trainMainContains, validTrainMembers, fixTrainMarker, sharedTrainMembers,
   TRAIN_STAGING_WORKFLOWS, runsOfRequired, ABSENT_OID, exactTrainChecksDecision, TRAIN_LANDING_CHECK_FAILED, TRAIN_LANDING_RULES_MISSING,
@@ -266,7 +266,7 @@ const queueSubject = ({ pr, headSha, claimId, fence, epoch }) =>
 const workHandle = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 
 // executorAppId (己′＋乙′, PLAN-cicd-endstate-v3-20261130 §2.2): the App main's rules and the landing route are read as; the node entry
-// leaves it (this App), the train tick (scripts/ci/clued-train-hosted.mjs) passes the hosted admission App.
+// leaves it (this App), the train tick (scripts/ci/whimwren-train-hosted.mjs) passes the hosted admission App.
 async function runSharedTrain({ job, trainV2: train, github, native, landing, trainLanding, admission, live = () => {},
   clock = Date.now, startedAt, executorAppId = APP_ID, sleep = wait, notice = line => console.log(line) }, fx) {
   validateTrainRun(job);
@@ -649,7 +649,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
 }
 
 // The shared train's ports over one transport, the same for every executor: a node's resident (main below) and the hosted
-// train entry (scripts/ci/clued-train-hosted.mjs) call it; only the transport, the App the ports act as and verifyMember differ.
+// train entry (scripts/ci/whimwren-train-hosted.mjs) call it; only the transport, the App the ports act as and verifyMember differ.
 export function sharedTrainRuntime({ transport, batchEffects, admission, github, job, live, executorAppId = APP_ID }) {
   if (transport == null) return transport;
   const command = payload => transport.command({ ...payload, scope: transport.scope.contextKey, repository: job.repo });
@@ -909,7 +909,7 @@ function inspection(result) {
 
 // K10 / A2 (PLAN-pr-to-merge-latency-20261202 §2): a single member located red on S (the end of a bisection, or a batch of one) is
 // handed to train.noteEscape, which decides from the checks it already reads whether affected-tests was green on that head (an
-// affected_escape, scripts/ci/clued-train-flaky.mjs#affectedEscape). Bookkeeping only: it runs after the kick-out was sent and an
+// affected_escape, scripts/ci/whimwren-train-flaky.mjs#affectedEscape). Bookkeeping only: it runs after the kick-out was sent and an
 // error or a missing port just means nothing is recorded; it never blocks the tick.
 export async function noteAffectedEscape(train, info) {
   if (typeof train?.noteEscape !== 'function') return false;

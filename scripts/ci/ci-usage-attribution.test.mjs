@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {admissionObservation,observationAt,collectAttribution,attributionMetrics,admissionAppId,ADMISSION_APP_SLUGS} from './ci-usage-attribution.mjs';
 import {computeMetrics,createBudget,isSelfHosted,durationMinutes,round} from './ci-usage-report.mjs';
-import {ADMISSION_APP_ID as APP} from './clued-work-admission.mjs';
+import {ADMISSION_APP_ID as APP} from './whimwren-work-admission.mjs';
 const sha=n=>String(n).padStart(40,'0');
 const check=(extra={})=>({id:1,name:'whimwren-admission-verified',app:{id:APP},head_sha:sha(1),status:'completed',
   external_id:'pr:1:run:123',
