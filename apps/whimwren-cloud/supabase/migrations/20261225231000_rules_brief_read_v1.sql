@@ -69,9 +69,20 @@ begin
           select 1 from jsonb_array_elements(b->'carriers') c where c->'withholds' ? 'decision')))));
 end $$;
 
+-- The old-name forwarder every public function a gateway role can run has
+-- (tests/retention-classes-db.test.mjs), only where the old name is free.
+do $old_names$ begin
+  if pg_catalog.to_regprocedure('public.clued_rules_brief_v1(text)') is null then
+    create function public.clued_rules_brief_v1(p_token_hash text)
+    returns jsonb language sql volatile as $$select public.whimwren_rules_brief_v1($1)$$;
+  end if;
+end $old_names$;
+
 revoke all on function public.whimwren_rules_brief_v1(text) from public,anon,authenticated,service_role;
+revoke all on function public.clued_rules_brief_v1(text) from public,anon,authenticated,service_role;
 do $gateway_acl$ begin
   if exists(select 1 from pg_catalog.pg_roles where rolname='clued_worker_gateway') then
     grant execute on function public.whimwren_rules_brief_v1(text) to clued_worker_gateway;
+    grant execute on function public.clued_rules_brief_v1(text) to clued_worker_gateway;
   end if;
 end $gateway_acl$;
