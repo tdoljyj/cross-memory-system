@@ -156,7 +156,7 @@ jobs:
           npx mcp-inspector --cli
           --server-url "$MCP_ISOLATED_URL"
           --transport http
-          --header "Authorization: Bearer clued_bnd_$(printf 'a%.0s' {1..43})"
+          --header "Authorization: Bearer whimwren_bnd_$(printf 'a%.0s' {1..43})"
           --method tools/list
           --format json
           --strict
@@ -264,7 +264,7 @@ jobs:
           npx mcp-inspector --cli
           --server-url "$MCP_ISOLATED_URL"
           --transport http
-          --header "Authorization: Bearer clued_bnd_$(printf 'a%.0s' {1..43})"
+          --header "Authorization: Bearer whimwren_bnd_$(printf 'a%.0s' {1..43})"
           --method tools/list
           --format json
           --strict
