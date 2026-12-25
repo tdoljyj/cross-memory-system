@@ -352,21 +352,7 @@
       "reason": "从没在必需检查里跑过，红绿未知；C4：活的进套件，死的删"
     },
     {
-      "path": "tests/test_clued_capture_guard.py",
-      "kind": "other-workflow",
-      "workflow": "whimwren-capture-guard.yml",
-      "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
-      "reason": "由 whimwren-capture-guard.yml 在 PR 上跑（非必需检查）；C3：迁进必需套件并删掉该工作流里的重复步骤"
-    },
-    {
       "path": "tests/test_clued_work_claim_guard.py",
-      "kind": "other-workflow",
-      "workflow": "whimwren-capture-guard.yml",
-      "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
-      "reason": "由 whimwren-capture-guard.yml 在 PR 上跑（非必需检查）；C3：迁进必需套件并删掉该工作流里的重复步骤"
-    },
-    {
-      "path": "tests/test_whimwren_rules.py",
       "kind": "other-workflow",
       "workflow": "whimwren-capture-guard.yml",
       "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
