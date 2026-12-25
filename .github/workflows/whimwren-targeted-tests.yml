@@ -5,7 +5,7 @@ run-name: whimwren-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inpu
 # The one entry (scripts/ci/ci-required-selection.mjs, with its run-files mode and --only-named) queues on the node it was
 # started on. Only when that node cannot admit it at once does the entry ask scripts/ci/allocation.mjs where to overflow;
 # when the answer is "hosted" (the repository is public and no hosted job is queued) it pushes a snapshot of the working
-# tree to refs/heads/clued-test/<sha> and dispatches this workflow from main once. The entry withdraws the run (gh run
+# tree to refs/heads/whimwren-test/<sha> and dispatches this workflow from main once. The entry withdraws the run (gh run
 # cancel) when the originating node admits the ticket first, or when hosted jobs queue before this one starts.
 # There is no node job: the runner hook admits any workflow_dispatch on main, so a self-hosted job here would run any
 # commit on a node without the targeted-test admission. It comes back with that admission (plan steps 8 and 9).
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Snapshot commit (refs/heads/clued-test/<sha>)
+        description: Snapshot commit (refs/heads/whimwren-test/<sha>)
         required: true
         type: string
       base:
