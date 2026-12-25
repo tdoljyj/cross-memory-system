@@ -848,7 +848,7 @@ test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentifi
   assert.equal(failure(standby), null, '脚手架规则集下的待命被判成失败，每一拍都红');
   // The entry's closing block says so in one line (the same structure check the workflow test above uses: the file's text).
   const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/whimwren-train-hosted.mjs'), 'utf8');
-  assert.match(entry.slice(entry.indexOf('if (import.meta.main)')), /console\.log\(['`]clued-train-hosted: train_standby:main_ruleset_unidentified['`]\)/);
+  assert.match(entry.slice(entry.indexOf('if (import.meta.main)')), /console\.log\(['`](?:whimwren|clued)-train-hosted: train_standby:main_ruleset_unidentified['`]\)/);
 
   // The final rules, the executor App not bypassing the main ruleset: parked for another reason, a failure before and after.
   const final = world({ app: EXECUTOR });
