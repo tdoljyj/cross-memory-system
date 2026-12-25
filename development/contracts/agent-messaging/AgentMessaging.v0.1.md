@@ -74,7 +74,7 @@ Worker（`apps/whimwren-cloud/worker/agent-messages.ts`，开关 `WHIMWREN_AGENT
   - 消息不是 Owner 的决定；不放 `lease_key`；Host 没列出消息工具时请 Owner 重连 Whimwren 连接器。
   - 新增消息发送的错误码行。
   - Whimwren Skill 1.0.7 同步一句话版本；`worker/generated/agent-contract.ts` 重新生成。
-- **收件提醒 hook**（`scripts/hooks/clued_work_claim_guard.py` 1.1.0，`.claude/settings.json`）：
+- **收件提醒 hook**（`scripts/hooks/whimwren_work_claim_guard.py` 1.1.0，`.claude/settings.json`）：
   - `whimwren_session_resume` / `whimwren_work_renew` 之后，`agent_inbox` 有未读或待答复请求时，用 `additionalContext` 提醒读并答复。
   - Stop 时只读 transcript、不联网：最近一次报告之后没有成功的 `whimwren_agent_inbox` 读取，或有请求却没有已提交的 `reply_to` 答复，就挡一次（每次报告每种状态一次）。
   - 用 `WHIMWREN_WORK_CLAIM_GUARD=off` 关闭。
