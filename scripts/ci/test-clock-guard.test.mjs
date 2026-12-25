@@ -1,4 +1,4 @@
-// The real-clock guard and the debt list (Clued Task 11092b8b; FABLE-no-real-clock-20261122 §5, FABLE-defect-remediation-plan
+// The real-clock guard and the debt list (Whimwren Task 11092b8b; FABLE-no-real-clock-20261122 §5, FABLE-defect-remediation-plan
 // -20261124 §3.4). Each guard case writes a small checkout (a test file, maybe code under test and a debt list) and runs it
 // with node --test and the guard preloaded the way the entry will (clockGuardEnv), as a real child process.
 // This file is test code under the guard itself: it reads no clock and waits on no timer, and the fixture texts that name

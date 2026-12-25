@@ -1,4 +1,4 @@
-// The local executor of migration files (FABLE-g4-retention-lock-20261124; Clued Task 4432ee9b).
+// The local executor of migration files (FABLE-g4-retention-lock-20261124; Whimwren Task 4432ee9b).
 // A real PostgreSQL: the two migrations whose top-level LOCK TABLE the Supabase CLI could not run are applied with
 // the whole chain, and fixture files show the shape is the release workflow's migrate mode (one EXECUTE in one
 // explicit transaction with the history row). The Supabase image itself is only seen by the G4 workflow.
