@@ -389,3 +389,103 @@ test('托管兜底 7d：TRAIN_HOSTED_REFUSED 作废后同成员同 base 再 batc
   assert.equal(again.round, 2, JSON.stringify(again));
   assert.notEqual(again.batchId, staged.batchId, '重组的批号带 round，不同于作废的那批');
 });
+
+// 任务 5a93b325 用例 3–5：辅助统计挪到最后算（③）、队列候选每条只判一次 head_claim（④）、托管队列新旧写法等价（⑤）。
+const probeCalls = async (d, sql) => (await d.admin.query(sql)).rows;
+
+test('5a93b325 ③（顺序）：work_pending 先算队列、后算 settled（settled 最后算，超时只丢它自己）', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  await claimed(d, 1787);
+  await d.admin.query('create sequence public.train_order_probe');
+  await d.admin.query('create table public.train_order_log (n bigint, step text)');
+  await d.admin.query('alter function whimwren_private.ci_train_queue_entries_v1(boolean,uuid,uuid,bigint,text,text) rename to train_probe_queue_entries_v1');
+  await d.admin.query('alter function whimwren_private.ci_train_settled_v1(uuid,uuid,bigint,text) rename to train_probe_settled_v1');
+  await d.admin.query(`create function whimwren_private.ci_train_queue_entries_v1(hosted boolean,u uuid,p uuid,repo_id bigint,repo text,branch text)
+    returns jsonb language plpgsql set search_path='' as $$ begin
+      insert into public.train_order_log values (nextval('public.train_order_probe'),'queue');
+      return whimwren_private.train_probe_queue_entries_v1(hosted,u,p,repo_id,repo,branch); end $$`);
+  await d.admin.query(`create function whimwren_private.ci_train_settled_v1(u uuid,p uuid,repo_id bigint,branch text)
+    returns jsonb language plpgsql set search_path='' as $$ begin
+      insert into public.train_order_log values (nextval('public.train_order_probe'),'settled');
+      return whimwren_private.train_probe_settled_v1(u,p,repo_id,branch); end $$`);
+  const pending = await d.command(hx, 'work_pending');
+  assert.equal(pending.status, 'ok', JSON.stringify(pending));
+  const order = (await probeCalls(d, 'select step from public.train_order_log order by n')).map(row => row.step);
+  // 修前红：settled 在主答复开头就算，顺序是 ['settled','queue']。
+  assert.deepEqual(order, ['queue', 'settled'], JSON.stringify(order));
+});
+
+test('5a93b325 ④（判定次数）：托管 work_pending 里 head_claim 每个候选只判一次（3 个成员 → 3 次）', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  for (const pr of [1787, 1788, 1789]) await claimed(d, pr);
+  await d.admin.query('create table public.train_head_calls (n serial primary key)');
+  await d.admin.query('alter function whimwren_private.ci_train_head_claim_v2(whimwren_private.ci_train_work_v2,text) rename to train_probe_head_claim_v2');
+  await d.admin.query(`create function whimwren_private.ci_train_head_claim_v2(w whimwren_private.ci_train_work_v2,repo text)
+    returns timestamptz language plpgsql set search_path='' as $$ begin
+      insert into public.train_head_calls default values;
+      return whimwren_private.train_probe_head_claim_v2(w,repo); end $$`);
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => entry.pr), [1787, 1788, 1789], JSON.stringify(pending.queue));
+  const [{ n }] = await probeCalls(d, 'select count(*)::int n from public.train_head_calls');
+  // 修前红：队列子查询判一遍、命令末尾再判一遍，共 6 次。
+  assert.equal(n, 3, '托管 work_pending 里 head_claim 判定次数：' + n);
+});
+
+test('5a93b325 ⑤（等价）：托管队列新旧写法逐字段相同（正常、到期、非 ACTIVE、硬期限不足、已退回、非托管、已落地、授权已撤销、换过 head）', async t => {
+  const s = await setup(t, { nodes: 1 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const [node] = s.nodes;
+  const items = {};
+  for (const pr of [1787, 1788, 1789, 1790, 1791, 1792, 1793, 1794, 1795]) items[pr] = await claimed(d, pr);
+  const setQueued = (pr, minutes) => d.admin.query(`update whimwren_private.ci_train_work_v2
+    set queued_at=clock_timestamp()-($3||' minutes')::interval where pr=$1 and project_id=$2`, [pr, d.project, String(minutes)]);
+  const setSettlement = (pr, patch) => d.admin.query(`update whimwren_private.ci_train_work_v2
+    set queue_settlement=coalesce(queue_settlement,'{}'::jsonb)||$3::jsonb where pr=$1 and project_id=$2`, [pr, d.project, JSON.stringify(patch)]);
+  // 正常成员：入队时刻与 PR 号顺序相反（1788 先入队，1787 后入队）。
+  await setQueued(1788, 50);
+  await setQueued(1787, 40);
+  // 认领到期。
+  await d.admin.query(`update whimwren_private.work_claims_v1 set issued_at=clock_timestamp()-interval '2 hours',
+    expires_at=clock_timestamp()-interval '1 minute' where claim_id=$1`, [items[1789].claim_id]);
+  // 认领非 ACTIVE。
+  await d.admin.query(`update whimwren_private.work_claims_v1 set status='RELEASED' where claim_id=$1`, [items[1790].claim_id]);
+  // 硬期限不足 120 分钟。
+  await setHardDeadline(d, items[1791], 100);
+  // 已退回（discard）。
+  await setSettlement(1792, { disposition: 'discard' });
+  // 非托管入队。
+  await setSettlement(1793, { admitted_by: 'node' });
+  // 已落地批：照 Q3 的真实路径落地 1794。
+  const staged = await d.stage(hx, items[1794]);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  await landReadyBatch(d, hx, acquired, staged);
+  // 授权已撤销。
+  await d.admin.query(`update whimwren_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp() where claim_id=$1`, [items[1795].claim_id]);
+  // 同一 PR 换过 head（用正常成员 1788；只有 9 个认领，避开每绑定 10 个的上限）。
+  const newHead = d.sha('5a93b325 changed head 1788');
+  await authorizeNewHead(d, items[1788], newHead);
+  await hostedVerify(d, { ...items[1788], head_sha: newHead });
+
+  // 旧写法：照 20261202120000 的原文，经 fromLegacy 换名，建成另一个名字的函数。
+  const legacySource = (await readFile(new URL('../supabase/migrations/20261202120000_train_hosted_queue_v1.sql', import.meta.url), 'utf8'))
+    .replace(/\r\n/g, '\n');
+  const head = 'create or replace function clued_private.ci_train_queue_entries_v1(';
+  assert.equal(legacySource.split(head).length, 2, '旧函数原文应恰好出现 1 次');
+  const start = legacySource.indexOf(head);
+  const end = legacySource.indexOf('end $$;', start) + 'end $$;'.length;
+  const legacyDdl = fromLegacy(legacySource.slice(start, end))
+    .replace('whimwren_private.ci_train_queue_entries_v1(', 'whimwren_private.ci_train_queue_entries_legacy_probe_v1(');
+  await d.admin.query(legacyDdl);
+  const args = [true, d.user, d.project, d.repositoryId, d.repository, 'main'];
+  const value = async fn => (await d.admin.query(`select ${fn}($1,$2,$3,$4,$5,$6) v`, args)).rows[0].v;
+  const legacy = await value('whimwren_private.ci_train_queue_entries_legacy_probe_v1');
+  const current = await value('whimwren_private.ci_train_queue_entries_v1');
+  assert.ok(legacy.length >= 2, '两边都少于 2 条，等价不成立：' + JSON.stringify(legacy));
+  assert.deepEqual(current, legacy);
+  // 授权已撤销的成员不在节点路的队列里（节点路保留第二遍判定）。
+  const nodePending = await d.command(node, 'work_pending');
+  assert.ok(!nodePending.queue.some(entry => entry.pr === 1795), JSON.stringify(nodePending.queue));
+});

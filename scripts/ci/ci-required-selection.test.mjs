@@ -417,7 +417,7 @@ test('run-files 11: a local run links the application dependencies a fresh check
   writeFileSync(path.join(ready, 'package-lock.json'), lock);
   writeFileSync(path.join(ready, 'complete'), '');
   const file = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
-  const run = start('deps', { mode: '--run-files', suite: 'production-schema', named: [file], extraEnv: { CLUED_LOCAL_VERIFY_HOME: home },
+  const run = start('deps', { mode: '--run-files', suite: 'production-schema', named: [file], extraEnv: { WHIMWREN_LOCAL_VERIFY_HOME: home },
     extraFiles: { 'apps/clued-cloud/package.json': packageJson, 'apps/clued-cloud/package-lock.json': lock,
       [file]: "import assert from 'node:assert/strict';\nimport value from 'fixture-dep';\nassert.equal(value, 42);\n" } });
   assert.deepEqual(await run.done, [0, null], run.output());
@@ -2553,9 +2553,10 @@ test('the reporter normalizes paths, digests, positions, durations and long numb
 });
 
 test('the same failure in another run directory has the same fingerprint (escaped paths, mkdtemp suffixes)', () => {
-  // local-verify 2026-11-12: tar printed the run's temporary path escaped; the random parts differed per run.
-  const a = String.raw`tar: D\:\\clued-dev\\cache\\clued-local-verify\t(936-5fddb5\\clued-test-run-Igplk1\\pinned-registries-XnxP57: Cannot open: No such file or directory`;
-  const b = String.raw`tar: D\:\\clued-dev\\cache\\clued-local-verify\t(328-91a698\\clued-test-run-Qw3rty\\pinned-registries-ab12CD: Cannot open: No such file or directory`;
+  // local-verify 2026-11-12: tar printed the run's temporary path escaped; the random parts differed per run (the paths
+  // below are that message's, with the cache's names of today: the normalized message does not depend on them).
+  const a = String.raw`tar: D\:\\whimwren-dev\\cache\\whimwren-local-verify\t(936-5fddb5\\clued-test-run-Igplk1\\pinned-registries-XnxP57: Cannot open: No such file or directory`;
+  const b = String.raw`tar: D\:\\whimwren-dev\\cache\\whimwren-local-verify\t(328-91a698\\clued-test-run-Qw3rty\\pinned-registries-ab12CD: Cannot open: No such file or directory`;
   assert.equal(normalizeFailure(a), normalizeFailure(b));
   assert.equal(normalizeFailure('mkdtemp gave clued-m5b-argv-a1B2c3 then failed'), normalizeFailure('mkdtemp gave clued-m5b-argv-Zz9yX8 then failed'));
   assert.notEqual(normalizeFailure('admission-status is wrong'), normalizeFailure('admission-states is wrong'), 'an ordinary word stays');

@@ -1,0 +1,15 @@
+{
+  "note": "长期规矩的筛词（docs/engineering/shared-rules-memory/README.md §4.1）。只做预筛，是不是规矩由 agent 判。先从原话里去掉 exclude 里的说法，再匹配 zh（子串）和 en（整词）。发现漏例就补进这里和测试。",
+  "zh": [
+    "以后", "往后", "今后", "从现在起", "从现在开始", "从今天起", "从今往后", "每次", "每回", "每一次",
+    "都要", "别再", "不要再", "别问我", "不要问我", "一律", "记住", "永远", "总是", "任何时候",
+    "凡是", "默认都", "这条规矩", "定个规矩"
+  ],
+  "en": [
+    "always", "never", "from now on", "every time", "each time", "remember", "going forward",
+    "in future", "in the future", "by default", "whenever", "stop asking", "don't ever", "do not ever"
+  ],
+  "exclude": [
+    "以后再说", "以后再看", "以后再弄", "以后再做", "以后再聊", "以后再处理", "never mind", "nevermind"
+  ]
+}

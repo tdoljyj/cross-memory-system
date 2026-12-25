@@ -70,11 +70,15 @@
 // fetches. A change is verified in a worktree of its own and with a temporary
 // directory of its own (TEMP, TMP, TMPDIR for the tests) under the cache.
 // Logs, worktrees, results of main and the dependency cache (about 10 GB) live
-// under <data drive>:\clued-dev\cache\clued-local-verify on Windows: the first
+// under <data drive>:\whimwren-dev\cache\whimwren-local-verify on Windows: the first
 // fixed drive after the system drive (as setup-whimwren-dev-linux.ps1 picks), or
-// CLUED_DEV_ROOT (the same root setup-whimwren-dev-linux.ps1 installs WhimwrenDev-Linux
-// under) or, for this directory alone, CLUED_LOCAL_VERIFY_HOME;
-// ~/.cache/clued-local-verify where there is no other drive. Never on the system
+// WHIMWREN_DEV_ROOT (the same root setup-whimwren-dev-linux.ps1 installs WhimwrenDev-Linux
+// under) or, for this directory alone, WHIMWREN_LOCAL_VERIFY_HOME;
+// ~/.cache/whimwren-local-verify where there is no other drive. Whimwren 改名 B7:
+// until a machine has moved them, the names from before the rename still count:
+// CLUED_DEV_ROOT and CLUED_LOCAL_VERIFY_HOME where the new variable is not set,
+// \clued-dev where no fixed drive has a \whimwren-dev, and a cache folder
+// clued-local-verify where there is no whimwren-local-verify beside it. Never on the system
 // drive when another exists: the CI host's watchdog pauses the runners when it
 // runs short (defect 2102f7e1). The location is always a real path, links
 // resolved. On a CI host (a machine in scripts/ci/self-hosted/node-profiles.json)
@@ -221,19 +225,34 @@ export function fixedDrives({ run = spawnSync, exists = fs.existsSync } = {}) {
   return guessed;
 }
 
-// Where the developer tools keep their large files on Windows: CLUED_DEV_ROOT,
-// else \clued-dev on the first fixed drive after the system drive (D: to Z:, as
-// the setup script does); null elsewhere and where there is no other drive.
+// Whimwren 改名 B7: the data directory, the cache folder and their variables were named clued before the rename. The old
+// ones are still used where a machine has not moved them yet (see dataRoot and cacheHome).
+export const DATA_DIR = 'whimwren-dev', OLD_DATA_DIR = 'clued-dev';
+export const CACHE_DIR = 'whimwren-local-verify', OLD_CACHE_DIR = 'clued-local-verify';
+const devRootVariable = (env) => env.WHIMWREN_DEV_ROOT || env.CLUED_DEV_ROOT;
+const cacheVariable = (env) => env.WHIMWREN_LOCAL_VERIFY_HOME || env.CLUED_LOCAL_VERIFY_HOME;
+
+// Where the developer tools keep their large files on Windows: WHIMWREN_DEV_ROOT (else CLUED_DEV_ROOT),
+// else \whimwren-dev on the first fixed drive after the system drive (D: to Z:, as
+// the setup script does); null elsewhere and where there is no other drive. Where no
+// candidate drive has a \whimwren-dev yet but the drive the old code would have used
+// has a \clued-dev, that one is used, so nothing moves before the machine moves it.
 export function dataRoot(env = process.env, { platform = process.platform, fixed = fixedDrives, systemDrive = env.SystemDrive || 'C:', exists = fs.existsSync } = {}) {
-  if (env.CLUED_DEV_ROOT) return path.resolve(env.CLUED_DEV_ROOT);
+  const variable = devRootVariable(env);
+  if (variable) return path.resolve(variable);
   if (platform !== 'win32') return null;
   const drives = fixed();
   const candidates = [...'DEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => `${letter}:`)
     .filter((drive) => drive.toLowerCase() !== systemDrive.toLowerCase() && drives.includes(drive));
   // drives that were only guessed (the listing failed) may include an optical or a removable one: the one that
   // already has the data directory wins, so the cache does not move
-  const chosen = drives.guessed ? (candidates.find((drive) => exists(`${drive}\\clued-dev`)) ?? candidates[0]) : candidates[0];
-  return chosen ? path.win32.join(`${chosen}\\`, 'clued-dev') : null;
+  const pick = (name) => drives.guessed ? (candidates.find((drive) => exists(`${drive}\\${name}`)) ?? candidates[0]) : candidates[0];
+  const old = pick(OLD_DATA_DIR);
+  if (old && !candidates.some((drive) => exists(`${drive}\\${DATA_DIR}`)) && exists(`${old}\\${OLD_DATA_DIR}`)) {
+    return path.win32.join(`${old}\\`, OLD_DATA_DIR);
+  }
+  const chosen = pick(DATA_DIR);
+  return chosen ? path.win32.join(`${chosen}\\`, DATA_DIR) : null;
 }
 
 // Not %LOCALAPPDATA%: a packaged Windows app's processes see AppData redirected
@@ -241,10 +260,17 @@ export function dataRoot(env = process.env, { platform = process.platform, fixed
 // npm starts (tsc "not found"). On the data drive when there is one (see the
 // top of this file), else under the home directory. A real path: Node resolves
 // links in a script's own path, so a path through a link would not match it.
+// WHIMWREN_LOCAL_VERIFY_HOME (else CLUED_LOCAL_VERIFY_HOME) names it outright. Under the data root (or ~/.cache) an old
+// clued-local-verify folder with no whimwren-local-verify beside it is still used: the cache, its locks and its run
+// registry stay one place until the machine renames the folder.
 export function cacheHome(env = process.env, home = os.homedir(), options = {}) {
-  if (env.CLUED_LOCAL_VERIFY_HOME) return realpathLoose(env.CLUED_LOCAL_VERIFY_HOME);
+  const variable = cacheVariable(env);
+  if (variable) return realpathLoose(variable);
   const root = dataRoot(env, options);
-  return realpathLoose(root ? path.join(root, 'cache', 'clued-local-verify') : path.join(home, '.cache', 'clued-local-verify'));
+  const parent = root ? path.join(root, 'cache') : path.join(home, '.cache');
+  const exists = options.exists ?? fs.existsSync;
+  const name = !exists(path.join(parent, CACHE_DIR)) && exists(path.join(parent, OLD_CACHE_DIR)) ? OLD_CACHE_DIR : CACHE_DIR;
+  return realpathLoose(path.join(parent, name));
 }
 
 export function freeGb(dir, statfs = fs.statfsSync) {
@@ -290,7 +316,7 @@ export function systemDriveNotes(home, { env = process.env, platform = process.p
     }
   } catch { /* the drive cannot be asked: nothing to say */ }
   if (path.win32.parse(home).root.toLowerCase() === drive.toLowerCase()) {
-    notes.push(`the cache ${home} is on ${drive} and grows to about 10 GB; set CLUED_DEV_ROOT (or CLUED_LOCAL_VERIFY_HOME) to a directory on another drive`);
+    notes.push(`the cache ${home} is on ${drive} and grows to about 10 GB; set WHIMWREN_DEV_ROOT (or WHIMWREN_LOCAL_VERIFY_HOME) to a directory on another drive`);
   }
   return notes;
 }

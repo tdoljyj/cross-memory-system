@@ -318,6 +318,7 @@
   "apps/clued-cloud/tests/search-context-recall-db.test.mjs": 9,
   "apps/clued-cloud/tests/search-context-rereview-db.test.mjs": 43,
   "apps/clued-cloud/tests/search-context-transport.test.mjs": 1,
+  "apps/clued-cloud/tests/search-text-partition-parallel-db.test.mjs": 70,
   "apps/clued-cloud/tests/select-tests.test.mjs": 1,
   "apps/clued-cloud/tests/served-agent-contract.test.mjs": 1,
   "apps/clued-cloud/tests/session-context-from-token-db.test.mjs": 4,

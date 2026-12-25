@@ -77,6 +77,8 @@ test('resident-node gives each allocated file its own command through both workf
   checkPass(cli(trusted.selector, ['--run', 'resident-node', '--root', 'candidate'], env, trusted.root));
 });
 
+const completedIn = (text) => [...text.matchAll(/^(\S+\.test\.mjs) executed\r?$/gm)].map(([, file]) => file).sort();
+
 test('resident-node keeps lane and explicit shard coverage through the trusted and candidate passes', (t) => {
   const restrict = `SUITES['ci-suites'] = { 'resident-node': SUITES['ci-suites']['resident-node'] };
 os.availableParallelism = () => 8;`;
@@ -98,8 +100,17 @@ os.availableParallelism = () => 8;`;
   const lanes = cli(trusted.selector, args, env, trusted.root);
   assert.match(lanes.stdout, /resident-node: 道 2\/2 开始/);
   assert.deepEqual(verify(lanes), files.toSorted());
-  const shards = ['1/2', '2/2'].flatMap((part) => verify(cli(trusted.selector, [...args, '--shard', part], env, trusted.root)));
-  assert.deepEqual(shards.sort(), files.toSorted());
+  // Sharded: each shard's trusted pass runs its part of the full plan, and its candidate pass runs the part it is paired with
+  // (candidateShard), so each pass taken alone covers every file once; the two passes of one shard need not match.
+  const parts = ['1/2', '2/2'].map((part) => {
+    const run = cli(trusted.selector, [...args, '--shard', part], env, trusted.root);
+    assert.equal(run.status, 0, outputOf(run));
+    const [baseline, changed] = run.stdout.split('可信入口已通过，开始用候选入口再跑一遍');
+    assert.ok(changed, run.stdout);
+    return { trusted: completedIn(baseline), candidate: completedIn(changed) };
+  });
+  assert.deepEqual(parts.flatMap((part) => part.trusted).sort(), files.toSorted());
+  assert.deepEqual(parts.flatMap((part) => part.candidate).sort(), files.toSorted());
 });
 
 test('a suite the pull request adds runs whole on both platforms: the Linux select step reads the candidate table too (PR L)', (t) => {
@@ -262,7 +273,7 @@ test('U5 可信入口失败时不启动候选入口', (t) => {
   assert.doesNotMatch(outputOf(run), /候选入口自己跑这一套是红的/);
 });
 
-test('选中套件的候选入口收到同一分片参数', (t) => {
+test('选中套件的候选入口收到换过的分片参数和检查名（1/1 片号不变）', (t) => {
   const narrow = `${SOURCE}\nSUITES['ci-suites'] = { 'retrigger-counter': SUITES['ci-suites']['retrigger-counter'] };\n`;
   const trusted = copyEntry(t, narrow);
   const candidate = copyEntry(t, `${narrow}
@@ -270,7 +281,7 @@ if (process.argv.includes('--run')) console.log('candidate argv ' + process.argv
 `, { [COUNTER_TEST]: passing('sharded counter') });
   const run = cli(trusted.selector, ['--run-selected', 'ci-suites', '--root', candidate.root, '--shard', '1/1']);
   assert.equal(run.status, 0, outputOf(run));
-  assert.ok(run.stdout.includes(`candidate argv --run retrigger-counter --root ${candidate.root} --shard 1/1`), outputOf(run));
+  assert.ok(run.stdout.includes(`candidate argv --run retrigger-counter --root ${candidate.root} --shard 1/1 --shard-plan ci-suites`), outputOf(run));
   assert.equal(groupLines(run.stdout).length, 2, outputOf(run));
 });
 
@@ -379,4 +390,120 @@ expandArgv = (argv, options) => ownExpand(argv, options).flatMap((arg) => (arg =
   assert.equal(same.status, 0, same.stdout + same.stderr);
   assert.deepEqual(groupLines(same.stdout),
     ['::group::retrigger-counter: (.) node --test scripts/ci/rc/a.test.mjs scripts/ci/rc-more/b.test.mjs']);
+});
+
+// Sharding of a candidate pass (plan §6, items 1–3, 5–7). Fixture: two suites of ci-suites, alpha and beta, whose files weigh
+// very differently (the table comes in WHIMWREN_SHARD_SECONDS_JSON). Each file prints which pass ran it, so the two passes of a
+// shard are told apart: the trusted one, or the candidate's (CLUED_CI_CANDIDATE_PASS is set for the candidate's children).
+const WEIGHTS = { 'scripts/ci/shardfx/a-heavy.test.mjs': 300, 'scripts/ci/shardfx/a-mid.test.mjs': 120, 'scripts/ci/shardfx/a-light.test.mjs': 20,
+  'scripts/ci/shardfx/b-heavy.test.mjs': 280, 'scripts/ci/shardfx/b-mid.test.mjs': 150, 'scripts/ci/shardfx/b-light.test.mjs': 15 };
+const WEIGHT_FILES = Object.keys(WEIGHTS);
+const WEIGHT_NAMES = WEIGHT_FILES.map((file) => path.posix.basename(file));
+const weightedCommand = (letter) => ({ cwd: '.', argv: ['node', '--test', ...WEIGHT_FILES.filter((file) => path.posix.basename(file).startsWith(`${letter}-`))] });
+const WEIGHTED_TAIL = `SUITES['ci-suites'] = { alpha: ['scripts/ci/shardfx/a-*'], beta: ['scripts/ci/shardfx/b-*'] };
+SUITE_COMMANDS.alpha = ${JSON.stringify([weightedCommand('a')])};
+SUITE_COMMANDS.beta = ${JSON.stringify([weightedCommand('b')])};`;
+const tagged = (file) => {
+  const name = path.posix.basename(file);
+  return `import test from 'node:test';\ntest('${name}', () => { console.log('${name} executed ' + (process.env.CLUED_CI_CANDIDATE_PASS === '1' ? 'candidate' : 'trusted')); });\n`;
+};
+const SWAP_4 = { 1: 3, 2: 4, 3: 1, 4: 2 }; // candidateShard for n = 4 (plan §1): shard i's candidate pass runs shard SWAP_4[i]
+
+function weightedPair(t, { trustedTail = '', candidateTail = '' } = {}) {
+  const trusted = checkout(t, `${WEIGHTED_TAIL}\n${trustedTail}`);
+  const candidate = checkout(t, `${WEIGHTED_TAIL}\n// candidate fixture\n${candidateTail}`,
+    Object.fromEntries(WEIGHT_FILES.map((file) => [file, tagged(file)])), path.join(trusted.root, 'candidate'));
+  return { trusted, candidate };
+}
+
+// One run of `--run-selected ci-suites --root candidate --shard <part>` through the trusted entry: what each pass ran.
+// Which pass ran each file, read from the trusted process's output in order: the line that starts a candidate pass comes
+// before the candidate's own output, and the next suite summary line ("<suite>: shard i/n: ...") ends it. A child does not see
+// CLUED_CI_CANDIDATE_PASS (testEnv keeps it out), so the env cannot tell the passes apart.
+function passesOf(text) {
+  const passes = { trusted: [], candidate: [] };
+  let pass = 'trusted';
+  for (const line of text.split(/\r?\n/)) {
+    if (line.includes('可信入口已通过')) pass = 'candidate';
+    else if (/: shard \d+\/\d+: /.test(line)) pass = 'trusted';
+    const found = line.match(/^(\S+\.test\.mjs) executed/);
+    if (found) passes[pass].push(found[1]);
+  }
+  return passes;
+}
+
+function shardRun(trusted, part) {
+  const run = cli(trusted.selector, [...WINDOWS_RUN(), '--shard', part],
+    { CI_SELECTED_LANES: '1', RUNNER_ENVIRONMENT: 'self-hosted', RUNNER_TEMP: trusted.root,
+      WHIMWREN_SHARD_SECONDS_JSON: JSON.stringify(WEIGHTS) }, trusted.root);
+  assert.equal(run.status, 0, outputOf(run));
+  return { passes: passesOf(run.stdout), run };
+}
+const allShards = (trusted, total) => Array.from({ length: total }, (unused, at) => shardRun(trusted, `${at + 1}/${total}`));
+
+test('分片：两遍各自每个文件恰好一次；第 i 片的候选那遍跑的是可信第 SWAP_4[i] 片的文件（n=4）', (t) => {
+  const { trusted } = weightedPair(t);
+  const shards = allShards(trusted, 4).map(({ passes }) => passes);
+  const once = (names) => assert.deepEqual([...names].sort(), [...WEIGHT_NAMES].sort());
+  once(shards.flatMap((part) => part.trusted));
+  once(shards.flatMap((part) => part.candidate));
+  for (const index of [1, 2, 3, 4]) {
+    assert.deepEqual([...shards[index - 1].candidate].sort(), [...shards[SWAP_4[index] - 1].trusted].sort(),
+      `shard ${index}: the candidate pass runs trusted shard ${SWAP_4[index]}`);
+  }
+});
+
+test('分片：最重文件在可信那遍跑的那一片里，同一轮的候选那遍不再跑它', (t) => {
+  const { trusted } = weightedPair(t);
+  const shards = allShards(trusted, 4).map(({ passes }) => passes);
+  const heavy = 'a-heavy.test.mjs';
+  const at = shards.findIndex((part) => part.trusted.includes(heavy));
+  assert.notEqual(at, -1, 'the heaviest file runs in some trusted shard');
+  assert.ok(!shards[at].candidate.includes(heavy),
+    `the heaviest file runs in trusted shard ${at + 1}; its candidate pass in that same run is shard ${SWAP_4[at + 1]}`);
+});
+
+test('分片：候选入口收到换过的片号和 --shard-plan <检查名>，n=4 时片号为 3、4、1、2', (t) => {
+  const { trusted } = weightedPair(t, { candidateTail: "if (process.argv.includes('--run')) console.log('candidate argv ' + process.argv.slice(2).join(' '));" });
+  for (const index of [1, 2, 3, 4]) {
+    const { run } = shardRun(trusted, `${index}/4`);
+    const passed = [...run.stdout.matchAll(/candidate argv --run (\S+) --root (.+?) --shard (\d)\/4 --shard-plan (\S+)/g)]
+      .map(([, , , shard, check]) => ({ shard: Number(shard), check }));
+    assert.equal(passed.length, 2, `shard ${index}: one candidate run per suite\n${outputOf(run)}`);
+    for (const { shard, check } of passed) {
+      assert.equal(shard, SWAP_4[index], `shard ${index}: the candidate gets shard ${SWAP_4[index]}`);
+      assert.equal(check, 'ci-suites');
+    }
+  }
+});
+
+// Plan §5: a new trusted entry with an old candidate (which does not know --shard-plan: its source has the flag's name replaced).
+test('分片：新可信入口配旧候选（不认识 --shard-plan）：各片每个文件在两遍里仍恰好一次', (t) => {
+  const { trusted, candidate } = weightedPair(t);
+  writeFileSync(candidate.selector, `${SOURCE.replaceAll('--shard-plan', '--shard-plan-retired')}\n${WEIGHTED_TAIL}\n// old candidate\n`);
+  const shards = allShards(trusted, 4).map(({ passes }) => passes);
+  const once = (names) => assert.deepEqual([...names].sort(), [...WEIGHT_NAMES].sort());
+  once(shards.flatMap((part) => part.trusted));
+  once(shards.flatMap((part) => part.candidate));
+});
+
+// Plan §5: an old trusted entry (no --shard-plan) with the new candidate.
+test('分片：旧可信入口配新候选：各片每个文件在两遍里仍恰好一次', (t) => {
+  const { trusted } = weightedPair(t);
+  writeFileSync(trusted.selector, `${SOURCE.replaceAll('--shard-plan', '--shard-plan-retired')}\n${WEIGHTED_TAIL}\n`);
+  const shards = allShards(trusted, 4).map(({ passes }) => passes);
+  const once = (names) => assert.deepEqual([...names].sort(), [...WEIGHT_NAMES].sort());
+  once(shards.flatMap((part) => part.trusted));
+  once(shards.flatMap((part) => part.candidate));
+});
+
+// Plan item 5: the candidate's own table lacks beta (its commands stay). Its plan has no beta, so the candidate falls back to
+// beta's own plan and says so; the files still run once per pass.
+test('分片：候选计划里没有某套件时退回单套件分片，并打印原因，仍不漏不重', (t) => {
+  const { trusted } = weightedPair(t, { candidateTail: "delete SUITES['ci-suites'].beta;" });
+  const shards = [1, 2, 3, 4].map((index) => shardRun(trusted, `${index}/4`));
+  for (const { run } of shards) assert.match(run.stdout, /退回按单套件分片/, outputOf(run));
+  const once = (names) => assert.deepEqual([...names].sort(), [...WEIGHT_NAMES].sort());
+  once(shards.flatMap(({ passes }) => passes.trusted));
+  once(shards.flatMap(({ passes }) => passes.candidate));
 });
