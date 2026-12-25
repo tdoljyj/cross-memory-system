@@ -66,8 +66,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions   # JavaScriptSerializer (Windows PowerShell 5.1 does not load it by itself)
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 $CredentialDirectory = 'C:\ProgramData\CluedIndependentCI\first-install\credentials'
-$WorkParent = 'C:\ProgramData\CluedBootstrap'
-$ProtectedToolCache = 'C:\ProgramData\CluedBootstrapTools'
+$WorkParent = 'C:\ProgramData\WhimwrenBootstrap'
+$ProtectedToolCache = 'C:\ProgramData\WhimwrenBootstrapTools'
 $FleetDebugRoot = 'C:\ProgramData\CluedFleetDebug'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $TarExe = 'C:\Windows\System32\tar.exe'
@@ -75,8 +75,8 @@ $Resident = 'tree/work/independent-ci-resident-v1'
 $PrereqContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
 $PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh')
 $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
-$InstallProgressRoot = 'C:\ProgramData\CluedInstallProgress'
-$FleetDeliveryEntry = 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
+$InstallProgressRoot = 'C:\ProgramData\WhimwrenInstallProgress'
+$FleetDeliveryEntry = 'C:\ProgramData\WhimwrenFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
 $HostLimitSeconds = 4 * 3600      # P1: Windows features, WSL, accounts, the distribution, docker in it
 $LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + runner-quiet wait + verify, with margin
 # B7-4b: the node's brand is read off the CI root, never a switch (the same rule as package-lifecycle.ps1, kept local
@@ -665,7 +665,7 @@ function Assert-FleetDeliveryTrust([string]$path) {
 
 function Get-FleetReinstallEntryEvidence {
   $root = Join-Path $FleetResources.ciRoot 'resident'
-  $delivery = 'C:\ProgramData\CluedFleetDelivery'
+  $delivery = 'C:\ProgramData\WhimwrenFleetDelivery'
   $files = @((Join-Path $root 'upgrade\current.json'), (Join-Path $root 'install\install-receipt.json'))
   try {
     $hasDelivery = $null -ne (Get-FleetPathItem $delivery)
@@ -767,7 +767,7 @@ function Get-FleetDeliverySubject([string]$operatorSid, [string]$operationId, [s
 # 048768df: the Owner's window keeps no quick edit, so a click cannot select in it and hold every write. Best effort only.
 function Disable-FleetConsoleQuickEdit {
   try {
-    $t = Add-Type -Name ConsoleMode -Namespace CluedBootstrap -PassThru -MemberDefinition @'
+    $t = Add-Type -Name ConsoleMode -Namespace WhimwrenBootstrap -PassThru -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateFileW(string n, uint a, uint s, IntPtr p, uint d, uint f, IntPtr t);
 [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint m);
 [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint m);
@@ -1035,7 +1035,7 @@ function Get-InstallStageVerdict($terminal) {
 function New-BootstrapFailureDirectory {
   # The normal bootstrap work parent is user writable. Keep elevated evidence
   # under a separate, checked Administrator/SYSTEM directory.
-  $root = 'C:\ProgramData\CluedBootstrapFailures'
+  $root = 'C:\ProgramData\WhimwrenBootstrapFailures'
   $ds = New-Object Security.AccessControl.DirectorySecurity
   $ds.SetSecurityDescriptorSddlForm($AdminOnlySddl)
   $item = [IO.Directory]::CreateDirectory($root, $ds)
@@ -1911,7 +1911,7 @@ function Expand-Cached([string]$zip, [string]$name, [string]$sha256, $maxEntryPa
   $lock = $null; $locked = $false
   try {
     if (-not $protectedInputDirectory) {
-      $lock = [Threading.Mutex]::new($false, ('Local\CluedBootstrap.Tool.' + $name + '.' + $sha256))
+      $lock = [Threading.Mutex]::new($false, ('Local\WhimwrenBootstrap.Tool.' + $name + '.' + $sha256))
       try { $locked = $lock.WaitOne() } catch [Threading.AbandonedMutexException] { $locked = $true }
     }
     $state = Get-ExtractState $dir $sha256
@@ -2654,7 +2654,7 @@ function Read-FleetStaleReinstallCompletion([string]$path, $context, $record) {
       -not (Test-FleetInstalledReceipt $receipt.receiptSha256)) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
   $node = $context.nodeConnection
   $read = @{action='fleet_maintenance';command='status';scope=$node.scope;node_id=$node.nodeId;binding_generation=$node.generation}
-  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  $status = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $read
   Assert-FleetMaintenanceStatus $status $read $context.grantId
   if ($status.state -cne 'returned' -or $status.install_ready -or $status.operation_id -cne $receipt.maintenanceOperationId -or
       $status.receipt_id -cne $receipt.returnReceiptId) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
@@ -2916,7 +2916,7 @@ function Assert-FleetCompletedReinstallCanRetarget($progress, $context, $deliver
     return
   }
   # A pending delivery for this operation still needs its original result path.
-  $deliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
+  $deliveryRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
   if ($null -ne (Get-FleetPathItem $deliveryRoot)) {
     Assert-FleetDeliveryTrust $deliveryRoot
     $pendingFile = Join-Path $deliveryRoot 'pending.json'
@@ -3045,7 +3045,7 @@ function Invoke-Stage {
       if ($Reset -or $Action -cne 'Install' -or $LifecycleMode -cne 'Reinstall' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
         throw 'FLEET_REINSTALL_ARGUMENT_REFUSED'
       }
-      Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
+      Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
       Assert-FleetDeliveryTrust $FleetDeliveryEntry
       . (Get-FleetEntryFunctions $FleetDeliveryEntry)
       $delivery = Get-FleetDeliverySubject $me.User.Value $ReinstallOperation $PSCommandPath $ArchiveSha256 $AcceptanceSha256 -AfterSpent
@@ -3363,7 +3363,7 @@ function Invoke-Stage {
         if (-not $DebugBase -and -not $delivery -and -not $recoveryRecord -and -not $env:CLUED_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
           # An explicitly restarted bootstrap can finish the very same operation
           # after the old resident and its probe have already been removed.
-          $resultRoot = 'C:\ProgramData\CluedFleetDelivery'
+          $resultRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
           $pending = try {
             Assert-FleetDeliveryTrust $resultRoot
             $pendingFile = Join-Path $resultRoot 'pending.json'
@@ -3648,7 +3648,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $delivery = $null
   if ($ReinstallOperation) {
     if ($Reset -or $Action -cne 'Install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
-    Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
+    Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
     Assert-FleetDeliveryTrust $FleetDeliveryEntry
     . (Get-FleetEntryFunctions $FleetDeliveryEntry)
     $delivery = try { Get-FleetDeliverySubject $operator $ReinstallOperation $script:Self -from $script:From } catch {

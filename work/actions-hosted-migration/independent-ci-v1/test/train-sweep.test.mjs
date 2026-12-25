@@ -890,7 +890,7 @@ test('R3 batch 2 F2: frontOutcome with frontFailed false ends the running front 
 });
 
 // ---- generation 28 (resident ADR 0017): the 45-minute gap between becoming the queue head and the front batch's touch ----
-// Native lets a slot lapse at mergeSlotUntil: the fake's holders answer is empty from then on, like clued_work_merge_slot_holders_v1.
+// Native lets a slot lapse at mergeSlotUntil: the fake's holders answer is empty from then on, like whimwren_work_merge_slot_holders_v1.
 const lapsing = e => {
   const holders = e.native.port.holders;
   e.native.port = { ...e.native.port, async holders() { const r = await holders(); return r.onDuty && !(Date.parse(e.native.holder.mergeSlotUntil) > e.now) ? { onDuty: true, holders: [] } : r; } };

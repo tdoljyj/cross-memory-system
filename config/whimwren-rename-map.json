@@ -362,14 +362,12 @@
     "scripts/ci/clued-gated-proof-profiles.json",
     "scripts/ci/clued-gated-proof-role-specs.json",
     "scripts/ci/clued-merge-reconcile-source.json",
-    "scripts/ci/clued-handover-external-source-pins.json",
     "scripts/ci/clued-non-pr-control-sources.json",
     "scripts/ci/clued-publisher-qualification-sources.json",
-    "scripts/ci/clued-standard-runner-actor-sources.json",
-    "scripts/ci/clued-reader-budget-cache.test.mjs"
+    "scripts/ci/clued-standard-runner-actor-sources.json"
    ],
    "token": ".*",
-   "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理"
+   "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理。External2 交接演习退役（2026-12-24）：clued-handover-external-source-pins.json 随它删除，clued-reader-budget-cache.test.mjs 已改名 whimwren-reader-budget-cache.test.mjs，两行从本保留行去掉"
   },
   {
    "id": "b5-cloud-dir",
@@ -645,7 +643,7 @@
    ],
    "token": ".*",
    "switch": "需 Owner",
-   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames。B4-2 已切环境名（whimwren-admission / whimwren-release / whimwren-ci-jit）、secret/var 名、必需检查名 whimwren-cloud-tests；工作流文件名（B8）、env 里的局部名、`_CLUED_TOKEN` 字面仍留。B4-3 把 whimwren-merge-reconcile.yml 和 whimwren-native617-admission-dispatch.yml 切到 whimwren-admission 环境和 WHIMWREN_ADMISSION_* 密钥，合并对账的准入状态变量也改读 vars.WHIMWREN_MERGE_ADMISSION_STATE（和准入工作流一致；runner 钩子和独立 CI 常驻进程仍读 clued-admission 环境里的 CLUED_MERGE_ADMISSION_STATE，两处现在都没设，B7 之前要停合并得两处都设），同 PR 重钉对账 Source、非 PR 控制登记、gated-proof 登记；两个交接资格工作流（handover-external-qualification、handover-disposable-idle）仍用 clued-admission / clued-handover-source-only，它们的环境写在 Owner 签过的交接边界里，要重签后才能切；clued-admission 环境上的变量还被 runner 钩子读，删这个环境（B8-O）排在 B7 之后",
+   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames。B4-2 已切环境名（whimwren-admission / whimwren-release / whimwren-ci-jit）、secret/var 名、必需检查名 whimwren-cloud-tests；工作流文件名（B8）、env 里的局部名、`_CLUED_TOKEN` 字面仍留。B4-3 把 whimwren-merge-reconcile.yml 和 whimwren-native617-admission-dispatch.yml 切到 whimwren-admission 环境和 WHIMWREN_ADMISSION_* 密钥，合并对账的准入状态变量也改读 vars.WHIMWREN_MERGE_ADMISSION_STATE（和准入工作流一致；runner 钩子和独立 CI 常驻进程仍读 clued-admission 环境里的 CLUED_MERGE_ADMISSION_STATE，两处现在都没设，B7 之前要停合并得两处都设），同 PR 重钉对账 Source、非 PR 控制登记、gated-proof 登记；两个交接资格工作流（handover-external-qualification、handover-disposable-idle）仍用 clued-admission / clued-handover-source-only，它们的环境写在 Owner 签过的交接边界里，要重签后才能切；clued-admission 环境上的变量还被 runner 钩子读，删这个环境（B8-O）排在 B7 之后。B4-4（加载器 1.3.0 之后）：runner 钩子先读 whimwren-admission 环境再读 clued-admission（缺一个照常，两个都缺拒），准入状态和恢复账号变量、列车协议版本、准入策略的状态变量都先认 WHIMWREN_ 名、旧名兜底；独立 CI 常驻进程、工作流里作业环境变量名、删旧名各自另一个 PR",
    "reason": "CI 工作流、检查和脚本",
    "files_exclude": [
     "scripts/ci/self-hosted/**"

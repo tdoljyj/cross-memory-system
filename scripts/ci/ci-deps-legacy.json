@@ -26,10 +26,6 @@
       "line": "run: npm ci"
     },
     {
-      "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "line": "npm ci --prefix apps/clued-cloud"
-    },
-    {
       "file": ".github/workflows/whimwren-integration-runtime-nightly.yml",
       "line": "- run: npm ci --ignore-scripts --cache \"$HOME/.npm\" --prefer-offline"
     },

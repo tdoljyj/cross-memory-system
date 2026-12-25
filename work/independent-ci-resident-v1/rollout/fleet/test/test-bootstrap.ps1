@@ -743,7 +743,7 @@ Case 'lifecycle:protected journal routing' {
   $maintenance = ${function:Invoke-FleetMaintenance}
   $pathItem = ${function:Get-FleetPathItem}
   function Get-FleetPathItem([string]$path) {
-    if ($path -like 'C:\ProgramData\CluedFleetDelivery*') { return }
+    if ($path -like 'C:\ProgramData\WhimwrenFleetDelivery*') { return }
     & $pathItem $path
   }
   function Assert-FleetDeliveryTrust([string]$path) {
@@ -1228,30 +1228,30 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
 
   foreach ($scenario in @('408','429','503','body-code','timeout')) {
     $wire.scenario = $scenario; $wire.attempts = 0
-    $self = Invoke-FleetNodeRpc $node 'clued_ci_connection_self_v1' @{scope=$node.scope}
+    $self = Invoke-FleetNodeRpc $node 'whimwren_ci_connection_self_v1' @{scope=$node.scope}
     Yes ($wire.attempts -eq 2 -and (Get-Key $self 'status') -ceq 'ok') ('lifecycle:connection-self-retries-' + $scenario)
   }
   $wire.scenario = 'denied'; $wire.attempts = 0
-  Throws { Invoke-FleetNodeRpc $node 'clued_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_PGRST301' 'lifecycle:permanent-rpc-error-reports-codes'
+  Throws { Invoke-FleetNodeRpc $node 'whimwren_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_PGRST301' 'lifecycle:permanent-rpc-error-reports-codes'
   Yes ($wire.attempts -eq 1) 'lifecycle:permanent-rpc-error-sends-once'
 
   $write = @{action='fleet_maintenance';command='verify_started';operation_id='63f65562-5419-4ca8-bff0-8783ebb1b0d2'
     node_id=$node.nodeId;binding_generation=$node.generation;grant_id=$protectedContext.grantId;scope=$node.scope}
   $wire.scenario = 'recover'; $wire.attempts = 0; $wire.bodies = @()
-  $verified = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $write
+  $verified = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $write
   Yes ($wire.attempts -eq 2 -and (Get-Key $verified 'status') -ceq 'ok' -and $wire.bodies[0] -ceq $wire.bodies[1]) 'lifecycle:verify-started-retries-same-operation'
   $write.command = 'delist'; $write.method = 'reinstall'
   $wire.scenario = 'persistent'; $wire.attempts = 0
-  Throws { Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $write } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_500_POSTGREST_57014' 'lifecycle:delist-rpc-error-reports-codes'
+  Throws { Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $write } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_500_POSTGREST_57014' 'lifecycle:delist-rpc-error-reports-codes'
   Yes ($wire.attempts -eq 1) 'lifecycle:delist-sends-once'
   # Replies past the former 32768-character caps (task 61927c56): a grown fleet target is read, a long error keeps its code.
   $statusRead = @{action='fleet_maintenance';command='status';scope=$node.scope;node_id=$node.nodeId;binding_generation=$node.generation}
   $wire.scenario = 'large'; $wire.attempts = 0
-  $large = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $statusRead
+  $large = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $statusRead
   Yes ($wire.attempts -eq 1 -and (Get-Key $large 'status') -ceq 'ok' -and
     @(Get-Key (Get-Key $large 'fleet_target') 'assets').Count -eq 400) 'lifecycle:rpc-reply-over-32k-accepted'
   $wire.scenario = 'large-error'; $wire.attempts = 0
-  Throws { Invoke-FleetNodeRpc $node 'clued_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_42501' 'lifecycle:rpc-error-body-over-32k-keeps-code'
+  Throws { Invoke-FleetNodeRpc $node 'whimwren_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_42501' 'lifecycle:rpc-error-body-over-32k-keeps-code'
 
   # A dead installed connection (task 98440358): one exchange through the node's own renewal, one more self read, never a loop.
   Case 'lifecycle:dead-connection-exchange' {
@@ -2895,14 +2895,14 @@ Yes ((Get-LastJsonLine "noise`r`n{`"status`":`"A`"}`r`n`r`n")['status'] -ceq 'A'
 Yes ($null -eq (Get-LastJsonLine "{`"status`":`"A`"}`nnot json")) 'last-json:not-json'
 Yes ($null -eq (Get-LastJsonLine '')) 'last-json:empty'
 # M3: an elevated run is -File with its arguments one by one, each inside the whitelist: no value ever becomes code
-$self = 'C:\ProgramData\CluedBootstrap\abc\fleet-node-1.bootstrap.ps1'
+$self = 'C:\ProgramData\WhimwrenBootstrap\abc\fleet-node-1.bootstrap.ps1'
 $ea = Get-ElevatedArguments $self @('-Stage', 'install', '-Tar', 'C:\x\fleet-node-1.tar', '-ArchiveSha256', ('a' * 64), '-ExpectedOperatorSid', 'S-1-5-21-1-2-3-1000')
 Yes ((@($ea) -join ' ') -ceq ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' + $self + ' -Stage install -Tar C:\x\fleet-node-1.tar -ArchiveSha256 ' + ('a' * 64) + ' -ExpectedOperatorSid S-1-5-21-1-2-3-1000')) 'elevated:file-and-arguments'
 foreach ($bad in @("C:\x';calc;'", 'C:\a b\x.tar', 'C:\x\..\y', '\\server\share\x', 'C:\x\', '$(calc)', 'C:\x"y', '-Stage host')) {
   Throws { Get-ElevatedArguments $self @('-Tar', $bad) } 'BOOTSTRAP_ELEVATED_ARGUMENT_REFUSED:*' ('elevated:refused ' + $bad)
 }
 Throws { Get-ElevatedArguments 'C:\a b\x.ps1' @() } 'BOOTSTRAP_ELEVATED_ARGUMENT_REFUSED:*' 'elevated:script-path-refused'
-Yes ((Test-SafePath 'C:\ProgramData\CluedBootstrap\x.y_z-1') -and -not (Test-SafePath 'C:\a b') -and -not (Test-SafePath 'C:\x\..\y') -and -not (Test-SafePath 'C:\x\') -and -not (Test-SafePath 'x\y')) 'safe-path'
+Yes ((Test-SafePath 'C:\ProgramData\WhimwrenBootstrap\x.y_z-1') -and -not (Test-SafePath 'C:\a b') -and -not (Test-SafePath 'C:\x\..\y') -and -not (Test-SafePath 'C:\x\') -and -not (Test-SafePath 'x\y')) 'safe-path'
 Yes ((Test-SafeArgument ('a' * 64)) -and (Test-SafeArgument 'S-1-5-21-1-2-3-1000') -and (Test-SafeArgument 'host') -and -not (Test-SafeArgument '') -and -not (Test-SafeArgument 'a;b')) 'safe-argument'
 # Get-FleetEntryFunctions 是唯一把文件文本变成脚本块的地方（它只接收入口脚本的路径：脚本级常量与解包树里的
 # windows\fleet-reinstall-interactive.ps1；test/preserved-install-diagnostics.test.mjs 的点源静态守卫盯着这一点）。除它之外，
@@ -3531,7 +3531,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
     } finally { $script:From = $keptFrom; $script:ReinstallPreflight = $keptPreflight }
   }
 
-  # Task 4808b116: the plain Install lane made a new 32-hex run directory under C:\ProgramData\CluedBootstrap every run and removed it
+  # Task 4808b116: the plain Install lane made a new 32-hex run directory under C:\ProgramData\WhimwrenBootstrap every run and removed it
   # never (one node held 33.7 GB of them). Before it makes its own, a run removes the earlier runs' directories; when the install is
   # done it removes its own. Only 32-hex names directly under the parent; a link (the directory or anything below it) or a directory
   # a live run holds (.run.lock) is left alone; whatever cannot be removed is skipped and never stops the install.
@@ -3541,7 +3541,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
       . ([scriptblock]::Create($functions[$name]))
     }
     $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-cleanup-' + [Guid]::NewGuid().ToString('N'))
-    $parent = Join-Path $base 'CluedBootstrap'
+    $parent = Join-Path $base 'WhimwrenBootstrap'
     $outside = Join-Path $base 'outside-canary'
     try {
       foreach ($d in @($parent, $outside)) { [void][IO.Directory]::CreateDirectory($d) }
@@ -3604,7 +3604,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
       . ([scriptblock]::Create($functions[$name]))
     }
     $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-legacy-' + [Guid]::NewGuid().ToString('N'))
-    $parent = Join-Path $base 'CluedBootstrap'
+    $parent = Join-Path $base 'WhimwrenBootstrap'
     $claims = Join-Path $base 'claims'
     try {
       foreach ($d in @($parent, $claims)) { [void][IO.Directory]::CreateDirectory($d) }
@@ -3627,7 +3627,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
       . ([scriptblock]::Create($functions[$name]))
     }
     $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-held-' + [Guid]::NewGuid().ToString('N'))
-    $parent = Join-Path $base 'CluedBootstrap'
+    $parent = Join-Path $base 'WhimwrenBootstrap'
     try {
       [void][IO.Directory]::CreateDirectory($parent)
       $held = Join-Path $parent ('7' * 32)
@@ -3647,7 +3647,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
       . ([scriptblock]::Create($functions[$name]))
     }
     $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-undeletable-' + [Guid]::NewGuid().ToString('N'))
-    $parent = Join-Path $base 'CluedBootstrap'
+    $parent = Join-Path $base 'WhimwrenBootstrap'
     try {
       [void][IO.Directory]::CreateDirectory($parent)
       $bad = Join-Path $parent ('8' * 32)
@@ -3714,10 +3714,10 @@ if (-not $CheckPreservedConnection) { exit 7 }
   Case 'json:out-result-prints-the-work-directory' {
     $saved = Get-Variable -Name Work -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     try {
-      $script:Work = Join-Path 'C:\ProgramData\CluedBootstrap' 'abc'
+      $script:Work = Join-Path 'C:\ProgramData\WhimwrenBootstrap' 'abc'
       $line = Out-Result 'BOOTSTRAP_DONE' 'launcher' ([ordered]@{ firstInstall = $true; codes = (@('A', 'B') | Where-Object { $_ }); dir = (Split-Path -Parent 'C:\a\b') })
       $o = $js.DeserializeObject($line)
-      Yes ($o['status'] -ceq 'BOOTSTRAP_DONE' -and $o['workDir'] -ceq 'C:\ProgramData\CluedBootstrap\abc' -and (@($o['codes']) -join ',') -ceq 'A,B' -and $o['dir'] -ceq 'C:\a') ('json:done ' + $line)
+      Yes ($o['status'] -ceq 'BOOTSTRAP_DONE' -and $o['workDir'] -ceq 'C:\ProgramData\WhimwrenBootstrap\abc' -and (@($o['codes']) -join ',') -ceq 'A,B' -and $o['dir'] -ceq 'C:\a') ('json:done ' + $line)
       $odd = Out-Result 'BOOTSTRAP_REFUSED' 'assets' ([ordered]@{ code = 'X'; detail = (Get-Item -LiteralPath $env:SystemRoot) })
       $o = $js.DeserializeObject($odd)
       Yes ($o['code'] -ceq 'X' -and [string]$o['detail'] -clike '*DirectoryInfo*') ('json:not-plain-is-printed-by-type ' + $odd)

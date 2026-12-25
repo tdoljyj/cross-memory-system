@@ -427,9 +427,12 @@ HOSTED_SCAFFOLD_JOBS = {
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
         # Whimwren 改名 B7：run-name 前缀 clued-targeted-tests 改成 whimwren-targeted-tests（was control 8129d4bc…；作业字节不变）。
         # Whimwren 改名 B7：MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit（was hosted 6e658e23…；control 字节不变）。
-        "control_sha256": "9c330f3e59798bc2b71c9aa6c05b9b7319a314406329f64e22396731f76c0135",
+        # Whimwren 改名 B7-3a：输入 sha 的说明改成 refs/heads/whimwren-test/<sha>（was control 9c330f3e…；作业字节不变）。
+        # Whimwren 改名 B4：hosted 作业变量先设新名 WHIMWREN_UNDER_TEST / _CI_TARGETED_REMOTE / _CI_HOST_LACKS，旧名过渡期并存
+        # （was hosted 4fd11381…；control 字节不变）。
+        "control_sha256": "682cc5b2400326e639b046d50b0ccc5dfebba0efcb8eb9dbfde532d9569e8a4c",
         "jobs": {
-            "hosted": "4fd11381f8737709f042c975adb0b1b70d5c087485a86282482639f9ee631b75"
+            "hosted": "94c5f9fcfd397c16c49b10c6cd49937b52ded322abae4d3c9b5ebebe8ba56fb4"
         }
     }
 }
@@ -525,14 +528,17 @@ LONG_TERM_HOSTED_JOBS = {
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
         # Whimwren 改名 B7：affected-part-windows 的 MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit
         # （was affected-part-windows 2fc6e218…；control 与其余作业字节不变）。
+        # Whimwren 改名 B4：三个作业的作业变量先设新名 WHIMWREN_SHARD_WORKFLOW / _SHARD_SECONDS_JSON / _UNDER_TEST /
+        # _CI_TARGETED_REMOTE / _CI_HOST_LACKS，旧 CLUED_ 名过渡期并存（was affected-plan c5dabab4…、affected-part e4e0384f…、
+        # affected-part-windows 4112f7aa…；control 与其余作业字节不变）。
         "control_sha256": "94d753e4c6e86e7c68c63abf90fed89870307833537b8b7009d575774e338e8c",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0fd22faaf83839b6fed6f9785404eb537126e523742999cb5728c3c9a1690383",
-            "affected-plan": "c5dabab461eb7a00d7b4eadc7432203eb3dcfd1b7e307c543a1b65a6d8d7a966",
-            "affected-part": "e4e0384f26a5d27af39c79078a617d6d94b99b08e31aa9e381bd5b7b34db5fc4",
-            "affected-part-windows": "4112f7aa74364ed29f315c8e70ca8483e0339038a41439e03acc2012768f7ca4",
+            "affected-plan": "b51f16478488f24941bee3dd8b438734fe7858d7af998a8d1b07f74acac78213",
+            "affected-part": "6421cf56fe9acc1e16a41147b6d0f97e3b86dbd4f4dee674135dbab31c1964ea",
+            "affected-part-windows": "9c140ad85c201a1c886410de5c5cef2b8633862758209394a9e130f5306c2677",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
@@ -623,8 +629,9 @@ SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public
 SINGLE_POOL_PLACEMENT = {
     # Whimwren rename B7-1c-a: place runs-on 加 whimwren-train/staging-hosted，字节重钉（原 397b1b83… / 7fa2728c…）。
     # Whimwren rename B7 runner labels: place 的节点路由标签 clued → whimwren，字节重钉（原 5c4e761f… / 5a760def…）。
-    "whimwren-required-tests.yml": "7b5f32aa8b1293dafac76573af9c59e285fef014d6ece2b7ce8e190bf957cda1",
-    "whimwren-required-tests-windows.yml": "ed8cd7be8055e3cde622f61d5d9ee26e14ab3c3fd1e05814f264e4cfaff1421f",
+    # Whimwren 改名 B4：place 的实测时长一步同时导出 WHIMWREN_SHARD_WORKFLOW 和旧名，字节重钉（原 7b5f32aa… / ed8cd7be…）。
+    "whimwren-required-tests.yml": "3ef46cbca3eed820a5c20ef47f147d4c9d303caf9819b7364f0d87ec8af8ead3",
+    "whimwren-required-tests-windows.yml": "e81154ef619b9a81f05de0afc95c05fbe64f07f298c6cfc39aa90254f3d524ef",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,

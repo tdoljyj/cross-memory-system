@@ -137,8 +137,7 @@ const TEST_PS1 = ["windows/test-upgrade-windows.ps1", "windows/test-resident-win
 const BRAND_CS = ["CompanionJobHost.cs", "CompanionSupervisor.cs", "CompanionTaskRegistrar.cs", "ResidentServiceHost.cs", "RunnerSlotSupervisor.cs", "SwapBroker.cs", "UpgraderServiceHost.cs"].map((n) => `windows/${n}`);
 const OLD_NODE = () => /\bClued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0-9-]*|Companion[A-Za-z0-9]*|Dev-Linux|Linux|RunnerSlots|RunnerHook|SpoolArchive[A-Za-z0-9]*|RehearsalLocks|MachineWslClient|Session0Scm[A-Za-z0-9]*|WindowsFormalEntry[A-Za-z0-9]*|RootUacControl[0-9]*|NodeAuthority[0-9]*|LocalTransport[0-9]*|Qualification[0-9]+|CacheQualification[0-9]+|FleetDelivery)(?:[./\\-][A-Za-z0-9_.-]*)?/g;
 // C class (PLAN section 2.2 C and section 2.2 B last row): names this step must NOT rename.
-// CluedFleetDelivery/CluedFleetLifecycle belong to the fleet delivery store (SwapBroker's own roots), not to the resident node.
-const ALLOWED_OLD = [/^CluedIndependentCI$/, /^CluedResident-Linux$/, /^CluedCI-Linux$/, /^CluedWindowsFormalEntryV2$/, /^CluedRunnerHook$/, /^CluedFleetDelivery$/, /^CluedFleetLifecycle$/];
+const ALLOWED_OLD = [/^CluedIndependentCI$/, /^CluedResident-Linux$/, /^CluedCI-Linux$/, /^CluedWindowsFormalEntryV2$/, /^CluedRunnerHook$/];
 // PLAN section 2.2 "Windows frozen channel": of the upgrader copy only windows/upgrade-apply.ps1 and upgrader/src/plan.mjs change in
 // this step. machine.mjs stays byte for byte as it was (its receipt key and writtenBy keep the installed node's old names until the
 // root switch's batch), so its two old-name literals are held back here, named one by one.

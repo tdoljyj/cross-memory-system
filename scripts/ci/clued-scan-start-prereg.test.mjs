@@ -25,6 +25,25 @@ const load = name => JSON.parse(fs.readFileSync(new URL(`scripts/ci/${name}`, RO
 const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('scripts/ci/clued-gated-proof-profiles.json', ROOT)));
 const roleSpecs = load('clued-gated-proof-role-specs.json');
 const GATE_SHA = '3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9';
+// External2 交接演习退役（2026-12-24）：两个交接工作流和 native617 派发工作流已删，profiles / role-specs 里它们的条目也去掉了。
+// 往前投历史的各段仍要从退役前那一版出发：fixture 是被删条目的逐字拷贝，删掉的工作流字节就是其中待审 Source 的 source_yaml。
+const RETIRED_EXTERNAL2 = load('fixtures/external2-retired-catalogue-entries.json');
+const readRaw = file => {
+  const retired = RETIRED_EXTERNAL2.profiles.native617_pending_sources.filter(x => x.file === file);
+  if (retired.length && !fs.existsSync(new URL(file, ROOT))) { assert.equal(retired.length, 1, file); return retired[0].source_yaml; }
+  return fs.readFileSync(new URL(file, ROOT), 'utf8');
+};
+function restoreRetiredExternal2(profileBefore, rolesBefore) {
+  for (const [catalogue, saved] of [[profileBefore, RETIRED_EXTERNAL2.profiles], [rolesBefore, RETIRED_EXTERNAL2.role_specs]]) {
+    assert.deepEqual(catalogue.native617_pending_sources, [], 'retired pending Sources are absent before restoring');
+    for (const [file, row] of Object.entries(saved.workflows)) {
+      assert.equal(Object.hasOwn(catalogue.workflows, file), false, file);
+      assert.equal(fs.existsSync(new URL(file, ROOT)), false, file);
+      catalogue.workflows[file] = structuredClone(row);
+    }
+    catalogue.native617_pending_sources = structuredClone(saved.native617_pending_sources);
+  }
+}
 const HISTORY_732=JSON.parse(fs.readFileSync(new URL('work/actions-hosted-migration/independent-ci-v1/test/fixtures/scan-start-prereg/gitleaks-732-source.json',ROOT),'utf8')).row;
 const SOURCES = [
   {
@@ -236,7 +255,7 @@ const tokenUnswap = (file, text) => {
   assert.equal(text.split(B4_TOKEN.swap[0]).length, 2, file);
   return text.replace(B4_TOKEN.swap[0], B4_TOKEN.swap[1]);
 };
-const readDiskB4 = file => tokenUnswap(file, fs.readFileSync(new URL(file, ROOT), 'utf8'));
+const readDiskB4 = file => tokenUnswap(file, readRaw(file));
 // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件 ${{ runner.temp }}/clued-tested-tree.json 改成 whimwren-tested-tree.json
 // （REUSE_REPORT_PATH 与上传 path 两处），别的字节不变，同一 PR 登记。盘上文件就是这一版；改回旧值就是 B7_ART_G4 的 after。
 const B7_TMP_G4 = { file: '.github/workflows/whimwren-g4-database.yml',
@@ -247,11 +266,12 @@ const B7_TMP_G4 = { file: '.github/workflows/whimwren-g4-database.yml',
     ['database-gate-untrusted-hosted', 'e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132']] };
 const tmpUnrenameOne = (text, row) => { assert.equal(text.split(row.now).length, 3, row.file); return text.replaceAll(row.now, row.old); };
 const readPreTmp = file => { const text = readDiskB4(file);
-  return file === B7_TMP_G4.file ? tmpUnrenameOne(text, B7_TMP_G4) : text; };
+  return file === B7_TMP_G4.file ? tmpUnrenameOne(text, B7_TMP_G4) : file === B7_TAIL_IFE2E.file ? tailUnrename(text, B7_TAIL_IFE2E) : text; };
 const readPreArt = file => artUnrename(file, readPreTmp(file));
 // Whimwren 改名 B7（收尾，预登记）：IFE2E 的 tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json（两处）、
 // 工件名 clued-tested-tree-information-flow-e2e.yml-… 改成 whimwren-tested-tree-…，别的字节不变。它是普通 CI Source：
-// 这里只先登记这一版（目录行、登记簿 accepted Source、两条带定义的 role），盘上文件仍是已装的 B7 标签那一版，工作流 PR 再装上它。
+// 预登记那一次先登记了这一版（目录行、登记簿 accepted Source、两条带定义的 role）；工作流 PR 装上它，盘上就是这一版。
+// 往前比对的各段先把盘上文件还原成它的前一版（B7 标签那一版）。
 const B7_TAIL_IFE2E = { file: '.github/workflows/information-flow-e2e.yml',
   swaps: [['${{ runner.temp }}/clued-tested-tree.json', '${{ runner.temp }}/whimwren-tested-tree.json', 2],
     ['          name: clued-tested-tree-information-flow-e2e.yml-', '          name: whimwren-tested-tree-information-flow-e2e.yml-', 1]],
@@ -262,6 +282,8 @@ const B7_TAIL_IFE2E = { file: '.github/workflows/information-flow-e2e.yml',
     ['e2e-untrusted-hosted', 'c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be']] };
 const tailRename = (text, row) => row.swaps.reduce((t, [old, now, count]) => {
   assert.equal(t.split(old).length, count + 1, row.file); return t.replaceAll(old, now); }, text);
+const tailUnrename = (text, row) => row.swaps.reduce((t, [old, now, count]) => {
+  assert.equal(t.split(now).length, count + 1, row.file); return t.replaceAll(now, old); }, text);
 const readPreWfname = file => wfnameUnrename(file, readPreArt(file));
 const readPreGate = file => gateUnrename(file, readPreWfname(file));
 // Whimwren 改名 B7 第 3 步（预登记）：node22 安装工作流两个主作业发的检查名从 clued-cloud-node22-install* 改成
@@ -399,6 +421,8 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // External2 退役：先把这个 PR 删掉的条目原样放回，回到退役前那一版，下面各段照旧往前投。
+  restoreRetiredExternal2(profileBefore, rolesBefore);
   // Whimwren 改名 B7: bind each native617 pending Source to the workflow on disk, then project it back to its clued-label
   // generation (whole Source, parsed definition and the one FullRole) for the history blocks below.
   // Whimwren 改名 B7 第 3 步：先把两个主作业名改名后的 Source 绑到盘上文件，再投回作业名还是 clued-* 的那一版。
@@ -408,7 +432,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // Whimwren 改名 B7（工件名与步骤名）：两个待审 Source 先绑到盘上文件，再投回改名前那一版。
   // Whimwren 改名 B4（准入令牌）：先把 native617 待审 Source 绑到盘上文件，再投回只读旧名的那一版（B7_ART 的 now）。
   {
-    const disk = fs.readFileSync(new URL(B4_TOKEN.file, ROOT), 'utf8'), prior = tokenUnswap(B4_TOKEN.file, disk);
+    const disk = readRaw(B4_TOKEN.file), prior = tokenUnswap(B4_TOKEN.file, disk);
     const [entry, ...extraEntry] = profileBefore.native617_pending_sources.filter(x => x.file === B4_TOKEN.file);
     const [roleEntry, ...extraRole] = rolesBefore.native617_pending_sources.filter(x => x.file === B4_TOKEN.file);
     assert.deepEqual([extraEntry.length, extraRole.length], [0, 0]);
@@ -562,14 +586,15 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // predecessor with only the runs-on label swapped; strip it first.
   // Whimwren 改名 B7 第 3 步：G4 显示名统一成小写那一版同一 PR 登记，已在盘上；从登记文本重编译，等于前一版只改显示名；先剥掉。
   {
-    // Whimwren 改名 B7（收尾，预登记）：IFE2E 新一版从登记文本重编译，等于盘上已装的那一版只改临时文件名与工件名；先剥掉。
+    // Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 改名版已在盘上，从登记文本重编译，等于前一版只改临时文件名与工件名；先剥掉。
     {
-      const row = B7_TAIL_IFE2E, disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
-      assert.equal(workflowBlob(disk), row.before, `${row.file} is still the installed predecessor`);
+      const row = B7_TAIL_IFE2E, disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = tailUnrename(disk, row);
+      assert.equal(workflowBlob(disk), row.after, `${row.file} is the tested-tree rename`);
+      assert.equal(workflowBlob(installed), row.before, `${row.file} restores to its predecessor`);
       const text = source(row.file, row.after);
-      assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
-      assert.equal(source(row.file, row.before), disk, row.file);
-      assert.equal(text, tailRename(disk, row), `${row.file} differs from its predecessor only in the tested-tree names`);
+      assert.equal(text, disk, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+      assert.equal(source(row.file, row.before), installed, row.file);
+      assert.equal(text, tailRename(installed, row), `${row.file} differs from its predecessor only in the tested-tree names`);
       assert.doesNotMatch(text, /clued-tested-tree/, row.file);
       const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
       assert.equal(picked.length, 1, row.file);
@@ -578,7 +603,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
       for (const role of roles) assert.deepEqual(role.definition, value.jobs[role.job_id], `${row.file} ${role.job_id}`);
       assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
       const gate = t => sha256Hex(workflowJobs(t).find(job => job.name === 'admission-gate').lines.join('\n'));
-      assert.equal(gate(text), row.gate, row.file); assert.equal(gate(disk), row.gate, row.file);
+      assert.equal(gate(text), row.gate, row.file); assert.equal(gate(installed), row.gate, row.file);
       profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
       delete rolesBefore.workflows[row.file].sources[row.after];
     }
@@ -991,7 +1016,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
     gate_sha256: GATE_SHA, roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
   })));
-  // Whimwren 改名 B7（收尾，预登记）：IFE2E 的 tested-tree 改名版跟在已装的 B7 标签那一版后面，门不变。
+  // Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 改名版跟在 B7 标签那一版后面，门不变。
   assert.deepEqual(descriptors[26], { file: B7_TAIL_IFE2E.file, predecessor_blob: B7_TAIL_IFE2E.before,
     candidate_blob: B7_TAIL_IFE2E.after, candidate_sha256: B7_TAIL_IFE2E.sha256, gate_sha256: B7_TAIL_IFE2E.gate,
     roles: B7_TAIL_IFE2E.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })) });

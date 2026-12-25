@@ -6,7 +6,7 @@ function Yes([bool]$v,[string]$what){if(-not $v){throw ('BUNDLE_TEST_FAILED:'+$w
 function Refuse([scriptblock]$f,[string]$what){$no=$false;try{& $f}catch{$no=$true};Yes $no $what}
 function Refused-With([scriptblock]$f,[string]$code,[string]$what){$got=$null;try{& $f}catch{$got=$_.Exception.Message};Yes ($got -ceq $code) ($what+':'+$got)}
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($tool,[ref]$t,[ref]$e);if($e.Count){throw 'BUILD_BUNDLE_PARSE_FAILED'}
-$ReviewedPrefix='refs/reviewed/';$TestPrefix='refs/clued-test/'
+$ReviewedPrefix='refs/reviewed/';$TestPrefix='refs/whimwren-test/'
 foreach($name in @('Utc','Hash-Bytes','Hash-Text','Absent','Quote-Arg','Invoke-Git','Assert-FormalRefName','New-RefMap','Split-Refs','Ref-Map','Same-Map','Ref-List-Sha','Reviewed-Map','Reviewed-Commits','Bundle-Header',
   'Ref-Diff','Ref-Target-Types','Ref-Type-Allowed','Build-Store','Retry-Allowed','Race-Retry-Allowed','Fetch-Store','Branch-Only-Hint','Move-FailedGen2',
   'Remove-Tree','Test-RealDir','Seed-Lock','Seed-Unlock','Seed-Shape-Problem','Seed-Discard','Seed-Meta-Read','Unix-Now','Seed-Wanted','Seed-Begin','Seed-Prime','Seed-Drop-Refs','Seed-Failure','Seed-Error-Text','Seed-Bytes','Seed-Update',
@@ -29,10 +29,10 @@ Refuse {Ref-Map "$a`trefs/pull/1/head`n" "`t" $true} 'non-formal-ref'
 Refuse {Ref-Map "$a`trefs/heads/x.lock`n" "`t" $true} 'lock-ref'
 Refuse {Split-Refs "$a refs/reviewed/$b`n$a refs/heads/main`n" ' ' $false $true} 'reviewed-ref-must-name-its-sha'
 # step 3c-2: the tested commit S of a train front batch, at most one ref, named by its own SHA, only where reviewed refs are
-$sp=Split-Refs "$a refs/heads/main`n$b refs/clued-test/$b`n" ' ' $false $true;Yes ($sp.test.Count -eq 1 -and $sp.test["refs/clued-test/$b"] -ceq $b -and $sp.formal.Count -eq 1) 'test-ref'
-Refused-With {Split-Refs "$a refs/heads/main`n$a refs/clued-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'test-ref-must-name-its-sha'
-Refused-With {Split-Refs "$a refs/heads/main`n$a refs/clued-test/$a`n$b refs/clued-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'one-test-ref'
-Refuse {Ref-Map "$b`trefs/clued-test/$b`n$a`trefs/heads/main`n" "`t" $true} 'test-ref-never-from-ls-remote'
+$sp=Split-Refs "$a refs/heads/main`n$b refs/whimwren-test/$b`n" ' ' $false $true;Yes ($sp.test.Count -eq 1 -and $sp.test["refs/whimwren-test/$b"] -ceq $b -and $sp.formal.Count -eq 1) 'test-ref'
+Refused-With {Split-Refs "$a refs/heads/main`n$a refs/whimwren-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'test-ref-must-name-its-sha'
+Refused-With {Split-Refs "$a refs/heads/main`n$a refs/whimwren-test/$a`n$b refs/whimwren-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'one-test-ref'
+Refuse {Ref-Map "$b`trefs/whimwren-test/$b`n$a`trefs/heads/main`n" "`t" $true} 'test-ref-never-from-ls-remote'
 # the receipt's test-ref list hash is prepare-workspaces.py#ref_list_sha's: sha256 of '' for S = H
 Yes ((Ref-List-Sha (New-RefMap)) -ceq 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855') 'empty-test-ref-list-sha'
 # reviewed records: exact count line, unique fingerprints, commits derived and sorted
@@ -254,11 +254,11 @@ if($git){
   New-Case @{} $null;$Base=$c2
   Refused-With {Fetch-Store} 'REMOTE_MAIN_BASE_CHANGED' 'refusal-final'
   Yes ($attempts -eq 1 -and -not (Test-Path -LiteralPath $FetchDir2)) 'refusal-not-retried'
-  # 6b. step 3c-2, a train front batch: S fetched by SHA under refs/clued-test/<S>, its parents exactly [T, H]
+  # 6b. step 3c-2, a train front batch: S fetched by SHA under refs/whimwren-test/<S>, its parents exactly [T, H]
   New-Case @{} $null;$Test=$cS;$s=Fetch-Store
   Yes ($attempts -eq 1 -and $s.expectedTest.Count -eq 1 -and $s.expectedTest[$TestPrefix+$cS] -ceq $cS -and (Same-Map $s.remote $expected)) 'front-store'
   Yes (@($calls|Where-Object{$_ -ceq 'fetch-test'}).Count -eq 1 -and (@($s.branchesAtHead)-join '|') -ceq 'refs/heads/feature') 'front-fetch-test'
-  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
   $hdr=Bundle-Header $fb;Yes ((Same-Map $hdr.formal $expected) -and (Same-Map $hdr.reviewed $s.expectedReviewed) -and (Same-Map $hdr.test $s.expectedTest)) 'front-bundle'
   # S = H: no test ref anywhere, the same glob adds nothing
   New-Case @{} $null;$s=Fetch-Store
@@ -297,7 +297,7 @@ if($git){
    Chain-Case $k @{};$s=Fetch-Store
    Yes ($attempts -eq 1 -and $s.expectedTest.Count -eq 1 -and $s.expectedTest[$TestPrefix+$k.s3] -ceq $k.s3 -and (Same-Map $s.remote $chainRefs)) 'chain-store'
    Yes (@($calls|Where-Object{$_ -ceq 'test-parents'}).Count -eq 3 -and @($calls|Where-Object{$_ -ceq 'ls-remote-members'}).Count -eq 1 -and @($calls|Where-Object{$_ -ceq 'test-tree'}).Count -eq 1 -and @($calls|Where-Object{$_ -ceq 'member-cat-file'}).Count -eq 3) 'chain-store-steps'
-   $cb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$cb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+   $cb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$cb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
    $hdr=Bundle-Header $cb;Yes ((Same-Map $hdr.formal $chainRefs) -and (Same-Map $hdr.test $s.expectedTest)) 'chain-bundle'
    # a wrong parent (S2's parents swapped), a head that is not a member's, members in another order, one member fewer: refused, never retried
    Chain-Case $k @{testSha=$k.sw3};Refused-With {Fetch-Store} 'BATCH_CHAIN_REQUIRED' 'chain-swapped';Yes ($attempts -eq 1 -and $stage -ceq 'test-chain-readback') 'chain-swapped-not-retried'
@@ -414,7 +414,7 @@ if($git){
   $all=Store-Refs $s;Yes ((Same-Map $all.formal $expected) -and $all.reviewed.Count -eq 1 -and $all.test.Count -eq 0) 'seeded-store-no-seed-refs'
   Yes (Git-Ok @(('--git-dir='+$s.dir),'fsck','--full','--strict')) 'seeded-store-fsck'
   foreach($f in @('shallow','info\grafts','objects\info\alternates','objects\info\http-alternates')){Yes (-not (Test-Path -LiteralPath (Join-Path $s.dir $f))) ('seeded-store-no-'+$f)}
-  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
   $hdr=Bundle-Header $fb;Yes ((Same-Map $hdr.formal $expected) -and (Same-Map $hdr.reviewed $s.expectedReviewed)) 'seeded-bundle'
   $metaBefore=[IO.File]::ReadAllText($SeedMeta);Seed-Update $s
   Yes ($seedReport.updated -and ([IO.File]::ReadAllText($SeedMeta) | ConvertFrom-Json).lastFullFetchSeconds -eq 500) 'seeded-update-keeps-the-unseeded-measurement'
@@ -426,7 +426,7 @@ if($git){
   $all=Store-Refs $s
   Yes ($s.unseeded -eq $false -and (Same-Map $all.formal $expected) -and $all.reviewed.Count -eq 1 -and -not $all.formal.ContainsKey('refs/heads/evil')) 'seed-refs-never-survive'
   # the seed's object may sit unreachable in the store, but a ref is only what GitHub says, and the bundle carries reachable objects only
-  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
   $hdr=Bundle-Header $fb;Yes ((Same-Map $hdr.formal $expected) -and (Same-Map $hdr.reviewed $s.expectedReviewed)) 'seed-evil-bundle-refs'
   $clone=Join-Path $tmp 'bundle-clone.git';Yes (Git-Ok @('clone','-q','--bare',$fb,$clone)) 'bundle-clones'
   Yes (-not (Git-Ok @(('--git-dir='+$clone),'cat-file','-e',$evil))) 'seed-evil-object-not-in-bundle'

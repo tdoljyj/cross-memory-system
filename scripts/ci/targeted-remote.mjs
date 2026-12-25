@@ -6,7 +6,7 @@
 //   公开且托管机没有作业在排 → GitHub 托管机；
 //   私有 → 别的节点的空闲 runner，但要凭定向测试准入（规划第 8、9 步）；准入到位之前一律未溢出，工作流里也没有节点作业
 //   （runner 钩子对 main 上的 workflow_dispatch 直接放行，节点作业会把任意提交不经准入跑到节点上）。
-// 有去向才打快照、过推前检查（与推送入口同一套规则）、推 refs/heads/clued-test/<sha>、派一次 whimwren-targeted-tests.yml。
+// 有去向才打快照、过推前检查（与推送入口同一套规则）、推 refs/heads/whimwren-test/<sha>、派一次 whimwren-targeted-tests.yml。
 // 发起节点的票据一直排着：它先批下就撤远端；托管作业先开跑就撤票据（开跑的托管作业不杀）。
 //
 // 让出（七项先于定向测试，GitHub 不分优先级也不能抢占，所以由入口撤）：托管作业还没开跑时出现托管排队即撤。
@@ -30,10 +30,13 @@ export const REPOSITORY = 'tdoljyj/cross-memory-system';
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}.git`;
 export const WORKFLOW = 'whimwren-targeted-tests.yml';
 const WORKFLOW_PATH = `.github/workflows/${WORKFLOW}`;
-export const REF_PREFIX = 'refs/heads/clued-test/';
+export const REF_PREFIX = 'refs/heads/whimwren-test/';
+// B7 改名：改名前推的快照在旧前缀下，清旧 ref 时一并扫（列车切换后删）。
+export const LEGACY_REF_PREFIX = 'refs/heads/clued-test/';
 // 只有 whimwren-targeted-tests.yml 设它，值是作业的去向（hosted 或 node；targeted-remote.test.mjs）：
-// GITHUB_ACTIONS 下 --run-files 只在它是这两个值之一时放行。
-export const REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
+// GITHUB_ACTIONS 下 --run-files 只在它是这两个值之一时放行。Whimwren 改名 B4：入口先认新名，旧名兜底，过渡期工作流两名都设。
+export const REMOTE_VARIABLE = 'WHIMWREN_CI_TARGETED_REMOTE';
+export const LEGACY_REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
 // 工作流运行步骤打的两行（ASCII：PowerShell 5.1 的管道编码不吞它们）。
 export const BEGIN_MARKER = 'clued-targeted-begin';
 export const EXIT_MARKER = 'clued-targeted-exit';
@@ -47,7 +50,7 @@ const SHA = /^[0-9a-f]{40}$/;
 
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(-300);
 
-// 唯一的一种推送写法：<sha>:refs/heads/clued-test/<sha>，不 force。
+// 唯一的一种推送写法：<sha>:refs/heads/whimwren-test/<sha>，不 force。
 export function refspecFor(sha) {
   if (!SHA.test(String(sha))) throw new Error(`快照须是 40 位提交号：${sha}`);
   return `${sha}:${REF_PREFIX}${sha}`;
@@ -243,10 +246,11 @@ const snapshotOf = (run) => /(?:^|[^0-9a-f])([0-9a-f]{40})(?![0-9a-f])/.exec(Str
 export async function cleanupStale({ gh, git, now = Date.now }) {
   const runs = parsed(await gh(['api', `repos/${REPOSITORY}/actions/workflows/${WORKFLOW}/runs?per_page=100`]))?.workflow_runs;
   if (!Array.isArray(runs)) return;
-  const listed = await git(['ls-remote', REPOSITORY_URL, `${REF_PREFIX}*`]);
+  const listed = await git(['ls-remote', REPOSITORY_URL, `${REF_PREFIX}*`, `${LEGACY_REF_PREFIX}*`]);
   if (listed.status !== 0) return;
   const refs = listed.stdout.split(/\r?\n/).map((line) => line.split('\t'))
-    .filter(([sha, ref]) => SHA.test(sha ?? '') && ref === `${REF_PREFIX}${sha}`).map(([sha, ref]) => ({ sha, ref }));
+    .filter(([sha, ref]) => SHA.test(sha ?? '') && (ref === `${REF_PREFIX}${sha}` || ref === `${LEGACY_REF_PREFIX}${sha}`))
+    .map(([sha, ref]) => ({ sha, ref }));
   const stale = [];
   for (const { sha, ref } of refs) {
     const mine = runs.filter((run) => snapshotOf(run) === sha);

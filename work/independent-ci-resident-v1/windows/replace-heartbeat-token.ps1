@@ -13,9 +13,9 @@
     -Apply -ExpectedPlanSha256 <sha>   performs exactly that plan. It needs the Owner's own account in an elevated token (UAC) on
                                         this node, and a plan equal to the one reviewed.
     -TokenFile <path>                   a file holding the new token, read once (a regular file, no link, 1..4096 bytes): exactly
-                                        clued_hbt_ + 43 base64url characters, with at most ONE trailing line end (LF or CRLF). Any
+                                        clued_hbt_ or whimwren_hbt_ + 43 base64url characters, with at most ONE trailing line end (LF or CRLF). Any
                                         other whitespace, a BOM, another prefix (the ci-admission and the resident-upgrade tokens are
-                                        clued_bnd_ tokens) or another length is refused. Same as the installed token: refused as a
+                                        whimwren_bnd_ or clued_bnd_ tokens) or another length is refused. Same as the installed token: refused as a
                                         no-op unless -AllowSameToken. The downloaded copy is the Owner's to delete; this tool never
                                         deletes the source.
     -ConnectionId <uuid>                optional, informational: the heartbeat connection's id (shown when the token is issued on KooYomi's /oauth/connections). It is
@@ -88,7 +88,7 @@ $CompanionTaskFolder = NodeName 'Whimwren' $Brand
 $CompanionTaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
 $DefaultRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $ReceiptContract = 'clued.independent-ci.heartbeat-token-replace/1'
-$TokenLength = 53   # 'clued_hbt_' + 43
+$TokenBody = 43     # base64url characters after the prefix ('clued_hbt_' or 'whimwren_hbt_')
 # ---- Shared with install-resident.ps1 (test_replace_heartbeat_token.py holds the copies identical) ----
 function Get-HeartbeatDirectorySddl([string]$owner) { 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $owner + ')' }
 function Get-HeartbeatFileSddl([string]$owner) { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x120089;;;' + $owner + ')' }
@@ -138,12 +138,13 @@ function Read-SecretSource([string]$path, [int]$maximum, [string]$code) {
   return ,$bytes
 }
 
-# The token bytes from the raw file bytes: at most ONE trailing line end removed, then exactly clued_hbt_ + 43 [A-Za-z0-9_-].
+# The token bytes from the raw file bytes: at most ONE trailing line end removed, then exactly clued_hbt_ or whimwren_hbt_ + 43 [A-Za-z0-9_-].
 # Checked byte by byte (no string of the token is ever made). Returns a new held array; throws a code and never a byte.
 function ConvertTo-HeartbeatTokenBytes([byte[]]$raw) {
   $n = $raw.Length
   if ($n -ge 2 -and $raw[$n - 2] -eq 13 -and $raw[$n - 1] -eq 10) { $n -= 2 } elseif ($n -ge 1 -and $raw[$n - 1] -eq 10) { $n -= 1 }
-  $prefix = [Text.Encoding]::ASCII.GetBytes('clued_hbt_')
+  # Heartbeat tokens are issued as clued_hbt_ today; whimwren_hbt_ is accepted too, told apart by the first byte.
+  $prefix = [Text.Encoding]::ASCII.GetBytes($(if ($n -gt 0 -and $raw[0] -eq 119) { 'whimwren_hbt_' } else { 'clued_hbt_' }))
   # The ci-admission token and the resident-upgrade token are both Binding tokens (whimwren_bnd_, or clued_bnd_ when issued
   # before 20261224231000): never a heartbeat token.
   foreach ($otherPrefix in @('clued_bnd_', 'whimwren_bnd_')) {
@@ -152,7 +153,7 @@ function ConvertTo-HeartbeatTokenBytes([byte[]]$raw) {
     if ($isOther) { for ($i = 0; $i -lt $other.Length; $i++) { if ($raw[$i] -ne $other[$i]) { $isOther = $false; break } } }
     if ($isOther) { throw 'HEARTBEAT_TOKEN_IS_NOT_A_HEARTBEAT_TOKEN' }
   }
-  if ($n -ne $TokenLength) { throw 'HEARTBEAT_TOKEN_SHAPE_REFUSED' }
+  if ($n -ne $prefix.Length + $TokenBody) { throw 'HEARTBEAT_TOKEN_SHAPE_REFUSED' }
   for ($i = 0; $i -lt $prefix.Length; $i++) { if ($raw[$i] -ne $prefix[$i]) { throw 'HEARTBEAT_TOKEN_SHAPE_REFUSED' } }
   for ($i = $prefix.Length; $i -lt $n; $i++) {
     $c = $raw[$i]
@@ -253,7 +254,7 @@ function Get-HeartbeatReplacePlan([string]$root, [string]$tokenFile, [string]$co
   }
   [ordered]@{ contract = 'clued.independent-ci.heartbeat-token-replace-plan/1'; root = $root; target = $target; directory = $dir
     nodeOwnerSid = [string]$node.ownerSid; nodeHostname = [string]$node.hostname
-    tokenSupplied = $tokenFileGiven; tokenLength = $(if ($tokenFileGiven) { $TokenLength } else { $null })
+    tokenSupplied = $tokenFileGiven; tokenLength = $(if ($tokenFileGiven) { $tokenBytes.Length } else { $null })
     directoryExists = $dirExists; createsDirectory = ($tokenFileGiven -and -not $dirExists); directorySddl = $directorySddl; fileSddl = $fileSddl
     targetExists = $targetExists; replacesExisting = ($tokenFileGiven -and $targetExists); sameAsInstalled = $same
     keepsOldCopyAs = $(if ($tokenFileGiven -and $targetExists) { 'ci-node-heartbeat.token.replaced-<UTC>' } else { $null })
@@ -350,7 +351,7 @@ function Invoke-HeartbeatTokenReplace {
     $tmp = $null
     Assert-SecretFile $target $tokenBytes $FileSddl $DirectoryOwnerSid
     $receipt = [ordered]@{ contract = $ReceiptContract; opId = $opId; at = [DateTimeOffset]::UtcNow.ToString('o'); planSha256 = $planSha
-      target = $target; hadToken = [bool]$plan.targetExists; keptOldCopyAs = $kept; tokenLength = $TokenLength
+      target = $target; hadToken = [bool]$plan.targetExists; keptOldCopyAs = $kept; tokenLength = $tokenBytes.Length
       fileSddl = $FileSddl; directoryCreated = [bool]$plan.createsDirectory; connectionId = $plan.connectionId; installReceiptUpdated = $false }
     Write-NewFile $receiptPath ((New-Object Text.UTF8Encoding($false)).GetBytes(($receipt | ConvertTo-Json -Depth 5 -Compress)))
     return [ordered]@{ status = 'HEARTBEAT_TOKEN_PLACED'; opId = $opId; planSha256 = $planSha; replaced = [bool]$plan.targetExists; keptOldCopyAs = $kept
