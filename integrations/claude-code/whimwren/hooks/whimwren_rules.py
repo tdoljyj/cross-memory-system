@@ -55,14 +55,19 @@ HOST_PREFIXES = ("[SCHEDULED TASK", "[Scheduled task", "Stop hook feedback", "Th
                  "[Request interrupted", "Another Claude session sent", "Caveat: The messages below",
                  "Whimwren capture guard (")
 
+SECRET_VALUE = r"A-Za-z0-9_\-+/=.!@#$%^&*"
 SECRETS = re.compile(
-    r"sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
-    r"|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}"
-    r"|sbp_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}"
+    # A key prefix counts only where a word starts: "task-orchestrator-config" holds no "sk-" key.
+    r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}"
+    r"|sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}|sbp_[A-Za-z0-9]{20,}"
+    r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,})"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"
-    r"|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,}"
-    r"|(?i:password|passwd|pwd|secret|token|api[_-]?key|密码|口令|密钥|钥匙|令牌)\s*(?:是|为|=|:|：|is)\s*"
-    r"['\"]?[A-Za-z0-9_\-+/=.!@#$%^&*]{6,}"
+    r"|(?i:password|passwd|pwd|secret|token|api[ _-]?key|密码|口令|密钥|钥匙|令牌)\s*(?:是|为|=|:|：|is)\s*"
+    rf"['\"]?[{SECRET_VALUE}]{{6,}}"
+    # In Chinese the value often follows the word directly; then it needs a digit and 8 characters.
+    rf"|(?:密码|口令|密钥|钥匙|令牌)\s*(?:改成|改为|换成|换为|设为|设成)?\s*['\"]?"
+    rf"(?=[{SECRET_VALUE}]*[0-9])[{SECRET_VALUE}]{{8,}}"
     r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9+_]*[a-z])(?=[A-Za-z0-9+_]*[A-Z])(?=[A-Za-z0-9+_]*[0-9])[A-Za-z0-9+_]{32,}"
 )
 
@@ -287,7 +292,8 @@ def candidates(transcript: str, prompt_id: str):
             human = (isinstance(origin, dict) and origin.get("kind") == "human" and not entry.get("isMeta")
                      and not entry.get("isCompactSummary"))
             if text is not None:
-                yield text, "human" if human else "not_human"
+                # No origin at all says neither way: keep it, do not write it unasked.
+                yield text, "human" if human else "unknown" if origin is None else "not_human"
         elif isinstance(attachment, dict) and attachment.get("type") == "queued_command":
             # A message typed while the agent was working.
             if prompt_id and entry.get("promptId") not in (None, prompt_id):
@@ -341,6 +347,8 @@ def settled_in(rid: str, transcript: str, last_message: str = "") -> bool:
     for reply in replies:
         # A fenced or quoted copy of a mark is something the agent is showing, not saying.
         reply = re.sub(r"(?ms)^\s*(```|~~~).*?(?:^\s*\1\s*$|\Z)|^\s*>.*?$", "", reply or "")
+        # So is one inside inline backticks; other code spans stay (a reason may name a command).
+        reply = re.sub(r"(`+)[^\n]*?\1", lambda span: "" if "whimwren-rule" in span[0] else span[0], reply)
         for kind, value in mark.findall(reply):
             value = value.strip()
             if kind == "一次性" and value and not value.startswith("<"):
@@ -489,12 +497,15 @@ def carry(data: Path, session: str, transcript: str, skip: str, room: int) -> st
     head = ("Whimwren 长期规矩：本机还有没结清的留存，请一并处理。同一句话既有原话类又有本机记忆类的，只写一条，"
             "另一条记“已有”。跨会话补写按 user_explicit 写时，注明原会话号和时间。")
     lines, left, size = [], 0, len(head) + len(HOW) + 200
+    owed = []
     for item in retentions(data):
-        if item.rid == skip:
-            continue
-        verdict = settle(item, (session, transcript))
-        if verdict == "settled":
-            continue
+        if item.rid != skip:
+            verdict = settle(item, (session, transcript))
+            if verdict != "settled":
+                owed.append((item, verdict))
+    # What the Owner is verified to have typed goes first: unverifiable ones never settle by
+    # themselves and would otherwise fill the room for good. Oldest first within each group.
+    for item, verdict in sorted(owed, key=lambda pair: pair[1] != "human"):
         text = carried_entry(data, item, verdict)
         if size + len(text) > room:
             left += 1
@@ -507,6 +518,10 @@ def carry(data: Path, session: str, transcript: str, skip: str, room: int) -> st
     if left:
         lines.append(f"还有 {left} 条没列出，在 {(data / 'rules').as_posix()} 下。")
     return "\n".join([head, *lines] + ([] if skip else [HOW]))
+
+
+NOT_KEPT = ("Whimwren 长期规矩：用户这条消息像是长期规矩，但本机留存失败，请本轮直接写进 Whimwren（先查有没有同一条，"
+            "没有就新建；authority: user_explicit，引用用户原话）。没有留存号，下面与留存号有关的步骤略过。\n")
 
 
 MISSING = ("Whimwren 规矩还没取到（或压缩、清空、规矩变更后没有送达全文）。请现在自己调一次 whimwren_rules_brief 强制取全文，"
@@ -532,13 +547,17 @@ def on_prompt(payload: dict) -> dict | None:
     if not switched_off("CAPTURE"):
         try:
             text = owner_text(prompt)
-            if text and not SECRETS.search(prompt) and looks_like_rule(text):
+            rule = bool(text) and not SECRETS.search(prompt) and looks_like_rule(text)
+        except Exception:
+            rule = False
+        if rule:
+            try:
                 item = retain(data, "quote", session, transcript, text,
                               prompt_id=str(payload.get("prompt_id") or ""))
                 new_id = item.rid
                 parts.append(new_reminder(data, item))
-        except Exception:
-            pass
+            except Exception:  # still let the message through, but never lose the rule silently
+                parts.append(NOT_KEPT + HOW)
         if first_seen:
             try:
                 text = carry(data, session, transcript, new_id, CONTEXT_LIMIT - sum(map(len, parts)) - 400)
@@ -596,7 +615,9 @@ def stop_findings(payload: dict) -> list:
         key = missing_rules(session_entries(transcript))
         if key and key not in state.get("missing", []):
             found.append((f"rules-delivery:{key}", "- " + MISSING))
-    return found
+    # A Stop that a hook already continued is not held again: where marking "blocked" cannot
+    # be written, the session could otherwise never end. Settling above still happens.
+    return [] if payload.get("stop_hook_active") else found
 
 
 def mark_reported(payload: dict, keys: list) -> None:

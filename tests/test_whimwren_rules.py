@@ -107,8 +107,8 @@ class Harness(unittest.TestCase):
         out = self.hook("UserPromptSubmit", session, prompt=text, prompt_id=prompt_id, **kwargs)
         return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
 
-    def stop(self, session: str, last: str = "", env: dict | None = None):
-        payload = {"hook_event_name": "Stop", "session_id": session, "stop_hook_active": False,
+    def stop(self, session: str, last: str = "", env: dict | None = None, active: bool = False):
+        payload = {"hook_event_name": "Stop", "session_id": session, "stop_hook_active": active,
                    "transcript_path": str(self.transcript(session)), "last_assistant_message": last}
         return self.run_script(GUARD, json.dumps(payload, ensure_ascii=False), env=env)
 
@@ -189,6 +189,33 @@ class ScreeningTest(Harness):
                 self.assertEqual(self.prompt(f"s{index}", f"以后都用 {secret} 登录"), "")
         self.assertEqual(self.kept(), [])
 
+    def test_words_containing_a_key_prefix_are_still_kept(self):
+        texts = ("以后 task-orchestrator-config 改动都要先评审", "记住 desk-handover-checklist-v2 每次都过",
+                 "每次都看 disk-usage-report-generator", "以后 risk-assessment-template-v3 要填")
+        for index, text in enumerate(texts):
+            with self.subTest(text=text):
+                self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
+
+    def test_prefixed_keys_right_after_chinese_are_still_secrets(self):
+        for index, secret in enumerate(("sk-" + "x" * 24, "AKIA" + "0" * 16, "sbp_" + "a" * 24)):
+            with self.subTest(secret=index):
+                self.assertEqual(self.prompt(f"s{index}", f"以后都用{secret}登录"), "")
+        self.assertEqual(self.kept(), [])
+
+    def test_spaced_and_bare_key_names_are_secrets(self):
+        value = "Abc12345" + "xyz"
+        for index, text in enumerate((f"API key: {value.lower()}", f"密码 {value}", f"密钥改成 {value}",
+                                      f"口令{value}", f"密钥是 {value}")):
+            with self.subTest(case=index):
+                self.assertEqual(self.prompt(f"s{index}", f"记住，{text}"), "")
+        self.assertEqual(self.kept(), [])
+
+    def test_sentences_about_passwords_are_still_kept(self):
+        for index, text in enumerate(("密码规则以后都要写进文档", "以后密钥轮换都要记进日志",
+                                      "以后口令用 SHA-256 存", "记住 API key 不要写进代码")):
+            with self.subTest(text=text):
+                self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
+
 
 class SettleTest(Harness):
     def test_committed_receipt_with_the_retention_id_settles(self):
@@ -262,6 +289,44 @@ class SettleTest(Harness):
         self.prompt("a", "继续")
         self.log("a", [human("继续")] + write_rule(rid))
         self.assertNotIn(rid, self.prompt("b", "继续"))
+        self.assertEqual(self.kept(), [])
+
+    def test_entry_without_origin_is_kept_as_unverifiable(self):
+        self.prompt("s", RULE)
+        bare = human(RULE)
+        del bare["origin"]
+        self.log("s", [bare, said("好的")])
+        self.stop("s")
+        self.assertEqual(len(self.kept()), 1, "not dropped")
+        self.assertIn("来源核不到", self.prompt("next", "继续"))
+
+    def test_verified_quotes_are_listed_before_unverifiable_ones(self):
+        self.prompt("gone", "以后日志都写中文")
+        (lost,) = self.kept()
+        verified = self.keep("origin", prompt_id="p2")
+        context = self.prompt("next", "继续")
+        self.assertLess(context.index(verified), context.index(lost.stem))
+
+    def test_stop_that_is_already_continuing_is_not_blocked_again_for_rules(self):
+        rid = self.keep("s")
+        proc = self.stop("s", active=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(rid, self.stop("s").stderr, "still reported by a fresh stop")
+
+    def test_stop_that_is_already_continuing_still_settles(self):
+        rid = self.keep("s")
+        self.assertEqual(self.stop("s", f"[whimwren-rule {rid} 一次性：只这次]", active=True).returncode, 0)
+        self.assertEqual(self.kept(), [])
+
+    def test_10_mark_shown_in_inline_code_does_not_settle(self):
+        rid = self.keep("s")
+        reply = f"写法是 `[whimwren-rule {rid} 一次性：理由]`，这条还没处理"
+        self.assertIn(rid, self.stop("s", reply).stderr)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_mark_beside_inline_code_still_settles(self):
+        rid = self.keep("s")
+        self.stop("s", f"`a` [whimwren-rule {rid} 一次性：只跑一次 `make`] `b`")
         self.assertEqual(self.kept(), [])
 
     def test_verify_command_reads_the_origin_transcript(self):
@@ -376,11 +441,51 @@ class LocalMemoryTest(Harness):
 
 
 class FailOpenTest(Harness):
+    NOT_KEPT = "本机留存失败，请本轮直接写进 Whimwren"
+
     def test_bad_input_and_unwritable_data_never_block(self):
         proc = self.run_script(RULES, "not json")
         self.assertEqual((proc.returncode, proc.stdout), (0, ""))
         self.data.write_text("a file where the data directory should be", encoding="utf-8")
-        self.prompt("s", RULE)  # asserts exit 0
+        self.assertIn(self.NOT_KEPT, self.prompt("s", RULE))  # prompt() asserts exit 0
+
+    def test_unencodable_message_is_reported_as_not_kept(self):
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt_id": "p1",
+                   "transcript_path": str(self.transcript("s")), "prompt": RULE + "\ud800"}
+        proc = self.run_script(RULES, json.dumps(payload))  # the lone surrogate travels as an escape
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(self.NOT_KEPT, proc.stdout)
+        self.assertEqual(self.kept(), [])
+
+    def test_capture_switch_stops_keeping_only(self):
+        env = {**self.env, "WHIMWREN_RULES_CAPTURE": "off"}
+        self.assertEqual(self.prompt("s", RULE, env=env), "")
+        self.assertEqual(self.kept(), [])
+        out = self.hook("PreToolUse", "s", env=env, tool_name="Write",
+                        tool_input={"file_path": str(self.memory_file()), "content": RULE})
+        self.assertIn("待补", out, "the other hooks stay on")
+
+    def test_memory_guard_switch_lets_the_write_through(self):
+        self.log("s", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+        env = {**self.env, "WHIMWREN_RULES_MEMORY_GUARD": "off"}
+        out = self.hook("PreToolUse", "s", env=env, tool_name="Write",
+                        tool_input={"file_path": str(self.memory_file()), "content": RULE})
+        self.assertEqual(out, "")
+
+    def test_stop_switch_keeps_the_retention_without_blocking(self):
+        self.keep("s")
+        proc = self.stop("s", env={**self.env, "WHIMWREN_RULES_STOP": "off"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_delivery_switch_stops_the_check(self):
+        self.env.pop("WHIMWREN_RULES_DELIVERY")
+        env = {**self.env, "WHIMWREN_RULES_DELIVERY": "off"}
+        self.prompt("s", "开始", env=env)
+        self.log("s", [human("开始"), said("好")])
+        self.assertEqual(self.prompt("s", "继续", env=env), "")
+        self.assertEqual(self.stop("s", env=env).returncode, 0)
+        self.assertEqual(self.stop("s").returncode, 2, "it would have been reported")
 
     def test_switch_turns_the_hooks_off(self):
         env = {**self.env, "WHIMWREN_RULES": "off"}
