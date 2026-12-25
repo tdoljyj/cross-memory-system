@@ -351,7 +351,7 @@
           "note_id": "e445b73a"
         },
         "production_e2e": {
-          "workflow": ".github/workflows/clued-information-flow-prod-e2e.yml",
+          "workflow": ".github/workflows/whimwren-information-flow-prod-e2e.yml",
           "run": "https://github.com/tdoljyj/cross-memory-system/actions/runs/36606631294",
           "source_commit": "b4a189221f1bf01c1a7b75c3b3b2007d606728ae",
           "verdict": "PASS 16/16",

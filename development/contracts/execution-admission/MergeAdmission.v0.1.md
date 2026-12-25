@@ -73,7 +73,7 @@
 
 ```json
 {
-  "schema": "clued.merge-admission-policy/1",
+  "schema": "whimwren.merge-admission-policy/1",
   "version": 1,
   "state_variable": "WHIMWREN_MERGE_ADMISSION_STATE",
   "merge_slot_hard_cap_minutes": 120,
