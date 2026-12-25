@@ -126,3 +126,14 @@ test('atomic writer requires trusted actual plan bytes/resource/hash and exact c
   assert(sql.indexOf('MODEL_DOMAIN_EXACT_PLAN_INPUT_ROLE_WINDOW_MISMATCH')<sql.indexOf('select * into own from public.clued_memories'));
   const binding=readFileSync(new URL('../../../development/contracts/model-program/stage-admission/repo-integration-candidate/unvalidated-full-domain/exact-plan-binding.candidate.sql',import.meta.url),'utf8');assert(binding.includes('"raw_utf8":null'));assert(!/grant\s+execute/i.test(binding.replace(/--[^\n]*/g,'')));
 });
+test('Owner anchor 46b0ff1c keeps its old subject name; the compare translates it and still rejects any other name',async()=>{
+  assert.equal(P.server.owner_final_recognizer.expected_fields.subject.definition_id,'whimwren.model-program.DatasetSplit');
+  const old={...P.server.owner_final_recognizer.expected_fields,subject:{...P.server.owner_final_recognizer.expected_fields.subject,definition_id:'clued.model-program.DatasetSplit'}};
+  const f=fixture();f.foundation.recognizer.type_fields.model_final_recognizer=old;
+  assert.equal((await createFullDomainConsumer(f.source,()=>now).verify(f.request)).m2_verdict,'NOT_ISSUED');
+  assert.equal(old.subject.definition_id,'clued.model-program.DatasetSplit');
+  for(const name of ['other.model-program.DatasetSplit','clued.model-program.OtherSplit',null]){
+    const g=fixture();g.foundation.recognizer.type_fields.model_final_recognizer={...old,subject:{...old.subject,definition_id:name}};await denied(g);
+  }
+  const h=fixture();h.foundation.recognizer.type_fields.model_final_recognizer={...old,subject:'clued.model-program.DatasetSplit'};await denied(h);
+});

@@ -59,11 +59,19 @@ function legacyOwner(row,identity,legacyHash,receiptId,now){
   // not proven; a mismatch is NOT resolved by reinterpreting it as body SHA.
   return {id:row.id,version:row.version,content_hash:row.content_hash};
 }
+// Owner anchor 46b0ff1c is history and keeps subject.definition_id clued.model-program.DatasetSplit. Compare its
+// value under the new name, as the database's whimwren_private.storage_contract_id_v1 does; the anchor is never edited.
+const LEGACY_MODEL_ID=/^clued\.(?:model-program\.|model-dataset-split-|model-domain-)/;
+function currentDesignation(value){
+  if(!object(value)||!object(value.subject)||typeof value.subject.definition_id!=='string')return value;
+  const id=value.subject.definition_id;
+  return LEGACY_MODEL_ID.test(id)?{...value,subject:{...value.subject,definition_id:'whimwren.'+id.slice('clued.'.length)}}:value;
+}
 function verifyOwnerBundle(rows,now){
   assertContract(object(rows),'PRIVATE_FOUNDATION_BUNDLE');const adoption=P.domain.owner_adoption,recognizer=P.server.owner_final_recognizer;
   const adoptionRef=legacyOwner(rows.adoption,{id:adoption.canonical_record_id,version:adoption.record_version},adoption.record_content_sha256,adoption.canonical_receipt_id,now);
   const recognizerRef=legacyOwner(rows.recognizer,recognizer.record_ref,recognizer.record_ref.content_hash,recognizer.receipt_id,now);
-  assertContract(equal(rows.recognizer.type_fields?.model_final_recognizer,recognizer.expected_fields),'COMPLETE_FINAL_RECOGNIZER_DESIGNATION');
+  assertContract(equal(currentDesignation(rows.recognizer.type_fields?.model_final_recognizer),recognizer.expected_fields),'COMPLETE_FINAL_RECOGNIZER_DESIGNATION');
   assertContract(recognizer.expected_fields.domain_permission_granted===false,'DESIGNATION_IS_NOT_DOMAIN_GRANT');
   return {owner_adoption_server_ref:adoptionRef,final_recognizer_server_ref:recognizerRef};
 }
