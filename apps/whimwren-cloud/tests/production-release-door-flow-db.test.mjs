@@ -145,14 +145,14 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const summary = path.join(checkout, 'summary.md');
         const write = (file, text) => fs.writeFile(path.join(migrations, file), text);
         const run = (stepName, cwd, env) => {
-          const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|node_options|github_.*|clued_.*|release_.*|migrations)$/i.test(key)));
+          const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|node_options|github_.*|clued_.*|whimwren_.*|release_.*|migrations)$/i.test(key)));
           // From a file, not -c: on Windows a command line ends at 8191 characters and the step is longer than that.
           const script = path.join(checkout, `step-${++scripts}.sh`);
           writeFileSync(script, stepScript(stepName));
           const result = spawnSync('bash', [script.split(path.sep).join('/')], { cwd, encoding: 'utf8', env: { ...base,
             PATH: `${bin}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
-            CLUED_MIGRATION_DATABASE_URL: `postgresql://postgres:${password}@127.0.0.1:${server.options.port}/${name}`,
-            CLUED_CONFIRM_ORIGIN: 'https://whimwren.com', GITHUB_REPOSITORY: REPOSITORY, GITHUB_SHA: SHA,
+            WHIMWREN_MIGRATION_DATABASE_URL: `postgresql://postgres:${password}@127.0.0.1:${server.options.port}/${name}`,
+            WHIMWREN_CONFIRM_ORIGIN: 'https://whimwren.com', GITHUB_REPOSITORY: REPOSITORY, GITHUB_SHA: SHA,
             GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: checkout.split(path.sep).join('/'), ...env } });
           return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
         };

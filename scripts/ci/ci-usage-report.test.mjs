@@ -32,6 +32,7 @@ import {
   isSelfHosted,
   loadCache,
   main,
+  measureToken,
   mergeCache,
   parseDays,
   percentile,
@@ -242,7 +243,7 @@ test("requests: authenticated with the token, the window's date, jobs of every a
 // The measurement App (Owner Decision 00b71629): GET installation and POST
 // access_tokens answered by `app`, everything else by the GitHub of runs.
 const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
-const APP_ENV = { CLUED_MEASURE_APP_ID: "4242", CLUED_MEASURE_APP_KEY: APP_KEY };
+const APP_ENV = { WHIMWREN_MEASURE_APP_ID: "4242", WHIMWREN_MEASURE_APP_KEY: APP_KEY };
 const withApp = ({ installation = 200, minted = 201 } = {}) => (route, n, headers) => {
   if (route === `/repos/${REPO}/installation`) {
     return new Response(JSON.stringify(installation === 200 ? { id: 77 } : { message: "Not Found" }), { status: installation, headers });
@@ -347,15 +348,23 @@ test("measurement App preflight: simultaneous reads wait for the first quota; th
   }
 });
 
+// Whimwren rename: until the delete-old-names change, the old CLUED_MEASURE_APP_* names still configure the App.
+test("measurement App: the old CLUED_MEASURE_APP_ID / _KEY names still mint the App token", async () => {
+  const fetchImpl = async (url) => url.endsWith("/installation")
+    ? new Response(JSON.stringify({ id: 77 }), { status: 200 }) : new Response(JSON.stringify({ token: "app-token" }), { status: 201 });
+  const env = { CLUED_MEASURE_APP_ID: "4242", CLUED_MEASURE_APP_KEY: APP_KEY, GITHUB_REPOSITORY: REPO };
+  assert.deepEqual(await measureToken({ env, fetchImpl, now: () => 0 }), { token: "app-token", source: "app", reason: null });
+});
+
 test("measurement App: not configured, not installed or refused falls back to the GITHUB_TOKEN with its cap and says why", async () => {
   for (const [name, env, answer, reason] of [
     ["not configured", {}, () => null, /not configured/],
-    ["half configured", { CLUED_MEASURE_APP_ID: "4242" }, () => null, /not configured/],
+    ["half configured", { WHIMWREN_MEASURE_APP_ID: "4242" }, () => null, /not configured/],
     ["not installed", APP_ENV, withApp({ installation: 404 }), /not installed .* or not authenticated .*returned 404/],
     ["not authenticated", APP_ENV, withApp({ installation: 401 }), /or not authenticated .*returned 401/],
     ["refused", APP_ENV, withApp({ minted: 422 }), /token was refused .*returned 422/],
     // Review MINOR-2: a key that cannot sign, or a failing request, falls back too.
-    ["malformed key", { ...APP_ENV, CLUED_MEASURE_APP_KEY: "-----BEGIN RSA PRIVATE KEY-----\\nnot a key\\n-----END RSA PRIVATE KEY-----" },
+    ["malformed key", { ...APP_ENV, WHIMWREN_MEASURE_APP_KEY: "-----BEGIN RSA PRIVATE KEY-----\\nnot a key\\n-----END RSA PRIVATE KEY-----" },
       () => null, /could not be minted \(\w+: /],
     ["network error", APP_ENV, (route) => { if (route.includes("installation")) throw new TypeError("fetch failed"); return null; },
       /could not be minted \(TypeError: fetch failed\)/],
