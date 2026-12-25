@@ -17,12 +17,13 @@ import { spawnSync } from 'node:child_process';
 import { acceptanceOf, prepare, seal } from '../rollout/fleet/publish.mjs';
 import { FAKE_GH } from '../rollout/fleet/test/fleet-fixtures.mjs';
 import { writeTar } from '../rollout/fleet/tar.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 export const windows = process.platform === 'win32';
 export const script = fileURLToPath(new URL('../drill/drill-vm.ps1', import.meta.url));
 export const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 export const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-vm-test-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 export const sha = (b) => createHash('sha256').update(b).digest('hex');
 export const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 // The drilled package's two credential groups (Fable renew-key ruling, supplement "where the credential list comes from"): data the package

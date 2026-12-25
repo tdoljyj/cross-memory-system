@@ -29,6 +29,7 @@ import { requiredSourcePaths, reusableRolePolicy, sameRolePolicyFacts, takeFinis
 import { LINUX_NODE_V2 } from '../worker/qualification-v2.mjs';
 import { IMAGE as GITLEAKS_IMAGE, SCAN_ARGS } from '../worker/formal-gitleaks-v4/required-history/prepare.mjs';
 import { HEAD, BASE, admittedFacts, hex } from './resident-v2-fixtures.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system';
 const iso = ms => new Date(ms).toISOString();
@@ -36,7 +37,7 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const coded = code => Object.assign(new Error(code), { code });
 const BRIDGE = new URL('../worker/protected-job-bridge-v4/', import.meta.url);
 const tick = () => new Promise(r => setImmediate(r));
-async function tmp(t, prefix) { const d = await fs.mkdtemp(path.join(os.tmpdir(), prefix)); t.after(() => fs.rm(d, { recursive: true, force: true })); return d; }
+async function tmp(t, prefix) { const d = await fs.mkdtemp(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
 // ================================================================================================================

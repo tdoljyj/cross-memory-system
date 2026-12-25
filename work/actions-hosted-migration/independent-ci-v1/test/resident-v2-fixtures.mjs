@@ -10,6 +10,7 @@ import { ENTRY_V2 } from '../src/resident-v2/layout.mjs';
 import { RESULT_CONTRACT_V2, ENVELOPE_CONTRACT_V2 } from '../src/proof-v2.mjs';
 import { subjectOfV2, claimGeneration } from '../src/job-v2.mjs';
 import { digest } from '../src/proof.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 export const hex = n => randomBytes(n).toString('hex');
 export const sha = s => createHash('sha256').update(s).digest('hex');
@@ -36,7 +37,7 @@ export async function withFastWallClock(fn, stepMs = 2000) {
 
 export async function tempDir(t, prefix = 'clued-v2-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   return dir;
 }
 

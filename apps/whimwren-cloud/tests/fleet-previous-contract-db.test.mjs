@@ -3,12 +3,13 @@
 // from the local git only. The release preflight stays the authoritative check.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as previousCheck from '../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
+import { removeTestDirectory } from './cluster-cleanup.mjs';
 
 const { migrationTreeDigest, previousContractCheck } = previousCheck;
 const CONTRACT_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
@@ -32,7 +33,7 @@ function latestSealed() {
 }
 
 // A commit on top of `parent` that adds or replaces files ({ path: text }), written without touching the checkout, its index or any ref.
-function commitWriting(parent, files) {
+async function commitWriting(parent, files) {
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'fleet-contract-break-'));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index'), GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
@@ -45,7 +46,7 @@ function commitWriting(parent, files) {
     const tree = git(['write-tree'], { env });
     return git(['commit-tree', tree, '-p', parent, '-m', 'fixture: a candidate that breaks the node contract'], { env });
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    await removeTestDirectory(scratch);
   }
 }
 
@@ -66,7 +67,7 @@ test('a candidate whose migration takes a node RPC away from anon is refused at 
   const fixtureFile = 'apps/whimwren-cloud/tests/worker-gateway-caller-fixture.mjs';
   const fixture = git(['show', `${head()}:${fixtureFile}`]);
   assert.ok(fixture.includes("'whimwren_work_verify_v1(text,jsonb)', "), 'the signature to drop is still in CI_SIGNATURES');
-  const breaking = commitWriting(head(), {
+  const breaking = await commitWriting(head(), {
     'apps/whimwren-cloud/supabase/migrations/29991231000000_fleet_contract_break_fixture.sql':
       'revoke execute on function public.whimwren_work_verify_v1(text, jsonb) from public, anon;\n',
     [fixtureFile]: fixture.replace("'whimwren_work_verify_v1(text,jsonb)', ", ''),

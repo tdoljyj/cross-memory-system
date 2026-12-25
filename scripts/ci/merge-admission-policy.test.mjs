@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 import {
   BASELINE,
@@ -731,7 +732,7 @@ test("parseModeLabel: the gate reads back exactly the labels the admission run w
   }
 });
 
-test("visibility: the summary leads with the mode and its rules; the outputs and the App check's title carry the label", async () => {
+test("visibility: the summary leads with the mode and its rules; the outputs and the App check's title carry the label", async (t) => {
   const { outcome } = await judge({ state: "", layer: "docs", scenario: "ok" });
   assert.equal(outcome.admission_mode.label, "normal · docs · reruns 0");
   assert.equal(modeLabel("normal", "docs", row()), "normal · docs · reruns 0");
@@ -740,6 +741,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   assert.match(summary, /\| work_claim \| owner_grant \| up_to_date \| merge_slot \| reruns_per_head \| auto_merge \| merge_actor \|\n\| --- \| --- \| --- \| --- \| --- \| --- \| --- \|\n\| enforce \| none \| strict_only \| required \| 0 \| allowed \| any \|/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-admission-main-"));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   const output = (name) => path.join(dir, name);
   const { pull, fetchImpl } = scriptFor("protected", SCENARIOS.ok);
@@ -799,7 +801,6 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   posts.length = 0;
   await appCheck({ env: { ...appEnv, ADMISSION_OUTCOME: "failure", ADMISSION_VERDICT: "ERROR" }, fetchImpl: appFetch, now: () => 1_800_000_000_000 });
   assert.equal(posts[0].output.title, "ERROR");
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // Whimwren rename B7 step 3 (readers accept only the new names): isCheckName is an exact match, so an old name is refused.

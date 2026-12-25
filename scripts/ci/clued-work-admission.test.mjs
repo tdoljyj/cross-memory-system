@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition,trustedActorCatalogue} from './clued-standard-runner-actor-source.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 // B7：actor 资格工作流文件已删（从未运行、无人调度）；它登记过的 Source 字节仍在 actor sources 注册表里，测试用它代替磁盘文件。
 const ACTOR_SOURCE_TEXT=trustedActorCatalogue().source.source_yaml;
 import { spawnSync } from "node:child_process";
@@ -612,8 +613,9 @@ test("claim trailer parsing", () => {
   assert.equal(parseClaimReference(`  Clued-Work-Claim: ${CLAIM}`), null, "a trailer starts at column 0");
 });
 
-test("main: exit codes and outputs in the required and gate modes", async () => {
+test("main: exit codes and outputs in the required and gate modes", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-"));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(withClaim()));
   const base = { ...env(), GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventPath, GITHUB_WORKSPACE: ROOT };
@@ -662,7 +664,6 @@ test("main: exit codes and outputs in the required and gate modes", async () => 
   code = await main(["--mode", "required"], { ...base, GITHUB_EVENT_NAME: "push", GITHUB_OUTPUT: out("o6"), GITHUB_STEP_SUMMARY: out("s6") }, fakeFetch({}).fetchImpl);
   assert.equal(code, 0);
   assert.match(read("o6"), /^verdict=NOT_APPLICABLE$/m);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // --- Step 7 review fixes: base-branch target runs, PR binding, truncation, re-verification.
@@ -687,7 +688,7 @@ test("pull_request_target: the PR is read fresh, so an edited body or a re-run s
   assert.ok(!calls.some((c) => c.url.includes("/commits/")), "the trailer was found in the fresh body");
 });
 
-test("pull_request_target (Merge Admission step 2): a pull request merged or closed by the time it is read is not judged and does not pass", async () => {
+test("pull_request_target (Merge Admission step 2): a pull request merged or closed by the time it is read is not judged and does not pass", async (t) => {
   for (const state of ["closed"]) {
     const { fetchImpl, calls } = fakeFetch({ [FILES]: files, [PULL]: { body: freshPull({ state }) }, [VERIFY]: { body: admittedPayload } });
     const outcome = await evaluateIn({ env: env(), event: event(), eventName: "pull_request_target", fetchImpl });
@@ -699,6 +700,7 @@ test("pull_request_target (Merge Admission step 2): a pull request merged or clo
   assert.equal((await evaluateIn({ env: env(), event: event(), eventName: "pull_request_target", fetchImpl })).verdict, "ADMITTED");
   // main: the run fails (the runner hook admits on run success alone), and the workflow posts no check for it.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-closed-"));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(event()));
   const code = await main(["--mode", "required"], { ...env(), GITHUB_EVENT_NAME: "pull_request_target", GITHUB_EVENT_PATH: eventPath,
@@ -707,11 +709,11 @@ test("pull_request_target (Merge Admission step 2): a pull request merged or clo
   assert.match(fs.readFileSync(path.join(dir, "out"), "utf8"), /^verdict=PR_NOT_OPEN$/m);
   const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-work-admission.yml"), "utf8");
   assert.ok(workflow.includes("if: ${{ !cancelled() && steps.admit.outputs.verdict != 'PR_NOT_OPEN' }}"));
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("gate (Merge Admission step 2, review MAJOR-1): a re-run that is not admitted fails the gate job; attempt 1 does not", async () => {
+test("gate (Merge Admission step 2, review MAJOR-1): a re-run that is not admitted fails the gate job; attempt 1 does not", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-gate-exit-"));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(withClaim()));
   const pull = { [PULL]: { body: { number: 452, state: "open", head: { sha: HEAD }, base: { ref: "main" } } } };
@@ -725,7 +727,6 @@ test("gate (Merge Admission step 2, review MAJOR-1): a re-run that is not admitt
   assert.equal(await run({}, checksReturn([appCheckRun({ conclusion: "failure" })])), 0, "attempt 1 not admitted: the gate succeeds, heavy jobs skip");
   // Merge Admission step 6: the retired switch no longer turns it green.
   assert.equal(await run({ GITHUB_RUN_ATTEMPT: "3", CLUED_WORK_ADMISSION_ENFORCE: "" }, { ...checksReturn(checks), ...pull }), 1, "retired switch unset: still red");
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("enforced: a claim bound to another PR is rejected and the binding is reported", async () => {
@@ -946,8 +947,9 @@ test("reverify (re-review 8): without the App key it reads nothing and fails", a
   assert.match(renderReverifySummary(result), /- re-verification: error the clued-admission App is not configured/);
 });
 
-test("main --mode reverify: exit 1 only when a PR could not be re-verified", async () => {
+test("main --mode reverify: exit 1 only when a PR could not be re-verified", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-reverify-"));
+  t.after(() => removeTestDirectory(dir));
   const out = path.join(dir, "summary.md");
   const app = { CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: "pem" };
   let code = await main(["--mode", "reverify"], { ...env(app), GITHUB_WORKSPACE: ROOT, GITHUB_STEP_SUMMARY: out }, fakeFetch({ [OPEN_PULLS]: { body: [] } }).fetchImpl);
@@ -959,7 +961,6 @@ test("main --mode reverify: exit 1 only when a PR could not be re-verified", asy
     fakeFetch({ [OPEN_PULLS]: { body: [freshPull()] }, "GET https://api.test/repos/o/r/commits/": { status: 500, body: null } }).fetchImpl);
   assert.equal(code, 1);
   assert.equal(await main(["--mode", "nope"], env(), fakeFetch({}).fetchImpl), 2);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // --- Token isolation: the gate reads the trusted pull_request_target check run.
@@ -4892,7 +4893,7 @@ test('T1: the gate step of #1178 main push exits 0 with admitted=false, so the h
     const out = fs.readFileSync(path.join(dir, 'out'), 'utf8');
     assert.match(out, /^admitted=false$/m);
     assert.match(out, /^verdict=TREE_ALREADY_TESTED$/m);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });
 
 // R1 (FABLE-tree-reuse-close-out §1): a head run the executor bot triggered is same-tree evidence for the two
@@ -4925,7 +4926,7 @@ test('R1: the gate step of #1202 main push exits 0 with admitted=false, so the h
     const out = fs.readFileSync(path.join(dir, 'out'), 'utf8');
     assert.match(out, /^admitted=false$/m);
     assert.match(out, /^verdict=TREE_ALREADY_TESTED$/m);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });
 
 // 甲2 (FABLE-same-tree-main-push-redesign-20261123 §3): during the scaffold the merge can land while the head's
@@ -5157,7 +5158,7 @@ test('甲2: the gate step of #1233 main push with the PR run in flight and admit
     const out = fs.readFileSync(path.join(dir, 'out'), 'utf8');
     assert.match(out, /^admitted=false$/m);
     assert.match(out, /^verdict=TREE_RUN_IN_FLIGHT$/m);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });
 
 // 甲2 keeps the real run (S3: each guard names its code): an in-flight run proves nothing it cannot prove when green.
@@ -5837,8 +5838,9 @@ test("N5 gate of either admission: hosted mode with a node expected waits for th
   assert.deepEqual([...routed(run.outcome), run.slept], [true, "hosted", false, []]);
 });
 
-test("N5 gate of either admission: the job outputs name the runner and the node shadow", async () => {
+test("N5 gate of either admission: the job outputs name the runner and the node shadow", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "either-gate-"));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(independentEvent()));
   const hosted = appCheckRun({ output: { title: "ADMITTED", summary: modeLine("hosted", 5, "expected") } });
@@ -5854,7 +5856,6 @@ test("N5 gate of either admission: the job outputs name the runner and the node 
   assert.match(out, /^admitted=true$/m);
   assert.match(out, /^runner=hosted$/m);
   assert.match(out, /^node_shadow=true$/m);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // One repository as GitHub and Clued hold it for the hosted admission: checks posted are listed afterwards, the mode
@@ -5904,8 +5905,9 @@ const modeReply = ({ mode = "hosted", generation = 5, node_expected = false, rec
   ...(recheck_after_seconds ? { ask_again_at: new Date(1_800_000_000_000 + recheck_after_seconds * 1000).toISOString() } : {}),
   rejudge: rejudge.map((entry) => ({ pr: entry.pr_number, head_sha: entry.head_sha, mode_generation: generation, mode })) } });
 
-test("S9: every read of the admission mode reports the visibility of the repository from the event", async () => {
+test("S9: every read of the admission mode reports the visibility of the repository from the event", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "visibility-"));
+  t.after(() => removeTestDirectory(dir));
   const file = path.join(dir, "event.json");
   fs.writeFileSync(file, JSON.stringify({ repository: { visibility: "public", private: false } }));
   assert.equal(repositoryVisibility({ GITHUB_EVENT_PATH: file }), "public");
@@ -5933,7 +5935,6 @@ test("S9: every read of the admission mode reports the visibility of the reposit
   await assert.rejects(() => admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: { scope: MODE_SCOPE, repository_id: 4242 }, fetchImpl }), /admission mode/);
   assert.deepEqual(sent, [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, visibility: "private" }]);
   assert.match(urls[0], /\/rest\/v1\/rpc\/whimwren_work_verify_v1$/);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("N6 hosted admission in hosted train mode: admitted is the unfinished check that says so, not admitted is the failure", async () => {
@@ -6047,7 +6048,7 @@ async function transientMain(script) {
       GITHUB_OUTPUT: path.join(dir, "o"), GITHUB_STEP_SUMMARY: path.join(dir, "s") }, fetchImpl);
   } finally { console.error = original; console.log = originalLog; }
   const out = fs.readFileSync(path.join(dir, "o"), "utf8");
-  fs.rmSync(dir, { recursive: true, force: true });
+  await removeTestDirectory(dir);
   return { code, out, calls, errors };
 }
 const admittedOut = (result) => [result.code, /^admitted=true$/m.test(result.out), /^verdict=ADMITTED$/m.exec(result.out)?.[0] ?? result.out];
@@ -6255,7 +6256,7 @@ const REPLAY = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/p
 const PROBE = ".github/workflows/clued-runner-isolation-probe.yml";
 const PROBE_BLOB = "ce6d7cab356cc635a2f25822ce349ad5b5aa7d18";
 const prepushDirs = [];
-after(() => { for (const dir of prepushDirs) fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => { for (const dir of prepushDirs) await removeTestDirectory(dir); });
 function prepushGit(dir) {
   return (...args) => {
     const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });

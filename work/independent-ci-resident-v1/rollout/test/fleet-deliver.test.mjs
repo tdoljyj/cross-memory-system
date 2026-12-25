@@ -12,6 +12,7 @@ import test from 'node:test';
 import { deliverRelease } from '../fleet/deliver.mjs';
 import { deliveryAssetManifestName, sumsText } from '../fleet/delivery-assets.mjs';
 import { sha256File } from '../fleet/fetch.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const repository = 'fixture/fleet';
 const version = 'g000025';
@@ -25,7 +26,7 @@ const sortedNames = names => [...names].sort((a, b) => Buffer.compare(Buffer.fro
 async function tempDir(t, prefix) {
   await fs.mkdir(TEMP, { recursive: true });
   const d = await fs.mkdtemp(path.join(TEMP, prefix));
-  t.after(() => fs.rm(d, { recursive: true, force: true, maxRetries: 3 }));
+  t.after(() => removeTestDirectory(d));
   return d;
 }
 

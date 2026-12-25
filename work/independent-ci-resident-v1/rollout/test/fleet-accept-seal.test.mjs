@@ -20,6 +20,7 @@ import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
 import { INTERFACES_LABEL, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { GRANT, GRANT_RECEIPT, IMAGE, PREREQ_PINS, REPO, TAG, fakeRetry, fakeTime, fillPrereqCache, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
+import { deleteInTest, removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 // 本机发布入口已删（任务 51776de0 PR-D）：这些用例直接调发布函数，与发布工作流里 main 调的是同一组函数。
 // 参数照 publish.mjs 的命令行写法，只解析这里用到的几项。
@@ -577,7 +578,7 @@ test('efd4b58d：真实清单的 deb 只钉在同一个 snapshot 时间戳上；
   assert.ok(stamps.length > 0 && stamps.every(Boolean), 'every deb url is a snapshot.ubuntu.com address');
   assert.equal(new Set(stamps).size, 1, 'one timestamp for every deb');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpin'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   // the address rule refuses before any download: the stand-in is not reached
   const refusal = debs => fetchCandidatePrerequisites({ ...manifest, debs }, { root, sleep: async () => {},
     download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
@@ -598,7 +599,7 @@ test('4d2db214：真实清单含 pwsh MSI，候选预检认这一项并照钉值
     [{ name: 'pwsh', kind: 'msi', version: '7.6.11', fileName: 'PowerShell-7.6.11-win-x64.msi',
       sha256: '630c66f5d33cc658b30a3d1df597da9a02324a8704f4a912d20a99a09ab9db87', bytes: 118083584 }]);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpwsh'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const error = await fetchCandidatePrerequisites(manifest, { root, sleep: async () => {},
     download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE', JSON.stringify(error?.detail ?? error?.message ?? null));
@@ -671,7 +672,7 @@ test('第 3 步先按上一封存代清单的摘要从本机缓存取镜像：�
 
 test('前置件不全时第 3 步开头即拒，不先下镜像', async t => {
   const x = await templateWorld(t);
-  await fs.rm(path.join(x.w.deps.prereqCacheRoot, PREREQ_PINS.find(p => p.fileName === 'gh.bin').sha256), { recursive: true });
+  await deleteInTest(path.join(x.w.deps.prereqCacheRoot, PREREQ_PINS.find(p => p.fileName === 'gh.bin').sha256));
   const error = await x.prep({ checkCandidateBytes: prereqBytesAt }).then(() => null, e => e);
   assert.equal(x.imageDownloads.length, 0, '前置件检查排在取镜像之前');
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
@@ -2654,7 +2655,7 @@ test('assertContractShape: a database handle, the internal schema and a platform
 // own directory.
 async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear', previousDir = 'apps/clued-cloud', candidateDir = previousDir } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  t.after(() => removeTestDirectory(root));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const write = async (file, contents) => {
     const target = path.join(root, file);
@@ -2753,7 +2754,7 @@ for (const [previousDir, candidateDir] of [['apps/clued-cloud', 'apps/clued-clou
 
 test('B5：同样的迁移在新旧两个应用目录下摘要相同；改了内容摘要就变', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-digest-move-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  t.after(() => removeTestDirectory(root));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const commit = message => { git('add', '--all'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message); return git('rev-parse', 'HEAD'); };
   git('init', '--template=');

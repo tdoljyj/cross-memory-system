@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {COMPONENT_VERSION as QUALIFIER_COMPONENT_VERSION,ACCEPTED_HOOK_SOURCES,acceptedHookSource,verifyAcceptedHookSource,verifyWindowsProtection,verifyPosixProtection,classifyWindowsProtection,installedHookPath,windowsTargetsFor,decodeWindowsInspectionFailure,windowsInspectionFailureMessage} from './qualify-work-handover.mjs';
+import { removeTestDirectory } from '../ci/test-temp-cleanup.mjs';
 
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(directory,'../..');
@@ -149,7 +150,7 @@ test('an accepted repository copy cannot pretend to be the protected installed p
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/protected installed path/);
 });
-test('unaccepted code is rejected before import and cannot run a supplied program',()=>{
+test('unaccepted code is rejected before import and cannot run a supplied program',async ()=>{
   const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'clued-handover-qualification-'));
   try{
     const supplied=path.join(temporary,'unaccepted.mjs');
@@ -160,7 +161,7 @@ test('unaccepted code is rejected before import and cannot run a supplied progra
     assert.match(result.stderr,/accepted exact source/);
   }finally{
     assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir())+path.sep));
-    fs.rmSync(temporary,{recursive:true});
+    await removeTestDirectory(temporary);
   }
 });
 
@@ -296,7 +297,7 @@ test('missing Source objects stay unavailable; changed source bytes, descriptor 
   const fixture=verifyAcceptedHookSource(current.sha256,{readSource:()=>raw});
   assert.equal(fixture.source_git_object_verified,false,'Injected bytes cannot establish actual Git provenance');
 });
-test('both historical accepted hooks still execute the unchanged six candidate verdicts',()=>{
+test('both historical accepted hooks still execute the unchanged six candidate verdicts',async ()=>{
   const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'clued-handover-legacy-source-'));
   try{
     for(const source of ACCEPTED_HOOK_SOURCES.filter(source=>source.component_version===null)){
@@ -313,7 +314,7 @@ test('both historical accepted hooks still execute the unchanged six candidate v
       assert.equal(report.protection_verified,false);assert.equal(report.live_pr_qualified,false);assert.equal(report.live_dispatch_qualified,false);
     }
   }finally{
-    assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(temporary,{recursive:true});
+    assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir())+path.sep));await removeTestDirectory(temporary);
   }
 });
 

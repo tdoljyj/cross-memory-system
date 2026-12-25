@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TPL = path.join(RES, 'reinstall', 'launcher', 'template.ps1');
@@ -24,7 +25,7 @@ const REG = path.join(RES, 'registration', 'export-node-registration.ps1');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const skip = process.platform === 'win32' ? false : 'Windows PowerShell 5.1 runs on Windows only';
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
-const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; };
 const HEX = c => c.repeat(64);
 // B7-4b: template.ps1 names the services, the tasks and the firewall rule with top-level variables derived from the node brand
 // (lines 83-91: $NodeBrand = Get-NodeBrand $TargetRoot, then NodeName <Whimwren name> $NodeBrand). The functions taken by AST
