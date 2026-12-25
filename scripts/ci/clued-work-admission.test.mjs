@@ -1511,8 +1511,10 @@ test("gate guard (A1): the exact PR-B hosted executor Sources are registered suc
     assert.ok(currentRoles?.length>0,`${file}: independent current Source roles exist`);
     for(const role of currentRoles)assert.equal(roleDefinitionDigest(role.definition),role.definition_sha256,file);
     if(![base,head].includes(current)){
+      // Whimwren 改名 B4：contract-placement 的作业变量改名版是登记过的 placement 后继（不在普通 CI 目录里），按 placement 规则找前一版。
+      const successorOf=file===".github/workflows/contract-placement.yml"?registeredPlacementSuccessor:registeredBootstrapOrdinarySuccessor;
       const row=profiles.workflows[file],predecessors=[row,...(row.accepted_sources??[])].filter(source=>source.source_yaml!==current&&
-        registeredBootstrapOrdinarySuccessor({file:{filename:file,status:'modified'},headText:current,baseText:source.source_yaml,profiles,roleSpecs:specs}).passed);
+        successorOf({file:{filename:file,status:'modified'},headText:current,baseText:source.source_yaml,profiles,roleSpecs:specs}).passed);
       assert.equal(predecessors.length,1,`${file}: later ordinary Source has one exact registered predecessor`);
     }
     assert.ok(workflowJobs(base).some((job) => job.name === "admission-gate" && !jobIsHosted(job)), file);
@@ -1613,6 +1615,13 @@ const SELF_HOSTED_INDEPENDENT_GATE_DIGEST = "9c582144f424d1bc9ef7d3b048d3b7771c7
 // Whimwren 改名 B4（预登记）：上面 3f48159e… 和 9c582144… 两版门，只把两个作业变量改设新名 WHIMWREN_ADMISSION_GATE_*。
 const B4_GATE_ENV_HOSTED_DIGEST = "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5";
 const B4_GATE_ENV_SELF_HOSTED_DIGEST = "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33";
+// Whimwren 改名 B4：工作流 PR 已把这两个作业变量装上新名；往前比对已装前一版的各段先把门里的新名改回旧名。
+const B4_GATE_ENV_NAMES = ["SOURCE", "WAIT_SECONDS"];
+const b4GateEnvInstalled = (text) => B4_GATE_ENV_NAMES.some((name) => text.includes(`          WHIMWREN_ADMISSION_GATE_${name}:`));
+const b4GateEnvUnrename = (text) => B4_GATE_ENV_NAMES.reduce((value, name) => {
+  assert.equal(value.split(`          WHIMWREN_ADMISSION_GATE_${name}:`).length, 2, name);
+  return value.replace(`          WHIMWREN_ADMISSION_GATE_${name}:`, `          CLUED_ADMISSION_GATE_${name}:`);
+}, text);
 const withoutTemporaryGateBootstrap = (text) => text.replace(TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n", "      - id: gate\n");
 // Whimwren rename B7: self-hosted gates run on the whimwren label; their registered bytes spell it clued
 // (gateJobRegistered in clued-work-admission.mjs). The exact-digest checks below compare that registered spelling.
@@ -1625,7 +1634,9 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   const noEnforceDigest = "37620beee0357ddf3b46f145e170ea7819db0fbbaded1156d656b9bbfbf2e7dc";
   // Task 2a5fdb66: contract-placement's independent-admission gate with runs-on moved to the
   // self-hosted Linux pool, nothing else, is accepted; any other runs-on or source is not.
-  const placement = fs.readFileSync(new URL("../../.github/workflows/contract-placement.yml", import.meta.url), "utf8");
+  // Whimwren 改名 B4：盘上是门作业变量改名那一版（门 9b78998f…）；把两个新名改回旧名就是已装的前一版。
+  const placementDisk = fs.readFileSync(new URL("../../.github/workflows/contract-placement.yml", import.meta.url), "utf8");
+  const placement = b4GateEnvUnrename(placementDisk);
   const hostedGate = "    name: admission-gate\n    runs-on: ubuntu-latest\n";
   assert.ok(placement.includes(hostedGate), "contract-placement's gate runs on ubuntu-latest on this base");
   const selfHostedGate = hostedGate.replace("ubuntu-latest", "[self-hosted, Linux, X64, clued, pool-general, trust-internal]");
@@ -1639,6 +1650,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
       .replace("          CLUED_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:");
   };
   const hostedRenamed = gateEnvRename(placement), selfHostedRenamed = gateEnvRename(selfHostedIndependent);
+  assert.equal(gateOf(placementDisk), B4_GATE_ENV_HOSTED_DIGEST, "the installed gate carries only the new variable names");
   assert.equal(gateOf(hostedRenamed), B4_GATE_ENV_HOSTED_DIGEST);
   assert.equal(gateOf(selfHostedRenamed), B4_GATE_ENV_SELF_HOSTED_DIGEST);
   assert.deepEqual([...GATE_JOB_SHA256], [legacyDigest, prReadDigest, noEnforceDigest, TEMPORARY_GATE_DIGEST, SOURCE_PROOF_GATE_DIGEST,
@@ -1796,7 +1808,15 @@ test("gate guard: only the exact temporary bootstrap template is registered befo
 test("gate guard (Merge Admission step 6): every gated workflow's gate no longer passes CLUED_WORK_ADMISSION_ENFORCE", () => {
   const token = "          GITHUB_TOKEN: ${{ github.token }}\n";
   for (const name of GATED_FILES) {
-    const current = asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
+    const disk = asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
+    // Whimwren 改名 B4：门作业变量已改设新名的工作流，门是登记过的改名版；下面的旧版核对先把新名改回旧名。
+    const renamed = b4GateEnvInstalled(disk);
+    if (renamed) {
+      assert.ok([B4_GATE_ENV_HOSTED_DIGEST, B4_GATE_ENV_SELF_HOSTED_DIGEST].includes(
+        sha256Hex(workflowJobs(disk).find((job) => job.name === "admission-gate").lines.join("\n"))), `${name}: the renamed gate is registered`);
+      assert.deepEqual(gateFindings(disk, disk), [], name);
+    }
+    const current = renamed ? b4GateEnvUnrename(disk) : disk;
     const gateJob = workflowJobs(current).find((job) => job.name === "admission-gate");
     assert.ok(!gateJob.lines.some((line) => /_ENFORCE\b/.test(line)), `${name}: the gate reads no retired switch`);
     if (INDEPENDENT_LINUX_GATE_FILES.includes(name)) {
@@ -4321,7 +4341,9 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   // Whimwren 改名 B7 第 3 步：显示名 Whimwren G4 Database Gate → whimwren-g4-database，别的不变（was 1fc30c08…）。
   // Whimwren 改名 B7：tested-tree 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变（was 84295c02…）。
   // Whimwren 改名 B7（收尾）：tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json，别的不变（was 9091ddca…）。
-  assert.equal(workflowBlob(text), '0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07');
+  // Whimwren 改名 B4：门的两个作业变量只设新名 WHIMWREN_ADMISSION_GATE_*，别的不变（was 0a7c68f1…）。
+  assert.equal(workflowBlob(text), '1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c');
+  assert.equal(workflowBlob(b4GateEnvUnrename(text)), '0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],
@@ -6487,9 +6509,18 @@ test("489152fa B8-H public-mcp-protocol: the installed cdd4a4a1 to the whimwren-
   assert.deepEqual(await judge(text.predecessor, text.probe, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
-// Whimwren 改名 B7（收尾）：IFE2E 盘上是 tested-tree 改名那一版（1d4aadc8）；改回旧值就是 B7 标签那一版（5d46d256）。
-const ife2eTailUnrename = (file, text) => {
+// Whimwren 改名 B4：IFE2E 盘上是“Isolate local Supabase ports”一步先设 WHIMWREN_IFE2E_RUN_ID 那一版（b94079eb）；
+// 去掉新名那一行就是 tested-tree 改名那一版（1d4aadc8）。
+const IFE2E_B4_RUN_ID = "          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n";
+const ife2eB4Unrename = (file, text) => {
   if (file !== ".github/workflows/information-flow-e2e.yml") return text;
+  assert.equal(text.split(IFE2E_B4_RUN_ID).length, 2, file);
+  return text.replace(IFE2E_B4_RUN_ID, "");
+};
+// Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 改名那一版（1d4aadc8）；改回旧值就是 B7 标签那一版（5d46d256）。
+const ife2eTailUnrename = (file, value) => {
+  if (file !== ".github/workflows/information-flow-e2e.yml") return value;
+  const text = ife2eB4Unrename(file, value);
   const tmp = "${{ runner.temp }}/whimwren-tested-tree.json", art = "          name: whimwren-tested-tree-";
   assert.equal(text.split(tmp).length, 3, file); assert.equal(text.split(art).length, 2, file);
   return text.replaceAll(tmp, "${{ runner.temp }}/clued-tested-tree.json").replace(art, "          name: clued-tested-tree-");
@@ -6592,7 +6623,8 @@ test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the w
     .replace("          name: clued-tested-tree-", "          name: whimwren-tested-tree-"), "only the tested-tree names differ");
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /clued-tested-tree/);
-  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
+  // Whimwren 改名 B4：盘上又往后走了一版（运行号新旧都设），先去掉新名那一行再比。
+  assert.equal(ife2eB4Unrename(file, fs.readFileSync(path.join(ROOT, file), "utf8")), next, "the repository file is the registered Source");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
   assert.equal(successor(predecessor, next).passed, true);
@@ -6699,7 +6731,7 @@ test("whimwren B4 env contract-placement.yml: the installed 3640f089 to the rena
 });
 
 // Whimwren 改名 B4（预登记）：G4 的下一版只把门的两个作业变量改设新名。G4 不在普通 CI 目录里，只要门已登记
-// （d887be1c…，换标签规则对回 clued 后）、登记簿有这一版的 Source；盘上仍是已装的 0a7c68f1。
+// （d887be1c…，换标签规则对回 clued 后）、登记簿有这一版的 Source；工作流 PR 已装上，盘上就是这一版。
 test("whimwren B4 env whimwren-g4-database.yml: the renamed-env gate is registered and the Source is pre-registered", async () => {
   const file = ".github/workflows/whimwren-g4-database.yml";
   const before = "0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07", after = "1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c";

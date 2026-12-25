@@ -16,7 +16,10 @@ test('732 successor is full-byte registered with complete role and unchanged phy
   assert.equal(info.ownerSourceAccepted,false);
   assert.equal(workflowBlob(text),row.candidate_blob);assert.equal(sha256Hex(text),row.candidate_sha256);
   // Whimwren 改名 B7 第 3 步：盘上 gitleaks.yml 的 scan-start 钉住值已换成读取方改名那一版；还原那一个 sha256 就是 732 这一版。
-  const disk=fs.readFileSync(new URL(row.file,root),'utf8');
+  // Whimwren 改名 B4：盘上这一版之后又把准入闸门的两个作业变量改成 WHIMWREN_ 新名；先把这两处改回旧名。
+  const disk=['ADMISSION_GATE_SOURCE','ADMISSION_GATE_WAIT_SECONDS'].reduce((t,key)=>{
+    assert.equal(t.split(`          WHIMWREN_${key}:`).length,2,key);return t.replace(`          WHIMWREN_${key}:`,`          CLUED_${key}:`);},
+    fs.readFileSync(new URL(row.file,root),'utf8'));
   assert.equal(text,disk.replace('echo "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/clued-scan-start.mjs"',
     'echo "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1  $RUNNER_TEMP/clued-scan-start.mjs"'));
   assert.notEqual(text,disk);
