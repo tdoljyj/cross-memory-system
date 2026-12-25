@@ -9,11 +9,14 @@ import worker from '../worker.mjs';
 // Every storage operation uses this in-memory map. Every external request is intercepted.
 // These fixtures establish source behavior only, never a live account or production READY.
 // ffef528b B6 PR-6b: the public entry and the default upstream are both whimwren.com.
-// kooyumi stays a trusted upstream behind /connect/mcp/kooyumi until B8.
+// 489152fa B8: whimwren.com is the only upstream; the two retired issuers below are
+// used only as negative samples (never trusted, never forwarded to, never linked).
 const publicOrigin = 'https://whimwren.com';
 const canonical = 'https://whimwren.com';
+const devEntry = 'https://dev.whimwren.com';
 const kooyumi = 'https://kooyumi.pixelgrav.com';
 const legacy = 'https://clued.pixelgrav.com';
+const retiredOrigins = [legacy, kooyumi];
 const originalFetch = globalThis.fetch;
 const contract = '# Whimwren Agent Contract\n\nOffline fixture; no account or authority.\n';
 function fixture(upstream = canonical) {
@@ -45,7 +48,7 @@ async function create(f, origin = publicOrigin) {
   assert.equal(response.status, 201);
   return await response.json();
 }
-const noLegacyLinks = value => assert.equal(JSON.stringify(value).includes(legacy), false);
+const noLegacyLinks = value => { for (const origin of retiredOrigins) assert.equal(JSON.stringify(value).includes(origin), false, origin); };
 function workersRequestShim() {
   const NativeRequest = globalThis.Request;
   globalThis.Request = class extends NativeRequest {
@@ -85,10 +88,10 @@ test('candidate records captured provenance and preserves the reviewed source an
   for (const retired of ['kooyomi.com', 'clued.pixelgrav.com', 'kooyumi.pixelgrav.com']) assert.ok(!config.routes.some(r => r.pattern.startsWith(retired + '/')), retired);
 });
 
-test('new and existing entry origins render Whimwren and generate only public installation links', async () => {
+test('both entry origins render Whimwren and generate only public installation links', async () => {
   const f = fixture();
   try {
-    for (const origin of [publicOrigin, kooyumi, legacy]) {
+    for (const origin of [publicOrigin, devEntry]) {
       const page = await f.run('/connect', {}, origin);
       assert.equal(page.status, 200);
       const html = await page.text();
@@ -108,29 +111,38 @@ test('new and existing entry origins render Whimwren and generate only public in
 test('manifest and installation contract migrate public links while retaining protocol keys and host boundaries', async () => {
   const f = fixture();
   try {
-    const request = await create(f, legacy), { request_id: id, challenge } = request;
+    const request = await create(f, devEntry), { request_id: id, challenge } = request;
     for (const host of ['ChatGPT', 'Claude', 'Codex', 'Cursor', 'WorkBuddy']) {
-      const response = await f.run(`/connect/api/manifest/${id}?challenge=${challenge}&host=${host}`, {}, legacy);
+      const response = await f.run(`/connect/api/manifest/${id}?challenge=${challenge}&host=${host}`, {}, devEntry);
       assert.equal(response.status, 200);
       const manifest = await response.json();
       assert.deepEqual(manifest.issuer, { name: 'Whimwren', origin: publicOrigin });
-      assert.equal(manifest.contract.type, 'clued_installation_contract');
+      // 489152fa B8: the manifest's protocol field names and values carry the Whimwren name only.
+      assert.equal(manifest.contract.type, 'whimwren_installation_contract');
+      assert.equal(manifest.contract.purpose, 'connect_this_host_to_the_users_whimwren_account');
+      assert.equal(manifest.security.second_copy_paste_required_by_whimwren_protocol, false);
+      assert.equal(manifest.verification.ready_authority, 'whimwren_server_evidence');
+      if (host === 'Claude') {
+        assert.equal(manifest.verification.ready_requires[0], 'whimwren_skills_behavior');
+        assert.equal(manifest.host_profile.whimwren_skills.included, true);
+      }
+      if (host === 'ChatGPT') assert.equal(manifest.host_profile.authorization.user_consent, 'host_or_whimwren_oauth_ui');
+      assert.equal(/clued/i.test(JSON.stringify(manifest)), false, `${host}: no clued name in the manifest`);
       assert.equal(manifest.host_profile.host, host);
       assert.equal(new URL(manifest.host_profile.mcp.url).origin, publicOrigin);
       assert.equal(new URL(manifest.host_profile.mcp.url).pathname, '/connect/mcp/whimwren');
       assert.equal(new URL(manifest.endpoints.manifest).origin, publicOrigin);
       assert.equal(manifest.current_status.ready, false);
       if (host === 'WorkBuddy') {
-        assert.equal(manifest.host_profile.mcp.temporary_headers['X-Clued-Host'], 'WorkBuddy');
-        assert.equal(manifest.host_profile.mcp.temporary_headers['X-Clued-Activation'], id);
+        assert.deepEqual(manifest.host_profile.mcp.temporary_headers, { 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id });
       }
       noLegacyLinks(manifest);
     }
-    const response = await f.run(`/connect/install/${id}/${challenge}`, {}, legacy);
+    const response = await f.run(`/connect/install/${id}/${challenge}`, {}, devEntry);
     const text = await response.text();
     assert.match(text, /# Whimwren Installation Contract/);
     assert.match(text, /whimwren_session_resume/);
-    assert.equal(text.includes(legacy), false);
+    noLegacyLinks(text);
     assert.equal(f.calls.length, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -139,27 +151,37 @@ test('request-scoped ZIP keeps technical ids and issues the canonical MCP URL wi
   const f = fixture();
   try {
     const { request_id: id, challenge } = await create(f);
-    const response = await f.run(`/connect/plugin/claude/${id}/${challenge}.zip`, {}, legacy);
+    const response = await f.run(`/connect/plugin/claude/${id}/${challenge}.zip`, {}, devEntry);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-disposition'), /Whimwren-for-Claude.zip/);
-    const files = unzipStored(Buffer.from(await response.arrayBuffer()));
-    assert.deepEqual([...files.keys()], ['.claude-plugin/plugin.json', 'skills/clued/SKILL.md', '.mcp.json', 'clued-carrier.json', 'README.md']);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    // 489152fa B8: the download headers carry only the Whimwren names.
+    assert.equal(response.headers.get('x-whimwren-plugin-sha256'), createHash('sha256').update(bytes).digest('hex'));
+    assert.equal(response.headers.get('x-whimwren-skill-source-sha256'), createHash('sha256').update(contract).digest('hex'));
+    assert.equal(response.headers.get('x-clued-plugin-sha256'), null);
+    assert.equal(response.headers.get('x-clued-skill-source-sha256'), null);
+    const files = unzipStored(bytes);
+    assert.deepEqual([...files.keys()], ['.claude-plugin/plugin.json', 'skills/whimwren/SKILL.md', '.mcp.json', 'whimwren-carrier.json', 'README.md']);
+    // 489152fa B8: the plugin identity carries the new name too (no client had downloaded the plugin in the 30 days
+    // before the change; the only stored request is from 2026-09-10). Nothing in the package names clued.
     const plugin = JSON.parse(files.get('.claude-plugin/plugin.json'));
-    assert.equal(plugin.name, 'clued');
+    assert.equal(plugin.name, 'whimwren');
+    for (const [name, data] of files) assert.equal(/clued/i.test(name + String(data)), false, name + ': no clued name in the package');
+    assert.deepEqual(plugin.keywords, ['whimwren', 'continuity', 'context']);
     assert.equal(plugin.displayName, 'Whimwren');
-    assert.equal(plugin.version, '0.1.6');
+    assert.equal(plugin.version, '0.1.7');
     assert.equal(plugin.homepage, publicOrigin);
     const mcp = JSON.parse(files.get('.mcp.json'));
-    assert.deepEqual(Object.keys(mcp.mcpServers), ['clued']);
-    assert.equal(new URL(mcp.mcpServers.clued.url).origin, publicOrigin);
-    assert.equal(new URL(mcp.mcpServers.clued.url).pathname, '/connect/mcp/whimwren');
-    assert.equal(new URL(mcp.mcpServers.clued.url).searchParams.get('request_id'), id);
-    assert.ok(new URL(mcp.mcpServers.clued.url).searchParams.get('plugin_nonce'));
-    const carrier = JSON.parse(files.get('clued-carrier.json'));
-    assert.equal(carrier.clued_skills_source, canonical + '/whimwren-agent.md');
-    assert.equal(carrier.clued_skills_source_sha256, createHash('sha256').update(contract).digest('hex'));
-    assert.match(files.get('skills/clued/SKILL.md'), /installation_activation/);
-    for (const text of files.values()) assert.equal(text.includes(legacy), false);
+    assert.deepEqual(Object.keys(mcp.mcpServers), ['whimwren']);
+    assert.equal(new URL(mcp.mcpServers.whimwren.url).origin, publicOrigin);
+    assert.equal(new URL(mcp.mcpServers.whimwren.url).pathname, '/connect/mcp/whimwren');
+    assert.equal(new URL(mcp.mcpServers.whimwren.url).searchParams.get('request_id'), id);
+    assert.ok(new URL(mcp.mcpServers.whimwren.url).searchParams.get('plugin_nonce'));
+    const carrier = JSON.parse(files.get('whimwren-carrier.json'));
+    assert.equal(carrier.whimwren_skills_source, canonical + '/whimwren-agent.md');
+    assert.equal(carrier.whimwren_skills_source_sha256, createHash('sha256').update(contract).digest('hex'));
+    assert.match(files.get('skills/whimwren/SKILL.md'), /installation_activation/);
+    for (const text of files.values()) noLegacyLinks(text);
     assert.deepEqual(f.calls.map(x => x.request.url), [canonical + '/whimwren-agent.md']);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -179,6 +201,8 @@ test('MCP proxy preserves authentication and upstream challenge without granting
       assert.equal(request.headers.get('Origin'), 'https://host.example');
       assert.equal(request.headers.has('X-Clued-Host'), false);
       assert.equal(request.headers.has('X-Clued-Activation'), false);
+      assert.equal(request.headers.has('X-Whimwren-Host'), false);
+      assert.equal(request.headers.has('X-Whimwren-Activation'), false);
       assert.equal((await request.json()).method, 'tools/list');
       return Response.json({ error: 'unauthorized' }, { status: 401, headers: {
         'www-authenticate': `Bearer resource_metadata="${canonical}/.well-known/oauth-protected-resource/mcp"`,
@@ -190,6 +214,8 @@ test('MCP proxy preserves authentication and upstream challenge without granting
     }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
     assert.equal(response.status, 401);
     assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-whimwren-connect-proxy'), '1');
+    assert.equal(response.headers.get('x-clued-connect-proxy'), null, '489152fa B8: the old proxy header is no longer sent');
     assert.match(response.headers.get('www-authenticate'), /whimwren\.com/);
     const status = await (await f.run(`/connect/api/status/${id}?challenge=${challenge}`)).json();
     assert.equal(status.ready, false);
@@ -198,27 +224,36 @@ test('MCP proxy preserves authentication and upstream challenge without granting
   } finally { globalThis.fetch = originalFetch; globalThis.Request = NativeRequest; }
 });
 
-test('explicit legacy upstream compatibility never leaks old public URLs and invalid upstream fails before forwarding', async () => {
-  const f = fixture(legacy);
+// 489152fa B8: the retired issuers are no longer trusted. Neither a configuration nor a
+// stored record that names one reaches any external service.
+test('a retired upstream in configuration or in a stored record fails closed before any forwarding', async () => {
+  const f = fixture();
   try {
-    const { request_id: id, challenge } = await create(f, legacy);
-    const skill = await f.run(`/connect/skill/${id}/${challenge}`);
-    assert.equal(skill.status, 200);
-    assert.equal(f.calls[0].request.url, legacy + '/whimwren-agent.md');
-    const manifest = await (await f.run(`/connect/api/manifest/${id}?challenge=${challenge}&host=Codex`)).json();
-    noLegacyLinks(manifest);
-    f.env.WHIMWREN_UPSTREAM_ORIGIN = 'https://untrusted.example';
-    const before = f.calls.length;
-    assert.equal((await f.run(`/connect/skill/${id}/${challenge}`)).status, 200, 'existing request retains its trusted origin');
-    assert.equal(f.calls.length, before + 1);
-    const rejected = await f.run('/connect/api/request', { method: 'POST' });
-    assert.equal(rejected.status, 500);
-    assert.match(await rejected.text(), /invalid_upstream_origin/);
-    assert.equal(f.calls.length, before + 1);
+    for (const retired of retiredOrigins) {
+      f.env.WHIMWREN_UPSTREAM_ORIGIN = retired;
+      const rejected = await f.run('/connect/api/request', { method: 'POST' });
+      assert.equal(rejected.status, 500);
+      assert.match(await rejected.text(), /invalid_upstream_origin/);
+    }
+    f.env.WHIMWREN_UPSTREAM_ORIGIN = canonical;
+    const { request_id: id, challenge } = await create(f), key = 'req:' + id;
+    const original = JSON.parse(f.rows.get(key));
+    for (const retired of retiredOrigins) {
+      f.rows.set(key, JSON.stringify({ ...original, upstream_origin: retired, upstream_resource: retired + '/mcp' }));
+      for (const path of [`/connect/mcp?request_id=${id}&challenge=${challenge}`, `/connect/mcp/whimwren?request_id=${id}&challenge=${challenge}`,
+        `/connect/skill/${id}/${challenge}`, `/connect/api/manifest/${id}?challenge=${challenge}&host=Codex`]) {
+        const response = await f.run(path);
+        assert.equal(response.status, 500, path);
+        assert.match(await response.text(), /invalid_request_upstream/, path);
+      }
+    }
+    assert.equal(f.calls.length, 0, 'a retired audience never reaches an external service');
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('legacy KV sessions and new sessions retain separate MCP audiences and discovery after configuration changes', async () => {
+// 489152fa B8: a record written before the upstream fields existed has no pinned audience;
+// its old issuer is retired, so it uses whimwren.com, the only current upstream.
+test('a record without a pinned upstream uses whimwren.com and configuration changes never move an issued audience', async () => {
   const f = fixture();
   try {
     const old = await create(f), current = await create(f);
@@ -238,7 +273,7 @@ test('legacy KV sessions and new sessions retain separate MCP audiences and disc
         'www-authenticate': `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource/mcp"`,
       } });
     };
-    for (const [session, expected, token] of [[old, legacy, 'old-audience-token'], [current, canonical, 'new-audience-token']]) {
+    for (const [session, expected, token] of [[old, canonical, 'old-audience-token'], [current, canonical, 'new-audience-token']]) {
       const path = `/connect/mcp?request_id=${session.request_id}&challenge=${session.challenge}`;
       const response = await f.run(path, { headers: { Authorization: 'Bearer ' + token } });
       assert.equal(response.status, 401);
@@ -248,10 +283,15 @@ test('legacy KV sessions and new sessions retain separate MCP audiences and disc
     f.env.WHIMWREN_UPSTREAM_ORIGIN = legacy;
     await f.run(`/connect/mcp?request_id=${current.request_id}&challenge=${current.challenge}`);
     assert.equal(seen.at(-1).origin, canonical, 'configuration changes cannot move an issued request audience');
+    let before = seen.length;
     const bootstrap = await f.run('/connect/mcp');
-    assert.equal(bootstrap.status, 401);
-    assert.equal(seen.at(-1).origin, legacy, 'selector-free stable bootstrap uses the explicit configuration');
-    const before = seen.length;
+    assert.equal(bootstrap.status, 500, 'a retired configured upstream is refused');
+    assert.match(await bootstrap.text(), /invalid_upstream_origin/);
+    assert.equal(seen.length, before, 'selector-free bootstrap never forwards to a retired upstream');
+    f.env.WHIMWREN_UPSTREAM_ORIGIN = canonical;
+    assert.equal((await f.run('/connect/mcp')).status, 401);
+    assert.equal(seen.at(-1).origin, canonical, 'selector-free stable bootstrap uses the configuration');
+    before = seen.length;
     for (const suffix of [`?request_id=${current.request_id}`, '?challenge=unknown', `?request_id=${old.request_id}&challenge=wrong`]) {
       assert.equal((await f.run('/connect/mcp' + suffix)).status, 404);
     }
@@ -272,6 +312,8 @@ test('new request audience is server controlled and unknown or inconsistent stor
     const badStates = [
       { ...original, upstream_origin: 'https://untrusted.example', upstream_resource: 'https://untrusted.example/mcp' },
       { ...original, upstream_resource: legacy + '/mcp' },
+      { ...original, upstream_origin: legacy, upstream_resource: legacy + '/mcp' },
+      { ...original, upstream_origin: kooyumi, upstream_resource: kooyumi + '/mcp' },
       { ...original, upstream_origin: null },
       Object.fromEntries(Object.entries(original).filter(([key]) => key !== 'upstream_resource')),
       Object.fromEntries(Object.entries(original).filter(([key]) => key !== 'upstream_origin')),
@@ -309,7 +351,7 @@ test('request-specific contract, smoke health and service-bound rebind use the s
       throw new Error('unexpected_path:' + url.pathname);
     };
     const activationId = '10000000-0000-4000-8000-000000000001';
-    for (const [session, expected] of [[old, legacy], [current, canonical]]) {
+    for (const [session, expected] of [[old, canonical], [current, canonical]]) {
       seen.length = 0;
       assert.equal((await f.run(`/connect/skill/${session.request_id}/${session.challenge}`)).status, 200);
       const smoke = await f.run(`/connect/api/smoke?request_id=${session.request_id}&challenge=${session.challenge}`);
@@ -318,9 +360,9 @@ test('request-specific contract, smoke health and service-bound rebind use the s
       const archive = await f.run(`/connect/plugin/claude/${session.request_id}/${session.challenge}.zip`);
       assert.equal(archive.status, 200);
       const files = unzipStored(Buffer.from(await archive.arrayBuffer()));
-      const carrier = JSON.parse(files.get('clued-carrier.json'));
-      assert.equal(carrier.clued_skills_source, expected + '/whimwren-agent.md', 'provenance names the actual pinned contract source');
-      assert.equal(new URL(JSON.parse(files.get('.mcp.json')).mcpServers.clued.url).origin, publicOrigin, 'public installation still uses the new proxy URL');
+      const carrier = JSON.parse(files.get('whimwren-carrier.json'));
+      assert.equal(carrier.whimwren_skills_source, expected + '/whimwren-agent.md', 'provenance names the actual pinned contract source');
+      assert.equal(new URL(JSON.parse(files.get('.mcp.json')).mcpServers.whimwren.url).origin, publicOrigin, 'public installation still uses the new proxy URL');
       assert.equal(new URL(seen.at(-1)).origin, expected);
       const key = 'req:' + session.request_id, state = JSON.parse(f.rows.get(key));
       Object.assign(state, { host: 'Claude', plugin_package_downloaded_at: '2026-10-15T10:00:00.000Z',
@@ -328,12 +370,14 @@ test('request-specific contract, smoke health and service-bound rebind use the s
       f.rows.set(key, JSON.stringify(state));
       f.env.WHIMWREN_CLOUD_SERVICE.fetch = async request => {
         assert.equal(new URL(request.url).origin, expected);
-        assert.equal(new URL(request.url).pathname, '/.well-known/clued-connect-activation/' + activationId);
+        assert.equal(new URL(request.url).pathname, '/.well-known/whimwren-connect-activation/' + activationId);
         return Response.json({ valid: true, host: 'Claude', resume_verified: true });
       };
       const rebind = await f.run(`/connect/api/rebind/${session.request_id}`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challenge: session.challenge, plugin_nonce: state.plugin_nonce, activation_id: activationId }) });
       assert.equal(rebind.status, 200);
+      const status = await (await f.run(`/connect/api/status/${session.request_id}?challenge=${session.challenge}`)).json();
+      assert.equal(status.details.mcp_tool, 'whimwren_connect_activate', '489152fa B8: the rebind evidence names the Whimwren tool');
     }
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -356,21 +400,25 @@ test('unknown or expired installation requests do not receive packages or bypass
   } finally { globalThis.fetch = originalFetch; }
 });
 
-for (const expected of [canonical, legacy]) {
-  test(`issued ${expected} audience survives installation KV expiry without creating READY evidence`, async () => {
+// 489152fa B8: both a pinned record and one written before the upstream fields existed
+// issue the whimwren typed path; the retired typed paths are gone.
+for (const variant of ['pinned', 'unpinned']) {
+  test(`issued ${variant} audience survives installation KV expiry without creating READY evidence`, async () => {
+    const expected = canonical;
     const f = fixture(), restoreRequest = workersRequestShim();
     try {
       const session = await create(f), key = 'req:' + session.request_id;
-      if (expected === legacy) {
+      if (variant === 'unpinned') {
         const state = JSON.parse(f.rows.get(key));
         delete state.upstream_origin; delete state.upstream_resource;
         f.rows.set(key, JSON.stringify(state));
       }
       const manifest = await (await f.run(`/connect/api/manifest/${session.request_id}?challenge=${session.challenge}&host=ChatGPT`)).json();
-      const issued = new URL(manifest.host_profile.mcp.url), typed = expected === canonical ? 'whimwren' : 'legacy';
-      assert.equal(issued.pathname, '/connect/mcp/' + typed);
-      const wrong = typed === 'whimwren' ? 'legacy' : 'whimwren';
-      assert.equal((await f.run('/connect/mcp/' + wrong + issued.search)).status, 404, 'a live request cannot switch to a typed endpoint for another audience');
+      const issued = new URL(manifest.host_profile.mcp.url);
+      assert.equal(issued.pathname, '/connect/mcp/whimwren');
+      for (const retired of ['legacy', 'kooyumi']) {
+        assert.equal((await f.run('/connect/mcp/' + retired + issued.search)).status, 404, 'the retired typed endpoints are gone');
+      }
       assert.equal(f.calls.length, 0);
       f.rows.delete(key); // Same loss as normal expiry; KEEP is intentionally unchanged.
       let succeed = false, calls = 0;
@@ -390,7 +438,7 @@ for (const expected of [canonical, legacy]) {
       assert.equal(challenge.headers.get('www-authenticate'), `Bearer resource_metadata="${expected}/.well-known/oauth-protected-resource/mcp"`);
       succeed = true;
       assert.equal((await f.run(issued.pathname + issued.search, options)).status, 200);
-      if (expected === legacy) assert.equal((await f.run('/connect/mcp' + issued.search, options)).status, 200, 'historical untyped issued URLs retain the legacy issuer');
+      assert.equal((await f.run('/connect/mcp' + issued.search, options)).status, 200, 'historical untyped issued URLs use the current issuer');
       assert.equal(f.rows.size, 0, 'successful forwarding without installation evidence cannot recreate KV state or sign READY');
       const before = calls;
       assert.equal((await f.run(`/connect/api/smoke?request_id=${session.request_id}&challenge=${session.challenge}`)).status, 404);
@@ -444,7 +492,7 @@ test('tool errors, rejected business results and mismatched RPC responses cannot
   } finally { globalThis.fetch = originalFetch; restoreRequest(); }
 });
 
-test('pre-rename state works on every entry domain and an unconfigured origin cannot become an OAuth audience', async () => {
+test('pre-rename state works on both entry domains and an unconfigured origin cannot become an OAuth audience', async () => {
   const f = fixture();
   try {
     const session = await create(f, canonical), key = 'req:' + session.request_id;
@@ -460,7 +508,7 @@ test('pre-rename state works on every entry domain and an unconfigured origin ca
         'www-authenticate': `Bearer resource_metadata="${canonical}/.well-known/oauth-protected-resource/mcp"`,
       } });
     };
-    for (const origin of [publicOrigin, kooyumi, legacy]) {
+    for (const origin of [publicOrigin, devEntry]) {
       const response = await f.run(`/connect/mcp/whimwren?request_id=${session.request_id}&challenge=${session.challenge}`,
         { headers: { Authorization: 'Bearer pre-rename-audience-token' } }, origin);
       assert.equal(response.status, 401);
@@ -472,27 +520,23 @@ test('pre-rename state works on every entry domain and an unconfigured origin ca
     const rejected = await f.run('/connect/api/request', { method: 'POST' });
     assert.equal(rejected.status, 500);
     assert.match(await rejected.text(), /invalid_upstream_origin/);
-    assert.equal(f.calls.length, 3, 'an invalid audience never reaches an external service');
+    assert.equal(f.calls.length, 2, 'an invalid audience never reaches an external service');
     const existing = await f.run(`/connect/mcp/whimwren?request_id=${session.request_id}&challenge=${session.challenge}`,
       { headers: { Authorization: 'Bearer pre-rename-audience-token' } });
     assert.equal(existing.status, 401, 'a bad new default cannot move or disable a previously pinned audience');
   } finally { globalThis.fetch = originalFetch; }
 });
 
-// 489152fa B6 PR-4: the worker's wire names live in one table. New Whimwren
-// headers and the new receipt prefix work, while the legacy Clued names are
-// still accepted and sent until B8 removes the legacy entries from the table.
-test('PR-4 wire names: Whimwren headers and receipt prefix work while legacy names stay accepted', async () => {
+// 489152fa B6 PR-4: the worker's wire names live in one table. 489152fa B8: only the
+// Whimwren names are sent; the two inbound headers still accept the old spelling.
+test('B8 wire names: only Whimwren names are sent and both inbound header spellings satisfy the gate', async () => {
   for (const variant of ['whimwren', 'clued']) {
     const f = fixture(), restoreRequest = workersRequestShim();
     try {
       const session = await create(f), id = session.request_id, challenge = session.challenge;
       const manifest = await (await f.run(`/connect/api/manifest/${id}?challenge=${challenge}&host=WorkBuddy`)).json();
       const temporary = manifest.host_profile.mcp.temporary_headers;
-      assert.equal(temporary['X-Whimwren-Host'], 'WorkBuddy');
-      assert.equal(temporary['X-Whimwren-Activation'], id);
-      assert.equal(temporary['X-Clued-Host'], 'WorkBuddy');
-      assert.equal(temporary['X-Clued-Activation'], id);
+      assert.deepEqual(temporary, { 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id }, 'only the Whimwren header names are issued');
       const key = 'req:' + id, stored = JSON.parse(f.rows.get(key));
       stored.skill_verified_at = '2026-10-15T10:00:00.000Z';
       f.rows.set(key, JSON.stringify(stored));
@@ -517,7 +561,7 @@ test('PR-4 wire names: Whimwren headers and receipt prefix work while legacy nam
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: {} } }) });
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('x-whimwren-connect-proxy'), '1');
-      assert.equal(response.headers.get('x-clued-connect-proxy'), '1');
+      assert.equal(response.headers.get('x-clued-connect-proxy'), null, 'the old proxy header is no longer sent');
       assert.equal(upstreamHeaders.has('X-Whimwren-Host'), false);
       assert.equal(upstreamHeaders.has('X-Clued-Host'), false);
       assert.equal(upstreamHeaders.has('X-Whimwren-Activation'), false);
@@ -607,9 +651,9 @@ test('B8-C: a single connect header name or two equal values still work, a confl
   }
 });
 
-// ffef528b B6 PR-6b: whimwren.com is now the default upstream (CURRENT_UPSTREAM_ORIGIN),
-// and kooyumi.pixelgrav.com stays trusted behind its own typed path until B8.
-test('PR-6b: whimwren.com is the default upstream and kooyumi stays a trusted upstream', async () => {
+// ffef528b B6 PR-6b: whimwren.com is the default upstream (CURRENT_UPSTREAM_ORIGIN).
+// 489152fa B8: it is also the only trusted upstream.
+test('whimwren.com is the default and only trusted upstream', async () => {
   const f = fixture();
   try {
     // Without the variable the default upstream is whimwren.com.
@@ -628,14 +672,17 @@ test('PR-6b: whimwren.com is the default upstream and kooyumi stays a trusted up
     assert.equal(rejected.status, 500);
     assert.match(await rejected.text(), /invalid_upstream_origin/);
     assert.equal(f.calls.length, before);
-    // kooyumi remains a trusted upstream: an explicit configuration names it, and a
-    // stored kooyumi audience keeps working after the default moved to whimwren.com.
-    f.env.WHIMWREN_UPSTREAM_ORIGIN = kooyumi;
-    const legacyPinned = await create(f);
-    assert.equal(JSON.parse(f.rows.get('req:' + legacyPinned.request_id)).upstream_origin, kooyumi);
-    const typed = await f.run(`/connect/api/manifest/${legacyPinned.request_id}?challenge=${legacyPinned.challenge}&host=Codex`);
+    // 489152fa B8: the retired issuers are rejected like any other unconfigured origin.
+    for (const retired of retiredOrigins) {
+      f.env.WHIMWREN_UPSTREAM_ORIGIN = retired;
+      const refused = await f.run('/connect/api/request', { method: 'POST' });
+      assert.equal(refused.status, 500, retired);
+      assert.match(await refused.text(), /invalid_upstream_origin/);
+    }
+    assert.equal(f.calls.length, before);
+    const typed = await f.run(`/connect/api/manifest/${created.request_id}?challenge=${created.challenge}&host=Codex`);
     const manifest = await typed.json();
-    assert.equal(new URL(manifest.host_profile.mcp.url).pathname, '/connect/mcp/kooyumi');
+    assert.equal(new URL(manifest.host_profile.mcp.url).pathname, '/connect/mcp/whimwren');
     assert.equal(new URL(manifest.host_profile.mcp.url).origin, publicOrigin);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -689,61 +736,18 @@ test('connect reads the served paths of the Cloud Worker single source', async (
   assert.equal('LEGACY_DISCOVERY_PATH' in served, false);
   assert.equal(source.includes('/clued-agent.md'), false);
   assert.equal(source.includes('/.well-known/clued-continuity'), false);
+  // 489152fa B8: the retired issuers and their typed paths are gone from the source.
+  assert.equal(source.includes('pixelgrav.com'), false);
+  assert.equal(source.includes('/connect/mcp/legacy'), false);
+  assert.equal(source.includes('/connect/mcp/kooyumi'), false);
 });
 
-// ffef528b B6 PR-6b: the three typed MCP endpoints each pin exactly one audience.
-// /connect/mcp/whimwren is the new default, /connect/mcp/kooyumi and /connect/mcp/legacy
-// keep serving their old audiences, and a state record stored before the cutover keeps
-// working on its own typed endpoint.
-test('PR-6b: the three typed MCP endpoints each pin their own audience', async () => {
-  for (const [path, expected] of [
-    ['/connect/mcp/whimwren', publicOrigin],
-    ['/connect/mcp/kooyumi', kooyumi],
-    ['/connect/mcp/legacy', legacy],
-  ]) {
-    const f = fixture(), restoreRequest = workersRequestShim();
-    try {
-      const session = await create(f), key = 'req:' + session.request_id;
-      // Pin the stored audience to the endpoint's own origin, as an issued request would.
-      const stored = JSON.parse(f.rows.get(key));
-      stored.upstream_origin = expected; stored.upstream_resource = expected + '/mcp';
-      f.rows.set(key, JSON.stringify(stored));
-      const seen = [];
-      globalThis.fetch = async (input, init) => {
-        const request = input instanceof Request ? input : new Request(input, init);
-        const url = new URL(request.url);
-        seen.push(url.origin);
-        assert.equal(url.pathname, '/mcp');
-        return Response.json({ error: 'authorization_required' }, { status: 401, headers: {
-          'www-authenticate': `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource/mcp"` } });
-      };
-      const response = await f.run(`${path}?request_id=${session.request_id}&challenge=${session.challenge}`,
-        { headers: { Authorization: 'Bearer audience-token' } });
-      assert.equal(response.status, 401, path);
-      assert.equal(response.headers.get('www-authenticate'),
-        `Bearer resource_metadata="${expected}/.well-known/oauth-protected-resource/mcp"`, path);
-      assert.deepEqual(seen, [expected], path);
-      // A live request cannot switch to another endpoint's audience.
-      const other = expected === publicOrigin ? kooyumi : publicOrigin;
-      seen.length = 0;
-      assert.equal((await f.run(`/connect/mcp/${expected === publicOrigin ? 'kooyumi' : 'whimwren'}?request_id=${session.request_id}&challenge=${session.challenge}`,
-        { headers: { Authorization: 'Bearer audience-token' } })).status, 404, path);
-      assert.deepEqual(seen, [], path);
-      assert.equal(other !== expected, true);
-    } finally { globalThis.fetch = originalFetch; restoreRequest(); }
-  }
-});
-
-// ffef528b B6 PR-6b: the old kooyumi upstream stays trusted. A record written while
-// kooyumi was the default keeps its audience after the default moved to whimwren.com.
-test('PR-6b: a state record stored with the kooyumi upstream stays usable after the cutover', async () => {
-  const f = fixture(kooyumi);
+// 489152fa B8: /connect/mcp/whimwren is the only typed MCP endpoint. The retired typed
+// endpoints answer 404 without forwarding, even with the selectors of a live record.
+test('B8: only the whimwren typed MCP endpoint remains', async () => {
+  const f = fixture(), restoreRequest = workersRequestShim();
   try {
-    const session = await create(f), key = 'req:' + session.request_id;
-    const stored = JSON.parse(f.rows.get(key));
-    assert.equal(stored.upstream_origin, kooyumi, 'the pre-cutover record pins kooyumi');
-    // The cutover: the configured default moves to whimwren.com, the record does not.
-    f.env.WHIMWREN_UPSTREAM_ORIGIN = publicOrigin;
+    const session = await create(f), selectors = `?request_id=${session.request_id}&challenge=${session.challenge}`;
     const seen = [];
     globalThis.fetch = async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
@@ -753,19 +757,42 @@ test('PR-6b: a state record stored with the kooyumi upstream stays usable after 
       return Response.json({ error: 'authorization_required' }, { status: 401, headers: {
         'www-authenticate': `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource/mcp"` } });
     };
-    const response = await f.run(`/connect/mcp/kooyumi?request_id=${session.request_id}&challenge=${session.challenge}`,
-      { headers: { Authorization: 'Bearer old-audience-token' } });
+    const options = { headers: { Authorization: 'Bearer audience-token' } };
+    const response = await f.run('/connect/mcp/whimwren' + selectors, options);
     assert.equal(response.status, 401);
-    assert.equal(response.headers.get('www-authenticate'),
-      `Bearer resource_metadata="${kooyumi}/.well-known/oauth-protected-resource/mcp"`);
-    assert.deepEqual(seen, [kooyumi], 'the cutover cannot move an issued request audience');
-    // The untyped endpoint keeps the stored audience too, not the new default.
+    assert.equal(response.headers.get('www-authenticate'), `Bearer resource_metadata="${canonical}/.well-known/oauth-protected-resource/mcp"`);
+    assert.deepEqual(seen, [canonical]);
     seen.length = 0;
-    assert.equal((await f.run(`/connect/mcp?request_id=${session.request_id}&challenge=${session.challenge}`,
-      { headers: { Authorization: 'Bearer old-audience-token' } })).status, 401);
-    assert.deepEqual(seen, [kooyumi]);
-    // A new request created after the cutover uses the new default.
-    const fresh = await create(f);
-    assert.equal(JSON.parse(f.rows.get('req:' + fresh.request_id)).upstream_origin, publicOrigin);
+    for (const retired of ['/connect/mcp/legacy', '/connect/mcp/kooyumi']) {
+      for (const suffix of [selectors, '']) {
+        const refused = await f.run(retired + suffix, options);
+        assert.equal(refused.status, 404, retired + suffix);
+        assert.deepEqual(await refused.json(), { error: 'not_found' });
+      }
+    }
+    assert.deepEqual(seen, [], 'a retired typed endpoint never forwards');
+  } finally { globalThis.fetch = originalFetch; restoreRequest(); }
+});
+
+// 489152fa B8: the page keeps the user's theme and host choice under whimwren-* keys
+// and reads an old clued-* key once, moving it to the new key.
+test('B8: the Connect page stores whimwren-* preferences and migrates an old clued-* key once', async () => {
+  const f = fixture();
+  try {
+    const html = await (await f.run('/connect')).text();
+    assert.match(html, /localStorage\.setItem\('whimwren-theme',v\)/);
+    assert.match(html, /localStorage\.setItem\('whimwren-host',h\)/);
+    assert.equal(/setItem\('clued-/.test(html), false, 'nothing is written under an old key');
+    const source = /function pref\(k\)\{.*?return v\}/.exec(html)?.[0];
+    assert.ok(source, 'the page declares its preference reader');
+    const store = new Map([['clued-theme', 'dark'], ['clued-host', 'Codex'], ['whimwren-host', 'Cursor']]);
+    const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+    const pref = new Function('localStorage', source + '\nreturn pref;')(localStorage);
+    assert.equal(pref('theme'), 'dark', 'an old value is read once as the fallback');
+    assert.equal(store.get('whimwren-theme'), 'dark');
+    assert.equal(store.has('clued-theme'), false, 'the old key is moved, not kept');
+    assert.equal(pref('host'), 'Cursor', 'the new key wins over an old one');
+    assert.equal(store.get('clued-host'), 'Codex', 'an old key is left alone when the new key is set');
+    assert.equal(pref('missing'), null);
   } finally { globalThis.fetch = originalFetch; }
 });
