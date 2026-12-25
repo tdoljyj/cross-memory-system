@@ -69,7 +69,7 @@ def new_verification_context(
         repository_root=REPO,
         pointer_path=capsule_root / "artifacts" / "clued-two-level-snapshots" / "current.json",
         version_path=capsule_root / "VERSION",
-        endpoint_trust_path=capsule_root / "config" / "clued-endpoint-trust.json",
+        endpoint_trust_path=capsule_root / ENDPOINT_TRUST_NAME,
         enforce_current_pointer=enforce_current_pointer,
     )
 
@@ -319,7 +319,20 @@ def _run_binary(*args: str) -> bytes:
     return result.stdout
 
 
+ENDPOINT_TRUST_NAME = "config/whimwren-endpoint-trust.json"
+# Remote heads made before the rename carry the trust policy under its former name; read either and keep it under the new one.
+LEGACY_ENDPOINT_TRUST_NAME = "config/clued-endpoint-trust.json"
+
+
+def _remote_endpoint_trust_name(remote_sha: str) -> str:
+    for name in (ENDPOINT_TRUST_NAME, LEGACY_ENDPOINT_TRUST_NAME):
+        if subprocess.run(["git", "cat-file", "-e", f"{remote_sha}:{name}"], cwd=REPO, capture_output=True).returncode == 0:
+            return name
+    raise RuntimeError("isolated repository archive is incomplete")
+
+
 def extract_snapshot_capsule(remote_sha: str, destination: Path) -> Path:
+    trust_name = _remote_endpoint_trust_name(remote_sha)
     archive = _run_binary(
         "git",
         "archive",
@@ -328,7 +341,7 @@ def extract_snapshot_capsule(remote_sha: str, destination: Path) -> Path:
         "memory",
         "artifacts/clued-two-level-snapshots/current.json",
         "VERSION",
-        "config/clued-endpoint-trust.json",
+        trust_name,
     )
     destination.mkdir(parents=True, exist_ok=False)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as bundle:
@@ -340,11 +353,13 @@ def extract_snapshot_capsule(remote_sha: str, destination: Path) -> Path:
             if member.issym() or member.islnk():
                 raise RuntimeError("links are not allowed in isolated repository archive")
         bundle.extractall(destination, filter="data")
+    if trust_name != ENDPOINT_TRUST_NAME:
+        (destination / trust_name).rename(destination / ENDPOINT_TRUST_NAME)
     required = (
         destination / "memory" / "manifest.json",
         destination / "artifacts" / "clued-two-level-snapshots" / "current.json",
         destination / "VERSION",
-        destination / "config" / "clued-endpoint-trust.json",
+        destination / ENDPOINT_TRUST_NAME,
     )
     if not all(path.is_file() for path in required):
         raise RuntimeError("isolated repository archive is incomplete")
@@ -358,7 +373,7 @@ def _local_backup_root() -> Path:
 def _backup_policy_path() -> Path:
     return Path(os.environ.get(
         "CROSS_MEMORY_BACKUP_POLICY",
-        REPO / "config" / "clued-local-mirror-backup-policy.json",
+        REPO / "config" / "whimwren-local-mirror-backup-policy.json",
     ))
 
 
