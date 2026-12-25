@@ -133,6 +133,9 @@ import { storageConnectionsInput, storageConnectionsMessages, storageConnections
   StorageConnectionsError } from "./storage-connections";
 import { contractIs, legacyContractId } from "./contract-id";
 
+// Whimwren rename: builds define __WHIMWREN_BUILD_SHA__; older build steps still define the old name,
+// so it is read second until they move.
+declare const __WHIMWREN_BUILD_SHA__: string | null;
 declare const __CLUED_BUILD_SHA__: string | null;
 
 const ALL_SCOPES = [
@@ -152,7 +155,7 @@ const SUPPORTED_MCP_VERSIONS = [
 const MAX_JSON_BYTES = 1024 * 1024;
 // Task 7a226a65: registers a local script key (script-identity-v1.ts is its door); gated with work claims.
 const SCRIPT_IDENTITY_TOOL = "whimwren_script_identity_register" as const;
-// The mcp.server version in config/clued-components.json (Task 6dfd7560).
+// The mcp.server version in config/whimwren-components.json (Task 6dfd7560).
 const KERNEL_VERSION = MCP_SERVER_VERSION;
 const RESOURCE_CENTER_AUTHORITY_CONTRACT = "whimwren.resource-center-authority/1";
 
@@ -283,8 +286,9 @@ function corsHeaders(request: Request) {
 }
 
 function buildSourceCommit(): string | null {
-  return typeof __CLUED_BUILD_SHA__ === "string" &&
-    /^[0-9a-f]{40}$/.test(__CLUED_BUILD_SHA__) ? __CLUED_BUILD_SHA__ : null;
+  const supplied = typeof __WHIMWREN_BUILD_SHA__ === "string" ? __WHIMWREN_BUILD_SHA__
+    : typeof __CLUED_BUILD_SHA__ === "string" ? __CLUED_BUILD_SHA__ : null;
+  return supplied !== null && /^[0-9a-f]{40}$/.test(supplied) ? supplied : null;
 }
 
 // The component versions this build was made from, so a client can tell
@@ -491,7 +495,7 @@ async function handleResourceCenterAuthority(request: Request, env: ContinuityEn
     return json({ error: "Method not allowed." }, 405, { allow: "POST" });
   }
   const token = bearerToken(request);
-  if (!token || !/^clued_rcb_[A-Za-z0-9_-]{32,}$/.test(token)) {
+  if (!token || !/^(?:whimwren|clued)_rcb_[A-Za-z0-9_-]{32,}$/.test(token)) {
     return json({ error: "Resource Center authority denied." }, 403);
   }
   const body = await parseBody(request);
@@ -536,7 +540,7 @@ async function handleResourceCenterRenewal(request: Request, env: ContinuityEnv)
   validateOrigin(request, env);
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST" });
   const token = bearerToken(request);
-  if (!token || !/^clued_rcr_[a-f0-9]{64}$/.test(token)) return json({ status: "denied" }, 403);
+  if (!token || !/^(?:whimwren|clued)_rcr_[a-f0-9]{64}$/.test(token)) return json({ status: "denied" }, 403);
   const body = await parseBody(request);
   if (!contractIs(body.contract, "whimwren.resource-center-renewal/1") ||
     Object.keys(body).some(key => !["contract", "request"].includes(key)) ||
@@ -556,7 +560,7 @@ async function handleResourceCenterWrite(request: Request, env: ContinuityEnv) {
   validateOrigin(request, env);
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST" });
   const token = bearerToken(request);
-  if (!token || !/^clued_rcw_[A-Za-z0-9_-]{32,}$/.test(token)) {
+  if (!token || !/^(?:whimwren|clued)_rcw_[A-Za-z0-9_-]{32,}$/.test(token)) {
     return json({ error: "Resource Center writer denied." }, 403);
   }
   const body = await parseBody(request);
@@ -2197,8 +2201,7 @@ async function callRpc(
   const transportPayload = name === "whimwren_currentness_g6_gate"
     ? {
         ...(!Array.isArray(payload) ? payload : {}),
-        __transport_source_commit: typeof __CLUED_BUILD_SHA__ === "string" &&
-          /^[0-9a-f]{40}$/.test(__CLUED_BUILD_SHA__) ? __CLUED_BUILD_SHA__ : null,
+        __transport_source_commit: buildSourceCommit(),
       }
     : payload;
 
@@ -2882,7 +2885,10 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
 function withComponentVersions(name: string, value: unknown): unknown {
   if (name !== "whimwren_session_resume" || !value || typeof value !== "object" || Array.isArray(value)) return value;
   if ((value as Record<string, unknown>).error) return value;
-  return { ...(value as Record<string, unknown>), clued_components: cluedComponents(),
+  // Whimwren rename: whimwren_components is the field; clued_components repeats it until installed
+  // version-check hooks read the new name.
+  const components = cluedComponents();
+  return { ...(value as Record<string, unknown>), whimwren_components: components, clued_components: components,
     contract_version: AGENT_CONTRACT_VERSION, agent_contract_sha256: AGENT_CONTRACT_SHA256 };
 }
 

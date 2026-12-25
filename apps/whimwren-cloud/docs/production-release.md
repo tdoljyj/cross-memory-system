@@ -3,7 +3,7 @@
 The supported production Worker release entry is the owner-dispatched
 `Clued Cloud production release` GitHub Actions workflow on `main`. It checks
 the exact checkout, builds and tests it, verifies the production database,
-deploys `clued-cloud`, and then verifies the live source commit and both
+deploys `whimwren-cloud`, and then verifies the live source commit and both
 projection keys from the read-only status snapshot. A failing preflight
 stops before `wrangler deploy`.
 The production Wrangler configuration also runs the read-only preflight as its
@@ -25,7 +25,7 @@ as the string `{"mode": "deploy"}` (or `"preflight"`, `"backup"`,
   plus a checksum manifest.
 - `source-capture` captures one reviewed nonsecret storage client source and
   requires `source_request_id` and `source_request_digest`.
-- `deploy` builds, gates, deploys `clued-cloud` and runs the post-deploy checks.
+- `deploy` builds, gates, deploys `whimwren-cloud` and runs the post-deploy checks.
 - `release` is the same deploy from one approval, for a commit a Worker
   version rollback fully undoes: it takes no migrations (apply them with
   `migrate` first), runs only when the three wrangler production
@@ -48,23 +48,23 @@ asks for the standalone attestation workflow. After a deploy,
 while its only findings are a backlog, for one Cron period plus two minutes
 (period from `wrangler.production.jsonc`, `*/N * * * *` only).
 
-The workflow needs the `CLUED_ATTESTATION_DATABASE_URL_V2` secret, a
-`CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2` secret scoped to edit the existing `clued-cloud`
-Worker, and the `CLUED_CLOUDFLARE_ACCOUNT_ID` repository variable. Both secrets
+The workflow needs the `WHIMWREN_ATTESTATION_DATABASE_URL_V2` secret, a
+`WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2` secret scoped to edit the existing `whimwren-cloud`
+Worker, and the `WHIMWREN_CLOUDFLARE_ACCOUNT_ID` repository variable. Both secrets
 were renamed (from the names without `_V2`) after re-review 4, finding M2: a
 re-run replays a run's own workflow file, so a release run from before the
 Owner Grant door could deploy an old commit with no grant. With the old names
 removed, such a re-run gets no deploy credentials. Both `_V2` secrets are
-secrets of the `clued-release` environment (deployment branches: `main` only),
+secrets of the `whimwren-release` environment (deployment branches: `main` only),
 never repository secrets (re-review 5, finding N1): a repository secret reaches
 a workflow that any pushed branch adds, while an environment secret reaches
 only jobs that declare the environment and run from `main`. Every job that
 reads them (this release job, the storage executor window, the storage read
-config and the post-deploy attestation) declares `environment: clued-release`;
+config and the post-deploy attestation) declares `environment: whimwren-release`;
 `tests/production-release-gate.test.mjs` checks that. The token
 belongs in GitHub secret storage; never put it in Git, logs, an artifact, or a
 command argument. Backup mode additionally requires a high-entropy
-`CLUED_PRODUCTION_BACKUP_KEY` GitHub secret; retain it while any encrypted
+`WHIMWREN_PRODUCTION_BACKUP_KEY` GitHub secret; retain it while any encrypted
 backup artifact may be needed. Keep the reviewed schedule and existing Worker bindings in
 `wrangler.production.jsonc`; deployment uses `--keep-vars`.
 
@@ -73,7 +73,7 @@ backup artifact may be needed. Keep the reviewed schedule and existing Worker bi
 `deploy` 和 `migrate` 改变生产之前，都要为这次提交消费一条 Owner 授权（`deploy`：动作
 `release.production`，资源 `repo:<仓库>/<40 位 sha>`；`migrate`：动作 `migration.production`，
 资源是这次点名的每个迁移文件，并捎带同一提交的 `deploy`，一次批准两件）。门是数据库函数
-`clued_private.release_door_v1(jsonb)`，只有 `clued-release` 环境里 `CLUED_MIGRATION_DATABASE_URL`
+`clued_private.release_door_v1(jsonb)`，只有 `whimwren-release` 环境里 `WHIMWREN_MIGRATION_DATABASE_URL`
 的数据库登录角色能调用；它不在 PostgREST 上，没有发布令牌，也没有到期和轮换。工作流用 psql
 调它，输入以 COPY 数据传入，不拼进 SQL；`scripts/ci/clued-release-door.mjs` 只负责组装输入、
 解析回答、写运行摘要，并把拒绝原因翻成中文的下一步。没有“仅提示”模式：没消费到授权就停。

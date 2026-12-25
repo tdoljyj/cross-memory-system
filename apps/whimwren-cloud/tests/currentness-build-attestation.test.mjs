@@ -66,7 +66,7 @@ test('compiled Worker healthz reports only a valid injected source SHA', async (
     const outfile = path.join(directory, 'continuity.mjs');
     await build({ entryPoints: [fileURLToPath(new URL('../worker/continuity.ts', import.meta.url))],
       outfile, bundle: true, platform: 'node', format: 'esm',
-      define: { __CLUED_BUILD_SHA__: JSON.stringify(sha) } });
+      define: { __WHIMWREN_BUILD_SHA__: JSON.stringify(sha) } });
     const { handleContinuityRequest } = await import(pathToFileURL(outfile).href);
     const health = await handleContinuityRequest(new Request('https://clued.test/healthz'), {});
     assert.equal((await health.json()).source_commit, sha);

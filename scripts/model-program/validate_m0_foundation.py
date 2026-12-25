@@ -165,8 +165,24 @@ def validate_tier_set_readiness(v):
         return err('CLUED_MODEL_M0_TIERSET_READINESS_BINDING')
     return ok()
 
+# 改名接替：现用 .whimwren.json，原件（b89bb15a）原字节留作历史，数据库里的锚点和引导计划仍钉原件哈希。
+OBJECT_AUTHORITY_REGISTRY=BASE/'upstream/ObjectAuthorityRegistry_model_program_v1_20260918.whimwren.json'
+
+def rename_successor_reason(succ_path,pred_path,pred_sha):
+    """None when succ_path is pred_path with only revision_id given the WHIMWREN prefix and a predecessor ref added."""
+    if not pred_path.is_file() or sha(pred_path)!=pred_sha: return 'predecessor bytes drift'
+    pred=load(pred_path); succ=load(succ_path)
+    ref=succ.get('predecessor') or {}
+    if ref.get('path')!=pred_path.name or ref.get('sha256')!=pred_sha: return 'predecessor ref drift'
+    rest={k:v for k,v in succ.items() if k!='predecessor'}
+    prev=pred.get('revision_id')
+    if not isinstance(prev,str) or '-' not in prev or rest.get('revision_id')!='WHIMWREN-'+prev.split('-',1)[1]: return 'revision_id is not the renamed predecessor id'
+    rest['revision_id']=prev
+    if list(rest)!=list(pred) or canonical(rest)!=canonical(pred): return 'successor content differs beyond the rename'
+    return None
+
 def validate_object_authority(v):
-    reg=load(BASE/'upstream/ObjectAuthorityRegistry_model_program_v1_20260918.json')
+    reg=load(OBJECT_AUTHORITY_REGISTRY)
     for row in reg['authorities']:
         if v.get('object_name') in row.get('objects',[]):
             if v.get('owner')!=row.get('owner') or v.get('model_domain_effect')!=row.get('model_domain_effect') or v.get('creates_authority') is not False:
@@ -283,6 +299,10 @@ def main():
         p=BASE/x['path']
         if not p.is_file(): fail('missing typed input '+x['id'])
         if sha(p)!=x['sha256']: fail('typed input digest mismatch '+x['id'])
+        pred=x.get('predecessor')
+        if pred is not None:
+            reason=rename_successor_reason(p,BASE/pred['path'],pred['sha256'])
+            if reason: fail('typed input rename successor invalid '+x['id']+': '+reason)
     for x in lock['governance_records']:
         p=BASE/x['path']
         if not p.is_file() or sha(p)!=x['sha256']: fail('governance binding mismatch '+x['path'])
@@ -314,7 +334,12 @@ def main():
     observed={x['id']:(x['expected_sha256'],x['observed_sha256'],x['result']) for x in readback['verified_typed_inputs']}
     if set(observed)!=set(x['id'] for x in lock['required_typed_inputs']): fail('M0-13 typed input set mismatch')
     for x in lock['required_typed_inputs']:
-        if observed[x['id']]!=(x['sha256'],x['sha256'],'MATCH'): fail('M0-13 typed input readback mismatch '+x['id'])
+        # 归档的 M0-13 回读记的是改名前原件的哈希；接替件已在上面核过“只改了名”。
+        read_sha=(x.get('predecessor') or {}).get('sha256',x['sha256'])
+        if observed[x['id']]!=(read_sha,read_sha,'MATCH'): fail('M0-13 typed input readback mismatch '+x['id'])
+    vocab=load(BASE/'registries/VocabularyObjectAuthorityRegistry.json')['upstream_object_authority_ref']
+    if (BASE/'registries'/vocab['path']).resolve()!=OBJECT_AUTHORITY_REGISTRY.resolve() or sha(OBJECT_AUTHORITY_REGISTRY)!=vocab['sha256']:
+        fail('vocabulary object authority ref drift')
 
     mapping=load(BASE/'upstream/KernelGateMappingRevision_model_program_v1_20260918.json')
     gates=load(BASE/'registries/GateDefinitionRegistry.json')

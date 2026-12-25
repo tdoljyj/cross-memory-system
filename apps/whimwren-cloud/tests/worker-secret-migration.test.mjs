@@ -113,10 +113,10 @@ test('wrangler runs under $WHIMWREN_NODE_BIN and the lockfile cli.js, never thro
   calls.length = 0;
   wrangler(['secret', 'list'], { env: {}, spawn });
   assert.equal(calls[0].bin, process.execPath, 'without $WHIMWREN_NODE_BIN the running node is used');
-  // Whimwren rename: the old $CLUED_NODE_BIN still counts until the delete-old-names change.
+  // Whimwren rename: the old $CLUED_NODE_BIN is no longer read.
   calls.length = 0;
   wrangler(['secret', 'list'], { env: { CLUED_NODE_BIN: '/opt/old/bin/node' }, spawn });
-  assert.equal(calls[0].bin, '/opt/old/bin/node', 'the old $CLUED_NODE_BIN is the fallback');
+  assert.equal(calls[0].bin, process.execPath, 'the old $CLUED_NODE_BIN is ignored');
 });
 
 test('the placeholder check accepts a public key with a double underscore and still catches each unfilled placeholder', () => {

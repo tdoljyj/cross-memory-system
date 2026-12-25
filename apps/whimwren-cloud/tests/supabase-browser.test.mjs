@@ -203,14 +203,14 @@ test('public build values: VITE_WHIMWREN_ names win, the old VITE_CLUED_ names s
   }
 });
 
-test('actual Vite config reads WHIMWREN_BUILD_SHA and WHIMWREN_LOCAL_COMPAT_DATE first and the old CLUED_ names alone', async () => {
+test('actual Vite config reads only WHIMWREN_BUILD_SHA and WHIMWREN_LOCAL_COMPAT_DATE, never the old CLUED_ names', async () => {
   const pair = { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' };
-  const sha = (env) => evaluateBuildConfig(pair, { processEnv: env, git: false }).then(r => r.config.define.__CLUED_BUILD_SHA__);
+  const sha = (env) => evaluateBuildConfig(pair, { processEnv: env, git: false }).then(r => r.config.define.__WHIMWREN_BUILD_SHA__);
   assert.equal(await sha({ WHIMWREN_BUILD_SHA: 'b'.repeat(40), CLUED_BUILD_SHA: 'c'.repeat(40), GITHUB_SHA: 'd'.repeat(40) }), JSON.stringify('b'.repeat(40)));
-  assert.equal(await sha({ CLUED_BUILD_SHA: 'c'.repeat(40), GITHUB_SHA: 'd'.repeat(40) }), JSON.stringify('c'.repeat(40)));
+  assert.equal(await sha({ CLUED_BUILD_SHA: 'c'.repeat(40), GITHUB_SHA: 'd'.repeat(40) }), JSON.stringify('d'.repeat(40)));
   assert.equal(await sha({ GITHUB_SHA: 'd'.repeat(40) }), JSON.stringify('d'.repeat(40)));
   const date = (env) => evaluateBuildConfig(pair, { processEnv: env }).then(r => r.workerConfigs[0].compatibility_date);
   assert.equal(await date({ WHIMWREN_LOCAL_COMPAT_DATE: '2026-12-01', CLUED_LOCAL_COMPAT_DATE: '2026-11-01' }), '2026-12-01');
-  assert.equal(await date({ CLUED_LOCAL_COMPAT_DATE: '2026-11-01' }), '2026-11-01');
+  assert.equal(await date({ CLUED_LOCAL_COMPAT_DATE: '2026-11-01' }), '2026-08-23');
   assert.equal(await date({}), '2026-08-23');
 });

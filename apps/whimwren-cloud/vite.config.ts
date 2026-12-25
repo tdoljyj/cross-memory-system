@@ -14,8 +14,7 @@ const { d1, r2 } = hostingConfig;
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 
 function sourceCommitForBuild(): string | null {
-  // Whimwren rename: the WHIMWREN_ name first, the old CLUED_ one while callers still set it.
-  const supplied = process.env.WHIMWREN_BUILD_SHA ?? process.env.CLUED_BUILD_SHA ?? process.env.GITHUB_SHA ??
+  const supplied = process.env.WHIMWREN_BUILD_SHA ?? process.env.GITHUB_SHA ??
     process.env.CF_PAGES_COMMIT_SHA;
   if (supplied && !/^[0-9a-f]{40}$/.test(supplied)) return null;
   try {
@@ -38,7 +37,7 @@ const localBindingConfig = {
   main: "./worker/index.ts",
   // Production keeps the current compatibility date. Local preview can opt
   // into the newest date supported by its bundled workerd binary.
-  compatibility_date: process.env.WHIMWREN_LOCAL_COMPAT_DATE ?? process.env.CLUED_LOCAL_COMPAT_DATE ?? "2026-08-23",
+  compatibility_date: process.env.WHIMWREN_LOCAL_COMPAT_DATE ?? "2026-08-23",
   compatibility_flags: ["nodejs_compat"],
   assets: {
     binding: "ASSETS",
@@ -84,7 +83,7 @@ export default defineConfig(async ({ mode }) => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
-    define: { __CLUED_BUILD_SHA__: JSON.stringify(sourceCommitForBuild()) },
+    define: { __WHIMWREN_BUILD_SHA__: JSON.stringify(sourceCommitForBuild()) },
     server: {
       host: "0.0.0.0",
       allowedHosts: ["terminal.local"],
