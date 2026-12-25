@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'a4641b7fe655285855ad42ac1a7587c38d537b3fbb275137ada7bd90e6521bb9'   # B7: control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes
+TEMPLATE_SHA = '65884c801ef9857a92708442c439c85a890409b4318ce8d5a41f0793af343efd'   # B7 resident names in template.ps1; previous a4641b7f… (control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes)
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
