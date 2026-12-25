@@ -211,28 +211,7 @@ export function renamesSince(root, base, { git = spawnSync } = {}) {
       at += 3;
     } else at += 2;
   }
-  // B4 改名过渡：旧路径上留了转发（只转给新路径、不再自己跑测试），git -C 把新路径认作旧文件的副本，也算同一条。
-  // 另跑一遍 -C，只取转发的副本行，上面 -M 的配对不受影响。
-  const copies = git('git', ['-C', root, 'diff', '--no-ext-diff', '--no-textconv', '-M', '-C', '--name-status', '-z', base, '--'],
-    { encoding: 'utf8', maxBuffer: 1 << 28 });
-  if (copies.status !== 0) throw new Error(`git diff -C in ${root}: ${String(copies.stderr || copies.error?.message || '').trim()}`);
-  const copyFields = String(copies.stdout).split('\0');
-  for (let at = 0; at < copyFields.length && copyFields[at];) {
-    const status = copyFields[at];
-    if (status[0] === 'R' || status[0] === 'C') {
-      const [from, to] = [copyFields[at + 1], copyFields[at + 2]];
-      if (status[0] === 'C' && !renames.has(to) && isRenameForwarder(path.join(root, from), to)) renames.set(to, from);
-      at += 3;
-    } else at += 2;
-  }
   return renames;
-}
-// 旧路径转发：小文件（2 KiB 以内），带 B4 转发说明，并且点名新路径的文件名。
-const FORWARDER_MARK = 'Whimwren 改名 B4（PR-2）：旧路径转发';
-export function isRenameForwarder(file, to) {
-  let text;
-  try { text = readFileSync(file, 'utf8'); } catch { return false; }
-  return text.length <= 2048 && text.includes(FORWARDER_MARK) && text.includes(path.basename(to));
 }
 function commitExists(root, commit, git) {
   const out = git('git', ['-C', root, 'cat-file', '-e', `${commit}^{commit}`], { encoding: 'utf8' });
