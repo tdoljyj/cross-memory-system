@@ -289,7 +289,7 @@ function guest(name) {
   const root = path.join(tmp, name), ci = path.join(root, 'ci'), work = path.join(root, 'bootstrap'), kitDir = path.join(root, 'kit'), out = path.join(root, 'out'), users = path.join(root, 'Users');
   for (const d of [ci, work, kitDir, out, users]) fs.mkdirSync(d, { recursive: true });
   write(path.join(ci, 'resident', 'state', 'status.json'), '{"executor":{"state":"HALTED"}}');
-  write(path.join(ci, 'wsl', 'CluedResident-Linux', 'companion-wsl-import-result.json'), '{"contract":"clued.independent-ci.companion-wsl-import-result/1","phase":"complete","exitCode":0}');
+  write(path.join(ci, 'wsl', 'CluedResident-Linux', 'companion-wsl-import-result.json'), '{"contract":"whimwren.independent-ci.companion-wsl-import-result/1","phase":"complete","exitCode":0}');
   write(path.join(kitDir, 'guest-failure-files.json'), fs.readFileSync(listFile, 'utf8'));
   return { ci, work, kitDir, out, users };
 }
