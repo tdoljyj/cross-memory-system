@@ -231,7 +231,7 @@
           "current": "FAIL / WHIMWREN_MODEL_M0_AUTHORITY_GATE_MAPPING_OR_BOUNDARY_VIOLATION"
         }
       },
-      "note": "These two values were copied verbatim from plan v1.0.1 (sha256 a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4, external plan file); no code reads them. The file is recomputed and pinned only by m0/SHA256SUMS.json, so no reverse check applies to it."
+      "note": "According to the B7 rename list, these two values come from plan v1.0.1 (sha256 a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4); the plan text is outside the repository and was not checked against it. No code reads them. The file is recomputed and pinned only by m0/SHA256SUMS.json, so no reverse check applies to it."
     }
   ],
   "not_changed": [
