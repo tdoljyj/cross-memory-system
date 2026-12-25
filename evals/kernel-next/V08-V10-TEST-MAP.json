@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.v15.v08-v10-test-map/1",
+  "schema_version": "whimwren.v15.v08-v10-test-map/1",
   "object_type": "StageTestMap",
   "candidate_status": "PASS_CANDIDATE_PREPARED",
   "formal_stage_results": {

@@ -5,7 +5,7 @@ import { googleDriveAccessDigest, googleDriveSharingDigest } from "./resource-ce
 import { legacyContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
-// provider_version when no ancestor is matched by its Drive version. Hashed over the clued bytes: the digest must stay
+// provider_version when no ancestor is matched by its Drive version. Hashed over the old-prefix bytes: the digest must stay
 // the value already stored and compared before the rename.
 export const EMPTY_PROVIDER_VERSION = createHash("sha256").update(legacyContractId("whimwren.provider-version/empty")).digest("hex");
 const ANCESTOR_MATCH_MODES = new Set(["access", "sharing", "version"]);

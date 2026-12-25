@@ -4,12 +4,12 @@
     "PQUAL-01": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-01",
-      "typed_uri": "urn:clued:test:PQUAL-01",
+      "typed_uri": "urn:whimwren:test:PQUAL-01",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -21,7 +21,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -33,7 +33,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -45,7 +45,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -57,7 +57,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -120,12 +120,12 @@
     "PQUAL-02": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-02",
-      "typed_uri": "urn:clued:test:PQUAL-02",
+      "typed_uri": "urn:whimwren:test:PQUAL-02",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -137,7 +137,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -149,7 +149,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -161,7 +161,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -173,7 +173,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -236,12 +236,12 @@
     "PQUAL-03": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-03",
-      "typed_uri": "urn:clued:test:PQUAL-03",
+      "typed_uri": "urn:whimwren:test:PQUAL-03",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -253,7 +253,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -265,7 +265,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -277,7 +277,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -289,7 +289,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -352,12 +352,12 @@
     "PQUAL-04": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-04",
-      "typed_uri": "urn:clued:test:PQUAL-04",
+      "typed_uri": "urn:whimwren:test:PQUAL-04",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -369,7 +369,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -381,7 +381,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -393,7 +393,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -405,7 +405,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -468,12 +468,12 @@
     "PQUAL-05": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-05",
-      "typed_uri": "urn:clued:test:PQUAL-05",
+      "typed_uri": "urn:whimwren:test:PQUAL-05",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -485,7 +485,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -497,7 +497,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -509,7 +509,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -521,7 +521,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -584,12 +584,12 @@
     "PQUAL-06": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-06",
-      "typed_uri": "urn:clued:test:PQUAL-06",
+      "typed_uri": "urn:whimwren:test:PQUAL-06",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -601,7 +601,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -613,7 +613,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -625,7 +625,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -637,7 +637,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -700,12 +700,12 @@
     "PQUAL-07": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-07",
-      "typed_uri": "urn:clued:test:PQUAL-07",
+      "typed_uri": "urn:whimwren:test:PQUAL-07",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -717,7 +717,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -729,7 +729,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -741,7 +741,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -753,7 +753,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -816,12 +816,12 @@
     "PQUAL-08": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-08",
-      "typed_uri": "urn:clued:test:PQUAL-08",
+      "typed_uri": "urn:whimwren:test:PQUAL-08",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -833,7 +833,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -845,7 +845,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -857,7 +857,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -869,7 +869,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -932,12 +932,12 @@
     "PQUAL-09": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-09",
-      "typed_uri": "urn:clued:test:PQUAL-09",
+      "typed_uri": "urn:whimwren:test:PQUAL-09",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -949,7 +949,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -961,7 +961,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -973,7 +973,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -985,7 +985,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1048,12 +1048,12 @@
     "PQUAL-10": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-10",
-      "typed_uri": "urn:clued:test:PQUAL-10",
+      "typed_uri": "urn:whimwren:test:PQUAL-10",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1065,7 +1065,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1077,7 +1077,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1089,7 +1089,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1101,7 +1101,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1164,12 +1164,12 @@
     "PQUAL-11": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-11",
-      "typed_uri": "urn:clued:test:PQUAL-11",
+      "typed_uri": "urn:whimwren:test:PQUAL-11",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1181,7 +1181,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1193,7 +1193,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1205,7 +1205,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1217,7 +1217,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1280,12 +1280,12 @@
     "PQUAL-12": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-12",
-      "typed_uri": "urn:clued:test:PQUAL-12",
+      "typed_uri": "urn:whimwren:test:PQUAL-12",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1297,7 +1297,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1309,7 +1309,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1321,7 +1321,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1333,7 +1333,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1396,12 +1396,12 @@
     "PQUAL-13": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-13",
-      "typed_uri": "urn:clued:test:PQUAL-13",
+      "typed_uri": "urn:whimwren:test:PQUAL-13",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1413,7 +1413,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1425,7 +1425,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1437,7 +1437,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1449,7 +1449,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1512,12 +1512,12 @@
     "PQUAL-14": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-14",
-      "typed_uri": "urn:clued:test:PQUAL-14",
+      "typed_uri": "urn:whimwren:test:PQUAL-14",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1529,7 +1529,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1541,7 +1541,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1553,7 +1553,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1565,7 +1565,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1628,12 +1628,12 @@
     "PQUAL-15": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-15",
-      "typed_uri": "urn:clued:test:PQUAL-15",
+      "typed_uri": "urn:whimwren:test:PQUAL-15",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1645,7 +1645,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1657,7 +1657,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1669,7 +1669,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1681,7 +1681,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1744,12 +1744,12 @@
     "PQUAL-16": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-16",
-      "typed_uri": "urn:clued:test:PQUAL-16",
+      "typed_uri": "urn:whimwren:test:PQUAL-16",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1761,7 +1761,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1773,7 +1773,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1785,7 +1785,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1797,7 +1797,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1860,12 +1860,12 @@
     "PQUAL-17": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-17",
-      "typed_uri": "urn:clued:test:PQUAL-17",
+      "typed_uri": "urn:whimwren:test:PQUAL-17",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1877,7 +1877,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -1889,7 +1889,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -1901,7 +1901,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -1913,7 +1913,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -1976,12 +1976,12 @@
     "PQUAL-19": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-19",
-      "typed_uri": "urn:clued:test:PQUAL-19",
+      "typed_uri": "urn:whimwren:test:PQUAL-19",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -1993,7 +1993,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -2005,7 +2005,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -2017,7 +2017,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -2029,7 +2029,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -2092,12 +2092,12 @@
     "PQUAL-20": {
       "object_type": "TestManifest",
       "test_id": "PQUAL-20",
-      "typed_uri": "urn:clued:test:PQUAL-20",
+      "typed_uri": "urn:whimwren:test:PQUAL-20",
       "definition_version": "fixed-synthetic-20260908.v1",
       "requirement_refs": [
         {
           "requirement_id": "APPROVAL-LEASE-01",
-          "typed_uri": "urn:clued:requirement:APPROVAL-LEASE-01",
+          "typed_uri": "urn:whimwren:requirement:APPROVAL-LEASE-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:883e64b347f11022e1ef54c11a1c1d3ee711c3dbebdef15c7853deaf25564cb9",
           "registry_ref": {
@@ -2109,7 +2109,7 @@
         },
         {
           "requirement_id": "BIND-GRANULARITY-01",
-          "typed_uri": "urn:clued:requirement:BIND-GRANULARITY-01",
+          "typed_uri": "urn:whimwren:requirement:BIND-GRANULARITY-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:447e276e5476674c4d93fe6ba34f923ae0290aaee9d36635ca18dd6f7528052e",
           "registry_ref": {
@@ -2121,7 +2121,7 @@
         },
         {
           "requirement_id": "REV-MATRIX-01",
-          "typed_uri": "urn:clued:requirement:REV-MATRIX-01",
+          "typed_uri": "urn:whimwren:requirement:REV-MATRIX-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:c00e6169ab9f03f5a4f306400a7b2e9b423bdccdea948bb2a2a1cdde87145140",
           "registry_ref": {
@@ -2133,7 +2133,7 @@
         },
         {
           "requirement_id": "RCT-APPEND-01",
-          "typed_uri": "urn:clued:requirement:RCT-APPEND-01",
+          "typed_uri": "urn:whimwren:requirement:RCT-APPEND-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:76e26a8bc747200c97803ccaa20e738b8e3bd46024bdd24623997e39e5702e1e",
           "registry_ref": {
@@ -2145,7 +2145,7 @@
         },
         {
           "requirement_id": "RECONCILE-TASK-01",
-          "typed_uri": "urn:clued:requirement:RECONCILE-TASK-01",
+          "typed_uri": "urn:whimwren:requirement:RECONCILE-TASK-01",
           "definition_version": "1.0.0-local-rc-v15",
           "content_digest": "sha256:9a34a65c463fe79da886cf2cb5c6903f24c1b9c59119b639e4d61a0ef96586d8",
           "registry_ref": {
@@ -2247,7 +2247,7 @@
         "was_registered_gate_id": false
       },
       "source_basis": {
-        "source_contract_uri": "urn:clued:contract:kernel-next:v3.3",
+        "source_contract_uri": "urn:whimwren:contract:kernel-next:v3.3",
         "sha256": "f967fdf3e63028d29ed191160698726b5d707aaae63bd951f6ba2e8584936fec",
         "line_spans": [
           [
@@ -2356,157 +2356,157 @@
         "reviewer": "independent accepted assessor",
         "issuer": "actual Owner/delegate via accepted current purpose binding; not the candidate author"
       },
-      "typed_uri": "urn:clued:gate:G-PREENTRY-SKILL-QUALIFICATION",
+      "typed_uri": "urn:whimwren:gate:G-PREENTRY-SKILL-QUALIFICATION",
       "test_refs": [
         {
           "test_id": "PQUAL-01",
-          "typed_uri": "urn:clued:test:PQUAL-01",
+          "typed_uri": "urn:whimwren:test:PQUAL-01",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:8faf7329f026df0bf70522ebbea7446e82ae59a69d501df7c15e22f0797ec357",
+          "content_digest": "sha256:22ee429ac1c47cab4476c421db214da22dab8f1763b5cd8d6643ca732b74a5aa",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-01"
         },
         {
           "test_id": "PQUAL-02",
-          "typed_uri": "urn:clued:test:PQUAL-02",
+          "typed_uri": "urn:whimwren:test:PQUAL-02",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:7a554d80e8f47ac97b1326d390a78493f08b40859dbc57b7b533cd34cc7ae16d",
+          "content_digest": "sha256:cb79211a5937de620d3d0794116394eb4f1f323f15acd7d47a98ad648b2597f2",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-02"
         },
         {
           "test_id": "PQUAL-03",
-          "typed_uri": "urn:clued:test:PQUAL-03",
+          "typed_uri": "urn:whimwren:test:PQUAL-03",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:ab512c4d41cb53abd12d145fd87c0a690427282ee3e53d5a352fce2535fbc4e6",
+          "content_digest": "sha256:2c541e851f7e9259a343aae7732769004ff8840bb90564ac4a8ad6c9d4ba7274",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-03"
         },
         {
           "test_id": "PQUAL-04",
-          "typed_uri": "urn:clued:test:PQUAL-04",
+          "typed_uri": "urn:whimwren:test:PQUAL-04",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:4651d4d8fa842505ccd0e813b36106ade161219276ee6734e24047ac1a585aa1",
+          "content_digest": "sha256:a591c26b112a04c334efa29214cbeaf534c4a891c90ec48c19593599d20c2f5f",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-04"
         },
         {
           "test_id": "PQUAL-05",
-          "typed_uri": "urn:clued:test:PQUAL-05",
+          "typed_uri": "urn:whimwren:test:PQUAL-05",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:11223efe48b063056ab0a040e54e95ab30b91ad56a463acfb86b484edccd386a",
+          "content_digest": "sha256:2ca3ede966ee921b23ffd0c148e8bf471c85e8ebe9bda9b617bc32897af73709",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-05"
         },
         {
           "test_id": "PQUAL-06",
-          "typed_uri": "urn:clued:test:PQUAL-06",
+          "typed_uri": "urn:whimwren:test:PQUAL-06",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:2449c42b2f3c8a703949511d783f26aa5bacbfaad410a5f41008ff8a64ccf891",
+          "content_digest": "sha256:d3907324d938683174ba07f08df48807bdd9ecdd57c86a08fc4191d6034dc6e4",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-06"
         },
         {
           "test_id": "PQUAL-07",
-          "typed_uri": "urn:clued:test:PQUAL-07",
+          "typed_uri": "urn:whimwren:test:PQUAL-07",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:eaeddfd85b24056260aa151b1dfbb68362bdfacd55fc2ebd7cc61c19ca26f57c",
+          "content_digest": "sha256:5d7355ef579081dedcea4724c86e562cc9eef8bd565c50a4112639747190b4df",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-07"
         },
         {
           "test_id": "PQUAL-08",
-          "typed_uri": "urn:clued:test:PQUAL-08",
+          "typed_uri": "urn:whimwren:test:PQUAL-08",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:ace1edd821bb23c602732e1278faace0336b1dc0d8350b0bf9b63e8befdbef4d",
+          "content_digest": "sha256:3dd581ea46a44b28244aa3a7512b5d4a90b48d9d3c64c3711b436e82dad8323d",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-08"
         },
         {
           "test_id": "PQUAL-09",
-          "typed_uri": "urn:clued:test:PQUAL-09",
+          "typed_uri": "urn:whimwren:test:PQUAL-09",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:6c92e74ac4d0bcc68c9697bdc12bb89dd9fcf58ac10be7b8cc2c77e8cb5be684",
+          "content_digest": "sha256:3cf53961b629ee344cd8d7df1458965cbcf2514c9b0ca5f005fc11269cd52eff",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-09"
         },
         {
           "test_id": "PQUAL-10",
-          "typed_uri": "urn:clued:test:PQUAL-10",
+          "typed_uri": "urn:whimwren:test:PQUAL-10",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:32097ca7cd8f023177b086fb1a12a7d2317cc02c04834f2bdc1f775ff9fd37e4",
+          "content_digest": "sha256:f89ac7b39d4cec2ae12d6ba25c7545bc87a8d68e95ab7b59fbfaa69b7a0f17e2",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-10"
         },
         {
           "test_id": "PQUAL-11",
-          "typed_uri": "urn:clued:test:PQUAL-11",
+          "typed_uri": "urn:whimwren:test:PQUAL-11",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:45bce1a1867af04c089810d0b0a15c8d7e344067c06e02c8e05b7597f2e6a7fb",
+          "content_digest": "sha256:0f5231f509612ba86cbb3ff0c1ddc21f182fe4d2ed5a3781765116ff7122f7a1",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-11"
         },
         {
           "test_id": "PQUAL-12",
-          "typed_uri": "urn:clued:test:PQUAL-12",
+          "typed_uri": "urn:whimwren:test:PQUAL-12",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:c5fff5be31e8f148ebced3a0154aae9542ba91eec1138c702f0314d4bcb692b4",
+          "content_digest": "sha256:5a51c7aff3752b62442e4359223edff79540a58b1f7469def053c60e8fcf09d6",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-12"
         },
         {
           "test_id": "PQUAL-13",
-          "typed_uri": "urn:clued:test:PQUAL-13",
+          "typed_uri": "urn:whimwren:test:PQUAL-13",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:523a4dff9eb33b9bd9386b2f851b9c83250b5ed00784aa9dd785284943905ccb",
+          "content_digest": "sha256:5c1ef1a68c97aaf431353504437f362f2dd20fa14f7ad67a2d417964cb4ca095",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-13"
         },
         {
           "test_id": "PQUAL-14",
-          "typed_uri": "urn:clued:test:PQUAL-14",
+          "typed_uri": "urn:whimwren:test:PQUAL-14",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:8aceb5b1dbaf5bac3cd4d24230c2c2f4f78ede5d5b3f2deac9d9344c0023549a",
+          "content_digest": "sha256:5b082921684ff72c5fb0a95ecb9c2d798e68cd616fb618d63e03748e4b5813f4",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-14"
         },
         {
           "test_id": "PQUAL-15",
-          "typed_uri": "urn:clued:test:PQUAL-15",
+          "typed_uri": "urn:whimwren:test:PQUAL-15",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:1b20a8f7e25d755bd22ae72e707bdddfc4d0147c63dc84b5e4ce2cfe2af9a965",
+          "content_digest": "sha256:4e8544a614bc83c440622a8a6b7371f2ddaa6dea751457116ce8f81cdf157cd8",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-15"
         },
         {
           "test_id": "PQUAL-16",
-          "typed_uri": "urn:clued:test:PQUAL-16",
+          "typed_uri": "urn:whimwren:test:PQUAL-16",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:f1fda28c9e755bd980415ae69c92f54050bb682dd75fec4e2fd641604b0cd3bc",
+          "content_digest": "sha256:7b54913a1c430d4db565a19d46ec74f4a11330baac5edf0df831bab5dfc133e3",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-16"
         },
         {
           "test_id": "PQUAL-17",
-          "typed_uri": "urn:clued:test:PQUAL-17",
+          "typed_uri": "urn:whimwren:test:PQUAL-17",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:9c9d917a913648a7e4f17b2620b187e5f2edf24e895df92c3b8eac65781c51ee",
+          "content_digest": "sha256:6b3e8d330b06ed51f948c742627d5a7d93fc7a21ffb513308482ece5fb64ae1f",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-17"
         },
         {
           "test_id": "PQUAL-19",
-          "typed_uri": "urn:clued:test:PQUAL-19",
+          "typed_uri": "urn:whimwren:test:PQUAL-19",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:d7e6fa4e9de4335650ffac2b98c7a68a00d1a7ab01713b82626a9a1e81e65fd8",
+          "content_digest": "sha256:26c05bc54cc35798eab613498746ec4ffd88950e954fbb4295802c3cf1fbb294",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-19"
         },
         {
           "test_id": "PQUAL-20",
-          "typed_uri": "urn:clued:test:PQUAL-20",
+          "typed_uri": "urn:whimwren:test:PQUAL-20",
           "definition_version": "fixed-synthetic-20260908.v1",
-          "content_digest": "sha256:2be79e04dfeb9c6b496a1405bd42195db71a24dda2b5d72c52f58bcf53270050",
+          "content_digest": "sha256:e22637582a36644441561e6a147bcc653597df00233043bb42bcb9b3c912f01c",
           "definition_path": "evals/kernel-next/preentry-skill-qualification.json",
           "canonical_pointer": "#/tests/PQUAL-20"
         }

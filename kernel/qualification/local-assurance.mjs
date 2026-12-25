@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const SHA256 = /^sha256:[0-9a-f]{64}$/;
 
@@ -59,7 +58,7 @@ function requireDigest(value, code) {
 }
 
 export function validateLocalQualificationProfile(profile) {
-  invariant(profile && isContractId(profile.schema_version, "clued.local-v14-qualification-profile/1"), "V14_PROFILE_SCHEMA");
+  invariant(profile && profile.schema_version === "whimwren.local-v14-qualification-profile/1", "V14_PROFILE_SCHEMA");
   invariant(profile.frozen === true, "V14_PROFILE_NOT_FROZEN");
   invariant(profile.release_scope === "V15_LOCAL_RC_ONLY", "V14_SCOPE_NOT_LOCAL_RC");
   invariant(profile.environment === "isolated_local", "V14_ENVIRONMENT_NOT_ISOLATED_LOCAL");
@@ -343,7 +342,7 @@ function validateAggregateG7A(input) {
 }
 
 export function validateV15AggregateInput(input) {
-  invariant(isContractId(input?.schema_version, "clued.v15.aggregate-input/1"), "V15_AGGREGATE_INPUT_SCHEMA");
+  invariant(input?.schema_version === "whimwren.v15.aggregate-input/1", "V15_AGGREGATE_INPUT_SCHEMA");
   invariant(input.claim === "LOCAL_RC_ONLY", "V15_PRODUCTION_CLAIM_FORBIDDEN");
   invariant(input.production_authorized === false && input.authoritative_gate_result === false, "V15_AUTHORITY_CLAIM_FORBIDDEN");
   requireDigest(input.candidate_digest, "V15_CANDIDATE_DIGEST_REQUIRED");
@@ -364,7 +363,7 @@ export function validateV15AggregateInput(input) {
   validateProductionOnlyBoundary(input.production_only_suites);
   validateAggregateG7A(input);
   return Object.freeze({
-    schema_version: "clued.v15.local-aggregate-receipt/1-draft",
+    schema_version: "whimwren.v15.local-aggregate-receipt/1-draft",
     object_type: "V15LocalAggregateReceipt",
     stage: "V15",
     status: "PASS",
@@ -401,7 +400,7 @@ export const V15_LOCAL_AGGREGATE_RECEIPT_DRAFT_SCHEMA = Object.freeze({
     "authoritative_gate_result", "production_authorized",
   ],
   properties: {
-    schema_version: { const: "clued.v15.local-aggregate-receipt/1-draft" },
+    schema_version: { const: "whimwren.v15.local-aggregate-receipt/1-draft" },
     object_type: { const: "V15LocalAggregateReceipt" },
     stage: { const: "V15" },
     status: { const: "PASS" },

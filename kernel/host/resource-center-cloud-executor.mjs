@@ -79,7 +79,7 @@ const providerAuthorityCodes = new Set([
 const transientProviderCodes = new Set(["DRIVE_METADATA_TIMEOUT", "DRIVE_METADATA_REQUEST_FAILED",
   "DRIVE_METADATA_RESPONSE_INVALID"]);
 const PROVIDER_IDENTITY_RETRIES = 2;
-// Fixed denial labels from public.clued_resource_center_authority_v1; each names a failed check, never a value.
+// Fixed denial labels from public.whimwren_resource_center_authority_v1; each names a failed check, never a value.
 const authorityDenialReasons = new Set([
   "request_invalid", "binding_inactive", "profile_mismatch", "root_identity_mismatch", "decision_not_current",
   "root_version_mismatch", "root_unregistered", "root_path_not_current", "operation_shape_invalid",
@@ -117,7 +117,7 @@ const safeVerifyErrorCodes = new Set([
   "DRIVE_METADATA_ABORTED", "DRIVE_METADATA_REQUEST_FAILED", "DRIVE_METADATA_RESPONSE_INVALID",
   "DRIVE_METADATA_SUBREQUEST_LIMIT",
   "DRIVE_LIST_INVALID", "DRIVE_ENUMERATION_LIMIT", "DRIVE_PAGINATION_INVALID", "DRIVE_PAGINATION_LIMIT",
-  // Fixed labels thrown by the Worker credential closure (apps/clued-cloud/worker/storage-cloud-executor.ts).
+  // Fixed labels thrown by the Worker credential closure (apps/whimwren-cloud/worker/storage-cloud-executor.ts).
   "STORAGE_CREDENTIAL_CONTEXT_MISMATCH", "STORAGE_CREDENTIAL_OPEN_FAILED", "STORAGE_CREDENTIAL_INVALID",
   "STORAGE_CREDENTIAL_EXPIRING", "STORAGE_CREDENTIAL_REFRESH_FAILED",
 ]);
