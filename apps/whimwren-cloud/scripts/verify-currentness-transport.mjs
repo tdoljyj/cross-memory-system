@@ -41,6 +41,8 @@ function command(bin, args) {
   return result.stdout.trim();
 }
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+// Whimwren rename: the new name first, the old one while callers still set it.
+const attestationDatabaseUrl = () => process.env.WHIMWREN_ATTESTATION_DATABASE_URL || process.env.CLUED_ATTESTATION_DATABASE_URL;
 
 if (process.argv.includes('--help')) {
   process.stdout.write('Usage: node scripts/verify-currentness-transport.mjs --dry-run [--evidence-out PATH] | --production [--evidence-out PATH]\n');
@@ -58,7 +60,7 @@ if (production) {
   if (dirty) throw new Error('Production verification requires a clean worktree');
   if (process.env.GITHUB_ACTIONS !== 'true' || !process.env.GITHUB_RUN_ID ||
       process.env.GITHUB_SHA !== commit) throw new Error('Production verification requires the matching GitHub CI run');
-  if (!process.env.CLUED_ATTESTATION_DATABASE_URL) throw new Error('Missing privileged attestation database URL');
+  if (!attestationDatabaseUrl()) throw new Error('Missing privileged attestation database URL');
   await waitForLiveSourceCommit(commit, { log: (line) => process.stderr.write(`${line}\n`) });
 }
 
@@ -90,11 +92,11 @@ const evidence = {
 if (arg('--evidence-out')) writeFileSync(resolve(arg('--evidence-out')), `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'wx' });
 
 if (production) {
-  const client = new pg.Client({ connectionString: process.env.CLUED_ATTESTATION_DATABASE_URL });
+  const client = new pg.Client({ connectionString: attestationDatabaseUrl() });
   await client.connect();
   try {
     await client.query('begin');
-    await client.query(`insert into clued_private.currentness_transport_attestations
+    await client.query(`insert into whimwren_private.currentness_transport_attestations
       (environment,source_commit,test_digest,all_paths_enforced,evidence,verified_at,verified_by)
       values('production',$1,$2,true,$3::jsonb,now(),$4)
       on conflict (environment) do update set source_commit=excluded.source_commit,

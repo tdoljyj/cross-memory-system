@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Applies the migration chain to the local Supabase database the way production runs it
-// (FABLE-g4-retention-lock-20261124; Clued Task 4432ee9b).
+// (FABLE-g4-retention-lock-20261124; Whimwren Task 4432ee9b).
 //
 //   node scripts/ci/clued-local-migrate.mjs
 //

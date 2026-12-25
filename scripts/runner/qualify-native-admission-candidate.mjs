@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
-const source=new URL('./clued-runner-job-started.work-handover-native-admission-v1.mjs',import.meta.url);
+const source=new URL('./whimwren-runner-job-started.work-handover-native-admission-v1.mjs',import.meta.url);
 const CANDIDATE_SHA='548866b17f9bfec27113d88858982a9233b4ad41c207dfdc948d6e2a2403fd83';
 const digest=()=>createHash('sha256').update(fs.readFileSync(source)).digest('hex');
 export async function qualifyNativeCandidate(){
@@ -69,7 +69,7 @@ export async function qualifyNativeCandidate(){
     cases.push({name,outcome:'pass',expected:expected?'allow':'deny',exception:error});
   }
   assert.equal(digest(),CANDIDATE_SHA,'Candidate changed during qualification');
-  return {schema:'clued.native-hook-candidate-qualification/1',boundary:'source_candidate',source_sha256:CANDIDATE_SHA,
+  return {schema:'whimwren.native-hook-candidate-qualification/1',boundary:'source_candidate',source_sha256:CANDIDATE_SHA,
     hook_version:hook.HOOK_VERSION,component_version:hook.COMPONENT_VERSION,cases,network:'synthetic-only',
     accepted_source:false,installed_protection_verified:false,app_permissions_verified:false,live_pr_qualified:false,
     live_dispatch_qualified:false,external_revocation_qualified:false,activation_authorized:false};

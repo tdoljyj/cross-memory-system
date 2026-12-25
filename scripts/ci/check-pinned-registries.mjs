@@ -100,7 +100,7 @@ export const GENERATED = [
 ];
 
 // A missing dependency is a failure when the job provided the application dependencies (the selection's marker), and
-// otherwise not checked here, saying why (appDependencyGap; Clued Task 10399304).
+// otherwise not checked here, saying why (appDependencyGap; Whimwren Task 10399304).
 function checkGenerated(root, entry, env = process.env) {
   // Whimwren 改名 B5-T1 过渡：生成器脚本、依赖文件和修复命令按本检出里实际存在的云端应用目录（apps/whimwren-cloud 或
   // apps/clued-cloud）给出；GENERATED 仍按旧前缀写。
@@ -122,10 +122,10 @@ function checkMechanicalPolicy(root) {
   }
 }
 
-const CONTROL_SOURCE_FIX = 'node scripts/ci/clued-control-source-pins.mjs --base <main commit> --write';
+const CONTROL_SOURCE_FIX = 'node scripts/ci/whimwren-control-source-pins.mjs --base <main commit> --write';
 async function checkControlPins(root, base) {
   try {
-    const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/clued-control-source-pins.mjs')).href);
+    const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/whimwren-control-source-pins.mjs')).href);
     const result = await mod.checkControlSourcePins(root, { base });
     // Once merged, this commit is the trusted base of every later candidate.
     // A committed checkout (as in CI) must therefore also pass as its own base;

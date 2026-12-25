@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Merge Admission v0.1 §7.2–§7.4; original executor Tasks 91039d74,
 // 114d43cf, ff476b06 and R1 f52ca0dd. Default-branch code only.
-// Clean executor-managed waiting requests before Clued/proof reads. A cleaned
+// Clean executor-managed waiting requests before Whimwren/proof reads. A cleaned
 // PR is not processed again in this invocation. Manual non-opted auto-merge
 // is left to its Owner. The executor does not create waiting auto requests.
 // For the live FIFO head, the normal platform match-head merge requires
@@ -31,7 +31,7 @@ import {
   evaluate,
   withTokenHint,
 } from "./clued-work-admission.mjs";
-import { cleanupManagedAutoMerge,managedAutoMerge,executorToken,appRequest } from "./clued-managed-auto-merge.mjs";
+import { cleanupManagedAutoMerge,managedAutoMerge,executorToken,appRequest,renamedSetting } from "./clued-managed-auto-merge.mjs";
 export {executorToken,managedAutoMerge,EXECUTOR_PERMISSIONS} from "./clued-managed-auto-merge.mjs";
 import { HOLDERS_RPC, INDEPENDENT_CI_APP_ID, ciStateOf, ciWorkflows, independentCheckBindsPullRequest, requiredBarrier, requiredChecksOf,
   matchesOperationPR, samePRBindingAuthority, selectHolderBinding } from "./clued-merge-slot-ci.mjs";
@@ -243,8 +243,9 @@ async function runExecutorCore({ env, fetchImpl, workspace, readPolicyFile = fs.
   const openPulls = await githubPaged(fetchImpl, env, `/repos/${repository}/pulls?state=open`);
   const cleanup=await cleanupManagedAutoMerge({env,fetchImpl,pulls:openPulls,now});
   result.actions.push(...cleanup.actions);result.notices.push(...cleanup.notices);result.errors.push(...cleanup.errors);
-  if (!(env.CLUED_CONTEXT_READ_TOKEN ?? "").trim()) {
-    result.errors.push(withTokenHint("CLUED_CONTEXT_READ_TOKEN is not set."));
+  // Whimwren 改名 B4：先认 WHIMWREN_CONTEXT_READ_TOKEN，没有再认旧的 CLUED_CONTEXT_READ_TOKEN。
+  if (!String(renamedSetting(env, "CONTEXT_READ_TOKEN") ?? "").trim()) {
+    result.errors.push(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set."));
     return result;
   }
 
@@ -264,11 +265,11 @@ async function runExecutorCore({ env, fetchImpl, workspace, readPolicyFile = fs.
   for (const scope of scopes) {
     const response = await cluedRpc(fetchImpl, env, workspace, HOLDERS_RPC, { scope, repository });
     if (response.status !== 200 || !response.body || response.body.status !== "ok") {
-      result.errors.push(`Clued ${HOLDERS_RPC} returned ${response.detail}`);
+      result.errors.push(`Whimwren ${HOLDERS_RPC} returned ${response.detail}`);
       continue;
     }
     if (response.body.reason === "admission_binding_required") {
-      result.errors.push(withTokenHint(`Clued ${HOLDERS_RPC}: admission_binding_required`));
+      result.errors.push(withTokenHint(`Whimwren ${HOLDERS_RPC}: admission_binding_required`));
       continue;
     }
     for (const holder of Array.isArray(response.body.holders) ? response.body.holders : []) {
@@ -527,8 +528,12 @@ export function executorEntryAllowed(env, event) {
     && event?.repository?.owner?.login === owner;
 }
 
+// Whimwren 改名（B4）：列车协议版本先认新名，新名为空才读旧名（与 runner 钩子同一规则）。
+export const trainProtocolV2 = (env) =>
+  (String(env.WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION ?? '').trim() || String(env.CLUED_MERGE_TRAIN_PROTOCOL_VERSION ?? '').trim()) === '2';
+
 export async function main(env = process.env, fetchImpl = globalThis.fetch) {
-  const strictEntry = env.CLUED_MERGE_TRAIN_PROTOCOL_VERSION === '2';
+  const strictEntry = trainProtocolV2(env);
   const event = env.GITHUB_EVENT_PATH && (env.GITHUB_EVENT_NAME === 'workflow_dispatch' || strictEntry && env.GITHUB_EVENT_NAME === 'workflow_run')
     ? JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) : null;
   if (strictEntry && !executorEntryAllowed(env, event)) {

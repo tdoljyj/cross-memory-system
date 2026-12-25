@@ -14,6 +14,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { fileURLToPath } from "node:url";
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 import {
   LEGACY_CI_REQUIRED_CHECKS as CI_REQUIRED_CHECKS,
@@ -58,21 +59,21 @@ test('default CI enumeration excludes only exact registered dispatch publisher b
     'an arbitrary gated dispatch is never a basename exclusion');
 });
 test('non-PR enumeration requires fresh complete fixed-family data and exact Source bytes at every observation',()=>{
-  const names=['whimwren-compute-panel.yml','whimwren-native617-admission-dispatch.yml'],
+  const names=['whimwren-compute-panel.yml','whimwren-runner-isolation-probe.yml'],
     raw=fs.readFileSync(path.join(ROOT,NON_PR_CONTROL_SOURCE_PATH)),r=parseNonPrControlCatalogue(raw);
   let reads=0;
-  const read=p=>{if(p.endsWith('clued-non-pr-control-sources.json')){reads++;return raw;}return fs.readFileSync(p);};
+  const read=p=>{if(p.endsWith('whimwren-non-pr-control-sources.json')){reads++;return raw;}return fs.readFileSync(p);};
   assert.equal(ciWorkflows(ROOT,()=>names,read).size,0);assert.equal(reads,names.length);
   assert.equal(ciWorkflows(ROOT,()=>names,read).size,0);assert.equal(reads,2*names.length,'a later call obtains new Source data');
   for(const name of names){
     const file='.github/workflows/'+name,text=fs.readFileSync(path.join(ROOT,file),'utf8');
     for(const changed of [text+'\n',text.replace('admission-gate:','changed-gate:'),text.replace('workflow_dispatch:','pull_request:')])
-      assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('clued-non-pr-control-sources.json')?raw:Buffer.from(changed)),/unregistered default non-PR control Source/);
+      assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('whimwren-non-pr-control-sources.json')?raw:Buffer.from(changed)),/unregistered default non-PR control Source/);
     const partial=structuredClone(r);partial.roles[file].pop();
-    assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('clued-non-pr-control-sources.json')?Buffer.from(JSON.stringify(partial,null,2)+'\n'):fs.readFileSync(p)),/unregistered default non-PR control Source/);
+    assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p.endsWith('whimwren-non-pr-control-sources.json')?Buffer.from(JSON.stringify(partial,null,2)+'\n'):fs.readFileSync(p)),/unregistered default non-PR control Source/);
   }
-  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('clued-non-pr-control-sources.json')?Buffer.alloc(524289):fs.readFileSync(p)),/exceeds bounds/);
-  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('clued-non-pr-control-sources.json')?Buffer.from([0xff]):fs.readFileSync(p)),/invalid UTF-8/);
+  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('whimwren-non-pr-control-sources.json')?Buffer.alloc(524289):fs.readFileSync(p)),/exceeds bounds/);
+  assert.throws(()=>ciWorkflows(ROOT,()=>names,p=>p.endsWith('whimwren-non-pr-control-sources.json')?Buffer.from([0xff]):fs.readFileSync(p)),/invalid UTF-8/);
 });
 
 // The last catalogue with a registered nongated ordinary CI Source (runner-budget-policy.yml, deleted with its profile and
@@ -467,7 +468,7 @@ test("ciStateOf: a failure from before the slot was taken is not reported and ho
   fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [old] }),
     ...runsRoute(HEAD, [run(GITLEAKS)]), ...sameAsMain() });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS, SINCE)).state, "running");
-  // reportMergeSlots passes the slot's taken_at from Clued.
+  // reportMergeSlots passes the slot's taken_at from Whimwren.
   fetch = slotWorld({ holders: [rawHolder([`${REPO}#5`], { merge_slot_until: "2026-10-09T05:45:00Z",
     merge_slot_ci: { taken_at: "2026-10-09T05:00:00Z" } })],
   extra: { ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [old] }), ...runsRoute(HEAD, []) } });
@@ -707,11 +708,16 @@ test("reportMergeSlots: contradictory prose has no authority; a service without 
   assert.match(renderSummary(result), /- notice: whimwren_work_merge_slot_holders_v1 is not deployed yet/);
 });
 
-test("reportMergeSlots: Clued refusals and missing tokens are errors; main exits 1 on them", async () => {
+test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main exits 1 on them", async (t) => {
   let fetch = slotWorld();
   let result = await report(fetch, { env: { CLUED_CONTEXT_READ_TOKEN: "" } });
   assert.match(result.errors[0], /CLUED_CONTEXT_READ_TOKEN is not set.*CLUED_ADMISSION_CLUED_TOKEN/);
-  assert.equal(fetch.calls.length, 1, "cleanup checks open PRs before returning for a missing Clued token");
+  assert.equal(fetch.calls.length, 1, "cleanup checks open PRs before returning for a missing Whimwren token");
+  // Whimwren 改名 B4：新名 WHIMWREN_CONTEXT_READ_TOKEN 设了就不算缺；两个名字都空才算缺。
+  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "clued-token" } });
+  assert.ok(!result.errors.some((e) => /CONTEXT_READ_TOKEN/.test(e)), result.errors.join("\n"));
+  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" } });
+  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set/);
   fetch = fakeFetch({ [`/repos/${REPO}/pulls?state=open`]: [pull(5)],
     [`rpc:${VERIFY_RPC}`]: nativeResolver([pull(5)]),
     [`rpc:${HOLDERS_RPC}`]: () => ({ status: "ok", holders: [], reason: "admission_binding_required" }) });
@@ -722,6 +728,7 @@ test("reportMergeSlots: Clued refusals and missing tokens are errors; main exits
   assert.match(result.errors[0], /^#5: .*admission_binding_required/);
   // main: the summary is written and the exit code follows the errors.
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"), "merge-slot-ci-"));
+  t.after(() => removeTestDirectory(dir));
   const summary = path.join(dir, "summary.md");
   const base = { ...env(), GITHUB_WORKSPACE: ROOT, GITHUB_STEP_SUMMARY: summary, GITHUB_EVENT_NAME: "schedule" };
   const quiet = console.log;
@@ -740,7 +747,6 @@ test("reportMergeSlots: Clued refusals and missing tokens are errors; main exits
     console.error = loud;
   }
   assert.match(fs.readFileSync(summary, "utf8"), /## clued-merge-slot-ci/);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("qualification cannot retain old required success or miss a newly queued uncounted workflow",async()=>{
@@ -756,7 +762,7 @@ test("qualification cannot retain old required success or miss a newly queued un
   }
 });
 
-test("report cleans a managed waiting request before source observation, Clued or slow proof",async()=>{
+test("report cleans a managed waiting request before source observation, Whimwren or slow proof",async()=>{
   const pr={...pull(5),auto_merge:{enabled_by:{login:"clued-admission[bot]"}}};
   const fetch=slotWorld({pulls:[pr],extra:{[`/repos/${REPO}/pulls/5`]:pr,
     "/graphql":{data:{disablePullRequestAutoMerge:{pullRequest:{number:5}}}},

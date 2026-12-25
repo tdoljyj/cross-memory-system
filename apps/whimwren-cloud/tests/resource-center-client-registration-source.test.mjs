@@ -41,6 +41,8 @@ test('registration source is exact UTF-8/LF evidence and preserves all nonsecret
   assert.ok(result.text.endsWith('\n'));
   assert.notEqual(result.sha256, createHash('sha256').update(result.text.trimEnd()).digest('hex'));
   const snapshot = JSON.parse(result.text);
+  // Whimwren rename B8: the database reads this contract under either spelling; the snapshot is written as whimwren.
+  assert.equal(snapshot.contract, 'whimwren.storage-client-source-snapshot/1');
   assert.equal(snapshot.request_digest, expectedRequestDigest);
   assert.equal(snapshot.observed_at, now.toISOString());
   assert.equal(snapshot.client.authMethodExplicit, true);
@@ -146,13 +148,13 @@ test('provider failures are sanitized, body bounded and never retried', async ()
 test('exact DB read uses read-only transaction and parameters, never emits private identity', async () => {
   const calls = [];
   const database = { query: async (sql, args) => {
-    calls.push({ sql, args }); return { rows: sql.startsWith('select * from clued_storage_source.') ? [request] : [] };
+    calls.push({ sql, args }); return { rows: sql.startsWith('select * from whimwren_storage_source.') ? [request] : [] };
   } };
   assert.deepEqual(await readExactRequest(database, requestId), request);
   assert.equal(calls[0].sql, 'begin read only'); assert.equal(calls.at(-1).sql, 'commit');
   assert.deepEqual(calls[2].args, [requestId]);
-  assert.equal(calls[2].sql, 'select * from clued_storage_source.authorization_request_snapshot_v2($1::uuid)');
-  assert.doesNotMatch(calls[2].sql, /clued_private|clued_agent_bindings|issuer_hash|owner_id/);
+  assert.equal(calls[2].sql, 'select * from whimwren_storage_source.authorization_request_snapshot_v2($1::uuid)');
+  assert.doesNotMatch(calls[2].sql, /clued_private|whimwren_private|whimwren_agent_bindings|issuer_hash|owner_id/);
   assert.doesNotMatch(calls.map(call => call.sql).join('\n'), /for share|for update|insert |update |delete /i);
 });
 
@@ -267,14 +269,14 @@ test('source output is new-file-only and never overwrites a prior evidence file 
 test('source Git subprocess receives no credentials or inherited Git helper configuration', () => {
   let calls = 0;
   assert.equal(readSourceGit(['rev-parse', 'HEAD'], { environment: { PATH: process.env.PATH,
-    CLUED_ATTESTATION_DATABASE_URL: 'SECRET-DB', CLOUDFLARE_API_TOKEN: 'SECRET-CF',
+    WHIMWREN_ATTESTATION_DATABASE_URL: 'SECRET-DB', CLUED_ATTESTATION_DATABASE_URL: 'SECRET-DB-OLD', CLOUDFLARE_API_TOKEN: 'SECRET-CF',
     GIT_CONFIG_PARAMETERS: 'evil', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor',
     GIT_CONFIG_VALUE_0: 'evil', HOME: '/unsafe/global/config' }, spawn: (binary, args, options) => {
     calls += 1; assert.equal(binary, 'git');
     assert.ok(args.includes('core.fsmonitor=false')); assert.ok(args.some(arg => arg.startsWith('core.hooksPath=')));
     assert.ok(args.includes('credential.helper='));
     assert.equal(options.env.GIT_CONFIG_NOSYSTEM, '1'); assert.equal(options.env.GIT_TERMINAL_PROMPT, '0');
-    for (const key of ['CLUED_ATTESTATION_DATABASE_URL', 'CLOUDFLARE_API_TOKEN', 'GIT_CONFIG_PARAMETERS',
+    for (const key of ['WHIMWREN_ATTESTATION_DATABASE_URL', 'CLUED_ATTESTATION_DATABASE_URL', 'CLOUDFLARE_API_TOKEN', 'GIT_CONFIG_PARAMETERS',
       'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'HOME']) assert.equal(options.env[key], undefined);
     assert.doesNotMatch(JSON.stringify(options), /SECRET|evil/);
     return { status: 0, stdout: releaseSha + '\n' };
@@ -294,7 +296,7 @@ test('a repository fsmonitor helper cannot run during the actual collector Git s
       { cwd: directory, encoding: 'utf8', windowsHide: true });
     assert.equal(config.status, 0);
     readSourceGit(['status', '--porcelain'], { cwd: directory, environment: { ...process.env,
-      CLUED_ATTESTATION_DATABASE_URL: 'SECRET-DB-TEST', CLOUDFLARE_API_TOKEN: 'SECRET-CF-TEST' } });
+      WHIMWREN_ATTESTATION_DATABASE_URL: 'SECRET-DB-TEST', CLOUDFLARE_API_TOKEN: 'SECRET-CF-TEST' } });
     await assert.rejects(readFile(marker), { code: 'ENOENT' });
   } finally { await rm(directory, { recursive: true }); }
 });
@@ -327,7 +329,7 @@ test('production capture workflow is owner-only on main and cannot qualify or mu
     ...['Install embedded PostgreSQL ICU compatibility runtime', 'Verify projection and MTPE behavior',
       'Build exact Worker source', 'Verify and build Whimwren Connect release source',
       'Verify database prerequisites and record projection state'].map(name => [name, `${workerPreflight} || ${deployOrRelease}`]),
-    ...['Check Cloudflare deployment credential', 'Deploy Clued production Worker',
+    ...['Check Cloudflare deployment credential', 'Deploy Whimwren production Worker',
       'Verify exact live commit and currentness transport', 'Verify projection currentness after deployment']
       .map(name => [name, deployOrRelease]),
   ]) {

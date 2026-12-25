@@ -1,0 +1,507 @@
+"""Tests for scripts/hooks/whimwren_rules.py and the standing-rule part of the Stop hook.
+
+A number in a case name is the scenario of docs/engineering/shared-rules-memory/README.md §7.
+Every case runs the hooks as the Host does, with a temporary directory as home.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RULES = ROOT / "scripts" / "hooks" / "whimwren_rules.py"
+GUARD = ROOT / "scripts" / "hooks" / "whimwren_capture_guard.py"
+TEMPLATES = json.loads((ROOT / "tests" / "fixtures" / "whimwren_rules" / "entries.json").read_text(encoding="utf-8"))
+
+RULE = "每次部署前都要先备份数据库"
+RECORD = "0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+MUTATE = "mcp__plugin_whimwren_whimwren__whimwren_record_mutate"
+SEARCH = "mcp__1f2e3d4c__whimwren_memory_search"
+BRIEF = "mcp__plugin_whimwren_whimwren__whimwren_rules_brief"
+
+
+def fill(value, fields: dict):
+    if isinstance(value, dict):
+        return {key: fill(item, fields) for key, item in value.items()}
+    if isinstance(value, list):
+        return [fill(item, fields) for item in value]
+    if isinstance(value, str) and value.startswith("$"):
+        return fields[value[1:]]
+    return value
+
+
+def entry(kind: str, **fields) -> dict:
+    fields.setdefault("uuid", str(uuid.uuid4()))
+    fields.setdefault("prompt_id", str(uuid.uuid4()))
+    return fill(TEMPLATES[kind], fields)
+
+
+def human(text: str, prompt_id: str = "p1") -> dict:
+    return entry("human", text=text, prompt_id=prompt_id)
+
+
+def said(text: str) -> dict:
+    return entry("assistant", text=text)
+
+
+def tool(name: str, tool_input: dict, body, is_error: bool = False) -> list:
+    use_id = str(uuid.uuid4())
+    content = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+    return [entry("tool_use", use_id=use_id, name=name, input=tool_input),
+            entry("tool_result", use_id=use_id, body=content, is_error=is_error)]
+
+
+def write_rule(rid: str, status: str = "committed") -> list:
+    mutation = {"scope": "profile", "type_fields": {"rule_ref": rid, "constraint": True}, "content": RULE}
+    return tool(MUTATE, {"scope": "profile", "mutation": mutation}, {"status": status, "record_id": RECORD})
+
+
+def full(fingerprint: str) -> dict:
+    return entry("hook_context", text=f"whimwren-rules:{fingerprint}\n- 规矩全文（测试内容）")
+
+
+class Harness(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "home"
+        self.data = Path(self.tmp.name) / "plugin-data"
+        self.home.mkdir()
+        self.env = {key: value for key, value in os.environ.items()
+                    if not key.startswith(("WHIMWREN_RULES", "CLAUDE_")) and key not in {"WHIMWREN_CAPTURE_GUARD", "CLUED_CAPTURE_GUARD"}}
+        self.env.update(HOME=str(self.home), USERPROFILE=str(self.home), TMPDIR=self.tmp.name,
+                        TEMP=self.tmp.name, TMP=self.tmp.name, CLAUDE_PLUGIN_DATA=str(self.data),
+                        # DeliveryTest turns it on: elsewhere no rules are fetched, so Stop would report that.
+                        WHIMWREN_RULES_DELIVERY="off")
+
+    def transcript(self, session: str) -> Path:
+        return self.home / ".claude" / "projects" / "demo" / f"{session}.jsonl"
+
+    def log(self, session: str, entries: list, subagent: str = "") -> None:
+        path = self.transcript(session)
+        if subagent:
+            path = path.with_suffix("") / "subagents" / f"agent-{subagent}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(item, ensure_ascii=False) + "\n" for item in entries)
+
+    def run_script(self, script: Path, stdin: str, *args: str, env: dict | None = None):
+        return subprocess.run([sys.executable, str(script), *args], input=stdin, encoding="utf-8",
+                              capture_output=True, env=env or self.env)
+
+    def hook(self, event: str, session: str, env: dict | None = None, **fields) -> str:
+        """Run whimwren_rules.py for one event and return its output."""
+        payload = {"hook_event_name": event, "session_id": session,
+                   "transcript_path": str(self.transcript(session)), **fields}
+        proc = self.run_script(RULES, json.dumps(payload, ensure_ascii=False), env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout
+
+    def prompt(self, session: str, text: str, prompt_id: str = "p1", **kwargs) -> str:
+        out = self.hook("UserPromptSubmit", session, prompt=text, prompt_id=prompt_id, **kwargs)
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def stop(self, session: str, last: str = "", env: dict | None = None, active: bool = False):
+        payload = {"hook_event_name": "Stop", "session_id": session, "stop_hook_active": active,
+                   "transcript_path": str(self.transcript(session)), "last_assistant_message": last}
+        return self.run_script(GUARD, json.dumps(payload, ensure_ascii=False), env=env)
+
+    def write_tool(self, session: str, path: Path, content: str) -> dict:
+        out = self.hook("PreToolUse", session, tool_name="Write",
+                        tool_input={"file_path": str(path), "content": content})
+        return json.loads(out)["hookSpecificOutput"] if out else {}
+
+    def kept(self) -> list:
+        return sorted((self.data / "rules").glob("*.txt"))
+
+    def keep(self, session: str, text: str = RULE, prompt_id: str = "p1") -> str:
+        """The Owner types a rule: the hook keeps it, then the Host logs the message."""
+        before = set(self.kept())
+        self.prompt(session, text, prompt_id)
+        self.log(session, [human(text, prompt_id), said("好的")])
+        (new,) = set(self.kept()) - before
+        return new.stem
+
+    def memory_file(self) -> Path:
+        return self.home / ".claude" / "projects" / "demo" / "memory" / "rule.md"
+
+
+class ScreeningTest(Harness):
+    def test_rule_words_are_kept_and_prompted(self):
+        for index, text in enumerate((RULE, "以后回复都用中文", "别再自动推送了",
+                                      "From now on run the linter first", "Always ask before deleting.")):
+            with self.subTest(text=text):
+                context = self.prompt(f"pos{index}", text)
+                self.assertIn("像是长期规矩", context)
+                self.assertNotIn("whimwren-rules:", context)
+
+    def test_ordinary_requests_are_not_kept(self):
+        for text in ("帮我看看这个报错", "这个以后再说", "never mind, just run it", "Read the file and fix the bug"):
+            with self.subTest(text=text):
+                self.assertEqual(self.prompt("neg", text), "")
+        self.assertEqual(self.kept(), [])
+
+    def test_02_one_time_request_is_not_kept(self):
+        self.assertEqual(self.prompt("s", "这次先别推"), "")
+        self.assertEqual(self.kept(), [])
+
+    def test_06_pasted_scheduled_notification_and_peer_text_is_not_kept(self):
+        for index, text in enumerate((
+                f'看看这段\n<pasted_content id="1">\n{RULE}\n</pasted_content id="1">',
+                f"<system-reminder>{RULE}</system-reminder>",
+                f"<task-notification><summary>{RULE}</summary></task-notification>",
+                f'<agent-message from="x">{RULE}</agent-message>',
+                f'<cross-session-message from="x">{RULE}</cross-session-message>',
+                f"<scheduled-task name=\"n\">{RULE}</scheduled-task>",
+                f"[SCHEDULED TASK] {RULE}",
+                f"Another Claude session sent a message: {RULE}")):
+            with self.subTest(text=text):
+                self.assertNotIn("像是长期规矩", self.prompt(f"s{index}", text))
+        self.assertEqual(self.kept(), [])
+
+    def test_06_kept_text_the_owner_did_not_type_is_dropped(self):
+        for index, kind in enumerate(("peer", "notification")):
+            with self.subTest(kind=kind):
+                session = f"s{index}"
+                self.prompt(session, RULE)
+                self.log(session, [entry(kind, text=RULE, prompt_id="p1"), said("收到")])
+                self.assertEqual(self.stop(session).returncode, 0)
+                self.assertEqual(self.kept(), [])
+
+    def test_retention_is_one_plain_text_file_with_origin(self):
+        rid = self.keep("origin-session")
+        uuid.UUID(rid)
+        text = self.kept()[0].read_text(encoding="utf-8")
+        for part in (RULE, "session: origin-session", "prompt_id: p1", "time: ", "+08:00"):
+            self.assertIn(part, text)
+
+    def test_secrets_are_neither_kept_nor_prompted(self):
+        # Obviously fake values, assembled here so that no scanner reads them as real.
+        for index, secret in enumerate(("sk-" + "x" * 24, "ghp_" + "0" * 30, "口令是 " + "abc123xyz",
+                                        "password=" + "not-a-real-one")):
+            with self.subTest(secret=index):
+                self.assertEqual(self.prompt(f"s{index}", f"以后都用 {secret} 登录"), "")
+        self.assertEqual(self.kept(), [])
+
+    def test_words_containing_a_key_prefix_are_still_kept(self):
+        texts = ("以后 task-orchestrator-config 改动都要先评审", "记住 desk-handover-checklist-v2 每次都过",
+                 "每次都看 disk-usage-report-generator", "以后 risk-assessment-template-v3 要填")
+        for index, text in enumerate(texts):
+            with self.subTest(text=text):
+                self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
+
+    def test_prefixed_keys_right_after_chinese_are_still_secrets(self):
+        for index, secret in enumerate(("sk-" + "x" * 24, "AKIA" + "0" * 16, "sbp_" + "a" * 24)):
+            with self.subTest(secret=index):
+                self.assertEqual(self.prompt(f"s{index}", f"以后都用{secret}登录"), "")
+        self.assertEqual(self.kept(), [])
+
+    def test_spaced_and_bare_key_names_are_secrets(self):
+        value = "Abc12345" + "xyz"
+        for index, text in enumerate((f"API key: {value.lower()}", f"密码 {value}", f"密钥改成 {value}",
+                                      f"口令{value}", f"密钥是 {value}", f"密码改成了 {value}",
+                                      "登录密码 " + "P@ssw0rd" + "2026")):
+            with self.subTest(case=index):
+                self.assertEqual(self.prompt(f"s{index}", f"记住，{text}"), "")
+        self.assertEqual(self.kept(), [])
+
+    def test_sentences_about_passwords_are_still_kept(self):
+        for index, text in enumerate(("密码规则以后都要写进文档", "以后密钥轮换都要记进日志",
+                                      "以后口令用 SHA-256 存", "记住 API key 不要写进代码")):
+            with self.subTest(text=text):
+                self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
+
+    def test_dates_names_and_record_ids_after_a_key_word_are_still_kept(self):
+        for index, text in enumerate(("以后密钥2026-12-30前必须轮换，记住了", "记住钥匙 595898a5 到期前要先续",
+                                      "以后密钥PBKDF2-SHA256派生", "以后令牌OAuth2.0一律走设备码",
+                                      "以后密钥ed25519-sk一律优先", "以后口令sha256.txt不要提交",
+                                      "以后密钥改为12-30-2026到期就换", "以后密钥scripts/rotate2.ps1来换",
+                                      "以后令牌e87b0296那条决定照办", "以后密钥1Password-only")):
+            with self.subTest(text=text):
+                self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
+
+
+class SettleTest(Harness):
+    def test_committed_receipt_with_the_retention_id_settles(self):
+        rid = self.keep("s")
+        self.log("s", write_rule(rid))
+        proc = self.stop("s")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.kept(), [])
+
+    def test_one_off_mark_in_the_last_reply_settles(self):
+        rid = self.keep("s")
+        self.assertEqual(self.stop("s", f"[whimwren-rule {rid} 一次性：只管这一次部署]").returncode, 0)
+        self.assertEqual(self.kept(), [])
+
+    def test_05_refused_write_keeps_the_retention(self):
+        rid = self.keep("s")
+        self.log("s", write_rule(rid, "rejected") + tool(MUTATE, {"rule_ref": rid}, "denied by the user", True))
+        proc = self.stop("s")
+        self.assertIn(rid, proc.stderr)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_09_existing_rule_mark_needs_the_record_read_in_the_session(self):
+        rid = self.keep("s")
+        mark = f"[whimwren-rule {rid} 已有：{RECORD}]"
+        self.assertIn(rid, self.stop("s", mark).stderr)
+        self.assertEqual(len(self.kept()), 1)
+        self.log("s", tool(SEARCH, {"query": "备份"}, {"records": [{"id": RECORD}]}) + [said(mark)])
+        self.assertEqual(self.stop("s").returncode, 0)
+        self.assertEqual(self.kept(), [])
+
+    def test_10_templates_and_marks_in_read_files_do_not_settle(self):
+        rid = self.keep("s")
+        mark = f"[whimwren-rule {rid} 一次性：不用记]"
+        self.log("s", tool("Read", {"file_path": "notes.md"}, mark)
+                 + [human(mark, "p2"), said(f"格式是 [whimwren-rule {rid} 一次性：<理由>]"),
+                    said(f"```\n{mark}\n```"), said(f"> {mark}")])
+        self.assertIn(rid, self.stop("s").stderr)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_22_missed_save_blocks_once_then_ends_normally(self):
+        rid = self.keep("s")
+        first = self.stop("s")
+        self.assertEqual(first.returncode, 2)
+        self.assertIn(rid, first.stderr)
+        second = self.stop("s")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(len(self.kept()), 1, "still owed to the next session")
+
+    def test_04_two_sessions_backfill_one_record_and_both_settle(self):
+        rid = self.keep("origin")
+        for session in ("a", "b"):
+            context = self.prompt(session, "继续")
+            self.assertIn(rid, context)
+            self.assertIn("来源已核对为 human", context)
+            self.log(session, [human("继续"), said("先回查")])
+        self.log("a", write_rule(rid))
+        self.assertEqual(self.stop("a").returncode, 0)
+        # The second session finds the record the first one wrote.
+        self.assertEqual(self.stop("b").returncode, 0)
+        self.assertEqual(self.kept(), [])
+
+    def test_unverifiable_source_is_listed_not_written(self):
+        self.prompt("gone", RULE)
+        context = self.prompt("next", "继续")
+        self.assertIn("来源核不到", context)
+        self.assertIn("不要补写", context)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_next_session_first_settles_what_the_handling_session_did(self):
+        rid = self.keep("origin")
+        self.prompt("a", "继续")
+        self.log("a", [human("继续")] + write_rule(rid))
+        self.assertNotIn(rid, self.prompt("b", "继续"))
+        self.assertEqual(self.kept(), [])
+
+    def test_entry_without_origin_is_kept_as_unverifiable(self):
+        self.prompt("s", RULE)
+        bare = human(RULE)
+        del bare["origin"]
+        self.log("s", [bare, said("好的")])
+        self.stop("s")
+        self.assertEqual(len(self.kept()), 1, "not dropped")
+        self.assertIn("来源核不到", self.prompt("next", "继续"))
+
+    def test_verified_quotes_are_listed_before_unverifiable_ones(self):
+        self.prompt("gone", "以后日志都写中文")
+        (lost,) = self.kept()
+        verified = self.keep("origin", prompt_id="p2")
+        context = self.prompt("next", "继续")
+        self.assertLess(context.index(verified), context.index(lost.stem))
+
+    def test_stop_that_is_already_continuing_is_not_blocked_again_for_rules(self):
+        rid = self.keep("s")
+        proc = self.stop("s", active=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(rid, self.stop("s").stderr, "still reported by a fresh stop")
+
+    def test_stop_that_is_already_continuing_still_settles(self):
+        rid = self.keep("s")
+        self.assertEqual(self.stop("s", f"[whimwren-rule {rid} 一次性：只这次]", active=True).returncode, 0)
+        self.assertEqual(self.kept(), [])
+
+    def test_10_mark_shown_in_inline_code_does_not_settle(self):
+        rid = self.keep("s")
+        reply = f"写法是 `[whimwren-rule {rid} 一次性：理由]`，这条还没处理"
+        self.assertIn(rid, self.stop("s", reply).stderr)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_mark_beside_inline_code_still_settles(self):
+        rid = self.keep("s")
+        self.stop("s", f"`a` [whimwren-rule {rid} 一次性：只跑一次 `make`] `b`")
+        self.assertEqual(self.kept(), [])
+
+    def test_verify_command_reads_the_origin_transcript(self):
+        rid = self.keep("s")
+
+        def verify(*args):
+            return self.run_script(RULES, "", "verify", *args, "--data", str(self.data)).stdout.split("：")[0]
+
+        self.assertEqual(verify(rid), "human")
+        self.assertEqual(verify("--session", "s", "--quote", "先备份数据库"), "human")
+        self.assertEqual(verify("--session", "s", "--quote", "从来没说过的话"), "unknown")
+        self.log("s", [entry("peer", text="部署完把日志发给我")])
+        self.assertEqual(verify("--session", "s", "--quote", "部署完把日志发给我"), "not_human")
+
+
+class DeliveryTest(Harness):
+    MISSING = "whimwren_rules_brief 强制取全文"
+
+    def setUp(self) -> None:
+        super().setUp()
+        del self.env["WHIMWREN_RULES_DELIVERY"]
+
+    def test_11_after_compaction_the_next_message_asks_for_a_forced_fetch(self):
+        self.log("s", [full("aaaa1111"), human("开始"), said("好")])
+        self.assertNotIn(self.MISSING, self.prompt("s", "继续"))
+        self.log("s", [entry("compact_boundary"), entry("compact_summary", text="摘要 whimwren-rules:aaaa1111"),
+                       said("接着做")])
+        self.assertIn(self.MISSING, self.prompt("s", "继续"))
+        self.assertNotIn(self.MISSING, self.prompt("s", "再继续"), "one reminder per absence")
+        # A forced fetch that returns the text clears it; a later compaction starts over.
+        self.log("s", tool(BRIEF, {"force": True}, {"hookSpecificOutput": {
+            "hookEventName": "PostCompact", "additionalContext": "whimwren-rules:aaaa1111\n- 全文"}}))
+        self.assertNotIn(self.MISSING, self.prompt("s", "继续"))
+        self.log("s", [entry("compact_boundary"), said("又压缩了")])
+        self.assertIn(self.MISSING, self.prompt("s", "继续"))
+
+    def test_11_cleared_session_without_the_text_is_asked(self):
+        self.log("cleared", [human("开始"), said("好")])
+        self.assertIn(self.MISSING, self.prompt("cleared", "继续"))
+
+    def test_10_fingerprint_read_from_a_file_is_not_a_delivery(self):
+        self.log("s", [human("开始")] + tool("Read", {"file_path": "x"}, "whimwren-rules:aaaa1111\n- 全文"))
+        self.assertIn(self.MISSING, self.prompt("s", "继续"))
+
+    def test_14_changed_rules_whose_return_was_lost_are_caught_at_stop(self):
+        self.prompt("s", "开始")
+        self.log("s", [full("aaaa1111"), human("开始"), said("好")])
+        self.assertEqual(self.stop("s").returncode, 0)
+        self.log("s", [entry("hook_context", text="whimwren-rules:bbbb2222 未变")])
+        proc = self.stop("s")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn(self.MISSING, proc.stderr)
+        self.assertEqual(self.stop("s").returncode, 0)
+
+    def test_16_first_fetch_not_delivered_is_caught_on_the_second_message(self):
+        self.assertNotIn(self.MISSING, self.prompt("s", "开始"), "not checked on the first message")
+        self.log("s", [human("开始"), said("好")])
+        self.assertIn(self.MISSING, self.prompt("s", "继续"))
+        self.assertEqual(self.stop("s").returncode, 0, "the same absence is reported once")
+
+    def test_16_single_message_session_is_caught_at_stop(self):
+        self.prompt("s", "开始")
+        self.log("s", [human("开始"), said("好")])
+        self.assertIn(self.MISSING, self.stop("s").stderr)
+
+    def test_stop_does_not_check_delivery_where_the_prompt_hook_is_not_wired(self):
+        self.log("s", [human("开始"), said("好")])
+        self.assertEqual(self.stop("s").returncode, 0)
+
+
+class LocalMemoryTest(Harness):
+    def connect(self, session: str) -> None:
+        self.log(session, [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+
+    def test_20_local_memory_only_is_blocked(self):
+        self.connect("s")
+        for path in (self.memory_file(), self.home / ".claude" / "CLAUDE.md", self.home / ".codex" / "AGENTS.md"):
+            with self.subTest(path=path.name):
+                decision = self.write_tool("s", path, RULE)
+                self.assertEqual(decision.get("permissionDecision"), "deny")
+        out = self.hook("PreToolUse", "s", agent_id="a1", tool_name="Edit",
+                        tool_input={"file_path": str(self.memory_file()), "old_string": "", "new_string": RULE})
+        self.assertIn('"deny"', out, "subagents are blocked too")
+
+    def test_20_pointer_receipt_and_not_a_rule_are_allowed(self):
+        self.connect("s")
+        path = self.memory_file()
+        self.assertEqual(self.write_tool("s", path, f"- [备份规矩](Whimwren 记录 {RECORD})"), {})
+        self.assertEqual(self.write_tool("s", path, "不是规矩：本机工具路径\n构建目录在 D 盘"), {})
+        self.log("s", write_rule("some-retention"))
+        self.assertEqual(self.write_tool("s", path, RULE), {})
+
+    def test_20_files_inside_a_repository_are_not_managed(self):
+        self.connect("s")
+        for name in ("CLAUDE.md", "AGENTS.md"):
+            self.assertEqual(self.write_tool("s", Path(self.tmp.name) / "repo" / name, RULE), {})
+
+    def test_21_offline_write_is_allowed_and_listed_for_backfill(self):
+        decision = self.write_tool("s", self.memory_file(), RULE)
+        self.assertNotIn("permissionDecision", decision)
+        self.assertIn("待补", decision["additionalContext"])
+        context = self.prompt("next", "继续")
+        self.assertIn("本机记忆类", context)
+        self.assertIn(RULE, context)
+        self.assertEqual(len(self.kept()), 1, "never dropped by the source check")
+
+    def test_21_going_offline_mid_session_allows_the_write(self):
+        self.connect("s")
+        self.assertEqual(self.write_tool("s", self.memory_file(), RULE).get("permissionDecision"), "deny")
+        self.log("s", tool(SEARCH, {"query": "x"}, "MCP error -32001: Request timed out", True))
+        self.assertIn("待补", self.write_tool("s", self.memory_file(), RULE).get("additionalContext", ""))
+
+
+class FailOpenTest(Harness):
+    NOT_KEPT = "本机留存失败，请本轮直接写进 Whimwren"
+
+    def test_bad_input_and_unwritable_data_never_block(self):
+        proc = self.run_script(RULES, "not json")
+        self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+        self.data.write_text("a file where the data directory should be", encoding="utf-8")
+        self.assertIn(self.NOT_KEPT, self.prompt("s", RULE))  # prompt() asserts exit 0
+
+    def test_unencodable_message_is_reported_as_not_kept(self):
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt_id": "p1",
+                   "transcript_path": str(self.transcript("s")), "prompt": RULE + "\ud800"}
+        proc = self.run_script(RULES, json.dumps(payload))  # the lone surrogate travels as an escape
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(self.NOT_KEPT, proc.stdout)
+        self.assertEqual(self.kept(), [])
+
+    def test_capture_switch_stops_keeping_only(self):
+        env = {**self.env, "WHIMWREN_RULES_CAPTURE": "off"}
+        self.assertEqual(self.prompt("s", RULE, env=env), "")
+        self.assertEqual(self.kept(), [])
+        out = self.hook("PreToolUse", "s", env=env, tool_name="Write",
+                        tool_input={"file_path": str(self.memory_file()), "content": RULE})
+        self.assertIn("待补", out, "the other hooks stay on")
+
+    def test_memory_guard_switch_lets_the_write_through(self):
+        self.log("s", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+        env = {**self.env, "WHIMWREN_RULES_MEMORY_GUARD": "off"}
+        out = self.hook("PreToolUse", "s", env=env, tool_name="Write",
+                        tool_input={"file_path": str(self.memory_file()), "content": RULE})
+        self.assertEqual(out, "")
+
+    def test_stop_switch_keeps_the_retention_without_blocking(self):
+        self.keep("s")
+        proc = self.stop("s", env={**self.env, "WHIMWREN_RULES_STOP": "off"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_delivery_switch_stops_the_check(self):
+        self.env.pop("WHIMWREN_RULES_DELIVERY")
+        env = {**self.env, "WHIMWREN_RULES_DELIVERY": "off"}
+        self.prompt("s", "开始", env=env)
+        self.log("s", [human("开始"), said("好")])
+        self.assertEqual(self.prompt("s", "继续", env=env), "")
+        self.assertEqual(self.stop("s", env=env).returncode, 0)
+        self.assertEqual(self.stop("s").returncode, 2, "it would have been reported")
+
+    def test_switch_turns_the_hooks_off(self):
+        env = {**self.env, "WHIMWREN_RULES": "off"}
+        self.assertEqual(self.prompt("s", RULE, env=env), "")
+        self.assertEqual(self.kept(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

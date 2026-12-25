@@ -169,12 +169,12 @@ test('invoke-stage (bc982192): stages 1 and 8 of a batch stamped push get batch-
 
 test('batch-route.json (bc982192): only the exact record reads push; missing, oversized, unknown, not the exact bytes or not a plain file is null', async t => {
   const B = await import('../src/independent-control-checks-v2/batch-route.mjs');
-  assert.equal(B.stageBatchRouteText('push'), '{"contract":"clued.independent-ci.stage-batch-route/1","batchRoute":"push"}');
+  assert.equal(B.stageBatchRouteText('push'), '{"contract":"whimwren.independent-ci.stage-batch-route/1","batchRoute":"push"}');
   assert.deepEqual(B.BATCH_ROUTE_STAGES, [1, 8]);
   for (const bad of [null, 'github-merge', 'Push', undefined]) assert.throws(() => B.stageBatchRouteText(bad), /BATCH_ROUTE_REFUSED/);
   assert.equal(B.parseStageBatchRoute(Buffer.from(B.stageBatchRouteText('push'))), 'push');
-  const variants = ['{"contract":"clued.independent-ci.stage-batch-route/1","batchRoute":"github-merge"}',
-    '{"batchRoute":"push","contract":"clued.independent-ci.stage-batch-route/1"}', `${B.stageBatchRouteText('push')}
+  const variants = ['{"contract":"whimwren.independent-ci.stage-batch-route/1","batchRoute":"github-merge"}',
+    '{"batchRoute":"push","contract":"whimwren.independent-ci.stage-batch-route/1"}', `${B.stageBatchRouteText('push')}
 `,
     '{"contract":"clued.independent-ci.stage-batch-route/2","batchRoute":"push"}', ' '.repeat(300), 'not json', ''];
   for (const v of variants) assert.equal(B.parseStageBatchRoute(Buffer.from(v)), null, v.slice(0, 40));

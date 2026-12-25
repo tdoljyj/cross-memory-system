@@ -62,7 +62,7 @@ export const currentWorkContract = {
 
 export const recordTools = [
   {
-    name: "clued_record_list",
+    name: "whimwren_record_list",
     description:
       "Read canonical records at the overall planning level (compatible level=global), in the personal profile (level=profile, which needs its own read grant and is never part of level=global), or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page.",
     inputSchema: {
@@ -88,9 +88,9 @@ export const recordTools = [
     },
   },
   {
-    name: "clued_record_mutate",
+    name: "whimwren_record_mutate",
     description:
-      "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. The profile scope accepts only profile_fact, and a new profile_fact must use scope=profile: the Owner's identity, preferences and requirements for every AI. For a resident constraint set type_fields.constraint=true: on a profile_fact when it applies to every AI, on a project decision when it applies to that project only. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through clued_decision_supersede.",
+      "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. The profile scope accepts only profile_fact, and a new profile_fact must use scope=profile: the Owner's identity, preferences and requirements for every AI. For a resident constraint set type_fields.constraint=true: on a profile_fact when it applies to every AI, on a project decision when it applies to that project only. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through whimwren_decision_supersede.",
     inputSchema: {
       type: "object",
       required: ["operation", "record_type", "record_schema_version", "lifecycle_status", "scope", "idempotency_key", "authority", "confidence_reason"],
@@ -130,7 +130,7 @@ export const recordTools = [
         reopen_reason: { type: "string", minLength: 1, maxLength: 1000 },
         terminal_receipt_id: { type: "string", format: "uuid" },
         authority: { type: "string", enum: ["user_explicit", "observed", "inferred", "imported"] },
-        user_confirmed: { type: "boolean", description: "Must be true with authority=user_explicit. It records that the main claim is the Owner's own words in this conversation; it is not a step to ask the Owner again." },
+        user_confirmed: { type: "boolean", description: "Must be true with authority=user_explicit. It records that the main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires; it is not a step to ask the Owner again." },
         observed_at: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }] },
         confidence: { anyOf: [{ type: "number", minimum: 0, maximum: 1 }, { type: "null" }] },
         confidence_reason: { type: "string", minLength: 1 },
@@ -139,9 +139,9 @@ export const recordTools = [
     },
   },
   {
-    name: "clued_decision_supersede",
+    name: "whimwren_decision_supersede",
     description:
-      "Atomically replace one or more active Decisions using multi-target CAS. source_decisions names each active Decision to retire with its current version as base_version; all must share one scope. replacement is the new Decision created in the same transaction and needs the same fields as a clued_record_mutate create: record_schema_version 1, the sources' scope, title, content, type_fields.rationale, relations.supersedes equal to the set of source_decisions ids, source_refs (Evidence IDs only, [] when there are none; a Record ID is rejected as evidence_not_authorized), source_unavailable_reason (string or null) and authority; authority=user_explicit requires top-level user_confirmed=true. A replacement that omits record_schema_version, scope or authority is rejected (replacement_record_schema_version_required, replacement_scope_required, invalid_authority) and no source Decision is closed.",
+      "Atomically replace one or more active Decisions using multi-target CAS. source_decisions names each active Decision to retire with its current version as base_version; all must share one scope. replacement is the new Decision created in the same transaction and needs the same fields as a whimwren_record_mutate create: record_schema_version 1, the sources' scope, title, content, type_fields.rationale, relations.supersedes equal to the set of source_decisions ids, source_refs (Evidence IDs only, [] when there are none; a Record ID is rejected as evidence_not_authorized), source_unavailable_reason (string or null) and authority; authority=user_explicit requires top-level user_confirmed=true. A replacement that omits record_schema_version, scope or authority is rejected (replacement_record_schema_version_required, replacement_scope_required, invalid_authority) and no source Decision is closed.",
     inputSchema: { type: "object", required: ["source_decisions", "replacement", "supersede_reason", "idempotency_key"], properties: {
       source_decisions: {
         type: "array", minItems: 1, maxItems: 100, description: "Active Decisions to supersede; all must share one scope.",
@@ -152,7 +152,7 @@ export const recordTools = [
       },
       replacement: {
         type: "object",
-        description: "The new Decision. Same shape as a clued_record_mutate create, flattened: record fields next to the mutation fields.",
+        description: "The new Decision. Same shape as a whimwren_record_mutate create, flattened: record fields next to the mutation fields.",
         required: ["record_schema_version", "scope", "title", "content", "type_fields", "relations", "source_refs", "source_unavailable_reason", "authority"],
         properties: {
           id: { type: "string", format: "uuid" },
@@ -177,11 +177,11 @@ export const recordTools = [
       },
       supersede_reason: { type: "string", minLength: 1 }, idempotency_key: { type: "string", minLength: 8, maxLength: 160 },
       request_hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
-      user_confirmed: { type: "boolean", description: "Must be true with replacement.authority=user_explicit. It records that the replacement's main claim is the Owner's own words in this conversation; it is not a step to ask the Owner again." },
+      user_confirmed: { type: "boolean", description: "Must be true with replacement.authority=user_explicit. It records that the replacement's main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires; it is not a step to ask the Owner again." },
     }, additionalProperties: false },
   },
   {
-    name: "clued_evidence_ingest",
+    name: "whimwren_evidence_ingest",
     description: "Ingest private Evidence and its committed Receipt atomically; standalone ingest emits no work Event.",
     inputSchema: { type: "object", required: ["evidence_schema_version", "evidence_type", "storage_ref", "content_hash", "idempotency_key"], properties: {
       evidence_id: { type: "string", format: "uuid" }, evidence_schema_version: { type: "integer", const: 1 },
@@ -192,7 +192,7 @@ export const recordTools = [
     }, additionalProperties: false },
   },
   {
-    name: "clued_event_append",
+    name: "whimwren_event_append",
     description: "Append an authorized extension Event without mutating a business entity; built-in business Event types are server-only.",
     inputSchema: { type: "object", required: ["event_schema_version", "event_type", "event_scope", "idempotency_key"], properties: {
       event_schema_version: { type: "integer", const: 1 }, event_type: { type: "string", pattern: "^extension:[a-z0-9_.-]+:[a-z0-9_.-]+$" },
@@ -202,7 +202,7 @@ export const recordTools = [
     }, additionalProperties: false },
   },
   {
-    name: "clued_canonical_export",
+    name: "whimwren_canonical_export",
     description: "Create a Receipt-backed Canonical Export for live recheck; legacy rows remain explicit compatibility envelopes.",
     inputSchema: { type: "object", required: ["idempotency_key"], properties: {
       idempotency_key: { type: "string", minLength: 8, maxLength: 160 }, request_hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
@@ -211,14 +211,14 @@ export const recordTools = [
 ] as const;
 
 export const recordRpcByTool = {
-  clued_record_list: "clued_record_list",
-  clued_record_mutate: "clued_record_mutate",
-  clued_decision_supersede: "clued_decision_supersede",
-  clued_evidence_ingest: "clued_evidence_ingest",
-  clued_event_append: "clued_event_append",
-  clued_canonical_export: "whimwren_canonical_export_v2",
+  whimwren_record_list: "whimwren_record_list",
+  whimwren_record_mutate: "whimwren_record_mutate",
+  whimwren_decision_supersede: "whimwren_decision_supersede",
+  whimwren_evidence_ingest: "whimwren_evidence_ingest",
+  whimwren_event_append: "whimwren_event_append",
+  whimwren_canonical_export: "whimwren_canonical_export_v2",
 } as const;
 
-export type UserRecordRpc = "clued_user_record_list" | "clued_user_record_mutate" |
-  "clued_user_decision_supersede" | "clued_user_evidence_ingest" | "clued_user_event_append" |
+export type UserRecordRpc = "whimwren_user_record_list" | "whimwren_user_record_mutate" |
+  "whimwren_user_decision_supersede" | "whimwren_user_evidence_ingest" | "whimwren_user_event_append" |
   "whimwren_user_canonical_export_v2";

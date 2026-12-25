@@ -17,13 +17,13 @@ It reads that one Cloudflare OAuth KV client key, then rechecks the request.
 There is no provider list, write, retry, or automatic qualification.
 
 The existing deployment workflow maps two dedicated read-only secrets to the
-collector's runtime variables. `CLUED_STORAGE_SOURCE_DATABASE_URL` belongs to a
+collector's runtime variables. `WHIMWREN_STORAGE_SOURCE_DATABASE_URL` belongs to a
 LOGIN role whose only capability is membership in the NOLOGIN
 `clued_storage_source_reader_v2` role. That role can execute only
-`clued_storage_source.authorization_request_snapshot_v2(uuid)` and has no
-backing-table privileges. `CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN` has only the
+`whimwren_storage_source.authorization_request_snapshot_v2(uuid)` and has no
+backing-table privileges. `WHIMWREN_STORAGE_SOURCE_CLOUDFLARE_TOKEN` has only the
 minimum Cloudflare KV read permission used for the committed OAuth namespace.
-The workflow maps them to `CLUED_ATTESTATION_DATABASE_URL` and
+The workflow maps them to `WHIMWREN_ATTESTATION_DATABASE_URL` and
 `CLOUDFLARE_API_TOKEN`; it also supplies `CLOUDFLARE_ACCOUNT_ID`. Never put these values in
 arguments, output, Evidence, Git, browser storage, or ordinary Agent tools.
 Git subprocesses receive a minimal noncredential environment with helpers
@@ -41,7 +41,7 @@ is not a user storage permission lifetime.
 ## Private mutation contract
 
 Only the existing database deployment owner can call
-`clued_private.storage_client_capability_admin_v2(jsonb)`. It is SECURITY INVOKER,
+`whimwren_private.storage_client_capability_admin_v2(jsonb)`. It is SECURITY INVOKER,
 denies PUBLIC/anon/authenticated/service_role, and requires the current
 `storage_admin_v2` version and active state. This storage-only designation is
 bound to an existing verified account, independently of `platform_admin_v13`.
@@ -92,7 +92,7 @@ only reaches that URI, so a look-alike registration cannot obtain the token.
 - Only `https` redirects on a public DNS host inherit. Loopback, IP-literal,
   `localhost`, `.localhost` and `.local` redirects never do; those clients still
   need a reviewed link per request.
-- Nothing is written. `clued_private.storage_client_request_link_v3(request)`
+- Nothing is written. `whimwren_private.storage_client_request_link_v3(request)`
   returns the reviewed link, or the derived one, or nothing; every storage
   evaluator and Owner list reads links only through it, and
   `storage_client_request_matches_v3` replaces the exact client-ID comparison.
@@ -107,7 +107,7 @@ only reaches that URI, so a look-alike registration cannot obtain the token.
 
 ### Storage-only designation lifecycle
 
-The deployment owner calls `clued_private.storage_admin_designate_v2(jsonb)` only
+The deployment owner calls `whimwren_private.storage_admin_designate_v2(jsonb)` only
 after exact Owner approval. Fields: `action` (`designate`/`revoke`), `subject_id`,
 `base_version`, `idempotency_key`, `decision_id`, `decision_version`,
 `approval_receipt_id`, and the immutable approval Receipt's `approval_sha256`

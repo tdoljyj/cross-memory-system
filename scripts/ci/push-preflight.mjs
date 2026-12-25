@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 推送前检查的唯一一份规则（任务 d54f6375，规划 PLAN-agent-tests-all-machines-20261130 §1“推送前检查”）：
 // push.sh 第 4、5 步（代理日志/结果文件拒推、章鱼合并拒推、钉死版本的 gitleaks 无发现）与定向测试入口
-// （targeted-remote.mjs 推 refs/heads/clued-test/<sha> 之前）共用这里的同一套规则和声明，不各写一份。
+// （targeted-remote.mjs 推 refs/heads/whimwren-test/<sha> 之前）共用这里的同一套规则和声明，不各写一份。
 //
 //   node scripts/ci/push-preflight.mjs --root <工作树> --range <基准>..<提交>
 //

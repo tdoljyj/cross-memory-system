@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-m0-error-registry/2",
+  "schema_version": "whimwren.model-m0-error-registry/2",
   "status": "M0_BOUND",
   "codes": {
     "CLUED_MODEL_M0_PROFILE_BUDGET_UNBOUNDED": "Experiment profile budget/attempt/deadline is not finite.",

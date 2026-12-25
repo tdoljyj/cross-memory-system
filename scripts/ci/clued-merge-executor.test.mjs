@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { fileURLToPath } from "node:url";
 
-import { EXECUTOR_PERMISSIONS, currentOperationAuthority, executorEntryAllowed, optInSha, renderSummary, runExecutor } from "./clued-merge-executor.mjs";
+import { EXECUTOR_PERMISSIONS, currentOperationAuthority, executorEntryAllowed, optInSha, renderSummary, runExecutor, trainProtocolV2 } from "./clued-merge-executor.mjs";
 import { resolveMode } from "./merge-admission-policy.mjs";
 import { LEGACY_CI_REQUIRED_CHECKS as CI_REQUIRED_CHECKS, HOLDERS_RPC } from "./clued-merge-slot-ci.mjs";
 import { ADMISSION_APP_ID, VERIFY_RPC } from "./clued-work-admission.mjs";
@@ -320,7 +320,7 @@ test("GitHub refuses the merge: 405 and 409 stay mergeable_now with the reason; 
   }
 });
 
-test("managed cleanup refusal prevents proof, Clued reads and merge",async()=>{
+test("managed cleanup refusal prevents proof, Whimwren reads and merge",async()=>{
   const fetch=world({pulls:[pull({auto_merge:{merge_method:"merge"}})],extra:{"POST /graphql":{errors:[{message:"refused"}]}}});
   let proofs=0;const result=await run(fetch,{}, {qualifyExecution:async()=>{proofs++;throw Error("must not call")}});
   assert.equal(proofs,0);assert.equal(fetch.calls.some(c=>c.route.startsWith("rpc:")),false);
@@ -375,6 +375,20 @@ test("without the App permissions it reports and changes nothing", async () => {
   const uninstalled = await run(missing);
   assert.deepEqual(writes(missing), []);
   assert.match(uninstalled.notices[0], /installation returned 404/);
+});
+
+// Whimwren 改名 B4：执行者 App 的 id 和私钥先认 WHIMWREN_ADMISSION_APP_*（非空就用），没有再认旧的 CLUED_ADMISSION_APP_*。
+test("the executor App is read from WHIMWREN_ADMISSION_APP_* first, the old CLUED_ADMISSION_APP_* as fallback", async () => {
+  const onlyNew = world({ behindBy: 1 });
+  const viaNew = await run(onlyNew, { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "",
+    WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM });
+  assert.ok(!viaNew.notices.some((n) => /not configured/.test(n)), viaNew.notices.join("\n"));
+  assert.notDeepEqual(writes(onlyNew), []);
+  const neither = world({ behindBy: 1 });
+  const unconfigured = await run(neither, { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "",
+    WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" });
+  assert.deepEqual(writes(neither), []);
+  assert.match(unconfigured.notices[0], /not configured \(WHIMWREN_ADMISSION_APP_ID/);
 });
 
 test("only the default branch's queue head and an open same-repository non-draft Native-bound PR is acted on", async () => {
@@ -604,7 +618,7 @@ test("a stale App layer or retry limit does not describe the current policy",asy
     assert.equal(result.valid,false,title);assert.deepEqual(writes(fetch),[]);
   }
 });
-test("cleanup with withdrawn opt-in, empty claim or missing Clued token never starts slow qualification",async()=>{
+test("cleanup with withdrawn opt-in, empty claim or missing Whimwren token never starts slow qualification",async()=>{
   for(const body of [BODY,"",`${BODY}\nClued-Auto-Merge: ${HEAD}`]) {
     const fetch=world({pulls:[pull({body,auto_merge:{enabled_by:{login:"clued-admission[bot]"}}})]});
     let proofs=0;const result=await run(fetch,{CLUED_CONTEXT_READ_TOKEN:""},{qualifyExecution:async()=>{proofs++;throw Error("must not call")}});
@@ -764,4 +778,13 @@ test("A2 v2: Source v2 admission and scanner checks admit and merge; malformed o
   result = await run(fetch, {}, { admissionMode: async () => LIVE_MODE });
   assert.equal(mergeCall(fetch), undefined);
   assert.notEqual(result.actions[0].action, "merge_pull_request");
+});
+
+// B4：列车协议版本两个名字都认，新名先；都没有或不是 2 时走兼容入口。
+test("B4: the train protocol version under the new name, the old name or both (the new one first)", () => {
+  assert.equal(trainProtocolV2({}), false);
+  assert.equal(trainProtocolV2({ CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: " 2 " }), true);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "1", CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), false);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "", CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
 });

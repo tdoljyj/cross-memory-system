@@ -111,7 +111,7 @@ test('the guest-side fake credentials match the package fingerprint formulas and
   const pem = fs.readFileSync(path.join(out, 'app-key.pem'), 'utf8');
   // the CI token is the drill binding handed in (never made up: drill-server-stand-in.test.mjs); the upgrade token is made here
   assert.equal(ci, BINDING_TOKEN);
-  assert.match(up, /^clued_bnd_[A-Za-z0-9_-]{43}$/);
+  assert.match(up, /^whimwren_bnd_[A-Za-z0-9_-]{43}$/);
   assert.notEqual(ci, up);
   assert.equal(pub.ciTokenPinSha256, fingerprintCiToken(ci));
   assert.equal(pub.upgradeTokenFingerprint, fingerprintCiToken(up));
@@ -308,7 +308,7 @@ test('the shipped credential list is read as data: any list that is not exactly 
   const list = (c, contract = CREDENTIAL_FILES_CONTRACT) => JSON.stringify({ contract, ...c });
   for (const [reason, text] of [
     ['no list', null],
-    ['another contract', list(PACKAGE_CREDENTIALS, 'clued.independent-ci.credential-files/2')],
+    ['another contract', list(PACKAGE_CREDENTIALS, 'whimwren.independent-ci.credential-files/2')],
     ['not JSON', '{"contract":'],
     ['a group missing', JSON.stringify({ contract: CREDENTIAL_FILES_CONTRACT, required: PACKAGE_CREDENTIALS.required })],
     ['a third key', JSON.stringify({ contract: CREDENTIAL_FILES_CONTRACT, ...PACKAGE_CREDENTIALS, extra: {} })],

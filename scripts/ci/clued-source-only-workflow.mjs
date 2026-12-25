@@ -1,28 +1,14 @@
 // Source metadata recognition only. No acceptance, execution proof, dispatch or activation.
-import {compileRegisteredWorkflow,decodeWorkflowProfiles,native617PendingWorkflowCatalogue,
-  registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
-import {createHash} from 'node:crypto';
+import {decodeWorkflowProfiles,registeredWorkflowSource,rolesForSource,roleDefinitionDigest} from './clued-workflow-profile.mjs';
 
-export const COMPONENT_VERSION='1.0.1';
+export const COMPONENT_VERSION='1.0.2';
 export const REGISTERED_SOURCE='REGISTERED_SOURCE';
 export const SOURCE_METADATA_ONLY_DISABLED='SOURCE_METADATA_ONLY_DISABLED';
-const CONTRACT='clued.catalogue-workflow-source-recognition/1';
-const hash=text=>createHash('sha256').update(text).digest('hex');
+const CONTRACT='whimwren.catalogue-workflow-source-recognition/1';
 const freeze=value=>{if(value&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}return value;};
-// Exact already recorded technical Source bytes and complete definitions. These
-// pins carry no current Host/TTL/Operator/installation acceptance or permission.
-export const SOURCE_ONLY_METADATA_PINS=freeze({
-  '.github/workflows/whimwren-handover-external-qualification.yml':{
-    blob:'724c07c4f36d42d56795fa06dad7fd6cc31b349d',
-    source_sha256:'48ac3f0a459268ecf6a95001ebd3a860bd866bccbfc0dbb985b5680ef1c16308',
-    workflow_definition_sha256:'bfe3ba48b4c0d1a5fa14804f94f85f58cb15352cbf0c33b5c3f59620d33ad241',
-    job_id:'qualify',full_role_sha256:'eb630ac84d675e8f317e79a9f37c8234aa8197b3cc01e87b9f14a0c19207eac0'},
-  '.github/workflows/whimwren-handover-disposable-idle.yml':{
-    blob:'a7c84c2e7d615f4c677cbf5e62d104e5dba970fb',
-    source_sha256:'d89bf7c250eb92a86d1816f952b26f1f375a1fdc6e03e80dc2bb2af7dc215ebe',
-    workflow_definition_sha256:'1aff24171342f3537c21544cf17c19cc98006747c770562ecfe614a10a115e17',
-    job_id:'disposable-idle',full_role_sha256:'8d12186a3921a91084b9e4858f8d0d450027fe4453a64bccc22ffc607356e8e3'}
-});
+// The External2 / native617 Source-only pins were retired with that route; no
+// Source is recognized as metadata-only any more.
+export const SOURCE_ONLY_METADATA_PINS=freeze({});
 const deny=()=>freeze({contract:CONTRACT,source_identified:false,kind:null,execution_eligible:false,
   reason:'CATALOGUE_SOURCE_NOT_IDENTIFIED'});
 const need=value=>{if(!value)throw Error('CATALOGUE_SOURCE_NOT_IDENTIFIED');};
@@ -66,49 +52,6 @@ function independentRoles(specs,file,blob,primaryIds){
   return roles;
 }
 
-function metadataDescriptors(registry,roleSpecs){
-  // Preserve every top-level catalogue scope. Only the active file map is
-  // narrowed to the complete three pending subjects needed by this checker.
-  const names=registry.native617_pending_sources.map(entry=>entry.file);
-  const pendingView={...registry,workflows:Object.fromEntries(names.filter(name=>
-    Object.hasOwn(registry.workflows,name)).map(name=>[name,registry.workflows[name]]))};
-  const pending=native617PendingWorkflowCatalogue(pendingView,roleSpecs);
-  need(pending.structurally_valid===true&&pending.passed===false&&pending.host_qualified===false&&
-    pending.execution_permitted===false);
-  // Validate both exact External subjects even when only one is requested.
-  // The whole-definition pin binds paths/triggers and the independent role
-  // pin binds execution steps; caller-supplied assertions cannot replace either.
-  const verified=new Map();
-  for(const [name,pin] of Object.entries(SOURCE_ONLY_METADATA_PINS)){
-    const entries=pending.entries.filter(entry=>entry.file===name&&entry.workflow_blob===pin.blob);
-    need(entries.length===1);const entry=entries[0];
-    need(entry.source_sha256===pin.source_sha256&&workflowBlob(entry.source_yaml)===pin.blob&&
-      hash(entry.source_yaml)===pin.source_sha256&&
-      roleDefinitionDigest(entry.workflow_definition)===pin.workflow_definition_sha256);
-    const rows=roleSpecs.native617_pending_sources.filter(row=>row.file===name&&row.workflow_blob===pin.blob);
-    need(rows.length===1&&rows[0].roles.length===1);const roles=rows[0].roles,role=roles[0];
-    need(role.job_id===pin.job_id&&role.definition_sha256===pin.full_role_sha256&&
-      roleDefinitionDigest(role.definition)===pin.full_role_sha256);
-    verified.set(name,{entry,roles});
-  }
-  const descriptors=new Map();
-  for(const [file,{entry,roles}] of verified){
-    const fixed=SOURCE_ONLY_METADATA_PINS[file],blob=fixed.blob;
-    // Pure command/path projection using the exact pinned definition. The
-    // compiler's registered result is never returned, stored or granted.
-    const projection=compileRegisteredWorkflow(entry.source_yaml,{primary_ids:[fixed.job_id],
-      accepted_roles:roles,parseYaml:()=>entry.workflow_definition});
-    const profile={schema:'clued.source-only-workflow-profile/1',registration_status:'source_metadata_only_disabled',
-      execution_eligible:false,workflow_blob:blob,source_sha256:fixed.source_sha256,
-      primary_ids:projection.primary_ids,pull_request:projection.pull_request,gated:projection.gated,
-      routes:projection.routes.map(route=>({...route,execution_eligible:false}))};
-    descriptors.set(file,freeze({contract:CONTRACT,source_identified:true,kind:SOURCE_METADATA_ONLY_DISABLED,
-      execution_eligible:false,file,blob,host_qualified:false,operator_accepted:false,runtime_authorized:false,
-      profile,roles}));
-  }
-  return descriptors;
-}
-
 
 // Only descriptor reads are used by the one-off adapter. Large catalogue data
 // are copied exactly once inside the factory, never once for argument unpacking.
@@ -128,23 +71,12 @@ export function createCatalogueSourceReader(input){
     const registry=freeze(decodeWorkflowProfiles(args.registry)),roleSpecs=freeze(args.roleSpecs);
     // Request-local immutable data only. This stores no raw re-read, Owner
     // currentness, acceptance, TTL or admission result; callers reverify those.
-    const ordinaryCache=new Map();let metadata=null,metadataAttempted=false;
+    const ordinaryCache=new Map();
     return Object.freeze(function readCatalogueSource(request){
       try{
         const {file,blob}=fields(request,['file','blob']);
         need(typeof file==='string'&&file.length<=255&&/^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/.test(file)&&
           typeof blob==='string'&&/^[a-f0-9]{40}$/.test(blob));
-        const fixed=SOURCE_ONLY_METADATA_PINS[file];
-        if(fixed?.blob===blob){
-          // Validate all three pending/active boundaries before any ordinary
-          // lookup for a disabled subject. A self-registration anywhere in the
-          // shared pending set must not turn a sibling into an ordinary Source.
-          if(!metadataAttempted){
-            metadataAttempted=true;
-            try{metadata=metadataDescriptors(registry,roleSpecs);}catch{metadata=null;}
-          }
-          return metadata?.get(file)??deny();
-        }
         const key=file+'\0'+blob;
         if(ordinaryCache.has(key))return ordinaryCache.get(key);
         const root=registry.workflows[file];

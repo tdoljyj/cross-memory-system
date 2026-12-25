@@ -15,7 +15,7 @@ export const COMPANION_TARGET = /^([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-
 // first-install readings take any stage the writer can leave as a location hint.
 export function companionWslMismatches(record, sid, distribution, { requireQualified = false } = {}) {
   const items = [];
-  if (record?.contract !== 'clued.independent-ci.companion-wsl/1') items.push('contract');
+  if (record?.contract !== 'whimwren.independent-ci.companion-wsl/1') items.push('contract');
   if (typeof record?.stage !== 'string' || !COMPANION_WSL_STAGES.includes(record.stage) || (requireQualified && record.stage !== 'qualified')) items.push('stage');
   if (record?.companionSid !== sid) items.push('companionSid');
   if (typeof distribution !== 'string' || !distribution || record?.distro !== distribution) items.push('distro');
@@ -36,7 +36,7 @@ const NO_RECORD = 'no install\\companion-wsl.json, live or kept';
 export function judgeCompanionWslRecord({ account, ownerSid, recordState, record, distribution }) {
   const refusals = [], notEvaluated = [];
   if (ownerSid === undefined) notEvaluated.push('COMPANION_ACCOUNT_OWNER_SID');
-  if (!(account?.contract === 'clued.independent-ci.companion-account/1' && (ownerSid === undefined || account.companionSid === ownerSid)
+  if (!(account?.contract === 'whimwren.independent-ci.companion-account/1' && (ownerSid === undefined || account.companionSid === ownerSid)
     && USER_SID.test(account.companionSid ?? '') && USER_SID.test(account.operatorSid ?? '') && account.operatorSid !== account.companionSid)) {
     refusals.push({ code: 'NODE_COMPANION_ACCOUNT_REFUSED', detail: undefined });
     return { refusals, notEvaluated, companionAccount: null };

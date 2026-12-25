@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 import {
   BASELINE,
@@ -33,6 +34,7 @@ import {
   resolveMode,
   resolveState,
   ROW_COLUMNS,
+  OLD_STATE_VARIABLE,
   STATE_VARIABLE,
   STATES,
   STRICTNESS,
@@ -187,6 +189,24 @@ test("layers: docs, the agent contract's exception, root Markdown, mixed pull re
   assert.equal(layerOf(["docs/a.md"], null), "code");
 });
 
+// B4：状态变量先认新名，新名为空才读旧名；策略文件的 state_variable 两个名字都认。
+test("B4: the state under the new name, the old name, or both (the new one first)", () => {
+  assert.equal(STATE_VARIABLE, "WHIMWREN_MERGE_ADMISSION_STATE");
+  assert.equal(OLD_STATE_VARIABLE, "CLUED_MERGE_ADMISSION_STATE");
+  assert.deepEqual(resolveState({ [OLD_STATE_VARIABLE]: " frozen " }), { state: "frozen", source: OLD_STATE_VARIABLE });
+  assert.deepEqual(resolveState({ [STATE_VARIABLE]: "efficiency" }), { state: "efficiency", source: STATE_VARIABLE });
+  assert.deepEqual(resolveState({ [STATE_VARIABLE]: "efficiency", [OLD_STATE_VARIABLE]: "frozen" }), { state: "efficiency", source: STATE_VARIABLE });
+  assert.deepEqual(resolveState({ [STATE_VARIABLE]: " ", [OLD_STATE_VARIABLE]: "frozen" }), { state: "frozen", source: OLD_STATE_VARIABLE });
+  const unknown = resolveState({ [STATE_VARIABLE]: "", [OLD_STATE_VARIABLE]: "relaxed" });
+  assert.equal(unknown.state, "frozen");
+  assert.match(unknown.error, /^CLUED_MERGE_ADMISSION_STATE=/);
+  for (const name of [STATE_VARIABLE, OLD_STATE_VARIABLE]) {
+    const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT);
+    doc.state_variable = name;
+    assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, [], name);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // I3: fail closed.
 
@@ -204,7 +224,7 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   const broken = {
     "not json": "{",
     "an array": "[]",
-    "wrong schema": mutate((d) => { d.schema = "clued.merge-admission-policy/2"; }),
+    "wrong schema": mutate((d) => { d.schema = "whimwren.merge-admission-policy/2"; }),
     "no version": mutate((d) => { delete d.version; }),
     "other state variable": mutate((d) => { d.state_variable = "CLUED_WORK_ADMISSION_ENFORCE"; }),
     "hard cap below range": mutate((d) => { d.merge_slot_hard_cap_minutes = 30; }),
@@ -712,7 +732,7 @@ test("parseModeLabel: the gate reads back exactly the labels the admission run w
   }
 });
 
-test("visibility: the summary leads with the mode and its rules; the outputs and the App check's title carry the label", async () => {
+test("visibility: the summary leads with the mode and its rules; the outputs and the App check's title carry the label", async (t) => {
   const { outcome } = await judge({ state: "", layer: "docs", scenario: "ok" });
   assert.equal(outcome.admission_mode.label, "normal · docs · reruns 0");
   assert.equal(modeLabel("normal", "docs", row()), "normal · docs · reruns 0");
@@ -721,6 +741,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   assert.match(summary, /\| work_claim \| owner_grant \| up_to_date \| merge_slot \| reruns_per_head \| auto_merge \| merge_actor \|\n\| --- \| --- \| --- \| --- \| --- \| --- \| --- \|\n\| enforce \| none \| strict_only \| required \| 0 \| allowed \| any \|/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-admission-main-"));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   const output = (name) => path.join(dir, name);
   const { pull, fetchImpl } = scriptFor("protected", SCENARIOS.ok);
@@ -736,7 +757,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
     GITHUB_OUTPUT: output("o2"), GITHUB_STEP_SUMMARY: output("s2") }, fetchImpl, options);
   assert.equal(code, 1);
   assert.match(fs.readFileSync(output("o2"), "utf8"), /^enforced=true$/m);
-  assert.match(fs.readFileSync(output("s2"), "utf8"), /\*\*Mode:\*\* `frozen` · source `CLUED_MERGE_ADMISSION_STATE`/);
+  assert.match(fs.readFileSync(output("s2"), "utf8"), /\*\*Mode:\*\* `frozen` · source `WHIMWREN_MERGE_ADMISSION_STATE`/);
 
   const posts = [];
   const publicationInputs = [];
@@ -780,7 +801,6 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   posts.length = 0;
   await appCheck({ env: { ...appEnv, ADMISSION_OUTCOME: "failure", ADMISSION_VERDICT: "ERROR" }, fetchImpl: appFetch, now: () => 1_800_000_000_000 });
   assert.equal(posts[0].output.title, "ERROR");
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // Whimwren rename B7 step 3 (readers accept only the new names): isCheckName is an exact match, so an old name is refused.
@@ -797,4 +817,11 @@ test("B7 step 3: isCheckName accepts the new name of each check and job only, an
   assert.equal(isCheckName("whimwren-train-status-x", "whimwren-train-status"), false);
   assert.equal(isCheckName(undefined, undefined), false);
   assert.equal(isCheckName("constructor", "constructor"), true);
+});
+
+test("B4 rename: the policy schema is read under the new name and the old one", () => {
+  for (const schema of ["whimwren.merge-admission-policy/1", "clued.merge-admission-policy/1"]) {
+    const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT); doc.schema = schema;
+    assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, [], schema);
+  }
 });

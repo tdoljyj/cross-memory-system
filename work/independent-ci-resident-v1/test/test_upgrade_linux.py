@@ -20,8 +20,8 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 R = HERE.parent
-TOOL = R / 'linux' / 'bin' / 'clued-ci-upgrade-linux'
-SIGNER = R / 'linux' / 'bin' / 'clued-ci-sign-qualification-v2.mjs'
+TOOL = R / 'linux' / 'bin' / 'whimwren-ci-upgrade-linux'
+SIGNER = R / 'linux' / 'bin' / 'whimwren-ci-sign-qualification-v2.mjs'
 loader = importlib.machinery.SourceFileLoader('upgrade_linux', str(TOOL))
 spec = importlib.util.spec_from_loader('upgrade_linux', loader)
 tool = importlib.util.module_from_spec(spec)
@@ -99,7 +99,7 @@ def git(*args, cwd=None):
 
 def source_manifest(commit, version):
     pins = [{'path': p, 'sha256': sha(d)} for p, d in sorted(SOURCE[version].items())]
-    relay = {'contract': 'clued.independent-ci.protected-os-relay/2', 'sourceAcceptanceRef': REF[version], 'hostQualificationRef': HOST_REF}
+    relay = {'contract': 'whimwren.independent-ci.protected-os-relay/2', 'sourceAcceptanceRef': REF[version], 'hostQualificationRef': HOST_REF}
     roles = {r: {'sourceFiles': pins, 'controllerRelay': relay} for r in ROLES + ('work-admission',)}
     return tool.canonical_bytes({'schema': 'independent-ci.sources.v2', 'repo': 'tdoljyj/cross-memory-system', 'sourceSha': commit, 'roles': roles})
 
@@ -269,7 +269,11 @@ class World(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        rmtree(cls.tmpl)
+        # Class cleanup decides no test: a file still held is reported and left.
+        try:
+            rmtree(cls.tmpl)
+        except OSError as error:
+            print(f'test cleanup: could not remove {cls.tmpl}: {error}', file=sys.stderr)
 
     @staticmethod
     def upgrade_manifest():
@@ -326,7 +330,7 @@ class World(unittest.TestCase):
         for p, d in files.items():
             write(os.path.join(work, *p.split('/')), d)
         m = {'contract': tool.PACKAGE_CONTRACT, 'ciSourceManifestSha256': sha(self.manifest[source or 'A']), 'files': [],
-             'acceptance': {'decisionRef': REF['B']}, 'windowsLayout': 'clued.independent-ci.resident-layout/1',
+             'acceptance': {'decisionRef': REF['B']}, 'windowsLayout': 'whimwren.independent-ci.resident-layout/1',
              'linux': {'manifestSha256': sha(files['linux/manifest.json']), 'sourceV2': None, 'files': lx_files}}
         if source:
             bundle = pathlib.Path(self.bundle).read_bytes()
@@ -879,7 +883,7 @@ class ReinstallTests(World):
         facts = tool.version_facts(self.P, self.host)
         self.assertEqual((facts['upgradeOrdinal'], facts['manifestSha256'], facts['pinsOk'], facts['staged']), (1, lm_re, True, None))
         if NODE:  # the resident's own consistency function, with the reinstalled Windows half at o1
-            current = {'contract': 'clued.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': pkg_re, 'residentManifestSha256': '2' * 64,
+            current = {'contract': 'whimwren.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': pkg_re, 'residentManifestSha256': '2' * 64,
                        'ciSourceManifestSha256': facts['ciSourceManifestSha256'], 'policySha256': '3' * 64, 'installReceiptSha256': '4' * 64,
                        'stateCompat': {'schema': 1, 'readableBySchemas': [1]}, 'opId': None, 'at': NOW,
                        'linux': {'upgradeOrdinal': 1, 'manifestSha256': lm_re, 'ciSourceManifestSha256': facts['ciSourceManifestSha256']}}
@@ -901,7 +905,7 @@ class UninstallMovesOrdinalLayout(unittest.TestCase):
     PR-G): the script no longer names it, neither in the plan text nor in the move."""
 
     def test_the_upgrade_channel_is_moved_and_the_plan_has_only_the_ordinal_layout(self):
-        with tempfile.TemporaryDirectory(prefix='clued-uninst-') as d:
+        with tempfile.TemporaryDirectory(prefix='clued-uninst-', ignore_cleanup_errors=True) as d:
             root = pathlib.Path(d).as_posix()
             opt, state = f'{root}/opt/clued-independent-ci', f'{root}/var/lib/clued-independent-ci/resident'
             files = ['upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x', 'archive/next-a/y']
@@ -932,7 +936,7 @@ class UninstallMovesOrdinalLayout(unittest.TestCase):
 
 class Primitives(unittest.TestCase):
     def test_rename_never_replaces(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             a, b = os.path.join(d, 'a'), os.path.join(d, 'b')
             write(a, b'a')
             write(b, b'b')
@@ -949,7 +953,7 @@ class Primitives(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)['code'], 'ROOT_LINUX_REQUIRED')
 
     def test_quiescence_is_the_resident_tool_copy(self):
-        res = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf-8')
+        res = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf-8')
         up = TOOL.read_text(encoding='utf-8')
         body = re.search(r'def quiescence\(self_unit=None\):\n(?:    .*\n)+', res).group(0)
         self.assertIn(body, up)
@@ -963,7 +967,7 @@ class LinuxScripts(unittest.TestCase):
         for s in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'uninstall-resident-linux.sh'):
             r = subprocess.run([BASH, '-n', (R / 'linux' / s).as_posix()], capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr)
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             pkg = pathlib.Path(d)
             names = ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
             for n in names:

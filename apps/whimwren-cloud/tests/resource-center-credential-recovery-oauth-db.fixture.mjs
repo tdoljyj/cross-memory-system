@@ -78,7 +78,7 @@ export async function testCredentialRecoveryOAuth(t,admin,server,{user,connectio
         const attempt=randomUUID(),stateHash=sha(randomUUID());
         const stored=await route({action:'prepare',...lost,connection_version:description.connection_version,
           recovery_binding:description.recovery_binding,attempt_id:attempt,state_hash:stateHash,
-          verifier_envelope:{contract:'clued.storage-credential/1',key_id:'v1',nonce:'a'.repeat(16),ciphertext:'a'.repeat(23)}});
+          verifier_envelope:{contract:'whimwren.storage-credential/1',key_id:'v1',nonce:'a'.repeat(16),ciphertext:'a'.repeat(23)}});
         assert.equal(stored.status,'prepared');
         const attemptRow=(await db.query('select purpose,recovery_job_id from whimwren_private.storage_oauth_attempts_v1 where id=$1',
           [attempt])).rows[0];
@@ -200,7 +200,7 @@ export async function testCredentialRecoveryOAuth(t,admin,server,{user,connectio
           if(fault==='session')await db.query("update auth.sessions set not_after=clock_timestamp()-interval '1 second' where id=$1",[session]);
           if(fault==='settled')await db.query("update whimwren_private.resource_center_mutations_v1 set state='committed' where id=$1",[row.id]);
           const input=phase==='prepare'?{action:'prepare',...lost,connection_version:description.connection_version,recovery_binding:description.recovery_binding,
-            attempt_id:randomUUID(),state_hash:sha(randomUUID()),verifier_envelope:{contract:'clued.storage-credential/1',key_id:'v1',nonce:'a'.repeat(16),ciphertext:'a'.repeat(23)}}:
+            attempt_id:randomUUID(),state_hash:sha(randomUUID()),verifier_envelope:{contract:'whimwren.storage-credential/1',key_id:'v1',nonce:'a'.repeat(16),ciphertext:'a'.repeat(23)}}:
             phase==='claim'?{action:'claim',state_hash:prepared.state_hash}:{action:'complete',state_hash:prepared.state_hash,provider_subject:'fixture-subject',credential_envelope:prepared.verifier_envelope};
           await assert.rejects(call(input,phase==='prepare'),/stale|denied|unavailable|required/);
           assert.equal(exchanges,0);

@@ -13,7 +13,7 @@ import { makeEnv, openOp, runOp } from '../../../independent-ci-resident-v1/upgr
 
 test('通用升级、校验失败回滚和再次升级均保留连接记录、令牌和安装身份', async t => {
   const pin = token => digest('clued.independent-ci.ci-binding-pin/1\0' + token);
-  const token = 'clued_bnd_fixture_after_rebind';
+  const token = 'whimwren_bnd_fixture_after_rebind';
   const { files } = fixtureRecord({ ciTokenPinSha256: pin('clued_bnd_fixture_from_install') });
   const config = JSON.parse(files['installation.json']), accepted = JSON.parse(files['acceptance.json']);
   const identity = nodeIdentitySha256(nodeIdentityOf(config, accepted, digest(files['acceptance.json'])));
@@ -37,7 +37,7 @@ test('通用升级、校验失败回滚和再次升级均保留连接记录、�
   const tokenDir = path.join(ciRoot, 'secrets');
   await fs.mkdir(tokenDir);
 
-  const connection = canonical({ contract: 'clued.independent-ci.ci-connection/1', baseNodeIdentitySha256: identity,
+  const connection = canonical({ contract: 'whimwren.independent-ci.ci-connection/1', baseNodeIdentitySha256: identity,
     bindingId: '97422e7a-250d-46a1-8205-efe28713d117', tokenPinSha256: pin(token), bindingGeneration: 2,
     rebindReceiptId: '07c17825-c99c-45c8-a6d0-24f8d62708dc', previousSha256: null, activatedAt: '2026-11-18T01:02:03.000Z' });
   const connectionFile = path.join(tokenDir, 'ci-admission.connection.json'), tokenFile = path.join(tokenDir, 'ci-admission.token');

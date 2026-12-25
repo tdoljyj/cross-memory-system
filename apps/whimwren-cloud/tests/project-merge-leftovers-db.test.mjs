@@ -1,5 +1,5 @@
-// What a Project merge or delete left behind (migration 20261224235000, Task 96b52978): intake candidates,
-// Task delivery metadata, old-name resolution and the deletion mark. Reading follows the merge; no write
+// What a Project merge or delete left behind (migration 20261225000500, Task 96b52978): intake candidates,
+// Task delivery metadata and the deletion mark. Reading follows the merge; no write
 // that needs an authorization is given to a connection that lacks it.
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const migrationName = '20261224235000_project_merge_leftovers_v1.sql';
+const migrationName = '20261225000500_project_merge_leftovers_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const sha = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -59,7 +59,6 @@ const createInput = (scope, title, type = 'note', fields = { note_kind: 'log' })
   mutation: { title, content: title, type_fields: fields, relations: {} } });
 const create = async (...args) => committed(await rpc(allToken, 'whimwren_record_mutate', createInput(...args))).target_refs[0].id;
 const value = async (sql, params) => (await admin.query(`select ${sql} v`, params)).rows[0].v;
-const canonical = (user, key) => value('whimwren_private.event_canonical_scope($1,$2)', [user, key]);
 const mergedPair = async label => {
   const source = await project(`${label} Source`);
   const target = await project(`${label} Target`);
@@ -273,7 +272,7 @@ async function storageJob(projectId) {
   const [profile, connection, job] = [uuid(), uuid(), uuid()];
   await unchecked(`insert into whimwren_private.resource_center_profiles_v1(id,user_id,project_id,profile_version,
     policy_version,managed_root,root_folder_id,root_parent_id,source_decision_id,receipt_id)
-    values($1,$2,$3,'fixture/1','clued.resource-center-mutation-policy/1','/fixture','root','parent',$4,$4)`,
+    values($1,$2,$3,'fixture/1','whimwren.resource-center-mutation-policy/1','/fixture','root','parent',$4,$4)`,
   [profile, owner, projectId, uuid()]);
   await unchecked(`insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,
     source_decision_id,decision_version,provider,receipt_id) values($1,$2,$3,1,$4,1,'google-drive',$4)`,
@@ -426,52 +425,6 @@ test('a connection without write authorization on the source cannot change its T
     assert.notEqual(outcome.status, 'committed', JSON.stringify(outcome));
     assert.deepEqual(await stored(), unchanged, JSON.stringify(outcome));
   }
-});
-
-test('an old name taken by a new Project resolves to the new Project', async () => {
-  const old = await project('Harbor');
-  const into = await project('Harbor Successor');
-  await merge(old, into);
-  committed(await send({ operation: 'update', project_schema_version: 2, canonical_project_id: into.id,
-    base_version: await version(into.id), idempotency_key: uuid(), mutation: { aliases: [] } }));
-  assert.equal(await canonical(owner, 'project:Harbor'), into.scope, 'only the merged source carries the name');
-  const fresh = await project('Harbor');
-  assert.equal(await canonical(owner, 'project:Harbor'), fresh.scope);
-  assert.equal(await canonical(owner, 'project:harbor'), fresh.scope);
-  assert.equal(await canonical(owner, old.scope), into.scope, 'an id is still followed to the target');
-  assert.equal(await canonical(owner, fresh.scope), fresh.scope);
-  assert.equal(await canonical(stranger, 'project:Harbor'), null);
-  assert.equal(await canonical(stranger, old.scope), null);
-});
-
-test('two different Projects matching at the same level resolve to nothing', async () => {
-  const [left, right] = [await project('Twin Left'), await project('Twin Right')];
-  await unchecked(`update public.whimwren_projects set aliases=array['Twin Shared'] where id in ($1,$2)`, [left.id, right.id]);
-  assert.equal(await canonical(owner, 'project:Twin Shared'), null);
-  const [a, b] = [await project('Twin A'), await project('Twin B')];
-  const [c, d] = [await project('Twin C'), await project('Twin D')];
-  await merge(a, b);
-  await merge(c, d);
-  await unchecked(`update public.whimwren_projects set aliases=array['Twin Merged'] where id in ($1,$2)`, [a.id, c.id]);
-  assert.equal(await canonical(owner, 'project:Twin Merged'), null);
-});
-
-test('a log written under an old name is listed for the new Project that took the name', async () => {
-  const old = await project('Lantern');
-  const into = await project('Lantern Successor');
-  await merge(old, into);
-  committed(await send({ operation: 'update', project_schema_version: 2, canonical_project_id: into.id,
-    base_version: await version(into.id), idempotency_key: uuid(), mutation: { aliases: [] } }));
-  const fresh = await project('Lantern');
-  const reader = await binding(['*']);
-  const event = (await unchecked(`insert into public.whimwren_context_events
-    (user_id,binding_id,session_id,context_key,event_type,payload,base_version,idempotency_key)
-    values($1,$2,$3,'project:Lantern','action','{"marker":"legacy"}',0,$4) returning id`,
-  [owner, reader.id, uuid(), uuid()])).rows[0].id;
-  const logs = async id => (await rpc(reader.token, 'whimwren_record_list',
-    { level: 'project', project_id: id, record_type: 'log' })).records.map(row => String(row.id));
-  assert.ok((await logs(fresh.id)).includes(String(event)), 'new Project');
-  assert.ok(!(await logs(into.id)).includes(String(event)), 'merge target');
 });
 
 test('a deleted Project listed with include_dismissed carries dismissed_at, the others are unchanged', async () => {

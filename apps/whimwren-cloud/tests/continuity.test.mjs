@@ -46,7 +46,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
   assert.equal(anonymousInitialize.status, 401);
   assert.match(
     anonymousInitialize.headers.get("www-authenticate") ?? "",
-    /^Bearer realm="Clued", resource_metadata=/,
+    /^Bearer realm="Whimwren", resource_metadata=/,
   );
 
   const initialize = await worker.fetch(
@@ -100,6 +100,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
       "whimwren_audit_receipts",
       "whimwren_project_mutate",
       "whimwren_project_list",
+      "whimwren_rules_brief",
     ],
   );
 });
@@ -127,7 +128,7 @@ test("publishes vendor-neutral agent instructions", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/markdown/);
   const markdown = await response.text();
   assert.match(markdown, /whimwren_session_resume/);
-  assert.match(markdown, /dedicated BeamingFace Binding/);
+  assert.match(markdown, /dedicated Whimwren Binding/);
   // 489152fa B8-H: the legacy paths are gone; continuity no longer handles the legacy path; the Worker entry falls through to ordinary unknown-path handling.
   for (const path of ["/clued-agent.md", "/.well-known/clued-continuity"]) {
     const legacy = await worker.fetch(new Request("https://clued.test" + path), env, ctx);
@@ -178,7 +179,7 @@ test("forwards canonical log imports to the production RPC contract", async () =
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
-    assert.match(String(input), /\/rest\/v1\/rpc\/clued_mcp_import_log$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_mcp_import_log$/);
     const body = JSON.parse(init.body);
     assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.equal(body.p_input.markdown, "# 日志\n\nImported baseline.");
@@ -241,7 +242,7 @@ test("rejects MCP memory access without a scoped binding token", async () => {
     ctx,
   );
   assert.equal(response.status, 401);
-  assert.match(response.headers.get("www-authenticate") ?? "", /Clued/);
+  assert.match(response.headers.get("www-authenticate") ?? "", /Whimwren/);
 });
 
 test("the retired binding issuance route issues nothing and points to /oauth/connections", async () => {
@@ -280,7 +281,7 @@ test("forwards MCP calls as token-hash RPCs", async () => {
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
-    assert.match(String(input), /\/rest\/v1\/rpc\/clued_mcp_restore$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_mcp_restore$/);
     const body = JSON.parse(init.body);
     assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(body.p_input, { context_key: "clued" });
@@ -320,9 +321,9 @@ test("reports authority capture separately from currentness on resume and reconc
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   const rpcResults = {
-    clued_mcp_restore: { status: "restored", version: 7, session_compliance: { state: "active" } },
-    clued_mcp_session_reconcile: { status: "current", currentness_state: "CURRENT", admission_eligible: true },
-    clued_mcp_search_context: { status: "ok", results: [] },
+    whimwren_mcp_restore: { status: "restored", version: 7, session_compliance: { state: "active" } },
+    whimwren_mcp_session_reconcile: { status: "current", currentness_state: "CURRENT", admission_eligible: true },
+    whimwren_mcp_search_context: { status: "ok", results: [] },
   };
   globalThis.fetch = async (input) => {
     const rpc = String(input).match(/\/rest\/v1\/rpc\/([a-z0-9_]+)$/)?.[1];
@@ -368,7 +369,7 @@ test("forwards Supabase OAuth MCP calls through the authenticated dispatcher", a
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
-    assert.match(String(input), /\/rest\/v1\/rpc\/clued_oauth_call$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_oauth_call$/);
     assert.equal(init.headers.get("authorization"), "Bearer oauth-access-jwt");
     assert.deepEqual(JSON.parse(init.body), {
       p_tool: "clued_session_resume",

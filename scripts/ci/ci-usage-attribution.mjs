@@ -158,5 +158,5 @@ export function attributionMetrics({runs,pulls,jobsByRun,attribution,isSelfHoste
       note:'Source merge candidates whose second parent is on main before final PR merge. This does NOT prove it was main at the historical merge time: another feature may have reached main later. Not update_main_rounds, wasted work or a savings lower bound.'},
     cancellation_observations:{cancelled_self_hosted_jobs:cancelled,later_different_head_seen:laterHeadSeen,
       cause_counts:null,note:'A later head is correlation only; API job conclusion does not identify actor or cancellation cause.'},
-    admission_failure_verdicts:{value:failureTitles,note:'Exact-App verdict titles, not failure reasons or Clued claim receipts.'}};
+    admission_failure_verdicts:{value:failureTitles,note:'Exact-App verdict titles, not failure reasons or Whimwren claim receipts.'}};
 }

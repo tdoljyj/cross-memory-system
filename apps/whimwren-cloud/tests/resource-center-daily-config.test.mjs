@@ -33,6 +33,17 @@ test("fixed host config validates exact runtime pins before secret access", asyn
   const f = await config(t);const pin = await f.save();
   assert.equal((await loadDailyHostConfig(f.location, pin)).profile.profile_id, f.c.profile.profile_id);
 });
+test("an installed host config is read under either contract spelling (Whimwren rename B8), no other", async t => {
+  const f = await config(t);
+  for (const contract of ["clued.resource-center-daily-host/1", "whimwren.resource-center-daily-host/1"]) {
+    f.c.contract = contract;
+    assert.equal((await loadDailyHostConfig(f.location, await f.save())).contract, contract);
+  }
+  for (const contract of ["other.resource-center-daily-host/1", "whimwren.resource-center-daily-host/2", "Whimwren.resource-center-daily-host/1"]) {
+    f.c.contract = contract;
+    await assert.rejects(loadDailyHostConfig(f.location, await f.save()), /DAILY_CONFIG_INVALID/);
+  }
+});
 test("modified profile or runtime fails before a provider call", async t => {
   const f = await config(t);const pin = await f.save();
   await assert.rejects(loadDailyHostConfig(f.location, "0".repeat(64)), /DAILY_CONFIG_PIN_MISMATCH/);

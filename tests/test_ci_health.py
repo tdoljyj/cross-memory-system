@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
+import base64
 import json
+import os
+import sys
+import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -18,9 +23,9 @@ def load_module(name: str, relative: str):
     return module
 
 
-health = load_module("clued_ci_health", "scripts/ci/self-hosted/ci_health.py")
-transport = load_module("clued_ci_health_transport", "scripts/ci/self-hosted/ci_health_transport.py")
-analyzer = load_module("clued_ci_health_analyzer", "scripts/ci/self-hosted/ci_health_analyze.py")
+health = load_module("whimwren_ci_health", "scripts/ci/self-hosted/ci_health.py")
+transport = load_module("whimwren_ci_health_transport", "scripts/ci/self-hosted/ci_health_transport.py")
+analyzer = load_module("whimwren_ci_health_analyzer", "scripts/ci/self-hosted/ci_health_analyze.py")
 
 
 class WhimwrenCiHealthTests(unittest.TestCase):
@@ -246,7 +251,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         gate = self.routed_job(
             1, name, t0 - timedelta(minutes=2), t0 - timedelta(minutes=2), t0 + timedelta(minutes=12),
             labels=["self-hosted", "Windows", "X64", "whimwren", "pool-general", "trust-internal", "cap-node24"],
-            name="clued-g4-database",
+            name="whimwren-g4-database",
         )
         probe = self.routed_job(
             2, name, t0, t0 + timedelta(minutes=12, seconds=4), t0 + timedelta(minutes=12, seconds=14),
@@ -255,7 +260,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         entry = self.slow_entries(self.secretless_report([gate, probe]))["2"]
         self.assertEqual(entry["wait_cause"], "runner_occupied")
         self.assertEqual(entry["runner_name"], name)
-        self.assertEqual([item["name"] for item in entry["occupied_by"]], ["clued-g4-database"])
+        self.assertEqual([item["name"] for item in entry["occupied_by"]], ["whimwren-g4-database"])
 
     def test_idle_runner_while_eligible_work_queued_notifies(self):
         idle = "whimwren-ci-company-linux-03"
@@ -431,7 +436,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
             "os": "Linux",
             "status": "online",
             "busy": False,
-            "labels": [{"name": "clued"}],
+            "labels": [{"name": "whimwren"}],
         }]
         report = health.build_report(
             "tdoljyj/cross-memory-system", inventory, registered, [],
@@ -493,7 +498,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
             "os": "Linux",
             "status": "offline",
             "busy": False,
-            "labels": [{"name": "clued"}],
+            "labels": [{"name": "whimwren"}],
         }]
         self.assertEqual(self.report(runners=registered)["anomalies"], [])
         # Leftover queued probes for it never make its route unavailable.
@@ -513,6 +518,200 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         report = self.secretless_report(probes)
         self.assertNotIn(retired, report["observations"]["runners"]["routes"])
         self.assertNotIn("RUNNER_ROUTE_UNAVAILABLE", [item["code"] for item in report["anomalies"]])
+
+
+class FakeTransportGitHub:
+    """Records transport API calls; answers PR lookups from a head-branch -> PRs map."""
+
+    def __init__(self, pulls_by_branch: dict[str, list[dict]], reports_by_branch: dict[str, dict] | None = None):
+        self.pulls_by_branch = pulls_by_branch
+        self.reports_by_branch = reports_by_branch or {}
+        self.calls: list[tuple[str, str, dict | None, dict | None]] = []
+
+    def __call__(self, token: str, api_url: str = "https://api.github.com"):
+        return self
+
+    def request(self, method, path, payload=None, params=None, allow_404=False):
+        self.calls.append((method, path, payload, params))
+        if method == "GET" and path.endswith("/pulls"):
+            branch = params["head"].split(":", 1)[1]
+            return list(self.pulls_by_branch.get(branch, []))
+        if method == "GET" and "/contents/" in path:
+            report = self.reports_by_branch.get(params["ref"])
+            if report is None:
+                return None
+            return {"content": base64.b64encode(json.dumps(report).encode("utf-8")).decode("ascii")}
+        if method == "GET" and "/labels/" in path:
+            return {"name": "existing"}
+        if method == "PATCH" and "/pulls/" in path:
+            number = int(path.rsplit("/", 1)[1])
+            return {"number": number, "state": payload.get("state", "open")}
+        if method == "POST" and path.endswith("/pulls"):
+            return {"number": 999, "state": "open"}
+        return {}
+
+
+class TransportRenameTests(unittest.TestCase):
+    def run_transport(self, fake: FakeTransportGitHub, report: dict, *extra: str) -> dict:
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "report.json"
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            argv = ["ci_health_transport.py", "--report", str(report_path), "--repository", "owner/repo", *extra]
+            env = {"GITHUB_TOKEN": "test-token"}
+            with mock.patch.object(transport, "GitHubClient", fake), \
+                    mock.patch.object(sys, "argv", argv), \
+                    mock.patch.dict(os.environ, env), \
+                    mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
+                    mock.patch.object(transport, "commit_report") as commit:
+                self.assertEqual(transport.main(), 0)
+                return {"commit": commit}
+
+    @staticmethod
+    def report(schema: str, status: str = "ANOMALY", fingerprint: str = "f" * 64) -> dict:
+        return {"schema": schema, "status": status, "fingerprint": fingerprint}
+
+    def test_legacy_constants_keep_the_names_the_external_trigger_watches(self):
+        self.assertEqual(transport.LEGACY_TRANSPORT_BRANCH, "automation/clued-ci-health-event")
+        self.assertEqual(transport.LEGACY_TRANSPORT_TITLE, "[Clued CI Health] anomaly event transport")
+        self.assertEqual(
+            transport.LEGACY_LABEL_SPECS[transport.TRANSPORT_LABEL]["description"],
+            "Machine-owned Clued CI health anomaly transport",
+        )
+        self.assertTrue(transport.LEGACY_PR_BODY.startswith("<!-- clued-ci-health-event:v1 -->\n"))
+        self.assertIn("anomaly transport for Clued CI Health.", transport.LEGACY_PR_BODY)
+        self.assertEqual(transport.TRANSPORT_BRANCH, "automation/whimwren-ci-health-event")
+        self.assertEqual(transport.TRANSPORT_TITLE, "[Whimwren CI Health] anomaly event transport")
+        self.assertTrue(transport.PR_BODY.startswith("<!-- whimwren-ci-health-event:v1 -->\n"))
+        self.assertNotIn("Clued", transport.PR_BODY)
+        self.assertEqual(
+            transport.LABEL_SPECS[transport.TRANSPORT_LABEL]["description"],
+            "Machine-owned Whimwren CI health anomaly transport",
+        )
+        self.assertEqual(set(transport.LABEL_SPECS), set(transport.LEGACY_LABEL_SPECS))
+
+    def test_writer_keeps_the_legacy_schema_and_readers_accept_both(self):
+        self.assertEqual(health.SCHEMA, "clued.ci-health-report/v1")
+        self.assertEqual(health.WHIMWREN_SCHEMA, "whimwren.ci-health-report/v1")
+        both = {"clued.ci-health-report/v1", "whimwren.ci-health-report/v1"}
+        self.assertEqual(health.ACCEPTED_SCHEMAS, both)
+        self.assertEqual(transport.ACCEPTED_REPORT_SCHEMAS, both)
+
+    def test_transport_accepts_both_report_schemas(self):
+        for schema in ("clued.ci-health-report/v1", "whimwren.ci-health-report/v1"):
+            fake = FakeTransportGitHub({})
+            self.run_transport(fake, self.report(schema, status="HEALTHY"))
+            self.assertFalse([call for call in fake.calls if call[0] != "GET"])
+
+    def test_transport_rejects_an_unknown_schema(self):
+        fake = FakeTransportGitHub({})
+        with self.assertRaisesRegex(RuntimeError, "schema"):
+            self.run_transport(fake, self.report("other.ci-health-report/v1"))
+
+    def test_branch_selection_prefers_the_whimwren_pr_when_it_exists(self):
+        for state in ("open", "closed"):
+            fake = FakeTransportGitHub({
+                transport.TRANSPORT_BRANCH: [{"number": 400, "state": state}],
+                transport.LEGACY_TRANSPORT_BRANCH: [{"number": 295, "state": "open"}],
+            })
+            branch, pr = transport.select_transport(fake, "owner/repo", "owner")
+            self.assertEqual(branch, transport.TRANSPORT_BRANCH)
+            self.assertEqual(pr["number"], 400)
+
+    def test_branch_selection_falls_back_to_the_legacy_pr(self):
+        fake = FakeTransportGitHub({transport.LEGACY_TRANSPORT_BRANCH: [{"number": 295, "state": "open"}]})
+        branch, pr = transport.select_transport(fake, "owner/repo", "owner")
+        self.assertEqual(branch, transport.LEGACY_TRANSPORT_BRANCH)
+        self.assertEqual(pr["number"], 295)
+        branch, pr = transport.select_transport(FakeTransportGitHub({}), "owner/repo", "owner")
+        self.assertEqual((branch, pr), (transport.LEGACY_TRANSPORT_BRANCH, None))
+
+    def test_reopened_legacy_pr_keeps_the_legacy_body(self):
+        fake = FakeTransportGitHub({transport.LEGACY_TRANSPORT_BRANCH: [{"number": 295, "state": "closed"}]})
+        result = self.run_transport(fake, self.report("clued.ci-health-report/v1"))
+        patches = [call for call in fake.calls if call[0] == "PATCH" and call[1].endswith("/pulls/295")]
+        self.assertEqual(patches[0][2], {"state": "open", "body": transport.LEGACY_PR_BODY})
+        self.assertEqual(result["commit"].call_args.args[3], transport.LEGACY_TRANSPORT_BRANCH)
+        self.assertFalse([call for call in fake.calls if call[0] == "POST" and call[1].endswith("/pulls")])
+        label_reads = [call[1] for call in fake.calls if call[0] == "GET" and "/labels/" in call[1]]
+        self.assertEqual(len(label_reads), 2)
+        self.assertFalse([call for call in fake.calls if call[0] in {"PATCH", "POST"} and "/labels/" in call[1]])
+        self.assertTrue([call for call in fake.calls if call[0] == "POST" and call[1].endswith("/issues/295/labels")])
+
+    def test_new_legacy_pr_is_created_with_the_legacy_title_and_body(self):
+        fake = FakeTransportGitHub({})
+        self.run_transport(fake, self.report("clued.ci-health-report/v1"))
+        created = [call[2] for call in fake.calls if call[0] == "POST" and call[1].endswith("/pulls")]
+        self.assertEqual(created[0]["head"], transport.LEGACY_TRANSPORT_BRANCH)
+        self.assertEqual(created[0]["title"], transport.LEGACY_TRANSPORT_TITLE)
+        self.assertEqual(created[0]["body"], transport.LEGACY_PR_BODY)
+
+    def test_whimwren_pr_gets_the_whimwren_body_once_it_exists(self):
+        fake = FakeTransportGitHub({transport.TRANSPORT_BRANCH: [{"number": 400, "state": "closed"}]})
+        result = self.run_transport(fake, self.report("whimwren.ci-health-report/v1"))
+        patches = [call for call in fake.calls if call[0] == "PATCH" and call[1].endswith("/pulls/400")]
+        self.assertEqual(patches[0][2], {"state": "open", "body": transport.PR_BODY})
+        self.assertEqual(result["commit"].call_args.args[3], transport.TRANSPORT_BRANCH)
+
+    def test_ensure_labels_only_creates_missing_labels(self):
+        class Labels:
+            def __init__(self):
+                self.calls = []
+
+            def request(self, method, path, payload=None, params=None, allow_404=False):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path.endswith("/do-not-merge"):
+                    return {"name": "do-not-merge"}
+                return None if method == "GET" else {}
+
+        client = Labels()
+        transport.ensure_labels(client, "owner/repo", transport.LEGACY_LABEL_SPECS)
+        writes = [call for call in client.calls if call[0] != "GET"]
+        self.assertEqual(writes, [("POST", "/repos/owner/repo/labels", {
+            "name": transport.TRANSPORT_LABEL,
+            **transport.LEGACY_LABEL_SPECS[transport.TRANSPORT_LABEL],
+        })])
+
+
+class TransportReaderTests(unittest.TestCase):
+    class Contents:
+        def __init__(self, reports: dict[str, dict]):
+            self.reports = reports
+            self.refs: list[str] = []
+
+        def get(self, path, params=None):
+            self.refs.append(params["ref"])
+            report = self.reports.get(params["ref"])
+            if report is None:
+                raise RuntimeError(f"GitHub API GET {path} failed (404): Not Found")
+            return {"content": base64.b64encode(json.dumps(report).encode("utf-8")).decode("ascii")}
+
+    def test_reader_falls_back_to_the_legacy_branch(self):
+        client = self.Contents({health.LEGACY_TRANSPORT_REF: {"schema": "clued.ci-health-report/v1", "marker": "legacy"}})
+        report = health.read_transport_report(client, "owner/repo")
+        self.assertEqual(report["marker"], "legacy")
+        self.assertEqual(client.refs, ["automation/whimwren-ci-health-event", "automation/clued-ci-health-event"])
+
+    def test_reader_prefers_the_whimwren_branch(self):
+        client = self.Contents({
+            health.TRANSPORT_REF: {"schema": "whimwren.ci-health-report/v1", "marker": "new"},
+            health.LEGACY_TRANSPORT_REF: {"schema": "clued.ci-health-report/v1", "marker": "legacy"},
+        })
+        self.assertEqual(health.read_transport_report(client, "owner/repo")["marker"], "new")
+        self.assertEqual(client.refs, [health.TRANSPORT_REF])
+
+    def test_reader_without_any_report_returns_no_previous_delays(self):
+        client = self.Contents({})
+        self.assertIsNone(health.read_transport_report(client, "owner/repo"))
+        self.assertEqual(health.collect_previous_delay_jobs(client, "owner/repo"), [])
+
+    def test_analyzer_skips_a_healthy_report_of_either_schema(self):
+        for schema in ("clued.ci-health-report/v1", "whimwren.ci-health-report/v1"):
+            with tempfile.TemporaryDirectory() as directory:
+                report_path = Path(directory) / "report.json"
+                report_path.write_text(json.dumps({"schema": schema, "status": "HEALTHY"}), encoding="utf-8")
+                argv = ["ci_health_analyze.py", "--report", str(report_path), "--output", str(Path(directory) / "out.md")]
+                with mock.patch.object(sys, "argv", argv):
+                    self.assertEqual(analyzer.main(), 0)
 
 
 if __name__ == "__main__":

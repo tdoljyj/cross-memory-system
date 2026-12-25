@@ -10,6 +10,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { fitNode } from './fit-node-fixture.mjs';
+import { buildProjectionBuilderStateSql, buildProjectionBuilderRegisterSql, proofOf, verifierOf } from '../scripts/issuer-provision.mjs';
 
 // Headless Binding issuance (migration 20261004120000, Task 364212a1, Owner
 // Decision 6e0371e3): the Owner issues a least-privilege, expiring Binding
@@ -149,7 +150,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.deepEqual(confirmation.confirmation_view.scopes, ['context:read', 'context:write']);
     assert.equal(confirmation.confirmation_view.selected[1].name, 'Alpha');
     assert.equal(result.status, 'committed', JSON.stringify(result));
-    assert.match(result.token, /^clued_bnd_[A-Za-z0-9_-]{43}$/);
+    assert.match(result.token, /^whimwren_bnd_[A-Za-z0-9_-]{43}$/);
     const binding = (await admin.query(`select b.*,a.issuance,a.request_id,a.expires_at auth_expires,a.client_id
       from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
     [result.binding_id])).rows[0];
@@ -384,6 +385,136 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     }
     assert.equal(await step1Error({ label: 'one too many', days: 7, selected: readGlobal }), 'headless_binding_limit_reached');
 
+    // --- 20261224232000 revokes the listed unused Bindings, and leaves one that is in use again alone. ---
+    const revokeSql = await fs.readFile(path.join(root, 'supabase/migrations/20261224232000_whimwren_revoke_unused_legacy_bindings_v1.sql'), 'utf8');
+    const revokeIds = [...revokeSql.matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]);
+    assert.equal(new Set(revokeIds).size, 14);
+    const [unused, busy, notListed] = (await admin.query(`select id::text from public.whimwren_agent_bindings
+      where agent_name in ('bulk 0','bulk 1','bulk 2') order by agent_name`)).rows.map((r) => r.id);
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,created_at)
+      values($1,$2,'global','ci_admission_failover_alert','agent_binding',now()),($1,$3,'global','work_claim','work_claim',now())`,
+    [userId, unused, busy]);
+    const rewritten = revokeSql.replace(revokeIds[0], unused).replace(revokeIds[1], busy);
+    const revokeState = async () => (await admin.query(`select b.id::text, b.revoked_at is not null gone, a.revoked_at is not null auth_gone,
+        a.version::int v, (select count(*)::int from public.whimwren_audit_receipts r where r.binding_id=b.id and r.operation='authorization_revoke') receipts,
+        (select count(*)::int from whimwren_private.authorization_audit_v12 l where l.binding_id=b.id and l.operation='revoke') audits
+      from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=any($1)`,
+    [[unused, busy, notListed]])).rows.reduce((all, { id, ...row }) => ({ ...all, [id]: row }), {});
+    const before = await revokeState();
+    const untouchedRow = (id) => ({ ...before[id] });
+    await admin.query(rewritten);
+    const revokedRow = { gone: true, auth_gone: true, v: before[unused].v + 1, receipts: 1, audits: 1 };
+    assert.deepEqual(await revokeState(), { [unused]: revokedRow, [busy]: untouchedRow(busy), [notListed]: untouchedRow(notListed) });
+    await admin.query(rewritten);
+    assert.deepEqual((await revokeState())[unused], revokedRow, 'a second run changes nothing');
+
+    // --- 20261225031000 revokes one replaced Binding: only when the replacement can sign and the old one is idle. ---
+    const replacedSql = await fs.readFile(path.join(root, 'supabase/migrations/20261225031000_whimwren_revoke_replaced_claude_binding_v1.sql'), 'utf8');
+    const replacedIds = [...new Set([...replacedSql.matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]))];
+    assert.equal(replacedIds.length, 2);
+    const [replaced, replacement, claimed] = (await admin.query(`select id::text from public.whimwren_agent_bindings
+      where agent_name in ('bulk 3','bulk 4','bulk 5') order by agent_name`)).rows.map((r) => r.id);
+    const replacedRun = (oldId) => admin.query(replacedSql.replaceAll(replacedIds[0], oldId).replaceAll(replacedIds[1], replacement));
+    const gone = async (id) => (await admin.query(`select b.revoked_at is not null gone, a.revoked_at is not null auth_gone, a.version::int v,
+        (select count(*)::int from public.whimwren_audit_receipts r where r.binding_id=b.id and r.operation='authorization_revoke') receipts,
+        (select count(*)::int from whimwren_private.authorization_audit_v12 l where l.binding_id=b.id and l.operation='revoke') audits
+      from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`, [id])).rows[0];
+    const kept = await gone(replaced);
+    assert.equal(kept.gone, false);
+    await replacedRun(replaced);
+    assert.deepEqual(await gone(replaced), kept, 'left alone while the replacement has no signing key');
+    // Only the row's presence matters here, not how a key is registered.
+    await admin.query('set session_replication_role=replica');
+    await admin.query(`insert into whimwren_private.script_identity_v1(anchor_binding_id,user_id,public_jwk,thumbprint,scopes,grant_id,receipt_id,registered_at)
+      values($1,$2,$3::jsonb,whimwren_private.script_identity_thumbprint_v1($3::jsonb),array['context:read'],gen_random_uuid(),gen_random_uuid(),now())`,
+    [replacement, userId, JSON.stringify(crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' }))]);
+    await admin.query('set session_replication_role=origin');
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,created_at)
+      values($1,$2,'global','work_claim','work_claim','2026-12-25 12:00:00+00')`, [userId, claimed]);
+    await replacedRun(claimed);
+    assert.equal((await gone(claimed)).gone, false, 'left alone when it was used after the review');
+    await replacedRun(replaced);
+    const replacedRow = { gone: true, auth_gone: true, v: kept.v + 1, receipts: 1, audits: 1 };
+    assert.deepEqual(await gone(replaced), replacedRow);
+    await replacedRun(replaced);
+    assert.deepEqual(await gone(replaced), replacedRow, 'a second run changes nothing');
+    assert.equal((await gone(replacement)).gone, false);
+
+    // --- The release step's replacement for an old-prefix projection builder resolves like the one it replaces. ---
+    const oldBuilder = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys,created_at)
+      values($1,'system','builder',$2,array['context:read'],array['*'],'2026-09-22') returning id`, [userId, hex()])).rows[0].id;
+    await admin.query(`insert into whimwren_private.projection_builder_grants(binding_id,user_id,target_scope,projection_key,granted_by)
+      values($1,$2,'global','global.__aggregate__','test')`, [oldBuilder, userId]);
+    await admin.query(`update whimwren_private.raw_binding_grants_v1 set context_key='global', actions=array['read'] where binding_id=$1`, [oldBuilder]);
+    // Without the fixture's own grant, so the step has to copy it.
+    await admin.query('alter table public.whimwren_agent_bindings disable trigger test_raw_binding_grant_v1');
+    const builderState = async () => (await admin.query(buildProjectionBuilderStateSql())).find((r) => r.rows?.length).rows[0].json_build_object;
+    assert.deepEqual(JSON.parse(await builderState()), { old: [oldBuilder], refreshed: false });
+    const builderProof = proofOf(`whimwren_bnd_${crypto.randomBytes(32).toString('base64url')}`);
+    const newBuilder = (await admin.query(buildProjectionBuilderRegisterSql({ oldId: oldBuilder, verifier: verifierOf(builderProof) })))
+      .find((r) => r.rows?.length).rows[0].binding_id;
+    await admin.query('alter table public.whimwren_agent_bindings enable trigger test_raw_binding_grant_v1');
+    assert.equal((await admin.query(`select (whimwren_private.projection_refresh_builder_binding($1,'global.__aggregate__')).id`,
+      [builderProof])).rows[0].id, newBuilder);
+    assert.deepEqual((await admin.query('select context_key, actions from whimwren_private.raw_binding_grants_v1 where binding_id=$1',
+      [newBuilder])).rows, [{ context_key: 'global', actions: ['read'] }]);
+    await admin.query(`insert into whimwren_private.projection_refresh_attempts(user_id,target_scope,projection_key,target_invalidation_revision,
+        attempt_number,lease_id,builder_binding_id,source_vector_digest,outcome)
+      values($1,'global','global.__aggregate__',1,1,gen_random_uuid(),$2,repeat('a',64),'RUNNING')`, [userId, newBuilder]);
+    assert.equal(JSON.parse(await builderState()).refreshed, true);
+
+    // --- 20261225231000 revokes the old builder: only when it is idle and the new one has refreshed every projection it had. ---
+    const builderSql = await fs.readFile(path.join(root, 'supabase/migrations/20261225231000_whimwren_revoke_replaced_projection_builder_v1.sql'), 'utf8');
+    const builderIds = [...new Set([...builderSql.matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]))];
+    assert.equal(builderIds.length, 2);
+    const builderRun = () => admin.query(builderSql.replaceAll(builderIds[0], oldBuilder).replaceAll(builderIds[1], newBuilder));
+    const builderRow = async (id) => (await admin.query(`select b.revoked_at is not null gone,
+        (select bool_or(g.active) from whimwren_private.projection_builder_grants g where g.binding_id=b.id) active,
+        (select count(*)::int from public.whimwren_audit_receipts r where r.binding_id=b.id and r.operation='authorization_revoke') receipts
+      from public.whimwren_agent_bindings b where b.id=$1`, [id])).rows[0];
+    const builderKept = { gone: false, active: true, receipts: 0 };
+    await builderRun();
+    assert.deepEqual(await builderRow(oldBuilder), builderKept, 'left alone while the replacement has not finished a refresh');
+    await admin.query(`update whimwren_private.projection_refresh_attempts set outcome='SUCCEEDED' where builder_binding_id=$1`, [newBuilder]);
+    const late = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,created_at)
+      values($1,$2,'global','projection_rebuild','projection','2026-12-25 13:00:00+00') returning id`, [userId, oldBuilder])).rows[0].id;
+    await builderRun();
+    assert.deepEqual(await builderRow(oldBuilder), builderKept, 'left alone when it was used after the review');
+    await admin.query('set session_replication_role=replica');
+    await admin.query('delete from public.whimwren_audit_receipts where id=$1', [late]);
+    await admin.query('set session_replication_role=origin');
+    for (let run = 0; run < 2; run += 1) {
+      await builderRun();
+      assert.deepEqual(await builderRow(oldBuilder), { gone: true, active: false, receipts: 1 });
+      assert.deepEqual(await builderRow(newBuilder), builderKept);
+    }
+    assert.deepEqual(JSON.parse(await builderState()), { old: [], refreshed: true });
+
+    // --- 20261225234000 revokes two builders that were never used: each only while it stays unused and the current one refreshes. ---
+    const unusedSql = await fs.readFile(path.join(root, 'supabase/migrations/20261225234000_whimwren_revoke_unused_projection_builders_v1.sql'), 'utf8');
+    const unusedIds = [...new Set([...unusedSql.matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]))];
+    assert.equal(unusedIds.length, 3);
+    const unusedBuilders = [];
+    for (let n = 0; n < 2; n += 1) {
+      unusedBuilders.push((await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'system','builder',$2,array['context:read'],array['*']) returning id`, [userId, hex()])).rows[0].id);
+      await admin.query(`insert into whimwren_private.projection_builder_grants(binding_id,user_id,target_scope,projection_key,granted_by)
+        values($1,$2,'global','global.__aggregate__','test')`, [unusedBuilders[n], userId]);
+    }
+    const unusedRun = () => admin.query([...unusedBuilders, newBuilder].reduce((sql, id, n) => sql.replaceAll(unusedIds[n], id), unusedSql));
+    await admin.query(`update whimwren_private.projection_refresh_attempts set outcome='RETRYABLE_FAILURE' where builder_binding_id=$1`, [newBuilder]);
+    await unusedRun();
+    for (const id of unusedBuilders) assert.deepEqual(await builderRow(id), builderKept, 'left alone while the current builder has not finished a refresh');
+    await admin.query(`update whimwren_private.projection_refresh_attempts set outcome='SUCCEEDED' where builder_binding_id=$1`, [newBuilder]);
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type)
+      values($1,$2,'global','projection_rebuild','projection')`, [userId, unusedBuilders[1]]);
+    for (let run = 0; run < 2; run += 1) {
+      await unusedRun();
+      assert.deepEqual(await builderRow(unusedBuilders[0]), { gone: true, active: false, receipts: 1 });
+      assert.deepEqual(await builderRow(unusedBuilders[1]), builderKept, 'left alone once it has been used');
+      assert.deepEqual(await builderRow(newBuilder), builderKept);
+    }
+
     // --- The table keeps OAuth authorizations tied to their request. ---
     await assert.rejects(() => admin.query(`insert into whimwren_private.authorizations_v12
       (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
@@ -393,7 +524,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const direct = (await admin.query(`select p.proname,p.prosrc from pg_proc p
       where (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute'))
         and p.prosrc ~* 'agent_bindings'
-        and p.prosrc ~* 'token_hash\s*=\s*(whimwren_private\.credential_verifier_v1|p_token_hash)' order by 1`)).rows;
+        and p.prosrc ~* 'token_hash\s*=\s*(any[(]whimwren_private[.]credential_verifiers_v2|whimwren_private\.credential_verifier_v1|p_token_hash)' order by 1`)).rows;
     assert.ok(direct.length >= 5, '枚举条件失效');
     const open = direct.filter((r) => !/binding_live_v1|resolve_binding|storage_binding_v1|expires_at/i.test(r.prosrc))
       .map((r) => r.proname);

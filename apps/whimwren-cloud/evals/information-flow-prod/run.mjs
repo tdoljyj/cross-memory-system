@@ -8,8 +8,8 @@
 // run-scoped Context Policy -> compile a pack (live tokenizer measurement)
 // -> Evidence withdrawal -> manifest STALE and recompile excludes the record.
 //
-// Required env: CLUED_E2E_EMAIL, CLUED_E2E_PASSWORD. Optional:
-// CLUED_E2E_BASE_URL (default https://whimwren.com), --evidence-out.
+// Required env: WHIMWREN_E2E_EMAIL, WHIMWREN_E2E_PASSWORD. Optional:
+// WHIMWREN_E2E_BASE_URL (default https://whimwren.com), --evidence-out.
 // Writes are permanent and stay in the test account (Receipts are immutable);
 // each run withdraws its own Evidence so later packs exclude its record.
 import crypto from 'node:crypto';
@@ -24,10 +24,10 @@ const TOKENIZER = { package: 'js-tiktoken', version: '1.0.21', encoding: 'o200k_
   model_mapping: 'gpt-4.1-2025-04-14' };
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
-const email = process.env.CLUED_E2E_EMAIL;
-const password = process.env.CLUED_E2E_PASSWORD;
-if (!email || !password) throw new Error('CLUED_E2E_EMAIL and CLUED_E2E_PASSWORD are required');
-const base = new URL(process.env.CLUED_E2E_BASE_URL ?? 'https://whimwren.com').origin;
+const email = process.env.WHIMWREN_E2E_EMAIL;
+const password = process.env.WHIMWREN_E2E_PASSWORD;
+if (!email || !password) throw new Error('WHIMWREN_E2E_EMAIL and WHIMWREN_E2E_PASSWORD are required');
+const base = new URL(process.env.WHIMWREN_E2E_BASE_URL ?? 'https://whimwren.com').origin;
 const supabase = resolveSupabasePublicConfig({});
 const runId = crypto.randomBytes(6).toString('hex');
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
@@ -102,7 +102,7 @@ try {
 
   // 5. Run-scoped Context Policy, accepted through the two Native steps.
   const taskClass = `prod-e2e.${runId}`;
-  const policy = { schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
+  const policy = { schema: 'whimwren.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
     allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: true,
     fields: { required: ['title', 'content'], optional: [] }, max_items: 50, token_budget: 8000,
     tokenizer: TOKENIZER, freshness: { mode: 'current' } };

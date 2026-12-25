@@ -1,4 +1,4 @@
-// Generation 12 (resident DESIGN 56.4): the CI identity's claim-assist port, two actions of the CI door clued_work_verify_v1. It never
+// Generation 12 (resident DESIGN 56.4): the CI identity's claim-assist port, two actions of the CI door whimwren_work_verify_v1. It never
 // throws; a door without these actions (22023) or no door (404/PGRST202), a refusal, a 5xx and a cut network are each a named failure
 // the stage only records.
 import test from 'node:test';
@@ -15,7 +15,7 @@ const config = { supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co/', publi
 const reply = (status, body) => async () => new Response(JSON.stringify(body), { status });
 const port = fetchImpl => createClaimAssistNative({ config, fetchImpl, nativeToken: 'clued_bnd_secret' });
 
-test('join and extend are actions of the CI door (clued_work_verify_v1): the CI token hash, the scope, the PR ref and the head; never the token itself', async () => {
+test('join and extend are actions of the CI door (whimwren_work_verify_v1): the CI token hash, the scope, the PR ref and the head; never the token itself', async () => {
   const sent = [];
   const p = port(async (url, init) => { sent.push({ url, init }); return new Response(JSON.stringify({ status: 'ok', joined: true, extended: true }), { status: 200 }); });
   assert.deepEqual(await p.joinQueue({ pr: 884, headSha: HEAD }), { ok: true, joined: true, reason: null, mergeQueue: null });

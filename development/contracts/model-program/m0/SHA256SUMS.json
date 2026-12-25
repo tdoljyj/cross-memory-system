@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-m0-sha256-manifest/3",
+  "schema_version": "whimwren.model-m0-sha256-manifest/3",
   "manifest_self_excluded_by_design": true,
   "self_exclusion_reason": "A digest manifest cannot include its own digest without a recursive fixed-point construction; the fixed Git commit/tree binds this manifest itself.",
   "coverage_mode": "CLOSED_WORLD_EXPECTED_SURFACE_EQUALITY",
@@ -12,43 +12,43 @@
     },
     {
       "path": "development/contracts/model-program/m0/contracts/BudgetComputeDeadline.contract.json",
-      "sha256": "d11bef7bbea7b55e6ad13a79a19783edad678d08c94ff96fc4aba0234e56f2e2",
-      "bytes": 449
+      "sha256": "eee722421d6ee565c5ee95f0ebace3ffdba4fff69d20be2b89b900ae322b1484",
+      "bytes": 452
     },
     {
       "path": "development/contracts/model-program/m0/contracts/EvidenceReceiptTemplates.json",
-      "sha256": "d3fbd2eee25f6bbd78cdd01e73a81bf1eabd3722df930453f9cab5dcbd7d9fdd",
-      "bytes": 815
+      "sha256": "36c4cc7c4ea6834834b2d9b822ccc3c4a071c24c4dbf0255ebcebe77f80f1647",
+      "bytes": 818
     },
     {
       "path": "development/contracts/model-program/m0/contracts/M6P06DependencyRelease.contract.json",
-      "sha256": "c061164a1c747be8803e3164f4c38759d483516d26e85688ab995974a87e8efb",
-      "bytes": 222
+      "sha256": "9c611e15340cb4ddf0606583c43fdff5d8d19c033236a4583b6d4054e48522b7",
+      "bytes": 225
     },
     {
       "path": "development/contracts/model-program/m0/contracts/ModelRcCarrierStrategyReference.json",
-      "sha256": "fe9037330de5c7b35e5149a62b11cede233b61de7f3e09258d18937ffe5ffdf8",
-      "bytes": 916
+      "sha256": "ee848ffe80d2d8a8933966d39813acbd00a64674bae03ac8de37958d57d405b8",
+      "bytes": 919
     },
     {
       "path": "development/contracts/model-program/m0/contracts/ModelReleaseGateContract.json",
-      "sha256": "4645c3c706bdc8cb4d6edfe8bf9e869cd0eff47ccb8d4c31df8d25123230d0f4",
-      "bytes": 1030
+      "sha256": "dcce27a0e172c81fc26a58afa5d519725bfbae8c39d2ced7b2a26d2ec5146926",
+      "bytes": 1033
     },
     {
       "path": "development/contracts/model-program/m0/contracts/PerformanceMigration.contract.json",
-      "sha256": "ca9a0f23627483a1655e430727623b8c3d546e0975fc34c4e8b79eb40e2a3bfc",
-      "bytes": 914
+      "sha256": "622c023a709663afa29d46de063d6f4efe3004a728d2e5f003d2813dbbf67807",
+      "bytes": 917
     },
     {
       "path": "development/contracts/model-program/m0/contracts/ProjectionAlgorithm.contract.json",
-      "sha256": "81bcd70befb4337e4bae7998c04b73fcd3326368f9a3b5510be9d536f8ca4f44",
-      "bytes": 395
+      "sha256": "fa2147dd426d86eb74bda0c25819d2f2f07f3c788025a9407a04b711286a9bf5",
+      "bytes": 398
     },
     {
       "path": "development/contracts/model-program/m0/contracts/StableActivation.contract.json",
-      "sha256": "278a86849a8c18559ea50590dd5fc7a25e858a2741ec0dfe3b0cee5fadf20a43",
-      "bytes": 321
+      "sha256": "bd16a67b49baf2af42757df0131e570c5a7c78f2dcc8742618079eab25859ea4",
+      "bytes": 324
     },
     {
       "path": "archive/development/contracts/model-program/m0/evidence/PreM0ReceiptCurrentnessCheck.json",
@@ -92,28 +92,28 @@
     },
     {
       "path": "development/contracts/model-program/m0/identity/TaskIdFixtures.json",
-      "sha256": "5e35257e93b3d7a93e8221639c0ffc8f9f570bf44ece7292a50dedb11b5e2593",
-      "bytes": 3013
+      "sha256": "9ea70b9296ce7a1e09fce05a5687cd85498705b0c233cfdaed46f6ee7f668e0a",
+      "bytes": 3016
     },
     {
       "path": "development/contracts/model-program/m0/KnownSupersededInputRegister.json",
-      "sha256": "1872e1e19fe7a281d9b666ad7af5f28cbc74910e012f65c76bf4a3012a60c258",
-      "bytes": 533
+      "sha256": "915d3ece05b9e3178365f71291cdf54824b1dda74430cfa5d761b8893c04ffda",
+      "bytes": 536
     },
     {
       "path": "development/contracts/model-program/m0/M0Closeout.json",
-      "sha256": "3c326ca5570de8d2368f81b158f3d61b15b529929afa4212d04c290e762e4bdd",
-      "bytes": 1860
+      "sha256": "71625dfbad00db35362bc97d37382d79dae1c90e77b7835bd055dc270a6e0119",
+      "bytes": 1863
     },
     {
       "path": "development/contracts/model-program/m0/model-program-source-lock.json",
-      "sha256": "b032cc34815a7893860549c51d45b625ced566e5741147b140907b882e7822eb",
-      "bytes": 6595
+      "sha256": "d98887bad4fd065c5e3da538d30fd48fa8c1fd68048eacd20ca3c8c7470e4fd5",
+      "bytes": 6869
     },
     {
       "path": "development/contracts/model-program/m0/MODEL-SOURCE-POLICY.json",
-      "sha256": "0ef120681e93621222a290eed07607f549621a1d80acf1106078f0aa67065f1c",
-      "bytes": 1220
+      "sha256": "adc9a1077cd36cdcdd77c8e4d9502a735983083185cd701f632890cd66c58f7a",
+      "bytes": 1223
     },
     {
       "path": "development/contracts/model-program/m0/ModelProgramCharter.json",
@@ -122,33 +122,33 @@
     },
     {
       "path": "development/contracts/model-program/m0/ModelProgramM0.contract-pack.json",
-      "sha256": "1877e82659e264af148e9571349b63538623d9b0e34423cbb6d6b4aa24ed0247",
-      "bytes": 2440
+      "sha256": "b586dfbc2133d628194175c988f1c41214b137d469f2d55b9fa5e4d4e8c7106f",
+      "bytes": 2443
     },
     {
       "path": "development/contracts/model-program/m0/README.md",
-      "sha256": "0a87e6ec9cc55cb78d8b68447f20877f0c678cc66e978d82e6f25f6436bd9937",
-      "bytes": 1928
+      "sha256": "62652788843ff90457d4b751ef7f5cb09829cb553e7fb3ec0421230f4e694502",
+      "bytes": 1931
     },
     {
       "path": "development/contracts/model-program/m0/registries/ErrorRegistry.json",
-      "sha256": "de3f7dce7dee69521c24c0d25e2f46fa9b07d539ab8c7e17344c83133052118d",
-      "bytes": 3896
+      "sha256": "32bfb3ebb3a51c9d976724d94b8c04c9ec0d862ad84b6d66f7400dddba790c8b",
+      "bytes": 3899
     },
     {
       "path": "development/contracts/model-program/m0/registries/GateDefinitionRegistry.json",
-      "sha256": "098df8d4cb2e406cceba71b5750b00136ed7dfb988a999858693d9a9fb0cfdbd",
-      "bytes": 4371
+      "sha256": "65fb1feef98b20d13723559315951587a4707f14c6a1962f172ba21e1be46bec",
+      "bytes": 4374
     },
     {
       "path": "development/contracts/model-program/m0/registries/PerformanceObjectTypeRegistry.json",
-      "sha256": "d6e5644185d5d092a9d66911b04bcf269be202872bb0e8bee6fbd4311c2fbd92",
-      "bytes": 404
+      "sha256": "3ff0a66ae1f87d8351bbf9d1c9d6f6123488043f13f00dbf12d1ffe847e13b6b",
+      "bytes": 407
     },
     {
       "path": "development/contracts/model-program/m0/registries/VocabularyObjectAuthorityRegistry.json",
-      "sha256": "aefbc8f55349de834e5e03cd6c28ae96e8b17b7e2860fc8ee5e6985ea5dea011",
-      "bytes": 2068
+      "sha256": "0f765b3c4220db6112ca675ee2bc13f21f76604f658e8d1ef2fb3234dc27f69b",
+      "bytes": 2080
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_flagship.json",
@@ -167,18 +167,18 @@
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseUnit_flagship.json",
-      "sha256": "2f17bc1161786aa2cf8d08251f82f2c928601eda3c21ee5b417310d492889e5c",
-      "bytes": 406
+      "sha256": "934983428404acf53d6e3fcc0cb1debb62424aa249f6b8fd9d7b4fabee7515fd",
+      "bytes": 409
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseUnit_mobile.json",
-      "sha256": "7febb8014ecbb5833b27f0ff9a32a7dc2c4206e09380a83675857a0b5437a1e3",
-      "bytes": 400
+      "sha256": "621b076f247152654cd18ee33458d22423c10b5016ba51fb4066cb77026f4a03",
+      "bytes": 403
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseUnit_standard.json",
-      "sha256": "04a3e48787022c74e9bc8b746badb1503ae0264900ad90fa6a5342e14b514e46",
-      "bytes": 406
+      "sha256": "da8731d151f1b4a4f99763b4e0bac9479d91310ba20d3031d9fa5539f8dc757a",
+      "bytes": 409
     },
     {
       "path": "development/contracts/model-program/m0/release/TierSetReleaseSourceLock.json",
@@ -187,8 +187,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/ResponsibilityTransferVerification.json",
-      "sha256": "3ccb85a8ac3cf908aeb4bdd8bcd8ed9e78b0d9d4a913685e3642657e11cb7feb",
-      "bytes": 546
+      "sha256": "01eacdcc2ed12e2bb3ddf0a1df96d06f6e980a253c9a1d51a51c68ffd27cfb60",
+      "bytes": 549
     },
     {
       "path": "development/contracts/model-program/m0/schemas/CompleteCall.schema.json",
@@ -272,8 +272,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/schemas/TierReleaseUnit.schema.json",
-      "sha256": "c3afb5dbcc88feacdcf226dc9d07edf53ce5a65d2d9f154481ca42b133b79daf",
-      "bytes": 1417
+      "sha256": "3de70d96678aefcbcf952c0d5efb895ccb12b73bb5dec67b2d85c362263b5611",
+      "bytes": 1420
     },
     {
       "path": "development/contracts/model-program/m0/schemas/TierSetPromotionReadinessInput.schema.json",
@@ -307,8 +307,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/StorageStatusResponsibilityRegistration.json",
-      "sha256": "d534b5cea76eae00f17d9234e094517d7038c23dbb77e3c61805824cffa1a0e9",
-      "bytes": 850
+      "sha256": "3818e61b6b60a15de56b1bcce1b29687ea8a50cdc5cb9ea9f91410ba574b2304",
+      "bytes": 856
     },
     {
       "path": "development/contracts/model-program/m0/upstream/KernelGateMappingRevision_model_program_v1_20260918.json",
@@ -334,6 +334,11 @@
       "path": "development/contracts/model-program/m0/upstream/ObjectAuthorityRegistry_model_program_v1_20260918.json",
       "sha256": "b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc",
       "bytes": 2412
+    },
+    {
+      "path": "development/contracts/model-program/m0/upstream/ObjectAuthorityRegistry_model_program_v1_20260918.whimwren.json",
+      "sha256": "3c6340b20a609cf8822e91cee3b8e880a17f3c618e525238d67ba4feda72ef5c",
+      "bytes": 2814
     },
     {
       "path": "development/contracts/model-program/m0/upstream/Phase2EntryDevelopmentReadinessDecision_PASS_20260918.json",
@@ -367,8 +372,8 @@
     },
     {
       "path": "scripts/model-program/validate_m0_foundation.py",
-      "sha256": "7aaf6dc5a2bc9d797ed96244c068a7507403a3ab9bb3734fb630069ff3dbb0e0",
-      "bytes": 25900
+      "sha256": "f2475360afb3037047530b0dcdc369b81d1976ad226ea4e610e837229c80eceb",
+      "bytes": 27704
     },
     {
       "path": "tests/fixtures/model-program-m0/fixtures.json",
@@ -382,8 +387,8 @@
     },
     {
       "path": "tests/test_model_program_m0.py",
-      "sha256": "1922d944ed0c06a672e44f22106e8bef1bd72914ef6139be3fc287897b90dadc",
-      "bytes": 1853
+      "sha256": "e7224c59e4529732a891d67e5b0050d1c6cbec318f435047551af40bf7fcde6f",
+      "bytes": 2907
     }
   ]
 }

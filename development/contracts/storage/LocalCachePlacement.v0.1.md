@@ -47,7 +47,7 @@ Generation 指纹、关闭安全软件、扩大解释器访问或改 ACL 来获�
 | 零读取与不写 Canonical | `Access NONE` 零读 no-op；业务 push 保持拒绝 |
 | 目标隔离、原子切换、并发与防倒退 | 既有 isolated mirror coordinator 与 request verification context |
 | 所有者、Manifest 和源身份 | 独立 endpoint trust、内容哈希、版本化来源与实际路径身份 |
-| 备份保留、最低恢复副本和保留阻止 | `config/clued-local-mirror-backup-policy.json` |
+| 备份保留、最低恢复副本和保留阻止 | `config/whimwren-local-mirror-backup-policy.json` |
 | 替换/no-op/清理审计 | 既有 `clued.local-mirror-audit.v1` |
 
 不在此复制保留数值，也不另设一套参数：实际政策版本和原配置是验收对象。

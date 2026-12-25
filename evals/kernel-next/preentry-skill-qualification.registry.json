@@ -6,12 +6,12 @@
   "addition": {
     "object_type": "GateManifest",
     "gate_id": "G-PREENTRY-SKILL-QUALIFICATION",
-    "typed_uri": "urn:clued:gate:G-PREENTRY-SKILL-QUALIFICATION",
+    "typed_uri": "urn:whimwren:gate:G-PREENTRY-SKILL-QUALIFICATION",
     "definition_version": "fixed-synthetic-20260908.v1",
-    "content_digest": "sha256:49454446777854266fa2fcfdbe58128cf12800750c82ecdf66849a2128d82dbd",
+    "content_digest": "sha256:8225d785188ae2e2194dd1f8f996008b6cc8db2f6c439a5a5bb617180f8d58a3",
     "definition_source": {
       "path": "evals/kernel-next/preentry-skill-qualification.json",
-      "sha256": "cf4a57d0d367ea9946d663ce177bbe228c8399d8398e33dced4e5a3bb099db28",
+      "sha256": "c71b61eb922eaf832e2f0d089ebe65c028c5bb2bcee6f4ccdfcb1f6b33032d31",
       "canonical_pointer": "#/gates/G-PREENTRY-SKILL-QUALIFICATION"
     }
   },
@@ -28,7 +28,7 @@
   "runtime_enumeration_update": "Only after acceptance, append this exact ID in the same control-domain binding constraint; current SQL candidate deliberately still rejects it",
   "object_type": "TypedGateRegistrySuccessorCandidate",
   "predecessor_source": {
-    "source_contract_uri": "urn:clued:contract:kernel-next:v3.3",
+    "source_contract_uri": "urn:whimwren:contract:kernel-next:v3.3",
     "sha256": "f967fdf3e63028d29ed191160698726b5d707aaae63bd951f6ba2e8584936fec",
     "line_spans": [
       [

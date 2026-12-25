@@ -528,14 +528,15 @@ function zipOf(name, text) {
   end.writeUInt32LE(central.length + file.length, 12); end.writeUInt32LE(body.length, 16);
   return Buffer.concat([body, central, file, end]);
 }
-const artifactOf = (id, runId, { branch = 'main', repository = 1, expired = false, created = `2026-12-11T00:00:${String(id % 60).padStart(2, '0')}Z` } = {}) =>
-  ({ id, name: 'clued-cloud-worker-versions', expired, created_at: created,
+const artifactOf = (id, runId, { branch = 'main', repository = 1, expired = false, created = `2026-12-11T00:00:${String(id % 60).padStart(2, '0')}Z`,
+  name = 'whimwren-cloud-worker-versions' } = {}) =>
+  ({ id, name, expired, created_at: created,
     workflow_run: { id: runId, repository_id: 1, head_repository_id: repository, head_branch: branch } });
 const runOf = (id, { path: runPath = RECORD_PATH, event = 'workflow_dispatch', status = 'completed', branch = 'main', fork = false,
   attempt = 1 } = {}) => ({ id, path: runPath, event, status, head_branch: branch, run_attempt: attempt,
   repository: { full_name: 'o/r' }, head_repository: { full_name: fork ? 'fork/r' : 'o/r' } });
-const lostJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': null, [HANDOFF_STEP]: null, [G6]: null })];
-const cancelledJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': 'cancelled', [HANDOFF_STEP]: null, [G6]: null })];
+const lostJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Whimwren production Worker': null, [HANDOFF_STEP]: null, [G6]: null })];
+const cancelledJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Whimwren production Worker': 'cancelled', [HANDOFF_STEP]: null, [G6]: null })];
 // The Actions API and the artifact's storage as recover sees them. failing: a path part whose reads answer 500.
 // transient: { part, times = 1, status = 502 | 'network', headers }: the first `times` reads of that part fail so.
 function fakeActions({ artifacts = [], runs = {}, jobs = {}, records = {}, failing = null, transient = null }) {
@@ -560,7 +561,12 @@ function fakeActions({ artifacts = [], runs = {}, jobs = {}, records = {}, faili
     assert.ok(url.startsWith('https://api.example/repos/o/r/'), url);
     assert.equal(init.headers?.authorization, 'Bearer t');
     const at = url.slice('https://api.example/repos/o/r'.length);
-    if (at === '/actions/artifacts?name=clued-cloud-worker-versions&per_page=100') return reply({ total_count: artifacts.length, artifacts });
+    const named = /^\/actions\/artifacts\?name=([a-z-]+)&per_page=100$/.exec(at);
+    if (named) {
+      // The API filters by exact name; recover asks for the new name and the pre-rename one.
+      const listed = artifacts.filter((artifact) => artifact.name === named[1]);
+      return reply({ total_count: listed.length, artifacts: listed });
+    }
     const zip = /^\/actions\/artifacts\/(\d+)\/zip$/.exec(at);
     if (zip) return reply(null, 302, { location: `https://blob.example/${zip[1]}` });
     const attempt = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs\?per_page=100$/.exec(at);
@@ -843,12 +849,12 @@ test('f6100558: every workflow step running a Worker-touching mode of release-wo
   assert.deepEqual(callers.map(({ file, id }) => `${file}/${id}`), ['release/release', 'release/release', 'release/rollback', 'recover/recover']);
   for (const { file, id, job, step } of callers) {
     const where = `${file}/${id}: ${step.name}`;
-    assert.match(step.run, /^'?"\$CLUED_NODE_BIN" scripts\/release-worker-versions\.mjs /, `${where} must start node as "$CLUED_NODE_BIN"`);
+    assert.match(step.run, /^'?"\$WHIMWREN_NODE_BIN" scripts\/release-worker-versions\.mjs /, `${where} must start node as "$WHIMWREN_NODE_BIN"`);
     assert.equal(step.env?.NODE_OPTIONS, '', where);
     assert.equal(step.env?.BASH_ENV, '', where);
     const capture = job.steps.find((s) => s.id && /command -v node/.test(s.run ?? ''));
     assert.ok(capture, `${where}: the job has a capture step`);
-    assert.equal(step.env?.CLUED_NODE_BIN, `\${{ steps.${capture.id}.outputs.path }}`, where);
+    assert.equal(step.env?.WHIMWREN_NODE_BIN, `\${{ steps.${capture.id}.outputs.path }}`, where);
     assert.ok(job.steps.indexOf(capture) < job.steps.indexOf(step), where);
   }
 });
@@ -921,7 +927,7 @@ test('PR-B 3: the called workflow decides in its own plan job; a failed replay s
   const steps = publish.steps.map(step => step.name).filter(Boolean);
   assert.ok(steps.indexOf('Record the previous package interface replay') > steps.indexOf('Require the previous package interface replay'));
   assert.match(JSON.stringify(publish.steps), /publish\.mjs publish --workflow --commit/);
-  assert.doesNotMatch(calleeText, /CLOUDFLARE_DEPLOY_TOKEN|CLUED_PRODUCTION_BACKUP_KEY/);
+  assert.doesNotMatch(calleeText, /CLOUDFLARE_DEPLOY_TOKEN|(?:CLUED|WHIMWREN)_PRODUCTION_BACKUP_KEY/);
 });
 
 // Task c7f69a04: an app directory the release workflows run in must exist in the checkout (a rename that misses a
@@ -947,5 +953,38 @@ test('c7f69a04: every app directory the four release workflows run in exists and
     const missing = [...new Set(references)].filter((directory) =>
       !existsSync(new URL(`../../../${directory}/package.json`, import.meta.url)));
     assert.deepEqual(missing, [], `${name}: app directories without a package.json in the checkout`);
+  }
+});
+
+test('B7: the halt status issue carries the Whimwren title, and an issue still open under it is reused', async () => {
+  assert.equal(STATUS_ISSUE_TITLE, 'Whimwren 生产自动发布已停用（whimwren-migrate-on-main）');
+  assert.doesNotMatch(STATUS_ISSUE_TITLE, /clued/i);
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'release-halt-title-'));
+  try {
+    const env = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', GITHUB_RUN_ID: '30',
+      GITHUB_SERVER_URL: 'https://github.example', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_SHA: A, HALT_REASON: 'consecutive_rollbacks',
+      GITHUB_STEP_SUMMARY: path.join(directory, 'summary') };
+    const withIssues = (open, calls, bodies) => async (url, init = {}) => {
+      if (url.includes('/issues?')) { calls.push(`${init.method} ${url.replace('https://api.example/repos/o/r', '')}`);
+        return { ok: true, status: 200, json: async () => open, text: async () => JSON.stringify(open) }; }
+      if (init.method === 'POST' && url.includes('/issues')) {
+        bodies.push(JSON.parse(init.body));
+        if (url.endsWith('/comments')) { calls.push(`POST ${url.replace('https://api.example/repos/o/r', '')}`);
+          return { ok: true, status: 201, json: async () => ({ id: 1 }), text: async () => '{}' }; }
+      }
+      return fakeGitHub({ 30: rolledBackRun }, calls)(url, init);
+    };
+    {
+      const calls = [], bodies = [];
+      await haltRun({ env, fetchImpl: withIssues([{ number: 1802, title: STATUS_ISSUE_TITLE }], calls, bodies), readEdges: edges(A) });
+      assert.ok(calls.includes('POST /issues/1802/comments'), calls.join('\n'));
+      assert.ok(!calls.includes('POST /issues'), calls.join('\n'));
+    }
+    const calls = [], bodies = [];
+    await haltRun({ env, fetchImpl: withIssues([], calls, bodies), readEdges: edges(A) });
+    assert.ok(calls.includes('POST /issues'), calls.join('\n'));
+    assert.equal(bodies.at(-1).title, STATUS_ISSUE_TITLE);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

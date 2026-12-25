@@ -38,7 +38,7 @@ test('denied/malformed/private source never produces a plan or invokes a second 
     { ...anchors(), source_scope: 'global' }, { ...anchors(), owner_adoption_server_ref: { ...anchors().owner_adoption_server_ref, version: 2 } }]) {
     let reads = 0;
     await assert.rejects(prepareExactPlanWithExistingBindingRpc(async name => {
-      assert.equal(name, 'clued_model_dataset_split_owner_anchor_refs_candidate'); reads++; return reply;
+      assert.equal(name, 'whimwren_model_dataset_split_owner_anchor_refs_candidate'); reads++; return reply;
     }, {}));
     assert.equal(reads, 1);
   }
@@ -46,7 +46,7 @@ test('denied/malformed/private source never produces a plan or invokes a second 
 });
 test('proposal exact UTF8/hash matches original twelve-field writer contract and has no authority/effect', async () => {
   const out = await prepareExactPlanWithExistingBindingRpc(async name => {
-    assert.equal(name, 'clued_model_dataset_split_owner_anchor_refs_candidate'); return anchors();
+    assert.equal(name, 'whimwren_model_dataset_split_owner_anchor_refs_candidate'); return anchors();
   }, {});
   assert.equal(out.status, 'PLAN_ARTIFACT_PROPOSAL_UNCOMMITTED_UNAUTHORIZED');
   assert.equal(out.plan_bytes, Buffer.byteLength(out.plan_utf8));
@@ -60,7 +60,8 @@ test('proposal exact UTF8/hash matches original twelve-field writer contract and
   // the original reviewed writer contract. Drift requires a reviewed successor.
   assert.equal(plan.contract_sha256, 'd8599ca8148f63a7893133ad3b13426edab25f3f48bc5291b1fb7c038a04754f');
   assert.equal(plan.authority_registry_sha256, 'b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc');
-  assert.deepEqual(plan.subject, { definition_id: 'clued.model-program.DatasetSplit', version: 'v0.1',
+  assert.equal(plan.schema, 'whimwren.model-dataset-split-bootstrap-exact/1');
+  assert.deepEqual(plan.subject, { definition_id: 'whimwren.model-program.DatasetSplit', version: 'v0.1',
     definition_sha256: 'f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77',
     instance_schema_sha256: '062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f' });
   assert.deepEqual(plan.owner_anchor_refs, { owner_adoption_server_ref: anchors().owner_adoption_server_ref,
@@ -120,7 +121,7 @@ test('actual Worker call captures one current Binding, exposes a proposal and ne
   const calls = [];
   globalThis.fetch = async (url, options) => {
     const target = new URL(String(url));
-    assert.equal(target.pathname, '/rest/v1/rpc/clued_model_dataset_split_owner_anchor_refs_candidate');
+    assert.equal(target.pathname, '/rest/v1/rpc/whimwren_model_dataset_split_owner_anchor_refs_candidate');
     assert.equal(options.method, 'POST');
     const body = JSON.parse(options.body);
     assert.deepEqual(body, { p_token_hash: tokenHash, p_input: { schema: 'clued.model-owner-anchor-refs/1' } });
@@ -142,7 +143,7 @@ test('actual Worker call captures one current Binding, exposes a proposal and ne
     const body = await response.json();
     assert.equal(body.result.structuredContent.status,'PLAN_ARTIFACT_PROPOSAL_UNCOMMITTED_UNAUTHORIZED');
     assert.equal(body.result.structuredContent.authority_effect,'NONE');
-    assert.deepEqual(calls,['/rest/v1/rpc/clued_model_dataset_split_owner_anchor_refs_candidate']);
+    assert.deepEqual(calls,['/rest/v1/rpc/whimwren_model_dataset_split_owner_anchor_refs_candidate']);
     assert(!JSON.stringify(body).includes(token)); assert(!JSON.stringify(body).includes(tokenHash));
   } finally { globalThis.fetch = previousFetch; }
 });

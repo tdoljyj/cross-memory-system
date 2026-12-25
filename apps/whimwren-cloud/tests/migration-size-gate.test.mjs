@@ -1,10 +1,10 @@
 // Capacity gate before a production migration (FABLE-prod-db-shrink-v2-20261124 §8, B3). Every case runs the real command
 // line on real files: at or above the threshold a file that adds a table, an index or a column is refused; a file of
 // functions and data changes, or a size below the threshold, passes; a file that declares itself a shrink migration may
-// only add indexes.
+// only add indexes. Every new migration that updates a whole permanent table has to CLUSTER it afterwards.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -58,15 +58,15 @@ begin
   create temp table if not exists size_gate_scratch(a int);
   create index on size_gate_scratch(a);
   execute 'create table clued_private.never_at_migration_time(a int)';
-  delete from public.clued_memory_audit where occurred_at < p_at - interval '30 days';
+  delete from public.whimwren_memory_audit where occurred_at < p_at - interval '30 days';
   get diagnostics n = row_count;
   return n;
 end $$;
 revoke execute on function clued_private.size_gate_fixture_v1(timestamptz) from public, anon, authenticated, service_role;
 grant execute on function clued_private.size_gate_fixture_v1(timestamptz) to postgres;
-comment on table public.clued_memory_audit is 'create table and create index in a comment string';
-update public.clued_continuity_sessions set restored_currentness_vector = null where ended_at < now() - interval '35 days';
-delete from public.clued_memory_audit where occurred_at < now() - interval '30 days';
+comment on table public.whimwren_memory_audit is 'create table and create index in a comment string';
+update public.whimwren_continuity_sessions set restored_currentness_vector = null where ended_at < now() - interval '35 days';
+delete from public.whimwren_memory_audit where occurred_at < now() - interval '30 days';
 `;
   const passed = verdict(AT, functions);
   assert.equal(passed.status, 0, passed.stdout + passed.stderr);
@@ -128,7 +128,7 @@ test('temporary tables, comments, strings, constraints without storage and plpgs
 
 test('a declared shrink migration may add indexes only, and only a declaration before the first statement counts', () => {
   const shrink = '-- Retention indexes for the sweep.\n-- clued-release: shrink receipts are deleted by created_at\n';
-  const index = 'create index if not exists clued_audit_receipts_created_idx on public.clued_audit_receipts(created_at);\n';
+  const index = 'create index if not exists clued_audit_receipts_created_idx on public.whimwren_audit_receipts(created_at);\n';
   assert.equal(verdict(AT, `${shrink}${index}`).status, 0);
   assert.equal(verdict(AT, `${shrink}do $$ begin execute 'create index i on public.t(a)'; end $$;\n`).status, 0);
   // An index a DO body builds from a literal is still an index (§12: the literal is judged as the statement it holds).
@@ -298,7 +298,6 @@ test('select into counts only in top-level SQL; create table as in a literal is 
 
 test('every committed migration is read by the tokenizer, and the run-history cleanup passes at the threshold', async () => {
   const { judgeMigration } = await import('../scripts/migration-size-gate.mjs');
-  const { readFileSync } = await import('node:fs');
   const dir = path.join(app, 'supabase/migrations');
   const names = readdirSync(dir).filter((name) => name.endsWith('.sql')).sort();
   assert.ok(names.length > 300);
@@ -311,4 +310,79 @@ test('every committed migration is read by the tokenizer, and the run-history cl
   assert.deepEqual(judgeMigration(readFileSync(cleanup, 'utf8')).additions, []);
   const result = gate(AT, [cleanup]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('from 80% of 500 MB one warning line is printed and the exit code stays as it was', () => {
+  const warn = Math.floor(LIMIT * 0.8);
+  assert.equal(warn, 419_430_400);
+  for (const [size, sql, status] of [[warn, 'select 1;\n', 0], [BELOW, 'select 1;\n', 0], [AT, 'create table public.t(a int);\n', 1]]) {
+    const result = verdict(size, sql);
+    assert.equal(result.status, status, result.stdout + result.stderr);
+    assert.equal(result.stdout.match(/^::warning title=容量门::/gm)?.length, 1, result.stdout);
+  }
+  assert.doesNotMatch(verdict(warn - 1, 'select 1;\n').stdout, /::warning/);
+});
+
+// Task 204962b1: an UPDATE of a whole table writes every row again and leaves the old ones as holes in the file.
+// Migrations up to this one were released before the check.
+const LAST_UNCHECKED = '20261224221000_project_merge_read_scope_v1.sql';
+const migrations = path.join(app, 'supabase/migrations');
+const rewrites = async (sql) => (await import('../scripts/migration-size-gate.mjs')).judgeRewrites(sql);
+
+test('the profile-scope backfill that bloated the memory table is reported, and passes with a cluster of that table', async () => {
+  const released = readFileSync(path.join(migrations, '20261223190000_scope_read_profile_v1.sql'), 'utf8');
+  assert.deepEqual(await rewrites(released), [{ table: 'public.whimwren_memories', line: 17,
+    statement: 'update public.whimwren_memories set content_changed_at = updated_at' }]);
+  const compact = readFileSync(path.join(migrations, '20261224060000_memories_compact_v1.sql'), 'utf8');
+  assert.deepEqual(await rewrites(`${released}\n${compact}`), []);
+  assert.deepEqual(await rewrites(`${released}\ncluster public.whimwren_memories using whimwren_memories_pkey;\n`), []);
+  // A cluster before the update, or of another table, gives nothing back.
+  assert.equal((await rewrites(`${compact}\n${released}`)).length, 1);
+  assert.equal((await rewrites(`${released}\ncluster public.whimwren_audit_receipts using i;\n`)).length, 1);
+  assert.equal((await rewrites(`${released}\ncluster other.whimwren_memories using i;\n`)).length, 1);
+});
+
+test('unfiltered updates of permanent tables are found at the top level, in DO bodies and in literal EXECUTE', async () => {
+  for (const sql of [
+    'update public.t set a = 1;',
+    'UPDATE ONLY t AS x SET a = x.b;',
+    'update public.t x set a = (select max(b) from public.u where u.id = x.id);',
+    'update "public"."t" set a = 1 returning *;',
+    'with x as (update public.t set a = 1 returning *) select count(*) from x where true;',
+    'with x as (select 1) update public.t set a = 1 from x;',
+    'do $$ begin if true then update public.t set a = 1; end if; end $$;',
+    "do $$ begin execute 'update public.t set a = 1'; end $$;",
+    "do $$ begin execute format('update public.t set a = %L', 'x'); end $$;",
+    "do $$ begin execute format('update %I set a = 1', 't'); end $$;",
+    "do $$ begin execute format('update %I.%I set a = 1', 'public', 't'); end $$;",
+    "do $$ begin execute format('update public.%I x set a = 1', 't'); end $$;",
+    "do $$ begin execute format('update only %1$I.%2$I as x set a = 1', 'public', 't'); end $$;",
+    'create temp table t(a int);\nupdate public.t set a = 1;',
+  ]) assert.equal((await rewrites(sql)).length, 1, sql);
+  for (const sql of [
+    'update public.t set a = 1 where a is null;',
+    'update public.t set a = 1 from public.u where u.id = t.id;',
+    'create temp table scratch(a int);\nupdate scratch set a = 1;',
+    'create temporary table if not exists scratch(a int);\nupdate pg_temp.scratch set a = 1;',
+    'do $$ begin create temp table scratch(a int) on commit drop; update scratch set a = 1; end $$;',
+    'create function public.f() returns void language plpgsql as $$ begin update public.t set a = 1; end $$;',
+    'create or replace function public.f() returns void language sql as $$ update public.t set a = 1 $$;',
+    'insert into public.t(a) values (1) on conflict (a) do update set a = 2;',
+    'do $$ begin perform 1 from public.t for update; end $$;',
+    'create trigger x before update on public.t for each row execute function public.f();',
+    'grant update on public.t to service_role;',
+    'merge into public.t using public.u on u.id = t.id when matched then update set a = 1;',
+    "do $$ begin execute format('update %I.%I set a = 1 where a is null', 'public', 't'); end $$;",
+    "do $$ begin execute format('update %I.%I set a = 1', s, t); execute format('cluster %I.%I using %I', s, t, pk); end $$;",
+    '-- update public.t set a = 1;\nselect \'update public.t set a = 1\';',
+    'update public.t set a = 1;\ncluster public.t using t_pkey;',
+    'update t set a = 1;\ncluster verbose public.t;',
+    "update public.t set a = 1;\ndo $$ declare pk name := 't_pkey'; begin execute format('cluster public.t using %I', pk); end $$;",
+  ]) assert.deepEqual(await rewrites(sql), [], sql);
+});
+
+test('every new migration clusters each permanent table it updates without WHERE', async () => {
+  const names = readdirSync(migrations).filter((name) => name.endsWith('.sql') && name > LAST_UNCHECKED);
+  assert.ok(names.length >= 5);
+  for (const name of names) assert.deepEqual(await rewrites(readFileSync(path.join(migrations, name), 'utf8')), [], name);
 });

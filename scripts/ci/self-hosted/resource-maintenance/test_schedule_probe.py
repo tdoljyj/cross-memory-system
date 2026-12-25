@@ -86,10 +86,27 @@ class ScheduleProbeTests(Fixture):
     def test_probe_without_registration_explicitly_reports_not_registered(self):
         env = os.environ.copy()
         env.pop("CLUED_CACHE_NODE_BINDING", None)
+        env.pop("WHIMWREN_CACHE_NODE_BINDING", None)
         result = subprocess.run([sys.executable, "-I", "-B", str(HERE / "probe.py")],
             env=env, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout.split("CACHE_MAINTENANCE_PROBE ")[1]), {"status": "not-registered"})
+
+    def test_probe_reads_the_new_binding_name_first_and_the_old_one_alone(self):
+        # Whimwren 改名 B4: WHIMWREN_CACHE_NODE_BINDING first; CLUED_CACHE_NODE_BINDING alone still counts.
+        missing = str(self.root / "no-such-binding.json")
+        def probe(**names):
+            env = os.environ.copy()
+            env.pop("CLUED_CACHE_NODE_BINDING", None)
+            env.pop("WHIMWREN_CACHE_NODE_BINDING", None)
+            env.update(names)
+            result = subprocess.run([sys.executable, "-I", "-B", str(HERE / "probe.py")],
+                env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout.split("CACHE_MAINTENANCE_PROBE ")[1])
+        self.assertEqual(probe(WHIMWREN_CACHE_NODE_BINDING=missing), {"status": "invalid"})
+        self.assertEqual(probe(CLUED_CACHE_NODE_BINDING=missing), {"status": "invalid"})
+        self.assertEqual(probe(WHIMWREN_CACHE_NODE_BINDING="", CLUED_CACHE_NODE_BINDING=""), {"status": "not-registered"})
 
     def test_catalog_bound_stops_without_deleting_and_releases_drain(self):
         path = self.generation()

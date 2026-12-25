@@ -29,8 +29,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
-import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
+import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/whimwren-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
+import { renamedSetting } from './clued-managed-auto-merge.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
@@ -759,6 +760,8 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     [...queue, ...held, ...gates, ...batches.flatMap(b => b.members), ...events.flatMap(e => [...(e.members ?? []), ...(e.batch?.members ?? [])])]
       .forEach(add);
     // 块 V2：本拍已见到的成员按本拍算；settled 只补其余的。
+    // 任务 5a93b325：服务端辅助统计没取到（答 null，不是没有）时记一条，本拍不补写、不改结论。
+    if (pending.settled === null) failed(null, 'train_settled_unread');
     const settled = (Array.isArray(pending.settled) ? pending.settled : []).filter(row => ['released', 'landed'].includes(row?.state)
       && Number.isSafeInteger(row.pr) && /^[0-9a-f]{40}$/.test(row.headSha ?? '') && !candidates.has(keyOf(row)));
     settled.forEach(add);
@@ -1186,7 +1189,8 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
     const once = () => cluedRpc(fetchImpl, env, workspace, name, input);
     let reply;
     if (HOSTED_REPLAYABLE.includes(action)) {
-      const opts = { baseMs: retryBaseMs(env?.CLUED_RPC_RETRY_BASE_MS), label: `${name} ${action}` };
+      // Whimwren 改名 B4: the test switch under WHIMWREN_RPC_RETRY_BASE_MS first, the old CLUED_RPC_RETRY_BASE_MS as fallback.
+      const opts = { baseMs: retryBaseMs(env?.WHIMWREN_RPC_RETRY_BASE_MS || env?.CLUED_RPC_RETRY_BASE_MS), label: `${name} ${action}` };
       if (sleep) opts.sleep = sleep;
       if (log) opts.log = log;
       const { response, failure } = await withTransientRetry(once, opts);
@@ -1200,9 +1204,11 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
 
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
-  const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
+  // Whimwren 改名 B4：先认 WHIMWREN_<名>（非空就用），没有再认旧的 CLUED_<名>；工作流过渡期两个名字都设，因为准入脚本
+  // （clued-work-admission.mjs 的 cluedRpc）和救援拍跑的旧代码只认旧名。
+  const appId = Number(renamedSetting(env, 'ADMISSION_APP_ID')), key = renamedSetting(env, 'ADMISSION_APP_PRIVATE_KEY');
   if (!REPO.test(repository ?? '') || !(Number.isSafeInteger(repositoryId) && repositoryId > 0) || !workspace
-    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !(env.CLUED_CONTEXT_READ_TOKEN || (env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)) || !env.GITHUB_TOKEN) fail('hosted_train_environment_incomplete');
+    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !(renamedSetting(env, 'CONTEXT_READ_TOKEN') || (env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)) || !env.GITHUB_TOKEN) fail('hosted_train_environment_incomplete');
   const installationId = await installationOf(fetchImpl, repository, appJwt(appId, key, Math.floor(clock() / 1000)));
   const app = { repository, repositoryId, appId, installationId, privateKeyProvider: async () => key, fetchImpl, clock, hostedExecutor: true };
   const actions = actionsPort({ token: env.GITHUB_TOKEN, repository, fetchImpl });
@@ -1245,6 +1251,11 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     const answer = reply?.result ?? reply;
     if (answer?.status !== 'ok') fail(`beat_report_${String(answer?.reason ?? answer?.status ?? 'none').slice(0, 80)}`);
   } catch (e) { console.log(JSON.stringify({ beat_report: 'skipped', reason: String(e?.code ?? e?.message ?? e) })); }
+  // 算力面板的工作流令牌读不到 runner 列表（要 Administration 只读），它从本拍日志读这一行；同一份读取，不多发请求。读不到就不写。
+  try {
+    const { runners } = await reader.runners();
+    if (runners) console.log(JSON.stringify({ runners_seen: { at: iso(now), runners: runners.map(({ name, status, busy }) => ({ name, status, busy })) } }));
+  } catch { /* 只影响面板显示，不影响这一拍 */ }
   if (beatError) throw beatError;
   // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,

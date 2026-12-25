@@ -1,5 +1,5 @@
 {
-  "schema": "clued.prepush-admission-replay-fixture/1",
+  "schema": "whimwren.prepush-admission-replay-fixture/1",
   "purpose": "Offline replay of real admission inputs for the prepush admission check (task 5283e7a9). Each case is three synthetic commits in the bundle: a merge-base holding a placeholder where the real merge-base had the file, the base (the real main tip blobs) and the head (the real head blobs), both children of that merge-base. Only workflow and policy files are kept; their blob ids are the real ones.",
   "source_repository": "tdoljyj/cross-memory-system",
   "generated_from_main": "c4554f4dca5a52ab0e5952d76640f356a2b854aa",

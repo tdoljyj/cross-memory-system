@@ -21,23 +21,58 @@ from pathlib import Path
 from typing import Callable
 
 from verification_context import (
+    LEGACY_MIRROR_GENERATION_FILENAME,
     MIRROR_GENERATION_CONTRACT,
+    MIRROR_GENERATION_CONTRACTS,
     MIRROR_GENERATION_FILENAME,
     PathIdentity,
     RequestVerificationContext,
+    mirror_generation_path,
     sha256_file,
 )
 
 
-BACKUP_POLICY_CONTRACT = "clued.local-mirror-backup-policy.v1"
+BACKUP_POLICY_CONTRACT = "whimwren.local-mirror-backup-policy.v1"
 AUDIT_CONTRACT = "clued.local-mirror-audit.v1"
-BACKUP_RECORD_CONTRACT = "clued.local-mirror-backup-record.v1"
-BACKUP_CONTROL_CONTRACT = "clued.local-mirror-backup-control.v1"
-BACKUP_RECORD_FILENAME = ".clued-backup-record.json"
-BACKUP_CONTROL_FILENAME = ".clued-backup-control.json"
+BACKUP_RECORD_CONTRACT = "whimwren.local-mirror-backup-record.v1"
+BACKUP_CONTROL_CONTRACT = "whimwren.local-mirror-backup-control.v1"
+BACKUP_RECORD_FILENAME = ".whimwren-backup-record.json"
+BACKUP_CONTROL_FILENAME = ".whimwren-backup-control.json"
 AUDIT_FILENAME = "p3-mirror-audit.jsonl"
-SWITCH_JOURNAL_CONTRACT = "clued.local-mirror-switch-journal.v1"
+SWITCH_JOURNAL_CONTRACT = "whimwren.local-mirror-switch-journal.v1"
 SWITCH_JOURNAL_PHASES = frozenset({"prepared", "old-moved", "candidate-promoted"})
+# Whimwren rename B7: the old name is still read; removed in the final clean-up batch.
+LEGACY_BACKUP_RECORD_CONTRACT = "clued.local-mirror-backup-record.v1"
+LEGACY_BACKUP_CONTROL_CONTRACT = "clued.local-mirror-backup-control.v1"
+LEGACY_BACKUP_RECORD_FILENAME = ".clued-backup-record.json"
+LEGACY_BACKUP_CONTROL_FILENAME = ".clued-backup-control.json"
+LEGACY_SWITCH_JOURNAL_CONTRACT = "clued.local-mirror-switch-journal.v1"
+LEGACY_BACKUP_POLICY_CONTRACT = "clued.local-mirror-backup-policy.v1"
+BACKUP_POLICY_CONTRACTS = frozenset({BACKUP_POLICY_CONTRACT, LEGACY_BACKUP_POLICY_CONTRACT})
+BACKUP_RECORD_CONTRACTS = frozenset({BACKUP_RECORD_CONTRACT, LEGACY_BACKUP_RECORD_CONTRACT})
+BACKUP_CONTROL_CONTRACTS = frozenset({BACKUP_CONTROL_CONTRACT, LEGACY_BACKUP_CONTROL_CONTRACT})
+SWITCH_JOURNAL_CONTRACTS = frozenset({SWITCH_JOURNAL_CONTRACT, LEGACY_SWITCH_JOURNAL_CONTRACT})
+BACKUP_METADATA_FILENAMES = (
+    BACKUP_RECORD_FILENAME,
+    BACKUP_CONTROL_FILENAME,
+    LEGACY_BACKUP_RECORD_FILENAME,
+    LEGACY_BACKUP_CONTROL_FILENAME,
+)
+
+
+def _remove_legacy_generation(root: Path) -> None:
+    legacy = root / LEGACY_MIRROR_GENERATION_FILENAME
+    if legacy.is_file() and not legacy.is_symlink():
+        legacy.chmod(stat.S_IREAD | stat.S_IWRITE)
+        legacy.unlink()
+
+
+def _named_or_legacy(root: Path, name: str, legacy: str) -> Path:
+    current = root / name
+    old = root / legacy
+    if not (current.exists() or current.is_symlink()) and (old.exists() or old.is_symlink()):
+        return old
+    return current
 
 
 class MirrorError(RuntimeError):
@@ -198,7 +233,7 @@ class BackupPolicy:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except Exception as exc:
             raise MirrorError("backup policy unavailable") from exc
-        if not isinstance(payload, dict) or payload.get("contract") != BACKUP_POLICY_CONTRACT:
+        if not isinstance(payload, dict) or payload.get("contract") not in BACKUP_POLICY_CONTRACTS:
             raise MirrorError("backup policy contract invalid")
         values = cls(
             policy_version=str(payload.get("policy_version", "")),
@@ -285,7 +320,7 @@ class MirrorGeneration:
 
 
 def _load_generation(root: Path) -> dict | None:
-    path = root / MIRROR_GENERATION_FILENAME
+    path = mirror_generation_path(root)
     if not path.exists():
         return None
     try:
@@ -303,7 +338,7 @@ def _load_generation(root: Path) -> dict | None:
         "order_key": order_key,
     })
     if (
-        payload.get("contract") != MIRROR_GENERATION_CONTRACT
+        payload.get("contract") not in MIRROR_GENERATION_CONTRACTS
         or not isinstance(generation_id, str)
         or generation_id != expected
         or not isinstance(order_key, list)
@@ -586,7 +621,7 @@ class MirrorCoordinator:
         # second independent boundary validation before touching the target.
         metadata_removed = []
         try:
-            for filename in (BACKUP_RECORD_FILENAME, BACKUP_CONTROL_FILENAME):
+            for filename in BACKUP_METADATA_FILENAMES:
                 metadata_path = backup / filename
                 if metadata_path.is_file():
                     _make_root_writable(backup)
@@ -666,7 +701,7 @@ class MirrorCoordinator:
             journal = json.loads(journal_path.read_text(encoding="utf-8"))
         except Exception as exc:
             self._block_recovery(request_id=request_id, phase="unknown", reason=f"switch journal JSON invalid: {exc}")
-        if not isinstance(journal, dict) or journal.get("contract") != SWITCH_JOURNAL_CONTRACT:
+        if not isinstance(journal, dict) or journal.get("contract") not in SWITCH_JOURNAL_CONTRACTS:
             self._block_recovery(request_id=request_id, phase=journal.get("phase") if isinstance(journal, dict) else "unknown", reason="switch journal contract invalid")
         phase = journal.get("phase")
         if phase not in SWITCH_JOURNAL_PHASES:
@@ -875,6 +910,7 @@ class MirrorCoordinator:
     def _finalize_generation(self, generation: MirrorGeneration, manifest: dict) -> dict:
         metadata_path = self.target / MIRROR_GENERATION_FILENAME
         _make_root_writable(self.target)
+        _remove_legacy_generation(self.target)
         provisional = generation.as_payload(
             target_identity_sha256="pending",
             read_only_sha256="pending",
@@ -915,12 +951,12 @@ class MirrorCoordinator:
         _set_tree_read_only(backup)
 
     def _backup_info(self, path: Path) -> BackupInfo:
-        record_path = path / BACKUP_RECORD_FILENAME
+        record_path = _named_or_legacy(path, BACKUP_RECORD_FILENAME, LEGACY_BACKUP_RECORD_FILENAME)
         try:
             record = json.loads(record_path.read_text(encoding="utf-8"))
         except Exception:
             record = {}
-        control_path = path / BACKUP_CONTROL_FILENAME
+        control_path = _named_or_legacy(path, BACKUP_CONTROL_FILENAME, LEGACY_BACKUP_CONTROL_FILENAME)
         try:
             control = json.loads(control_path.read_text(encoding="utf-8")) if control_path.is_file() else {}
         except Exception:
@@ -928,11 +964,11 @@ class MirrorCoordinator:
         manifest, errors = self.raw_validator(path)
         verified = (
             not errors
-            and record.get("contract") == BACKUP_RECORD_CONTRACT
+            and record.get("contract") in BACKUP_RECORD_CONTRACTS
             and record.get("backup_id") == path.name
             and record.get("verified_lkg") is True
         )
-        if control and control.get("contract") not in {None, BACKUP_CONTROL_CONTRACT}:
+        if control and control.get("contract") not in {None, *BACKUP_CONTROL_CONTRACTS}:
             verified = False
         return BackupInfo(
             path=path,
@@ -1107,6 +1143,7 @@ class MirrorCoordinator:
                 read_only_sha256="pending",
                 activated_at=self.clock(),
             )
+            _remove_legacy_generation(candidate)
             _atomic_json(candidate / MIRROR_GENERATION_FILENAME, provisional)
             if candidate_mutator is not None:
                 candidate_mutator(candidate)

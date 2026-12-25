@@ -15,6 +15,8 @@ const need = (value, code) => { if (!value) throw new Error(code); };
 const defaultGit = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 // The job environment's DOCKER_HOST is the one endpoint source; SOCKET is only the default.
 const endpointOf = (env) => env.DOCKER_HOST || SOCKET;
+// Whimwren 改名 B7：作业变量改叫 WHIMWREN_G4_*；没设新名时仍读旧名 CLUED_G4_*（改名前的写法），新名优先。
+export const g4Env = (env, name) => env[`WHIMWREN_G4_${name}`] || env[`CLUED_G4_${name}`];
 export const dockerArgv = (endpoint, args) => ['--host', endpoint, ...args];
 export const defaultDocker = (endpoint = SOCKET) => (...args) => execFileSync('docker', dockerArgv(endpoint, args), {
   encoding: 'utf8', timeout: 30_000, maxBuffer: 2 * 1024 * 1024,
@@ -25,7 +27,7 @@ export function identity(env) {
   need(Number.isSafeInteger(run) && run > 0 && Number.isSafeInteger(attempt) && attempt > 0 &&
     SHA.test(env.GITHUB_SHA ?? '') && /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? ''), 'fresh_identity');
   return { run_id: run, run_attempt: attempt, repository: env.GITHUB_REPOSITORY,
-    checkout_sha: env.GITHUB_SHA, project: `clued-g4-${run}-${attempt}` };
+    checkout_sha: env.GITHUB_SHA, project: `whimwren-g4-${run}-${attempt}` };
 }
 
 export const PORT_BLOCK_LIMIT = 16;
@@ -123,13 +125,17 @@ export function startupLockPath(daemon) {
   // current company CluedCI-Linux slots were checked via mount namespace and
   // directory inode). An equal daemon ID through a cross-namespace proxy is
   // not evidence of shared locking; such a topology needs qualification first.
-  return `/tmp/clued-g4-docker-${hash(daemon).slice(0, 24)}.lock`;
+  // Whimwren 改名 B7: was /tmp/clued-g4-docker-*.lock. Only a job of a commit from before the rename (still running when
+  // the rename merged, or a re-run of such a run) still takes the old file, so for that short overlap the two do not
+  // exclude each other: both may probe before either publishes. Their port blocks start apart (run id), and a block taken
+  // in that window makes `supabase start` fail that one run (no foreign resource is touched); a re-run is clean.
+  return `/tmp/whimwren-g4-docker-${hash(daemon).slice(0, 24)}.lock`;
 }
 
 // FD 9 is inherited from the workflow's flock, across prepare/start/verify.
 // fdinfo proves this same open file description holds an exclusive lock.
 export function verifyStartupLock(daemon, env = process.env, filesystem = fs) {
-  need(env.CLUED_G4_START_LOCK_FD === '9', 'fresh_start_lock_required');
+  need(g4Env(env, 'START_LOCK_FD') === '9', 'fresh_start_lock_required');
   const file = startupLockPath(daemon), descriptor = filesystem.fstatSync(9), named = filesystem.lstatSync(file);
   need(named.isFile() && !named.isSymbolicLink() && descriptor.isFile() &&
     descriptor.dev === named.dev && descriptor.ino === named.ino && named.nlink === 1 &&
@@ -213,7 +219,7 @@ function lines(value) { return value.trim().split('\n').filter(Boolean); }
 function markerPath(env) {
   const id = identity(env);
   need(env.RUNNER_TEMP && path.isAbsolute(env.RUNNER_TEMP), 'fresh_runner_temp');
-  return path.join(env.RUNNER_TEMP, `clued-g4-fresh-${id.run_id}-${id.run_attempt}.json`);
+  return path.join(env.RUNNER_TEMP, `whimwren-g4-fresh-${id.run_id}-${id.run_attempt}.json`);
 }
 function readMarker(env, filesystem = fs) {
   const marker = JSON.parse(filesystem.readFileSync(markerPath(env), 'utf8'));
@@ -312,7 +318,7 @@ export async function prepare(env = process.env, overrides) {
   fs.writeFileSync(markerPath(env), JSON.stringify(marker) + '\n', { flag: 'wx' });
   fs.writeFileSync(configAt(root), config);
   need(env.GITHUB_ENV, 'fresh_github_environment_required');
-  fs.appendFileSync(env.GITHUB_ENV, `CLUED_G4_FRESH_PROJECT=${id.project}\nDOCKER_HOST=${endpointOf(env)}\nDOCKER_CONTEXT=default\n`);
+  fs.appendFileSync(env.GITHUB_ENV, `WHIMWREN_G4_FRESH_PROJECT=${id.project}\nDOCKER_HOST=${endpointOf(env)}\nDOCKER_CONTEXT=default\n`);
   marker.prepared = true;
   fs.writeFileSync(markerPath(env), JSON.stringify(marker) + '\n');
   return { project: id.project, fresh_inventory: true, migrations: migrations.length, port_base: base, ports };
@@ -329,7 +335,7 @@ export function verifyConfiguration(env, overrides) {
     dirty: git('status', '--porcelain', '--untracked-files=no') });
   const source = git('show', `HEAD:${configIn(cloudAppDir(root))}`);
   verifyPreparedConfiguration(source, fs.readFileSync(configAt(root), 'utf8'), env, marker);
-  need(env.CLUED_G4_FRESH_PROJECT === marker.project, 'fresh_cleanup_target_missing');
+  need(g4Env(env, 'FRESH_PROJECT') === marker.project, 'fresh_cleanup_target_missing');
   return { root, marker };
 }
 
@@ -361,7 +367,8 @@ export function verify(env = process.env, overrides) {
 }
 
 const PROJECT_LABEL = 'com.supabase.cli.project';
-const ownName = (name, project) => /^supabase_[a-z0-9_]+_clued-g4-[0-9]+-[0-9]+$/.test(name) && name.endsWith(`_${project}`);
+// Both project prefixes (Whimwren 改名 B7: clued-g4- before the rename): still only this run's own project is selected.
+export const ownName = (name, project) => /^supabase_[a-z0-9_]+_(?:whimwren|clued)-g4-[0-9]+-[0-9]+$/.test(name) && name.endsWith(`_${project}`);
 const INSPECT = {
   container: '{"id":{{json .Id}},"name":{{json .Name}},"project":{{json (index .Config.Labels "com.supabase.cli.project")}},"running":{{json .State.Running}}}',
   network: '{"id":{{json .Id}},"name":{{json .Name}},"project":{{json (index .Labels "com.supabase.cli.project")}}}',

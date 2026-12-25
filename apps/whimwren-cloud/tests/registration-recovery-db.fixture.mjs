@@ -39,7 +39,8 @@ export async function withRegistrationDatabase(run){
    create function cron.alter_job(job_id bigint,schedule text default null,command text default null,
     database text default null,username text default null,active boolean default null) returns boolean language sql as
     $$update cron.job set schedule=coalesce($2,schedule),command=coalesce($3,command),database=coalesce($4,database),
-     username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;`);
+     username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;
+   create function cron.unschedule(text) returns boolean language sql as $$delete from cron.job where jobname=$1 returning true$$;`);
   for(const name of (await fs.readdir(path.join(cloudRoot,"supabase/migrations"))).filter(n=>n.endsWith(".sql")).sort()){
    try{await db.query(await fs.readFile(path.join(cloudRoot,"supabase/migrations",name),"utf8"));}
    catch(error){throw new Error("Migration "+name+": "+error.message,{cause:error});}
@@ -67,7 +68,7 @@ export async function withRegistrationDatabase(run){
   assert.equal((await db.query("select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) v",[owner,JSON.stringify({profile_id:profile,base_version:1,allowed_root_children:[track],source_decision_id:decision,idempotency_key:id()})])).rows[0].v.status,"committed");
   const connected=(await native.query("select public.whimwren_storage_account_v1($1::jsonb) v",[JSON.stringify({action:"register",profile_id:profile,source_decision_id:decision,idempotency_key:id()})])).rows[0].v;
   assert.equal(connected.status,"committed",JSON.stringify(connected));const connection=connected.target_refs.find(r=>r.role==="primary").id;
-  await db.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='registration-fixture-subject',oauth_client_id=$2,credential_version=1,credential_envelope=$3 where id=$1",[connection,client,{contract:"clued.storage-credential/1",key_id:"disposable",nonce:"abcdefghijklmnop",ciphertext:"abcdefghijklmnopqrstuvwxyz"}]);
+  await db.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='registration-fixture-subject',oauth_client_id=$2,credential_version=1,credential_envelope=$3 where id=$1",[connection,client,{contract:"whimwren.storage-credential/1",key_id:"disposable",nonce:"abcdefghijklmnop",ciphertext:"abcdefghijklmnopqrstuvwxyz"}]);
   const clientId="registration-client-"+id(),token=sha(id());
   const prepared=(await native.query("select public.whimwren_authorization_prepare_v12($1,$2::jsonb) v",[clientIssuer,JSON.stringify({request_digest:sha(id()),client_id:clientId,client_name:"Disposable registration fixture",redirect_uri:"https://registration-fixture.invalid/client-callback",resource,requested_scopes:["context:write"]})])).rows[0].v;
   const approved=(await native.query("select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) v",[clientIssuer,prepared.request_id,prepared.version,JSON.stringify([{resource_kind:"scope",resource_id:"project:"+project,environment:"canonical",actions:["write","close"]}]),token,new Date(Date.now()+10800000).toISOString()])).rows[0].v;

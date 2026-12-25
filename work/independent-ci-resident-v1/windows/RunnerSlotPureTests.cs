@@ -94,7 +94,7 @@ public static class RunnerSlotPureTests {
     Same("\"" + Slots + "\\" + Slot + "\\4\\bin\\Runner.Listener.exe\" run", RunnerSlotCore.CommandLine(Slots + "\\" + Slot + @"\4"), "command line");
     Hashtable account = new Hashtable();
     account["Path"] = @"C:\Windows"; account["USERPROFILE"] = @"C:\Users\clued-runner"; account["=C:"] = @"C:\"; account["RUNNER_ALLOW_RUNASROOT"] = "1";
-    account["Actions_Runner_Input_Url"] = "x"; account["npm_config_prefix"] = @"C:\x"; account["NPM_CONFIG_CACHE"] = @"C:\y"; account["CLUED_RUNNER_HOOK_OLD"] = "o";
+    account["Actions_Runner_Input_Url"] = "x"; account["npm_config_prefix"] = @"C:\x"; account["NPM_CONFIG_CACHE"] = @"C:\y"; account["CLUED_RUNNER_HOOK_OLD"] = "o"; account["WHIMWREN_RUNNER_HOOK_OLD"] = "o";
     account["TEMP"] = @"C:\Users\clued-runner\AppData\Local\Temp";
     RunnerSlotLaunch s = RunnerSlotCore.ParseLaunch(Spec(d => { }), Slots);
     SortedDictionary<string, string> env = RunnerSlotCore.RunnerEnvironment(account, s.Environment);
@@ -164,7 +164,7 @@ public static class RunnerSlotPureTests {
   static void Entry() {
     byte[] entry = Utf8("export {};\n");
     string row = "{\"path\":\"src/runner-slot.mjs\",\"sha256\":\"" + RunnerSlotCore.Sha256(entry) + "\",\"bytes\":" + entry.Length + "}";
-    byte[] manifest = Utf8("{\"contract\":\"clued.independent-ci.resident-installed-manifest/1\",\"root\":\"resident\",\"files\":[{\"path\":\"src/a.mjs\",\"sha256\":\"" + new string('0', 64) + "\",\"bytes\":1}," + row + "]}");
+    byte[] manifest = Utf8("{\"contract\":\"whimwren.independent-ci.resident-installed-manifest/1\",\"root\":\"resident\",\"files\":[{\"path\":\"src/a.mjs\",\"sha256\":\"" + new string('0', 64) + "\",\"bytes\":1}," + row + "]}");
     string current = "{\"residentManifestSha256\":\"" + RunnerSlotCore.Sha256(manifest) + "\",\"other\":1}";
     string g;
     Same(null, RunnerSlotCore.CheckEntry(current, manifest, entry, out g), "entry fine"); Same(RunnerSlotCore.Sha256(manifest), g, "resident");
@@ -209,9 +209,9 @@ public static class RunnerSlotPureTests {
     Same("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON", Refusal(() => RunnerSlotCore.OperatorSession(new[] { 1 }, new[] { "S-1-5-21-1-2-3-1002" }, new[] { true }, sid)), "Owner not logged on");
     Same("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON", Refusal(() => RunnerSlotCore.OperatorSession(new int[0], new string[0], new bool[0], sid)), "nobody logged on");
 
-    Same(sid, RunnerSlotCore.OperatorSid("{\"contract\":\"clued.independent-ci.companion-account/1\",\"companionSid\":\"S-1-5-21-1-2-3-1003\",\"operatorSid\":\"" + sid + "\"}"), "operator sid");
+    Same(sid, RunnerSlotCore.OperatorSid("{\"contract\":\"whimwren.independent-ci.companion-account/1\",\"companionSid\":\"S-1-5-21-1-2-3-1003\",\"operatorSid\":\"" + sid + "\"}"), "operator sid");
     Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"x\",\"operatorSid\":\"" + sid + "\"}")), "other contract");
-    Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"clued.independent-ci.companion-account/1\",\"operatorSid\":\"S-1-5-18\"}")), "not a user sid");
+    Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"whimwren.independent-ci.companion-account/1\",\"operatorSid\":\"S-1-5-18\"}")), "not a user sid");
 
     string profiles = "{\"hosts\":[{\"hostname\":\"DESK-W-591\",\"linux_runner\":{\"name\":\"clued-ci-company-linux-01\",\"distro\":\"CluedCI-Linux\"},"
       + "\"additional_linux_runners\":[{\"name\":\"clued-ci-company-linux-02\",\"distro\":\"CluedCI-Linux\"},{\"name\":\"clued-ci-company-linux-03\",\"distro\":\"Other-Linux\"}]},"

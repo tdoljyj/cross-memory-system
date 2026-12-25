@@ -43,11 +43,12 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
     database text default null,username text default null,active boolean default null) returns boolean language sql as
     $$update cron.job set schedule=coalesce($2,schedule),command=coalesce($3,command),database=coalesce($4,database),
      username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;
+   create function cron.unschedule(text) returns boolean language sql as $$delete from cron.job where jobname=$1 returning true$$;
    create table public.test_storage_publication_ledger(version text primary key);
    create function public.test_storage_publication_v1(p_sql text,p_version text) returns void language plpgsql as $$begin
     execute p_sql;
-    if to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is not null then
-     perform clued_private.storage_conflict_require_scheduler_v1();
+    if to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()') is not null then
+     perform whimwren_private.storage_conflict_require_scheduler_v1();
     end if;
     insert into public.test_storage_publication_ledger(version) values(p_version);
    end$$;
@@ -60,31 +61,49 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
      // neither loading it nor the sweep may assert scheduler readiness.
      await db.query('begin');try{
       await db.query('drop schema cron cascade');await db.query(migration);
-      assert.equal((await db.query("select to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is not null ready")).rows[0].ready,true);
+      assert.equal((await db.query("select to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()') is not null ready")).rows[0].ready,true);
       await db.query('savepoint missing_scheduler');
-      await assert.rejects(db.query('select clued_private.storage_conflict_require_scheduler_v1()'),/storage_conflict_scheduler_required/);await db.query('rollback to savepoint missing_scheduler');
-      await assert.rejects(db.query('select clued_private.storage_conflict_sweep_v1()'),/storage_conflict_scheduler_required/);
+      await assert.rejects(db.query('select whimwren_private.storage_conflict_require_scheduler_v1()'),/storage_conflict_scheduler_required/);await db.query('rollback to savepoint missing_scheduler');
+      await assert.rejects(db.query('select whimwren_private.storage_conflict_sweep_v1()'),/storage_conflict_scheduler_required/);
      }finally{await db.query('rollback');}
      // Production-shaped publication executes this actual complete migration,
      // checks the scheduler, then writes its ledger within one transaction.
      await db.query('begin');try{
       await db.query('drop schema cron cascade');await assert.rejects(db.query('select public.test_storage_publication_v1($1,$2)',[migration,name]),/storage_conflict_scheduler_required/);
      }finally{await db.query('rollback');}
-     assert.equal((await db.query("select to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is null absent")).rows[0].absent,true,'failed publication rolls back the actual migration DDL');
+     assert.equal((await db.query("select to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()') is null absent")).rows[0].absent,true,'failed publication rolls back the actual migration DDL');
      assert.equal((await db.query('select count(*)::int n from public.test_storage_publication_ledger where version=$1',[name])).rows[0].n,0);
      await db.query('select public.test_storage_publication_v1($1,$2)',[migration,name]);
      assert.equal((await db.query('select count(*)::int n from public.test_storage_publication_ledger where version=$1',[name])).rows[0].n,1,'available exact scheduler commits DDL and ledger together');
+    }else if(name==='20261224238000_whimwren_b8_cron_job_names_v1.sql'){
+     // 任务 35c596a5：生产上发布角色对 cron.job 只有 select，写表只能经过 cron.* 函数。
+     // 超级用户跑迁移看不出权限问题，所以这一份用只有生产那点权限的角色来跑，并且连跑两次。
+     // 备份清理作业在早先的迁移里只在真装了 pg_cron 扩展时才排，这里按生产现值补上，凑齐五个旧名。
+     await db.query("select cron.schedule('clued-credential-backup-purge','17 3 * * *','select whimwren_private.credential_backup_purge_v1()')");
+     const rows=async()=>(await db.query("select replace(jobname,'clued-','whimwren-') renamed,jobname,schedule,command,active,username,database from cron.job order by jobname")).rows;
+     const before=await rows(),kept='clued-retention-sweep';
+     assert.equal(before.filter(j=>j.jobname.startsWith('clued-')&&j.jobname!==kept).length,5);
+     await db.query(`create role test_cron_owner nologin;create role test_publisher nologin;grant postgres to test_publisher;
+      grant usage,create on schema cron to test_cron_owner;alter table cron.job owner to test_cron_owner;grant select on cron.job to public;
+      alter function cron.schedule(text,text,text) security definer;alter function cron.unschedule(text) security definer`);
+     await db.query('set role test_publisher');
+     try{
+      await assert.rejects(db.query("update cron.job set jobname=jobname"),/permission denied for table job/);
+      for(let run=0;run<2;run++){await db.query('begin');await db.query(migration);await db.query('commit');}
+     }finally{await db.query('rollback');await db.query('reset role');}
+     const expected=before.map(j=>j.jobname===kept?j:{...j,jobname:j.renamed}).sort((a,b)=>a.jobname<b.jobname?-1:1);
+     assert.deepEqual((await rows()).map(({renamed,...j})=>j).sort((a,b)=>a.jobname<b.jobname?-1:1),expected.map(({renamed,...j})=>j),'only the five names change');
     }else await db.query(migration);
    }
    catch(error){throw new Error('Migration '+name+': '+error.message,{cause:error});}
   }
   await t.test('scheduler readiness and publication ledger fail closed together',async()=>{
-   const check=()=>db.query('select clued_private.storage_conflict_require_scheduler_v1()');await check();
-   for(const fault of [()=>db.query('drop function cron.schedule(text,text,text)'),()=>db.query("update cron.job set active=false where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set command='select 1' where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set schedule='*/2 * * * *' where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set database='different_database' where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set username='anon' where jobname='clued-storage-i9-conflict'")]){
+   const check=()=>db.query('select whimwren_private.storage_conflict_require_scheduler_v1()');await check();
+   for(const fault of [()=>db.query('drop function cron.schedule(text,text,text)'),()=>db.query("update cron.job set active=false where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set command='select 1' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set schedule='*/2 * * * *' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set database='different_database' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set username='anon' where jobname='whimwren-storage-i9-conflict'")]){
     await db.query('begin');try{await fault();await assert.rejects(check(),/storage_conflict_scheduler_required|storage_conflict_scheduler_unconfirmed/);}finally{await db.query('rollback');}
    }
    await db.query('begin');try{
-    await db.query("update cron.job set active=false where jobname='clued-storage-i9-conflict'");
+    await db.query("update cron.job set active=false where jobname='whimwren-storage-i9-conflict'");
     await assert.rejects(db.query('select public.test_storage_publication_v1($1,$2)',['create table public.test_failed_storage_ddl(id integer)','disabled-publication']),/storage_conflict_scheduler_unconfirmed/);
    }finally{await db.query('rollback');}
    assert.equal((await db.query("select to_regclass('public.test_failed_storage_ddl') is null absent")).rows[0].absent,true);
@@ -221,12 +240,12 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
   await t.test('all API roles are denied direct sweep, guards and isolation data',async()=>{
    await assertGatewayCloseoutBoundary(db);
    // 任务 a1710ee1：四条旧作业都是每 10 分钟、分钟错开，每个作业名恰好一行。
-   const jobs=(await db.query("select jobname,schedule,command from cron.job where jobname in ('clued-ci-lease-sweep','clued-ci-admission-failover','clued-binding-expiry-sweep','clued-storage-i9-conflict') and active order by schedule")).rows;
+   const jobs=(await db.query("select jobname,schedule,command from cron.job where jobname in ('whimwren-ci-lease-sweep','whimwren-ci-admission-failover','whimwren-binding-expiry-sweep','whimwren-storage-i9-conflict') and active order by schedule")).rows;
    assert.deepEqual(jobs.map(j=>[j.jobname,j.schedule,j.command]),[
-    ['clued-ci-lease-sweep','1-59/10 * * * *','select whimwren_private.ci_job_lease_sweep_v1()'],
-    ['clued-ci-admission-failover','2-59/10 * * * *','select whimwren_private.ci_admission_failover_tick_v1()'],
-    ['clued-binding-expiry-sweep','3-59/10 * * * *','select whimwren_private.binding_expiry_sweep_v1()'],
-    ['clued-storage-i9-conflict','4-59/10 * * * *','select whimwren_private.storage_conflict_sweep_v1()'],
+    ['whimwren-ci-lease-sweep','1-59/10 * * * *','select whimwren_private.ci_job_lease_sweep_v1()'],
+    ['whimwren-ci-admission-failover','2-59/10 * * * *','select whimwren_private.ci_admission_failover_tick_v1()'],
+    ['whimwren-binding-expiry-sweep','3-59/10 * * * *','select whimwren_private.binding_expiry_sweep_v1()'],
+    ['whimwren-storage-i9-conflict','4-59/10 * * * *','select whimwren_private.storage_conflict_sweep_v1()'],
    ],'DB scheduler registration is mandatory and exact');
    for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
     for(const signature of ['storage_conflict_sweep_v1()','storage_conflict_close_v1(uuid)','storage_conflict_close_candidate_v1(uuid)','storage_conflict_supported_v1(uuid)','storage_conflict_assert_v1(uuid,uuid,jsonb,jsonb)','storage_automatic_reconcile_v1(text,jsonb)','storage_automatic_reconcile_candidate_v1(whimwren_private.storage_jobs_v1)','storage_conflict_load_before_automatic_v1(text,jsonb)'])
@@ -260,7 +279,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    assert.equal((await db.query('select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) v',[owner,JSON.stringify({profile_id:profileId,base_version:1,allowed_root_children:['20_P_产品与体验'],source_decision_id:decision,idempotency_key:id()})])).rows[0].v.status,'committed');
    const connected=await account({action:'register',profile_id:profileId,source_decision_id:decision,idempotency_key:id()});assert.equal(connected.status,'committed',JSON.stringify(connected));
    const connection=connected.target_refs.find(r=>r.role==='primary').id;
-   await db.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='conflict-fixture-subject',oauth_client_id=$2,credential_version=1,credential_envelope=$3 where id=$1",[connection,oauthClient,{contract:'clued.storage-credential/1',key_id:'disposable',nonce:'abcdefghijklmnop',ciphertext:'abcdefghijklmnopqrstuvwxyz'}]);
+   await db.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='conflict-fixture-subject',oauth_client_id=$2,credential_version=1,credential_envelope=$3 where id=$1",[connection,oauthClient,{contract:'whimwren.storage-credential/1',key_id:'disposable',nonce:'abcdefghijklmnop',ciphertext:'abcdefghijklmnopqrstuvwxyz'}]);
    const clientId='conflict-client-'+id(),token=sha(id());
    const prepared=(await native.query('select public.whimwren_authorization_prepare_v12($1,$2::jsonb) v',[clientIssuer,JSON.stringify({request_digest:sha(id()),client_id:clientId,client_name:'Disposable conflict fixture',redirect_uri:'https://conflict-fixture.invalid/client-callback',resource,requested_scopes:['context:write']})])).rows[0].v;
    const approved=(await native.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) v',[clientIssuer,prepared.request_id,prepared.version,JSON.stringify([{resource_kind:'scope',resource_id:'project:'+project,environment:'canonical',actions:['write','close']}]),token,new Date(Date.now()+10800000).toISOString()])).rows[0].v;
@@ -373,7 +392,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
     assert.equal((await db.query('select count(*)::int n from public.whimwren_audit_receipts where user_id=$1',[owner])).rows[0].n,beforeBusyReceipts,'busy object rolls back the candidate Receipt rather than leaving it pending');
    }finally{await sweepBlocker.query('rollback');await db.query('reset statement_timeout');}
    const swept=(await db.query('select whimwren_private.storage_conflict_sweep_v1() v')).rows[0].v;assert.ok(swept);row=await journal(late);assert.equal(row.state,'conflict');
-   await db.query("update whimwren_private.storage_connections_v1 set state='active',credential_envelope=$2 where id=$1",[connection,{contract:'clued.storage-credential/1',key_id:'disposable',nonce:'abcdefghijklmnop',ciphertext:'abcdefghijklmnopqrstuvwxyz'}]);
+   await db.query("update whimwren_private.storage_connections_v1 set state='active',credential_envelope=$2 where id=$1",[connection,{contract:'whimwren.storage-credential/1',key_id:'disposable',nonce:'abcdefghijklmnop',ciphertext:'abcdefghijklmnopqrstuvwxyz'}]);
    const quarantine=(await db.query('select * from whimwren_private.storage_conflict_isolations_v1 where intent_id=$1',[row.id])).rows[0];assert.equal(quarantine.scope_complete,true);
    const historicalReplay=await rpc('whimwren_storage_jobs_router_v2',token,{action:'submit',...late.reference,mutation:late.mutation});assert.equal(historicalReplay.status,'attention_required');assert.equal(historicalReplay.job_id,late.reference.job_id,'same-job replay remains historical inspection');
    const jobCountBeforeOverlap=(await db.query('select count(*)::int n from whimwren_private.storage_jobs_v1')).rows[0].n,writerCountBeforeOverlap=(await db.query('select count(*)::int n from whimwren_private.resource_center_writer_bindings_v1')).rows[0].n;
@@ -699,7 +718,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    assert.equal((await db.query('select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) v',[owner,JSON.stringify({profile_id:extraProfile,base_version:1,allowed_root_children:['20_P_产品与体验'],source_decision_id:decision,idempotency_key:id()})])).rows[0].v.status,'committed');
    const extraConnected=await account({action:'register',profile_id:extraProfile,source_decision_id:decision,idempotency_key:id()}),extraConnection=extraConnected.target_refs.find(r=>r.role==='primary').id,extraPolicy=id();
    await db.query('begin');try{
-    await db.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='conflict-fixture-subject',oauth_client_id=$2,credential_version=1,credential_envelope=$3 where id=$1",[extraConnection,oauthClient,{contract:'clued.storage-credential/1',key_id:'disposable',nonce:'abcdefghijklmnop',ciphertext:'abcdefghijklmnopqrstuvwxyz'}]);
+    await db.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='conflict-fixture-subject',oauth_client_id=$2,credential_version=1,credential_envelope=$3 where id=$1",[extraConnection,oauthClient,{contract:'whimwren.storage-credential/1',key_id:'disposable',nonce:'abcdefghijklmnop',ciphertext:'abcdefghijklmnopqrstuvwxyz'}]);
     await db.query(`insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
      select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,c.source_decision_id,c.decision_version,'reviewed_transition','conflict-fixture/1',c.receipt_id from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`,[extraPolicy,extraConnection]);
     await db.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1",[extraPolicy,extraConnected.receipt_id]);

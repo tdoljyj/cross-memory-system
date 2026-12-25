@@ -66,7 +66,7 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 
 ## 5. 节点资源治理（取代看门狗与缓存维护 worker）
 
-每台节点只有一个计划任务 `Clued-Node-Governance`，脚本由 `scripts/ci/self-hosted/node-governance/render.ps1` 从标准 `config/node-governance-standard.json` 与清单中该主机的 `governance` 块生成，不直接编辑生成文件。安装/迁移一次 UAC：
+每台节点只有一个计划任务 `Whimwren-Node-Governance`，脚本由 `scripts/ci/self-hosted/node-governance/render.ps1` 从标准 `config/node-governance-standard.json` 与清单中该主机的 `governance` 块生成，不直接编辑生成文件。安装/重装一次 UAC：
 
 ```powershell
 # 从仓库根目录、以节点 Owner 身份执行；先 -WhatIf 看计划，不改任何东西
@@ -74,7 +74,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ci\self-hosted
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ci\self-hosted\node-governance\install.ps1 -HostId home-primary
 ```
 
-安装脚本：建 `C:\ProgramData\Clued\node-governance`（SYSTEM/Administrators 完全、Owner 修改、Users 只读）→ 生成脚本 → 注册任务（Owner、Interactive/Limited、登录触发每分钟重复＋每日 04:00、IgnoreNew、无限时长、失败一分钟重启三次、`conhost --headless` 无窗口）→ 以 Owner 身份跑一轮只读（`-DryRun -MaxIterations 1`）→ 用已安装常驻自带的维护工具删除最近 3 代＋当前之外的升级代际归档（`archive\` 只有管理员可写，升级服务属冻结通道，治理任务不提权，所以放在这次提权里）→ 只读轮写出状态后才删除旧看门狗与缓存 worker 的任务、进程（按命令行，不按进程名）、启动项、脚本与目录，并沿用旧看门狗的暂停意图 → 启用并启动。只读轮失败则旧机制原样保留。结果写到 `%TEMP%\clued-node-governance-install.json`。
+安装脚本：建 `C:\ProgramData\Whimwren\node-governance`（SYSTEM/Administrators 完全、Owner 修改、Users 只读）→ 生成脚本 → 注册任务（先停用；Owner、Interactive/Limited、登录触发每分钟重复＋每日 04:00、IgnoreNew、无限时长、失败一分钟重启三次、`conhost --headless` 无窗口）→ 以 Owner 身份跑一轮只读（`-DryRun -MaxIterations 1`）→ 用已安装常驻自带的维护工具删除最近 3 代＋当前之外的升级代际归档（`archive\` 只有管理员可写，升级服务属冻结通道，治理任务不提权，所以放在这次提权里）→ 只读轮写出状态后才启用并启动。只读轮失败则任务保持停用。旧看门狗、缓存 worker 和改名前的旧任务两台节点都已不存在（2026-12-25 核过），安装脚本不再查找或清理它们。结果写到 `%TEMP%\whimwren-node-governance-install.json`。
 
 验收：任务 Running、唯一进程、`logs\governance-<host>.log` 有 started、`status.json` 每分钟更新、阈值与单元列表正确、Windows runner 服务账号未变；受控结束治理进程后 90 秒内由每分钟重复触发拉起。维护停机时先 Disable 任务并结束其进程。
 
@@ -112,7 +112,7 @@ wsl.exe -d WhimwrenCI-Linux -u runner -e systemctl show actions.runner.tdoljyj-c
 | watch 无进程 | 调度、重复入口、账号、执行结果 | 核对脚本/账号后恢复监督，再实测退出恢复 |
 | Docker 冲突/孤儿进程 | 同机锁、cgroup、容器归属 | 排空后处理目标资源，不能全机 prune/杀所有进程 |
 
-[健康监控](../../scripts/ci/self-hosted/ci_health.py)每 6 小时分析（回看 24 小时）；[路由心跳](../../.github/workflows/clued-ci-runner-heartbeat.yml)每小时探测一次（第 23 分）。基线 matrix 只有公司 Linux01/02 与两 Windows（company-win-01、home-win-01）四个目标，**不包含公司 Linux03/04**；已退役的家里 Linux01 既不探测，也不在健康监控的期望集内。不得把它称为六个 active 节点的完整覆盖；03/04 先用直接 API 与指定实际 job 证据核对，监控覆盖补齐另走受审变更。
+[健康监控](../../scripts/ci/self-hosted/ci_health.py)每 6 小时分析（回看 24 小时）；[路由心跳](../../.github/workflows/whimwren-ci-runner-heartbeat.yml)每小时探测一次（第 23 分）。基线 matrix 只有公司 Linux02 与两 Windows（company-win-01、home-win-01）三个目标，**不包含公司 Linux03/04**，也不包含公司 Linux01（隔离验收专用，不带 pool-general 标签，探测没人接）；已退役的家里 Linux01 既不探测，也不在健康监控的期望集内。不得把它称为六个 active 节点的完整覆盖；03/04 先用直接 API 与指定实际 job 证据核对，监控覆盖补齐另走受审变更。
 
 告警运输 PR 是 do-not-merge 的事件载体，不合入 main。恢复后以机器与实际作业证据结案，再登记 Whimwren；不把 API 状态延迟、采样缺口或旧资格说明当结论。
 

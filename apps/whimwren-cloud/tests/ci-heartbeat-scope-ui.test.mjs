@@ -129,10 +129,12 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   f.button('确认签发心跳令牌').props.onClick(); f.render();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_headless_heartbeat_binding_issue_v1',
     { p_input: { confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64) } }]);
-  f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'clued_hbt_' + 'x'.repeat(43),
+  f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'whimwren_hbt_' + 'x'.repeat(43),
     expires_at: '2099-01-01T00:00:00Z', scopes: ['ci:heartbeat'] }, error: null });
   await f.settle();
-  assert.ok(f.text().includes('clued_hbt_' + 'x'.repeat(43)));
+  assert.ok(!f.text().includes('whimwren_hbt_'), 'the new token is covered until asked for');
+  f.button('显示令牌').props.onClick(); f.render();
+  assert.ok(f.text().includes('whimwren_hbt_' + 'x'.repeat(43)));
   assert.ok(f.text().includes('令牌已签发，只显示这一次'));
   assert.ok(f.text().includes('只用于常驻节点心跳程序（安装时填给 -HeartbeatTokenFile），不能用于其他接口。'));
   assert.ok(!f.text().includes('用法：REST'), 'no generic REST or RPC usage for a heartbeat token');

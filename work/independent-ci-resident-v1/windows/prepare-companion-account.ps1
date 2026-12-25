@@ -211,7 +211,7 @@ function Get-RightsNaming([string[]]$sids, [string[]]$names) {
 
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
 $elevated = (New-Object Security.Principal.WindowsPrincipal($me)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$log = [ordered]@{ contract = 'clued.independent-ci.companion-account-prepare/1'; status = $null; host = [Environment]::MachineName; by = $me.User.Value; at = [DateTimeOffset]::UtcNow.ToString('o')
+$log = [ordered]@{ contract = 'whimwren.independent-ci.companion-account-prepare/1'; status = $null; host = [Environment]::MachineName; by = $me.User.Value; at = [DateTimeOffset]::UtcNow.ToString('o')
   account = $AccountName; plan = $Plan.IsPresent; steps = [ordered]@{}; nodeProfile = $null; facts = [ordered]@{} }
 if ($Plan) {
   if ($elevated) { throw 'PLAN_RUNS_NOT_ELEVATED' }

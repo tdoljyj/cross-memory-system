@@ -4,7 +4,8 @@ name: whimwren-integration-runtime-nightly
 # facts in CI, and 2,000,000 nightly. The CI figure is the default of
 # apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs and runs in the required check
 # migration-verify (suite production-schema, scripts/ci/ci-required-selection.mjs); this workflow is
-# the nightly one, and it is the only place that sets CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL=1.
+# the nightly one, and it is the only place that sets WHIMWREN_INTEGRATION_RUNTIME_PROPERTY_FULL=1
+# (the readers still accept the old name CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL).
 #
 # It never runs on pull requests: the 2,000,000-sample run is far outside the per-PR runner budget
 # that scripts/ci/validate_runner_budget_policy.py guards, so it is scheduled and Owner-dispatched
@@ -44,7 +45,7 @@ jobs:
     # test rather than dead configuration.
     timeout-minutes: 75
     env:
-      CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL: "1"
+      WHIMWREN_INTEGRATION_RUNTIME_PROPERTY_FULL: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

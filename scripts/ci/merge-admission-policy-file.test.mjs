@@ -13,7 +13,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { boardingWorkflowsOf, loadPolicy, POLICY_PATH, readPolicy, STATE_VARIABLE } from "./merge-admission-policy.mjs";
+import { boardingWorkflowsOf, loadPolicy, OLD_STATE_VARIABLE, POLICY_PATH, readPolicy, STATE_VARIABLE, STATE_VARIABLES } from "./merge-admission-policy.mjs";
 import { RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { SUITE_COMMANDS } from "./ci-required-selection.mjs";
 import { ADMISSION_MODES } from "./clued-work-admission.mjs";
@@ -33,7 +33,9 @@ test("workflows: the admission and re-verification jobs read the state variable;
   const read = (name) => fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
   const admission = read("whimwren-work-admission.yml");
   const admit = admission.slice(admission.indexOf("id: admit"), admission.indexOf("--mode required"));
-  assert.ok(admit.includes(`${STATE_VARIABLE}: \${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}`));
+  // B4：工作流读的仓库变量已是新名；作业里的环境变量名两个都认（脚本先认新名），工作流改成新名另一个 PR 做。
+  assert.ok(STATE_VARIABLES.some((name) => admit.includes(`${name}: \${{ vars.${STATE_VARIABLE} }}`)));
+  assert.deepEqual(STATE_VARIABLES, [STATE_VARIABLE, OLD_STATE_VARIABLE]);
   const post = admission.slice(admission.indexOf("- name: Post the result as the clued-admission App"), admission.indexOf("--mode app-check"));
   assert.ok(post.includes("ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}"));
   // Step 2: a pull request that is no longer open is not judged.
@@ -47,7 +49,7 @@ test("workflows: the admission and re-verification jobs read the state variable;
   assert.ok(!read("whimwren-work-admission.yml").includes("node --test"), "no self-test step before admission");
   const suite = SUITE_COMMANDS["admission-self-tests"][0].argv;
   for (const file of ["scripts/ci/clued-work-admission.test.mjs", "scripts/ci/merge-admission-policy.test.mjs",
-    "scripts/ci/clued-release-door.test.mjs", "scripts/runner/clued-runner-job-started.test.mjs"])
+    "scripts/ci/clued-release-door.test.mjs", "scripts/runner/whimwren-runner-job-started.test.mjs"])
     assert.ok(suite.includes(file), `${file} runs in the admission-self-tests suite`);
   assert.ok(suite.includes("scripts/ci/merge-admission-policy-file.test.mjs"));
 });

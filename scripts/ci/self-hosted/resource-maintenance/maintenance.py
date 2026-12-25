@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clued managed-cache maintenance. Unregistered caches are never adopted.
+"""Whimwren managed-cache maintenance. Unregistered caches are never adopted.
 
 The worker and cache producers share an OS lease; immutable receipts live outside
 cache generations. This module does not prune Docker, compact VHDX, stop services,
@@ -656,6 +656,8 @@ class Manager:
             elif producer == "job-temp":
                 env.update(TMP=str(path), TEMP=str(path), TMPDIR=str(path))
             else:
+                # Whimwren 改名 B4: both names; a producer written before the rename reads only CLUED_CACHE_DIR.
+                env["WHIMWREN_CACHE_DIR"] = str(path)
                 env["CLUED_CACHE_DIR"] = str(path)
             return run_tree(argv, env, timeout)
 

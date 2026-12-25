@@ -17,6 +17,7 @@ import { migrationTreeDigest } from '../fleet/previous-interface-check.mjs';
 import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../src/fleet-acceptance.mjs';
 import { cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const run = promisify(execFile);
 export const ROLLOUT = fileURLToPath(new URL('../', import.meta.url));
@@ -330,7 +331,7 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const closers = [];
   // the database fixture's own cleanup removes its directory; it has to run after the cluster stopped, whatever order the runner calls hooks in
   const fixtureHooks = [];
-  t.after(async () => { for (const close of closers.reverse()) await close().catch(() => {}); for (const hook of fixtureHooks.reverse()) await hook(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }).catch(() => {}); });
+  t.after(async () => { for (const close of closers.reverse()) await close().catch(() => {}); for (const hook of fixtureHooks.reverse()) await hook(); await removeTestDirectory(root); });
   const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
   const g = await gitWorld(root, { checkout });
@@ -364,10 +365,10 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   let acceptance;
   await dbFixture.seedSealedPackage({ admin, human }, 'g000025', subject.sourceSha256, subject, async input => {
     acceptance = acceptanceBytes(acceptanceOf(previousRequest, { decision: input.grantId, receipt: input.receiptId, acceptedAt: input.acceptedAt.replace('.000Z', 'Z') }));
-    await admin.query(`update clued_private.fleet_accepted_v1 set sealed_at=clock_timestamp(), acceptance_sha256=$2, source_sha256=$3, source_commit=$4
+    await admin.query(`update whimwren_private.fleet_accepted_v1 set sealed_at=clock_timestamp(), acceptance_sha256=$2, source_sha256=$3, source_commit=$4
       where grant_id=$1`, [input.grantId, sha(acceptance), subject.sourceSha256, subject.commit]);
   });
-  await admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$1', [subject.sourceSha256]);
+  await admin.query('update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$1', [subject.sourceSha256]);
   const asset = (name, bytes) => ({ name, size: bytes.length, sha256: sha(bytes), b64: Buffer.from(bytes).toString('base64') });
   const statePath = path.join(root, 'gh-state.json');
   const stateOf = list => list.map(({ id, ...a }) => a);
@@ -398,7 +399,7 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const bareUrl = g.bare.replaceAll('\\', '/');
   const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, REHEARSAL_GH_CONFIG: path.join(root, 'gh-config.json'),
     REHEARSAL_DB_CONFIG: path.join(root, 'db-config.json'), ...JOB_ENV(g.head), GITHUB_WORKSPACE: g.workspace, RUNNER_TEMP: runner,
-    ...stepEnv(step, { GH_TOKEN: 'rehearsal-job-token', CLUED_MIGRATION_DATABASE_URL: databaseUrl }),
+    ...stepEnv(step, { GH_TOKEN: 'rehearsal-job-token', WHIMWREN_MIGRATION_DATABASE_URL: databaseUrl }),
     GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: `url.${bareUrl}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${REPO}.git`,
     GIT_CONFIG_KEY_1: `url.${bareUrl}.insteadOf`, GIT_CONFIG_VALUE_1: `https://github.com/${REPO}`,
     GIT_TERMINAL_PROMPT: '0', NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: `http://127.0.0.1:${endpoints.port}`, NODE_EXTRA_CA_CERTS: endpoints.ca };
@@ -416,22 +417,22 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const stepCommand = (vars = {}) => commandWords(step.run, { GITHUB_SHA: g.head, RUNNER_TEMP: runner, ...vars });
   // Owner's page: the pending fleet.accept request, confirmed through the real RPCs
   const approve = async () => {
-    const { rows } = await admin.query("select id from clued_private.owner_requests_v1 where action='fleet.accept' and status='pending' order by created_at desc limit 1");
+    const { rows } = await admin.query("select id from whimwren_private.owner_requests_v1 where action='fleet.accept' and status='pending' order by created_at desc limit 1");
     if (!rows.length) throw new Error('no pending fleet.accept request on the door');
-    const issue = (await human.query('select public.clued_owner_grant_confirmation_issue_v1($1) v', [{ request_id: rows[0].id, choice: 'once' }])).rows[0].v;
-    return (await human.query('select public.clued_owner_grant_v1($1) v', [{ confirmation_token: issue.confirmation_token, view_digest: issue.view_digest }])).rows[0].v;
+    const issue = (await human.query('select public.whimwren_owner_grant_confirmation_issue_v1($1) v', [{ request_id: rows[0].id, choice: 'once' }])).rows[0].v;
+    return (await human.query('select public.whimwren_owner_grant_v1($1) v', [{ confirmation_token: issue.confirmation_token, view_digest: issue.view_digest }])).rows[0].v;
   };
   // The workflow's "Record the previous package interface replay" step, run as the real child on the candidate's commit. The replay itself
   // (previousContractCheck) is not run here: its verdict is built from the facts the previous package left on the door.
   const recordInterfaces = async () => {
-    const row = (await admin.query(`select repository, version, request_sha256, archive_sha256, acceptance_sha256 from clued_private.fleet_accepted_v1
+    const row = (await admin.query(`select repository, version, request_sha256, archive_sha256, acceptance_sha256 from whimwren_private.fleet_accepted_v1
       where sealed_at is not null and version=$1`, ['g000025'])).rows[0];
     const evidence = { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', runId: '1234567', workflowCommit: g.head,
       candidate: { repository: REPO, commit: g.head }, checkedAt: (await admin.query('select clock_timestamp() v')).rows[0].v.getTime(), migrationsSha256: migrationTreeDigest(g.head, g.workspace),
       previous: { repository: row.repository, version: row.version, commit: subject.commit, archiveSha256: row.archive_sha256,
         requestSha256: row.request_sha256, acceptanceSha256: row.acceptance_sha256 } };
     return spawnNode(['node', 'scripts/ci/clued-fleet-accept.mjs', 'record-interfaces'], { FLEET_INTERFACE_RESULT: JSON.stringify(evidence),
-      GITHUB_RUN_ID: evidence.runId, CLUED_FLEET_DATABASE_URL: databaseUrl, NODE_OPTIONS: '' });
+      GITHUB_RUN_ID: evidence.runId, WHIMWREN_FLEET_DATABASE_URL: databaseUrl, NODE_OPTIONS: '' });
   };
   return { root, git: g, db, previous, candidate, env, runner, step, stepCommand, spawnNode, lastJson, endpoints, statePath, approve, recordInterfaces,
     pushTag: () => moveTagToRemote(candidate.tag, candidateTagObject),

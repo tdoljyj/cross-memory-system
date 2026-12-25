@@ -196,6 +196,7 @@ jobs:
 
       - name: Isolate local Supabase ports
         env:
+          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}
           CLUED_IFE2E_RUN_ID: ${{ github.run_id }}
         run: |
           python3 - <<'PY'
@@ -282,7 +283,7 @@ jobs:
         if: success() && github.event_name == 'pull_request'
         env:
           REUSE_WORKFLOW: information-flow-e2e.yml
-          REUSE_REPORT_PATH: ${{ runner.temp }}/clued-tested-tree.json
+          REUSE_REPORT_PATH: ${{ runner.temp }}/whimwren-tested-tree.json
         run: node ../../scripts/ci/clued-push-reuse.mjs --report
         working-directory: ${{ env.CLOUD_APP }}
       - name: Upload the actual PR test tree
@@ -290,8 +291,8 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: clued-tested-tree-information-flow-e2e.yml-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/clued-tested-tree.json
+          name: whimwren-tested-tree-information-flow-e2e.yml-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/whimwren-tested-tree.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

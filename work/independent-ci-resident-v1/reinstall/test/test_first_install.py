@@ -162,7 +162,7 @@ class FirstInstallConfigFromFacts(unittest.TestCase):
         self.tmp.cleanup()
 
     def facts(self, **over):
-        f = {'contract': 'clued.independent-ci.linux-first-install-facts/1', 'root': True, 'linuxCiPresent': [], 'systemdPid1': True, 'cgroupV2': True,
+        f = {'contract': 'whimwren.independent-ci.linux-first-install-facts/1', 'root': True, 'linuxCiPresent': [], 'systemdPid1': True, 'cgroupV2': True,
              'dockerActive': True, 'python312': True, 'resultKey': {'present': True, 'protected': True},
              'toolchainNode': {'present': True, 'protected': True, 'sha256': 'b' * 64},
              'resultPublicKey': {'present': True, 'protected': True, 'sha256': sha(self.PEM.encode()), 'pem': self.PEM},

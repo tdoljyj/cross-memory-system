@@ -50,7 +50,7 @@ export function nodeInputs({ policy, companion, profile, profileSha256, decision
 }
 
 // ---------------------------------------------------------------- clued-ci-upgrade-linux (frozen) and roles-derived.py
-export const TOOL_PATH = 'work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux';
+export const TOOL_PATH = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux';  // B7: the repository name (installed: clued-ci-upgrade-linux)
 const CI = 'work/actions-hosted-migration/independent-ci-v1/';
 export const SOURCE_KEYS = Object.freeze(['sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'proofSha256', 'jobSha256', 'sourceAcceptanceRef']);
 export const PIN_FILES = Object.freeze({ qualificationSha256: CI + 'worker/qualification-v2.mjs', workerSha256: CI + 'src/worker-v2.mjs',
@@ -91,8 +91,8 @@ export function deriveRole(role, policy, payload, newManifestSha, newManifest, f
   return [newPolicy, newPayload];
 }
 
-const ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2';
-const LEGACY_ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1';
+const ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/2';
+const LEGACY_ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/1';
 const ROLES_PUBLIC_NAMES = Object.freeze(FORMAL_ROLES.flatMap(r => [`${r}.json`, `${r}.qualification.json`]));
 const ROLES_PUBLIC_MAX_BYTES = 192 * 1024;
 const ROLES_PUBLIC_FILE_MAX_BYTES = 16 * 1024;
@@ -138,7 +138,7 @@ export function rolesDerived({ toolBytes, readSourceFile, manifestBytes, ciSha, 
   need(HEX64.test(ciSha ?? ''), 'USAGE');
   let facts;
   try { facts = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(factsBytes)); } catch { throw new Refused('LINUX_VERSION_FACTS_REFUSED'); }
-  need(isDict(facts) && get(facts, 'contract') === 'clued.independent-ci.linux-version-facts/2' && isDict(get(facts, 'roles')), 'LINUX_VERSION_FACTS_REFUSED');
+  need(isDict(facts) && get(facts, 'contract') === 'whimwren.independent-ci.linux-version-facts/2' && isDict(get(facts, 'roles')), 'LINUX_VERSION_FACTS_REFUSED');
   need(typeof facts.observedAt === 'string' && ISO_TZ.test(facts.observedAt) && Number.isFinite(Date.parse(facts.observedAt)), 'LINUX_VERSION_FACTS_REFUSED');
   need(Math.abs(now - Date.parse(facts.observedAt)) <= FACTS_MAX_AGE_MS, 'LINUX_VERSION_FACTS_NOT_FRESH', { observedAt: facts.observedAt });
   const toolSha = sha(toolBytes);

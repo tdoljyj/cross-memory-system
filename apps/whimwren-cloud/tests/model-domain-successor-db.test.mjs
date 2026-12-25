@@ -8,6 +8,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import {DOMAIN_POLICY as P} from '../worker/model-domain-policy.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { GATEWAY_ROLE } from './worker-gateway-caller-fixture.mjs';
 
 // Original Task 1502fd80. Real isolated PostgreSQL; no service/production URI.
 // Candidate state is NOT_RUN until this file really executes in admitted CI.
@@ -17,7 +18,7 @@ const defaultTestRoot=path.join(repoRoot,'work','host-harness','model-domain-suc
 const scope = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const projectId = scope.slice(8), taskId = '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a';
 const subject = {
-  definition_id: 'clued.model-program.DatasetSplit', version: 'v0.1',
+  definition_id: 'whimwren.model-program.DatasetSplit', version: 'v0.1',
   definition_sha256: 'f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77',
   instance_schema_sha256: '062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f',
 };
@@ -111,6 +112,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
           lastNativeTransaction=(await admin.query('select pg_current_xact_id()::text id')).rows[0].id;
         }
         await admin.query('set local role '+role);
+        if(role===GATEWAY_ROLE)await admin.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({role})]);
         const result=await admin.query(sql,params);
         if(ownTransaction)await admin.query('commit');else await admin.query('reset role');
         return result;
@@ -119,11 +121,15 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
         throw error;
       }
     }
+    // 20261010161848_worker_gateway_closeout_v1: Binding RPCs are executable by the Worker gateway role only.
     const rpc = async (name,input,tk=token) =>
-      (await roleCall('anon','select public.'+name+'($1,$2) value',[tk,input])).rows[0].value;
-    const project = await rpc('whimwren_project_mutate',{operation:'create',canonical_project_id:projectId,
-      project_schema_version:1,base_version:null,idempotency_key:uuid(),
-      mutation:{name:'Synthetic model fixture',progress_status:'active',certainty_status:'confirmed',aliases:[]}});
+      (await roleCall(GATEWAY_ROLE,'select public.'+name+'($1,$2) value',[tk,input])).rows[0].value;
+    // Gateway holds only the v2 project door (20261009070002); 20261225002000_project_owner_create_v1 makes a
+    // connection state that the Owner asked for the Project.
+    const project = await rpc('whimwren_project_mutate_v2',{operation:'create',canonical_project_id:projectId,
+      recognition:{confidence:1,reason:'Synthetic fixture Owner request',source:'v2_explicit_create',source_refs:[]},user_confirmed:true,
+      project_schema_version:2,base_version:null,idempotency_key:uuid(),
+      mutation:{name:'Synthetic model fixture',progress_status:'not_started',aliases:[]}});
     assert.equal(project.status,'committed',JSON.stringify(project));
     await admin.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
@@ -149,7 +155,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
 
     const identity={source:'NATIVE_GRANTEE_AND_M1_RECEIPT_EVENT_ACTOR',identity_not_persisted:true};
     const producerId=await record('state','user_explicit',{identity_binding:identity,state_kind:'model_dataset_split_domain_producer',domain_producer:{
-      service:'clued-cloud/supabase',role:'EXISTING_MODEL_DOMAIN_AUTHORITY_DELEGATE',domain_owner:'MODEL PROGRAM',environment:'NON_PRODUCTION',authority_registry_sha256:P.domain.authority_registry_sha256}});
+      service:'whimwren-cloud/supabase',role:'EXISTING_MODEL_DOMAIN_AUTHORITY_DELEGATE',domain_owner:'MODEL PROGRAM',environment:'NON_PRODUCTION',authority_registry_sha256:P.domain.authority_registry_sha256}});
     const producerRef=await ref(producerId);
     const permissionId=await record('decision','user_explicit',{identity_binding:identity,rationale:'Fictional isolated M1 test',domain_permission:{
       status:'active',revoked_at:null,action:'DatasetSplit.definition.recognize',effect:P.domain.effect,environment:'NON_PRODUCTION',canonical_scope:scope,subject,
@@ -159,7 +165,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       final_recognizer_server_ref:P.server.owner_final_recognizer.record_ref,hash_binding:'ORIGINAL_EXACT_SERVER_HASH_GUARD_NO_BODY_HASH_FALLBACK'};
     const recognitionId=await record('state','observed',{identity_binding:identity,state_kind:'model_dataset_split_domain_recognition',owner_source_bindings:ownerSources,
       domain_recognition:{contract_id:P.domain.contract_id,contract_version:P.domain.version,contract_sha256:P.contract_sha256,subject,owner_adoption:P.domain.owner_adoption,
-      permission_record_ref:permissionRef,producer_registration_ref:producerRef,producer:{service:'clued-cloud/supabase'},effect:P.domain.effect}});
+      permission_record_ref:permissionRef,producer_registration_ref:producerRef,producer:{service:'whimwren-cloud/supabase'},effect:P.domain.effect}});
     const recognitionRef=await ref(recognitionId);
     const recognitionReceipt=(await admin.query('select receipt_id from public.whimwren_memories where id=$1',[recognitionId])).rows[0].receipt_id;
     const input={permission_record_ref:permissionRef,producer_registration_ref:producerRef,recognition_record_ref:recognitionRef,recognition_receipt_id:recognitionReceipt};
@@ -210,7 +216,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     await fault('persisted principal denied even with real full hash',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_permission,principal}',$2,true) where id=$1",[permissionId,JSON.stringify(principal)]);await rehash(permissionId);},()=>normalize(permissionId),/PRIVATE_IDENTITY_MUST_NOT_BE_PERSISTED/);
     await fault('unknown top-level Actor slot denied',async()=>{await admin.query("update public.whimwren_memories set type_fields=type_fields||jsonb_build_object('actor_user_id',$2::text) where id=$1",[producerId,userId]);await rehash(producerId);},()=>normalize(producerId),/ACTOR_FREE_DOMAIN_TEMPLATE_SHAPE_REQUIRED/);
     await fault('normalization cannot erase a substituted persistent producer',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"forged\"}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
-    await fault('normalization cannot erase unknown producer fields',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"clued-cloud/supabase\",\"verified\":true}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
+    await fault('normalization cannot erase unknown producer fields',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"whimwren-cloud/supabase\",\"verified\":true}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
     await fault('empty Native permissions block source before any Canonical rows',async()=>{},verify,/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
     await fault('caller authority fields rejected',async()=>{},()=>verify({...input,verified:true}),/CALLER_CONTEXT_OR_UNKNOWN_FIELD/);
     async function nativeGrant(action,r){
@@ -233,10 +239,12 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     await fault('another Binding cannot borrow current Native grants',async()=>{},()=>verify(input,otherToken),/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
     const acl=(await admin.query(`select
       has_function_privilege('anon','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') verify,
+      has_function_privilege('clued_worker_gateway','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
       has_function_privilege('anon','whimwren_private.model_domain_normalize_row_successor(public.whimwren_agent_bindings,public.whimwren_memories)','EXECUTE') normal,
       has_function_privilege('authenticated','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') human,
       has_function_privilege('service_role','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') service`)).rows[0];
-    assert.deepEqual(acl,{verify:true,normal:false,human:false,service:false});
+    // 20261010161848: anon lost the verify door; only the Worker gateway holds it.
+    assert.deepEqual(acl,{verify:false,gateway:true,normal:false,human:false,service:false});
     assert.equal(nativeTransactionProof.length,3);
   } finally {
     if(admin) {try {await admin.end();} catch {}}

@@ -136,8 +136,8 @@ test("navigation entry: cloud adopt registers without a Drive write, then replac
   assert.equal(f.info().starts, 1);
   assert.deepEqual(f.writes, []);
   assert.deepEqual(f.files.get("nav-file"), before);
-  assert.equal(f.attempts[0].contract, "clued.storage-adopt-attempt/1");
-  assert.equal(f.proofs[0].contract, "clued.storage-adopt-verified/1");
+  assert.equal(f.attempts[0].contract, "whimwren.storage-adopt-attempt/1");
+  assert.equal(f.proofs[0].contract, "whimwren.storage-adopt-verified/1");
   assert.deepEqual(f.registry, { registered: true, version: 1, providerVersion: "19" });
   const replaced = await f.run(replace());
   assert.equal(replaced.status, "committed");
@@ -149,7 +149,7 @@ test("navigation entry: cloud adopt registers without a Drive write, then replac
   assert.equal(after.version, "20"); assert.equal(after.sha256Checksum, sha(NEXT));
   assert.equal(f.revisions.get("head-19").keepForever, true);
   assert.equal(f.revisions.get("head-19").md5Checksum, md5(OLD));
-  assert.equal(f.proofs[1].contract, "clued.storage-replace-verified/1");
+  assert.equal(f.proofs[1].contract, "whimwren.storage-replace-verified/1");
   assert.equal(f.proofs[1].checks.previous_revision_kept, true);
   assert.deepEqual(f.registry, { registered: true, version: 2, providerVersion: "20" });
 });

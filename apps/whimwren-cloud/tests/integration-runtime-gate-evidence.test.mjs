@@ -181,14 +181,14 @@ test('end to end over the Worker suite: the evidence document and its commit che
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-gate-evidence-test-'));
   const run = async (prHead, name) => {
     const out = path.join(directory, name);
-    const previous = process.env.CLUED_EVIDENCE_PR_HEAD_SHA;
-    process.env.CLUED_EVIDENCE_PR_HEAD_SHA = prHead;
+    const previous = process.env.WHIMWREN_EVIDENCE_PR_HEAD_SHA;
+    process.env.WHIMWREN_EVIDENCE_PR_HEAD_SHA = prHead;
     try {
       return { status: await main(['--files', 'tests/integration-runtime-worker.test.mjs', '--out', out]),
         evidence: JSON.parse(await fs.readFile(out, 'utf8')) };
     } finally {
-      if (previous === undefined) delete process.env.CLUED_EVIDENCE_PR_HEAD_SHA;
-      else process.env.CLUED_EVIDENCE_PR_HEAD_SHA = previous;
+      if (previous === undefined) delete process.env.WHIMWREN_EVIDENCE_PR_HEAD_SHA;
+      else process.env.WHIMWREN_EVIDENCE_PR_HEAD_SHA = previous;
     }
   };
   const { status, evidence } = await run(head, 'evidence.json');
@@ -215,6 +215,6 @@ test('end to end over the Worker suite: the evidence document and its commit che
 
   // a PR head that is not what ran is an anomaly of its own (review m4)
   const wrong = await run('b'.repeat(40), 'wrong.json');
-  assert.ok(wrong.evidence.anomalies.some((a) => /CLUED_EVIDENCE_PR_HEAD_SHA is neither HEAD/.test(a)));
+  assert.ok(wrong.evidence.anomalies.some((a) => /WHIMWREN_EVIDENCE_PR_HEAD_SHA is neither HEAD/.test(a)));
   await assert.rejects(main(['--out']), /--out needs a value/);
 });

@@ -1,5 +1,5 @@
 {
-  "schema": "clued.ci-temporary-storage-coverage/1",
+  "schema": "whimwren.ci-temporary-storage-coverage/1",
   "reviewed_source": "repository candidate; exact commit is bound by its PR",
   "policy": {
     "temporary": "TMPDIR/TMP/TEMP, Python bytecode and Wrangler logs are job-owned; built-in job lifecycle handles hard-kill leftovers subject to permissions.",
@@ -188,22 +188,6 @@
               "if": "true",
               "path": "",
               "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "probe-company-linux-01": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": null,
               "repository": null
             }
           ],
@@ -595,8 +579,8 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
-            "${{ runner.temp }}/clued-tested-tree.json"
+            "${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
+            "${{ runner.temp }}/whimwren-tested-tree.json"
           ],
           "persistent_action_caches": []
         },
@@ -614,7 +598,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json"
+            "${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json"
           ],
           "persistent_action_caches": []
         }
@@ -1109,7 +1093,7 @@
           ],
           "retained_artifacts": [
             "${{ runner.temp }}/ife2e",
-            "${{ runner.temp }}/clued-tested-tree.json"
+            "${{ runner.temp }}/whimwren-tested-tree.json"
           ],
           "persistent_action_caches": []
         },
@@ -1608,82 +1592,6 @@
         }
       }
     },
-    "whimwren-handover-external-qualification.yml": {
-      "jobs": {
-        "admission-gate": {
-          "mode": "job-temp",
-          "purpose": "existing admission gate",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "qualify": {
-          "mode": "job-temp",
-          "purpose": "External2 source-only / explicitly accepted actual boundary",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.pull_request.head.sha || github.event.repository.default_branch }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            "${{ runner.temp }}/clued-handover-evidence/*.json"
-          ],
-          "persistent_action_caches": [],
-          "pre_bootstrap_lifecycle": "native617-read-guard-v1"
-        }
-      }
-    },
-    "whimwren-handover-disposable-idle.yml": {
-      "jobs": {
-        "admission-gate": {
-          "mode": "job-temp",
-          "purpose": "existing admission gate",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "disposable-idle": {
-          "mode": "job-temp",
-          "purpose": "External2 source-only / explicitly accepted actual boundary",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.pull_request.head.sha || github.ref }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": [],
-          "pre_bootstrap_lifecycle": "native617-read-guard-v1"
-        }
-      }
-    },
     "whimwren-required-tests.yml": {
       "jobs": {
         "place": {
@@ -1887,7 +1795,7 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         },
         "affected-tests": {
@@ -1955,7 +1863,7 @@
             "${{ runner.temp }}/clued-flaky-record"
           ],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         },
         "ci-suites-windows-verdict": {
@@ -1963,45 +1871,6 @@
           "purpose": "summary of the Windows suite shards (one result comparison; no checkout, no repository code)",
           "retained_artifacts": [],
           "persistent_action_caches": []
-        }
-      }
-    },
-    "whimwren-native617-admission-dispatch.yml": {
-      "jobs": {
-        "admission-gate": {
-          "mode": "job-temp",
-          "purpose": "Native617 source-only dispatcher; qualification and execution remain separately guarded",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "admit": {
-          "mode": "job-temp",
-          "purpose": "Native617 source-only dispatcher; qualification and execution remain separately guarded",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
-          "persistent_action_caches": [],
-          "pre_bootstrap_lifecycle": "native617-read-guard-v1"
         }
       }
     },
@@ -2022,7 +1891,7 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
+            "${{ runner.temp }}/whimwren-ci-mingit.zip"
           ]
         }
       }

@@ -9,7 +9,7 @@ whimwren-release-tags workflow:
   VERSION to that value. This is the convention the older `vNext-1.3` and
   `vNext-2.0` tags already follow.
 * Release tag, `release/<YYYY-MM-DD>-r<run number>`, on the commit a successful
-  production deploy (whimwren-cloud-production-release.yml, its "Deploy Clued
+  production deploy (whimwren-cloud-production-release.yml, its "Deploy Whimwren
   production Worker" step) put live. Its message names the VERSION and the
   component versions of config/clued-components.json at that commit, and the
   run.
@@ -36,7 +36,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml"
-DEPLOY_STEP = "Deploy Clued production Worker"
+DEPLOY_STEP = "Deploy Whimwren production Worker"
+# A run from before the rename names that step "Deploy Clued production Worker"; both count as the deploy.
+DEPLOY_STEPS = (DEPLOY_STEP, "Deploy Clued production Worker")
 TAG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 TAGGER = ("clued-release-tags", "clued-release-tags@users.noreply.github.com")
@@ -115,7 +117,7 @@ def release_plan(run: dict, jobs: list[dict], root: Path = ROOT) -> Plan | None:
         raise TagError(f"run {run.get('id')} is a {run.get('event')} on {run.get('head_branch')!r}, "
                        "not a dispatch on main")
     deployed = [step for job in jobs for step in job.get("steps") or []
-                if step.get("name") == DEPLOY_STEP and step.get("conclusion") == "success"]
+                if step.get("name") in DEPLOY_STEPS and step.get("conclusion") == "success"]
     if not deployed:
         return None  # preflight, backup, migrate or source-capture: nothing went live
     sha = str(run.get("head_sha", ""))

@@ -122,12 +122,41 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Whimwren rename B8 cloud step 2 only reports the onboard disclosure version under its whimwren.* name;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before B8 cloud step 2): d4b520237af160f206441c8ac17d7a899eb2af9a6d46e1082d480228988a2f8c.
+  // Whimwren rename B8 cloud step 4 only names the resource-center authority / onboard contract ids in their whimwren.*
+  // form (the reply to the node kernel keeps the old id's bytes); the C1 audit tool, RPC mapping and REST route are unchanged.
+  // Prior pin (before B8 cloud step 4): 0c6cef71418601962c2a52b9ef07b312063bc3d20bca3d76aed6dc14d7151a3c.
+  // Whimwren rename B8-U only renames the old brand in public error messages, the 401 realm, tool descriptions and
+  // server instructions; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before B8-U): ee4206fdd8e03f671445ab0e9b2a21367d8366e502721fafe08463a8378701e9.
+  // Search recall (f8e2fc28) only describes and passes the search view (summary by default for Agents) and its refusal;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the search view): 89f85a9d988408daac31674cc1d6ff2ea9e91a67d31da1f0ce5267cf32af3ce5.
   // Owner-requested Project creation (0b47b996) only rewords two bootstrap project-creation values; the C1 audit tool, RPC
-  // mapping, error mapping and REST route are unchanged.
-  // Prior pin (before owner-requested creation): 0c6cef71418601962c2a52b9ef07b312063bc3d20bca3d76aed6dc14d7151a3c.
-  // Owner-requested project operations (96b52978) only add two lines to the project_lifecycle description.
-  // Prior pin (before them): 1d8dc679ce5c5e4f310a9290b5ab08058858b7c83bd11de67353c9d56ba2b063.
-  assert.equal(hash(workerSource),'7ac4e866bd017795e02b63028de3eb00eb19ba535534f150d848596fe864c703');
+  // mapping, error mapping and REST route are unchanged (pin 66e9b942fd8809319b029b93fa8b2a5fa7eb7b572dd74c87bb1ec23755da6a4c).
+  // B8-M then only switches the worker's remaining REST RPC calls (clued_mcp_*, clued_user_*, clued_oauth_call, record/intake,
+  // model candidates) and the agent bindings table read to the whimwren_* database names; the C1 audit tool, error mapping and
+  // REST route are unchanged.
+  // Prior pin (before both): fb09c43d48387865230f8f690401db426bf52bebfbaf0dcaedb1acd758f9acb0.
+  // Project creation (0b47b996) then only turns a create's user_confirmed "true" string into the boolean before the project RPC;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before that): bc58aad9b4dc26904ce6d2915a0ee9564846cf47789ec6a220816a14a11c35e4.
+  // The online project board (8e58eb40) only adds one import and one fixed route line for the signed board door, dispatched before
+  // ordinary tracing; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the board door): 812216a034d645c9a31c2a33e19b63a806518d878683d617a2508b7d6232df9c.
+  // The rules brief (Task 00bc04ad) only imports and registers the rules brief tool and answers it from its own branch of
+  // callTool; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the rules brief): 821ebc7cf3bd3e09042ed585fa59583c1abb7edbced9273901a21c314e9956a1.
+  // The B8 internal tool-name rename (489152fa) only renames the canonical clued_X tool keys to the published whimwren_X names;
+  // the database p_tool of whimwren_oauth_call and the pinned permission/sanitization helpers still get the old spelling
+  // through legacyToolName, so the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (rules brief, before that rename): b0b0277d70748b654abc8c1d423cf798ccb36a951361a205ffafdc05921a1139.
+  // The B8 build-constant rename only reads __WHIMWREN_BUILD_SHA__ before the old define, accepts whimwren_ rc token prefixes beside
+  // clued_ ones and emits whimwren_components beside clued_components; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the build-constant rename): f322df72269450b606624ea04719804065a3e40232cc6c773a327225edc0d72c.
+  // Owner-requested project operations (96b52978) only add two lines to the project_lifecycle description; the C1 audit
+  // tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before them): e85c075514489e021c886bba4e9a17eae8ec2fe9c27beac324ef9ed102c7ecd9.
+  assert.equal(hash(workerSource),'b9e4bd921d03847ca18db573f68465f745a1e3033c10e2d0bc99feb86f36ee51');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

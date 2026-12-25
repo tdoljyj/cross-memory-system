@@ -10,7 +10,7 @@
 //   3. 以执行者 App 在新 head 上发 whimwren-main-merge（external_id 为 main-merge:1:<pr>:<旧 head>:<main>）。
 // 任何一步不成立：不发证明，返回原因，不重试（成员保持今天的退回状态，由持有者合 main 推新提交）。从不抛：读写出错也是一条结论。
 import { ADMISSION_APP_ID, MAIN_MERGE_CHECK, appJwt, mainMergeExternalId } from './clued-work-admission.mjs';
-import { appRequest } from './clued-managed-auto-merge.mjs';
+import { appRequest, renamedSetting } from './clued-managed-auto-merge.mjs';
 
 export const BRING_UP_PERMISSIONS = Object.freeze({ contents: 'write', pull_requests: 'write', checks: 'write' });
 // main 改过工作流文件时 update-branch 需要 workflows: write；安装上有才申请（每次读安装，Owner 授予或收回，令牌跟着变）。
@@ -21,8 +21,9 @@ export const HEAD_READS = 20;
 const SHA = /^[0-9a-f]{40}$/;
 
 async function bringUpToken({ env, fetchImpl, now }) {
-  const appId = String(env.CLUED_ADMISSION_APP_ID ?? '').trim(), key = String(env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? '').trim();
-  if (!appId || !key) return { token: null, reason: '执行者 App 未配置（CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY）' };
+  // Whimwren 改名 B4：先认 WHIMWREN_ADMISSION_APP_*（非空就用），没有再认旧的 CLUED_ADMISSION_APP_*。
+  const appId = String(renamedSetting(env, 'ADMISSION_APP_ID') ?? '').trim(), key = String(renamedSetting(env, 'ADMISSION_APP_PRIVATE_KEY') ?? '').trim();
+  if (!appId || !key) return { token: null, reason: '执行者 App 未配置（WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY）' };
   const jwt = appJwt(appId, key, Math.floor(now() / 1000));
   const installation = await appRequest(fetchImpl, env, 'GET', `/repos/${env.GITHUB_REPOSITORY}/installation`, jwt);
   if (installation.status !== 200 || !installation.body?.id) return { token: null, reason: `读 App 安装返回 HTTP ${installation.status}` };

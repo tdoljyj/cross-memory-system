@@ -1,5 +1,5 @@
 import { StorageFormatError } from "./storage-read-formats";
-import { acceptedExtractorVersions, PDF_EXTRACTOR_CHECK_OPTIONS, PDF_EXTRACTOR_CHECK_TEXT, PDF_EXTRACTOR_CONTRACT, PDF_EXTRACTOR_VERSION, PDF_MAX_BYTES,
+import { acceptedExtractorVersions, PDF_EXTRACTOR_CHECK_OPTIONS, PDF_EXTRACTOR_CHECK_TEXT, PDF_EXTRACTOR_PREVIOUS_CHECK_TEXT, PDF_EXTRACTOR_CONTRACT, PDF_EXTRACTOR_VERSION, PDF_MAX_BYTES,
   PDF_RESULT_TEXT_MAX, type PdfExtraction, type PdfExtractOptions } from "./storage-read-pdf-common";
 import { contractIs } from "./contract-id";
 export { PDF_EXTRACTOR_CHECK_TEXT };
@@ -120,10 +120,10 @@ export async function connectPdfExtractor(raw: unknown, { markerTimeoutMs = PDF_
 
 /** The main Worker's public GET route for the release check (scripts/verify-pdf-extractor.mjs). */
 export const PDF_EXTRACTOR_CHECK_PATH = "/v1/storage/pdf-extractor/check";
-export type PdfExtractorCheck = { contract: "clued.storage-pdf-extractor-check/1"; status: "ok" | "unavailable";
+export type PdfExtractorCheck = { contract: "whimwren.storage-pdf-extractor-check/1"; status: "ok" | "unavailable";
   /** The extractor's own marker (contract and version) as its check() returned it; null when there was none. */
   extractor: { contract: string; version: number } | null; code?: string };
-const CHECK_CONTRACT = "clued.storage-pdf-extractor-check/1" as const;
+const CHECK_CONTRACT = "whimwren.storage-pdf-extractor-check/1" as const;
 /** How long the whole check() call may take: a cold pdf.js load plus the check extraction and the grace. */
 export const PDF_EXTRACTOR_CHECK_TIMEOUT_MS = PDF_MARKER_TIMEOUT_MS + PDF_EXTRACTOR_CHECK_OPTIONS.time_ms + PDF_EXTRACTOR_GRACE_MS;
 
@@ -131,7 +131,8 @@ export const PDF_EXTRACTOR_CHECK_TIMEOUT_MS = PDF_MARKER_TIMEOUT_MS + PDF_EXTRAC
  * extractor, which parses its own fixed built-in check PDF outside the user
  * PDF slot (so a check never makes a user read busy) and returns its marker
  * with the extraction. The marker must pass validMarker and the text must be
- * exactly PDF_EXTRACTOR_CHECK_TEXT. No user data, no secret, no request input. */
+ * exactly PDF_EXTRACTOR_CHECK_TEXT (or, from an extractor not yet redeployed, PDF_EXTRACTOR_PREVIOUS_CHECK_TEXT).
+ * No user data, no secret, no request input. */
 export async function checkPdfExtractor(raw: unknown, { timeoutMs = PDF_EXTRACTOR_CHECK_TIMEOUT_MS } = {}): Promise<PdfExtractorCheck> {
   const candidate = raw as { check?: unknown } | null | undefined;
   if (!candidate || (typeof candidate !== "object" && typeof candidate !== "function") || typeof candidate.check !== "function")
@@ -151,7 +152,8 @@ export async function checkPdfExtractor(raw: unknown, { timeoutMs = PDF_EXTRACTO
   if (result.ok !== true) return { ...base, status: "unavailable", code: result.busy === true ? "check_busy"
     : typeof result.code === "string" && FAILURES.has(result.code) ? result.code : "storage_read_unavailable" };
   const extraction = validExtraction(result.extraction, PDF_EXTRACTOR_CHECK_OPTIONS);
-  if (!extraction || extraction.text !== PDF_EXTRACTOR_CHECK_TEXT || extraction.page_count !== 1 || !extraction.complete)
+  if (!extraction || (extraction.text !== PDF_EXTRACTOR_CHECK_TEXT && extraction.text !== PDF_EXTRACTOR_PREVIOUS_CHECK_TEXT) ||
+    extraction.page_count !== 1 || !extraction.complete)
     return { ...base, status: "unavailable", code: "check_text_mismatch" };
   return { ...base, status: "ok" };
 }

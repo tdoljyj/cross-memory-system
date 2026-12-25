@@ -15,11 +15,12 @@ import { acquireLock, bundleFor, cacheHome, changedFiles, chooseSuites, compareC
   killCommand, linkDependencies, linuxScript, loadSelector, mainResultsFile, mergedCandidate, newestMain, npmCommand, parseArgs, present,
   readCached, readResults, realpathLoose, refUpdates, residentBusy, RESIDENT_STATUS, runCommands, runsLinux, selectAffected, snapshot, startLinux, systemDriveNotes, testEnvironment, testsRun,
   toWslPath, verifySuites, watchdogLevels, windowsPathOf, withFailureReport, worktree, worktreePath, writeCached, YIELD_TIMEOUT_MS, yieldToResident } from './local-verify.mjs';
+import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 
 // A repository in a temporary directory, isolated from the user's git configuration.
 function repository(t, name = 'repo') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `local-verify-${name}-`));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   // an empty file (git on Windows does not accept os.devNull here)
   const config = `${dir}.gitconfig`;
   fs.writeFileSync(config, '');
@@ -140,7 +141,7 @@ test('yielding: waits while the resident runs, says why, keeps the run alive, go
 
 test('each suite first yields to the resident, from one wait for the whole run; --no-yield (null) never asks', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-yield-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const args = { root: home, home, selector: { readQuarantine: async () => ({ entries: [] }) }, main: 'b'.repeat(40), dir: path.join(home, 'missing'), suites: ['one', 'two', 'three'],
     logs: home, freshBase: false, run: { run: { pid: process.pid }, touch: () => {} }, platform: 'windows', temp: home };
   const asked = [];
@@ -160,7 +161,7 @@ test('local verification reports a failing candidate addition without running th
     'retrigger-counter': [{ cwd: '.', argv: ['node', '-e', 'process.exit(23)'] }]
   };` });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-addition-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   // In-process, as on Linux and in Actions: this test takes no machine-wide suite slot.
   const saved = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = 'true';
@@ -184,7 +185,7 @@ test('local verification runs a test file added to a trusted command list alone'
     'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/added.test.mjs', 'scripts/ci/retrigger-counter.test.mjs'] }]
   };` });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-added-file-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const saved = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = 'true';
   t.after(() => { if (saved === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = saved; });
@@ -225,8 +226,8 @@ test('paths, keys and the environment the commands get', () => {
   assert.throws(() => toWslPath('/home/dev'), /not a drive path/);
   assert.equal(windowsPathOf('/home/dev/logs/a.log'), '\\\\wsl.localhost\\WhimwrenDev-Linux\\home\\dev\\logs\\a.log');
   assert.equal(windowsPathOf('C:\\logs\\a.log'), 'C:\\logs\\a.log');
-  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: '/x' }, '/home/dev'), path.resolve('/x'));
-  assert.equal(cacheHome({ LOCALAPPDATA: '/appdata' }, '/home/me', { platform: 'linux' }), path.resolve('/home/me', '.cache', 'clued-local-verify'), 'never under AppData');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: '/x' }, '/home/dev'), path.resolve('/x'));
+  assert.equal(cacheHome({ LOCALAPPDATA: '/appdata' }, '/home/me', { platform: 'linux', exists: () => false }), path.resolve('/home/me', '.cache', 'whimwren-local-verify'), 'never under AppData');
   const packageJson = JSON.stringify({ name: 'a', scripts: { test: 'x' }, dependencies: { b: '1.0.0' } });
   const key = dependencyKey({ lock: 'lock', packageJson, nodeVersion: 'v24.19.0', platform: 'win32' });
   assert.match(key, /^[0-9a-f]{16}$/);
@@ -239,10 +240,11 @@ test('paths, keys and the environment the commands get', () => {
   const env = testEnvironment({ Path: 'C:\\bin', HOME: '/h', TEMP: '/t', LC_ALL: 'C', HTTPS_PROXY: 'p', GITHUB_TOKEN: 'secret', SUPABASE_URL: 's',
     CLUED_HOME: 'c', NODE_OPTIONS: '--x', CI: 'true' }, { CI_BASE_SHA: 'm' }, 'linux');
   // Codex review of 2ee162c2, high 1: local-verify's commands get the selector's test environment, fake identity included.
-  const identity = new Set([...Object.keys(selection.fakeIdentityEnv('d')), 'CLUED_UNDER_TEST']);
+  const identity = new Set([...Object.keys(selection.fakeIdentityEnv('d')), 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST']);
   const own = (vars) => Object.fromEntries(Object.entries(vars).filter(([name]) => !identity.has(name)));
   assert.deepEqual(own(env), { Path: 'C:\\bin', HOME: '/h', TEMP: '/t', LC_ALL: 'C', HTTPS_PROXY: 'p', CI_BASE_SHA: 'm' });
   assert.equal(env.GITHUB_TOKEN, selection.FAKE_GITHUB_TOKEN);
+  assert.equal(env.WHIMWREN_UNDER_TEST, '1');
   assert.equal(env.CLUED_UNDER_TEST, '1');
   assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
   assert.deepEqual(own(testEnvironment({ TEMP: '/t' }, {}, 'win32')), { TEMP: '/t', PYTHONUTF8: '1' }, "Windows Python in UTF-8 mode, like the runners' locale");
@@ -252,11 +254,11 @@ test('paths, keys and the environment the commands get', () => {
 // caller's whole environment, and ran the commands with whatever env it was given.
 test("runCommands lists unit tests and runs every command with the test environment, never the caller's", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-env-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.writeFileSync(path.join(root, 'scripts', 'select-tests.mjs'), `import { writeFileSync } from 'node:fs';
 writeFileSync('listing-env.json', JSON.stringify({ pat: process.env.GITHUB_PAT_TOKEN ?? null, gh: process.env.GH_TOKEN ?? null,
-  marker: process.env.CLUED_UNDER_TEST ?? null, nosystem: process.env.GIT_CONFIG_NOSYSTEM ?? null }));
+  marker: process.env.WHIMWREN_UNDER_TEST ?? null, nosystem: process.env.GIT_CONFIG_NOSYSTEM ?? null }));
 console.log('tests/a.test.mjs');
 `);
   const saved = process.env.GITHUB_PAT_TOKEN;
@@ -274,6 +276,7 @@ console.log('tests/a.test.mjs');
   assert.equal(seen.length, 1);
   assert.deepEqual(['GITHUB_PAT_TOKEN', 'ANTHROPIC_API_KEY'].filter((name) => name in seen[0]), [], 'the command');
   assert.equal(seen[0].GH_TOKEN, fake);
+  assert.equal(seen[0].WHIMWREN_UNDER_TEST, '1');
   assert.equal(seen[0].CLUED_UNDER_TEST, '1');
 });
 
@@ -287,7 +290,7 @@ test('the environment version is the hash of the whole test-env.mjs, and changes
   const source = fs.readFileSync(path.join(here, 'test-env.mjs'));
   assert.equal(selection.TEST_ENV_VERSION, createHash('sha256').update(source).digest('hex'));
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'test-env-version-'));
-  t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(copy));
   fs.writeFileSync(path.join(copy, 'test-env.mjs'), Buffer.concat([source, Buffer.from('\n// an edit\n')]));
   const edited = spawnSync(process.execPath, ['--input-type=module', '-e',
     `const { TEST_ENV_VERSION } = await import(${JSON.stringify(pathToFileURL(path.join(copy, 'test-env.mjs')).href)}); console.log(TEST_ENV_VERSION);`],
@@ -308,7 +311,7 @@ test('the Linux side gets local-verify with every module it imports, and that co
   };
   visit('local-verify.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-tool-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const { copyTool } = await import('./local-verify.mjs');
   assert.equal(typeof copyTool, 'function');
   copyTool(dir);
@@ -401,7 +404,7 @@ test('a suite is its worst command, every command compared', () => {
 
 test('runCommands starts every command, also after a failure, with the report, a signal as 128 and a start failure as null', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-run-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
   for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
@@ -553,9 +556,9 @@ test("bundles hand the Linux clone the objects it lacks, its origin/* and tags a
   assert.match(source.git('bundle', 'list-heads', bundle), /refs\/local-verify\/r6\/candidate/);
 });
 
-test('the dependency link: made, kept, replaced when stale or broken, never over a real directory', (t) => {
+test('the dependency link: made, kept, replaced when stale or broken, never over a real directory', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-link-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const a = path.join(dir, 'a'), b = path.join(dir, 'b'), link = path.join(dir, 'node_modules');
   for (const target of [a, b]) fs.mkdirSync(target);
   fs.writeFileSync(path.join(a, 'mark'), 'a');
@@ -565,7 +568,7 @@ test('the dependency link: made, kept, replaced when stale or broken, never over
   linkDependencies(link, b);
   assert.equal(fs.realpathSync(link), fs.realpathSync(b), 'a stale link is replaced');
   assert.equal(fs.readFileSync(path.join(a, 'mark'), 'utf8'), 'a', "the old target's files stay");
-  fs.rmSync(b, { recursive: true });
+  await deleteInTest(b);
   linkDependencies(link, a);
   assert.equal(fs.realpathSync(link), fs.realpathSync(a), 'a broken link is replaced');
   fs.unlinkSync(link);
@@ -596,7 +599,7 @@ test('the local selector uses the timing table from its base commit', async (t) 
   assert.equal(fs.readFileSync(selector.SHARD_SECONDS_PATH, 'utf8'), '{"tests/heavy.test.mjs":30}');
 });
 
-test('runCommands starts each command as runSuite would: same cwd, command line and known-failure reporter', () => {
+test('runCommands starts each command as runSuite would: same cwd, command line and known-failure reporter', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const main = 'b'.repeat(40);
   // runSuite's reporter, so both sides name the same file
@@ -630,13 +633,13 @@ test('runCommands starts each command as runSuite would: same cwd, command line 
       });
     }
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true });
+    await removeTestDirectory(scratch);
   }
 });
 
 test('the run lock: taken, waited for while its run is alive, taken over when stale, released only by its own run', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-lock-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const file = path.join(home, 'run.lock');
   const T = Date.parse("2026-11-01T00:00:00Z"), quiet = { log: () => {}, now: () => T };
   const release = acquireLock(home, { ...quiet, pid: 11 });
@@ -695,7 +698,7 @@ test('main: the newest copy; main results kept per main, platform, suite, versio
   assert.equal(newestMain(dir, ['refs/x/missing', 'refs/x/a']), a);
   assert.throws(() => newestMain(dir, ['refs/x/missing']), /no copy of main here/);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-cache-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const at = { main: a, id: 'clued-cloud', platform: 'linux', node: 'v24.19.0', python: 'Python 3.12.3', dependencies: 'd' };
   const file = mainResultsFile(home, at);
   for (const changed of [{ main: b }, { id: 'components' }, { platform: 'win32' }, { node: 'v24.21.0' }, { python: 'Python 3.13.0' }, { dependencies: null },
@@ -719,7 +722,7 @@ test('worktrees: one per commit and repository, cleaned on reuse, made again whe
   const other = repository(t, 'other');
   const first = commit({ '.gitignore': 'out/\n', 'a.txt': '1\n' });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-worktrees-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const wt = worktree(dir, first, home);
   assert.equal(wt, worktreePath(dir, first, home));
   assert.notEqual(worktreePath(other.dir, first, home), wt, 'another clone has worktrees of its own');
@@ -736,7 +739,7 @@ test('worktrees: one per commit and repository, cleaned on reuse, made again whe
 
 test('a Linux run that cannot start is one row that could not compare; it never stops the Windows run', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-linux-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const rows = await startLinux({ root: home, home, candidate: 'a'.repeat(40), main: 'b'.repeat(40), suites: ['x'], logs: home,
     distribution: 'NoSuchDistribution-local-verify-test' });
   assert.equal(rows.length, 1);
@@ -746,32 +749,69 @@ test('a Linux run that cannot start is one row that could not compare; it never 
 
 // ---- where the cache lives, and what a run says about the system drive (defect 2102f7e1) ----
 test('the cache is on the data drive, not under the home directory on the system drive, and always a real path', (t) => {
-  const win = { platform: 'win32', systemDrive: 'C:' };
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'] }), path.win32.join('D:\\', 'clued-dev'));
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'E:'] }), path.win32.join('E:\\', 'clued-dev'), 'the system drive is never the data drive');
+  // no data directory on any drive yet (exists: none), so the new name
+  const win = { platform: 'win32', systemDrive: 'C:', exists: () => false };
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'] }), path.win32.join('D:\\', 'whimwren-dev'));
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'E:'] }), path.win32.join('E:\\', 'whimwren-dev'), 'the system drive is never the data drive');
   assert.equal(dataRoot({}, { ...win, fixed: () => ['C:'] }), null, 'no other drive: the home directory');
-  assert.equal(dataRoot({ SystemDrive: 'D:' }, { platform: 'win32', fixed: () => ['D:', 'E:'] }), path.win32.join('E:\\', 'clued-dev'), 'another system drive letter');
-  assert.equal(dataRoot({ CLUED_DEV_ROOT: path.resolve('/dev-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/dev-root'), 'CLUED_DEV_ROOT decides');
+  assert.equal(dataRoot({ SystemDrive: 'D:' }, { platform: 'win32', fixed: () => ['D:', 'E:'], exists: () => false }), path.win32.join('E:\\', 'whimwren-dev'), 'another system drive letter');
+  assert.equal(dataRoot({ WHIMWREN_DEV_ROOT: path.resolve('/dev-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/dev-root'), 'WHIMWREN_DEV_ROOT decides');
   assert.equal(dataRoot({}, { platform: 'linux', fixed: () => ['D:'] }), null, 'on Linux the distribution keeps its own home');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'F:', 'D:'] }), path.win32.join('D:\\', 'clued-dev'), 'drives in letter order');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'F:', 'D:'] }), path.win32.join('D:\\', 'whimwren-dev'), 'drives in letter order');
   assert.equal(dataRoot({}, { ...win, fixed: () => [] }), null, 'drives that cannot be listed: the home directory');
-  assert.equal(cacheHome({ CLUED_DEV_ROOT: path.resolve('/dev-root') }, '/home/me'), path.resolve('/dev-root', 'cache', 'clued-local-verify'));
-  assert.equal(cacheHome({ CLUED_DEV_ROOT: path.resolve('/dev-root'), CLUED_LOCAL_VERIFY_HOME: path.resolve('/own') }, '/home/me'), path.resolve('/own'), 'the cache variable is the more specific one');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/dev-root') }, '/home/me', { exists: () => false }), path.resolve('/dev-root', 'cache', 'whimwren-local-verify'));
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/dev-root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/own') }, '/home/me'), path.resolve('/own'), 'the cache variable is the more specific one');
   // a link in the way is resolved: Node resolves it in a script's own path, so a path through it would never match
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-link-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const real = path.join(dir, 'real');
   fs.mkdirSync(real);
   fs.symlinkSync(real, path.join(dir, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
-  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, the directory does not exist yet');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, the directory does not exist yet');
   fs.mkdirSync(path.join(real, 'cache'));
-  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, it exists');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, it exists');
   assert.equal(realpathLoose(path.join(dir, 'link', 'a', 'b')), path.join(real, 'a', 'b'));
+});
+
+// Whimwren 改名 B7: a machine that has not moved its data yet keeps using it under the names from before the rename.
+test('before a machine moves them, the old variables, the old \\clued-dev and the old cache folder are still used', (t) => {
+  const win = { platform: 'win32', systemDrive: 'C:' };
+  const only = (...dirs) => (dir) => dirs.includes(dir);
+  // variables: the new name wins, the old one alone still counts
+  assert.equal(dataRoot({ CLUED_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/old-root'), 'CLUED_DEV_ROOT alone');
+  assert.equal(dataRoot({ WHIMWREN_DEV_ROOT: path.resolve('/new-root'), CLUED_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/new-root'), 'the new variable first');
+  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/old-own'), 'CLUED_LOCAL_VERIFY_HOME alone');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own'), CLUED_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/new-own'), 'the new variable first');
+  assert.equal(cacheHome({ CLUED_DEV_ROOT: path.resolve('/old-root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own') }, '/home/me'), path.resolve('/new-own'), 'the cache variable is still the more specific one');
+  // the data directory: an old \clued-dev is used only where no fixed drive has a \whimwren-dev
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\clued-dev') }), path.win32.join('D:\\', 'clued-dev'), 'not moved yet');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\clued-dev', 'D:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'both: the new one');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('D:\\clued-dev', 'E:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'a new one on any drive retires the old one; the drive is chosen as before');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('E:\\clued-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'an old one the old code would not have used either');
+  const guessed = ['C:', 'D:', 'E:'];
+  guessed.guessed = true;
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\clued-dev') }), path.win32.join('E:\\', 'clued-dev'), 'guessed drives: where the old one is');
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\clued-dev', 'E:\\whimwren-dev') }), path.win32.join('E:\\', 'whimwren-dev'), 'guessed drives: the new one there');
+  // the cache folder under the data root (or ~/.cache): clued-local-verify only with no whimwren-local-verify beside it
+  const root = path.resolve('/dev-root'), cache = path.join(root, 'cache');
+  const at = (...names) => ({ exists: only(...names.map((name) => path.join(cache, name))) });
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('clued-local-verify')), path.join(cache, 'clued-local-verify'), 'not renamed yet');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('clued-local-verify', 'whimwren-local-verify')), path.join(cache, 'whimwren-local-verify'), 'both: the new one');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at()), path.join(cache, 'whimwren-local-verify'), 'neither: the new one');
+  assert.equal(cacheHome({}, '/home/me', { platform: 'linux', exists: only(path.join('/home/me', '.cache', 'clued-local-verify')) }),
+    path.resolve('/home/me', '.cache', 'clued-local-verify'), 'under the home directory too');
+  // and on a real directory tree, through the default existence check
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-old-names-')));
+  t.after(() => removeTestDirectory(dir));
+  fs.mkdirSync(path.join(dir, 'cache', 'clued-local-verify'), { recursive: true });
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'clued-local-verify'));
+  fs.mkdirSync(path.join(dir, 'cache', 'whimwren-local-verify'));
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'whimwren-local-verify'));
 });
 
 test('a run says when the system drive is below the CI watchdog resume level, or holds the cache', () => {
   const win = { platform: 'win32', env: { SystemDrive: 'C:' }, levels: { suspend: 50, resume: 60 } };
-  const data = 'D:\\clued-dev\\cache';
+  const data = 'D:\\whimwren-dev\\cache';
   const [low] = systemDriveNotes(data, { ...win, free: () => 49.8 });
   assert.match(low, /^C:\\ has 49\.8 GB free, below 60 GB: .*alert below 50 GB and clears it at 60 GB/);
   assert.equal(systemDriveNotes(data, { ...win, free: () => 59.9 }).length, 1, 'between the two levels the watchdog\'s alert still stands');
@@ -780,8 +820,8 @@ test('a run says when the system drive is below the CI watchdog resume level, or
   assert.deepEqual(systemDriveNotes(data, { platform: 'win32', env: { SystemDrive: 'C:' }, levels: null, free: () => 1 }), [], 'not a CI host: nothing is guarded');
   assert.match(systemDriveNotes(data, { platform: 'win32', env: { SystemDrive: 'C:' }, levels: { suspend: 50, resume: 60 }, free: () => 55 })[0], /below 60 GB/);
   assert.deepEqual(systemDriveNotes(data, { ...win, free: () => { throw new Error('no such drive'); } }), [], 'a drive that cannot be asked is not a warning');
-  const [cache] = systemDriveNotes('C:\\Users\\me\\.cache\\clued-local-verify', { ...win, free: () => 200 });
-  assert.match(cache, /the cache C:\\Users\\me\\\.cache\\clued-local-verify is on C:\\ .*CLUED_DEV_ROOT/);
+  const [cache] = systemDriveNotes('C:\\Users\\me\\.cache\\whimwren-local-verify', { ...win, free: () => 200 });
+  assert.match(cache, /the cache C:\\Users\\me\\\.cache\\whimwren-local-verify is on C:\\ .*WHIMWREN_DEV_ROOT \(or WHIMWREN_LOCAL_VERIFY_HOME\)/);
   assert.deepEqual(systemDriveNotes('/home/me/.cache', { platform: 'linux', env: {}, free: () => 1, levels: { suspend: 50, resume: 60 } }), []);
 });
 
@@ -794,6 +834,9 @@ test('the system drive levels are the node governance standard\'s for a CI host;
   assert.equal(at('Somebody-Else'), null, 'not a CI host');
   assert.deepEqual(at('Somebody-Else', { CLUED_CI_RESUME_FREE_GB: '90' }), { suspend: null, resume: 90 }, 'the variable names a level for any machine');
   assert.deepEqual(at('Desk-A', { CLUED_CI_RESUME_FREE_GB: '0' }).resume, 0);
+  // Whimwren 改名 B4: the new name first; the old one alone still works (above).
+  assert.deepEqual(at('Somebody-Else', { WHIMWREN_CI_RESUME_FREE_GB: '80' }), { suspend: null, resume: 80 }, 'the new name');
+  assert.equal(at('Desk-A', { WHIMWREN_CI_RESUME_FREE_GB: '0', CLUED_CI_RESUME_FREE_GB: '90' }).resume, 0, 'a non-empty new name wins');
   assert.equal(watchdogLevels({ hostname: 'x', env: {}, readText: () => { throw new Error('no profiles'); } }), null, 'outside a checkout');
   assert.deepEqual(watchdogLevels({ hostname: 'DESK-W-591', env: {} }), { suspend: 10, resume: 15 }, 'the real profile and standard');
 });
@@ -829,7 +872,7 @@ test('a command that runs Node tests and runs none is a failure, never a pass', 
   assert.match(compareCommand(command(1, report(), { tests: 0, known: 'k' }), command(1, report(), { known: 'k' }), { selector: selection, known: [] }).detail ?? '', /^(?!ran no tests)/, 'a crash is not reported as a silent run');
   // as started: exit 0 and no report, whether or not the command has known failures
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-none-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
   for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
@@ -972,13 +1015,13 @@ test('--affected: the branch against main, as the pull request lists it, picks t
   assert.ok(script.endsWith(chosen(drill).suites.map((id) => ` --suite '${id}'`).join('')));
 });
 
-// 09841669 PR-A: the npm cache is ci-deps.mjs's (one source: the runner account's ~/.npm or CLUED_CI_NPM_CACHE), not a
+// 09841669 PR-A: the npm cache is ci-deps.mjs's (one source: the runner account's ~/.npm or WHIMWREN_CI_NPM_CACHE), not a
 // second one of local-verify's own. A fresh worktree of a lockfile the dependency store already holds packages for
 // (the fleet-previous replay, whose tree is another commit with the same lockfile) installs offline from it: nothing
 // is prepared, i.e. no network and no second cache to fill.
 test('the dependency store of ci-deps.mjs serves the install of local-verify: offline from it, never prepared', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-deps-library-'));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(base));
   const library = path.join(base, 'library');
   const home = path.join(base, 'home');
   const dir = path.join(base, 'tree');
@@ -1000,7 +1043,7 @@ test('the dependency store of ci-deps.mjs serves the install of local-verify: of
   const said = [];
   let failure;
   try {
-    ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line), env: { CLUED_CI_NPM_CACHE: library } });
+    ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line), env: { WHIMWREN_CI_NPM_CACHE: library } });
   } catch (error) { failure = error; }
   assert.deepEqual(calls, ['ci library offline'], `one offline install from the library; said: ${said.join(' | ')}; failed: ${failure?.message}`);
   assert.doesNotMatch(said.join(' | '), /preparing/);

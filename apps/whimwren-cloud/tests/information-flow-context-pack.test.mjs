@@ -10,15 +10,15 @@ import { build } from 'esbuild';
 import { Tiktoken, getEncodingNameForModel } from 'js-tiktoken/lite';
 import o200kBase from 'js-tiktoken/ranks/o200k_base';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+import { serialize } from './minimum-context-serialize-fixture.mjs';
 
 // Information Flow M0-D slice S4 without a database: the tokenizer binding,
 // Worker token measurement and the Context Policy / pack route surface.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(root, '../..');
-// B8-A1 已归档：scripts/phase2-qualification/** 全部位于 archive/ 下。
+// B8-A1 已归档：scripts/phase2-qualification/** 全部位于 archive/ 下；这里只读封存的 TokenizerBinding.json 作对照。
 const qualificationFile = (rel) => path.join(repoRoot, 'archive', rel);
-const { serialize } = await import(pathToFileURL(qualificationFile('scripts/phase2-qualification/minimum-context-compiler/compiler.mjs')).href);
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const TOKENIZER = { package: 'js-tiktoken', version: '1.0.21', encoding: 'o200k_base', model_mapping: 'gpt-4.1-2025-04-14' };
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
@@ -244,7 +244,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
         assert.equal(body.measurement.status, 'measured');
         assert.equal(body.measurement.token_count, encoder.encode(good.pack_text, [], []).length);
       }
-      assert.deepEqual(calls.map(({ rpc }) => rpc), ['clued_user_context_pack']);
+      assert.deepEqual(calls.map(({ rpc }) => rpc), ['whimwren_user_context_pack']);
     });
   }
   // Revalidation input reaches the account entry unchanged.
@@ -290,8 +290,8 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
 test('policy acceptance schedules the post-commit projection refresh; compiles do not', async () => {
   const worker = await loadContinuityWorker();
   const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
-  await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' }
-    : rpc === 'clued_user_context_pack' ? fakePack() : { status: 'committed', supplemental: { outcome: 'accepted' } },
+  await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' }
+    : rpc === 'whimwren_user_context_pack' ? fakePack() : { status: 'committed', supplemental: { outcome: 'accepted' } },
   async () => {
     const scheduled = [];
     const ctx = { waitUntil(promise) { scheduled.push(promise); }, passThroughOnException() {} };

@@ -1,6 +1,6 @@
 {
-  "schema_version": "clued.model-m1-package-variant-matrix/2",
-  "record_id": "CLUED-MODEL-M1-PACKAGE-VARIANT-MATRIX-v1.0.2-20260918",
+  "schema_version": "whimwren.model-m1-package-variant-matrix/2",
+  "record_id": "WHIMWREN-MODEL-M1-PACKAGE-VARIANT-MATRIX-v1.0.2-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-05",
   "status": "GENERATED_AND_INTEGRITY_VERIFIED / QUALITY_UNRANKED",
@@ -73,7 +73,7 @@
   ],
   "package_storage": {
     "device_name": "DESK-W-591",
-    "local_root": "C:\\Users\\Public\\Clued\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\packages",
+    "local_root": "C:\\Users\\Public\\Whimwren\\ModelProgram\\M1\\packages\\Qwen_Qwen3.5-0.8B\\m1pkg002\\packages",
     "repository_storage": "DIGESTS_AND_METADATA_ONLY / MODEL_BYTES_NOT_COMMITTED"
   },
   "quality_selection": {

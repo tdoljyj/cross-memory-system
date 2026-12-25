@@ -69,11 +69,11 @@ import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE
 // (`stats`), the day's push-to-first-green figures (`pushToGreen`), stage 10's rounds (`train`), and `done` / `open`, the records the
 // service reads back on start (restore) so a restart keeps them. Every existing field keeps its meaning. The reader accepts /5 to /8;
 // a /8 file read by a companion of before /8 is refused as any unknown contract is (the same order as /6 -> /7: companion first).
-export const STATUS_CONTRACT = 'clued.independent-ci.resident-status/8';
-export const STATUS_CONTRACT_V7 = 'clued.independent-ci.resident-status/7';
-export const STATUS_CONTRACT_V6 = 'clued.independent-ci.resident-status/6';
+export const STATUS_CONTRACT = 'whimwren.independent-ci.resident-status/8';
+export const STATUS_CONTRACT_V7 = 'whimwren.independent-ci.resident-status/7';
+export const STATUS_CONTRACT_V6 = 'whimwren.independent-ci.resident-status/6';
 // What the reader accepts: /5 and /6 (the same top-level keys; the executor before the upgrade channel), /7 and /8.
-export const STATUS_CONTRACTS_READABLE = Object.freeze(['clued.independent-ci.resident-status/5', STATUS_CONTRACT_V6, STATUS_CONTRACT_V7, STATUS_CONTRACT]);
+export const STATUS_CONTRACTS_READABLE = Object.freeze(['whimwren.independent-ci.resident-status/5', STATUS_CONTRACT_V6, STATUS_CONTRACT_V7, STATUS_CONTRACT]);
 export const STATUS_FILE = 'status.json';
 export const STATUS_REFRESH_MS = 15_000;
 // The companion's reading: a status not rewritten for this long means the executor (or its service) stopped.
@@ -382,7 +382,7 @@ function trainOf(t) {
 // error and never a HALT; the view only shows and the version-skew hold only acts on consistent === false):
 //   upgrade\current.json                             the upgrade ordinal the upgrader (or the install's ordinal-1 step) last made current;
 //   upgrade\mailbox\responses\version-facts.json     the Linux side's facts, written by the companion (upgrade-mailbox.mjs /1);
-//   upgrade\status.json                              the upgrader's own status (clued.independent-ci.resident-upgrade-status/2).
+//   upgrade\status.json                              the upgrader's own status (whimwren.independent-ci.resident-upgrade-status/2).
 export const UPGRADE_STATES = UPGRADE_OP_STATES;
 export const VERSION_FILE_MAX_BYTES = 64 * 1024;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -493,18 +493,18 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
     const policyEntries = manifest.files?.filter(f => f.path === 'config/policy.json');
     if (policyEntries?.length !== 1 || policyEntries[0].target !== 'config\\policy.json' || policyEntries[0].sha256 !== current.policySha256) return fail;
     const success = ['SUCCEEDED', 'SUCCEEDED_STILL_PAUSED'];
-    if (plan.contract !== 'clued.independent-ci.resident-upgrade-plan/2' || plan.opId !== current.opId
+    if (plan.contract !== 'whimwren.independent-ci.resident-upgrade-plan/2' || plan.opId !== current.opId
       || plan.toUpgradeOrdinal !== current.upgradeOrdinal || plan.fromUpgradeOrdinal + 1 !== plan.toUpgradeOrdinal
       || plan.packageManifestSha256 !== current.packageManifestSha256 || plan.acceptanceDecisionRef !== accepted?.decisionRef
-      || terminal.contract !== 'clued.independent-ci.resident-upgrade-journal/1' || terminal.opId !== current.opId
+      || terminal.contract !== 'whimwren.independent-ci.resident-upgrade-journal/1' || terminal.opId !== current.opId
       || terminal.seq !== 900 || terminal.kind !== 'terminal' || terminal.step !== 'terminal' || terminal.code !== null
       || terminal.upgradeOrdinal !== current.upgradeOrdinal || !success.includes(terminal.outcome)
       || (status.op && (status.op.opId !== current.opId || status.op.state !== terminal.outcome))
       || status.recent?.some(r => r.opId === current.opId && r.outcome !== terminal.outcome)
-      || receipt.contract !== 'clued.independent-ci.resident-install-receipt/7' || ![nodeName('WhimwrenCIUpgrader', 'clued'), nodeName('WhimwrenCIUpgrader', 'whimwren')].includes(receipt.writtenBy) || receipt.upgradeOrdinal !== current.upgradeOrdinal
+      || receipt.contract !== 'whimwren.independent-ci.resident-install-receipt/7' || ![nodeName('WhimwrenCIUpgrader', 'clued'), nodeName('WhimwrenCIUpgrader', 'whimwren')].includes(receipt.writtenBy) || receipt.upgradeOrdinal !== current.upgradeOrdinal
       || receipt.upgrade?.opId !== current.opId || receipt.upgrade.decisionRef !== plan.acceptanceDecisionRef
       || !UUID.test(terminal.grantId ?? '') || receipt.upgrade.grantId !== terminal.grantId || receipt.packageManifestSha256 !== current.packageManifestSha256
-      || manifest.contract !== 'clued.independent-ci.resident-package/4' || manifest.acceptance?.decisionRef !== plan.acceptanceDecisionRef
+      || manifest.contract !== 'whimwren.independent-ci.resident-package/4' || manifest.acceptance?.decisionRef !== plan.acceptanceDecisionRef
       || [manifest, target, receipt].some(r => r.residentManifestSha256 !== current.residentManifestSha256 || r.ciSourceManifestSha256 !== current.ciSourceManifestSha256)
       || target.policySha256 !== current.policySha256 || receipt.policySha256 !== current.policySha256
       || target.linux?.manifestSha256 !== current.linux?.manifestSha256 || manifest.linux?.manifestSha256 !== target.linux.manifestSha256) return fail;

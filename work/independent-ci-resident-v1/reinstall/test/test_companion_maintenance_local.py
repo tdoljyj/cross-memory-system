@@ -147,14 +147,14 @@ class CompanionMaintenanceLocal(unittest.TestCase):
                 target.write_text(json.dumps(value), encoding='utf-8')
             put('state/PAUSED.json', {'contract': 'pause', 'requestSha256': 'c' * 64})
             paused = hashlib.sha256((root / 'state/PAUSED.json').read_bytes()).hexdigest()
-            put('state/status.json', {'contract': 'clued.independent-ci.resident-status/8',
+            put('state/status.json', {'contract': 'whimwren.independent-ci.resident-status/8',
                 'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'current': None, 'halt': None, 'paused': True,
                 'executor': {'state': 'PAUSED'}, 'train': {'enabled': 'on'}})
-            put('upgrade/status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/2', 'op': None})
+            put('upgrade/status.json', {'contract': 'whimwren.independent-ci.resident-upgrade-status/2', 'op': None})
             put(f'state/ledger/{"a" * 64}/90-terminal.json', {'key': 'a' * 64, 'outcome': 'COMPLETED'})
             op = '10000000-0000-0000-0000-000000000001'
-            put(f'upgrade/ops/{op}/900-terminal.json', {'contract': 'clued.independent-ci.resident-upgrade-journal/1',
+            put(f'upgrade/ops/{op}/900-terminal.json', {'contract': 'whimwren.independent-ci.resident-upgrade-journal/1',
                 'opId': op, 'seq': 900, 'step': 'terminal', 'kind': 'terminal', 'outcome': 'SUCCEEDED'})
             request = '20000000-0000-0000-0000-000000000002'
             put(f'broker/requests/{request}.json', {'requestId': request})
@@ -200,7 +200,7 @@ class CompanionMaintenanceLocal(unittest.TestCase):
             later = '40000000-0000-0000-0000-000000000004'
             target = root / f'upgrade/ops/{later}/900-terminal.json'
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps({'contract': 'clued.independent-ci.resident-upgrade-journal/1',
+            target.write_text(json.dumps({'contract': 'whimwren.independent-ci.resident-upgrade-journal/1',
                 'opId': later, 'seq': 900, 'step': 'terminal', 'kind': 'terminal',
                 'outcome': 'SUCCEEDED', 'at': '2026-01-02T00:00:00Z'}), encoding='utf-8')
         self.assertTrue(self.run_case(change)['accepted'])

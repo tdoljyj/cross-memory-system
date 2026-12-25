@@ -1,5 +1,5 @@
 {
-  "contract": "clued.storage-demand-renewal/1",
+  "contract": "whimwren.storage-demand-renewal/1",
   "version": "0.1",
   "qualification": "demand_runtime_qualified",
   "reviewed_plan_sha256": "379bf3a91f8d593bd20e3662d9c5c412f791c34043edb5b96d78a97c1bbad98f",

@@ -1,0 +1,815 @@
+#!/usr/bin/env python3
+"""Claude Code hooks for shared standing rules: the local half.
+
+Design: docs/engineering/shared-rules-memory/README.md §4.1-§4.3.
+
+* UserPromptSubmit: screen the Owner's words for a standing rule, keep the quote
+  in ${CLAUDE_PLUGIN_DATA} (one plain-text file each), ask the agent to store it
+  in Whimwren, hand unsettled ones to a new session, and check that the rules
+  fetched by the plugin actually reached the context.
+* PreToolUse (Write, Edit, MultiEdit, NotebookEdit): a rule must not stay only
+  in this machine's memory files.
+* Stop: whimwren_capture_guard.py calls stop_findings()/mark_reported().
+* `whimwren_rules.py verify ...`: whether the Owner typed a sentence, from the
+  session transcript.
+
+This script never writes to Whimwren and never uses the network. Every error
+lets the action through: it must not hold up the user's message or tool call.
+
+Switches (any set to "off"): WHIMWREN_RULES (all), WHIMWREN_RULES_CAPTURE,
+WHIMWREN_RULES_DELIVERY, WHIMWREN_RULES_MEMORY_GUARD, WHIMWREN_RULES_STOP.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import whimwren_capture_guard as guard  # noqa: E402  (the sibling copy in the plugin)
+
+WORDS_FILE = HERE / "whimwren_rules_words.json"
+CONTEXT_LIMIT = 9500  # the Host caps a hook's additional context at 10,000 characters
+BEIJING = timezone(timedelta(hours=8))
+
+# --- screening ---------------------------------------------------------------
+
+PASTED = re.compile(r'<pasted_content(\s+id="[^"]*"|)\s*>.*?(?:</pasted_content\1\s*>|\Z)', re.DOTALL)
+HOST_TAGS = ("system-reminder", "task-notification", "agent-message", "cross-session-message",
+             "teammate-message", "scheduled-task", "command-name", "command-message",
+             "local-command-stdout", "local-command-stderr", "local-command-caveat",
+             "bash-stdout", "bash-stderr", "ide_opened_file", "ide_selection", "side-sessions-event")
+HOST_BLOCKS = [re.compile(rf"<{tag}(?![\w-])[^>]*?/>|<{tag}(?![\w-])[^>]*>.*?(?:</{tag}(?![\w-])[^>]*>|\Z)",
+                          re.DOTALL) for tag in HOST_TAGS]
+# A message that starts like this is the Host's or another session's, whole.
+HOST_PREFIXES = ("[SCHEDULED TASK", "[Scheduled task", "Stop hook feedback", "This session is being continued",
+                 "[Request interrupted", "Another Claude session sent", "Caveat: The messages below",
+                 "Whimwren capture guard (")
+
+SECRET_VALUE = r"A-Za-z0-9_\-+/=.!@#$%^&*"
+BARE_VALUE = r"A-Za-z0-9_+=!@#$%^&*"
+SECRETS = re.compile(
+    # A key prefix counts only where a word starts: "task-orchestrator-config" holds no "sk-" key.
+    r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}"
+    r"|sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}|sbp_[A-Za-z0-9]{20,}"
+    r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,})"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"
+    r"|(?i:password|passwd|pwd|secret|token|api[ _-]?key|密码|口令|密钥|钥匙|令牌)\s*(?:是|为|=|:|：|is)\s*"
+    rf"['\"]?[{SECRET_VALUE}]{{6,}}"
+    # In Chinese the value often follows the word directly; then it needs 8 characters with both a
+    # letter and a digit. Dates, algorithm names, file names and 8-digit record ids are not values.
+    r"|(?:密码|口令|密钥|钥匙|令牌)\s*(?:(?:改成|改为|换成|换为|设为|设成)了?)?\s*['\"]?"
+    r"(?![0-9a-f]{8}(?![0-9A-Za-z]))"
+    rf"(?=[{BARE_VALUE}]*[0-9])(?=[{BARE_VALUE}]*[A-Za-z])[{BARE_VALUE}]{{8,}}(?![A-Za-z0-9_\-./\\:])"
+    r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9+_]*[a-z])(?=[A-Za-z0-9+_]*[A-Z])(?=[A-Za-z0-9+_]*[0-9])[A-Za-z0-9+_]{32,}"
+)
+
+
+def owner_text(message: str) -> str:
+    """The message without pasted text, Host reminders and notifications."""
+    text = PASTED.sub(" ", message or "")
+    for block in HOST_BLOCKS:
+        text = block.sub(" ", text)
+    text = text.strip()
+    return "" if text.startswith(HOST_PREFIXES) else text
+
+
+def looks_like_rule(text: str) -> bool:
+    words = json.loads(WORDS_FILE.read_text(encoding="utf-8"))
+    lowered = text.lower().replace("’", "'")
+    for phrase in words.get("exclude", []):
+        lowered = lowered.replace(phrase.lower(), " ")
+    if any(word in lowered for word in words.get("zh", [])):
+        return True
+    return any(re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", lowered) for word in words.get("en", []))
+
+
+def norm(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+# --- storage -----------------------------------------------------------------
+
+def one_line(value) -> str:
+    return " ".join(str(value or "").splitlines())
+
+
+def state_path(session: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session or "unknown")
+    return Path(tempfile.gettempdir()) / "whimwren-rules" / f"{safe}.json"
+
+
+def load_state(session: str) -> dict:
+    try:
+        data = json.loads(state_path(session).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_state(session: str, state: dict) -> None:
+    try:
+        path = state_path(session)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def data_dir(session: str) -> Path:
+    """${CLAUDE_PLUGIN_DATA}; a Stop hook run outside the plugin (this repository's own
+    settings) finds it through what the prompt hook recorded for the session."""
+    value = os.environ.get("CLAUDE_PLUGIN_DATA") or load_state(session).get("data")
+    return Path(value) if value else Path.home() / ".whimwren" / "plugin-data"
+
+
+class Retention:
+    """One kept item: a quote of the Owner, or a local memory write made while offline."""
+
+    def __init__(self, path: Path, head: dict, handled: list, text: str):
+        self.path, self.head, self.handled, self.text = path, head, handled, text
+
+    @property
+    def rid(self) -> str:
+        return self.path.stem
+
+    @property
+    def kind(self) -> str:
+        return self.head.get("kind", "quote")
+
+    def sessions(self) -> list:
+        """(session, transcript) of the origin and of every session that was handed it."""
+        pairs = [(self.head.get("session", ""), self.head.get("transcript", ""))]
+        for item in self.handled:
+            pair = (item.get("session", ""), item.get("transcript", ""))
+            if pair not in pairs:
+                pairs.append(pair)
+        return pairs
+
+    def involves(self, session: str) -> bool:
+        return any(sid == session for sid, _ in self.sessions())
+
+    def hand_to(self, session: str, transcript: str) -> None:
+        if not self.involves(session):
+            self.handled.append({"session": session, "transcript": transcript})
+            if self.path.exists():
+                self.save()
+
+    def save(self) -> None:
+        lines = [f"{key}: {one_line(value)}" for key, value in self.head.items()]
+        lines += ["handled: " + json.dumps(item, ensure_ascii=False) for item in self.handled]
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        draft = self.path.with_suffix(f".{os.getpid()}.tmp")
+        draft.write_bytes(("\n".join(lines) + "\n\n" + self.text).encode("utf-8"))
+        os.replace(draft, self.path)
+
+    def delete(self) -> None:
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+
+
+def read_retention(path: Path) -> Retention | None:
+    try:
+        raw = path.read_bytes().decode("utf-8", "replace")
+    except OSError:
+        return None
+    header, _, text = raw.partition("\n\n")
+    head, handled = {}, []
+    for line in header.splitlines():
+        key, _, value = line.partition(": ")
+        if key == "handled":
+            try:
+                handled.append(json.loads(value))
+            except ValueError:
+                pass
+        elif key:
+            head[key.rstrip(":")] = value
+    return Retention(path, head, handled, text) if "kind" in head else None
+
+
+def retentions(data: Path) -> list:
+    found = [read_retention(path) for path in (data / "rules").glob("*.txt")]
+    return sorted((item for item in found if item), key=lambda item: (item.head.get("time", ""), item.rid))
+
+
+def retain(data: Path, kind: str, session: str, transcript: str, text: str,
+           prompt_id: str = "", target: str = "") -> Retention:
+    for item in retentions(data):
+        if (item.kind, item.head.get("session"), item.head.get("prompt_id", ""), item.head.get("path", ""),
+                item.text) == (kind, session, prompt_id, target, text):
+            return item
+    head = {"kind": kind, "session": session, "prompt_id": prompt_id, "transcript": transcript,
+            "time": datetime.now(BEIJING).isoformat(timespec="seconds"), "path": target}
+    item = Retention(data / "rules" / f"{uuid.uuid4()}.txt", head, [], text)
+    item.save()
+    return item
+
+
+# --- transcripts -------------------------------------------------------------
+
+def read_text(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace") if path else ""
+    except OSError:
+        return ""
+
+
+def session_entries(transcript: str) -> list:
+    if not transcript or not Path(transcript).is_file():
+        return []
+    return guard.load_session(Path(transcript))
+
+
+def mentions(transcript: str, needle: str) -> bool:
+    """A cheap look before parsing: does the session or a subagent of it hold `needle`?"""
+    if not transcript:
+        return False
+    if needle in read_text(transcript):
+        return True
+    folder = Path(transcript).with_suffix("") / "subagents"
+    return any(needle in read_text(str(path)) for path in folder.glob("agent-*.jsonl"))
+
+
+def blocks(entry: dict) -> list:
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+
+
+def is_whimwren_tool(name: str) -> bool:
+    return name.rsplit("__", 1)[-1].lower().startswith("whimwren_")
+
+
+def tool_results(entries: list):
+    """(position, entry, tool name, input, result text, is_error) of every answered tool call."""
+    calls = {}
+    for pos, entry in enumerate(entries):
+        for block in blocks(entry):
+            if block.get("type") == "tool_use":
+                calls[block.get("id")] = (str(block.get("name", "")), block.get("input") or {})
+            elif block.get("type") == "tool_result" and block.get("tool_use_id") in calls:
+                name, tool_input = calls[block.get("tool_use_id")]
+                yield (pos, entry, name, tool_input, guard.result_text(block.get("content")),
+                       bool(block.get("is_error")))
+
+
+def committed_writes(entries: list):
+    """(input, result text) of every committed Whimwren record write."""
+    for _, _, name, tool_input, body, failed in tool_results(entries):
+        if (is_whimwren_tool(name) and guard.tool_suffix(name) in guard.RECORD_WRITE_TOOLS
+                and not failed and guard.result_status(body) == "committed"):
+            yield tool_input, body
+
+
+def candidates(transcript: str, prompt_id: str):
+    """(raw text, verdict) of every entry that could be the message: verdict is
+    "human", "not_human" or "unknown"."""
+    for line in read_text(transcript).split("\n"):
+        if prompt_id and prompt_id not in line and "queued_command" not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("isSidechain"):
+            continue
+        attachment = entry.get("attachment")
+        if entry.get("type") == "user":
+            if prompt_id and entry.get("promptId") != prompt_id:
+                continue
+            message = entry.get("message")
+            text = guard.prompt_text(message.get("content")) if isinstance(message, dict) else None
+            origin = entry.get("origin")
+            human = (isinstance(origin, dict) and origin.get("kind") == "human" and not entry.get("isMeta")
+                     and not entry.get("isCompactSummary"))
+            if text is not None:
+                # No origin at all says neither way: keep it, do not write it unasked.
+                yield text, "human" if human else "unknown" if origin is None else "not_human"
+        elif isinstance(attachment, dict) and attachment.get("type") == "queued_command":
+            # A message typed while the agent was working.
+            if prompt_id and entry.get("promptId") not in (None, prompt_id):
+                continue
+            text = attachment.get("prompt")
+            text = text if isinstance(text, str) else guard.prompt_text(text)
+            origin = attachment.get("origin") or entry.get("origin")
+            kind = origin.get("kind") if isinstance(origin, dict) else None
+            if text is not None:
+                yield text, "unknown" if kind is None else "human" if kind == "human" else "not_human"
+
+
+def check_source(transcript: str, prompt_id: str, quote: str) -> str:
+    """"human" when the Owner typed the quote; "not_human" when the transcript shows the
+    words came from elsewhere (or only from pasted text); "unknown" when it does not show."""
+    wanted = norm(quote)
+    if not wanted:
+        return "unknown"
+    seen = set()
+    for raw, verdict in candidates(transcript, prompt_id):
+        typed = wanted in norm(owner_text(raw))
+        if not typed and wanted not in norm(raw):
+            continue
+        if verdict == "human" and not typed:
+            verdict = "not_human"
+        seen.add(verdict)
+    for verdict in ("human", "unknown", "not_human"):
+        if verdict in seen:
+            return verdict
+    return "unknown"
+
+
+# --- settling ----------------------------------------------------------------
+
+def settled_in(rid: str, transcript: str, last_message: str = "") -> bool:
+    """A committed receipt, or the agent's own mark, in one session."""
+    if rid not in last_message and not mentions(transcript, rid):
+        return False
+    entries = session_entries(transcript)
+    for tool_input, body in committed_writes(entries):
+        if rid in guard.input_text(tool_input) or rid in body:
+            return True
+    replies = [last_message]
+    for entry in entries:
+        if entry.get("type") == "assistant" and not entry.get("isSidechain"):
+            replies += [str(block.get("text", "")) for block in blocks(entry) if block.get("type") == "text"]
+    reads = [body for _, _, name, _, body, failed in tool_results(entries)
+             if is_whimwren_tool(name) and not failed
+             and guard.result_status(body) not in ("rejected", "failed", "conflict", "error")]
+    mark = re.compile(rf"\[whimwren-rule\s+{re.escape(rid)}\s+(已有|一次性)\s*[：:]\s*([^\]\n]+)\]")
+    for reply in replies:
+        # A fenced or quoted copy of a mark is something the agent is showing, not saying.
+        reply = re.sub(r"(?ms)^\s*(```|~~~).*?(?:^\s*\1\s*$|\Z)|^\s*>.*?$", "", reply or "")
+        # So is one inside inline backticks; other code spans stay (a reason may name a command).
+        reply = re.sub(r"(`+)[^\n]*?\1", lambda span: "" if "whimwren-rule" in span[0] else span[0], reply)
+        for kind, value in mark.findall(reply):
+            value = value.strip()
+            if kind == "一次性" and value and not value.startswith("<"):
+                return True
+            if kind == "已有" and re.fullmatch(r"[0-9a-fA-F][0-9a-fA-F-]{7,}", value):
+                if any(value in body for body in reads):
+                    return True
+    return False
+
+
+def settle(item: Retention, current: tuple = ("", ""), last_message: str = "") -> str:
+    """Delete the retention when it is settled. Returns "settled", or for one that stays
+    the source verdict of a quote ("human" or "unknown"; "memory" for a memory write)."""
+    pairs = item.sessions()
+    if current[0] and current not in pairs:
+        pairs.append(current)
+    for session, transcript in pairs:
+        if settled_in(item.rid, transcript, last_message if session == current[0] else ""):
+            item.delete()
+            return "settled"
+    if item.kind != "quote":
+        return "memory"
+    verdict = check_source(item.head.get("transcript", ""), item.head.get("prompt_id", ""), item.text)
+    if verdict == "not_human":
+        item.delete()
+        return "settled"
+    return verdict
+
+
+# --- delivery of the fetched rules -------------------------------------------
+
+FINGERPRINT = re.compile(r"whimwren-rules:([A-Za-z0-9_-]{4,128})(\s*未变)?")
+
+
+def rule_returns(entries: list):
+    """(position, text) of what the plugin's hooks added and what the rules tool returned.
+    The same words read from a file or a search do not count."""
+    for pos, entry in enumerate(entries):
+        attachment = entry.get("attachment")
+        if (not entry.get("isSidechain") and isinstance(attachment, dict)
+                and attachment.get("type") == "hook_additional_context"):
+            content = attachment.get("content")
+            for text in content if isinstance(content, list) else [content]:
+                if isinstance(text, str):
+                    yield pos, text
+    for pos, entry, name, _, body, failed in tool_results(entries):
+        if (entry.get("isSidechain") or failed or not is_whimwren_tool(name)
+                or name.rsplit("__", 1)[-1].lower() != "whimwren_rules_brief"):
+            continue
+        output = guard.result_body(body).get("hookSpecificOutput")
+        context = output.get("additionalContext") if isinstance(output, dict) else None
+        yield pos, context if isinstance(context, str) else body
+
+
+def missing_rules(entries: list) -> str | None:
+    """None when the latest rules are in context; otherwise a key naming this absence."""
+    boundaries = [pos for pos, entry in enumerate(entries) if not entry.get("isSidechain")
+                  and entry.get("type") == "system" and entry.get("subtype") == "compact_boundary"]
+    if not boundaries:
+        boundaries = [pos for pos, entry in enumerate(entries)
+                      if not entry.get("isSidechain") and entry.get("isCompactSummary")]
+    boundary = boundaries[-1] if boundaries else -1
+    latest, full = None, []
+    for pos, text in sorted(rule_returns(entries), key=lambda item: item[0]):
+        found = FINGERPRINT.findall(text)
+        if found:
+            latest, unchanged = found[-1]
+            if not unchanged:
+                full.append((pos, latest))
+    if latest and any(pos > boundary and fingerprint == latest for pos, fingerprint in full):
+        return None
+    return f"{boundary}:{latest or 'none'}"
+
+
+def connected(entries: list) -> bool:
+    """Whether the latest Whimwren call or automatic fetch succeeded; none means no."""
+    events = []
+    for pos, _, name, _, body, failed in tool_results(entries):
+        if is_whimwren_tool(name):
+            events.append((pos, not failed or guard.result_status(body) is not None))
+    for pos, entry in enumerate(entries):
+        attachment = entry.get("attachment")
+        if not isinstance(attachment, dict):
+            continue
+        kind, whole = str(attachment.get("type", "")), json.dumps(attachment, ensure_ascii=False)
+        if kind == "hook_additional_context" and FINGERPRINT.search(whole):
+            events.append((pos, True))
+        elif kind in ("hook_non_blocking_error", "hook_cancelled") and re.search(
+                r"whimwren_rules_brief|plugin:whimwren", whole):
+            events.append((pos, False))
+    return sorted(events)[-1][1] if events else False
+
+
+# --- reminders ---------------------------------------------------------------
+
+def command(data: Path, *args: str) -> str:
+    parts = [f'"{Path(sys.executable).as_posix()}"', f'"{(HERE / "whimwren_rules.py").as_posix()}"', "verify",
+             *args, f'--data "{data.as_posix()}"']
+    return " ".join(parts)
+
+
+def shown(text: str, limit: int) -> str:
+    # A kept quote must not read as a delivery mark inside the hook's own context.
+    text = norm(text).replace("whimwren-rules:", "whimwren-rules：")
+    return text if len(text) <= limit else text[:limit] + "…（已截断，全文在留存文件里）"
+
+
+HOW = (
+    "处理办法（三选一，本轮做完）：\n"
+    "1. 是长期规矩：先查 Whimwren 有没有同一条（含 type_fields.rule_ref 等于留存号的，include_history=true）。"
+    "没有就新建；内容变了就更新（profile_fact 用 update，decision 用 whimwren_decision_supersede）；"
+    "用户说不要了就归档。写之前先在回复里说一行要记什么。\n"
+    "2. Whimwren 里已经是要求的样子：先读到那条记录，再在回复里写 [whimwren-rule <留存号> 已有：<记录号>]。\n"
+    "3. 只管这一次：在回复里写 [whimwren-rule <留存号> 一次性：<理由>]。"
+    "要撤的规矩从没存过也按这条，理由写“没有可撤的记录”。\n"
+    "字段：个人偏好、对所有 agent 的用 profile_fact、scope: profile、fact_kind: preference；只管一个项目的用该项目的 "
+    "decision，带 rationale。type_fields.constraint: true，type_fields.rule_ref: <留存号>；authority: user_explicit、"
+    "user_confirmed: true、用户原话；source_refs: []，source_unavailable_reason 写原会话号和时间；"
+    "幂等键 <原会话号>:rule-<留存号>:record。回执不是 committed 时，先按 rule_ref 查（include_history=true）："
+    "查到就写“已有”标记，查不到改正请求后在键尾加序号重写。缺权限就说缺哪个，不改存别处。"
+)
+
+
+def new_reminder(data: Path, item: Retention) -> str:
+    return (f"Whimwren 长期规矩：用户这条消息像是长期规矩，原话已在本机留存，留存号 {item.rid}，"
+            f"原会话号 {item.head.get('session')}，时间 {item.head.get('time')}。\n"
+            f"先核对来源再写：运行 {command(data, item.rid)} ，输出 human 才写。\n" + HOW)
+
+
+def carried_entry(data: Path, item: Retention, verdict: str) -> str:
+    head = item.head
+    where = f"原会话号 {head.get('session')}，时间 {head.get('time')}"
+    if verdict == "memory":
+        return (f"- 留存号 {item.rid}（本机记忆类，{where}，文件 {head.get('path')}）。这是 agent 写的字，不是用户原话："
+                f"对得上一条用户原话的，先运行 {command(data, '--session', head.get('session', ''), '--quote', '原话')} "
+                "核来源，human 才按那句原话以 user_explicit 写；对不上或核不到的列给用户看，不冒充他的话。"
+                f"写入内容：{shown(item.text, 500)}")
+    if verdict == "human":
+        return f"- 留存号 {item.rid}（用户原话，来源已核对为 human，{where}）：{shown(item.text, 700)}"
+    return (f"- 留存号 {item.rid}（来源核不到，{where}）：不要补写，列给用户看。可再运行 {command(data, item.rid)} 核对。"
+            f"内容：{shown(item.text, 300)}")
+
+
+def carry(data: Path, session: str, transcript: str, skip: str, room: int) -> str:
+    """The unsettled retentions handed to a new session."""
+    head = ("Whimwren 长期规矩：本机还有没结清的留存，请一并处理。同一句话既有原话类又有本机记忆类的，只写一条，"
+            "另一条记“已有”。跨会话补写按 user_explicit 写时，注明原会话号和时间。")
+    lines, left, size = [], 0, len(head) + len(HOW) + 200
+    owed = []
+    for item in retentions(data):
+        if item.rid != skip:
+            verdict = settle(item, (session, transcript))
+            if verdict != "settled":
+                owed.append((item, verdict))
+    # What the Owner is verified to have typed goes first: unverifiable ones never settle by
+    # themselves and would otherwise fill the room for good. Oldest first within each group.
+    for item, verdict in sorted(owed, key=lambda pair: pair[1] != "human"):
+        text = carried_entry(data, item, verdict)
+        if size + len(text) > room:
+            left += 1
+            continue
+        size += len(text) + 1
+        lines.append(text)
+        item.hand_to(session, transcript)
+    if not lines and not left:
+        return ""
+    if left:
+        lines.append(f"还有 {left} 条没列出，在 {(data / 'rules').as_posix()} 下。")
+    return "\n".join([head, *lines] + ([] if skip else [HOW]))
+
+
+NOT_KEPT = ("Whimwren 长期规矩：用户这条消息像是长期规矩，但本机留存失败，请本轮直接写进 Whimwren（先查有没有同一条，"
+            "没有就新建；authority: user_explicit，引用用户原话）。没有留存号，下面与留存号有关的步骤略过。\n")
+
+
+MISSING = ("Whimwren 规矩还没取到（或压缩、清空、规矩变更后没有送达全文）。请现在自己调一次 whimwren_rules_brief 强制取全文，"
+           "取到之前不要当作没有规矩；取不到就告诉用户。")
+
+
+def switched_off(name: str) -> bool:
+    return any(os.environ.get(key, "").lower() == "off" for key in ("WHIMWREN_RULES", f"WHIMWREN_RULES_{name}"))
+
+
+# --- events ------------------------------------------------------------------
+
+def on_prompt(payload: dict) -> dict | None:
+    session = str(payload.get("session_id") or "")
+    transcript = str(payload.get("transcript_path") or "")
+    prompt = str(payload.get("prompt") or "")
+    data = data_dir(session)
+    state = load_state(session)
+    first_seen = "carried" not in state
+    state["data"], state["carried"] = str(data), True
+    save_state(session, state)
+    parts, new_id = [], ""
+    if not switched_off("CAPTURE"):
+        try:
+            text = owner_text(prompt)
+            rule = bool(text) and not SECRETS.search(prompt) and looks_like_rule(text)
+        except Exception:
+            rule = False
+        if rule:
+            try:
+                item = retain(data, "quote", session, transcript, text,
+                              prompt_id=str(payload.get("prompt_id") or ""))
+                new_id = item.rid
+                parts.append(new_reminder(data, item))
+            except Exception:  # still let the message through, but never lose the rule silently
+                parts.append(NOT_KEPT + HOW)
+        if first_seen:
+            try:
+                text = carry(data, session, transcript, new_id, CONTEXT_LIMIT - sum(map(len, parts)) - 400)
+                if text:
+                    parts.append(text)
+            except Exception:
+                pass
+    if not switched_off("DELIVERY"):
+        try:
+            entries = session_entries(transcript)
+            # On the first message the rules are being fetched right now: the Stop check covers it.
+            if any(entry.get("type") == "assistant" for entry in entries):
+                key = missing_rules(entries)
+                if key and key not in state.get("missing", []):
+                    state["missing"] = state.get("missing", []) + [key]
+                    save_state(session, state)
+                    parts.append(MISSING)
+        except Exception:
+            pass
+    if not parts:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                   "additionalContext": "\n\n".join(parts)[:CONTEXT_LIMIT]}}
+
+
+def stop_findings(payload: dict) -> list:
+    """(key, message) for the capture guard: unsettled retentions of this session, and
+    rules that never arrived. Settled retentions are deleted on the way."""
+    session = str(payload.get("session_id") or "")
+    transcript = str(payload.get("transcript_path") or "")
+    if switched_off("STOP"):
+        return []
+    last = str(payload.get("last_assistant_message") or "")
+    data = data_dir(session)
+    found = []
+    for item in retentions(data):
+        if not item.involves(session):
+            continue
+        verdict = settle(item, (session, transcript), last)
+        if verdict == "settled" or item.head.get("blocked"):
+            continue
+        rid = item.rid
+        if verdict == "memory":
+            what = f"本机记忆写入待补进 Whimwren（{item.head.get('path')}）：{shown(item.text, 120)}"
+        else:
+            what = f"长期规矩还没结清：“{shown(item.text, 120)}”"
+        note = "来源核不到，列给用户看，不要补写。" if verdict == "unknown" else ""
+        found.append((f"rule:{rid}", (
+            f"- {what}（留存号 {rid}，原会话号 {item.head.get('session')}）。{note}写进 Whimwren（type_fields.rule_ref: {rid}，"
+            f"幂等键 {item.head.get('session')}:rule-{rid}:record），或在回复里写 [whimwren-rule {rid} 已有：<记录号>]、"
+            f"[whimwren-rule {rid} 一次性：<理由>]。")))
+    state = load_state(session)
+    # Only where the prompt hook runs, which is where the rules are fetched.
+    if state.get("carried") and not switched_off("DELIVERY"):
+        key = missing_rules(session_entries(transcript))
+        if key and key not in state.get("missing", []):
+            found.append((f"rules-delivery:{key}", "- " + MISSING))
+    # A Stop that a hook already continued is not held again: where marking "blocked" cannot
+    # be written, the session could otherwise never end. Settling above still happens.
+    return [] if payload.get("stop_hook_active") else found
+
+
+def mark_reported(payload: dict, keys: list) -> None:
+    """The Stop hook blocked for these: each retention blocks only once."""
+    session = str(payload.get("session_id") or "")
+    data = data_dir(session)
+    state = load_state(session)
+    for key in keys:
+        if key.startswith("rule:"):
+            item = read_retention(data / "rules" / f"{key[5:]}.txt")
+            if item:
+                item.head["blocked"] = session
+                item.save()
+        elif key.startswith("rules-delivery:"):
+            state["missing"] = state.get("missing", []) + [key.split(":", 1)[1]]
+            save_state(session, state)
+
+
+# --- local memory ------------------------------------------------------------
+
+def normal_path(path: str) -> str:
+    value = os.path.realpath(os.path.expanduser(path)).replace("\\", "/")
+    return value.lower() if os.name == "nt" else value
+
+
+def is_local_memory(path: str) -> bool:
+    home = Path.home()
+    roots = [str(home / ".claude")]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        roots.append(os.environ["CLAUDE_CONFIG_DIR"])
+    target = normal_path(path)
+    if target == normal_path(str(home / ".codex" / "AGENTS.md")):
+        return True
+    for root in roots:
+        base = normal_path(root).rstrip("/")
+        if target == normal_path(os.path.join(root, "CLAUDE.md")):
+            return True
+        if target.startswith(base + "/projects/"):
+            parts = target[len(base + "/projects/"):].split("/")
+            if len(parts) >= 3 and parts[1] == "memory":
+                return True
+    return False
+
+
+def added_lines(tool: str, tool_input: dict, path: str) -> list:
+    """The non-blank lines the call would add to the file."""
+    old = read_text(path) if os.path.isfile(path) else ""
+    if tool == "Write":
+        new = str(tool_input.get("content") or "")
+    elif tool in ("Edit", "MultiEdit"):
+        edits = tool_input.get("edits") if tool == "MultiEdit" else [tool_input]
+        new, before = old, []
+        for edit in edits or []:
+            source, target = str(edit.get("old_string") or ""), str(edit.get("new_string") or "")
+            if source and source in new:
+                new = new.replace(source, target, -1 if edit.get("replace_all") else 1)
+            else:
+                before.append(source)
+                new += "\n" + target
+        old += "\n" + "\n".join(before)
+    else:
+        new = str(tool_input.get("new_source") or "")
+    have = {line.strip() for line in old.splitlines()}
+    return [line.strip() for line in new.splitlines() if line.strip() and line.strip() not in have]
+
+
+RECORD_ID = re.compile(r"(?<![0-9a-fA-F-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                       r"|(?:(?i:whimwren)|记录号?)\s*[:：#`（(]?\s*`?[0-9a-f]{8}(?![0-9a-zA-Z])")
+NOT_A_RULE = re.compile(r"不是规矩\s*[：:，,（(—-]+\s*[^\s）)]{2,}")
+
+
+def receipt_ids(value) -> set:
+    """The record ids a receipt names; project and workspace ids are not record ids."""
+    found = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in ("id", "record_id") and isinstance(item, str) and len(item) >= 8:
+                found.add(item)
+            else:
+                found |= receipt_ids(item)
+    elif isinstance(value, list):
+        for item in value:
+            found |= receipt_ids(item)
+    return found
+
+
+def has_receipt(entries: list, lines: list) -> bool:
+    """A committed write this session (or a subagent) that these lines correspond to."""
+    ids, stored = set(), []
+    for tool_input, body in committed_writes(entries):
+        ids |= receipt_ids(guard.result_body(body)) | receipt_ids({"record_id": tool_input.get("record_id")})
+        stored.append(norm(guard.input_text(tool_input)))
+    if any(record in line for record in ids for line in lines):
+        return True
+    return all(len(norm(line)) >= 8 and any(norm(line) in text for text in stored) for line in lines)
+
+
+def on_pretool(payload: dict) -> dict | None:
+    if switched_off("MEMORY_GUARD"):
+        return None
+    tool = str(payload.get("tool_name") or "")
+    tool_input = payload.get("tool_input")
+    if tool not in ("Write", "Edit", "MultiEdit", "NotebookEdit") or not isinstance(tool_input, dict):
+        return None
+    path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+    if not path or not is_local_memory(path):
+        return None
+    lines = added_lines(tool, tool_input, path)
+    if not lines:
+        return None
+    if len(lines) == 1 and len(lines[0]) <= 300 and RECORD_ID.search(lines[0]):
+        return None
+    if any(NOT_A_RULE.search(line) for line in lines):
+        return None
+    session = str(payload.get("session_id") or "")
+    transcript = str(payload.get("transcript_path") or "")
+    entries = session_entries(transcript)
+    if has_receipt(entries, lines):
+        return None
+    if not connected(entries):
+        text = "\n".join(lines)
+        if SECRETS.search(text):
+            return None
+        item = retain(data_dir(session), "memory", session, transcript, text, target=path)
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": (
+            f"Whimwren 没连上：这次本机记忆写入放行，已记为待补（留存号 {item.rid}）。连上后写进 Whimwren。")}}
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": (
+                "长期规矩不能只写本机记忆，别的 agent 看不到。先用 whimwren_record_mutate 写进 Whimwren，"
+                "本机只留一行指向（带记录号）。确实不是规矩的本机笔记，在内容里写明“不是规矩：<理由>”。")}}
+
+
+# --- entry -------------------------------------------------------------------
+
+def find_transcript(session: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", session or ""):
+        return ""
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    found = sorted(root.glob(f"projects/*/{session}.jsonl"))
+    return str(found[0]) if found else ""
+
+
+def verify(argv: list) -> int:
+    parser = argparse.ArgumentParser(prog="whimwren_rules.py verify",
+                                     description="Did the Owner type it, according to the session transcript?")
+    parser.add_argument("rule", nargs="?", help="retention id")
+    parser.add_argument("--session")
+    parser.add_argument("--quote")
+    parser.add_argument("--transcript")
+    parser.add_argument("--data")
+    args = parser.parse_args(argv)
+    session, quote, prompt_id, transcript = args.session or "", args.quote or "", "", args.transcript or ""
+    if args.rule:
+        data = Path(args.data) if args.data else data_dir(session)
+        item = read_retention(data / "rules" / f"{Path(args.rule).name}.txt")
+        if not item or (item.kind != "quote" and not quote):
+            print("unknown：没有这条原话类留存；本机记忆类请用 --session 和 --quote 核对。")
+            return 1
+        session = item.head.get("session", "")
+        if item.kind == "quote":
+            quote, prompt_id = item.text, item.head.get("prompt_id", "")
+            transcript = transcript or item.head.get("transcript", "")
+    if not transcript or not Path(transcript).is_file():
+        transcript = find_transcript(session)
+    result = check_source(transcript, prompt_id, quote) if len(norm(quote)) >= 4 else "unknown"
+    print(result + {"human": "：会话记录显示是用户打的字。", "not_human": "：不是用户打的字，不要按用户原话写。",
+                    "unknown": "：会话记录里核不到，不要补写，列给用户看。"}[result])
+    return 0 if result == "human" else 1
+
+
+def main(argv: list | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    if argv[:1] == ["verify"]:
+        return verify(argv[1:])
+    if switched_off("ALL"):
+        return 0
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+        handler = {"UserPromptSubmit": on_prompt, "PreToolUse": on_pretool}.get(payload.get("hook_event_name"))
+        output = handler(payload) if handler else None
+        if output:
+            print(json.dumps(output, ensure_ascii=False))
+    except Exception:  # never hold up the user's message or a tool call
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

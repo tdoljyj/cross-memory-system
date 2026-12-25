@@ -8,11 +8,12 @@ import path from 'node:path';
 import { tempRoot } from './helpers.mjs';
 import { pruneStagedPackages } from '../src/upgrade-ordinal-retention.mjs';
 import { pruneStaged } from '../src/fleet-assemble-main.mjs';
+import { deleteInTest } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b';
 const TERMINAL = JSON.stringify({ contract: 'x', opId: OP, seq: 900, step: 'terminal', kind: 'terminal',
   outcome: 'SUCCEEDED', code: null, upgradeOrdinal: 6, grantId: null, at: '2026-12-13T08:00:00.000Z' });
-const REQUEST = JSON.stringify({ contract: 'clued.independent-ci.upgrade-request/1', opId: OP });
+const REQUEST = JSON.stringify({ contract: 'whimwren.independent-ci.upgrade-request/1', opId: OP });
 const sha = letter => letter.repeat(64);
 const RECORD = n => JSON.stringify({ upgradeOrdinal: n, packageManifestSha256: sha(String.fromCharCode(96 + n)),
   filesSha256: 'b'.repeat(64), residentBinPath: 'resident', brokerBinPath: 'broker', companionTaskArguments: 'companion' });
@@ -84,7 +85,7 @@ test('current changing during the round aborts', async t => {
   const file = path.join(root, 'upgrade/current.json');
   // 清扫在删第一个之后把 current.json 换掉（升级在这中间推进），复查必须挡住后面两个。
   const result = await pruneStagedPackages({ root, remove: async dir => {
-    await fs.rm(dir, { recursive: true, force: true });
+    await deleteInTest(dir);
     await fs.writeFile(file, JSON.stringify({ upgradeOrdinal: 7, packageManifestSha256: sha('f') }));
   } });
   assert.equal(result.code, 'RETENTION_UPGRADE_ORDINALS_CHANGED');

@@ -16,7 +16,7 @@ import {cloudAppDir} from './cloud-app.mjs';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 // The pinned generators run here need the application's dependencies (check-pinned-registries.mjs's needs). When one is
 // missing: a failure if the job provided them (the selection's marker), otherwise every test is skipped, saying why
-// (Clued Task 10399304).
+// (Whimwren Task 10399304).
 const gap=appDependencyGap(root,GENERATED.flatMap(g=>g.needs));
 if(gap)console.log('generated-registry-merge: '+gap.reason+(gap.fail?'':'; skipped'));
 if(gap?.fail)nodeTest('作业提供的应用依赖确实在场',()=>assert.fail(gap.reason));

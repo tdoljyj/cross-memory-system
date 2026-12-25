@@ -82,7 +82,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          wf="${GITHUB_WORKFLOW_REF%@*}"; export CLUED_SHARD_WORKFLOW="${wf##*/}"
+          wf="${GITHUB_WORKFLOW_REF%@*}"; export WHIMWREN_SHARD_WORKFLOW="${wf##*/}" CLUED_SHARD_WORKFLOW="${wf##*/}"
           if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
 
   # One step selects and runs, on a node runner's own Node 24 and Python 3.12
@@ -181,8 +181,8 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: ${{ runner.temp }}/clued-ci-mingit.zip
-          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('trusted/config/ci-toolchain.json') || hashFiles('candidate/config/ci-toolchain.json') }}
+          path: ${{ runner.temp }}/whimwren-ci-mingit.zip
+          key: whimwren-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('trusted/config/ci-toolchain.json') || hashFiles('candidate/config/ci-toolchain.json') }}
       - name: Prepare declared Git
         if: runner.environment == 'github-hosted'
         shell: pwsh
@@ -198,7 +198,7 @@ jobs:
             }
             $version = $policy.git
             $release = "$version.windows.$($policy.mingitRevision)"
-            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            $archive = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit.zip'
             if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
               $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
               & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
@@ -207,7 +207,7 @@ jobs:
             if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
               throw 'MinGit SHA-256 与声明不符'
             }
-            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            $install = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit'
             Expand-Archive -LiteralPath $archive -DestinationPath $install
             $bin = Join-Path $install 'cmd'
             $actual = & (Join-Path $bin 'git.exe') --version
@@ -265,19 +265,27 @@ jobs:
           for app in $apps; do
             node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
           done
+          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
           echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Select and run the suites declared for Windows
         id: test_verdict
+        # Task 40fd3aed：分片时一片卡住 45 分钟即停；节点单片跑整套，沿用作业的 90 分钟。
+        timeout-minutes: ${{ strategy.job-total > 1 && 45 || 90 }}
         shell: powershell
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: "1"
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
           # A hosted job process is an elevated administrator: the tests marked [needs:non-elevated] run on the nodes only
           # (ci-required-selection.mjs HOST_CAPABILITIES). Empty on a node runner, which runs them all.
+          WHIMWREN_CI_HOST_LACKS: ${{ runner.environment == 'github-hosted' && 'non-elevated' || '' }}
           CLUED_CI_HOST_LACKS: ${{ runner.environment == 'github-hosted' && 'non-elevated' || '' }}
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -297,7 +305,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7

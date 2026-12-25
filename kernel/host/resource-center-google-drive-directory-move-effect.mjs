@@ -356,7 +356,7 @@ export function createGoogleDriveNativeDirectoryMoveEffect({
     const observeUntil = Math.min(Number(clock()) + SUBTREE_OBSERVE_MS, Number(admission.expires_at_ms) - ADMISSION_RESERVE_MS);
     const descendants = await observeSubtreeRegistry({ get_file: getFile, get_files: getFiles, until: observeUntil, clock },
       shape.source_file_id, registry);
-    const attempt = Object.freeze({ contract: "clued.storage-subtree-move-attempt/1", intent_id: started.intent_id,
+    const attempt = Object.freeze({ contract: "whimwren.storage-subtree-move-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, operation: "move", target_kind: "directory",
       provider_file_id: shape.source_file_id, source_path: shape.source, source_file_version: shape.source_file_version,
       source_parent_id: sourceParent, destination_path: shape.destination, parent_id: destinationParent,

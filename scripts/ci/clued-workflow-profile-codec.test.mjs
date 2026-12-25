@@ -27,9 +27,69 @@ const node22Unrename=text=>text.replaceAll("&& 'whimwren-cloud-node22-install' |
 const G4_FILE='.github/workflows/whimwren-g4-database.yml',G4_LOWER_BLOB='84295c0285f4df3f691cee0f7856f0f322957add';
 const g4Unrename=text=>{assert.equal(text.startsWith('name: whimwren-g4-database\n'),true,G4_FILE);
   return 'name: Whimwren G4 Database Gate\n'+text.slice('name: whimwren-g4-database\n'.length);};
-const readDisk=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
-  return file===NODE22_FILE?node22Unrename(text):file===G4_FILE?g4Unrename(text):text;};
+// Whimwren 改名 B7（工件名）：G4 的工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，盘上是这一版（9091ddca）；
+// 改回旧值就是它的前一版（G4_LOWER_BLOB）。往前比对的各段先还原这一处。
+const G4_ART_BLOB='9091ddca2318e7679dfc55d91e2daca22fa682b9';
+const g4ArtUnrename=text=>{const now='          name: whimwren-tested-tree-';assert.equal(text.split(now).length,2,G4_FILE);
+  return text.replace(now,'          name: clued-tested-tree-');};
+// Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json（两处），
+// 盘上是这一版（0a7c68f1）；改回旧值就是它的前一版（G4_ART_BLOB）。往前比对的各段先还原这两处。
+const G4_TMP_BLOB='0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07';
+const g4TmpUnrename=text=>{const now='${{ runner.temp }}/whimwren-tested-tree.json';assert.equal(text.split(now).length,3,G4_FILE);
+  return text.replaceAll(now,'${{ runner.temp }}/clued-tested-tree.json');};
+// Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 临时文件与工件名改成 whimwren-tested-tree*，盘上是这一版（1d4aadc8）；
+// 改回旧值就是它的前一版（5d46d256）。
+const IFE2E_FILE='.github/workflows/information-flow-e2e.yml';
+const ife2eTailUnrename=text=>{const tmp='${{ runner.temp }}/whimwren-tested-tree.json',art='          name: whimwren-tested-tree-';
+  assert.equal(text.split(tmp).length,3,IFE2E_FILE);assert.equal(text.split(art).length,2,IFE2E_FILE);
+  return text.replaceAll(tmp,'${{ runner.temp }}/clued-tested-tree.json').replace(art,'          name: clued-tested-tree-');};
+// Whimwren 改名 B7（本地开发目录与 G4 docker 前缀）：G4 的并发组、作业变量、项目名前缀与诊断文件名从 clued-g4 / CLUED_G4_ 改成
+// whimwren-g4 / WHIMWREN_G4_，盘上是这一版（7ad3cadd），排在 B4 作业变量改名那一版（G4_B4_BLOB）后面；改回旧值就是 G4_B4_BLOB。
+// 往前比对的各段先还原这几处，再还原 B4 的作业变量名。
+const G4_PREFIX_BLOB='7ad3cadd18fa88404b6c71785ea40459c7fe4061',G4_B4_BLOB='1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c';
+const G4_PREFIX_SWAPS=[['  group: whimwren-g4-database-${{ github.ref }}','  group: clued-g4-database-${{ github.ref }}',1],
+  ['export WHIMWREN_G4_START_LOCK_FD=9','export CLUED_G4_START_LOCK_FD=9',2],
+  ['export WHIMWREN_G4_FRESH_PROJECT="whimwren-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"','export CLUED_G4_FRESH_PROJECT="clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"',2],
+  ["if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''","if: always() && env.CLUED_G4_FRESH_PROJECT != ''",4],
+  ['${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json','${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json',2]];
+const g4PrefixUnrename=text=>G4_PREFIX_SWAPS.reduce((t,[now,old,count])=>{assert.equal(t.split(now).length,count+1,G4_FILE);
+  return t.replaceAll(now,old);},text);
+const readDiskPrefix=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+  return file===G4_FILE?g4PrefixUnrename(text):text;};
+// Whimwren 改名 B4：五个门控工作流的作业变量改名版已在盘上（门里 CLUED_ADMISSION_GATE_SOURCE / _WAIT_SECONDS 只设新名；
+// contract-placement 的自托管标记、IFE2E 的运行号新旧都设）。把新名改回旧名就是各自已装的前一版，往前比对的各段先还原。
+const B4_GATE_SWAPS=[['          WHIMWREN_ADMISSION_GATE_SOURCE:','          CLUED_ADMISSION_GATE_SOURCE:'],
+  ['          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:','          CLUED_ADMISSION_GATE_WAIT_SECONDS:']];
+const B4_ENV_SWAPS={'.github/workflows/contract-placement.yml':[...B4_GATE_SWAPS,
+    ['          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n','']],
+  '.github/workflows/gitleaks.yml':B4_GATE_SWAPS,'.github/workflows/trivy.yml':B4_GATE_SWAPS,
+  '.github/workflows/whimwren-g4-database.yml':B4_GATE_SWAPS,
+  '.github/workflows/information-flow-e2e.yml':[['          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n','']]};
+const b4EnvUnrename=(file,text)=>(B4_ENV_SWAPS[file]??[]).reduce((t,[now,old])=>{
+  assert.equal(t.split(now).length,2,`${file}: ${now}`);return t.replace(now,old);},text);
+const readDiskB4=file=>b4EnvUnrename(file,readDiskPrefix(file));
+const readDiskTmp=file=>{const text=readDiskB4(file);
+  return file===G4_FILE?g4TmpUnrename(text):file===IFE2E_FILE?ife2eTailUnrename(text):text;};
+// Whimwren 改名 B8-J：两个 public-mcp 工作流的测试令牌前缀改名版；还原前缀就是它的前一版（B7 标签那一版）。
+const PUBLIC_MCP_FILES=['.github/workflows/public-mcp-behavior.yml','.github/workflows/public-mcp-protocol.yml'];
+const fixturePrefixUnswap=text=>text.replace(/\bwhimwren_(bnd|ses)_/g,'clued_$1_');
+const readDiskArt=file=>{const text=readDiskTmp(file);
+  return file===G4_FILE?g4ArtUnrename(text):text;};
+const readDisk=file=>{const text=readDiskArt(file);
+  return file===NODE22_FILE?node22Unrename(text):file===G4_FILE?g4Unrename(text):PUBLIC_MCP_FILES.includes(file)?fixturePrefixUnswap(text):text;};
 const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));
+// External2 交接演习退役（2026-12-24）：两个交接工作流的登记和三份 native617 待审 Source 已从 profiles / role-specs 删除。
+// 往前投历史时先把它们原样放回（fixture 是被删条目的逐字拷贝），回到退役前那一版。
+const RETIRED_EXTERNAL2=JSON.parse(fs.readFileSync(new URL('./fixtures/external2-retired-catalogue-entries.json',import.meta.url),'utf8'));
+function restoreRetiredExternal2(profiles,roleSpecs){
+  for(const [catalogue,saved] of [[profiles,RETIRED_EXTERNAL2.profiles],[roleSpecs,RETIRED_EXTERNAL2.role_specs]]){
+    assert.deepEqual(catalogue.native617_pending_sources,[]);
+    for(const [file,row] of Object.entries(saved.workflows)){
+      assert.equal(Object.hasOwn(catalogue.workflows,file),false,file);catalogue.workflows[file]=structuredClone(row);
+    }
+    catalogue.native617_pending_sources=structuredClone(saved.native617_pending_sources);
+  }
+}
 const fixture=(text='name: codec-fixture\n')=>({schema:'clued.gated-proof-profiles/2',workflows:{
   '.github/workflows/fixture.yml':{source_yaml:text,workflow_blob:workflowBlob(text),source_sha256:hash(text)}}});
 const root=r=>r.workflows['.github/workflows/fixture.yml'];
@@ -55,10 +115,104 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7 第 3 步预登记了一个（node22 两个主作业的检查名改成 whimwren-*）。
   // Whimwren 改名 B7 第 3 步又预登记了两个（gitleaks / trivy 的 scan-start 钉住值换成读取方改名那一版）。
   // Whimwren 改名 B7 第 3 步：G4 显示名改成 whimwren-g4-database，同一 PR 登记一个。
-  assert.equal(sources(decoded).length,77);
+  // Whimwren 改名 B7（工件名）：G4 工件名改成 whimwren-tested-tree-，同一 PR 登记一个。
+  // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件改成 whimwren-tested-tree.json，同一 PR 登记一个；
+  // IFE2E 的临时文件与工件名改成 whimwren-tested-tree*，先预登记一个，工作流 PR 再装上它。
+  // External2 退役删了两个交接工作流（共三个 Source）和三份 native617 待审 Source：盘上少 6 个，放回后是退役前的 80 个。
+  // Whimwren 改名 B4：五个门控工作流只改作业变量名（CLUED_* -> WHIMWREN_*），预登记过五个，工作流 PR 已装上（数目不变）。
+  // Whimwren 改名 B7（本地开发目录与 G4 docker 前缀）：G4 的 whimwren-g4 前缀那一版同一 PR 登记一个（下面先剥掉，还是 79 个）。
+  // Whimwren 改名 B8-J 预登记了两个（public-mcp 两个工作流的测试令牌前缀改成 whimwren_*）。
+  // Whimwren 改名 B4（PR-1 预登记）：十个门控工作流在改名 PR 后的最终字节（门里改读新路径的评估器、引用的脚本改成
+  // whimwren-*，再加文件内安全改名），先预登记十个，改名 PR 再装上（下面先剥掉，还是 82 个）。
+  assert.equal(sources(decoded).length,92);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren 改名 B4（预登记）：十个后来的 Source，登记时工作流还没改（盘上仍是各自已装的前一版）；先剥掉，再往前投历史。
+  for(const [file,before,blob] of [
+    ['.github/workflows/contract-placement.yml','0f00c642b813551f15a7617a5af50397b66f4528','08754d49dec6ba5534ed5e6a80a489d6c3c92433'],
+    ['.github/workflows/design-refs.yml','4b352f2e22f71942f8e6fe3786f4ecba6006eefe','8a0f9b25eebdbcf5115457c137b96f69e47227d7'],
+    ['.github/workflows/gitleaks.yml','e17e18a6fc581e47e42884119a0a4fe4ad8cc64c','d7c2c7c5572d26b3feed2a6162ac3ae2bd5c1462'],
+    ['.github/workflows/information-flow-e2e.yml','b94079eb97311d200158836f79da672af3565747','3ff2119b7c31bee8306605eb31f66052809e4d5c'],
+    ['.github/workflows/model-program-m2-scoped-consumer.yml','5625caa83d644a841709cca0c63f4d414ca6796e','b081f5167212248da0ef8e8c349fd8ad25fb0c6d'],
+    ['.github/workflows/public-mcp-behavior.yml','ee63d664323e425fe05e6e7ec7dc647515893682','c31cbd450aec114ec1a9ee2c4de2d22d44a1ebdc'],
+    ['.github/workflows/public-mcp-protocol.yml','901528fa81d97734e12def329bddaf3a42868cd3','fb62f541786553e235a64976834b3c0fa3df0d42'],
+    ['.github/workflows/trivy.yml','1f7382c531bbd20e3a67fea71c05cce9a2033b87','4b78f10ff2704ebd1dc9f9c740768fe68cc03866'],
+    ['.github/workflows/whimwren-cloud-node22-install.yml','3c36e3128fa5e7acd44224195f3c8330906edb7b','b2d4248d0cbd7bfe99de6261e8eeac96302ab01d'],
+    ['.github/workflows/whimwren-g4-database.yml','7ad3cadd18fa88404b6c71785ea40459c7fe4061','4a150bb96cee7ee14038c91d7daeb4a9d2cef23b']]) {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),before,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob]),file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
+  // Whimwren 改名 B7（本地开发目录与 G4 docker 前缀）：G4 前缀改名版已在盘上，它的前一版（B4 作业变量改名那一版）仍登记着；先剥掉。
+  {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_PREFIX_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskPrefix(G4_FILE)),G4_B4_BLOB,G4_FILE);
+    assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_B4_BLOB).length,1,G4_FILE);
+    assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_PREFIX_BLOB).length,1,G4_FILE);
+    original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_PREFIX_BLOB);
+    assert.equal(oldRoles.workflows[G4_FILE].sources[G4_PREFIX_BLOB].length,2,G4_FILE);
+    delete oldRoles.workflows[G4_FILE].sources[G4_PREFIX_BLOB];
+  }
+  // Whimwren 改名 B8-J：两个 public-mcp 工作流的令牌前缀改名版在盘上，它的前一版（B7 标签那一版）仍登记着；先剥掉。
+  for(const [file,before,blob] of [['.github/workflows/public-mcp-behavior.yml','491cd992ff9af50b9719f3223c9c1dc766fdf79c','ee63d664323e425fe05e6e7ec7dc647515893682'],
+    ['.github/workflows/public-mcp-protocol.yml','22ad7cb87dc883511795767dc150734f282e3581','901528fa81d97734e12def329bddaf3a42868cd3']]) {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readDisk(file)),before,file);
+    const picked=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob);
+    assert.equal(picked.length,1,file);assert.equal(workflowBlob(fixturePrefixUnswap(picked[0].source_yaml)),before,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
+  assert.equal(sources(original).length,79);
+  // Whimwren 改名 B4：五个作业变量改名的 Source 已在盘上，把新名改回旧名就是各自已装的前一版；先剥掉，再往前投历史。
+  for(const [file,before,blob] of [['.github/workflows/contract-placement.yml','3640f0895cc72caffb8b2bc0c1df21b76b4b5340','0f00c642b813551f15a7617a5af50397b66f4528'],
+    ['.github/workflows/gitleaks.yml','c7e58a7a1e9bc383aac38105fd14639498bffdc2','e17e18a6fc581e47e42884119a0a4fe4ad8cc64c'],
+    ['.github/workflows/trivy.yml','c4b2a0b5d26c77c42dd4dcceb7393f467a608921','1f7382c531bbd20e3a67fea71c05cce9a2033b87'],
+    ['.github/workflows/whimwren-g4-database.yml','0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07','1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c'],
+    ['.github/workflows/information-flow-e2e.yml','1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e','b94079eb97311d200158836f79da672af3565747']]) {
+    // G4 的盘上文件已是 whimwren-g4 前缀那一版（上面已剥）；还原这几处就是 B4 作业变量改名那一版。
+    assert.equal(workflowBlob(readDiskPrefix(file)),blob,file);
+    assert.equal(workflowBlob(readDiskB4(file)),before,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===before).length,1,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob]),file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
+  restoreRetiredExternal2(original,oldRoles);
+  assert.equal(sources(original).length,80);
+  // Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 改名版已在盘上（预登记过），它的前一版（5d46d256）仍登记着；先剥掉。
+  {
+    const file='.github/workflows/information-flow-e2e.yml',blob='1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e';
+    assert.equal(workflowBlob(readDiskB4(file)),blob,file);
+    assert.equal(workflowBlob(readDiskTmp(file)),'5d46d256ee9a63594b1c7e624bfb4049ef6ad230',file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob]),file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
+  // Whimwren 改名 B7（收尾）：G4 临时文件改名版已在盘上，它的前一版（G4_ART_BLOB）仍登记着；先剥掉。
+  {
+    assert.equal(workflowBlob(readDiskB4(G4_FILE)),G4_TMP_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskTmp(G4_FILE)),G4_ART_BLOB,G4_FILE);
+    assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_TMP_BLOB).length,1,G4_FILE);
+    original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_TMP_BLOB);
+    assert.ok(Array.isArray(oldRoles.workflows[G4_FILE].sources[G4_TMP_BLOB]),G4_FILE);
+    delete oldRoles.workflows[G4_FILE].sources[G4_TMP_BLOB];
+  }
+  // Whimwren 改名 B7（工件名）：G4 工件名改名版已在盘上，它的前一版（G4_LOWER_BLOB）仍登记着；先剥掉。
+  {
+    assert.equal(workflowBlob(readDiskTmp(G4_FILE)),G4_ART_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskArt(G4_FILE)),G4_LOWER_BLOB,G4_FILE);
+    assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_ART_BLOB).length,1,G4_FILE);
+    original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_ART_BLOB);
+    assert.ok(Array.isArray(oldRoles.workflows[G4_FILE].sources[G4_ART_BLOB]),G4_FILE);
+    delete oldRoles.workflows[G4_FILE].sources[G4_ART_BLOB];
+  }
   // Whimwren 改名 B7 第 3 步：node22 检查名改名版已在盘上，还原后是它的前一版；先剥掉。
   {
     const file='.github/workflows/whimwren-cloud-node22-install.yml',blob='3c36e3128fa5e7acd44224195f3c8330906edb7b';
@@ -82,7 +236,7 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7 第 3 步：G4 显示名改成 whimwren-g4-database 的 Source 在盘上，它的前一版（B7 标签那一版）仍登记着；先剥掉。
   {
     const before='1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247';
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_LOWER_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskArt(G4_FILE)),G4_LOWER_BLOB,G4_FILE);
     assert.equal(workflowBlob(readDisk(G4_FILE)),before,G4_FILE);
     assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===before).length,1,G4_FILE);
     assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_LOWER_BLOB).length,1,G4_FILE);
@@ -228,7 +382,10 @@ test('all original sources and complete successors roundtrip without losing byte
   // B7 第 3 步：两个交接工作流的显示名改成 Whimwren …、source-only 环境改成 whimwren-handover-source-only，两个目录摘要又重钉一次。
   // B7 第 3 步：两个交接工作流的 PR 路径作业加 native617 开关（vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED）、paths 改成现名，两个目录摘要再重钉一次。
   // B7 第 3 步：两个交接工作流的显示名统一成小写（whimwren-handover-*），两个目录摘要再重钉一次。
-  assert.equal(roleDefinitionDigest(original),'5f7cd125fc81fae36ecc0a1f73a45af3fead93a9b74bcf78cdf5a750577bb9c7');
+  // B7（工件名与步骤名）：native617 派发改了步骤名和工件名、交接资格工作流改了工件名，两个目录摘要再重钉一次。
+  // B4（准入令牌）：native617 派发改读 WHIMWREN_ADMISSION_TOKEN（一个发版内回退旧名），两个目录摘要再重钉一次
+  // （External2 退役后这里比的是上面放回的退役前那一版）。
+  assert.equal(roleDefinitionDigest(original),'d0518d3a7344d06c78da370513fcd52760cf426f76cbd8637b14555cc2e5b27d');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
     [['ci-suites-windows','33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
@@ -244,7 +401,8 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob])&&oldRoles.workflows[file].sources[blob].length>0,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  assert.equal(roleDefinitionDigest(oldRoles),'b9b06a2eb6e65b468191cc04ca2db91a45b5dce278db959ea3ebd643254017bf');
+  // B4（准入令牌）：native617 派发 admit 角色改读新令牌名，角色目录摘要随之重钉（比的是放回的退役前那一版）。
+  assert.equal(roleDefinitionDigest(oldRoles),'ff37ea8ff869cbb43d634cf94133b00fe3b50a45dc666f7dd8f9dabf7247b51b');
   assert.ok(Buffer.byteLength(text)<=WORKFLOW_PROFILES_MAX_BYTES);
   assert.notEqual(hash(text),hash(JSON.stringify(semantic,null,2)+'\n'),'disk Source identity changes');
   for(const {path,row,text:source} of sources(decoded)) {
@@ -290,7 +448,7 @@ test('/3 rejects mixed, omitted, unknown, noncanonical and malformed source repr
     x=>{root(x).source_yaml_lines=[null];},x=>{root(x).source_yaml_lines=['a\nb'];},
     x=>{root(x).source_yaml_lines=['a\rb'];},x=>{root(x).source_yaml_lines=['a\0b'];},
     x=>{root(x).source_yaml_lines=Array(2);},x=>{root(x).source_yaml_lines.extra='not-a-line';},
-    x=>{x.extra='unknown';},x=>{x.schema='clued.gated-proof-profiles/4';},
+    x=>{x.extra='unknown';},x=>{x.schema='whimwren.gated-proof-profiles/4';},
     x=>{root(x).extra='unknown-profile-field';},x=>{x.future_workflows={};},
     x=>{root(x).accepted_sources={};},x=>{x.audit_source='not-a-source-commit';},
     x=>{x.untrusted={source_yaml_lines:['hidden']};}

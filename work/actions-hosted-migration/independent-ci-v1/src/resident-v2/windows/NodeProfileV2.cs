@@ -47,7 +47,9 @@ internal static class RenewalKeyAccessV2 {
     }
 }
 public sealed class NodeProfileV2 {
- public const string Contract="clued.independent-ci.node-profile/1";
+ public const string Contract="whimwren.independent-ci.node-profile/1";
+ // B7 rename: profiles written before the rename carry the clued name; both are read.
+ public const string LegacyContract="clued.independent-ci.node-profile/1";
  // B7 delta 1s (FABLE revision 41): the install root is the root this assembly sits under (the Whimwren root, or the
  // legacy root); a build or test under neither (the pure harness) keeps the legacy root, exactly as before. Both roots
  // are recognised as protected install roots; a third one is not.
@@ -62,12 +64,28 @@ public sealed class NodeProfileV2 {
  static string NormalizedPath(string p){return (p??"").Replace('/','\\').ToLowerInvariant();}
  static readonly string[] ProfileKeys={"contract","nodeName","hostname","ownerSid","ownerProfileDirectory","controllerSid","runnerService","mutationMutex","wslDistribution"};
  public static string[] Keys {get{return(string[])ProfileKeys.Clone();}}
- public readonly string NodeName,Hostname,OwnerSid,OwnerProfileDirectory,ControllerSid,RunnerService,MutationMutex,WslDistribution,CanonicalJson,Sha256;
+ public readonly string NodeName,Hostname,OwnerSid,OwnerProfileDirectory,ControllerSid,RunnerService,MutationMutex,WslDistribution,CanonicalJson,Sha256,ControlBrandName,ControllerAccount;
  static readonly Regex Sid=new Regex(@"\AS-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z",RegexOptions.CultureInvariant);
  static NodeProfileV2 current;static string currentAcceptance;static readonly object Gate=new object();
+ // B7 control-machine rename, step 1 (twin of prepare-record.mjs CONTROL_NAMES): {brand, controller account, runner service
+ // prefix, mutex prefix}. The live control nodes run the Clued row until their reinstall; a node installed with the Whimwren
+ // names is accepted too. A profile is all one brand: its runner service and its mutex name the same row, and that row's
+ // account is the controller account every reader holds the record and the carrier service to.
+ public const string LegacyControlBrand="clued";
+ static readonly string[][] ControlNameRows={
+  new[]{"whimwren","whimwren-control","actions.runner.tdoljyj-cross-memory-system.whimwren-ci-","Global\\WhimwrenControlControllerMutationV1-"},
+  new[]{"clued","clued-control","actions.runner.tdoljyj-cross-memory-system.clued-ci-","Global\\CluedControlControllerMutationV1-"}};
+ public static string ControlBrand(string runnerService,string mutationMutex,string host,string rid){
+  if(runnerService==null||mutationMutex==null||host==null||rid==null)return null;
+  foreach(string[] r in ControlNameRows)
+   if(runnerService.StartsWith(r[2],StringComparison.Ordinal)&&Match(runnerService.Substring(r[2].Length),@"\A[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z")&&mutationMutex==r[3]+host+"-"+rid)return r[0];
+  return null;
+ }
+ public static string ControllerAccountOf(string brand){foreach(string[] r in ControlNameRows)if(r[0]==brand)return r[1];Deny("NODE_PROFILE_INVALID");return null;}
  NodeProfileV2(Dictionary<string,object> v){
   NodeName=(string)v["nodeName"];Hostname=(string)v["hostname"];OwnerSid=(string)v["ownerSid"];OwnerProfileDirectory=(string)v["ownerProfileDirectory"];
   ControllerSid=(string)v["controllerSid"];RunnerService=(string)v["runnerService"];MutationMutex=(string)v["mutationMutex"];WslDistribution=(string)v["wslDistribution"];
+  ControlBrandName=ControlBrand(RunnerService,MutationMutex,Hostname,Sid.Match(ControllerSid).Groups[1].Value);ControllerAccount=ControllerAccountOf(ControlBrandName);
   // Every value has already been restricted to ASCII. JSON key order is ordinal canonical order.
   var names=(string[])Keys.Clone();Array.Sort(names,StringComparer.Ordinal);var b=new StringBuilder("{");
   foreach(string k in names){if(b.Length>1)b.Append(',');b.Append('"').Append(k).Append("\":\"").Append(Escape((string)v[k])).Append('"');}
@@ -84,13 +102,12 @@ public sealed class NodeProfileV2 {
  public static NodeProfileV2 FromDictionary(Dictionary<string,object> v){
   if(v==null||v.Count!=Keys.Length)Deny("NODE_PROFILE_FIELDS_REQUIRED");
   foreach(string k in Keys)if(!v.ContainsKey(k)||!(v[k] is string))Deny("NODE_PROFILE_FIELDS_REQUIRED");
-  if((string)v["contract"]!=Contract)Deny("NODE_PROFILE_FIELDS_REQUIRED");
+  if((string)v["contract"]!=Contract&&(string)v["contract"]!=LegacyContract)Deny("NODE_PROFILE_FIELDS_REQUIRED");
   string name=(string)v["nodeName"],host=(string)v["hostname"],owner=(string)v["ownerSid"],controller=(string)v["controllerSid"];
   var a=Sid.Match(owner);var c=Sid.Match(controller);ulong rid;
   if(!Match(name,@"\A[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z")||!Match(host,@"\A[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?\z")||!a.Success||!c.Success||owner==controller||!UInt64.TryParse(c.Groups[1].Value,NumberStyles.None,CultureInfo.InvariantCulture,out rid)||rid<1000
    ||!Match((string)v["ownerProfileDirectory"],@"\AC:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z")
-   ||!Match((string)v["runnerService"],@"\Aactions\.runner\.tdoljyj-cross-memory-system\.clued-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z")
-   ||(string)v["mutationMutex"]!="Global\\CluedControlControllerMutationV1-"+host+"-"+c.Groups[1].Value
+   ||ControlBrand((string)v["runnerService"],(string)v["mutationMutex"],host,c.Groups[1].Value)==null
    ||!Match((string)v["wslDistribution"],@"\A[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z"))Deny("NODE_PROFILE_INVALID");
   // Do not run SID through SecurityIdentifier here: it may normalize the original string.
   // Actual Windows identity/account checks later compare the OS's SID string exactly.
@@ -119,7 +136,7 @@ public sealed class NodeProfileV2 {
   var file=NodeProfilePublicFileV2.OpenFixed(root,false,acceptanceSha256);
   try{
    var a=Parse(file.Raw);object raw=null,contract=null,host=null,accepted=null;
-   if(!a.TryGetValue("contract",out contract)||(contract as string)!="clued.independent-ci.accepted-installation/2"||!a.TryGetValue("accepted",out accepted)||!(accepted is bool)||!(bool)accepted||!a.TryGetValue("node",out raw))Deny("PROTECTED_NODE_PROFILE_REQUIRED");
+   if(!a.TryGetValue("contract",out contract)||(contract as string)!="whimwren.independent-ci.accepted-installation/2"||!a.TryGetValue("accepted",out accepted)||!(accepted is bool)||!(bool)accepted||!a.TryGetValue("node",out raw))Deny("PROTECTED_NODE_PROFILE_REQUIRED");
    var node=FromDictionary(raw as Dictionary<string,object>);
    if(node.Sha256!=profileSha256||!a.TryGetValue("hostname",out host)||(host as string)!=node.Hostname)Deny("PROTECTED_NODE_PROFILE_CHANGED");
    file.Revalidate();return new NodeProfileLeaseV2(file,node);

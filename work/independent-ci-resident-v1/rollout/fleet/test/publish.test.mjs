@@ -31,7 +31,7 @@ const accept = async (w, over = {}, name = `${TAG}.acceptance.json`) => {
   const fleetRefs = { sourceAcceptanceRef: decision, hostQualificationRef: decision, ownerAuthorizationRef: decision, publisherQualificationRef: decision,
     ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt,
     formalRoles: { gitleaks: {}, trivy: {}, 'contract-placement': {} } };
-  await fs.writeFile(file, JSON.stringify({ contract: 'clued.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: w.source.archive_sha256,
+  await fs.writeFile(file, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: w.source.archive_sha256,
     commit: COMMIT, repository: 'tdoljyj/cross-memory-system', ciSourceManifestSha256: '7'.repeat(64), cluedDecision: DECISION, acceptedAt: '2026-11-12T08:00:00Z', firstInstallKitSha256: w.kitSha ?? 'e'.repeat(64),
     fleetRefs, ...over }));
   return file;
@@ -114,7 +114,7 @@ async function kitWorld(t) {
   const w = await world(t);
   await seedRelease(w, { row: true });
   const kit = path.join(w.d, `${TAG}.first-install-kit.json`);
-  await fs.writeFile(kit, JSON.stringify({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', images: { pull: [], local: [{ id: IMAGE, asset: `role-image-${IMAGE}.tar.gz` }] } }));
+  await fs.writeFile(kit, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', images: { pull: [], local: [{ id: IMAGE, asset: `role-image-${IMAGE}.tar.gz` }] } }));
   const image = path.join(w.d, `role-image-${IMAGE}.tar.gz`);
   await fs.writeFile(image, Buffer.from('gzip of a docker save'));
   const saved = { ...process.env };
@@ -139,6 +139,15 @@ test('attach-first-install-kit: the kit, its local role images and one sums file
   const n = (await w.calls()).length;
   await assert.rejects(w.attach(), { code: 'PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED' });
   assert.equal((await w.calls()).length, n + 1, 'only the view, nothing uploaded');
+});
+
+// B7 rename: a kit written before the rename carries the clued contract name; it is attached the same way (its local images read alike)
+test('attach-first-install-kit: a kit under the clued name of before the rename is attached the same way', async t => {
+  const w = await kitWorld(t);
+  const kit = JSON.parse(await fs.readFile(w.kit, 'utf8'));
+  assert.equal(kit.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
+  await fs.writeFile(w.kit, JSON.stringify({ ...kit, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' }));
+  assert.equal((await w.attach()).status, 'FLEET_FIRST_INSTALL_KIT_ATTACHED');
 });
 
 test('attach-first-install-kit refuses a kit and images that do not name each other, a wrong name, another version', async t => {
@@ -385,7 +394,7 @@ test('prepare keeps a download error of the previous Release\'s image as it is, 
   const w = await prepWorld(t, { version: 'g000025' });
   const prev = 'g000023', prevTag = `fleet-node-${prev}`;
   const body = Buffer.from('gzip of a docker save');
-  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
+  const acc = Buffer.from('{"contract":"whimwren.independent-ci.fleet-node-acceptance/1"}\n');
   const sumsText = `${sha(body)}  role-image-${IMAGE}.tar.gz\n`;
   await w.setState(st => { st.other = { [prevTag]: [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') },
     { name: `role-image-${IMAGE}.tar.gz`, size: body.length, b64: body.toString('base64') },
@@ -414,7 +423,7 @@ test('prepare refuses a missing role image the previous Release does not have ei
   await unchanged(w, before, n);
   const prev = 'g000023', prevTag = `fleet-node-${prev}`;
   const body = Buffer.from('gzip of a docker save');
-  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
+  const acc = Buffer.from('{"contract":"whimwren.independent-ci.fleet-node-acceptance/1"}\n');
   const img = { name: `role-image-${IMAGE}.tar.gz`, size: body.length, b64: body.toString('base64') };
   const sums = (hash) => { const x = `${hash}  role-image-${IMAGE}.tar.gz\n`; return { name: `${prevTag}.first-install.SHA256SUMS`, size: x.length, b64: b64Of(x) }; };
   const accepted = () => [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') }];
@@ -443,7 +452,7 @@ test('prepare refuses a version whose Release holds its acceptance, also with th
   assert.equal((await w.sealIt()).status, 'FLEET_ACCEPTANCE_SEALED');
   // an accepted version without a kit on its Release (78ad314b): prepare never gives it one
   const w2 = await prepWorld(t);
-  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
+  const acc = Buffer.from('{"contract":"whimwren.independent-ci.fleet-node-acceptance/1"}\n');
   await w2.setState(st => { st.assets.push({ name: `${TAG}.acceptance.json`, size: acc.length, b64: acc.toString('base64'), sha256: sha(acc) }); });
   const before2 = await fs.readFile(w2.index), n2 = (await w2.calls()).length;
   await assert.rejects(w2.prep(), { code: 'PREPARE_VERSION_ALREADY_ACCEPTED' });
@@ -606,7 +615,7 @@ test('seal --drill-receipt: one of the two PASS conclusions of a candidate with 
   assert.equal(publishModule.namesDrillReserved?.(acceptanceOf(request, DRILL_RESERVED)), true);
   assert.equal(publishModule.namesDrillReserved?.(acceptanceOf(request, { decision: FIX_DECISION, receipt: FIX_RECEIPT, acceptedAt: FIX_ACCEPTED_AT })), false);
   const receiptFile = path.join(w.d, 'receipt.json');
-  const pass = { contract: 'clued.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'PASS_A_FULL', tarSha256: request.archive_sha256,
+  const pass = { contract: 'whimwren.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'PASS_A_FULL', tarSha256: request.archive_sha256,
     ciSourceManifestSha256: request.ciSourceManifestSha256, firstInstallKitSha256: request.firstInstallKitSha256, kitSha256: 'd'.repeat(64) };
   const before = await fs.readFile(w.index), n = (await w.calls()).length;
   for (const [over, code] of [[{ conclusion: 'FAIL' }, 'SEAL_DRILL_RECEIPT_NOT_PASS'], [{ conclusion: 'PENDING_PRODUCTION_READBACK' }, 'SEAL_DRILL_RECEIPT_NOT_PASS'],
@@ -647,11 +656,11 @@ test('prepare reads the Release twice (before and after the kit) without a downl
 test('prepare reuses two role images from the previous Release: its sums file is read for each without a download landing on an earlier one', async t => {
   const w = await prepWorld(t, { version: 'g000025' });
   const IMAGE2 = 'd'.repeat(64);
-  const kitOf = async () => ({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', template: { versionFacts: 'e30=' }, config: { ciSourceManifestSha256: 'a'.repeat(64) },
+  const kitOf = async () => ({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', template: { versionFacts: 'e30=' }, config: { ciSourceManifestSha256: 'a'.repeat(64) },
     images: { pull: [], local: [{ id: IMAGE, asset: `role-image-${IMAGE}.tar.gz` }, { id: IMAGE2, asset: `role-image-${IMAGE2}.tar.gz` }] } });
   const prev = 'g000023', prevTag = `fleet-node-${prev}`;
   const one = Buffer.from('gzip of a docker save'), two = Buffer.from('gzip of another docker save');
-  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
+  const acc = Buffer.from('{"contract":"whimwren.independent-ci.fleet-node-acceptance/1"}\n');
   const sumsText = `${sha(one)}  role-image-${IMAGE}.tar.gz\n${sha(two)}  role-image-${IMAGE2}.tar.gz\n`;
   await w.setState(st => { st.other = { [prevTag]: [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') },
     { name: `role-image-${IMAGE}.tar.gz`, size: one.length, b64: one.toString('base64') },
@@ -872,7 +881,7 @@ test('prepare after a release that stopped after the tar: the Release\'s tar is 
 test('prepare with no row of this version yet takes the previous version\'s image from its Release', async t => {
   const w = await prepWorld(t, { version: 'g000025' });
   const prev = 'g000023', prevTag = `fleet-node-${prev}`, img = Buffer.from('previous image bytes');
-  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
+  const acc = Buffer.from('{"contract":"whimwren.independent-ci.fleet-node-acceptance/1"}\n');
   const sumsText = `${sha(img)}  role-image-${IMAGE}.tar.gz\n`;
   await w.setState(st => { st.other = { [prevTag]: [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') },
     { name: `role-image-${IMAGE}.tar.gz`, size: img.length, sha256: sha(img), b64: img.toString('base64') },
@@ -900,7 +909,7 @@ test('prepare tells a commit not on the remote (404, or 422 no commit found) fro
 // PLAN-accept-binding-20261125 section 3: who calls the door)
 // The Owner's acceptance is one fleet.accept Grant approved on the confirm page. seal never holds a token: it opens the request with one
 // `gh workflow run` of the release workflow's fleet-accept mode (whose database login calls the door) and reads the answer anonymously
-// (public.clued_fleet_accept_status_v1); Grant id, receipt id and the time come from that answer only. The Decision record has no way in.
+// (public.whimwren_fleet_accept_status_v1); Grant id, receipt id and the time come from that answer only. The Decision record has no way in.
 const tokenVars = () => Object.keys(process.env).filter(k => /TOKEN|CLUED_SUPABASE|CLUED_FLEET/i.test(k));
 
 test('seal through the door: not approved yet it answers WAITING_OWNER with the link, no workflow run, Release and index untouched; approved, the same call seals with the door\'s three values; again already, the same bytes', async t => {
@@ -1175,7 +1184,7 @@ test('seal refuses before the door is read or a request opened: fleetRefs naming
   }
   await fs.writeFile(w.requestFile, requestBytes);
   const receipt = path.join(w.d, 'fail-receipt.json');
-  await fs.writeFile(receipt, JSON.stringify({ contract: 'clued.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'FAIL' }));
+  await fs.writeFile(receipt, JSON.stringify({ contract: 'whimwren.independent-ci.drill-receipt/1', version: VERSION, candidate: true, conclusion: 'FAIL' }));
   await assert.rejects(w.sealDoor({ drillReceipt: receipt }), { code: 'SEAL_DRILL_RECEIPT_NOT_PASS' });
   // the request the workflow reads is the Release's asset: missing there, or other bytes, is refused before anything is opened
   await w.setState(st => { st.assets = st.assets.filter(a => a.name !== REQUEST_ASSET); });
@@ -1208,7 +1217,7 @@ test('prepare refuses a Release that holds another acceptance request of this ve
 test('accept-door: the anonymous read is one POST of the resource with the repository\'s public key, no token; not deployed, refused, garbled are told apart; a network error names its cause', async () => {
   const door = await import('../accept-door.mjs');
   assert.equal(door.ACCEPT_ACTION, 'fleet.accept');
-  assert.equal(door.ACCEPT_STATUS_RPC, 'clued_fleet_accept_status_v1');
+  assert.equal(door.ACCEPT_STATUS_RPC, 'whimwren_fleet_accept_status_v1');
   const resource = door.acceptResourceOf({ repository: REPO, version: VERSION, archiveSha256: '1'.repeat(64), requestSha256: '2'.repeat(64) });
   assert.equal(resource, `fleet-node:${REPO}/${VERSION}/${'1'.repeat(64)}/${'2'.repeat(64)}`);
   const seen = [];
@@ -1221,7 +1230,7 @@ test('accept-door: the anonymous read is one POST of the resource with the repos
   const read = door.httpStatus({ supabaseUrl: 'https://db.example.test/', publishableKey: 'sb_publishable_test', fetchImpl });
   assert.deepEqual(await read(resource), reply.body);
   const [call] = seen;
-  assert.equal(call.url, 'https://db.example.test/rest/v1/rpc/clued_fleet_accept_status_v1');
+  assert.equal(call.url, 'https://db.example.test/rest/v1/rpc/whimwren_fleet_accept_status_v1');
   assert.equal(call.init.method, 'POST');
   assert.deepEqual(JSON.parse(call.init.body), { p_resource: resource });
   assert.equal(call.init.headers.apikey, 'sb_publishable_test');
@@ -1254,7 +1263,7 @@ test('accept-door: the Supabase address and key are the repository\'s one source
   const seen = [];
   const read = door.statusReader({ fetchImpl: async (url, init) => { seen.push({ url, init }); return { status: 200, text: async () => '{"status":"none"}' }; } });
   await read(`fleet-node:${REPO}/${VERSION}/${'1'.repeat(64)}/${'2'.repeat(64)}`);
-  assert.equal(seen[0].url, `${same.url}/rest/v1/rpc/clued_fleet_accept_status_v1`);
+  assert.equal(seen[0].url, `${same.url}/rest/v1/rpc/whimwren_fleet_accept_status_v1`);
   assert.equal(seen[0].init.headers.apikey, same.key);
   // a checkout without the file: refused, nothing read
   assert.throws(() => door.publicConfigOf({ root: path.join(os.tmpdir(), 'no-such-checkout-87d330d0') }), { code: 'ACCEPT_DOOR_NOT_CONFIGURED' });

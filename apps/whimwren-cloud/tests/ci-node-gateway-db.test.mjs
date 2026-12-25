@@ -6,6 +6,7 @@ import test from 'node:test';
 import { build, stop } from 'esbuild';
 import { schedulingFixture, uuid, digest, sha, limits } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+import { fromLegacy } from './legacy-name-fixture.mjs';
 
 // Unified scheduling 2B end to end: real P-256 node keys sign commands, the real
 // Worker handler (ci-node-gateway-v1.ts, bundled) verifies them and calls the
@@ -366,7 +367,7 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
 
     await t.test('green mirror: a publisher appends only its own records in one hash chain; replays are idempotent; open greens count the newest phase', async () => {
       const effect = digest(uuid()), effect2 = digest(uuid());
-      const record = (phase, effectKey = effect, extra = {}) => ({ contract: 'clued.independent-ci.green-ledger/1', phase, repo: 'fixture/repository-12345', pr: 7,
+      const record = (phase, effectKey = effect, extra = {}) => ({ contract: 'whimwren.independent-ci.green-ledger/1', phase, repo: 'fixture/repository-12345', pr: 7,
         headSha: sha('head'), baseSha: sha('base'), testTree: sha('tree'), testMergeSha: null, effectKey, externalId: 'independent-ci:control:' + effectKey.slice(0, 16),
         checkRunId: phase === 'intent' ? null : 901, at: new Date().toISOString(), detail: null, ...extra });
       const open = async () => Number((await sql('select whimwren_private.ci_phase_open_greens_v1($1,$2) n', [user, project])).n);
@@ -425,7 +426,7 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
     });
 
     await t.test('the database refuses a command whose signed identity no longer matches the node row', async () => {
-      const payload = { record: { contract: 'clued.independent-ci.green-ledger/1', phase: 'intent', repo: 'fixture/repository-12345', pr: 8, headSha: sha('h2'), baseSha: sha('base'),
+      const payload = { record: { contract: 'whimwren.independent-ci.green-ledger/1', phase: 'intent', repo: 'fixture/repository-12345', pr: 8, headSha: sha('h2'), baseSha: sha('base'),
         testTree: sha('tree'), testMergeSha: null, effectKey: digest(uuid()), externalId: 'independent-ci:control:x', checkRunId: null, at: new Date().toISOString(), detail: null } };
       const c = await command(a, 'green_mirror_append', payload);
       const verified = { operation: c.operation, node_id: a.id, payload_sha256: c.payload_sha256, nonce_sha256: hex(c.nonce), verified_at_ms: Date.now() };
@@ -456,7 +457,8 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
       const migration = await (await import('node:fs/promises')).readFile(path.join(cloud, 'supabase/migrations/20261106090000_ci_node_gateway_v1.sql'), 'utf8');
       const seed = migration.slice(migration.indexOf('do $seed$'), migration.indexOf('end $seed$;') + 'end $seed$;'.length);
       const versionBefore = (await f.native('whimwren_ci_nodes_v1', { project_id: project })).node_list.version;
-      await admin.query(seed);
+      // 20261217000000_whimwren_db_rename_expand_v1 renamed the schema this historical block names.
+      await admin.query(fromLegacy(seed));
       const seeded = await sql('select * from whimwren_private.ci_node_lists_v1 where project_id=$1', [f.project2]);
       assert.equal(Number(seeded.list_version), 1); assert.equal(seeded.cause, 'seed'); assert.equal(seeded.nodes[0].node_id, p2.node_id);
       assert.equal((await f.native('whimwren_ci_nodes_v1', { project_id: project })).node_list.version, versionBefore, 'an unchanged list gets no new version');

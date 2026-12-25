@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const opts = { skip: !windows };
@@ -20,7 +21,7 @@ const filesList = fileURLToPath(new URL('../drill/guest-probe-files.json', impor
 const hostPrep = fileURLToPath(new URL('../windows/first-install-host.ps1', import.meta.url));
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-probe-test-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const ownMutexes = `$script:Drill.HostMutex = ${q(`Local\\CluedDrillProbeTest-${path.basename(tmp)}-host`)}; $script:Drill.BootMutex = ${q(`Local\\CluedDrillProbeTest-${path.basename(tmp)}-boot`)}`;
 function ps(expr) {
@@ -92,7 +93,7 @@ test('the probe enters the distribution the first install makes', opts, () => {
 test('the kit image ids come from the release files the drill already holds', opts, () => {
   const dir = path.join(tmp, 'kit-ids'); fs.mkdirSync(dir, { recursive: true });
   const kit = path.join(dir, 'fleet-node-1.2.3.first-install-kit.json');
-  fs.writeFileSync(kit, JSON.stringify({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1',
+  fs.writeFileSync(kit, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1',
     images: { local: [{ id: HEX_B, asset: `role-image-${HEX_B}.tar.gz` }, { id: HEX_A, asset: `role-image-${HEX_A}.tar.gz` }, { id: HEX_A, asset: `role-image-${HEX_A}.tar.gz` }] } }));
   const other = path.join(dir, 'fleet-node-1.2.3.tar'); fs.writeFileSync(other, 'x');
   assert.deepEqual(arr(ps(`[ordered]@{ v = @(Get-DrillKitImageIds @(${q(other)}, ${q(kit)})) }`).v), [`sha256:${HEX_A}`, `sha256:${HEX_B}`], 'sorted, once each');

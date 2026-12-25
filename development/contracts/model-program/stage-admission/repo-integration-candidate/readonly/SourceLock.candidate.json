@@ -1,5 +1,5 @@
 {
-  "schema": "clued.model-domain-readonly-candidate-source-lock/1",
+  "schema": "whimwren.model-domain-readonly-candidate-source-lock/1",
   "main_commit": "f05e2fac8c8728cd78633649895c704f24cd4bf8",
   "PR441_contract_commit": "e76a7db7edc6b47b5a719e165f688621efa9580a",
   "legacy_domain_contract_sha256": "d8599ca8148f63a7893133ad3b13426edab25f3f48bc5291b1fb7c038a04754f",

@@ -192,7 +192,7 @@ test("repository discovery rejects new workflows, jobs, composite actions and st
   mkdirSync(path.join(base, ".github", "actions"), { recursive: true });
   const source = "jobs:\n  control:\n    steps:\n      - run: python check.py\n        env:\n" + Object.entries(PLATFORM_TEMP_ENVIRONMENT).map(([key, value]) => `          ${key}: ${value}\n`).join("");
   writeFileSync(path.join(workflows, "control.yml"), source);
-  const catalog = { schema: "clued.ci-temporary-storage-coverage/1", workflows: { "control.yml": { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } } }, local_actions: {} };
+  const catalog = { schema: "whimwren.ci-temporary-storage-coverage/1", workflows: { "control.yml": { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } } }, local_actions: {} };
   assert.deepEqual(checkRepositoryWorkflows(workflows, catalog), []);
   writeFileSync(path.join(workflows, "new.yaml"), source);
   assert.match(checkRepositoryWorkflows(workflows, catalog).join("\n"), /no reviewed/);
@@ -230,7 +230,7 @@ test("a reviewed local call admits only the exact workflow file it names", () =>
   writeFileSync(path.join(workflows, "called.yml"), called);
   const caller = (uses, extra = "") => "jobs:\n  migrate:\n" + extra + "    uses: " + uses + "\n";
   writeFileSync(path.join(workflows, "caller.yml"), caller("./.github/workflows/called.yml"));
-  const catalog = { schema: "clued.ci-temporary-storage-coverage/1", local_actions: {}, workflows: {
+  const catalog = { schema: "whimwren.ci-temporary-storage-coverage/1", local_actions: {}, workflows: {
     "called.yml": { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } },
     "caller.yml": { jobs: { migrate: { mode: "local-call", calls: "./.github/workflows/called.yml" } } } } };
   assert.deepEqual(checkRepositoryWorkflows(workflows, catalog), []);
@@ -620,7 +620,7 @@ test("backup cleanup retains verified evidence and refuses a producer it cannot 
     mkdirSync(cwd);
     const child = spawnSync("bash", ["-c", script], { cwd, encoding: "utf8", env: {
       ...process.env, PATH: bin + ":/usr/bin:/bin", RUNNER_TEMP: root,
-      CLUED_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", CLUED_PRODUCTION_BACKUP_KEY: "fixture-only-key",
+      WHIMWREN_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key",
       GITHUB_SHA: "fixture-source", MOCK_FAILURE: failure, TEST_NODE_BINARY: process.execPath,
     } });
     assert.equal(child.status === 0, failure === "none", child.stderr);
@@ -695,7 +695,7 @@ for (const phase of ["container-start", "encrypt"]) test("backup cancellation du
   mockCommand(bin, "openssl", 'touch "$MOCK_READY"\nsleep 30');
   const child = spawn("bash", ["-c", script], { cwd: base, detached: true, stdio: ["ignore", "ignore", "pipe"], env: {
     ...process.env, PATH: bin + ":/usr/bin:/bin", RUNNER_TEMP: root, MOCK_READY: marker,
-    CLUED_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", CLUED_PRODUCTION_BACKUP_KEY: "fixture-only-key", GITHUB_SHA: "fixture-source",
+    WHIMWREN_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key", GITHUB_SHA: "fixture-source",
     MOCK_FAILURE: phase, MOCK_REMOVAL_MARKER: removed, TEST_NODE_BINARY: process.execPath,
   } });
   let finished = false, stderr = "";
@@ -720,15 +720,12 @@ for (const phase of ["container-start", "encrypt"]) test("backup cancellation du
 
 // Source classification only: these tests never run guards, scanners or permissions.
 const lifecycleSubjects = [
-  ["whimwren-handover-disposable-idle.yml", "disposable-idle", 1, 3],
-  ["whimwren-handover-external-qualification.yml", "qualify", 1, 3],
-  ["whimwren-native617-admission-dispatch.yml", "admit", 1, 3],
   ["contract-placement.yml", "contract-placement", 2, 3],
   ["gitleaks.yml", "gitleaks-trusted-self-hosted", 1, 2],
   ["trivy.yml", "trivy-trusted-self-hosted", 1, 2],
 ];
-const lifecycleClosure = ["scripts/ci/clued-handover-native-entry.mjs",
-  "config/clued-handover-native-entry-policy.json", "scripts/ci/clued-scan-start.mjs"];
+// External2 退役：三个 native617 读守卫工作流和它们的入口脚本、策略文件都已删除。
+const lifecycleClosure = ["scripts/ci/clued-scan-start.mjs"];
 const lifecycleRepository = fileURLToPath(new URL("../../../", import.meta.url));
 const lifecycleCoverage = JSON.parse(readFileSync(new URL("../../../.github/actions/ci-temporary-storage/coverage.json", import.meta.url), "utf8"));
 function lifecycleFixture(name, run) {
@@ -786,8 +783,7 @@ test("pre-bootstrap closure rejects raw Source/config/producer drift, oversize a
     writeFileSync(target, original + "\n# changed Source bytes\n");
     assert.match(check().join("\n"), /lifecycle Source/);
     writeFileSync(target, original);
-    const closure = name.startsWith("whimwren-handover-") ? lifecycleClosure.slice(0, 2) :
-      ["gitleaks.yml", "trivy.yml"].includes(name) ? lifecycleClosure.slice(2) : [];
+    const closure = ["gitleaks.yml", "trivy.yml"].includes(name) ? lifecycleClosure : [];
     for (const relative of closure) {
       const producer = path.join(sourceRoot, relative), bytes = readFileSync(producer);
       writeFileSync(producer, Buffer.concat([bytes, Buffer.from("\n ")]));
@@ -802,10 +798,10 @@ test("pre-bootstrap closure rejects raw Source/config/producer drift, oversize a
 });
 
 test("producer closure directory aliases cannot borrow an exact lifecycle", () => lifecycleFixture(
-  "whimwren-handover-disposable-idle.yml", ({ sourceRoot, check }) => {
+  "gitleaks.yml", ({ sourceRoot, check }) => {
     const scripts = path.join(sourceRoot, "scripts"), saved = path.join(sourceRoot, "saved-scripts");
     mkdirSync(path.join(saved, "ci"), { recursive: true });
-    const relative = "ci/clued-handover-native-entry.mjs";
+    const relative = "ci/clued-scan-start.mjs";
     writeFileSync(path.join(saved, relative), readFileSync(path.join(scripts, relative)));
     rmSync(scripts, { recursive: true });
     symlinkSync(saved, scripts, process.platform === "win32" ? "junction" : "dir");

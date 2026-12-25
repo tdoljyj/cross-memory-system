@@ -23,7 +23,7 @@ BATCH = 'a1b2c3d4e5f60718-0123456789ab'
 
 
 def descriptor(**o):
-    d = {'contract': 'clued.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'c' * 48, 'repo': pw.REPO, 'pr': 888,
+    d = {'contract': 'whimwren.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'c' * 48, 'repo': pw.REPO, 'pr': 888,
          'headSha': '1' * 40, 'baseSha': '2' * 40, 'testSha': '1' * 40, 'sourceCommit': '3' * 40, 'ciSourceManifestSha256': 'd' * 64, 'gitleaksTomlSha256': 'e' * 64, 'attempt': 1}
     d.update(o)
     d['linuxJobIds'] = [pw.job_id_v2(d, r) for r in pw.LINUX_ROLES]
@@ -57,8 +57,8 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         d = descriptor()
         for bad, code in [({**d, 'linuxJobIds': d['linuxJobIds'][::-1]}, 'EXACT_CONTENT_JOB_ID_REQUIRED'), ({**d, 'attempt': 3}, 'DESCRIPTOR_REFUSED'),
                           ({**d, 'batchId': 'f' * 16 + '-' + '0' * 12}, 'DESCRIPTOR_REFUSED'), ({**d, 'pr': True}, 'DESCRIPTOR_REFUSED'),
-                          ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/1'}, 'DESCRIPTOR_REFUSED'),
-                          ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/2'}, 'DESCRIPTOR_REFUSED'),
+                          ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/1'}, 'DESCRIPTOR_REFUSED'),
+                          ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/2'}, 'DESCRIPTOR_REFUSED'),
                           ({k: v for k, v in d.items() if k != 'testSha'}, 'DESCRIPTOR_REFUSED'), ({**d, 'testSha': 'X' * 40}, 'DESCRIPTOR_REFUSED')]:
             with self.assertRaises(pw.Refused) as e:
                 pw.validate_descriptor(bad, BATCH)
@@ -67,7 +67,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         # step 3c-2: a train front batch tests S != H (its ids name S); its bundle must carry exactly that test ref
         front = descriptor(testSha='4' * 40)
         self.assertEqual(pw.validate_descriptor(front, BATCH)['trivy'], front['linuxJobIds'][1])
-        self.assertEqual(pw.expected_test_refs(front), {'refs/clued-test/' + '4' * 40: '4' * 40})
+        self.assertEqual(pw.expected_test_refs(front), {'refs/whimwren-test/' + '4' * 40: '4' * 40})
         self.assertEqual(pw.expected_test_refs(d), {})
         self.assertTrue(pw.test_parents_ok(' '.join(['4' * 40, d['baseSha'], d['headSha']]), front))
         for line in (' '.join(['4' * 40, d['headSha'], d['baseSha']]), ' '.join(['4' * 40, d['baseSha']]), ' '.join(['4' * 40, d['baseSha'], d['headSha'], '5' * 40]), ''):
@@ -150,7 +150,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
               'headPresent': True, 'basePresent': True, 'bundleSha256': 'a' * 64, 'refListSha256': 'b' * 64, 'reviewedRefListSha256': 'c' * 64, 'lsRemoteCompletedAt': stamp,
               'testSha': d['testSha'], 'testRefCount': 0, 'testRefListSha256': pw.ref_list_sha({})}
         r2 = {**r1, 'bundleSha256': '5' * 64, 'refListSha256': '6' * 64, 'generation': 2, 'previousBundleSha256': 'a' * 64, 'previousRefListSha256': 'b' * 64}
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             base = os.path.join(tmp, BATCH)
             os.mkdir(base)
             def put(path, v):
@@ -225,7 +225,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('git'), 'git required')
     def test_real_test_merge_in_the_bundle(self):
-        """Step 3c-2: GitHub's test merge S of [T, H], carried under refs/clued-test/<S>, parses and passes the parents check."""
+        """Step 3c-2: GitHub's test merge S of [T, H], carried under refs/whimwren-test/<S>, parses and passes the parents check."""
         tmp = tempfile.mkdtemp(prefix='clued-wsprep-s-')
         try:
             env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'f', 'GIT_AUTHOR_EMAIL': 'f@f', 'GIT_COMMITTER_NAME': 'f', 'GIT_COMMITTER_EMAIL': 'f@f'}
@@ -251,9 +251,9 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
             run('merge', '-q', '--no-ff', '-m', 'test merge', 'pr')
             s = run('rev-parse', 'HEAD').strip()
             run('reset', '-q', '--hard', tip)
-            run('update-ref', 'refs/clued-test/' + s, s)
+            run('update-ref', 'refs/whimwren-test/' + s, s)
             bundle = os.path.join(tmp, 'all.bundle')
-            run('bundle', 'create', '--quiet', '--version=2', bundle, '--branches', '--tags', '--glob=refs/clued-test/*')
+            run('bundle', 'create', '--quiet', '--version=2', bundle, '--branches', '--tags', '--glob=refs/whimwren-test/*')
             with open(bundle, 'rb') as f:
                 formal, reviewed, test = pw.parse_bundle_header(f.read())
             d = descriptor(headSha=head, baseSha=tip, testSha=s)
@@ -263,20 +263,20 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
             self.assertFalse(pw.test_parents_ok(run('rev-list', '--parents', '-n', '1', s).strip(), descriptor(headSha=tip, baseSha=head, testSha=s)))
             # a plain clone maps no ref to S (only branches and tags); fetching the test ref gives S its ref
             cand = os.path.join(tmp, 'cand')
-            show = lambda: subprocess.run(['git', '-C', cand, 'for-each-ref', '--format=%(objectname) %(refname)', 'refs/clued-test/'], env=env, capture_output=True, text=True, check=True).stdout.split()
+            show = lambda: subprocess.run(['git', '-C', cand, 'for-each-ref', '--format=%(objectname) %(refname)', 'refs/whimwren-test/'], env=env, capture_output=True, text=True, check=True).stdout.split()
             subprocess.run(['git', 'clone', '-q', '--no-checkout', '--', bundle, cand], env=env, check=True, capture_output=True)
             self.assertEqual(show(), [])
-            subprocess.run(['git', '-C', cand, 'fetch', '-q', '--no-tags', '--', bundle, '+refs/clued-test/' + s + ':refs/clued-test/' + s], env=env, check=True, capture_output=True)
-            self.assertEqual(show(), [s, 'refs/clued-test/' + s])
+            subprocess.run(['git', '-C', cand, 'fetch', '-q', '--no-tags', '--', bundle, '+refs/whimwren-test/' + s + ':refs/whimwren-test/' + s], env=env, check=True, capture_output=True)
+            self.assertEqual(show(), [s, 'refs/whimwren-test/' + s])
             self.assertEqual(subprocess.run(['git', '-C', cand, 'cat-file', '-t', s], env=env, capture_output=True, text=True, check=True).stdout.strip(), 'commit')
             # a second test ref, or one not named by its own SHA, is refused
             with open(bundle, 'rb') as f:
                 data = f.read()
             with self.assertRaises(pw.Refused) as e:
-                pw.parse_bundle_header(data.replace(('refs/clued-test/' + s).encode(), ('refs/clued-test/' + '0' * 40).encode(), 1))
+                pw.parse_bundle_header(data.replace(('refs/whimwren-test/' + s).encode(), ('refs/whimwren-test/' + '0' * 40).encode(), 1))
             self.assertEqual(e.exception.code, 'EXACT_TEST_REF_REQUIRED')
-            line = (s + ' refs/clued-test/' + s).encode()
-            second = (tip + ' refs/clued-test/' + tip).encode()
+            line = (s + ' refs/whimwren-test/' + s).encode()
+            second = (tip + ' refs/whimwren-test/' + tip).encode()
             with self.assertRaises(pw.Refused) as e:
                 pw.parse_bundle_header(data.replace(line, line + bytes([10]) + second, 1))
             self.assertEqual(e.exception.code, 'EXACT_TEST_REF_REQUIRED')
@@ -288,11 +288,11 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         heads = ['5' * 40, '6' * 40, '7' * 40]
         members = [{'pr': 888, 'headSha': heads[0]}, {'pr': 901, 'headSha': heads[1]}, {'pr': 902, 'headSha': heads[2]}]
         d = descriptor(contract=pw.DESCRIPTOR_CHAIN_CONTRACT, headSha=heads[0], testSha='4' * 40, testTree='8' * 40, members=members)
-        self.assertEqual(pw.DESCRIPTOR_CHAIN_CONTRACT, 'clued.independent-ci.resident-batch-descriptor/4')
+        self.assertEqual(pw.DESCRIPTOR_CHAIN_CONTRACT, 'whimwren.independent-ci.resident-batch-descriptor/4')
         self.assertEqual(pw.validate_descriptor(d, BATCH)['trivy'], d['linuxJobIds'][1])
         three = descriptor(headSha=heads[0], testSha='4' * 40)
         self.assertEqual(d['linuxJobIds'], three['linuxJobIds'], 'the same job ids as /3: S names the whole chain')
-        self.assertEqual(pw.expected_test_refs(d), {'refs/clued-test/' + '4' * 40: '4' * 40})
+        self.assertEqual(pw.expected_test_refs(d), {'refs/whimwren-test/' + '4' * 40: '4' * 40})
 
         def again(**o):
             x = {**d, **o}
@@ -376,7 +376,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
             octo = run('commit-tree', '-p', steps[1], '-p', heads[2], '-p', other, '-m', 'octopus', tree)
             run('checkout', '-q', 'main')
             for x in (s, s_swapped, octo):
-                run('update-ref', 'refs/clued-test/' + x, x)
+                run('update-ref', 'refs/whimwren-test/' + x, x)
             members = [{'pr': 900 + n, 'headSha': heads[n - 1]} for n in (1, 2, 3)]
             d = descriptor(contract=pw.DESCRIPTOR_CHAIN_CONTRACT, pr=901, headSha=heads[0], baseSha=t, testSha=s, testTree=tree, members=members)
             pw.validate_descriptor(d, BATCH)
@@ -389,14 +389,14 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
             pw.check_chain(['-C', src], d, formal)
             # the same on a candidate cloned from a bundle that carries S under its test ref (as prepare() builds it)
             bundle = os.path.join(tmp, 'all.bundle')
-            subprocess.run(['git', '-C', src, 'bundle', 'create', '--quiet', '--version=2', bundle, '--branches', '--tags', 'refs/clued-test/' + s], env=env, check=True, capture_output=True)
+            subprocess.run(['git', '-C', src, 'bundle', 'create', '--quiet', '--version=2', bundle, '--branches', '--tags', 'refs/whimwren-test/' + s], env=env, check=True, capture_output=True)
             with open(bundle, 'rb') as f:
                 bformal, _, btest = pw.parse_bundle_header(f.read())
             self.assertEqual(btest, pw.expected_test_refs(d))
             self.assertTrue(pw.member_tips_ok(bformal, d))
             cand = os.path.join(tmp, 'cand')
             subprocess.run(['git', 'clone', '-q', '--no-checkout', '--', bundle, cand], env=env, check=True, capture_output=True)
-            subprocess.run(['git', '-C', cand, 'fetch', '-q', '--no-tags', '--', bundle, f'+refs/clued-test/{s}:refs/clued-test/{s}'], env=env, check=True, capture_output=True)
+            subprocess.run(['git', '-C', cand, 'fetch', '-q', '--no-tags', '--', bundle, f'+refs/whimwren-test/{s}:refs/whimwren-test/{s}'], env=env, check=True, capture_output=True)
             pw.check_chain(['-C', cand], d, bformal)
             lines = lambda x: run('rev-list', '--parents', '-n', '1', x)
             self.assertTrue(pw.chain_ok(lines, d))

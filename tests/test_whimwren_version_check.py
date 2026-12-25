@@ -1,4 +1,4 @@
-"""Tests for scripts/hooks/clued_version_check.py (Task 6dfd7560)."""
+"""Tests for scripts/hooks/whimwren_version_check.py (Task 6dfd7560)."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK = ROOT / "scripts" / "hooks" / "clued_version_check.py"
+HOOK = ROOT / "scripts" / "hooks" / "whimwren_version_check.py"
 sys.path.insert(0, str(ROOT / "scripts"))
 import clued_components as cc  # noqa: E402
 
@@ -59,7 +59,8 @@ class HookTest(unittest.TestCase):
 
     def run_hook(self, payload: dict, **env: str) -> dict | None:
         environment = {k: v for k, v in os.environ.items()
-                       if k not in {"CLUED_VERSION_CHECK", "CLUED_ORIGIN", "CODEX_HOME", "CLAUDE_CONFIG_DIR"}}
+                       if k not in {"WHIMWREN_VERSION_CHECK", "WHIMWREN_ORIGIN", "CLUED_VERSION_CHECK", "CLUED_ORIGIN",
+                                    "CODEX_HOME", "CLAUDE_CONFIG_DIR"}}
         environment.update({"HOME": str(self.home), "USERPROFILE": str(self.home), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}, **env)
         result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True,
                                 capture_output=True, env=environment, timeout=30)
@@ -96,13 +97,13 @@ class HookTest(unittest.TestCase):
     def test_current_everything_reports_one_line(self):
         service = self.serve(LOCAL)
         self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"])
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN=service.origin)
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_ORIGIN=service.origin)
         self.assertTrue(text.startswith("Whimwren components current"), text)
         self.assertIn("compared with the service", text)
 
     def test_unversioned_synced_copy_is_reported(self):
         path = self.install_skill(".claude/skills/synced/org_x/clued", None, complete=False)
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_VERSION_CHECK="offline")
         self.assertIn(f"Whimwren Skill at {path} has no version", text)
         self.assertIn("upload the whole skills/whimwren folder", text)
 
@@ -110,7 +111,7 @@ class HookTest(unittest.TestCase):
         newer = dict(LOCAL, **{"skill.whimwren": bump(LOCAL["skill.whimwren"])})
         service = self.serve(newer)
         path = self.install_skill("codex/skills/whimwren", LOCAL["skill.whimwren"])
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN=service.origin,
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_ORIGIN=service.origin,
                             CODEX_HOME=str(self.home / "codex"))
         self.assertIn(f"Whimwren Skill at {path} is version {LOCAL['skill.whimwren']}, "
                       f"the latest is {newer['skill.whimwren']}", text)
@@ -118,27 +119,35 @@ class HookTest(unittest.TestCase):
 
     def test_same_version_with_missing_files_is_reported(self):
         path = self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"], complete=False)
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_VERSION_CHECK="offline")
         self.assertIn(f"Whimwren Skill at {path} is version {LOCAL['skill.whimwren']} but its files differ", text)
         self.assertIn("missing: references/", text)
 
     def test_unreleased_contract_is_explained(self):
         older = dict(LOCAL, **{"agent-contract": str(int(LOCAL["agent-contract"]) - 1)})
         service = self.serve(older)
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN=service.origin)
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_ORIGIN=service.origin)
         self.assertIn("is newer than the one the service serves", text)
 
     def test_unreachable_service_degrades(self):
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN="http://127.0.0.1:9")
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_ORIGIN="http://127.0.0.1:9")
         self.assertIn("service: could not read http://127.0.0.1:9", text)
 
     def test_off_prints_nothing(self):
-        self.assertIsNone(self.run_hook({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="off"))
+        self.assertIsNone(self.run_hook({"hook_event_name": "SessionStart"}, WHIMWREN_VERSION_CHECK="off"))
 
-    # PostToolUse on clued_session_resume
+    def test_old_variable_names_are_still_read(self):
+        # Whimwren rename B7: the old CLUED_ names are still read; removed in the final clean-up batch.
+        self.assertIsNone(self.run_hook({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="off"))
+        text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN="http://127.0.0.1:9")
+        self.assertIn("service: could not read http://127.0.0.1:9", text)
+        text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
+        self.assertIn("service read skipped (WHIMWREN_VERSION_CHECK=offline)", text)
+
+    # PostToolUse on whimwren_session_resume
 
     def resume(self, body: dict) -> dict:
-        return {"hook_event_name": "PostToolUse", "tool_name": "mcp__Clued__clued_session_resume",
+        return {"hook_event_name": "PostToolUse", "tool_name": "mcp__Whimwren__whimwren_session_resume",
                 "tool_response": [{"type": "text", "text": json.dumps(body)}]}
 
     def test_resume_with_same_versions_is_silent(self):
@@ -149,13 +158,13 @@ class HookTest(unittest.TestCase):
     def test_resume_with_newer_contract_tells_the_agent_to_follow_it(self):
         text = self.context(self.resume({"status": "restored",
                                          "contract_version": int(LOCAL["agent-contract"]) + 1}))
-        self.assertIn("clued_agent_bootstrap (all parts) or /whimwren-agent.md", text)
+        self.assertIn("whimwren_agent_bootstrap (all parts) or /whimwren-agent.md", text)
         self.assertIn("needs no Skill reinstall", text)
 
     def test_bundled_contract_is_an_old_package_even_with_a_current_version(self):
         path = self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"])
         (path / "references" / "agent-contract.md").write_text("legacy\n", encoding="utf-8")
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_VERSION_CHECK="offline")
         self.assertIn("carries a bundled agent contract", text)
 
     def test_contract_change_does_not_make_a_current_skill_stale(self):
@@ -178,14 +187,15 @@ class HookTest(unittest.TestCase):
                             "contract_version": int(served_contract),
                             "clued_components": {"versions": dict(LOCAL, **{
                                 "agent-contract": served_contract})}}))
-        self.assertIn("clued_agent_bootstrap (all parts) or /whimwren-agent.md", text)
+        self.assertIn("whimwren_agent_bootstrap (all parts) or /whimwren-agent.md", text)
         self.assertIn(f"the service behaves per {served_contract}", text)
         self.assertIn("needs no Skill reinstall", text)
 
     def test_other_tools_are_ignored(self):
         payload = self.resume({"contract_version": 1})
-        payload["tool_name"] = "mcp__Clued__clued_record_list"
-        self.assertIsNone(self.run_hook(payload))
+        for name in ("mcp__Whimwren__whimwren_record_list", "mcp__Clued__clued_session_resume"):
+            payload["tool_name"] = name  # the retired clued_* name is refused by the service, so it is ignored
+            self.assertIsNone(self.run_hook(payload))
 
 
 if __name__ == "__main__":

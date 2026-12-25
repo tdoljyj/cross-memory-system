@@ -65,7 +65,7 @@ export async function readFleetDeliveryEvidence({ root, status, now }) {
 
     const linuxBytes = await read('upgrade/mailbox/responses/version-facts.json');
     const linux = JSON.parse(linuxBytes);
-    if (linux.contract !== 'clued.independent-ci.linux-version-facts/2' || !freshDeliveryTime(linux.observedAt, now) ||
+    if (linux.contract !== 'whimwren.independent-ci.linux-version-facts/2' || !freshDeliveryTime(linux.observedAt, now) ||
         Date.parse(linux.observedAt) !== Date.parse(versions.linux?.observedAt) || linux.ciSourceManifestSha256 !== versions.linux?.ciSourceManifestSha256 ||
         linux.upgradeOrdinal !== versions.linux?.upgradeOrdinal) return null;
     const packageView = versions.installedPackage;

@@ -30,9 +30,10 @@ import { PREREQ_STORE_TAG, prereqStoreName } from '../rollout/fleet/delivery-ass
 import { brandOfRoot, nodeName } from './node-names.mjs';
 
 export const JIT_VARIABLE = 'ACTIONS_RUNNER_INPUT_JITCONFIG';
-export const LAUNCH_CONTRACT = 'clued.independent-ci.runner-slot-launch/1';
-export const JIT_REQUEST_CONTRACT = 'clued.independent-ci.runner-jit-request/1';
-const HOOK = /^(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_)[A-Z0-9_]+$/;
+export const LAUNCH_CONTRACT = 'whimwren.independent-ci.runner-slot-launch/1';
+export const JIT_REQUEST_CONTRACT = 'whimwren.independent-ci.runner-jit-request/1';
+// Whimwren rename B4: the hook's settings under their new WHIMWREN_RUNNER_HOOK_ names pass too (the old CLUED_ names still do).
+const HOOK = /^(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_|WHIMWREN_RUNNER_HOOK_)[A-Z0-9_]+$/;
 // the issuer says the slot is not (or no longer) to be served by a JIT runner
 const OFF = ['SLOT_DISABLED', 'SLOT_UNKNOWN', 'RUNNER_JIT_ISSUER_NOT_CONFIGURED'];
 const IDLE_SECONDS = 60;

@@ -5,7 +5,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { check, HEX64, sha256, UUID } from './canonical.mjs';
 import { writeObservation } from './connection-renewal.mjs';
-import { acceptanceBytes, acceptanceOf, REQUEST_CONTRACT, REQUEST_FLEET_REFS } from './fleet-acceptance.mjs';
+import { acceptanceBytes, acceptanceCandidatesOf, REQUEST_CONTRACT, REQUEST_FLEET_REFS } from './fleet-acceptance.mjs';
 import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
@@ -95,8 +95,11 @@ export function acceptanceFromTarget(target, bytes) {
   // Match seal's seconds precision, including PostgREST's offsets and fractional seconds.
   const at = Date.parse(target.accepted_at);
   const acceptedAt = new Date(Math.floor(at / 1000) * 1000).toISOString().replace('.000Z', 'Z');
-  const acceptance = acceptanceOf(r, { decision: target.grant_id, receipt: target.receipt_id, acceptedAt });
-  check(!needsSeal(target) || sha256(acceptanceBytes(acceptance)) === target.acceptance_sha256, 'FLEET_ACCEPTANCE_SEAL_MISMATCH');
+  // B7 rename: the sealed hash says which name a sealed version's acceptance carries; an unsealed version (before order 25) was
+  // published before the rename, so its acceptance carries the clued name its own package reads.
+  const [current, legacy] = acceptanceCandidatesOf(r, { decision: target.grant_id, receipt: target.receipt_id, acceptedAt });
+  const acceptance = !needsSeal(target) ? legacy : [current, legacy].find(a => sha256(acceptanceBytes(a)) === target.acceptance_sha256);
+  check(acceptance, 'FLEET_ACCEPTANCE_SEAL_MISMATCH');
   return acceptance;
 }
 
@@ -298,9 +301,9 @@ export async function dropFleetRequest(root, id, payload) {
   await fs.writeFile(path.join(dir, `${id}.json`), JSON.stringify(payload), { flag: 'wx' });
 }
 
-const DELIVERY_ROOT = 'C:\\ProgramData\\CluedFleetDelivery';
-const REINSTALL_CONTRACT = 'clued.independent-ci.fleet-reinstall/1';
-const RESULT_CONTRACT = 'clued.independent-ci.fleet-reinstall-result/1';
+const DELIVERY_ROOT = 'C:\\ProgramData\\WhimwrenFleetDelivery';
+const REINSTALL_CONTRACT = 'whimwren.independent-ci.fleet-reinstall/1';
+const RESULT_CONTRACT = 'whimwren.independent-ci.fleet-reinstall-result/1';
 const RETRY_BROKER = new Set(['RENEW_BUSY', 'FLEET_BROKER_BUSY', 'BROKER_REQUEST_INTERRUPTED_NOT_REPEATED',
   'BROKER_REQUEST_PREDATES_START', 'FLEET_WAITING_FOR_IDLE', 'FLEET_WAITING_FOR_HANDOVER', 'FLEET_MAINTENANCE_BLOCKED',
   'FLEET_REINSTALL_DISK_FULL']);
@@ -338,7 +341,7 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
     if (broker?.nodeId === reply.nodeId && broker.bindingGeneration === reply.bindingGeneration &&
         broker.installReceiptSha256 === current.installReceiptSha256 && broker.upgradeOrdinal === current.upgradeOrdinal &&
         broker.windowsSourceSha256 === pointer.sourceSha256 && freshDeliveryTime(broker.observedAt, clock()) &&
-        linux?.contract === 'clued.independent-ci.linux-version-facts/2' &&
+        linux?.contract === 'whimwren.independent-ci.linux-version-facts/2' &&
         linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.upgradeOrdinal === current.linux?.upgradeOrdinal &&
         linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true && freshDeliveryTime(linux.observedAt, clock()))
       return { phase: 'COMPLETE', at: reply.at };
@@ -349,7 +352,7 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
   // 防的是 install-resident.ps1 装包时已把目标版本写进 config\installed-version.json、Linux 还没读回就提前 CURRENT。
   if (reply === null && installed && await installedReached(root, target.version)) {
     const linux = await read(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'));
-    if (linux?.contract === 'clued.independent-ci.linux-version-facts/2' &&
+    if (linux?.contract === 'whimwren.independent-ci.linux-version-facts/2' &&
         linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.upgradeOrdinal === current.linux?.upgradeOrdinal &&
         linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true &&
         freshDeliveryTime(linux.observedAt, clock()))
@@ -385,7 +388,8 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
 }
 
 export function residentSelfPull({ root, repository, clock = Date.now,
-  deliveryRoot = process.platform === 'win32' && !process.env.CLUED_UNDER_TEST && !process.env.NODE_TEST_CONTEXT ? DELIVERY_ROOT : null,
+  deliveryRoot = process.platform === 'win32' && !process.env.WHIMWREN_UNDER_TEST && !process.env.CLUED_UNDER_TEST && !process.env.NODE_TEST_CONTEXT
+    ? DELIVERY_ROOT : null,
   submit = (id, payload) => dropFleetRequest(root, id, payload) }) {
   const at = (...parts) => path.join(root, ...parts);
   const ledger = at('state', 'fleet-pull.json');

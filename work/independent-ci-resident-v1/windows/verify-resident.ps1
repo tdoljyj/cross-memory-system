@@ -73,17 +73,39 @@ $NodeProfileKeys = @('contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfi
 # .NET regex differs from JS here: `$` also matches before a final newline and `\d` matches any Unicode digit, so every
 # pattern is anchored with \z and spells digits [0-9]. The shared cases (independent-ci-v1/test/fixtures/
 # node-profile-cases.json) hold both validators to the same answers and refusal codes.
+# B7 control-machine rename, step 1: the controller's Windows names per brand, the rows of Source
+# resident-v2/prepare-record.mjs CONTROL_NAMES (brand, controller account, runner service prefix, mutex prefix). The live
+# control nodes run the Clued row until their reinstall; a node installed with the Whimwren names is accepted too. A profile is
+# all one brand: its runner service and its mutex name the same row, and that row's account is its controller account.
+# The rows live inside the function so a harness that loads Assert-NodeProfile needs only this one function besides it.
+function Get-ControlNames($n, $rid) {
+  $rows = @(
+    @('whimwren', 'whimwren-control', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', 'Global\WhimwrenControlControllerMutationV1-'),
+    @('clued', 'clued-control', 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', 'Global\CluedControlControllerMutationV1-'))
+  if ($null -eq $rid -or $n.runnerService -isnot [string] -or $n.mutationMutex -isnot [string]) { return $null }
+  foreach ($row in $rows) {
+    if ($n.runnerService.StartsWith($row[2], [StringComparison]::Ordinal) -and $n.runnerService.Substring($row[2].Length) -cmatch '^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -and
+      $n.mutationMutex -ceq ($row[3] + $n.hostname + '-' + $rid)) { return , $row }
+  }
+  return $null
+}
+# The controller account of a profile Assert-NodeProfile accepted (clued-control on the live nodes).
+function Get-ControllerAccount($n) {
+  $rid = if ($n.controllerSid -cmatch '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z') { $Matches[1] } else { $null }
+  $row = Get-ControlNames $n $rid
+  if ($null -eq $row) { throw 'NODE_PROFILE_INVALID' }
+  $row[1]
+}
 function Assert-NodeProfile($n) {
   $names = @(if ($n -is [pscustomobject]) { $n.PSObject.Properties.Name })
   if ($names.Count -ne $NodeProfileKeys.Count -or @($NodeProfileKeys | Where-Object { $names -cnotcontains $_ -or $n.$_ -isnot [string] }).Count -ne 0 -or
-    $n.contract -cne 'clued.independent-ci.node-profile/1') { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
+    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z'
   $rid = if ($n.controllerSid -cmatch $sid) { $Matches[1] } else { $null }
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or
     $n.hostname -cnotmatch '^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?\z' -or $n.ownerSid -cnotmatch $sid -or $null -eq $rid -or [long]$rid -lt 1000 -or $n.ownerSid -ceq $n.controllerSid -or
     $n.ownerProfileDirectory -cnotmatch '^C:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z' -or
-    $n.runnerService -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.clued-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -or
-    $n.mutationMutex -cne ('Global\CluedControlControllerMutationV1-' + $n.hostname + '-' + $rid) -or
+    $null -eq (Get-ControlNames $n $rid) -or
     $n.wslDistribution -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z') { throw 'NODE_PROFILE_INVALID' }
 }
 function ConvertTo-NodeProfileCanonical($n) {
@@ -121,7 +143,7 @@ function Get-NodeIdentity($installation, $accepted, [string]$acceptanceSha256) {
   foreach ($k in @('ciPrincipalBindingId', 'ciTokenPinSha256', 'appPublicKeySha256Base64', 'ciPrincipalQualificationRef')) {
     if ((& $get $accepted $k) -cne (& $get $installation $k)) { throw 'NODE_IDENTITY_RECORDS_DISAGREE' }
   }
-  $id = [ordered]@{ contract = 'clued.independent-ci.node-identity/1'; nodeName = $node.nodeName; appKeyId = [long]$keyId
+  $id = [ordered]@{ contract = 'whimwren.independent-ci.node-identity/1'; nodeName = $node.nodeName; appKeyId = [long]$keyId
     appPublicKeySha256Base64 = $installation.appPublicKeySha256Base64; ciTokenPinSha256 = $installation.ciTokenPinSha256
     ciPrincipalBindingId = $installation.ciPrincipalBindingId; ciPrincipalRoleRef = $installation.ciPrincipalRoleRef }
   foreach ($k in $NodeIdentityRefs) { $id[$k] = $accepted.$k }
@@ -152,7 +174,7 @@ function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes, [string]$identitySh
     foreach ($key in @('bindingId','rebindReceiptId')) {
       if ($v.$key -isnot [string] -or $v.$key -cnotmatch $uuid) { throw 'id' }
     }
-    if ($v.contract -isnot [string] -or -not [string]::Equals($v.contract, 'clued.independent-ci.ci-connection/1', [StringComparison]::Ordinal) -or $v.tokenPinSha256 -isnot [string] -or $v.tokenPinSha256 -cnotmatch $hash -or
+    if ($v.contract -isnot [string] -or -not [string]::Equals($v.contract, 'whimwren.independent-ci.ci-connection/1', [StringComparison]::Ordinal) -or $v.tokenPinSha256 -isnot [string] -or $v.tokenPinSha256 -cnotmatch $hash -or
         $v.baseNodeIdentitySha256 -isnot [string] -or -not [string]::Equals($v.baseNodeIdentitySha256, $identitySha256, [StringComparison]::Ordinal) -or $v.activatedAt -isnot [string] -or
         ($null -ne $v.previousSha256 -and ($v.previousSha256 -isnot [string] -or $v.previousSha256 -cnotmatch $hash)) -or
         ($v.bindingGeneration -isnot [int] -and $v.bindingGeneration -isnot [long]) -or $v.bindingGeneration -lt 1 -or $v.bindingGeneration -gt 9007199254740991) { throw 'fields' }
@@ -258,6 +280,8 @@ function Get-CiAdmissionTokenPin([byte[]]$raw, [switch]$ConnectionProof) {
   while ($end -gt $start -and $raw[$end-1] -in @(9,10,11,12,13,32)) { $end-- }
   $prefix = [Text.Encoding]::ASCII.GetBytes('clued_bnd_')
   $size = $end - $start
+  # Binding tokens issued since 20261224231000 start with whimwren_bnd_; both prefixes are accepted, told apart by the first byte.
+  if ($size -gt 0 -and $raw[$start] -eq 119) { $prefix = [Text.Encoding]::ASCII.GetBytes('whimwren_bnd_') }
   if ($size -lt $prefix.Length + 8 -or $size -gt $prefix.Length + 480) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
   for ($i = 0; $i -lt $size; $i++) {
     $c = $raw[$start+$i]
@@ -362,7 +386,7 @@ function Read-CiReinstallProof([string]$file, [string]$ciRoot, $plan, [string]$p
   if ([IO.Path]::GetDirectoryName($file) -cne $ciRoot -or $leaf -cnotmatch '^reinstall-ci-([0-9a-f]{64})\.json$') { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
   $fleetPlanSha = $Matches[1]
   $proof = Read-CiReinstallEvidence $file $expectedSha256
-  if ($proof.contract -cne 'clued.independent-ci.ci-reinstall-proof/1' -or $proof.fleetPlanSha256 -cne $fleetPlanSha -or
+  if ($proof.contract -cne 'whimwren.independent-ci.ci-reinstall-proof/1' -or $proof.fleetPlanSha256 -cne $fleetPlanSha -or
       $proof.packageManifestSha256 -cne $packageSha256 -or $proof.oldIdentitySha256 -cnotmatch '^[0-9a-f]{64}$' -or
       $proof.newIdentitySha256 -cnotmatch '^[0-9a-f]{64}$' -or $proof.newRecordSha256 -cnotmatch '^[0-9a-f]{64}$' -or
       $proof.oldInstallationSha256 -cnotmatch '^[0-9a-f]{64}$' -or $proof.newInstallationSha256 -cnotmatch '^[0-9a-f]{64}$' -or
@@ -381,7 +405,7 @@ function Read-CiReinstallApplyProof([string]$file, [string]$stage, [string]$sha,
   if (-not $file -or $sha -cnotmatch '^[0-9a-f]{64}$') { throw 'CI_CONNECTION_PROTECTED_PROOF_REQUIRED' }
   if ($file -cne (Join-Path $stage 'ci-reinstall-apply.json')) { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
   $proof = Read-CiReinstallEvidence $file $sha
-  if ($proof.contract -cne 'clued.independent-ci.ci-reinstall-apply/1' -or $proof.phase -cne 'before-windows-apply' -or
+  if ($proof.contract -cne 'whimwren.independent-ci.ci-reinstall-apply/1' -or $proof.phase -cne 'before-windows-apply' -or
       $proof.installPlanSha256 -cne $applyPlanSha -or $proof.linuxBProofSha256 -cnotmatch '^[0-9a-f]{64}$') {
     throw 'CI_CONNECTION_APPLY_PROOF_CHANGED'
   }
@@ -581,7 +605,7 @@ function Test-UpgradeOrdinalCurrent([string]$root, $receipt, [string]$receiptSha
   try {
     $cur = Get-Content -LiteralPath (Join-Path $root 'upgrade\current.json') -Raw | ConvertFrom-Json
     $g = Get-Field $cur 'upgradeOrdinal'
-    if ((Get-Field $cur 'contract') -cne 'clued.independent-ci.resident-upgrade-ordinal/1' -or -not (($g -is [int]) -or ($g -is [long])) -or $g -ne (Get-Field $receipt 'upgradeOrdinal')) { return & $no 'CURRENT_UPGRADE_ORDINAL' }
+    if ((Get-Field $cur 'contract') -cne 'whimwren.independent-ci.resident-upgrade-ordinal/1' -or -not (($g -is [int]) -or ($g -is [long])) -or $g -ne (Get-Field $receipt 'upgradeOrdinal')) { return & $no 'CURRENT_UPGRADE_ORDINAL' }
     foreach ($k in @('packageManifestSha256', 'residentManifestSha256', 'policySha256')) { if ((Get-Field $cur $k) -cne (Get-Field $receipt $k)) { return & $no ('CURRENT_' + $k) } }
     if ((Get-Field $cur 'installReceiptSha256') -cne $receiptSha) { return & $no 'CURRENT_RECEIPT' }
     $gen = Get-Content -LiteralPath (Join-Path $root ('upgrade-ordinals\o' + $g + '\ordinal.json')) -Raw | ConvertFrom-Json
@@ -604,7 +628,7 @@ function Test-UpgradeOrdinalCurrent([string]$root, $receipt, [string]$receiptSha
 # nothing once older than 15 minutes or more than 5 minutes ahead (VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS); a file given by
 # the caller is taken as it is.
 function Test-VersionFacts($current, $facts, [DateTimeOffset]$now, [bool]$checkAge) {
-  if ((Get-Field $facts 'contract') -cne 'clued.independent-ci.linux-version-facts/2') { return 'FACTS_CONTRACT' }
+  if ((Get-Field $facts 'contract') -cne 'whimwren.independent-ci.linux-version-facts/2') { return 'FACTS_CONTRACT' }
   if ($checkAge) {
     $at = [DateTimeOffset]::MinValue
     if (-not [DateTimeOffset]::TryParse([string](Get-Field $facts 'observedAt'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at) -or ($now - $at).TotalMinutes -gt 15 -or ($at - $now).TotalMinutes -gt 5) { return 'FACTS_STALE' }
@@ -760,7 +784,7 @@ try {
 $receiptFile = Join-Path $Root 'install\install-receipt.json'
 $receipt = Read-ReviewedPublicJson $receiptFile $ExpectedInstallReceiptSha256
 Record 'install-receipt' $true
-$ReceiptContracts = @('clued.independent-ci.resident-install-receipt/5', 'clued.independent-ci.resident-install-receipt/7')
+$ReceiptContracts = @('whimwren.independent-ci.resident-install-receipt/5', 'whimwren.independent-ci.resident-install-receipt/7')
 if ($ReceiptContracts -cnotcontains $receipt.contract -or $receipt.nodeProfileSha256 -cnotmatch '^[0-9a-f]{64}\z' -or $receipt.acceptanceSha256 -cnotmatch '^[0-9a-f]{64}\z') { throw 'INSTALLED_NODE_PROFILE_REFUSED' }
 $acceptancePath=Join-Path $Root 'record\acceptance.json'
 $script:VerifyInputCheck = 'record-acceptance'
@@ -929,7 +953,7 @@ function Test-ExactPrivileges($have, $want) { (@($have | Sort-Object -CaseSensit
 # A host's own token record: the privileges it holds are a subset of the allow-list (SeChangeNotify at least).
 function Test-TokenRecord([string]$json, $allowed) {
   try { $v = $json | ConvertFrom-Json } catch { return $false }
-  if ($null -eq $v -or $v.contract -cne 'clued.independent-ci.service-token-privileges/1') { return $false }
+  if ($null -eq $v -or $v.contract -cne 'whimwren.independent-ci.service-token-privileges/1') { return $false }
   $have = @($v.privileges); ($have -ccontains 'SeChangeNotifyPrivilege') -and (@($have | Where-Object { $allowed -cnotcontains $_ }).Count -eq 0)
 }
 # `sc qc` of the broker: exactly "<Root>\bin\SwapBroker.exe" "<Root>" <broker.json SHA-256>.
@@ -965,7 +989,7 @@ try {
 $runnerSddl = try { Get-DaclPart (& $Sc sdshow $Runner | Out-String) } catch { 'unreadable' }
 Record 'runner-sddl-unchanged' $(if ($runnerSddl -eq 'unreadable') { 'unreadable' } else { $runnerSddl -ceq $receipt.runnerSddlUnchanged })
 $rq = & $Sc qc $Runner | Out-String
-Record 'runner-original-and-controller' (($rq -match 'C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe') -and ($rq -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($Node.hostname) + ')\\clued-control')))
+Record 'runner-original-and-controller' (($rq -match 'C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe') -and ($rq -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($Node.hostname) + ')\\' + [regex]::Escape((Get-ControllerAccount $Node)))))
 # Receipt /3: the install pinned this node profile; the installed record still carries it, and this is that host.
 Record 'node-profile' (($receipt.PSObject.Properties.Name -ccontains 'node') -and (($receipt.node | ConvertTo-Json -Compress) -ceq ($Node | ConvertTo-Json -Compress)) -and [Environment]::MachineName -ceq $Node.hostname) $Node.nodeName
 
@@ -1140,7 +1164,7 @@ Record 'companion-facts' $true ('passwordExpires=' + $(if ($ownerUser -and $owne
 # M5-b (ADR 0023): on a node whose companion runs as its own account (install\companion-account.json; absent elsewhere).
 $companionAccountRecord = try { Read-CompanionAccountRecord $Root $Node } catch { 'COMPANION_ACCOUNT_RECORD_REFUSED' }
 $reinstallVerify = Join-Path $PSScriptRoot 'fleet-reinstall-interactive.ps1'
-if ([IO.Directory]::Exists('C:\ProgramData\CluedFleetDelivery') -or $receipt.PSObject.Properties['fleetReinstallEntrySha256']) {
+if ([IO.Directory]::Exists('C:\ProgramData\WhimwrenFleetDelivery') -or $receipt.PSObject.Properties['fleetReinstallEntrySha256']) {
   $reinstallProblem = try {
     . $reinstallVerify
     $operator = if ($companionAccountRecord -and $companionAccountRecord -isnot [string]) { [string]$companionAccountRecord.operatorSid } else { $companionOwnerSid }
@@ -1207,7 +1231,7 @@ $proc = [Diagnostics.Process]::Start($psi); $chain = $proc.StandardOutput.ReadTo
 Record 'receipt-chain' ($proc.ExitCode -eq 0) ($chain.Trim())
 
 # ---- Receipt /7: the upgrade channel (018da927) ----
-if ($receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/7') {
+if ($receipt.contract -ceq 'whimwren.independent-ci.resident-install-receipt/7') {
   $u = Get-Field $receipt 'upgrader'
   # upgrader-service: the SCM's view and the host's own token record.
   $uq = Get-ScText @('qc', $UpgraderName, '8192')

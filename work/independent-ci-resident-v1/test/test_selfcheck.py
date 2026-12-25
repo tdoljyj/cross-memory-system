@@ -13,12 +13,12 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 R = HERE.parent
-loader = importlib.machinery.SourceFileLoader('resident_linux_selfcheck', str(R / 'linux' / 'bin' / 'clued-ci-resident-linux'))
+loader = importlib.machinery.SourceFileLoader('resident_linux_selfcheck', str(R / 'linux' / 'bin' / 'whimwren-ci-resident-linux'))
 spec = importlib.util.spec_from_loader('resident_linux_selfcheck', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
 
-WORKER_UNIT = (R / 'linux' / 'systemd' / 'clued-ci-worker@.service').read_text(encoding='utf8')
+WORKER_UNIT = (R / 'linux' / 'systemd' / 'whimwren-ci-worker@.service').read_text(encoding='utf8')
 JOB = '0' * 64
 NOW = lambda: '2026-11-15T10:00:00Z'
 IDLE = 'clued-ci-worker@' + 'a' * 64 + '.service  loaded inactive dead worker\n'
@@ -106,7 +106,7 @@ class SelfcheckAnswers(unittest.TestCase):
         self.assertNotIn('containers', out)
 
     def test_the_command_is_wired_to_the_worker_unit_file_and_the_real_ports(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             unit = pathlib.Path(d) / 'clued-ci-worker@.service'
             unit.write_text(WORKER_UNIT, encoding='utf8')
             seen = []
@@ -156,7 +156,7 @@ class SelfcheckAnswers(unittest.TestCase):
         self.assertEqual(tool.node_name('WHIMWREN_PATH', 'clued'), 'CLUED_PATH')
 
     def test_selfcheck_only_reads_and_removes_nothing(self):
-        text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
+        text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')
         body = text[text.index('def selfcheck('):text.index('def _entries(')]
         for forbidden in ("'rm'", "'inspect'", 'os.remove', 'shutil', 'os.rename', 'open(', "'start'", "'stop'"):
             self.assertNotIn(forbidden, body)

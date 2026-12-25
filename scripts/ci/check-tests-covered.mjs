@@ -44,6 +44,8 @@ export const DEFAULT_ROOT = path.resolve(HERE, '../..');
 export const TABLE_PATH = 'scripts/ci/ci-uncovered-tests.json';
 // A table of this schema only shrinks against the base: the change that brought the rule listed the gaps of its day.
 export const SHRINKING_SCHEMA = 'clued.ci-uncovered-tests/2';
+// B4 改名：新名 whimwren.ci-uncovered-tests/2 与旧名是同一条规则：基准是其中一个，候选是其中一个就算没变；表本身换写新名另一个 PR。
+export const SHRINKING_SCHEMAS = Object.freeze(['whimwren.ci-uncovered-tests/2', SHRINKING_SCHEMA]);
 export const KINDS = ['environment', 'stale-or-suspect', 'other-workflow', 'unsorted', 'archive'];
 const TASK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NODE_SOURCE = /\.(?:mjs|js|cjs|ts)$/;
@@ -621,7 +623,6 @@ for (const [reader, inputs] of [
   [MODEL_TEST + 'workflow_domain_contract.py', [MODEL_TEST + 'decision_candidate_projection.py']],
   ['tests/test_naming_governance_trusted_launcher.py', ['tests/test_naming_governance_post_migration.py']],
   ['tests/test_p6_release.py', [APP_TESTS + 'p6-shadow-canary.test.mjs']],
-  [SOURCE_V2 + '/src/control-install-delta-v2/test-offline.ps1', [SOURCE_V2 + '/src/control-install-delta-v2/batch/test-pure.ps1']],
   ...['pure-v2-csharp', 'train-run'].map((name) =>
     [SOURCE_V2 + '/test/' + name + '.test.mjs', [SOURCE_V2 + '/src/resident-v2/windows/test-pure-v2.ps1']]),
   [RESIDENT + '/reinstall/test/test_docker_activating_wait.py', [RESIDENT + '/reinstall/test/test_reinstall_kit.py']],
@@ -1141,8 +1142,8 @@ export function readBaseline(root, base) {
 function growth(table, baseline) {
   const problems = [];
   const at = `the base (${baseline.base})`;
-  if (baseline.table?.schema === SHRINKING_SCHEMA) {
-    if (table?.schema !== SHRINKING_SCHEMA) problems.push(`${TABLE_PATH}: schema must stay ${SHRINKING_SCHEMA}, as at ${at}: the list only shrinks`);
+  if (SHRINKING_SCHEMAS.includes(baseline.table?.schema)) {
+    if (!SHRINKING_SCHEMAS.includes(table?.schema)) problems.push(`${TABLE_PATH}: schema must stay ${SHRINKING_SCHEMA}, as at ${at}: the list only shrinks`);
     const listed = new Set((Array.isArray(baseline.table.tests) ? baseline.table.tests : []).map((entry) => entry?.path));
     for (const entry of Array.isArray(table?.tests) ? table.tests : []) {
       // B8-A3 过渡：同一位置的新旧两条条目互为同义；基准列了其中一条，另一条就不是增长（A1 的位置没有同义条目）。

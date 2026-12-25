@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const opts = { skip: !windows, timeout: 240_000 };
@@ -25,7 +26,7 @@ const headless = fileURLToPath(new URL('../windows/companion-headless.ps1', impo
 const rearm = fileURLToPath(new URL('../windows/rearm-resident.ps1', import.meta.url));
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-qualify-evidence-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 const q = s => `'${String(s).replace(/'/g, "''")}'`;
 
 function ps(body) {
@@ -251,7 +252,7 @@ function Start-CompanionTask {
   # Stamp the fake journal from the switch's qualification cutoff.
   $now = $since.ToString('o')
   $exits = @(1..55 | ForEach-Object { @{ at=$now; generation=1; exitCode=$_; ranSeconds=0; failure='CHILD_CREATE_FAILED'; password='fixture-private-field' } })
-  @{contract='clued.independent-ci.companion-supervisor/1'; at=$now; pid=4242; sessionId=0; generation=1;
+  @{contract='whimwren.independent-ci.companion-supervisor/1'; at=$now; pid=4242; sessionId=0; generation=1;
     lastRefusal='LAUNCH_ACL_OWNER'; exits=$exits; raw='fixture-private-field'} | ConvertTo-Json -Depth 5 -Compress |
     Set-Content -LiteralPath ${q(journal)}
 }
@@ -288,7 +289,7 @@ test('监管日志拒绝旧轮记录及指向另一文件的硬链接', opts, ()
   const alias = path.join(profile, 'other.json');
   fs.mkdirSync(path.dirname(journal), { recursive: true });
   fs.writeFileSync(journal, JSON.stringify({
-    contract: 'clued.independent-ci.companion-supervisor/1',
+    contract: 'whimwren.independent-ci.companion-supervisor/1',
     at: '2026-11-28T00:00:00.0000000Z',
     lastRefusal: 'SUPERVISOR_OLD_ATTEMPT',
   }));

@@ -10,7 +10,9 @@ import { spawnSync } from 'node:child_process';
 import { prepare, identity, freshPortMap } from './clued-g4-fresh-start.mjs';
 const { evaluatePush, validateEvidence, testedTreeReport, isolatedConfig, readReportZip, TARGETS, REPORT_NAME } = await import(process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH ?
   pathToFileURL(process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH).href : new URL('./clued-push-reuse.mjs', import.meta.url));
-const fixtureFile = relative => process.env.CLUED_G4_TEST_REPO_ROOT ? path.join(process.env.CLUED_G4_TEST_REPO_ROOT, relative) : new URL('../../' + relative, import.meta.url);
+// Test hook: WHIMWREN_G4_TEST_REPO_ROOT, else its name from before the rename.
+const testRepoRoot = process.env.WHIMWREN_G4_TEST_REPO_ROOT || process.env.CLUED_G4_TEST_REPO_ROOT;
+const fixtureFile = relative => testRepoRoot ? path.join(testRepoRoot, relative) : new URL('../../' + relative, import.meta.url);
 
 const M = 'a'.repeat(40), H = 'b'.repeat(40), T = 'c'.repeat(40), C = 'd'.repeat(40);
 const file = 'whimwren-g4-database.yml';
@@ -157,6 +159,13 @@ test('archive parser rejects multiple entries, wrong names, truncated and inflat
   assert.throws(() => readReportZip(Buffer.alloc(10)));
   const two = zip({}); two.writeUInt16LE(2, two.length - 12); assert.throws(() => readReportZip(two));
   assert.throws(() => readReportZip(zip({ value: 'a'.repeat(70000) }, REPORT_NAME, 8)));
+  // 改名过渡：改名前的 PR 运行，工件里的文件名是 clued-tested-tree.json，照样认；新名在前。别的名字、两处名字不一致都不认。
+  assert.equal(REPORT_NAME, 'whimwren-tested-tree.json');
+  assert.deepEqual(readReportZip(zip(proof().report, 'clued-tested-tree.json')), proof().report);
+  assert.deepEqual(readReportZip(zip(proof().report, 'clued-tested-tree.json', 8)), proof().report);
+  assert.throws(() => readReportZip(zip({}, 'tested-tree.json')));
+  const mixed = zip(proof().report, 'clued-tested-tree.json');
+  mixed.write('whimwren', 30); assert.throws(() => readReportZip(mixed));
 });
 
 // R3b (FABLE-tree-reuse-close-out 12.2 #1): the reads of the tested-tree proof are the step "report".
@@ -181,7 +190,7 @@ test('API failure, pagination, stale retry and archive digest mismatch fall back
 
 test('only the exact registered listener and run-specific project changes qualify, never arbitrary dirty configuration', () => {
   const source = G4_CONFIG;
-  const expected = 'project_id = "clued-g4-100-2"\n[api]\nport = 17617\n[db]\nport = 17618\nshadow_port = 17616\nmajor_version = 17\n[studio]\nport = 17619\n[local_smtp]\nport = 17620\n[analytics]\nport = 17623\n[db.pooler]\nport = 17625\n[edge_runtime]\ninspector_port = 17626\n[db.seed]\nenabled = false\n';
+  const expected = 'project_id = "whimwren-g4-100-2"\n[api]\nport = 17617\n[db]\nport = 17618\nshadow_port = 17616\nmajor_version = 17\n[studio]\nport = 17619\n[local_smtp]\nport = 17620\n[analytics]\nport = 17623\n[db.pooler]\nport = 17625\n[edge_runtime]\ninspector_port = 17626\n[db.seed]\nenabled = false\n';
   assert.equal(isolatedConfig(source, file, 100, 2), expected);
   const event = { pull_request: { number: 12, user: { login: 'owner' }, head: { sha: H, repo: { full_name: 'owner/repo' } } } };
   const prEnv = { ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: C, GITHUB_RUN_ID: '100', GITHUB_RUN_ATTEMPT: '2' };
@@ -229,13 +238,13 @@ test('workflow integration leaves the registered admission gate unchanged and re
 
 test('PORT6: the actual prepared alternate block produces a marker-bound tree report', async () => {
   const source = G4_CONFIG;
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-g4-reuse-test-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-g4-reuse-test-'));
   const app = path.join(root, 'apps/clued-cloud/supabase');
   fs.mkdirSync(path.join(app, 'migrations'), { recursive: true });
   fs.writeFileSync(path.join(app, 'config.toml'), source);
   fs.writeFileSync(path.join(app, 'migrations/202608230001_first.sql'), 'select 1;\n');
   const prEnv = { ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: C, GITHUB_RUN_ID: '100', GITHUB_RUN_ATTEMPT: '2',
-    RUNNER_TEMP: root, GITHUB_ENV: path.join(root, 'github-env'), CLUED_G4_FRESH_PROJECT: 'clued-g4-100-2' };
+    RUNNER_TEMP: root, GITHUB_ENV: path.join(root, 'github-env'), WHIMWREN_G4_FRESH_PROJECT: 'whimwren-g4-100-2' };
   const event = { pull_request: { number: 12, user: { login: 'owner' }, head: { sha: H, repo: { full_name: 'owner/repo' } } } };
   const readConfig = () => fs.readFileSync(path.join(app, 'config.toml'), 'utf8');
   const git = (verb, ref) => verb === 'show' ? source : verb === 'status' ?
@@ -255,7 +264,7 @@ test('PORT6: the actual prepared alternate block produces a marker-bound tree re
     fs.appendFileSync(path.join(app, 'config.toml'), '# arbitrary tracked edit\n');
     assert.throws(() => testedTreeReport(prEnv, event, git, readConfig), /fresh_configuration_changed/);
     fs.writeFileSync(path.join(app, 'config.toml'), isolatedConfig(source, file, 100, 2, 17632));
-    const markerFile = path.join(root, 'clued-g4-fresh-100-2.json');
+    const markerFile = path.join(root, 'whimwren-g4-fresh-100-2.json');
     const marker = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
     for (const mutate of [m => m.port_base = 17616, m => m.config_sha256 = '0'.repeat(64), m => m.source_config_sha256 = '0'.repeat(64),
       m => m.run_attempt = 1, m => m.prepared = false]) {
@@ -323,4 +332,14 @@ test('workflow wiring: the upload runs only when a report was written and never 
     assert.match(upload, /if: success\(\) && github\.event_name == 'pull_request' && steps\.tested-tree\.outputs\.written == 'true'/, name);
     assert.match(upload, /continue-on-error: true/, name);
   }
+});
+
+test('B4 rename: a tested-tree report is read under the new schema name and the old one; any other is refused', async () => {
+  for (const schema of ['whimwren.tested-tree/1', 'clued.tested-tree/1']) {
+    const p = proof(); p.report.schema = schema;
+    const result = await evaluatePush(env, api(p).fetch);
+    assert.equal(result.run_heavy, false, schema); assert.equal(result.qualification, 'PR_EVIDENCE_ONLY', schema);
+  }
+  const p = proof(); p.report.schema = 'other.tested-tree/1';
+  assert.equal((await evaluatePush(env, api(p).fetch)).run_heavy, true);
 });

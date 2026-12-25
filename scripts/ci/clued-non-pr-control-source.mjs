@@ -4,51 +4,39 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 
-export const COMPONENT_VERSION='1.0.5';
-export const NON_PR_CONTROL_SOURCE_PATH='scripts/ci/clued-non-pr-control-sources.json';
+export const COMPONENT_VERSION='1.0.7';
+export const NON_PR_CONTROL_SOURCE_PATH='scripts/ci/whimwren-non-pr-control-sources.json';
 export const NON_PR_CONTROL_SOURCE_SCHEMA='clued.non-pr-control-sources/1';
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；登记表本身仍写旧名，换写新名另一个 PR。
+export const NON_PR_CONTROL_SOURCE_SCHEMAS=Object.freeze(['whimwren.non-pr-control-sources/1',NON_PR_CONTROL_SOURCE_SCHEMA]);
 export const NON_PR_CONTROL_MAX_BYTES=524288;
 const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;};
 // Independently pinned complete workflow and every job, including the gate.
 export const NON_PR_CONTROL_FILES=freeze({
   ".github/workflows/whimwren-compute-panel.yml": {
     "family": "compute_panel",
-    "workflow_blob": "7dc5232e779cac36485c25de0d53042589eee726",
-    "source_sha256": "ed35ef99e252fe65ada7121e7975f225dc10cb5cbc6cdd22d05beba5e9700f2c",
-    "workflow_definition_sha256": "88c96a2fe1938ee7f9121468c482a6b6edd813a85179caa6d07e4b680564f71e",
+    "workflow_blob": "3f0132d704d1bc277ae23bd57182524c3276d612",
+    "source_sha256": "cdba9df8ec700413fb41238c339fe875d1699737d959d6e7a22854152c8704ba",
+    "workflow_definition_sha256": "f677b57b0d0f1ade073b0ecff048fd3bfb5f9f658f603b5bfd46f96ac9ad9539",
     "triggers": [
       "schedule",
       "workflow_dispatch"
     ],
     "roles": {
       "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
-      "probe-company-linux-01": "328b1f8318a6bbce9143e9d3bb566e4be66b9bb2749651eaab653f2b756b8275",
-      "probe-company-linux-02": "5380cef3e268a08b0bd513275d51aa2433915e149025879bd8a7370ef2839237",
-      "probe-company-linux-03": "a875b9f2ce92b3aaae9f6f9ba2a69c88538c282aa343ba4d88796eb92e0e7cf1",
-      "probe-company-linux-04": "6af95d7a88608a43c9a693e0b24cc7f2260e736d523fdfd2c7a91149e6b68b79",
-      "probe-company-win-01": "1efa0178e8f4d2aa8a8a76ccf385a217deb643829a9a152696640aabc5277902",
-      "probe-home-win-01": "8c1694f6d590fe0e422050402d0a3a84643ca547a2e49811564a787c731c594f",
+      "probe-company-linux-02": "d8d1fa22f98b276d12cd9b49b661029b73c150aa0224c5e037221096468e589e",
+      "probe-company-linux-03": "1933ea892664861cd066ec266292dbfbeefcb7dccf73cff7e5983bbccd192e34",
+      "probe-company-linux-04": "e08c80dddb327b47487de882c8e97928f93ea4b36b54f6c2b779ddb19df16272",
+      "probe-company-win-01": "28dc45277ba81d1fdecf1a679f7333de94f9843490ed2674e2b27661690a60c4",
+      "probe-home-win-01": "12f9c555fa9011a2d2950e18d594fa4bc5e03201e8a199a2e5e7c4ba6c92abd6",
       "panel": "c8e29fa2b60eb2faf30d61843174da3380653173d4d0b9aa152f77ca3f2d5e39"
-    }
-  },
-  ".github/workflows/whimwren-native617-admission-dispatch.yml": {
-    "family": "disabled_native617_dispatch",
-    "workflow_blob": "b0c3a06ac83318d4c43f7cfd3fceb7388dc9da70",
-    "source_sha256": "55c86845ec1260feefdf82eaae869f99fafd72b1917e5099fe9bf6c58a8e7b9b",
-    "workflow_definition_sha256": "9e3c85d980460f5f9e23ba894eed37f9e9b6eeb4214823d1b45e445225f8aa54",
-    "triggers": [
-      "workflow_dispatch"
-    ],
-    "roles": {
-      "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
-      "admit": "94bc87bb48d731b8180e9f5fe9b3c76e37c6170efb3d9c9ee15a6d9680320120"
     }
   },
   ".github/workflows/whimwren-runner-isolation-probe.yml": {
     "family": "runner_isolation_probe",
-    "workflow_blob": "84747a60f69012f633141f03b14e69708f265afb",
-    "source_sha256": "ca0cd22f0824d9bcacd04f731b860b09199f5081489767767adbd99975a32cc3",
-    "workflow_definition_sha256": "19eb1cbaca31afc3ac6b04ea6711442ab25324357966bc363a237dee790247aa",
+    "workflow_blob": "eb3ebd16caae62f2583d4a91711cc8f27935ee48",
+    "source_sha256": "05f22d2862076d7406746c40568f6d9bbb3dc2a847be18237dbcf49218929d8b",
+    "workflow_definition_sha256": "78979231c88fa44041a02bdbdf2ee2a125436cdb57918582647396dedcffe00e",
     "triggers": [
       "workflow_dispatch"
     ],
@@ -59,7 +47,7 @@ export const NON_PR_CONTROL_FILES=freeze({
       "leave-home-win-01": "9fc14b44d51a5e3a8119d9a3d63bf7ca55b980fa4d3343296e6114f7bd4b73bf",
       "check-home-win-01": "258e0793fc1d07f8b4b09a1749300e1e0fd871b9113ab3779f304e5e59a27d7a",
       "leave-company-linux-01": "ca9eb91d2af4b74f16007a8d7cfccd4b8e574afcd07e09241e95d5fdc538512a",
-      "check-company-linux-01": "dcb73bafe0ec3cf339f3efcba17c943e62335475a30342d20023d2c2fb8d306b",
+      "check-company-linux-01": "7f23b92ccad69dca54f765c8f138565ff662fb3276880f479293e55781138c68",
       "leave-company-linux-02": "fe14db4d77d5019053929cc35d163f039c852aa07a87037d7820fcc3e0b7f69b",
       "check-company-linux-02": "df46245a37ed30aed20db7939939968a83d78aae15d2b207c15a26780856bec9",
       "leave-company-linux-03": "f2c7769337c47a73c71f3fbbc8ee642f154c83711bfc270b2b015485add9bd9a",
@@ -92,7 +80,7 @@ export function classifyNonPrControlWorkflowSource(registry,file,text,{repositor
   try{
     const fixed=NON_PR_CONTROL_FILES[file];
     if(!fixed||!keys(registry,['schema','repository','default_branch','purpose','source_acceptance','execution_authority','workflows','roles'])||
-      registry.schema!==NON_PR_CONTROL_SOURCE_SCHEMA||registry.repository!=='tdoljyj/cross-memory-system'||
+      !NON_PR_CONTROL_SOURCE_SCHEMAS.includes(registry.schema)||registry.repository!=='tdoljyj/cross-memory-system'||
       registry.repository!==repository||registry.default_branch!=='main'||
       registry.purpose!=='exact_non_pr_source_classification_only'||registry.source_acceptance!==null||registry.execution_authority!==false||
       !keys(registry.workflows,Object.keys(NON_PR_CONTROL_FILES))||!keys(registry.roles,Object.keys(NON_PR_CONTROL_FILES)))

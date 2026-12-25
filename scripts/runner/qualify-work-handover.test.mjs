@@ -5,17 +5,20 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import {COMPONENT_VERSION as QUALIFIER_COMPONENT_VERSION,ACCEPTED_HOOK_SOURCES,acceptedHookSource,verifyAcceptedHookSource,verifyWindowsProtection,verifyPosixProtection,classifyWindowsProtection,decodeWindowsInspectionFailure,windowsInspectionFailureMessage} from './qualify-work-handover.mjs';
+import {COMPONENT_VERSION as QUALIFIER_COMPONENT_VERSION,ACCEPTED_HOOK_SOURCES,acceptedHookSource,verifyAcceptedHookSource,verifyWindowsProtection,verifyPosixProtection,classifyWindowsProtection,installedHookPath,windowsTargetsFor,decodeWindowsInspectionFailure,windowsInspectionFailureMessage} from './qualify-work-handover.mjs';
+import { removeTestDirectory } from '../ci/test-temp-cleanup.mjs';
 
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(directory,'../..');
 const probe=path.join(directory,'qualify-work-handover.mjs');
 const configuration=path.join(repository,'apps/whimwren-cloud/app/supabase-public-config.ts');
+// B7 rename: an accepted Source names its path at its own commit; today's working-tree copy is under the new name.
+const renamed=sourcePath=>sourcePath.replace(/^scripts\/runner\/clued-runner-/,'scripts/runner/whimwren-runner-');
 const execute=args=>spawnSync(process.execPath,[probe,...args,'--public-config',configuration],
   {encoding:'utf8',timeout:20000});
 
 test('exact-source simulation preserves six verdicts and never certifies live qualification',()=>{
-  const result=execute(['--candidate','--hook',path.join(directory,'clued-runner-job-started.work-handover-current-epoch-proxy-dispatch-v1.mjs')]);
+  const result=execute(['--candidate','--hook',path.join(directory,'whimwren-runner-job-started.work-handover-current-epoch-proxy-dispatch-v1.mjs')]);
   assert.equal(result.status,0,result.stderr);
   const report=JSON.parse(result.stdout);
   assert.equal(report.boundary,'source_candidate');
@@ -26,12 +29,12 @@ test('exact-source simulation preserves six verdicts and never certifies live qu
     assert.equal(report[key],false);
 });
 test('Native successor candidate cannot inherit accepted Source authority from the distribution path',()=>{
-  const result=execute(['--candidate','--hook',path.join(directory,'clued-runner-job-started.mjs')]);
+  const result=execute(['--candidate','--hook',path.join(directory,'whimwren-runner-job-started.mjs')]);
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/not an accepted exact source/);
 });
 test('Windows current protection refuses writable principals, writable runner, non-admin owner or unavailable data',()=>{
-  const safe={schema:'clued.windows-hook-protection/1',runner_is_administrator:false,
+  const safe={schema:'whimwren.windows-hook-protection/1',runner_is_administrator:false,
     targets:Array.from({length:4},()=>({owner_is_administrator:true,runner_owns_target:false,untrusted_write_aces:0,runner_write_aces:0}))};
   assert.equal(verifyWindowsProtection(safe).verified,true);
   for(const targetIndex of [0,1,2,3]){
@@ -46,11 +49,10 @@ test('Windows current protection refuses writable principals, writable runner, n
 });
 const TI='S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464';
 const OTHER_SERVICE='S-1-5-80-1-2-3-4-5',RUNNER='S-1-5-21-1-2-3-1001',ADMIN='S-1-5-21-1-2-3-1000';
-const nativeWindows=()=>({
-  schema:'clued.windows-hook-native-protection/1',runner_is_administrator:false,runner_sid:RUNNER,
+const nativeWindows=(hook='C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs')=>({
+  schema:'whimwren.windows-hook-native-protection/1',runner_is_administrator:false,runner_sid:RUNNER,
   runner_group_sids:['S-1-5-32-545','S-1-5-11'],administrator_member_sids:[ADMIN],
-  targets:['C:\\','C:\\ProgramData','C:\\ProgramData\\CluedRunnerHook',
-    'C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs'].map((path,index)=>({
+  targets:windowsTargetsFor(hook).map((path,index)=>({
       path,reparse:false,dacl_present:true,dacl_non_null:true,owner_sid:index<2?TI:ADMIN,aces:[
         {sid:index<2?TI:'S-1-5-32-544',ace_type:0,allow:true,inherit_only:false,rights:0x1f01ff},
         {sid:RUNNER,ace_type:0,allow:true,inherit_only:false,rights:0x1200a9},
@@ -144,11 +146,11 @@ test('POSIX protection refuses real or effective root and writable code or ances
   }
 });
 test('an accepted repository copy cannot pretend to be the protected installed path',()=>{
-  const result=execute(['--hook',path.join(directory,'clued-runner-job-started.mjs')]);
+  const result=execute(['--hook',path.join(directory,'whimwren-runner-job-started.mjs')]);
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/protected installed path/);
 });
-test('unaccepted code is rejected before import and cannot run a supplied program',()=>{
+test('unaccepted code is rejected before import and cannot run a supplied program',async ()=>{
   const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'clued-handover-qualification-'));
   try{
     const supplied=path.join(temporary,'unaccepted.mjs');
@@ -159,11 +161,11 @@ test('unaccepted code is rejected before import and cannot run a supplied progra
     assert.match(result.stderr,/accepted exact source/);
   }finally{
     assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir())+path.sep));
-    fs.rmSync(temporary,{recursive:true});
+    await removeTestDirectory(temporary);
   }
 });
 
-const diagnosticFixture=()=>({schema:'clued.windows-hook-inspection-failure/1',status:'inspection_failed',
+const diagnosticFixture=()=>({schema:'whimwren.windows-hook-inspection-failure/1',status:'inspection_failed',
   stage:'raw-ace',target_index:0,ace_index:2,ace_type:9,
   exception_type:'System.Management.Automation.RuntimeException',error_category:'OperationStopped',
   language_mode:'FullLanguage',ps_major:5});
@@ -267,7 +269,7 @@ test('accepted Source identities and returned records are immutable and cannot c
 });
 test('actual accepted Git commit:path objects prove all old and new Source bytes and declared versions',()=>{
   for(const source of ACCEPTED_HOOK_SOURCES){
-    const primaryBytes=source.component_version===null?null:fs.readFileSync(path.join(repository,source.source_path));
+    const primaryBytes=source.component_version===null?null:fs.readFileSync(path.join(repository,renamed(source.source_path)));
     const proof=verifyAcceptedHookSource(source.sha256,{primaryBytes});
     assert.equal(proof.source_git_object_verified,true);
     assert.equal(proof.source_commit,source.source_commit);
@@ -289,13 +291,13 @@ test('Source selector mismatches refuse without accepting a caller-declared map 
 test('missing Source objects stay unavailable; changed source bytes, descriptor and CRLF primary copies refuse',()=>{
   const current=ACCEPTED_HOOK_SOURCES.find(source=>source.component_version==='1.0.0');
   assert.throws(()=>verifyAcceptedHookSource(current.sha256,{readSource:()=>{throw new Error('SOURCE_OBJECT_UNAVAILABLE');}}),/SOURCE_OBJECT_UNAVAILABLE/);
-  const raw=fs.readFileSync(path.join(repository,current.source_path));
+  const raw=fs.readFileSync(path.join(repository,renamed(current.source_path)));
   assert.throws(()=>verifyAcceptedHookSource(current.sha256,{readSource:()=>Buffer.concat([raw,Buffer.from('\n')])}),/raw digest differs/);
   assert.throws(()=>verifyAcceptedHookSource(current.sha256,{readSource:()=>raw,primaryBytes:Buffer.from(raw.toString().replaceAll('\n','\r\n'))}),/Primary distribution differs/);
   const fixture=verifyAcceptedHookSource(current.sha256,{readSource:()=>raw});
   assert.equal(fixture.source_git_object_verified,false,'Injected bytes cannot establish actual Git provenance');
 });
-test('both historical accepted hooks still execute the unchanged six candidate verdicts',()=>{
+test('both historical accepted hooks still execute the unchanged six candidate verdicts',async ()=>{
   const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'clued-handover-legacy-source-'));
   try{
     for(const source of ACCEPTED_HOOK_SOURCES.filter(source=>source.component_version===null)){
@@ -312,6 +314,24 @@ test('both historical accepted hooks still execute the unchanged six candidate v
       assert.equal(report.protection_verified,false);assert.equal(report.live_pr_qualified,false);assert.equal(report.live_dispatch_qualified,false);
     }
   }finally{
-    assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(temporary,{recursive:true});
+    assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir())+path.sep));await removeTestDirectory(temporary);
   }
+});
+
+test('the installed hook is the new folder and file, or a pre-rename host\'s, and only those are protection targets',()=>{
+  const have=paths=>candidate=>paths.includes(candidate);
+  assert.equal(installedHookPath('win32',have([])),'C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs');
+  assert.equal(installedHookPath('win32',have(['C:\\ProgramData\\CluedRunnerHook','C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs'])),
+    'C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs');
+  assert.equal(installedHookPath('win32',have(['C:\\ProgramData\\WhimwrenRunnerHook','C:\\ProgramData\\CluedRunnerHook',
+    'C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs'])),'C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs');
+  assert.equal(installedHookPath('linux',have(['/opt/clued-runner-hook','/opt/clued-runner-hook/clued-runner-job-started.mjs'])),
+    '/opt/clued-runner-hook/clued-runner-job-started.mjs');
+  assert.equal(installedHookPath('linux',have([])),'/opt/whimwren-runner-hook/whimwren-runner-job-started.mjs');
+  for(const hook of ['C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs','C:\\ProgramData\\CluedRunnerHook\\clued-runner-job-started.mjs'])
+    assert.equal(classifyWindowsProtection(nativeWindows(hook)).verified,true,hook);
+  assert.throws(()=>windowsTargetsFor('C:\\Users\\x\\whimwren-runner-job-started.mjs'));
+  const mixed=nativeWindows('C:\\ProgramData\\WhimwrenRunnerHook\\whimwren-runner-job-started.mjs');
+  mixed.targets[2].path='C:\\ProgramData\\CluedRunnerHook';
+  assert.throws(()=>classifyWindowsProtection(mixed),'the folder must be the hook\'s own folder');
 });

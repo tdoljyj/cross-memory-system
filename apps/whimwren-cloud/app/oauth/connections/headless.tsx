@@ -36,7 +36,7 @@ const heartbeatOnly = (row: Row) => row.scopes !== null && row.scopes.length ===
 // Where each role's token lives on GitHub (PermissionSimplification §3.5). A
 // rotation moves the role at once, but the stored secret does not follow.
 const ROLE_SECRETS: Record<string, string> = {
-  "ci-admission": "GitHub 环境 clued-admission 的 secret CLUED_ADMISSION_CLUED_TOKEN",
+  "ci-admission": "GitHub 环境 whimwren-admission 的 secret WHIMWREN_ADMISSION_TOKEN",
 };
 const secretsFor = (roles: string[]) => roles.map(r => ROLE_SECRETS[r]).filter(Boolean);
 const DAYS = [7, 30, 90];
@@ -144,6 +144,8 @@ export default function HeadlessBindings() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
   const [copied, setCopied] = useState(false);
+  // The token stays covered until asked for: copying does not need it on the screen.
+  const [revealed, setRevealed] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -251,7 +253,7 @@ export default function HeadlessBindings() {
       if (value.status === "committed" && typeof value.token === "string" && typeof value.binding_id === "string") {
         setIssued({ token: value.token, binding_id: value.binding_id, expires_at: String(value.expires_at),
           replaced: object(value.replaced) ? value.replaced : null });
-        setCopied(false); resetForm();
+        setCopied(false); setRevealed(false); resetForm();
       } else {
         setNotice("这次确认已经处理过。令牌只在签发时显示一次；如果没有保存，请撤销它并重新签发。");
       }
@@ -289,7 +291,7 @@ export default function HeadlessBindings() {
       setHeartbeatPending(null);
       if (value.status === "committed" && typeof value.token === "string" && typeof value.binding_id === "string") {
         setIssued({ token: value.token, binding_id: value.binding_id, expires_at: String(value.expires_at), replaced: null, heartbeat: true });
-        setCopied(false); setHeartbeatLabel(""); setHeartbeatNode("");
+        setCopied(false); setRevealed(false); setHeartbeatLabel(""); setHeartbeatNode("");
       } else {
         setNotice("这次确认已经处理过。令牌只在签发时显示一次；如果没有保存，请撤销它并重新签发。");
       }
@@ -420,9 +422,10 @@ export default function HeadlessBindings() {
         {issued.replaced && secretsFor(strings(issued.replaced.roles_moved)).length > 0 && <p role="alert">
           <strong>请更新：</strong>{secretsFor(strings(issued.replaced.roles_moved)).join("；")}。
           旧令牌 {when(String(issued.replaced.expires_at))} 失效，在那之前不更新，用到它的流程会失败。</p>}
-        <p><code style={{ overflowWrap: "anywhere" }}>{issued.token}</code></p>
+        <p><code style={{ overflowWrap: "anywhere" }}>{revealed ? issued.token : "••••••••（已遮住，可直接复制）"}</code></p>
         <div className="oauth-actions">
           <button className="primary-button" type="button" onClick={() => void copy(issued.token)}>{copied ? "已复制" : "复制令牌"}</button>
+          <button className="oauth-secondary" type="button" onClick={() => setRevealed(!revealed)}>{revealed ? "遮住令牌" : "显示令牌"}</button>
           <button className="oauth-secondary" type="button" onClick={() => setIssued(null)}>我已保存，关闭</button>
         </div>
         <dl className="oauth-details">

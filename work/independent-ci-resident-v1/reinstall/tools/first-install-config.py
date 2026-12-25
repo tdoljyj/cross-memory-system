@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('rconfig', os.path.join(HERE, 'rconfig.py'))
 rconfig = importlib.util.module_from_spec(spec); spec.loader.exec_module(rconfig)
 need = rconfig.need
-FACTS = 'clued.independent-ci.linux-first-install-facts/1'
+FACTS = 'whimwren.independent-ci.linux-first-install-facts/1'
 
 
 def main(cfg_path, facts_path, out_path):

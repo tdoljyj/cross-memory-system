@@ -11,7 +11,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
-// Project operations the Owner asked for (migration 20261224235500; Task 96b52978).
+// Project operations the Owner asked for (migration 20261226010000; Task 96b52978).
 // Five reversible operations run with a real write permission on the Project plus the Owner's words;
 // a connection never merges by itself: it registers project.merge and the Owner approves it once on the
 // confirmation page, which merges in the same transaction. No connection keeps any project management

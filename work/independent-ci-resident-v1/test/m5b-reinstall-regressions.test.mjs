@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const source = fileURLToPath(new URL('../windows/CompanionTaskRegistrar.cs', import.meta.url));
@@ -69,7 +70,7 @@ after(async () => {
   const tools = await fixturePromise;
   const expected = path.resolve(os.tmpdir()) + path.sep;
   assert.ok(path.resolve(tools.dir).startsWith(expected) && path.basename(tools.dir).startsWith('clued-m5b-import-'));
-  await fs.rm(tools.dir, { recursive: true, force: true });
+  await removeTestDirectory(tools.dir);
 });
 
 function run(exe, args, extra = {}, spawn = spawnSync) {
@@ -129,7 +130,7 @@ public static class FakeWsl {
 
 // The program writes its diagnostic only into a file the current user owns (windows/CompanionTaskRegistrar.cs, exit 7
 // otherwise); an elevated administrator's new files are owned by Administrators. So every test that reads the diagnostic
-// needs a standard user, says so in its name, and does not run on a host that cannot give one (CLUED_CI_HOST_LACKS;
+// needs a standard user, says so in its name, and does not run on a host that cannot give one (WHIMWREN_CI_HOST_LACKS, old name CLUED_CI_HOST_LACKS;
 // task 04f9b91b: all eight exited 7 on the elevated GitHub-hosted Windows runner).
 async function execute(t, { importExit = 9, probeExit = 7, registered = true, wrongBase = false,
   extendedBase = false, utf16 = false, gbk = false, hang = false, stale = false, weakOldAcl = false, clientRefusal = false,
@@ -149,7 +150,7 @@ async function execute(t, { importExit = 9, probeExit = 7, registered = true, wr
   const adapter = `
 function Get-FixtureWslClient {
   if ($env:FAKE_CLIENT_REFUSAL -eq '1') { throw 'WSL_MACHINE_CLIENT_SIGNATURE_INVALID' }
-  [pscustomobject]@{ contract = 'clued.independent-ci.wsl-client/1'; path = '${tools.fake}'; sha256 = ('a'*64); signerThumbprint = ('B'*40) }
+  [pscustomobject]@{ contract = 'whimwren.independent-ci.wsl-client/1'; path = '${tools.fake}'; sha256 = ('a'*64); signerThumbprint = ('B'*40) }
 }
 function global:Get-ChildItem { param([string]$LiteralPath)
   if ($LiteralPath -eq 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss') {
@@ -276,7 +277,7 @@ test('首装导入任务验证 tar 摘要，再以 WSL 2 导入并确认可启�
 test('M5-b import failure records bounded separate exit/output and exact subject [needs:non-elevated]', { skip: !windows }, async t => {
   const { result, diagnostic: d, uidFile } = await execute(t);
   assert.equal(result.status, 3);
-  assert.equal(d.contract, 'clued.independent-ci.companion-wsl-import-result/1');
+  assert.equal(d.contract, 'whimwren.independent-ci.companion-wsl-import-result/1');
   assert.equal(d.distro, 'M5TestDistro');
   assert.equal(d.exitCode, 3);
   assert.ok(Date.parse(d.finishedAt) >= Date.parse(d.startedAt));
@@ -412,7 +413,7 @@ $results = foreach ($script:c in $cases) {
   if ($actual -cne $script:c.want) { throw ('CASE_FAILED:' + $script:c.kind + ':' + $script:c.path + ':' + $actual) }
   if ($value) {
     if (($value.PSObject.Properties.Name -join ',') -cne 'contract,path,sha256,signerThumbprint' -or
-        $value.contract -cne 'clued.independent-ci.wsl-client/1' -or $value.path -cne 'C:\Program Files\WSL\wsl.exe' -or
+        $value.contract -cne 'whimwren.independent-ci.wsl-client/1' -or $value.path -cne 'C:\Program Files\WSL\wsl.exe' -or
         $value.sha256 -cne 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789' -or
         $value.signerThumbprint -cne '0123456789ABCDEF0123456789ABCDEF01234567') { throw 'VALID_METADATA_WRONG' }
     if (($script:seen -join '|') -cne 'C:\|C:\Program Files|C:\Program Files\WSL|C:\Program Files\WSL\wsl.exe') { throw 'ANCESTOR_ORDER_WRONG' }

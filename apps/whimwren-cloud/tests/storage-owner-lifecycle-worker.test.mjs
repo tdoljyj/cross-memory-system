@@ -25,7 +25,7 @@ async function fixture(options={}){
     ...(options.whole?{root_trash_confirmation_mode:STORAGE_OWNER_WHOLE_ROOT_MODE}:{})};
   const row={id:connection,version:2,provider:'google-drive',state:'active',auth_mode:'account_policy',profile_id:profile,profile_version:1,project_id:project,
     policy_active:true,actions:['inspect','create_file','create_topic'],database_execution_enabled:true,profile_current:true,access_digest_missing:{count:0,directories:[]},
-    managed_root:'/clued-cloud/google-drive/synthetic-root',root_folder_id:'synthetic-root',root_parent_id:'my-drive',root_name:'Stale registered label',tracks:['资料'],
+    managed_root:'/whimwren-cloud/google-drive/synthetic-root',root_folder_id:'synthetic-root',root_parent_id:'my-drive',root_name:'Stale registered label',tracks:['资料'],
     created_by_clued:descriptor.created_by_clued,root_stop_generation:1,root_stopped:false,normal_use_enabled:false,refresh_enabled:false};
   const calls=[],provider=[],oauthCalls=[];let state,rootVersion='3',trashed=false,patches=0,prepared=false,savedConfirmation;
   const metadata=()=>({id:'synthetic-root',name:'Actual Drive folder',mimeType:'application/vnd.google-apps.folder',parents:['my-drive'],version:rootVersion,
@@ -36,7 +36,7 @@ async function fixture(options={}){
     rpc:async input=>{
       calls.push(input);
       if(options.rpc) {const answer=await options.rpc(input,{descriptor,row});if(answer!==undefined)return answer;}
-      if(input.action==='list')return {contract:'clued.storage-owner-lifecycle/1',complete:true,connections:[row]};
+      if(input.action==='list')return {contract:'whimwren.storage-owner-lifecycle/1',complete:true,connections:[row]};
       if(input.action==='describe')return {...descriptor,...options.descriptor};
       if(input.action==='reconnect_begin')return {status:'prepared',connection_id:randomUUID(),attempt_id:randomUUID(),normal_use:input.confirmation.normal_use,refresh_enabled:false};
       if(input.action==='delete_prepare'){
@@ -73,7 +73,7 @@ async function fixture(options={}){
 }
 test('real metadata location is separate from virtual registration path; closed DTO has no credential fields',async()=>{
   const f=await fixture(),r=await f.lifecycle.list(f.owner),entry=r.connections[0];
-  assert.equal(entry.physical_location.path,'我的云端硬盘 / Actual Drive folder');assert.equal(entry.managed_root,'/clued-cloud/google-drive/synthetic-root');
+  assert.equal(entry.physical_location.path,'我的云端硬盘 / Actual Drive folder');assert.equal(entry.managed_root,'/whimwren-cloud/google-drive/synthetic-root');
   assert.equal(entry.root_name,'Stale registered label');assert.doesNotMatch(JSON.stringify(r),/synthetic-access-token|credential_envelope|provider_subject|admission/);
 });
 
@@ -92,7 +92,7 @@ test('list reloads safe current state after renewal; the returned CAS is usable 
 test('list discards provider observations when current Native state changes after preflight',async()=>{
   let lists=0;
   const f=await fixture({preflight:async()=>({status:'ready',credential_version:1}),rpc:(input,{row})=>{
-    if(input.action==='list'&&++lists===2)return {contract:'clued.storage-owner-lifecycle/1',complete:true,
+    if(input.action==='list'&&++lists===2)return {contract:'whimwren.storage-owner-lifecycle/1',complete:true,
       connections:[{...row,version:4,state:'revoked',auth_mode:'revoked',root_stopped:true,refresh_enabled:false}]};
   }});
   const entry=(await f.lifecycle.list(f.owner)).connections[0];
@@ -105,7 +105,7 @@ test('only authenticated files/root alias permits omitted My Drive parents; ordi
     if(u.pathname.endsWith('/ordinary-parent'))return Response.json({id:'ordinary-parent',name:'Not root',mimeType:'application/vnd.google-apps.folder',trashed:false});
   }});
   assert.equal((await f.lifecycle.list(f.owner)).connections[0].physical_location.status,'unavailable');
-  const g=await fixture({rpc:(input,{row})=>input.action==='list'?{contract:'clued.storage-owner-lifecycle/1',complete:true,connections:[{...row,access_digest_missing:{count:1,directories:[{path:'资料',since:new Date().toISOString(),secret:'reject'}]}}]}:undefined});
+  const g=await fixture({rpc:(input,{row})=>input.action==='list'?{contract:'whimwren.storage-owner-lifecycle/1',complete:true,connections:[{...row,access_digest_missing:{count:1,directories:[{path:'资料',since:new Date().toISOString(),secret:'reject'}]}}]}:undefined});
   await assert.rejects(g.lifecycle.list(g.owner));
 });
 test('legacy reconnect creates new CID via Native RPC with refresh OFF; browser owner/admission keys rejected before RPC',async()=>{
@@ -117,9 +117,9 @@ test('legacy reconnect creates new CID via Native RPC with refresh OFF; browser 
 test('fresh reconnect binds the default renewal choice to Native consent; invalid or omitted choices never start OAuth',async()=>{
   for(const default_refresh of [true,false]){
     const f=await fixture(),value={...f.base,root_stop_generation:1,confirmation:{
-      contract:'clued.storage-owner-confirmation/4',root_folder_id:'synthetic-root',confirmed:true,
-      master_enabled:true,disclosure_version:'clued.storage-master-disclosure/1',default_refresh,
-      refresh_disclosure_version:'clued.storage-reconnect-refresh-disclosure/1'}};
+      contract:'whimwren.storage-owner-confirmation/4',root_folder_id:'synthetic-root',confirmed:true,
+      master_enabled:true,disclosure_version:'whimwren.storage-master-disclosure/1',default_refresh,
+      refresh_disclosure_version:'whimwren.storage-reconnect-refresh-disclosure/1'}};
     const r=await f.lifecycle.reconnect(f.owner,value);
     assert.equal(r.refresh_requested,default_refresh);assert.equal(r.refresh_enabled,false,'renewal requires successful Google callback');
     assert.deepEqual(f.calls.find(x=>x.action==='reconnect_begin').confirmation,value.confirmation);
@@ -128,7 +128,7 @@ test('fresh reconnect binds the default renewal choice to Native consent; invali
     for(const confirmation of [
       {...value.confirmation,default_refresh:'true'},
       {...value.confirmation,default_refresh:undefined},
-      {...value.confirmation,refresh_disclosure_version:'clued.storage-master-disclosure/1'},
+      {...value.confirmation,refresh_disclosure_version:'whimwren.storage-master-disclosure/1'},
       {...value.confirmation,until_revoked:true},
     ])await assert.rejects(f.lifecycle.reconnect(f.owner,{...value,confirmation}));
     assert.equal(f.calls.length,count);
@@ -146,8 +146,8 @@ test('reconnect callback projects actual renewal truth without another OAuth exc
 
 test('master reconnect has its own confirmation and requests full Google scope, without carrying stopped legacy permissions',async()=>{
   const f=await fixture(),value={...f.base,root_stop_generation:1,confirmation:{
-    contract:'clued.storage-owner-confirmation/3',root_folder_id:'synthetic-root',confirmed:true,
-    master_enabled:true,disclosure_version:'clued.storage-master-disclosure/1'}};
+    contract:'whimwren.storage-owner-confirmation/3',root_folder_id:'synthetic-root',confirmed:true,
+    master_enabled:true,disclosure_version:'whimwren.storage-master-disclosure/1'}};
   const r=await f.lifecycle.reconnect(f.owner,value);
   assert.notEqual(r.connection_id,f.connection);
   assert.deepEqual(f.oauthCalls[0],[r.connection_id,false,'full',{disclosure_version:'whimwren.storage-master-disclosure/1'}]);
@@ -156,7 +156,7 @@ test('master reconnect has its own confirmation and requests full Google scope, 
   assert.equal(f.patches(),0);
   const count=f.calls.length;
   for(const confirmation of [
-    {...value.confirmation,disclosure_version:'clued.storage-full-scope-disclosure/1'},
+    {...value.confirmation,disclosure_version:'whimwren.storage-full-scope-disclosure/1'},
     {...value.confirmation,normal_use:true},
     {...value.confirmation,confirmed:false},
     {...value.confirmation,master_enabled:'true'},
@@ -203,7 +203,7 @@ test('metadata traversal enforces one overall deadline and rejects incomplete Na
   t.mock.method(Date,'now',()=>now);
   await assert.rejects(f.lifecycle.previewDelete(f.owner,f.connection));assert.equal(f.patches(),0);
   t.mock.restoreAll();
-  const g=await fixture({rpc:input=>input.action==='list'?{contract:'clued.storage-owner-lifecycle/1',complete:false,connections:[]}:undefined});
+  const g=await fixture({rpc:input=>input.action==='list'?{contract:'whimwren.storage-owner-lifecycle/1',complete:false,connections:[]}:undefined});
   await assert.rejects(g.lifecycle.list(g.owner));
 });
 test('changed provider metadata after Owner preview refuses before DB prepare or PATCH',async()=>{
@@ -431,7 +431,7 @@ async function readFixture(options={}){
       if(input.action==='finalize')return {status:'completed'};
       assert.equal(input.action,'admit');
       if(options.deny)throw new Error('storage_read_denied synthetic-private-proof');
-      return {contract:'clued.storage-read-admission/1',receipt_id:receipt,class:'read',...context,
+      return {contract:'whimwren.storage-read-admission/1',receipt_id:receipt,class:'read',...context,
         binding_id:randomUUID(),read_generation:2,root_folder_id:'synthetic-read-root',provider_scope_profile:'normal',
         content_profile:'normal/1',credential_envelope:envelope,...options.admission};},
     fetch:async(url,init)=>{provider.push({url:String(url),method:init.method});

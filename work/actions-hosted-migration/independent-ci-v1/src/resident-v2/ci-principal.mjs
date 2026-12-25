@@ -20,7 +20,7 @@ export function effectiveCiPrincipal(record, bytes) {
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
     const current = JSON.parse(text);
     if (!current || Object.getPrototypeOf(current) !== Object.prototype || Object.keys(current).sort().join('|') !== fields.join('|')
-      || canonical(current) !== text || current.contract !== 'clued.independent-ci.ci-connection/1'
+      || canonical(current) !== text || current.contract !== 'whimwren.independent-ci.ci-connection/1'
       || !Number.isSafeInteger(current.bindingGeneration) || current.bindingGeneration < 1
       || !valid(uuid, current.bindingId) || !valid(uuid, current.rebindReceiptId) || !valid(hash, current.tokenPinSha256)
       || !(current.previousSha256 === null || valid(hash, current.previousSha256))
@@ -47,7 +47,7 @@ export async function readCiCredential(record, { tokenFile, protect = assertProt
   } catch { refuse(); }
   const principal = effectiveCiPrincipal(record, connection);
   const nativeToken = (await tokenReader(tokenFile, options)).trim();
-  if (!/^clued_bnd_[A-Za-z0-9_-]{8,480}$/.test(nativeToken)
+  if (!/^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}$/.test(nativeToken)
     || digest('clued.independent-ci.ci-binding-pin/1\0' + nativeToken) !== principal.tokenPinSha256) refuse('ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED');
   return { bindingId: principal.bindingId, nativeToken, bindingGeneration: principal.generation };
 }

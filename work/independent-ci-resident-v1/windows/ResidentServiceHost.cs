@@ -156,7 +156,7 @@ public sealed class ResidentStopGate
 
     public static string RequestText(ulong uptimeMs)
     {
-        return "{\"contract\":\"clued.independent-ci.stop-request/1\",\"uptimeMs\":" + uptimeMs + "}\n";
+        return "{\"contract\":\"whimwren.independent-ci.stop-request/1\",\"uptimeMs\":" + uptimeMs + "}\n";
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] internal static extern ulong GetTickCount64();
@@ -244,7 +244,7 @@ public static class ResidentTokenPrivileges
     {
         var parts = new string[privileges.Length];
         for (int i = 0; i < privileges.Length; i++) parts[i] = "\"" + privileges[i] + "\"";
-        return "{\"contract\":\"clued.independent-ci.service-token-privileges/1\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
+        return "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
     }
 }
 

@@ -14,6 +14,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { WAIT_MAX_MINUTES, acceptanceOf } from '../fleet/publish.mjs';
 import { ROLLOUT_CONTRACT, exitCodeOf, main } from '../fleet/accept.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const VERSION = '2026.11.25-1';
 const TAG = `fleet-node-${VERSION}`;
@@ -22,7 +23,7 @@ const NEW = 'b'.repeat(64);
 const CONFIRM = 'https://clued.example/confirm/0b6f5d1e';
 const MOVING = ['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK'];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-accept-'));
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }));
+test.after(() => removeTestDirectory(tmp));
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 const B_AT_NEW = { node: 'fixture-b', ciSourceManifestSha256: NEW, paused: false };

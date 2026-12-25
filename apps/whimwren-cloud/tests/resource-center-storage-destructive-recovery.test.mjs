@@ -41,7 +41,7 @@ async function setup(operation, { trashed = operation === "delete", parent = "tr
     version: 2, provider: "google-drive", oauth_client_id: "test-client", provider_subject: "subject", credential_version: 1,
     request_sha256: "b".repeat(64), root_folder_id: "root", root_parent_id: "container",
     profile: { registration_status: "registered", profile_id: "p", profile_version: "1", managed_root: ROOT }, mutation, provider_before: provider,
-    attempt: { contract: "clued.storage-destructive-attempt/1", intent_id: ids.intent, operation, provider_file_id: "file",
+    attempt: { contract: "whimwren.storage-destructive-attempt/1", intent_id: ids.intent, operation, provider_file_id: "file",
       source_path: mutation.source_path, source_file_version: "5", destination_path: null, restore_mode: null,
       parent_id: "track", target_kind: "file", content: CONTENT } };
   descriptor.credential_envelope = await vault.seal(JSON.stringify({ access_token: "recovery-access-token-0001", scope: SCOPE,
@@ -76,14 +76,21 @@ test("a lost trash reply is settled by GET-only re-verification with the trash p
   assert.deepEqual(result, { status: "committed", job_id: ids.job, receipt_id: ids.receipt, execution_permitted: false });
   assert.ok(f.methods.every(method => method === "GET"), "recovery never writes");
   assert.deepEqual(f.calls.map(c => c.action), ["verified_record", "settle_verified"]);
-  assert.equal(f.calls[0].proof.contract, "clued.storage-trash-verified/1");
+  assert.equal(f.calls[0].proof.contract, "whimwren.storage-trash-verified/1");
   assert.equal(f.calls[0].proof.trashed, true); assert.equal(f.calls[0].finish.postcondition.provider_file_version, "9");
 });
 
 test("a lost untrash reply settles with the untrash proof", async () => {
   const f = await setup("restore");
   assert.equal((await f.recovery.run({ connection_id: ids.connection, job_id: ids.job })).status, "committed");
-  assert.equal(f.calls[0].proof.contract, "clued.storage-untrash-verified/1");
+  assert.equal(f.calls[0].proof.contract, "whimwren.storage-untrash-verified/1");
+});
+
+test("an attempt stored under its whimwren id settles the same way as one stored under the clued id", async () => {
+  const f = await setup("delete");
+  f.descriptor.attempt.contract = "whimwren.storage-destructive-attempt/1";
+  assert.equal((await f.recovery.run({ connection_id: ids.connection, job_id: ids.job })).status, "committed");
+  assert.equal(f.calls[0].proof.contract, "whimwren.storage-trash-verified/1");
 });
 
 test("an unconfirmed state or a mismatched attempt parent stays for inspection", async () => {

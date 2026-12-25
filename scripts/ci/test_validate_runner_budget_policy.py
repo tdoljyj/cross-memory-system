@@ -295,6 +295,8 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
             "whimwren-currentness-post-deploy-attestation.yml",
             # Whimwren 改名 B7 第 3 步：trivy 的 scan-start 钉住值换新版（owner 后继，前驱是 Owner 表原字节）。
             "trivy.yml",
+            # Whimwren 改名 B4：contract-placement 改作业变量名（owner 后继，前驱是 Owner 表原字节）。
+            "contract-placement.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
@@ -409,8 +411,10 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                         self.assertEqual(names, {"admission-gate"})
                         self.assertNotIn("id-token", block)
                         # The hosted gate admits on App 5368905's own admission check, bounded wait.
-                        self.assertIn("          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
-                        self.assertIn('          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
+                        # Whimwren 改名 B4：门只设新名 WHIMWREN_ADMISSION_GATE_*，旧名 CLUED_ADMISSION_GATE_* 不再设。
+                        self.assertIn("          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
+                        self.assertIn('          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
+                        self.assertNotIn("CLUED_ADMISSION_GATE_", block)
                         self.assertIn("    timeout-minutes: 15\n", block)
                         self.assertIn("      checks: read\n", block)
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
@@ -745,30 +749,13 @@ class LongTermHostedTests(unittest.TestCase):
             self.assertTrue(any("never both" in row["reason"] for row in report["violations"]), report)
 
 
-class Native617MigrationTests(unittest.TestCase):
-    def test_three_primary_routes_leave_no_hosted_debt_permit(self):
-        workflows = {
-            "whimwren-native617-admission-dispatch.yml": "admit",
-            "whimwren-handover-external-qualification.yml": "qualify",
-            "whimwren-handover-disposable-idle.yml": "disposable-idle",
-        }
-        for filename, primary in workflows.items():
+class Native617RetirementTests(unittest.TestCase):
+    # External2 退役：三个 native617 工作流已删除，不在磁盘上，也不留 hosted 债务许可。
+    def test_retired_routes_are_gone_and_hold_no_hosted_debt_permit(self):
+        for filename in ("whimwren-native617-admission-dispatch.yml", "whimwren-handover-external-qualification.yml",
+                         "whimwren-handover-disposable-idle.yml"):
             self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
-            text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
-            report = policy.evaluate_workflows({filename: text}, baseline={}, owner_hosted={}, scaffold={},
-                                                shared_groups={}, long_term={}, local_calls={})
-            self.assertEqual(report["status"], "PASS", report)
-            self.assertIn("handover-native-", text)
-            self.assertIn("node scripts/ci/clued-handover-native-entry.mjs --check", text)
-            # Restoring the original hosted primary is prohibited after migration.
-            route = ("[self-hosted, Linux, X64, whimwren, trust-internal, "
-                     + ("handover-native-control-once" if primary == "admit"
-                        else "handover-native-task617-once") + "]")
-            restored = text.replace("runs-on: " + route, "runs-on: ubuntu-24.04")
-            self.assertNotEqual(restored, text)
-            self.assertEqual(policy.evaluate_workflows({filename: restored}, baseline={},
-                                                      owner_hosted={}, scaffold={}, shared_groups={}, long_term={},
-                                                      local_calls={})["status"], "FAIL")
+            self.assertFalse((policy.WORKFLOW_DIR / filename).exists(), filename)
 
 
 class SharedConcurrencyGroupTests(unittest.TestCase):

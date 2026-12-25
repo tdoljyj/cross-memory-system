@@ -332,7 +332,7 @@ def official_response(url, timeout, ctx):
             connection = http.client.HTTPSConnection(parsed.hostname, timeout=min(timeout, ctx.deadline - ctx.clock()),
                                                       context=ssl.create_default_context())
             connection.request("GET", urllib.parse.urlunsplit(("", "", parsed.path, parsed.query, "")),
-                               headers={"User-Agent": "Clued-fixed-reference4b-materials", "Accept-Encoding": "identity"})
+                               headers={"User-Agent": "Whimwren-fixed-reference4b-materials", "Accept-Encoding": "identity"})
             response = connection.getresponse()
             ctx.tick()
             if response.status not in (301, 302, 303, 307, 308):

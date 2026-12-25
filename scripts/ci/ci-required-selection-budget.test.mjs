@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { executeSuite, expandArgv, SUITE_COMMANDS } from './ci-required-selection.mjs';
 import reporter, { metronomeWorkload } from './ci-test-failures-reporter.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -45,7 +46,7 @@ test('B2: an unsharded command reports seconds for all its files and the metrono
 
 test('B3: {tests:} puts untimed files first, then heaviest first, and falls back to alphabetical order', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-budget-order-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const suite = SUITE_COMMANDS['resident-node'][0];
   const cwd = path.join(temp, suite.cwd);
   mkdirSync(path.join(cwd, 'test'), { recursive: true });
@@ -65,7 +66,7 @@ test('fixture [needs:non-elevated]', () => { throw new Error('must be skipped');
     [`${suite.cwd}/${alphabetical[4]}`]: 10, [`${suite.cwd}/${alphabetical[5]}`]: 50 }));
   const expected = [alphabetical[1], alphabetical[3], alphabetical[5], alphabetical[2], alphabetical[4], alphabetical[0]];
   assert.deepEqual(expand(), expected);
-  const env = { ...process.env, RUNNER_TEMP: temp, CLUED_CI_HOST_LACKS: 'non-elevated' };
+  const env = { ...process.env, RUNNER_TEMP: temp, WHIMWREN_CI_HOST_LACKS: 'non-elevated' };
   const lines = [];
   assert.equal(executeSuite('resident-node', { root: temp, env, shardSecondsFile, log: (line) => lines.push(line),
     shard: { index: 1, total: 1, lane: true, concurrency: 1 } }), 0, lines.join('\n'));
@@ -80,7 +81,7 @@ test('fixture [needs:non-elevated]', () => { throw new Error('must be skipped');
 
 test('resident-node: a free slot takes the next file while an earlier slot is still busy', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-budget-slots-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const suite = SUITE_COMMANDS['resident-node'][0];
   const cwd = path.join(temp, suite.cwd);
   mkdirSync(path.join(cwd, 'test'), { recursive: true });
@@ -140,4 +141,15 @@ test('Windows ci-suites-windows 作业上限覆盖两遍实测耗时并留出 25
   const timeoutSeconds = Number(timeout[1]) * 60;
   assert.ok(timeoutSeconds >= minimumSeconds,
     `ci-suites-windows 的上限 ${timeoutSeconds} 秒低于双遍预算 ${minimumSeconds} 秒`);
+});
+
+test('Windows 主步骤上限：多片 45 分钟，单片沿用作业的 90 分钟', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/whimwren-required-tests-windows.yml', import.meta.url), 'utf8');
+  const job = workflow.split(/^  (?=[\w-]+:)/m).find((block) => block.startsWith('ci-suites-windows:'));
+  assert.ok(job, '缺少 ci-suites-windows 作业');
+  const step = job.split(/^      - /m).find((block) => /^        id: test_verdict\r?$/m.test(block));
+  assert.ok(step, '缺少主步骤 test_verdict');
+  const timeout = /^        timeout-minutes: \$\{\{ strategy\.job-total > 1 && (\d+) \|\| (\d+) \}\}\r?$/m.exec(step);
+  assert.ok(timeout, '主步骤缺少按分片数取值的 timeout-minutes');
+  assert.deepEqual(timeout.slice(1).map(Number), [45, 90]);
 });

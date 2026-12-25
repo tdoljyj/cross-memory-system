@@ -51,9 +51,9 @@ public sealed class RunnerSlotLaunch {
 
 // Pure: no file, registry, service or process is touched here (RunnerSlotPureTests.cs).
 public static class RunnerSlotCore {
-  public const string LaunchContract = "clued.independent-ci.runner-slot-launch/1";
-  public const string ReportContract = "clued.independent-ci.runner-slot-report/1";
-  public const string StateContract = "clued.independent-ci.runner-slot-old-service/1";
+  public const string LaunchContract = "whimwren.independent-ci.runner-slot-launch/1";
+  public const string ReportContract = "whimwren.independent-ci.runner-slot-report/1";
+  public const string StateContract = "whimwren.independent-ci.runner-slot-old-service/1";
   public const string SlotsRoot = @"C:\clued-ci\slots";
   public const string CarrierDirectory = @"C:\ProgramData\CluedControl\runner";
   public const string CarrierMarker = @"C:\ProgramData\CluedControl\runner.first-install-complete";
@@ -62,13 +62,14 @@ public static class RunnerSlotCore {
   public const string JitVariable = "ACTIONS_RUNNER_INPUT_JITCONFIG";
   public const string EntryPath = "src/runner-slot.mjs";
   public static readonly Regex SlotName = new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-win-[0-9]{2}\z");
-  public static readonly Regex Hook = new Regex(@"\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_)[A-Z0-9_]+\z");
+  // Whimwren rename B4: the hook settings under their new WHIMWREN_RUNNER_HOOK_ names too (runner-slot.mjs HOOK).
+  public static readonly Regex Hook = new Regex(@"\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_|WHIMWREN_RUNNER_HOOK_)[A-Z0-9_]+\z");
   public static readonly Regex Hex64 = new Regex(@"\A[0-9a-f]{64}\z");
   static readonly Regex JitConfig = new Regex(@"\A[A-Za-z0-9+/=_-]+\z");
   static readonly string[] LaunchKeys = { "body", "contract", "environment", "sequence", "slot" };
   // What the account's own environment may not carry into the runner: every runner input and setting, the hook variables (only the
   // launch spec's) and npm's settings (only the launch spec's cache).
-  static readonly string[] Stripped = { "ACTIONS_RUNNER_", "CLUED_RUNNER_HOOK_", "RUNNER_", "NPM_CONFIG_" };
+  static readonly string[] Stripped = { "ACTIONS_RUNNER_", "CLUED_RUNNER_HOOK_", "WHIMWREN_RUNNER_HOOK_", "RUNNER_", "NPM_CONFIG_" };
 
   // Back-off after the n-th failure in a row (CompanionSupervisor's): 5, 10, 20, 40, then 60 s.
   public static int BackoffSeconds(int n) { return n <= 0 ? 0 : n >= 5 ? 60 : 5 << (n - 1); }
@@ -231,7 +232,7 @@ public static class RunnerSlotCore {
   // exact shape (as root, the fixed python3.12 -I -c loader, the tool's sha256, one of the tool's verbs) and only a distribution of
   // this node's Linux slots in node-profiles.json.
   public const string WslExe = @"C:\Program Files\WSL\wsl.exe";
-  public const string CompanionAccountContract = "clued.independent-ci.companion-account/1";
+  public const string CompanionAccountContract = "whimwren.independent-ci.companion-account/1";
   static readonly Regex UserSid = new Regex(@"\AS-1-5-21-[0-9]+-[0-9]+-[0-9]+-[0-9]+\z");
   static readonly Regex Plain = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\z");
   static readonly string[] OperatorShape = { "--distribution", null, "--user", "root", "--exec", "/usr/bin/python3.12", "-I", "-c" };

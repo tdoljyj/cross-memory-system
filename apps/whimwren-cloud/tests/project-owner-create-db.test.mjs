@@ -11,7 +11,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
-// Owner-declared Project creation (migration 20261224224500; Decision 37b727d8,
+// Owner-declared Project creation (migration 20261225002000; Decision 37b727d8,
 // Task 0b47b996): a connection with a real write permission creates a Project
 // when the Owner asked for it in the conversation, and can write it at once.
 // A connection creates a Project no other way: its own recognition, an unnamed
@@ -25,7 +25,7 @@ const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const REFUSED = /binding_not_authorized|resource_action_not_authorized/;
 const OWNER_WORDS = 'Owner: please create the Project Sample Harbor.';
 const OWNER_REQUEST_CODE = 'project_create_requires_owner_request';
-const RULE_MIGRATION = '20261224224500_project_owner_create_v1.sql';
+const RULE_MIGRATION = '20261225002000_project_owner_create_v1.sql';
 
 test('owner-declared project creation by an authorized connection', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-owner-create-'));
@@ -341,12 +341,24 @@ test('owner-declared project creation by an authorized connection', async (t) =>
     });
 
     await t.test('12. no older entrance creates a Project for an API role', async () => {
-      const reachable = (await admin.query(`select p.oid::regprocedure::text signature, r.role
-        from pg_proc p cross join (values ('anon'),('authenticated'),('service_role'),('clued_worker_gateway')) r(role)
+      const entrances = (await admin.query(`select p.oid::regprocedure::text signature,
+          array(select r from unnest(array['anon','authenticated','service_role','clued_worker_gateway']) r
+            where has_function_privilege(r,p.oid,'execute')) roles
+        from pg_proc p
         where p.pronamespace in ('public'::regnamespace,'whimwren_private'::regnamespace,'clued_private'::regnamespace)
-          and p.proname ~ '^(clued|whimwren)_project_mutate$|^project_mutation_core'
-          and has_function_privilege(r.role,p.oid,'execute') order by 1,2`)).rows;
-      assert.deepEqual(reachable, []);
+          and p.proname ~ '^(clued|whimwren)_project_mutate$|^project_mutation_core|project_observe'
+        order by p.oid::regprocedure::text collate "C"`)).rows;
+      // The v1 observe entrances create a Project too; naming them keeps an unmatched pattern from passing.
+      assert.deepEqual(entrances.map((row) => row.signature).filter((signature) => signature.includes('project_observe')), [
+        'clued_private.project_observe_core(uuid,uuid,jsonb)',
+        'clued_project_observe(text,jsonb)',
+        'clued_user_project_observe(jsonb)',
+        'whimwren_private.project_observe_core(uuid,uuid,jsonb)',
+        'whimwren_project_observe(text,jsonb)',
+        'whimwren_user_project_observe(jsonb)',
+      ]);
+      assert.ok(entrances.some((row) => row.signature.includes('project_mutat')));
+      assert.deepEqual(entrances.filter((row) => row.roles.length > 0), []);
       // The retired OAuth dispatcher is the only API-reachable function that still names the v1 entrance.
       await assert.rejects(human.query('select public.whimwren_oauth_call($1,$2::jsonb)',
         ['whimwren_project_mutate', JSON.stringify(createInput('Sample Retired'))]),

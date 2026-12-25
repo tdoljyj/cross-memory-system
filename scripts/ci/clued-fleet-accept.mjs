@@ -58,6 +58,10 @@ export { checkDeliveryKit };
 export const DOOR_FUNCTION = "whimwren_private.fleet_accept_door_v1(jsonb)";
 export const ACTION = "fleet.accept";
 export const REQUEST_CONTRACT = "clued.independent-ci.fleet-node-acceptance-request/1";
+// Whimwren rename (B4, database contract names): a request's bytes are pinned by its sha256 on a public Release, so a published
+// request keeps the old name for good; the package writer (src/fleet-acceptance.mjs) switches later. Either name is accepted.
+export const REQUEST_CONTRACT_NEW = "whimwren.independent-ci.fleet-node-acceptance-request/1";
+export const REQUEST_CONTRACTS = Object.freeze([REQUEST_CONTRACT, REQUEST_CONTRACT_NEW]);
 const DEFAULT_ORIGIN = "https://whimwren.com";
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -127,7 +131,7 @@ export function checkRequest({ version, requestSha256, repository }, requestByte
     [readable, "FLEET_ACCEPT_REQUEST_UNREADABLE", "request.json", "unreadable", "UTF-8 JSON"],
   ];
   const fields = [
-    ["FLEET_ACCEPT_REQUEST_CONTRACT", "contract", () => request.contract === REQUEST_CONTRACT, REQUEST_CONTRACT],
+    ["FLEET_ACCEPT_REQUEST_CONTRACT", "contract", () => REQUEST_CONTRACTS.includes(request.contract), REQUEST_CONTRACTS.join(" or ")],
     ["FLEET_ACCEPT_REQUEST_VERSION", "version", () => request.version === version, version],
     ["FLEET_ACCEPT_REQUEST_REPOSITORY", "repository", () => request.repository === repository, repository],
     ["FLEET_ACCEPT_REQUEST_ARCHIVE", "archive_sha256", () => typeof request.archive_sha256 === "string" && HEX64.test(request.archive_sha256), "64 hex"],
@@ -498,17 +502,21 @@ const DB_IMAGE = 'postgres:17-alpine';
 const dbImageState = { pulled: false };
 let projectReads = 0;
 
+// Whimwren 改名 B4: the delivery database address under WHIMWREN_FLEET_DATABASE_URL first, the old CLUED_FLEET_DATABASE_URL as
+// fallback (the gated production release still sets only the old one).
+const deliveryDatabaseUrl = (env) => env.WHIMWREN_FLEET_DATABASE_URL || env.CLUED_FLEET_DATABASE_URL;
+
 function psql(env, args, input = '', { exec = execFileSync } = {}) {
   // Linux runners have getuid; the guard only lets the call be exercised elsewhere (the CLI itself runs on Linux).
   const user = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid()}` : '0:0';
   return exec('docker', ['run', '--rm', '-i', '--user', user,
-    DB_IMAGE, 'psql', env.CLUED_FLEET_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-X', '-qtA', ...args],
+    DB_IMAGE, 'psql', deliveryDatabaseUrl(env), '-v', 'ON_ERROR_STOP=1', '-X', '-qtA', ...args],
   { input, encoding: 'utf8', maxBuffer: 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
 export function callDeliveryDatabase(env, operation, input, { exec = execFileSync, log = console.log, dbImage = dbImageState } = {}) {
   const fn = DELIVERY_DB_FUNCTIONS[operation];
-  if (!fn || !env.CLUED_FLEET_DATABASE_URL) refuse('FLEET_DELIVERY_DATABASE_NOT_CONFIGURED');
+  if (!fn || !deliveryDatabaseUrl(env)) refuse('FLEET_DELIVERY_DATABASE_NOT_CONFIGURED');
   if (!dbImage.pulled) {
     try {
       exec('docker', ['pull', DB_IMAGE], { stdio: 'ignore' });
@@ -555,9 +563,9 @@ const REFUSALS = [
     "接受门 whimwren_private.fleet_accept_door_v1 不在这个数据库里。先触发一次 mode=migrate，migrations 填 20261125100000_fleet_accept_door_v1.sql，再重跑本次。"],
   [/release_door_identity_(missing|invalid)/, () => "发布身份没有登记或已失效（whimwren_private.release_identity_v1），接受门拒绝了这次调用。"],
   [/\baccount_not_available\b/, () => "发布身份登记的账号当前不可用，接受门拒绝了这次调用。"],
-  [/permission denied for (function|schema)/, () => "CLUED_MIGRATION_DATABASE_URL 的登录角色无权调用接受门。它必须是迁移用的数据库登录角色。"],
+  [/permission denied for (function|schema)/, () => "WHIMWREN_MIGRATION_DATABASE_URL 的登录角色无权调用接受门。它必须是迁移用的数据库登录角色。"],
   [/psql: error|connection to server|password authentication failed|could not translate host name|Connection refused/i, () =>
-    "连不上生产库（CLUED_MIGRATION_DATABASE_URL），没有开出请求。核对这个 secret 后重跑。"],
+    "连不上生产库（WHIMWREN_MIGRATION_DATABASE_URL），没有开出请求。核对这个 secret 后重跑。"],
   [/\bfleet_accept_[a-z_]+\b/, (match) => `接受门拒绝了这次调用：${match[0]}。`],
 ];
 
@@ -584,7 +592,7 @@ export function explain({ answerText, errorText, env, notice = null }) {
     result.ok = true;
     result.request_id = typeof answer.request_id === "string" ? answer.request_id : null;
     result.expires_at = typeof answer.expires_at === "string" ? answer.expires_at : null;
-    result.confirm_url = (env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
+    result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN || env.CLUED_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
     // 五件事与“是否已通知”来自通知的匿名读（public.clued_fleet_accept_notice_v1）；门自己的回答不带它们。读不到就是没有通知。
     result.owner_notice = noticeOf(answer.owner_notice) ?? noticeOf(notice?.owner_notice);
     result.owner_notified_at = [answer.owner_notified_at, notice?.owner_notified_at]

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { CHECKS_ATTEMPTS, CHECKS_ATTEMPT_MS, DB_ATTEMPT_MS, LOCK_POLL_MS, LOCK_WAIT_MS, SCAN_RESERVE_MS, STAGING_NAME, actualCachePort, fixtureCachePort } from '../worker/formal-trivy-v3/cache.mjs';
 import { DB_REPOSITORIES } from '../worker/required-trivy-v2/plans.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const H = s => createHash('sha256').update(s).digest('hex');
 const HOUR = 3_600_000;
@@ -25,7 +26,7 @@ function store({ current, lockHeldBy = null, staging = [] } = {}) {
     async unlock(retain) { s.held = false; s.released.push(retain); if (!retain) s.lockFile = null; },
     async lockState() { return s.lockFile ? { file: '/cache/prepare.lock', ...s.lockFile } : null; },
     async stagingLeftovers() { return s.staging.every(n => STAGING_NAME.test(n)) ? { verifiable: true, names: [...s.staging].sort() } : { verifiable: false, names: [] }; },
-    async reclaimLock({ state, leftovers, proof }) { s.reclaims.push({ state, leftovers, proof }); s.staging = []; s.lockFile = null; return { contract: 'clued.independent-ci.trivy-cache-lock-reclaimed/1', lockPid: state.pid, stagingRemoved: leftovers.names, proof, receipt: 'lock-x.json' }; },
+    async reclaimLock({ state, leftovers, proof }) { s.reclaims.push({ state, leftovers, proof }); s.staging = []; s.lockFile = null; return { contract: 'whimwren.independent-ci.trivy-cache-lock-reclaimed/1', lockPid: state.pid, stagingRemoved: leftovers.names, proof, receipt: 'lock-x.json' }; },
     async current(kind) { return kind === 'db' ? { pointer: { file: '/cache/current.json', value: null, sha256: null }, facts: current ?? { exists: false, complete: false } }
       : { pointer: { file: '/cache/checks-current.json', value: null, sha256: null }, facts: s.checksFacts ?? null }; },
     async stage(kind) { const d = `/cache/staging/${kind}-${H(String(Math.random()))}`; s.staging.push(d.split('/').pop()); return d; },
@@ -158,7 +159,7 @@ test('on a real directory: the lock state, the staging leftovers and a reclaim w
   const { type: osType } = await import('node:os');
   const NOSYNC = osType() === 'Windows_NT' ? async () => {} : undefined; // the real OS (a Linux preload still runs on NTFS)
   const root = await mkdtemp(join(tmpdir(), 'clued-trivy-lock-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   await mkdir(join(root, 'staging'));
   assert.equal(await readLockState(root), null);
   await writeFile(join(root, 'prepare.lock'), JSON.stringify({ pid: 236590, nonce: 'a'.repeat(64) }));
@@ -175,7 +176,7 @@ test('on a real directory: the lock state, the staging leftovers and a reclaim w
   // (generation 11: the old pattern [^e]\.json missed a receipt whose random id ends in "e", one run in sixteen)
   const receiptName = files.find(f => /^lock-.*\.json$/.test(f) && !f.endsWith('.done.json'));
   const receipt = JSON.parse(await readFile(join(root, 'reclaimed', receiptName), 'utf8'));
-  assert.deepEqual([receipt.contract, receipt.lockPid, receipt.stagingToRemove, r.receipt, r.stagingRemoved], ['clued.independent-ci.trivy-cache-lock-reclaimed/1', 236590, [leftover], receiptName, [leftover]]);
+  assert.deepEqual([receipt.contract, receipt.lockPid, receipt.stagingToRemove, r.receipt, r.stagingRemoved], ['whimwren.independent-ci.trivy-cache-lock-reclaimed/1', 236590, [leftover], receiptName, [leftover]]);
   const done = JSON.parse(await readFile(join(root, 'reclaimed', files.find(f => f.endsWith('.done.json'))), 'utf8'));
   assert.deepEqual([done.receipt, done.stagingRemoved], [receiptName, [leftover]]);
   assert.ok(files.some(f => f === receipt.claim), 'the claimed lock is kept beside its receipt');

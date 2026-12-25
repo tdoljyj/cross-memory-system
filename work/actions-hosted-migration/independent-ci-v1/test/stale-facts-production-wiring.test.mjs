@@ -20,6 +20,7 @@ import { validateRecordV2 } from '../src/resident-v2/record.mjs';
 import { protectedAuthority, createRecoverableCheckPublisherV2, createPublicationRecoveryAuditWriter, PUBLICATION_OBSERVE_BUDGET_MS, PUBLICATION_POST_WRITE_OBSERVE_BUDGET_MS } from '../runtime/one-shot-v2.mjs';
 import { createIndependentPublicationPort } from '../../../../scripts/ci/clued-independent-publication-port.mjs';
 import { HEAD, BASE, tempDir, fixtureRecord, signResult, admittedFacts, subject, withFastWallClock } from './resident-v2-fixtures.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system';
 const iso = ms => new Date(ms).toISOString();
@@ -89,7 +90,7 @@ async function publisherWith(t, steps, { recover = false, clock = null, changeGi
   const observed = { claimId: c.claimId, fence: c.fence, epoch: c.epoch, expiresAt: c.expiresAt }, slotUntil = iso(now() + 3600_000);
   const nativeAdmission = { fixture: true, async evaluatePr(j, packet, options) {
     if (clock) clock.now += admissions[evals++] ?? 0;
-    const facts = { contract: 'clued.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+    const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
       domain: 'fixture', repository: REPO, scope: 'project:x', prRef: `${REPO}#${j.pr}`, headSha: j.headSha, baseSha: j.baseSha, jobId: j.id, role: j.role, attempt: j.attempt,
       claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: options?.batchClaim ? claimGeneration(options.batchClaim) : null,
       sourceManifestSha256: j.sourceManifestSha256, executionPolicy: 'staged', guarded: false, executionHandoverPending: false, mergeQueueHead: false,
@@ -190,7 +191,7 @@ test('production wiring: the adopt reads do not use the confirmation\'s window: 
 
 test('the production publication port refuses an admission answer older than FRESH_MS: an aged admission is never written under', async t => {
   const now = Date.parse('2026-10-29T05:00:00Z');
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'g13-port-')); t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'g13-port-')); t.after(() => removeTestDirectory(directory));
   const job = makeJobV2({ ...subject(), testSha: subject().headSha, role: 'gitleaks' });
   const claim = { claimId: '11111111-2222-4333-8444-555555555555', fence: 4, epoch: 3, expiresAt: new Date(now + 3600_000).toISOString() };
   const packet = { complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: ['a.mjs'] };

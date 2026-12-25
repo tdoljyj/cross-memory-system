@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const opts = { skip: !windows };
@@ -28,7 +29,7 @@ const entryScript = fileURLToPath(new URL('../drill/first-install-entry.ps1', im
 const listFile = fileURLToPath(new URL('../drill/guest-failure-files.json', import.meta.url));
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-r12-queued-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 const q = s => `'${String(s).replace(/'/g, "''")}'`;
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
@@ -289,7 +290,7 @@ function guest(name) {
   const root = path.join(tmp, name), ci = path.join(root, 'ci'), work = path.join(root, 'bootstrap'), kitDir = path.join(root, 'kit'), out = path.join(root, 'out'), users = path.join(root, 'Users');
   for (const d of [ci, work, kitDir, out, users]) fs.mkdirSync(d, { recursive: true });
   write(path.join(ci, 'resident', 'state', 'status.json'), '{"executor":{"state":"HALTED"}}');
-  write(path.join(ci, 'wsl', 'CluedResident-Linux', 'companion-wsl-import-result.json'), '{"contract":"clued.independent-ci.companion-wsl-import-result/1","phase":"complete","exitCode":0}');
+  write(path.join(ci, 'wsl', 'CluedResident-Linux', 'companion-wsl-import-result.json'), '{"contract":"whimwren.independent-ci.companion-wsl-import-result/1","phase":"complete","exitCode":0}');
   write(path.join(kitDir, 'guest-failure-files.json'), fs.readFileSync(listFile, 'utf8'));
   return { ci, work, kitDir, out, users };
 }

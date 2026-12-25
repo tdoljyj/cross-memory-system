@@ -22,8 +22,8 @@ import path from 'node:path';
 import { CODE, check, isoNow, sha256 } from './canonical.mjs';
 import { ensureDir, exists, writeNew, writeNewAtomic } from './store.mjs';
 
-export const RECEIPT_CONTRACT = 'clued.independent-ci.resident-receipt/1';
-export const RECEIPT_SEAL_CONTRACT = 'clued.independent-ci.resident-receipt-seal/1';
+export const RECEIPT_CONTRACT = 'whimwren.independent-ci.resident-receipt/1';
+export const RECEIPT_SEAL_CONTRACT = 'whimwren.independent-ci.resident-receipt-seal/1';
 export const INDEX_DIR = 'index';
 export const ARCHIVE_DIR = 'archive';
 const NAME = /^(\d{8})-([a-z0-9-]{1,48})\.json$/;

@@ -2,8 +2,8 @@
 //   node secret-fingerprint.mjs app-key    < PEM on stdin    -> {"kind":"app-key","fingerprint":"<base64>"}
 //   node secret-fingerprint.mjs ci-token   < token on stdin  -> {"kind":"ci-token","fingerprint":"<hex>"}
 //   node secret-fingerprint.mjs heartbeat-token < token on stdin -> {"kind":"heartbeat-token","fingerprint":"<hex>"}
-// The heartbeat token (DESIGN §41.6a) is a separate connection's token, issued with the prefix clued_hbt_; a CI connection
-// token (clued_bnd_) is never a heartbeat token, so each kind accepts only its own prefix.
+// The heartbeat token (DESIGN §41.6a) is a separate connection's token, issued with the prefix clued_hbt_ (whimwren_hbt_ is accepted too); a CI connection
+// token (whimwren_bnd_, or clued_bnd_ when issued before 20261224231000) is never a heartbeat token, so each kind accepts only its own prefix.
 // install-resident.ps1 runs it with the package's pinned runtime\node.exe, from the package copy it has just hash-checked
 // (held open, so it cannot change), and feeds the secret on stdin: the secret never reaches a command line, a file this
 // tool writes or its output. The result is compared with the pin of the install record; a mismatch refuses the install
@@ -17,9 +17,9 @@ import { pathToFileURL } from 'node:url';
 
 export const CI_TOKEN_DOMAIN = 'clued.independent-ci.ci-binding-pin/1\0';
 const MAX_BYTES = 64 * 1024;
-export const HEARTBEAT_TOKEN_DOMAIN = 'clued.independent-ci.heartbeat-token-pin/1\0';
-const TOKEN = /^clued_bnd_[A-Za-z0-9_-]{8,480}$/;
-const HEARTBEAT_TOKEN = /^clued_hbt_[A-Za-z0-9_-]{43}$/;   // 32 random bytes, base64url without padding (as issued)
+export const HEARTBEAT_TOKEN_DOMAIN = 'whimwren.independent-ci.heartbeat-token-pin/1\0';
+const TOKEN = /^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}$/;
+const HEARTBEAT_TOKEN = /^(?:clued|whimwren)_hbt_[A-Za-z0-9_-]{43}$/;   // 32 random bytes, base64url without padding (as issued)
 const refuse = () => { throw Object.assign(new Error('SECRET_FINGERPRINT_REFUSED'), { code: 'SECRET_FINGERPRINT_REFUSED' }); };
 
 // The base64 SHA-256 of the SPKI DER of the key's public half: the record's appPublicKeySha256Base64.

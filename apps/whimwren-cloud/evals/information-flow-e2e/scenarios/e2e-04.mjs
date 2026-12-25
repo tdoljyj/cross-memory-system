@@ -29,9 +29,9 @@ export async function run(ctx, r) {
   const m4 = r.alias('M4', before?.manifest?.id);
 
   const snapshot = async () => (await r.observe('Evidence row and Record bodies', `select
-    (select md5(to_jsonb(e)::text) from public.clued_evidence e where e.id=$1) evidence,
-    (select md5(to_jsonb(m)::text) from public.clued_memories m where m.id=$2) r4,
-    (select md5(to_jsonb(m)::text) from public.clued_memories m where m.id=$3) k4`, [evidence, r4, k4]))[0];
+    (select md5(to_jsonb(e)::text) from public.whimwren_evidence e where e.id=$1) evidence,
+    (select md5(to_jsonb(m)::text) from public.whimwren_memories m where m.id=$2) r4,
+    (select md5(to_jsonb(m)::text) from public.whimwren_memories m where m.id=$3) k4`, [evidence, r4, k4]))[0];
   const bodiesBefore = await snapshot();
 
   const issued = await r.rest(U, 'POST', `/v1/evidence/${evidence}/withdrawal/confirmation`, { base_version: 0,
@@ -55,11 +55,11 @@ export async function run(ctx, r) {
   checkPack(r, '04.after', after);
   r.checkSet('04.recompile', 'the recompile excludes R4, K4 and C4B', [s4], ids(after));
   const flags = await r.observe('record_evidence_status for R4', `select record_version::int v, evidence_id::text e,
-    flagged_by from clued_private.record_evidence_status where record_id=$1`, [r4]);
+    flagged_by from whimwren_private.record_evidence_status where record_id=$1`, [r4]);
   r.check('04.record_flag', 'R4@1 is flagged evidence_withdrawn by the withdrawal',
     [{ v: 1, e: evidence, flagged_by: 'withdrawal' }], flags);
   const lineage = await r.observe('knowledge_lineage for K4', `select source_record_id::text id, lineage_stale, stale_reason
-    from clued_private.knowledge_lineage where knowledge_record_id=$1`, [k4]);
+    from whimwren_private.knowledge_lineage where knowledge_record_id=$1`, [k4]);
   r.checkSet('04.lineage_flag', 'K4 lineage over R4 is flagged source_evidence_withdrawn',
     [`${r4}:true:source_evidence_withdrawn`, `${s4}:false:null`],
     lineage.map((row) => `${row.id}:${row.lineage_stale}:${row.stale_reason}`));

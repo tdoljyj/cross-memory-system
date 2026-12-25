@@ -144,7 +144,7 @@ test('partition runtime with an explicit unknown bucket and noncausal cancellati
   assert.deepEqual(metric.self_hosted_minutes.by_state,{normal:9,unknown:4});
   assert.equal(metric.cancellation_observations.later_different_head_seen,1);assert.equal(metric.cancellation_observations.cause_counts,null);
 });
-test('report integration exposes attribution without fabricating unavailable Clued metrics',async()=>{
+test('report integration exposes attribution without fabricating unavailable Whimwren metrics',async()=>{
   const attribution=await collect(github());
   const metrics=computeMetrics({runs:own(),pulls:[],jobsByRun:new Map(),coverage:{run_list_complete:true,pull_list_complete:true,runs_with_jobs:0,runs_completed:0},
     window:{start:'2026-10-01'},budget:createBudget(),attribution});

@@ -40,7 +40,8 @@ test('registration reconciliation: actual program authority, independent of the 
    create function cron.alter_job(job_id bigint,schedule text default null,command text default null,
     database text default null,username text default null,active boolean default null) returns boolean language sql as
     $$update cron.job set schedule=coalesce($2,schedule),command=coalesce($3,command),database=coalesce($4,database),
-     username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;`);
+     username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;
+   create function cron.unschedule(text) returns boolean language sql as $$delete from cron.job where jobname=$1 returning true$$;`);
   for(const name of (await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(n=>n.endsWith('.sql')).sort()){
    try{await db.query(await fs.readFile(path.join(cloud,'supabase/migrations',name),'utf8'));}
    catch(cause){throw Error('Migration '+name+': '+cause.message,{cause});}
@@ -97,7 +98,7 @@ test('registration reconciliation: actual program authority, independent of the 
    });
    const state=(await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:'status',connection_id:f.target.connection})])).rows[0].v;
    const granted=(await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:'set_classes',connection_id:f.target.connection,
-    classes:['modify','destructive'],base_generation:state.policy_generation,disclosure_version:'clued.storage-modify-disclosure/1',idempotency_key:uuid()})])).rows[0].v;
+    classes:['modify','destructive'],base_generation:state.policy_generation,disclosure_version:'whimwren.storage-modify-disclosure/1',idempotency_key:uuid()})])).rows[0].v;
    assert.equal(granted.status,'committed',JSON.stringify(granted));
    await t.test('current modify/full authorizes the program, without reviving the old Agent',async()=>{
     await db.query('begin');try{

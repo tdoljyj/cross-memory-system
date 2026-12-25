@@ -193,7 +193,7 @@ function Step-ContinueAfterUninstall {
   else {   # cut off inside the -Apply after its rename: the uninstaller's own receipt must name the plan the prior launch's dry run printed
     $u = try { Parse-Json ($Strict8.GetString([IO.File]::ReadAllBytes((Join-Path $ContinueKeptRoot 'install\uninstall-receipt.json')))) } catch { $null }
     $report.state['uninstallReceiptPlanSha256'] = Get-Key $u 'planSha256'
-    $receiptOk = ([string]$ContinueUninstallPlanSha256 -cmatch '^[0-9a-f]{64}$' -and (Get-Key $u 'contract') -ceq 'clued.independent-ci.resident-uninstall-receipt/3' -and
+    $receiptOk = ([string]$ContinueUninstallPlanSha256 -cmatch '^[0-9a-f]{64}$' -and (Get-Key $u 'contract') -ceq 'whimwren.independent-ci.resident-uninstall-receipt/3' -and
       (Get-Key $u 'planSha256') -ceq $ContinueUninstallPlanSha256 -and (Get-Key $u 'keptAt') -ceq $ContinueKeptRoot)
   }
   if ($report.state['installReceiptSha256'] -cne $InstalledReceiptSha256 -or -not $receiptOk -or -not $report.state['terminalEvidenceMatches']) { & $stop 'CONTINUE_KEPT_ROOT_NOT_THE_PRIOR_UNINSTALLS' }

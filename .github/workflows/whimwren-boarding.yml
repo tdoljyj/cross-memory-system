@@ -247,8 +247,8 @@ jobs:
             --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /empty
           read_back "$checks" /bin/cat /cache/policy/metadata.json | python3 -I -B -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if m.get("Digest") == sys.argv[1] and m.get("MajorVersion") == 2 and m.get("CustomBuild") is not True else 1)' "$CHECKS_DIGEST"
           read_back "$checks" /bin/ls -R /cache/policy/content | grep -q '\.rego$'
-          echo "CLUED_TRIVY_DB=$db/db" >> "$GITHUB_ENV"
-          echo "CLUED_TRIVY_POLICY=$checks/policy" >> "$GITHUB_ENV"
+          echo "WHIMWREN_TRIVY_DB=$db/db" >> "$GITHUB_ENV"
+          echo "WHIMWREN_TRIVY_POLICY=$checks/policy" >> "$GITHUB_ENV"
       # The vulnerability verdict is this pull request's new findings only (PLAN-pr-to-merge-latency-20261202 §2 E1): both
       # trees are scanned for the judge's json, and no scan decides the job (no --exit-code 1 on the whole tree).
       - name: Scan the base and head trees for vulnerabilities (HIGH/CRITICAL, JSON)
@@ -262,8 +262,8 @@ jobs:
               --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
               --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
               --mount "type=bind,src=$1,dst=/repo,readonly,bind-propagation=rprivate" \
-              --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
-              --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+              --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+              --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
               --workdir=/scratch --entrypoint /usr/local/bin/trivy \
               ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
               fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json \
@@ -304,8 +304,8 @@ jobs:
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
             --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
             ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
             fs --scanners secret --exit-code 1 \
@@ -319,8 +319,8 @@ jobs:
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
             --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
             ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
             fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \
@@ -438,6 +438,8 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_WORKFLOW: whimwren-required-tests.yml
           CLUED_SHARD_WORKFLOW: whimwren-required-tests.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
@@ -447,6 +449,8 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_WORKFLOW: whimwren-required-tests-windows.yml
           CLUED_SHARD_WORKFLOW: whimwren-required-tests-windows.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
@@ -498,7 +502,7 @@ jobs:
               }
               const parts = [...new Set(include.map((entry) => entry.part))].sort((a, b) => a - b);
               // The measured table the plan packed by (task 33670baf): the suite shards of each part pack by the same one
-              // (CLUED_SHARD_SECONDS_JSON); empty when it packed by the checked-in table, which the parts then use too.
+              // (WHIMWREN_SHARD_SECONDS_JSON); empty when it packed by the checked-in table, which the parts then use too.
               const seconds = plan.seconds && typeof plan.seconds === "object" && !Array.isArray(plan.seconds) ? JSON.stringify(plan.seconds) : "";
               fs.appendFileSync(process.env.GITHUB_OUTPUT, name + "=" + JSON.stringify(parts) + "\n"
                 + name + "_plan=" + JSON.stringify(include) + "\n" + name + "_seconds=" + seconds + "\n");
@@ -662,6 +666,7 @@ jobs:
           for app in $apps; do
             node scripts/ci/ci-deps.mjs install "$app"
           done
+          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
           echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       # REVIEW-k7b-20261203 3: whimwren-required-tests.yml clued-cloud-tests' "Install from lockfile". The clued-cloud and
       # production-schema suites run the application's own tests and need its lockfile install and the embedded
@@ -684,9 +689,13 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.linux_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.linux_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.linux_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_CI_TARGETED_REMOTE: hosted
           CLUED_CI_TARGETED_REMOTE: hosted
         run: |
           set -euo pipefail
@@ -795,8 +804,8 @@ jobs:
       - name: Cache declared MinGit archive
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: ${{ runner.temp }}/clued-ci-mingit.zip
-          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/config/ci-toolchain.json') }}
+          path: ${{ runner.temp }}/whimwren-ci-mingit.zip
+          key: whimwren-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/config/ci-toolchain.json') }}
       - name: Prepare declared Git
         shell: pwsh
         run: |
@@ -809,7 +818,7 @@ jobs:
             }
             $version = $policy.git
             $release = "$version.windows.$($policy.mingitRevision)"
-            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            $archive = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit.zip'
             if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
               $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
               & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
@@ -818,7 +827,7 @@ jobs:
             if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
               throw 'MinGit SHA-256 与声明不符'
             }
-            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            $install = Join-Path $env:RUNNER_TEMP 'whimwren-ci-mingit'
             Expand-Archive -LiteralPath $archive -DestinationPath $install
             $bin = Join-Path $install 'cmd'
             $actual = & (Join-Path $bin 'git.exe') --version
@@ -881,6 +890,7 @@ jobs:
           for app in $apps; do
             node scripts/ci/ci-deps.mjs install "$app"
           done
+          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
           echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the affected files
         shell: powershell
@@ -889,12 +899,17 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.windows_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.windows_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.windows_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_CI_TARGETED_REMOTE: hosted
           CLUED_CI_TARGETED_REMOTE: hosted
           # This runner's job process is an elevated administrator (whimwren-targeted-tests.yml): the entry sends no file
           # with a [needs: mark here, and a missed one is skipped visibly.
+          WHIMWREN_CI_HOST_LACKS: non-elevated
           CLUED_CI_HOST_LACKS: non-elevated
         run: |
           $ErrorActionPreference = 'Stop'

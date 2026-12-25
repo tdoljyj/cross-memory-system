@@ -15,7 +15,7 @@
   - 签名私钥只在 Linux 第 B 步由已审核的签名工具在 root 下读取。
 - Linux 第 A/B/resume 三个脚本都是 root 脚本。改动生成器或 `linux/tools/` 之后，必须重新做一次完整的独立审核。
 
-## 2. 构建配置（`config/*.json`，合同 `clued.independent-ci.reinstall-config/1`）
+## 2. 构建配置（`config/*.json`，合同 `whimwren.independent-ci.reinstall-config/1`）
 
 | 键 | 含义 |
 |---|---|
@@ -210,16 +210,16 @@ python -I rehearse.py <本机生成的配置> --commit <40hex> --package <包目
 | roles | 以普通用户在节点的 WSL 发行版里，对副本运行第 A 步会用的 `linux/tools/derive-roles.py`。必须成功，被重钉的 Source 文件逐个列出。默认使用发行版默认用户；可用 `linux.rehearsalUser` 显式指定已有普通用户（如 `nobody`），只影响本项，不修改发行版默认用户、账户或权限。真实 UID 或 EUID 为 0 时仍拒绝运行。companion 账户节点上改用本机 Windows Python，见下 |
 | node | 包里的节点档案就是配置所指的那份 |
 
-报告（`clued.independent-ci.reinstall-rehearsal/1`）只新建、不覆盖，写在 `workDir\rehearsal\`。
+报告（`whimwren.independent-ci.reinstall-rehearsal/1`）只新建、不覆盖，写在 `workDir\rehearsal\`。
 
 `linux.rehearsalUser` 可省略或为 null；字符串只接受普通用户名形状，拒绝 `root`、数字 UID、空白、路径和选项。角色预演仅读取公开副本与已接受 Git 内容，在随机 `/tmp` 目录写入后清理；权限不足继续拒绝，不回退 root。报告的 `checks.roles.runAsUser` 记录所选用户，配置原字节仍绑定 `configSha256`；此配置不进入运行包或 Source 闭包。`linuxHost` 的既有 root 只读探针不变。
 
 ### companion 账户节点（M5-b，ADR 0023；按记录判定，各节点通用）
 
-节点有 `install\companion-account.json`（`clued.independent-ci.companion-account/1`）或 `install\companion-wsl.json` 任一时，即按 companion 账户节点预演。常驻发行版注册在 companion 账户下，Owner 自己的 WSL 看不到它，所以预演**完全不调用 wsl**（不调用 `wsl_python`，也不调用显式快照的现场复核）。
+节点有 `install\companion-account.json`（`whimwren.independent-ci.companion-account/1`）或 `install\companion-wsl.json` 任一时，即按 companion 账户节点预演。常驻发行版注册在 companion 账户下，Owner 自己的 WSL 看不到它，所以预演**完全不调用 wsl**（不调用 `wsl_python`，也不调用显式快照的现场复核）。
 
-- 两份记录严格核对，不合即 finding（fail closed，不回退到 Owner 的 WSL）：账户记录恰为 `contract`、`companionSid`、`operatorSid` 三键，无重复键，两个 SID 为本地用户 SID 形状且不相同，`companionSid` 等于节点档案的 `ownerSid`（否则 `COMPANION_ACCOUNT_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`COMPANION_NOT_THE_PROFILE_OWNER`/`UNREADABLE`）；WSL 记录合同为 `clued.independent-ci.companion-wsl/1`、`stage=qualified`、`distro` 等于配置的发行版、`companionSid` 等于账户记录（否则 `COMPANION_WSL_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`NOT_QUALIFIED`/`NOT_THIS_DISTRIBUTION_AND_ACCOUNT`）。配置的 `operatorSid` 不等于记录时为 `COMPANION_ACCOUNT_NOT_THE_CONFIGURED`。
-- linux：facts 仍用默认的 Windows 侧副本，原有检查全部保留。角色文件改取 companion 的公开副本 `upgrade\mailbox\responses\roles-public.json`（`clued.independent-ci.linux-roles-public/2`）：形状、无重复键、规范 base64、每个文件的 sha256 等于其条目（否则 `ROLES_PUBLIC_COPY_INVALID`），`upgradeOrdinal` 等于 facts（否则 `ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL`），每个文件等于 facts 里的 policy/qualification sha（否则 `ROLES_PUBLIC_COPY_NOT_THE_FACTS`）；缺失或不可读为 `ROLES_PUBLIC_COPY_MISSING`/`UNREADABLE`。配置 `linux.installedRoles` 里有同名文件时必须逐字节相同（否则 `INSTALLED_ROLES_COPY_NOT_THE_COMPANION_COPY`）；`formal-source-manifest-v2.json` 仍取配置目录并照旧比对 facts。报告 `checks.linux.rolesCopySource=companion-roles-public`。
+- 两份记录严格核对，不合即 finding（fail closed，不回退到 Owner 的 WSL）：账户记录恰为 `contract`、`companionSid`、`operatorSid` 三键，无重复键，两个 SID 为本地用户 SID 形状且不相同，`companionSid` 等于节点档案的 `ownerSid`（否则 `COMPANION_ACCOUNT_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`COMPANION_NOT_THE_PROFILE_OWNER`/`UNREADABLE`）；WSL 记录合同为 `whimwren.independent-ci.companion-wsl/1`、`stage=qualified`、`distro` 等于配置的发行版、`companionSid` 等于账户记录（否则 `COMPANION_WSL_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`NOT_QUALIFIED`/`NOT_THIS_DISTRIBUTION_AND_ACCOUNT`）。配置的 `operatorSid` 不等于记录时为 `COMPANION_ACCOUNT_NOT_THE_CONFIGURED`。
+- linux：facts 仍用默认的 Windows 侧副本，原有检查全部保留。角色文件改取 companion 的公开副本 `upgrade\mailbox\responses\roles-public.json`（`whimwren.independent-ci.linux-roles-public/2`）：形状、无重复键、规范 base64、每个文件的 sha256 等于其条目（否则 `ROLES_PUBLIC_COPY_INVALID`），`upgradeOrdinal` 等于 facts（否则 `ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL`），每个文件等于 facts 里的 policy/qualification sha（否则 `ROLES_PUBLIC_COPY_NOT_THE_FACTS`）；缺失或不可读为 `ROLES_PUBLIC_COPY_MISSING`/`UNREADABLE`。配置 `linux.installedRoles` 里有同名文件时必须逐字节相同（否则 `INSTALLED_ROLES_COPY_NOT_THE_COMPANION_COPY`）；`formal-source-manifest-v2.json` 仍取配置目录并照旧比对 facts。报告 `checks.linux.rolesCopySource=companion-roles-public`。
 - roles：同一个 `linux/tools/derive-roles.py`（字节不改）由本机 Windows Python `-I` 运行，输入是上述公开副本写入的私有临时目录，结束后连同工具的只读输出一起删除。runner 只补工具的 POSIX 专用部分：先拒绝提权令牌（`REHEARSAL_RUNNER_IS_ELEVATED`，对应 WSL 的拒绝 root），再模拟 `geteuid`；Windows 没有 `O_NOFOLLOW`，工具在新建私有目录里的 `O_CREAT|O_EXCL` 改带 `O_BINARY`；工具固定的 `/usr/bin/git` 换成 PATH 上的 Windows git（工具自己的干净环境和参数不变；找不到 git 为 `WINDOWS_GIT_NOT_FOUND`）。成功/拒绝语义和报告字段与原来相同，`checks.roles.runAsUser=windows-non-elevated-operator`。公开副本未通过时不派生，记 `ROLE_DERIVATION_NOT_REHEARSED`。
 - linuxHost：不运行，报告 `{"deferredTo": "launch-phase-A", "reason": "COMPANION_ACCOUNT_DISTRIBUTION"}`，不算 finding：启动时第 A 步以 companion 账户、root 身份在任何改动之前先跑 check-host 和角色派生。
 - 显式快照 `--linux-version-facts` 无法不经 wsl 现场复核，记 `LINUX_FACTS_LIVE_OBSERVATION_UNAVAILABLE`（`reason=COMPANION_ACCOUNT_DISTRIBUTION`）；此类节点用 companion 写的默认 facts。
