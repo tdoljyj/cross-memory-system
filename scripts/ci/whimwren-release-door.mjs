@@ -11,7 +11,7 @@
 // the input also names the deploy of the same commit (`with`), so one approval
 // covers both (PermissionSimplification §3.3).
 //
-// The door is the database function clued_private.release_door_v1(jsonb). Only
+// The door is the database function whimwren_private.release_door_v1(jsonb). Only
 // the database login of the clued-release environment (WHIMWREN_MIGRATION_DATABASE_URL)
 // may execute it; it is not on PostgREST and no token names the caller. The
 // workflow calls it through psql, giving this script's input as COPY data, never
@@ -29,7 +29,7 @@
 
 import fs from "node:fs";
 
-export const DOOR_FUNCTION = "clued_private.release_door_v1(jsonb)";
+export const DOOR_FUNCTION = "whimwren_private.release_door_v1(jsonb)";
 export const ACTIONS = { deploy: "release.production", migrate: "migration.production" };
 const DEFAULT_ORIGIN = "https://whimwren.com";
 const WHAT = { deploy: "发布", migrate: "迁移" };
@@ -71,9 +71,11 @@ export function doorInput(env, mode, { requestOnly = false } = {}) {
 const REFUSALS = [
   [/release_grant_not_consumed/, () => "门没有消费到授权，这次的事务已整体回滚，生产没有变化。"],
   [/release_door_probe_failed/, () => "这条迁移执行后发布门不可用（探门失败），整条迁移已回滚，生产没有变化。修改这条迁移，不要动发布门。"],
-  [/function clued_private\.release_door_v1\(jsonb\) does not exist|schema "clued_private" does not exist/, () =>
+  // psql names the schema the call used: the function name alone is matched, so a call through the new schema
+  // (whimwren_private, which the workflow uses) and one through the rename's old compatibility schema both read as a missing door.
+  [/\bfunction (?:[a-z_][a-z0-9_]*\.)?release_door_v1\(jsonb\) does not exist|schema "(?:whimwren|clued)_private" does not exist/, () =>
     // The install branch is gone (Task 57445713); the apply step's ::error says the same words.
-    "发布门 clued_private.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"],
+    "发布门 whimwren_private.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"],
   [/\baccount_not_available\b/, () =>
     "发布身份登记的账号当前不可用（已停用或已删除），发布门拒绝了这次调用，生产没有变化。账号恢复可用后重跑。"],
   [/permission denied for (function|schema)/, () =>
@@ -144,7 +146,7 @@ export function explain({ mode, answerText, errorText, env }) {
 export function renderSummary(result) {
   const lines = [`## Owner Grant：${result.mode}`, ""];
   lines.push(`- 动作：\`${result.action ?? "n/a"}\``, `- 资源：${result.resources.map((r) => `\`${r}\``).join("，") || "n/a"}`);
-  lines.push("- 调用方：发布环境的数据库登录身份（clued_private.release_door_v1）");
+  lines.push("- 调用方：发布环境的数据库登录身份（whimwren_private.release_door_v1）");
   if (result.consumed) {
     const grant = result.grant ?? {};
     lines.push(`- 已消费授权 \`${grant.grant_id ?? "?"}\`，第 ${grant.use ?? "?"} 次${grant.max_uses ? `（共 ${grant.max_uses} 次）` : ""}。`);
