@@ -2159,7 +2159,9 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
   const script = path.join(root, 'scripts', 'ci', 'clued-fleet-accept.mjs');
   // the run's own environment, as the workflow gave each step: no secret reaches the input step; the delivery step gets the database address only
   const base = { ...env, NODE_OPTIONS: '' };
-  for (const k of ['CLUED_MIGRATION_DATABASE_URL', 'CLUED_FLEET_DATABASE_URL']) delete base[k];
+  for (const k of ['WHIMWREN_MIGRATION_DATABASE_URL', 'CLUED_MIGRATION_DATABASE_URL', 'CLUED_FLEET_DATABASE_URL']) delete base[k];
+  // Whimwren rename: the new name first, the old one while callers still set it.
+  const migrationDatabaseUrl = env.WHIMWREN_MIGRATION_DATABASE_URL || env.CLUED_MIGRATION_DATABASE_URL;
   const refused = (what, result) => Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
     { workflowCompleted: true, step: what, ...(errorLines(result.stderr) ? { annotation: errorLines(result.stderr) } : {}) });
   // needsTag=false only for the staged preflight (operation 'preflight': FLEET_OPERATION=project with a "." staged key, clued-fleet-accept.mjs stagedInput):
@@ -2178,9 +2180,9 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
     let delivery = false;
     try { delivery = Boolean(JSON.parse(input.stdout).delivery); } catch { throw refused('input', input); }
     check(delivery, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'this version has no delivery input: the workflow mode has no psql branch' });
-    check(env.CLUED_MIGRATION_DATABASE_URL, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'CLUED_MIGRATION_DATABASE_URL is not set' });
+    check(migrationDatabaseUrl, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'WHIMWREN_MIGRATION_DATABASE_URL is not set' });
     const done = await run({ args: [script, 'delivery'], cwd: root, input: input.stdout,
-      env: { ...base, ...fields, CLUED_FLEET_DATABASE_URL: fleetDatabaseUrl(env.CLUED_MIGRATION_DATABASE_URL), CLUED_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
+      env: { ...base, ...fields, CLUED_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl), WHIMWREN_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
     if (done.status !== 0) throw refused('delivery', done);
     return done;
   };
