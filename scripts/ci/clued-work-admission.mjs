@@ -3089,7 +3089,9 @@ export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
 export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK]);
 export const INDEPENDENT_GATE_WAIT_SECONDS = 600;
 export const INDEPENDENT_GATE_POLL_SECONDS = 30;
-// CLUED_ADMISSION_GATE_WAIT_SECONDS may lower the wait or raise it up to this
+// Whimwren 改名 B4：门的两个作业变量先认 WHIMWREN_ADMISSION_GATE_<名>（非空就用），旧的 CLUED_ 名兜底。
+export const gateSetting = (env, rest) => env[`WHIMWREN_ADMISSION_GATE_${rest}`] || env[`CLUED_ADMISSION_GATE_${rest}`];
+// WHIMWREN_ADMISSION_GATE_WAIT_SECONDS (old name CLUED_ADMISSION_GATE_WAIT_SECONDS) may lower the wait or raise it up to this
 // ceiling. The gate job holds one runner while it polls, and the registered
 // job's timeout-minutes (15) must still cover checkout, setup and the wait, so
 // a longer wait is a workflow change (the env value, and the timeout beyond
@@ -3390,7 +3392,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
     requireProof(typeof repository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) &&
       env.GITHUB_REPOSITORY_OWNER === repository.split('/')[0] && typeof read === 'function', 'repository_identity');
     // Whimwren 改名（B7-1c-b）：两处名字判等都改集合判断（新旧都认），app.id 守卫不变。
-    const native = env.CLUED_ADMISSION_GATE_SOURCE === INDEPENDENT_GATE_SOURCE &&
+    const native = gateSetting(env, 'SOURCE') === INDEPENDENT_GATE_SOURCE &&
       INDEPENDENT_ADMISSION_CHECKS.includes(currentAdmission?.name) && currentAdmission?.app?.id === INDEPENDENT_ADMISSION_APP_ID;
     const admissionNames = native ? INDEPENDENT_ADMISSION_CHECKS : [APP_CHECK_NAME];
     const validCheck = (check, head, number) => native ? nativeCheckFor(check, head, repository, number) : checkFor(check, head, number);
@@ -3656,7 +3658,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
   outcome.pr_ref = `${env.GITHUB_REPOSITORY}#${pr.number}`;
   // A fork pull request, like any other, follows the App check that main's
   // admission run posts; the gate reads no repository variable.
-  const source = env.CLUED_ADMISSION_GATE_SOURCE;
+  const source = gateSetting(env, 'SOURCE');
   if (source !== undefined && source !== "" && source !== INDEPENDENT_GATE_SOURCE && source !== EITHER_GATE_SOURCE)
     throw new Error(`unknown admission gate source ${JSON.stringify(String(source)).slice(0, 80)}`);
   const independentSource = source === INDEPENDENT_GATE_SOURCE;
@@ -3664,7 +3666,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
   const nodeWait = independentSource || eitherSource;
   const maxWait = nodeWait ? INDEPENDENT_GATE_WAIT_SECONDS : GATE_WAIT_SECONDS;
   const pollSeconds = nodeWait ? INDEPENDENT_GATE_POLL_SECONDS : GATE_POLL_SECONDS;
-  const waitSeconds = Number.parseInt(env.CLUED_ADMISSION_GATE_WAIT_SECONDS ?? "", 10);
+  const waitSeconds = Number.parseInt(gateSetting(env, 'WAIT_SECONDS') ?? "", 10);
   // The independent source may be configured above its default, up to the
   // ceiling its registered job can hold; the default gate only lowers its wait.
   const ceiling = nodeWait ? INDEPENDENT_GATE_WAIT_CEILING_SECONDS : maxWait;
@@ -3955,7 +3957,7 @@ async function requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, ou
   const { pr: number, head } = event?.inputs ?? {};
   if (!/^[1-9][0-9]{0,9}$/.test(String(number ?? '')) || !/^[a-f0-9]{40}$/.test(head ?? '')
     || env.GITHUB_ACTOR !== env.GITHUB_REPOSITORY_OWNER || !env.GITHUB_REPOSITORY_OWNER
-    || env.CLUED_ADMISSION_GATE_SOURCE !== INDEPENDENT_GATE_SOURCE
+    || gateSetting(env, 'SOURCE') !== INDEPENDENT_GATE_SOURCE
     || String(env.GITHUB_RUN_ATTEMPT ?? '1') !== '1' || env.GITHUB_SHA !== head)
     return refuse('required_tests_dispatch_invalid_target_actor_or_attempt');
   const repository = env.GITHUB_REPOSITORY;
