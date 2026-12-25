@@ -11,13 +11,25 @@ test('cloud composition runs scan, admission, one durable start, one POST and ve
   assert.equal((await f.run().run(f.reference)).status,'inspection_required');
   assert.equal(f.info().posts,1);assert.equal(JSON.stringify(result).includes('admission'),false);
 });
+test('B8: a job and profile stored under the clued ids still run; the requests and the attempt name whimwren ids',async()=>{
+  const f=fixture(),load=f.config.load_job,rpc=f.config.rpc,sent=[];
+  f.config.load_job=async ref=>{const d=await load(ref);
+    return {...d,contract:'clued.storage-job-execution/1',profile:{...d.profile,policy_version:'clued.resource-center-mutation-policy/1'}};};
+  f.config.rpc=async input=>{sent.push(structuredClone(input));return rpc(input);};
+  const result=await createResourceCenterCloudExecutor(f.config).run(f.reference);
+  assert.equal(result.status,'committed');
+  const authority=sent.filter(input=>input.action==='authority');
+  assert.ok(authority.length>0 && authority.every(input=>input.request.contract==='whimwren.resource-center-authority/1' &&
+    input.request.policy_version==='whimwren.resource-center-mutation-policy/1'));
+  assert.equal(sent.find(input=>input.action==='provider_attempt').attempt.contract,'whimwren.resource-center-provider-attempt/1');
+});
 test('v2 records real provider proof before pure settlement',async()=>{
   const f=fixture(),base=f.config.rpc;let finish,recorded=false;
   f.config.verified_result_mode=true;
   f.config.rpc=async input=>{
     if(input.action==='verified_record'){
       assert.equal(f.info().posts,1);
-      assert.equal(input.proof.contract,'clued.storage-create-verified/2');
+      assert.equal(input.proof.contract,'whimwren.storage-create-verified/2');
       assert.equal(input.proof.provider_file_id,'new-id');
       assert.equal(input.proof.checks.content,true);
       finish=input.finish;recorded=true;

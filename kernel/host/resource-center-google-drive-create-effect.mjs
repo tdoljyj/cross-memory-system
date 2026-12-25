@@ -131,7 +131,7 @@ export function createGoogleDriveNativeCreateEffect({
     const metadata = { id, name, parents: [before.destination_parent_id],
       mimeType: directory ? "application/vnd.google-apps.folder" : ref ? ref.mime_type : textMime,
       appProperties: { clued_intent_id: started.intent_id, clued_request_sha256: requestHash } };
-    const attempt = Object.freeze({ contract: "clued.resource-center-provider-attempt/1", intent_id: started.intent_id,
+    const attempt = Object.freeze({ contract: "whimwren.resource-center-provider-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, provider_file_id: id,
       destination_path: bound.destination_path, parent_id: before.destination_parent_id,
       target_kind: directory ? "directory" : "file", binding: structuredClone(binding),

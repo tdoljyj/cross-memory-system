@@ -26,7 +26,7 @@ function registeredNode(node) {
 
 function validatePlan(plan) {
   if (!exactKeys(plan, ["contract", "mode", "managed_root", "root_folder_id", "root_parent_id", "intent_id", "request_sha256", "parents", "target"]) ||
-      !isContractId(plan.contract, "clued.storage-registration-plan/1") || !["refresh_directory", "adopt_create"].includes(plan.mode) ||
+      !isContractId(plan.contract, "whimwren.storage-registration-plan/1") || !["refresh_directory", "adopt_create"].includes(plan.mode) ||
       typeof plan.managed_root !== "string" || plan.managed_root.length > 2000 || plan.managed_root.includes("\\") ||
       !safeName(nameOf(plan.managed_root)) || !validId(plan.root_folder_id) || !validId(plan.root_parent_id) ||
       !uuid.test(plan.intent_id) || !digest.test(plan.request_sha256) || !Array.isArray(plan.parents) ||
@@ -142,7 +142,7 @@ export function createGoogleDriveRegistrationRecovery({ metadata, clock = Date.n
             file.appProperties.clued_request_sha256 !== pinned.request_sha256 || file.mimeType !== target.mime_type ||
             (!directory && (file.size !== target.size || file.sha256Checksum !== target.sha256))) fail("CREATE_IDENTITY_UNPROVEN");
       }
-      return { contract: "clued.storage-registration-observation/1", mode: pinned.mode, parents,
+      return { contract: "whimwren.storage-registration-observation/1", mode: pinned.mode, parents,
         target: { ...target, ...acl, provider_file_version: file.version, mime_type: file.mimeType,
           size: directory ? null : file.size, sha256: directory ? null : file.sha256Checksum, empty,
           intent_tag: pinned.mode === "adopt_create" ? file.appProperties.clued_intent_id : null,

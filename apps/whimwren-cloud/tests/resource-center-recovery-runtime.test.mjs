@@ -58,7 +58,7 @@ if(process.env.CLUED_RECOVERY_RUNTIME_CHILD!=='1') {
           if(input.action==='verified_record'){
             if(input.credential_version!==1||input.finish.action!=='finalize'||input.finish.intent_id!==ids.intent||
               input.finish.base_version!==2||input.finish.idempotency_key!=='account-job:'+ids.job+':finalize'||
-              input.proof.contract!=='clued.storage-create-verified/2'||input.proof.checks.content!==true||
+              input.proof.contract!=='whimwren.storage-create-verified/2'||input.proof.checks.content!==true||
               input.proof.provider_file_id!=='new-id'||input.finish.postcondition.verified_proof)throw Error('unverified record');
             verifiedRecords++;return {status:'verified',intent_id:ids.intent,version:2,verified_receipt_id:ids.receipt,
               verified_digest:'f'.repeat(64),execution_permitted:false};

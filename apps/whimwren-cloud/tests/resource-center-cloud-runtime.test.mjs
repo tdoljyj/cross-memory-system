@@ -383,8 +383,8 @@ test("cloud executor runs in workerd; unknown provider effects survive executor 
               job_id:v2.reference.job_id,execution_permitted:false};
             if(input.action==='load') return {...v2Descriptor,credential_envelope:envelope,oauth_client_id:'test-client'};
             if(input.action==='verified_record'){
-              if(input.credential_version!==1 || input.proof?.contract!=='clued.storage-create-verified/2') throw Error('proof shape');
-              if(input.semantic_observation?.contract!=='clued.storage-semantic-observation/1') throw Error('semantic proof shape');
+              if(input.credential_version!==1 || input.proof?.contract!=='whimwren.storage-create-verified/2') throw Error('proof shape');
+              if(input.semantic_observation?.contract!=='whimwren.storage-semantic-observation/1') throw Error('semantic proof shape');
               v2SemanticObservation=input.semantic_observation;
               v2Finish=input.finish;
               return {status:'verified',intent_id:input.finish.intent_id,verified_receipt_id:bridged.reference.job_id,
@@ -442,7 +442,7 @@ test("cloud executor runs in workerd; unknown provider effects survive executor 
     assert.ok(body.bridgedBatches>0);
     assert.equal(body.v2Result.status,"committed");
     assert.equal(body.v2Posts,1);
-    assert.equal(body.v2SemanticObservation.contract,"clued.storage-semantic-observation/1");
+    assert.equal(body.v2SemanticObservation.contract,"whimwren.storage-semantic-observation/1");
     assert.equal(body.v2SemanticObservation.first.state.marker,"50000000-0000-4000-8000-000000000001");
     assert.deepEqual(body.v2SemanticObservation.first.state,body.v2SemanticObservation.second.state);
     assert.equal(body.recoveredResult.status,"committed");

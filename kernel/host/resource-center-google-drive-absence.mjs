@@ -4,7 +4,7 @@ const DRIVE_API = "https://www.googleapis.com/drive/v3/files";
 const NAMESPACE_READ_SCOPES = new Set(NAMESPACE_SCOPE_LIST);
 const PROVIDER_ID = /^[A-Za-z0-9_-]{1,160}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const CREATE_ABSENT_CONTRACT = "clued.storage-create-absent/1";
+export const CREATE_ABSENT_CONTRACT = "whimwren.storage-create-absent/1";
 const fail = (code) => { throw new Error(code); };
 
 /** BUG-20261007-005: GET-only proof that an attempted create never took effect.
