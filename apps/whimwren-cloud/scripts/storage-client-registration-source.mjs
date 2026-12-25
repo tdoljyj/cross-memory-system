@@ -158,7 +158,7 @@ export async function readExactRequest(database, requestId) {
   try {
     await database.query("set local statement_timeout = '10000ms'");
     const result = await database.query(
-      'select * from clued_storage_source.authorization_request_snapshot_v2($1::uuid)', [requestId]);
+      'select * from whimwren_storage_source.authorization_request_snapshot_v2($1::uuid)', [requestId]);
     if (result.rows.length !== 1) fail('source_request_mismatch');
     await database.query('commit');
     return result.rows[0];
