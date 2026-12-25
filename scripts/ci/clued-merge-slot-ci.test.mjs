@@ -467,7 +467,7 @@ test("ciStateOf: a failure from before the slot was taken is not reported and ho
   fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [old] }),
     ...runsRoute(HEAD, [run(GITLEAKS)]), ...sameAsMain() });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS, SINCE)).state, "running");
-  // reportMergeSlots passes the slot's taken_at from Clued.
+  // reportMergeSlots passes the slot's taken_at from Whimwren.
   fetch = slotWorld({ holders: [rawHolder([`${REPO}#5`], { merge_slot_until: "2026-10-09T05:45:00Z",
     merge_slot_ci: { taken_at: "2026-10-09T05:00:00Z" } })],
   extra: { ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [old] }), ...runsRoute(HEAD, []) } });
@@ -707,11 +707,11 @@ test("reportMergeSlots: contradictory prose has no authority; a service without 
   assert.match(renderSummary(result), /- notice: whimwren_work_merge_slot_holders_v1 is not deployed yet/);
 });
 
-test("reportMergeSlots: Clued refusals and missing tokens are errors; main exits 1 on them", async () => {
+test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main exits 1 on them", async () => {
   let fetch = slotWorld();
   let result = await report(fetch, { env: { CLUED_CONTEXT_READ_TOKEN: "" } });
   assert.match(result.errors[0], /CLUED_CONTEXT_READ_TOKEN is not set.*CLUED_ADMISSION_CLUED_TOKEN/);
-  assert.equal(fetch.calls.length, 1, "cleanup checks open PRs before returning for a missing Clued token");
+  assert.equal(fetch.calls.length, 1, "cleanup checks open PRs before returning for a missing Whimwren token");
   // Whimwren 改名 B4：新名 WHIMWREN_CONTEXT_READ_TOKEN 设了就不算缺；两个名字都空才算缺。
   result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "clued-token" } });
   assert.ok(!result.errors.some((e) => /CONTEXT_READ_TOKEN/.test(e)), result.errors.join("\n"));
@@ -761,7 +761,7 @@ test("qualification cannot retain old required success or miss a newly queued un
   }
 });
 
-test("report cleans a managed waiting request before source observation, Clued or slow proof",async()=>{
+test("report cleans a managed waiting request before source observation, Whimwren or slow proof",async()=>{
   const pr={...pull(5),auto_merge:{enabled_by:{login:"clued-admission[bot]"}}};
   const fetch=slotWorld({pulls:[pr],extra:{[`/repos/${REPO}/pulls/5`]:pr,
     "/graphql":{data:{disablePullRequestAutoMerge:{pullRequest:{number:5}}}},

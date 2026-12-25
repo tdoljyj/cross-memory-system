@@ -320,7 +320,7 @@ test("GitHub refuses the merge: 405 and 409 stay mergeable_now with the reason; 
   }
 });
 
-test("managed cleanup refusal prevents proof, Clued reads and merge",async()=>{
+test("managed cleanup refusal prevents proof, Whimwren reads and merge",async()=>{
   const fetch=world({pulls:[pull({auto_merge:{merge_method:"merge"}})],extra:{"POST /graphql":{errors:[{message:"refused"}]}}});
   let proofs=0;const result=await run(fetch,{}, {qualifyExecution:async()=>{proofs++;throw Error("must not call")}});
   assert.equal(proofs,0);assert.equal(fetch.calls.some(c=>c.route.startsWith("rpc:")),false);
@@ -618,7 +618,7 @@ test("a stale App layer or retry limit does not describe the current policy",asy
     assert.equal(result.valid,false,title);assert.deepEqual(writes(fetch),[]);
   }
 });
-test("cleanup with withdrawn opt-in, empty claim or missing Clued token never starts slow qualification",async()=>{
+test("cleanup with withdrawn opt-in, empty claim or missing Whimwren token never starts slow qualification",async()=>{
   for(const body of [BODY,"",`${BODY}\nClued-Auto-Merge: ${HEAD}`]) {
     const fetch=world({pulls:[pull({body,auto_merge:{enabled_by:{login:"clued-admission[bot]"}}})]});
     let proofs=0;const result=await run(fetch,{CLUED_CONTEXT_READ_TOKEN:""},{qualifyExecution:async()=>{proofs++;throw Error("must not call")}});

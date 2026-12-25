@@ -52,6 +52,21 @@ test('门的输入里的 commit 不是这次的 commit 时整条不填：门只�
     answer(String(url).endsWith('SHA256SUMS') ? sums : bytes), isAncestor: () => true }), /FLEET_ACCEPT_REQUEST_COMMIT/);
 });
 
+// Whimwren 改名（B4，数据库合约名）：已发布的请求按 sha256 钉在 Release 上，永远是旧名；新包的请求以后写新名。两个名字都收，别的名字拒。
+test('改名过渡：接受请求的合约名新旧都收，第三个名字拒', async () => {
+  const { REQUEST_CONTRACTS } = await import('./clued-fleet-accept.mjs');
+  assert.deepEqual(REQUEST_CONTRACTS, ['clued.independent-ci.fleet-node-acceptance-request/1', 'whimwren.independent-ci.fleet-node-acceptance-request/1']);
+  for (const [contract, ok] of [[REQUEST_CONTRACTS[1], true], ['other.independent-ci.fleet-node-acceptance-request/1', false]]) {
+    const r = release('g000022');
+    const bytes = Buffer.from(JSON.stringify({ ...r.request, contract }));
+    const sums = Buffer.from(`${ARCHIVE}  fleet-node-g000022.tar\n`);
+    const built = buildInput({ ...r.run, FLEET_REQUEST_SHA256: sha(bytes) }, { fetchImpl: async url =>
+      answer(String(url).endsWith('SHA256SUMS') ? sums : bytes), isAncestor: commit => commit === COMMIT });
+    if (ok) assert.deepEqual((await built).resources, [`fleet-node:${REPO}/g000022/${ARCHIVE}/${sha(bytes)}`]);
+    else await assert.rejects(built, /FLEET_ACCEPT_REQUEST_CONTRACT/);
+  }
+});
+
 const REQUEST_ID = '0b0b0b0b-1111-4111-8111-000000000037';
 const REQUEST_SHA = 'c'.repeat(64);
 const RESOURCE = `fleet-node:${REPO}/g000037/${ARCHIVE}/${REQUEST_SHA}`;
