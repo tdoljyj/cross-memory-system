@@ -51,7 +51,7 @@ Owner 对任何一个 agent 说一条长期规矩，他现在用的和以后新�
 
 仓库（origin/main）：
 
-- 收工检查是 `scripts/hooks/whimwren_capture_guard.py`；插件里的钩子和使用说明都是副本，由 `scripts/build_claude_code_plugin.py` 的 `COPIES` 生成，`tests/test_clued_components.py` 核对一致。
+- 收工检查是 `scripts/hooks/whimwren_capture_guard.py`；插件里的钩子和使用说明都是副本，由 `scripts/build_claude_code_plugin.py` 的 `COPIES` 生成，`tests/test_whimwren_components.py` 核对一致。
 - Claude 插件从 `.claude-plugin/marketplace.json` 装，来源就是 `integrations/claude-code/whimwren`。`plugins/whimwren/build_bundle.py` 打的是 OpenAI 应用包，测试明确不许它带 `.mcp.json`。**两者不是一回事，本方案不动后者。**
 - 收工检查现有缺陷：个人范围（`profile`）写入后，它要求做 `context_key=profile` 的 checkpoint，而契约 §5.5 规定 `profile` 不接受 checkpoint。照它说的做永远过不去。
 - `user_explicit` 的写入必须带 `user_confirmed: true`（契约 §3.1），否则服务端拒绝。

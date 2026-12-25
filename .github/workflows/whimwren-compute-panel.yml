@@ -61,7 +61,7 @@ jobs:
       - id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-work-admission.mjs --mode gate
+        run: node scripts/ci/whimwren-work-admission.mjs --mode gate
 
   # One probe per runner, each on its own literal route. The job name is what
   # compute_panel.py reads; it prints one COMPUTE_PANEL_PROBE line.

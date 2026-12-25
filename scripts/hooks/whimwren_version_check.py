@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code hooks that tell the session whether its Whimwren components are current.
 
-config/clued-components.json (scripts/clued_components.py) gives every Whimwren
+config/whimwren-components.json (scripts/whimwren_components.py) gives every Whimwren
 component a version. This script compares what this machine holds with what
 the Whimwren service reports, at the two moments a session actually starts work;
 it never runs on a schedule (AGENTS.md: version checks are request-triggered).
@@ -33,7 +33,7 @@ __version__ = "1.0.8"
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
-import clued_components as cc  # noqa: E402
+import whimwren_components as cc  # noqa: E402
 
 DEFAULT_ORIGIN = "https://whimwren.com"
 SKILL_ID = "skill.whimwren"
@@ -177,7 +177,7 @@ def session_report(payload: dict) -> str:
     if stale_copies:
         lines += stale_copies
         lines.append(f"  Use skills/whimwren/ from this checkout (version {skill['version']}) instead of a stale copy. "
-                     "Reinstall it: Codex `python3 scripts/update_clued_skills.py`; claude.ai: upload the whole "
+                     "Reinstall it: Codex `python3 scripts/update_whimwren_skills.py`; claude.ai: upload the whole "
                      "skills/whimwren folder in the Skill settings and delete the old clued Skill; Claude Code: copy it to "
                      "~/.claude/skills/whimwren and delete ~/.claude/skills/clued.")
 

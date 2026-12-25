@@ -43,7 +43,7 @@ const execute = (command, args) => {
 // PG_DUMP/PG_RESTORE for embedded PostgreSQL, or an existing Docker image for a
 // PostgreSQL17 fixture. The latter uses no network and never pulls an image.
 async function databaseFixture(dir) {
-  const image = process.env.CLUED_BACKUP_TEST_IMAGE;
+  const image = process.env.WHIMWREN_BACKUP_TEST_IMAGE;
   if (image) {
     const container = 'clued-production-backup-synthetic-' + crypto.randomBytes(8).toString('hex');
     execute('docker',['run','--pull=never','--rm','-d','--name',container,'--network=none',

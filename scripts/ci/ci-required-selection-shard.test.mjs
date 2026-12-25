@@ -654,7 +654,9 @@ test('--shard by seconds: a listing command says how much of the table it hit an
   assert.match(text, new RegExp(`admission-self-tests: 按秒数分片，表里命中 2 / 本命令 ${files.length} 个文件`));
   const logged = lines.filter((line) => line.startsWith('admission-self-tests: file-seconds '));
   assert.equal(logged.length, 1);
-  assert.equal(logged[0], `admission-self-tests: file-seconds ${JSON.stringify({ [files[0]]: 1.8, [files[1]]: 2 })} metronome null`);
+  // Whimwren 改名 B4（PR-2）：日志按文件名排序；评估器测试改名后排到了 merge-admission-policy 后面。
+  const expectedSeconds = Object.fromEntries([[files[0], 1.8], [files[1], 2]].sort(([a], [b]) => (a < b ? -1 : 1)));
+  assert.equal(logged[0], `admission-self-tests: file-seconds ${JSON.stringify(expectedSeconds)} metronome null`);
   // The suite's first line names the table it read, so the shards' logs show they read the same one.
   assert.match(lines[0], /^admission-self-tests: shard 1\/1; 按秒数分片，表 3 条（[0-9a-f]{12}）$/);
 });
