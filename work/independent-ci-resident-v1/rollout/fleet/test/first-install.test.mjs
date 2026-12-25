@@ -437,11 +437,10 @@ test('readKit reads a kit whose template facts are linux-version-facts/1: the fa
   // everything else of the kit reads as before
   const same = readKit(w.kitBytes);
   assert.deepEqual([kit.record, kit.configCi, kit.images, kit.keyId, kit.toolchainNodeSha256], [same.record, same.configCi, same.images, same.keyId, same.toolchainNodeSha256]);
-  // B7 rename: a kit sealed before the rename carries the pre-rename contract name (KIT_CONTRACT_LEGACY, a published kit); it reads the same
+  // Whimwren rename, round C: a new node reads only the Whimwren kit contract (install.mjs KIT_CONTRACTS); the pre-rename name is refused
   const k = JSON.parse(w.kitBytes.toString('utf8'));
   assert.equal(k.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
-  const sealedKit = readKit(Buffer.from(JSON.stringify({ ...k, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' })));
-  assert.deepEqual([sealedKit.record, sealedKit.configCi, sealedKit.images], [same.record, same.configCi, same.images]);
+  assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
   assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'whimwren.independent-ci.fleet-node-first-install-kit/2' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
 });
 
