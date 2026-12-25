@@ -145,7 +145,7 @@ test("a directory move records the exact attempt with the server sample, then mo
   const f = effectFixture();
   const result = await f.effect(f.request);
   assert.deepEqual(f.events, ["persist", "patch"]);
-  assert.deepEqual(f.attempt(), { contract: "clued.storage-subtree-move-attempt/1", intent_id: intent,
+  assert.deepEqual(f.attempt(), { contract: "whimwren.storage-subtree-move-attempt/1", intent_id: intent,
     request_sha256: f.request.admission.binding.request_sha256, profile_id: profile.profile_id, operation: "move", target_kind: "directory",
     provider_file_id: "dir", source_path: moveMutation.source_path, source_file_version: "17", source_parent_id: "track",
     destination_path: moveMutation.destination_path, parent_id: "topic", subtree_sample: SAMPLE, descendants: DESCENDANTS,
@@ -229,7 +229,7 @@ test("the verifier proves a directory move from metadata, sharing and the sample
   const result = await verifier(moved())({ profile, mutation: hostMutation, provider_before: before(), effect_result: effectResult() });
   assert.deepEqual({ ...result, verified_proof: undefined }, { path: moveMutation.destination_path, parent_id: "topic",
     provider_file_id: "dir", provider_file_version: "20", verified_proof: undefined });
-  assert.deepEqual(result.verified_proof, { contract: "clued.storage-directory-move-verified/1", path: moveMutation.destination_path,
+  assert.deepEqual(result.verified_proof, { contract: "whimwren.storage-directory-move-verified/1", path: moveMutation.destination_path,
     parent_id: "topic", provider_file_id: "dir", provider_file_version: "20", operation: "move", target_kind: "directory",
     source_path: moveMutation.source_path, source_file_version: "17", subtree_sample: SAMPLE, descendant_versions: REFRESHED, provider_before: before(),
     checks: { identity: true, ancestors: true, stable_state: true, unique_name: true, source_vacated: true, sharing_unchanged: true, subtree: true } });

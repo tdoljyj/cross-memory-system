@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { bindResourceCenterMutation, RESOURCE_CENTER_POLICY_VERSION } from "../policy/resource-center-mutation-policy.mjs";
-import { isContractId } from "../policy/resource-center-contract-ids.mjs";
+import { isContractId, legacyContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -117,7 +117,8 @@ export function createResourceCenterWriteClient({
       // Persist correlation before any network side effect, including prepare.
       // Never persist a credential or an execution grant. A recovered ticket is
       // inspection-only; it cannot start/replay an old filesystem operation.
-      try { await persistRecovery(Object.freeze({ contract: "clued.resource-center-recovery/1",
+      // The ticket goes to the local recovery journal: an installed pre-rename bundle reading it accepts only the clued id.
+      try { await persistRecovery(Object.freeze({ contract: legacyContractId("whimwren.resource-center-recovery/1"),
         request_key: key, request_sha256: binding.request_sha256,
         profile_id: profile.profile_id, mutation: structuredClone(mutation) })); }
       catch (error) { throw resourceCenterReservationFailure("recovery_ticket", error); }
@@ -149,7 +150,7 @@ export function createResourceCenterWriteClient({
         intent_id: started.intent_id, request_sha256: started.request_sha256 });
     },
     async inspect_recovery(ticket) {
-      if (!isContractId(ticket?.contract, "clued.resource-center-recovery/1") ||
+      if (!isContractId(ticket?.contract, "whimwren.resource-center-recovery/1") ||
         !/^[0-9a-f-]{36}$/i.test(ticket.request_key ?? "") ||
         !/^[0-9a-f]{64}$/.test(ticket.request_sha256 ?? "")) {
         throw new Error("RESOURCE_CENTER_RECOVERY_TICKET_INVALID");

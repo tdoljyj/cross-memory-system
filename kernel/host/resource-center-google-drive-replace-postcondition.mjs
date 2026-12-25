@@ -120,7 +120,7 @@ export function createGoogleDriveReplacePostconditionVerifier({
           const postcondition = { path: shape.destination, parent_id: parent.id,
             provider_file_id: fileId, provider_file_version: seen.file.version };
           if (!includeVerifiedProof) return Object.freeze(postcondition);
-          const verifiedProof = Object.freeze({ contract: "clued.storage-replace-verified/1", ...postcondition,
+          const verifiedProof = Object.freeze({ contract: "whimwren.storage-replace-verified/1", ...postcondition,
             operation: "replace", destination_file_version: shape.destination_file_version,
             content_before: { ...before2 }, content_after: { ...after }, pinned_revision_id: effect.pinned_revision_id,
             previously_kept: effect.previously_kept, release_revision_ids: [...effect.release_revision_ids],

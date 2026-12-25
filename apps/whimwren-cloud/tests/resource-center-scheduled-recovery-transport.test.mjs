@@ -133,7 +133,7 @@ test("an expiring credential gets one job-bound recovery refresh, then an absent
       }
       assert.equal(rpc, "whimwren_storage_recovery_absent_v1");
       assert.equal(input.action, "settle_absent"); assert.equal(input.intent_id, intent);
-      assert.deepEqual(input.proof, { contract: "clued.storage-create-absent/1", provider_file_id: fileId,
+      assert.deepEqual(input.proof, { contract: "whimwren.storage-create-absent/1", provider_file_id: fileId,
         parent_id: "trackFolder00001", intent_id: intent });
       return Response.json({ status: "committed", state: "cancelled", replayed: false, ...reference, intent_id: intent,
         receipt_id: randomUUID(), execution_permitted: false });

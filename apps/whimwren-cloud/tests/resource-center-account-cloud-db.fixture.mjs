@@ -206,7 +206,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
       provider_before: original.authority_request.provider_identity,
       effect_result: { operation: "create", destination_path: job.mutation.destination_path, provider_file_id: original.provider_attempt.provider_file_id } });
     const { verified_proof: proof, ...postcondition } = verification;
-    assert.equal(proof?.contract, "clued.storage-create-verified/2", "complete proof must come from the real verifier, never fixture-created flags");
+    assert.equal(proof?.contract, "whimwren.storage-create-verified/2", "complete proof must come from the real verifier, never fixture-created flags");
     const record = { action: "verified_record", ...job.reference, credential_version: 1,
       finish: { ...captured.finish, postcondition }, proof };
     return { target, client, job, storage, original, record };
