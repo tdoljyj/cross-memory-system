@@ -647,7 +647,7 @@ function validateManifest(root, manifestPath) {
   const limitedControlSuccessor = controlSuccessor?.revision_id === 'phase2-control-root-nonproduction-v1-20260908';
   if (controlSuccessor && !limitedControlSuccessor) throw new Error('unknown control root successor');
   if (!limitedControlSuccessor && manifest.control_uri_templates) throw new Error('control mapping without accepted successor identity');
-  if (limitedControlSuccessor && (!same(controlSuccessor, {"authority_effect":"NONE","predecessor_manifest_sha256":"05ca5bb70c642dba9c3f58c0b943020d6188636e60cc569b3802c90a9afd36b5","revision_id":"phase2-control-root-nonproduction-v1-20260908","root_set_id":"ctr_414bd3c724264a83894b0c55cf2ab878","schema_sha256":"7d26bd4e2c0dc1fef0a983773914ee21614819294c5c78bd38e3f2beb57c5cbd","scope":"NEW_SCHEMA_AND_TYPED_URI_ONLY_NOT_ROOT_REGISTRATION","source_contract":"sha256:f967fdf3e63028d29ed191160698726b5d707aaae63bd951f6ba2e8584936fec"}) || !same(manifest.control_uri_templates, {"ControlTrustRootSet":{"adapter_kind":"PRIVATE_SQL_IN_EXISTING_NONPRODUCTION_WHIMWREN","allowed_root_set_ids":["ctr_414bd3c724264a83894b0c55cf2ab878"],"authority_effect":"NONE","fragments":{"history":"events","revocations":"events filtered to ROOT_REVOKED or GENERATION_REVOKED"},"new_concretization_not_historical_template":true,"object_type":"ControlTrustRootSet","parameter":"root_set_id","project_ref":"uscrdifznmlvczcekqpw","public_rest_exposure":false,"query":"select clued_control.read_root($1) value","schema_path":"protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json","schema_sha256":"7d26bd4e2c0dc1fef0a983773914ee21614819294c5c78bd38e3f2beb57c5cbd","uri_template":"urn:whimwren:control-trust-root-set:uscrdifznmlvczcekqpw:{root_set_id}"}}))) throw new Error('control successor scope mismatch');
+  if (limitedControlSuccessor && (!same(controlSuccessor, {"authority_effect":"NONE","predecessor_manifest_sha256":"05ca5bb70c642dba9c3f58c0b943020d6188636e60cc569b3802c90a9afd36b5","revision_id":"phase2-control-root-nonproduction-v1-20260908","root_set_id":"ctr_414bd3c724264a83894b0c55cf2ab878","schema_sha256":"7d26bd4e2c0dc1fef0a983773914ee21614819294c5c78bd38e3f2beb57c5cbd","scope":"NEW_SCHEMA_AND_TYPED_URI_ONLY_NOT_ROOT_REGISTRATION","source_contract":"sha256:f967fdf3e63028d29ed191160698726b5d707aaae63bd951f6ba2e8584936fec"}) || !same(manifest.control_uri_templates, {"ControlTrustRootSet":{"adapter_kind":"PRIVATE_SQL_IN_EXISTING_NONPRODUCTION_WHIMWREN","allowed_root_set_ids":["ctr_414bd3c724264a83894b0c55cf2ab878"],"authority_effect":"NONE","fragments":{"history":"events","revocations":"events filtered to ROOT_REVOKED or GENERATION_REVOKED"},"new_concretization_not_historical_template":true,"object_type":"ControlTrustRootSet","parameter":"root_set_id","project_ref":"uscrdifznmlvczcekqpw","public_rest_exposure":false,"query":"select whimwren_control.read_root($1) value","schema_path":"protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json","schema_sha256":"7d26bd4e2c0dc1fef0a983773914ee21614819294c5c78bd38e3f2beb57c5cbd","uri_template":"urn:whimwren:control-trust-root-set:uscrdifznmlvczcekqpw:{root_set_id}"}}))) throw new Error('control successor scope mismatch');
   if (!Array.isArray(manifest.entries) || manifest.entries.length !== (limitedControlSuccessor ? 92 : 91)) throw new Error('exact manifest entry count mismatch');
   if (limitedControlSuccessor && !manifest.entries.some(e => e.path === 'protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json' && e.sha256 === 'sha256:' + controlSuccessor.schema_sha256)) throw new Error('control successor schema binding mismatch');
   const paths = new Set();
@@ -819,11 +819,11 @@ function validateModelSchemasV2(root) {
   for (const [path, spec] of Object.entries(MODEL_SCHEMA_V2)) {
     const schema = JSON.parse(readFileSync(repoPath(root, path), 'utf8'));
     loaded.set(path, schema);
-    if (schema.$id !== spec.id || schema.properties.schema_version.const !== '2.0' || schema.properties.object_type.const !== spec.object_type || schema['x-clued-definition-version'] !== MODEL_SCHEMA_V2_DEFINITION || schema['x-clued-generated-from'] !== MODEL_SCHEMA_V2_SOURCE || schema['x-clued-coverage-kind'] !== MODEL_SCHEMA_V2_COVERAGE_KIND || schema['x-clued-registered-test-execution'] !== IDENTIFIER_EXECUTION) throw new Error('model schema v2 identity mismatch: ' + path);
+    if (schema.$id !== spec.id || schema.properties.schema_version.const !== '2.0' || schema.properties.object_type.const !== spec.object_type || schema['x-whimwren-definition-version'] !== MODEL_SCHEMA_V2_DEFINITION || schema['x-whimwren-generated-from'] !== MODEL_SCHEMA_V2_SOURCE || schema['x-whimwren-coverage-kind'] !== MODEL_SCHEMA_V2_COVERAGE_KIND || schema['x-whimwren-registered-test-execution'] !== IDENTIFIER_EXECUTION) throw new Error('model schema v2 identity mismatch: ' + path);
     exact(schema.required, spec.required, path + ' required');
     exact(Object.keys(schema.properties || {}), spec.properties, path + ' properties');
-    exact(schema['x-clued-source-sections'], spec.source_sections, path + ' source');
-    if (!same(schema['x-clued-registered-test-coverage'], spec.coverage)) throw new Error(path + ' coverage mismatch');
+    exact(schema['x-whimwren-source-sections'], spec.source_sections, path + ' source');
+    if (!same(schema['x-whimwren-registered-test-coverage'], spec.coverage)) throw new Error(path + ' coverage mismatch');
     for (const group of Object.values(spec.coverage)) {
       group.ci.forEach((id) => ci.add(id));
       group.eia.forEach((id) => eia.add(id));
@@ -844,8 +844,8 @@ function validateModelSchemasV2(root) {
   }
   if (!same(budget.properties.max_cost_minor_units, usage.properties.cost_minor_units)) throw new Error('minor-unit schema mismatch');
   exact(result.$defs.standard_error.properties.code.enum, MODEL_SCHEMA_V2_ERRORS, 'standard errors');
-  if (attempt.properties.output_merge_policy.const !== 'FORBID_CROSS_ATTEMPT_MERGE' || !attempt['x-clued-derived-wire-contract']) throw new Error('attempt derived/retry boundary missing');
-  if (result.properties.invocation_result_authority.const !== 'PROVIDER_CALL_OUTCOME_ONLY' || result.properties.business_receipt_boundary.const !== 'SEPARATE_ID_SCHEMA_OUTCOME_AND_STORAGE' || !result['x-clued-outcome-contract']) throw new Error('result business boundary missing');
+  if (attempt.properties.output_merge_policy.const !== 'FORBID_CROSS_ATTEMPT_MERGE' || !attempt['x-whimwren-derived-wire-contract']) throw new Error('attempt derived/retry boundary missing');
+  if (result.properties.invocation_result_authority.const !== 'PROVIDER_CALL_OUTCOME_ONLY' || result.properties.business_receipt_boundary.const !== 'SEPARATE_ID_SCHEMA_OUTCOME_AND_STORAGE' || !result['x-whimwren-outcome-contract']) throw new Error('result business boundary missing');
   if (candidate.properties.authority.const !== 'NON_AUTHORITATIVE_CANDIDATE' || candidate.properties.canonical_status.const !== 'NOT_CANONICAL' || candidate.properties.immutability.const !== 'IMMUTABLE_APPEND_ONLY' || candidate.properties.lifecycle_projection_authority.const !== 'EVENT_DECISION_RECEIPT_ONLY') throw new Error('candidate boundary missing');
   for (const forbidden of ['status','canonical_object_ref','canonical_receipt_id','business_outcome']) if (forbidden in candidate.properties) throw new Error('candidate forbidden field: ' + forbidden);
   return { version: MODEL_SCHEMA_V2_DEFINITION, schemas: loaded.size, ci_registered: MODEL_SCHEMA_V2_CI.length, eia_registered: MODEL_SCHEMA_V2_EIA.length, execution_status: IDENTIFIER_EXECUTION, coverage_kind: MODEL_SCHEMA_V2_COVERAGE_KIND };
@@ -856,14 +856,11 @@ function validateSchemas(root, paths) {
   const hasControlRoot = paths.has('protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json');
   if (schemaPaths.length !== (hasControlRoot ? 66 : 65)) throw new Error('exact schema count mismatch');
   const modelPaths = new Set(Object.keys(MODEL_SCHEMA_V2));
-  // The five model v2 schemas still carry x-clued-* keywords: four of them are pinned byte-for-byte by
-  // development/contracts/model-program/m1/harness/M1InvocationHarnessBinding.v1.0.1.json, so the group
-  // moves to x-whimwren-* together once that binding is re-pinned. Every other schema uses x-whimwren-*.
   const ids = new Set();
   for (const path of schemaPaths) {
     const schema = JSON.parse(readFileSync(repoPath(root, path), 'utf8'));
     const expectedDefinition = path === 'protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json' ? '1.0.0-phase2-control-root-nonproduction' : (modelPaths.has(path) ? MODEL_SCHEMA_V2_DEFINITION : '1.0.0-local-rc-v15');
-    if (schema.$schema !== 'https://json-schema.org/draft/2020-12/schema' || typeof schema.$id !== 'string' || ids.has(schema.$id) || schema[(modelPaths.has(path) ? 'x-clued-' : 'x-whimwren-') + 'definition-version'] !== expectedDefinition || schema.additionalProperties !== false || !Array.isArray(schema.required) || !schema.required.includes('schema_version') || !schema.required.includes('object_type')) throw new Error('invalid generated schema: ' + path);
+    if (schema.$schema !== 'https://json-schema.org/draft/2020-12/schema' || typeof schema.$id !== 'string' || ids.has(schema.$id) || schema['x-whimwren-definition-version'] !== expectedDefinition || schema.additionalProperties !== false || !Array.isArray(schema.required) || !schema.required.includes('schema_version') || !schema.required.includes('object_type')) throw new Error('invalid generated schema: ' + path);
     ids.add(schema.$id);
   }
   return { count: schemaPaths.length, model_schema_v2: validateModelSchemasV2(root) };
