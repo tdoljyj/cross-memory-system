@@ -40,7 +40,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from 'node:os';
 import path from 'node:path';
-import { verifyInterfaceEvidence } from './clued-fleet-interface-evidence.mjs';
+import { verifyInterfaceEvidence } from './whimwren-fleet-interface-evidence.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
 import { acceptResourceOf, noticeOf, noticeReader, readAnswer, statusReader } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { migrationTreeDigest, previousContractCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';

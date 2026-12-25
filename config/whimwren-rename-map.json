@@ -358,13 +358,19 @@
    "batch": null,
    "files": [
     "scripts/ci/clued-control-workflow-sources.json",
+    "scripts/ci/whimwren-control-workflow-sources.json",
     "scripts/ci/clued-production-publisher-sources.json",
+    "scripts/ci/whimwren-production-publisher-sources.json",
     "scripts/ci/clued-gated-proof-profiles.json",
+    "scripts/ci/whimwren-gated-proof-profiles.json",
     "scripts/ci/clued-gated-proof-role-specs.json",
+    "scripts/ci/whimwren-gated-proof-role-specs.json",
     "scripts/ci/clued-merge-reconcile-source.json",
     "scripts/ci/clued-non-pr-control-sources.json",
     "scripts/ci/clued-publisher-qualification-sources.json",
-    "scripts/ci/clued-standard-runner-actor-sources.json"
+    "scripts/ci/whimwren-publisher-qualification-sources.json",
+    "scripts/ci/clued-standard-runner-actor-sources.json",
+    "scripts/ci/whimwren-standard-runner-actor-sources.json"
    ],
    "token": ".*",
    "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理。External2 交接演习退役（2026-12-24）：clued-handover-external-source-pins.json 随它删除，clued-reader-budget-cache.test.mjs 已改名 whimwren-reader-budget-cache.test.mjs，两行从本保留行去掉"
@@ -494,6 +500,7 @@
     "development/contracts/**/*.md",
     "docs/**/*.md",
     "scripts/ci/clued-gated-proof-profiles.json",
+    "scripts/ci/whimwren-gated-proof-profiles.json",
     "scripts/ci/fixtures/workflow-profiles-69e30b6/**"
    ]
   },
@@ -504,9 +511,13 @@
    "status": "done",
    "files": [
     "config/clued-components.json",
+    "config/whimwren-components.json",
     "scripts/clued_components.py",
+    "scripts/whimwren_components.py",
     "scripts/update_clued_skills.py",
+    "scripts/update_whimwren_skills.py",
     "tests/test_clued_components.py",
+    "tests/test_whimwren_components.py",
     "scripts/test_update_whimwren_skills.py",
     "plugins/kooyumi/**",
     "scripts/ci/**"
@@ -524,8 +535,11 @@
    "files": [
     "VERSION",
     "scripts/ci/clued_release_tags.py",
+    "scripts/ci/whimwren_release_tags.py",
     "scripts/ci/test_clued_release_tags.py",
-    "config/clued-components.json"
+    "scripts/ci/test_whimwren_release_tags.py",
+    "config/clued-components.json",
+    "config/whimwren-components.json"
    ],
    "token": "Clued-v[0-9.]*",
    "switch": "可改",

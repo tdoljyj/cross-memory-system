@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import '../../../scripts/ci/clued-scan-start-prereg.test.mjs';
+import '../../../scripts/ci/whimwren-scan-start-prereg.test.mjs';
 import {
   registeredBootstrapOrdinarySuccessor,
   sha256Hex,
   workflowFindings,
-} from '../../../scripts/ci/clued-work-admission.mjs';
-import { registeredWorkflowSource, workflowBlob, parseWorkflowProfiles } from '../../../scripts/ci/clued-workflow-profile.mjs';
+} from '../../../scripts/ci/whimwren-work-admission.mjs';
+import { registeredWorkflowSource, workflowBlob, parseWorkflowProfiles } from '../../../scripts/ci/whimwren-workflow-profile.mjs';
 
 const FILE = '.github/workflows/gitleaks.yml';
 const LEGACY = '74043d68d20dbee9f9404a66f0a02d3285fea0aa';
@@ -33,8 +34,8 @@ const HEAD = 'f88785c9f93bae4ad7e06e4f9be93d9471125a18';
 const BASE = 'f6ae29eda25c5ffa6131662e60251492e0878aa2';
 const ROOT = new URL('../../../', import.meta.url);
 const load = name => JSON.parse(fs.readFileSync(new URL(`scripts/ci/${name}`, ROOT), 'utf8'));
-const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('scripts/ci/clued-gated-proof-profiles.json',ROOT)));
-const roleSpecs = load('clued-gated-proof-role-specs.json');
+const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('scripts/ci/whimwren-gated-proof-profiles.json',ROOT)));
+const roleSpecs = load('whimwren-gated-proof-role-specs.json');
 const entry = blob => {
   const record = profiles.workflows[FILE];
   const matches = [record, ...record.accepted_sources].filter(value => value.workflow_blob === blob);
@@ -48,7 +49,12 @@ const check = (before = BEFORE, after = AFTER, extra = {}) => registeredBootstra
 
 test('the integrated gitleaks bytes match the exact preregistered scan-start Source and retain the frozen hex Source', () => {
   // Whimwren 改名 B4：盘上是作业变量改名那一版，跟在 scan-start 重钉那一版后面；把两个新名改回旧名就是它的前一版。
-  const disk = fs.readFileSync(new URL(FILE, ROOT), 'utf8');
+  // Whimwren 改名 B4（PR-2）：盘上已装预登记的安全改名后一版（fixtures/whimwren-b4-gated-safe-rename.json 的 after）；
+  // 它的前一版就是作业变量改名那一版，从 Git 对象取。
+  const row = load('fixtures/whimwren-b4-gated-safe-rename.json').rows.find(r => r.file === FILE);
+  assert.equal(workflowBlob(fs.readFileSync(new URL(FILE, ROOT), 'utf8')), row.after);
+  assert.equal(row.before, B4_ENV);
+  const disk = execFileSync('git', ['cat-file', 'blob', row.before], { cwd: new URL('.', ROOT), encoding: 'utf8' });
   assert.equal(disk, text(B4_ENV));
   assert.equal(workflowBlob(disk), B4_ENV);
   assert.equal(sha256Hex(disk), '59cd67f72d6eda22ad4d5d454b4021f148da0536f7085976e8b9434055cfbb08');

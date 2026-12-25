@@ -3,7 +3,7 @@
 
 It runs the fixed generators (registries, Source pins, the generated version
 module, the plugin copy) and verifies them. It sets no component version: a
-version is a release label raised on purpose (scripts/clued_components.py bump),
+version is a release label raised on purpose (scripts/whimwren_components.py bump),
 and no derived digest is stored, so taking main into a queued pull request is a
 plain merge with nothing to regenerate (defect C, 2026-11-15). Never run this
 after the merge to main: this command writes files only, never commits, pushes,
@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import clued_components as components
+import whimwren_components as components
 
 
 def _command(root: Path, argv: list[str]) -> None:
@@ -46,13 +46,13 @@ def _state(root: Path) -> str:
     return hashlib.sha256(diff + json.dumps(extra, sort_keys=True).encode()).hexdigest()
 
 
-REGISTER_HINT = ("新生成文件 {name} 未登记到 config/clued-mechanical-files.json "
+REGISTER_HINT = ("新生成文件 {name} 未登记到 config/whimwren-mechanical-files.json "
                  "(generated file not registered): add it to mechanical_paths if wholly generated, "
                  "to marker_paths if only its generated lines change; otherwise commit the change in the PR itself")
 
 
 def unregistered_outputs(root: Path, names, old_bytes) -> list[str]:
-    """Integration may write only what config/clued-mechanical-files.json declares.
+    """Integration may write only what config/whimwren-mechanical-files.json declares.
 
     names are the files integration wrote (or may write). A mechanical_paths file
     may change freely, a marker_paths file only in its generated lines.
@@ -100,7 +100,7 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
         ["node", f"{app}/scripts/generate-agent-contract.mjs"],
         [sys.executable, "scripts/build_claude_code_plugin.py"],
         ["node", "scripts/ci/whimwren-control-source-pins.mjs", "--base", base, "--write"],
-        ["node", "scripts/ci/clued-merge-reconcile-source-build.mjs"],
+        ["node", "scripts/ci/whimwren-merge-reconcile-source-build.mjs"],
     ]
     # Only fixed, existing deterministic generators are permitted. Their own
     # acceptance/Source/host checks are neither regenerated nor bypassed here.
@@ -163,7 +163,7 @@ def _is_link(path: Path) -> bool:
 
 def audit(root: Path, base: str, *, install=_npm_ci) -> dict:
     """CI check mechanical-outputs: integrate a throwaway worktree of HEAD and
-    fail on any generator output that config/clued-mechanical-files.json lacks.
+    fail on any generator output that config/whimwren-mechanical-files.json lacks.
 
     Installed packages are only ever read: the candidate's node_modules (which
     may be a link to a shared store) is linked into the throwaway worktree, or,

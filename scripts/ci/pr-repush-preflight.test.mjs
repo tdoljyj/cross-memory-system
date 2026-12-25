@@ -49,7 +49,7 @@ test('write-set mode derives the complete real PR union with only read calls', a
   f.ports.readPrFilesPage=async (repo,number,page)=>{
     f.calls.push({kind:'github-files',repo,number,page});
     return [{filename:'src/new.py',previous_filename:'src/old.py',status:'renamed'},
-      {filename:'config/clued-components.json',status:'modified'}];
+      {filename:'config/whimwren-components.json',status:'modified'}];
   };
   const fetch=f.ports.fetchImpl;
   f.ports.fetchImpl=async (url,init)=>{
@@ -61,8 +61,8 @@ test('write-set mode derives the complete real PR union with only read calls', a
   const code=await main([...ARGV,'--write-set'],f.ports,out,err);
   assert.equal(code,0,err.text);
   const plan=JSON.parse(out.text.split('\n').find(line=>line.startsWith('WRITE_SET_PLAN: ')).slice('WRITE_SET_PLAN: '.length));
-  assert.deepEqual(plan.write_set,['config/clued-components.json','execution/active.py','other/pr.py','src/**']);
-  assert.deepEqual(plan.changed_paths,['config/clued-components.json','src/new.py','src/old.py']);
+  assert.deepEqual(plan.write_set,['config/whimwren-components.json','execution/active.py','other/pr.py','src/**']);
+  assert.deepEqual(plan.changed_paths,['config/whimwren-components.json','src/new.py','src/old.py']);
   assert.equal(plan.head_sha,REMOTE_HEAD);assert.equal(plan.planned_head_sha,HEAD);
   assert.equal(plan.read_only,true);assert.equal(plan.requires_renewal,true);
   assert.equal(Object.hasOwn(plan,'lease_key'),false);

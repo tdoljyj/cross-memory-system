@@ -104,7 +104,7 @@
 // including pagination and per-request retries, then refuses if the check is
 // missing or incomplete. Once the hosted admission succeeds, the hosted
 // train re-runs such a refused first attempt on its next tick
-// (hostedGateRerun, scripts/ci/clued-train-hosted.mjs; task f79929d9).
+// (hostedGateRerun, scripts/ci/whimwren-train-hosted.mjs; task f79929d9).
 // The check is judged at the time its pages were read.
 // While a re-run's heavy job waits for its admission-gate, a transient failure
 // counts as pending until the wait ends. All reads share the hook deadline
@@ -416,7 +416,7 @@ export function proxyBootstrapArguments({ env = process.env, execArgv = process.
   return [...execArgv, "--use-env-proxy", ...argv.slice(1)];
 }
 
-// The same list as DISPATCH_GATED_WORKFLOWS in scripts/ci/clued-work-admission.mjs
+// The same list as DISPATCH_GATED_WORKFLOWS in scripts/ci/whimwren-work-admission.mjs
 // (this file is installed alone, so it keeps its own copy; a test compares them).
 // B4 批三 PR-α（双认）：g4 与两个 handover 的新文件名也列（旧名照旧，到 B8 删）。
 export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "whimwren-g4-database.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "whimwren-handover-external-qualification.yml", "clued-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "clued-handover-disposable-idle.yml"];
@@ -451,7 +451,7 @@ async function github(fetchImpl, token, url, { allowMissing = false, method = "G
 // read whatever else the App may hold. Every job can read the key (the hook
 // runs as the runner's account), so the clued-admission App, which posts the admission
 // checks, must never be the one configured here: its id is refused.
-// The same id as ADMISSION_APP_ID in scripts/ci/clued-work-admission.mjs
+// The same id as ADMISSION_APP_ID in scripts/ci/whimwren-work-admission.mjs
 // (this file is installed alone, so it keeps its own copy; a test compares them).
 export const ADMISSION_APP_ID = 5164952;
 
@@ -536,12 +536,12 @@ async function workflowsDifferFromMain(fetchImpl, token, repository, base, sha) 
 // run's event (re-review 5, n1).
 export const SAME_EVENT_MS = 15_000;
 // Installed standalone: keep these producer bindings identical to the
-// independent gate in scripts/ci/clued-work-admission.mjs. A status/name alone
+// independent gate in scripts/ci/whimwren-work-admission.mjs. A status/name alone
 // and the negative-only execution_current observation never admit a job.
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
 // Whimwren 改名 B7 第 3 步：App 5368905 的写侧已改发新名，这里只认新名，旧名 kooyumi-work-admission 不再认
-// （与 scripts/ci/clued-work-admission.mjs 的 INDEPENDENT_ADMISSION_CHECKS 相同）。
+// （与 scripts/ci/whimwren-work-admission.mjs 的 INDEPENDENT_ADMISSION_CHECKS 相同）。
 export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK]);
 const NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 
@@ -591,7 +591,7 @@ export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha
 
 // 丁′ (PLAN-cicd-endstate-v3-20261130 1.2, 2.2): the hosted admission, whimwren-admission-verified by the executor App 5164952,
 // is the PR head's admission too. Its external_id binds the PR (pr:<n>:run:<id>); the newest such check of this App on this head
-// for this PR decides. Keep the bindings identical to scripts/ci/clued-tree-reuse.mjs and .github/workflows/clued-admission.yml.
+// for this PR decides. Keep the bindings identical to scripts/ci/whimwren-tree-reuse.mjs and .github/workflows/clued-admission.yml.
 export const HOSTED_ADMISSION_APP_ID = 5164952;
 export const HOSTED_ADMISSION_CHECK = "whimwren-admission-verified";
 // Whimwren 改名 B7 第 3 步：托管准入检查名读侧只认新名，旧名 kooyumi-admission-verified 不再认。
@@ -612,7 +612,7 @@ export async function hostedAdmissionCheck(fetchImpl, token, repository, headSha
   }
   const observed = typeof observedAt === "function" ? observedAt() : observedAt;
   // 任务 9280bdc2（PLAN-9280bdc2-runner-refuse-20261216 §3）：托管准入检查自 12-16 起带 :publication:<uuid> 后缀；与
-  // scripts/ci/clued-work-admission.mjs 的 EXTERNAL_ID 同形。结论仍须 success。
+  // scripts/ci/whimwren-work-admission.mjs 的 EXTERNAL_ID 同形。结论仍须 success。
   const boundTo = (check) => /^pr:([1-9][0-9]{0,9}):run:[1-9][0-9]{0,19}(?::publication:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/.exec(String(check?.external_id ?? ""))?.[1];
   const newest = checks.filter(check => HOSTED_ADMISSION_CHECKS.includes(check?.name) && check.head_sha === headSha
     && Number(check.app?.id) === HOSTED_ADMISSION_APP_ID && boundTo(check) === String(prNumber))
@@ -630,7 +630,7 @@ export async function hostedAdmissionCheck(fetchImpl, token, repository, headSha
 // resident-queue/<node> status on the head (the resident package's src/pr-status.mjs: CLAIM_NOT_CURRENT and what to do, a wait, a
 // stop). A refusal for an absent admission quotes each node's newest text. Text only: it never admits or refuses anything, so who
 // posted the status does not matter, and a read that fails, or no such status, leaves the refusal word for word. Installed alone:
-// keep RESIDENT_STATUS_CONTEXT_PREFIX and residentSaying identical to scripts/ci/clued-work-admission.mjs (a test compares them).
+// keep RESIDENT_STATUS_CONTEXT_PREFIX and residentSaying identical to scripts/ci/whimwren-work-admission.mjs (a test compares them).
 export const RESIDENT_STATUS_CONTEXT_PREFIX = "resident-queue/";
 export function residentSaying(statuses) {
   if (!Array.isArray(statuses)) return "";
@@ -664,7 +664,7 @@ const STAGING_WORKFLOWS = new Set(['.github/workflows/whimwren-required-tests.ym
   '.github/workflows/clued-required-tests.yml',
   '.github/workflows/clued-required-tests-windows.yml']);
 // Who may push the train's S (PLAN-cicd-endstate-v3-20261130 1.2, 丁′): the one list is TRAIN_LOGINS in
-// scripts/ci/clued-tree-reuse.mjs. Installed standalone and loaded from main, so this keeps a copy; a test compares the two.
+// scripts/ci/whimwren-tree-reuse.mjs. Installed standalone and loaded from main, so this keeps a copy; a test compares the two.
 // Whimwren 改名（B7-1a）：身份以 App id 为主键（改名不改 id），login 只作兼容别名、新旧都认，旧名留到 B7-3/B8。
 // 新 login 按 config/whimwren-rename-map.json 的行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule
 // （clued-admission → whimwren-admission，clued-ci-checks-turing-20261018 → whimwren-ci-checks-turing-20261018，登录名带 [bot]）。
