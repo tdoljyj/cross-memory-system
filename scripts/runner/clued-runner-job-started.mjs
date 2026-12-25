@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Clued self-hosted runner pre-job check (Task 869d2db7, Owner Decision
+// Whimwren self-hosted runner pre-job check (Task 869d2db7, Owner Decision
 // b0c53143). The GitHub runner runs this before every job through
 // ACTIONS_RUNNER_HOOK_JOB_STARTED; a non-zero exit fails the job before any
 // step runs. It is installed on the runner machine, outside the repository, so
@@ -22,7 +22,7 @@
 //   head repository GitHub no longer names (forkRefusal, 04f9b91b 题 1).
 //   - a pull request into main that changes no file under .github/workflows/.
 //     Its workflows are main's, so each keeps its admission-gate job, which
-//     waits for the Clued admission of the pull request.
+//     waits for the Whimwren admission of the pull request.
 //   - a pull request into main that changes a workflow, once the Native
 //     admission has admitted this head and event: the exact App 5368905/PR/
 //     head whimwren-work-admission check and the current epoch guard.
@@ -31,7 +31,7 @@
 //     whether it is enabled or not (FABLE-scaffold-open-qs 问题 1 改法 1).
 //   - a hand dispatch on another branch of one of DISPATCH_GATED_WORKFLOWS,
 //     whose .github/workflows directory is exactly main's. That workflow keeps
-//     the dispatch gate, which needs a Clued admission run for the dispatched
+//     the dispatch gate, which needs a Whimwren admission run for the dispatched
 //     commit. (Re-review 2, finding B: the earlier main...sha compare saw no
 //     change on a branch pointing at an old main commit, from before a
 //     workflow had its gate. Re-review 3, N-R2: other dispatchable workflows
@@ -65,7 +65,7 @@
 //         745c288f). Exactly one job of the attempt may be named
 //         admission-gate, and it must carry the self-hosted label. A gate job
 //         not started or not completed yet is waited for, up to
-//         CLUED_RUNNER_HOOK_WAIT_SECONDS. See rerunVerdict below.
+//         WHIMWREN_RUNNER_HOOK_WAIT_SECONDS. See rerunVerdict below.
 //     The rule for a pull request that changes a workflow applies to every
 //     attempt as to the first; under Native admission a later attempt also
 //     needs every earlier attempt to have run nothing (late admission, below).
@@ -76,26 +76,26 @@
 // a job's "Set up runner" log which copy each runner has.
 //
 // Configuration (runner machine environment, e.g. the runner's .env file):
-//   CLUED_RUNNER_HOOK_REPOSITORY   owner/name this runner serves (required)
+//   WHIMWREN_RUNNER_HOOK_REPOSITORY   owner/name this runner serves (required)
 //   WHIMWREN_RUNNER_HOOK_APP_ID       id of the hook's own read-only GitHub App
 //   WHIMWREN_RUNNER_HOOK_APP_KEY_FILE file holding that App's private key (PEM)
-//     (Whimwren rename B4: each of these two is read under its new name first;
-//     when that is unset or blank, the old CLUED_RUNNER_HOOK_APP_ID /
-//     CLUED_RUNNER_HOOK_APP_KEY_FILE is still read, until every runner
-//     machine has been switched to the new names.)
-//   CLUED_RUNNER_HOOK_TOKEN_FILE   older alternative to the App: a file holding
-//                                  a read-only GitHub token (actions, contents
-//                                  and pull requests: read); used only when no App is set
-//   CLUED_RUNNER_HOOK_ENFORCE      "true" refuses; anything else only reports
-//   CLUED_RUNNER_HOOK_WAIT_SECONDS how long a re-run's heavy job can wait for its
-//                                  admission-gate job (780 seconds by default).
+//   WHIMWREN_RUNNER_HOOK_TOKEN_FILE   older alternative to the App: a file holding
+//                                     a read-only GitHub token (actions, contents
+//                                     and pull requests: read); used only when no App is set
+//   WHIMWREN_RUNNER_HOOK_ENFORCE      "true" refuses; anything else only reports
+//   WHIMWREN_RUNNER_HOOK_WAIT_SECONDS how long a re-run's heavy job can wait for its
+//                                     admission-gate job (780 seconds by default).
+//   (Whimwren rename B4: each setting is read under its WHIMWREN_RUNNER_HOOK_
+//   name first; when that is unset or blank, the old CLUED_RUNNER_HOOK_ name,
+//   e.g. CLUED_RUNNER_HOOK_REPOSITORY, is still read, until every runner
+//   machine has been switched to the new names.)
 // It needs Node 18 or newer (the runner bundles one under externals/).
 //
 // Transient reads (work-handover-native-admission-retry-v1, component 1.0.2;
 // Task 5cee3629, resident CI DESIGN 53.7): a network error, a reply cut off
 // while its body is read, an attempt that runs past its own time bound
 // (READ_ATTEMPT_MS; 10 s for the execution_current observation), or a
-// 500/502/503/504 answer (GitHub's or the Clued RPC's) is tried again, at most
+// 500/502/503/504 answer (GitHub's or the Whimwren RPC's) is tried again, at most
 // READ_ATTEMPTS times per call with READ_RETRY_DELAYS_MS between. Only reads
 // are tried again: every GET, and the two POSTs their callers mark as reads
 // (the installation-token mint: a new token is harmless; the read-only
@@ -316,8 +316,8 @@ export async function requiredTestsRepairHistory({ read, readLog, repository, ru
 // ranNothing). Still one run per admitted head.
 //
 // Loaded from main (runner-hook-loader-v1, component 1.0.4; Owner Decision
-// 2026-11-16): runners keep only clued-runner-hook-loader.mjs, installed under
-// this file's name. At each job start it reads this file from the protected
+// 2026-11-16): runners keep only the hook loader
+// (scripts/runner/whimwren-runner-hook-loader.mjs), installed under this file's name. At each job start it reads this file from the protected
 // default branch, checks its blob id and imports it from memory, then calls
 // main(env, fetch, { sourceSha256 }). So this file is never the entry point
 // there, and its whimwren-r9-pre-job source_sha256 is the loader's. Merging this
@@ -330,7 +330,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HOOK_VERSION = "native-admission-no-wait-v1";
-export const COMPONENT_VERSION = "1.0.13";
+export const COMPONENT_VERSION = "1.0.14";
 
 // Transient reads (see the header).
 export const READ_ATTEMPTS = 3;
@@ -1140,7 +1140,8 @@ export function forkRefusal(pr, repository) {
 // workflow is dispatched on the default branch and runs inputs.sha, a snapshot of a working tree nobody reviewed. It starts on
 // this runner only when every item holds, and a refusal names every item that does not:
 //   - the dispatch is on the default branch (the workflow's definition is the default branch's, not the snapshot's);
-//   - inputs.sha is a commit SHA and refs/heads/clued-test/<sha> of this repository points at it (no other ref admits);
+//   - inputs.sha is a commit SHA and refs/heads/whimwren-test/<sha> of this repository points at it (no other ref admits; while
+//     the rename is in transition, the old refs/heads/clued-test/<sha> is read when the new ref does not exist);
 //   - that commit holds App 5368905's whimwren-targeted-admission check: successful, its external_id a targeted admission id,
 //     of this run's event (the same window as the PR admission, SAME_EVENT_MS; an older admission is not replayed);
 //   - the repository is private (a public repository's snapshots go to hosted runners, §12.4);
@@ -1156,7 +1157,12 @@ const REQUIRED_TESTS_WORKFLOWS = Object.freeze([".github/workflows/whimwren-requ
 // 旧名 kooyumi-targeted-admission 不再认。仓库里没有发这条检查的写侧，以后的写侧照新名发。
 export const TARGETED_ADMISSION_CHECK = "whimwren-targeted-admission";
 export const TARGETED_ADMISSION_CHECKS = Object.freeze([TARGETED_ADMISSION_CHECK]);
-export const TARGETED_REF_PREFIX = "refs/heads/clued-test/";
+// Whimwren 改名 B4：快照引用的新前缀 whimwren-test/（scripts/ci/targeted-remote.mjs 的 REF_PREFIX，已只推新名）先读；
+// 新引用不存在时再读旧前缀 clued-test/（targeted-remote.mjs 的 LEGACY_REF_PREFIX），过渡期双认，到 B8 删旧名。
+// 先存在的那个引用定结论：它须是提交、且指向 inputs.sha。
+export const TARGETED_REF_PREFIX = "refs/heads/whimwren-test/";
+export const LEGACY_TARGETED_REF_PREFIX = "refs/heads/clued-test/";
+export const TARGETED_REF_PREFIXES = Object.freeze([TARGETED_REF_PREFIX, LEGACY_TARGETED_REF_PREFIX]);
 const TARGETED_ADMISSION_KIND = { name: TARGETED_ADMISSION_CHECK, names: TARGETED_ADMISSION_CHECKS, namesPullRequest: false,
   externalId: /^independent-ci:targeted-admission:v1:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/ };
 async function targetedAdmission({ env, fetchImpl, readFile, now, repository, defaultBranch, token, run, runId, result }) {
@@ -1166,14 +1172,19 @@ async function targetedAdmission({ env, fetchImpl, readFile, now, repository, de
   const input = payload?.inputs?.sha;
   const sha = typeof input === "string" && /^[0-9a-f]{40}$/.test(input) ? input : null;
   let check = null;
+  let snapshotRef = null;
   if (!sha) {
     why.push("inputs.sha is not a 40-character commit SHA");
   } else {
-    const name = `${TARGETED_REF_PREFIX}${sha}`;
-    const ref = await github(fetchImpl, token, `/repos/${repository}/git/ref/${name.slice("refs/".length)}`, { allowMissing: true });
-    if (!ref || Array.isArray(ref) || ref.ref !== name) why.push(`${name} does not exist`);
-    else if (ref.object?.type !== "commit") why.push(`${name} is not a commit`);
-    else if (ref.object.sha !== sha) why.push(`${name} points at ${ref.object.sha}`);
+    let ref = null;
+    for (const prefix of TARGETED_REF_PREFIXES) {
+      const name = `${prefix}${sha}`;
+      const read = await github(fetchImpl, token, `/repos/${repository}/git/ref/${name.slice("refs/".length)}`, { allowMissing: true });
+      if (read && !Array.isArray(read) && read.ref === name) { ref = read; snapshotRef = name; break; }
+    }
+    if (!ref) why.push(`${TARGETED_REF_PREFIXES.map((prefix) => `${prefix}${sha}`).join(" or ")} does not exist`);
+    else if (ref.object?.type !== "commit") why.push(`${snapshotRef} is not a commit`);
+    else if (ref.object.sha !== sha) why.push(`${snapshotRef} points at ${ref.object.sha}`);
     const since = Date.parse(run && run.created_at);
     if (!Number.isFinite(since)) throw new Error(`run ${runId} has no created_at.`);
     const checksToken = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
@@ -1207,7 +1218,7 @@ async function targetedAdmission({ env, fetchImpl, readFile, now, repository, de
   }
   result.allow = why.length === 0;
   result.reason = result.allow
-    ? `targeted tests of ${sha}: targeted admission ${check.id} of App ${INDEPENDENT_ADMISSION_APP_ID} on ${TARGETED_REF_PREFIX}${sha}, private repository`
+    ? `targeted tests of ${sha}: targeted admission ${check.id} of App ${INDEPENDENT_ADMISSION_APP_ID} on ${snapshotRef}, private repository`
     : `targeted tests of ${sha ?? "(no commit)"} refused: ${why.join("; ")}`;
   return result;
 }
