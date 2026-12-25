@@ -34,6 +34,8 @@ export const CI_SIGNATURES = [
 // revocation that follows it: SCOPE_MIGRATIONS is the list they apply right after it.
 SCOPE_MIGRATIONS.push('20261224231000_whimwren_credential_prefix_issue_headless_bnd_v1.sql',
   '20261224232000_whimwren_revoke_unused_legacy_bindings_v1.sql');
+// The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
+SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const transition = await fs.readFile(path.join(cloud,'supabase/migrations/20261009070002_worker_gateway_transition_v1.sql'),'utf8');
