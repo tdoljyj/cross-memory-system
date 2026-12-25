@@ -139,23 +139,32 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
     });
 
     await t.test('a short number matches whole numbers only', async () => {
-      const yes = [
+      const references = [
         await create('global', 'PR #584 merged', 'the pull request'),
         await create('global', 'Joined', 'pr584 is the pr'),
+        await create('global', 'Link', 'pr https://example.test/pull/584'),
+      ];
+      // Whole numbers, but not references: found without the #, not with it.
+      const others = [
         await create('global', 'Own line', 'pr list\n584\nend'),
         await create('global', 'In a field', 'pr', { ref: 'line\n584' }),
+        await create('global', 'Another word', 'pr control outer584 exit'),
+        await create('global', 'A count', 'pr 四文件584增0删'),
       ];
       const no = [
         await create('global', 'In a hash', 'pr a1b2584c9d0e'),
         await create('global', 'Longer number', 'PR #5841 and 15840'),
+        await create('global', 'Decimals', 'pr 58.7143110, -795.584, 584.311'),
       ];
-      for (const query of ['PR #584', 'pr 584']) {
+      const sorted = (ids) => [...ids].sort();
+      for (const query of ['PR #584', '#584']) {
+        assert.deepEqual(sorted(recordIds(await search({ query, limit: 50 }))), sorted(references), query);
+      }
+      for (const query of ['pr 584', '584']) {
         const found = recordIds(await search({ query, limit: 50 }));
-        for (const id of yes) assert.ok(found.includes(id), `${query} finds ${id}`);
+        assert.deepEqual(sorted(found), sorted([...references, ...others]), query);
         for (const id of no) assert.ok(!found.includes(id), `${query} skips ${id}`);
       }
-      const alone = recordIds(await search({ query: '584', limit: 50 }));
-      assert.deepEqual([...alone].sort(), [...yes].sort());
       const size = await create('global', 'Size', 'the page was 243KB');
       assert.deepEqual(recordIds(await search({ query: '243 KB' })), [size]);
       // Longer runs keep matching inside a run: a date in a timestamp, a short SHA in a full one.
@@ -171,7 +180,8 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       const release = await create('global', 'Release', 'shipped v8.3 on 2031-05-06T10:00:00Z');
       const longer = await create('global', 'Longer', 'ratio 18.35 and v8.31');
       for (const query of ['8.3', 'v8.3']) assert.deepEqual(recordIds(await search({ query })), [release], query);
-      assert.deepEqual(recordIds(await search({ query: '18.35' })), [longer]);
+      for (const query of ['18.35', '18.35 ratio']) assert.deepEqual(recordIds(await search({ query })), [longer], query);
+      assert.deepEqual(recordIds(await search({ query: 'ratio 35' })), []);
       assert.deepEqual(recordIds(await search({ query: '2031-05-06' })), [release]);
       // The day and the hour of a timestamp are whole numbers, though only a t is between them.
       const at = await create('global', 'Timestamp', 'nightly rollout finished 2032-07-19T05:00:00Z');

@@ -161,7 +161,7 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
   if (companionAccount) {
     await put(path.join(root, 'install', 'companion-account.json'), JSON.stringify({ contract: 'clued.independent-ci.companion-account/1',
       companionSid: profile.ownerSid, operatorSid: `S-1-5-21-1-2-3-${3000 + letter.charCodeAt(0)}` }));
-    await put(path.join(root, 'install', 'companion-wsl.json'), JSON.stringify({ contract: 'clued.independent-ci.companion-wsl/1', distro: profile.wslDistribution,
+    await put(path.join(root, 'install', 'companion-wsl.json'), JSON.stringify({ contract: 'whimwren.independent-ci.companion-wsl/1', distro: profile.wslDistribution,
       target: `D:\\fixture-resident\\wsl\\${profile.wslDistribution}\\ext4.vhdx`, companionSid: profile.ownerSid, stage: 'qualified', imported: true }));
   }
   // the receipt names the installed upgrade token (install-resident.ps1 receipt /6) and, with `heartbeat`, the heartbeat token (DESIGN

@@ -303,7 +303,7 @@ $distro = '__DISTRO__'; $vhdx = '__VHDX__'; $defaultUid = __UID__
 $fallback = '__FALLBACK__'
 $directory = [IO.Path]::GetDirectoryName($vhdx)
 $diagnosticPath = [IO.Path]::Combine($directory, 'companion-wsl-import-result.json')
-$record = [ordered]@{ contract = 'clued.independent-ci.companion-wsl-import-result/1'; runId = [guid]::NewGuid().ToString('D')
+$record = [ordered]@{ contract = 'whimwren.independent-ci.companion-wsl-import-result/1'; runId = [guid]::NewGuid().ToString('D')
   startedAt = [DateTimeOffset]::UtcNow.ToString('o'); finishedAt = $null; phase = 'starting'; exitCode = $null
   distro = $distro; vhdx = $vhdx; defaultUid = $defaultUid; identity = $null; file = $null; commands = @(); registration = $null; client = $null; refusal = $null; error = $null }
 $diagnosticSid = ''
