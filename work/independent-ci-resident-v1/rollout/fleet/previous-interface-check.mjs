@@ -15,7 +15,7 @@ const app = CLOUD_APP_OLD;
 const migrations = `${app}/supabase/migrations`;
 // 节点调用契约（任务 976a131c）：每代一个契约文件，只调用包内节点客户端入口、只断言客户端返回；回放取上一代的那份。
 export const CONTRACT_FILE = `${app}/tests/fleet-node-contract-db.test.mjs`;
-// 契约的共用夹具（布置、注入点桥、覆盖闸）：回放取候选的，连同它在 tests 目录里的相对导入闭包，以及闭包用到而上一代没有的仓库文件。
+// 契约的共用夹具（布置、注入点桥、覆盖闸）：回放取候选的，连同它在 tests 目录里的相对导入闭包，以及闭包用到而旧提交没有的仓库文件。
 export const CONTRACT_FIXTURE = `${app}/tests/fleet-node-contract-fixture.mjs`;
 export const CONTRACT_SUITE = 'fleet-contract';
 const sha = /^[0-9a-f]{40}$/;
