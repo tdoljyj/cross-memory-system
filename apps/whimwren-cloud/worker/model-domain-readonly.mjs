@@ -64,7 +64,7 @@ function protectedAuthority(value, input, now) {
     const rows = value.native_grants.filter(g => g.action === action);
     assertContract(rows.length === 1, 'INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS');
     const g = rows[0];
-    assertContract(g.storage_source === 'clued_private.owner_grants_v1' && uuid.test(g.id) && uuid.test(g.token_id) && uuid.test(g.receipt_id), 'GRANT_NOT_NATIVE_PROTECTED_SOURCE');
+    assertContract(g.storage_source === 'whimwren_private.owner_grants_v1' && uuid.test(g.id) && uuid.test(g.token_id) && uuid.test(g.receipt_id), 'GRANT_NOT_NATIVE_PROTECTED_SOURCE');
     assertContract(g.user_id === auth.principal.subject_id && g.grantee_binding_id === auth.principal.binding_id && g.task_id === POLICY.task, 'GRANT_PRINCIPAL_OR_TASK');
     assertContract(g.revoked_at === null && time(g.granted_at) <= now && now < time(g.expires_at) && time(g.expires_at) - time(g.granted_at) <= POLICY.maxWindowMs, 'GRANT_REVOKED_EXPIRED_OR_WINDOW');
     assertContract(g.max_uses === null && Number.isSafeInteger(g.uses) && g.uses >= 0, 'READ_GRANT_MUST_BE_TIME_BOUND_NOT_SINGLE_USE_CONSUMPTION');
