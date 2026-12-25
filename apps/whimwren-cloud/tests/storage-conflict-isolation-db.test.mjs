@@ -47,8 +47,8 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    create table public.test_storage_publication_ledger(version text primary key);
    create function public.test_storage_publication_v1(p_sql text,p_version text) returns void language plpgsql as $$begin
     execute p_sql;
-    if to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is not null then
-     perform clued_private.storage_conflict_require_scheduler_v1();
+    if to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()') is not null then
+     perform whimwren_private.storage_conflict_require_scheduler_v1();
     end if;
     insert into public.test_storage_publication_ledger(version) values(p_version);
    end$$;
@@ -61,17 +61,17 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
      // neither loading it nor the sweep may assert scheduler readiness.
      await db.query('begin');try{
       await db.query('drop schema cron cascade');await db.query(migration);
-      assert.equal((await db.query("select to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is not null ready")).rows[0].ready,true);
+      assert.equal((await db.query("select to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()') is not null ready")).rows[0].ready,true);
       await db.query('savepoint missing_scheduler');
-      await assert.rejects(db.query('select clued_private.storage_conflict_require_scheduler_v1()'),/storage_conflict_scheduler_required/);await db.query('rollback to savepoint missing_scheduler');
-      await assert.rejects(db.query('select clued_private.storage_conflict_sweep_v1()'),/storage_conflict_scheduler_required/);
+      await assert.rejects(db.query('select whimwren_private.storage_conflict_require_scheduler_v1()'),/storage_conflict_scheduler_required/);await db.query('rollback to savepoint missing_scheduler');
+      await assert.rejects(db.query('select whimwren_private.storage_conflict_sweep_v1()'),/storage_conflict_scheduler_required/);
      }finally{await db.query('rollback');}
      // Production-shaped publication executes this actual complete migration,
      // checks the scheduler, then writes its ledger within one transaction.
      await db.query('begin');try{
       await db.query('drop schema cron cascade');await assert.rejects(db.query('select public.test_storage_publication_v1($1,$2)',[migration,name]),/storage_conflict_scheduler_required/);
      }finally{await db.query('rollback');}
-     assert.equal((await db.query("select to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is null absent")).rows[0].absent,true,'failed publication rolls back the actual migration DDL');
+     assert.equal((await db.query("select to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()') is null absent")).rows[0].absent,true,'failed publication rolls back the actual migration DDL');
      assert.equal((await db.query('select count(*)::int n from public.test_storage_publication_ledger where version=$1',[name])).rows[0].n,0);
      await db.query('select public.test_storage_publication_v1($1,$2)',[migration,name]);
      assert.equal((await db.query('select count(*)::int n from public.test_storage_publication_ledger where version=$1',[name])).rows[0].n,1,'available exact scheduler commits DDL and ledger together');
@@ -98,7 +98,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    catch(error){throw new Error('Migration '+name+': '+error.message,{cause:error});}
   }
   await t.test('scheduler readiness and publication ledger fail closed together',async()=>{
-   const check=()=>db.query('select clued_private.storage_conflict_require_scheduler_v1()');await check();
+   const check=()=>db.query('select whimwren_private.storage_conflict_require_scheduler_v1()');await check();
    for(const fault of [()=>db.query('drop function cron.schedule(text,text,text)'),()=>db.query("update cron.job set active=false where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set command='select 1' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set schedule='*/2 * * * *' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set database='different_database' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set username='anon' where jobname='whimwren-storage-i9-conflict'")]){
     await db.query('begin');try{await fault();await assert.rejects(check(),/storage_conflict_scheduler_required|storage_conflict_scheduler_unconfirmed/);}finally{await db.query('rollback');}
    }
