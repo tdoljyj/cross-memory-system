@@ -542,6 +542,13 @@ const PLACEMENT_SUCCESSORS = Object.freeze([
     role: "ca5a266ac5533bbf114f48a5c93a4e2792c64b651607bd581c9ef7846b52606c",
     gate: "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
     bases: Object.freeze([PLACEMENT_SUCCESSOR_BLOB, "0f00c642b813551f15a7617a5af50397b66f4528"]) }),
+  // Whimwren 改名 B4（预登记）：再下一版只把作业里三处已失效的 apps/clued-cloud 路径改成 apps/whimwren-cloud，
+  // 门字节不变。它的前一版只能是已装的 0f00c642… 或它自己；跳代和回滚都不认。
+  Object.freeze({ blob: "faec357c3488ac765cce61214188723ef2751ce1",
+    sha256: "d25631de575fae617529b3ecd60bc6eb825f8b10a6f3a49c25b55146e132f241",
+    role: "bac7d5bc1adcba947f6a668af3b00b8baf9a12e1dcefbec8a7d009d509caf8d2",
+    gate: "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+    bases: Object.freeze(["0f00c642b813551f15a7617a5af50397b66f4528", "faec357c3488ac765cce61214188723ef2751ce1"]) }),
 ]);
 
 // Only this independently reviewed Source/FullRole can cross the old ungated
@@ -1081,6 +1088,83 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "untrusted-hosted",
         "definition_sha256": "47f6389dbc85b29aa1eec5cb12481ade8843439e1ab43f14cd6df040b0942e37"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "e17e18a6fc581e47e42884119a0a4fe4ad8cc64c",
+    "candidate_blob": "b625fd5dcc32f09b40d047524f8ecb0e5edb478a",
+    "candidate_sha256": "85dd6982d4b977d9f6cce5eddf31efd819e2613e4ea90dbbee96b018492c57c1",
+    "gate_sha256": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "7ed9340fe7ea3e4ea0ceec6044a3de28f30f46a8f9c2beb05081245531fcdf11"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "b94079eb97311d200158836f79da672af3565747",
+    "candidate_blob": "3fdcc36103c1cd3cf907f722dc332a2657e6d896",
+    "candidate_sha256": "15bd85868f34c376187b60f5a0856c045505513644de4f5997c987e5b3ad929a",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "24631aaa817f4fb2bf6a9119527a960dd826ce725051315ce99d0944078a5068"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "eb44fd54d09f0fcbca9b1fa2e7a3ff3934cbe7749f9546b3a7e76bf10a7b20df"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "ee63d664323e425fe05e6e7ec7dc647515893682",
+    "candidate_blob": "8427712ec544df804f3e224de8fa03f1212e54b7",
+    "candidate_sha256": "4e80c3a350abe0f456ecf62615455c39d0eae81088d713a4a0197644bcd8b383",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "18f1c0377d4d02a6c25a45ea35e7e71f579c2a405ed1b709ed0ac0528ca0a084"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "116f91741b0ed928e4e9945b95ae9d830628290bec5b58bd9fca77fea93feb01"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "901528fa81d97734e12def329bddaf3a42868cd3",
+    "candidate_blob": "7d702910287ccd0203667b1c6bf944ad7184ed54",
+    "candidate_sha256": "b1fa4e654d87dff2050db78f927c95b6b40cc829e7e1337a873e343c75051001",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "24f6e289cc81a41b98e0ee4b027c932f7e76c99b7590fa825dc29903214eedd0"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "d9baf0279fef2dae9e921731d77b944d35866128ec20ca19696d915159881cd6"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "1f7382c531bbd20e3a67fea71c05cce9a2033b87",
+    "candidate_blob": "97ab267f21af23ba541df70fd40f63ff14ad0c77",
+    "candidate_sha256": "17e42a0469ccccdc06336d13a805dbe588020c2db31a63ed7b117c1560b1ba80",
+    "gate_sha256": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "66592eda6117b69c09001415a52d30e9c687875f8b46e01a5d6ac8b30a396827"
       }
     ]
   }
