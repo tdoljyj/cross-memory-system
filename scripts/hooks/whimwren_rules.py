@@ -56,6 +56,7 @@ HOST_PREFIXES = ("[SCHEDULED TASK", "[Scheduled task", "Stop hook feedback", "Th
                  "Whimwren capture guard (")
 
 SECRET_VALUE = r"A-Za-z0-9_\-+/=.!@#$%^&*"
+BARE_VALUE = r"A-Za-z0-9_+=!@#$%^&*"
 SECRETS = re.compile(
     # A key prefix counts only where a word starts: "task-orchestrator-config" holds no "sk-" key.
     r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
@@ -65,9 +66,11 @@ SECRETS = re.compile(
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"
     r"|(?i:password|passwd|pwd|secret|token|api[ _-]?key|密码|口令|密钥|钥匙|令牌)\s*(?:是|为|=|:|：|is)\s*"
     rf"['\"]?[{SECRET_VALUE}]{{6,}}"
-    # In Chinese the value often follows the word directly; then it needs a digit and 8 characters.
-    rf"|(?:密码|口令|密钥|钥匙|令牌)\s*(?:改成|改为|换成|换为|设为|设成)?\s*['\"]?"
-    rf"(?=[{SECRET_VALUE}]*[0-9])[{SECRET_VALUE}]{{8,}}"
+    # In Chinese the value often follows the word directly; then it needs 8 characters with both a
+    # letter and a digit. Dates, algorithm names, file names and 8-digit record ids are not values.
+    r"|(?:密码|口令|密钥|钥匙|令牌)\s*(?:(?:改成|改为|换成|换为|设为|设成)了?)?\s*['\"]?"
+    r"(?![0-9a-f]{8}(?![0-9A-Za-z]))"
+    rf"(?=[{BARE_VALUE}]*[0-9])(?=[{BARE_VALUE}]*[A-Za-z])[{BARE_VALUE}]{{8,}}(?![A-Za-z0-9_\-./\\:])"
     r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9+_]*[a-z])(?=[A-Za-z0-9+_]*[A-Z])(?=[A-Za-z0-9+_]*[0-9])[A-Za-z0-9+_]{32,}"
 )
 

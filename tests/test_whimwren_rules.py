@@ -205,7 +205,8 @@ class ScreeningTest(Harness):
     def test_spaced_and_bare_key_names_are_secrets(self):
         value = "Abc12345" + "xyz"
         for index, text in enumerate((f"API key: {value.lower()}", f"密码 {value}", f"密钥改成 {value}",
-                                      f"口令{value}", f"密钥是 {value}")):
+                                      f"口令{value}", f"密钥是 {value}", f"密码改成了 {value}",
+                                      "登录密码 " + "P@ssw0rd" + "2026")):
             with self.subTest(case=index):
                 self.assertEqual(self.prompt(f"s{index}", f"记住，{text}"), "")
         self.assertEqual(self.kept(), [])
@@ -213,6 +214,15 @@ class ScreeningTest(Harness):
     def test_sentences_about_passwords_are_still_kept(self):
         for index, text in enumerate(("密码规则以后都要写进文档", "以后密钥轮换都要记进日志",
                                       "以后口令用 SHA-256 存", "记住 API key 不要写进代码")):
+            with self.subTest(text=text):
+                self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
+
+    def test_dates_names_and_record_ids_after_a_key_word_are_still_kept(self):
+        for index, text in enumerate(("以后密钥2026-12-30前必须轮换，记住了", "记住钥匙 595898a5 到期前要先续",
+                                      "以后密钥PBKDF2-SHA256派生", "以后令牌OAuth2.0一律走设备码",
+                                      "以后密钥ed25519-sk一律优先", "以后口令sha256.txt不要提交",
+                                      "以后密钥改为12-30-2026到期就换", "以后密钥scripts/rotate2.ps1来换",
+                                      "以后令牌e87b0296那条决定照办", "以后密钥1Password-only")):
             with self.subTest(text=text):
                 self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
 
