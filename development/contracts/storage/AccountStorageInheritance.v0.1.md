@@ -16,7 +16,7 @@
 
 目标：**连接时统一授权，任务内直接执行，超出范围才询问。**
 
-1. 用户选择已有受治理目录并连接网盘。连接按钮附近简明告知：“Clued 可在所选目录内新建文件和必要分类目录，并记录任务结果；不覆盖或删除既有文件。”不增加逐动作、逐客户端确认页。
+1. 用户选择已有受治理目录并连接网盘。连接按钮附近简明告知：“Whimwren 可在所选目录内新建文件和必要分类目录，并记录任务结果；不覆盖或删除既有文件。”不增加逐动作、逐客户端确认页。
 2. Google 自己要求的登录/同意仍由用户完成；这是第三方流程，不能承诺永远只出现一次。失效、撤销或提供方要求重新登录时才显示真实恢复需求。
 3. 成功连接后，账号持有持续的存储使用策略。已获账号委托且通过服务端资格检查的客户端继承基础能力；设备不是权限主键。
 4. 正常范围内的明确任务直接执行。权限证明、当前性验证、单次准入、回执都是服务端工作，不转化为用户日常勾选。
@@ -73,7 +73,7 @@
 继承不等于任何持账号 ID 或 context token 的应用都能访问网盘。私有可信能力登记绑定**由已验证 authorization request 解析出的服务端客户端注册身份**：不可复用 registration lineage ID、registration generation、issuer/resource、exact client ID，以及 approved redirect/metadata digest；包含 capability ID/version、支持的受控协议版本与撤销状态。client ID 复用或注册元数据变更不是原资格：代次/digest 不符立即拒绝，不按名称或 client ID 单独继承；原 lineage 的拒绝记录不会因换 Binding 或重注册而被抹掉。
 
 - 资格只由平台部署管理边界的专用 `storage_client_capability_admin_v2` 合同登记/撤销：复用现有平台管理凭据保管边界，仅授予既有受控部署角色调用，普通 native/Agent/Google issuer/客户端无此权限。登记输入须引用服务端已验证的 OAuth/DCR 注册对象和受审资格结果，CAS exact registration generation + approved metadata digest；服务端核对后同事务输出 qualification Event/Receipt，记录管理员主体和审核依据。若注册源没有可靠的不可复用 identity/generation，则先只读解析并登记审核过的注册快照，未经核验的动态注册不得入列；不依靠客户端自报 manifest、client_name、名称前缀或 Agent 参数。
-- **回调地址身份继承（2026-09-30 修订，Owner Decision `96141c2f-4415-45da-972e-da0e4cb6dde1`）。** 托管连接器（如 claude.ai、chatgpt.com）每次重连都会做新的 DCR 注册，client ID 随之改变，按 client ID 逐请求审核会让每次重连都失去存储能力。因此：已批准、但没有人工审核 link 的 authorization request，若其“回调地址身份”与**恰好一个** active 资格 lineage 的锚点登记（该登记的 `source_request_id`）完全相同，即继承该 lineage 的资格。回调地址身份是 exact issuer、resource、排序后的 requested scopes 与 exact redirect URI 的确定性摘要（`clued.storage-client-redirect-identity/1`）。理由：OAuth 授权码只会送到登记的 redirect URI，仿冒同名客户端的一方拿不到 token；因此它比自报的 client ID/名称更稳定，且不依赖 client_name。
+- **回调地址身份继承（2026-09-30 修订，Owner Decision `96141c2f-4415-45da-972e-da0e4cb6dde1`）。** 托管连接器（如 claude.ai、chatgpt.com）每次重连都会做新的 DCR 注册，client ID 随之改变，按 client ID 逐请求审核会让每次重连都失去存储能力。因此：已批准、但没有人工审核 link 的 authorization request，若其“回调地址身份”与**恰好一个** active 资格 lineage 的锚点登记（该登记的 `source_request_id`）完全相同，即继承该 lineage 的资格。回调地址身份是 exact issuer、resource、排序后的 requested scopes 与 exact redirect URI 的确定性摘要（`whimwren.storage-client-redirect-identity/1`）。理由：OAuth 授权码只会送到登记的 redirect URI，仿冒同名客户端的一方拿不到 token；因此它比自报的 client ID/名称更稳定，且不依赖 client_name。
   - 只有 `https`、公网 DNS 主机名（小写、至少一个点、无端口或 443、无 query/fragment/userinfo）的 redirect URI 可继承。loopback、IP 字面量、`localhost`/`.localhost`、`.local` 等本机地址任何本地程序都能注册，**永不继承**，仍须逐请求审核 link。
   - 继承只在判定时派生，不写 link 行；lineage 与读取等级拒绝、资格撤销、账号策略与 Binding/authorization 生命周期照常生效。已有人工审核 link 的请求始终按原 exact client ID 合同判定，不被继承替代。匹配到两个及以上 active lineage 时视为歧义，一律不继承。
   - Owner 按客户端拒绝或撤销时作用于整个 lineage，即同一应用的所有重连会话；这是预期语义。
@@ -195,7 +195,7 @@ credential refresh 不使账号授权每小时过期，但 stale prepare/descrip
 
 必须移除正常流程中的：手填 profile/Decision ID、三项 storage checkboxes、逐 Binding 授予、一小时过期输入、重复“确认授予所选存储权限”。必要的受治理目录登记由现有可信登记流程/管理员完成，用户从返回的合格目录中选取。
 
-两个主要管理入口名称固定：**“断开网盘连接”放“存储连接”**；**“撤销某个客户端访问”放“已连接应用／客户端管理”**，其存储区说明“仅停止此应用通过 Clued 使用网盘，其他应用和网盘连接不变”。后者不是设备列表，也不连带撤销记忆权限；若已有全应用断开功能，须另外标明其更大影响，不借用该按钮。后台续签状态/仅停止续签放高级设置，不与这两个入口混用“停用连接”，不恢复逐客户端 grant 面板。
+两个主要管理入口名称固定：**“断开网盘连接”放“存储连接”**；**“撤销某个客户端访问”放“已连接应用／客户端管理”**，其存储区说明“仅停止此应用通过 Whimwren 使用网盘，其他应用和网盘连接不变”。后者不是设备列表，也不连带撤销记忆权限；若已有全应用断开功能，须另外标明其更大影响，不借用该按钮。后台续签状态/仅停止续签放高级设置，不与这两个入口混用“停用连接”，不恢复逐客户端 grant 面板。
 
 成功文案来自服务器最终状态；不得因为 OAuth 成功就显示“文件执行已可用”。切换期间旧缓存页面提交 old grant 请求被拒绝并指示刷新，不自动转成新授权。未知结果展示“正在核对原请求”，隐藏重复提交控件；重新加载先读回，不伪造成功。
 
@@ -263,11 +263,11 @@ P1/P2/阻断或重要未决项未关闭，不准开始功能代码/DDL。审查�
 
 ## 15. 依据与核对定位
 
-- `apps/clued-cloud/app/storage/connections/page.tsx`、`apps/clued-cloud/worker/storage-agent-tools.ts`：当前连接/逐客户端页面、submit/inspect 入参和工具边界。
-- `apps/clued-cloud/supabase/migrations/20260927232454_resource_center_binding_expiry_compat_v1.sql`：当前 Binding/authorization/storage grant 检查及原生授予/撤销锁。
-- `apps/clued-cloud/supabase/migrations/20260927145426_resource_center_default_refresh_consent_v1.sql`：prepare 意图、complete 原子结果及既有拒绝历史。
-- `apps/clued-cloud/supabase/migrations/20260927093948_resource_center_account_jobs_v1.sql`、`20260927103110_resource_center_provider_attempt_v1.sql`、`20260927104436_resource_center_cloud_bridge_v1.sql`：原 job/admission/attempt、锁次序、不可变 runtime 与 cloud bridge。
-- `apps/clued-cloud/supabase/migrations/20260927201506_resource_center_native_recovery_v1.sql`：断开后历史可查，但 revoked 连接不得恢复读取或结算的现有边界；本方案新增的纯 Canonical 结算必须与其分离，不能假称现功能已支持。
-- `apps/clued-cloud/supabase/migrations/20260907173031_clued_connection_authorization_v12.sql`：现有客户端身份、native/self/issuer 撤销及授权版本。
+- `apps/whimwren-cloud/app/storage/connections/page.tsx`、`apps/whimwren-cloud/worker/storage-agent-tools.ts`：当前连接/逐客户端页面、submit/inspect 入参和工具边界。
+- `apps/whimwren-cloud/supabase/migrations/20260927232454_resource_center_binding_expiry_compat_v1.sql`：当前 Binding/authorization/storage grant 检查及原生授予/撤销锁。
+- `apps/whimwren-cloud/supabase/migrations/20260927145426_resource_center_default_refresh_consent_v1.sql`：prepare 意图、complete 原子结果及既有拒绝历史。
+- `apps/whimwren-cloud/supabase/migrations/20260927093948_resource_center_account_jobs_v1.sql`、`20260927103110_resource_center_provider_attempt_v1.sql`、`20260927104436_resource_center_cloud_bridge_v1.sql`：原 job/admission/attempt、锁次序、不可变 runtime 与 cloud bridge。
+- `apps/whimwren-cloud/supabase/migrations/20260927201506_resource_center_native_recovery_v1.sql`：断开后历史可查，但 revoked 连接不得恢复读取或结算的现有边界；本方案新增的纯 Canonical 结算必须与其分离，不能假称现功能已支持。
+- `apps/whimwren-cloud/supabase/migrations/20260907173031_clued_connection_authorization_v12.sql`：现有客户端身份、native/self/issuer 撤销及授权版本。
 - [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)：API 可见性、SQL privileges 与行级策略须同时约束；私有表不能用客户端策略当唯一边界。
 - [PostgreSQL 显式锁](https://www.postgresql.org/docs/current/explicit-locking.html)：一致加锁次序、行锁冲突和事务级锁生命周期；外部 I/O 不占数据库长事务。

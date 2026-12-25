@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-rc-carrier-strategy-reference/1",
+  "schema_version": "whimwren.model-rc-carrier-strategy-reference/1",
   "status": "ACCEPTED_BY_v1.0.1_OWNER_ADOPTION_AND_CURRENT_RECHECK",
   "mode": "product_runtime_package_rc",
   "authority_owner": "KERNEL_ONLY",
