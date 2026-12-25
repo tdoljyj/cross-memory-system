@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SELECTOR_IMPORTS, SUITE_COMMANDS } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -88,7 +89,7 @@ export const childEnv = () => { const env = { ...process.env }; delete env.NODE_
 // A candidate checkout whose selector is the trusted one, optionally with the suite's command list replaced.
 export function candidateSelector(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'ci-pr-commands-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const dir = path.join(root, 'scripts/ci');
   mkdirSync(dir, { recursive: true });
   copyToolchain(root);

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { CHECKS_ATTEMPTS, CHECKS_ATTEMPT_MS, DB_ATTEMPT_MS, LOCK_POLL_MS, LOCK_WAIT_MS, SCAN_RESERVE_MS, STAGING_NAME, actualCachePort, fixtureCachePort } from '../worker/formal-trivy-v3/cache.mjs';
 import { DB_REPOSITORIES } from '../worker/required-trivy-v2/plans.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const H = s => createHash('sha256').update(s).digest('hex');
 const HOUR = 3_600_000;
@@ -158,7 +159,7 @@ test('on a real directory: the lock state, the staging leftovers and a reclaim w
   const { type: osType } = await import('node:os');
   const NOSYNC = osType() === 'Windows_NT' ? async () => {} : undefined; // the real OS (a Linux preload still runs on NTFS)
   const root = await mkdtemp(join(tmpdir(), 'clued-trivy-lock-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   await mkdir(join(root, 'staging'));
   assert.equal(await readLockState(root), null);
   await writeFile(join(root, 'prepare.lock'), JSON.stringify({ pid: 236590, nonce: 'a'.repeat(64) }));

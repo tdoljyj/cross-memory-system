@@ -10,11 +10,12 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { NODE_PROFILES, applyWslCapacity, setWslMemory, wslCapacityOfArchive } from '../rollout/fleet/wsl-capacity.mjs';
 import { TREE_FILES } from '../rollout/fleet/universal.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..', '..');
 const PROFILES = fs.readFileSync(path.join(REPO, ...NODE_PROFILES.split('/')));
 const dirs = [];
-after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+after(async () => { for (const d of dirs) await removeTestDirectory(d); });
 function home(bytes) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wslcap-'));
   dirs.push(d);

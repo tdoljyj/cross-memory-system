@@ -2,12 +2,13 @@
 // would make of its plan at once, in one job, each lane its suites in order. These tests drive the real runSelected.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const { SUITE_COMMANDS, executeSuite, readShardSeconds, runSelected, selectSuites } = selection;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -89,7 +90,7 @@ function recordingSuite(calls, lane = null) {
 
 test('lanes: the Windows ci-suites plan in 3 lanes runs each unit once, a file in one lane, the longest lane within the design bound', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const suites = selectSuites('ci-suites', null, 'win32').suites;
   // Today's plan, serial (one suite after another, no lanes): what the lanes must run between them.
@@ -288,7 +289,7 @@ test('lanes: the part process runs its suite\'s share through runSuite and hands
   // whole, so one of the 2 lanes runs it; the other lane's part runs nothing and passes.
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-part-'));
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-temp-'));
-  t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(temp, { recursive: true, force: true }); });
+  t.after(async () => { await removeTestDirectory(root); await removeTestDirectory(temp); });
   mkdirSync(path.join(root, 'scripts', 'ci'), { recursive: true });
   writeFileSync(path.join(root, 'scripts', 'ci', 'ci-required-selection.mjs'), `export const SUITE_COMMANDS = ${JSON.stringify({
     'lane-ok': [{ cwd: '.', argv: ['node', 'ok.mjs'] }], 'lane-bad': [{ cwd: '.', argv: ['node', 'bad.mjs'] }] })};\n`);
@@ -311,7 +312,7 @@ test('lanes: the part process runs its suite\'s share through runSuite and hands
 test('lanes: a process a test leaves behind holding the output pipe does not hold the lane: the part ends after the drain', async (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-orphan-'));
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-temp-'));
-  t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(temp, { recursive: true, force: true }); });
+  t.after(async () => { await removeTestDirectory(root); await removeTestDirectory(temp); });
   mkdirSync(path.join(root, 'scripts', 'ci'), { recursive: true });
   writeFileSync(path.join(root, 'scripts', 'ci', 'ci-required-selection.mjs'), `export const SUITE_COMMANDS = ${JSON.stringify({
     'lane-orphan': [{ cwd: '.', argv: ['node', 'orphan.mjs'] }] })};\n`);
