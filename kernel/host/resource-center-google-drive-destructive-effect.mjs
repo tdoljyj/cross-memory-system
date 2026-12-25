@@ -13,10 +13,10 @@ const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
 const fileId = /^[A-Za-z0-9_-]{1,160}$/;
 
 /** Proof contract of each destructive operation (StorageFullCapability §6.1:
- * clued.storage-{op}-verified/1, named by the external operation). */
+ * whimwren.storage-{op}-verified/1, named by the external operation). */
 export const DESTRUCTIVE_PROOF_CONTRACTS = Object.freeze({
-  delete: "clued.storage-trash-verified/1",
-  restore: "clued.storage-untrash-verified/1",
+  delete: "whimwren.storage-trash-verified/1",
+  restore: "whimwren.storage-untrash-verified/1",
 });
 
 /** True when `candidate` is `name` with a " (n)" suffix before its extension,
@@ -154,7 +154,7 @@ export function createGoogleDriveNativeDestructiveEffect({
     const file = await sourceItem(shape, sourceParent);
     if (!destructiveOwnershipAllowed(shape.operation, await getOwnership(file.id))) fail("PROVIDER_OWNER_REQUIRED");
     const content = shape.directory ? null : contentIdentity(file);
-    const attempt = Object.freeze({ contract: "clued.storage-destructive-attempt/1", intent_id: started.intent_id,
+    const attempt = Object.freeze({ contract: "whimwren.storage-destructive-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, operation: shape.operation, target_kind: shape.target_kind,
       provider_file_id: file.id, source_path: shape.source, source_file_version: shape.source_file_version,
       destination_path: shape.destination, restore_mode: shape.restore_mode,

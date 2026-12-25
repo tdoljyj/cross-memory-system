@@ -147,9 +147,9 @@ const AUTHORIZATION_DB_TESTS = [
   'issuer-credentials-db', 'k-cont-db', 'model-domain-bootstrap-db', 'mtpe-frontier-eligibility-v2-1-db', 'mtpe-frontier-eligibility-v2-db',
   'mtpe-owner-pin-consistency-db', 'mtpe-universal-intake-db', 'now-conflict-null-project-db', 'owner-grants-db', 'owner-grants-release-door-db',
   'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-confirm-auto-approve-db', 'owner-grants-scope-db', 'owner-notify-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
-  'project-board-db', 'project-invitations-db', 'project-owner-create-db',
+  'project-board-db', 'project-board-sections-db', 'project-invitations-db', 'project-owner-create-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
-  'migration-size-gate-db', 'resume-constraint-index-db', 'rules-brief-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-recall-db', 'search-context-rereview-db', 'session-context-from-token-db',
+  'migration-size-gate-db', 'resume-constraint-index-db', 'rules-brief-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-recall-db', 'search-context-rereview-db', 'search-text-partition-parallel-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
   'work-claims-resource-kinds-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
@@ -193,6 +193,8 @@ const AUTHORIZATION_DB_TESTS = [
   'project-merge-read-scope-db', 'project-rename-db',
   // 改名 B7：whimwren_* 表上 clued_ 开头的约束、索引、触发器改成 whimwren_ 开头（489152fa）。
   'whimwren-b7-constraint-index-trigger-names-db',
+  // 改名 B8：独立 CI 合约名新旧都认；认领发布在切换期把另一个名字重交的同一作业拒掉（20261225020000）。
+  'whimwren-b8-ci-contract-ids-dual-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。
   'project-merge-leftovers-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
@@ -410,13 +412,15 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 // The suites whose commands need an application's npm dependencies in the checkout, and that application (Clued Task
 // 10399304). This is the only place that says so. --check writes app_deps=<json> for the suites it selected; the job that
 // runs them installs those applications (scripts/ci/ci-deps.mjs install, offline) and then sets APP_DEPS_MARKER=1 for the
-// suites' processes. The selection test fails a required-tests job that can run one of these suites without that step.
+// suites' processes (Whimwren 改名 B4: WHIMWREN_CI_APP_DEPS, read first; the old CLUED_CI_APP_DEPS still counts, and the
+// workflows set both while a trusted entry that predates the rename reads only the old one). The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/clued-cloud',
   'fleet-contract': 'apps/clued-cloud',
   'fleet-publish-chain': 'apps/clued-cloud',
 };
-export const APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
+export const APP_DEPS_MARKER = 'WHIMWREN_CI_APP_DEPS';
+export const LEGACY_APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
 export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
 // A command that needs files of an application's dependencies (paths under the checkout) and finds one missing. With the
 // marker the job said it installed them, so that is a failure; without it this run did not provide them, and the command
@@ -425,8 +429,8 @@ export function appDependencyGap(root, needs, env = process.env) {
   // Whimwren 改名 B5-T1 过渡：云端应用下的依赖文件按本检出里实际存在的应用目录找。
   const missing = needs.map((file) => cloudPathIn(root, file)).find((file) => !existsSync(path.join(root, file)));
   if (!missing) return null;
-  return env[APP_DEPS_MARKER] === '1'
-    ? { fail: true, reason: `${missing} is missing although this job provided the application dependencies (${APP_DEPS_MARKER}=1)` }
+  return renamedSetting(env, 'CI_APP_DEPS') === '1'
+    ? { fail: true, reason: `${missing} is missing although this job provided the application dependencies (${settingName(env, 'CI_APP_DEPS')}=1)` }
     : { fail: false, reason: `${missing} is missing: this run did not provide the application dependencies (${APP_DEPS_MARKER} is not set)` };
 }
 
@@ -637,11 +641,12 @@ export const knownKey = ({ file, path: names, fingerprint }) => `${file} :: ${na
 // suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
 // anonymous read QUARANTINE_RPC (withQuarantine, from jobStart: both CI entries, --run and --run-selected) and hands it to
 // every suite of the job (lanes, the candidate pass) in the file
-// QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
+// QUARANTINE_FILE_VARIABLE names (Whimwren 改名 B4: set under both names, read new name first). An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
 // plain log line, and a record that cannot be written is left out.
 export const FLAKY_RECORD_DIR = 'clued-flaky-record';
 export const QUARANTINE_RPC = 'whimwren_ci_flaky_quarantine_v1';
-export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+export const QUARANTINE_FILE_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
+export const LEGACY_QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 // The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
 // clued-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.
 // B5-T1 过渡：应用目录在旧位置 apps/clued-cloud 或新位置 apps/whimwren-cloud，哪个在读哪个（cloud-app.mjs）。
@@ -706,18 +711,19 @@ export async function withQuarantine(env, { read = readQuarantine, log = console
     log(answer.problem ? `隔离名单取不到，按空名单跑：${answer.problem}` : `隔离名单 ${entries.length} 条`);
     const file = path.join(env.RUNNER_TEMP || os.tmpdir(), `clued-quarantine-${randomUUID()}.json`);
     writeFileSync(file, JSON.stringify(entries));
-    return { ...env, [QUARANTINE_FILE_VARIABLE]: file };
+    return { ...env, [QUARANTINE_FILE_VARIABLE]: file, [LEGACY_QUARANTINE_FILE_VARIABLE]: file };
   } catch (error) {
     log(`隔离名单取不到，按空名单跑：${error?.message ?? error}`);
     const rest = { ...env };
     delete rest[QUARANTINE_FILE_VARIABLE];
+    delete rest[LEGACY_QUARANTINE_FILE_VARIABLE];
     return rest;
   }
 }
 
 // The list the job's start wrote; none, or one that cannot be read, is empty.
 export function readQuarantineFile(env = process.env) {
-  const file = env[QUARANTINE_FILE_VARIABLE];
+  const file = renamedSetting(env, 'CI_QUARANTINE_FILE');
   if (!file) return [];
   try {
     const entries = JSON.parse(readFileSync(file, 'utf8'));
@@ -1085,7 +1091,9 @@ export function markTestRun(argv, env) {
   // Both names: an installed request tool or resident script that predates the rename reads only CLUED_UNDER_TEST.
   env.WHIMWREN_UNDER_TEST = '1';
   env.CLUED_UNDER_TEST = '1';
-  env.CLUED_TEST_IDENTITY_DIR = ownIdentityDir(env);
+  const identityDir = ownIdentityDir(env);
+  env.WHIMWREN_TEST_IDENTITY_DIR = identityDir;
+  env.CLUED_TEST_IDENTITY_DIR = identityDir;
 }
 // A run whose identity directory cannot be made does not start (ruling 11-20 "补：止血 PR 第四轮" §1).
 export const TEST_IDENTITY_EXIT = 71;
@@ -1899,10 +1907,11 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   }
   const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
   const queuedAt = performance.now();
-  // The slot guard copies the environment when it starts, after acquiring the slot.
-  const workerEnv = targetedTiming ? { ...env, get CLUED_CI_TARGETED_WAIT_MS() {
-    return String(Math.round(performance.now() - queuedAt));
-  } } : env;
+  // The slot guard copies the environment when it starts, after acquiring the slot. Both names (Whimwren 改名 B4): the
+  // worker reads WHIMWREN_CI_TARGETED_WAIT_MS first.
+  const waited = () => String(Math.round(performance.now() - queuedAt));
+  const workerEnv = targetedTiming ? { ...env, get WHIMWREN_CI_TARGETED_WAIT_MS() { return waited(); },
+    get CLUED_CI_TARGETED_WAIT_MS() { return waited(); } } : env;
   try {
     return await withLocalSuiteSlot(id, {
       root, env: workerEnv, timeoutExit: LOCAL_TIMEOUT_EXIT, beforeStart,
@@ -2157,10 +2166,18 @@ export function repoGuardListProblems(root) {
   return problems;
 }
 
-const CANDIDATE_PASS = 'CLUED_CI_CANDIDATE_PASS';
+// Whimwren 改名 B4: the candidate pass is marked under both names (a candidate entry that predates the rename reads only the
+// old one) and read new name first.
+const candidatePass = (env) => renamedSetting(env, 'CI_CANDIDATE_PASS') === '1';
+
+// The shard the candidate pass runs for trusted shard {index, total} (task 40fd3aed): half a ring on, so a file the trusted
+// pass ran in shard i is run by the candidate in another shard. A shift on the ring is a permutation for any total.
+export function candidateShard({ index, total }) {
+  return { index: ((index - 1 + Math.floor(total / 2)) % total) + 1, total };
+}
 
 function runCandidateSuite(id, { root, env = process.env, log = console.log, shard = null }) {
-  if (env[CANDIDATE_PASS] === '1') return 0;
+  if (candidatePass(env)) return 0;
   const trusted = fileURLToPath(import.meta.url);
   const candidate = candidateSelectorOf(root, trusted, `the candidate entry for ${id}`);
   if (!candidate) return 0;
@@ -2169,14 +2186,21 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
   if (unchanged) return 0;
 
   const argv = [real(candidate), '--run', id, '--root', root];
-  if (shard) argv.push('--shard', `${shard.index}/${shard.total}`);
+  const candidateAt = shard?.check ? candidateShard(shard) : shard;
+  if (candidateAt) argv.push('--shard', `${candidateAt.index}/${candidateAt.total}`);
+  if (shard?.check) {
+    argv.push('--shard-plan', shard.check);
+    log(`${id}: 候选入口分第 ${candidateAt.index}/${candidateAt.total} 片（可信第 ${shard.index}/${shard.total} 片），按 ${shard.check} 整份计划分片`);
+  }
   // The candidate's shard packs by the table this run packs by (task 33670baf). Both names: a candidate entry that predates
   // the rename reads only the CLUED_ ones.
   const hostLacksValue = renamedSetting(env, 'CI_HOST_LACKS');
   const shardSeconds = renamedSetting(env, 'SHARD_SECONDS_JSON');
+  const quarantineFile = renamedSetting(env, 'CI_QUARANTINE_FILE');
   const childEnv = { ...testEnv(env), GITHUB_ACTIONS: env.GITHUB_ACTIONS, RUNNER_TEMP: env.RUNNER_TEMP,
     [HOST_LACKS_VARIABLE]: hostLacksValue, [LEGACY_HOST_LACKS_VARIABLE]: hostLacksValue,
-    [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1',
+    [QUARANTINE_FILE_VARIABLE]: quarantineFile, [LEGACY_QUARANTINE_FILE_VARIABLE]: quarantineFile,
+    WHIMWREN_CI_CANDIDATE_PASS: '1', CLUED_CI_CANDIDATE_PASS: '1',
     ...(shardSeconds ? { WHIMWREN_SHARD_SECONDS_JSON: shardSeconds, CLUED_SHARD_SECONDS_JSON: shardSeconds } : {}) };
   const logFile = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-candidate-${randomUUID()}.log`);
   log(`${id}: 可信入口已通过，开始用候选入口再跑一遍`);
@@ -2886,7 +2910,7 @@ export function buildResidue(before, after) {
 // The CI process or the already guarded worker executes the suite here.
 export function executeSuite(id, options) {
   const { env = process.env, log = console.log } = options;
-  const wait = env.CLUED_CI_TARGETED_WAIT_MS;
+  const wait = renamedSetting(env, 'CI_TARGETED_WAIT_MS');
   if (!/^\d+$/.test(wait ?? '')) return executeSuiteCommands(id, options);
   const start = performance.now();
   log('run-files ' + id + ' 等槽 ' + wait + ' ms');
@@ -2895,6 +2919,24 @@ export function executeSuite(id, options) {
   } finally {
     log('run-files ' + id + ' 执行 ' + Math.round(performance.now() - start) + ' ms');
   }
+}
+
+// A candidate pass shards by the full plan of its check (task 40fd3aed), so the suite's units land in the shards the trusted
+// pass gave them. An unknown check, or a plan without this suite, falls back to the suite's own plan and says why; it never
+// counts as zero units.
+function shardStepsOf(id, shard, { root, env, platform, table, log }) {
+  if (shard.check) {
+    let reason;
+    try {
+      const plans = planShards(shard.check, { root, env, platform, total: shard.total, seconds: table, log });
+      if (plans.has(id)) return plans.get(id);
+      reason = `检查 ${shard.check} 的整份计划里没有套件 ${id}`;
+    } catch (error) {
+      reason = error.message;
+    }
+    log(`${id}: 整份计划分片不可用（${reason}），退回按单套件分片`);
+  }
+  return planSuiteShards([id], { root, env, total: shard.total, seconds: table, log }).get(id);
 }
 
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
@@ -2927,7 +2969,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
   if (shard) {
     if (!shardPlan) {
       const { table, info } = shardTiming(shardSecondsFile);
-      const steps = planSuiteShards([id], { root, env, total: shard.total, seconds: table, log }).get(id);
+      const steps = shardStepsOf(id, shard, { root, env, platform, table, log });
       shardPlan = { steps, info };
     }
     const { problem, size, digest } = shardPlan.info;
@@ -3360,7 +3402,7 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
     let status = 1;
     const tally = { units: 0, ran: 0 };
     try {
-      status = await run(id, shard ? { root, env, log, shard: { index: shard.index, total: shard.total, tally, plan: planFor(id) } } : { root, env, log });
+      status = await run(id, shard ? { root, env, log, shard: { index: shard.index, total: shard.total, tally, plan: planFor(id), check } } : { root, env, log });
     } catch (error) {
       // e.g. a candidate selector whose command list cannot be read: this suite fails, the next ones still run
       log(`::error title=${id}::${error.message}`);
@@ -3473,7 +3515,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n> [--shard-plan <check>]] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
 const LOCAL_INTERRUPTED_EXIT = 130;
 
@@ -3562,6 +3604,23 @@ async function main(argv, env = process.env) {
       return 2;
     }
   }
+  // --shard-plan <check>: the full plan a candidate pass shards by (runCandidateSuite). Only with --run and --shard, given once.
+  const planFlags = argv.filter((arg) => arg === '--shard-plan' || arg.startsWith('--shard-plan='));
+  let shardPlanCheck = null;
+  if (planFlags.length > 0) {
+    const planAt = argv.indexOf('--shard-plan');
+    const value = planAt >= 0 ? argv[planAt + 1] : undefined;
+    if (planFlags.length > 1 || planFlags[0] !== '--shard-plan' || value === undefined || value.startsWith('--')) {
+      console.error(`--shard-plan takes one check name as its own argument (--shard-plan ci-suites), given once\n${USAGE}`);
+      return 2;
+    }
+    const runAt = argv.indexOf('--run');
+    if (shardIndex < 0 || runAt < 0 || argv.includes('--run-selected') || String(argv[runAt + 1]).startsWith('--')) {
+      console.error(`--shard-plan goes with --run <suite> --shard i/n only\n${USAGE}`);
+      return 2;
+    }
+    shardPlanCheck = value;
+  }
   if (argv.includes('--run-prepush')) {
     const rootIndex = argv.indexOf('--root');
     const tree = rootIndex >= 0 ? argv[rootIndex + 1] : undefined;
@@ -3635,7 +3694,8 @@ async function main(argv, env = process.env) {
     // A shard packs by the table the plan packed by (task 33670baf): the affected-plan job hands it over as
     // WHIMWREN_SHARD_SECONDS_JSON (or the old CLUED_ name); empty or unusable, both ends use the checked-in table.
     const jobEnv = await jobStart(env);
-    return runSuiteWithCandidate(target, { root, env: jobEnv, shard, ...(shard ? { shardSecondsFile: shardSecondsFileFromEnv(jobEnv) } : {}) });
+    const shardWithPlan = shard && shardPlanCheck ? { ...shard, check: shardPlanCheck } : shard;
+    return runSuiteWithCandidate(target, { root, env: jobEnv, shard: shardWithPlan, ...(shard ? { shardSecondsFile: shardSecondsFileFromEnv(jobEnv) } : {}) });
   }
   const index = selectedIndex >= 0 ? selectedIndex : argv.indexOf('--check');
   const check = index >= 0 ? argv[index + 1] : undefined;
@@ -3670,7 +3730,7 @@ async function main(argv, env = process.env) {
 // quarantine list, once, for every suite the step runs (withQuarantine). A candidate pass has the file its trusted entry
 // wrote (runCandidateSuite) and does not read it again; outside Actions there is no list.
 async function jobStart(env) {
-  return env.GITHUB_ACTIONS === 'true' && env[CANDIDATE_PASS] !== '1' ? withQuarantine(env) : env;
+  return env.GITHUB_ACTIONS === 'true' && !candidatePass(env) ? withQuarantine(env) : env;
 }
 
 // The entry runs main without a top-level await (task 0d2fb345). A module main loads that imports this one (check-tests-

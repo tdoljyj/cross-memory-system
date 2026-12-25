@@ -124,7 +124,7 @@ export function createGoogleDriveDirectoryMovePostconditionVerifier({
             const descendantVersions = legacy ? null : await refreshedSubtreeVersions({ get_file: getFile, get_files: getFiles,
               // The same budget is kept after it, for recording the proof.
               until: Math.min(clock() + refreshMs, deadline - refreshMs), clock }, folderId, descendants);
-            const verifiedProof = Object.freeze({ contract: "clued.storage-directory-move-verified/1",
+            const verifiedProof = Object.freeze({ contract: "whimwren.storage-directory-move-verified/1",
               ...postcondition, operation: "move", target_kind: "directory", source_path: shape.source,
               source_file_version: shape.source_file_version, subtree_sample: sample.map((item) => ({ ...item })),
               ...(legacy ? {} : { descendant_versions: descendantVersions }),

@@ -225,8 +225,8 @@ test('paths, keys and the environment the commands get', () => {
   assert.throws(() => toWslPath('/home/dev'), /not a drive path/);
   assert.equal(windowsPathOf('/home/dev/logs/a.log'), '\\\\wsl.localhost\\WhimwrenDev-Linux\\home\\dev\\logs\\a.log');
   assert.equal(windowsPathOf('C:\\logs\\a.log'), 'C:\\logs\\a.log');
-  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: '/x' }, '/home/dev'), path.resolve('/x'));
-  assert.equal(cacheHome({ LOCALAPPDATA: '/appdata' }, '/home/me', { platform: 'linux' }), path.resolve('/home/me', '.cache', 'clued-local-verify'), 'never under AppData');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: '/x' }, '/home/dev'), path.resolve('/x'));
+  assert.equal(cacheHome({ LOCALAPPDATA: '/appdata' }, '/home/me', { platform: 'linux', exists: () => false }), path.resolve('/home/me', '.cache', 'whimwren-local-verify'), 'never under AppData');
   const packageJson = JSON.stringify({ name: 'a', scripts: { test: 'x' }, dependencies: { b: '1.0.0' } });
   const key = dependencyKey({ lock: 'lock', packageJson, nodeVersion: 'v24.19.0', platform: 'win32' });
   assert.match(key, /^[0-9a-f]{16}$/);
@@ -748,32 +748,69 @@ test('a Linux run that cannot start is one row that could not compare; it never 
 
 // ---- where the cache lives, and what a run says about the system drive (defect 2102f7e1) ----
 test('the cache is on the data drive, not under the home directory on the system drive, and always a real path', (t) => {
-  const win = { platform: 'win32', systemDrive: 'C:' };
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'] }), path.win32.join('D:\\', 'clued-dev'));
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'E:'] }), path.win32.join('E:\\', 'clued-dev'), 'the system drive is never the data drive');
+  // no data directory on any drive yet (exists: none), so the new name
+  const win = { platform: 'win32', systemDrive: 'C:', exists: () => false };
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'] }), path.win32.join('D:\\', 'whimwren-dev'));
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'E:'] }), path.win32.join('E:\\', 'whimwren-dev'), 'the system drive is never the data drive');
   assert.equal(dataRoot({}, { ...win, fixed: () => ['C:'] }), null, 'no other drive: the home directory');
-  assert.equal(dataRoot({ SystemDrive: 'D:' }, { platform: 'win32', fixed: () => ['D:', 'E:'] }), path.win32.join('E:\\', 'clued-dev'), 'another system drive letter');
-  assert.equal(dataRoot({ CLUED_DEV_ROOT: path.resolve('/dev-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/dev-root'), 'CLUED_DEV_ROOT decides');
+  assert.equal(dataRoot({ SystemDrive: 'D:' }, { platform: 'win32', fixed: () => ['D:', 'E:'], exists: () => false }), path.win32.join('E:\\', 'whimwren-dev'), 'another system drive letter');
+  assert.equal(dataRoot({ WHIMWREN_DEV_ROOT: path.resolve('/dev-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/dev-root'), 'WHIMWREN_DEV_ROOT decides');
   assert.equal(dataRoot({}, { platform: 'linux', fixed: () => ['D:'] }), null, 'on Linux the distribution keeps its own home');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'F:', 'D:'] }), path.win32.join('D:\\', 'clued-dev'), 'drives in letter order');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'F:', 'D:'] }), path.win32.join('D:\\', 'whimwren-dev'), 'drives in letter order');
   assert.equal(dataRoot({}, { ...win, fixed: () => [] }), null, 'drives that cannot be listed: the home directory');
-  assert.equal(cacheHome({ CLUED_DEV_ROOT: path.resolve('/dev-root') }, '/home/me'), path.resolve('/dev-root', 'cache', 'clued-local-verify'));
-  assert.equal(cacheHome({ CLUED_DEV_ROOT: path.resolve('/dev-root'), CLUED_LOCAL_VERIFY_HOME: path.resolve('/own') }, '/home/me'), path.resolve('/own'), 'the cache variable is the more specific one');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/dev-root') }, '/home/me', { exists: () => false }), path.resolve('/dev-root', 'cache', 'whimwren-local-verify'));
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/dev-root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/own') }, '/home/me'), path.resolve('/own'), 'the cache variable is the more specific one');
   // a link in the way is resolved: Node resolves it in a script's own path, so a path through it would never match
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-link-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const real = path.join(dir, 'real');
   fs.mkdirSync(real);
   fs.symlinkSync(real, path.join(dir, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
-  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, the directory does not exist yet');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, the directory does not exist yet');
   fs.mkdirSync(path.join(real, 'cache'));
-  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, it exists');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.join(dir, 'link', 'cache') }, '/h'), path.join(real, 'cache'), 'through a link, it exists');
   assert.equal(realpathLoose(path.join(dir, 'link', 'a', 'b')), path.join(real, 'a', 'b'));
+});
+
+// Whimwren 改名 B7: a machine that has not moved its data yet keeps using it under the names from before the rename.
+test('before a machine moves them, the old variables, the old \\clued-dev and the old cache folder are still used', (t) => {
+  const win = { platform: 'win32', systemDrive: 'C:' };
+  const only = (...dirs) => (dir) => dirs.includes(dir);
+  // variables: the new name wins, the old one alone still counts
+  assert.equal(dataRoot({ CLUED_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/old-root'), 'CLUED_DEV_ROOT alone');
+  assert.equal(dataRoot({ WHIMWREN_DEV_ROOT: path.resolve('/new-root'), CLUED_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/new-root'), 'the new variable first');
+  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/old-own'), 'CLUED_LOCAL_VERIFY_HOME alone');
+  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own'), CLUED_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/new-own'), 'the new variable first');
+  assert.equal(cacheHome({ CLUED_DEV_ROOT: path.resolve('/old-root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own') }, '/home/me'), path.resolve('/new-own'), 'the cache variable is still the more specific one');
+  // the data directory: an old \clued-dev is used only where no fixed drive has a \whimwren-dev
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\clued-dev') }), path.win32.join('D:\\', 'clued-dev'), 'not moved yet');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\clued-dev', 'D:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'both: the new one');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('D:\\clued-dev', 'E:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'a new one on any drive retires the old one; the drive is chosen as before');
+  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('E:\\clued-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'an old one the old code would not have used either');
+  const guessed = ['C:', 'D:', 'E:'];
+  guessed.guessed = true;
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\clued-dev') }), path.win32.join('E:\\', 'clued-dev'), 'guessed drives: where the old one is');
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\clued-dev', 'E:\\whimwren-dev') }), path.win32.join('E:\\', 'whimwren-dev'), 'guessed drives: the new one there');
+  // the cache folder under the data root (or ~/.cache): clued-local-verify only with no whimwren-local-verify beside it
+  const root = path.resolve('/dev-root'), cache = path.join(root, 'cache');
+  const at = (...names) => ({ exists: only(...names.map((name) => path.join(cache, name))) });
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('clued-local-verify')), path.join(cache, 'clued-local-verify'), 'not renamed yet');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('clued-local-verify', 'whimwren-local-verify')), path.join(cache, 'whimwren-local-verify'), 'both: the new one');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at()), path.join(cache, 'whimwren-local-verify'), 'neither: the new one');
+  assert.equal(cacheHome({}, '/home/me', { platform: 'linux', exists: only(path.join('/home/me', '.cache', 'clued-local-verify')) }),
+    path.resolve('/home/me', '.cache', 'clued-local-verify'), 'under the home directory too');
+  // and on a real directory tree, through the default existence check
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-old-names-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'cache', 'clued-local-verify'), { recursive: true });
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'clued-local-verify'));
+  fs.mkdirSync(path.join(dir, 'cache', 'whimwren-local-verify'));
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'whimwren-local-verify'));
 });
 
 test('a run says when the system drive is below the CI watchdog resume level, or holds the cache', () => {
   const win = { platform: 'win32', env: { SystemDrive: 'C:' }, levels: { suspend: 50, resume: 60 } };
-  const data = 'D:\\clued-dev\\cache';
+  const data = 'D:\\whimwren-dev\\cache';
   const [low] = systemDriveNotes(data, { ...win, free: () => 49.8 });
   assert.match(low, /^C:\\ has 49\.8 GB free, below 60 GB: .*alert below 50 GB and clears it at 60 GB/);
   assert.equal(systemDriveNotes(data, { ...win, free: () => 59.9 }).length, 1, 'between the two levels the watchdog\'s alert still stands');
@@ -782,8 +819,8 @@ test('a run says when the system drive is below the CI watchdog resume level, or
   assert.deepEqual(systemDriveNotes(data, { platform: 'win32', env: { SystemDrive: 'C:' }, levels: null, free: () => 1 }), [], 'not a CI host: nothing is guarded');
   assert.match(systemDriveNotes(data, { platform: 'win32', env: { SystemDrive: 'C:' }, levels: { suspend: 50, resume: 60 }, free: () => 55 })[0], /below 60 GB/);
   assert.deepEqual(systemDriveNotes(data, { ...win, free: () => { throw new Error('no such drive'); } }), [], 'a drive that cannot be asked is not a warning');
-  const [cache] = systemDriveNotes('C:\\Users\\me\\.cache\\clued-local-verify', { ...win, free: () => 200 });
-  assert.match(cache, /the cache C:\\Users\\me\\\.cache\\clued-local-verify is on C:\\ .*CLUED_DEV_ROOT/);
+  const [cache] = systemDriveNotes('C:\\Users\\me\\.cache\\whimwren-local-verify', { ...win, free: () => 200 });
+  assert.match(cache, /the cache C:\\Users\\me\\\.cache\\whimwren-local-verify is on C:\\ .*WHIMWREN_DEV_ROOT \(or WHIMWREN_LOCAL_VERIFY_HOME\)/);
   assert.deepEqual(systemDriveNotes('/home/me/.cache', { platform: 'linux', env: {}, free: () => 1, levels: { suspend: 50, resume: 60 } }), []);
 });
 
@@ -796,6 +833,9 @@ test('the system drive levels are the node governance standard\'s for a CI host;
   assert.equal(at('Somebody-Else'), null, 'not a CI host');
   assert.deepEqual(at('Somebody-Else', { CLUED_CI_RESUME_FREE_GB: '90' }), { suspend: null, resume: 90 }, 'the variable names a level for any machine');
   assert.deepEqual(at('Desk-A', { CLUED_CI_RESUME_FREE_GB: '0' }).resume, 0);
+  // Whimwren 改名 B4: the new name first; the old one alone still works (above).
+  assert.deepEqual(at('Somebody-Else', { WHIMWREN_CI_RESUME_FREE_GB: '80' }), { suspend: null, resume: 80 }, 'the new name');
+  assert.equal(at('Desk-A', { WHIMWREN_CI_RESUME_FREE_GB: '0', CLUED_CI_RESUME_FREE_GB: '90' }).resume, 0, 'a non-empty new name wins');
   assert.equal(watchdogLevels({ hostname: 'x', env: {}, readText: () => { throw new Error('no profiles'); } }), null, 'outside a checkout');
   assert.deepEqual(watchdogLevels({ hostname: 'DESK-W-591', env: {} }), { suspend: 10, resume: 15 }, 'the real profile and standard');
 });
@@ -974,7 +1014,7 @@ test('--affected: the branch against main, as the pull request lists it, picks t
   assert.ok(script.endsWith(chosen(drill).suites.map((id) => ` --suite '${id}'`).join('')));
 });
 
-// 09841669 PR-A: the npm cache is ci-deps.mjs's (one source: the runner account's ~/.npm or CLUED_CI_NPM_CACHE), not a
+// 09841669 PR-A: the npm cache is ci-deps.mjs's (one source: the runner account's ~/.npm or WHIMWREN_CI_NPM_CACHE), not a
 // second one of local-verify's own. A fresh worktree of a lockfile the dependency store already holds packages for
 // (the fleet-previous replay, whose tree is another commit with the same lockfile) installs offline from it: nothing
 // is prepared, i.e. no network and no second cache to fill.
@@ -1002,7 +1042,7 @@ test('the dependency store of ci-deps.mjs serves the install of local-verify: of
   const said = [];
   let failure;
   try {
-    ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line), env: { CLUED_CI_NPM_CACHE: library } });
+    ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line), env: { WHIMWREN_CI_NPM_CACHE: library } });
   } catch (error) { failure = error; }
   assert.deepEqual(calls, ['ci library offline'], `one offline install from the library; said: ${said.join(' | ')}; failed: ${failure?.message}`);
   assert.doesNotMatch(said.join(' | '), /preparing/);

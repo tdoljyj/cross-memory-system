@@ -110,7 +110,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       if (init.method === "PATCH") {
         state.patches++;
         const id = u.pathname.split("/").at(-1), file = files.get(id), body = JSON.parse(init.body || "{}");
-        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='clued.storage-destructive-attempt/1'", [id])).rows[0].n;
+        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='whimwren.storage-destructive-attempt/1'", [id])).rows[0].n;
         assert.equal(recorded, 1, "the exact attempt is durable before the update");
         assert.ok(Object.keys(body).every(key => ["trashed", "name", "appProperties"].includes(key)));
         file.trashed = body.trashed;
@@ -270,8 +270,8 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       assert.equal(Number(afterTrash.version), Number(created.version) + 1);
       assert.equal(await artifact(target, created.path), undefined);
       const intent = await journal(job);
-      assert.equal(intent.state, "committed"); assert.equal(intent.provider_attempt.contract, "clued.storage-destructive-attempt/1");
-      assert.equal(intent.verified_result_v2.proof.contract, "clued.storage-trash-verified/1");
+      assert.equal(intent.state, "committed"); assert.equal(intent.provider_attempt.contract, "whimwren.storage-destructive-attempt/1");
+      assert.equal(intent.verified_result_v2.proof.contract, "whimwren.storage-trash-verified/1");
       const retention = (await admin.query("select change_summary from public.whimwren_context_events where user_id=$1 and idempotency_key=$2",
         [user, "storage-settle-verified:" + intent.id])).rows[0].change_summary;
       assert.match(retention.trash_retention, /30 days/);
@@ -281,7 +281,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       assert.equal(storage.patches, 2); assert.equal(file.trashed, false);
       const afterRestore = await artifact(target, created.path);
       assert.equal(afterRestore.id, created.id); assert.equal(afterRestore.provider_file_version, file.version);
-      assert.equal((await journal(restore)).verified_result_v2.proof.contract, "clued.storage-untrash-verified/1");
+      assert.equal((await journal(restore)).verified_result_v2.proof.contract, "whimwren.storage-untrash-verified/1");
       const replay = (await submitRaw(target, client, restore.mutation, restore.reference.job_id)).rows[0].value;
       assert.equal(replay.replayed, true); assert.equal(replay.status, "committed");
     });
@@ -609,7 +609,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
       const descriptor = (await caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value",
         [issuer, JSON.stringify({ action: "load", ...job.reference })])).rows[0].value;
-      assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "clued.storage-destructive-attempt/1");
+      assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "whimwren.storage-destructive-attempt/1");
       assert.equal(descriptor.attempt.parent_id, descriptor.provider_before.source_parent_id);
       const patches = storage.patches;
       const metadata = createGoogleDriveMetadataApi({ get_credential: async () => ({ access_token: "fixture-destructive-access", scope: SCOPES }),

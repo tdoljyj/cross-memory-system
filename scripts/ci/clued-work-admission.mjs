@@ -36,7 +36,8 @@
 // The required and reverify modes ask Whimwren whether the PR's work claim admits
 // the PR's head, base and changed files: whimwren_work_verify_v1, called on
 // the Whimwren database's PostgREST endpoint with the public publishable key and
-// the SHA-256 of the read-only Binding token in CLUED_CONTEXT_READ_TOKEN. The
+// the SHA-256 of the read-only Binding token in WHIMWREN_CONTEXT_READ_TOKEN (the
+// old name CLUED_CONTEXT_READ_TOKEN is still read when the new one is unset). The
 // database resolves the Binding and its scope itself, exactly as it does for
 // the Worker. The public /mcp route cannot be used here: in production it is
 // owned by the delegated OAuth provider and accepts OAuth access tokens only.
@@ -51,7 +52,7 @@
 // (MergeAdmission.v0.1.md §13). Non-PR events (push to main, dispatch) are
 // not admission subjects and are admitted.
 //
-// CLUED_CONTEXT_READ_TOKEN is read only by the jobs that run default-branch
+// WHIMWREN_CONTEXT_READ_TOKEN (or the old CLUED_CONTEXT_READ_TOKEN) is read only by the jobs that run default-branch
 // code (the pull_request_target check, the scheduled re-verification and the
 // dispatch admission), all in the `clued-admission` environment. No `pull_request` job, whose code the PR
 // controls, is given it.
@@ -1044,6 +1045,40 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "e2e-untrusted-hosted",
         "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "491cd992ff9af50b9719f3223c9c1dc766fdf79c",
+    "candidate_blob": "ee63d664323e425fe05e6e7ec7dc647515893682",
+    "candidate_sha256": "e0a05b7f2cd26b53171bd9d43b43c3e811dad649f4fb13ec47dbcdaf04d0be3f",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "db82e63afe3076460b372757a44b4c0ea466e4ab33a0fd50615b6a383bc4486c"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "2e626e6b9440859731322a8ff97e5ed31c2008b76fc60abef9fe11f65c5250b3"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "22ad7cb87dc883511795767dc150734f282e3581",
+    "candidate_blob": "901528fa81d97734e12def329bddaf3a42868cd3",
+    "candidate_sha256": "a6bb52620af2444f03864ebd558bda16db52fe005b7fe8d94b40bdf94cf77a1c",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "b08cf5dd9351b657e79dee8ae150a042d9f0f5016045f7b905990ea9bbf86df3"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "47f6389dbc85b29aa1eec5cb12481ade8843439e1ab43f14cd6df040b0942e37"
       }
     ]
   }
@@ -2197,6 +2232,19 @@ export async function ownerReviewDoor(fetchImpl, env, repository, headSha, works
 }
 const DEFAULT_CONFIRM_ORIGIN = "https://whimwren.com";
 
+// CLUED_ -> WHIMWREN_ rename: the new name wins when it is set (non-empty); the
+// old CLUED_ name is still read as the fallback, as renamedSetting in
+// clued-managed-auto-merge.mjs does.
+function renamedSetting(env, rest) {
+  return env[`WHIMWREN_${rest}`] || env[`CLUED_${rest}`];
+}
+function admissionAppConfigured(env) {
+  return Boolean(String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim()
+    && String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim());
+}
+const CONTEXT_READ_TOKEN_MISSING = "WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.";
+const ADMISSION_APP_NOT_CONFIGURED = "the clued-admission App is not configured (WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY, or the old CLUED_ names)";
+
 // ---------------------------------------------------------------------------
 // Whimwren database RPC (PostgREST, publishable key, Binding token hash).
 
@@ -2641,7 +2689,7 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
     await summarizeWorkflows(fetchImpl, env, repository, pr.head.sha, outcome.changed_paths, workspace, outcome);
   }
 
-  if (!env.CLUED_CONTEXT_READ_TOKEN) throw new Error("CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.");
+  if (!renamedSetting(env, "CONTEXT_READ_TOKEN")) throw new Error(CONTEXT_READ_TOKEN_MISSING);
 
   // Resolving under a CI identity may create the Task relation. An incomplete
   // file packet must refuse before even that first Native side effect.
@@ -2998,8 +3046,8 @@ async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(),
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
   // Re-review 8, NIT: without the App nothing can be blocked, and the App
   // checks this reads would not exist; say so instead of passing quietly.
-  if (!(env.CLUED_ADMISSION_APP_ID ?? "").trim() || !(env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim()) {
-    result.errors.push({ pr: null, error: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY); nothing can be re-verified" });
+  if (!admissionAppConfigured(env)) {
+    result.errors.push({ pr: null, error: `${ADMISSION_APP_NOT_CONFIGURED}; nothing can be re-verified` });
     return result;
   }
   const repository = env.GITHUB_REPOSITORY;
@@ -4173,7 +4221,7 @@ async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
   const commit = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/commits/${encodeURIComponent(ref)}`, { allowMissing: true });
   if (!commit || typeof commit.sha !== "string") throw new Error(`ref ${ref} was not found.`);
   outcome.head_sha = commit.sha;
-  if (!env.CLUED_CONTEXT_READ_TOKEN) throw new Error("CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.");
+  if (!renamedSetting(env, "CONTEXT_READ_TOKEN")) throw new Error(CONTEXT_READ_TOKEN_MISSING);
   // The dispatched head is metered against the Task's CI budget like a pull
   // request head (re-review MAJOR-6), and the run records the head it
   // admitted, which the heavy workflow's gate compares with its own commit.
@@ -4324,9 +4372,9 @@ async function appRequest(fetchImpl, env, method, route, bearer, body) {
 // names the pull request and the run that decided ("pr:<n>:run:<run id>").
 export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(), headSha, success, title, summary, prNumber, name = APP_CHECK_NAME,
   readPolicyFile = fs.readFileSync }) {
-  const appId = (env.CLUED_ADMISSION_APP_ID ?? "").trim();
-  const key = (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
-  if (!appId || !key) return { posted: false, reason: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY)" };
+  const appId = String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim();
+  const key = String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim();
+  if (!appId || !key) return { posted: false, reason: ADMISSION_APP_NOT_CONFIGURED };
   const repository = env.GITHUB_REPOSITORY;
   let publication = null;
   let publicationSettlement = null;
@@ -4334,7 +4382,7 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
   let publicationPostStarted = false;
   try {
     if (success) {
-      if (!env.CLUED_CONTEXT_READ_TOKEN || !env.GITHUB_TOKEN || !/^[0-9]{1,10}$/.test(String(prNumber ?? ""))) {
+      if (!renamedSetting(env, "CONTEXT_READ_TOKEN") || !env.GITHUB_TOKEN || !/^[0-9]{1,10}$/.test(String(prNumber ?? ""))) {
         throw new Error("live publication verification credentials or pull request are missing");
       }
       const pr = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${prNumber}`);
@@ -4437,7 +4485,7 @@ export async function postAppCheck(args) {
   try {result=await postAppCheckCore(args);return result;}
   finally {
     recorder.record("app_check",{prNumber:args.prNumber,headSha:args.headSha,name:args.name??APP_CHECK_NAME,result,
-      admitStepOutcome:args.env.ADMISSION_OUTCOME,failure_code:!(args.env.CLUED_ADMISSION_APP_ID??"").trim()?"APP_NOT_CONFIGURED":"APP_POST_FAILED"});
+      admitStepOutcome:args.env.ADMISSION_OUTCOME,failure_code:!String(renamedSetting(args.env,"ADMISSION_APP_ID")??"").trim()?"APP_NOT_CONFIGURED":"APP_POST_FAILED"});
     if(!args.observation_recorder)recorder.finish(result===null?"exception":"returned");
   }
 }
@@ -4511,9 +4559,9 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
   const line = admissionModeLine(admissionMode);
   const train = admissionMode.mode === HOSTED_TRAIN_MODE;
   if (!(train && success)) return postAppCheck({ env, fetchImpl, now, observation_recorder, headSha, success, title, summary: `${summary}\n\n${line}`, prNumber });
-  const appId = (env.CLUED_ADMISSION_APP_ID ?? "").trim();
-  const key = (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
-  if (!appId || !key) return { posted: false, reason: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY)" };
+  const appId = String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim();
+  const key = String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim();
+  if (!appId || !key) return { posted: false, reason: ADMISSION_APP_NOT_CONFIGURED };
   const repository = env.GITHUB_REPOSITORY;
   try {
     const jwt = appJwt(appId, key, Math.floor(now() / 1000));
@@ -4593,8 +4641,7 @@ export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.n
 export async function appCheck({ env, fetchImpl, now = () => Date.now(), observation_recorder, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), judge }) {
   const headSha = (env.ADMISSION_HEAD_SHA ?? "").trim();
   if (!/^[0-9a-f]{40}$/.test(headSha)) {
-    const configured = (env.CLUED_ADMISSION_APP_ID ?? "").trim() && (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
-    if (!configured) return { posted: false, reason: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY)" };
+    if (!admissionAppConfigured(env)) return { posted: false, reason: ADMISSION_APP_NOT_CONFIGURED };
     return { posted: false, reason: "the admission step reported no head commit; nothing to post (the required check stays missing)" };
   }
   const success = env.ADMISSION_OUTCOME === "success";
@@ -4756,7 +4803,7 @@ async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
     reason = `${code || `HTTP ${response.status}`}${typeof body?.confirm_path === "string"
       ? `; Owner confirmation: ${DEFAULT_CONFIRM_ORIGIN}${body.confirm_path}` : ""}`;
   }
-  if (!env.CLUED_CONTEXT_READ_TOKEN) {
+  if (!renamedSetting(env, "CONTEXT_READ_TOKEN")) {
     noteCredentialPath(`none; hosted identity not used (${reason})`);
     return reply;
   }
@@ -4776,8 +4823,8 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
       "user-agent": "clued-work-admission",
     },
     // With GitHub's identity variables and no token the hosted door's answer is final and this body is never sent.
-    body: JSON.stringify({ p_token_hash: env.CLUED_CONTEXT_READ_TOKEN || !env.ACTIONS_ID_TOKEN_REQUEST_URL
-      ? sha256Hex(env.CLUED_CONTEXT_READ_TOKEN) : null, p_input: input }),
+    body: JSON.stringify({ p_token_hash: renamedSetting(env, "CONTEXT_READ_TOKEN") || !env.ACTIONS_ID_TOKEN_REQUEST_URL
+      ? sha256Hex(renamedSetting(env, "CONTEXT_READ_TOKEN")) : null, p_input: input }),
   };
   const action = typeof input?.action === "string" ? input.action : "";
   const listed = CLUED_RETRY_CALLS.includes(`${rpc}#${action}`);

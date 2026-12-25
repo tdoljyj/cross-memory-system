@@ -1,5 +1,5 @@
 {
-  "schema": "clued.ci-temporary-storage-coverage/1",
+  "schema": "whimwren.ci-temporary-storage-coverage/1",
   "reviewed_source": "repository candidate; exact commit is bound by its PR",
   "policy": {
     "temporary": "TMPDIR/TMP/TEMP, Python bytecode and Wrangler logs are job-owned; built-in job lifecycle handles hard-kill leftovers subject to permissions.",
@@ -579,7 +579,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
+            "${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
             "${{ runner.temp }}/whimwren-tested-tree.json"
           ],
           "persistent_action_caches": []
@@ -598,7 +598,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json"
+            "${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json"
           ],
           "persistent_action_caches": []
         }

@@ -140,10 +140,13 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Project creation (0b47b996) then only turns a create's user_confirmed "true" string into the boolean before the project RPC;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before that): bc58aad9b4dc26904ce6d2915a0ee9564846cf47789ec6a220816a14a11c35e4.
+  // The online project board (8e58eb40) only adds one import and one fixed route line for the signed board door, dispatched before
+  // ordinary tracing; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the board door): 812216a034d645c9a31c2a33e19b63a806518d878683d617a2508b7d6232df9c.
   // The rules brief (Task 00bc04ad) only imports and registers clued_rules_brief and answers it from its own branch of
   // callTool; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
-  // Prior pin (before the rules brief): 812216a034d645c9a31c2a33e19b63a806518d878683d617a2508b7d6232df9c.
-  assert.equal(hash(workerSource),'0dd0932134ee4f50d975772195b81c15dd8373ffd42987e29af2cfe86b508b50');
+  // Prior pin (before the rules brief): 821ebc7cf3bd3e09042ed585fa59583c1abb7edbced9273901a21c314e9956a1.
+  assert.equal(hash(workerSource),'b0b0277d70748b654abc8c1d423cf798ccb36a951361a205ffafdc05921a1139');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

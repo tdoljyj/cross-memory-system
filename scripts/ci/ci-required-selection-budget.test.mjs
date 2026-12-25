@@ -141,3 +141,14 @@ test('Windows ci-suites-windows 作业上限覆盖两遍实测耗时并留出 25
   assert.ok(timeoutSeconds >= minimumSeconds,
     `ci-suites-windows 的上限 ${timeoutSeconds} 秒低于双遍预算 ${minimumSeconds} 秒`);
 });
+
+test('Windows 主步骤上限：多片 45 分钟，单片沿用作业的 90 分钟', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/whimwren-required-tests-windows.yml', import.meta.url), 'utf8');
+  const job = workflow.split(/^  (?=[\w-]+:)/m).find((block) => block.startsWith('ci-suites-windows:'));
+  assert.ok(job, '缺少 ci-suites-windows 作业');
+  const step = job.split(/^      - /m).find((block) => /^        id: test_verdict\r?$/m.test(block));
+  assert.ok(step, '缺少主步骤 test_verdict');
+  const timeout = /^        timeout-minutes: \$\{\{ strategy\.job-total > 1 && (\d+) \|\| (\d+) \}\}\r?$/m.exec(step);
+  assert.ok(timeout, '主步骤缺少按分片数取值的 timeout-minutes');
+  assert.deepEqual(timeout.slice(1).map(Number), [45, 90]);
+});

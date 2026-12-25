@@ -196,6 +196,7 @@ jobs:
 
       - name: Isolate local Supabase ports
         env:
+          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}
           CLUED_IFE2E_RUN_ID: ${{ github.run_id }}
         run: |
           python3 - <<'PY'

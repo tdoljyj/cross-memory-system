@@ -1524,7 +1524,9 @@ def check_inbox(payload: dict) -> int:
 
 
 def public_config(root: Path) -> tuple[str, str] | None:
-    url, key = os.environ.get("CLUED_SUPABASE_URL"), os.environ.get("CLUED_SUPABASE_PUBLISHABLE_KEY")
+    # Whimwren 改名 B4: the new names first, the old CLUED_ ones as fallback.
+    url = os.environ.get("WHIMWREN_SUPABASE_URL") or os.environ.get("CLUED_SUPABASE_URL")
+    key = os.environ.get("WHIMWREN_SUPABASE_PUBLISHABLE_KEY") or os.environ.get("CLUED_SUPABASE_PUBLISHABLE_KEY")
     if not (url and key):
         try:
             source = next((name for name in PUBLIC_CONFIG_SOURCES if (root / name).is_file()), PUBLIC_CONFIG_SOURCE)

@@ -113,6 +113,22 @@ function machine(t) {
   return { home, state, options };
 }
 
+// Whimwren 改名 B4: WHIMWREN_LOCAL_VERIFY_RESOURCES=off turns the resource checks off, and the old CLUED_ name alone still does.
+test('the resource switch: the new name or the old one alone turns the resource checks off', (t) => {
+  for (const name of ['WHIMWREN_LOCAL_VERIFY_RESOURCES', 'CLUED_LOCAL_VERIFY_RESOURCES']) {
+    const { home, state, options } = machine(t);
+    const { sample, ...unsampled } = options;
+    const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
+    const first = run(0);
+    admitRun(home, first, options);
+    const second = run(1);
+    // With the checks off the sample is endless room, so the second run starts without one look at the machine.
+    admitRun(home, second, { ...unsampled, env: { [name]: 'off' }, wait: () => { throw new Error(`${name}: waited`); } });
+    assert.equal(second.run.state, 'running', name);
+    for (const handle of [first, second]) handle.end();
+  }
+});
+
 test('the queue: first in line starts when there is room, the others wait and say their position; a place that opens goes to the first', (t) => {
   const { home, state, options } = machine(t);
   const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
@@ -361,13 +377,13 @@ function probeRepository(t, { seconds, cancel = false }) {
         + ' } }); };';
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
     }});`);
-  return { base, repo, main, changes, stamps, env: { ...env, CLUED_LOCAL_VERIFY_RESOURCES: 'off',
+  return { base, repo, main, changes, stamps, env: { ...env, WHIMWREN_LOCAL_VERIFY_RESOURCES: 'off',
     NODE_OPTIONS: `--import=${pathToFileURL(loader).href}` } };
 }
 
 function runTool({ dir, main, env, home }) {
   const child = spawn(process.execPath, [TOOL, '--committed', '--no-fetch', '--no-yield', '--base', main], { cwd: dir, windowsHide: true,
-    env: { ...env, CLUED_LOCAL_VERIFY_HOME: home } });
+    env: { ...env, WHIMWREN_LOCAL_VERIFY_HOME: home } });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { output += chunk; });
@@ -714,8 +730,8 @@ test('the cache stays where it is when the drives could only be guessed; data dr
   const win = { platform: 'win32', systemDrive: 'C:' };
   const guessed = ['C:', 'D:', 'E:'];
   guessed.guessed = true;
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: (dir) => dir === 'E:\\clued-dev' }), path.win32.join('E:\\', 'clued-dev'), 'where the data directory already is');
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: () => false }), path.win32.join('D:\\', 'clued-dev'), 'else the first');
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: (dir) => dir === 'E:\\whimwren-dev' }), path.win32.join('E:\\', 'whimwren-dev'), 'where the data directory already is');
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: () => false }), path.win32.join('D:\\', 'whimwren-dev'), 'else the first');
   // refs a Windows run set for its bundle
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lv-conc-refs-')));
   t.after(() => fs.rmSync(repo, { recursive: true, force: true }));

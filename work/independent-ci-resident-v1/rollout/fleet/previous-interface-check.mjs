@@ -228,13 +228,21 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
   const tree = path.join(stage, 'tree');
   // No limit of its own: the workflow step's timeout-minutes and the selector's own hang guard stop a hang. A caller may still pass one.
   const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
-  // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The three CLUED_ names
-  // are only where the dependency store and local-verify's cache are (paths), so the replay reads what the node already holds.
-  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|CLUED_CI_NPM_CACHE|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT|CLUED_LOCAL_SUITE_FULL_OUTPUT)$/i;
+  // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The
+  // The npm store name (WHIMWREN_CI_NPM_CACHE, old CLUED_CI_NPM_CACHE) and the local-verify names are only where the dependency store and local-verify's cache are (paths), so
+  // the replay reads what the node already holds. Whimwren 改名 B7: the local-verify names are WHIMWREN_LOCAL_VERIFY_HOME and
+  // WHIMWREN_DEV_ROOT now (the old CLUED_ ones still count); the previous tree is code from before the rename that reads only
+  // the old names, so a new name the node sets is passed on under the old one too, unless the node sets that itself.
+  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|WHIMWREN_CI_NPM_CACHE|CLUED_CI_NPM_CACHE|WHIMWREN_LOCAL_VERIFY_HOME|WHIMWREN_DEV_ROOT|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT|WHIMWREN_LOCAL_SUITE_FULL_OUTPUT|CLUED_LOCAL_SUITE_FULL_OUTPUT)$/i;
   // The replay reads the selector's full output (ℹ summaries, failing block), so it declares it explicitly: the entry's
   // teeSuiteOutput then pipes everything through instead of writing a log file and showing only the failure summary.
+  // Whimwren 改名 B4: the full-output switch under both names (the previous tree reads only the old one).
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name))),
-    CLUED_LOCAL_SUITE_FULL_OUTPUT: '1' };
+    WHIMWREN_LOCAL_SUITE_FULL_OUTPUT: '1', CLUED_LOCAL_SUITE_FULL_OUTPUT: '1' };
+  for (const [now, old] of [['WHIMWREN_LOCAL_VERIFY_HOME', 'CLUED_LOCAL_VERIFY_HOME'], ['WHIMWREN_DEV_ROOT', 'CLUED_DEV_ROOT'],
+    ['WHIMWREN_CI_NPM_CACHE', 'CLUED_CI_NPM_CACHE']]) {
+    if (env[now] && !env[old]) env[old] = env[now];
+  }
   const options = { cwd: root, env, ...(signal ? { signal } : {}), windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
   // Progress on stderr, so a slow or stuck replay says which stage it is in.
   const started = Date.now();

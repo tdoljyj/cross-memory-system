@@ -89,7 +89,7 @@ test("a lost directory move reply is settled by GET-only re-verification with th
   assert.deepEqual(result, { status: "committed", job_id: ids.job, receipt_id: ids.receipt, execution_permitted: false });
   assert.ok(f.methods.every(method => method === "GET"), "recovery never writes");
   assert.deepEqual(f.calls.map(c => c.action), ["verified_record", "settle_verified"]);
-  assert.equal(f.calls[0].proof.contract, "clued.storage-directory-move-verified/1");
+  assert.equal(f.calls[0].proof.contract, "whimwren.storage-directory-move-verified/1");
   assert.deepEqual(f.calls[0].proof.subtree_sample, SAMPLE);
   assert.equal(f.calls[0].finish.postcondition.parent_id, "topic"); assert.equal(f.calls[0].finish.postcondition.provider_file_version, "9");
 });

@@ -96,7 +96,7 @@ function slotFixture(t) {
       let calls = 0;
       childProcess.execFileSync = (file, args, options) => {
         if (args.includes('-Probe') && process.env.SLOT_FIXTURE_JOB_DENIED && existsSync(process.env.SLOT_FIXTURE_JOB_DENIED)) {
-          return JSON.parse(options.env.CLUED_LOCAL_SUITE_JOB_PROBE).map((name) => name + ' unknown-5').join('\\n');
+          return JSON.parse(options.env.WHIMWREN_LOCAL_SUITE_JOB_PROBE).map((name) => name + ' unknown-5').join('\\n');
         }
         if (file === 'powershell.exe' && args.includes('-Command') && ++calls > Number(process.env.SLOT_FIXTURE_PROBE_AFTER)
           && calls <= Number(process.env.SLOT_FIXTURE_PROBE_AFTER) + Number(process.env.SLOT_FIXTURE_PROBE_ERROR)) {
@@ -417,7 +417,7 @@ test('run-files 11: a local run links the application dependencies a fresh check
   writeFileSync(path.join(ready, 'package-lock.json'), lock);
   writeFileSync(path.join(ready, 'complete'), '');
   const file = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
-  const run = start('deps', { mode: '--run-files', suite: 'production-schema', named: [file], extraEnv: { CLUED_LOCAL_VERIFY_HOME: home },
+  const run = start('deps', { mode: '--run-files', suite: 'production-schema', named: [file], extraEnv: { WHIMWREN_LOCAL_VERIFY_HOME: home },
     extraFiles: { 'apps/clued-cloud/package.json': packageJson, 'apps/clued-cloud/package-lock.json': lock,
       [file]: "import assert from 'node:assert/strict';\nimport value from 'fixture-dep';\nassert.equal(value, 42);\n" } });
   assert.deepEqual(await run.done, [0, null], run.output());
@@ -494,6 +494,21 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
       targetTiming(t, '#1363 ' + name, run);
     }
   });
+
+// Whimwren 改名 B4: the slot wait a targeted run hands its worker is read under WHIMWREN_CI_TARGETED_WAIT_MS first; the old
+// CLUED_CI_TARGETED_WAIT_MS alone still counts, and a non-empty new name wins.
+test('the targeted slot wait is read under the new name first and the old one alone still works', () => {
+  const waited = (env) => {
+    const lines = [];
+    assert.throws(() => selection.executeSuite('no-such-suite', { root: os.tmpdir(), env, log: (line) => lines.push(String(line)) }),
+      /unknown suite/);
+    return lines.find((line) => line.includes('等槽')) ?? null;
+  };
+  assert.equal(waited({ WHIMWREN_CI_TARGETED_WAIT_MS: '5' }), 'run-files no-such-suite 等槽 5 ms');
+  assert.equal(waited({ CLUED_CI_TARGETED_WAIT_MS: '7' }), 'run-files no-such-suite 等槽 7 ms');
+  assert.equal(waited({ WHIMWREN_CI_TARGETED_WAIT_MS: '5', CLUED_CI_TARGETED_WAIT_MS: '7' }), 'run-files no-such-suite 等槽 5 ms');
+  assert.equal(waited({}), null);
+});
 
 function targetTiming(t, label, run) {
   const timing = run.output().split(/\r?\n/).filter((line) => /^run-files (?:建图|组 )|^run-files \S+ (?:等槽|执行) /.test(line));
@@ -1527,6 +1542,8 @@ const APP_DEPS_RUN = [
   '  node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"',
   'done',
   `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
+  // Whimwren 改名 B4: the old marker too, while a trusted entry that predates the rename reads only it.
+  `echo "${selection.LEGACY_APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
 ].join('\n');
 
 function workflowJobs(text) {
@@ -1583,6 +1600,8 @@ const PLAN_APP_DEPS_RUN = [
   '  node scripts/ci/ci-deps.mjs install "$app"',
   'done',
   `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
+  // Whimwren 改名 B4: the old marker too, while a trusted entry that predates the rename reads only it.
+  `echo "${selection.LEGACY_APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
 ].join('\n');
 
 const stepEnv = (step, name) => new RegExp(`\\n {10}${name}: (.+)`).exec(`\n${step.text}`)?.[1] ?? null;
@@ -1713,6 +1732,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // The marker reaches the suites' processes through the environment the selection gives them.
   assert.equal(selection.testEnv({ [selection.APP_DEPS_MARKER]: '1' })[selection.APP_DEPS_MARKER], '1');
+  assert.equal(selection.testEnv({ [selection.LEGACY_APP_DEPS_MARKER]: '1' })[selection.LEGACY_APP_DEPS_MARKER], '1', 'the old marker too');
   // Task 15a422bb: a job that runs a plan's suites (--run "$suite", --run-files $suite) can run every suite of its platform.
   const planned = (label, run) => 'name: planned\non:\n  pull_request:\njobs:\n  part:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        env:\n          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}\n'
@@ -1872,6 +1892,11 @@ test('a missing application dependency fails when the job provided them and is s
     assert.equal(missing.fail, false);
     assert.equal(missing.reason, `${needs[0]} is missing: this run did not provide the application dependencies (${marker} is not set)`);
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }).fail, true);
+    // Whimwren 改名 B4: the old marker alone still counts, and the reason names the one that was read.
+    const legacy = appDependencyGap(root, needs, { [selection.LEGACY_APP_DEPS_MARKER]: '1' });
+    assert.equal(legacy.fail, true);
+    assert.match(legacy.reason, /\(CLUED_CI_APP_DEPS=1\)$/);
+    assert.match(appDependencyGap(root, needs, { [marker]: '1', [selection.LEGACY_APP_DEPS_MARKER]: '1' }).reason, /\(WHIMWREN_CI_APP_DEPS=1\)$/);
     mkdirSync(path.join(root, 'apps/clued-cloud/node_modules/typescript'), { recursive: true });
     writeFileSync(path.join(root, needs[0]), '{}');
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }), null);
@@ -2107,12 +2132,13 @@ const runIdentity = (temp, { fail = false } = {}) => {
     markTestRun(['--run', 'selection'], env);
     const child = testEnv(env);
     const inner = require('node:child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(nested)}], { env: child, encoding: 'utf8' });
-    console.log(JSON.stringify({ made: env.CLUED_TEST_IDENTITY_DIR, gh: child.GH_CONFIG_DIR, git: child.GIT_CONFIG_GLOBAL, nested: inner.stdout.trim(),
-      there: require('node:fs').existsSync(env.CLUED_TEST_IDENTITY_DIR) }));
+    console.log(JSON.stringify({ made: env.WHIMWREN_TEST_IDENTITY_DIR, old: env.CLUED_TEST_IDENTITY_DIR, gh: child.GH_CONFIG_DIR,
+      git: child.GIT_CONFIG_GLOBAL, nested: inner.stdout.trim(), there: require('node:fs').existsSync(env.WHIMWREN_TEST_IDENTITY_DIR) }));
     if (${fail}) process.exitCode = 1;
   });`;
   const fresh = { ...process.env };
   delete fresh.CLUED_TEST_IDENTITY_DIR;
+  delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
   const run = spawnSync(process.execPath, ['-e', script, temp], { env: fresh, encoding: 'utf8' });
   assert.equal(run.status, fail ? 1 : 0, run.stderr);
   return JSON.parse(run.stdout);
@@ -2124,12 +2150,25 @@ test('each run makes its own identity directory under the run temporary director
   const first = runIdentity(temp);
   assert.equal(path.dirname(first.made), temp);
   assert.ok(path.basename(first.made).startsWith('clued-test-identity-'));
+  assert.equal(first.old, first.made, 'Whimwren 改名 B4: marked under both names');
   assert.ok(first.there);
   assert.deepEqual([path.dirname(first.gh), path.dirname(first.git), path.dirname(first.nested)], [first.made, first.made, first.made],
     'the children get the run\'s directory through the environment');
   const failed = runIdentity(temp, { fail: true });
   assert.notEqual(failed.made, first.made, 'every run has a directory of its own');
   assert.deepEqual(readdirSync(temp), [], 'removed when the run ends, failed or not');
+});
+
+// Whimwren 改名 B4: a child's identity directory comes from WHIMWREN_TEST_IDENTITY_DIR first; the old CLUED_TEST_IDENTITY_DIR
+// alone (a parent that predates the rename) still counts, and the child gets both names.
+test('the identity directory is read under the new name first and the old one alone still works', () => {
+  const [fresh, legacy] = [path.resolve('/identity/new'), path.resolve('/identity/old')];
+  const both = selection.testEnv({ WHIMWREN_TEST_IDENTITY_DIR: fresh, CLUED_TEST_IDENTITY_DIR: legacy });
+  assert.equal(both.GH_CONFIG_DIR, path.join(fresh, 'gh'), 'a non-empty new name wins');
+  assert.deepEqual([both.WHIMWREN_TEST_IDENTITY_DIR, both.CLUED_TEST_IDENTITY_DIR], [fresh, fresh]);
+  const old = selection.testEnv({ CLUED_TEST_IDENTITY_DIR: legacy });
+  assert.equal(old.GH_CONFIG_DIR, path.join(legacy, 'gh'), 'the old name alone');
+  assert.deepEqual([old.WHIMWREN_TEST_IDENTITY_DIR, old.CLUED_TEST_IDENTITY_DIR], [legacy, legacy]);
 });
 
 test('a run removes identity directories older than two days and keeps newer ones and other names', (t) => {
@@ -2153,6 +2192,7 @@ test('a run whose identity directory cannot be made does not start', (t) => {
   writeFileSync(notADirectory, '');
   const fresh = { ...process.env, RUNNER_TEMP: notADirectory };
   delete fresh.CLUED_TEST_IDENTITY_DIR;
+  delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
   const run = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', ROOT],
     { env: fresh, encoding: 'utf8' });
   assert.equal(run.status, selection.TEST_IDENTITY_EXIT, run.stderr);
@@ -2553,9 +2593,10 @@ test('the reporter normalizes paths, digests, positions, durations and long numb
 });
 
 test('the same failure in another run directory has the same fingerprint (escaped paths, mkdtemp suffixes)', () => {
-  // local-verify 2026-11-12: tar printed the run's temporary path escaped; the random parts differed per run.
-  const a = String.raw`tar: D\:\\clued-dev\\cache\\clued-local-verify\t(936-5fddb5\\clued-test-run-Igplk1\\pinned-registries-XnxP57: Cannot open: No such file or directory`;
-  const b = String.raw`tar: D\:\\clued-dev\\cache\\clued-local-verify\t(328-91a698\\clued-test-run-Qw3rty\\pinned-registries-ab12CD: Cannot open: No such file or directory`;
+  // local-verify 2026-11-12: tar printed the run's temporary path escaped; the random parts differed per run (the paths
+  // below are that message's, with the cache's names of today: the normalized message does not depend on them).
+  const a = String.raw`tar: D\:\\whimwren-dev\\cache\\whimwren-local-verify\t(936-5fddb5\\clued-test-run-Igplk1\\pinned-registries-XnxP57: Cannot open: No such file or directory`;
+  const b = String.raw`tar: D\:\\whimwren-dev\\cache\\whimwren-local-verify\t(328-91a698\\clued-test-run-Qw3rty\\pinned-registries-ab12CD: Cannot open: No such file or directory`;
   assert.equal(normalizeFailure(a), normalizeFailure(b));
   assert.equal(normalizeFailure('mkdtemp gave clued-m5b-argv-a1B2c3 then failed'), normalizeFailure('mkdtemp gave clued-m5b-argv-Zz9yX8 then failed'));
   assert.notEqual(normalizeFailure('admission-status is wrong'), normalizeFailure('admission-states is wrong'), 'an ordinary word stays');

@@ -590,7 +590,7 @@ class CompanionHost(FakeHost):
     def __init__(self, fx, **kw):
         super().__init__(fx, **kw)
         self.json[ACCOUNT_KEY] = {'contract': 'clued.independent-ci.companion-account/1', 'companionSid': PROFILE['ownerSid'], 'operatorSid': OPERATOR}
-        self.json[WSL_KEY] = {'contract': 'clued.independent-ci.companion-wsl/1', 'distro': fx.cfg['linux']['distribution'], 'target': 'D:\\w\\ext4.vhdx',
+        self.json[WSL_KEY] = {'contract': 'whimwren.independent-ci.companion-wsl/1', 'distro': fx.cfg['linux']['distribution'], 'target': 'D:\\w\\ext4.vhdx',
                               'companionSid': PROFILE['ownerSid'], 'stage': 'qualified', 'imported': True, 'qualifiedAt': '2026-11-10T10:30:00Z'}
         self.json[ROLES_PUBLIC_KEY] = self.roles_public()
         self.windows_argv = self.windows_installed = None

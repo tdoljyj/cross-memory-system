@@ -19,10 +19,11 @@ export const SCOPE_READ_MIGRATION = '20261223190000_scope_read_profile_v1.sql';
 export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_names_v1.sql',
   '20261224222000_scope_write_profile_v1.sql'];
 // Task 804b6c51 rewrites the search body step 1 installs, so it is held back with it and applied right after.
-// The merge read scope and the recall migration edit the function it leaves, so all of them wait together, in this order.
+// The merge read scope, the recall, the near bound and the text partition migrations edit the function it leaves,
+// so all five wait together, in this order.
 export const SEARCH_MIGRATIONS = ['20261223200000_search_context_text_first_v1.sql',
   '20261224221000_project_merge_read_scope_v1.sql', '20261224224000_search_context_recall_v1.sql',
-  '20261225003000_search_near_bound_v1.sql'];
+  '20261225003000_search_near_bound_v1.sql', '20261225013000_search_text_partition_parallel_v1.sql'];
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',
@@ -36,6 +37,8 @@ SCOPE_MIGRATIONS.push('20261224231000_whimwren_credential_prefix_issue_headless_
   '20261224232000_whimwren_revoke_unused_legacy_bindings_v1.sql');
 // Task 00bc04ad: the rules brief wraps the renamed resume, so it too is created only after the expand.
 SCOPE_MIGRATIONS.push('20261225231000_rules_brief_read_v1.sql');
+// The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
+SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const transition = await fs.readFile(path.join(cloud,'supabase/migrations/20261009070002_worker_gateway_transition_v1.sql'),'utf8');
@@ -74,6 +77,8 @@ export const HOSTED_RPC_SIGNATURE = 'whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)
 // Script identity (20261212000000): the registration tool's RPC and the /script-identity/v1 door's two, gateway only.
 export const SCRIPT_IDENTITY_SIGNATURES = ['whimwren_script_identity_register_v1(text,jsonb)',
   'whimwren_script_identity_rpc_v1(uuid,text,text,jsonb)', 'whimwren_script_identity_trust_v1(uuid,text)'];
+// Project board (_project_board_sections_v1): the /project-board/v1 door's two, gateway only.
+export const PROJECT_BOARD_SIGNATURES = ['whimwren_project_board_key_rpc_v1(jsonb)', 'whimwren_project_board_key_trust_v1(jsonb)'];
 
 // The rules brief's read (20261225231000): one more serving-Worker door, for the Worker gateway only.
 export const RULES_BRIEF_SIGNATURE = 'whimwren_rules_brief_v1(text)';
@@ -126,6 +131,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.' + HOSTED_RPC_SIGNATURE, GATEWAY_ROLE],
   ['public.' + RULES_BRIEF_SIGNATURE, GATEWAY_ROLE],
   ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
+  ...PROJECT_BOARD_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
   ['public.' + PR_LIFECYCLE_REPORT_SIGNATURE, 'anon'],
   ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE, 'anon'],
@@ -207,7 +213,10 @@ export async function assertGatewayCloseoutBoundary(db) {
   const signatures=async(role,definersOnly)=> (await db.query(`select p.oid::regprocedure::text signature
     from pg_proc p where p.pronamespace='public'::regnamespace
     and ($3 or p.proname not like 'clued\\_%') -- B5b: old-name shims coexist; the boundary is the new names
-    and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly,await isLegacy(db)])).rows.map(r=>r.signature.replace(/^public\./,''));
+    and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly,await isLegacy(db)])).rows.map(r=>r.signature.replace(/^public\./,'')
+    // A chain replayed on the old names creates the project board pair under clued_; neither name is in
+    // legacy-name-tokens.json (both are newer than the rename), so read them back here.
+    .replace(/^clued_(?=project_board_key_)/,'whimwren_')).sort();
   const successor = (await db.query("select to_regclass('whimwren_private.ci_scan_start_keys_v1') is not null present")).rows[0].present;
   const nodeGateway = (await db.query("select to_regclass('whimwren_private.ci_node_commands_v1') is not null present")).rows[0].present;
   const dueInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.'+WORKER_DUE_SIGNATURE])).rows[0].present;
@@ -217,12 +226,13 @@ export async function assertGatewayCloseoutBoundary(db) {
   const hostedInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + HOSTED_RPC_SIGNATURE])).rows[0].present;
   const scriptIdentity = (await db.query('select to_regprocedure($1) is not null present', ['public.' + SCRIPT_IDENTITY_SIGNATURES[1]])).rows[0].present;
   const rulesBrief = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RULES_BRIEF_SIGNATURE])).rows[0].present;
+  const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const retired = (await db.query(`select array(select 'whimwren_'||substr(s,7) from unnest($1::text[]) s where to_regprocedure('public.'||s) is null and to_regprocedure('public.whimwren_'||substr(s,7)) is null) retired`,
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
     ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
-    ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : [])].sort();
+    ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');
   const self = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CONNECTION_SELF_SIGNATURE])).rows[0].present;

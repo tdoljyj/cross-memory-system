@@ -62,13 +62,13 @@ function run(t, r, blocks, body, { prelude = [], env = {} } = {}) {
   fs.writeFileSync(file, ["$ErrorActionPreference = 'Stop'", `$log = ${quote(log)}; function Log([string]$m) { Add-Content -LiteralPath $log -Value $m }`,
     `$hostId='x'; $DryRun=$false; $logDir=${quote(path.join(r.dir, 'logs'))}; $stateDir=${quote(r.dir)}`, classes, numbers, /^\$repeatMinutes=.*$/m.exec(r.text)[0],
     'function Pick($a,$b){if($null -ne $a){$a}else{$b}}', ...prelude, ...blocks.map((b) => block(r.text, b)), ...[].concat(body)].join('\n'));
-  const result = powershell(['-File', file], { CLUED_WATCHDOG_NO_TOAST: '1', ...env });
+  const result = powershell(['-File', file], { WHIMWREN_WATCHDOG_NO_TOAST: '1', ...env });
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
   return { lines: result.stdout.trim().split(/\r?\n/), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
 }
 const at = (lines, key) => lines.find((line) => line.startsWith(`${key}=`))?.slice(key.length + 1);
 
-test('both nodes render from the same parts: one standard, one governance block each; no watchdog leftovers', { skip }, (t) => {
+test('both nodes render from the same parts: one standard, one governance block each; one status file', { skip }, (t) => {
   const company = render(t, 'company-primary');
   const home = render(t, 'home-primary');
   for (const r of [company, home]) {
@@ -77,7 +77,9 @@ test('both nodes render from the same parts: one standard, one governance block 
     assert.ok(r.text.includes(`$diskDefault=@{Yellow=${STANDARD.disk.yellow_gb};Red=${STANDARD.disk.red_gb};Recover=${STANDARD.disk.recover_gb}}; $diskLevels=@{}`));
     assert.match(r.text, /\$probeDrives=@\('C','D'\)/);
     assert.match(r.text, new RegExp(`^\\$interval=${STANDARD.schedule.probe_seconds}$`, 'm'));
-    assert.doesNotMatch(r.text, /capacity-alert\.json|watchdog-clued-ci|C:\\clued-ci\\state/, 'one status file, no marker of the old watchdog');
+    assert.doesNotMatch(r.text, /capacity-alert\.json/, 'one status file, no second alert file');
+    assert.match(r.text, /^\$protectedRoots=@\('C:\\ProgramData\\WhimwrenIndependentCI','C:\\ProgramData\\Whimwren','C:\\w','D:\\w',/m, 'the resident\'s and the governance roots are protected');
+    assert.match(r.text, /\$residentRecord='C:\\ProgramData\\WhimwrenIndependentCI\\resident\\install\\companion-wsl\.json'/);
   }
   assert.match(company.text, /\$distro='WhimwrenCI-Linux'/);
   for (const root of ['/home/runner/actions-runner', '/home/runner/actions-runner-02', '/home/runner/actions-runner-03', '/home/runner/actions-runner-04']) assert.ok(company.text.includes(`'${root}'`), root);
@@ -128,7 +130,7 @@ test('the status file has the shape Write-Status writes: no byte order mark, con
   const raw = fs.readFileSync(file);
   assert.notDeepEqual([...raw.subarray(0, 3)], [0xEF, 0xBB, 0xBF], 'no byte order mark');
   const s = JSON.parse(raw.toString('utf8'));
-  assert.equal(s.contract, 'clued.node-governance-status/1');
+  assert.equal(s.contract, 'whimwren.node-governance-status/1');
   assert.equal(s.level, 'red');
   assert.deepEqual(s.intake, { drive: 'D', level: 'red' });
   assert.deepEqual(s.drives.map((d) => [d.drive, d.level, d.freeGb]), [['C', 'green', 300], ['D', 'red', 8]]);
@@ -189,7 +191,7 @@ test('history is an aid: when it cannot be written the round goes on, status.jso
     "function Get-PSDrive($n){[pscustomobject]@{Free=300GB;Used=600GB}}",
     `$driveLevels=@{}; Invoke-DriveRound; $historyFile=${quote(blocker)}; Write-Status; 'after=ok'`]);
   assert.equal(at(again.lines, 'after'), 'ok', 'the round went on (the harness also requires exit 0)');
-  assert.equal(JSON.parse(fs.readFileSync(h.statusFile, 'utf8')).contract, 'clued.node-governance-status/1');
+  assert.equal(JSON.parse(fs.readFileSync(h.statusFile, 'utf8')).contract, 'whimwren.node-governance-status/1');
   assert.match(again.log, /History write failed/);
 });
 
@@ -272,10 +274,10 @@ test('a restart while held back restores the intent and the hold, and stops runn
 test('the distribution disk is the drive of its registered folder, with or without the \\\\?\\ prefix', { skip }, (t) => {
   const r = render(t, 'home-primary');
   const out = run(t, r, ['distro-disk'], [
-    "'d=' + (ConvertTo-RunnerDisk 'D:\\clued-ci\\wsl\\clued-ci-linux-01' 'ext4.vhdx' | ConvertTo-Json -Compress)",
+    "'d=' + (ConvertTo-RunnerDisk 'D:\\whimwren-ci\\wsl\\whimwren-ci-linux-01' 'ext4.vhdx' | ConvertTo-Json -Compress)",
     "'c=' + (ConvertTo-RunnerDisk '\\\\?\\c:\\Users\\x\\wsl' '' | ConvertTo-Json -Compress)",
     "'none=' + ($null -eq (ConvertTo-RunnerDisk '\\\\server\\share' 'ext4.vhdx'))"]);
-  assert.deepEqual(JSON.parse(at(out.lines, 'd')), { Drive: 'D', Vhdx: 'D:\\clued-ci\\wsl\\clued-ci-linux-01\\ext4.vhdx' });
+  assert.deepEqual(JSON.parse(at(out.lines, 'd')), { Drive: 'D', Vhdx: 'D:\\whimwren-ci\\wsl\\whimwren-ci-linux-01\\ext4.vhdx' });
   assert.deepEqual(JSON.parse(at(out.lines, 'c')), { Drive: 'C', Vhdx: 'c:\\Users\\x\\wsl\\ext4.vhdx' });
   assert.equal(at(out.lines, 'none'), 'True');
 });
@@ -303,10 +305,10 @@ test('a sweep goes to WSL as one bash -c with the script base64-encoded and no d
 });
 
 // The renderer protects the node's Windows runner root. A fixture under the temp folder is only outside it if the runner
-// root is somewhere else, so the test pins the root instead of inheriting whichever machine it runs on (on clued-ci-home-win-01
+// root is somewhere else, so the test pins the root instead of inheriting whichever machine it runs on (on whimwren-ci-home-win-01
 // TEMP is inside the runner root and the sweep correctly refused the fixture).
 // The protected folder the sweep must refuse is that runner root, a fixture folder that exists with an old file in it: the
-// refusal is only reached for a folder that exists, so a production path (C:\ProgramData\CluedIndependentCI) gave the
+// refusal is only reached for a folder that exists, so a production path (C:\ProgramData\WhimwrenIndependentCI) gave the
 // expected refusal only on a machine that has it, and pointed the delete function at it (task 04f9b91b: on the
 // GitHub-hosted runner it does not exist and the case failed).
 function windowsSweepCase(t) {
@@ -425,7 +427,7 @@ exit 0
   assert.ok(busy.lines[0].startsWith('kept:'));
 });
 
-test('install.ps1 -WhatIf: one task for the Owner, Limited, a first read-only round, and what it would retire; nothing changes and nothing elevates', { skip }, () => {
+test('install.ps1 -WhatIf: one task for the Owner, Limited, a first read-only round; nothing changes and nothing elevates', { skip }, () => {
   const result = powershell(['-File', path.join(HERE, 'install.ps1'), '-HostId', 'company-primary', '-WhatIf']);
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
   const plan = JSON.parse(result.stdout);
@@ -433,13 +435,23 @@ test('install.ps1 -WhatIf: one task for the Owner, Limited, a first read-only ro
   assert.equal(plan.runLevel, 'Limited');
   assert.deepEqual(plan.triggers, ['AtLogOn, repeated every minute', 'Daily 04:00']);
   assert.match(plan.firstRound, /-DryRun -MaxIterations 1/);
-  assert.match(plan.generations, /retention-upgrade-ordinals\.mjs --root C:\\ProgramData\\CluedIndependentCI\\resident --apply/);
-  for (const key of ['retireTasks', 'retireProcesses', 'retireFiles', 'retireFolders']) assert.ok(Array.isArray(plan[key]), key);
+  assert.match(plan.generations, /retention-upgrade-ordinals\.mjs --root C:\\ProgramData\\WhimwrenIndependentCI\\resident --apply/);
   const text = fs.readFileSync(path.join(HERE, 'install.ps1'), 'utf8');
   assert.equal((text.match(/-Verb RunAs/g) ?? []).length, 1, 'one elevation');
   assert.doesNotMatch(text, /Stop-Process\s+-Name|-RunLevel Highest|taskkill/i, 'never by image name, never a Highest task');
-  assert.ok(text.indexOf("Step 'first read-only round'") < text.indexOf("Step 'retire the old mechanisms'"), 'nothing old is retired before the round wrote a status');
+  assert.ok(text.indexOf("Step 'first read-only round'") < text.indexOf("Step 'enable and start'"), 'the task is enabled only after the round wrote a status');
+  assert.match(text, /Win32_Service -Filter "Name='WhimwrenCIResident'"/, 'the resident service by its Whimwren name');
   assert.match(text, /\$f\.StartsWith\(\$ResidentRoot \+ '\\'/, 'the elevated generation tool runs only from the resident\'s admin-only root');
+});
+
+test('install.ps1 enable and start: ends the earlier instance (task and its powershell) and waits for the new one to write the status', () => {
+  const text = fs.readFileSync(path.join(HERE, 'install.ps1'), 'utf8');
+  const start = text.slice(text.indexOf("Step 'enable and start'"));
+  assert.match(start, /Stop-Process -Id \$p\.ProcessId/, 'an instance still running the earlier script is stopped by process id, not only its conhost');
+  assert.doesNotMatch(text, /Stop-Process\s+-Name|taskkill/i, 'never by image name');
+  assert.ok(start.indexOf('Stop-Process -Id') < start.indexOf('Start-ScheduledTask'), 'earlier instances end before the new one starts');
+  assert.match(start, /LastWriteTimeUtc -gt \$startedAt/, 'the status must be written by the new instance');
+  assert.match(start, /whimwren\.node-governance-status\/1/, 'and carry the current status contract');
 });
 
 test('install.ps1 Get-GenerationTool: finds the renamed tool, falls back to the old name on a not-yet-reinstalled node, and only ever inside the resident root', { skip }, (t) => {
