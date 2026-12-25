@@ -1,4 +1,4 @@
-"""Offline tests of linux/bin/clued-ci-upgrade-linux (task 018da927 B3). Every path constant is redirected into a temporary
+"""Offline tests of linux/bin/whimwren-ci-upgrade-linux (task 018da927 B3). Every path constant is redirected into a temporary
 directory that stands for '/'; nothing touches /opt, /etc, /var/lib or systemd, nothing runs as root, no real key is read.
 Windows:  python -B -m unittest discover -s test -p "test_upgrade_linux.py"   (from work/independent-ci-resident-v1)
 WSL user: python3 -B -m unittest discover -s test -p test_upgrade_linux.py     (renameat2 and POSIX modes are exercised there)
@@ -114,9 +114,9 @@ def policy_of(role, version, manifest_sha):
          'nodeExecutable': tool.PRODUCTION['node'], 'nodeExecutableSha256': sha(HOST_FILES[tool.PRODUCTION['node']]),
          'gitExecutable': '/usr/bin/git', 'gitExecutableSha256': sha(HOST_FILES['/usr/bin/git']),
          'entryFile': tool.PRODUCTION['source'] + '/' + ENTRY, 'sourceManifestFile': tool.PRODUCTION['manifest'],
-         'publicKeyFile': '/etc/clued-independent-ci/verify-result-public.pem', 'signingKeyFile': '/etc/clued-independent-ci/verify-result-key.pem',
-         'qualificationFile': f"{tool.PRODUCTION['roles']}/{role}.qualification.json", 'workspaceRoot': '/var/lib/clued-independent-ci/workspaces',
-         'runsRoot': '/var/lib/clued-independent-ci/runs', 'trustedSourceDirectory': tool.PRODUCTION['source'],
+         'publicKeyFile': '/etc/whimwren-independent-ci/verify-result-public.pem', 'signingKeyFile': '/etc/whimwren-independent-ci/verify-result-key.pem',
+         'qualificationFile': f"{tool.PRODUCTION['roles']}/{role}.qualification.json", 'workspaceRoot': '/var/lib/whimwren-independent-ci/workspaces',
+         'runsRoot': '/var/lib/whimwren-independent-ci/runs', 'trustedSourceDirectory': tool.PRODUCTION['source'],
          'hostAcceptanceRef': HOST_REF, 'sourceAcceptanceRef': REF[version], 'sourceManifestSha256': manifest_sha,
          'entrySha256': sha(files[ENTRY]), **{k: sha(files[rel]) for k, rel in tool.PIN_FILES.items()}}
     if node_entry:
@@ -221,7 +221,7 @@ def snapshot(root):
             if f == '.tool.lock':
                 continue
             data = pathlib.Path(os.path.join(base, f)).read_bytes()
-            if f.endswith('.json') and '/var/lib/clued-independent-ci/resident/upgrade' in f'/{rel}':
+            if f.endswith('.json') and '/var/lib/whimwren-independent-ci/resident/upgrade' in f'/{rel}':
                 data = json.dumps(strip(json.loads(data)), sort_keys=True).encode()
             out[f'{rel}/{f}'] = sha(data)
     return out
@@ -233,7 +233,7 @@ class World(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tmpl = tempfile.mkdtemp(prefix='clued-upg-tmpl-')
+        cls.tmpl = tempfile.mkdtemp(prefix='whimwren-upg-tmpl-')
         repo = os.path.join(cls.tmpl, 'repo')
         os.makedirs(repo)
         git('init', '-q', cwd=repo)
@@ -284,10 +284,10 @@ class World(unittest.TestCase):
     @classmethod
     def resident_texts(cls, text, version):
         """The resident-linux files of one package: the tool, three units, and the manifest pinning them plus the external entries."""
-        files = {'linux/bin/clued-ci-resident-linux': f'#!/usr/bin/python3.12 -I\n# {text}\n'.encode()}
+        files = {'linux/bin/whimwren-ci-resident-linux': f'#!/usr/bin/python3.12 -I\n# {text}\n'.encode()}
         for u in UNITS:
             files[f'linux/systemd/{u}'] = f'[Unit]\nDescription={u} {text}\n'.encode()
-        pins = [{'installedPath': tool.PRODUCTION['resident'] + '/bin/clued-ci-resident-linux', 'sha256': sha(files['linux/bin/clued-ci-resident-linux'])}]
+        pins = [{'installedPath': tool.PRODUCTION['resident'] + '/bin/whimwren-ci-resident-linux', 'sha256': sha(files['linux/bin/whimwren-ci-resident-linux'])}]
         pins += [{'installedPath': f"{tool.PRODUCTION['units']}/{u}", 'sha256': sha(files[f'linux/systemd/{u}'])} for u in UNITS]
         pins += [{'installedPath': tool.PRODUCTION['node'], 'sha256': sha(HOST_FILES[tool.PRODUCTION['node']])},
                  {'installedPath': tool.PRODUCTION['source'] + '/' + ENTRY, 'sha256': sha(SOURCE[version][ENTRY])}]
@@ -302,7 +302,7 @@ class World(unittest.TestCase):
 
     # ---- per test ----
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix='clued-upg-')
+        self.tmp = tempfile.mkdtemp(prefix='whimwren-upg-')
         self.addCleanup(rmtree, self.tmp)
         self.root = os.path.join(self.tmp, 'root')
         shutil.copytree(os.path.join(self.tmpl, 'root'), self.root, symlinks=True)
@@ -425,8 +425,8 @@ class StageTests(World):
         write(self.root + tool.PRODUCTION['node'], b'another node')
         self.assertEqual(self.refused('LINUX_HOST_FACTS_CHANGED', self.staged).detail['field'], 'nodeExecutableSha256')
         write(self.root + tool.PRODUCTION['node'], HOST_FILES[tool.PRODUCTION['node']])
-        self.refused('CHANNEL_CHANGE_NEEDS_REINSTALL', self.staged, extra={'linux/upgrade-v2/bin/clued-ci-upgrade-linux': b'# a newer tool\n'})
-        r, _, _ = self.staged(extra={'linux/upgrade-v2/bin/clued-ci-upgrade-linux': TOOL.read_bytes(), 'linux/upgrade-v2/manifest.json': self.upgrade_manifest()})
+        self.refused('CHANNEL_CHANGE_NEEDS_REINSTALL', self.staged, extra={'linux/upgrade-v2/bin/whimwren-ci-upgrade-linux': b'# a newer tool\n'})
+        r, _, _ = self.staged(extra={'linux/upgrade-v2/bin/whimwren-ci-upgrade-linux': TOOL.read_bytes(), 'linux/upgrade-v2/manifest.json': self.upgrade_manifest()})
         self.assertEqual(r['status'], 'LINUX_STAGED')
 
     def test_a_package_update_of_git_and_docker_is_out_of_date_and_the_pins_follow(self):
@@ -618,7 +618,7 @@ class SwitchTests(World):
         # naming PR-C: the argv the upgrader sends (upgrade-mailbox.mjs#upgradeToolArgs) and the places the tool writes
         pkg, lm = self.package()
         run = lambda argv: tool.main(argv, P=self.P, host=self.host, root_check=lambda: True)
-        opt = pathlib.Path(self.root).as_posix() + '/opt/clued-independent-ci'
+        opt = pathlib.Path(self.root).as_posix() + '/opt/whimwren-independent-ci'
         self.assertEqual(pathlib.Path(self.P['upgrade']).as_posix(), opt + '/upgrade-v2')
         self.assertEqual(pathlib.Path(self.P['ordinals']).as_posix(), opt + '/upgrade-ordinals')
         code, out = run(['stage', '--op', OP2, '--package', pkg, '--upgrade-ordinal', '2', '--linux-manifest', lm])
@@ -677,7 +677,7 @@ class SwitchTests(World):
     def test_switch_refuses_without_quiescence_and_moves_nothing(self):
         _, pkg, lm = self.staged()
         before = snapshot(self.root)
-        self.host.quiet = {'linuxUnitsInactive': False, 'containersZero': True, 'details': {'busyUnits': ['clued-ci-worker@x.service']}}
+        self.host.quiet = {'linuxUnitsInactive': False, 'containersZero': True, 'details': {'busyUnits': ['whimwren-ci-worker@x.service']}}
         code, out = tool.main(['switch', '--op', OP2, '--from-ordinal', '1', '--to-ordinal', '2', '--linux-manifest', lm], P=self.P, host=self.host, root_check=lambda: True)
         self.assertEqual((code, out['code'], out['upgradeCode']), (1, 'LINUX_QUIESCENCE_UNCONFIRMED', 'UPGRADE_LINUX_QUIESCENCE_UNCONFIRMED'))
         self.assertEqual(snapshot(self.root), before)
@@ -840,7 +840,7 @@ class ReinstallTests(World):
             os.rename(tool.live_item(self.P, f'units/{u}'), f'{keep}/units/{u}')
         os.rename(self.P['resident'], f'{keep}/resident-v1')
         root = pathlib.Path(self.root).as_posix()
-        call = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; UPG_V1="$CI_OPT/upgrade-v1"; GENS_V1="$CI_OPT/generations"; '
+        call = ('source "$1"; CI_OPT="$2/opt/whimwren-independent-ci"; STATE="$2/var/lib/whimwren-independent-ci"; UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; UPG_V1="$CI_OPT/upgrade-v1"; GENS_V1="$CI_OPT/generations"; '
                 'ARCH="$CI_OPT/archive"; UPG_STATE="$STATE/resident/upgrade"; '
                 'SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; SAVED_PLANS_V1="$STATE/resident/upgrade-v1-install-plan.json"; '
                 'upgrade_channel_text; keep_upgrade_channel "$3"')
@@ -856,10 +856,10 @@ class ReinstallTests(World):
         pkg_re = '9' * 64
         e = self.refused('ALREADY_ADOPTED', tool.adopt, self.P, self.host, 1, pkg_re)
         self.assertEqual(e.detail['current'], 3)
-        state_resident = f"{self.root}/var/lib/clued-independent-ci/resident"
+        state_resident = f"{self.root}/var/lib/whimwren-independent-ci/resident"
         for name in ('install-plan.json', 'upgrade-v2-install-plan.json'):
             write(f'{state_resident}/{name}', b'{"planSha256":"x"}\n')
-        keep = f"{self.root}/var/lib/clued-independent-ci/resident-uninstalled-T"
+        keep = f"{self.root}/var/lib/whimwren-independent-ci/resident-uninstalled-T"
         r = self.uninstall(keep)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('upgrade-ordinals=o1 o2', r.stdout)
@@ -905,9 +905,9 @@ class UninstallMovesOrdinalLayout(unittest.TestCase):
     PR-G): the script no longer names it, neither in the plan text nor in the move."""
 
     def test_the_upgrade_channel_is_moved_and_the_plan_has_only_the_ordinal_layout(self):
-        with tempfile.TemporaryDirectory(prefix='clued-uninst-', ignore_cleanup_errors=True) as d:
+        with tempfile.TemporaryDirectory(prefix='whimwren-uninst-', ignore_cleanup_errors=True) as d:
             root = pathlib.Path(d).as_posix()
-            opt, state = f'{root}/opt/clued-independent-ci', f'{root}/var/lib/clued-independent-ci/resident'
+            opt, state = f'{root}/opt/whimwren-independent-ci', f'{root}/var/lib/whimwren-independent-ci/resident'
             files = ['upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x', 'archive/next-a/y']
             for rel in files:
                 write(f'{opt}/{rel}', b'x')
@@ -915,8 +915,8 @@ class UninstallMovesOrdinalLayout(unittest.TestCase):
                 write(f'{state}/upgrade/{rel}', b'{}')
             for rel in ('install-plan.json', 'upgrade-v2-install-plan.json'):
                 write(f'{state}/{rel}', b'{}')
-            keep = f'{root}/var/lib/clued-independent-ci/resident-uninstalled-T'
-            call = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; '
+            keep = f'{root}/var/lib/whimwren-independent-ci/resident-uninstalled-T'
+            call = ('source "$1"; CI_OPT="$2/opt/whimwren-independent-ci"; STATE="$2/var/lib/whimwren-independent-ci"; '
                     'UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; '
                     'ARCH="$CI_OPT/archive"; UPG_STATE="$STATE/resident/upgrade"; '
                     'SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; '
@@ -969,7 +969,7 @@ class LinuxScripts(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             pkg = pathlib.Path(d)
-            names = ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
+            names = ['upgrade-v2/bin/whimwren-ci-upgrade-linux', 'upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
             for n in names:
                 write(str(pkg / n), 'content of ' + n)
             script = (R / 'linux' / 'install-resident-linux.sh')
@@ -998,8 +998,8 @@ class LinuxScripts(unittest.TestCase):
         # `|| return 0` would skip the drop-in, the daemon-reload and the timers. Both configuration writes
         # must therefore clobber explicitly with `>|`.
         host = text[text.index('host_packages() {'):text.index('\ncontinue_after_boot() {')]
-        self.assertIn('>| /etc/apt/apt.conf.d/52clued-host-packages', host)
-        self.assertIn('>| /etc/systemd/system/apt-daily-upgrade.service.d/clued-idle.conf', host)
+        self.assertIn('>| /etc/apt/apt.conf.d/52whimwren-host-packages', host)
+        self.assertIn('>| /etc/systemd/system/apt-daily-upgrade.service.d/whimwren-idle.conf', host)
 
 
 @unittest.skipIf(GIT is None or NODE is None, 'git or node not available')
