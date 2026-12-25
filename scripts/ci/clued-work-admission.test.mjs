@@ -174,6 +174,7 @@ import {
   mergeSlotOutputs,
   mergeSlotState,
   appChecksOnHead,
+  bootstrapOrdinaryRegistryView,
 } from "./clued-work-admission.mjs";
 import { fixedPolicy, RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { parseModeLabel } from "./merge-admission-policy.mjs";
@@ -603,6 +604,55 @@ test("public Supabase config: repository file by default, env override only as a
   const fromFile = resolvePublicSupabaseConfig({}, ROOT);
   assert.equal(fromFile.source, PUBLIC_CONFIG_SOURCE);
   assert.equal(fromFile.url, PUBLIC.url);
+});
+
+// Whimwren 改名 B4：其余旧名读取也先认 WHIMWREN_<名>（非空就用），旧的 CLUED_ 名兜底。
+test("renamed settings: the new WHIMWREN_ name wins, the old CLUED_ name still works", async () => {
+  // Public Supabase config.
+  const pair = { url: "https://new.test", key: "sb_publishable_new", source: "env" };
+  assert.deepEqual(resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://new.test/", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_new",
+    CLUED_SUPABASE_URL: "https://old.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null), pair);
+  assert.deepEqual(resolvePublicSupabaseConfig({ CLUED_SUPABASE_URL: "https://old.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null),
+    { url: "https://old.test", key: "sb_publishable_old", source: "env" });
+  assert.deepEqual(resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "",
+    CLUED_SUPABASE_URL: "https://old.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null).url, "https://old.test");
+  assert.throws(() => resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://new.test" }, ROOT), /must be set together/);
+
+  // GitHub read retry pause.
+  const API = "https://api.test";
+  for (const [settings, expected] of [[{ WHIMWREN_GITHUB_RETRY_BASE_MS: "5", CLUED_GITHUB_RETRY_BASE_MS: "50" }, [5, 10]],
+    [{ CLUED_GITHUB_RETRY_BASE_MS: "50" }, [50, 100]]]) {
+    const { fetchImpl } = scriptedFetch([502]);
+    const slept = [];
+    await withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API, ...settings }, { sleep: async (ms) => { slept.push(ms); } })(`${API}/repos/o/r/x`);
+    assert.deepEqual(slept, expected);
+  }
+
+  // Whimwren RPC retry pause.
+  const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
+  const timeout = { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout" } };
+  for (const [settings, expected] of [[{ WHIMWREN_RPC_RETRY_BASE_MS: "5", CLUED_RPC_RETRY_BASE_MS: "50" }, [5, 10]],
+    [{ CLUED_RPC_RETRY_BASE_MS: "50" }, [50, 100]]]) {
+    const { fetchImpl } = fakeFetch({ [DOOR]: timeout });
+    const waits = [];
+    const result = await ownerReviewDoor(fetchImpl, env(settings), "o/r", HEAD, ROOT, null, { sleep: async (ms) => { waits.push(ms); } });
+    assert.deepEqual([result.kind, waits], ["transient", expected]);
+  }
+
+  // Re-verification reason (here without the App key, so the run stops with one error after naming its reason).
+  for (const [settings, reason] of [[{ WHIMWREN_REVERIFY_REASON: "state_change", CLUED_REVERIFY_REASON: "scheduled" }, "state_change"],
+    [{ WHIMWREN_REVERIFY_REASON: "scheduled", CLUED_REVERIFY_REASON: "state_change" }, "scheduled"],
+    [{ CLUED_REVERIFY_REASON: "state_change" }, "state_change"]]) {
+    const result = await reverify({ env: env(settings), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
+    assert.deepEqual([result.reason, result.errors.length], [reason, 1]);
+  }
+
+  // Default branch of the dispatch admission.
+  const dispatch = { GITHUB_REF: "refs/heads/main", ADMIT_WORKFLOW: "clued-g4-database.yml", ADMIT_REF: "feature/x", ADMIT_CLAIM_ID: CLAIM };
+  await assert.rejects(dispatchAdmit({ env: env({ ...dispatch, WHIMWREN_DEFAULT_BRANCH: "trunk", CLUED_DEFAULT_BRANCH: "main" }),
+    fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT }), /runs only on trunk/);
+  await assert.rejects(dispatchAdmit({ env: env({ ...dispatch, CLUED_DEFAULT_BRANCH: "trunk" }),
+    fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT }), /runs only on trunk/);
 });
 
 test("claim trailer parsing", () => {
@@ -6849,4 +6899,15 @@ for (const [file, before, after] of [
   assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "added" }), [code]);
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
+
+test("B4 rename: a staged ordinary registration is read under the new schema names and the old ones; any other is refused", () => {
+  const file = ".github/workflows/runner-budget-policy.yml";
+  const view = (source, role) => () => bootstrapOrdinaryRegistryView(
+    { workflows: {}, bootstrap_ordinary_sources: { schema: source, workflows: { [file]: { registration_status: "other" } } } },
+    { workflows: {}, bootstrap_ordinary_sources: { schema: role, workflows: { [file]: { sources: {} } } } });
+  for (const prefix of ["whimwren", "clued"])
+    assert.throws(view(`${prefix}.bootstrap-ordinary-source-stage/1`, `${prefix}.bootstrap-ordinary-role-stage/1`), /Source\/Role identity/);
+  assert.throws(view("other.bootstrap-ordinary-source-stage/1", "clued.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
+  assert.throws(view("clued.bootstrap-ordinary-source-stage/1", "other.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
 });

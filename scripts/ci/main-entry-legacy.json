@@ -1,5 +1,5 @@
 {
-  "schema": "clued.main-entry-legacy/1",
+  "schema": "whimwren.main-entry-legacy/1",
   "note": "Files that still decide whether they are the entry point by comparing process.argv[1] with import.meta.url (defect 2102f7e1: behind a junction or symlink the two differ, and the file silently does nothing). New code uses import.meta.main. These files are not changed because their exact content is pinned (acceptance and source pins, runtime manifests, resident and runner packages, validation evidence) or lives in frozen evidence and work trees; each one is fixed together with the re-pin that its owner process does. The list only shrinks: main-entry-realpath.test.mjs fails for a file that uses the idiom and is not listed, and for a listed file that no longer does.",
   "files": [
     ".github/actions/ci-temporary-storage/check-workflows.mjs",
