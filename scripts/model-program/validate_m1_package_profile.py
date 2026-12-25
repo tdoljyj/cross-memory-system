@@ -8,6 +8,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import whimwren_rename_successor
+
 ROOT=Path(__file__).resolve().parents[2]
 M1=ROOT/'development/contracts/model-program/m1'
 # B8-A2/A3: m1/evidence/** moved to archive/development/contracts/model-program/m1/evidence/**.
@@ -67,8 +70,10 @@ def main():
         fail('M1-05 authority effect drift')
     if profile.get('execution_code',{}).get('commit')!='dc59d70a2196708a94d862073b52dd315b2a0c71' or profile.get('execution_code',{}).get('script_git_blob_sha1')!='0f3e59b1c2022d8f298836f4d3c4c26b8e4c7ae5':
         fail('M1-05 Profile 002 execution code binding drift')
-    if git_blob_sha1(SCRIPT)!='0f3e59b1c2022d8f298836f4d3c4c26b8e4c7ae5':
-        fail('package preparation successor script blob drift')
+    # 改名后脚本只换了名字：要么还是原件，要么是接替记录里登记的新版本，并且换回旧名后等于原件。
+    reason=whimwren_rename_successor.check('scripts/model-program/m1_prepare_package_variants.py','0f3e59b1c2022d8f298836f4d3c4c26b8e4c7ae5',ROOT)
+    if reason:
+        fail('package preparation successor script blob drift: '+reason)
     b=profile.get('budget_ceiling') or {}
     if b.get('max_attempts')!=1 or b.get('max_cost_microunits')!=0 or b.get('max_network_bytes')!=6442450944 or b.get('max_output_storage_bytes')!=12884901888:
         fail('M1-05 budget drift')
@@ -126,8 +131,13 @@ def main():
     if matrix2.get('status')!='GENERATED_AND_INTEGRITY_VERIFIED / QUALITY_UNRANKED':
         fail('current package matrix status invalid')
     pred=matrix2.get('predecessor') or {}
-    if pred.get('git_blob_sha1')!='4975d05cf21895d9271a82a804bcc3d745997019' or git_blob_sha1(M1/'package/PackageVariantMatrix.v1.0.1.json')!='4975d05cf21895d9271a82a804bcc3d745997019':
-        fail('package matrix predecessor binding drift')
+    # v1.0.2 里记的是 v1.0.1 原件的 blob；v1.0.1 改名后按接替记录核对“换回旧名后等于原件”。
+    matrix1_reason=whimwren_rename_successor.check('development/contracts/model-program/m1/package/PackageVariantMatrix.v1.0.1.json','4975d05cf21895d9271a82a804bcc3d745997019',ROOT)
+    if pred.get('git_blob_sha1')!='4975d05cf21895d9271a82a804bcc3d745997019' or matrix1_reason:
+        fail('package matrix predecessor binding drift' + (f': {matrix1_reason}' if matrix1_reason else ''))
+    matrix2_reason=whimwren_rename_successor.check('development/contracts/model-program/m1/package/PackageVariantMatrix.v1.0.2.json','f5e94be1befe99526cbd9f0cbb74ec500fc17622',ROOT)
+    if matrix2_reason:
+        fail(f'current package matrix binding drift: {matrix2_reason}')
     m2={x['variant_id']:x for x in matrix2.get('variants',[])}
     if set(m2)!=set(expected_variants):
         fail('current package matrix variant set invalid')

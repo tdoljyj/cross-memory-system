@@ -3,6 +3,9 @@ from __future__ import annotations
 import hashlib,json,sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import whimwren_rename_successor
+
 ROOT=Path(__file__).resolve().parents[2]
 BASE=ROOT/'development/contracts/model-program/m1'
 PLAN='a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4'
@@ -247,6 +250,10 @@ def main():
     script=ROOT/'scripts/model-program/m1_download_exact_hf_snapshot.py'
     if not script.is_file():
         fail('bound download script missing')
+    # 改名后脚本只换了名字：要么还是原件，要么是接替记录里登记的新版本，并且换回旧名后等于原件。
+    reason=whimwren_rename_successor.check('scripts/model-program/m1_download_exact_hf_snapshot.py',PROFILE003_SCRIPT_BLOB,ROOT)
+    if reason:
+        fail('bound download script drift: '+reason)
     try:
         compile(script.read_text(encoding='utf-8'),str(script),'exec')
     except SyntaxError:
