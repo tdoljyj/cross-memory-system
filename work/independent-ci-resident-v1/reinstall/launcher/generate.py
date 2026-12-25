@@ -339,7 +339,7 @@ if FLEET_PLAN:
             _wslr = json.load(_stream)
         assert (isinstance(_acct, dict) and set(_acct) == {'contract', 'companionSid', 'operatorSid'} and _acct['contract'] == 'clued.independent-ci.companion-account/1' and _acct['companionSid'] == OWNER
                 and isinstance(_acct['operatorSid'], str) and rconfig.USER_SID.fullmatch(_acct['operatorSid']) and _acct['operatorSid'] != OWNER), 'COMPANION_ACCOUNT_RECORD_REFUSED'
-        assert (isinstance(_wslr, dict) and _wslr.get('contract') == 'clued.independent-ci.companion-wsl/1' and _wslr.get('stage') == 'qualified' and _wslr.get('distro') == node['wslDistribution']
+        assert (isinstance(_wslr, dict) and _wslr.get('contract') == 'whimwren.independent-ci.companion-wsl/1' and _wslr.get('stage') == 'qualified' and _wslr.get('distro') == node['wslDistribution']
                 and _wslr.get('companionSid') == OWNER and isinstance(_wslr.get('target'), str) and _wslr['target'].endswith(BS + 'ext4.vhdx')
                 and rconfig.VHDX_DIR.fullmatch(_wslr['target'][:-len(BS + 'ext4.vhdx')])), 'COMPANION_WSL_RECORD_REFUSED'
         OPERATOR, VHDX_DIR = _acct['operatorSid'], _wslr['target'][:-len(BS + 'ext4.vhdx')]

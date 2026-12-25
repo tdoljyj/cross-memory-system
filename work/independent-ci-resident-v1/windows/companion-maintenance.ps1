@@ -783,7 +783,7 @@ function Complete-CompanionMaintenanceShutdown([string]$ContextFile,[string]$Exp
   return $completion
 }
 function Assert-CompanionMaintenanceQualifiedRecord($Record,$Context,[DateTimeOffset]$Since) {
-  Assert-CompanionMaintenanceFields $Record @{contract='clued.independent-ci.companion-wsl/1';distro=$Context.subject.wslDistribution;source=$Context.subject.vhdxPath;target=$Context.subject.targetVhdxPath;companionSid=$Context.subject.companionSid;stage='qualified';imported=$true} 'MAINTENANCE_NEW_WSL_NOT_QUALIFIED'
+  Assert-CompanionMaintenanceFields $Record @{contract='whimwren.independent-ci.companion-wsl/1';distro=$Context.subject.wslDistribution;source=$Context.subject.vhdxPath;target=$Context.subject.targetVhdxPath;companionSid=$Context.subject.companionSid;stage='qualified';imported=$true} 'MAINTENANCE_NEW_WSL_NOT_QUALIFIED'
   $at=[DateTimeOffset]::Parse((Get-CompanionMaintenanceField $Record 'qualifiedAt'),[Globalization.CultureInfo]::InvariantCulture)
   if($at -lt $Since -or $at -gt [DateTimeOffset]::UtcNow){throw 'MAINTENANCE_QUALIFICATION_NOT_THIS_ACTION'}
 }

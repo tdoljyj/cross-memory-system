@@ -1166,7 +1166,7 @@ function Test-FirstInstallWslTargetResidue([string]$directory, $preservedWsl) {
     # The companion registrar can leave its diagnostic after unregistering.
     if ($entry.Name -cne 'companion-wsl-import-result.json') { return $true }
     $result = Read-FleetConnectionJson $entry.FullName
-    if ((Get-Key $result 'contract') -cne 'clued.independent-ci.companion-wsl-import-result/1' -or
+    if ((Get-Key $result 'contract') -cne 'whimwren.independent-ci.companion-wsl-import-result/1' -or
         (Get-Key $result 'distro') -cne $preservedWsl.distro -or (Get-Key $result 'vhdx') -ine $preservedWsl.target -or
         (Get-Key (Get-Key $result 'identity') 'sid') -cne $preservedWsl.companionSid) { return $true }
   }
@@ -1624,7 +1624,7 @@ function Invoke-HostPreparation {
     # then the companion's token into its own isolated configuration (the login script; never in facts.json, never in credentials\)
     if ($companionSource -ceq 'ask' -and $null -ne $script:CompanionToken) { Write-CompanionToken $gl $nodeProfile.ownerProfileDirectory $nodeProfile.ownerSid $GhExe $script:CompanionToken }
     Clear-Secrets
-    $cw = [ordered]@{ contract = 'clued.independent-ci.companion-wsl/1'; distro = $Distribution; target = ($ImportDirectory + '\ext4.vhdx'); companionSid = $nodeProfile.ownerSid; stage = 'owner-imported'; imported = $true; importedBy = $operator }
+    $cw = [ordered]@{ contract = 'whimwren.independent-ci.companion-wsl/1'; distro = $Distribution; target = ($ImportDirectory + '\ext4.vhdx'); companionSid = $nodeProfile.ownerSid; stage = 'owner-imported'; imported = $true; importedBy = $operator }
     $cwFile = Join-Path $FirstDir 'companion-wsl.json'
     if ([IO.File]::Exists($cwFile)) {
       if ($preserved) { $null = Get-FleetConnectionCarrier $cwFile }
