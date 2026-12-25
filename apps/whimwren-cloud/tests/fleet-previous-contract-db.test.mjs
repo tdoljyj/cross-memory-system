@@ -58,6 +58,21 @@ test('the latest sealed generation\'s node contract replays against this tree, z
     files: [contractFileAt(previous.commit)] }, previous.tag);
 });
 
+// Task 2027641b: the candidate's fixture imported a helper new in scripts/ci, and the replay tree did not have it (ERR_MODULE_NOT_FOUND).
+test('a repository file the fixture needs and the previous commit lacks goes into the replay; one it has stays the previous one', async () => {
+  const appDir = previousCheck.appDirAt(head(), root);
+  const fixtureFile = `${appDir}/tests/fleet-node-contract-fixture.mjs`;
+  const fixture = git(['show', `${head()}:${fixtureFile}`]);
+  const candidate = await commitWriting(head(), {
+    [fixtureFile]: `import '../../../scripts/ci/replay-new-helper.mjs';\nimport '../../../scripts/ci/test-clock-guard.mjs';\n${fixture}\n`,
+    'scripts/ci/replay-new-helper.mjs': "import './replay-new-inner.mjs';\nimport './test-clock-guard.mjs';\n",
+    'scripts/ci/replay-new-inner.mjs': 'export {};\n',
+  });
+  const { files } = await previousCheck.contractFixtureClosure(candidate, appDir, { commit: head(), appDir }, { cwd: root, maxBuffer: 1 << 26 });
+  assert.deepEqual(files.filter(file => !file.startsWith(`${appDir}/tests/`)),
+    ['scripts/ci/replay-new-helper.mjs', 'scripts/ci/replay-new-inner.mjs']);
+});
+
 // Refused because the contract's call is refused, not because the replay could not set up its database or its own fixture
 // (task 976a131c, PLAN-1517-windows-initdb-20261204: on the hosted runner initdb failed and this case passed all the same).
 // A real revoke PR also drops the signature from the fixture's CI_SIGNATURES (else the fixture's own anon-grant check
