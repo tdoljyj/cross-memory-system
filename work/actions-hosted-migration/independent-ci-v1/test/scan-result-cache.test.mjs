@@ -27,6 +27,7 @@ import {protectedPath,packageOwnedPins} from '../worker/qualification-v2.mjs';
 import {provenanceEnvelope} from '../worker/protected-job-bridge-v4/provenance-emit.mjs';
 import {buildStatement,validateStatementV1,checkStatementBinding} from '../src/provenance-v1/statement.mjs';
 import {verifyDsse} from '../src/provenance-v1/dsse.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const START=Date.parse('2026-11-07T00:00:00.000Z'),hex=c=>c.repeat(64),H1='a'.repeat(40),H2='d'.repeat(40),H3='e'.repeat(40);
 const noGuard=async()=>{};
@@ -50,7 +51,7 @@ const placementUrl=new URL('../worker/formal-contract-placement-v2/adapter.mjs',
 const {regressionExecutePlacement}=await isolated(placementUrl,[["import {observeUnsignedContainer} from '../verify-once/verify-worker.mjs';",
   [`export async function observeUnsignedContainer(){throw Error('ACTUAL_DOCKER_NOT_ALLOWED_IN_REGRESSION');}`]]],'export {executePlacement as regressionExecutePlacement};');
 
-async function tempDir(t,prefix='clued-scan-cache-'){const dir=await fs.mkdtemp(path.join(os.tmpdir(),prefix));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;}
+async function tempDir(t,prefix='clued-scan-cache-'){const dir=await fs.mkdtemp(path.join(os.tmpdir(),prefix));t.after(()=>removeTestDirectory(dir));return dir;}
 // The qualified result key, as the role policy holds it (publicKeyPem, keyId, runtimeIdentity) and the Windows issuer's signer table.
 const KEYS=generateKeyPairSync('ed25519'),OTHER=generateKeyPairSync('ed25519');
 const CONTEXT={runtimeIdentity:'isolated-regression',hostAcceptanceRef:'host-acceptance-ref-0001',sourceAcceptanceRef:'source-acceptance-ref-0001'};

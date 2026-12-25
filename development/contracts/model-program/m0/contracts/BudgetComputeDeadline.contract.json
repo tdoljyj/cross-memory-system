@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-budget-compute-deadline/1",
+  "schema_version": "whimwren.model-budget-compute-deadline/1",
   "status": "M0_BOUND",
   "rules": {
     "unbounded_budget": "REJECT",
