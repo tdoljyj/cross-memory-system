@@ -1,4 +1,4 @@
-# Clued Model Program M0 Foundation — targeted repair successor candidate
+# Whimwren Model Program M0 Foundation — targeted repair successor candidate
 
 Bound plan: `v1.0.1` / `a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4`.
 

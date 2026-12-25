@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-gate-definition-registry/2",
+  "schema_version": "whimwren.model-gate-definition-registry/2",
   "status": "M0_EXACT_BOUND_REFERENCE_ONLY",
   "authority_owner": "KERNEL_ONLY",
   "definition_source": "EXACT_REQUIREMENT_TRACE_REGISTERED_GATE_RECORDS",

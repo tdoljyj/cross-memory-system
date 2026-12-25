@@ -1,5 +1,5 @@
 {
-  "schema": "clued.information-flow.m0d.known-limitations/1",
+  "schema": "whimwren.information-flow.m0d.known-limitations/1",
   "contract": "development/contracts/information-flow/M0DCloseout.v0.1.md",
   "gate": "M0D-A03",
   "status": "REGISTER_OPEN",
@@ -9,7 +9,7 @@
       "id": "L01",
       "title": "OPEN_BY_OD-5: general M1 user_confirmed is self-attested",
       "source": "contract 3 OD-5; 7 E2E-11",
-      "statement": "A bound Agent can write authority=user_explicit through the public clued_record_mutate by sending user_confirmed=true, bypassing Candidate, promotion and the Native token.",
+      "statement": "A bound Agent can write authority=user_explicit through the public whimwren_record_mutate by sending user_confirmed=true, bypassing Candidate, promotion and the Native token.",
       "consequence": "Agent authority is confined only on the Information Flow path; every PASS label carries that qualifier. Such Records are Agent-authored and excluded from the default policy (E2E-12).",
       "successor": "A separate Owner decision on OD-5 (tighten general M1 writes); E2E-11 expectation then flips to rejection.",
       "status": "OPEN",
@@ -182,7 +182,7 @@
       ],
       "history": [
         {
-          "change": "On 2026-09-24 the production Worker was released at main 51a4fa9c on the Cloudflare Workers Free plan (Note 2d6540a4-4df8-4d2f-9717-538fabe3fd4d). A local Node measurement of js-tiktoken 1.0.21 o200k_base took 800-1556 ms CPU to construct the encoder on first use and 5-11 ms to count about 6k characters once cached, against a Free-plan limit of about 10 ms CPU per request, so the Worker measurement step of clued_context_pack is expected to exceed the limit on the Free plan. clued-prod held 0 Context Policies and 0 pack manifests, so no caller can reach the step. Owner Decision f220294c-0693-4583-a5eb-7d9eeca6d34f: upgrade to the Workers Paid plan before the first Context Policy is accepted, then observe first-pack CPU in production. No production CPU observation exists yet, so the entry stays OPEN.",
+          "change": "On 2026-09-24 the production Worker was released at main 51a4fa9c on the Cloudflare Workers Free plan (Note 2d6540a4-4df8-4d2f-9717-538fabe3fd4d). A local Node measurement of js-tiktoken 1.0.21 o200k_base took 800-1556 ms CPU to construct the encoder on first use and 5-11 ms to count about 6k characters once cached, against a Free-plan limit of about 10 ms CPU per request, so the Worker measurement step of whimwren_context_pack is expected to exceed the limit on the Free plan. clued-prod held 0 Context Policies and 0 pack manifests, so no caller can reach the step. Owner Decision f220294c-0693-4583-a5eb-7d9eeca6d34f: upgrade to the Workers Paid plan before the first Context Policy is accepted, then observe first-pack CPU in production. No production CPU observation exists yet, so the entry stays OPEN.",
           "previous_status": "OPEN"
         }
       ]
@@ -297,7 +297,7 @@
       "id": "L25",
       "title": "S6 harness residuals",
       "source": "S6 plan 14 items 2-6, 16-19, 25, 26; B09 round 3 F02, F03, F04",
-      "statement": "Bindings are minted and reduced through the v12 RPCs over PostgREST with a fixture issuer row; the Worker consent API, the delegated-OAuth scopedApi/checkBinding wrapper and KV are not exercised (successor L27); issue+consume in one request is structurally impossible over HTTP (DB-level test); the kill is a SIGKILL of the workerd host group after the committed upstream response; E2E-08 restarts db/PostgREST/GoTrue/Kong and a new process; token expiry uses the real clock; the 15-minute re-authentication case stays DB-level; the harness Worker config omits global_fetch_strictly_public; the harness Worker entry is the continuity handler, not the full vinext entry; E2E-05 reduction is a PostgREST call with the owner JWT; E2E-15 (d) and (d2) need a DB fixture re-point of candidate evidence_ids and (d3) an Evidence content_hash tamper (tamperEvidenceHash, session_replication_role=replica for that one statement); the observer is read-only: where a transport read route exists (GET /v1/intake with scope/submission_id/tier, MCP clued_intake_list, the Native export route) the pass observation is the transport read and observer reads only corroborate it (E2E-07 one-row-per-key, E2E-02/E2E-15 candidate status), while the stored status of a rejected Receipt and Receipt counts (E2E-02 iii, E2E-07, E2E-15) remain observer reads because /v1/continuity/audit needs a Binding with audit:read, is keyed by context_key and returns no Receipt status; the E2E-10 Currentness/MTPE deltas and E2E-13 human_confirmed=false are internal-state observer observations, corroborated over transport by pack exclusion; E2E-10 reads the Record body through the Native export route.",
+      "statement": "Bindings are minted and reduced through the v12 RPCs over PostgREST with a fixture issuer row; the Worker consent API, the delegated-OAuth scopedApi/checkBinding wrapper and KV are not exercised (successor L27); issue+consume in one request is structurally impossible over HTTP (DB-level test); the kill is a SIGKILL of the workerd host group after the committed upstream response; E2E-08 restarts db/PostgREST/GoTrue/Kong and a new process; token expiry uses the real clock; the 15-minute re-authentication case stays DB-level; the harness Worker config omits global_fetch_strictly_public; the harness Worker entry is the continuity handler, not the full vinext entry; E2E-05 reduction is a PostgREST call with the owner JWT; E2E-15 (d) and (d2) need a DB fixture re-point of candidate evidence_ids and (d3) an Evidence content_hash tamper (tamperEvidenceHash, session_replication_role=replica for that one statement); the observer is read-only: where a transport read route exists (GET /v1/intake with scope/submission_id/tier, MCP whimwren_intake_list, the Native export route) the pass observation is the transport read and observer reads only corroborate it (E2E-07 one-row-per-key, E2E-02/E2E-15 candidate status), while the stored status of a rejected Receipt and Receipt counts (E2E-02 iii, E2E-07, E2E-15) remain observer reads because /v1/continuity/audit needs a Binding with audit:read, is keyed by context_key and returns no Receipt status; the E2E-10 Currentness/MTPE deltas and E2E-13 human_confirmed=false are internal-state observer observations, corroborated over transport by pack exclusion; E2E-10 reads the Record body through the Native export route.",
       "consequence": "Evidence is local transport qualification with these disclosed substitutions.",
       "successor": "None planned; disclosed.",
       "status": "OPEN",
@@ -359,7 +359,7 @@
           "evidence_artifact": "11051736537 (zip sha256 a475dce1e4f0d05976778e9ab615494e5c9e2832c15bc655ed375aec6df99ef6, 90-day retention)",
           "note_id": "d58e204b-2276-4a4b-a573-11e2f3e6f7d7"
         },
-        "agent_pack_path": "The OAuth/MCP clued_context_pack path was observed separately under the Owner's accepted policy on 2026-09-29: status ok, measured, 3101/8000 tokens.",
+        "agent_pack_path": "The OAuth/MCP whimwren_context_pack path was observed separately under the Owner's accepted policy on 2026-09-29: status ok, measured, 3101/8000 tokens.",
         "closure": {
           "decision_id": "325fd110-05cf-4f27-8bb6-a800207d2d6a",
           "receipt_id": "c57464e5-a903-4206-b376-262ad2d2c666"
@@ -411,12 +411,12 @@
       ],
       "resolution": {
         "state": "FIXED_APPLIED_TO_PROD_CLOSED",
-        "change": "apps/clued-cloud/supabase/migrations/20260925000000_information_flow_token_hardening.sql",
+        "change": "apps/whimwren-cloud/supabase/migrations/20260925000000_information_flow_token_hardening.sql",
         "migration_sha256": "2217537e0073fb4cdcb49ceaea131857cc40dcddaed7181935bdd0c761a3c9f6",
         "commit": "0d4e0db9676c723228162da09b5f03cc702e8e87",
         "commit_note": "Introduced in 0d4e0db9; the consume check was revised (same helper normalizes issue and consume) in the follow-up review-minors commit on the same branch, which records this migration_sha256.",
         "fix": "The S3, S4 and S5 confirmation-issue cores reject a JWT without a non-empty string session_id claim with confirmation_token_session_id_required (no token row is written); every consume requires a non-null token session_id equal to the JWT's (both normalized by clued_private.native_session_id_v1), otherwise confirmation_token_binding_mismatch. A NULL-session token issued before the migration can no longer be consumed.",
-        "tests": "apps/clued-cloud/tests/information-flow-token-hardening-db.test.mjs (npm run test:information-flow:hardening; reproduces the defect on the chain before the migration, asserts the fix after it); also covers cross-user presentation and anchor drift (no helper, no partial patch)",
+        "tests": "apps/whimwren-cloud/tests/information-flow-token-hardening-db.test.mjs (npm run test:information-flow:hardening; reproduces the defect on the chain before the migration, asserts the fix after it); also covers cross-user presentation and anchor drift (no helper, no partial patch)",
         "scope": "Effective wherever 20260925000000 is applied after S3-S5, including clued-prod (applied 2026-09-24, production_apply below). The fix is database-side; it does not depend on a Worker release.",
         "review": "Independent review of the hotfix branch: PASS_WITH_MINORS (0 BLOCKER, 0 MAJOR); the entry stays OPEN until the change is merged, applied where S3-S5 are applied (clued-prod has S1 only, L26) and closed by a reviewed successor change or a Receipt-backed Owner Decision.",
         "merged": {
@@ -487,12 +487,12 @@
       "evidence_refs": [],
       "resolution": {
         "state": "FIXED_APPLIED_TO_PROD_CLOSED",
-        "change": "apps/clued-cloud/supabase/migrations/20260925000000_information_flow_token_hardening.sql",
+        "change": "apps/whimwren-cloud/supabase/migrations/20260925000000_information_flow_token_hardening.sql",
         "migration_sha256": "2217537e0073fb4cdcb49ceaea131857cc40dcddaed7181935bdd0c761a3c9f6",
         "commit": "0d4e0db9676c723228162da09b5f03cc702e8e87",
         "commit_note": "Introduced in 0d4e0db9; the consume check was revised (same helper normalizes issue and consume) in the follow-up review-minors commit on the same branch, which records this migration_sha256.",
         "fix": "The locking token lookups in clued_private.context_policy_accept_core_v1 and clued_private.evidence_withdraw_core_v1 filter by action (context_policy_accept, evidence_withdraw), matching their pre-shape-check lookups; a token for one action reads confirmation_token_invalid at the other action's RPC and is not burned. The subject key is deliberately not added: a same-action token presented for another subject is still burned as confirmation_token_binding_mismatch, the single-use rule S3 applies to a token for another candidate (E2E-15).",
-        "tests": "apps/clued-cloud/tests/information-flow-token-hardening-db.test.mjs (npm run test:information-flow:hardening; reproduces the defect on the chain before the migration, asserts the fix after it); also covers cross-user presentation and anchor drift (no helper, no partial patch)",
+        "tests": "apps/whimwren-cloud/tests/information-flow-token-hardening-db.test.mjs (npm run test:information-flow:hardening; reproduces the defect on the chain before the migration, asserts the fix after it); also covers cross-user presentation and anchor drift (no helper, no partial patch)",
         "scope": "Effective wherever 20260925000000 is applied after S3-S5, including clued-prod (applied 2026-09-24, production_apply below). The fix is database-side; it does not depend on a Worker release.",
         "review": "Independent review of the hotfix branch: PASS_WITH_MINORS (0 BLOCKER, 0 MAJOR); the entry stays OPEN until the change is merged, applied where S3-S5 are applied (clued-prod has S1 only, L26) and closed by a reviewed successor change or a Receipt-backed Owner Decision.",
         "merged": {
@@ -668,7 +668,7 @@
       "finding": "F01",
       "severity": "MINOR",
       "disposition": "FIXED",
-      "change": "apps/clued-cloud/supabase/migrations/20260925000000_information_flow_token_hardening.sql",
+      "change": "apps/whimwren-cloud/supabase/migrations/20260925000000_information_flow_token_hardening.sql",
       "commit": "0d4e0db9676c723228162da09b5f03cc702e8e87",
       "detail": "candidate_promote_core_v1 now looks up a presented confirmation_token by hash for this user before the unknown-field and shape checks, so the existing handler burns it; m1_begin_receipt failures still abort without burning (S3 D4, L11). Register L29/L30 resolution blocks carry the migration sha256.",
       "tests": "test:information-flow:hardening"
@@ -690,7 +690,7 @@
       "finding": "F03",
       "severity": "MINOR",
       "disposition": "FIXED_AND_REGISTERED",
-      "detail": "E2E-07 one-row-per-key checks now use the transport list routes (GET /v1/intake with submission_id, MCP clued_intake_list, tier=knowledge) with the observer counts kept as corroboration; E2E-02 iii and E2E-15 stored Receipt status and counts stay observer reads (no transport read of that fact: the audit route needs audit:read and returns no status), disclosed in the README and L25. Scenario code changed; not yet run against the Docker stack. A full S6 E2E run against the Docker stack (all rows PASS) is required before the next evidence seal; the sealed c101f1ea3299 evidence predates this change.",
+      "detail": "E2E-07 one-row-per-key checks now use the transport list routes (GET /v1/intake with submission_id, MCP whimwren_intake_list, tier=knowledge) with the observer counts kept as corroboration; E2E-02 iii and E2E-15 stored Receipt status and counts stay observer reads (no transport read of that fact: the audit route needs audit:read and returns no status), disclosed in the README and L25. Scenario code changed; not yet run against the Docker stack. A full S6 E2E run against the Docker stack (all rows PASS) is required before the next evidence seal; the sealed c101f1ea3299 evidence predates this change.",
       "register_refs": [
         "L25"
       ]
