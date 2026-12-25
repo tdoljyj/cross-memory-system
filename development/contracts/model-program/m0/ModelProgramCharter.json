@@ -1,6 +1,6 @@
 {
-  "schema_version": "clued.model-program-charter/1",
-  "program_id": "CLUED-FIRST-PARTY-MODEL",
+  "schema_version": "whimwren.model-program-charter/1",
+  "program_id": "WHIMWREN-FIRST-PARTY-MODEL",
   "stage_id": "MODEL-PROGRAM-M0",
   "status": "NON_PRODUCTION_FOUNDATION_CANDIDATE",
   "target_plan": {

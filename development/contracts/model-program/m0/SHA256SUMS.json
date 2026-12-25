@@ -92,8 +92,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/identity/TaskIdFixtures.json",
-      "sha256": "9ea70b9296ce7a1e09fce05a5687cd85498705b0c233cfdaed46f6ee7f668e0a",
-      "bytes": 3016
+      "sha256": "55f3e096575a62369d64275dec2dd7566aaf2cb5b076a9b7e194b0be3c858090",
+      "bytes": 3040
     },
     {
       "path": "development/contracts/model-program/m0/KnownSupersededInputRegister.json",
@@ -117,8 +117,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/ModelProgramCharter.json",
-      "sha256": "bc8e58a3d0ef4ce04c362ecd6209dd7ff0a8c98b9b6e261a35124e6ead673147",
-      "bytes": 1352
+      "sha256": "834e453bc85136e380ec65300a9772cc1547afea8e2cba89ac11998706f0250e",
+      "bytes": 1358
     },
     {
       "path": "development/contracts/model-program/m0/ModelProgramM0.contract-pack.json",
@@ -137,8 +137,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/registries/GateDefinitionRegistry.json",
-      "sha256": "65fb1feef98b20d13723559315951587a4707f14c6a1962f172ba21e1be46bec",
-      "bytes": 4374
+      "sha256": "d38bca9f19940d9cc9722e5efdbbd93788e9aa8bae79c66ae0435d4c950c90d3",
+      "bytes": 4401
     },
     {
       "path": "development/contracts/model-program/m0/registries/PerformanceObjectTypeRegistry.json",
@@ -152,18 +152,18 @@
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_flagship.json",
-      "sha256": "5cff6cbeb0498e4ec73aedb6ce23f0a2998bb1d7335d3755a3fe18a3f1cea740",
-      "bytes": 551
+      "sha256": "2c4d1305ceb23322e3e005deb5f1805f50f3396326edd4183888826938bdda0c",
+      "bytes": 554
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_mobile.json",
-      "sha256": "47d3e0b337ff1708617ad03b2af86771908894f7a52d824f191ba8caf731e188",
-      "bytes": 545
+      "sha256": "76b87fa0e7ebc301d96ea4b85984a6120d3585dcf4b8a9c3580bc6ab99593b2d",
+      "bytes": 548
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_standard.json",
-      "sha256": "a7464b2c16cef88d42a3e08e75f1ad5fc05e02631e2eeacc046c13110a81dea8",
-      "bytes": 551
+      "sha256": "77e9ba3b66e83834a91aec3eb8eca00dafcb2a5c14a91fecd76ffb38f0d53e2b",
+      "bytes": 554
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseUnit_flagship.json",
@@ -182,8 +182,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/release/TierSetReleaseSourceLock.json",
-      "sha256": "1938087711617d761b047ffe6907a4c2c7b9cd2bb931b8c158fdf843291ad390",
-      "bytes": 391
+      "sha256": "ce694279fe7bbe6e6d58ab2343163a3edc147241fae3f99f56d57dbccb701b06",
+      "bytes": 394
     },
     {
       "path": "development/contracts/model-program/m0/ResponsibilityTransferVerification.json",
@@ -252,8 +252,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/schemas/PromotionTaskIdentity.schema.json",
-      "sha256": "d2f7d9693200cc6f2f3627e636cfa5a715c8e2976c634df7852e4c480709d6db",
-      "bytes": 619
+      "sha256": "a845752561de7b3acde66281f934c3f2eee44c433c483cdb1f18fd16496a8530",
+      "bytes": 622
     },
     {
       "path": "development/contracts/model-program/m0/schemas/PromotionTaskInstanceManifest.schema.json",
@@ -287,8 +287,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/schemas/TierUnitIdentity.schema.json",
-      "sha256": "a4426e95e49e049f747094665103c2ce2064b8513bf5fc464d622860ecc06e88",
-      "bytes": 609
+      "sha256": "1a7c5da202ce4dcc92096f5c7b999322e36f9f564976c5f721fcb62c725892ee",
+      "bytes": 612
     },
     {
       "path": "development/contracts/model-program/m0/schemas/VerificationCloseoutReference.schema.json",
@@ -297,8 +297,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/schemas/VerificationTaskIdentity.schema.json",
-      "sha256": "0139f028063a13bbb948120a3b5d6ca3f9b2e93b48868ba8fdaa7178f8b04e5c",
-      "bytes": 625
+      "sha256": "8e373a40bf51782a1c8049a70fa98e071345f759896377d169f6882b70bad5bc",
+      "bytes": 628
     },
     {
       "path": "development/contracts/model-program/m0/schemas/VerificationTaskInstanceManifest.schema.json",
@@ -372,8 +372,8 @@
     },
     {
       "path": "scripts/model-program/validate_m0_foundation.py",
-      "sha256": "96e9de604fcfb470893dcad575fb07e19fc55515af80878810af4d3bab063ccd",
-      "bytes": 27875
+      "sha256": "1a3af23a5f09262609ae2fc27d714e201c48620be8b7b1cd18105caef2c41ad1",
+      "bytes": 28361
     },
     {
       "path": "tests/fixtures/model-program-m0/fixtures.json",
@@ -382,8 +382,8 @@
     },
     {
       "path": "tests/fixtures/model-program-m0/negative-fixtures.json",
-      "sha256": "2afa8b0526b47b429fbf07265dd3c6acdd48286d155bc952464bc25c0596b5a7",
-      "bytes": 28930
+      "sha256": "af5a2828e53088fe1568d470f9ced39f4fa72098229107cd5e04a8af65736eec",
+      "bytes": 28933
     },
     {
       "path": "tests/test_model_program_m0.py",

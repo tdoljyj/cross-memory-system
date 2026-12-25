@@ -67,7 +67,7 @@ def validate_tier_set(v):
     return ok()
 
 def validate_identity(v):
-    if v.get('domain_separator') not in {'clued:model:promotion-task:v1','clued:model:verification-task:v1','clued:model:tier-unit:v1'}:
+    if v.get('domain_separator') not in {'whimwren:model:promotion-task:v1','whimwren:model:verification-task:v1','whimwren:model:tier-unit:v1'}:
         return err('WHIMWREN_MODEL_M0_IDENTITY_METHOD')
     if v.get('canonicalization')!='NFC_UTF8_JCS_SHA256': return err('WHIMWREN_MODEL_M0_IDENTITY_METHOD')
     if v.get('task_id')!=canonical_task(v.get('domain_separator'),v.get('parts')): return err('WHIMWREN_MODEL_M0_IDENTITY_METHOD')
@@ -87,6 +87,14 @@ def validate_projection(v):
     if v.get('creates_decision') or v.get('creates_receipt') or v.get('creates_authority'):
         return err('WHIMWREN_MODEL_M0_PROJECTION_AUTHORITY')
     return ok()
+
+# 上游 RequirementTraceRevision_v15.json 原件仍写 urn:clued:gate:*（原件不改，接替记录待 Owner 定）；
+# GateDefinitionRegistry 已用现名 urn:whimwren:gate:*，对照时把上游旧前缀换成现名。
+LEGACY_GATE_URI_PREFIX='urn:clued:gate:'
+def current_gate_uri(uri):
+    if isinstance(uri,str) and uri.startswith(LEGACY_GATE_URI_PREFIX):
+        return 'urn:whimwren:gate:'+uri[len(LEGACY_GATE_URI_PREFIX):]
+    return uri
 
 def _gate_registry():
     r=load(BASE/'registries/GateDefinitionRegistry.json')
@@ -352,7 +360,7 @@ def main():
     trace_gate={g['gate_id']:g for g in traced['registered_gates']}
     for d in defs:
         src=trace_gate.get(d['gate_id'])
-        if src is None or d['definition_version']!=src['definition_version'] or d['typed_uri']!=src['typed_uri'] or d['content_digest']!=object_digest(src) or d['source_record_sha256']!=object_digest(src):
+        if src is None or d['definition_version']!=src['definition_version'] or d['typed_uri']!=current_gate_uri(src['typed_uri']) or d['content_digest']!=object_digest(src) or d['source_record_sha256']!=object_digest(src):
             fail('gate definition binding drift '+d['gate_id'])
     trace_model={}
     for e in traced['entries']:
@@ -398,9 +406,9 @@ def main():
     fx=load(BASE/'identity/TaskIdFixtures.json')['fixtures']
     if len(fx)!=8: fail('task fixture count != 8')
     identity_schema={
-        'clued:model:promotion-task:v1':'PromotionTaskIdentity.schema.json',
-        'clued:model:verification-task:v1':'VerificationTaskIdentity.schema.json',
-        'clued:model:tier-unit:v1':'TierUnitIdentity.schema.json'
+        'whimwren:model:promotion-task:v1':'PromotionTaskIdentity.schema.json',
+        'whimwren:model:verification-task:v1':'VerificationTaskIdentity.schema.json',
+        'whimwren:model:tier-unit:v1':'TierUnitIdentity.schema.json'
     }
     for f in fx:
         n=identity_schema.get(f.get('domain_separator'))

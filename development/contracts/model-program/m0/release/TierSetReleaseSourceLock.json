@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-tier-set-release-source-lock/1",
+  "schema_version": "whimwren.model-tier-set-release-source-lock/1",
   "status": "FOUNDATION_BOUND_NOT_RELEASE_READY",
   "tier_set": {
     "path": "../upstream/TierSetRevision_v1_20260918.json",

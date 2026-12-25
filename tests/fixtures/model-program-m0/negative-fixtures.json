@@ -120,7 +120,7 @@
       "validator": "identity",
       "expected_error": "WHIMWREN_MODEL_M0_IDENTITY_METHOD",
       "input": {
-        "domain_separator": "clued:model:promotion-task:v1",
+        "domain_separator": "whimwren:model:promotion-task:v1",
         "parts": [
           "mobile",
           "publish"
