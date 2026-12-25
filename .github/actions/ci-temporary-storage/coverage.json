@@ -579,7 +579,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
+            "${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json",
             "${{ runner.temp }}/whimwren-tested-tree.json"
           ],
           "persistent_action_caches": []
@@ -598,7 +598,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json"
+            "${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json"
           ],
           "persistent_action_caches": []
         }
