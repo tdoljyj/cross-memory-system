@@ -16,9 +16,10 @@ SCRIPT=ROOT/'scripts/model-program/m1_prepare_package_variants.py'
 
 def load(p): return json.loads(Path(p).read_text(encoding='utf-8'))
 
-# B8 新旧并存（Whimwren 改名）：已存的记录写旧名 CLUED_MODEL_M1_*，以后的新记录可能写 WHIMWREN_MODEL_M1_*，读侧两个都认，名字其余部分一字不差。
+# 结果码现名 WHIMWREN_MODEL_M1_*；改名前存档的 closeout 和批准记录写旧前缀（历史不改），读侧按旧前缀也认，名字其余部分一字不差。
+LEGACY_RESULT_PREFIX = 'CLUED_MODEL_M1_'
 def same_result(actual, expected):
-    return actual in (expected, expected.replace('CLUED_MODEL_M1_', 'WHIMWREN_MODEL_M1_', 1))
+    return actual in (expected, expected.replace('WHIMWREN_MODEL_M1_', LEGACY_RESULT_PREFIX, 1))
 def evidence(name):
     for base in (ARCHIVED_M1,M1):
         candidate=base/'evidence'/name
@@ -31,7 +32,7 @@ def git_blob_sha1(p):
 
 def main():
     closeout=load(evidence('M1ExperimentProfile003ExecutionCloseout_20260918.json'))
-    if not same_result(closeout.get('result'),'PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED'):
+    if not same_result(closeout.get('result'),'PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED'):
         fail('M1-03 prerequisite not PASS')
 
     sel=load(M1/'package/RuntimePackageSelection.v1.0.1.json')
@@ -54,7 +55,7 @@ def main():
         fail('quality selection moved before M1-06')
 
     closeout1=load(evidence('M1PackageProfile001PreExecutionCloseout_20260918.json'))
-    if not same_result(closeout1.get('result'),'CANCELLED / CLUED_MODEL_M1_PKG_PROFILE_001_PRE_EXECUTION_NETWORK_ACCOUNTING_INCOMPLETE'):
+    if not same_result(closeout1.get('result'),'CANCELLED / WHIMWREN_MODEL_M1_PKG_PROFILE_001_PRE_EXECUTION_NETWORK_ACCOUNTING_INCOMPLETE'):
         fail('Profile 001 pre-execution closeout missing')
     if closeout1.get('attempt_accounting',{}).get('attempts_used')!=0 or closeout1.get('execution_observation',{}).get('process_started') is not False:
         fail('Profile 001 closeout effects invalid')
@@ -88,7 +89,7 @@ def main():
         fail('Profile 002 network accounting not fail-closed')
 
     closeout2=load(evidence('M1PackageProfile002ExecutionCloseout_20260918.json'))
-    if not same_result(closeout2.get('result'),'PASS / CLUED_MODEL_M1_PKG_PROFILE_002_VARIANTS_PREPARED_AND_INTEGRITY_VERIFIED'):
+    if not same_result(closeout2.get('result'),'PASS / WHIMWREN_MODEL_M1_PKG_PROFILE_002_VARIANTS_PREPARED_AND_INTEGRITY_VERIFIED'):
         fail('Profile 002 PASS closeout missing')
     ex=closeout2.get('execution') or {}
     if ex.get('process_exit_code')!=0 or ex.get('execution_code_commit')!='dc59d70a2196708a94d862073b52dd315b2a0c71' or ex.get('script_git_blob_sha1')!='0f3e59b1c2022d8f298836f4d3c4c26b8e4c7ae5':

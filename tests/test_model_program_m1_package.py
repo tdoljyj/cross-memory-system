@@ -38,7 +38,7 @@ class M1PackageProfileTests(unittest.TestCase):
 
     def test_profile002_pass_closeout_is_consumed(self):
         c=json.loads((located('development/contracts/model-program/m1/evidence/M1PackageProfile002ExecutionCloseout_20260918.json')).read_text(encoding='utf-8'))
-        self.assertEqual(c['result'],'PASS / CLUED_MODEL_M1_PKG_PROFILE_002_VARIANTS_PREPARED_AND_INTEGRITY_VERIFIED')
+        self.assertTrue(m.same_result(c['result'],'PASS / WHIMWREN_MODEL_M1_PKG_PROFILE_002_VARIANTS_PREPARED_AND_INTEGRITY_VERIFIED'))
         self.assertEqual(c['attempt_accounting']['attempts_used'],1)
         self.assertFalse(c['attempt_accounting']['retry_under_same_profile_allowed'])
         self.assertEqual(len(c['variants']),4)

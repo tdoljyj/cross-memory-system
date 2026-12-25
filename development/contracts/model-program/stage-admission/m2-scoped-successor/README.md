@@ -24,7 +24,7 @@ external library imports use Python's ordinary import locking. Recursive legacy
 imports fail closed and discard the incomplete module; current frozen scripts
 do not depend on dataclass global registration.
 
-The envelope discriminator is `clued.model-m2-scoped-consumer-envelope/1`:
+The envelope discriminator is `whimwren.model-m2-scoped-consumer-envelope/1`:
 
 - `v0.1` has exactly schema_version/version/consumer/payload and calls the old
   validator unchanged.

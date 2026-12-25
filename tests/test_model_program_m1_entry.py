@@ -5,12 +5,12 @@ s=importlib.util.spec_from_file_location('m1v',P);m=importlib.util.module_from_s
 
 class ModelProgramM1EntryTests(unittest.TestCase):
     def test_closeout_result_accepts_whimwren_code(self):
-        # B8 新旧并存：存档的 closeout 写 CLUED_MODEL_M1_*，读侧也认 WHIMWREN_MODEL_M1_*。
-        old='PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED'
-        self.assertTrue(m.same_result(old,old))
-        self.assertTrue(m.same_result('PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',old))
-        self.assertFalse(m.same_result('FAIL / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',old))
-        self.assertFalse(m.same_result('PASS / OTHER_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',old))
+        # 现名 WHIMWREN_MODEL_M1_*；存档的 closeout 写改名前的旧前缀，读侧也认。
+        new='PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED'
+        self.assertTrue(m.same_result(new,new))
+        self.assertTrue(m.same_result(m.LEGACY_RESULT_PREFIX.join(new.split('WHIMWREN_MODEL_M1_')),new))
+        self.assertFalse(m.same_result('FAIL / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',new))
+        self.assertFalse(m.same_result('PASS / OTHER_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',new))
 
     def test_bound_downloader_compiles(self):
         p=ROOT/'scripts/model-program/m1_download_exact_hf_snapshot.py'
@@ -40,7 +40,7 @@ class ModelProgramM1EntryTests(unittest.TestCase):
     def test_profile002_closeout_is_consumed(self):
         c=m.load(m.evidence('M1ExperimentProfile002ExecutionCloseout_20260918.json'))
         self.assertFalse(c['attempt_accounting']['retry_under_same_profile_allowed'])
-        self.assertEqual(c['result'],'FAIL / CLUED_MODEL_M1_PROFILE_002_CONCURRENT_DUPLICATE_WRITE_INVALIDATED_SNAPSHOT')
+        self.assertTrue(m.same_result(c['result'],'FAIL / WHIMWREN_MODEL_M1_PROFILE_002_CONCURRENT_DUPLICATE_WRITE_INVALIDATED_SNAPSHOT'))
 
     def test_profile003_is_accepted(self):
         p=m.load(m.BASE/'governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-003.issued.json')
@@ -50,7 +50,7 @@ class ModelProgramM1EntryTests(unittest.TestCase):
 
     def test_profile003_closeout_is_consumed(self):
         c=m.load(m.evidence('M1ExperimentProfile003ExecutionCloseout_20260918.json'))
-        self.assertEqual(c['result'],'PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED')
+        self.assertTrue(m.same_result(c['result'],'PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED'))
         self.assertEqual(c['snapshot']['source_file_count'],13)
         self.assertEqual(c['snapshot']['weight']['sha256'],'04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696')
         self.assertEqual(c['integrity_verification']['downloader_internal_independent_rehash'],'PASS')
