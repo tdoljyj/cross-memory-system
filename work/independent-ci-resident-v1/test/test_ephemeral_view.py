@@ -46,10 +46,10 @@ SHORT_ROOT_LIMIT = 24
 def short_temp_dir():
     if os.name == 'nt':
         try:
-            return tempfile.TemporaryDirectory(prefix='t', dir=os.path.splitdrive(os.path.abspath(tempfile.gettempdir()))[0] + os.sep)
+            return tempfile.TemporaryDirectory(prefix='t', dir=os.path.splitdrive(os.path.abspath(tempfile.gettempdir()))[0] + os.sep, ignore_cleanup_errors=True)
         except OSError:
             pass
-    return tempfile.TemporaryDirectory()
+    return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
 
 def descriptor(batch, head):
@@ -389,7 +389,7 @@ class TwoBatches(unittest.TestCase):
 
 class Sweep(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.dir = os.path.join(self.tmp.name, 'container-sweep', 'inst')
 
     def tearDown(self):

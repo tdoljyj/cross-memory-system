@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 // The guard as a namespace: a name a fix adds fails only the test that uses it.
 import * as guard from '../src/production-root-guard.mjs';
 import { tempRoot } from './helpers.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const { REFUSED_UNDER_TEST, TEST_MARKERS, underTest } = guard;
 const TOOL = fileURLToPath(new URL('../tools/rearm-tool.mjs', import.meta.url));
@@ -46,7 +47,7 @@ async function countFiles(dir) {
 // A scratch folder in this working tree, outside the temporary directory (the test skips if the tree itself lies inside it).
 async function scratch(t) {
   const dir = await fs.mkdtemp(path.join(HERE, '.guard-scratch-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir, { within: HERE }));
   const tmp = await fs.realpath(os.tmpdir()), real = await fs.realpath(dir);
   const inside = path.relative(tmp, real);
   if (!inside.startsWith('..') && !path.isAbsolute(inside)) { t.skip('this working tree lies inside the temporary directory'); return null; }

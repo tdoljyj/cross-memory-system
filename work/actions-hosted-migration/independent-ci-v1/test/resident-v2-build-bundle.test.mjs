@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const text = fs.readFileSync(new URL('../src/resident-v2/build-bundle.ps1', import.meta.url), 'utf8');
 
@@ -215,5 +216,5 @@ ${cases.map(([b, h, m]) => `[Console]::Out.WriteLine([string](Base-On-Main $coun
     const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['True', 'True', 'False', 'False', 'False']);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(root); }
 });

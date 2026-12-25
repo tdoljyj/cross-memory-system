@@ -9,6 +9,7 @@ import { tempRoot } from './helpers.mjs';
 import { pruneUpgradeOps, OPS_KEEP_NEWEST } from '../src/upgrade-ordinal-retention.mjs';
 import { pruneOps } from '../src/fleet-assemble-main.mjs';
 import { readUpgradeOps } from '../src/upgrade-ops.mjs';
+import { deleteInTest } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const HOUR = 3_600_000;
 const NOW = Date.parse('2026-12-14T00:00:00.000Z');
@@ -110,7 +111,7 @@ test('operation leaves ops atomically before removal', async t => {
     assert.equal(await fs.access(path.join(root, 'upgrade/ops', id)).then(() => true, () => false), false, 'ops 里已不存在');
     assert.equal(await fs.access(path.join(trash, id, '900-terminal.json')).then(() => true, () => false), true, '整个目录在 trash 里');
     assert.equal((await readUpgradeOps(root)).some(op => op.class === 'stuck'), false, '读的一方看不到半截目录');
-    await fs.rm(dir, { recursive: true, force: true });
+    await deleteInTest(dir);
   } });
   assert.equal(seen.length, 3);
   assert.deepEqual([...result.deleted].sort(), ids.slice(1, 4).sort());

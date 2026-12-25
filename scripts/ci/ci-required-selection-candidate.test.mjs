@@ -4,12 +4,13 @@
 // unchanged command line, runs only the test files it adds. Each test runs the trusted selector as the workflow does.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SOURCE = readFileSync(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), 'utf8');
@@ -22,7 +23,7 @@ const groupLines = (out) => out.split(/\r?\n/).filter((line) => line.startsWith(
 function checkout(t, tail = '', files = {}, at = null) {
   const root = at ?? mkdtempSync(path.join(os.tmpdir(), 'ci-candidate-suite-'));
   if (at) mkdirSync(at, { recursive: true });
-  else t.after(() => rmSync(root, { recursive: true, force: true }));
+  else t.after(() => removeTestDirectory(root));
   const dir = path.join(root, 'scripts/ci');
   mkdirSync(dir, { recursive: true });
   mkdirSync(path.join(root, 'config'), { recursive: true });
@@ -117,7 +118,7 @@ test('a suite the pull request adds runs whole on both platforms: the Linux sele
   const trusted = path.join(ROOT, 'scripts/ci/ci-required-selection.mjs');
   // A job's workspace: the candidate at candidate/, the selector called with the workflow's own arguments from there.
   const workspace = mkdtempSync(path.join(os.tmpdir(), 'ci-candidate-workspace-'));
-  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(workspace));
   const red = checkout(t, NEW_SUITE(), {
     'scripts/ci/brand-new/a.test.mjs': passing('new suite a'), 'scripts/ci/brand-new/b.test.mjs': failing('new suite b') },
   path.join(workspace, 'candidate'));
@@ -310,7 +311,7 @@ test('a test file the candidate adds after {unit-tests} runs alone, without the 
   assert.ok(SOURCE.includes(entry));
   const unit = "'retrigger-counter': [{ cwd: 'apps/x', known: 'retrigger-counter', argv: ['node', '--test', '{unit-tests}'] }],";
   const trustedDir = mkdtempSync(path.join(os.tmpdir(), 'ci-trusted-unit-'));
-  t.after(() => rmSync(trustedDir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(trustedDir));
   mkdirSync(path.join(trustedDir, 'scripts/ci'), { recursive: true });
   for (const name of [...SELECTOR_IMPORTS, 'ci-test-failures-reporter.mjs']) {
     copyFileSync(path.join(ROOT, 'scripts/ci', name), path.join(trustedDir, 'scripts/ci', name));
@@ -363,7 +364,7 @@ test('a changed expansion under an unchanged command line runs the test files it
   assert.ok(SOURCE.includes(command));
   const own = "'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', '{tests:scripts/ci/rc}'] }],";
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ci-trusted-expand-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   mkdirSync(path.join(dir, 'scripts/ci'), { recursive: true });
   mkdirSync(path.join(dir, 'config'));
   copyFileSync(path.join(ROOT, 'config/ci-toolchain.json'), path.join(dir, 'config/ci-toolchain.json'));
@@ -373,7 +374,7 @@ test('a changed expansion under an unchanged command line runs the test files it
   const tail = `const ownExpand = expandArgv;
 expandArgv = (argv, options) => ownExpand(argv, options).flatMap((arg) => (arg === 'scripts/ci/rc/a.test.mjs' ? [arg, 'scripts/ci/rc-more/b.test.mjs'] : [arg]));`;
   const candidate = mkdtempSync(path.join(os.tmpdir(), 'ci-candidate-expand-'));
-  t.after(() => rmSync(candidate, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(candidate));
   mkdirSync(path.join(candidate, 'scripts/ci/rc'), { recursive: true });
   mkdirSync(path.join(candidate, 'scripts/ci/rc-more'), { recursive: true });
   mkdirSync(path.join(candidate, 'config'));
