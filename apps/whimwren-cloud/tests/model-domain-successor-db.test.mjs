@@ -8,6 +8,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import {DOMAIN_POLICY as P} from '../worker/model-domain-policy.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { GATEWAY_ROLE } from './worker-gateway-caller-fixture.mjs';
 
 // Original Task 1502fd80. Real isolated PostgreSQL; no service/production URI.
 // Candidate state is NOT_RUN until this file really executes in admitted CI.
@@ -111,6 +112,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
           lastNativeTransaction=(await admin.query('select pg_current_xact_id()::text id')).rows[0].id;
         }
         await admin.query('set local role '+role);
+        if(role===GATEWAY_ROLE)await admin.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({role})]);
         const result=await admin.query(sql,params);
         if(ownTransaction)await admin.query('commit');else await admin.query('reset role');
         return result;
@@ -119,11 +121,15 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
         throw error;
       }
     }
+    // 20261010161848_worker_gateway_closeout_v1: Binding RPCs are executable by the Worker gateway role only.
     const rpc = async (name,input,tk=token) =>
-      (await roleCall('anon','select public.'+name+'($1,$2) value',[tk,input])).rows[0].value;
-    const project = await rpc('whimwren_project_mutate',{operation:'create',canonical_project_id:projectId,
-      project_schema_version:1,base_version:null,idempotency_key:uuid(),
-      mutation:{name:'Synthetic model fixture',progress_status:'active',certainty_status:'confirmed',aliases:[]}});
+      (await roleCall(GATEWAY_ROLE,'select public.'+name+'($1,$2) value',[tk,input])).rows[0].value;
+    // Gateway holds only the v2 project door (20261009070002); 20261225002000_project_owner_create_v1 makes a
+    // connection state that the Owner asked for the Project.
+    const project = await rpc('whimwren_project_mutate_v2',{operation:'create',canonical_project_id:projectId,
+      recognition:{confidence:1,reason:'Synthetic fixture Owner request',source:'v2_explicit_create',source_refs:[]},user_confirmed:true,
+      project_schema_version:2,base_version:null,idempotency_key:uuid(),
+      mutation:{name:'Synthetic model fixture',progress_status:'not_started',aliases:[]}});
     assert.equal(project.status,'committed',JSON.stringify(project));
     await admin.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
@@ -233,10 +239,12 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     await fault('another Binding cannot borrow current Native grants',async()=>{},()=>verify(input,otherToken),/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
     const acl=(await admin.query(`select
       has_function_privilege('anon','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') verify,
+      has_function_privilege('clued_worker_gateway','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
       has_function_privilege('anon','whimwren_private.model_domain_normalize_row_successor(public.whimwren_agent_bindings,public.whimwren_memories)','EXECUTE') normal,
       has_function_privilege('authenticated','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') human,
       has_function_privilege('service_role','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') service`)).rows[0];
-    assert.deepEqual(acl,{verify:true,normal:false,human:false,service:false});
+    // 20261010161848: anon lost the verify door; only the Worker gateway holds it.
+    assert.deepEqual(acl,{verify:false,gateway:true,normal:false,human:false,service:false});
     assert.equal(nativeTransactionProof.length,3);
   } finally {
     if(admin) {try {await admin.end();} catch {}}
