@@ -245,7 +245,7 @@ test('history lists versions, shows an old one and restores it', async () => {
   assert.doesNotMatch(f.text(), /历史版本/);
 });
 
-const CARD = '允许电脑读写看板', ALLOW = '允许这台电脑读写本项目看板';
+const CARD = '允许设备读写看板', ALLOW = '允许这台设备读写本项目看板';
 test('the access card shows the short code and computer, then allows and revokes', async () => {
   const f = fixture(HASH);
   await f.answer(0, generic('generic'));
@@ -271,7 +271,7 @@ test('the access card shows the short code and computer, then allows and revokes
 
 test('a dedicated board lists allowed computers and revokes one', async () => {
   const f = await loaded(boardParts(PARTS_LIST(), { keys: [allowedKey()] }));
-  const list = f.section('能读写看板的电脑');
+  const list = f.section('能读写看板的设备');
   assert.ok(f.text(list).includes(SHORT));
   assert.match(f.text(), /最后修改 .*书房台式机/);
   assert.doesNotMatch(f.text(), /key:/);
@@ -284,11 +284,11 @@ test('a generic board lists allowed computers on request and revokes one', async
   const f = fixture();
   await f.answer(0, generic('generic'));
   assert.equal(f.calls.length, 1);
-  f.click('查看能读写看板的电脑');
+  f.click('查看能读写看板的设备');
   assert.deepEqual(args(f, 1), [PARTS, { project_id: PROJECT, bodies: [] }]);
   await f.answer(1, boardParts([], { view_kind: 'generic', keys: [allowedKey()] }));
   assert.match(f.text(), /通用任务一/);
-  f.click('撤销', f.section('能读写看板的电脑'));
+  f.click('撤销', f.section('能读写看板的设备'));
   f.click('确认撤销');
   assert.deepEqual(args(f, 2), [KEY, { project_id: PROJECT, action: 'revoke', thumbprint: PRINT }]);
 });
