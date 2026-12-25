@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 
 import { bindResourceCenterMutation } from "../policy/resource-center-mutation-policy.mjs";
 import { googleDriveAccessDigest, googleDriveSharingDigest } from "./resource-center-google-drive-sharing.mjs";
+import { legacyContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
-// provider_version when no ancestor is matched by its Drive version.
-export const EMPTY_PROVIDER_VERSION = createHash("sha256").update("clued.provider-version/empty").digest("hex");
+// provider_version when no ancestor is matched by its Drive version. Hashed over the clued bytes: the digest must stay
+// the value already stored and compared before the rename.
+export const EMPTY_PROVIDER_VERSION = createHash("sha256").update(legacyContractId("whimwren.provider-version/empty")).digest("hex");
 const ANCESTOR_MATCH_MODES = new Set(["access", "sharing", "version"]);
 
 /** The server's description of the registered directories on the way (load's

@@ -153,7 +153,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
       if (init.method === "PATCH") {
         state.writes++;
         const id = revisionIndex > 0 ? parts[revisionIndex - 1] : parts.at(-1);
-        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='clued.storage-replace-attempt/1'", [id])).rows[0].n;
+        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='whimwren.storage-replace-attempt/1'", [id])).rows[0].n;
         assert.equal(recorded, 1, "the exact attempt is durable before every provider write");
         if (revisionIndex > 0) {
           const revision = revisions.get(id).get(parts[revisionIndex + 1]);
@@ -316,8 +316,8 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
       const after = await artifact(target, created.path);
       assert.equal(after.id, created.id); assert.equal(after.provider_file_version, storage.files.get(created.provider_file_id).version);
       assert.deepEqual(await pins(created.id), [{ revision_id: previous, state: "pinned", job_id: job.reference.job_id }]);
-      assert.equal((await journal(job)).verified_result_v2.proof.contract, "clued.storage-replace-verified/1");
-      assert.equal((await journal(job)).provider_attempt.contract, "clued.storage-replace-attempt/1");
+      assert.equal((await journal(job)).verified_result_v2.proof.contract, "whimwren.storage-replace-verified/1");
+      assert.equal((await journal(job)).provider_attempt.contract, "whimwren.storage-replace-attempt/1");
     });
 
     await t.test("revert restores the kept content through a checked download, and keeps the replaced content too", async () => {
@@ -437,7 +437,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
       assert.equal(after.id, created.id); assert.equal(after.provider_file_version, file.version);
       assert.deepEqual(await pins(created.id), [{ revision_id: previous, state: "pinned", job_id: job.reference.job_id }]);
       const row = await journal(job);
-      assert.equal(row.verified_result_v2.proof.contract, "clued.storage-replace-verified/1");
+      assert.equal(row.verified_result_v2.proof.contract, "whimwren.storage-replace-verified/1");
       assert.deepEqual(row.provider_attempt.content_after, { size: String(updated.length), sha256: sha(updated) });
       assert.equal((await admin.query("select job_id from whimwren_private.storage_staging_v1 where id=$1", [id])).rows[0].job_id, job.reference.job_id);
       const reverted = await run(target, client, storage, replace(created.path, file.version, { restore_job_id: job.reference.job_id }));
@@ -505,7 +505,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
       await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
       const descriptor = (await caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value",
         [issuer, JSON.stringify({ action: "load", ...job.reference })])).rows[0].value;
-      assert.equal(descriptor.attempt.contract, "clued.storage-replace-attempt/1");
+      assert.equal(descriptor.attempt.contract, "whimwren.storage-replace-attempt/1");
       const writes = storage.writes;
       const metadata = createGoogleDriveMetadataApi({ get_credential: async () => ({ access_token: "fixture-replace-exec-access", scope: SCOPES }),
         fetch: async (url, init = {}) => { assert.equal(init.method ?? "GET", "GET"); return storage.fetch(url, init); } });

@@ -70,7 +70,7 @@ async function fixture(options = {}) {
     }, verified: { descriptor, rpc: async input => {
       calls.push(structuredClone(input));
       if (input.action === "verified_record") {
-        assert.equal(input.proof.contract, "clued.storage-replace-verified/1");
+        assert.equal(input.proof.contract, "whimwren.storage-replace-verified/1");
         return { status: "verified", intent_id: descriptor.intent_id, version: 3, verified_receipt_id: randomUUID(), verified_digest: "f".repeat(64), execution_permitted: false };
       }
       assert.equal(input.action, "settle_verified");
