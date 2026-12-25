@@ -19,7 +19,7 @@
     {
       "id": "skill.whimwren",
       "kind": "skill",
-      "version": "1.0.32",
+      "version": "1.0.33",
       "description": "The Whimwren Skill package (SKILL.md, agents/ and references/), installed on Claude, Codex and other hosts.",
       "root": "skills/whimwren",
       "files": [
@@ -33,7 +33,7 @@
     {
       "id": "agent-contract",
       "kind": "contract",
-      "version": "72",
+      "version": "73",
       "description": "Whimwren Agent Contract, served at /whimwren-agent.md.",
       "root": "protocol/agent",
       "files": [
@@ -253,7 +253,7 @@
     {
       "id": "script.whimwren-plugin-bundle",
       "kind": "script",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "description": "Build and verify the private registered Whimwren App plugin with the canonical Skill; no direct MCP or new account connection.",
       "root": "plugins/whimwren",
       "files": [
