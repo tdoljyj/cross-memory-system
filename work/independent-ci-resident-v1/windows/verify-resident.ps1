@@ -6,7 +6,7 @@
   Run by hand, elevated or not, it never writes.
 
 .DESCRIPTION
-  Run the INSTALLED copy (C:\ProgramData\CluedIndependentCI\resident\resident\<sha>\windows\).
+  Run the INSTALLED copy (C:\ProgramData\WhimwrenIndependentCI\resident\resident\<sha>\windows\).
   Re-derives every pin of the install receipt (admin-only install\ directory) and compares it with
   the live host: package hashes, both services (account, start type, SID type, failure actions,
   DACL as recorded at install, required privileges via `sc qprivs`, the effective token privileges each host
@@ -20,13 +20,13 @@
   compared; the receipt assumes no role. The node heartbeat (DESIGN.md section 41.6a): secrets\heartbeat\ and its token file have the
   install's ACL (heartbeat-token-acl), and heartbeat-binding reports the heartbeat connection id the receipt recorded (no network).
   The App key and the ci-admission token files are checked for existence and security (owner an administrator principal, readable by SYSTEM, Administrators and the pinned controller only, no write for the
-  controller); so are the folders that hold them (CluedControl\trusted, CluedIndependentCI\secrets) and every ancestor up to the drive
+  controller); so are the folders that hold them (WhimwrenControl\trusted, WhimwrenIndependentCI\secrets) and every ancestor up to the drive
   root, by the runtime's own rule (runtime/verify-install-acl.ps1): administrator owners and protected ancestors.
   The self-check reads back the CI token and verifies the current fingerprint. The identity at install time and the current connection are reported separately.
   First HALT of 2026-10-29 (DESIGN.md section 33): the companion's relay and bundle scripts (config\companion.json) lie under the installed
-  CI Source, source\<SHA-256 of record\source-manifest.json>\, and exist there; and the CI root C:\ProgramData\CluedIndependentCI carries the
+  CI Source, source\<SHA-256 of record\source-manifest.json>\, and exist there; and the CI root C:\ProgramData\WhimwrenIndependentCI carries the
   resident service's one READ_CONTROL entry (0x120080, this folder only), read from the live ACL.
-  Upgrade channel (018da927): receipts /5 and /6 are both accepted. A /6 receipt (written by install-resident.ps1 or by CluedCIUpgrader)
+  Upgrade channel (018da927): receipts /5 and /6 are both accepted. A /6 receipt (written by install-resident.ps1 or by WhimwrenCIUpgrader)
   adds upgrader-service (LocalSystem, delayed-auto, SeChangeNotify only, the receipt's DACL, running, its own token record minimal),
   upgrader-pin (host, node, config and entry pins of the command line, upgrade-apply.ps1 present, upgrader\ and the resident-upgrade token
   for SYSTEM and Administrators only), upgrade-ordinal-current (upgrade\current.json and upgrade-ordinals\o<N>\ordinal.json agree with the receipt,
@@ -45,19 +45,10 @@ param([Parameter(Mandatory,ParameterSetName='Verify')][ValidatePattern('^[0-9a-f
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $Sc = 'C:\Windows\System32\sc.exe'
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
-function Get-NodeBrand([string]$path) {
-  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
-  return 'clued'
-}
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
+function Get-NodeBrand([string]$path) { return 'whimwren' }
 # B class (section 2.2): this copy is installed inside the node's own root; the root it sits in decides the brand, so an old
 # node verifies its old names and a new node its new ones.
 $Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath)
@@ -75,7 +66,7 @@ $NodeProfileKeys = @('contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfi
 # node-profile-cases.json) hold both validators to the same answers and refusal codes.
 # B7 control-machine rename, step 1: the controller's Windows names per brand, the rows of Source
 # resident-v2/prepare-record.mjs CONTROL_NAMES (brand, controller account, runner service prefix, mutex prefix). The live
-# control nodes run the Clued row until their reinstall; a node installed with the Whimwren names is accepted too. A profile is
+# control nodes run the Whimwren row; the Clued row stays while prepare-record.mjs (its twin) still carries it. A profile is
 # all one brand: its runner service and its mutex name the same row, and that row's account is its controller account.
 # The rows live inside the function so a harness that loads Assert-NodeProfile needs only this one function besides it.
 function Get-ControlNames($n, $rid) {
@@ -89,7 +80,7 @@ function Get-ControlNames($n, $rid) {
   }
   return $null
 }
-# The controller account of a profile Assert-NodeProfile accepted (clued-control on the live nodes).
+# The controller account of a profile Assert-NodeProfile accepted (whimwren-control on the live nodes).
 function Get-ControllerAccount($n) {
   $rid = if ($n.controllerSid -cmatch '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z') { $Matches[1] } else { $null }
   $row = Get-ControlNames $n $rid
@@ -99,7 +90,7 @@ function Get-ControllerAccount($n) {
 function Assert-NodeProfile($n) {
   $names = @(if ($n -is [pscustomobject]) { $n.PSObject.Properties.Name })
   if ($names.Count -ne $NodeProfileKeys.Count -or @($NodeProfileKeys | Where-Object { $names -cnotcontains $_ -or $n.$_ -isnot [string] }).Count -ne 0 -or
-    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
+    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z'
   $rid = if ($n.controllerSid -cmatch $sid) { $Matches[1] } else { $null }
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or
@@ -192,7 +183,7 @@ function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes, [string]$identitySh
 function Sha256Text([string]$t) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
 function Get-Field($o, [string]$k) { if (($o -is [pscustomobject]) -and (@($o.PSObject.Properties.Name) -ccontains $k)) { $o.$k } else { $null } }
 # Where the runtime reads the two controller secrets (the same literals as install-resident.ps1).
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 $SecretAdmins = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 # The runtime's rule for a private secret file (runtime/verify-install-acl.ps1, -ReadFile), plus: the pinned controller can read it.
 # The owner is an administrator principal; only an administrator principal holds a write, delete or permission right; nobody but an
@@ -446,7 +437,7 @@ function Get-ServiceSid([string]$name) {
   $h = [Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::Unicode.GetBytes($name.ToUpperInvariant()))
   'S-1-5-80-' + ((0..4 | ForEach-Object { [BitConverter]::ToUInt32($h, $_ * 4) }) -join '-')
 }
-# The CI root C:\ProgramData\CluedIndependentCI carries exactly one ACE for the resident service: allow, 0x120080 (READ_CONTROL,
+# The CI root C:\ProgramData\WhimwrenIndependentCI carries exactly one ACE for the resident service: allow, 0x120080 (READ_CONTROL,
 # SYNCHRONIZE, READ_ATTRIBUTES), this folder only. The archive tool runs as the service and opens every ancestor of the node profile
 # with that access (NodeProfileV2.LoadProtectedProfile); without it every batch close is refused. More than that is also refused.
 function Test-ParentAclRule([string]$sddl, [string]$res) {
@@ -587,7 +578,7 @@ function Test-HeartbeatTokenAcl([string]$root, [string]$ownerSid) {
   } catch { [pscustomobject]@{ ok = 'unreadable'; detail = 'UNREADABLE' } }
 }
 # heartbeat-binding (merge train step 2b review): the heartbeat connection id the install recorded (-HeartbeatBindingId, informational;
-# the Owner links it on KooYomi's /bindings/failover). Reported only, from the receipt; nothing is read over the network. A receipt
+# the Owner links it on Whimwren's /bindings/failover). Reported only, from the receipt; nothing is read over the network. A receipt
 # without the field (an older install or an upgrade) or a token without an id is fine; an id that is not a UUID, or an id without a
 # placed token, is not.
 function Get-HeartbeatBindingState($receipt) {
@@ -809,7 +800,7 @@ Record 'companion-source-scripts' $companionScripts.ok $companionScripts.detail
 $ciRootSddl = try { (Get-Acl -LiteralPath (Split-Path -Parent $Root)).Sddl } catch { $null }
 Record 'ci-root-resident-read-control' $(if ([string]::IsNullOrEmpty($ciRootSddl)) { 'unreadable' } else { try { Test-ParentAclRule $ciRootSddl (Get-ServiceSid $ServiceName) } catch { $false } })
 # The content-addressed trees of this generation (PR-1 review M2): an upgrade moves them in from upgrade\staged\, and a moved tree must have
-# taken its live parent's ACL (source\ grants .\clued-control read; nothing of upgrade\ may stay).
+# taken its live parent's ACL (source\ grants .\whimwren-control read; nothing of upgrade\ may stay).
 $contentAcl = try { $ra = Test-ContentAcl (Join-Path $Root ('resident\' + $receipt.residentManifestSha256)); $sa = Test-ContentAcl (Join-Path $Root ('source\' + $ciSourceSha)); [pscustomobject]@{ ok = ($ra -ceq 'ok' -and $sa -ceq 'ok'); detail = ('resident:' + $ra + ' source:' + $sa) } } catch { [pscustomobject]@{ ok = 'unreadable'; detail = 'UNREADABLE' } }
 Record 'content-addressed-acl' $contentAcl.ok $contentAcl.detail
 
@@ -857,7 +848,7 @@ function ConvertFrom-FailureActions($b) {
   $actions = @(for ($i = 0; $i -lt $n; $i++) { [string][BitConverter]::ToUInt32($b, 20 + 8 * $i) + '/' + [BitConverter]::ToUInt32($b, 24 + 8 * $i) })
   [ordered]@{ reset = [BitConverter]::ToUInt32($b, 0); actions = ($actions -join ',') }
 }
-# install-resident.ps1: sc failure CluedCISwapBroker reset= 86400 actions= restart/60000/restart/300000//300000, failureflag 1.
+# install-resident.ps1: sc failure WhimwrenCISwapBroker reset= 86400 actions= restart/60000/restart/300000//300000, failureflag 1.
 function Test-BrokerFailureActions($bytes, $nonCrash) {
   $f = ConvertFrom-FailureActions $bytes
   ($null -ne $f) -and $f.reset -eq 86400 -and $f.actions -ceq '1/60000,1/300000,0/300000' -and $nonCrash -is [int] -and $nonCrash -eq 1
@@ -866,7 +857,7 @@ function Test-BrokerFailureActions($bytes, $nonCrash) {
 # log on as a service, granted directly or through a local group (DESK-W-591, 2026-10-30: SCM 7041, then the role probe HALTed with
 # ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED). SeDenyServiceLogonRight overrides it (review 2). $inf: `secedit /export /areas USER_RIGHTS`;
 # $groupMembers: group SID -> member SIDs. secedit writes a local account or group by name (TURING, 2026-10-31:
-# `SeServiceLogonRight = clued-runner,clued-control,*S-1-5-80-0,*S-1-5-83-0`); $nameSids: name -> SID, $null when it did not
+# `SeServiceLogonRight = whimwren-runner,whimwren-control,*S-1-5-80-0,*S-1-5-83-0`); $nameSids: name -> SID, $null when it did not
 # resolve. An unresolved name never grants the right, and in the deny line it counts as a deny (fail closed).
 function Test-ServiceLogonRight([string]$inf, [string]$sid, $groupMembers, $nameSids) {
   $holds = {
@@ -904,7 +895,7 @@ function Get-GroupMemberSids([string]$groupSid) {
 }
 function Get-AdministratorSids { Get-GroupMemberSids 'S-1-5-32-544' }
 function Read-ServiceLogonRight([string]$sid) {
-  $dir = Join-Path 'C:\Windows\Temp' ('clued-rights-' + [Guid]::NewGuid().ToString('N'))
+  $dir = Join-Path 'C:\Windows\Temp' ('whimwren-rights-' + [Guid]::NewGuid().ToString('N'))
   try {
     $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
     [void][IO.Directory]::CreateDirectory($dir, $ds)
@@ -989,7 +980,7 @@ try {
 $runnerSddl = try { Get-DaclPart (& $Sc sdshow $Runner | Out-String) } catch { 'unreadable' }
 Record 'runner-sddl-unchanged' $(if ($runnerSddl -eq 'unreadable') { 'unreadable' } else { $runnerSddl -ceq $receipt.runnerSddlUnchanged })
 $rq = & $Sc qc $Runner | Out-String
-Record 'runner-original-and-controller' (($rq -match 'C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe') -and ($rq -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($Node.hostname) + ')\\' + [regex]::Escape((Get-ControllerAccount $Node)))))
+Record 'runner-original-and-controller' (($rq -match 'C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe') -and ($rq -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($Node.hostname) + ')\\' + [regex]::Escape((Get-ControllerAccount $Node)))))
 # Receipt /3: the install pinned this node profile; the installed record still carries it, and this is that host.
 Record 'node-profile' (($receipt.PSObject.Properties.Name -ccontains 'node') -and (($receipt.node | ConvertTo-Json -Compress) -ceq ($Node | ConvertTo-Json -Compress)) -and [Environment]::MachineName -ceq $Node.hostname) $Node.nodeName
 
@@ -1031,7 +1022,7 @@ Record 'companion-task-logon' (-not (Test-CompanionLogonFailure $companionTask.l
 $lockout = Get-LockoutPolicy
 Record 'companion-lockout-margin' $(if ($companionTask.mode -ceq 'password') { Test-LockoutMargin $lockout } else { $true }) $(if ($null -eq $lockout) { 'unreadable' } else { 'threshold=' + $lockout.threshold + ';window=' + $lockout.windowMinutes + ';mode=' + $companionTask.mode })
 # K3 (task 87d330d0, FABLE-drill-companion-k3-20261124 section 2.1): a password-definition task can stay queued under a start constraint
-# outside its XML, its own boot and time triggers included; the SYSTEM start task \Clued\CluedCIResidentCompanionStart starts it ignoring
+# outside its XML, its own boot and time triggers included; the SYSTEM start task \Whimwren\WhimwrenCIResidentCompanionStart starts it ignoring
 # the constraints (companion-headless.ps1 $CompanionStartTaskAction: one fixed PowerShell line calling RunEx($null, 2, 0, $null)) on
 # boot +30 s and every 15 minutes. It is registered by the switch (companion-headless.ps1
 # Register-CompanionStartTask: no argument, idempotent, throws COMPANION_START_TASK_REGISTER_FAILED) and goes with a fall-back; the

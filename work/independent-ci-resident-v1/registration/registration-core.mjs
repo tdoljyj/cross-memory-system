@@ -1,18 +1,18 @@
-// Public registration material for a unified-scheduling stage-1 node (KooYomi Task c9673047; Decision b4cd00c5, stage 1 Task
-// 98dbf336). The output is exactly the document the Native page apps/clued-cloud/app/ci-nodes/page.tsx#registrationDocument accepts:
+// Public registration material for a unified-scheduling stage-1 node (Whimwren Task c9673047; Decision b4cd00c5, stage 1 Task
+// 98dbf336). The output is exactly the document the Native page apps/whimwren-cloud/app/ci-nodes/page.tsx#registrationDocument accepts:
 // { binding_id, name, profile, profile_sha256, identity_public_jwk, encryption_public_jwk, qualification_digest,
 // qualification_source, publisher_requested, scan_signing_requested }, plus a public qualification report whose canonical digest is
 // qualification_digest. Nothing here reads, holds or writes a private key: the callers hand over public JWKs only (Windows: the
 // EccPublicBlob of a non-exportable CNG key; Linux: the public PEM file written next to the key at init-keys time).
 //
 // profile_sha256, qualification_digest and the key fingerprints use the stage-1 canonical JSON subset (work/ci-scheduling-stage1-
-// 20261023/README.md "Canonical JSON", apps/clued-cloud/worker/ci-scheduling-v1.ts#ciCanonicalJson): Unicode scalar strings, safe
+// 20261023/README.md "Canonical JSON", apps/whimwren-cloud/worker/ci-scheduling-v1.ts#ciCanonicalJson): Unicode scalar strings, safe
 // integers, sorted UTF-16 keys, plain objects and dense arrays, depth at most 16, 4096 values, 64 KiB. Capabilities and the profile
 // are declarations: registration never turns them into attestation or permission (stage-1 README), so a role (scan, publish,
 // control, relay, f-pr) is written only when the operator passes it.
 import { createHash, createPublicKey } from 'node:crypto';
 
-export const TOOL = Object.freeze({ name: 'clued-ci-node-registration-export', version: '1.0.0' });
+export const TOOL = Object.freeze({ name: 'whimwren-ci-node-registration-export', version: '1.0.0' });
 export const PROFILE_SCHEMA = 'clued.ci-node-profile/1';
 export const REPORT_SCHEMA = 'clued.ci-node-qualification-report/1';
 // The page's lists (page.tsx#registrationDocument and #validProfile); test/registration-core.test.mjs reads the page and fails

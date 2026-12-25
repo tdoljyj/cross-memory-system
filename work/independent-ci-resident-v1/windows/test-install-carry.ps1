@@ -42,7 +42,7 @@ $subject = '"subject":{"attempt":1,"baseSha":"' + ('c' * 40) + '","headSha":"' +
 $subject2 = $subject.Replace($head, $other).Replace('"pr":884', '"pr":885')
 
 # Two earlier states and some things that are not one.
-$parent = Join-Path $Scratch 'CluedIndependentCI'
+$parent = Join-Path $Scratch 'WhimwrenIndependentCI'
 $old1 = Join-Path $parent 'resident-uninstalled-20261021T120000Z-aaaaaa\state'
 Put (Join-Path $old1 ('ledger-heads\' + $hk + '.json')) ('{"headKey":"' + $hk + '","key":"' + $key + '",' + $subject + ',"startedAt":"2026-10-21T12:00:00.000Z"}')
 Put (Join-Path $old1 ('ledger\' + $key + '\00-reserved.json')) ('{"headKey":"' + $hk + '","key":"' + $key + '",' + $subject + '}')

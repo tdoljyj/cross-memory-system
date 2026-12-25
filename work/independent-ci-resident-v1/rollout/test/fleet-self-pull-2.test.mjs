@@ -564,7 +564,7 @@ test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭�
   assert.equal(submissions.length, 2, '同一拒绝凭据只提交一次');
 });
 
-// B7 改名：改名前封存的版本，接受文件带 clued 旧名，按封存哈希认出；序号 25 之前未封存的旧版本按旧名重建；新封存的用 whimwren。
+// B7 改名：改名前封存的版本，接受文件带 whimwren 旧名，按封存哈希认出；序号 25 之前未封存的旧版本按旧名重建；新封存的用 whimwren。
 test('B7 改名：接受文件新旧两个合约名都能从台账目标重建', async () => {
   const { acceptanceFromTarget } = await lanes();
   const grant = { decision: '44e3032d-8288-402c-b7de-1050ea6f7745', receipt: 'e869cc57-eda0-4f3a-96a5-c38377176383', acceptedAt: '2026-11-29T08:49:15Z' };
@@ -736,7 +736,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       }
       if (scenario === 'recover') {
         const receiptSha256 = 'f'.repeat(64), returnReceiptId = randomUUID();
-        const progress = { contract: 'clued.fleet.lifecycle-progress/1', step: 'complete', mode: 'Reinstall', bindingId,
+        const progress = { contract: 'whimwren.fleet.lifecycle-progress/1', step: 'complete', mode: 'Reinstall', bindingId,
           bindingGeneration: 1, operationId: operationId.replaceAll('-', ''), archiveSha256: targetFingerprint.archive_sha256,
           acceptanceSha256: targetFingerprint.acceptance_sha256, operatorSid: pending.operatorSid,
           completion: { grantId: randomUUID(), nodeId, sourceSha256, receiptSha256, returnReceiptId } };
@@ -976,10 +976,10 @@ test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs r
   await t.test('windows/fleet-reinstall-interactive.ps1', { skip: process.platform !== 'win32' }, async () => {
     const entry = path.join(RES, 'windows', 'fleet-reinstall-interactive.ps1').replaceAll("'", "''");
     const script = `. '${entry}'; $out = New-Object System.Collections.ArrayList; `
-      + '$list = $env:CLUED_HOLD_VERSIONS | ConvertFrom-Json; foreach ($v in $list) { [void]$out.Add((Get-FleetInstallHoldReason ([string]$v))) }; '
+      + '$list = $env:WHIMWREN_HOLD_VERSIONS | ConvertFrom-Json; foreach ($v in $list) { [void]$out.Add((Get-FleetInstallHoldReason ([string]$v))) }; '
       + 'ConvertTo-Json -Compress -InputObject $out.ToArray()';
     const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { windowsHide: true, env: { ...process.env, CLUED_HOLD_VERSIONS: JSON.stringify(all) } });
+      { windowsHide: true, env: { ...process.env, WHIMWREN_HOLD_VERSIONS: JSON.stringify(all) } });
     assert.deepEqual(JSON.parse(stdout), expected, stdout);
   });
   // 281ec901：升级器自己的暂停（reason `resident-upgrade <opId> <seq>`，摘要为其规范字节）在其操作是当前 ROLLBACK_FAILED 时，
@@ -1023,8 +1023,8 @@ test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs r
     for (const [name, ops, pause, own] of rollbackScenarios) {
       const root = await rollbackRoot(t, ops, pause);
       const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-        `. '${entry}'; if (Test-FleetOwnInstallHold $env:CLUED_HOLD_ROOT) { 'true' } else { 'false' }`],
-        { windowsHide: true, env: { ...process.env, CLUED_HOLD_ROOT: root } });
+        `. '${entry}'; if (Test-FleetOwnInstallHold $env:WHIMWREN_HOLD_ROOT) { 'true' } else { 'false' }`],
+        { windowsHide: true, env: { ...process.env, WHIMWREN_HOLD_ROOT: root } });
       assert.equal(stdout.trim(), String(own), name);
     }
   });
@@ -1036,7 +1036,7 @@ test('def82806：observationOf 原样带出锁检查拒绝明细 deliveryRefusal
   const fleetTarget = { repository, version: 'g000039', archive_sha256: 'a'.repeat(64), request_sha256: 'b'.repeat(64),
     acceptance_sha256: 'c'.repeat(64), grant_id: randomUUID(), receipt_id: randomUUID(), accepted_at: at, other_sources: [] };
   const refusals = [
-    { pid: 700, startedFileTime: 134460962710000000, image: 'C:\\ProgramData\\CluedIndependentCI\\resident\\runtime\\node.exe',
+    { pid: 700, startedFileTime: 134460962710000000, image: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\runtime\\node.exe',
       ownerSid: 'S-1-5-21-1-2-3-1001', reasons: ['OWNER_NOT_NODE_ACCOUNT'] },
     { pid: 701, startedFileTime: 134460962715000000, image: null, ownerSid: null, reasons: ['OWNER_UNREADABLE'] },
   ];

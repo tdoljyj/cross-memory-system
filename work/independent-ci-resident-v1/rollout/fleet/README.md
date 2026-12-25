@@ -56,7 +56,7 @@ node R/rollout/fleet/accept.mjs run --request <目录>\fleet-node-<version>.acce
 2. **本机**：`upgrade.mjs fetch --version <version> --work <work>\node`（0.3 同一条），先**不带** `--allow-active-upgrade`。本机从本次封存的暂存目录取包并复验 SHA-256。本命令对本机发过什么记在 `<work>\requested-fleet-node-<version>.json`；找到记录的重跑只读、不再问 `upgrade.mjs`，所以回滚之后重跑不会再投。每次可能发请求之前先写一份“将要请求”的记录：进程在发出请求和写记录之间丢了，重跑先等最多 5 分钟看升级代理是否已接手，接手了就跟着读，看不到才再问。
    - 待命（`FLEET_NODE_UPGRADE_REQUESTED`）：记下请求（请求号就是升级代理的 opId），读 `upgrade\status.json` 到这次操作的终态，再核 `upgrade\current.json` 两侧 Source 等于接受的 Source。
      - 请求被升级代理归档为 `rejected` 或 `ignored`（`upgrade\inbox-archive`：空文件、读不了、当天新开操作已到上限）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_REQUEST_NOT_TAKEN`、`disposition`；它没有变成操作，记录删掉，原样重跑会再请求一次。
-     - 请求还在 `upgrade\inbox`、`status.json` 15 分钟没刷新（升级代理每一轮都重写它，间隔不超过 60 秒）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_UPGRADER_NOT_RUNNING`；记录保留，CluedCIUpgrader 起来后原样重跑，跟的还是这一个请求。
+     - 请求还在 `upgrade\inbox`、`status.json` 15 分钟没刷新（升级代理每一轮都重写它，间隔不超过 60 秒）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_UPGRADER_NOT_RUNNING`；记录保留，WhimwrenCIUpgrader 起来后原样重跑，跟的还是这一个请求。
    - 在途（`FLEET_NODE_UPGRADE_IN_PROGRESS`）：同样记下（按它的 opId）再照读，它回滚了重跑也不再投。它若以成功结束而本机不在接受的 Source（那是别的包的操作），记录删掉，再请求本机一次。
    - 当班（`FLEET_NODE_UPGRADE_HAND_OVER_FIRST`）等当前包健康备班接手，再按服务端维护回读处理旧装。
    - 已到位：照读；其他回答（要重装、预检拒绝、拒绝）即停。
@@ -148,7 +148,7 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 此命令用于独立演练。正式版本由 4.1 的发布工作流（`publish.mjs prepare`）分配版本串并构建，输入为选定的 main 提交。构建产出包括：
 
 - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/`、`bundle/accepted.bundle`、`universal-manifest.json`
-- `fleet-node-<version>.release.json`：合同 `whimwren.independent-ci.fleet-node-release/1`（改名前发布的版本是旧名 `clued.independent-ci.fleet-node-release/1`，读时两个都认）
+- `fleet-node-<version>.release.json`：合同 `whimwren.independent-ci.fleet-node-release/1`（改名前发布的版本是旧名 `whimwren.independent-ci.fleet-node-release/1`，读时两个都认）
 - `SHA256SUMS`
 
 每个版本只构建一次；节点不构建、不检出仓库。包内路径只许可打印 ASCII（`UNIVERSAL_TREE_PATH_NOT_ASCII`）：节点入口用 Windows 自带的 `tar.exe` 解包，它写不了非 ASCII 文件名。
@@ -174,7 +174,7 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <构建输出目录> --out <目录> --workflow [--image <role-image-<id>.tar.gz> ...] [--repo tdoljyj/cross-memory-system]
 ```
 
-构建之后、Owner 接受之前，由发布工作流运行。暂存候选与已发布请求提供原样续跑的字节。构建输出、节点入口、kit、Source、镜像和收件登记核对通过后，才占号及写 Release。被拒时在汇合处一次报全：输出带 `rings`，逐环（`local`、`admission`、`previous-interfaces`、`migrations`、`registry`）给出 `PASS`、`REFUSED`（码与明细，登记坏行逐台列在 `problems`）或 `NOT_JUDGED`（写明因哪一环）。生产三环（`admission`、`previous-interfaces`、`migrations`）由迁移对账逐环返回，汇合处只读不猜，有一环不是 `PASS` 就拒、只抛一次。`because` 只有四个值：`admission` 只在发布准入环 `REFUSED` 时出现；`local` 只在本地环 `REFUSED`（候选请求没算出来）时出现；`previous-interfaces` 只在预检运行没落 `CLUED_FLEET_MIGRATIONS_V1` 行时出现（运行失败但账本行在，迁移环照判）；`migrations` 指本次候选已知缺迁移且没补上（迁移环 `REFUSED` 且码为 `FLEET_MIGRATION_INCOMPLETE` 或已派过 migrate），登记环只在这时因它不判。
+构建之后、Owner 接受之前，由发布工作流运行。暂存候选与已发布请求提供原样续跑的字节。构建输出、节点入口、kit、Source、镜像和收件登记核对通过后，才占号及写 Release。被拒时在汇合处一次报全：输出带 `rings`，逐环（`local`、`admission`、`previous-interfaces`、`migrations`、`registry`）给出 `PASS`、`REFUSED`（码与明细，登记坏行逐台列在 `problems`）或 `NOT_JUDGED`（写明因哪一环）。生产三环（`admission`、`previous-interfaces`、`migrations`）由迁移对账逐环返回，汇合处只读不猜，有一环不是 `PASS` 就拒、只抛一次。`because` 只有四个值：`admission` 只在发布准入环 `REFUSED` 时出现；`local` 只在本地环 `REFUSED`（候选请求没算出来）时出现；`previous-interfaces` 只在预检运行没落 `WHIMWREN_FLEET_MIGRATIONS_V1` 行时出现（运行失败但账本行在，迁移环照判）；`migrations` 指本次候选已知缺迁移且没补上（迁移环 `REFUSED` 且码为 `FLEET_MIGRATION_INCOMPLETE` 或已派过 migrate），登记环只在这时因它不判。
 
 1. Release 上已有该版接受文件：拒绝（`PREPARE_VERSION_ALREADY_ACCEPTED`），不再挂 kit、不再写请求，Release 缺 kit 也一样；本机接受文件还没写出，说明上次 `seal` 在写文件之前断了，用原参数重跑 `seal` 补上。
 2. 首装 kit：新候选以最新的合格前版 Release（带 `acceptance.json`）为模板。回读精确请求、Owner Grant、Receipt 和接受文件，核对 kit 的已接受摘要，再用 `readKit` 解析。已暂存的候选沿用原字节。
@@ -201,7 +201,7 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
 node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.acceptance-request.json [--drill-receipt <候选演练定稿的 receipt.json>] [--wait <分钟>] [--repo tdoljyj/cross-memory-system]
 ```
 
-`seal` 不带任何令牌：读门是匿名的，开请求走发布工作流。门的地址与公开 key 只从仓库的 `apps/clued-cloud/app/supabase-public-config.ts` 读（与 `scripts/ci/clued-work-admission.mjs` 同一来源），不读环境；读不到即 `ACCEPT_DOOR_NOT_CONFIGURED`，什么都不读、不调。
+`seal` 不带任何令牌：读门是匿名的，开请求走发布工作流。门的地址与公开 key 只从仓库的 `apps/whimwren-cloud/app/supabase-public-config.ts` 读（与 `scripts/ci/clued-work-admission.mjs` 同一来源），不读环境；读不到即 `ACCEPT_DOOR_NOT_CONFIGURED`，什么都不读、不调。
 
 只读接受请求，**不碰节点、不取 kit**。先做它自己能拒的全部核对：请求的合同与文件名、`fleetRefs` 不是演练保留值、请求变成接受文件后的整份合同、`--drill-receipt`、候选 commit 已在 main 上、同一个“请求对 Release”的核对，以及 Release 上的接受请求资产与本地文件同字节（`SEAL_REQUEST_NOT_ON_RELEASE`）。都过了才问门，所以 Owner 不会被请去批一个 `seal` 会拒的东西。门（`rollout/fleet/accept-door.mjs`）两个出口：
 
@@ -288,19 +288,19 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 ### 旧重装工具的内部合同（历史）
 
-`prepare` 的命令行在每台节点上完全相同，没有任何节点参数：根目录固定为 `C:\ProgramData\CluedIndependentCI\resident`，令牌、已装包、配置都不从命令行给；`--artifact-sha` 是 bootstrap 第 1 步核过的值。
+`prepare` 的命令行在每台节点上完全相同，没有任何节点参数：根目录固定为 `C:\ProgramData\WhimwrenIndependentCI\resident`，令牌、已装包、配置都不从命令行给；`--artifact-sha` 是 bootstrap 第 1 步核过的值。
 
 `prepare` 再核一遍 tar 的 sha256 与接受文件，严格读包、逐文件核 `universal-manifest.json`，并要求正在运行的 `install.mjs` 及其模块就是包里的字节；节点身份只从本机读（`install\install-receipt.json`、`record\*`、`config\policy.json`、`config\companion.json`、`install\companion-account.json`、`install\companion-wsl.json`、`upgrade\current.json`、`upgrade\mailbox\responses\version-facts.json` 与 `roles-public.json`、runner 服务的 SDDL，只读）。没有 `install-receipt.json` 的节点走首装分支，见 5.1。不需要按节点的配置文件，也不依赖仓库检出。
 
 依次：构建本节点的首装包（两次，sha 相同）、`linux-in\`、合成的 `inputs\reinstall-config.json`、包内 `rehearse.py --fleet`（必须 `REHEARSAL_PASS`）、包内 `prep.py`（`linux\A.sh`、`B.sh`、`B-resume.sh`）、包内 `generate.py --fleet-plan <plan> --check`（生成启动器前的全部检查，不要求已暂停，不写启动器；不过则停，旧常驻不会被暂停），**然后做 W1 暂停**：包内 `reinstall/tools/pause-old-resident.py`，非提权，reason 为 `fleet-node-reinstall-<version>-w1-before-linux-switch`，必须得到 `OLD_RESIDENT_PAUSED_NO_OPEN_BATCH`（最多等 90 分钟），所确认的 `PAUSED.json` 的 sha 与 reason 写进 `install-plan.json` 的 `w1Paused`，由启动器钉住；最后包内 `generate.py` 生成 `launcher.ps1`。同一版本再跑一次（bootstrap 每次用新的工作目录）时，W1 找到自己的暂停并立即确认，不重复请求。
 
-`<work>` 下产出（只许新建）：`package\`、`linux-in\`、`linux\A.sh`、`B.sh`、`B-resume.sh`、`launcher.ps1`、`install-plan.json`。Linux 脚本的输出目录是 `install-plan.json` 里 `linux.outDir` 指定的新目录 `C:\ProgramData\CluedIndependentCI\reinstall-linux-out-<32hex>`，由提权启动器在 Linux A 之前新建并设权限；`prepare` 不建它，也不改任何 ACL。结束时打印一行 JSON：`{status, node, version, workDir, installPlan, launcher:{path, sha256}, runCommand}`。
+`<work>` 下产出（只许新建）：`package\`、`linux-in\`、`linux\A.sh`、`B.sh`、`B-resume.sh`、`launcher.ps1`、`install-plan.json`。Linux 脚本的输出目录是 `install-plan.json` 里 `linux.outDir` 指定的新目录 `C:\ProgramData\WhimwrenIndependentCI\reinstall-linux-out-<32hex>`，由提权启动器在 Linux A 之前新建并设权限；`prepare` 不建它，也不改任何 ACL。结束时打印一行 JSON：`{status, node, version, workDir, installPlan, launcher:{path, sha256}, runCommand}`。
 
 旧工具生成的 W1 暂停和启动器证据用于解释历史操作。现行入口的重装分流要经过 `package-lifecycle.ps1` 维护准入与本机清理。
 
 ### 5.1 首装：同一条命令，盘点确认空机
 
-同一个入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>`。先非提权检查接受文件、tar、kit、角色镜像和控制器 Node 摘要。一次 UAC 内，原操作人持本机安装锁，把已钉住的资产及工具复制到管理员专用目录并复核，再依次完成主机准备、`install.mjs prepare --from` 和启动器。主机准备将本次首装事实写到 `C:\ProgramData\CluedIndependentCI\first-install\facts.json`。
+同一个入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>`。先非提权检查接受文件、tar、kit、角色镜像和控制器 Node 摘要。一次 UAC 内，原操作人持本机安装锁，把已钉住的资产及工具复制到管理员专用目录并复核，再依次完成主机准备、`install.mjs prepare --from` 和启动器。主机准备将本次首装事实写到 `C:\ProgramData\WhimwrenIndependentCI\first-install\facts.json`。
 
 - `prepare` 的判据只有一个：有没有 `install\install-receipt.json`。没有时：本机不得有任何常驻残留（三个服务、resident 根；有就 `FIRST_INSTALL_RESIDUE_PRESENT` 并列出，不猜、不覆盖）；节点值只从 `facts.json`（`whimwren.independent-ci.first-install-facts/1`，名字全由机器名推导，规则写在 `readFirstInstallFacts`）和该版的首装 kit 读。CI 根对 operator 不可列目录（主机准备设的 DACL），`prepare` 看不到 `resident-uninstalled-*`：输出的 `residueUnchecked` 写明这一项没查，不当作没有（主机准备与启动器在提权下查）。
 - 首装 kit：`fleet-node-<v>.first-install-kit.json`，由 `publish.mjs prepare` 从前版已接受 Release 读回并验证，再随候选上传（第 4 节；没有单独的取 kit、挂 kit 步骤）；内容是模板 roles-v3 与 version facts、模板 Source 清单与公钥、全队共用的 record 值、模板 policy/companion 配置、角色镜像。其 sha256 由 Owner 随版接受（接受文件的 `firstInstallKitSha256`）：没有它的接受文件，`seal` 不挂、`prepare` 与升级不读（`FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT`）；Release 上缺 kit 资产、`first-install.SHA256SUMS` 里的哈希与接受文件不等、或缺 kit 列的任一镜像，`seal` 同样拒绝。本机已装的旧版记录不受影响。
@@ -352,14 +352,14 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 ```powershell
 # 节点，使用已构建或已检出的调试提交里的 bootstrap.ps1
-& C:\w\fleet-debug\bootstrap.ps1 -DebugFrom C:\ProgramData\CluedFleetDebug\inbox -DebugPublisherSid <节点识别的投递账号SID>
+& C:\w\fleet-debug\bootstrap.ps1 -DebugFrom C:\ProgramData\WhimwrenFleetDebug\inbox -DebugPublisherSid <节点识别的投递账号SID>
 ```
 
-用现有 Windows SMB 连接访问该节点的 `C:\ProgramData\CluedFleetDebug`。本机 DESK 可直接用本地路径，远程 TURING 可用为该目录配置的共享。共享权限允许 DESK 的投递账号写入 `inbox`，节点脚本设置 NTFS 权限，允许该账号读取 `results`。Windows 登录和 UAC 使用原生界面。能够投递包即能够以管理员身份执行该包。Owner 只需让有权操作调试节点的账号使用该目录。
+用现有 Windows SMB 连接访问该节点的 `C:\ProgramData\WhimwrenFleetDebug`。本机 DESK 可直接用本地路径，远程 TURING 可用为该目录配置的共享。共享权限允许 DESK 的投递账号写入 `inbox`，节点脚本设置 NTFS 权限，允许该账号读取 `results`。Windows 登录和 UAC 使用原生界面。能够投递包即能够以管理员身份执行该包。Owner 只需让有权操作调试节点的账号使用该目录。
 
 ```powershell
 $fleet = 'work/independent-ci-resident-v1/rollout/fleet'
-$nodeDrop = '\\TURING\CluedFleetDebug'
+$nodeDrop = '\\TURING\WhimwrenFleetDebug'
 # DESK 每轮提交后执行。--base 为该节点现行封存包的接受文件、kit、首装 SHA256SUMS 和角色镜像所在目录
 node "$fleet/debug-install.mjs" deliver --repo . --commit (git rev-parse HEAD) --base D:\w\fleet-sealed --to $nodeDrop --out D:\w\fleet-debug-out
 # 使用上一步给出的 round

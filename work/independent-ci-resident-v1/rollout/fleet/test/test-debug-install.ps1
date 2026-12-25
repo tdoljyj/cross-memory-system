@@ -246,7 +246,7 @@ exit 23
     $text = $text.Substring(0, $start) + 'function ' + $definition.Name + " {`n" + $bodies[$definition.Name] +
       "`n}`n" + $text.Substring($definition.Extent.EndOffset)
   }
-  $text = $text.Replace("'C:\ProgramData\CluedFleetDebug'", "'" + $Work + "'")
+  $text = $text.Replace("'C:\ProgramData\WhimwrenFleetDebug'", "'" + $Work + "'")
   [IO.File]::WriteAllText($entry, $text)
   $args = Get-ElevatedArguments $entry @('-Stage','debug-round','-From',$Work)
   $run = Invoke-StageChild $PowerShellExe $args 0 $null @{FLEET_FIXTURE_EXIT='abrupt'}
@@ -289,7 +289,7 @@ if ($ImportedReinstall) {
   $FleetResources.controlRoot = Join-Path $Work 'control'
   $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   $fixtureCompanionSid = 'S-1-5-21-1-2-3-1002'
-  $target = Join-Path $Work 'CluedResident-Linux'
+  $target = Join-Path $Work 'WhimwrenResident-Linux'
   $disk = Join-Path $target 'ext4.vhdx'
   $recordFile = Join-Path $FleetResources.ciRoot 'resident\install\companion-wsl.json'
   foreach ($directory in @($target, (Split-Path -Parent $recordFile), $FleetResources.journalRoot)) {
@@ -309,7 +309,7 @@ if ($ImportedReinstall) {
       @{Name=$name; State='Running'; ProcessId=42; PathName=(Join-Path $FleetResources.ciRoot 'resident\bin\service.exe')}
     }
   }
-  function Get-FleetTasks { @{TaskName='CluedCIResidentCompanion'; State='Ready'} }
+  function Get-FleetTasks { @{TaskName='WhimwrenCIResidentCompanion'; State='Ready'} }
   function Get-FleetFirewallRules {}
   function Save-FleetConnectionCarriers($context) { $Work }
   function Get-FleetProductPaths {}
@@ -408,7 +408,7 @@ if ($CompanionResume -or $StaleResume) {
     ciSourceManifestSha256=$source; sourceCommit=$head; manifestSha256=$linuxManifest; liveMatchesCurrent=$true}
   Save-FixtureJson $factsFile $facts
   $plan = [ordered]@{archive_sha256=$archive; commit=$head; ciSourceManifestSha256=$source; packageManifestSha256=$package;
-    node=$nodeName; firstInstall=@{operatorSid=$sid; wslVhdxDirectory='D:\clued-resident\wsl\CluedResident-Linux'}; launcher=$null}
+    node=$nodeName; firstInstall=@{operatorSid=$sid; wslVhdxDirectory='D:\whimwren-resident\wsl\WhimwrenResident-Linux'}; launcher=$null}
   $currentFile = Join-Path $root 'upgrade\current.json'
   $planFile = Join-Path $prepare 'install-plan.json'
   Save-FixtureJson $currentFile $current
@@ -473,7 +473,7 @@ if ($CompanionResume -or $StaleResume) {
     Save-FixtureJson $trustFile @{ownerDecisionRef=$sealedGrant}
     $newPackage = 'f' * 64
     $newReceipt = @{contract='whimwren.independent-ci.resident-install-receipt/7'; upgradeOrdinal=2; inheritedFrom=$oldReceipt;
-      writtenBy='CluedCIUpgrader'; node=@{nodeName=$nodeName}; packageManifestSha256=$newPackage;
+      writtenBy='WhimwrenCIUpgrader'; node=@{nodeName=$nodeName}; packageManifestSha256=$newPackage;
       acceptanceSha256=(Sha256File $trustFile); ciSourceManifestSha256=$newSource;
       residentManifestSha256=(Sha256File $residentManifest); upgrade=@{opId=$replacement;requestId=$replacement;
         grantId=$upgradeGrant; decisionRef=$sealedGrant; fromUpgradeOrdinal=1}; linux=@{upgradeOrdinal=2;
@@ -711,13 +711,13 @@ if ($CompanionResume -or $StaleResume) {
           catch { @{code=[string]$_.Exception.Message; items=@($_.Exception.Data['FleetStaleReinstallPreflight'])} }
         }
         # G8: under a test run, with another lane's argument, in a stage or not elevated, the switch is refused.
-        $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
+        $keptEnv = @($env:WHIMWREN_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
         try {
-          $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
+          $env:WHIMWREN_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
           $StaleReinstall = $true
           Assert-FleetStaleReinstallArguments $true $false
           $refusals = @(
-            { $env:CLUED_UNDER_TEST = '1'; try { Assert-FleetStaleReinstallArguments $true $false } finally { $env:CLUED_UNDER_TEST = $null } },
+            { $env:WHIMWREN_UNDER_TEST = '1'; try { Assert-FleetStaleReinstallArguments $true $false } finally { $env:WHIMWREN_UNDER_TEST = $null } },
             { $env:WHIMWREN_UNDER_TEST = '1'; try { Assert-FleetStaleReinstallArguments $true $false } finally { $env:WHIMWREN_UNDER_TEST = $null } },
             { $env:NODE_TEST_CONTEXT = 'child'; try { Assert-FleetStaleReinstallArguments $true $false } finally { $env:NODE_TEST_CONTEXT = $null } },
             { Assert-FleetStaleReinstallArguments $false $false },
@@ -728,7 +728,7 @@ if ($CompanionResume -or $StaleResume) {
           foreach ($case in $refusals) {
             Assert-Test ((Get-FixtureRefusal $case).code -ceq 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED') ('G8_ARGUMENT_ACCEPTED ' + $case)
           }
-        } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]; $StaleReinstall = $false }
+        } finally { $env:WHIMWREN_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]; $StaleReinstall = $false }
         # PR-丙 重装不分代 (PLAN-cicd-endstate-s6-s8-20261130 第 11 节): whatever is installed, of any generation, classification,
         # Grant, source, upgrade count or journal kind, the elevated entry writes an approval the formal lane reads and takes
         # over as a whole reinstall; the target not the accepted package, the node or registration not this one, still refuse,
@@ -740,7 +740,7 @@ if ($CompanionResume -or $StaleResume) {
           acceptanceSha256=(Sha256File $fromAccept); grantId=$nextGrant; sourceSha256=('3'*64); repository='fixture/repo'; version='g000034'
           bindingId=$binding; bindingGeneration=1; nodeConnection=@{nodeId=$nodeId; bindingId=$binding; generation=1; scope='global'} }
         $plainJournal = { param([string]$mode, [string]$step)
-          [ordered]@{contract='clued.fleet.lifecycle-progress/1'; operationId=('5'*32); mode=$mode; step=$step; machine=$ctx.machine
+          [ordered]@{contract='whimwren.fleet.lifecycle-progress/1'; operationId=('5'*32); mode=$mode; step=$step; machine=$ctx.machine
             operatorSid=$sid; archiveSha256=('8'*64); acceptanceSha256=('9'*64); action='Install'} }
         $available = { param($p) $p.maintenance = @{state='available'; operation_id=$null; receipt_id=$null}; $p.fleetTarget.operation_id = $null }
         $opA = 'f1000000-0000-4000-8000-0000000000a1'
@@ -1151,7 +1151,7 @@ if ($CompanionResume -or $StaleResume) {
             foreach ($dir in @($brokerResponses, $brokerRequests)) {
               foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Force)) { [IO.File]::Delete($file.FullName) }
             }
-            $script:fence = @{services=[ordered]@{CluedCIResident=$resident; CluedCISwapBroker='Running'; CluedCIUpgrader='Running'}
+            $script:fence = @{services=[ordered]@{WhimwrenCIResident=$resident; WhimwrenCISwapBroker='Running'; WhimwrenCIUpgrader='Running'}
               executor=($resident -ceq 'Running'); lingers=$lingers; lingered=0; currentAfterStop=$currentAfterStop; sleeps=0; slept=0; writers=0; decoy=$Decoy.IsPresent
               executorAtUpgraderStop=$null; stops=[Collections.Generic.List[string]]::new(); starts=[Collections.Generic.List[string]]::new()}
             [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"DEFERRED"},"current":' + $current + '}')
@@ -1165,7 +1165,7 @@ if ($CompanionResume -or $StaleResume) {
             }
           }
           function Get-CimInstance {
-            if ($script:fence.executor -and $script:fence.services.CluedCIResident -ceq 'Stopped') {
+            if ($script:fence.executor -and $script:fence.services.WhimwrenCIResident -ceq 'Stopped') {
               # The SCM reports Stopped before the executor's node child has left.
               if ($script:fence.lingers -gt 0) { $script:fence.lingers--; $script:fence.lingered++ } else { $script:fence.executor = $false }
             }
@@ -1177,15 +1177,15 @@ if ($CompanionResume -or $StaleResume) {
           function Stop-Service([string]$Name, $ErrorAction) {
             $script:fence.stops.Add($Name)
             $script:fence.services[$Name] = 'Stopped'
-            if ($Name -ceq 'CluedCIResident') {
+            if ($Name -ceq 'WhimwrenCIResident') {
               if ($script:fence.lingers -eq 0) { $script:fence.executor = $false }
               [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"STOPPED"},"current":' + $script:fence.currentAfterStop + '}')
-            } elseif ($Name -ceq 'CluedCIUpgrader') { $script:fence.executorAtUpgraderStop = $script:fence.executor }
+            } elseif ($Name -ceq 'WhimwrenCIUpgrader') { $script:fence.executorAtUpgraderStop = $script:fence.executor }
           }
           function Start-Service([string]$Name, $ErrorAction) {
             $script:fence.starts.Add($Name)
             $script:fence.services[$Name] = 'Running'
-            if ($Name -ceq 'CluedCIResident') { $script:fence.executor = $true }
+            if ($Name -ceq 'WhimwrenCIResident') { $script:fence.executor = $true }
           }
           # The fence's wait moves the fixture's clock instead of waiting; a wait with no end is stopped here.
           function Wait-FleetStaleReinstallClock([int]$seconds) {
@@ -1217,26 +1217,26 @@ if ($CompanionResume -or $StaleResume) {
             # R1: a running resident with no batch: stopped before the upgrader, and the handshake is never written.
             $recoveryFence = Reset-FixtureFence
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader' -and
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident,WhimwrenCIUpgrader' -and
               -not [IO.File]::Exists($notice) -and $recoveryFence.residentStoppedByUs -eq $true) ('R1_FENCE ' + $code + ' stops=' + ($script:fence.stops -join ','))
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
             # The upgrader starts first: a resident started before it could fill the inbox the upgrader's start checks empty.
-            & $check (($script:fence.starts -join ',') -ceq 'CluedCIUpgrader,CluedCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
+            & $check (($script:fence.starts -join ',') -ceq 'WhimwrenCIUpgrader,WhimwrenCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
               'R1_RESTORE starts=' + ($script:fence.starts -join ','))
             # R2: a batch the old resident holds before the stop is not waited for: stopped, its lease runs out elsewhere.
             $recoveryFence = Reset-FixtureFence -current '{"pr":1419}'
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader') ('R2_BUSY_BEFORE_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident,WhimwrenCIUpgrader') ('R2_BUSY_BEFORE_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
             # R3: the frozen status after the stop still names a batch: the same.
             $recoveryFence = Reset-FixtureFence -currentAfterStop '{"pr":1419}'
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader') (
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident,WhimwrenCIUpgrader') (
               'R3_BUSY_AFTER_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
             # R8: no resident or upgrader service (an older generation, a half-removed node): nothing to stop, and the
             # carriers are kept as the receipt installed now names them.
             $recoveryFence = Reset-FixtureFence
-            [void]$script:fence.services.Remove('CluedCIResident'); [void]$script:fence.services.Remove('CluedCIUpgrader'); $script:fence.executor = $false
+            [void]$script:fence.services.Remove('WhimwrenCIResident'); [void]$script:fence.services.Remove('WhimwrenCIUpgrader'); $script:fence.executor = $false
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
             & $check ($code -ceq 'ACCEPTED' -and $script:fence.stops.Count -eq 0 -and
               $fenceContext.recoveryCarrierReceiptSha256 -ceq (Sha256File $receipt)) ('R8_NO_SERVICES ' + $code + ' stops=' + ($script:fence.stops -join ','))
@@ -1251,7 +1251,7 @@ if ($CompanionResume -or $StaleResume) {
             $residentRoot = $root
             $code = (Get-FixtureRefusal {
               Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence
-              $script:fence.services.CluedCIResident = 'Running'; $script:fence.executor = $true
+              $script:fence.services.WhimwrenCIResident = 'Running'; $script:fence.executor = $true
               Invoke-FleetCleanup $fenceContext }).code
             & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_RESTARTED' -and $script:fence.writers -eq 0) ('R5_RESTARTED_RESIDENT ' + $code + ' writers=' + $script:fence.writers)
             # R7: the executor never leaves: after 600 seconds the fence refuses, and the release starts the resident again.
@@ -1260,7 +1260,7 @@ if ($CompanionResume -or $StaleResume) {
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
             & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' -and $script:fence.slept -ge 600 -and
-              ($script:fence.stops -join ',') -ceq 'CluedCIResident' -and ($script:fence.starts -join ',') -ceq 'CluedCIResident') (
+              ($script:fence.stops -join ',') -ceq 'WhimwrenCIResident' -and ($script:fence.starts -join ',') -ceq 'WhimwrenCIResident') (
               'R7_EXECUTOR_NEVER_LEFT ' + $code + ' slept=' + $script:fence.slept + ' stops=' + ($script:fence.stops -join ',') +
               ' starts=' + ($script:fence.starts -join ','))
             # R6: a resident already stopped with no batch passes; it is neither stopped nor started by the fence. Another
@@ -1269,8 +1269,8 @@ if ($CompanionResume -or $StaleResume) {
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
-            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIUpgrader' -and
-              ($script:fence.starts -join ',') -ceq 'CluedCIUpgrader' -and -not $recoveryFence.residentStoppedByUs) (
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'WhimwrenCIUpgrader' -and
+              ($script:fence.starts -join ',') -ceq 'WhimwrenCIUpgrader' -and -not $recoveryFence.residentStoppedByUs) (
               'R6_ALREADY_STOPPED ' + $code + ' stops=' + ($script:fence.stops -join ',') + ' starts=' + ($script:fence.starts -join ','))
           } finally { [IO.File]::Delete($statusFile) }
           Assert-Test ($failures.Count -eq 0) ('G10 ' + ($failures -join ' | '))
@@ -1494,7 +1494,7 @@ if ($HostAcl) {
   $directories['trusted'] = @((Split-Path -Parent $SecretTargets.appKey), (Get-SecretDirectorySddl $controller))
   $importAcl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')'
   $directories['import-parent'] = @((Join-Path $CiRoot 'wsl-first-install'), $importAcl)
-  $directories['import'] = @((Join-Path $CiRoot 'wsl-first-install\CluedResident-Linux'), $importAcl)
+  $directories['import'] = @((Join-Path $CiRoot 'wsl-first-install\WhimwrenResident-Linux'), $importAcl)
   $script:acl = @{}
   $script:writes = 0
   # Exercise the real path and descriptor checks. An unelevated fixture
@@ -1566,7 +1566,7 @@ if ($CompanionCleanup) {
   $sid = 'S-1-5-21-1-2-3-1002'
   $id = '{71000000-0000-4000-8000-000000000001}'
   $other = '{71000000-0000-4000-8000-000000000002}'
-  $target = Join-Path $Work 'CluedResident-Linux'
+  $target = Join-Path $Work 'WhimwrenResident-Linux'
   [void][IO.Directory]::CreateDirectory($target)
   $disk = Join-Path $target 'ext4.vhdx'
   $name = $FleetResources.distribution
@@ -1695,13 +1695,13 @@ if ($CleanupCompleteResume) {
   $FleetResources.journalRoot = Join-Path $Work 'journal'
   $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   $sid = 'S-1-5-21-1-2-3-1002'
-  $target = Join-Path $Work 'external\CluedResident-Linux'
+  $target = Join-Path $Work 'external\WhimwrenResident-Linux'
   [void][IO.Directory]::CreateDirectory($target)
   $disk = Join-Path $target 'ext4.vhdx'
   $diagnostic = Join-Path $target 'companion-wsl-import-result.json'
   [IO.File]::WriteAllText($disk, 'fixture-only')
   [IO.File]::WriteAllText($diagnostic, 'fixture-only')
-  $shared = Join-Path $Work 'CluedCI-Linux'
+  $shared = Join-Path $Work 'WhimwrenCI-Linux'
   [void][IO.Directory]::CreateDirectory($shared)
   $sharedDisk = Join-Path $shared 'ext4.vhdx'
   [IO.File]::WriteAllText($sharedDisk, 'shared')
@@ -1732,7 +1732,7 @@ if ($CleanupCompleteResume) {
   function Get-LocalUser { @{SID=@{Value=$sid}} }
   function Get-FleetWslRegistryRows([string]$ownerSid) {
     if ($ownerSid -ceq $operator) {
-      @{id='{71000000-0000-4000-8000-000000000001}'; name='CluedCI-Linux'; basePath=$(if ($resume.overlap) { $target } else { $shared })}
+      @{id='{71000000-0000-4000-8000-000000000001}'; name='WhimwrenCI-Linux'; basePath=$(if ($resume.overlap) { $target } else { $shared })}
     }
   }
   $ctx.checkConnection = { param($context, $carry) @{companionWsl=$record} }
@@ -2025,7 +2025,7 @@ if ($FailureDetails) {
     $detail.verdict.launcherTerminal.result.qualification.task.lastTaskResult -eq 5) 'LAUNCHER_TERMINAL_DETAIL_LOST'
 
   $pin = 'b' * 64
-  $root = 'C:\ProgramData\CluedIndependentCI\resident'
+  $root = 'C:\ProgramData\WhimwrenIndependentCI\resident'
   $entry = "$root\resident\$pin\src\companion-main.mjs"
   $retry = @{status='COMPANION_HEADLESS_FELL_BACK'; result=@{qualification=@{
     launch=@{upgradeOrdinal=1; configSha256=$pin; entry=$entry; nodeExe="$root\runtime\node.exe"; homeDir='fixture-private-home'}
@@ -2094,9 +2094,9 @@ if ($HostTarget) {
   $InstalledRoot = $ResidentRoot; $TargetRoot = $ResidentRoot; $InstalledCiRoot = $CiRoot; $TargetCiRoot = $CiRoot
   $CiSweepParents = @($CiRoot); $InstalledSpool = Join-Path $CiRoot 'formal-spool'; $Spool = Join-Path $CiRoot 'formal-spool'
   $FirstDir = Join-Path $CiRoot 'first-install'
-  $VhdxDirectory = Join-Path $CiRoot 'wsl\CluedResident-Linux'
+  $VhdxDirectory = Join-Path $CiRoot 'wsl\WhimwrenResident-Linux'
   $SecretTargets = @{ciToken=(Join-Path $Work 'unused')}
-  $custom = Join-Path $Work 'external\CluedResident-Linux'
+  $custom = Join-Path $Work 'external\WhimwrenResident-Linux'
   [void][IO.Directory]::CreateDirectory($custom)
   $record = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
     distro=$Distribution; target=(Join-Path $custom 'ext4.vhdx')}
@@ -2170,18 +2170,18 @@ if ($Incoming) {
 & {
   $rootNames = @('ciRoot', 'controlRoot', 'journalRoot', 'evidenceRoot')
   $failures = [Collections.Generic.List[string]]::new()
-  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
+  $keptEnv = @($env:WHIMWREN_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
   $keptScript = @($script:FleetWriterWaitSeconds, $script:FleetHiveCopyReads, $script:FleetHiveUnloadable)
   $lifecycle = Join-Path $PSScriptRoot '..\package-lifecycle.ps1'
   try {
-    $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
+    $env:WHIMWREN_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
     . $lifecycle
     $production = [ordered]@{}
     foreach ($name in $rootNames) { $production[$name] = [string]$FleetResources[$name] }
-    if ($production.ciRoot -cne 'C:\ProgramData\CluedIndependentCI') { $failures.Add('R0 ciRoot=' + $production.ciRoot) }
+    if ($production.ciRoot -cne 'C:\ProgramData\WhimwrenIndependentCI') { $failures.Add('R0 ciRoot=' + $production.ciRoot) }
     $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    foreach ($marker in @('WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
-      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
+    foreach ($marker in @('WHIMWREN_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
+      $env:WHIMWREN_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
       Set-Item -Path ('env:' + $marker) -Value 'fixture'
       . $lifecycle
       foreach ($name in $rootNames) {
@@ -2213,7 +2213,7 @@ if ($Incoming) {
       }
     }
   } finally {
-    $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]
+    $env:WHIMWREN_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]
     $script:FleetWriterWaitSeconds = $keptScript[0]; $script:FleetHiveCopyReads = $keptScript[1]; $script:FleetHiveUnloadable = $keptScript[2]
   }
   Assert-Test ($failures.Count -eq 0) ('PRODUCTION_ROOT_ISOLATION: ' + ($failures -join ' | '))
@@ -2225,18 +2225,18 @@ if ($Incoming) {
 & {
   function Get-FleetConnectionCarrier([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
   function Get-FleetPathItem([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
-  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
+  $keptEnv = @($env:WHIMWREN_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
   $keptRoot = $FleetResources.ciRoot
   try {
     # The default is a temp root now (16bedf5a): the production value is set here, as a mistaken test would.
     $FleetResources.ciRoot = $FleetProductionRoots.ciRoot
-    foreach ($marker in @('WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
-      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
+    foreach ($marker in @('WHIMWREN_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
+      $env:WHIMWREN_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
       Set-Item -Path ('env:' + $marker) -Value 'fixture'
       $outcome = try { Resume-FleetInstallPause @{} ('0' * 64) $null; 'NOT_REFUSED' } catch { $_.Exception.Message }
       Assert-Test ($outcome -ceq 'FLEET_PRODUCTION_ROOT_UNDER_TEST') ('PRODUCTION_ROOT_GUARD ' + $marker + ': ' + $outcome)
     }
-  } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]; $FleetResources.ciRoot = $keptRoot }
+  } finally { $env:WHIMWREN_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]; $FleetResources.ciRoot = $keptRoot }
 }
 
 $inbox = Join-Path $Work 'inbox'
@@ -2461,13 +2461,13 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $distributionId = '{11111111-2222-3333-4444-555555555555}'
   Initialize-FleetHiveLoader
   $created = $null
-  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  $rc = [Whimwren.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
   Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
   $fixture = [Microsoft.Win32.RegistryKey]::FromHandle($created)
   try {
     $distro = $fixture.CreateSubKey(('Software\Microsoft\Windows\CurrentVersion\Lxss\' + $distributionId))
     try {
-      $distro.SetValue('DistributionName', 'CluedFixture')
+      $distro.SetValue('DistributionName', 'WhimwrenFixture')
       $distro.SetValue('BasePath', (Join-Path $Work 'fixture-base'))
     } finally { $distro.Dispose() }
   } finally { $fixture.Dispose() }
@@ -2477,7 +2477,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   Assert-Test (-not (@([Microsoft.Win32.Registry]::Users.GetSubKeyNames()) -ccontains $sid)) 'FIXTURE_SID_IN_HKU'
   $rows = Invoke-FleetWslRegistry $sid {
     param($lxss)
-    Assert-Test (-not @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -clike 'CluedFleet-*' }).Count) 'HIVE_MOUNTED_IN_HKU'
+    Assert-Test (-not @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -clike 'WhimwrenFleet-*' }).Count) 'HIVE_MOUNTED_IN_HKU'
     $ids = @($lxss.GetSubKeyNames())
     $name = $null
     foreach ($id in $ids) {
@@ -2487,7 +2487,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     }
     @{ ids = $ids; name = $name }
   }
-  Assert-Test ($rows.ids.Count -eq 1 -and $rows.ids[0] -ceq $distributionId -and $rows.name -ceq 'CluedFixture') 'HIVE_ROWS_WRONG'
+  Assert-Test ($rows.ids.Count -eq 1 -and $rows.ids[0] -ceq $distributionId -and $rows.name -ceq 'WhimwrenFixture') 'HIVE_ROWS_WRONG'
   try {
     $probe = [IO.File]::Open($hiveFile, 'Open', 'ReadWrite', 'None')
     $probe.Dispose()
@@ -2530,13 +2530,13 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $distributionId = '{22222222-3333-4444-5555-666666666666}'
   Initialize-FleetHiveLoader
   $created = $null
-  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  $rc = [Whimwren.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
   Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
   $fixture = [Microsoft.Win32.RegistryKey]::FromHandle($created)
   try {
     $distro = $fixture.CreateSubKey(('Software\Microsoft\Windows\CurrentVersion\Lxss\' + $distributionId))
     try {
-      $distro.SetValue('DistributionName', 'CluedFixtureCopy')
+      $distro.SetValue('DistributionName', 'WhimwrenFixtureCopy')
       $distro.SetValue('BasePath', (Join-Path $Work 'fixture-copy-base'))
     } finally { $distro.Dispose() }
   } finally { $fixture.Dispose() }
@@ -2549,7 +2549,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   # the original only; the copy loads for real).
   $hold = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
   $probed = $null
-  $premiseRc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
+  $premiseRc = [Whimwren.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
   if ($premiseRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probed).Dispose() }
   if ($premiseRc -ne 0) {
     try {
@@ -2572,7 +2572,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   Assert-Test ($null -ne $copyReads -and $copyReads.copyRc -eq 0) 'HIVE_COPY_LOAD_FAILED'
   Assert-Test ($null -ne $copyReads -and -not [IO.Directory]::Exists([string]$copyReads.copyDirectory)) 'HIVE_COPY_DIRECTORY_LEFT'
   # T3: the write path refuses with the same prefix and evidence, the action never runs, and no copy is made.
-  $tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count
+  $tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'whimwren-hive-*')).Count
   $script:t3ActionReached = $false
   $writeMessage = $null
   $hold2 = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
@@ -2582,7 +2582,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   } catch { $writeMessage = $_.Exception.Message }
   Assert-Test ($writeMessage -match '^FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_\d+ evidence=\{') ('HIVE_WRITE_DETAIL: ' + $writeMessage)
   Assert-Test (-not $script:t3ActionReached) 'HIVE_WRITE_ACTION_REACHED'
-  Assert-Test (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count -eq $tempBefore) 'HIVE_WRITE_COPIED_ANYWAY'
+  Assert-Test (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'whimwren-hive-*')).Count -eq $tempBefore) 'HIVE_WRITE_COPIED_ANYWAY'
   # T8: bootstrap lifts the COMPANION_HIVE_COPY evidence onto the verdict after Invoke-FleetLifecycle; the lift
   # statements are taken from the real bootstrap.ps1 (the lines that name hiveCopyReads) and run against a
   # fixture diagnostic list.
@@ -2608,7 +2608,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $hiveFile = Join-Path $hiveProfile 'NTUSER.DAT'
   Initialize-FleetHiveLoader
   $created = $null
-  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  $rc = [Whimwren.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
   Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
   [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
   $sid = 'S-1-5-21-1-2-3-1997'
@@ -2618,7 +2618,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Get-FleetPathItem { @{ fixture = $true } }
   $hold = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
   $probed = $null
-  $premiseRc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
+  $premiseRc = [Whimwren.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
   if ($premiseRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probed).Dispose() }
   $script:nolxssActionReached = $false
   $result = $null
@@ -2651,17 +2651,17 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $hiveFile = Join-Path $hiveProfile 'NTUSER.DAT'
   Initialize-FleetHiveLoader
   $created = $null
-  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  $rc = [Whimwren.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
   Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
   [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
   $sid = 'S-1-5-21-1-2-3-1996'
   function Get-FleetProfileDirectory([string]$sid) { $hiveProfile }
   function Assert-FleetLocalPath {}
   function Get-FleetPathItem { @{ fixture = $true } }
-  $tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count
+  $tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'whimwren-hive-*')).Count
   $hold = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
   $probed = $null
-  $premiseRc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
+  $premiseRc = [Whimwren.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
   if ($premiseRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probed).Dispose() }
   if ($premiseRc -ne 0) {
     $realCopy = ${function:Copy-FleetHiveForRead}
@@ -2687,7 +2687,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     ${function:Copy-FleetHiveForRead} = $realCopy
   }
   Assert-Test ($thrown -ceq 'FIXTURE_COPY_THROW') ('HIVE_COPY_THROW_NOT_PROPAGATED: ' + $thrown)
-  Assert-Test (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count -eq $tempBefore) 'HIVE_COPY_THROW_DIRECTORY_LEFT'
+  Assert-Test (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'whimwren-hive-*')).Count -eq $tempBefore) 'HIVE_COPY_THROW_DIRECTORY_LEFT'
 }
 
 # d81efffe review-fix: the hivelist evidence is never empty just because hivelist values start with \Device\...
@@ -2731,7 +2731,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   Initialize-FleetHiveLoader
   [void][IO.Directory]::CreateDirectory($cleanProfile)
   $created = $null
-  $rc = [Clued.FleetHive]::RegLoadAppKey($cleanFile, [ref]$created, 0xF003F, 0, 0)
+  $rc = [Whimwren.FleetHive]::RegLoadAppKey($cleanFile, [ref]$created, 0xF003F, 0, 0)
   Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
   [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
   $evidence = Get-FleetHiveLoadEvidence 'S-1-5-21-1-2-3-1995' $cleanFile
@@ -2763,9 +2763,9 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $script:rbCleanDir = Join-Path $script:rbBase 'clean-template'
   $script:rbCleanFile = Join-Path $script:rbCleanDir 'NTUSER.DAT'
   $script:rbDirtyDir = Join-Path $script:rbBase 'dirty-template'
-  $script:rbGhRelative = 'AppData\Local\CluedIndependentCI\companion-gh'
-  $script:rbGhFiles = [ordered]@{ 'gh\hosts.yml' = "github.com:`n    user: clued-fixture`n"; 'gh\config.yml' = "version: `"1`"`n"
-    'home\.gitconfig' = "[user]`n`tname = clued-fixture`n" }
+  $script:rbGhRelative = 'AppData\Local\WhimwrenIndependentCI\companion-gh'
+  $script:rbGhFiles = [ordered]@{ 'gh\hosts.yml' = "github.com:`n    user: whimwren-fixture`n"; 'gh\config.yml' = "version: `"1`"`n"
+    'home\.gitconfig' = "[user]`n`tname = whimwren-fixture`n" }
   $script:rbGhOriginal = @{}
   $script:rbFailures = [Collections.Generic.List[string]]::new()
   $script:rbCalls = [Collections.Generic.List[string]]::new()
@@ -2777,14 +2777,14 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $script:rbHiveLoaded = $false
   $script:rbActionReached = $false
   $script:rbVerbMode = 'rebuild'
-  $script:rbGoodAccount = @{ comment = 'Clued CI resident companion (ADR 0023) fixture'; administrator = $false; local = $true; caller = $false }
+  $script:rbGoodAccount = @{ comment = 'Whimwren CI resident companion (ADR 0023) fixture'; administrator = $false; local = $true; caller = $false }
   $script:rbAccount = $script:rbGoodAccount
   $script:rbDenied = $null
   $script:rbCaseMode = $null
   Initialize-FleetHiveLoader
   foreach ($dir in @($script:rbCleanDir, $script:rbDirtyDir)) { [void][IO.Directory]::CreateDirectory($dir) }
   $created = $null
-  $rc = [Clued.FleetHive]::RegLoadAppKey($script:rbCleanFile, [ref]$created, 0xF003F, 0, 0)
+  $rc = [Whimwren.FleetHive]::RegLoadAppKey($script:rbCleanFile, [ref]$created, 0xF003F, 0, 0)
   Assert-Test ($rc -eq 0) ("REBUILD_FIXTURE_HIVE_CREATE_FAILED: " + $rc)
   [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
   # The dirty shape: patched primary sequence (the two sequence numbers differ), recomputed base block checksum, log
@@ -2818,7 +2818,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     [void][IO.Directory]::CreateDirectory($probeDir)
     foreach ($name in @('NTUSER.DAT', 'NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) { [IO.File]::Copy((Join-Path $script:rbDirtyDir $name), (Join-Path $probeDir $name)) }
     $probeHandle = $null
-    $probeRc = [Clued.FleetHive]::RegLoadAppKey((Join-Path $probeDir 'NTUSER.DAT'), [ref]$probeHandle, $probe[1], 0, 0)
+    $probeRc = [Whimwren.FleetHive]::RegLoadAppKey((Join-Path $probeDir 'NTUSER.DAT'), [ref]$probeHandle, $probe[1], 0, 0)
     if ($probeRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probeHandle).Dispose() }
     Assert-Test ($probeRc -eq 1009) ('REBUILD_PROBE_NOT_1009(' + $probe[0] + '): ' + $probeRc)
   }
@@ -2898,7 +2898,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
       throw 'FIXTURE_CUT_BETWEEN_DELETE_AND_CREATE'
     }
     Reset-RbProfile $expected
-    $script:rbProfileList = $(if ($script:rbVerbMode -ceq 'path-moved') { $expected + '.CLUEDFIXTURE' } else { $expected })
+    $script:rbProfileList = $(if ($script:rbVerbMode -ceq 'path-moved') { $expected + '.WHIMWRENFIXTURE' } else { $expected })
     @{ exit = 0; code = 'PROFILE_REBUILT' }
   }
   $script:rbCheckSeam = {
@@ -3286,7 +3286,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $script:FleetHiveCopyReads[$companionSid] = @{ originalRc = 32; retryRc = 32; copyRc = 0 }
   function Get-FleetInventory($Diagnostics) {
     @{ complete = $true; residue = @(); unknown = @(); companionSid = $companionSid
-      wsl = @(@{ kind = 'dedicated'; ownerSid = $companionSid; name = 'CluedFixture'; basePath = (Join-Path $Work 'fixture-dedicated') }) }
+      wsl = @(@{ kind = 'dedicated'; ownerSid = $companionSid; name = 'WhimwrenFixture'; basePath = (Join-Path $Work 'fixture-dedicated') }) }
   }
   # d81efffe R4: the unavailable hive joins the one refusal and the items that read nothing of the inventory are still
   # judged: preflightCleanup (the read-only feature check) is reached and named next to it. The services and firewall
@@ -3333,7 +3333,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $FleetResources.controlRoot = Join-Path $Work 'fixture-control'
   $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   $companionSid = 'S-1-5-21-1-2-3-1002'
-  $targetDir = Join-Path $Work 'external\CluedResident-Linux'
+  $targetDir = Join-Path $Work 'external\WhimwrenResident-Linux'
   $disk = Join-Path $targetDir 'ext4.vhdx'
   $record = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
     distro=$FleetResources.distribution; target=$disk}
@@ -3687,7 +3687,7 @@ $InstalledRoot = $ResidentRoot; $TargetRoot = $ResidentRoot; $InstalledCiRoot = 
 $CiSweepParents = @($Work); $InstalledSpool = Join-Path $Work 'formal-spool'; $Spool = Join-Path $Work 'formal-spool'
 # B7-4b: the launcher names services, tasks and the firewall rule through top-level variables derived from the brand of its root
 # (template.ps1 lines 83-91); the extracted functions read them from this scope. Over this fixture's root (a temp path) the
-# brand is clued and the names are the old Clued ones.
+# brand is whimwren and the names are the pre-rename ones.
 foreach ($name in @('NodeBrand','SvcResident','SvcBroker','SvcUpgrader','FirewallRule','TaskFolder','TaskCompanion','TaskCompanionStart','TaskCompanionFallback')) {
   $assign = $ast.Find({ param($entry) $entry -is [Management.Automation.Language.AssignmentStatementAst] -and $entry.Parent -is [Management.Automation.Language.NamedBlockAst] -and $entry.Left.Extent.Text -ceq ('$' + $name) }, $false)
   Assert-Test ($null -ne $assign) ('MISSING_LAUNCHER_NAME:' + $name)
@@ -3806,12 +3806,12 @@ Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDE
   function Reset-RollbackWorld($processes) {
     $world.log.Clear()
     $world.services.Clear(); $world.tasks.Clear()
-    foreach ($row in @(@('CluedCIResident', 'Auto', $true), @('CluedCISwapBroker', 'Auto', $false), @('CluedCIUpgrader', 'Auto', $true))) {
+    foreach ($row in @(@('WhimwrenCIResident', 'Auto', $true), @('WhimwrenCISwapBroker', 'Auto', $false), @('WhimwrenCIUpgrader', 'Auto', $true))) {
       $world.services[$row[0]] = [pscustomobject]@{ Name = $row[0]; State = 'Running'; ProcessId = 4242; StartMode = $row[1]; DelayedAutoStart = $row[2]
         PathName = ('"' + $residentImage + '"') }
     }
-    foreach ($row in @(@('CluedCIResidentNotifier', 'Ready'), @('CluedCIFleetReinstall', 'Ready'), @('CluedCIResidentCompanion', 'Disabled'))) {
-      $world.tasks[$row[0]] = [pscustomobject]@{ TaskName = $row[0]; TaskPath = '\Clued\'; State = $row[1] }
+    foreach ($row in @(@('WhimwrenCIResidentNotifier', 'Ready'), @('WhimwrenCIFleetReinstall', 'Ready'), @('WhimwrenCIResidentCompanion', 'Disabled'))) {
+      $world.tasks[$row[0]] = [pscustomobject]@{ TaskName = $row[0]; TaskPath = '\Whimwren\'; State = $row[1] }
     }
     $world.processes = @($processes)
     $claim = Join-Path $FleetDeliveryRoot ('claims\' + $operation + '.json')
@@ -3865,15 +3865,15 @@ Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDE
     if ($code -cne 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT') { $failures.Add('P2_CODE ' + $code) }
     if (@($world.log | Where-Object { $_ -cmatch '^stop:' }).Count -ne 3) { $failures.Add('P2_NEVER_STOPPED ' + ($world.log -join ',')) }
     $modes = @($world.services.Values | ForEach-Object { $_.Name + '=' + $_.State + '/' + $_.StartMode + '/' + $_.DelayedAutoStart }) -join ','
-    if ($modes -cne 'CluedCIResident=Running/Auto/True,CluedCISwapBroker=Running/Auto/False,CluedCIUpgrader=Running/Auto/True') { $failures.Add('P2_SERVICES ' + $modes) }
+    if ($modes -cne 'WhimwrenCIResident=Running/Auto/True,WhimwrenCISwapBroker=Running/Auto/False,WhimwrenCIUpgrader=Running/Auto/True') { $failures.Add('P2_SERVICES ' + $modes) }
     $starts = @($world.log | Where-Object { $_ -cmatch '^start:' }) -join ','
-    if ($starts -cne 'start:CluedCIUpgrader,start:CluedCIResident,start:CluedCISwapBroker') { $failures.Add('P2_START_ORDER ' + $starts) }
+    if ($starts -cne 'start:WhimwrenCIUpgrader,start:WhimwrenCIResident,start:WhimwrenCISwapBroker') { $failures.Add('P2_START_ORDER ' + $starts) }
     $tasks = @($world.tasks.Values | ForEach-Object { $_.TaskName + '=' + $_.State }) -join ','
-    if ($tasks -cne 'CluedCIResidentNotifier=Ready,CluedCIFleetReinstall=Ready,CluedCIResidentCompanion=Disabled') { $failures.Add('P2_TASKS ' + $tasks) }
+    if ($tasks -cne 'WhimwrenCIResidentNotifier=Ready,WhimwrenCIFleetReinstall=Ready,WhimwrenCIResidentCompanion=Disabled') { $failures.Add('P2_TASKS ' + $tasks) }
     if ($claim.phase -cne 'PREFLIGHT' -or $claim.retryAt) { $failures.Add('P2_CLAIM phase=' + $claim.phase + ' retryAt=' + $claim.retryAt + ' code=' + $claim.code) }
     # P3: the same survivor, but sc.exe will not put the Broker's start type back and the resident will not start.
     Reset-RollbackWorld @(@{ ProcessId = 5000; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $residentImage })
-    $world.scFails = 'CluedCISwapBroker'; $world.startFails = 'CluedCIResident'
+    $world.scFails = 'WhimwrenCISwapBroker'; $world.startFails = 'WhimwrenCIResident'
     $caught = $null
     try { Invoke-FleetCleanup @{ reinstallOperation = $operation } } catch { $caught = $_.Exception }
     $claim = Read-RollbackClaim
@@ -3883,7 +3883,7 @@ Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDE
       $verdict = Get-StageFailure 'cleanup' $caught
       if ($verdict.code -cne 'FLEET_WRITERS_ROLLBACK_INCOMPLETE') { $failures.Add('P3_CODE ' + $verdict.code) }
       $listed = if ($verdict.Contains('detail') -and $verdict.detail.ContainsKey('restoreFailed')) { (@($verdict.detail.restoreFailed) | Sort-Object) -join ',' } else { 'NO_LIST' }
-      if ($listed -cne 'CluedCIResident,CluedCISwapBroker') { $failures.Add('P3_LIST ' + $listed) }
+      if ($listed -cne 'WhimwrenCIResident,WhimwrenCISwapBroker') { $failures.Add('P3_LIST ' + $listed) }
     }
     if ($claim.phase -cne 'PREFLIGHT' -or $claim.retryAt) { $failures.Add('P3_CLAIM phase=' + $claim.phase + ' retryAt=' + $claim.retryAt + ' code=' + $claim.code) }
   } finally { $script:FleetWriterWaitSeconds = $keptWait }

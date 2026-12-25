@@ -63,14 +63,14 @@ test('E2: one quoting rule for every child the drill starts, the same answers on
   assert.equal(r.inNative, true, 'the rule is the one Invoke-DrillNative carries');
   assert.equal(r.line, r.native.join(' '));
   assert.deepEqual(r.native, ['--list', '--quiet', '"C:\\a b\\c"', '"C:\\a b\\\\"', '"say \\"hi\\""', '""', 'plain', '"tab\there"']);
-  const process = text.slice(text.indexOf('function Invoke-DrillProcess('), text.indexOf('# Clued Task fe8a2cbf'));
+  const process = text.slice(text.indexOf('function Invoke-DrillProcess('), text.indexOf('# Whimwren Task fe8a2cbf'));
   assert.match(process, /\.Arguments = Get-DrillArgumentLine \$Arguments/);
 });
 
 // The list call's raw answer is kept where the receipt keeps the stage (Fable section 2: calibrate the exit of "nothing running" when it
 // happens): its exit and the bytes of its stdout.
 test('E2: the receipt keeps the WSL list call\'s raw exit and stdout byte count', opts, () => {
-  const r = ps(`$env:CLUED_UNDER_TEST = '1'
+  const r = ps(`$env:WHIMWREN_UNDER_TEST = '1'
     function Get-DrillRunnerDistributions { param($HostName) @('Fixture-CI') }
     function Get-DrillWslRegisteredNames { @('Fixture-CI') }
     $script:DrillWslRunner = { param($a) if ($a[0] -ceq '--list') { return @{ exit = 1; stdout = 'abc'; stderr = '' } }; @{ exit = 1; stdout = ''; stderr = '' } }

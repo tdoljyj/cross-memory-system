@@ -162,7 +162,7 @@ const PROBE_PARTS = Object.freeze({
   companionAccount: ['comment', 'administrator', 'local', 'caller'], profilePin: ['profileDirectory'], hiveLoaded: ['loaded'],
 });
 
-// 采集一次。ciRoot：$FleetResources.ciRoot（生产 C:\ProgramData\CluedIndependentCI）；journalRoot：operation.json 所在；
+// 采集一次。ciRoot：$FleetResources.ciRoot（生产 C:\ProgramData\WhimwrenIndependentCI）；journalRoot：operation.json 所在；
 // lifecycle：已装的 package-lifecycle.ps1；runProbe(lifecycle, { operatorSid }) -> 探针 JSON（生产 powershellProbe()）；fsImpl 只供测试替换目录读取。
 // operatorSid：install\companion-account.json 记的操作者（安装时以它的身份建的 WSL），读不到或不是 S-1-5-21 用户 SID 就是空串（来源记在 inventory.operatorSidSource）。
 export async function collectFleetFacts({ ciRoot, journalRoot, lifecycle, runProbe, now = Date.now, fsImpl = fs }) {

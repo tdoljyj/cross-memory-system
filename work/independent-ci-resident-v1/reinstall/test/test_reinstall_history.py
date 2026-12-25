@@ -23,8 +23,8 @@ class History(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.opt = self.root / 'opt/clued-independent-ci'
-        self.state = self.root / 'var/lib/clued-independent-ci/resident'
+        self.opt = self.root / 'opt/whimwren-independent-ci'
+        self.state = self.root / 'var/lib/whimwren-independent-ci/resident'
         self.windows = self.root / 'windows'
         self.groups = {k: (str(self.opt / Path(src).relative_to(h.OPT)) if src.startswith(h.OPT) else
                            str(self.state / Path(src).relative_to(h.STATE)), kept) for k, (src, kept) in h.GROUPS.items()}
@@ -38,7 +38,7 @@ class History(unittest.TestCase):
         self.write(self.opt / 'archive/old-evidence', b'kept evidence')
         self.write(self.state / 'install-plan.json', b'{}')
         self.write(self.state / ('upgrade-v1-install-plan.json' if L else 'upgrade-v2-install-plan.json'), b'{}')
-        self.facts = {'contract': ('clued.independent-ci.linux-version-facts/1' if L else 'whimwren.independent-ci.linux-version-facts/2'), self.key: 1, 'staged': None,
+        self.facts = {'contract': ('whimwren.independent-ci.linux-version-facts/1' if L else 'whimwren.independent-ci.linux-version-facts/2'), self.key: 1, 'staged': None,
                       'pinsOk': True, 'sourceCommit': 'a' * 40, 'ciSourceManifestSha256': 'b' * 64, 'manifestSha256': 'c' * 64}
         self.cur = {'contract': 'whimwren.independent-ci.linux-upgrade-current/' + ('1' if L else '2'), self.key: 1,
                     'opId': 'historical-completed-op', 'sourceCommit': 'a' * 40,
@@ -55,7 +55,7 @@ class History(unittest.TestCase):
         self.ords = '' if L else 'o1 o2 '
         self.gens = 'g1 g2 ' if L else ''
         # The uninstall script's plan no longer has the upgrade-v1 / generations lines (PR-G); the checker still reads a plan that has them.
-        lines = ['active=', 'opt=yes', 'units=clued-ci-worker@.service', 'saved-wsl-conf=',
+        lines = ['active=', 'opt=yes', 'units=whimwren-ci-worker@.service', 'saved-wsl-conf=',
                  'upgrade-v2=' + ('' if L else 'yes'), 'upgrade-ordinals=' + self.ords,
                  *(['upgrade-v1=yes', 'generations=' + self.gens] if L else []),
                  'archive=yes', 'staging=', 'upgrade-state=current.json ' + self.rec1 + ' ' + self.rec2 + ' ',
@@ -150,7 +150,7 @@ class History(unittest.TestCase):
             self.capture()
 
     def test_actual_keep_function_moves_complete_history_without_deleting(self):
-        bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
+        bash = os.environ.get('WHIMWREN_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
             self.skipTest('needs non-WSL bash')
         if self.LEGACY:
@@ -160,7 +160,7 @@ class History(unittest.TestCase):
         snap = self.capture()
         keep = self.root / 'kept'
         source = ROOT.parent / 'linux/uninstall-resident-linux.sh'
-        code = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; '
+        code = ('source "$1"; CI_OPT="$2/opt/whimwren-independent-ci"; STATE="$2/var/lib/whimwren-independent-ci"; '
                 'UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; ARCH="$CI_OPT/archive"; '
                 'UPG_STATE="$STATE/resident/upgrade"; SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; '
                 'keep_upgrade_channel "$3"')

@@ -1,4 +1,4 @@
-"""Offline tests for the pure parts of linux/bin/clued-ci-resident-linux (run on any OS):
+"""Offline tests for the pure parts of linux/bin/whimwren-ci-resident-linux (run on any OS):
 python -I -m unittest discover -s test -p "test_*.py" (from work/independent-ci-resident-v1)."""
 import importlib.machinery
 import importlib.util
@@ -37,12 +37,12 @@ class Instances(unittest.TestCase):
 
     def test_other_units_must_be_inactive(self):
         out = '\n'.join([
-            f'clued-ci-worker@{JOB}.service loaded inactive dead Clued job',
-            f'clued-ci-archive@{BATCH}_x.service loaded activating start Clued archive',
-            f'clued-ci-wsprep@{BATCH}.service loaded failed failed Clued prep',
+            f'whimwren-ci-worker@{JOB}.service loaded inactive dead Whimwren job',
+            f'whimwren-ci-archive@{BATCH}_x.service loaded activating start Whimwren archive',
+            f'whimwren-ci-wsprep@{BATCH}.service loaded failed failed Whimwren prep',
         ])
-        self.assertEqual(tool.other_units_quiet(out, f'clued-ci-archive@{BATCH}_x.service'), [])
-        self.assertEqual(tool.other_units_quiet(out, None), [f'clued-ci-archive@{BATCH}_x.service'])
+        self.assertEqual(tool.other_units_quiet(out, f'whimwren-ci-archive@{BATCH}_x.service'), [])
+        self.assertEqual(tool.other_units_quiet(out, None), [f'whimwren-ci-archive@{BATCH}_x.service'])
 
 
 class Archive(unittest.TestCase):

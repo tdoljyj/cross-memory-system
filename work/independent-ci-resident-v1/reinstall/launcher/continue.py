@@ -57,13 +57,9 @@ HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location('resume', HERE / 'resume.py')
 RESUME = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(RESUME)
 BS = chr(92)
-CI_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
-# B7-delta1 (task 489152fa): the installed node is under the new CI root when one is installed there, else under the old one (the same order
-# as rollout/fleet/install.mjs resolveInstalledRoot). The target CI root is still the old one; both are named here.
-CI_ROOT_NEW = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
-CI_ROOTS = [CI_ROOT_NEW, CI_ROOT]
-CONTINUE_FRAGMENT_SHA = 'e48f914332630321e1e254cd161cb6acc5ab80b7eeadee3284f9a74ffd2fedda'   # continue-install.ps1, including the generation 25 connection gate ordering, B7-4b node names and B7-delta1 installed/target roots
-FINISH_FRAGMENT_SHA = 'f9684799cc0f257ef60630ab36e797e264c3209ffffe985376f2c48abc95b170'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names, B7-delta1 dual root (installed root variable)
+CI_ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
+CONTINUE_FRAGMENT_SHA = '944e8a1f0cb686d2f0301cec6008088e039d0a2d70a8234707723cd8f5df3c2c'   # continue-install.ps1, including the generation 25 connection gate ordering, B7-4b node names, B7-delta1 installed/target roots and B7 whimwren resident-pause name (previous e48f9143…)
+FINISH_FRAGMENT_SHA = '8165d31437b8dd53804b9939225b6f2fdf373f6d7b8993282fd395a1e09be6ca'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names, B7-delta1 dual root (installed root variable)
 KEPT = re.compile(r'resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}')
 LINUX_FILES = ['linux-report.json', 'linux-version-facts.json', 'linux-live-manifest.txt']
 AFTER_FILES = ['uninstall-report.json', 'migrate-acl.dry-run.before-uninstall.stdout.json']
@@ -76,16 +72,11 @@ INSIDE_STEPS = ['output', 'package', 'stage', 'windows-preflight-before-linux', 
 POST_INSTALL = ['runner-quiet', 'verify', 'pause', 'companion', 'rearm', 'companion-headless']
 POST_LINES = {'runner-quiet': '  $quiet = ', 'verify': '  $verify = ', 'pause': '  $pause = ', 'companion': '  $companion = ', 'rearm': '  $rearm = '}
 POST_INSTALL_STATUSES = {'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', 'PAUSE_NOT_CONFIRMED', 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'}
-# B7-4b: the three resident services of either brand (a continuation reads a node before or after the rename, and an
-# uninstall removes both). The code writes the Whimwren spelling; the old Clued one is derived by node_name.
-WHIMWREN_ROOT_MARKERS = ('whimwrenindependentci', 'whimwren-independent-ci')
+# the three resident services (Whimwren rename, round C: one spelling).
 def brand_of_root(root):
-    p = (root or '').replace('\\', '/').lower()
-    return 'whimwren' if any(m in p for m in WHIMWREN_ROOT_MARKERS) else 'clued'
+    return 'whimwren'   # Whimwren rename, round C: the old install root exists on no node
 def node_name(name, brand):
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    return name   # one spelling only (Whimwren rename, round C)
 NODE_BRAND = brand_of_root(CI_ROOT)
 SERVICES = [node_name(n, NODE_BRAND) for n in ['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader']]
 UPTO_LINUX = INSIDE_STEPS[:9]
@@ -382,10 +373,6 @@ def build(prior_launcher, ci_root=CI_ROOT, now=None, services=service_present, p
         need(steps, 'PRIOR_LAUNCH_HAS_NO_PROGRESS_RECORDS', prior)
         return names, steps, last
     names, steps, last = records(prior)
-    # B7-delta1: the real CI root is looked for under the installed-root order (new root with a receipt first, the old root second); a
-    # fixture passed by a test is used as it is.
-    if ci_root == CI_ROOT:
-        ci_root = next((_r for _r in CI_ROOTS if os.path.isfile(os.path.join(_r, 'resident', 'install', 'install-receipt.json'))), CI_ROOT)
     live_root = os.path.join(ci_root, 'resident')
     delegated = renamed_by = None
     if chained and (chained['marker'] not in steps or (chained['marker'] == 'continued-a-timeout' and 'linux-A' not in steps)) and (

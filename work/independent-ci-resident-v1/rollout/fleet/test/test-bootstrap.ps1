@@ -80,10 +80,10 @@ Case 'lifecycle:the-inventory-is-taken-only-when-the-decision-needs-it' {
 # 写得出来，所以 RetargetReinstall 接管时按过时处理；换成另一个真 SID 的不一致仍然抛 FLEET_PROGRESS_DIFFERS:operatorSid。
 Case 'lifecycle:an empty operator SID journal is taken over, another operator still refused' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  $directory = Join-Path $env:TEMP ('clued-lifecycle-sid-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-lifecycle-sid-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory($directory)
   $journal = Join-Path $directory 'operation.json'
-  $record = [ordered]@{ contract = 'clued.fleet.lifecycle-progress/1'; operationId = ('a' * 32); mode = 'Reinstall'; step = 'cleanup'
+  $record = [ordered]@{ contract = 'whimwren.fleet.lifecycle-progress/1'; operationId = ('a' * 32); mode = 'Reinstall'; step = 'cleanup'
     machine = 'FIXTURE'; operatorSid = ''; action = 'Install'; archiveSha256 = ('e' * 64); acceptanceSha256 = ('f' * 64) }
   $context = @{ machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1000'; archiveSha256 = ('a' * 64); acceptanceSha256 = ('b' * 64)
     action = 'Install'; reinstallOperation = '71000000-0000-4000-8000-000000000016' }
@@ -103,7 +103,7 @@ Case 'lifecycle:an empty operator SID journal is taken over, another operator st
 }
 Case 'lifecycle:durable cleanup and install readback' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  $directory = Join-Path $env:TEMP ('clued-lifecycle-test-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-lifecycle-test-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory($directory)
   $file = Join-Path $directory 'operation.json'
   # The return step reads the post-install pause under the product root; keep it in the fixture, never the host's.
@@ -172,7 +172,7 @@ Case 'progress:formal lifecycle writes every step and both server gates' {
     if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
     . ([scriptblock]::Create($functions[$name]))
   }
-  $directory = Join-Path $env:TEMP ('clued-progress-test-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-progress-test-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory($directory)
   $file = Join-Path $directory 'operation.json'
   $context = @{ machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'; archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install' }
@@ -217,7 +217,7 @@ Case 'progress:return-wait with no server terminal ends the run as pending, a re
     if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
     . ([scriptblock]::Create($functions[$name]))
   }
-  $directory = Join-Path $env:TEMP ('clued-pending-test-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-pending-test-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory($directory)
   $InstallProgressRoot = $directory
   $file = Join-Path $directory 'operation.json'
@@ -282,7 +282,7 @@ Case 'delivery:the assets step takes a deliver-<version> directory only with a r
     if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
     . ([scriptblock]::Create($functions[$name]))
   }
-  $root = Join-Path $env:TEMP ('clued-delivery-ready-' + [Guid]::NewGuid().ToString('N'))
+  $root = Join-Path $env:TEMP ('whimwren-delivery-ready-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory((Join-Path $root 'work'))
   $version = 'g20261213102036'; $tar = "fleet-node-$version.tar"
   $make = {
@@ -336,7 +336,7 @@ Case 'delivery:the assets step takes a deliver-<version> directory only with a r
 }
 Case 'lifecycle:paths and native credential carriers' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  $directory = Join-Path $env:TEMP ('clued-lifecycle-paths-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-lifecycle-paths-' + [Guid]::NewGuid().ToString('N'))
   $FleetResources.ciRoot = Join-Path $directory 'product'
   $FleetResources.controlRoot = Join-Path $directory 'control'
   $FleetResources.journalRoot = $directory
@@ -344,7 +344,7 @@ Case 'lifecycle:paths and native credential carriers' {
   $ctx = @{ operationId = 'a'*32; maintenance = @{ connection = @{ heartbeatToken = @{} } } }
   $carry = Get-FleetCarryDirectory $ctx
   $paths = @('resident\upgrade\current.json','resident\state\ledger\old.json','Resident-Uninstalled-fixture\old',
-    'wsl\CluedResident-Linux\fixture','secrets\ci-admission.token','secrets\ci-admission.connection.json','another-product\fixture') + @($FleetResources.stagedTokens.Keys)
+    'wsl\WhimwrenResident-Linux\fixture','secrets\ci-admission.token','secrets\ci-admission.connection.json','another-product\fixture') + @($FleetResources.stagedTokens.Keys)
   try {
     [void][IO.Directory]::CreateDirectory($carry)
     foreach ($relative in $paths) {
@@ -379,7 +379,7 @@ Case 'lifecycle:paths and native credential carriers' {
 }
 Case 'lifecycle:long paths in a kept resident root' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  $directory = Join-Path $env:TEMP ('clued-long-paths-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-long-paths-' + [Guid]::NewGuid().ToString('N'))
   $FleetResources.ciRoot = Join-Path $directory 'product'
   $FleetResources.controlRoot = Join-Path $directory 'control'
   $kept = Join-Path $FleetResources.ciRoot 'resident-uninstalled-fixture'
@@ -435,7 +435,7 @@ Case 'lifecycle:long paths in a kept resident root' {
 }
 Case 'lifecycle:preserved connection reads a large install receipt' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  $directory = Join-Path $env:TEMP ('clued-lifecycle-receipt-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-lifecycle-receipt-' + [Guid]::NewGuid().ToString('N'))
   $FleetResources.ciRoot = $directory
   $carry = Join-Path $directory 'carry'
   $ctx = @{ bindingId = 'fixture-binding' }
@@ -487,7 +487,7 @@ Case 'lifecycle:upgrader operation heartbeat belongs to the live service child' 
   $current = [DateTimeOffset]::Parse('2026-11-27T12:00:00Z')
   $clock = { $current }
   $at = $current.AddMinutes(-11)
-  $service = @{Name='CluedCIUpgrader';State='Running';ProcessId=42}
+  $service = @{Name='WhimwrenCIUpgrader';State='Running';ProcessId=42}
   $pulse = @{at=$current.ToUnixTimeMilliseconds();token='fixture'}
   function Get-FleetServices { $service }
   function Read-FleetConnectionJson([string]$file) {
@@ -526,7 +526,7 @@ Case 'lifecycle:reinstall cleanup stops only for a live in-place swap (task 9b1d
     # A fixed past beat, never the real clock (the debt list only sheds): the guard's own Test-FleetUpgradeInProgress
     # reads the real clock, and every check below only needs the beat to sit in the past.
     $beat = [DateTimeOffset]::Parse('2026-12-09T00:00:00Z')
-    $service = @{Name='CluedCIUpgrader';State='Running';ProcessId=42}
+    $service = @{Name='WhimwrenCIUpgrader';State='Running';ProcessId=42}
     $pulse = @{at=$beat.ToUnixTimeMilliseconds();token='fixture'}
     function Get-FleetServices { $service }
     function Read-FleetConnectionJson([string]$file) {
@@ -577,11 +577,11 @@ Case 'lifecycle:Windows registration identifies WSL ownership before cleanup' {
   $ownedBase = Join-Path $FleetResources.ciRoot $FleetResources.distributionDirectories[0]
   function Get-FleetWslRegistryRows([string]$sid) {
     if ($sid -ceq $operator) {
-      @{ id = '{11111111-1111-4111-8111-111111111111}'; name = 'CluedResident-Linux'; basePath = ($opProfile + '\WSL\CluedResident-Linux') }
+      @{ id = '{11111111-1111-4111-8111-111111111111}'; name = 'WhimwrenResident-Linux'; basePath = ($opProfile + '\WSL\WhimwrenResident-Linux') }
       @{ id = '{22222222-2222-4222-8222-222222222222}'; name = 'Ubuntu-24.04'; basePath = ($opProfile + '\AppData\Local\wsl\fixture') }
       @{ id = '{33333333-3333-4333-8333-333333333333}'; name = 'Unrelated'; basePath = 'D:\AnotherProduct' }
     } else {
-      @{ id = '{44444444-4444-4444-8444-444444444444}'; name = 'CluedResident-Linux'; basePath = $ownedBase }
+      @{ id = '{44444444-4444-4444-8444-444444444444}'; name = 'WhimwrenResident-Linux'; basePath = $ownedBase }
     }
   }
   $first = @(Get-FleetWslInventory $operator $opProfile)
@@ -595,7 +595,7 @@ Case 'lifecycle:Windows registration identifies WSL ownership before cleanup' {
 Case 'lifecycle:cleanup readback excludes preserved connection carriers' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   $fixture = @{ complete = $true; residue = @(); wsl = @() }
-  $kept = @('directory:ci-root', 'directory:app-key', 'account:clued-control', 'account:clued-companion')
+  $kept = @('directory:ci-root', 'directory:app-key', 'account:whimwren-control', 'account:whimwren-companion')
   $paths = @('resident\upgrade\current.json')
   $residentAce = $true
   function Get-FleetInventory { $fixture }
@@ -603,8 +603,8 @@ Case 'lifecycle:cleanup readback excludes preserved connection carriers' {
   function Test-FleetResidentRootAce { $residentAce }
   function Test-FleetOldConnectionSidecar { $false }
   function Invoke-FleetOwnedWsl { throw 'FIXTURE_WSL_READBACK_UNKNOWN' }
-  $fixture.residue = $kept + @('service:CluedCIResident','task:CluedCIResidentCompanion','firewall:CluedCIResident-BlockOutbound',
-    'wsl:S-1-5-21-1-2-3-1002:CluedResident-Linux')
+  $fixture.residue = $kept + @('service:WhimwrenCIResident','task:WhimwrenCIResidentCompanion','firewall:WhimwrenCIResident-BlockOutbound',
+    'wsl:S-1-5-21-1-2-3-1002:WhimwrenResident-Linux')
   Yes ((Get-FleetStepState 'cleanup' @{}) -ceq 'pending') 'lifecycle:Windows-effects-remain'
   $fixture.residue = $kept
   Yes ((Get-FleetStepState 'cleanup' @{}) -ceq 'pending') 'lifecycle:malformed-pointer-still-counts-as-residue'
@@ -683,7 +683,7 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
   $wire.mode = 'verify'; $wire.clock = $start.AddMinutes(30)
   # Task d9f98014: a fake resident tree; after verify_started is accepted the responses directory must carry the one-shot
   # selfcheck-due marker (src/selfcheck.mjs#SELFCHECK_DUE_FILE), a refused verify_started must not leave one.
-  $fakeCi = Join-Path $env:TEMP ('clued-selfcheck-due-' + [Guid]::NewGuid().ToString('N'))
+  $fakeCi = Join-Path $env:TEMP ('whimwren-selfcheck-due-' + [Guid]::NewGuid().ToString('N'))
   $FleetResources.ciRoot = $fakeCi
   $responses = Join-Path $fakeCi 'resident\upgrade\mailbox\responses'
   [void][IO.Directory]::CreateDirectory($responses)
@@ -728,7 +728,7 @@ foreach ($name in @('Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-
 }
 Case 'lifecycle:protected journal routing' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  $directory = Join-Path $env:TEMP ('clued-lifecycle-routing-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path $env:TEMP ('whimwren-lifecycle-routing-' + [Guid]::NewGuid().ToString('N'))
   $FleetResources.journalRoot = Join-Path $directory 'journal'
   $root = $FleetResources.journalRoot
   $file = Join-Path $root 'operation.json'
@@ -1323,18 +1323,17 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $answers = New-Object Collections.Generic.Queue[string]
     foreach ($answer in @(
         '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
-        '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
         '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":null,"grantRequestId":null,"retryAfterSeconds":0}')) { $answers.Enqueue($answer) }
     $ask = { @{ stdout = $answers.Dequeue() } }
-    $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
+    $result = Wait-FleetConnectionExchange $ask 'https://whimwren.com'
     Yes ($null -eq $result) ('lifecycle:exchange-pending-returns-null-once-approved (got: ' + $result + ')')
     Yes (($sleeps -join ',') -ceq '120,120') ('lifecycle:exchange-pending-sleeps-the-server-interval (got: ' + ($sleeps -join ',') + ')')
-    $step = 'owner-approval-A confirm=https://kooyumi.pixelgrav.com/confirm/A'
+    $step = 'owner-approval-A confirm=https://whimwren.com/confirm/A'
     $starts = @($steps | Where-Object { $_ -ceq ('connect/step-start/' + $step) })
     $ends = @($steps | Where-Object { $_ -ceq ('connect/step-end/' + $step) })
     Yes ($steps.Count -eq 2 -and $starts.Count -eq 1 -and $ends.Count -eq 1) (
       'lifecycle:exchange-pending-records-owner-approval (got: ' + ($steps -join '|') + ')')
-    Yes ($printed.Count -eq 1 -and $printed[0] -like '*request=A*retry_seconds=120*confirm=https://kooyumi.pixelgrav.com/confirm/A*') (
+    Yes ($printed.Count -eq 1 -and $printed[0] -like '*request=A*retry_seconds=120*confirm=https://whimwren.com/confirm/A*') (
       'lifecycle:exchange-pending-prints-the-confirm-link (got: ' + ($printed -join '|') + ')')
   }
 
@@ -1356,22 +1355,22 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
         '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
         '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"B","retryAfterSeconds":120}')) { $answers.Enqueue($answer) }
     $ask = { @{ stdout = $answers.Dequeue() } }
-    $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
+    $result = Wait-FleetConnectionExchange $ask 'https://whimwren.com'
     Yes ($result -ceq 'RENEW_PENDING_APPROVAL') ('lifecycle:exchange-new-request-reports-the-code (got: ' + $result + ')')
     Yes (($sleeps -join ',') -ceq '120') ('lifecycle:exchange-new-request-sleeps-once (got: ' + ($sleeps -join ',') + ')')
-    Yes ($steps.Count -eq 2 -and @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A confirm=https://kooyumi.pixelgrav.com/confirm/A' }).Count -eq 1) (
+    Yes ($steps.Count -eq 2 -and @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A confirm=https://whimwren.com/confirm/A' }).Count -eq 1) (
       'lifecycle:exchange-new-request-closes-the-step (got: ' + ($steps -join '|') + ')')
   }
 
   # Ring 5: a leftover companion supervisor is ended by its exact image path before the writers are checked.
   Case 'lifecycle:residual-supervisor' {
     if (-not (Get-Command Stop-FleetResidualProcesses -ErrorAction SilentlyContinue)) { throw 'Stop-FleetResidualProcesses is missing' }
-    $supervisor = Join-Path $FleetResources.ciRoot 'resident\bin\CluedCompanionSupervisor.exe'
+    $supervisor = Join-Path $FleetResources.ciRoot 'resident\bin\WhimwrenCompanionSupervisor.exe'
     $ended = New-Object Collections.Generic.List[int]
     $running = @(
       @{ ProcessId = 11; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor },
       @{ ProcessId = 12; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor.ToUpperInvariant() },
-      @{ ProcessId = 13; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = 'D:\elsewhere\CluedCompanionSupervisor.exe' },
+      @{ ProcessId = 13; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = 'D:\elsewhere\WhimwrenCompanionSupervisor.exe' },
       @{ ProcessId = 14; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $null }
     )
     function Get-CimInstance($ClassName, $ErrorAction) { $running }
@@ -1446,7 +1445,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
       'lifecycle:writers-assert-reports-every-process (got: ' + $ids + ')')
 
     # Services and tasks that are still active are reported together with the processes.
-    function Get-FleetServices { @(@{ Name = 'CluedCIResident'; State = 'Running'; ProcessId = 7 }) }
+    function Get-FleetServices { @(@{ Name = 'WhimwrenCIResident'; State = 'Running'; ProcessId = 7 }) }
     function Get-FleetTasks { @(@{ TaskName = 'Companion'; State = 'Ready' }) }
     $failure = $null
     try { Assert-FleetWindowsWritersStopped } catch { $failure = $_.Exception }
@@ -1496,7 +1495,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   # Task 9caf64ae: the debug session shows the progress of a run that a process two levels below it writes.
   Case 'progress:session follows a run it did not start' {
     foreach ($name in @('Read-InstallProgressJson', 'Read-InstallProgressLines', 'Get-InstallProgressRun', 'Show-InstallProgress')) { . ([scriptblock]::Create($functions[$name])) }
-    $InstallProgressRoot = Join-Path ([IO.Path]::GetTempPath()) ('clued-progress-' + [Guid]::NewGuid().ToString('N'))
+    $InstallProgressRoot = Join-Path ([IO.Path]::GetTempPath()) ('whimwren-progress-' + [Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($InstallProgressRoot)
     $file = Join-Path $InstallProgressRoot 'current.jsonl'
     $old = '{"stage":"run","event":"start","startedAt":"2026-12-06T01:00:00.0000000+00:00","version":"v","lane":"debug","pid":999}'
@@ -1608,7 +1607,7 @@ Case 'self-pull: the Owner entry binds the pending decision and claims the opera
   $fixtureNow = [DateTimeOffset]::Parse('2026-11-27T12:00:00Z')
   Set-Item -LiteralPath Function:Get-FleetReinstallDelivery -Value (New-FleetClockFixture 'Get-FleetReinstallDelivery')
   Set-Item -LiteralPath Function:Write-FleetReinstallClaim -Value (New-FleetClockFixture 'Write-FleetReinstallClaim')
-  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-self-pull-' + [Guid]::NewGuid().ToString('N'))
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('whimwren-self-pull-' + [Guid]::NewGuid().ToString('N'))
   $FleetResidentRoot = Join-Path $FleetDeliveryRoot 'resident'
   $operator = 'S-1-5-21-1-2-3-1001'
   $operation = 'a1000000-0000-4000-8000-000000000001'
@@ -1664,7 +1663,7 @@ Case 'self-pull: the Owner entry passes the node''s own hold-after-install and r
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
   $fixtureNow = [DateTimeOffset]::Parse('2026-12-05T01:00:00Z')
   Set-Item -LiteralPath Function:Get-FleetReinstallDelivery -Value (New-FleetClockFixture 'Get-FleetReinstallDelivery')
-  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-install-hold-' + [Guid]::NewGuid().ToString('N'))
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('whimwren-install-hold-' + [Guid]::NewGuid().ToString('N'))
   $FleetResidentRoot = Join-Path $FleetDeliveryRoot 'resident'
   $operator = 'S-1-5-21-1-2-3-1001'
   $operation = 'a1000000-0000-4000-8000-000000000002'
@@ -1749,7 +1748,7 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
   foreach ($name in @('Get-FleetReinstallDelivery', 'Get-FleetDeliverySubject', 'Assert-FleetReinstallLaunchPermit', 'Write-FleetReinstallClaim')) {
     if (Test-Path -LiteralPath ('Function:' + $name)) { Set-Item -LiteralPath ('Function:' + $name) -Value (New-FleetClockFixture $name) }
   }
-  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-expiry-' + [Guid]::NewGuid().ToString('N'))
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('whimwren-expiry-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory($FleetDeliveryRoot)
   $FleetResidentRoot = Join-Path $FleetDeliveryRoot 'resident'
   $FleetDeliveryEntry = Join-Path $FleetDeliveryRoot 'installed-entry.ps1'
@@ -1961,7 +1960,7 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
   $nodeExe = @('fixture-node.exe'); $install = $file; $tar = $file
   $acceptance = $file; $archiveSha = 'b' * 64; $childEnv = @{}
   $context = @{ machine = 'FIXTURE'; operatorSid = $operator; action = $Action; archiveSha256 = $archiveSha; acceptanceSha256 = 'c' * 64 }
-  $x = Join-Path $env:TEMP ('clued-manual-route-' + [Guid]::NewGuid().ToString('N'))
+  $x = Join-Path $env:TEMP ('whimwren-manual-route-' + [Guid]::NewGuid().ToString('N'))
   $FleetResources.journalRoot = $x
   $Resident = 'fixture'
   $entry = Join-Path $x 'fixture\windows\fleet-reinstall-interactive.ps1'
@@ -2071,7 +2070,7 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
 Case 'self-pull: the installed entry readback rejects task and script drift' {
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
   $operator = 'S-1-5-21-1-2-3-1001'
-  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-task-readback-' + [Guid]::NewGuid().ToString('N'))
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('whimwren-task-readback-' + [Guid]::NewGuid().ToString('N'))
   function New-TaskCollection($values) {
     $collection = [pscustomobject]@{ Count = $values.Count; Values = $values }
     $collection | Add-Member ScriptMethod Item { param($index) $this.Values[$index - 1] } -PassThru
@@ -2461,7 +2460,7 @@ Case 'self-pull: stop on deterministic failure and resume transient preflight' {
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
   $fixtureNow = [DateTimeOffset]::Parse('2026-11-27T12:00:00Z')
   Set-Item -LiteralPath Function:Test-FleetPreflightDue -Value (New-FleetClockFixture 'Test-FleetPreflightDue')
-  $work = Join-Path $env:TEMP ('clued-preflight-' + [guid]::NewGuid().ToString('N'))
+  $work = Join-Path $env:TEMP ('whimwren-preflight-' + [guid]::NewGuid().ToString('N'))
   $FleetDeliveryRoot = Join-Path $work 'delivery'
   $operation = 'a1000000-0000-4000-8000-000000000007'
   try {
@@ -2619,7 +2618,7 @@ Case 'cache:protected-prereq-same-digest-expands-once' {
   } finally { [IO.Directory]::Delete($root, $true) }
 }
 Case 'first-install:launcher failure keeps evidence after staging cleanup' {
-  $fixture = Join-Path $env:TEMP ('clued-bootstrap-evidence-' + [guid]::NewGuid().ToString('N'))
+  $fixture = Join-Path $env:TEMP ('whimwren-bootstrap-evidence-' + [guid]::NewGuid().ToString('N'))
   $stage = Join-Path $fixture 'staging'
   $work = Join-Path $stage 'prepare'
   $launch = Join-Path $work 'launch-fixture'
@@ -2652,9 +2651,9 @@ Case 'first-install:stage failure keeps the original refusal' {
 }
 # the constants the functions read, from the script itself
 foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] }, $false)) {
-  if ($a.Left.Extent.Text -cin @('$PrereqContract', '$PrereqLegacyContract', '$PrereqNames', '$PowerShellExe', '$WorkParent')) { . ([scriptblock]::Create($a.Extent.Text)) }
+  if ($a.Left.Extent.Text -cin @('$PrereqContract', '$PrereqNames', '$PowerShellExe', '$WorkParent')) { . ([scriptblock]::Create($a.Extent.Text)) }
 }
-Yes ($PrereqContract -ceq 'whimwren.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqLegacyContract -ceq 'clued.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 10 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows' -and $PrereqNames -ccontains 'pwsh') 'constants'
+Yes ($PrereqContract -ceq 'whimwren.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 10 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows' -and $PrereqNames -ccontains 'pwsh') 'constants'
 $text = [IO.File]::ReadAllText($file)
 $js = New-Object Web.Script.Serialization.JavaScriptSerializer; $js.MaxJsonLength = [int]::MaxValue   # reads lines longer than the default 2,097,152
 $h1 = 'a' * 64; $h2 = 'b' * 64; $h3 = 'c' * 64; $img = 'd' * 64
@@ -2714,7 +2713,7 @@ Case 'assets:role image from the shared store' {
   . ([scriptblock]::Create($tagAssignment.Extent.Text))
   # A root as deep as a runner's temp directory, and more (a hosted runner's was 93 characters): every path the step writes under it
   # has to stay inside MAX_PATH (259 characters), which a machine without long paths enforces and one with them does not.
-  $storeTest = Join-Path $env:TEMP ('clued-image-store-' + [Guid]::NewGuid().ToString('N'))
+  $storeTest = Join-Path $env:TEMP ('whimwren-image-store-' + [Guid]::NewGuid().ToString('N'))
   if ($storeTest.Length -lt 120) { $storeTest += '-' + ('d' * (119 - $storeTest.Length)) }
   $WorkParent = Join-Path $storeTest 'bootstrap'
   $keptFrom = Get-Variable -Name From -Scope Script -ValueOnly -ErrorAction SilentlyContinue
@@ -2824,7 +2823,7 @@ Yes ($wslItem['sha256'] -ceq 'a3505a50f4cc585551d11d9de824ba4375448d7a68f2e71d3f
 Yes (@($committed['debs']).Count -eq 26 -and @($committed['debs'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($committed['debs'] | Where-Object { $_['package'] -ceq 'docker.io' }).Count -eq 1 -and @($committed['debs'] | Where-Object { [string]$_['package'] -cmatch '^(lib)?python3\.12' -and [string]$_['version'] -ceq '3.12.3-1ubuntu0.17' }).Count -eq 5) 'prereq:26-debs-pinned'
 Yes ($null -eq (Get-Key $committed 'aptPins')) 'prereq:no-apt-resolution'
 # cbe653ca step 4 rework (PLAN-cbe653ca-s4-blockers item 3): the rootless docker packages (and Ubuntu's rootlesskit) are the Linux runner
-#   slots' distribution's, target runner-host: clued-runner-slots --prepare-host installs them there; first-host-prep.sh (the resident
+#   slots' distribution's, target runner-host: whimwren-runner-slots --prepare-host installs them there; first-host-prep.sh (the resident
 #   distribution's) leaves exactly those out of its dpkg -i
 $runnerHost = @($committed['debs'] | Where-Object { [string](Get-Key $_ 'target') -ceq 'runner-host' } | ForEach-Object { [string]$_['package'] } | Sort-Object)
 $prepText = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'linux\first-host-prep.sh'))
@@ -3011,14 +3010,14 @@ Case 'uac: a real ShellExecuteEx failure keeps its Win32 code' {
   $chain = { param($e) while ($null -ne $e) { $e; $e = $e.InnerException } }   # the exception and its inner ones, outermost first
   try {
     $old = $null
-    try { $null = Start-Process -FilePath $probe -Verb 'CluedNoSuchVerb' -PassThru } catch { $old = $_.Exception }
+    try { $null = Start-Process -FilePath $probe -Verb 'WhimwrenNoSuchVerb' -PassThru } catch { $old = $_.Exception }
     $oldChain = @(& $chain $old)
     [Console]::Out.WriteLine('uac:start-process-chain ' + (@($oldChain | ForEach-Object { $_.GetType().FullName }) -join ' > '))
     Yes ($null -ne $old -and @($oldChain | Where-Object { $_ -is [ComponentModel.Win32Exception] }).Count -eq 0) 'uac:start-process-drops-the-win32-error'
     if (-not $functions.ContainsKey('Start-ShellRunAs')) { throw 'Start-ShellRunAs missing' }
     . ([scriptblock]::Create($functions['Start-ShellRunAs']))
     $new = $null
-    try { $null = Start-ShellRunAs $probe @() 'CluedNoSuchVerb' } catch { $new = $_.Exception }
+    try { $null = Start-ShellRunAs $probe @() 'WhimwrenNoSuchVerb' } catch { $new = $_.Exception }
     $win32 = @(@(& $chain $new) | Where-Object { $_ -is [ComponentModel.Win32Exception] })
     [Console]::Out.WriteLine('uac:start-shell-runas-chain ' + (@(& $chain $new | ForEach-Object { $_.GetType().FullName }) -join ' > '))
     # The same system error both ways: the code's own text is what Start-Process printed.
@@ -3035,8 +3034,8 @@ Case 'uac: a real ShellExecuteEx failure keeps its Win32 code' {
 # and the beats must go on. Precondition, first: a visible console window does freeze on that command on this host; where it does
 # not, T4 is not counted. No clock and no sleep: the beats are named events, a beat not answered within its wait is a frozen console.
 Case 'window: the elevated stage has no console the Owner can click into a freeze' {
-  if (-not ('CluedT4.Window' -as [type])) {
-    Add-Type -Namespace CluedT4 -Name Window -MemberDefinition @'
+  if (-not ('WhimwrenT4.Window' -as [type])) {
+    Add-Type -Namespace WhimwrenT4 -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
 [DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeout(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l, uint flags, uint wait, out System.IntPtr result);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
@@ -3050,14 +3049,14 @@ Case 'window: the elevated stage has no console the Owner can click into a freez
   # it ends by itself (exit 0) on the stop event, or when no beat is asked for a minute.
   [IO.File]::WriteAllText($probe, @'
 param([string]$Out, [string]$Tag)
-Add-Type -Namespace CluedT4 -Name Probe -MemberDefinition @"
+Add-Type -Namespace WhimwrenT4 -Name Probe -MemberDefinition @"
 [DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
 "@
 $open = { param([string]$name) [Threading.EventWaitHandle]::OpenExisting($Tag + '-' + $name) }
 $ready = & $open 'ready'; $ask = & $open 'ask'; $done = & $open 'done'; $stop = & $open 'stop'
-$h = [CluedT4.Probe]::GetConsoleWindow()
-[IO.File]::WriteAllText($Out + '.info', ('{0} {1}' -f [long]$h, [CluedT4.Probe]::IsWindowVisible($h)))
+$h = [WhimwrenT4.Probe]::GetConsoleWindow()
+[IO.File]::WriteAllText($Out + '.info', ('{0} {1}' -f [long]$h, [WhimwrenT4.Probe]::IsWindowVisible($h)))
 [void]$ready.Set()
 $i = 0
 while ([Threading.WaitHandle]::WaitAny([Threading.WaitHandle[]]@($stop, $ask), 60000) -eq 1) {
@@ -3069,7 +3068,7 @@ exit 0
   $probeArguments = { param([string]$out, [string]$tag) @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $probe + '"'), '-Out', ('"' + $out + '"'), '-Tag', $tag) }
   $watch = { param([string]$name, [scriptblock]$start)
     $out = Join-Path $dir $name
-    $tag = 'Local\clued-t4-' + [Guid]::NewGuid().ToString('N')
+    $tag = 'Local\whimwren-t4-' + [Guid]::NewGuid().ToString('N')
     $ev = @{}
     foreach ($k in @('ready', 'ask', 'done')) { $ev[$k] = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::AutoReset, ($tag + '-' + $k)) }
     $ev.stop = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::ManualReset, ($tag + '-stop'))
@@ -3084,15 +3083,15 @@ exit 0
         if (& $beat) { $r.before = 1 }
         $h = [IntPtr]$r.hwnd
         # The Owner's click: only a window the Owner can see. Sent, not posted: the beats after it run with the selection on.
-        if ($h -ne [IntPtr]::Zero -and [CluedT4.Window]::IsWindowVisible($h)) {
+        if ($h -ne [IntPtr]::Zero -and [WhimwrenT4.Window]::IsWindowVisible($h)) {
           $answer = [IntPtr]::Zero
-          [void][CluedT4.Window]::SendMessageTimeout($h, 0x0112, [IntPtr]0xFFF2, [IntPtr]::Zero, 2, 5000, [ref]$answer)
+          [void][WhimwrenT4.Window]::SendMessageTimeout($h, 0x0112, [IntPtr]0xFFF2, [IntPtr]::Zero, 2, 5000, [ref]$answer)
           $r.posted = $true
         }
         for ($k = 0; $k -lt 3; $k++) { if (& $beat) { $r.after++ } else { break } }
         $r.advanced = $r.before -eq 1 -and $r.after -eq 3
         # Esc ends a selection; the probe then sees the stop event and ends by itself.
-        if ($r.posted) { [void][CluedT4.Window]::PostMessage($h, 0x0100, [IntPtr]0x1B, [IntPtr]::Zero) }
+        if ($r.posted) { [void][WhimwrenT4.Window]::PostMessage($h, 0x0100, [IntPtr]0x1B, [IntPtr]::Zero) }
       }
     } finally {
       [void]$ev.stop.Set()
@@ -3137,16 +3136,16 @@ Case 'window: the non-elevated entry turns quick edit off first' {
   $out = Join-Path $dir 'mode.txt'
   [IO.File]::WriteAllText($child, @'
 param([string]$Bootstrap, [string]$Out)
-Add-Type -Namespace CluedT5 -Name Console -MemberDefinition @"
+Add-Type -Namespace WhimwrenT5 -Name Console -MemberDefinition @"
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern System.IntPtr CreateFileW(string n, uint a, uint s, System.IntPtr sa, uint d, uint f, System.IntPtr t);
 [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);
 [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, uint m);
 [DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr h);
 "@
-$mode = { $h = [CluedT5.Console]::CreateFileW('CONIN$', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
-  try { $m = [uint32]0; [void][CluedT5.Console]::GetConsoleMode($h, [ref]$m); $m } finally { [void][CluedT5.Console]::CloseHandle($h) } }
-$h = [CluedT5.Console]::CreateFileW('CONIN$', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
-$m = [uint32]0; [void][CluedT5.Console]::GetConsoleMode($h, [ref]$m); [void][CluedT5.Console]::SetConsoleMode($h, ($m -bor 0xC0)); [void][CluedT5.Console]::CloseHandle($h)
+$mode = { $h = [WhimwrenT5.Console]::CreateFileW('CONIN$', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+  try { $m = [uint32]0; [void][WhimwrenT5.Console]::GetConsoleMode($h, [ref]$m); $m } finally { [void][WhimwrenT5.Console]::CloseHandle($h) } }
+$h = [WhimwrenT5.Console]::CreateFileW('CONIN$', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+$m = [uint32]0; [void][WhimwrenT5.Console]::GetConsoleMode($h, [ref]$m); [void][WhimwrenT5.Console]::SetConsoleMode($h, ($m -bor 0xC0)); [void][WhimwrenT5.Console]::CloseHandle($h)
 $set = & $mode
 $f = [Management.Automation.Language.Parser]::ParseFile($Bootstrap, [ref]$null, [ref]$null).FindAll({ param($a)
   $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Disable-FleetConsoleQuickEdit' }, $true) | Select-Object -First 1
@@ -3193,7 +3192,7 @@ try {
     $probe = Join-Path $tmp 'environment.ps1'
     [IO.File]::WriteAllText($probe, @'
 $names = @(Get-ChildItem Env: | ForEach-Object Name)
-[pscustomobject]@{ status = 'ENVIRONMENT_OBSERVED'; nodeOptions = ($names -contains 'NODE_OPTIONS'); nodePath = ($names -contains 'NODE_PATH'); value = $env:CLUED_STAGE_TEST_VALUE } | ConvertTo-Json -Compress
+[pscustomobject]@{ status = 'ENVIRONMENT_OBSERVED'; nodeOptions = ($names -contains 'NODE_OPTIONS'); nodePath = ($names -contains 'NODE_PATH'); value = $env:WHIMWREN_STAGE_TEST_VALUE } | ConvertTo-Json -Compress
 '@)
     $names = @('NODE_OPTIONS', 'NODE_PATH')
     $old = @{}
@@ -3201,7 +3200,7 @@ $names = @(Get-ChildItem Env: | ForEach-Object Name)
     try {
       foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, 'inherited-fixture') }
       $probeArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe)
-      $overrides = @{ NODE_OPTIONS = ''; NODE_PATH = $null; CLUED_STAGE_TEST_VALUE = 'forwarded-fixture' }
+      $overrides = @{ NODE_OPTIONS = ''; NODE_PATH = $null; WHIMWREN_STAGE_TEST_VALUE = 'forwarded-fixture' }
       foreach ($run in @((Invoke-StageChild $PowerShellExe $probeArgs 20 $null $overrides), (Invoke-NonElevated $PowerShellExe $probeArgs $overrides))) {
         Yes ($run.exit -eq 0 -and (Get-Key $run.last 'status') -ceq 'ENVIRONMENT_OBSERVED') 'debug-stage:child-observed-environment'
         Yes ((Get-Key $run.last 'nodeOptions') -eq $false) 'debug-stage:NODE_OPTIONS-is-absent'
@@ -3801,11 +3800,11 @@ Case 'd81efffe: the companion profile rebuild seams on the lifecycle context' {
   $residentTree = Join-Path $work 'tree'
   $stageDir = Join-Path $work 'stage'
   foreach ($d in @($standIn, (Join-Path $residentTree 'windows'), $stageDir)) { [void][IO.Directory]::CreateDirectory($d) }
-  $savedLeak = $env:CLUED_SEAM_FIXTURE
+  $savedLeak = $env:WHIMWREN_SEAM_FIXTURE
   try {
     # The stand-in registrar: records its arguments and the one variable the caller's environment must not pass on, then
     # prints the answer file's second line and exits with its first.
-    $registrar = Join-Path $standIn 'CluedCompanionTaskRegistrar.exe'
+    $registrar = Join-Path $standIn 'WhimwrenCompanionTaskRegistrar.exe'
     Add-Type -OutputAssembly $registrar -OutputType ConsoleApplication -TypeDefinition @'
 using System; using System.IO;
 public static class RebuildVerbStandIn {
@@ -3813,7 +3812,7 @@ public static class RebuildVerbStandIn {
     string dir = AppDomain.CurrentDomain.BaseDirectory;
     string[] seen = new string[args.Length + 1];
     Array.Copy(args, seen, args.Length);
-    seen[args.Length] = "leak=" + (Environment.GetEnvironmentVariable("CLUED_SEAM_FIXTURE") ?? "");
+    seen[args.Length] = "leak=" + (Environment.GetEnvironmentVariable("WHIMWREN_SEAM_FIXTURE") ?? "");
     File.WriteAllLines(Path.Combine(dir, "args.txt"), seen);
     string[] answer = File.ReadAllLines(Path.Combine(dir, "answer.txt"));
     Console.Out.WriteLine(answer[1]);
@@ -3823,7 +3822,7 @@ public static class RebuildVerbStandIn {
 '@
     $calls = Join-Path $work 'build-calls.txt'
     [IO.File]::WriteAllText((Join-Path $residentTree 'windows\companion-headless.ps1'), (@(
-      '$CompanionBuildPrograms = [ordered]@{ registrar = @(''windows\CompanionTaskRegistrar.cs'', ''CluedCompanionTaskRegistrar.exe'') }'
+      '$CompanionBuildPrograms = [ordered]@{ registrar = @(''windows\CompanionTaskRegistrar.cs'', ''WhimwrenCompanionTaskRegistrar.exe'') }'
       'function New-CompanionBuildFromPackage([string]$root, [string]$sourceFile, [string]$sourceSha256, [string]$generation) {'
       ('  [IO.File]::AppendAllText(''' + $calls + ''', (''build|'' + $root + ''|'' + $sourceFile + ''|'' + $sourceSha256 + ''|'' + $generation + "`n"))')
       ('  @{ directory = ''' + (Join-Path $work 'build') + '''; registrar = @{ exe = ''' + $registrar + ''' } }')
@@ -3846,20 +3845,20 @@ public static class RebuildVerbStandIn {
     Yes ($context['terminateCompanionDistribution'] -is [scriptblock]) 'rebuild-seam:terminate-still-wired'
     Yes ($context['rebuildCompanionProfile'] -is [scriptblock]) 'rebuild-seam:on-context:rebuildCompanionProfile'
     Yes ($context['checkCompanionGhOffline'] -is [scriptblock]) 'rebuild-seam:on-context:checkCompanionGhOffline'
-    $profileDirectory = 'C:\Users\clued-companion'
-    $env:CLUED_SEAM_FIXTURE = 'leak'
+    $profileDirectory = 'C:\Users\whimwren-companion'
+    $env:WHIMWREN_SEAM_FIXTURE = 'leak'
     if ($context['rebuildCompanionProfile'] -is [scriptblock]) {
       # 0 rebuilt, 1 the path changed (or the delete or create failed), 2 a guard refused, and an answer that is no JSON line.
       foreach ($c in @(@(0, 'PROFILE_REBUILT'), @(1, 'COMPANION_PROFILE_REBUILD_PATH_CHANGED'), @(1, 'PROFILE_NOT_CREATED'), @(2, 'ACCOUNT_NOT_MADE_BY_PREPARE'), @(1, $null))) {
         $line = if ($c[1]) { '{"contract":"whimwren.independent-ci.companion-task-registrar/1","code":"' + $c[1] + '"}' } else { 'not json' }
         [IO.File]::WriteAllLines((Join-Path $standIn 'answer.txt'), [string[]]@([string]$c[0], $line))
         if ([IO.File]::Exists($calls)) { [IO.File]::Delete($calls) }
-        $answer = & $context.rebuildCompanionProfile 'clued-companion' $profileDirectory
+        $answer = & $context.rebuildCompanionProfile 'whimwren-companion' $profileDirectory
         $label = 'rebuild-seam:verb:' + $c[0] + ':' + $c[1]
         Yes ((Get-Key $answer 'exit') -eq $c[0] -and (Get-Key $answer 'exit') -is [int]) ($label + ':exit (got: ' + (Get-Key $answer 'exit') + ')')
         Yes ([string](Get-Key $answer 'code') -ceq [string]$c[1]) ($label + ':code (got: ' + (Get-Key $answer 'code') + ')')
         $seen = @([IO.File]::ReadAllLines((Join-Path $standIn 'args.txt')))
-        Yes (($seen -join '|') -ceq ('rebuild-profile|clued-companion|' + $profileDirectory + '|leak=')) ($label + ':arguments-and-cleared-environment (got: ' + ($seen -join '|') + ')')
+        Yes (($seen -join '|') -ceq ('rebuild-profile|whimwren-companion|' + $profileDirectory + '|leak=')) ($label + ':arguments-and-cleared-environment (got: ' + ($seen -join '|') + ')')
         $made = @(if ([IO.File]::Exists($calls)) { [IO.File]::ReadAllLines($calls) })
         Yes (($made -join '#') -ceq ('build|' + $stageDir + '|' + (Join-Path $residentTree 'windows\CompanionTaskRegistrar.cs') + '|' + $RegistrarSha256 + '|' + $ArchiveSha256 + '#remove|' + (Join-Path $work 'build'))) ($label + ':built-from-the-package-and-removed (got: ' + ($made -join '#') + ')')
       }
@@ -3876,7 +3875,7 @@ public static class RebuildVerbStandIn {
       }
     }
   } finally {
-    $env:CLUED_SEAM_FIXTURE = $savedLeak
+    $env:WHIMWREN_SEAM_FIXTURE = $savedLeak
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
   }
 }

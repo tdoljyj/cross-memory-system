@@ -168,7 +168,7 @@ async function nodePackage(t, dir, node, { tag = 'n2', decisionRef = DECISION, s
 }
 
 test('plan: one Source, one acceptance, each package its own node; written create-only and validated', async t => {
-  const dir = await tempDir(t, 'clued-rollout-');
+  const dir = await tempDir(t, 'whimwren-rollout-');
   const a = await nodePackage(t, path.join(dir, 'a'), 'node-a');
   const b = await nodePackage(t, path.join(dir, 'b'), 'node-b');
   const out = path.join(dir, 'rollout.json');
@@ -192,7 +192,7 @@ test('plan: one Source, one acceptance, each package its own node; written creat
 });
 
 test('observe: reads the three files, read-only; missing and malformed files are listed, never guessed', async t => {
-  const root = await tempDir(t, 'clued-rollout-root-');
+  const root = await tempDir(t, 'whimwren-rollout-root-');
   const clock = () => NOW;
   let o = await observe(root, clock);
   assert.equal(o.node, null);

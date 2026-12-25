@@ -9,7 +9,7 @@
 路径约定：
 - `R/` 指常驻层 `work/independent-ci-resident-v1/`；
 - `CI/` 指 Source v2 `work/actions-hosted-migration/independent-ci-v1/`；
-- `<root>` 指节点上的 `C:\ProgramData\CluedIndependentCI\resident`。
+- `<root>` 指节点上的 `C:\ProgramData\WhimwrenIndependentCI\resident`。
 
 ## 提交与批次
 
@@ -30,10 +30,10 @@
 | 段 | 内容 | 谁运行 |
 |---|---|---|
 | 0 | companion 打 bundle（用 Owner 的读凭据） | companion |
-| 1 | Native 工作准入，发布 `kooyumi-work-admission` | 交换代理 → 通用助手（clued-control） |
+| 1 | Native 工作准入，发布 `whimwren-work-admission` | 交换代理 → 通用助手（whimwren-control） |
 | 2 / 4 / 6 | gitleaks / trivy / contract-placement 的扫描执行。入口是 `scanner-issuer`，在 WSL 里由 worker unit 运行 | 同上 + companion 泵 + Linux unit |
 | 3 / 5 / 7 | 上面三项各自的发布段（`check-publisher`） | 交换代理 → 通用助手 |
-| 8 | 控制检查对：`kooyumi-admission-verified` 和 `kooyumi-merge-slot`，也就是合并位的绿 | 同上 |
+| 8 | 控制检查对：`whimwren-admission-verified` 和 `whimwren-merge-slot`，也就是合并位的绿 | 同上 |
 | R（9） | 托管转发。已实现，策略默认关 | 同上 |
 | 10 | 列车维护（train-maintenance）：决定车头、撤绿、清扫。批次之外运行 | 同上 |
 | 11 | 角色探测（role-probe）：本节点此刻是否持有 ci-admission。批次之外运行 | 同上 |
@@ -84,7 +84,7 @@
 | 术语 | 定义 | 代码 / 章节 |
 |---|---|---|
 | **合并列车（train）** | 由常驻 CI 决定"下一个合进 main 的是谁"，只给它发合并位的绿。`train.enabled` 取 `off` / `shadow` / `on`。 | `train.mjs`，`CI/.../train-maintenance.mjs` |
-| **车头（front）** | Whimwren 合并队列第 1 位的认领绑定的 PR 和它当前的 head。同一时刻只有车头能拿到 `kooyumi-merge-slot` 绿。 | architecture §7 |
+| **车头（front）** | Whimwren 合并队列第 1 位的认领绑定的 PR 和它当前的 head。同一时刻只有车头能拿到 `whimwren-merge-slot` 绿。 | architecture §7 |
 | **车头批次（front batch）** | 测 S（S ≠ H）的批次。head 键按 (H, S) 计算，每个 head 最多两次。 | `FRONT_BATCHES_PER_HEAD` |
 | **绑定批次 / 让位** | 队首 PR 的普通批次第 1 段完成认领绑定后，以 `TRAIN_FRONT_CLAIM_BOUND` 结束（释放，不烧号），把位置让给车头批次。 | `executor.mjs#trainFrontYield` |
 | **单绿** | 任意时刻只有车头的当前 head 有合并位的绿。strict 永久开以后，它不再是"落地的树等于测过的树"的前提（[ADR 0007](adr/0007-strict-permanent.md)）。 | |
@@ -127,7 +127,7 @@
 | **版本（version）** | 一次发布的身份。新串写成 `v<北京时间YYYYMMDDHHmmss>`，例如 `v20261213093000`，Release tag 为 `fleet-node-<版本>`；旧串（`g<数字>`、`2026.11.13-<8hex>`）只读兼容。比较大小只用 `versionOrderOf`，显示只用 `versionTitleOf`/`versionLabelOf`。旧文档里用别的说法指称一次发布的，都改写成它。 | `src/selfcheck.mjs` |
 | **旧编号版本 N** | 历史文档引用旧发布序号的唯一写法（N≤40）。N≥23 即 Release tag `fleet-node-g0000NN`。对照见本节下方“旧编号版本对照”。只出现在历史文本里，新文字写版本串。 | |
 | **本机升级序号（`upgradeOrdinal`）** | 本机这套安装的状态编号，`upgrade\current.json` 的 `upgradeOrdinal`：首装和重装为 1，每次原地升级加 1，回滚让号。它不是版本，也不出现在版本串里；目录是 `upgrade-ordinals\o<N>`。 | `upgrader/src/upgrade-ordinals.mjs` |
-| **原地升级** | 节点上已装的升级代理（`CluedCIUpgrader`）按 Owner 对精确包哈希的批准，暂存、切换、校验新版本，失败自动回滚。 | `upgrader/src/machine.mjs`，[ADR 0014](adr/0014-in-place-upgrade.md) |
+| **原地升级** | 节点上已装的升级代理（`WhimwrenCIUpgrader`）按 Owner 对精确包哈希的批准，暂存、切换、校验新版本，失败自动回滚。 | `upgrader/src/machine.mjs`，[ADR 0014](adr/0014-in-place-upgrade.md) |
 | **整套重装** | 卸载再安装，要一次 UAC 加 root。只有改到冻结的升级通道时才需要。 | `reinstall/` |
 | **冻结模块** | 升级代理自己的文件和它导入的常驻模块。改它们就不能原地升级（`UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL`）。 | `upgrader/src/plan.mjs` |
 | **Grant** | Owner 在 Whimwren 页面对一个精确资源的一次性批准，例如 `ci.resident_upgrade`、`repo.protected_change`。可以由 Owner 的自动审批开关代批。 | |
@@ -148,9 +148,9 @@
 
 | 术语 | 定义 | 代码 / 章节 |
 |---|---|---|
-| **常驻执行器** | `NT SERVICE\CluedCIResident` 服务里的 node 进程，负责一切调度决定。它不联网，不读秘密。 | `service-main.mjs`，`executor.mjs` |
-| **交换代理（swap broker）** | LocalSystem 服务 `CluedCISwapBroker`，只做一件事：把 runner 服务换到通用助手，启动一次，再换回原始二进制。 | `windows/SwapBroker.cs` |
-| **通用助手** | `helpers\controller-formal-generic-v2.exe`，以 `.\clued-control` 身份运行一段的入口。它读秘密，并做所有实时核验与发布。 | `CI/src/resident-v2/` |
+| **常驻执行器** | `NT SERVICE\WhimwrenCIResident` 服务里的 node 进程，负责一切调度决定。它不联网，不读秘密。 | `service-main.mjs`，`executor.mjs` |
+| **交换代理（swap broker）** | LocalSystem 服务 `WhimwrenCISwapBroker`，只做一件事：把 runner 服务换到通用助手，启动一次，再换回原始二进制。 | `windows/SwapBroker.cs` |
+| **通用助手** | `helpers\controller-formal-generic-v2.exe`，以 `.\whimwren-control` 身份运行一段的入口。它读秘密，并做所有实时核验与发布。 | `CI/src/resident-v2/` |
 | **companion（伴随进程）** | Owner 登录会话里的非提权计划任务，负责：<br>- WSL 保活、打 bundle、搬运 bridge 记录（泵）；<br>- 轮询 PR、写 PR 页面状态；<br>- 发心跳；<br>- 跑升级信箱等。<br>它只是运输者，从不做授权判断。 | `companion.mjs`，`companion-main.mjs` |
 | **泵（pump）** | companion 在第 2/4/6 段中，在 Windows 和 Linux 的 formal-spool 之间搬运 issue / challenge / response / result 记录，并启动 worker unit。 | `companion.mjs` |
 | **信箱（mailbox）** | 执行器和 companion 之间的只新建文件通道，路径是 `<root>\mailbox\requests\` 和 `responses\`。 | `mailbox.mjs` |

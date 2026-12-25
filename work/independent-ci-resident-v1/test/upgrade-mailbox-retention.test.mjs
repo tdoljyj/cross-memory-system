@@ -13,9 +13,9 @@ const T0 = Date.parse('2026-12-13T08:00:00Z');
 const MIN = 60_000;
 const OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b';
 const cfg = validateCompanionConfig({ contract: COMPANION_CONFIG_CONTRACT, node: TEST_NODE, nodeProfileSha256: TEST_NODE_SHA, wslExe: 'C:\\Windows\\System32\\wsl.exe',
-  powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', relayScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\relay-public.ps1',
-  bundleScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\CluedIndependentCI\\formal-spool',
-  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' });
+  powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', relayScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\relay-public.ps1',
+  bundleScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\WhimwrenIndependentCI\\formal-spool',
+  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux' });
 const TERMINAL = op => JSON.stringify({ contract: 'x', opId: op, seq: 900, step: 'terminal', kind: 'terminal', outcome: 'SUCCEEDED', code: null,
   upgradeOrdinal: 3, grantId: null, at: '2026-12-13T07:00:00.000Z' });
 const FAIL_FIELDS = { ok: false, code: 'UPGRADE_TEST_REFUSED', tool: { exit: 1, status: null }, result: null };

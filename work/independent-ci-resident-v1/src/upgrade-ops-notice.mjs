@@ -21,7 +21,7 @@ export class UpgradeOpsNotice {
       const failed = op.code === 'ROLLBACK_FAILED';
       if (failed) failedNow = true;
       out.push({ key: `upgrade-op:${op.opId}`, at: this.clock(),
-        title: failed ? 'Clued：升级回滚失败，系统将自动重装' : 'Clued：升级操作卡住，节点需重装',
+        title: failed ? 'Whimwren：升级回滚失败，系统将自动重装' : 'Whimwren：升级操作卡住，节点需重装',
         body: failed
           ? `${op.code}。${this.node ? `节点 ${this.node} 的` : ''}升级操作 ${op.opId.slice(0, 8)} 回滚失败，系统将自动重装该节点；弹 UAC 前会再通知，到时请回到电脑前点“是”。`
           : `${op.code}。升级操作 ${op.opId.slice(0, 8)} 卡住，需要重装该节点；节点不会自动清理操作目录。` });

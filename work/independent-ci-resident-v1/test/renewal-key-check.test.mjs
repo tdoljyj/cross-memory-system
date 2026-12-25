@@ -11,7 +11,7 @@ import { parseRenewalStatus, renewalWatch } from '../src/connection-renewal.mjs'
 import { CI_SOURCE } from './helpers.mjs';
 import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
-const sidHash=createHash('sha1').update(Buffer.from('CLUEDCIRESIDENT','utf16le')).digest();
+const sidHash=createHash('sha1').update(Buffer.from('WHIMWRENCIRESIDENT','utf16le')).digest();
 
 // 任务 87d330d0（Fable 11-25 第 3 节）：启动宽限内陪伴观测未到，密钥检查的 FAIL 不落账，下一拍再查；满一个周期后照旧落账。
 function keyGraceFixture(t, uptimeMs) {

@@ -10,7 +10,7 @@ export const NODE_PROFILE_KEYS = Object.freeze(['contract', 'nodeName', 'hostnam
 const SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-(\d{1,10})$/;
 // B7 control-machine rename, step 1: the controller's Windows names, one row per brand; the same rows as Source
 // resident-v2/prepare-record.mjs#CONTROL_NAMES (independent-ci-v1/test/resident-v2-node-profile.test.mjs holds them equal). The live control nodes run
-// the Clued row until their reinstall; a profile is all one brand (its runner service and its mutex name the same row).
+// the Whimwren row until their reinstall; a profile is all one brand (its runner service and its mutex name the same row).
 export const LEGACY_CONTROL_BRAND = 'clued';
 export const CONTROL_NAMES = Object.freeze({
   whimwren: Object.freeze({ controllerAccount: 'whimwren-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', mutationMutexPrefix: 'Global\\WhimwrenControlControllerMutationV1-' }),

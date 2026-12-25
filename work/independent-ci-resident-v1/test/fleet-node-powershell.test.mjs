@@ -102,7 +102,7 @@ for (const host of ['clean', 'resident-installed', 'resident-installed-sc-unavai
     const installed = host !== 'clean';
     const sddl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + (installed ? `(A;;0x120080;;;${residentSid})` : '');
     const scOutput = host.endsWith('sc-unavailable') ? '[SC] OpenSCManager FAILED 5: Access is denied.'
-      : `NAME: CluedCIResident\nSERVICE SID: ${residentSid}`;
+      : `NAME: WhimwrenCIResident\nSERVICE SID: ${residentSid}`;
     const prelude = `
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -118,7 +118,7 @@ function global:Get-Acl {
 function global:Get-Service {
   [CmdletBinding()] param([string[]]$Name)
   $global:HostProbeCalls.Add('Get-Service')
-  ${installed ? `[pscustomobject]@{ Name = 'CluedCIResident'; Status = 'Running'; Sid = '${residentSid}' }` : ''}
+  ${installed ? `[pscustomobject]@{ Name = 'WhimwrenCIResident'; Status = 'Running'; Sid = '${residentSid}' }` : ''}
 }`;
     const r = await powershellFile(path.join(RES, 'windows', 'test-first-install-host.ps1'), ['-Node', process.execPath], prelude);
     assert.equal(r.status, 0, r.out);
@@ -175,7 +175,7 @@ try {
 
 test('windows/first-install-host.ps1 under Windows PowerShell 5.1: its lines carry cmdlet output', { skip, timeout: 900_000 }, () => {
   const steps = hostScriptLines(`
-$stage = Join-Path 'C:\\Windows\\Temp' ('clued-p1-' + '0123')
+$stage = Join-Path 'C:\\Windows\\Temp' ('whimwren-p1-' + '0123')
 Step 'residue' 'none'
 Step 'stage' $stage
 Step 'residue' (@('SERVICE:A', 'SERVICE:B') | Where-Object { $_ })
@@ -185,7 +185,7 @@ Step 'odd' (Get-Item -LiteralPath $env:SystemRoot)`);
   const ats = steps.lines.map(l => Date.parse(JSON.parse(l).at));
   assert.ok(ats.every((t, i) => Number.isFinite(t) && (i === 0 || t >= ats[i - 1])), `step times in order: ${steps.out}`);
   const ok = (name, detail) => ({ name, result: 'ok', rejectCode: null, detail });
-  assert.deepEqual(parsed.slice(0, 3), [ok('residue', 'none'), ok('stage', 'C:\\Windows\\Temp\\clued-p1-0123'), ok('residue', ['SERVICE:A', 'SERVICE:B'])], steps.out);
+  assert.deepEqual(parsed.slice(0, 3), [ok('residue', 'none'), ok('stage', 'C:\\Windows\\Temp\\whimwren-p1-0123'), ok('residue', ['SERVICE:A', 'SERVICE:B'])], steps.out);
   assert.match(parsed[3].detail, /DirectoryInfo/, steps.out);
 
   const refused = hostScriptLines(`Enter-Step 'stage'\nStop-Host 'INPUT_MISSING' ([ordered]@{ path = (Join-Path 'C:\\drill\\from' 'x.tar'); found = @(Split-Path -Parent 'C:\\a\\b') })`);
@@ -241,7 +241,7 @@ Step 'odd' (Get-Item -LiteralPath $env:SystemRoot)`);
   const ready = hostScriptLines(`ConvertTo-JsonLine ([ordered]@{ status = 'FIRST_INSTALL_HOST_READY'; facts = (Join-Path $FirstDir 'facts.json'); node = 'desk-w-591' })`);
   assert.equal(ready.status, 0, ready.out);
   assert.deepEqual(JSON.parse(ready.lines.at(-1)),
-    { status: 'FIRST_INSTALL_HOST_READY', facts: 'C:\\ProgramData\\CluedIndependentCI\\first-install\\facts.json', node: 'desk-w-591' }, ready.out);
+    { status: 'FIRST_INSTALL_HOST_READY', facts: 'C:\\ProgramData\\WhimwrenIndependentCI\\first-install\\facts.json', node: 'desk-w-591' }, ready.out);
 });
 
 // The step lines of the three stages of a first install have one shape (Fable ruling 11-19 renew-key, 2.3): {name, result: ok|failed,
@@ -605,7 +605,7 @@ $a = Get-CompanionAccountPreflight $Work $node $f1 'x' 1 @{ threshold = 3; windo
 $b = Get-CompanionAccountPreflight $Work $node $null 'x' 0 @{ threshold = 0; windowMinutes = 0 }
 ConvertTo-Json -InputObject @{ a = @($a.refusals); b = @($b.refusals) } -Compress`, { lifecycle: false });
   assert.equal(r.status, 0, r.out);
-  const installed = ['COMPANION_GH_CONFIG_MISSING', 'COMPANION_HEADLESS_NOT_INSTALLED:bin\\CluedCompanionSupervisor.exe',
+  const installed = ['COMPANION_GH_CONFIG_MISSING', 'COMPANION_HEADLESS_NOT_INSTALLED:bin\\WhimwrenCompanionSupervisor.exe',
     'COMPANION_HEADLESS_NOT_INSTALLED:config\\companion-launch.json', 'WSL_TARGET_REFUSED'];
   assert.deepEqual(r.last, { a: ['COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED', 'COMPANION_LOCKOUT_MARGIN_INSUFFICIENT', 'COMPANION_ACCOUNT_NOT_HARDENED:NOT_HIDDEN',
     'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE', ...installed], b: ['COMPANION_ACCOUNT_MISSING', ...installed] }, r.out);
@@ -811,7 +811,7 @@ $carry = Join-Path $FleetResources.journalRoot ('connection-' + ('a' * 32))
   '{"status":"R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED","companionHeadless":{"status":"COMPANION_HEADLESS_REFUSED","result":{"failed":"PREFLIGHT","preflight":{"refusals":["COMPANION_GH_CONFIG_MISSING"]}}}}'))
 [void][IO.Directory]::CreateDirectory((Join-Path $FleetResources.ciRoot 'resident-uninstalled-20261207'))
 function Get-FleetInventory($Diagnostics) { @{ complete = $true; residue = @(); unknown = @(); companionSid = $sid
-  wsl = @(@{ name = 'clued-companion'; kind = 'dedicated'; ownerSid = $sid; basePath = 'D:\wsl\companion' }) } }
+  wsl = @(@{ name = 'whimwren-companion'; kind = 'dedicated'; ownerSid = $sid; basePath = 'D:\wsl\companion' }) } }
 function Get-FleetProfileDirectory([string]$s) { $profileDir }
 function Initialize-FleetHiveLoader { }
 function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) { @{ rc = 32; handle = $null } }
@@ -839,7 +839,7 @@ Get-FleetElevatedFactsLine @{ checkCompanionSwitchStanding = { param($s) @{ stan
   assert.deepEqual(f.standing.refusals, ['COMPANION_ACCOUNT_BATCH_LOGON_DENIED'], 'K5');
   assert.deepEqual([f.ace.ok, f.ace.rules, f.ace.keptRoots], [true, [], ['resident-uninstalled-20261207']], 'K6');
   assert.deepEqual([f.gh.hostsYml, f.gh.gitconfig], [true, true], 'K8');
-  assert.deepEqual(f.node.inventory.wsl, [{ name: 'clued-companion', kind: 'dedicated', ownerSid: 'S-1-5-21-1-2-3-1009', basePath: 'D:\\wsl\\companion' }], 'K9');
+  assert.deepEqual(f.node.inventory.wsl, [{ name: 'whimwren-companion', kind: 'dedicated', ownerSid: 'S-1-5-21-1-2-3-1009', basePath: 'D:\\wsl\\companion' }], 'K9');
 });
 
 test('d81efffe 7: the elevated stage writes the facts line before any routing refusal (FLEET_REINSTALL_REQUIRES_PREVIEW among them)', { skip }, async () => {

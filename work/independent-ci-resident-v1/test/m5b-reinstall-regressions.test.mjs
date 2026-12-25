@@ -69,7 +69,7 @@ after(async () => {
   if (!fixturePromise) return;
   const tools = await fixturePromise;
   const expected = path.resolve(os.tmpdir()) + path.sep;
-  assert.ok(path.resolve(tools.dir).startsWith(expected) && path.basename(tools.dir).startsWith('clued-m5b-import-'));
+  assert.ok(path.resolve(tools.dir).startsWith(expected) && path.basename(tools.dir).startsWith('whimwren-m5b-import-'));
   await removeTestDirectory(tools.dir);
 });
 
@@ -82,16 +82,16 @@ function run(exe, args, extra = {}, spawn = spawnSync) {
 
 async function fixture() {
   if (!fixturePromise) fixturePromise = (async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-m5b-import-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-m5b-import-'));
     const csc = path.join(framework, 'csc.exe');
     const dumpSource = path.join(dir, 'Dump.cs'), dump = path.join(dir, 'dump.exe');
     await fs.writeFile(dumpSource, `
 public static class Dump {
   public static int Main(string[] a) {
     if (a[0] == "--validator") System.Console.Write(RegistrarCore.MachineWslClientScript);
-    else if (a[0] == "--action") System.Console.Write(RegistrarCore.ImportArguments("CluedResident-Linux", a[1], 1000, a[2], a[3]));
-    else if (a[0] == "--xml") System.Console.Write(RegistrarCore.ImportTaskXml("S-1-5-21-1-2-3-1000", "CluedResident-Linux", a[1], 1000, a[2], a[3]));
-    else if (a.Length == 2) System.Console.Write(RegistrarCore.ImportScript("CluedResident-Linux", a[0], 1000, a[1]));
+    else if (a[0] == "--action") System.Console.Write(RegistrarCore.ImportArguments("WhimwrenResident-Linux", a[1], 1000, a[2], a[3]));
+    else if (a[0] == "--xml") System.Console.Write(RegistrarCore.ImportTaskXml("S-1-5-21-1-2-3-1000", "WhimwrenResident-Linux", a[1], 1000, a[2], a[3]));
+    else if (a.Length == 2) System.Console.Write(RegistrarCore.ImportScript("WhimwrenResident-Linux", a[0], 1000, a[1]));
     else System.Console.Write(RegistrarCore.ImportScript("M5TestDistro", a[0], 1000));
     return 0;
   }
@@ -115,7 +115,7 @@ public static class FakeWsl {
     }
     int code; if (!Int32.TryParse(Environment.GetEnvironmentVariable("FAKE_" + step + "_EXIT"), out code)) code = 0;
     if (a[0] == "--import" && code == 0) {
-      if (a.Length != 6 || a[1] != "CluedResident-Linux" || a[4] != "--version" || a[5] != "2") return 90;
+      if (a.Length != 6 || a[1] != "WhimwrenResident-Linux" || a[4] != "--version" || a[5] != "2") return 90;
       System.IO.File.WriteAllText(Environment.GetEnvironmentVariable("FAKE_REG_MARKER"), a[2]);
     }
     return code;
@@ -144,8 +144,8 @@ async function execute(t, { importExit = 9, probeExit = 7, registered = true, wr
   // Substitute only the trust transport. The shared resolver has its own negative
   // tests below; the complete generated lifecycle/diagnostic program stays real.
   assert.ok(dumped.stdout.includes("$p = 'C:\\Program Files\\WSL\\wsl.exe'"));
-  assert.ok(dumped.stdout.includes('$r.client = Get-CluedMachineWslClient'));
-  let program = dumped.stdout.replace('$r.client = Get-CluedMachineWslClient', '$r.client = Get-FixtureWslClient');
+  assert.ok(dumped.stdout.includes('$r.client = Get-WhimwrenMachineWslClient'));
+  let program = dumped.stdout.replace('$r.client = Get-WhimwrenMachineWslClient', '$r.client = Get-FixtureWslClient');
   if (hang) program = program.replace("$distro, '--exec', '/bin/true') 120000", "$distro, '--exec', '/bin/true') 300");
   const adapter = `
 function Get-FixtureWslClient {
@@ -183,7 +183,7 @@ if (@($raw.DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq 'S-
   const result = run(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
     env: { ...process.env, FAKE_IMPORT_EXIT: String(importExit), FAKE_PROBE_EXIT: String(probeExit),
       FAKE_REGISTERED: registered ? '1' : '0', FAKE_REG_BASE: wrongBase ? 'C:\\wrong' : (extendedBase ? '\\\\?\\' : '') + dir,
-      FAKE_DISTRO: archiveHash ? 'CluedResident-Linux' : 'M5TestDistro', FAKE_REG_MARKER: path.join(dir, 'registered.txt'),
+      FAKE_DISTRO: archiveHash ? 'WhimwrenResident-Linux' : 'M5TestDistro', FAKE_REG_MARKER: path.join(dir, 'registered.txt'),
       FAKE_UID_FILE: uidFile, FAKE_OUTPUT_PATH: output, FAKE_UTF16: utf16 ? '1' : '0', FAKE_GBK: gbk ? '1' : '0', FAKE_CLIENT_REFUSAL: clientRefusal ? '1' : '0', FAKE_HANG: hang ? '1' : '0' },
   });
   assert.equal(await fs.stat(output).then(() => true, () => false), true,
@@ -409,7 +409,7 @@ foreach ($k in @('signature','cn','org','thumb','hash')) {
 $results = foreach ($script:c in $cases) {
   $script:seen = New-Object 'Collections.Generic.List[string]'
   $actual = ''; $value = $null
-  try { $value = Get-CluedMachineWslClient } catch { $actual = $_.Exception.Message }
+  try { $value = Get-WhimwrenMachineWslClient } catch { $actual = $_.Exception.Message }
   if ($actual -cne $script:c.want) { throw ('CASE_FAILED:' + $script:c.kind + ':' + $script:c.path + ':' + $actual) }
   if ($value) {
     if (($value.PSObject.Properties.Name -join ',') -cne 'contract,path,sha256,signerThumbprint' -or

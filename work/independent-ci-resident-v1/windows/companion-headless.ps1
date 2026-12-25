@@ -15,7 +15,7 @@ Set-StrictMode -Version 2.0
 # begin shared machine WSL client (same reviewed resolver as the registrar/runtime)
 # Shared with RegistrarCore.MachineWslClientScript; tests hold the resolver identical.
 # Definitions only. No WSL command, installation or account change occurs here.
-function Get-CluedMachineWslClient {
+function Get-WhimwrenMachineWslClient {
   try { foreach ($m in @('Management', 'Security', 'Utility')) { Import-Module ('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.' + $m + '\Microsoft.PowerShell.' + $m + '.psd1') -ErrorAction Stop } } catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   $p = 'C:\Program Files\WSL\wsl.exe'
   foreach ($v in @('C:\', 'C:\Program Files', 'C:\Program Files\WSL', $p)) {
@@ -38,20 +38,11 @@ function Get-CluedMachineWslClient {
 }
 # end shared machine WSL client
 
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
-function Get-NodeBrand([string]$path) {
-  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
-  return 'clued'
-}
-# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
+function Get-NodeBrand([string]$path) { return 'whimwren' }
+# The brand of this copy: the root it was installed under (always whimwren: the old root exists on no node, round C).
 $Brand = Get-NodeBrand $PSCommandPath
 $CompanionTaskFolder = NodeName 'Whimwren' $Brand
 $CompanionSupervisorExe = NodeName 'WhimwrenCompanionSupervisor.exe' $Brand
@@ -59,7 +50,7 @@ $CompanionRegistrarExe = NodeName 'WhimwrenCompanionTaskRegistrar.exe' $Brand
 $CompanionJobHostExe = NodeName 'WhimwrenCompanionJobHost.exe' $Brand
 $CompanionCiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand
 $CompanionLocalDir = NodeName 'WhimwrenIndependentCI' $Brand
-$CompanionResidentDistro = 'CluedResident-Linux'   # C class (PLAN section 2.2 C): the per-host WSL distribution, not a node name
+$CompanionResidentDistro = 'WhimwrenResident-Linux'   # C class (PLAN section 2.2 C): the per-host WSL distribution, not a node name
 $CompanionTaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
 $NotifierTaskName = NodeName 'WhimwrenCIResidentNotifier' $Brand
 $CompanionLaunchContract = 'whimwren.independent-ci.companion-launch/1'
@@ -977,12 +968,12 @@ function Import-CompanionLxssKey([string]$file) { $r = Invoke-NativeChild 'C:\Wi
 function Remove-CompanionLxssKey([string]$guid) { Remove-Item -LiteralPath (Join-Path $CompanionLxssKey $guid) -Recurse -Force }
 function Get-CompanionLxssDefault { try { [string](Get-ItemProperty -LiteralPath $CompanionLxssKey -Name 'DefaultDistribution' -ErrorAction Stop).DefaultDistribution } catch { $null } }
 function Remove-CompanionLxssDefault { Remove-ItemProperty -LiteralPath $CompanionLxssKey -Name 'DefaultDistribution' -Force }
-function Invoke-CompanionWslTerminate([string]$distro) { $client = Get-CluedMachineWslClient; $null = Invoke-NativeChild $client.path @('--terminate', $distro) 600 }
+function Invoke-CompanionWslTerminate([string]$distro) { $client = Get-WhimwrenMachineWslClient; $null = Invoke-NativeChild $client.path @('--terminate', $distro) 600 }
 # Only the account-switch maintenance option can request a whole-VM stop.
 # These two fixed management commands never run a distribution or arbitrary code.
 function Invoke-CompanionWslControl([ValidateSet('list-running', 'shutdown')][string]$operation) {
   $psi = New-Object Diagnostics.ProcessStartInfo
-  $client = Get-CluedMachineWslClient
+  $client = Get-WhimwrenMachineWslClient
   $psi.FileName = $client.path
   $psi.Arguments = if ($operation -ceq 'list-running') { '--list --running --quiet' } else { '--shutdown' }
   $psi.WorkingDirectory = 'C:\Windows\System32'; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
@@ -1056,7 +1047,7 @@ function New-CompanionProtectedDirectory([string]$path, [string]$sddl) { $ds = N
 function Get-CompanionVhdxAclNative {
   $cached = Get-Variable -Name CompanionVhdxAclNative -Scope Script -ErrorAction SilentlyContinue
   if ($null -ne $cached -and $cached.Value -is [type]) { return $cached.Value }
-  $name = New-Object Reflection.AssemblyName ('CluedVhdxAcl' + [guid]::NewGuid().ToString('N'))
+  $name = New-Object Reflection.AssemblyName ('WhimwrenVhdxAcl' + [guid]::NewGuid().ToString('N'))
   $assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly($name, [Reflection.Emit.AssemblyBuilderAccess]::Run)
   $module = $assembly.DefineDynamicModule($name.Name)
   $type = $module.DefineType('VhdxAclNative', [Reflection.TypeAttributes]'Public,Abstract,Sealed')
@@ -1311,7 +1302,7 @@ function Export-CompanionWslArchive([string]$root, $record, [string]$targetDir) 
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
     [IO.File]::Delete($archive)
   }
-  $client = Get-CluedMachineWslClient
+  $client = Get-WhimwrenMachineWslClient
   # WSL's tar exporter reads the filesystem in the VM. Its VHD exporter
   # opens the registered Windows disk file, which can still be attached.
   # wsl.exe writes UTF-16. What it said, how it ended and whether it timed out travel with the error (the switch reports them).
@@ -1466,7 +1457,7 @@ function Remove-CompanionOwnerRegistration([string]$root, $record) {
       if ($still.Count -ne 1 -or $still[0].guid -ine $guid -or $still[0].name -cne $CompanionResidentDistro -or
           (Join-Path ([string]$still[0].basePath) 'ext4.vhdx') -ine [string]$record.source) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
       if (@($rows | Where-Object { $_.guid -ine $guid -and $_.basePath -ieq $still[0].basePath }).Count) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
-      $client = Get-CluedMachineWslClient
+      $client = Get-WhimwrenMachineWslClient
       $unregister = Invoke-NativeChild $client.path @('--unregister', [string]$record.distro) 600
       if ($null -eq $unregister.exit -or $unregister.exit -ne 0 -or
           @(Get-WslRegistrations | Where-Object { $_.guid -ieq $guid -or $_.name -ieq $record.distro }).Count) { throw 'WSL_ARCHIVE_SOURCE_UNREGISTER_FAILED' }
@@ -2089,7 +2080,7 @@ function Get-CompanionAccountHardening([string]$sid, [bool]$canReadRights) {
     $hidden = try { (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList' -Name $acc -ErrorAction Stop).$acc -eq 0 } catch { $false }
     if (-not $hidden) { $o += 'NOT_HIDDEN' }
     if ($canReadRights) {
-      $dir = Join-Path 'C:\Windows\Temp' ('clued-rights-' + [Guid]::NewGuid().ToString('N'))
+      $dir = Join-Path 'C:\Windows\Temp' ('whimwren-rights-' + [Guid]::NewGuid().ToString('N'))
       try {
         $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'); [void][IO.Directory]::CreateDirectory($dir, $ds)
         $cfg = Join-Path $dir 'rights.inf'

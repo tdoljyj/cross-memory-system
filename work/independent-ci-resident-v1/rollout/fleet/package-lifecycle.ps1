@@ -5,30 +5,24 @@
 # function that reloads this file inside a test never lands on them; Assert-FleetNotProductionUnderTest refuses a root
 # set back to one of them (16bedf5a). Without a marker the roots are the production ones, unchanged.
 $FleetProductionRoots = [ordered]@{
-  ciRoot = 'C:\ProgramData\CluedIndependentCI'
-  controlRoot = 'C:\ProgramData\CluedControl'
+  ciRoot = 'C:\ProgramData\WhimwrenIndependentCI'
+  controlRoot = 'C:\ProgramData\WhimwrenControl'
   journalRoot = 'C:\ProgramData\WhimwrenFleetLifecycle'
-  evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
+  evidenceRoot = 'C:\ProgramData\WhimwrenFleetEvidence'
 }
 $FleetProductionCiRoot = $FleetProductionRoots.ciRoot
 # B7-delta1 (task 489152fa): ciRoot above is still the old CI root only and every directory listed here is enumerated under it; keptRootPattern
 # below is a leaf name and says nothing about the parent. Dual acceptance of the new root (kept roots and carry directories under either CI
 # root) is left to delta2; no second parent root is listed here yet.
 $FleetRootDefaults = $FleetProductionRoots
-# B7-4b: the node's brand is read off the CI root, never a switch. The code writes the Whimwren name; the old Clued name
+# B7-4b: the node's brand is read off the CI root, never a switch. The code writes the Whimwren name; the pre-rename name
 # is derived by NodeName. Until the root switch the CI root is the old one and every name below is today's, byte for byte.
-function Get-NodeBrand([string]$Path) {
-  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
-  return 'clued'
-}
-function NodeName([string]$Name, [string]$Brand) {
-  if ($Brand -eq 'whimwren') { return $Name }
-  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
-}
-if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+function Get-NodeBrand([string]$Path) { return 'whimwren' }
+function NodeName([string]$Name, [string]$Brand) { return $Name }
+if ($env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
   $FleetRootDefaults = [ordered]@{}
   @($FleetProductionRoots.Keys) | ForEach-Object {
-    $FleetRootDefaults[$_] = Join-Path ([IO.Path]::GetTempPath()) ('clued-fleet-roots-' + $PID + '\' + $_)
+    $FleetRootDefaults[$_] = Join-Path ([IO.Path]::GetTempPath()) ('whimwren-fleet-roots-' + $PID + '\' + $_)
   }
 }
 $FleetBrand = Get-NodeBrand ([string]$FleetRootDefaults.ciRoot)
@@ -40,15 +34,15 @@ $FleetResources = [ordered]@{
   # the operation completes, and the copied companion hive must survive the profile rebuild that replaces it.
   evidenceRoot = $FleetRootDefaults.evidenceRoot
   services = @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader', 'WhimwrenRunnerSlots' | ForEach-Object { NodeName $_ $FleetBrand })
-  runnerPrefix = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-'
+  runnerPrefix = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-'
   taskPath = '\' + (NodeName 'Whimwren' $FleetBrand) + '\'
   tasks = @('WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionStart', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentCompanionWslImport', 'WhimwrenCIResidentNotifier', 'WhimwrenCIFleetReinstall' | ForEach-Object { NodeName $_ $FleetBrand })
   firewallRules = @('WhimwrenCIResident-BlockOutbound' | ForEach-Object { NodeName $_ $FleetBrand })
-  account = 'clued-companion'
-  controller = 'clued-control'
-  machineKeys = @('Clued-CI-Node-Identity-v1', 'Clued-CI-Node-Encryption-v1')
-  distribution = 'CluedResident-Linux'
-  distributionDirectories = @('wsl\CluedResident-Linux', 'wsl-first-install\CluedResident-Linux')
+  account = 'whimwren-companion'
+  controller = 'whimwren-control'
+  machineKeys = @('Whimwren-CI-Node-Identity-v1', 'Whimwren-CI-Node-Encryption-v1')
+  distribution = 'WhimwrenResident-Linux'
+  distributionDirectories = @('wsl\WhimwrenResident-Linux', 'wsl-first-install\WhimwrenResident-Linux')
   sharedDistribution = 'Ubuntu-24.04'
   ciDirectories = @('resident', 'first-install', 'state', 'formal-spool')
   controlEntries = @('runner', 'runner.first-install-complete')
@@ -61,7 +55,7 @@ $FleetResources = [ordered]@{
     'resident\secrets\heartbeat\ci-node-heartbeat.token' = 'ci-node-heartbeat.token'
   }
   sharedLinuxUnits = @('whimwren-ci-worker@.service', 'whimwren-ci-archive@.service', 'whimwren-ci-wsprep@.service' | ForEach-Object { NodeName $_ $FleetBrand })
-  sharedLinuxDirectories = @('/opt/clued-independent-ci', '/etc/clued-independent-ci', '/var/lib/clued-independent-ci')
+  sharedLinuxDirectories = @('/opt/whimwren-independent-ci', '/etc/whimwren-independent-ci', '/var/lib/whimwren-independent-ci')
 }
 
 function Get-FleetServices {
@@ -149,13 +143,13 @@ function Assert-FleetServiceOwnership($service) {
 # The kernel's own image path of a process. WMI leaves ExecutablePath empty for a process whose loader never ran
 # (created suspended, then orphaned), so the path is read from the process object. $null means it could not be read.
 function Get-FleetProcessImage([int]$Id) {
-  if (-not ('CluedFleetProcessImage' -as [type])) {
+  if (-not ('WhimwrenFleetProcessImage' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static class CluedFleetProcessImage {
+public static class WhimwrenFleetProcessImage {
   [DllImport("kernel32.dll", SetLastError = true)]
   static extern IntPtr OpenProcess(uint access, bool inherit, int id);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -176,7 +170,7 @@ public static class CluedFleetProcessImage {
 }
 '@
   }
-  try { [CluedFleetProcessImage]::Read($Id) } catch { $null }
+  try { [WhimwrenFleetProcessImage]::Read($Id) } catch { $null }
 }
 
 # The one judgment of which processes of the product are in the way (task 11c4f590). The probe before the elevation
@@ -407,7 +401,7 @@ function Get-FleetLifecycleMode([string]$action, $facts, $progress) {
 
 function New-FleetProgress($context, [string]$mode) {
   $operation = if ($context['reinstallOperation']) { ([Guid]$context['reinstallOperation']).ToString('N') } else { [guid]::NewGuid().ToString('N') }
-  $value = [ordered]@{ contract = 'clued.fleet.lifecycle-progress/1'; operationId = $operation; mode = $mode; step = 'intent' }
+  $value = [ordered]@{ contract = 'whimwren.fleet.lifecycle-progress/1'; operationId = $operation; mode = $mode; step = 'intent' }
   foreach ($key in @('machine','operatorSid','archiveSha256','acceptanceSha256','action')) { $value[$key] = $context[$key] }
   foreach ($key in @('debugBaseSha256','debugBaseArchiveSha256','debugGrantId','debugInstallInputsSha256')) {
     if ($context[$key]) { $value[$key] = $context[$key] }
@@ -533,12 +527,10 @@ function Invoke-FleetMaintenanceSelf($connection) {
   }
 }
 
-# A file of the cloud app in this tree: apps\whimwren-cloud when the tree has it, else apps\clued-cloud (B5, the app's move).
+# A file of the cloud app in this tree (apps\whimwren-cloud).
 function Get-FleetCloudAppFile([string]$Relative) {
   $root = Join-Path $PSScriptRoot '..\..\..\..\apps'
-  $new = Join-Path (Join-Path $root 'whimwren-cloud') $Relative
-  if (Test-Path -LiteralPath $new) { return $new }
-  Join-Path (Join-Path $root 'clued-cloud') $Relative
+  Join-Path (Join-Path $root 'whimwren-cloud') $Relative
 }
 
 # What the one-time exchange compiles and runs, all from this package: the broker source and its three Source v2 files, the
@@ -585,7 +577,7 @@ function Invoke-FleetConnectionExchange([string]$controller) {
     $n.Name -ceq 'Invoke-AsSystemOnce' }, $true))
   if ($errors.Count -or $runner.Count -ne 1) { return 'FLEET_CONNECTION_EXCHANGE_SOURCE_MISSING' }
   . ([scriptblock]::Create($runner[0].Extent.Text))
-  $dir = Join-Path 'C:\Windows\Temp' ('clued-exchange-' + [Guid]::NewGuid().ToString('N'))
+  $dir = Join-Path 'C:\Windows\Temp' ('whimwren-exchange-' + [Guid]::NewGuid().ToString('N'))
   $security = New-Object Security.AccessControl.DirectorySecurity
   $security.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
   [void][IO.Directory]::CreateDirectory($dir, $security)
@@ -1148,7 +1140,7 @@ function Get-FleetDebugLaunchProgress($progress) {
 function Assert-FleetDebugAttemptIdle($progress) {
   if (-not $progress) { return }
   $carry = Get-FleetCarryDirectory $progress
-  $launcher = '\CluedFleetDebug\work\p-' + $progress.archiveSha256.Substring(0,16) + '\prepare\'
+  $launcher = '\WhimwrenFleetDebug\work\p-' + $progress.archiveSha256.Substring(0,16) + '\prepare\'
   $linux = Join-Path $FleetResources.ciRoot 'linux-run-'
   $wsl = '/mnt/c/' + $linux.Substring(3).Replace('\','/')
   foreach ($proc in @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)) {
@@ -1325,7 +1317,7 @@ function Get-FleetLongPathAttributes([string]$longPath) {
 # Under a test marker a production root, or anything below one, is refused before it is read or written (16bedf5a):
 # a cooperative marker, as in src/production-root-guard.mjs; it stops a mistake, not code that clears its environment.
 function Assert-FleetNotProductionUnderTest([string]$path) {
-  if (-not ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
+  if (-not ($env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
   # Compared as Windows resolves it: '/' for '\', no \\?\ prefix, repeated '\' and '..' folded.
   $p = $path
   if ($path) {
@@ -1388,13 +1380,13 @@ function Initialize-FleetHiveLoader {
   # elevated install stage): only when the original load fails does a protected copy get loaded (once, writable,
   # Lxss still read-only), one retry of the original with no wait comes first, and every evidence item is
   # collected in one pass (Get-FleetHiveLoadEvidence) so one failure record carries the whole discrimination.
-  if ('Clued.FleetHive' -as [type]) { return }
+  if ('Whimwren.FleetHive' -as [type]) { return }
   Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace Clued {
+namespace Whimwren {
   public static class FleetHive {
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
     public static extern int RegLoadAppKey(string lpFile, out SafeRegistryHandle phkResult, int samDesired, int dwOptions, int Reserved);
@@ -1446,7 +1438,7 @@ function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
   # carries its Win32 error number and nothing else. KEY_READ for a read pass, KEY_ALL_ACCESS for the writable
   # one. Tests may stand in for this function; nothing else calls the P/Invoke directly.
   $handle = $null
-  $rc = [Clued.FleetHive]::RegLoadAppKey($hive, [ref]$handle, $desired, 0, 0)
+  $rc = [Whimwren.FleetHive]::RegLoadAppKey($hive, [ref]$handle, $desired, 0, 0)
   if ($rc -ne 0) { return @{ rc = $rc; handle = $null } }
   @{ rc = 0; handle = $handle }
 }
@@ -1550,7 +1542,7 @@ function Get-FleetHiveLoadEvidence([string]$sid, [string]$hive) {
   try {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $evidence.caller = @{ sid = $identity.User.Value
-      integrity = [Clued.FleetHive]::GetIntegrityLevel()
+      integrity = [Whimwren.FleetHive]::GetIntegrityLevel()
       elevated = ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
       sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId }
   } catch { $evidence.callerError = $_.Exception.Message }
@@ -1585,7 +1577,7 @@ function Get-FleetHiveLoadEvidence([string]$sid, [string]$hive) {
 # The copy fallback lives in a directory only SYSTEM and BUILTIN\Administrators can touch, protected against
 # inheritance, so the copied hive (which may replay its logs) is never reachable by another account.
 function New-FleetHiveCopyDirectory {
-  $directory = Join-Path ([IO.Path]::GetTempPath()) ('clued-hive-' + [Guid]::NewGuid().ToString('N'))
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('whimwren-hive-' + [Guid]::NewGuid().ToString('N'))
   $security = [Security.AccessControl.DirectorySecurity]::new()
   $security.SetAccessRuleProtection($true, $false)
   # SYSTEM and BUILTIN\Administrators, plus the running account itself: the owner must be able to write its own
@@ -1930,14 +1922,14 @@ function Get-FleetRecordedCompanionCleanupDirectory($record, $allowed = @()) {
 # Error 32 (sharing violation) is the only retryable observation.
 function Remove-FleetWslDisk([string]$path, [scriptblock]$OnBusy) {
   Assert-FleetLocalPath $path
-  if (-not ('CluedFleetWslDisk' -as [type])) {
+  if (-not ('WhimwrenFleetWslDisk' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-public static class CluedFleetWslDisk {
+public static class WhimwrenFleetWslDisk {
   [StructLayout(LayoutKind.Sequential)]
   struct FileInformation {
     public uint Attributes;
@@ -1976,7 +1968,7 @@ public static class CluedFleetWslDisk {
   }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   do {
-    $code = [CluedFleetWslDisk]::Remove(('\\?\' + $path))
+    $code = [WhimwrenFleetWslDisk]::Remove(('\\?\' + $path))
     if ($code -eq 32) {
       if ($OnBusy) { & $OnBusy | Out-Null; $OnBusy = $null }
       Wait-FleetWslDiskRelease
@@ -2133,7 +2125,7 @@ try {
     } finally { $p.Dispose() }
   }
   if ($operationId -cnotmatch '^[0-9a-f]{32}$') { throw 'FLEET_OPERATION_ID_REFUSED' }
-  $taskName = 'CluedFleetWsl-' + $operationId + '-' + ([Guid]$row.id).ToString('N') + '-' + $mode
+  $taskName = 'WhimwrenFleetWsl-' + $operationId + '-' + ([Guid]$row.id).ToString('N') + '-' + $mode
   $principal = New-ScheduledTaskPrincipal -UserId $row.ownerSid -LogonType S4U -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([timespan]::FromMinutes(5)) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
@@ -2165,7 +2157,7 @@ try {
 
 function Get-FleetWslScratchTasks([string]$operationId) {
   if ($operationId -cnotmatch '^[0-9a-f]{32}$') { return }
-  Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -ceq '\' -and $_.TaskName -cmatch ('^CluedFleetWsl-' + $operationId + '-[0-9a-f]{32}-(?:probe|remove)$') }
+  Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -ceq '\' -and $_.TaskName -cmatch ('^WhimwrenFleetWsl-' + $operationId + '-[0-9a-f]{32}-(?:probe|remove)$') }
 }
 
 function Wait-FleetWslScratchTask($task) {
@@ -3570,7 +3562,7 @@ function Read-FleetProgressRecord([string]$file) {
   } finally { $stream.Dispose() }
   $value = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($raw)
   # A top-level array would pass the member checks below and be unrolled into its element on return.
-  if ($value -isnot [Collections.IDictionary] -or $value.contract -cne 'clued.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
+  if ($value -isnot [Collections.IDictionary] -or $value.contract -cne 'whimwren.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
       $value.mode -cnotin @('Fresh','Reinstall','Rollback','Retire') -or
       $value.step -cnotin @('intent','cleanup','install','launcher','verify','return','complete')) { throw 'FLEET_PROGRESS_REFUSED' }
   $value

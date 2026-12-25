@@ -1,7 +1,8 @@
 import { check, HEX64, sha256 } from '../../src/canonical.mjs';
 
 export const KIT_CONTRACT = 'whimwren.independent-ci.fleet-node-first-install-kit/1';
-// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
+// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read
+// (kept in round C: test/publish.test.mjs, in open PRs #2050 and #2079, still attaches a kit under the clued name).
 export const KIT_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-first-install-kit/1';
 export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT, KIT_CONTRACT_LEGACY]);
 export const NODE_ENTRY = Object.freeze(Object.fromEntries(

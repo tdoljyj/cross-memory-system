@@ -1,5 +1,5 @@
 // After the Owner's acceptance, to every node on the accepted Source: ONE bounded command (PLAN-accept-auto-seal-20261125.md 2.3,
-// phase one). The Owner's acceptance is one fleet.accept Grant approved on the Clued confirm page; nothing here takes the Owner's
+// phase one). The Owner's acceptance is one fleet.accept Grant approved on the Whimwren confirm page; nothing here takes the Owner's
 // words, a hand-written Decision or its three values (there is no option for them: --decision-record is USAGE like any other).
 //
 //   node rollout/fleet/accept.mjs run --request <fleet-node-<v>.acceptance-request.json> [--drill-receipt <receipt.json>] --work <dir> [--wait <minutes>]
@@ -33,7 +33,7 @@
 //        MAX_NEW_OPS_PER_DAY) -> ROLLOUT_STOPPED ROLLOUT_REQUEST_NOT_TAKEN with the disposition, and the note goes (nothing became an
 //        operation: the same command again asks again). The request still in upgrade\inbox and status.json not rewritten for
 //        UPGRADER_STALE_MINUTES (the upgrader rewrites it every pass, at most IDLE_MS apart) -> ROLLOUT_STOPPED
-//        ROLLOUT_UPGRADER_NOT_RUNNING; the note stays (the request is taken once CluedCIUpgrader runs; the same command follows it).
+//        ROLLOUT_UPGRADER_NOT_RUNNING; the note stays (the request is taken once WhimwrenCIUpgrader runs; the same command follows it).
 //      - FLEET_NODE_UPGRADE_IN_PROGRESS: noted as adopted (its opId) and followed the same way; a rollback of it is never requested
 //        again either. An adopted operation that ends SUCCEEDED with this node not on the accepted Source was another package's: the
 //        note goes and this node is asked once.

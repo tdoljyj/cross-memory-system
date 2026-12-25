@@ -37,7 +37,7 @@
 
 ## 4. Windows 侧由谁执行
 
-**每个常驻节点宿主机上已有的 Windows Actions runner**（`windows-general-v1`：服务账户 `clued-runner`，标签 `self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312`；DESK 是 `clued-ci-company-win-01`，见 `scripts/ci/self-hosted/node-profiles.json`）。哪台空闲哪台接，不按台写。
+**每个常驻节点宿主机上已有的 Windows Actions runner**（`windows-general-v1`：服务账户 `whimwren-runner`，标签 `self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-node24, cap-python312`；DESK 是 `whimwren-ci-company-win-01`，见 `scripts/ci/self-hosted/node-profiles.json`）。哪台空闲哪台接，不按台写。
 
 不由常驻服务或 companion 来跑，原因：
 
@@ -45,7 +45,7 @@
 - Windows runner 本来就是“在这台宿主机上、以专用低权账户、经准入后执行仓库代码”的那个部件，Linux 侧的三项检查用的就是它在 WSL 里的同类。复用它，执行、调度、准入、收据都是现成的：
   - **执行**：runner 自带的 Node 24 和 Python 3.12，不下载任何东西（网络抖动不影响）。
   - **调度**：Actions 的队列；同一 PR 新 head 取消旧 head 的运行（`concurrency`）。
-  - **让路**：每台宿主机只有一个 Windows runner，同一时刻最多一个 Windows 作业，套件在作业里串行跑。和 Linux 侧一样不等常驻批次（Linux 作业今天就和批次同时跑在同一台机器上）。观察期（§7 第 3 步，已列为待观察项）里如果出现 `e0a5630d` 那类“宿主机太忙、第 2 段转发放弃”，再给这一步加有界让路（`local-verify.mjs#yieldToResident` 已有实现）；现在不加，因为 `clued-runner` 账户读不读得到 `status.json` 没有实证，加了可能是死代码。
+  - **让路**：每台宿主机只有一个 Windows runner，同一时刻最多一个 Windows 作业，套件在作业里串行跑。和 Linux 侧一样不等常驻批次（Linux 作业今天就和批次同时跑在同一台机器上）。观察期（§7 第 3 步，已列为待观察项）里如果出现 `e0a5630d` 那类“宿主机太忙、第 2 段转发放弃”，再给这一步加有界让路（`local-verify.mjs#yieldToResident` 已有实现）；现在不加，因为 `whimwren-runner` 账户读不读得到 `status.json` 没有实证，加了可能是死代码。
   - **收据**：check run（App `15368`）和作业日志、步骤摘要（逐套件写 passed / failed）。
 - 常驻包因此**不需要改**，不碰冻结通道（`upgrader/src`、`upgrade-apply.ps1`），不需要重装或升级任何节点。
 
@@ -62,7 +62,7 @@
 | 平台 | 套件 |
 |---|---|
 | 两边都跑（表里不列） | `resident-node`、`resident-python`、`offline-drill`、`source-v2-node`、`source-v2-python`、`node-governance`、`admission-self-tests`、`powershell-count`、`selection` |
-| 只在 Linux | `clued-cloud`、`production-schema`（应用只在 Linux 上构建、测试、发布）；`compute-panel`；`components`、`runner-budget-policy`、`pinned-registries`、`mechanical-outputs`、`ci-deps-entry`（一个提交一个答案，或依赖只在 Linux 池上有的依赖仓） |
+| 只在 Linux | `whimwren-cloud`、`production-schema`（应用只在 Linux 上构建、测试、发布）；`compute-panel`；`components`、`runner-budget-policy`、`pinned-registries`、`mechanical-outputs`、`ci-deps-entry`（一个提交一个答案，或依赖只在 Linux 池上有的依赖仓） |
 | 暂时只在 Linux | `reinstall-python`：它测的重装工具跑在 Windows 上，本该两边都跑；但它今天在 Windows 的 main 上有 10 个失败（`test_resume_launcher` 等）。这是一个要登记、要修的缺陷，修好后删掉表里这一行 |
 
 某个套件只属于一个平台时，另一边选出来的是空集，什么也不跑，那一边照样通过（“这个改动不碰本平台的任何套件”）。
@@ -97,19 +97,19 @@
    - 常驻包不改，不出新包，两台节点不用升级。
 
    **为什么并不进 PR 1（硬性原因）：**
-   - **新工作流必须有登记过的 Source。** `apps/clued-cloud/tests/ci-proof-profiles.test.mjs:47-49` 要求 `ciWorkflows()` 列出的每个带准入门的工作流都有登记的 Source 身份；没有就过不了 `clued-cloud-tests`。
+   - **新工作流必须有登记过的 Source。** `apps/whimwren-cloud/tests/ci-proof-profiles.test.mjs:47-49` 要求 `ciWorkflows()` 列出的每个带准入门的工作流都有登记的 Source 身份；没有就过不了 `clued-cloud-tests`。
    - **登记了就进入 Merge Admission 的 Full 证明集合。** `clued-gated-proof.mjs` 的 `applicableCI` 把登记过、没有路径过滤的工作流算作每个 PR 都适用（`clued-gated-proof.test.mjs:301-308`）；`merge-admission-four-sources.test.mjs:382-386`、`592` 的夹具写死了这个集合的大小。也就是说，工作流一登记，它的运行就成了那套证明的一员，不等规则集。
    - **而引入它的那个 PR 自己的 Windows 运行必然失败。** 作业跑的是 trusted base 上的选择文件（工作流里的 `node trusted/scripts/ci/ci-required-selection.mjs --run-selected …`），base 上的这个文件还不认识 `--run-selected`，退出码 2。两件事放进同一个 PR，这个 PR 自己的 Full 证明里就有一个注定失败的成员。先合 PR 1（入口先到 main），PR 2 的 Windows 运行才可能是绿的。
    - 另外，这也是观察的前提：PR 2 自己的那次运行就是第一次真实结果，它红了就不合。
 3. **观察**（清单，逐项记结果）：
    - 两台宿主机的 Windows runner 各至少一次全绿，main 的 push 运行也绿；记下用时。
-   - **Windows 作业不让路给常驻批次（待观察项）。** 它和常驻批次同时跑在同一台宿主机上。观察期内看它会不会挤占生产：常驻第 2 段转发放弃（`e0a5630d` 那一类）、批次用时变长、看门狗暂停 runner、宿主机内存或 C: 余量告警。出现任何一项，就先加有界让路（`local-verify.mjs#yieldToResident` 已有实现；先实证 `clued-runner` 账户能读 `status.json`），再进第 4 步。
+   - **Windows 作业不让路给常驻批次（待观察项）。** 它和常驻批次同时跑在同一台宿主机上。观察期内看它会不会挤占生产：常驻第 2 段转发放弃（`e0a5630d` 那一类）、批次用时变长、看门狗暂停 runner、宿主机内存或 C: 余量告警。出现任何一项，就先加有界让路（`local-verify.mjs#yieldToResident` 已有实现；先实证 `whimwren-runner` 账户能读 `status.json`），再进第 4 步。
    - runner 上的 job-started 钩子放行这个新工作流的作业（看实际作业日志）。
    - Windows 上的既有失败：修，或在 `SUITE_PLATFORMS` 里写明理由暂时移出；已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），Windows 结果照它自动入列、出列。
    - 登记进 Full 证明集合之后，Merge Admission 那一侧的实际表现（消费者已查实，见第 2 步最后两项）。
 
    **通过标准（全部满足才进第 4 步）：**
-   - `ci-suites-windows` 在 DESK（`clued-ci-company-win-01`）和 TURING（`clued-ci-home-win-01`）上各至少一次结论为 `success` 的 PR 运行（看作业的 runner 名），其中至少一次选中了全部 Windows 套件；合入后 main 的 push 运行也是 `success`。
+   - `ci-suites-windows` 在 DESK（`whimwren-ci-company-win-01`）和 TURING（`whimwren-ci-home-win-01`）上各至少一次结论为 `success` 的 PR 运行（看作业的 runner 名），其中至少一次选中了全部 Windows 套件；合入后 main 的 push 运行也是 `success`。
    - 观察期内（至少 10 个 PR head）没有一次“Linux 三项全绿而 `ci-suites-windows` 因非测试原因失败”（检出、钩子、临时目录、runner 掉线）。出现一次就先查清并修掉，重新计数。
    - 观察期内常驻侧没有新增的第 2 段转发放弃、看门狗暂停、内存或 C: 余量告警；批次用时没有明显变长。
    - 未准入的 PR 上作业名是 `ci-suites-windows-skipped`，没有以 `ci-suites-windows` 之名成功过。
@@ -128,7 +128,7 @@
 ## 9. 手拼 `file://` 的静态检查
 
 - 规则（`main-entry-realpath.test.mjs#buildsFileUrlByHand`）：源码里不许出现带引号的 `file://` 前缀后面直接收尾或接模板表达式（`'file://' + x`、`` `file:///${x}` ``）。URL 用 `pathToFileURL` 生成；判断入口用 `import.meta.main`，装机的旧 Node 可能不支持的地方用 `realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)`（`notifier-main.mjs` 已有的写法，链接后面也成立）。
-- 它在 `clued-cloud-tests` 里对每个改动都跑（`apps/clued-cloud/tests/local-dev-tools.test.mjs` 引入这个文件），不用另加套件。
+- 它在 `clued-cloud-tests` 里对每个改动都跑（`apps/whimwren-cloud/tests/local-dev-tools.test.mjs` 引入这个文件），不用另加套件。
 - 修掉的三处：`src/service-main.mjs`、`src/companion-main.mjs`（Windows 写法，Linux 上不成立）、`work/twentyfirst-forward/derive-getter-module.mjs`（POSIX 写法，Windows 上不成立）。三个文件同时从 `main-entry-legacy.json` 里删掉。
 - 一处按**确切字节**放行（`FILE_URL_BY_HAND_PINNED`：路径加 sha256）。文件只要有任何改动，放行就失效，必须连同这个写法一起改掉；这个路径上别的内容永远不被放行：
   - `scripts/phase2-qualification/RuntimeMaterialPreparation/prepare.mjs`：已接受的交接证据，字节被 `config/clued-handover-external-acceptance.json` 钉住，改它要重新走接受。

@@ -8,10 +8,10 @@ const LIFECYCLE = path.join(RES, 'rollout', 'fleet', 'package-lifecycle.ps1');
 const INSTALL = path.join(RES, 'windows', 'install-resident.ps1');
 
 // B7-4b: the scripts write the Whimwren name and derive the old one from the node brand with NodeName (a node on the
-// old root gets the Clued name). Both sides are compared in those old names, so the assertion keeps its meaning: the
+// old root gets the Whimwren name). Both sides are compared in those old names, so the assertion keeps its meaning: the
 // cleanup list must cover every service install-resident.ps1 creates.
-function cluedName(name) {
-  return name.replace(/Whimwren/g, 'Clued').replace(/whimwren/g, 'clued').replace(/WHIMWREN/g, 'CLUED');
+function whimwrenName(name) {
+  return name;
 }
 
 function extractServices(text) {
@@ -22,7 +22,7 @@ function extractServices(text) {
   const list = match[1].trim().replace(/\s*\|\s*ForEach-Object\s*\{\s*NodeName\s+\$_\s+\$FleetBrand\s*\}\s*$/, '');
   // Extract all single-quoted strings
   const services = list.match(/'([^']+)'/g) || [];
-  return services.map(s => cluedName(s.slice(1, -1)));
+  return services.map(s => whimwrenName(s.slice(1, -1)));
 }
 
 function extractInstalledServices(text) {
@@ -31,16 +31,16 @@ function extractInstalledServices(text) {
   const vars = {};
   const services = new Set();
 
-  // First pass: find variable assignments, the old literal form $ServiceName = 'CluedCIResident' or B7-4b's
+  // First pass: find variable assignments, the old literal form $ServiceName = 'WhimwrenCIResident' or B7-4b's
   // $ServiceName = NodeName 'WhimwrenCIResident' $Brand (the brand is read off the package root).
   for (const line of lines) {
     const m = line.match(/\$(\w+)\s*=\s*'([^']+)'/);
-    if (m && m[2].startsWith('Clued')) {
-      vars[m[1]] = cluedName(m[2]);
+    if (m && m[2].startsWith('Whimwren')) {
+      vars[m[1]] = whimwrenName(m[2]);
     }
     const branded = line.match(/\$(\w+)\s*=\s*NodeName\s+'([^']+)'\s+\$Brand\b/);
     if (branded && branded[2].startsWith('Whimwren')) {
-      vars[branded[1]] = cluedName(branded[2]);
+      vars[branded[1]] = whimwrenName(branded[2]);
     }
   }
 
@@ -55,18 +55,18 @@ function extractInstalledServices(text) {
   return services;
 }
 
-test('package-lifecycle.ps1 services list contains CluedRunnerSlots and preserves order', () => {
+test('package-lifecycle.ps1 services list contains WhimwrenRunnerSlots and preserves order', () => {
   const text = fs.readFileSync(LIFECYCLE, 'utf8');
   const services = extractServices(text);
 
   assert.ok(services, 'Could not extract $FleetResources.services array');
   assert.ok(services.length > 0, 'services array is empty');
 
-  // (a) must contain 'CluedRunnerSlots'
-  assert.ok(services.includes('CluedRunnerSlots'), 'services list must include CluedRunnerSlots');
+  // (a) must contain 'WhimwrenRunnerSlots'
+  assert.ok(services.includes('WhimwrenRunnerSlots'), 'services list must include WhimwrenRunnerSlots');
 
-  // (b) first item is still 'CluedCIResident' (used by line 336, 2375)
-  assert.equal(services[0], 'CluedCIResident', 'first service must remain CluedCIResident');
+  // (b) first item is still 'WhimwrenCIResident' (used by line 336, 2375)
+  assert.equal(services[0], 'WhimwrenCIResident', 'first service must remain WhimwrenCIResident');
 });
 
 test('all services created by install-resident.ps1 are in the cleanup list', () => {

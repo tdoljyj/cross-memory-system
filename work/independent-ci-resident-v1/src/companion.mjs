@@ -26,14 +26,12 @@ import { ROLES_PUBLIC_LINUX_DIR, ROLES_PUBLIC_NAMES, ROLES_PUBLIC_TIMEOUT_MS, re
 import { brandOfRoot, nodeName } from './node-names.mjs';
 
 export const COMPANION_CONFIG_CONTRACT = 'whimwren.independent-ci.resident-companion-config/2';
-// B7 rename: a configuration built before the rename (published packages, installed nodes) carries the clued name; both are read.
-export const COMPANION_CONFIG_CONTRACT_LEGACY = 'clued.independent-ci.resident-companion-config/2';
-export const COMPANION_CONFIG_CONTRACTS = Object.freeze([COMPANION_CONFIG_CONTRACT, COMPANION_CONFIG_CONTRACT_LEGACY]);
+export const COMPANION_CONFIG_CONTRACTS = Object.freeze([COMPANION_CONFIG_CONTRACT]);
 // The Linux side of the Source v2 bridge spool (protected-job-bridge-v4/mailbox.mjs LINUX_ROOT): only its
 // outgoing names are listed, to know when a relay call has something to move.
-export const LINUX_OUTGOING = '/var/lib/clued-independent-ci/formal-spool/outgoing';
+export const LINUX_OUTGOING = '/var/lib/whimwren-independent-ci/formal-spool/outgoing';
 // Its incoming names, listed only to tell whether a relayed record arrived (DESIGN §25.3).
-export const LINUX_INCOMING = '/var/lib/clued-independent-ci/formal-spool/incoming';
+export const LINUX_INCOMING = '/var/lib/whimwren-independent-ci/formal-spool/incoming';
 // The Linux end of every relay call; a Send* retry waits until none is left running (DESIGN §25.3).
 export const RELAY_RECORD_PROCESS = 'protected-job-bridge-v4/relay-record.mjs';
 // One WSL read, using the existing env-i/root transport. The old root tool's
@@ -45,7 +43,7 @@ export const RELAY_RECORD_PROCESS = 'protected-job-bridge-v4/relay-record.mjs';
 // jobs), core/job.c (the closed type/state sets below). --full prevents ellipses.
 const LINUX_QUIESCENCE_PROBE = String.raw`import json,re,subprocess,sys
 # F5 (B7-4b): a unit of either brand's prefix counts. The new prefix is the literal; the old one is the second entry.
-prefixes=('whimwren-ci-','clued-ci-')
+prefixes=('whimwren-ci-',)
 kinds=('worker','wsprep','archive')
 def collect():
     if len(sys.argv)!=4 or sys.argv[1:3]!=['quiescence','--batch'] or not re.fullmatch(r'[0-9a-f]{16}-[0-9a-f]{12}',sys.argv[3]):
@@ -70,12 +68,12 @@ def collect():
             raise ValueError()
         seen.add(job)
         if any(unit.startswith(p+k+'@') for p in prefixes for k in kinds):
-            if re.fullmatch(r'(?:whimwren|clued)-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service',unit) is None:
+            if re.fullmatch(r'whimwren-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service',unit) is None:
                 raise ValueError()
             quiet=False
     if not quiet:
         return {'linuxUnitsInactive':False,'containersZero':False,'pendingJobsQuiet':False}
-    root=subprocess.run(['/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux','quiescence','--batch',sys.argv[3]],capture_output=True,text=True,timeout=20)
+    root=subprocess.run(['/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux','quiescence','--batch',sys.argv[3]],capture_output=True,text=True,timeout=20)
     if root.returncode!=0 or root.stderr or len(root.stdout)>1048576:
         raise ValueError()
     proof=json.loads(root.stdout)
@@ -225,7 +223,7 @@ export function workerRanSince(f, baseline = null) {
   return fresh && (f.mainStartMonotonic > baseline.mainStartMonotonic || f.activeState === 'failed');
 }
 
-// The pre-stage memory gate (DESIGN §32, Task 25851665): the same arithmetic as linux/host-tuning/clued-wsl-memguard. Every
+// The pre-stage memory gate (DESIGN §32, Task 25851665): the same arithmetic as linux/host-tuning/whimwren-wsl-memguard. Every
 // Windows->WSL hv_sock channel needs one free block of the ring order: each direction's socket default clamped to 6..64 pages,
 // both in one allocation (order 7 at the 212992-byte defaults, order 5 with host tuning P1). An allocation fails only when no
 // zone has such a block, so the count is the free blocks of at least that order summed over the zones of /proc/buddyinfo.
@@ -350,7 +348,7 @@ export const REBUNDLE_REFS_CHANGED = Object.freeze(['REMOTE_MAIN_BASE_CHANGED', 
 export const COMPANION_PATH_KEYS = Object.freeze(['wslExe', 'powershellExe', 'relayScript', 'bundleScript', 'windowsSpool']);
 export const NON_SOURCE_PATH_KEYS = Object.freeze(['wslExe', 'powershellExe', 'windowsSpool']);
 export const SOURCE_SCRIPT_KEYS = Object.freeze(COMPANION_PATH_KEYS.filter(k => !NON_SOURCE_PATH_KEYS.includes(k)));
-export const RESIDENT_INSTALL_ROOT = 'C:\\ProgramData\\CluedIndependentCI\\resident';
+export const RESIDENT_INSTALL_ROOT = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident';
 // B7-4b (F5): the worker unit the companion starts and reads is named by the node's brand, read off the install root.
 export const WORKER_UNIT_TEMPLATE = nodeName('whimwren-ci-worker', brandOfRoot(RESIDENT_INSTALL_ROOT));
 const SCRIPT_SEGMENT = /^[A-Za-z0-9_.@-]+$/;
@@ -381,7 +379,7 @@ export function validateCompanionConfig(c, source = null) {
   const node = pinnedNodeProfile(c.node, c.nodeProfileSha256);
   check(c.distribution === node.wslDistribution, 'COMPANION_DISTRIBUTION_FIXED');
   check(HEX64.test(c.bridgeManifestSha256), 'COMPANION_BRIDGE_PIN_INVALID');
-  check(c.linuxTool === '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux', 'COMPANION_LINUX_TOOL_FIXED');
+  check(c.linuxTool === '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux', 'COMPANION_LINUX_TOOL_FIXED');
   return Object.freeze({ ...c, node });
 }
 
@@ -395,7 +393,7 @@ export const UPGRADE_TOOL_ARGV = Object.freeze([
   new RegExp(`^switch --op ${UPGRADE_UUID} --from-ordinal ${UPGRADE_ORD} --to-ordinal ${UPGRADE_ORD} --linux-manifest ${UPGRADE_SHA}$`),
   new RegExp(`^rollback --op ${UPGRADE_UUID} --from-ordinal ${UPGRADE_ORD} --to-ordinal ${UPGRADE_ORD}$`),
   new RegExp(`^verify --op ${UPGRADE_UUID} --upgrade-ordinal ${UPGRADE_ORD}$`),
-  // linux-upgrade-retain { keep, upgradeOrdinal }: the root tool keeps 2..10 upgrade ordinals (clued-ci-upgrade-linux retain).
+  // linux-upgrade-retain { keep, upgradeOrdinal }: the root tool keeps 2..10 upgrade ordinals (whimwren-ci-upgrade-linux retain).
   new RegExp(`^retain --op ${UPGRADE_UUID} --keep (?:[2-9]|10) --upgrade-ordinal ${UPGRADE_ORD}$`),
 ]);
 export const upgradeToolArgvOk = args => Array.isArray(args) && args.length >= 1 && args.length <= 11 && args.every(a => typeof a === 'string' && /^[a-z0-9-]{1,64}$/.test(a))
@@ -1160,7 +1158,7 @@ export class UpgradeLane {
   retentionAlerts() {
     const r = this.retention;
     if (!r?.partial) return [];
-    return [{ key: 'upgrade-mailbox-retention', at: this.clock(), title: 'Clued：升级信箱应答清理失败',
+    return [{ key: 'upgrade-mailbox-retention', at: this.clock(), title: 'Whimwren：升级信箱应答清理失败',
       body: `${r.code}。升级信箱旧应答 ${String(r.partial).slice(0, 8)} 删不掉；应答会继续堆积，不影响升级。` }];
   }
 

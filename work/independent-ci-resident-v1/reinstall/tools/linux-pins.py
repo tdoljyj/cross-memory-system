@@ -2,7 +2,7 @@
 manifest unchanged. That was right for r5c2 (linux-worker.mjs and prepare-workspaces.py did not change 43883c31..e17a5985), but batch 3
 changes both, and continue-after-boot pins every entry of the new manifest against the live files: after the Source switch the old values
 would refuse the resident install (RESIDENT_LINUX_PIN_CHANGED) with the old resident already uninstalled.
-So: the same paths in the same installed order; an entry under /opt/clued-independent-ci/source-v2/ is pinned to the NEW commit's file
+So: the same paths in the same installed order; an entry under /opt/whimwren-independent-ci/source-v2/ is pinned to the NEW commit's file
 (the Source the same phase B installs there, read from the commit's tree); any other entry (the toolchain node) stays the installed value.
   python -I linux-pins.py pins  <installed-manifest-copy> <out-pins.json> <tree> [--toolchain-node <sha256>]     (create-only)
   python -I linux-pins.py check <package linux/manifest.json> <installed-manifest-copy> <tree> [--toolchain-node <sha256>]
@@ -12,8 +12,8 @@ So: the same paths in the same installed order; an entry under /opt/clued-indepe
       change, the source-v2 entries equal to the tree's files and every other external entry equal to the installed one."""
 import hashlib, json, os, re, sys
 
-SV2 = '/opt/clued-independent-ci/source-v2/'
-TOOLCHAIN_NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
+SV2 = '/opt/whimwren-independent-ci/source-v2/'
+TOOLCHAIN_NODE = '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node'
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
 

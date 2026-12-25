@@ -23,16 +23,13 @@ export const PACKAGE_SLOTS = Object.freeze([
   'bin\\ResidentServiceHost.cs', 'bin\\SwapBroker.cs', 'runtime\\node.exe',
 ]);
 // Files upgrade-apply.ps1 Compile writes under staged\<pkgSha>\compiled\ (the install's recipe), never from the package.
-// B7-4b (PLAN-489152fa-B7-4b section 3.1): the installed node's names follow the brand of the root the upgrader serves: a
-// root under ...\WhimwrenIndependentCI\ is whimwren, any other is clued (every node installed today). The old name is derived
-// from the one name written here (WHIMWREN, Whimwren, whimwren -> CLUED, Clued, clued).
-export const nodeBrand = root => String(root ?? '').toLowerCase().includes('whimwrenindependentci') ? 'whimwren' : 'clued';
-export const nodeName = (name, brand) => brand === 'whimwren' ? name
-  : name.replace(/WHIMWREN/g, 'CLUED').replace(/Whimwren/g, 'Clued').replace(/whimwren/g, 'clued');
+// Whimwren rename, round C: one spelling of every node name (nodeBrand and nodeName are kept as the identity for callers).
+export const nodeBrand = root => 'whimwren';
+export const nodeName = (name, brand) => name;
 export const generatedSlots = brand => Object.freeze(['bin\\ResidentServiceHost.exe', 'bin\\SwapBroker.exe',
   'bin\\' + nodeName('WhimwrenCompanionJobHost.exe', brand), 'helpers\\controller-formal-generic-v2.exe', 'config\\broker.json']);
-// The list of a node installed before B7-4b's root switch (clued): what the tables below and the existing tests hold.
-export const GENERATED_SLOTS = generatedSlots('clued');
+// The generated slots of every node: what the tables below and the existing tests hold.
+export const GENERATED_SLOTS = generatedSlots('whimwren');
 export const RECEIPT_SLOT = 'install\\install-receipt.json';
 export const ALL_SLOTS = Object.freeze([...PACKAGE_SLOTS, ...GENERATED_SLOTS, RECEIPT_SLOT]);
 // Top-level directories that only a full reinstall may touch.

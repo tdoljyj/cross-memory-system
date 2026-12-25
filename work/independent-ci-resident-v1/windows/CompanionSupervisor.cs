@@ -1,6 +1,6 @@
-// CluedCompanionSupervisor.exe (ADR 0022 §4.2, M5): the fixed action of the companion task "\Clued\CluedCIResidentCompanion".
+// WhimwrenCompanionSupervisor.exe (ADR 0022 §4.2, M5): the fixed action of the companion task "\Whimwren\WhimwrenCIResidentCompanion".
 //
-//   CluedCompanionSupervisor.exe "C:\ProgramData\CluedIndependentCI\resident"
+//   WhimwrenCompanionSupervisor.exe "C:\ProgramData\WhimwrenIndependentCI\resident"
 //
 // Compiled by install-resident.ps1 into the admin-only bin\ (/noconfig, full reference paths, winexe), like the job host (§24). It
 // carries no resident hash: the upgrade ordinal it starts is named by config\companion-launch.json, which only the installer and the
@@ -16,7 +16,7 @@
 //   4. restarts it after 5, 10, 20, 40 s and then every 60 s while the installation is present; a run of 10 minutes clears the
 //      back-off, and a new upgrade ordinal in the launch file starts at once (the upgrade channel ends the child and waits up to 90 s
 //      for the new one). Removing the launch file retires the supervisor and closes its job before releasing the instance lock.
-// supervisor.json in the Owner's %LOCALAPPDATA%\CluedIndependentCI is for people only (at most 50 exits); nothing decides on it.
+// supervisor.json in the Owner's %LOCALAPPDATA%\WhimwrenIndependentCI is for people only (at most 50 exits); nothing decides on it.
 // Only system DLLs are loaded (SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)).
 using System;
 using System.Collections;
@@ -46,12 +46,9 @@ public sealed class LaunchSpec {
 
 // Everything that decides, without touching the host: SupervisorPureTests.cs runs these.
 public static class SupervisorCore {
-  // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
-  // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+  // Machine names are written once, as the Whimwren name (Whimwren rename, round C: NodeName is the identity).
   internal static string NodeName(string name, string brand = null) {
-    if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
-    if (brand == "whimwren") return name;
-    return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+    return name;   // one spelling only (Whimwren rename, round C: the old install root exists on no node)
   }
   public static readonly string FixedRoot = NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident");
   public const string LaunchContract = "whimwren.independent-ci.companion-launch/1";

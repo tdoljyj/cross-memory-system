@@ -61,7 +61,7 @@ foreach ($name in @('Sha256Bytes', 'Get-Field')) { Yes ($functions.ContainsKey('
 # B7-4b (PLAN-489152fa-B7-4b section 3.1): install and the upgrader write the Whimwren names and derive the old ones from the brand
 # (their inlined NodeName and Get-NodeBrand). The assignments below are taken by their own text and run in this scope, so the same
 # two functions and the brand of where this test sits are inlined here. Nothing pins one brand: a copy under a Whimwren root
-# derives the Whimwren names, the checkout derives the Clued ones.
+# derives the Whimwren names, the checkout derives the Whimwren ones.
 foreach ($file in @('install-resident.ps1', 'upgrade-apply.ps1')) { Yes ($functions.ContainsKey($file + ':NodeName') -and $functions.ContainsKey($file + ':Get-NodeBrand')) ('brand-rule-present:' + $file) }
 . (Use 'install-resident.ps1' @('NodeName', 'Get-NodeBrand'))
 $Brand = Get-NodeBrand $PSCommandPath
@@ -166,7 +166,7 @@ Yes ((Get-Match 'x' 'x' 'y') -ceq 'from' -and (Get-Match 'y' 'x' 'y') -ceq 'to' 
 $Root = Join-Path $Scratch 'root'
 $opId = '11111111-2222-4333-8444-555555555555'
 $node = [pscustomobject][ordered]@{ contract = 'whimwren.independent-ci.node-profile/1'; nodeName = 'company'; hostname = 'COMPANY-PC'; ownerSid = 'S-1-5-21-1-2-3-1001'; ownerProfileDirectory = 'C:\Users\owner'
-  controllerSid = 'S-1-5-21-1-2-3-1015'; runnerService = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-a'; mutationMutex = 'Global\CluedControlControllerMutationV1-COMPANY-PC-1015'; wslDistribution = 'Ubuntu-24.04' }
+  controllerSid = 'S-1-5-21-1-2-3-1015'; runnerService = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-a'; mutationMutex = 'Global\WhimwrenControlControllerMutationV1-COMPANY-PC-1015'; wslDistribution = 'Ubuntu-24.04' }
 $profileSha = Sha256Text (ConvertTo-NodeProfileCanonical $node)
 function Put([string]$rel, [string]$text) { $p = Join-Path $Root $rel; [void][IO.Directory]::CreateDirectory((Split-Path -Parent $p)); [IO.File]::WriteAllText($p, $text, (New-Object Text.UTF8Encoding($false))); Sha256File $p }
 $r1 = & $h '1'; $r2 = & $h '2'; $c2 = & $h 'd'
@@ -375,7 +375,7 @@ Yes ((& $at 'if (-not $Apply) {') -lt (& $at "Step 'directories'")) 'install-dry
 $order = @("Step 'directories'", "Step 'package-copy'", "Step 'service-hosts'", "Step 'services'", "Step 'companion-task'", "Step 'upgrader-files'", "Step 'upgrader-host'", "Step 'upgrader-service'", "Step 'node-secrets'", "Step 'runner-slots'", "Step 'runner-unchanged'",
   "Write-New `$out", "`$ordinalDir = Join-Path `$Root 'upgrade-ordinals\o1'", "Write-New (Join-Path `$Root 'upgrade\current.json')", "'UPGRADER_SERVICE_START_FAILED'")
 for ($k = 1; $k -lt $order.Count; $k++) { Yes ((& $at $order[$k - 1]) -lt (& $at $order[$k])) ('install-order:' + $order[$k]) }
-Yes ($install.Contains("'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_CLUEDCIUPGRADER_REQUEST_UPGRADE'") -and -not $install.Contains('FRESH_INSTALL_REQUIRED_USE_UPGRADE_PATH')) 'install-refusal-points-at-the-upgrader'
+Yes ($install.Contains("'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_WHIMWRENCIUPGRADER_REQUEST_UPGRADE'") -and -not $install.Contains('FRESH_INSTALL_REQUIRED_USE_UPGRADE_PATH')) 'install-refusal-points-at-the-upgrader'
 Yes ($install.Contains("@('create', `$UpgraderName, 'binPath=', `$u.binaryPath.Replace('`"', '\`"'), 'start=', 'delayed-auto', 'type=', 'own')") -and $install.Contains("Assert-ServiceBinary `$UpgraderName `$u.binaryPath")) 'install-upgrader-service-created-and-read-back'
 foreach ($call in @("'privs', `$UpgraderName", "'failure', `$UpgraderName", "'failureflag', `$UpgraderName", "'sdset', `$UpgraderName", "'qprivs', `$UpgraderName", "'sdshow', `$UpgraderName")) { Yes ($install.Contains($call)) ('install-upgrader:' + $call) }
 $installRaw = @([regex]::Matches($install, '& \$Sc (?!@scArgs)([a-z]+)') | ForEach-Object { $_.Groups[1].Value })
@@ -421,7 +421,7 @@ Yes ($up.binaryPath -ceq (Get-UpgraderBinPath $ProdRoot $cfgSha (Sha256Text 'nod
 Yes ($up.account -ceq 'LocalSystem' -and $up.start -ceq 'delayed-auto' -and (@($up.requiredPrivileges) -join '/') -ceq 'SeChangeNotifyPrivilege' -and $up.sddl -ceq $ServiceSddl -and $up.files -eq 6) 'upgrader-plan-service'
 Yes ($up.token.supplied -eq $false -and $null -eq $up.token.fingerprint -and $up.token.sddl -ceq $UpgradeTokenSddl -and $up.stopFile -ceq 'upgrade\STOP-REQUESTED' -and $up.tokenRecord -ceq 'upgrade\upgrader-token.json') 'upgrader-plan-token-and-host-files'
 $ubin = $up.binaryPath
-foreach ($c in @(@('root', @{ root = 'C:\Other' }), @('owner', @{ ownerSid = 'S-1-5-21-1-2-3-1002' }), @('profile', @{ nodeProfileSha256 = (& $h '0') }), @('token', @{ tokenFile = 'C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token' }), @('node', @{ node = 'other' }), @('contract', @{ contract = 'x' }))) {
+foreach ($c in @(@('root', @{ root = 'C:\Other' }), @('owner', @{ ownerSid = 'S-1-5-21-1-2-3-1002' }), @('profile', @{ nodeProfileSha256 = (& $h '0') }), @('token', @{ tokenFile = 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' }), @('node', @{ node = 'other' }), @('contract', @{ contract = 'x' }))) {
   $p = Write-ScratchPackage ('cfg-' + $c[0]) (Get-UpgraderContents $c[1]) $extra4
   Yes (Test-Refused { Get-UpgraderPlan $p } 'PACKAGE_UPGRADER_CONFIG_REFUSED') ('upgrader-config-refused:' + $c[0])
 }
@@ -548,7 +548,7 @@ Yes (-not (Test-AdminOnlySddl ('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;F
 
 # 7. uninstall-resident.ps1 stops the upgrader first and deletes it; request-upgrade.ps1's request.
 # B7-4: the upgrader is handled through the loop over the *Upgrader names of $ServiceNames - both WhimwrenCIUpgrader and the old
-# CluedCIUpgrader - stopped (sc.exe stop $name) before the resident services are stopped, then deleted by the sc.exe delete loop
+# WhimwrenCIUpgrader - stopped (sc.exe stop $name) before the resident services are stopped, then deleted by the sc.exe delete loop
 # that walks $ServiceNames. The names are asserted in $ServiceNames itself and the actions in the lines that run them.
 $svcNames = (@($uninstall -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('$ServiceNames = @(') }) | Select-Object -First 1)
 $upgLoop = $uninstall.IndexOf("foreach (`$name in @(`$ServiceNames | Where-Object { `$_ -like '*Upgrader' })) {")
@@ -556,7 +556,7 @@ $upgStop = $uninstall.IndexOf('& $Sc stop $name | Out-Null', $upgLoop)
 $resStop = $uninstall.IndexOf("foreach (`$name in @(`$ServiceNames | Where-Object { `$_ -like '*Resident' })) { & `$Sc stop `$name | Out-Null }")
 $delSkip = $uninstall.IndexOf("if (`$name -like '*Upgrader' -and -not `$plan.upgraderService) { continue }")
 $delCall = $uninstall.IndexOf('if (Get-Service -Name $name -ErrorAction SilentlyContinue) { & $Sc delete $name | Out-Null }', $delSkip)
-Yes ($null -ne $svcNames -and $svcNames.Contains("'WhimwrenCIUpgrader'") -and $svcNames.Contains('NodeName $n $b') -and $uninstall.Contains("`$Brands = @('whimwren', 'clued')") -and
+Yes ($null -ne $svcNames -and $svcNames.Contains("'WhimwrenCIUpgrader'") -and $svcNames.Contains('NodeName $n $b') -and $uninstall.Contains("`$Brands = @('whimwren')") -and
   $upgLoop -gt 0 -and $upgStop -gt $upgLoop -and $resStop -gt $upgStop -and $delSkip -gt $resStop -and $delCall -gt $delSkip) 'uninstall-upgrader-first-and-deleted'
 Yes ($uninstall.Contains("'UNINSTALL_REQUIRES_NO_RUNNING_UPGRADE'") -and $uninstall.Contains("(Join-Path `$Root 'upgrader\runtime\node.exe')")) 'uninstall-no-running-upgrade-and-upgrader-node-waited'
 . (UseVar 'request-upgrade.ps1' @('RequestContract', 'CancelContract', 'MaxRequestBytes'))
@@ -602,6 +602,6 @@ Yes ((@($hashes.Keys) -join ',') -ceq 'ResidentServiceHostSha256,SwapBrokerSha25
 foreach ($f in @('bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', ('bin\' + $CompanionJobHost), 'helpers\controller-formal-generic-v2.exe')) { Yes (Test-Path -LiteralPath (Join-Path $Scratch ('recipe\' + $f))) ('compile-recipe-output:' + $f) }
 $bc = Get-BrokerConfigJson (& $h 'a') (& $h 'b') (ConvertTo-NodeProfileCanonical $node) $profileSha (& $h 'c')
 $bcv = $bc | ConvertFrom-Json
-Yes ($bcv.contract -ceq 'whimwren.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
+Yes ($bcv.contract -ceq 'whimwren.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
 
 [ordered]@{ status = 'UPGRADE_WINDOWS_OFFLINE_PASS'; assertions = $n; csharpAssertions = $csharp; upgradeOrdinalFilesNode = $nodeCheck; hostRead = $false; hostWrite = $false } | ConvertTo-Json -Compress
