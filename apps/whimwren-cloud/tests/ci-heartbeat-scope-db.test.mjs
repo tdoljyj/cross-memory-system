@@ -152,7 +152,7 @@ test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing in
       assert.deepEqual([confirmation.confirmation_view.kind, confirmation.confirmation_view.scopes, confirmation.confirmation_view.selected],
         ['headless_heartbeat_binding_issue', ['ci:heartbeat'], []]);
       assert.equal(result.status, 'committed', JSON.stringify(result));
-      assert.match(result.token, /^clued_hbt_[A-Za-z0-9_-]{43}$/);
+      assert.match(result.token, /^whimwren_hbt_[A-Za-z0-9_-]{43}$/);
       heartbeat = result;
       proof = sha256(result.token);
       const row = (await admin.query(`select b.*,a.issuance,a.request_id,a.client_id,a.expires_at auth_expires,
