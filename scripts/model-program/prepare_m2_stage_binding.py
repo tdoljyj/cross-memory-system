@@ -82,7 +82,7 @@ def validate_sources(sources):
 def validate_contract(contract):
     # Deliberately source/policy validation, not permission or an issuer check.
     exact(contract, ["schema", "status", "owner_rule", "original_source_commit", "source_pins", "purpose_parent_map", "candidate_roles", "reserved_pool_semantics", "source_copy_is_domain_authority", "actual_question_generation", "actual_execution", "authority_effect", "m2_qualification", "m3_qualification", "old_frozen_definition_schema_mapping_modified"], "contract")
-    if contract.get("schema") != "clued.model-program.m2-stage-binding-preparation/1" or contract.get("status") != "ENGINEERING_SUCCESSOR_PREPARATION_ONLY":
+    if contract.get("schema") != "whimwren.model-program.m2-stage-binding-preparation/1" or contract.get("status") != "ENGINEERING_SUCCESSOR_PREPARATION_ONLY":
         raise PreparationError("CONTRACT_SCHEMA")
     owner = contract.get("owner_rule", {})
     if owner != {"decision_id": "07696647-1557-4b0d-9eed-c1f698f4b011", "version": 1, "receipt_id": "7313df9c-b97f-4d90-beb6-f43d32cf469c"} or type(owner.get("version")) is not int:
@@ -104,7 +104,8 @@ def prepare_binding(request, sources, contract):
     validate_sources(sources)
     validate_contract(contract)
     q = exact(request, ["schema", "status", "original_source_commit", "purpose_id", "parent_boundary", "use_key", "stage_id", "report_consumer", "fixed_candidate_binding", "reserved_source_pool", "experiment_profile_ref", "data_permission_ref", "domain_authority_receipt_ref"], "request")
-    if q["schema"] != "clued.model-program.m2-stage-binding-request/1" or q["status"] != "PREPARATION_ONLY" or q["original_source_commit"] != COMMIT:
+    # 请求写新名；改名前备好的请求用旧名，也认。
+    if q["schema"] not in ("whimwren.model-program.m2-stage-binding-request/1", "clued.model-program.m2-stage-binding-request/1") or q["status"] != "PREPARATION_ONLY" or q["original_source_commit"] != COMMIT:
         raise PreparationError("REQUEST_SCOPE")
     purpose = q["purpose_id"]
     if type(purpose) is not str or purpose not in PARENTS or q["parent_boundary"] != PARENTS[purpose] or q["use_key"] != USE[purpose]:

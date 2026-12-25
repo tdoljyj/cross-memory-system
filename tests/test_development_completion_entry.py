@@ -45,7 +45,7 @@ def process_reserve(root, started):
 
 class DevelopmentEntryTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("WHIMWREN_MODEL_SOURCE_TEST_TEMP_ROOT") or os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
         self.root = Path(self.tmp.name).resolve()
         self.plan = {"observation_path": str(self.root / "observation.jsonl"),
                      "deadline_monotonic": time.monotonic() + 60,
@@ -68,7 +68,7 @@ class DevelopmentEntryTests(unittest.TestCase):
                 "budget": {"wall_seconds": 480, "control_wall_seconds": 585}}
         clock = time.monotonic()
         with mock.patch.object(entry, "_capture_child_job", return_value=object()), \
-                mock.patch.object(entry.FixedDevelopmentEntry, "for_clued_stdio") as factory:
+                mock.patch.object(entry.FixedDevelopmentEntry, "for_whimwren_stdio") as factory:
             factory.return_value.__enter__.return_value.execute.return_value = {"owned_cleanup_verified": True}
             entry.run_captured_stdio_bootstrap(self.bootstrap(plan=plan, remaining_seconds=500), io.BytesIO())
             passed = factory.return_value.__enter__.return_value.execute.call_args.args[1]
@@ -78,7 +78,7 @@ class DevelopmentEntryTests(unittest.TestCase):
         for bad in ({"budget": {"control_wall_seconds": 585}},
                     {**plan, "cpu_threads": 2}, {**plan, "development_budget_class": "unknown"}):
             with mock.patch.object(entry, "_capture_child_job", return_value=object()), \
-                    mock.patch.object(entry.FixedDevelopmentEntry, "for_clued_stdio") as factory:
+                    mock.patch.object(entry.FixedDevelopmentEntry, "for_whimwren_stdio") as factory:
                 with self.assertRaises(ValueError):
                     entry.run_captured_stdio_bootstrap(self.bootstrap(plan=bad, remaining_seconds=500), io.BytesIO())
                 factory.assert_not_called()
@@ -89,7 +89,7 @@ class DevelopmentEntryTests(unittest.TestCase):
                   "elapsed_seconds": 1.0, "authority_effect": "NONE"}
         writer = io.BytesIO()
         with mock.patch.object(entry, "_capture_child_job", return_value=object()), \
-                mock.patch.object(entry.FixedDevelopmentEntry, "for_clued_stdio") as factory:
+                mock.patch.object(entry.FixedDevelopmentEntry, "for_whimwren_stdio") as factory:
             host = factory.return_value.__enter__.return_value
             host.execute.return_value = result
             entry.run_captured_stdio_bootstrap(self.bootstrap(), writer)
@@ -106,12 +106,12 @@ class DevelopmentEntryTests(unittest.TestCase):
     def test_fixed_bootstrap_rejects_bad_window_and_unverified_cleanup(self):
         for remaining in (True, 0, 121, float("nan")):
             with mock.patch.object(entry, "_capture_child_job", return_value=object()), \
-                    mock.patch.object(entry.FixedDevelopmentEntry, "for_clued_stdio") as factory:
+                    mock.patch.object(entry.FixedDevelopmentEntry, "for_whimwren_stdio") as factory:
                 with self.assertRaises(ValueError):
                     entry.run_captured_stdio_bootstrap(self.bootstrap(remaining_seconds=remaining), io.BytesIO())
                 factory.assert_not_called()
         with mock.patch.object(entry, "_capture_child_job", return_value=object()), \
-                mock.patch.object(entry.FixedDevelopmentEntry, "for_clued_stdio") as factory:
+                mock.patch.object(entry.FixedDevelopmentEntry, "for_whimwren_stdio") as factory:
             factory.return_value.__enter__.return_value.execute.return_value = {"owned_cleanup_verified": False}
             writer = io.BytesIO()
             with self.assertRaisesRegex(ValueError, "CLEANUP_UNVERIFIED"):
@@ -123,12 +123,12 @@ class DevelopmentEntryTests(unittest.TestCase):
             plan = {"budget": {"wall_seconds": 120}}
             if control is not None: plan["budget"]["control_wall_seconds"] = control
             with mock.patch.object(entry, "_capture_child_job", return_value=object()), \
-                    mock.patch.object(entry.FixedDevelopmentEntry, "for_clued_stdio") as factory:
+                    mock.patch.object(entry.FixedDevelopmentEntry, "for_whimwren_stdio") as factory:
                 with self.assertRaises(ValueError):
                     entry.run_captured_stdio_bootstrap(self.bootstrap(plan=plan, remaining_seconds=210), io.BytesIO())
                 factory.assert_not_called()
         with mock.patch.object(entry, "_capture_child_job", return_value=object()), \
-                mock.patch.object(entry.FixedDevelopmentEntry, "for_clued_stdio") as factory:
+                mock.patch.object(entry.FixedDevelopmentEntry, "for_whimwren_stdio") as factory:
             factory.return_value.__enter__.return_value.execute.return_value = {
                 "owned_cleanup_verified": True, "authority_effect": "NONE"}
             entry.run_captured_stdio_bootstrap(self.bootstrap(
@@ -177,7 +177,7 @@ class DevelopmentEntryTests(unittest.TestCase):
         import io
         from development_currentness_channel import PrivateCurrentnessChannel
         with mock.patch.object(entry.FixedDevelopmentEntry, "for_windows_namespace") as native:
-            entry.FixedDevelopmentEntry.for_clued_stdio(reader=io.BytesIO(), writer=io.BytesIO(),
+            entry.FixedDevelopmentEntry.for_whimwren_stdio(reader=io.BytesIO(), writer=io.BytesIO(),
                 live_pins={"task_version": 2, "claim_id": "SOURCE ONLY CLAIM", "claim_fence": 3},
                 ledger_directory=str(self.root), output_directory=str(self.root / "outputs"),
                 output_name="observations.jsonl")
