@@ -263,18 +263,19 @@ test('policy: a /10 policy without a train block passes validatePolicy', async t
   assert.doesNotThrow(() => validatePolicy(v10));
 });
 
-// B7 rename: a /10 policy and a companion configuration written before the rename (installed nodes, published packages) carry the whimwren
-// names; both still validate, the policy with its /10 roleProbe, while the examples (what is written now) carry whimwren.
-test('policy and companion configuration: the whimwren names of before the rename are still read', async () => {
+// Whimwren rename, round C: no node carries a policy or companion configuration of before the rename, so only the Whimwren
+// contract names are read; the pre-rename names are refused like any other unknown contract.
+test('policy and companion configuration: only the Whimwren contract names are read, the pre-rename ones are refused', async () => {
   const policy = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'policy.v10.example.json'), 'utf8'));
   assert.equal(policy.contract, 'whimwren.independent-ci.resident-policy/10');
-  const old = validatePolicy({ ...policy, contract: 'whimwren.independent-ci.resident-policy/10' });
-  assert.deepEqual(old.roleProbe, validatePolicy(policy).roleProbe);
+  assert.ok(validatePolicy(policy).roleProbe, 'the /10 policy keeps its roleProbe');
+  assert.throws(() => validatePolicy({ ...policy, contract: 'clued.independent-ci.resident-policy/10' }), { code: 'POLICY_KEYS_INVALID' });
   assert.throws(() => validatePolicy({ ...policy, contract: 'whimwren.independent-ci.resident-policy/11' }));
   const companion = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'companion.example.json'), 'utf8')).companion;
   assert.equal(companion.contract, 'whimwren.independent-ci.resident-companion-config/2');
   const { validateCompanionConfig } = await import('../src/companion.mjs');
-  assert.equal(validateCompanionConfig({ ...companion, contract: 'whimwren.independent-ci.resident-companion-config/2' }).contract, 'whimwren.independent-ci.resident-companion-config/2');
+  assert.equal(validateCompanionConfig(companion).contract, 'whimwren.independent-ci.resident-companion-config/2');
+  assert.throws(() => validateCompanionConfig({ ...companion, contract: 'clued.independent-ci.resident-companion-config/2' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
   assert.throws(() => validateCompanionConfig({ ...companion, contract: 'whimwren.independent-ci.resident-companion-config/3' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
 });
 

@@ -444,7 +444,7 @@ for (const [version, requestPad] of [['g000023', 0], ['g000024', 0], ['g000023',
     if (version === 'g000023') {
       const dir = 'bundles/fleet-pull/' + requestHash + '/' + identity.releaseTag;
       await write(dir + '.acceptance-request.json', req);
-      // B7 rename: g000023 is unsealed (before order 25), published before the rename: the node rebuilds its acceptance under the whimwren name
+      // B7 rename: g000023 is unsealed (before order 25), published before the rename: the node rebuilds its acceptance under the pre-rename name
       await write(dir + '.acceptance.json', acceptanceOf(req, { decision, receipt, acceptedAt }, 'clued.independent-ci.fleet-node-acceptance/1'));
       await write('broker/renew-ci.json', { at, code: null, onDuty: false, fleetTarget: target });
     } else { policy.ownerAcceptance.installedPackage = identity; }

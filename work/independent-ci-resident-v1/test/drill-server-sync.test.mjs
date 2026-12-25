@@ -69,10 +69,10 @@ test('the production list is the latest successful release run\'s on main, downl
     assert.equal(list[list.indexOf(flag) + 1], value, flag);
   }
   assert.ok(g.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('whimwren-production-applied-9001')), JSON.stringify(g.calls));
-  // a run from before the rename exported its list as whimwren-production-applied-<run>: read under that name
-  const before = gh({ runs: [{ databaseId: 8001, headSha: 'c'.repeat(40) }], artifacts: { 8001: [{ name: 'whimwren-production-applied-8001', expired: false }] } });
-  assert.equal((await listIn(path.join(tmp, 'list-before-rename'), before)).run, 8001);
-  assert.ok(before.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('whimwren-production-applied-8001')), JSON.stringify(before.calls));
+  // round C: a run that exported its list only under the pre-rename name clued-production-applied-<run> is no longer read
+  const before = gh({ runs: [{ databaseId: 8001, headSha: 'c'.repeat(40) }], artifacts: { 8001: [{ name: 'clued-production-applied-8001', expired: false }] } });
+  await assert.rejects(listIn(path.join(tmp, 'list-before-rename'), before), { message: 'DRILL_SERVER_PRODUCTION_LIST_MISSING:no-artifact' });
+  assert.ok(!before.calls.some(a => a[0] === 'run' && a[1] === 'download'), JSON.stringify(before.calls));
   // the same run again: the host's copy, nothing downloaded
   const again = gh();
   assert.deepEqual(await listIn(cacheDir, again), { ...first, cached: true });

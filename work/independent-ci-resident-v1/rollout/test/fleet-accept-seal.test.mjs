@@ -384,9 +384,9 @@ test('976a131c：登记环运行落在 main 的新尖端、候选是其祖先时
   assert.deepEqual(phases, ['preflight']);
 });
 
-// B7 rename: the second case is a template sealed before the rename, whose acceptance was published (and sealed) under the whimwren name;
+// B7 rename: the second case is a template sealed before the rename, whose acceptance was published (and sealed) under the pre-rename name;
 // the published file says which name it carries, and the template is reused the same way.
-for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前封存的模板（接受文件带 whimwren 旧名）同样复用'
+for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前封存的模板（接受文件带改名前的旧名）同样复用'
   : '发布机没有已装节点时，从已封存 Release 复用精确 kit 和 Source 引用', async t => {
   const prior = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
   await prior.prep();

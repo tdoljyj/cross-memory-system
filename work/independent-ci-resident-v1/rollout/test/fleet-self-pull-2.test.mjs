@@ -564,7 +564,7 @@ test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭�
   assert.equal(submissions.length, 2, '同一拒绝凭据只提交一次');
 });
 
-// B7 改名：改名前封存的版本，接受文件带 whimwren 旧名，按封存哈希认出；序号 25 之前未封存的旧版本按旧名重建；新封存的用 whimwren。
+// B7 改名：改名前封存的版本，接受文件带改名前的旧名，按封存哈希认出；序号 25 之前未封存的旧版本按旧名重建；新封存的用 whimwren。
 test('B7 改名：接受文件新旧两个合约名都能从台账目标重建', async () => {
   const { acceptanceFromTarget } = await lanes();
   const grant = { decision: '44e3032d-8288-402c-b7de-1050ea6f7745', receipt: 'e869cc57-eda0-4f3a-96a5-c38377176383', acceptedAt: '2026-11-29T08:49:15Z' };
