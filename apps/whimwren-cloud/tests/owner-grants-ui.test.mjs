@@ -437,7 +437,7 @@ const BOOTSTRAP_RESOURCES = [
   'record:1f443b83-e612-4bec-84ea-b5f2e0e22eb5',
   'record:b8c1d482-9eb4-4bc5-8dd1-372b0d55174e@1#' + 'a'.repeat(64),
   'record:46b0ff1c-f608-4ff9-89b9-dc90a61ce70f@1#' + 'b'.repeat(64),
-  'repo:tdoljyj/cross-memory-system/' + 'c'.repeat(40) + '/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json',
+  'repo:tdoljyj/cross-memory-system/' + 'c'.repeat(40) + '/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
 ];
 function continuationIssue({ changed = true, ...options } = {}) {
   const result = correctionIssue(options), view = result.data.confirmation_view;
