@@ -197,6 +197,8 @@ const AUTHORIZATION_DB_TESTS = [
   'whimwren-b8-ci-contract-ids-dual-db',
   // 改名 B8：凭据校验值 cv1、cv2 都认，还不写 cv2（20261226003000）。
   'whimwren-b8-credential-verifier-dual-db',
+  // 改名 B8：资料中心 artifact_role 新旧值都认，权限回显请求所带的值（20261226002000）。
+  'whimwren-b8-resource-role-dual-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。
   'project-merge-leftovers-db',
   // 过时测试修复后纳入（5ba48256、28c9d784、41bdbc17）。
