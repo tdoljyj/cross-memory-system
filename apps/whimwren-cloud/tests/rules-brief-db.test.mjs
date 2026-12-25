@@ -1,0 +1,230 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+
+// Task 00bc04ad: whimwren_rules_brief against every migration. The Worker runs
+// as in production; only PostgREST is replaced by the gateway role's own SQL.
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const uuid = () => crypto.randomUUID();
+const hash = () => crypto.randomBytes(32).toString('hex');
+const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
+const ctx = { waitUntil() {}, passThroughOnException() {} };
+
+test('the rules brief is resume read without writing', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-rules-brief-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(),
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C', '--encoding=UTF8'],
+    persistent: false, postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  const previousFetch = globalThis.fetch;
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+        banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((entry) => entry.endsWith('.sql')).sort()) {
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
+
+    const issuer = hash();
+    const resource = 'https://mcp.example.invalid/mcp';
+    await admin.query('insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,$3)',
+      [issuer, resource, 'Fixture issuer']);
+    const account = async (email) => {
+      const id = uuid();
+      await admin.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())', [id, email]);
+      return id;
+    };
+    const owner = await account('owner@example.invalid');
+    const stranger = await account('stranger@example.invalid');
+    // context_keys always holds '*': the itemized grant, not the key list, must decide.
+    const connection = async (userId, name, entries) => {
+      const token = `clued_bnd_${crypto.randomBytes(32).toString('base64url')}`;
+      const id = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'fixture',$2,$3,array['context:read','context:write','audit:read'],array['*']) returning id`,
+      [userId, name, sha256(token)])).rows[0].id;
+      await admin.query('begin');
+      try {
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [userId]);
+        const request = (await admin.query(`insert into whimwren_private.authorization_requests_v12
+          (owner_id,issuer_hash,request_digest,client_id,client_name,redirect_uri,resource,requested_scopes,eligible,status)
+          values($1,$2,$3,'fixture','Fixture','https://client.example.invalid/callback',$4,
+            array['context:read','context:write','audit:read'],'[]'::jsonb,'approved') returning id`,
+        [userId, issuer, hash(), resource])).rows[0].id;
+        await admin.query(`insert into whimwren_private.authorizations_v12
+          (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
+          values($1,$2,$3,'fixture','Fixture',$4,now()+interval '1 day')`, [id, request, userId, resource]);
+        for (const [scope, actions] of Object.entries(entries)) {
+          await admin.query(`insert into whimwren_private.authorization_entries_v12
+            (binding_id,resource_kind,resource_id,environment,actions) values($1,'scope',$2,'canonical',$3)`, [id, scope, actions]);
+        }
+        await admin.query('commit');
+      } catch (error) { await admin.query('rollback'); throw error; }
+      return { id, token, tokenHash: sha256(token) };
+    };
+    const rw = ['read', 'write', 'audit'];
+    const both = await connection(owner, 'Both', { global: rw, profile: rw });
+    const daily = await connection(owner, 'Daily only', { global: rw });
+    const profileOnly = await connection(owner, 'Profile only', { profile: ['read'] });
+    const otherAccount = await connection(stranger, 'Stranger', { global: rw, profile: rw });
+
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await setWorkerGatewayCaller(gateway);
+    const rpc = async (who, name, input) => (await gateway.query(input === undefined
+      ? `select public.whimwren_${name}($1) v` : `select public.whimwren_${name}($1,$2) v`,
+    input === undefined ? [who.tokenHash] : [who.tokenHash, input])).rows[0].v;
+    const create = async (who, scope, type, title, content, typeFields) => {
+      const result = await rpc(who, 'record_mutate', { operation: 'create', record_type: type,
+        record_schema_version: 1, lifecycle_status: 'active', scope, idempotency_key: uuid(),
+        authority: 'user_explicit', user_confirmed: true, confidence_reason: 'fixture', source_refs: [],
+        source_unavailable_reason: 'fixture', mutation: { title, content, type_fields: typeFields } });
+      assert.equal(result.status, 'committed', JSON.stringify(result));
+      return result.target_refs[0].id;
+    };
+    const fact = (who, title, content) => create(who, 'profile', 'profile_fact', title, content, { fact_kind: 'preference', constraint: true });
+    const decision = (who, title, content) => create(who, 'global', 'decision', title, content, { rationale: `${title} reason`, constraint: true });
+
+    const personal = await fact(both, 'Answer briefly', 'PERSONAL-BODY answer briefly.\nSecond line.');
+    const shortRule = await decision(both, 'Short global rule', 'Short global body.');
+    const longRule = await decision(both, 'Long global rule', `LONG-HEAD ${'detail '.repeat(100)}LONG-END`);
+    await create(both, 'global', 'note', 'Not a rule', 'ORDINARY-NOTE', { note_kind: 'fact' });
+    const foreign = await decision(otherAccount, 'Stranger rule', 'STRANGER-BODY');
+
+    // Every row of every application table, so that "writes nothing" is literal.
+    const tables = (await admin.query(`select format('%I.%I',n.nspname,c.relname) name from pg_class c
+      join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p')
+      and n.nspname in ('public','whimwren_private','auth') order by 1`)).rows.map((row) => row.name);
+    const state = async () => Object.fromEntries(await Promise.all(tables.map(async (name) => [name,
+      (await admin.query(`select count(*)::int n, md5(coalesce(string_agg(x::text,'|' order by x::text),'')) d from ${name} x`)).rows[0]])));
+
+    const resumed = (who, view) => rpc(who, 'mcp_restore', { context_key: 'global', constraint_view: view });
+
+    await t.test('the same rules as session resume, personal in full and the rest as its index entries', async () => {
+      for (const [who, label] of [[both, 'both'], [daily, 'daily'], [otherAccount, 'stranger']]) {
+        const before = await state();
+        const brief = await rpc(who, 'rules_brief_v1');
+        assert.deepEqual(await state(), before, `${label}: the brief writes nothing`);
+        const full = await resumed(who, 'full');
+        const index = await resumed(who, 'index');
+        assert.equal(brief.status, 'ok');
+        assert.deepEqual(brief.unread_scopes, full.unread_scopes ?? [], label);
+        assert.deepEqual(brief.active_constraints.map((rule) => rule.id), full.active_constraints.map((rule) => rule.id), label);
+        for (const [position, rule] of brief.active_constraints.entries()) {
+          assert.deepEqual(rule, rule.scope === 'profile' ? full.active_constraints[position] : index.active_constraints[position], label);
+        }
+      }
+      // The comparison above would pass on empty lists.
+      const ids = async (who) => new Set((await rpc(who, 'rules_brief_v1')).active_constraints.map((rule) => rule.id));
+      assert.deepEqual(await ids(both), new Set([personal, shortRule, longRule]));
+      assert.deepEqual(await ids(daily), new Set([shortRule, longRule]));
+      assert.deepEqual(await ids(otherAccount), new Set([foreign]));
+      assert.ok(tables.some((name) => name.endsWith('audit_receipts')) && tables.some((name) => name.endsWith('sessions')));
+    });
+
+    await t.test('only the Worker gateway role runs it', async () => {
+      const granted = (await admin.query(`select r.rolname from unnest(array['anon','authenticated','service_role','authenticator','clued_worker_gateway']) r(rolname)
+        where has_function_privilege(r.rolname,'public.whimwren_rules_brief_v1(text)','execute')`)).rows.map((row) => row.rolname);
+      assert.deepEqual(granted, ['clued_worker_gateway']);
+    });
+
+    // PostgREST stand-in: the Worker's own RPC body, run by the gateway role.
+    globalThis.fetch = async (input, init = {}) => {
+      const name = /\/rpc\/([a-z0-9_]+)$/u.exec(String(input))?.[1];
+      assert.ok(['whimwren_rules_brief_v1', 'whimwren_authorization_status_v12'].includes(name), String(input));
+      const body = JSON.parse(init.body);
+      try {
+        return Response.json((await gateway.query(`select public.${name}($1) v`, [body.p_token_hash])).rows[0].v);
+      } catch (error) {
+        return Response.json({ code: error.code, message: error.message }, { status: error.code === '42501' ? 401 : 400 });
+      }
+    };
+    const worker = await loadContinuityWorker();
+    const call = async (who, args) => {
+      const response = await worker.fetch(new Request('https://clued.test/mcp', {
+        method: 'POST', headers: { authorization: `Bearer ${who.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_rules_brief', arguments: args } }),
+      }), env, ctx);
+      return { status: response.status, body: await response.json() };
+    };
+    const text = async (who) => {
+      const { status, body } = await call(who, { event: 'SessionStart', client_session_id: 'host-session', force: true });
+      assert.equal(status, 200, JSON.stringify(body));
+      return JSON.parse(body.result.content[0].text).hookSpecificOutput.additionalContext;
+    };
+    const fingerprint = (value) => /whimwren-rules:([0-9a-f]{16})$/u.exec(value)?.[1];
+
+    await t.test('through the Worker: what each connection is told', async () => {
+      const all = await text(both);
+      assert.ok(all.includes('PERSONAL-BODY answer briefly.\nSecond line.'), all);
+      assert.ok(all.includes(personal) && all.includes(shortRule) && all.includes(longRule));
+      assert.ok(all.includes('LONG-HEAD') && !all.includes('LONG-END'), 'a long global rule is only its summary');
+      assert.ok(!all.includes('ORDINARY-NOTE') && !all.includes('STRANGER-BODY') && !all.includes('缺 profile'));
+
+      const noProfile = await text(daily);
+      assert.ok(noProfile.includes('个人规矩没读到，缺 profile 读权限。'), noProfile);
+      assert.ok(!noProfile.includes('PERSONAL-BODY') && !noProfile.includes('Answer briefly') && !noProfile.includes(personal));
+      assert.ok(noProfile.includes(shortRule));
+
+      const theirs = await text(otherAccount);
+      assert.ok(theirs.includes(foreign));
+      for (const id of [personal, shortRule, longRule]) assert.ok(!theirs.includes(id));
+
+      const noGlobal = await text(profileOnly);
+      assert.ok(noGlobal.includes('长期规矩没读到') && noGlobal.includes('缺读取权限（global read）'), noGlobal);
+      assert.ok(!noGlobal.includes('PERSONAL-BODY'));
+    });
+
+    await t.test('an unchanged rule set keeps its fingerprint; a new rule changes it', async () => {
+      const first = fingerprint(await text(both));
+      assert.ok(first);
+      assert.equal(fingerprint(await text(both)), first);
+      await decision(both, 'Added later', 'Added body.');
+      assert.notEqual(fingerprint(await text(both)), first);
+    });
+
+    await t.test('unknown and revoked connections get an authorization error and no rules', async () => {
+      await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [daily.id]);
+      for (const who of [{ token: `clued_bnd_${'z'.repeat(43)}` }, daily]) {
+        const { status, body } = await call(who, { event: 'UserPromptSubmit', client_session_id: 'host-session' });
+        assert.equal(status, 403, JSON.stringify(body));
+        assert.ok(!JSON.stringify(body).includes('Short global'));
+      }
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
+    await Promise.allSettled(clients.map((client) => client.end()));
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});

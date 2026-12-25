@@ -3871,6 +3871,61 @@
         ],
         "clued/scopeEnforcement": "server-side"
       }
+    },
+    {
+      "name": "whimwren_rules_brief",
+      "title": "Brief standing rules",
+      "description": "Return the standing rules for this connection as the output of an automatic host action: personal (profile) rules in full, other global rules one line each, at most 10,000 characters, ending in whimwren-rules:<fingerprint>. Takes no message content and writes nothing. A session that already received the same fingerprint gets one unchanged line unless force is true. Project rules are not included: resume the project first. Required Whimwren scope: context:read.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "UserPromptSubmit",
+              "SessionStart",
+              "SubagentStart"
+            ],
+            "description": "Host event name, echoed in the output."
+          },
+          "client_session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Host session ID."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Return the full text even if this session already received it."
+          },
+          "subagent": {
+            "type": "boolean",
+            "description": "A subagent start: full text, without reading or writing the main session's delivery mark."
+          }
+        },
+        "required": [
+          "event",
+          "client_session_id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "clued/requiredScopes": [
+          "context:read"
+        ],
+        "clued/scopeEnforcement": "server-side"
+      }
     }
   ]
 }

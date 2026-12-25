@@ -103,6 +103,7 @@ import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./ser
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeCluedResult } from "./result-sanitization";
+import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
 import { CLUED_COMPONENTS_SCHEMA, CLUED_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
@@ -1685,6 +1686,7 @@ const tools = [
   ...agentMessageTools,
   ...integrationTools,
   ...modelDomainTools,
+  ...rulesBriefTools,
 ] as const;
 
 // 489152fa B6 batch 1: the known tool names for the publication boundary's
@@ -1828,6 +1830,7 @@ export const publicToolPolicies = {
   ...agentMessageToolPolicies,
   ...integrationToolPolicies,
   ...modelDomainToolPolicies,
+  ...rulesBriefToolPolicies,
 } as const satisfies Record<PublicToolName, PublicToolPolicy>;
 
 // The same annotations are published by tools/list. callTool has already
@@ -2566,6 +2569,16 @@ async function callTool(
   args: unknown,
   ctx?: ContinuityExecutionContext,
 ) {
+  if (name === RULES_BRIEF_TOOL) {
+    const token = bearerToken(request);
+    if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
+    if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "A valid Whimwren Binding is required.");
+    return await callRulesBrief({ args, token, origin: new URL(request.url).origin,
+      read: async (tokenHash) => sanitizeCluedResult(await supabaseRequest(env, `/rest/v1/rpc/${RULES_BRIEF_RPC}`, {
+        method: "POST", body: JSON.stringify({ p_token_hash: tokenHash }), signal: AbortSignal.timeout(10000), redirect: "manual",
+      })),
+      denied: (error) => permissionRejection(error, RULES_BRIEF_TOOL, {}, request, env) });
+  }
   if (name === storageConnectionsTool.name) {
     // Lists only the classes whose tools this deployment offers.
     const offered = { reads: storageReadEnabled(env), writes: storageJobsEnabled(env) };
