@@ -13,7 +13,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import EmbeddedPostgres from 'embedded-postgres';
 import { legacyNameClient } from './legacy-name-fixture.mjs';
-import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS } from './cluster-cleanup.mjs';
+import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS, removeTestDirectory } from './cluster-cleanup.mjs';
 
 export function newCluster(options = {}) {
   if (Object.hasOwn(options, 'port')) {
@@ -160,5 +160,5 @@ async function stopWithPgCtl() {
   if (code !== 0 && postmaster.exitCode === null) throw new Error(`pg_ctl stop exited ${code}: ${stop.output.trim()}`);
   if (postmaster.exitCode === null) await once(postmaster, 'exit');
   this.process = undefined;
-  if (this.options.persistent === false) await fs.rm(this.options.databaseDir, { recursive: true, force: true });
+  if (this.options.persistent === false) await removeTestDirectory(this.options.databaseDir);
 }

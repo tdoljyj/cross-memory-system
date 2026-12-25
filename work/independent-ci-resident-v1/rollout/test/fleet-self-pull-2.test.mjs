@@ -17,6 +17,7 @@ import { acceptanceOf, REQUEST_CONTRACT } from '../fleet/publish.mjs';
 import { CHECKOUT, RES, brokerFixture, fixtureRepo, fleetFacts, git, nodeSite, sha, tempDir } from '../fleet/test/fleet-fixtures.mjs';
 import { sha256File } from '../fleet/fetch.mjs';
 import { repository, now, json, read, exec, release, sealReinstallAssets, lanes, fixtureLanes, source, current, uploadAcceptance, companionSid, drive, entryRelease, pullReinstall, HOLDS, installHoldFixture, holdTime, sealedTarget } from './fleet-self-pull-fixtures.mjs';
+import { deleteInTest } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 test('封存轮换时旧当班等待、后备不投递，Broker 得到服务端摘牌回执后只升一次', { skip: process.platform !== 'win32' }, async t => {
   const fleet = fleetFacts();
@@ -279,7 +280,7 @@ test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发�
     has_other_healthy: true, reinstall_eligible: true, reinstall_busy: false };
   // 常驻、伴随都不在：没有 state\fleet-pull.json、没有 bundles\fleet-pull、没有 broker\requests。
   for (const gone of [['state', 'fleet-pull.json'], ['bundles', 'fleet-pull'], ['broker', 'requests']])
-    await fs.rm(path.join(node.root, ...gone), { recursive: true, force: true });
+    await deleteInTest(path.join(node.root, ...gone));
   await fs.mkdir(path.join(node.root, 'broker'), { recursive: true });
   await fs.writeFile(path.join(node.root, 'broker', 'renew-ci.json'),
     json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget }));
@@ -323,7 +324,7 @@ test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发�
   // 7ff9b7b6 T3：同一目标的交付过期了、但没人点过（无认领，或预检因过期退回 RETRY_PREFLIGHT）：
   // 观测一轮就续期同一个 operationId，不卡在 FLEET_REINSTALL_PENDING 上让入口每分钟重试到天荒地老。
   for (const claim of [null, 'RETRY_PREFLIGHT']) {
-    await fs.rm(claims, { recursive: true, force: true });
+    await deleteInTest(claims);
     await fs.mkdir(claims, { recursive: true });   // 认领目录本身一直在（安装时建好）
     if (claim) {
       await fs.writeFile(path.join(claims, `${pending.operationId}.json`), json({ operationId: pending.operationId, phase: claim,
@@ -340,7 +341,7 @@ test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发�
     assert.ok(Date.parse(renewed.expiresAt) > now, `过期交付须续期（认领：${claim}），现为 ${renewed.expiresAt}；本轮结论 ${JSON.stringify(await selfOutcome())}`);
     assert.equal((await selfOutcome()).status, 'FLEET_REINSTALL_PUBLISHED', `认领：${claim}`);
   }
-  await fs.rm(claims, { recursive: true, force: true });
+  await deleteInTest(claims);
 
   // 2. 已启动（taken）标记 + pending 过期：不重发，这是防 UAC 循环的那条。
   await fs.mkdir(claims, { recursive: true });
@@ -359,7 +360,7 @@ test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发�
   const originalAsset = candidate.assets.get(assetName);
   await fs.rm(taken, { force: true });
   await fs.rm(path.join(deliveryRoot, 'pending.json'), { force: true });
-  await fs.rm(path.join(node.root, 'broker', 'fleet-pull', 'cache'), { recursive: true, force: true });
+  await deleteInTest(path.join(node.root, 'broker', 'fleet-pull', 'cache'));
   candidate.assets.set(assetName, Buffer.from(originalAsset.toString('utf8').replace('}', ' }')));
   try {
     await observe(fleetTarget);
@@ -369,7 +370,7 @@ test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发�
   } finally { candidate.assets.set(assetName, originalAsset); }
 
   // 4. holder 不是 delisted：不发布。
-  await fs.rm(path.join(node.root, 'broker', 'fleet-pull', 'cache'), { recursive: true, force: true });
+  await deleteInTest(path.join(node.root, 'broker', 'fleet-pull', 'cache'));
   await observe({ ...fleetTarget, holder_package: { classification: 'current', maintenance: 'available' } });
   assert.equal(await runCycle(), 'OK');
   assert.equal((await selfOutcome()).code, 'FLEET_REINSTALL_NOT_DELISTED');

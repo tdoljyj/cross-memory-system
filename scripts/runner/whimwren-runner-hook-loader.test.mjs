@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { LOADER_VERSION, gitBlobSha, hookSetting, load, proxyBootstrapArguments } from "./whimwren-runner-hook-loader.mjs";
+import { removeTestDirectory } from '../ci/test-temp-cleanup.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const API = "https://api.github.com/repos/o/r";
@@ -208,7 +209,7 @@ test("proxy: the loader restarts itself with Node's proxy support; a runtime wit
 
 // A real process, as a runner starts it: the loader installed under the hook's own name (wrappers, settings and keys unchanged),
 // GitHub answered by a preloaded stand-in for fetch that serves this checkout's hook as main's. The real hook runs from memory.
-test("process: the installed loader runs this checkout's hook; its clued-r9-pre-job source_sha256 is that file's", { timeout: 60_000 }, () => {
+test("process: the installed loader runs this checkout's hook; its clued-r9-pre-job source_sha256 is that file's", { timeout: 60_000 }, async () => {
   // A host installed before the B7 rename keeps the clued- names; a host installed after it has the whimwren- names.
   for (const name of ["clued-runner-job-started", "whimwren-runner-job-started"]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-hook-loader-"));
@@ -240,7 +241,7 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(CONTENTS)} ? 
       assert.deepEqual([observation.source_sha256, observation.hook_version, observation.allow], [sha, version, true]);
       assert.match(child.stdout, new RegExp(`whimwren-runner-hook: ALLOW push on main \\[hook ${version}\\]`));
     }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
   }
 });
 
@@ -332,7 +333,7 @@ test("loader settings (B4): only CLUED_ names, only WHIMWREN_ names, or both: th
 // name (main keeps clued-runner-job-started.mjs as an exact copy) and runs it in memory. This checkout's body must still allow a
 // job there and report its own bytes, through that loader's own wrapper start and directly.
 const LOADER_1_0_0_SHA256 = "de10d6bc74f8d965ab86190c87949248295896f9bb6fbab0dc774333f0d1c978";
-test("old loader 1.0.0 with only CLUED_ variables runs this checkout's hook body unchanged", () => {
+test("old loader 1.0.0 with only CLUED_ variables runs this checkout's hook body unchanged", async () => {
   const oldLoader = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.1.0.0.mjs"));
   assert.equal(createHash("sha256").update(oldLoader).digest("hex"), LOADER_1_0_0_SHA256);
   assert.match(oldLoader.toString("utf8"), /export const LOADER_VERSION = "1\.0\.0";/);
@@ -364,5 +365,5 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(OLD_CONTENTS)
       { env: { ...base, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" }, encoding: "utf8" });
     assert.equal(refused.status, 1, `${refused.stdout}\n${refused.stderr}`);
     assert.match(refused.stdout, /::error title=Whimwren runner check::whimwren-runner-hook: REFUSE push on refs\/heads\/x/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });

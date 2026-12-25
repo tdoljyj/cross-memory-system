@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib';
 import { fetchPackage, TRANSPORT, transportAssetNames } from '../fleet/fetch.mjs';
 import { stageTransport } from '../fleet/transport-assets.mjs';
 import { readTar } from '../fleet/tar.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
 const VERSION = '2026.11.15-1', TAG = `fleet-node-${VERSION}`, FAKE_TOKEN = 'fake-token-for-test';
@@ -141,7 +142,7 @@ const { g000025: real25, g000024: real24, g000023: real23 } = real;
 
 async function transportRelease(t, tar, version, previous) {
   const dir = await tmp();
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const files = release(tar, version);
   const assets = await stageTransport({ repository: base.repo, version, archiveSha256: sha(tar), archive: tar, stage: dir,
     previous: previous && { ...previous, sha256: sha(previous.bytes) } });
@@ -151,7 +152,7 @@ async function transportRelease(t, tar, version, previous) {
 
 async function measureFetch(t, { tar, previous, budget, source, assetDir, legacyFetch, version = transportVersion }) {
   const dir = await tmp();
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   if (previous) await fs.writeFile(path.join(dir, `fleet-node-${previous.version}.tar`), previous.bytes);
   const files = await transportRelease(t, tar, version, previous);
   if (assetDir) {
@@ -235,7 +236,7 @@ test('损坏、超界解压和错代压缩表示都回到正式 tar，坏正式 
     const api = await fakeApi(files, { version });
     t.after(api.close);
     const dir = await tmp();
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(dir));
     const result = fetchPackage({ ...base, version, dir, apiBase: api.base });
     if (fault === 'no-valid-tar') {
       await assert.rejects(result, { code: 'FETCH_ARCHIVE_SHA_MISMATCH' });
@@ -262,7 +263,7 @@ test('可选运输暂存目录被占用时保留已验结果，错哈希时仅�
     const dir = await tmp();
     const api = await fakeApi(corrupted ? { ...fixture, [meta]: badMeta, [payload]: bad } : fixture, { version });
     t.after(api.close);
-    t.after(() => rm(dir, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(dir));
     let attempts = 0;
     t.mock.method(fs, 'rm', (file, options) => {
       if (path.dirname(file) !== dir || !path.basename(file).startsWith('.fleet-transport-')) return rm(file, options);
@@ -288,7 +289,7 @@ test('旧代缺失、损坏、跳代及坏增量均只回落一次到完整压�
   for (const fault of ['missing', 'corrupt-base', 'skipped', 'wrong-base-version', 'bad-copy', 'patch-limit']) {
     const files = { ...fixture };
     const dir = await tmp();
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(dir));
     if (fault !== 'missing') {
       const label = fault === 'skipped' ? 'g000023' : previous.version;
       const bytes = fault === 'corrupt-base' ? Buffer.alloc(previous.bytes.length, 1) : previous.bytes;
@@ -337,7 +338,7 @@ test('时间戳目标：增量描述写 base g000037，节点用已存的 g00003
   const previous = { version: 'g000037', bytes: Buffer.concat([randomBytes(200_000), Buffer.alloc(300_000, 10)]) };
   const tar = Buffer.concat([previous.bytes, Buffer.from('timestamp generation')]);
   const dir = await tmp();
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   await fs.writeFile(path.join(dir, `fleet-node-${previous.version}.tar`), previous.bytes);
   const api = await fakeApi(await stampRelease(t, tar, previous), { version: stampVersion });
   t.after(api.close);
@@ -352,7 +353,7 @@ test('时间戳目标：描述写的 base 不小于目标时拒绝，回落到�
   const tar = Buffer.concat([previous.bytes, Buffer.from('timestamp generation')]);
   for (const bad of [stampVersion, 'g20261207000000', 'g1234567', 'g000000']) {
     const dir = await tmp();
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(dir));
     await fs.writeFile(path.join(dir, `fleet-node-${previous.version}.tar`), previous.bytes);
     await fs.writeFile(path.join(dir, `fleet-node-${bad}.tar`), previous.bytes);
     const api = await fakeApi(await stampRelease(t, tar, previous, info => { info.base.version = bad; }), { version: stampVersion });
@@ -371,7 +372,7 @@ test('发布者按选定的较早基准出增量：时间戳目标、跨过死�
   const tar = Buffer.concat([bytes, Buffer.from('timestamp generation')]);
   const staged = async (version, baseVersion) => {
     const dir = await tmp();
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(dir));
     const assets = await stageTransport({ repository: base.repo, version, archiveSha256: sha(tar), archive: tar, stage: dir,
       previous: { version: baseVersion, bytes, sha256: sha(bytes) } });
     const delta = assets.find(a => a.name === transportAssetNames(version, 'delta').meta);

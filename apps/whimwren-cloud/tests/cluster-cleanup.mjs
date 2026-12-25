@@ -13,13 +13,14 @@
 // Windows pg_ctl stop, see pg-cluster-fixture.mjs), and its exit is confirmed by
 // the exact pid server.process names (the library's own child; on Windows the
 // postmaster's pid, read once at start), never by re-reading postmaster.pid.
-import { existsSync } from 'node:fs';
-import fs from 'node:fs/promises';
 import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { UNTIL_POLL_MS, until } from '../../../scripts/ci/test-clock-guard.mjs';
+import {
+  cleanupOptions, removeTestDirectory as removeDirectoryWith, waitForPidExit as waitForPidExitWith,
+} from '../../../scripts/ci/test-temp-cleanup.mjs';
+
+// The removal itself lives in scripts/ci/test-temp-cleanup.mjs (task 2027641b); this file keeps the cluster's longer
+// retry budget and its own log prefix.
+export { HOST_HARNESS_ROOT } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 // These clusters are discarded after the test and never used for crash recovery.
 export const EPHEMERAL_POSTGRES_FLAGS = Object.freeze([
@@ -42,105 +43,16 @@ export const CLEANUP_DEFAULTS = Object.freeze({
   pollMs: 100,
 });
 
-// Test code reads no clock: a pause is a number of polls of until() (one real tick each), and a budget in milliseconds
-// (exitTimeoutMs, attemptDelayMs) is counted in those ticks. `cancelled` ends the pause early.
-const sleepFor = async (ms, cancelled) => {
-  let left = Math.ceil(ms / UNTIL_POLL_MS);
-  await until(() => (cancelled?.() ?? false) || (left -= 1) < 0, 'a pause');
-};
-
-const processAlive = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
-};
-
 const defaultLog = (message) => { process.stderr.write(`cluster-cleanup: ${message}\n`); };
 
-function options(overrides = {}) {
-  return {
-    ...CLEANUP_DEFAULTS,
-    rm: fs.rm,
-    readdir: fs.readdir,
-    realpath: fs.realpath,
-    sleep: sleepFor,
-    alive: processAlive,
-    log: defaultLog,
-    ...overrides,
-  };
-}
-
-// The checkout's fixed test root: the database tests that must not use the
-// temp directory keep their clusters under work/host-harness/ (and point TEMP
-// into their own cluster directory while they run).
-// B8-A3 transition: that tree may move to archive/work/host-harness/, so both
-// locations are accepted, the archived one first when it exists.
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const HOST_HARNESS_ROOTS = ['archive/work/host-harness', 'work/host-harness'].map((rel) => path.resolve(REPO_ROOT, rel));
-export const HOST_HARNESS_ROOT = HOST_HARNESS_ROOTS.find((root) => existsSync(root)) ?? HOST_HARNESS_ROOTS[1];
-
-// A cleanup is only ever pointed at something strictly inside the temp
-// directory or the checkout's work/host-harness/.
-async function checkedDirectory(directory, o) {
-  if (typeof directory !== 'string' || !path.isAbsolute(directory)) return null;
-  const target = path.resolve(directory);
-  const roots = new Set([o.tmpdir ?? os.tmpdir(), ...(o.harnessRoot ? [o.harnessRoot] : HOST_HARNESS_ROOTS)].map((root) => path.resolve(root)));
-  for (const root of [...roots]) {
-    try { roots.add(path.resolve(await o.realpath(root))); } catch { /* keep the unresolved root */ }
-  }
-  for (const root of roots) {
-    const relative = path.relative(root, target);
-    if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) return target;
-  }
-  return null;
-}
+const options = (overrides = {}) => cleanupOptions({ ...CLEANUP_DEFAULTS, log: defaultLog, ...overrides });
 
 // Resolves true once the process with this pid is gone (or there is no pid).
-export async function waitForPidExit(pid, overrides = {}) {
-  const o = options(overrides);
-  if (!Number.isSafeInteger(pid) || pid <= 0) return true;
-  for (let polls = Math.ceil(o.exitTimeoutMs / o.pollMs); o.alive(pid); polls -= 1) {
-    if (polls <= 0) return false;
-    await o.sleep(o.pollMs);
-  }
-  return true;
-}
-
-async function removeWhatCan(directory, o) {
-  let left = 0;
-  let entries = [];
-  try { entries = await o.readdir(directory); } catch { return { removed: false, left }; }
-  for (const name of entries) {
-    try { await o.rm(path.join(directory, name), { recursive: true, force: true, maxRetries: o.maxRetries, retryDelay: o.retryDelay }); }
-    catch { left += 1; }
-  }
-  try {
-    await o.rm(directory, { recursive: true, force: true });
-    return { removed: true, left: 0 };
-  } catch {
-    return { removed: false, left };
-  }
-}
+export const waitForPidExit = (pid, overrides = {}) => waitForPidExitWith(pid, options(overrides));
 
 // Removes a test directory (cluster data, scratch parents, bundles) that lies
 // inside the temp directory or work/host-harness/. Retries lock errors and never throws.
-export async function removeTestDirectory(directory, overrides = {}) {
-  const o = options(overrides);
-  const target = await checkedDirectory(directory, o);
-  if (target === null) { o.log(`refusing to remove ${JSON.stringify(directory)}: not a directory inside the temp directory`); return false; }
-  let last;
-  for (let attempt = 1; attempt <= o.attempts; attempt += 1) {
-    try {
-      await o.rm(target, { recursive: true, force: true, maxRetries: o.maxRetries, retryDelay: o.retryDelay });
-      return true;
-    } catch (error) {
-      last = error;
-      if (attempt < o.attempts) await o.sleep(o.attemptDelayMs);
-    }
-  }
-  const { removed, left } = await removeWhatCan(target, o);
-  if (removed) return true;
-  o.log(`could not remove ${target} after ${o.attempts} attempts (${last?.code ?? last?.message}); ${left} entr${left === 1 ? 'y' : 'ies'} left`);
-  return false;
-}
+export const removeTestDirectory = (directory, overrides = {}) => removeDirectoryWith(directory, options(overrides));
 
 async function cleanupStep(o, name, fn) {
   const mark = (event) => {
