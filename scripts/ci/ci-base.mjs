@@ -50,7 +50,7 @@ function gitIn(cwd) {
 }
 
 async function stagingRoot(sha, cwd) {
-  const hook = execFileSync('git', ['show', 'origin/main:scripts/runner/clued-runner-job-started.mjs'], { cwd });
+  const hook = execFileSync('git', ['show', 'origin/main:scripts/runner/whimwren-runner-job-started.mjs'], { cwd });
   const { stagingBaseFromCheckout } = await import(`data:text/javascript;base64,${hook.toString('base64')}`);
   return stagingBaseFromCheckout(sha, { cwd });
 }

@@ -1666,6 +1666,11 @@ const SELF_HOSTED_INDEPENDENT_GATE_DIGEST = "9c582144f424d1bc9ef7d3b048d3b7771c7
 // Whimwren 改名 B4（预登记）：上面 3f48159e… 和 9c582144… 两版门，只把两个作业变量改设新名 WHIMWREN_ADMISSION_GATE_*。
 const B4_GATE_ENV_HOSTED_DIGEST = "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5";
 const B4_GATE_ENV_SELF_HOSTED_DIGEST = "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33";
+const B4_GATE_PATH_DIGESTS = [
+  ["contract-placement.yml", "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04"],
+  ["design-refs.yml", "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608"],
+  ["whimwren-g4-database.yml", "69d93e3c1040c0e620c10e56911fe81a05553e32aa5c9727461fb06973ad8a95"],
+];
 // Whimwren 改名 B4：工作流 PR 已把这两个作业变量装上新名；往前比对已装前一版的各段先把门里的新名改回旧名。
 const B4_GATE_ENV_NAMES = ["SOURCE", "WAIT_SECONDS"];
 const b4GateEnvInstalled = (text) => B4_GATE_ENV_NAMES.some((name) => text.includes(`          WHIMWREN_ADMISSION_GATE_${name}:`));
@@ -1706,7 +1711,16 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   assert.equal(gateOf(selfHostedRenamed), B4_GATE_ENV_SELF_HOSTED_DIGEST);
   assert.deepEqual([...GATE_JOB_SHA256], [legacyDigest, prReadDigest, noEnforceDigest, TEMPORARY_GATE_DIGEST, SOURCE_PROOF_GATE_DIGEST,
     HOSTED_SOURCE_PROOF_GATE_DIGEST, ANY_RUNNER_GATE_DIGEST, SELF_HOSTED_INDEPENDENT_GATE_DIGEST, gateOf(cancelOnly), EITHER_ADMISSION_GATE_DIGEST,
-    B4_GATE_ENV_HOSTED_DIGEST, B4_GATE_ENV_SELF_HOSTED_DIGEST], "only the twelve exact gate versions");
+    B4_GATE_ENV_HOSTED_DIGEST, B4_GATE_ENV_SELF_HOSTED_DIGEST, ...B4_GATE_PATH_DIGESTS.map(([, digest]) => digest)],
+    "only the fifteen exact gate versions");
+  // Whimwren 改名 B4（PR-1）：改名 PR 里门作业改跑新路径的评估器（scripts/ci/whimwren-work-admission.mjs），别的字节不变；
+  // 三个门版本各由盘上已装的门只换这一个路径得到。
+  const evaluatorPathRename = (text) => text.replaceAll("node scripts/ci/clued-work-admission.mjs", "node scripts/ci/whimwren-work-admission.mjs");
+  for (const [file, digest] of B4_GATE_PATH_DIGESTS) {
+    const disk = fs.readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), "utf8");
+    assert.equal(gateOf(evaluatorPathRename(disk)), digest, file);
+    assert.notEqual(gateOf(disk), digest, file);
+  }
   // A gated base, so the hosted gate is judged too (an ungated or added hosted workflow needs no gate).
   for (const renamed of [hostedRenamed, selfHostedRenamed]) {
     assert.deepEqual(gateFindings(renamed, placement), [], "the gate with only the new variable names is registered");
