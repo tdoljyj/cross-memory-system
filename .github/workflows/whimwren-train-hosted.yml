@@ -59,8 +59,12 @@ jobs:
         id: tick
         continue-on-error: true
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
+          WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/clued-train-hosted.mjs
@@ -81,8 +85,12 @@ jobs:
         if: steps.rescue.outputs.ref != ''
         working-directory: train-rescue
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
+          WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
         run: GITHUB_WORKSPACE="$PWD" node scripts/ci/clued-train-hosted.mjs
       - name: The tick on main failed

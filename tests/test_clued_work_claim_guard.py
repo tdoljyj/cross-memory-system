@@ -66,7 +66,7 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.project.mkdir()
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project)}
         for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
-                     "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY"):
+                     "WHIMWREN_CONTEXT_READ_TOKEN", "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY"):
             self.env.pop(name, None)
 
     def run_hook(self, payload: dict, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -663,6 +663,13 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.assertEqual(seen["path"], "/rest/v1/rpc/whimwren_work_claims_active_v1")
         self.assertEqual(seen["apikey"], "sb_publishable_test")
         self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"clued_bnd_test").hexdigest())
+        # Whimwren rename B4: the new name WHIMWREN_CONTEXT_READ_TOKEN is read first, the old one is the fallback.
+        both = {**env, "WHIMWREN_CONTEXT_READ_TOKEN": "whimwren_bnd_test"}
+        self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(both))
+        self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"whimwren_bnd_test").hexdigest())
+        only_new = {**both, "CLUED_CONTEXT_READ_TOKEN": ""}
+        self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(only_new))
+        self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"whimwren_bnd_test").hexdigest())
 
     def test_session_start_degrades_when_clued_is_unreachable(self):
         env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test",
@@ -1085,7 +1092,8 @@ class PublishBindingTest(unittest.TestCase):
         self.project.mkdir()
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project),
                     "GIT_CEILING_DIRECTORIES": self.tmp.name}
-        for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN"):
+        for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
+                     "WHIMWREN_CONTEXT_READ_TOKEN"):
             self.env.pop(name, None)
         self.git("init", "-q")
         for key, value in (("user.name", "Test"), ("user.email", "test@example.invalid"),

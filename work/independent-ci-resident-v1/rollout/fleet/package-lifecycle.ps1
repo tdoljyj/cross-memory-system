@@ -25,7 +25,7 @@ function NodeName([string]$Name, [string]$Brand) {
   if ($Brand -eq 'whimwren') { return $Name }
   return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
 }
-if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
   $FleetRootDefaults = [ordered]@{}
   @($FleetProductionRoots.Keys) | ForEach-Object {
     $FleetRootDefaults[$_] = Join-Path ([IO.Path]::GetTempPath()) ('clued-fleet-roots-' + $PID + '\' + $_)
@@ -1325,7 +1325,7 @@ function Get-FleetLongPathAttributes([string]$longPath) {
 # Under a test marker a production root, or anything below one, is refused before it is read or written (16bedf5a):
 # a cooperative marker, as in src/production-root-guard.mjs; it stops a mistake, not code that clears its environment.
 function Assert-FleetNotProductionUnderTest([string]$path) {
-  if (-not ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
+  if (-not ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
   # Compared as Windows resolves it: '/' for '\', no \\?\ prefix, repeated '\' and '..' folded.
   $p = $path
   if ($path) {

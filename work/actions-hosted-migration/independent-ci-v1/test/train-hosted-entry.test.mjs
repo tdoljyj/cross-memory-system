@@ -704,14 +704,16 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   assert.match(tick, /- name: Run one tick with the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n {8}working-directory: train-rescue\n/);
   assert.match(tick, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
   assert.match(tick, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
-  // Both ticks hold the same three secrets; no other step does.
-  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 2);
+  // Both ticks hold the same three secrets; no other step does. Whimwren 改名 B4 过渡：每拍把私钥设在新名
+  // WHIMWREN_ADMISSION_APP_PRIVATE_KEY 和旧名 CLUED_ADMISSION_APP_PRIVATE_KEY 下各一次，所以是 2 拍 × 2 个名字。
+  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 4);
+  assert.equal((tick.match(/^ {10}WHIMWREN_ADMISSION_APP_PRIVATE_KEY: \$\{\{ secrets\.WHIMWREN_ADMISSION_APP_KEY \}\}$/gm) ?? []).length, 2);
 });
 
 // 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2、§5 G1、G2）：main() 在打开托管通道之前给 S 上跑完的运行记账；记账出任何错只多一行
 // {flaky:'skipped'} 日志，一拍的结论不变。一个离线世界：执行者 App 的安装令牌、S 上一个已结束的运行（无工件）、一个答复
 // ci_flaky_pending／ci_flaky_record 并对探测答 ci_train_v2_not_configured（现场一拍全红的原因）的服务端。
-function tickWorld({ fault = null, hosted = false } = {}) {
+function tickWorld({ fault = null, hosted = false, newAppNames = false } = {}) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const order = [];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -750,6 +752,11 @@ function tickWorld({ fault = null, hosted = false } = {}) {
     CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
     CLUED_CONTEXT_READ_TOKEN: 'context-token', CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
   // 托管身份（任务 73ec65dd）：没有 Clued 令牌，只有 GitHub 给作业的身份变量；服务端答复与令牌路相同，走令牌路会记一笔。
+  // Whimwren 改名 B4：执行者 App 只设新名 WHIMWREN_ADMISSION_APP_*（旧名为空）时入口照样认。
+  if (newAppNames) {
+    env.WHIMWREN_ADMISSION_APP_ID = env.CLUED_ADMISSION_APP_ID; env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
+    env.CLUED_ADMISSION_APP_ID = ''; env.CLUED_ADMISSION_APP_PRIVATE_KEY = '';
+  }
   if (hosted) {
     delete env.CLUED_CONTEXT_READ_TOKEN;
     env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://run.actions.githubusercontent.com/token?v=1';
@@ -777,6 +784,13 @@ test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：被拒的一拍末尾也报一次 beat_report（本世界的服务端答 500，只记日志）。
   // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行；B7-2 起新旧两条暂存分支各查一遍，共 8 次。
+  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
+});
+
+test('Whimwren 改名 B4 一拍入口：执行者 App 只在新名 WHIMWREN_ADMISSION_APP_* 下时照样走完一拍', async t => {
+  const logs = logLines(t), w = tickWorld({ newAppNames: true });
+  await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });

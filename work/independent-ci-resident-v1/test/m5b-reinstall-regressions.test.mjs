@@ -129,7 +129,7 @@ public static class FakeWsl {
 
 // The program writes its diagnostic only into a file the current user owns (windows/CompanionTaskRegistrar.cs, exit 7
 // otherwise); an elevated administrator's new files are owned by Administrators. So every test that reads the diagnostic
-// needs a standard user, says so in its name, and does not run on a host that cannot give one (CLUED_CI_HOST_LACKS;
+// needs a standard user, says so in its name, and does not run on a host that cannot give one (WHIMWREN_CI_HOST_LACKS, old name CLUED_CI_HOST_LACKS;
 // task 04f9b91b: all eight exited 7 on the elevated GitHub-hosted Windows runner).
 async function execute(t, { importExit = 9, probeExit = 7, registered = true, wrongBase = false,
   extendedBase = false, utf16 = false, gbk = false, hang = false, stale = false, weakOldAcl = false, clientRefusal = false,

@@ -45,7 +45,7 @@ $CancelContract = 'clued.independent-ci.resident-upgrade-cancel/1'
 $MaxRequestBytes = 2048
 # Clued Task fe8a2cbf (ruling 11-19, layer B): the root above is always the production root, so a process that carries a test marker
 # (the names are production-root-guard.mjs TEST_MARKERS; a test keeps the two lists equal) is refused before any file is read or written.
-$TestMarkers = @('NODE_TEST_CONTEXT', 'CLUED_UNDER_TEST')
+$TestMarkers = @('NODE_TEST_CONTEXT', 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST')
 
 function Assert-NotUnderTest { foreach ($m in $TestMarkers) { if (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($m))) { throw 'REFUSED_UNDER_TEST' } } }
 function Sha256Bytes([byte[]]$b) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash($b))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
