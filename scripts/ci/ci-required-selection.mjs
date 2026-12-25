@@ -1067,10 +1067,20 @@ export {
 // The command line marks its own environment first, before any child starts (the unit-test listing included), when it runs
 // suites: --run, --run-selected, --run-files, and --run-prepush; it also makes the run's fake identity
 // directory (Task 2ee162c2). --check runs nothing and is left as it is.
+// Whimwren 改名 B4：作业环境变量先认 WHIMWREN_<名>（非空就用它），没有再认旧的 CLUED_<名>；可信基线上较早的入口只认旧名，
+// 所以工作流过渡期两个名字都设。settingName 给出这次实际读的那个名字（报错时照它说）。
+export function settingName(env, rest) {
+  return env[`WHIMWREN_${rest}`] ? `WHIMWREN_${rest}` : `CLUED_${rest}`;
+}
+export function renamedSetting(env, rest) {
+  return env[settingName(env, rest)];
+}
 // Read when this module loads, before main marks its own environment: true only in a process a test started.
-const STARTED_UNDER_TEST = process.env.CLUED_UNDER_TEST === '1';
+const STARTED_UNDER_TEST = renamedSetting(process.env, 'UNDER_TEST') === '1';
 export function markTestRun(argv, env) {
   if (!['--run', '--run-selected', '--run-files', '--run-prepush'].some((flag) => argv.includes(flag))) return;
+  // Both names: an installed request tool or resident script that predates the rename reads only CLUED_UNDER_TEST.
+  env.WHIMWREN_UNDER_TEST = '1';
   env.CLUED_UNDER_TEST = '1';
   env.CLUED_TEST_IDENTITY_DIR = ownIdentityDir(env);
 }
@@ -1212,7 +1222,7 @@ export function readShardSeconds(file = SHARD_SECONDS_PATH) {
 }
 
 // The shard seconds of one run (block G1, task 1c677eab): a workflow hands over the table the latest green staging run
-// measured, as CLUED_SHARD_SECONDS_JSON, and every shard of that run packs by the same bytes. Valid by readShardSeconds'
+// measured, as WHIMWREN_SHARD_SECONDS_JSON (old name CLUED_SHARD_SECONDS_JSON as fallback), and every shard of that run packs by the same bytes. Valid by readShardSeconds'
 // rules (a whole object of legal keys and positive whole seconds) and non-empty, it is written to a file under the temporary
 // directory and used as the shard seconds; unusable or empty it falls back to the checked-in table and says why on one line,
 // and not set at all it is the checked-in table as before, with nothing to explain. An aid that fails only does nothing
@@ -1223,7 +1233,8 @@ export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(),
     log(`shard seconds: ${reason}; 用仓库表 ${path.basename(SHARD_SECONDS_PATH)}`);
     return SHARD_SECONDS_PATH;
   };
-  const json = env.CLUED_SHARD_SECONDS_JSON;
+  const name = settingName(env, 'SHARD_SECONDS_JSON');
+  const json = env[name];
   if (typeof json !== 'string' || json.trim() === '') {
     log(`shard seconds: 来源=仓库表, 键数=${readShardSeconds(SHARD_SECONDS_PATH).table.size}`);
     return SHARD_SECONDS_PATH;
@@ -1232,16 +1243,16 @@ export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(),
   try {
     data = JSON.parse(json);
   } catch (error) {
-    return fallback(`CLUED_SHARD_SECONDS_JSON 不是 JSON（${error?.message ?? error}）`);
+    return fallback(`${name} 不是 JSON（${error?.message ?? error}）`);
   }
   const entries = data && typeof data === 'object' && !Array.isArray(data) ? Object.entries(data) : null;
-  if (!entries || entries.length === 0) return fallback('CLUED_SHARD_SECONDS_JSON 是空表');
+  if (!entries || entries.length === 0) return fallback(`${name} 是空表`);
   if (!entries.every(([key, value]) => validShardKey(key) && Number.isSafeInteger(value) && value > 0)) {
-    return fallback('CLUED_SHARD_SECONDS_JSON 不是 {"<file or command key>": whole seconds}');
+    return fallback(`${name} 不是 {"<file or command key>": whole seconds}`);
   }
   const file = path.join(mkdtempSync(path.join(tmpdir, 'clued-shard-seconds-env-')), 'ci-shard-seconds.json');
   writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
-  log(`shard seconds: 来源=环境表, 键数=${entries.length}; CLUED_SHARD_SECONDS_JSON 的 ${entries.length} 个键写入 ${path.basename(file)}`);
+  log(`shard seconds: 来源=环境表, 键数=${entries.length}; ${name} 的 ${entries.length} 个键写入 ${path.basename(file)}`);
   return file;
 }
 
@@ -1903,11 +1914,12 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
 }
 
 // A targeted run is never a suite verdict, so a CI job refuses --run-files, except the targeted workflow's job
-// (whimwren-targeted-tests.yml, the one setter of CLUED_CI_TARGETED_REMOTE: targeted-remote.test.mjs), which runs only the named
-// files. The value is where the job runs (scripts/ci/allocation.mjs): hosted or node.
-const TARGETED_REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
-const targetedRefusedInActions = (env) => env.GITHUB_ACTIONS === 'true' && !['hosted', 'node'].includes(env[TARGETED_REMOTE_VARIABLE]);
-const targetedOnNode = (env) => env.GITHUB_ACTIONS === 'true' && env[TARGETED_REMOTE_VARIABLE] === 'node' && process.platform === 'win32';
+// (whimwren-targeted-tests.yml, the one setter of WHIMWREN_CI_TARGETED_REMOTE, old name CLUED_CI_TARGETED_REMOTE as fallback:
+// targeted-remote.test.mjs), which runs only the named files. The value is where the job runs (scripts/ci/allocation.mjs): hosted
+// or node.
+const targetedRemote = (env) => renamedSetting(env, 'CI_TARGETED_REMOTE');
+const targetedRefusedInActions = (env) => env.GITHUB_ACTIONS === 'true' && !['hosted', 'node'].includes(targetedRemote(env));
+const targetedOnNode = (env) => env.GITHUB_ACTIONS === 'true' && targetedRemote(env) === 'node' && process.platform === 'win32';
 const TARGETED_ACTIONS_REFUSAL = 'run-files: refused under GITHUB_ACTIONS; a targeted run is never a suite verdict, use --run';
 
 function verifyTargetedInputs(plan) {
@@ -2155,10 +2167,14 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
 
   const argv = [real(candidate), '--run', id, '--root', root];
   if (shard) argv.push('--shard', `${shard.index}/${shard.total}`);
-  // The candidate's shard packs by the table this run packs by (task 33670baf).
+  // The candidate's shard packs by the table this run packs by (task 33670baf). Both names: a candidate entry that predates
+  // the rename reads only the CLUED_ ones.
+  const hostLacksValue = renamedSetting(env, 'CI_HOST_LACKS');
+  const shardSeconds = renamedSetting(env, 'SHARD_SECONDS_JSON');
   const childEnv = { ...testEnv(env), GITHUB_ACTIONS: env.GITHUB_ACTIONS, RUNNER_TEMP: env.RUNNER_TEMP,
-    [HOST_LACKS_VARIABLE]: env[HOST_LACKS_VARIABLE], [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1',
-    ...(env.CLUED_SHARD_SECONDS_JSON ? { CLUED_SHARD_SECONDS_JSON: env.CLUED_SHARD_SECONDS_JSON } : {}) };
+    [HOST_LACKS_VARIABLE]: hostLacksValue, [LEGACY_HOST_LACKS_VARIABLE]: hostLacksValue,
+    [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1',
+    ...(shardSeconds ? { WHIMWREN_SHARD_SECONDS_JSON: shardSeconds, CLUED_SHARD_SECONDS_JSON: shardSeconds } : {}) };
   const logFile = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-candidate-${randomUUID()}.log`);
   log(`${id}: 可信入口已通过，开始用候选入口再跑一遍`);
   // A regular file captures both streams in order without waiting on pipes held by a descendant.
@@ -2195,21 +2211,22 @@ async function runSuiteWithCandidate(id, options) {
 }
 
 // What a host cannot give a test (FABLE-hosted-windows-suites-20261122 §2.3, task 04f9b91b). The host says what it lacks
-// in CLUED_CI_HOST_LACKS (only the hosted jobs set it: hosted-runner-steps.test.mjs), a test says what it needs in its own
+// in WHIMWREN_CI_HOST_LACKS, old name CLUED_CI_HOST_LACKS as fallback (only the hosted jobs set it: hosted-runner-steps.test.mjs), a test says what it needs in its own
 // name ("... [needs:non-elevated]"), and every node --test command of a suite gets Node's skip pattern for those names:
 // the marked tests and every subtest under them do not run there (ci-required-selection.test.mjs runs Node on a fixture).
 // A host that does not set it runs them all, so a node that turns elevated stays red rather than skipping in silence.
 // A value not in this table runs nothing.
-export const HOST_LACKS_VARIABLE = 'CLUED_CI_HOST_LACKS';
+export const HOST_LACKS_VARIABLE = 'WHIMWREN_CI_HOST_LACKS';
+export const LEGACY_HOST_LACKS_VARIABLE = 'CLUED_CI_HOST_LACKS';
 export const HOST_CAPABILITIES = {
   'non-elevated': 'the job process is not an elevated administrator (GitHub-hosted Windows runners run elevated)',
 };
 export function hostLacks(env = process.env) {
-  const value = String(env[HOST_LACKS_VARIABLE] ?? '');
+  const value = String(renamedSetting(env, 'CI_HOST_LACKS') ?? '');
   const lacks = [...new Set(value.split(/[\s,]+/).filter(Boolean))].sort();
   const unknown = lacks.filter((name) => !Object.hasOwn(HOST_CAPABILITIES, name));
   if (unknown.length > 0) {
-    return { lacks: [], error: `${HOST_LACKS_VARIABLE}=${value}: unknown capability ${unknown.join(', ')}; known: ${Object.keys(HOST_CAPABILITIES).join(', ')}; nothing runs` };
+    return { lacks: [], error: `${settingName(env, 'CI_HOST_LACKS')}=${value}: unknown capability ${unknown.join(', ')}; known: ${Object.keys(HOST_CAPABILITIES).join(', ')}; nothing runs` };
   }
   return { lacks, error: null };
 }
@@ -2788,7 +2805,7 @@ function reportTrainTestFailure(id, env, log) {
 }
 
 function trainFailureStatus(status, terminal, env) {
-  if (terminal && trainStaging(env) && env.CLUED_TRAIN_TERMINAL_EXIT === '1') return TRAIN_TERMINAL_EXIT;
+  if (terminal && trainStaging(env) && renamedSetting(env, 'TRAIN_TERMINAL_EXIT') === '1') return TRAIN_TERMINAL_EXIT;
   return status && status !== TRAIN_TERMINAL_EXIT ? status : 1;
 }
 
@@ -3613,7 +3630,7 @@ async function main(argv, env = process.env) {
     const rootIndex = argv.indexOf('--root');
     const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT;
     // A shard packs by the table the plan packed by (task 33670baf): the affected-plan job hands it over as
-    // CLUED_SHARD_SECONDS_JSON; empty or unusable, both ends use the checked-in table.
+    // WHIMWREN_SHARD_SECONDS_JSON (or the old CLUED_ name); empty or unusable, both ends use the checked-in table.
     const jobEnv = await jobStart(env);
     return runSuiteWithCandidate(target, { root, env: jobEnv, shard, ...(shard ? { shardSecondsFile: shardSecondsFileFromEnv(jobEnv) } : {}) });
   }
@@ -3637,7 +3654,7 @@ async function main(argv, env = process.env) {
   summary(`### ${check}\n\n${selection.reason}.\n\nSuites (${platform}): ${selection.suites.map((id) => `\`${id}\``).join(', ') || 'none (not affected)'}\n`);
   if (selectedIndex < 0) return error ? 1 : 0;
   const jobEnv = selection.suites.length > 0 ? await jobStart(env) : env;
-  // The seconds this run packs by (block G1): CLUED_SHARD_SECONDS_JSON, the table the latest green staging run measured, as a
+  // The seconds this run packs by (block G1): WHIMWREN_SHARD_SECONDS_JSON (or the old CLUED_ name), the table the latest green staging run measured, as a
   // file every shard of this run reads the same way; unusable or empty it is the checked-in table and says why, and not set it
   // is the checked-in table as before. A shard always runs (FABLE-hosted-win-shard-balance §1.3).
   const shardSecondsFile = shardSecondsFileFromEnv(env);

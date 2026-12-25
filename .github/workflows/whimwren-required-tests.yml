@@ -88,7 +88,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          wf="${GITHUB_WORKFLOW_REF%@*}"; export CLUED_SHARD_WORKFLOW="${wf##*/}"
+          wf="${GITHUB_WORKFLOW_REF%@*}"; export WHIMWREN_SHARD_WORKFLOW="${wf##*/}" CLUED_SHARD_WORKFLOW="${wf##*/}"
           if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
 
   clued-cloud-tests:
@@ -245,11 +245,15 @@ jobs:
         id: test_verdict
         if: steps.select.outputs.run_clued_cloud == 'true'
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
@@ -386,12 +390,16 @@ jobs:
       - name: Run the selected suites
         id: test_verdict
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: "1"
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
@@ -538,11 +546,15 @@ jobs:
         id: test_verdict
         if: steps.select.outputs.run_production_schema == 'true'
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
