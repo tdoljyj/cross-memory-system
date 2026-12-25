@@ -34,7 +34,7 @@
 import { BATCH_MAX_LIMIT, BYPASS_STATES, validLandingMissing } from './train-landing.mjs';
 import { RULE_SCAN_NAMES } from './train-rules.mjs';
 import { validStrictReadiness, validStrictFrontReadiness, validTrainProviderBudget, validSweepProgress } from './train-strict.mjs';
-export const TRAIN_FACTS_CONTRACT = 'clued.independent-ci.train-facts/2';
+export const TRAIN_FACTS_CONTRACT = 'whimwren.independent-ci.train-facts/2';
 export const WOULD_DO = Object.freeze(['NOT_ON_DUTY', 'NO_FRONT', 'FRONT_AMBIGUOUS', 'FRONT_NOT_BOUND', 'FRONT_NOT_RUNNABLE', 'FRONT_NEEDS_MAIN_MERGE',
   'FRONT_TEST_MERGE_NOT_READY', 'FRONT_GREEN_WAIT_MERGE', 'OPEN_FRONT_BATCH', 'FRONT_CHECKS_WAIT', 'FRONT_CHECKS_MISSING']);
 // The on and revoke-only endings beyond WOULD_DO (DESIGN §41.3, §41.4, §41.6). TRAIN_SOURCE_UNREADABLE: ci_nodes_status

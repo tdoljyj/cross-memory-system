@@ -1,5 +1,5 @@
 <#
-Source v2 handle-based Windows formal-spool archive (DESIGN S14, §6.4). Runs as NT SERVICE\CluedCIResident.
+Source v2 handle-based Windows formal-spool archive (DESIGN S14, §6.4). Runs as NT SERVICE\WhimwrenCIResident.
 Nothing in it depends on the caller's identity: the new directory grants modify to the fixed resident SID,
 never to the caller, and every leaf is moved through its own held handle. (An elevated run is still not an
 approved route: a caller must first prove two-host quiescence the way the service's re-arm does.)
@@ -43,17 +43,17 @@ param(
   [ValidatePattern('^[a-f0-9]{64}$')][string]$ExactSceneSha256
 )
 $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
-# B7 delta 1s (FABLE revision 41): the install root this Source copy sits in (the legacy root under neither).
-$CiRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+# The install root (Whimwren rename, round C: one root).
+$CiRoot='C:\ProgramData\WhimwrenIndependentCI'
 $Spool=Join-Path $CiRoot 'formal-spool'
-$ResidentSid='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'   # NT SERVICE\CluedCIResident
+$ResidentSid='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'   # NT SERVICE\WhimwrenCIResident
 # Who gets modify on the new archive directory: always the resident service in production, whoever runs it
 # (the service itself, or the elevated Owner recovery); only the explicit TEMP fixture mode grants its own caller.
 function Get-ArchiveWriterSid{if($OfflineFixtureSpool){return [Security.Principal.WindowsIdentity]::GetCurrent().User.Value};return $ResidentSid}
 Add-Type -Path (Join-Path $PSScriptRoot 'windows\NodeProfileV2.cs') -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll')
 Add-Type -TypeDefinition @'
 using System;using System.IO;using System.Text;using System.Runtime.InteropServices;using Microsoft.Win32.SafeHandles;
-public static class CluedSpoolArchiveV2 {
+public static class WhimwrenSpoolArchiveV2 {
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern SafeFileHandle CreateFileW(string p,uint a,uint s,IntPtr x,uint c,uint f,IntPtr t);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetFileInformationByHandle(SafeFileHandle h,out Info i);
  [DllImport("advapi32.dll",SetLastError=true)] static extern uint GetSecurityInfo(SafeFileHandle h,int t,uint f,out IntPtr o,out IntPtr g,out IntPtr d,out IntPtr s,out IntPtr sd);
@@ -92,9 +92,9 @@ public static class CluedSpoolArchiveV2 {
  }
 }
 '@ | Out-Null
-$held=New-Object 'Collections.Generic.List[IDisposable]';$result=[ordered]@{verified=$false;directory=$null;moved=$null;code=$null;scope=$null;contract='clued.independent-ci.resident-windows-spool-archive/2'}
+$held=New-Object 'Collections.Generic.List[IDisposable]';$result=[ordered]@{verified=$false;directory=$null;moved=$null;code=$null;scope=$null;contract='whimwren.independent-ci.resident-windows-spool-archive/2'}
 function Hash([byte[]]$b){$s=[Security.Cryptography.SHA256]::Create();try{([BitConverter]::ToString($s.ComputeHash($b))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose()}}
-function Archive-Sddl($Stream){$sections=[Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Group -bor [Security.AccessControl.AccessControlSections]::Access;$raw=New-Object Security.AccessControl.RawSecurityDescriptor([CluedSpoolArchiveV2]::Security($Stream.SafeFileHandle),0);return $raw.GetSddlForm($sections)}
+function Archive-Sddl($Stream){$sections=[Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Group -bor [Security.AccessControl.AccessControlSections]::Access;$raw=New-Object Security.AccessControl.RawSecurityDescriptor([WhimwrenSpoolArchiveV2]::Security($Stream.SafeFileHandle),0);return $raw.GetSddlForm($sections)}
 # b22 identity criterion; raw handle descriptors preserve duplicate/unsupported ACEs for refusal.
 # Only the established M5-b outgoing six-role set extends the legacy 4/5 shapes.
 function Archive-AclRights([string]$Text,[string]$Folder){
@@ -136,9 +136,9 @@ function Assert-ArchiveAccountAcl([byte[]]$Bytes,[string]$Path){
 }
 function Assert-ArchiveAccountStable{
  foreach($entry in $script:accountLease){
-  [CluedSpoolArchiveV2]::ExactPath($entry.handle,$entry.path)
-  if(-not [CluedSpoolArchiveV2]::Stable($entry.meta,[CluedSpoolArchiveV2]::Metadata($entry.handle))){throw 'COMPANION_ACCOUNT_RECORD_CHANGED'}
-  $now=[CluedSpoolArchiveV2]::Security($entry.handle);Assert-ArchiveAccountAcl $now $entry.path
+  [WhimwrenSpoolArchiveV2]::ExactPath($entry.handle,$entry.path)
+  if(-not [WhimwrenSpoolArchiveV2]::Stable($entry.meta,[WhimwrenSpoolArchiveV2]::Metadata($entry.handle))){throw 'COMPANION_ACCOUNT_RECORD_CHANGED'}
+  $now=[WhimwrenSpoolArchiveV2]::Security($entry.handle);Assert-ArchiveAccountAcl $now $entry.path
   if([Convert]::ToBase64String($now) -cne $entry.acl){throw 'COMPANION_ACCOUNT_RECORD_CHANGED'}
  }
 }
@@ -148,9 +148,9 @@ function Get-TrustedArchiveOperator{
  $record=Join-Path $root 'install\companion-account.json'
  $chain=New-Object 'Collections.Generic.List[string]';for($p=[IO.Path]::GetDirectoryName($record);$p;$p=[IO.Path]::GetDirectoryName($p)){$chain.Insert(0,$p)}
  foreach($p in @($chain)+@($record)){
-  $h=if($p -ceq $record){[CluedSpoolArchiveV2]::HoldAccountFile($p)}else{[CluedSpoolArchiveV2]::HoldDirectory($p)};$held.Add($h)
-  $acl=[CluedSpoolArchiveV2]::Security($h);Assert-ArchiveAccountAcl $acl $p
-  $script:accountLease+=,[pscustomobject]@{path=$p;handle=$h;meta=[CluedSpoolArchiveV2]::Metadata($h);acl=[Convert]::ToBase64String($acl)}
+  $h=if($p -ceq $record){[WhimwrenSpoolArchiveV2]::HoldAccountFile($p)}else{[WhimwrenSpoolArchiveV2]::HoldDirectory($p)};$held.Add($h)
+  $acl=[WhimwrenSpoolArchiveV2]::Security($h);Assert-ArchiveAccountAcl $acl $p
+  $script:accountLease+=,[pscustomobject]@{path=$p;handle=$h;meta=[WhimwrenSpoolArchiveV2]::Metadata($h);acl=[Convert]::ToBase64String($acl)}
  }
  $stream=New-Object IO.FileStream($h,[IO.FileAccess]::Read);$held.Add($stream)
  $bytes=Read-Held $stream
@@ -178,7 +178,7 @@ try{
  $protocolScope=$Reason -ceq 'success-close' -or $Reason -cmatch '^between-roles-[46]$'
  $result.scope=if($protocolScope){'completed-protocol'}else{'failure-scene'}
  $incoming=Join-Path $Spool 'incoming';$outgoing=Join-Path $Spool 'outgoing'
- foreach($d in @($Spool,$incoming,$outgoing)){$held.Add([CluedSpoolArchiveV2]::HoldDirectory($d))}
+ foreach($d in @($Spool,$incoming,$outgoing)){$held.Add([WhimwrenSpoolArchiveV2]::HoldDirectory($d))}
  $seq=1..32|ForEach-Object{$_.ToString('00')}
  $allow=[ordered]@{incoming=@('result','blocked')+@($seq|ForEach-Object{'challenge-'+$_});outgoing=@('issue')+@($seq|ForEach-Object{'response-'+$_})}
  $leaves=@();$half=@();$unbound=@()
@@ -194,22 +194,22 @@ try{
  $lock=Join-Path $outgoing 'active.lock';if([IO.File]::Exists($lock)){$leaves+=[pscustomobject]@{folder='outgoing';name='active.lock';path=$lock;pair=$null}}
  # Remainder: everything that is NOT an allow-listed record must be a kept kind (journals, archives).
  $known=@{};foreach($l in $leaves){$known[$l.path.ToLowerInvariant()]=$true}
- $keep='^(?:[0-9a-f]{64}\.json(?:\.lock|\.[0-9a-f-]{36}\.tmp)?|observations\.jsonl|active\.lock\.clued-[a-z0-9-]+\.bak)$'
+ $keep='^(?:[0-9a-f]{64}\.json(?:\.lock|\.[0-9a-f-]{36}\.tmp)?|observations\.jsonl|active\.lock\.whimwren-[a-z0-9-]+\.bak)$'
  $remainder=@()
  foreach($folder in @('incoming','outgoing')){foreach($e in [IO.Directory]::GetFileSystemEntries((Join-Path $Spool $folder))){if(-not $known.ContainsKey($e.ToLowerInvariant())){$leaf=[IO.Path]::GetFileName($e);if($folder -ceq 'incoming' -or $leaf -cnotmatch $keep){$remainder+=($folder+'/'+$leaf)}}}}
  foreach($e in [IO.Directory]::GetFileSystemEntries($Spool)){$leaf=[IO.Path]::GetFileName($e);if($leaf -cnotin @('incoming','outgoing') -and $leaf -cnotmatch '^(?:archive|failed|completed)-[A-Za-z0-9-]+$'){$remainder+=$leaf}}
  # Open every leaf by handle (share delete), check type/link/size/path, capture identity and ACL rights.
  $opened=@()
  foreach($l in $leaves){
-  $lh=[CluedSpoolArchiveV2]::HoldLeaf($l.path);$held.Add($lh);$f=New-Object IO.FileStream($lh,[IO.FileAccess]::Read);$held.Add($f)
-  $m=[CluedSpoolArchiveV2]::Metadata($f.SafeFileHandle);[CluedSpoolArchiveV2]::ExactPath($f.SafeFileHandle,$l.path)
+  $lh=[WhimwrenSpoolArchiveV2]::HoldLeaf($l.path);$held.Add($lh);$f=New-Object IO.FileStream($lh,[IO.FileAccess]::Read);$held.Add($f)
+  $m=[WhimwrenSpoolArchiveV2]::Metadata($f.SafeFileHandle);[WhimwrenSpoolArchiveV2]::ExactPath($f.SafeFileHandle,$l.path)
   if(($m.Attributes -band 0x410) -ne 0 -or $m.Links -ne 1 -or $m.SizeHigh -ne 0 -or $m.SizeLow -gt 1MB){throw 'SPOOL_LEAF_TYPE_LINK_SIZE_REFUSED'}
   $bytes=Read-Held $f;$sddl=Archive-Sddl $f
   $opened+=[pscustomobject]@{leaf=$l;stream=$f;meta=$m;sha256=(Hash $bytes);bytes=$bytes;sddl=$sddl;rights=(Archive-AclRights $sddl $l.folder)}
  }
  foreach($o in $opened){if($o.leaf.name -like '*.ready.json'){
   $data=@($opened|Where-Object{$_.leaf.folder -ceq $o.leaf.folder -and $_.leaf.name -ceq ($o.leaf.pair+'.json')});$ok=$false
-  if($data.Count -eq 1){try{$r=(New-Object Text.UTF8Encoding($false,$true)).GetString($o.bytes)|ConvertFrom-Json;$ok=((@($r.PSObject.Properties.Name|Sort-Object)-join '|') -ceq 'bytes|contract|sha256' -and $r.contract -ceq 'clued.independent-ci.complete-public-file/1' -and $r.bytes -eq $data[0].bytes.Length -and $r.sha256 -ceq $data[0].sha256)}catch{$ok=$false}}
+  if($data.Count -eq 1){try{$r=(New-Object Text.UTF8Encoding($false,$true)).GetString($o.bytes)|ConvertFrom-Json;$ok=((@($r.PSObject.Properties.Name|Sort-Object)-join '|') -ceq 'bytes|contract|sha256' -and $r.contract -ceq 'whimwren.independent-ci.complete-public-file/1' -and $r.bytes -eq $data[0].bytes.Length -and $r.sha256 -ceq $data[0].sha256)}catch{$ok=$false}}
   if(-not $ok){$unbound+=($o.leaf.folder+'/'+$o.leaf.pair)}
  }}
  if($ExactSceneSha256){
@@ -225,26 +225,26 @@ try{
  $nonce=([Guid]::NewGuid().ToString('N')).Substring(0,12);$name=$prefix+'-'+$BatchKey.Substring(0,12)+'-'+$Reason+'-'+$nonce;$target=Join-Path $Spool $name
  if([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)){throw 'ARCHIVE_TARGET_EXISTS'}
  # Created with its final protected DACL: management full, the resident service modify (fixed SID, not the
- # caller: an elevated Owner recovery gives the directory the same roles as the service would), clued-control
+ # caller: an elevated Owner recovery gives the directory the same roles as the service would), whimwren-control
  # read. The resident's spool ACEs are this-folder-only (S3), so nothing else would let it add files to it.
  $writer=Get-ArchiveWriterSid;$ds=New-Object Security.AccessControl.DirectorySecurity;$ds.SetAccessRuleProtection($true,$false)
  foreach($p in @(@('S-1-5-18','FullControl'),@('S-1-5-32-544','FullControl'),@($writer,'Modify'),@($Node.ControllerSid,'ReadAndExecute'))){$ds.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($p[0])),$p[1],'ContainerInherit,ObjectInherit','None','Allow')))}
- [void][IO.Directory]::CreateDirectory($target,$ds);$targetHandle=[CluedSpoolArchiveV2]::HoldDirectory($target);$held.Add($targetHandle)
+ [void][IO.Directory]::CreateDirectory($target,$ds);$targetHandle=[WhimwrenSpoolArchiveV2]::HoldDirectory($target);$held.Add($targetHandle)
  $moved=@();$names=@{}
  foreach($o in $opened){
   Assert-ArchiveAccountStable
   $flat=$o.leaf.name;if($names.ContainsKey($flat)){throw 'FLAT_ARCHIVE_NAME_COLLISION'};$names[$flat]=$true
   $dst=Join-Path $target $flat;if([IO.File]::Exists($dst)){throw 'ARCHIVE_LEAF_TARGET_EXISTS'}
-  $before=[CluedSpoolArchiveV2]::Metadata($o.stream.SafeFileHandle);[CluedSpoolArchiveV2]::ExactPath($o.stream.SafeFileHandle,$o.leaf.path)
-  if(-not [CluedSpoolArchiveV2]::Same($before,$o.meta)){throw 'ARCHIVE_LEAF_CHANGED_BEFORE_MOVE'}
-  [CluedSpoolArchiveV2]::RenameInto($o.stream.SafeFileHandle,$targetHandle,$flat)
-  $after=[CluedSpoolArchiveV2]::Metadata($o.stream.SafeFileHandle);[CluedSpoolArchiveV2]::ExactPath($o.stream.SafeFileHandle,$dst);$afterSddl=Archive-Sddl $o.stream
-  if(-not [CluedSpoolArchiveV2]::Same($o.meta,$after) -or (Archive-AclRights $afterSddl $o.leaf.folder) -cne $o.rights -or (Hash (Read-Held $o.stream)) -cne $o.sha256){throw 'ARCHIVE_IDENTITY_CHANGED'}
+  $before=[WhimwrenSpoolArchiveV2]::Metadata($o.stream.SafeFileHandle);[WhimwrenSpoolArchiveV2]::ExactPath($o.stream.SafeFileHandle,$o.leaf.path)
+  if(-not [WhimwrenSpoolArchiveV2]::Same($before,$o.meta)){throw 'ARCHIVE_LEAF_CHANGED_BEFORE_MOVE'}
+  [WhimwrenSpoolArchiveV2]::RenameInto($o.stream.SafeFileHandle,$targetHandle,$flat)
+  $after=[WhimwrenSpoolArchiveV2]::Metadata($o.stream.SafeFileHandle);[WhimwrenSpoolArchiveV2]::ExactPath($o.stream.SafeFileHandle,$dst);$afterSddl=Archive-Sddl $o.stream
+  if(-not [WhimwrenSpoolArchiveV2]::Same($o.meta,$after) -or (Archive-AclRights $afterSddl $o.leaf.folder) -cne $o.rights -or (Hash (Read-Held $o.stream)) -cne $o.sha256){throw 'ARCHIVE_IDENTITY_CHANGED'}
   $moved+=[ordered]@{from=($o.leaf.folder+'/'+$o.leaf.name);to=$flat;bytes=$o.bytes.Length;sha256=$o.sha256;fileIdOwnerGroupAndEffectiveAccessPreserved=$true;inheritanceOrOrderChanged=($afterSddl -cne $o.sddl)}
  }
  $exactAfter=$null
  if($ExactSceneSha256){$exactAfter=[ordered]@{expected=$ExactSceneSha256;moved=(Scene-Sha256 @($moved|ForEach-Object{[pscustomobject]$_}));protocolLeavesLeft=(Protocol-LeavesPresent)}}
- $receipt=[ordered]@{contract='clued.independent-ci.resident-windows-spool-archive-receipt/2';batchKey=$BatchKey;reason=$Reason;scope=$result.scope;moved=$moved;halfPairs=$half;unboundReadyMarkers=$unbound;remainderLeftInPlace=$remainder;deletesAnything=$false;at=[DateTimeOffset]::UtcNow.ToString('o')}
+ $receipt=[ordered]@{contract='whimwren.independent-ci.resident-windows-spool-archive-receipt/2';batchKey=$BatchKey;reason=$Reason;scope=$result.scope;moved=$moved;halfPairs=$half;unboundReadyMarkers=$unbound;remainderLeftInPlace=$remainder;deletesAnything=$false;at=[DateTimeOffset]::UtcNow.ToString('o')}
  if($null -ne $exactAfter){$receipt['exactScene']=$exactAfter}
  $rb=(New-Object Text.UTF8Encoding($false)).GetBytes(($receipt|ConvertTo-Json -Depth 6)+[char]10);$rf=[IO.File]::Open((Join-Path $target 'archive-receipt.json'),'CreateNew','Write','None');try{$rf.Write($rb,0,$rb.Length);$rf.Flush($true)}finally{$rf.Dispose()}
  $result.directory=$name;$result.moved=$moved.Count

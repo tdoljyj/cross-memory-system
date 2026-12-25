@@ -1,5 +1,5 @@
 // Validation of the claim-free install record (resident\record\*) for every Source v2 reader:
-// derive-batch (resident), the stage inputs reader of the four v2 node entries (clued-control) and the
+// derive-batch (resident), the stage inputs reader of the four v2 node entries (whimwren-control) and the
 // generic helper's C# twin (FormalPublicBoundaryV2.cs). Pure: bytes in, frozen facts out.
 import { canonical } from '../proof.mjs';
 import { ACCEPTANCE_CONTRACT_V2, CHECKS_V2, INSTALLATION_CONTRACT_V2, REFS, SOURCES_SCHEMA_V2, controllerAccountOf, hash, validateNodeProfile } from './prepare-record.mjs';

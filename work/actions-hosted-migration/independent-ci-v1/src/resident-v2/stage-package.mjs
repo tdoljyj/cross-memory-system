@@ -7,8 +7,8 @@ import { canonical } from '../proof.mjs';
 import { hash } from './prepare-record.mjs';
 import { HEX64, STAGES_V2, stageJobRolesValid } from './layout.mjs';
 
-export const STAGE_CONTRACT = 'clued.independent-ci.resident-stage/2';
-export const WORK_CONTRACT = 'clued.independent-ci.resident-stage-work/2';
+export const STAGE_CONTRACT = 'whimwren.independent-ci.resident-stage/2';
+export const WORK_CONTRACT = 'whimwren.independent-ci.resident-stage-work/2';
 export const PLAN_CONTRACT_V2 = 'clued.independent-ci.fixed-formal-windows-entry/3';
 export const STAGE_FILES = Object.freeze(['stage.json', 'formal-service-entry.json', 'jobs.json']);
 export const PLAN_FIELDS_V2 = Object.freeze(['contract', 'enabled', 'stage', 'entryRole', 'batchKey', 'batchId', 'ownerPackageAcceptanceRef', 'nodeSha256', 'nodeProfileSha256',

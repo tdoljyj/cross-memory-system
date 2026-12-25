@@ -58,7 +58,7 @@ async function fixture(t, { old = claim(), current = claim(), journalState = nul
     evaluatorSha256: digest('EVALUATOR'), policyText, policySha256: digest(policyText), ciPrincipalBindingId: randomUUID(),
     ciPrincipalQualificationRef: 'qualification-ref', publishableKey: 'sb_publishable_fixture', supabaseUrl: 'https://fixture.supabase.co' };
   const realAdmission = createFullAdmissionPortV2({ protectedConfig: config,
-    tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
+    tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['whimwren', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
     modeProvider: async () => ({ complete: true, repository: REPO, variable: 'CLUED_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(Date.now()), proofRef: 'mode-proof' }),
     recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(Date.now()), observationRef: 'obs', recorder: { newId: randomUUID, record() {} } }),
     fetchImpl: async url => {

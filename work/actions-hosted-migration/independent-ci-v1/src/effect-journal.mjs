@@ -95,7 +95,7 @@ export class EffectJournal {
 // directory for K to exclude anything (v2: state\v2\effects-scan); the v1 local
 // one-shot path does not take K at all (it has its own journal, so K could
 // exclude nothing there, and v1 jobs differ by claim, fence and base).
-export const ROLE_PUBLICATION_CONTRACT = 'clued.independent-ci.role-publication/2';
+export const ROLE_PUBLICATION_CONTRACT = 'whimwren.independent-ci.role-publication/2';
 const ROLE_PATHS = ['local', 'relay'];
 
 // Merge train (DESIGN §41.4): a train front batch (S != H, never relayed) takes its own K(head, S, role) apart from the

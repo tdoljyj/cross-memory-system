@@ -1,7 +1,7 @@
 // PLAN-85203b96 (lease expiry takeover): the batch lease (90 s, clued_private.ci_train_batches_v2) is the one lease on the merge path that
 // another tick takes over once it runs out. Two additions, each red before it:
-//   T1 drill: a member head commit with the trailer `Clued-Drill: batch-lease-expiry` -> the tick that acquires the batch at generation 2
-//      abandons it (no batch_release, a ::notice::CLUED_DRILL line, the tick counts as waiting); the lease runs out; the next tick takes it
+//   T1 drill: a member head commit with the trailer `Whimwren-Drill: batch-lease-expiry` -> the tick that acquires the batch at generation 2
+//      abandons it (no batch_release, a ::notice::WHIMWREN_DRILL line, the tick counts as waiting); the lease runs out; the next tick takes it
 //      over at generation 3 and lands it.
 //   T2 B item: a tick that reads ci_head_lease_held with ci_retry_after at most 90 s away waits there and takes the batch over in the same call.
 //   T3 regression: no trailer -> every tick releases; the next tick acquires at once.
@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { NOW, EXECUTOR, MEMBERS, SCOPE, world, hostedTick } from './train-world.mjs';
 import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
 
-const DRILL = 'Clued-Drill: batch-lease-expiry';
+const DRILL = 'Whimwren-Drill: batch-lease-expiry';
 const two = [MEMBERS[0], MEMBERS[1]];
 const captureNotices = t => {
   const lines = [];
@@ -25,7 +25,7 @@ test('T1 演练：头提交带 trailer，代次 2 的拍放弃不归还；到期
   const notices = captureNotices(t);
   const w = world({ app: EXECUTOR, members: two, headMessages: { 41: `fix: x\n\n${DRILL}\n` } });
   const first = await hostedTick(w, [], { full: true });
-  const drilled = notices.filter(line => line.startsWith('::notice::CLUED_DRILL batch-lease-expiry abandoned'));
+  const drilled = notices.filter(line => line.startsWith('::notice::WHIMWREN_DRILL batch-lease-expiry abandoned'));
   assert.equal(drilled.length, 1, JSON.stringify(notices));
   assert.match(drilled[0], /generation=2 expires_at=\d{4}-/);
   assert.equal(hostedEntry.hostedTickFailure(first), null);
@@ -45,7 +45,7 @@ test('T1 演练：头提交带 trailer，代次 2 的拍放弃不归还；到期
   assert.ok(acquires(w) > acquiredBefore, '拍 C 到期后取得（代次 3）');
   assert.equal(w.effects.main.length, 1, '落地一次');
   assert.equal(w.effects.main[0], w.refs.main);
-  assert.equal(notices.filter(line => line.includes('CLUED_DRILL')).length, 1, '代次 3 不再放弃');
+  assert.equal(notices.filter(line => line.includes('WHIMWREN_DRILL')).length, 1, '代次 3 不再放弃');
 });
 
 test('T2 B 项：读到 ci_head_lease_held 带 ci_retry_after 且 ≤90 秒，本拍原地等到点并取得代次 3', async t => {
@@ -110,6 +110,6 @@ test('T3 回归：头提交没有 trailer，拍拍归还，下一拍立即取得
   w.finish(w.refs.staging, 'green');
   t.mock.timers.tick(30_000);
   await hostedTick(w, []);
-  assert.deepEqual(notices.filter(line => line.includes('CLUED_DRILL')), []);
+  assert.deepEqual(notices.filter(line => line.includes('WHIMWREN_DRILL')), []);
   assert.equal(w.effects.main.length, 1, '+30 秒的下一拍就落地：上一拍已归还');
 });

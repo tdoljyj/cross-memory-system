@@ -1,8 +1,8 @@
 // A bounded negative-effect maintenance invocation; never a PR/scanner job.
 import { createHash } from 'node:crypto';
-export const REVOCATION_RUN_CONTRACT = 'clued.independent-ci.revocation-maintenance-run/1';
+export const REVOCATION_RUN_CONTRACT = 'whimwren.independent-ci.revocation-maintenance-run/1';
 export const REVOCATION_RUN_FIELDS = Object.freeze(['contract','id','repo','runId','sourceManifestSha256','nodeProfileSha256','createdAt']);
-export const REVOCATION_FACTS_CONTRACT = 'clued.independent-ci.revocation-maintenance-facts/1';
+export const REVOCATION_FACTS_CONTRACT = 'whimwren.independent-ci.revocation-maintenance-facts/1';
 const HEX = /^[0-9a-f]{64}$/, RUN = /^[0-9a-f]{16}-[0-9a-f]{12}$/;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const exact = (v, fields) => v && Object.getPrototypeOf(v) === Object.prototype && Object.keys(v).length === fields.length && fields.every(k => Object.hasOwn(v,k));
@@ -29,7 +29,7 @@ export function validateRevocationFacts(v) {
 export function revocationQualification(record, {now=Date.now(),reserveMs=0}={}) {
   const q=record?.accepted?.revocationMaintenanceQualification;
   if (!exact(q,['contract','qualificationRef','sourceManifestSha256','allowWhileHalted','validUntil'])
-    || q.contract!=='clued.independent-ci.revocation-maintenance-qualification/1'
+    || q.contract!=='whimwren.independent-ci.revocation-maintenance-qualification/1'
     || typeof q.qualificationRef!=='string' || !/^receipt:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.qualificationRef)
     || q.sourceManifestSha256!==record.config.sourceManifestSha256 || typeof q.allowWhileHalted!=='boolean'
     || !Number.isSafeInteger(now) || !Number.isSafeInteger(reserveMs) || reserveMs<0

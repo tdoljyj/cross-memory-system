@@ -114,7 +114,7 @@ test('stage fact: the broker refused before any start with the original restored
 });
 
 test('entry outcome: safeToRerun only on a clean BLOCKED with zero side effects; scheduling and diagnostic sanitized', async t => {
-  const receiptsRoot = await tempDir(t, 'clued-v2-outcome-');
+  const receiptsRoot = await tempDir(t, 'whimwren-v2-outcome-');
   const plan = { stage: 1, entryRole: 'work-admission' };
   const write = result => writeOutcome({ receiptsRoot, nonce: hex(16), plan, jobIds: [], result });
   const ok = await write({ status: 'BLOCKED', reason: 'full_admission_rejected', sideEffects: 0, safeToRerun: true, admissionDiagnostic: { reasonCodes: ['owner_grant_required'] },
@@ -144,7 +144,7 @@ test('issuer diagnostics: transient exhaustion keeps only bounded enums, counts 
 });
 
 test('issuer diagnostics: actual entry JSON goes through the Source filter without changing failure semantics', async t => {
-  const receiptsRoot = await tempDir(t, 'clued-issuer-diagnostic-');
+  const receiptsRoot = await tempDir(t, 'whimwren-issuer-diagnostic-');
   const raw = { verdict: 'REJECTED', nativeVerdict: 'REJECTED', ownerReviewKind: 'refused', reasonCodes: ['owner_grant_required'],
     nativeReasonCodes: ['path_outside_write_set'], phase: 'changed_paths', transientAdmission: 'full_admission_unavailable', evaluations: 4,
     workflowGateFindingsPresent: true, modeFresh: false, recorderFresh: true, transport: true, rawBody: 'sensitive-details-must-not-survive' };

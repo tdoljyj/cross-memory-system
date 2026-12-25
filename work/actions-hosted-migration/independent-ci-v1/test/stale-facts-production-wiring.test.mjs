@@ -146,7 +146,7 @@ for (const [name, admissions] of [['40 s before, 40 s after', [40000, 40000]], [
   });
 }
 
-// CI run 44895513321 (clued-company-win-01) had "5 s before, 56 s after" BLOCKED execution_proof_refused while it was green here:
+// CI run 44895513321 (whimwren-company-win-01) had "5 s before, 56 s after" BLOCKED execution_proof_refused while it was green here:
 // the fixture signed the result with the real clock and the publisher judged it with the fake one (task ce2e5c1a step 2). Under a
 // wall clock that runs 2 s per read, every case above gives the same verdict.
 for (const [name, admissions] of [['fast before, 35 s after', [5000, 35000]], ['40 s before, 40 s after', [40000, 40000]], ['5 s before, 56 s after', [5000, 56000]]]) {

@@ -361,9 +361,9 @@ const TREE = 'c'.repeat(40);
 
 test('readGitCommit returns the commit message (PLAN-85203b96: the drill trailer); a reply without one gives null', async () => {
   const withMessage = readGithub({ [`GET /repos/${REPO}/git/commits/${HEAD}`]: { sha: HEAD, tree: { sha: TREE }, parents: [{ sha: BASE }],
-    message: 'fix: x\n\nClued-Drill: batch-lease-expiry\n' } });
+    message: 'fix: x\n\nWhimwren-Drill: batch-lease-expiry\n' } });
   assert.deepEqual(await withMessage.port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE],
-    message: 'fix: x\n\nClued-Drill: batch-lease-expiry\n' });
+    message: 'fix: x\n\nWhimwren-Drill: batch-lease-expiry\n' });
   const without = readGithub({ [`GET /repos/${REPO}/git/commits/${HEAD}`]: { sha: HEAD, tree: { sha: TREE }, parents: [{ sha: BASE }] } });
   assert.deepEqual(await without.port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE], message: null });
 });

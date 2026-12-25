@@ -8,7 +8,7 @@ $FixtureNodeProfile=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\..\..
 function Hash([byte[]]$b){$s=[Security.Cryptography.SHA256]::Create();try{([BitConverter]::ToString($s.ComputeHash($b))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose()}}
 function Yes([bool]$v,[string]$what){if(-not $v){throw ('ARCHIVE_TEST_FAILED:'+$what)};$script:cases++}
 function New-Fixture{
- $root=Join-Path ([IO.Path]::GetTempPath()) ('clued-spool-'+[Guid]::NewGuid().ToString('N').Substring(0,10));$spool=Join-Path $root 'formal-spool'
+ $root=Join-Path ([IO.Path]::GetTempPath()) ('whimwren-spool-'+[Guid]::NewGuid().ToString('N').Substring(0,10));$spool=Join-Path $root 'formal-spool'
  [void][IO.Directory]::CreateDirectory($spool)
  # A fixed four-ACE protected DACL, inherited by every leaf (the shape of the real spool).
  $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -20,7 +20,7 @@ function New-Fixture{
 }
 function Pair([string]$spool,[string]$folder,[string]$name,[string]$text,[switch]$NoReady,[switch]$BadReady){
  $b=$utf8.GetBytes($text);[IO.File]::WriteAllBytes((Join-Path $spool ($folder+'\'+$name+'.json')),$b)
- if(-not $NoReady){$sha=if($BadReady){'0'*64}else{Hash $b};[IO.File]::WriteAllText((Join-Path $spool ($folder+'\'+$name+'.ready.json')),('{"bytes":'+$b.Length+',"contract":"clued.independent-ci.complete-public-file/1","sha256":"'+$sha+'"}'),$utf8)}
+ if(-not $NoReady){$sha=if($BadReady){'0'*64}else{Hash $b};[IO.File]::WriteAllText((Join-Path $spool ($folder+'\'+$name+'.ready.json')),('{"bytes":'+$b.Length+',"contract":"whimwren.independent-ci.complete-public-file/1","sha256":"'+$sha+'"}'),$utf8)}
 }
 function Run([string]$spool,[string]$reason){$key='a'*64;$out=& $Powershell -NoProfile -NonInteractive -File $tool -BatchKey $key -Reason $reason -OfflineFixtureSpool $spool -OfflineFixtureNodeProfileBase64 ([Convert]::ToBase64String($utf8.GetBytes($FixtureNodeProfile)));return ($out|Select-Object -Last 1)|ConvertFrom-Json}
 # FileSecurity normalizes duplicate ACEs before SetAccessControl. Use the raw native DACL setter so
@@ -35,7 +35,7 @@ public static class ArchiveFixtureAcl {
 }
 '@ | Out-Null
 function Set-LeafAcl([string]$file,[string]$sddl){
- $full=[IO.Path]::GetFullPath($file);if(-not $full.StartsWith(([IO.Path]::GetTempPath().TrimEnd('\')+'\clued-spool-'),[StringComparison]::OrdinalIgnoreCase)){throw 'FIXTURE_DACL_OUTSIDE_TEMP'}
+ $full=[IO.Path]::GetFullPath($file);if(-not $full.StartsWith(([IO.Path]::GetTempPath().TrimEnd('\')+'\whimwren-spool-'),[StringComparison]::OrdinalIgnoreCase)){throw 'FIXTURE_DACL_OUTSIDE_TEMP'}
  $a=New-Object Security.AccessControl.RawSecurityDescriptor($sddl);$b=New-Object byte[] $a.BinaryLength;$a.GetBinaryForm($b,0);[ArchiveFixtureAcl]::Set($full,$b)
 }
 function Leaf-Acl([string]$file){$r=New-Object Security.AccessControl.RawSecurityDescriptor([ArchiveFixtureAcl]::Read($file),0);$r.GetSddlForm([Security.AccessControl.AccessControlSections]'Owner,Group,Access')}
@@ -46,7 +46,7 @@ function New-M5bFixture{
  $script:controller=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
  $prefix=$script:controller.Substring(0,$script:controller.LastIndexOf('-'))
  $script:companion=$prefix+'-424242';$script:operator=$prefix+'-424243';$script:resident='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
- $profile=$FixtureNodeProfile|ConvertFrom-Json;$profile.controllerSid=$controller;$profile.ownerSid=$companion;$profile.hostname=[Environment]::MachineName;$profile.mutationMutex='Global\CluedControlControllerMutationV1-'+$profile.hostname+'-'+$controller.Split('-')[-1]
+ $profile=$FixtureNodeProfile|ConvertFrom-Json;$profile.controllerSid=$controller;$profile.ownerSid=$companion;$profile.hostname=[Environment]::MachineName;$profile.mutationMutex='Global\WhimwrenControlControllerMutationV1-'+$profile.hostname+'-'+$controller.Split('-')[-1]
  $script:FixtureNodeProfile=$profile|ConvertTo-Json -Compress
  $safe='O:'+ $controller+'G:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;'+$controller+')'
  foreach($p in @($root,(Join-Path $root 'resident'),$install)){$acl=New-Object Security.AccessControl.DirectorySecurity;$acl.SetSecurityDescriptorSddlForm($safe,[Security.AccessControl.AccessControlSections]::Access);[IO.Directory]::SetAccessControl($p,$acl)}
@@ -151,22 +151,22 @@ try{
  Yes ((& $writerFor $s $fn[0].Extent.Text $resident) -ceq $me) 'fixture-writer-is-caller'
  $text=[IO.File]::ReadAllText($tool);Yes (-not $text.Contains('File]::Move(') -and -not $text.Contains('GetCurrent().User.Value;$ds') -and $text.Contains('::RenameInto($o.stream.SafeFileHandle,$targetHandle,$flat)')) 'no-by-name-move-left'
  # The tool's own native type, loaded here, on real NTFS in this test's TEMP fixture only.
- $cs=@($ast.FindAll({param($n)$n -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Value.Contains('public static class CluedSpoolArchiveV2')},$true))
+ $cs=@($ast.FindAll({param($n)$n -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Value.Contains('public static class WhimwrenSpoolArchiveV2')},$true))
  Yes ($cs.Count -eq 1) 'native-type-found';Add-Type -TypeDefinition $cs[0].Value|Out-Null
  $s=New-Fixture;$roots+=$s;$src=Join-Path $s 'outgoing\issue.json';$dst=Join-Path $s 'archive-handle-test';[void][IO.Directory]::CreateDirectory($dst)
  [IO.File]::WriteAllText($src,'{"held":1}',$utf8);[IO.File]::WriteAllText((Join-Path $dst 'taken.json'),'{"taken":1}',$utf8)
- $leaf=[CluedSpoolArchiveV2]::HoldLeaf($src);$dir=[CluedSpoolArchiveV2]::HoldDirectory($dst)
+ $leaf=[WhimwrenSpoolArchiveV2]::HoldLeaf($src);$dir=[WhimwrenSpoolArchiveV2]::HoldDirectory($dst)
  try{
-  $id=[CluedSpoolArchiveV2]::Metadata($leaf)
+  $id=[WhimwrenSpoolArchiveV2]::Metadata($leaf)
   $swap=$false;try{[IO.File]::Move($src,(Join-Path $s 'outgoing\swapped.json'));$swap=$true}catch{};Yes (-not $swap -and [IO.File]::Exists($src)) 'held-leaf-cannot-be-renamed-away'
   $gone=$false;try{[IO.File]::Delete($src);$gone=-not [IO.File]::Exists($src)}catch{};Yes (-not $gone) 'held-leaf-cannot-be-deleted'
   $wrote=$false;try{$w=[IO.File]::Open($src,'Open','Write','ReadWrite,Delete');$w.Dispose();$wrote=$true}catch{};Yes (-not $wrote) 'held-leaf-cannot-be-opened-for-write'
-  $code=$null;try{[CluedSpoolArchiveV2]::RenameInto($leaf,$dir,'taken.json')}catch{$code=$_.Exception.InnerException.Message}
+  $code=$null;try{[WhimwrenSpoolArchiveV2]::RenameInto($leaf,$dir,'taken.json')}catch{$code=$_.Exception.InnerException.Message}
   Yes ($code -ceq 'ARCHIVE_HANDLE_RENAME_REFUSED' -and [IO.File]::Exists($src) -and [IO.File]::ReadAllText((Join-Path $dst 'taken.json')) -ceq '{"taken":1}') ('rename-never-replaces:'+$code)
-  $code=$null;try{[CluedSpoolArchiveV2]::RenameInto($leaf,$dir,'..\escape.json')}catch{$code=$_.Exception.InnerException.Message};Yes ($code -ceq 'ARCHIVE_LEAF_NAME_REFUSED' -and [IO.File]::Exists($src)) 'rename-flat-name-only'
-  [CluedSpoolArchiveV2]::RenameInto($leaf,$dir,'issue.json');$moved=Join-Path $dst 'issue.json'
-  [CluedSpoolArchiveV2]::ExactPath($leaf,$moved)
-  Yes (-not [IO.File]::Exists($src) -and [IO.File]::Exists($moved) -and [CluedSpoolArchiveV2]::Same($id,[CluedSpoolArchiveV2]::Metadata($leaf))) 'same-handle-rename-same-file-id'
+  $code=$null;try{[WhimwrenSpoolArchiveV2]::RenameInto($leaf,$dir,'..\escape.json')}catch{$code=$_.Exception.InnerException.Message};Yes ($code -ceq 'ARCHIVE_LEAF_NAME_REFUSED' -and [IO.File]::Exists($src)) 'rename-flat-name-only'
+  [WhimwrenSpoolArchiveV2]::RenameInto($leaf,$dir,'issue.json');$moved=Join-Path $dst 'issue.json'
+  [WhimwrenSpoolArchiveV2]::ExactPath($leaf,$moved)
+  Yes (-not [IO.File]::Exists($src) -and [IO.File]::Exists($moved) -and [WhimwrenSpoolArchiveV2]::Same($id,[WhimwrenSpoolArchiveV2]::Metadata($leaf))) 'same-handle-rename-same-file-id'
  }finally{$leaf.Dispose();$dir.Dispose()}
  Yes ([IO.File]::ReadAllText((Join-Path $dst 'issue.json')) -ceq '{"held":1}') 'same-handle-rename-bytes'
  # 8. A repeat finds nothing and still verifies (the service's own re-arm archive after an Owner recovery moved the scene).
