@@ -358,7 +358,7 @@ def _local_backup_root() -> Path:
 def _backup_policy_path() -> Path:
     return Path(os.environ.get(
         "CROSS_MEMORY_BACKUP_POLICY",
-        REPO / "config" / "clued-local-mirror-backup-policy.json",
+        REPO / "config" / "whimwren-local-mirror-backup-policy.json",
     ))
 
 

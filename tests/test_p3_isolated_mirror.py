@@ -35,7 +35,7 @@ from verification_context import EndpointTrust, PathIdentity, RequestVerificatio
 
 
 SYNC_PATH = ROOT / "sync-memory.py"
-POLICY_PATH = ROOT / "config" / "clued-local-mirror-backup-policy.json"
+POLICY_PATH = ROOT / "config" / "whimwren-local-mirror-backup-policy.json"
 OWNER = "owner_fixture"
 SCOPE = "fixture-user"
 
