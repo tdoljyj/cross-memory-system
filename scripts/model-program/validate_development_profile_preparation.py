@@ -12,8 +12,11 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA = "clued.model-program.ExperimentAuthorizationProfile/preparation-v3"
-CONTRACT_SCHEMA = "clued.model-program-stage-admission-successor/1"
+# 现名 whimwren.*；development/contracts 里的候选 Profile 和阶段合约还写改名前的旧名，读侧也认。
+SCHEMA = "whimwren.model-program.ExperimentAuthorizationProfile/preparation-v3"
+CONTRACT_SCHEMA = "whimwren.model-program-stage-admission-successor/1"
+SCHEMAS = (SCHEMA, "clued." + SCHEMA.removeprefix("whimwren."))
+CONTRACT_SCHEMAS = (CONTRACT_SCHEMA, "clued." + CONTRACT_SCHEMA.removeprefix("whimwren."))
 DECISION = "07696647-1557-4b0d-9eed-c1f698f4b011"
 RECEIPT = "7313df9c-b97f-4d90-beb6-f43d32cf469c"
 PLAN_SHA = "a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4"
@@ -93,7 +96,7 @@ def validate_profile(profile, contract_raw=None):
                         "production_allowed", "source_lock", "dataset", "recipe", "device", "authority",
                         "window", "budget", "attempts", "stop_conditions", "acceptance_flow",
                         "legacy_m1_profile_ref"], "profile")
-    if p["schema"] != SCHEMA or p["status"] != "CANDIDATE_PREPARATION_ONLY":
+    if p["schema"] not in SCHEMAS or p["status"] != "CANDIDATE_PREPARATION_ONLY":
         raise PreparationError("preparation schema/status required; issued profile forbidden")
     string(p["profile_id"], "profile_id")
     if p["profile_id"].lower().startswith("m1-") or p["legacy_m1_profile_ref"] is not None:
@@ -121,7 +124,7 @@ def validate_profile(profile, contract_raw=None):
         if hashlib.sha256(contract_raw).hexdigest() != lock["stage_contract_sha256"]:
             raise PreparationError("stage contract byte hash drift")
         contract = load_json(contract_raw)
-        if type(contract) is not dict or contract.get("schema_version") != CONTRACT_SCHEMA:
+        if type(contract) is not dict or contract.get("schema_version") not in CONTRACT_SCHEMAS:
             raise PreparationError("stage contract schema mismatch")
         admission = contract.get("development_admission", {})
         purposes = contract.get("purpose_flow", {})

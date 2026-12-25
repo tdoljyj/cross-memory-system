@@ -1,0 +1,215 @@
+{
+  "schema_version": "whimwren.model-rename-successor/1",
+  "record_id": "WHIMWREN-MODEL-RENAME-SUCCESSOR-v1-20261225",
+  "purpose": "Records that the listed files were changed only by the Clued to Whimwren rename. Each successor reverses to its original bytes by the reverse_mapping below. The approval records that pin the originals are not changed.",
+  "owner_approvals": [
+    {
+      "holder": "OWNER",
+      "source": "CLAUDE_DUET_CARD",
+      "approval_message_id": "cmsg_0135tds44ocCHcbvdGZFiJ936aed3nvMomjozXbYUNnNqu",
+      "card_message_id": "cmsg_0135tds44ocCHcbvdGZFiJ93Xvp8qBRxpakVabFStQjtcF",
+      "approved_at_utc": "2026-12-25T13:42:47Z",
+      "choice": "同意，只改名（推荐）",
+      "whimwren_decision_id": "fb43bc07-a147-4d24-b763-2cfd8ab9fe57",
+      "scope": "Rename the two listed scripts, add this successor record, and make the validators check the reverse mapping. Originals of the approval records stay unchanged. Authorization scope, models and limits are unchanged.",
+      "covers": [
+        "scripts/model-program/m1_download_exact_hf_snapshot.py",
+        "scripts/model-program/m1_prepare_package_variants.py"
+      ]
+    },
+    {
+      "holder": "OWNER",
+      "source": "CLAUDE_DUET_CARD",
+      "approval_message_id": "cmsg_0135tds44ocCHcbvdGZFiJ93E2UzaRoRw5WP856kS2KkYm",
+      "card_message_id": "cmsg_0135tds44ocCHcbvdGZFiJ93Wkzu1c17uoT9vrTTZBzkJj",
+      "approved_at_utc": "2026-12-25T13:55:13Z",
+      "choice": "同意，只改名（推荐）",
+      "whimwren_decision_id": "d8349750-9374-4092-b400-4e23d05d8441",
+      "scope": "Rename the names in PackageVariantMatrix v1.0.1 and v1.0.2 (3 places each), list them in this successor record, and make the validator check the reverse mapping. The 19 approval-record originals stay unchanged.",
+      "covers": [
+        "development/contracts/model-program/m1/package/PackageVariantMatrix.v1.0.1.json",
+        "development/contracts/model-program/m1/package/PackageVariantMatrix.v1.0.2.json"
+      ]
+    }
+  ],
+  "forward_mapping": [
+    [
+      "CLUED",
+      "WHIMWREN"
+    ],
+    [
+      "Clued",
+      "Whimwren"
+    ],
+    [
+      "clued",
+      "whimwren"
+    ]
+  ],
+  "reverse_mapping": [
+    [
+      "WHIMWREN",
+      "CLUED"
+    ],
+    [
+      "Whimwren",
+      "Clued"
+    ],
+    [
+      "whimwren",
+      "clued"
+    ]
+  ],
+  "check": "git_blob_sha1(apply reverse_mapping to successor bytes) == original_git_blob_sha1, and git_blob_sha1(successor bytes) == successor_git_blob_sha1",
+  "authority_effect": "NONE",
+  "successors": [
+    {
+      "path": "scripts/model-program/m1_download_exact_hf_snapshot.py",
+      "original_git_blob_sha1": "f69c8abece8854de67c87c489076d5e52eb2c097",
+      "original_commit": "6e26bd4a4d90772a83c1dd1f1e8f2c9524e3eafd",
+      "successor_git_blob_sha1": "f4c33dd4f6acf9714d9496b14a40a79332ed409e",
+      "pinned_by_blob": [
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-003.issued.json"
+      ],
+      "named_by_path": [
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-001.issued.json",
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-002.issued.json"
+      ]
+    },
+    {
+      "path": "scripts/model-program/m1_prepare_package_variants.py",
+      "original_git_blob_sha1": "0f3e59b1c2022d8f298836f4d3c4c26b8e4c7ae5",
+      "original_commit": "dc59d70a2196708a94d862073b52dd315b2a0c71",
+      "successor_git_blob_sha1": "f02b1e996ca66ce6fa9cdba441631be97e855535",
+      "pinned_by_blob": [
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-PKG-QWEN35-08B-002.issued.json"
+      ],
+      "named_by_path": [
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-PKG-QWEN35-08B-001.issued.json"
+      ]
+    },
+    {
+      "path": "development/contracts/model-program/m1/package/PackageVariantMatrix.v1.0.1.json",
+      "original_git_blob_sha1": "4975d05cf21895d9271a82a804bcc3d745997019",
+      "original_commit": "125c69c2e2320226c1f8719cbfeb61aae729a610",
+      "successor_git_blob_sha1": "b8e76ebfec9dceafb28e50d2fa05f60714de49e7",
+      "pinned_by_blob": [
+        "development/contracts/model-program/m1/package/PackageVariantMatrix.v1.0.2.json"
+      ],
+      "named_by_path": [
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-PKG-QWEN35-08B-001.issued.json",
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-PKG-QWEN35-08B-002.issued.json"
+      ]
+    },
+    {
+      "path": "development/contracts/model-program/m1/package/PackageVariantMatrix.v1.0.2.json",
+      "original_git_blob_sha1": "f5e94be1befe99526cbd9f0cbb74ec500fc17622",
+      "original_commit": "aa70f79657fbbbaf46fe46953c62cd7acb7a7ead",
+      "successor_git_blob_sha1": "adfc91ed9d29ae4bfd5445de98485a5195abccd4",
+      "pinned_by_blob": [
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-BENCH-QWEN35-08B-PC-001.issued.json",
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-BENCH-QWEN35-08B-PC-002.issued.json",
+        "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-BENCH-QWEN35-08B-PC-003.issued.json"
+      ],
+      "named_by_path": [],
+      "note": "The predecessor git_blob_sha1 inside this file stays the original value 4975d05c, which names the original v1.0.1; v1.0.1's own rename successor is listed above."
+    }
+  ],
+  "unchanged_originals": [
+    {
+      "path": "development/contracts/model-program/m0/governance/CurrentReadinessRecheck.v1.0.1.json",
+      "sha256": "4cf6624912694075b121f49fbbe6b7d8a43174b2946a75fb8b608e237f9b4b08",
+      "git_blob_sha1": "8e87a0aaeb9da6c5d2e7573e9313c5b9907d8180"
+    },
+    {
+      "path": "development/contracts/model-program/m0/governance/IndependentPlanReviewReceipt.v1.0.1.json",
+      "sha256": "32ae65129996df696ab1fb1c6de770766b162ea63ebe54daf9ad54d7e1c2f113",
+      "git_blob_sha1": "e39d8bda5b2ca1dec3dfc1589b3b2c460d2ed440"
+    },
+    {
+      "path": "development/contracts/model-program/m0/governance/NonProductionM0Authorization.v1.0.1.json",
+      "sha256": "7a21e151e1b085f393f1a7dd96bdeafd0619b6175fb58e076bbb2e8021d92793",
+      "git_blob_sha1": "436d815cd6cf8eb8c664cc1b7c316dec5bac76bc"
+    },
+    {
+      "path": "development/contracts/model-program/m0/governance/OwnerSuccessorAdoption.v1.0.1.json",
+      "sha256": "00fc705fef1ae70bb90b3b85307a3d09474ada6809fbeec2739bbfc0331df5e8",
+      "git_blob_sha1": "ad5bc7cf8ee5e067582c1020abe26695d9cdbb6c"
+    },
+    {
+      "path": "development/contracts/model-program/m0/governance/PlanReviewAttestation.v1.0.1.json",
+      "sha256": "0fe4460473fceccd6484fd6f344fb304ff8249c9a5d86facfea8a9f726fc065b",
+      "git_blob_sha1": "3b4f74f41253c7261c2b3dc6758a32afe90a774c"
+    },
+    {
+      "path": "development/contracts/model-program/m0/upstream/ModelProgramParentStructureCompatibilityDecision_ACCEPTED_20260918.json",
+      "sha256": "22494b53cd7f5bb4d29857d88e56f464c8037f9ca3cbbe2239cef545f904ff9f",
+      "git_blob_sha1": "3b18c900660fd05be4ca408fd10d02dde510b6fd"
+    },
+    {
+      "path": "development/contracts/model-program/m0/upstream/Phase2EntryDevelopmentReadinessDecision_PASS_20260918.json",
+      "sha256": "81f671b5e4504111c40826134bf67fc82d699e0a0f7667d67d91973820d6b254",
+      "git_blob_sha1": "6c5ed3b7881b71493f71034035f5bbaad1b471de"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-BENCH-QWEN35-08B-PC-001.issued.json",
+      "sha256": "4c60a6cbd4b34f386124ef21f8fa5eda49da8243a3556b89319c2bc9b436867c",
+      "git_blob_sha1": "71df0601d5887d1923d34d100dca864c57d5bed7"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-BENCH-QWEN35-08B-PC-002.issued.json",
+      "sha256": "a421a1e17b3456228d9155f15ef7e03e8d8a38e22bbb1ac261cd743749c308d1",
+      "git_blob_sha1": "73b04ee6d4e32569bd362e6fe75730e98a8bf11f"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-BENCH-QWEN35-08B-PC-003.issued.json",
+      "sha256": "e3889482ed8dad722a372c24842ff534072498fcb9afc784e1650cce31ba6d71",
+      "git_blob_sha1": "be9a2bf48e0670d2621136e2c71d901b92f78298"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-PKG-QWEN35-08B-001.issued.json",
+      "sha256": "d4ca2876cea3ba92b36b53732b2fd9f57f8f66c92171d27acada6bb9933e552e",
+      "git_blob_sha1": "95ed64a9ca55147830a91acd4f47d44ec085bdcb"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-PKG-QWEN35-08B-002.issued.json",
+      "sha256": "0689710f9eec440ac9ec12811d3f39addfc76183190e219bdbeadc7dedc75b17",
+      "git_blob_sha1": "a072689135c116b05d6e223af3d69914625b9c5a"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-001.candidate.json",
+      "sha256": "248b944e80efdd03dc12a6a51f6c0e18f7e67a1ecd32bf9b08135249e0442d2f",
+      "git_blob_sha1": "08cc7db5a022ffcb804f69c96ff1c996794b5bef"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-001.issued.json",
+      "sha256": "04c706c9dc4cd6924174ce6915c8af3f9252d9162b25cc5551cdd88efbde20b9",
+      "git_blob_sha1": "574ed517af10c30bf647566dbc20eae04951b71b"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-002.issued.json",
+      "sha256": "4c560fe2dc4b8abc3154239e2d162e1bcfbf98d810764ca1638a9dabf0204691",
+      "git_blob_sha1": "0798261d6b57afc609db27919596240b8511d3c3"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-003.issued.json",
+      "sha256": "ed74873b431c8813b4e37dbddf3b9bdcc8002733e34cd36c9bc116453d0b21d0",
+      "git_blob_sha1": "9b3e09151b707516aa5504e4572fca63237f88d3"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/M1StageEntryAuthorization.v1.0.1.json",
+      "sha256": "230d6c874e2d3be093c7161d5b63b48550526698be89e42a1d7d08cbc42e9d6e",
+      "git_blob_sha1": "7d9fbf7bc083d980cd7a3f43ef2bfdc0a58dd17c"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/M1StageEntryAuthorization.v1.0.2.json",
+      "sha256": "1dca1351608c92d79255ca10f34dddca32b19f666fd3de6e169ef183ea37c86e",
+      "git_blob_sha1": "51d00b12935e84b93ce19693e56387b67556ad95"
+    },
+    {
+      "path": "development/contracts/model-program/m1/governance/M1StageEntryAuthorization.v1.0.3.json",
+      "sha256": "abdbd269006b286742b8c6400fb98a9209492a8453e44dbcd65580addc7513c4",
+      "git_blob_sha1": "4dbbf4b0120738f448fd5006d38561db935960cd"
+    }
+  ]
+}

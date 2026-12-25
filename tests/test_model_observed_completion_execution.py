@@ -42,7 +42,7 @@ def pin(path):
 
 class ObservedCallerSourceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("WHIMWREN_MODEL_SOURCE_TEST_TEMP_ROOT") or os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
         self.root = Path(self.tmp.name).resolve()
         rows = []
         for name in S.RUNTIME_FILES:
