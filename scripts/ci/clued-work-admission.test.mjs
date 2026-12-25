@@ -1610,10 +1610,14 @@ const TEMPORARY_GATE_BOOTSTRAP = "      - name: Configure job temporary storage\
 const TEMPORARY_GATE_DIGEST = "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9";
 const ANY_RUNNER_GATE_DIGEST = "b000e5a2bc4b0ca76de4beb7dfc3001dca7a428dde79578e457057081e1109ce";
 const SELF_HOSTED_INDEPENDENT_GATE_DIGEST = "9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2";
+// Whimwren 改名 B4（预登记）：上面 3f48159e… 和 9c582144… 两版门，只把两个作业变量改设新名 WHIMWREN_ADMISSION_GATE_*。
+const B4_GATE_ENV_HOSTED_DIGEST = "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5";
+const B4_GATE_ENV_SELF_HOSTED_DIGEST = "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33";
 const withoutTemporaryGateBootstrap = (text) => text.replace(TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n", "      - id: gate\n");
 // Whimwren rename B7: self-hosted gates run on the whimwren label; their registered bytes spell it clued
 // (gateJobRegistered in clued-work-admission.mjs). The exact-digest checks below compare that registered spelling.
 const asRegisteredGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bwhimwren\b(?=[,\]])/gm, "$1clued");
+const asWhimwrenGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bclued\b(?=[,\]])/gm, "$1whimwren");
 
 test("gate guard: the exact PR-read version is registered before workflow rollout; other changes are refused", () => {
   const legacyDigest = "41e789754b90dcb27c8297bf83169194b7aaab2659d909859ddd8618d0fa07c4";
@@ -1628,8 +1632,29 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   const selfHostedIndependent = placement.replace(hostedGate, selfHostedGate);
   const gateOf = (text) => sha256Hex(workflowJobs(text).find((job) => job.name === "admission-gate").lines.join("\n"));
   const cancelOnly = selfHostedIndependent.replace("  admission-gate:\n", "  admission-gate:\n" + CANCEL_ONLY_GATE_IF);
+  // Whimwren 改名 B4（预登记）：门的两个作业变量只设新名，别的字节不变；托管版（3f48159e…）和自托管版（9c582144…）各一版。
+  const gateEnvRename = (text) => {
+    for (const name of ["SOURCE", "WAIT_SECONDS"]) assert.equal(text.split(`          CLUED_ADMISSION_GATE_${name}:`).length, 2, name);
+    return text.replace("          CLUED_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:")
+      .replace("          CLUED_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:");
+  };
+  const hostedRenamed = gateEnvRename(placement), selfHostedRenamed = gateEnvRename(selfHostedIndependent);
+  assert.equal(gateOf(hostedRenamed), B4_GATE_ENV_HOSTED_DIGEST);
+  assert.equal(gateOf(selfHostedRenamed), B4_GATE_ENV_SELF_HOSTED_DIGEST);
   assert.deepEqual([...GATE_JOB_SHA256], [legacyDigest, prReadDigest, noEnforceDigest, TEMPORARY_GATE_DIGEST, SOURCE_PROOF_GATE_DIGEST,
-    HOSTED_SOURCE_PROOF_GATE_DIGEST, ANY_RUNNER_GATE_DIGEST, SELF_HOSTED_INDEPENDENT_GATE_DIGEST, gateOf(cancelOnly), EITHER_ADMISSION_GATE_DIGEST], "only the ten exact gate versions");
+    HOSTED_SOURCE_PROOF_GATE_DIGEST, ANY_RUNNER_GATE_DIGEST, SELF_HOSTED_INDEPENDENT_GATE_DIGEST, gateOf(cancelOnly), EITHER_ADMISSION_GATE_DIGEST,
+    B4_GATE_ENV_HOSTED_DIGEST, B4_GATE_ENV_SELF_HOSTED_DIGEST], "only the twelve exact gate versions");
+  // A gated base, so the hosted gate is judged too (an ungated or added hosted workflow needs no gate).
+  for (const renamed of [hostedRenamed, selfHostedRenamed]) {
+    assert.deepEqual(gateFindings(renamed, placement), [], "the gate with only the new variable names is registered");
+    assert.deepEqual(gateFindings(asWhimwrenGateLabel(renamed), placement), [], "and with the whimwren runner label");
+    assert.deepEqual(gateFindings(renamed.replace("WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "CLUED_ADMISSION_GATE_WAIT_SECONDS:"), placement),
+      ["admission_gate_changed"], "half renamed is not");
+    assert.deepEqual(gateFindings(renamed.replace("          WHIMWREN_ADMISSION_GATE_SOURCE:", "          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n          WHIMWREN_ADMISSION_GATE_SOURCE:"), placement),
+      ["admission_gate_changed"], "both names is not");
+    assert.deepEqual(gateFindings(renamed.replace('WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"', 'WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "60"'), placement),
+      ["admission_gate_changed"], "another wait is not");
+  }
   assert.deepEqual(gateFindings(cancelOnly, selfHostedIndependent), []);
   assert.deepEqual(gateFindings(cancelOnly.replace("!= 'closed'", "== 'closed'"), selfHostedIndependent), ["admission_gate_changed"]);
   assert.equal(gateOf(selfHostedIndependent), SELF_HOSTED_INDEPENDENT_GATE_DIGEST);
@@ -2959,6 +2984,8 @@ test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with 
   assert.equal(asked.body.p_token_hash, sha256Hex("clued_bnd_test"));
   ({ outcome } = await run(pending, { CLUED_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
   assert.equal(outcome.owner_review.confirm_url, "https://clued.pixelgrav.com/confirm/r1");
+  ({ outcome } = await run(pending, { WHIMWREN_CONFIRM_ORIGIN: "https://example.test/", CLUED_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
+  assert.equal(outcome.owner_review.confirm_url, "https://example.test/confirm/r1", "the new name wins over the old one");
   assert.equal(outcome.admitted, false, "an explicit legacy link still requires the Owner Grant");
   ({ outcome } = await run({ body: { status: "ok", admitted: true, grant: { grant_id: "g1", replayed: true } } }));
   assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
@@ -6581,4 +6608,118 @@ test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the w
   assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "added" }), [code]);
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
+
+// Whimwren 改名 B4（预登记）：gitleaks / trivy / information-flow-e2e 只改作业变量名，别的不变。gitleaks / trivy 的门只设
+// WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（冻结门 9b78998f…，即 3f48159e… 的改名版）；IFE2E 的门不动（a998b5fb…），
+// 只在“Isolate local Supabase ports”一步先设 WHIMWREN_IFE2E_RUN_ID，旧名照设（行内脚本仍读旧名）。新一版是预登记的
+// Source，唯一的前一版是盘上已装的那一版；没有目录行，工作流 PR 就被拒。
+const B4_GATE_ENV_SWAPS = [["          CLUED_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:"],
+  ["          CLUED_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:"]];
+const B4_IFE2E_RUN_ID = ["          CLUED_IFE2E_RUN_ID: ${{ github.run_id }}\n",
+  "          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n          CLUED_IFE2E_RUN_ID: ${{ github.run_id }}\n"];
+const b4EnvRename = (file, text) => {
+  const swaps = file === ".github/workflows/information-flow-e2e.yml" ? [B4_IFE2E_RUN_ID] : B4_GATE_ENV_SWAPS;
+  return swaps.reduce((t, [from, to]) => { assert.equal(t.split(from).length, 2, `${file}: ${from}`); return t.replace(from, to); }, text);
+};
+for (const [file, before, after, gate] of [
+  [".github/workflows/gitleaks.yml", "c7e58a7a1e9bc383aac38105fd14639498bffdc2", "e17e18a6fc581e47e42884119a0a4fe4ad8cc64c", "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5"],
+  [".github/workflows/trivy.yml", "c4b2a0b5d26c77c42dd4dcceb7393f467a608921", "1f7382c531bbd20e3a67fea71c05cce9a2033b87", "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5"],
+  [".github/workflows/information-flow-e2e.yml", "1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e", "b94079eb97311d200158836f79da672af3565747", "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15"],
+]) test(`whimwren B4 env ${file}: the installed ${before.slice(0, 8)} to the renamed-env bytes ${after.slice(0, 8)} passes the ordinary-CI catalogue; every other transition stays refused`, async () => {
+  const code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
+  const next = registered(after), predecessor = registered(before);
+  assert.equal(workflowBlob(next), after);
+  assert.equal(next, b4EnvRename(file, predecessor), "only the env names differ");
+  assert.notEqual(next, predecessor);
+  const gateOf = (text) => sha256Hex(workflowJobs(text).find((job) => job.name === "admission-gate").lines.join("\n"));
+  assert.equal(gateOf(next), gate);
+  assert.equal(gateJobRegistered(workflowJobs(next).find((job) => job.name === "admission-gate").lines), true);
+  const successor = (base, head, entry = { filename: file, status: "modified" }) =>
+    registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
+  assert.equal(successor(predecessor, next).passed, true);
+  assert.equal(successor(next, next).passed, true);
+  assert.equal(successor(next, predecessor).passed, false);
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.ok((await judge(next, predecessor)).includes(code));
+  assert.ok((await judge(predecessor, `${next}# unregistered\n`)).includes(code));
+  assert.ok((await judge(predecessor, next, { filename: file, status: "added" })).includes(code));
+  assert.ok((await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" })).includes(code));
+});
+
+// Whimwren 改名 B4（预登记）：contract-placement 的下一版只改作业变量名：门只设新名（9b78998f…），contract-placement 作业
+// 先设 WHIMWREN_AUTOMATION_SELF_HOSTED、旧名照设。它是登记过的 placement 后继，前一版只能是已装的 3640f089 或它自己。
+test("whimwren B4 env contract-placement.yml: the installed 3640f089 to the renamed-env bytes 0f00c642 is a registered placement successor; every other transition stays refused", async () => {
+  const file = ".github/workflows/contract-placement.yml";
+  const before = "3640f0895cc72caffb8b2bc0c1df21b76b4b5340", after = "0f00c642b813551f15a7617a5af50397b66f4528";
+  const code = `workflow_gate:${file}:placement_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  const next = registered(after), predecessor = registered(before);
+  const selfHosted = ["          CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n",
+    "          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n" +
+    "          CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n"];
+  assert.equal(predecessor.split(selfHosted[0]).length, 2);
+  assert.equal(next, b4EnvRename(file, predecessor).replace(...selfHosted), "only the env names differ");
+  const [role] = rolesForSource(roleSpecs, file, after);
+  assert.equal(role.definition_sha256, "ca5a266ac5533bbf114f48a5c93a4e2792c64b651607bd581c9ef7846b52606c");
+  const invoke = (base, head, entry = { filename: file, status: "modified" }) =>
+    registeredPlacementSuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
+  assert.equal(invoke(predecessor, next).passed, true);
+  assert.equal(invoke(next, next).passed, true);
+  assert.equal(invoke(predecessor, predecessor).passed, true, "the installed successor still holds");
+  assert.equal(invoke(next, predecessor).passed, false, "no rollback");
+  assert.equal(invoke(registered("54ee2f11cc0f52d7cd9c0f6a63b75da8ef3e2b3a"), next).passed, false, "no skipped generation");
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.ok((await judge(next, predecessor)).includes(code));
+  assert.ok((await judge(predecessor, `${next}# unregistered\n`)).includes(code));
+  assert.ok((await judge(predecessor, next.replace(selfHosted[1], selfHosted[0]))).includes(code), "the contract-placement job rename alone is not registered");
+  assert.ok((await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" })).includes(code));
+});
+
+// Whimwren 改名 B4（预登记）：G4 的下一版只把门的两个作业变量改设新名。G4 不在普通 CI 目录里，只要门已登记
+// （d887be1c…，换标签规则对回 clued 后）、登记簿有这一版的 Source；盘上仍是已装的 0a7c68f1。
+test("whimwren B4 env whimwren-g4-database.yml: the renamed-env gate is registered and the Source is pre-registered", async () => {
+  const file = ".github/workflows/whimwren-g4-database.yml";
+  const before = "0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07", after = "1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c";
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  const next = registered(after), predecessor = registered(before);
+  assert.equal(next, b4EnvRename(file, predecessor), "only the env names differ");
+  assert.deepEqual(rolesForSource(roleSpecs, file, after), rolesForSource(roleSpecs, file, before), "the primary roles do not change");
+  const gateLines = workflowJobs(next).find((job) => job.name === "admission-gate").lines;
+  assert.equal(gateJobRegistered(gateLines), true);
+  assert.equal(GATE_JOB_SHA256.has(sha256Hex(asRegisteredGateLabel(gateLines.join("\n")))), true);
+  const judge = async (base, head) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [{ filename: file, status: "modified" }], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(predecessor, next.replace("WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "CLUED_ADMISSION_GATE_WAIT_SECONDS:")),
+    [`workflow_gate:${file}:admission_gate_changed`]);
 });

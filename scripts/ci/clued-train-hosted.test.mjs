@@ -472,6 +472,25 @@ test('reconcileTrainStatus：在队、本拍没判门、上一条是 boarding_wa
   assert.deepEqual(out.members, [{ pr: 1684, state: 'boarding_wait', title: existing.title }]);
 });
 
+// 任务 5a93b325：服务端辅助统计没取到（settled 为 null）时，这一拍记一条 train_settled_unread，成员照常报、结论不变；
+// 真的没有（[]）不记。修前：null 与 [] 一样被当空，无记录。
+for (const [settled, expected, label] of [[null, [{ pr: null, reason: 'train_settled_unread' }], '没取到（null）'], [[], [], '真的没有（[]）']]) {
+  test(`reconcileTrainStatus：settled 为 ${label} 时 failures ${expected.length ? '恰一条 train_settled_unread' : '为空'}，members 照常`, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
+    const head = 'b'.repeat(40);
+    const existing = { status: 'queued', conclusion: null, title: '等上车门：缺 contract-placement、affected-tests', summary: 's',
+      text: JSON.stringify({ v: 1, pr: 1684, head, state: 'boarding_wait', reason: null }), detailsUrl: null };
+    const writes = [];
+    const out = await hostedEntry.reconcileTrainStatus({
+      transport: { command: async () => ({ status: 'ok', queue: [{ pr: 1684, headSha: head, position: 1 }], active_batch_ids: [], settled }) },
+      github: {}, status: { readTrainStatus: async () => existing, upsertTrainStatus: async row => writes.push(row) },
+      repository: REPO, clock });
+    assert.deepEqual(writes, [], '计划没有改写它');
+    assert.deepEqual(out.failures, expected, JSON.stringify(out.failures));
+    assert.deepEqual(out.members, [{ pr: 1684, state: 'boarding_wait', title: existing.title }]);
+  });
+}
+
 // 任务 15ffb256：列车 tick 调 hosted_train_command 碰到 500/57014 只发一次就判红。role_probe、work_pending 瞬时错误重放，其余只发一次。
 // 修前：hostedRpcPort、HOSTED_REPLAYABLE 都不存在，T1–T6 全红。
 const rpcEnv = { CLUED_SUPABASE_URL: 'https://x.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', CLUED_CONTEXT_READ_TOKEN: 't' };

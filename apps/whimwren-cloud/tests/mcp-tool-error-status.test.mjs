@@ -151,3 +151,41 @@ test('an Owner Request that failed is a tool error, like one that was rejected',
     assert.equal(rejected.structuredContent.error.code, 'owner_request_not_found');
   } finally { for (const key of Object.keys(env)) delete env[key]; Object.assign(env, saved); }
 });
+
+// 0b47b996: a Host whose cached tool schema predates user_confirmed sends it as the string
+// "true". The database only accepts the JSON boolean, so the Owner's request was refused.
+async function forwarded(name, args, bearer = token) {
+  const original = globalThis.fetch;
+  const sent = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/rest/v1/rpc/')) sent.push(JSON.parse(init.body).p_input);
+      return Response.json(envelope('committed'));
+    };
+    await handle(new Request('https://clued.example/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
+    }), env);
+  } finally { globalThis.fetch = original; }
+  assert.equal(sent.length, 1, name);
+  return sent[0];
+}
+
+test('project create forwards a stringified "true" confirmation as the boolean, and nothing else', async () => {
+  const create = { operation: 'create', project_schema_version: 2, idempotency_key: 'fixture:confirm',
+    mutation: { name: 'Fixture' } };
+  assert.deepEqual(await forwarded('clued_project_mutate', { ...create, user_confirmed: 'true' }),
+    { ...create, user_confirmed: true });
+  for (const value of [true, false, 'false', 'TRUE', ' true', 'yes', '1', 1, '', null, ['true']]) {
+    assert.deepEqual(await forwarded('clued_project_mutate', { ...create, user_confirmed: value }),
+      { ...create, user_confirmed: value }, JSON.stringify(value));
+  }
+  assert.deepEqual(await forwarded('clued_project_mutate', create), create);
+});
+
+test('the string confirmation is only read for creating a project', async () => {
+  const archive = { operation: 'archive', user_confirmed: 'true' };
+  assert.deepEqual(await forwarded('clued_project_mutate', archive), archive);
+  const event = { operation: 'create', user_confirmed: 'true' };
+  assert.deepEqual(await forwarded('clued_event_append', event), event);
+});

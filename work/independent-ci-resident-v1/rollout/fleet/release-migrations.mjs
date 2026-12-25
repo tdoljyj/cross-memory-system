@@ -452,7 +452,8 @@ if (import.meta.main) {
       [env.GITHUB_RUN_ATTEMPT === '1', refused, 'GITHUB_RUN_ATTEMPT', env.GITHUB_RUN_ATTEMPT, '1'],
     ]);
     const requirements = releaseRequirements(env.GITHUB_SHA);
-    const snapshot = readProduction(requirements, env.CLUED_ATTESTATION_DATABASE_URL);
+    // Whimwren rename: the new name first, the old one while callers still set it.
+    const snapshot = readProduction(requirements, env.WHIMWREN_ATTESTATION_DATABASE_URL || env.CLUED_ATTESTATION_DATABASE_URL);
     const missing = missingMigrations(requirements, snapshot);
     if (phase === 'before-migrate') insist(missing.length > 0 && missing.join(',') === env.MIGRATIONS, 'FLEET_MIGRATION_PLAN_CHANGED', { missing });
     if (phase !== 'before-migrate') console.log(SNAPSHOT_LABEL, JSON.stringify({ commit: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID,
