@@ -15,8 +15,9 @@
 #      installed resident's own maintenance tool: archive\ is writable by SYSTEM/Administrators only, the upgrade service
 #      that could do it on its own lives in the frozen channel (upgrader/src) and the governance task never elevates, so
 #      this elevation is where it happens (each install or re-install; the companion notifies when more are due);
-#   5. only when that round wrote a status: enables and starts Whimwren-Node-Governance. A failed round leaves the task
-#      registered but disabled, and its result says so.
+#   5. only when that round wrote a status: stops any instance still running the earlier script (the task and every
+#      powershell running its script, by process id), enables and starts Whimwren-Node-Governance and waits up to two
+#      minutes for the new instance's status. A failed round leaves the task registered but disabled, and its result says so.
 # The mechanisms node governance v1 replaced (the host watchdog, the cache maintenance worker) and the governance task as it
 # was installed before the Whimwren rename are gone from every node (checked on both nodes 2026-12-25), so this install no
 # longer looks for them.
@@ -131,9 +132,31 @@ try {
         'exit {0}: {1}' -f $LASTEXITCODE, (($out | Select-Object -Last 2) -join ' ')
     }
     Step 'enable and start' {
-        # An instance still running the previous script ends here, so the new one starts.
+        # An instance still running the previous script ends here, so the new one starts. Stop-ScheduledTask ends only the
+        # task's conhost; the powershell under it keeps running and keeps the single-instance mutex, so the new instance
+        # exits at once and the status file stays the old one's (seen on DESK-W-591 2026-12-25). So every powershell whose
+        # command line runs this task's script is stopped too, by process id, and the new instance must write the status.
         Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-        Enable-ScheduledTask -TaskName $TaskName | Out-Null; Start-ScheduledTask -TaskName $TaskName; (Get-ScheduledTask -TaskName $TaskName).State }
+        $scriptArg = '-File "' + $Script + '"'
+        $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { ([string]$_.CommandLine).IndexOf($scriptArg, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        $deadline = (Get-Date).AddSeconds(30)
+        while (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { ([string]$_.CommandLine).IndexOf($scriptArg, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0) {
+            if ((Get-Date) -gt $deadline) { throw "an instance of $Script did not end within 30 s" }
+            Start-Sleep -Seconds 1
+        }
+        $status = Join-Path $Root 'status.json'
+        $startedAt = (Get-Date).ToUniversalTime()
+        Enable-ScheduledTask -TaskName $TaskName | Out-Null; Start-ScheduledTask -TaskName $TaskName
+        $deadline = (Get-Date).AddMinutes(2); $fresh = $null
+        do {
+            Start-Sleep -Seconds 5
+            if ((Test-Path -LiteralPath $status) -and (Get-Item -LiteralPath $status).LastWriteTimeUtc -gt $startedAt) {
+                try { $fresh = Get-Content -LiteralPath $status -Raw | ConvertFrom-Json } catch { $fresh = $null }
+            }
+        } while (-not ($fresh -and $fresh.contract -eq 'whimwren.node-governance-status/1') -and (Get-Date) -lt $deadline)
+        if (-not ($fresh -and $fresh.contract -eq 'whimwren.node-governance-status/1')) { throw "the new instance wrote no status within 2 minutes (task $((Get-ScheduledTask -TaskName $TaskName).State))" }
+        '{0}; stopped {1} earlier instance(s); status written {2}' -f (Get-ScheduledTask -TaskName $TaskName).State, $left.Count, $fresh.writtenAt }
     $result.ok = $true
 } catch {
     $result.error = $_.Exception.Message
