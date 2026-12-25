@@ -3,7 +3,7 @@
   "source_version": 72,
   "target_version": 73,
   "source_document_normalized_sha256": "c518d5803a113c94100263524e224179f6169e43661be115b8f54b7fabbffefa",
-  "target_document_normalized_sha256": "4926cff075f5af842e0a678096f01833dfd2eef6f70fb4fda10cddc37b22c8b9",
+  "target_document_normalized_sha256": "af90e06af93b4c87d6b25ab4289df7c0339272db149fb2268f60641a01ae40c1",
   "edits": [
     {
       "id": "version",
@@ -13,7 +13,7 @@
     {
       "id": "line-58",
       "before": "1. Authority is the source of the record's main claim. The Owner's own words in this conversation are `user_explicit`; send `user_confirmed: true`, because those words are the confirmation, and do not ask again. Facts you verified from a system (merge API, CI, database) are `observed`; cite the source in `confidence_reason`. Your own judgement is `inferred` with a `confidence`. Never change authority to get a write accepted.",
-      "after": "1. Authority is the source of the record's main claim. The Owner's own words in this conversation are `user_explicit`; send `user_confirmed: true`, because those words are the confirmation, and do not ask again. A retained Owner message from another session counts too once you have checked in that session's own record that the Owner typed it: write it as `user_explicit` with `user_confirmed: true`, cite the original session and time, and write one record per retained message, with its retention number in `type_fields.rule_ref` and in the idempotency key `<origin-session>:rule-<retention-number>:record`; if the check fails, do not write it, list it to the Owner. Facts you verified from a system (merge API, CI, database) are `observed`; cite the source in `confidence_reason`. Your own judgement is `inferred` with a `confidence`. Never change authority to get a write accepted."
+      "after": "1. Authority is the source of the record's main claim. The Owner's own words in this conversation are `user_explicit`; send `user_confirmed: true`, because those words are the confirmation, and do not ask again. A retained Owner message from another session, one the Whimwren plugin kept under its retention number, counts too once you have checked in that session's own record that the Owner typed it: its source there is `human` and the words do not appear only in a pasted segment. Write it as `user_explicit` with `user_confirmed: true`, cite the original session and time, and write one record per retained message, with its retention number in `type_fields.rule_ref` and in the idempotency key `<origin-session>:rule-<retention-number>:record`; if the check fails, do not write it, list it to the Owner. Facts you verified from a system (merge API, CI, database) are `observed`; cite the source in `confidence_reason`. Your own judgement is `inferred` with a `confidence`. Never change authority to get a write accepted."
     },
     {
       "id": "line-77",

@@ -186,7 +186,7 @@ test('the rules brief is resume read without writing', async (t) => {
 
     await t.test('through the Worker: what each connection is told', async () => {
       const all = await text(both);
-      assert.ok(all.includes('PERSONAL-BODY answer briefly.\nSecond line.'), all);
+      assert.ok(all.includes('│ PERSONAL-BODY answer briefly.\n│ Second line.'), all);
       assert.ok(all.includes(personal) && all.includes(shortRule) && all.includes(longRule));
       assert.ok(all.includes('LONG-HEAD') && !all.includes('LONG-END'), 'a long global rule is only its summary');
       assert.ok(!all.includes('ORDINARY-NOTE') && !all.includes('STRANGER-BODY') && !all.includes('缺 profile'));
@@ -201,8 +201,7 @@ test('the rules brief is resume read without writing', async (t) => {
       for (const id of [personal, shortRule, longRule]) assert.ok(!theirs.includes(id));
 
       const noGlobal = await text(profileOnly);
-      assert.ok(noGlobal.includes('长期规矩没读到') && noGlobal.includes('缺读取权限（global read）'), noGlobal);
-      assert.ok(!noGlobal.includes('PERSONAL-BODY'));
+      assert.ok(noGlobal.includes('全局规矩没读到，缺 global 读权限。') && noGlobal.includes('PERSONAL-BODY'), noGlobal);
     });
 
     await t.test('an unchanged rule set keeps its fingerprint; a new rule changes it', async () => {
@@ -211,6 +210,77 @@ test('the rules brief is resume read without writing', async (t) => {
       assert.equal(fingerprint(await text(both)), first);
       await decision(both, 'Added later', 'Added body.');
       assert.notEqual(fingerprint(await text(both)), first);
+    });
+
+    await t.test('without global read nothing claims there are no rules, and profile rules still arrive', async () => {
+      // The real consent path: prepare and approve by the signed-in account.
+      const projectId = uuid();
+      await admin.query('insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,$3,$3,$4)',
+        [projectId, owner, 'brief project', `project:${projectId}`]);
+      const page = server.getPgClient();
+      clients.push(page);
+      await page.connect();
+      await page.query('set role authenticated');
+      await page.query(`select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)`,
+        [owner, JSON.stringify({ sub: owner })]);
+      const space = (await page.query('select public.whimwren_development_owner_v14($1) v',
+        [{ op: 'context_create', name: 'Brief context', project_id: projectId, environment: 'test', idempotency_key: uuid() }])).rows[0].v.result.id;
+      const approve = async (selected) => {
+        const prepared = (await page.query('select public.whimwren_authorization_prepare_v12($1,$2) v', [issuer, {
+          request_digest: hash(), client_id: 'brief-client', client_name: 'Brief client',
+          redirect_uri: 'https://client.example.invalid/callback', resource, requested_scopes: ['context:read'] }])).rows[0].v;
+        const token = `clued_bnd_${crypto.randomBytes(32).toString('base64url')}`;
+        const expires = (await admin.query(`select (now()+interval '1 day')::text v`)).rows[0].v;
+        await page.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4,$5,$6) v',
+          [issuer, prepared.request_id, prepared.version, JSON.stringify(selected), sha256(token), expires]);
+        return { token, tokenHash: sha256(token) };
+      };
+      const context = { resource_kind: 'context', resource_id: space, environment: 'test', actions: ['read'] };
+      const profile = { resource_kind: 'scope', resource_id: 'profile', environment: 'canonical', actions: ['read'] };
+      const contextOnly = await approve([context]);
+      const contextAndProfile = await approve([context, profile]);
+      const profileAlone = await approve([profile]);
+
+      for (const [who, label, unread] of [[contextOnly, 'context only', ['global', 'profile']],
+        [contextAndProfile, 'context and profile', ['global']], [profileAlone, 'profile only', ['global']]]) {
+        const before = await state();
+        const brief = await rpc(who, 'rules_brief_v1');
+        assert.deepEqual(await state(), before, `${label}: the brief writes nothing`);
+        assert.equal(brief.status, 'global_unread', label);
+        assert.deepEqual(brief.unread_scopes, unread, label);
+        assert.deepEqual(brief.active_constraints.map((rule) => rule.id), unread.includes('profile') ? [] : [personal], label);
+        const value = await text(who);
+        assert.ok(value.includes('全局规矩没读到，缺 global 读权限。'), value);
+        assert.ok(!value.includes('没有长期规矩') && !value.includes('whimwren-rules:'), value);
+        assert.equal(value.includes('个人规矩没读到，缺 profile 读权限。'), unread.includes('profile'), value);
+        assert.equal(value.includes('PERSONAL-BODY'), !unread.includes('profile'), value);
+        assert.ok(!value.includes(shortRule) && !value.includes(longRule), value);
+      }
+      // The profile rules are the ones resume itself returns for that context.
+      const full = await rpc(contextAndProfile, 'mcp_restore', { context_key: 'profile', constraint_view: 'full' });
+      assert.deepEqual((await rpc(contextAndProfile, 'rules_brief_v1')).active_constraints, full.active_constraints);
+    });
+
+    await t.test('global rules held back by an unhandled event are announced', async () => {
+      const unblocked = await rpc(both, 'rules_brief_v1');
+      assert.equal(unblocked.blocked, false);
+      const session = await resumed(both, 'full');
+      // Seeds an Event as written before the guard.
+      const seeded = (await admin.query('select whimwren_private.whimwren_mcp_append_event_unguarded($1,$2) v', [both.tokenHash, {
+        context_key: 'global', session_token: session.session_token, base_version: session.version,
+        event_type: 'decision', payload: { title: 'unhandled' }, idempotency_key: uuid() }])).rows[0].v;
+      assert.equal(seeded.status, 'appended', JSON.stringify(seeded));
+      const full = await resumed(both, 'full');
+      assert.ok(full.blocking_event_carriers?.length, 'resume names the carrier');
+      assert.ok(!full.active_constraints.some((rule) => rule.id === shortRule), 'resume withholds the global rule');
+      const brief = await rpc(both, 'rules_brief_v1');
+      assert.equal(brief.blocked, true);
+      const value = await text(both);
+      assert.ok(value.includes('有全局规矩被未处理事件挡住，清单不完整'), value);
+      assert.ok(!value.includes('没有长期规矩') && !value.includes(shortRule), value);
+      assert.ok(value.includes('PERSONAL-BODY'), value);
+      const noProfile = await text(daily);
+      assert.ok(noProfile.includes('清单不完整') && !noProfile.includes('没有长期规矩'), noProfile);
     });
 
     await t.test('unknown and revoked connections get an authorization error and no rules', async () => {

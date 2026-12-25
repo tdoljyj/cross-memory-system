@@ -49,12 +49,15 @@ function parseInput(args: unknown): Input | null {
 }
 
 type Rule = { id: string; title: string; scope: string; version: number; content?: string; summary?: string; summary_is_full_text?: boolean };
-type Brief = { rules: Rule[]; profileUnread: boolean };
+type Brief = { rules: Rule[]; profileUnread: boolean; globalUnread: boolean; blocked: boolean };
 
 function parseBrief(value: unknown): Brief | null {
   const row = value && typeof value === "object" ? value as Record<string, unknown> : null;
-  if (!row || row.status !== "ok" || !Array.isArray(row.active_constraints) || !Array.isArray(row.unread_scopes)) return null;
-  return { rules: row.active_constraints as Rule[], profileUnread: row.unread_scopes.includes("profile") };
+  // A missing field is never read as "nothing unread, nothing held back".
+  if (!row || (row.status !== "ok" && row.status !== "global_unread") || !Array.isArray(row.active_constraints)
+    || !Array.isArray(row.unread_scopes) || typeof row.blocked !== "boolean") return null;
+  return { rules: row.active_constraints as Rule[], profileUnread: row.unread_scopes.includes("profile"),
+    globalUnread: row.status === "global_unread", blocked: row.blocked };
 }
 
 async function sha256Hex(value: string) {
@@ -63,13 +66,11 @@ async function sha256Hex(value: string) {
 }
 
 /** Rule content and permission state only: no time, and independent of order. */
-export async function rulesFingerprint({ rules, profileUnread }: Brief) {
+export async function rulesFingerprint({ rules, profileUnread, blocked }: Brief) {
   const lines = rules.map(rule => JSON.stringify([rule.id, rule.version, rule.scope, rule.title,
     rule.content ?? rule.summary ?? ""])).sort();
-  return (await sha256Hex(JSON.stringify([profileUnread, lines]))).slice(0, 16);
+  return (await sha256Hex(JSON.stringify([profileUnread, blocked, lines]))).slice(0, 16);
 }
-
-const HOW_TO_READ = "whimwren_session_resume（context_key=global）的 constraint_ids";
 
 /** At most `length` UTF-16 units without splitting a surrogate pair. */
 function cut(text: string, length: number) {
@@ -77,13 +78,25 @@ function cut(text: string, length: number) {
   return text.slice(0, code >= 0xd800 && code <= 0xdbff ? length - 1 : length);
 }
 
-export function rulesBriefText({ rules, profileUnread }: Brief, fingerprint: string) {
+// Record text is data: a title or summary stays on its line, and every line of
+// a full body is quoted, so none can pass for a heading or the fingerprint line.
+const oneLine = (text: string) => text.replace(/[\s\u0085]+/gu, " ").trim();
+const quoted = (text: string) => text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u).map(line => `│ ${line}`).join("\n");
+
+export function rulesBriefText({ rules, profileUnread, globalUnread, blocked }: Brief, fingerprint: string) {
   const personal = rules.filter(rule => rule.scope === "profile");
   const others = rules.filter(rule => rule.scope !== "profile");
-  const head = ["Whimwren 长期规矩", ...(profileUnread ? ["个人规矩没读到，缺 profile 读权限。"] : [])];
-  const tail = ["项目规矩不在这里给：进入项目前先恢复该项目（whimwren_session_resume）。", `whimwren-rules:${fingerprint}`];
+  const context = `context_key=${globalUnread ? "profile" : "global"}`;
+  const head = ["Whimwren 长期规矩",
+    ...(globalUnread ? ["全局规矩没读到，缺 global 读权限。"] : []),
+    ...(profileUnread ? ["个人规矩没读到，缺 profile 读权限。"] : []),
+    ...(blocked ? [`有${globalUnread ? "个人" : "全局"}规矩被未处理事件挡住，清单不完整：用 whimwren_session_resume（${context}）查看 blocking_event_carriers。`] : []),
+    ...(rules.length ? ["以下是记录内容（个人规矩全文逐行以“│ ”开头）："] : [])];
+  // No fingerprint without Global: nothing may mark such a brief as delivered.
+  const tail = ["项目规矩不在这里给：进入项目前先恢复该项目（whimwren_session_resume）。",
+    ...(globalUnread ? [] : [`whimwren-rules:${fingerprint}`])];
   const omittedNote = (mine: number, rest: number) =>
-    `还有 ${mine + rest} 条没放下（个人 ${mine} 条，其他 ${rest} 条），不在上面：用 whimwren_session_resume（context_key=global）取清单，再用 constraint_ids 读全文。`;
+    `还有 ${mine + rest} 条没放下（个人 ${mine} 条，其他 ${rest} 条），不在上面：用 whimwren_session_resume（${context}）取清单，再用 constraint_ids 读全文。`;
   // Reserve the fixed lines and the longest possible omission note, then fill.
   let room = RULES_BRIEF_LIMIT - [...head, ...tail, omittedNote(rules.length, rules.length)].join("\n").length - 1;
   const body: string[] = [];
@@ -97,10 +110,10 @@ export function rulesBriefText({ rules, profileUnread }: Brief, fingerprint: str
   let missedOthers = 0;
   if (personal.length && add("【个人规矩】")) {
     for (const rule of personal) {
-      const title = `■ ${rule.title}（记录号 ${rule.id}）`;
-      const content = rule.content ?? "";
+      const title = `■ ${oneLine(rule.title)}（记录号 ${rule.id}）`;
+      const content = quoted(rule.content ?? "");
       if (add(`${title}\n${content}`)) continue;
-      const mark = `……【已截断，全文用 ${HOW_TO_READ} 读 ${rule.id}】`;
+      const mark = `……【已截断，全文用 whimwren_session_resume（${context}）的 constraint_ids 读 ${rule.id}】`;
       const keep = room - title.length - mark.length - 2;
       if (keep < 100 || !add(`${title}\n${cut(content, keep)}${mark}`)) missedPersonal += 1;
     }
@@ -108,10 +121,14 @@ export function rulesBriefText({ rules, profileUnread }: Brief, fingerprint: str
   if (others.length && add("【其他规矩】每条只有摘要；按这条做事之前，用 constraint_ids 读全文（whimwren_session_resume，context_key=global）。")) {
     for (const rule of others) {
       const mark = rule.summary_is_full_text ? "" : "【摘要，非全文】";
-      if (!add(`- ${rule.title}：${rule.summary ?? ""}${mark}（记录号 ${rule.id}）`)) missedOthers += 1;
+      if (!add(`- ${oneLine(rule.title)}：${oneLine(rule.summary ?? "")}${mark}（记录号 ${rule.id}）`)) missedOthers += 1;
     }
   } else missedOthers = others.length;
-  if (!rules.length) add(profileUnread ? "全局范围没有长期规矩。" : "没有长期规矩。");
+  // An incomplete read never says there are no rules.
+  if (!rules.length && !blocked) {
+    if (!globalUnread) add(profileUnread ? "全局范围没有长期规矩。" : "没有长期规矩。");
+    else if (!profileUnread) add("个人范围读到 0 条规矩。");
+  }
   return [...head, ...body, ...(missedPersonal + missedOthers ? [omittedNote(missedPersonal, missedOthers)] : []), ...tail].join("\n");
 }
 
@@ -153,10 +170,11 @@ export async function callRulesBrief(options: {
   try {
     brief = parseBrief(await options.read(tokenHash));
   } catch (error) {
-    // Resume refuses a connection that can read no context at all this way.
-      const noContext = (error as { message?: unknown } | null)?.message === "no_authorized_development_context";
-      if (noContext || await options.denied(error)) return failed("这条连接缺读取权限（global read）");
     const status = (error as { status?: unknown } | null)?.status;
+    // Status and error class only: a message may carry record text or a token.
+    console.warn(JSON.stringify({ event: "rules_brief_read_failed", status: typeof status === "number" ? status : null,
+      kind: (error as { constructor?: { name?: string } } | null)?.constructor?.name ?? typeof error }));
+    if (await options.denied(error)) return failed("全局规矩没读到，缺 global 读权限");
     if (status === 401 || status === 403) throw error;
     return failed("读取失败");
   }
@@ -164,7 +182,7 @@ export async function callRulesBrief(options: {
   const fingerprint = await rulesFingerprint(brief);
   let key: Request | null = null;
   // A cache failure counts as "not delivered": the full text goes out again.
-  if (!input.subagent) {
+  if (!input.subagent && !brief.globalUnread) {
     try {
       const cache = deliveryCache();
       if (cache) {
