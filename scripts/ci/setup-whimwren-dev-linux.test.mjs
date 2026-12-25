@@ -19,6 +19,7 @@ const skip = pwsh?.status === 0 && pwsh.stdout.trim() === 'True' ? false : 'need
 
 function plan(args, env = {}) {
   const cleaned = { ...process.env };
+  delete cleaned.WHIMWREN_DEV_ROOT;
   delete cleaned.CLUED_DEV_ROOT;
   const result = spawnSync('pwsh', ['-NoProfile', '-File', SCRIPT, '-Plan', ...args], { encoding: 'utf8', windowsHide: true, env: { ...cleaned, ...env } });
   return { ...result, plan: result.status === 0 ? JSON.parse(result.stdout.trim().split(/\r?\n/).pop()) : null };
@@ -34,13 +35,19 @@ test('the distribution and the downloads go under the data root, and the system 
   assert.equal(allowed.plan.InstallDir, path.join(dir, 'wsl', 'WhimwrenDev-Linux'));
   assert.equal(allowed.plan.DownloadDir, path.join(dir, 'download'));
   assert.equal(allowed.plan.InstallDirOnSystemDrive, onSystemDrive(dir));
-  const viaVariable = plan(['-Name', 'CluedDevTest-NotInstalled'], { CLUED_DEV_ROOT: dir });
-  if (onSystemDrive(dir)) {
-    assert.notEqual(viaVariable.status, 0, 'the system drive is refused');
-    assert.match(`${viaVariable.stdout}${viaVariable.stderr}`, /is on the system drive/);
-  } else {
-    assert.equal(viaVariable.status, 0, viaVariable.stderr);
-    assert.equal(viaVariable.plan.InstallDir, path.join(dir, 'wsl', 'CluedDevTest-NotInstalled'), 'CLUED_DEV_ROOT is the data root');
+  // WHIMWREN_DEV_ROOT is the data root; before the rename's move, CLUED_DEV_ROOT alone still is (Whimwren 改名 B7)
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-dev-old-'));
+  t.after(() => fs.rmSync(other, { recursive: true, force: true }));
+  for (const [variables, label] of [[{ WHIMWREN_DEV_ROOT: dir, CLUED_DEV_ROOT: other }, 'WHIMWREN_DEV_ROOT, ahead of CLUED_DEV_ROOT'],
+    [{ CLUED_DEV_ROOT: dir }, 'CLUED_DEV_ROOT alone']]) {
+    const viaVariable = plan(['-Name', 'WhimwrenDevTest-NotInstalled'], variables);
+    if (onSystemDrive(dir)) {
+      assert.notEqual(viaVariable.status, 0, 'the system drive is refused');
+      assert.match(`${viaVariable.stdout}${viaVariable.stderr}`, /is on the system drive/);
+    } else {
+      assert.equal(viaVariable.status, 0, viaVariable.stderr);
+      assert.equal(viaVariable.plan.InstallDir, path.join(dir, 'wsl', 'WhimwrenDevTest-NotInstalled'), `${label} is the data root`);
+    }
   }
   const own = plan(['-InstallDir', path.join(dir, 'a'), '-DownloadDir', path.join(dir, 'b'), '-AllowSystemDrive']);
   assert.equal(own.status, 0, own.stderr);
@@ -50,7 +57,9 @@ test('the distribution and the downloads go under the data root, and the system 
 test('without a data root the default is a drive other than the system drive, or a refusal that says what to do', { skip }, () => {
   const result = plan([]);
   if (result.status === 0) {
-    assert.match(result.plan.DataRoot, /^[D-Z]:\\clued-dev$/);
+    // \whimwren-dev, or \clued-dev on a machine that has not moved it yet (and has no \whimwren-dev on any drive)
+    assert.match(result.plan.DataRoot, /^[D-Z]:\\(?:whimwren|clued)-dev$/);
+    if (result.plan.DataRoot.endsWith('\\clued-dev')) assert.equal(fs.existsSync(result.plan.DataRoot), true, 'the old one only where it is');
     assert.equal(result.plan.InstallDir, `${result.plan.DataRoot}\\wsl\\WhimwrenDev-Linux`);
     assert.equal(result.plan.InstallDirOnSystemDrive, false);
   } else {
@@ -61,11 +70,11 @@ test('without a data root the default is a drive other than the system drive, or
 test('the free space is checked before anything is downloaded; on the system drive the watchdog level is kept on top', { skip }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-dev-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const name = ['-Name', 'CluedDevTest-NotInstalled'];
+  const name = ['-Name', 'WhimwrenDevTest-NotInstalled'];
   const short = plan([...name, '-DataRoot', dir, '-AllowSystemDrive', '-RequiredFreeGB', '99999999']);
   assert.equal(short.status, 0, short.stderr);
   assert.equal(short.plan.ExistingBasePath, null);
-  assert.match(short.plan.SpaceProblem, /The virtual disk of CluedDevTest-NotInstalled needs 99999999 GB.*has [\d.]+ GB free; choose another drive with -DataRoot/);
+  assert.match(short.plan.SpaceProblem, /The virtual disk of WhimwrenDevTest-NotInstalled needs 99999999 GB.*has [\d.]+ GB free; choose another drive with -DataRoot/);
   // exactly the free space is not enough on the system drive: the watchdog's 50 GB come first
   if (onSystemDrive(dir)) {
     const free = short.plan.InstallDirFreeGB;
