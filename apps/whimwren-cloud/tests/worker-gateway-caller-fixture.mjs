@@ -36,7 +36,7 @@ export const CI_SIGNATURES = [
 SCOPE_MIGRATIONS.push('20261224231000_whimwren_credential_prefix_issue_headless_bnd_v1.sql',
   '20261224232000_whimwren_revoke_unused_legacy_bindings_v1.sql');
 // Task 00bc04ad: the rules brief wraps the renamed resume, so it too is created only after the expand.
-SCOPE_MIGRATIONS.push('20261225231000_rules_brief_read_v1.sql');
+SCOPE_MIGRATIONS.push('20261225235000_rules_brief_read_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
@@ -80,7 +80,7 @@ export const SCRIPT_IDENTITY_SIGNATURES = ['whimwren_script_identity_register_v1
 // Project board (_project_board_sections_v1): the /project-board/v1 door's two, gateway only.
 export const PROJECT_BOARD_SIGNATURES = ['whimwren_project_board_key_rpc_v1(jsonb)', 'whimwren_project_board_key_trust_v1(jsonb)'];
 
-// The rules brief's read (20261225231000): one more serving-Worker door, for the Worker gateway only.
+// The rules brief's read (20261225235000): one more serving-Worker door, for the Worker gateway only.
 export const RULES_BRIEF_SIGNATURE = 'whimwren_rules_brief_v1(text)';
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {

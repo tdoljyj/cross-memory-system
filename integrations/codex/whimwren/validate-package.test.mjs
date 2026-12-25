@@ -34,7 +34,7 @@ test("clean source contains only the registered Whimwren app and retains the loc
   });
 });
 
-test("the old registered Clued app ID is rejected", async (t) => {
+test("the old registered app ID is rejected", async (t) => {
   const root = await fixture(t);
   await writeFile(join(root, ".app.json"), JSON.stringify({ apps: { [aliasKey]: { id: legacyAppId } } }));
   await assert.rejects(validatePackage(root, version), /only the registered Whimwren app/);
@@ -44,7 +44,7 @@ test("multiple aliases are rejected even when they reference the same registered
   for (const aliasId of [appId, legacyAppId]) {
     const root = await fixture(t);
     await writeFile(join(root, ".app.json"), JSON.stringify({
-      apps: { [aliasKey]: { id: appId }, clued: { id: aliasId } },
+      apps: { [aliasKey]: { id: appId }, legacy: { id: aliasId } },
     }));
     await assert.rejects(validatePackage(root, version), /only the registered Whimwren app/);
   }
@@ -55,7 +55,7 @@ test("app declarations have no additional fields or alternate aliases", async (t
     { apps: { [aliasKey]: { id: appId, optional: true } } },
     { apps: { other: { id: appId } } },
     { apps: { whimwren: { id: appId } } },
-    { apps: { clued: { id: appId } } },
+    { apps: { legacy: { id: appId } } },
     { apps: { [aliasKey]: { id: appId } }, mcpServers: {} },
   ]) {
     const root = await fixture(t);
@@ -68,7 +68,7 @@ test("residual compatibility or portable MCP files fail the exact inventory", as
   for (const filename of [".mcp.json", "mcp.json"]) {
     const root = await fixture(t);
     await writeFile(join(root, filename), JSON.stringify({
-      mcpServers: { kooyumi: { type: "http", url: "https://kooyumi.pixelgrav.com/mcp" } },
+      mcpServers: { whimwren: { type: "http", url: "https://whimwren.com/mcp" } },
     }));
     await assert.rejects(validatePackage(root, version), /Package file set/);
   }
@@ -77,7 +77,7 @@ test("residual compatibility or portable MCP files fail the exact inventory", as
 test("manifest direct MCP and Skill dependencies fail validation", async (t) => {
   for (const extra of [
     { mcpServers: "./.mcp.json" },
-    { mcpServers: { kooyumi: { type: "http", url: "https://kooyumi.pixelgrav.com/mcp" } } },
+    { mcpServers: { whimwren: { type: "http", url: "https://whimwren.com/mcp" } } },
     { skills: "./skills" },
   ]) {
     const root = await fixture(t);

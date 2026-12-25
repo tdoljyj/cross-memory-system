@@ -6,6 +6,7 @@ import test from 'node:test';
 import { build, stop } from 'esbuild';
 import { schedulingFixture, uuid, digest, sha, limits } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+import { fromLegacy } from './legacy-name-fixture.mjs';
 
 // Unified scheduling 2B end to end: real P-256 node keys sign commands, the real
 // Worker handler (ci-node-gateway-v1.ts, bundled) verifies them and calls the
@@ -456,7 +457,8 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
       const migration = await (await import('node:fs/promises')).readFile(path.join(cloud, 'supabase/migrations/20261106090000_ci_node_gateway_v1.sql'), 'utf8');
       const seed = migration.slice(migration.indexOf('do $seed$'), migration.indexOf('end $seed$;') + 'end $seed$;'.length);
       const versionBefore = (await f.native('whimwren_ci_nodes_v1', { project_id: project })).node_list.version;
-      await admin.query(seed);
+      // 20261217000000_whimwren_db_rename_expand_v1 renamed the schema this historical block names.
+      await admin.query(fromLegacy(seed));
       const seeded = await sql('select * from whimwren_private.ci_node_lists_v1 where project_id=$1', [f.project2]);
       assert.equal(Number(seeded.list_version), 1); assert.equal(seeded.cause, 'seed'); assert.equal(seeded.nodes[0].node_id, p2.node_id);
       assert.equal((await f.native('whimwren_ci_nodes_v1', { project_id: project })).node_list.version, versionBefore, 'an unchanged list gets no new version');

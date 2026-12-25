@@ -153,9 +153,11 @@ test('the rules brief is resume read without writing', async (t) => {
     });
 
     await t.test('only the Worker gateway role runs it', async () => {
-      const granted = (await admin.query(`select r.rolname from unnest(array['anon','authenticated','service_role','authenticator','clued_worker_gateway']) r(rolname)
-        where has_function_privilege(r.rolname,'public.whimwren_rules_brief_v1(text)','execute')`)).rows.map((row) => row.rolname);
-      assert.deepEqual(granted, ['clued_worker_gateway']);
+      for (const door of ['public.whimwren_rules_brief_v1(text)', 'public.clued_rules_brief_v1(text)']) {
+        const granted = (await admin.query(`select r.rolname from unnest(array['anon','authenticated','service_role','authenticator','clued_worker_gateway']) r(rolname)
+          where has_function_privilege(r.rolname,$1,'execute')`, [door])).rows.map((row) => row.rolname);
+        assert.deepEqual(granted, ['clued_worker_gateway'], door);
+      }
     });
 
     // PostgREST stand-in: the Worker's own RPC body, run by the gateway role.

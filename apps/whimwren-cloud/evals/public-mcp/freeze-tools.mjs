@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const url = process.env.MCP_ISOLATED_URL ?? "http://127.0.0.1:8787/mcp";
-const token = process.env.MCP_BEARER_TOKEN ?? `clued_bnd_${"a".repeat(43)}`;
+const token = process.env.MCP_BEARER_TOKEN ?? `whimwren_bnd_${"a".repeat(43)}`;
 
 const response = await fetch(url, {
   method: "POST",

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 // Agent messages switch (migration 20261008190000, Task 17a8649b, Owner
 // Decision 2bacda7a): one switch per account, on by default, turned only by
@@ -76,8 +77,12 @@ test('agent messages switch: default on, only the signed-in user turns it, off r
     await page.connect();
     await page.query('set role authenticated');
 
-    const agent = async (who, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v;
+    // 20261010161848_worker_gateway_closeout_v1: Binding RPCs are executable by the Worker gateway role only.
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await setWorkerGatewayCaller(gateway);
+    const agent = (who, name, input) => workerGatewayRpc(gateway, name, tokens[who], input);
     const native = async (name, input, claims = human(userId)) => {
       await page.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
         [claims.sub ?? '', JSON.stringify(claims)]);

@@ -24,8 +24,7 @@ After an update on `main`, run `/plugin marketplace update whimwren-private` and
 `/plugin update whimwren@whimwren-private`.
 
 In this repository the hook stays quiet: `.claude/settings.json` already runs the
-same guard. Set `CLUED_CAPTURE_GUARD=off` to turn it off anywhere (the switch keeps the name of the
-source script and changes with it).
+same guard. Set `WHIMWREN_CAPTURE_GUARD=off` to turn it off anywhere.
 
 ## Moving from the old plugin
 

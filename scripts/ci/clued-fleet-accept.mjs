@@ -58,6 +58,10 @@ export { checkDeliveryKit };
 export const DOOR_FUNCTION = "whimwren_private.fleet_accept_door_v1(jsonb)";
 export const ACTION = "fleet.accept";
 export const REQUEST_CONTRACT = "clued.independent-ci.fleet-node-acceptance-request/1";
+// Whimwren rename (B4, database contract names): a request's bytes are pinned by its sha256 on a public Release, so a published
+// request keeps the old name for good; the package writer (src/fleet-acceptance.mjs) switches later. Either name is accepted.
+export const REQUEST_CONTRACT_NEW = "whimwren.independent-ci.fleet-node-acceptance-request/1";
+export const REQUEST_CONTRACTS = Object.freeze([REQUEST_CONTRACT, REQUEST_CONTRACT_NEW]);
 const DEFAULT_ORIGIN = "https://whimwren.com";
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -127,7 +131,7 @@ export function checkRequest({ version, requestSha256, repository }, requestByte
     [readable, "FLEET_ACCEPT_REQUEST_UNREADABLE", "request.json", "unreadable", "UTF-8 JSON"],
   ];
   const fields = [
-    ["FLEET_ACCEPT_REQUEST_CONTRACT", "contract", () => request.contract === REQUEST_CONTRACT, REQUEST_CONTRACT],
+    ["FLEET_ACCEPT_REQUEST_CONTRACT", "contract", () => REQUEST_CONTRACTS.includes(request.contract), REQUEST_CONTRACTS.join(" or ")],
     ["FLEET_ACCEPT_REQUEST_VERSION", "version", () => request.version === version, version],
     ["FLEET_ACCEPT_REQUEST_REPOSITORY", "repository", () => request.repository === repository, repository],
     ["FLEET_ACCEPT_REQUEST_ARCHIVE", "archive_sha256", () => typeof request.archive_sha256 === "string" && HEX64.test(request.archive_sha256), "64 hex"],
