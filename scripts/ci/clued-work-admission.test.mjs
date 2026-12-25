@@ -2155,6 +2155,63 @@ test("app check: posts the admission result as the App on the evaluated head", a
   assert.match(broken.error, /returned 404/);
 });
 
+test("CLUED_ -> WHIMWREN_ rename: the new token and App names win, the old names still work, neither fails closed", async () => {
+  // Context read token: the new name alone, both (new wins), the old name alone, neither.
+  const admitted = async (overrides) => {
+    const { fetchImpl, calls } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload } });
+    const outcome = await evaluateIn({ env: env(overrides), event: withClaim(), eventName: "pull_request", fetchImpl });
+    assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
+    return calls.find((c) => c.url === RPC_URL && c.body?.p_input?.action !== 'resolve_pr_claim').body.p_token_hash;
+  };
+  assert.equal(await admitted({ CLUED_CONTEXT_READ_TOKEN: undefined, WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
+  assert.equal(await admitted({ CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
+  assert.equal(await admitted({ WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
+  assert.equal(await admitted({ WHIMWREN_CONTEXT_READ_TOKEN: "" }), sha256Hex("clued_bnd_test"));
+  assert.equal(await admitted({}), sha256Hex("clued_bnd_test"));
+  const missing = /WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set/;
+  for (const overrides of [{ CLUED_CONTEXT_READ_TOKEN: undefined }, { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" }]) {
+    await assert.rejects(evaluateIn({ env: env(overrides), event: withClaim(), eventName: "pull_request",
+      fetchImpl: fakeFetch({ [FILES]: files }).fetchImpl }), missing);
+  }
+  assert.match(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified."),
+    /CLUED_ADMISSION_CLUED_TOKEN/);
+
+  // Admission App: the new names alone, both (the new App id signs the JWT), the old names alone, neither.
+  const pem = appKeyPem();
+  const appScript = () => fakeFetch({
+    [FILES]: files, [PULL]: { body: freshPull({ head: { sha: HEAD } }) }, [VERIFY]: { body: { ...admittedPayload, publication_required: false } },
+    "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
+    "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
+    "POST https://api.test/repos/o/r/check-runs": { status: 201, body: { id: 5 } },
+  });
+  const issuer = (calls) => JSON.parse(Buffer.from(calls.find((c) => c.url.endsWith("/installation"))
+    .headers.authorization.replace(/^Bearer /, "").split(".")[1], "base64url")).iss;
+  const appEnv = (extra) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452", ADMISSION_HEAD_SHA: HEAD, ADMISSION_OUTCOME: "failure", ...extra });
+  for (const [names, iss] of [
+    [{ WHIMWREN_ADMISSION_APP_ID: "777", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem }, "777"],
+    [{ WHIMWREN_ADMISSION_APP_ID: "777", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem, CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: "not a key" }, "777"],
+    [{ WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "", CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem }, "12345"],
+  ]) {
+    const { fetchImpl, calls } = appScript();
+    const result = await appCheck({ env: appEnv(names), fetchImpl, now: () => 1_800_000_000_000 });
+    assert.deepEqual([result.posted, result.conclusion], [true, "failure"], JSON.stringify(Object.keys(names)));
+    assert.equal(issuer(calls), iss);
+  }
+  const notConfigured = /the clued-admission App is not configured \(WHIMWREN_ADMISSION_APP_ID \/ WHIMWREN_ADMISSION_APP_PRIVATE_KEY, or the old CLUED_ names\)/;
+  for (const names of [{}, { WHIMWREN_ADMISSION_APP_ID: "777", CLUED_ADMISSION_APP_PRIVATE_KEY: "" }]) {
+    const quiet = await appCheck({ env: appEnv(names), fetchImpl: fakeFetch({}).fetchImpl });
+    assert.equal(quiet.posted, false);
+    assert.match(quiet.reason, notConfigured);
+    const noHead = await appCheck({ env: appEnv({ ...names, ADMISSION_HEAD_SHA: "" }), fetchImpl: fakeFetch({}).fetchImpl });
+    assert.match(noHead.reason, notConfigured);
+  }
+  const { fetchImpl, calls } = reverifyScript([freshPull()], () => []);
+  const result = await reverify({ env: env(), fetchImpl, workspace: ROOT });
+  assert.match(result.errors[0].error, notConfigured);
+  assert.match(result.errors[0].error, /; nothing can be re-verified$/);
+  assert.deepEqual(calls, []);
+});
+
 test("app check: the admission workflow posts it after the admission step, keys from the environment", () => {
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-work-admission.yml"), "utf8");
   assert.match(text, /id: admit\n/);
