@@ -2959,6 +2959,8 @@ test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with 
   assert.equal(asked.body.p_token_hash, sha256Hex("clued_bnd_test"));
   ({ outcome } = await run(pending, { CLUED_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
   assert.equal(outcome.owner_review.confirm_url, "https://clued.pixelgrav.com/confirm/r1");
+  ({ outcome } = await run(pending, { WHIMWREN_CONFIRM_ORIGIN: "https://example.test/", CLUED_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
+  assert.equal(outcome.owner_review.confirm_url, "https://example.test/confirm/r1", "the new name wins over the old one");
   assert.equal(outcome.admitted, false, "an explicit legacy link still requires the Owner Grant");
   ({ outcome } = await run({ body: { status: "ok", admitted: true, grant: { grant_id: "g1", replayed: true } } }));
   assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);

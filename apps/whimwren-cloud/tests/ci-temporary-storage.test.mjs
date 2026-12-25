@@ -620,7 +620,7 @@ test("backup cleanup retains verified evidence and refuses a producer it cannot 
     mkdirSync(cwd);
     const child = spawnSync("bash", ["-c", script], { cwd, encoding: "utf8", env: {
       ...process.env, PATH: bin + ":/usr/bin:/bin", RUNNER_TEMP: root,
-      CLUED_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", CLUED_PRODUCTION_BACKUP_KEY: "fixture-only-key",
+      WHIMWREN_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key",
       GITHUB_SHA: "fixture-source", MOCK_FAILURE: failure, TEST_NODE_BINARY: process.execPath,
     } });
     assert.equal(child.status === 0, failure === "none", child.stderr);
@@ -695,7 +695,7 @@ for (const phase of ["container-start", "encrypt"]) test("backup cancellation du
   mockCommand(bin, "openssl", 'touch "$MOCK_READY"\nsleep 30');
   const child = spawn("bash", ["-c", script], { cwd: base, detached: true, stdio: ["ignore", "ignore", "pipe"], env: {
     ...process.env, PATH: bin + ":/usr/bin:/bin", RUNNER_TEMP: root, MOCK_READY: marker,
-    CLUED_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", CLUED_PRODUCTION_BACKUP_KEY: "fixture-only-key", GITHUB_SHA: "fixture-source",
+    WHIMWREN_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key", GITHUB_SHA: "fixture-source",
     MOCK_FAILURE: phase, MOCK_REMOVAL_MARKER: removed, TEST_NODE_BINARY: process.execPath,
   } });
   let finished = false, stderr = "";
