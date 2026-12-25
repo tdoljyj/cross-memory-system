@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { deliverRelease } from '../fleet/deliver.mjs';
@@ -17,15 +18,12 @@ import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mj
 const repository = 'fixture/fleet';
 const version = 'g000025';
 const tag = `fleet-node-${version}`;
-// 简报把 TEMP 定为 D:/agent-temp/0756e88d/tmp；不用系统临时目录。
-const TEMP = 'D:/agent-temp/0756e88d/tmp';
 const sha = b => createHash('sha256').update(b).digest('hex');
 const sleepless = async () => {};
 const sortedNames = names => [...names].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 
 async function tempDir(t, prefix) {
-  await fs.mkdir(TEMP, { recursive: true });
-  const d = await fs.mkdtemp(path.join(TEMP, prefix));
+  const d = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => removeTestDirectory(d));
   return d;
 }
