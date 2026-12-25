@@ -1,6 +1,6 @@
 {
   "schema_version": "whimwren.model-m1-invocation-harness-binding/1",
-  "record_id": "CLUED-MODEL-M1-INVOCATION-HARNESS-BINDING-v1-20260918",
+  "record_id": "WHIMWREN-MODEL-M1-INVOCATION-HARNESS-BINDING-v1-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-04",
   "status": "STATIC_HARNESS_READY / REAL_PROVIDER_EXECUTION_BLOCKED",
