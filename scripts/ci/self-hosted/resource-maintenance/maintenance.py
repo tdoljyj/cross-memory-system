@@ -656,6 +656,8 @@ class Manager:
             elif producer == "job-temp":
                 env.update(TMP=str(path), TEMP=str(path), TMPDIR=str(path))
             else:
+                # Whimwren 改名 B4: both names; a producer written before the rename reads only CLUED_CACHE_DIR.
+                env["WHIMWREN_CACHE_DIR"] = str(path)
                 env["CLUED_CACHE_DIR"] = str(path)
             return run_tree(argv, env, timeout)
 

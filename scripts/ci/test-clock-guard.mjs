@@ -7,7 +7,7 @@
 //     setTimeout and setInterval (global, node:timers, node:timers/promises, scheduler.wait), AbortSignal.timeout(), and
 //     a child_process call (spawn, spawnSync, exec, execSync, execFile, execFileSync, fork) with a timeout option
 // are refused when the code that calls them directly is test code: a file named *.test.* or under a test, tests, fixtures
-// or evals directory of the checkout (CLUED_CLOCK_ROOT). Every refusal is one line in the record (CLUED_CLOCK_RECORD) and
+// or evals directory of the checkout (WHIMWREN_CLOCK_ROOT). Every refusal is one line in the record (WHIMWREN_CLOCK_RECORD) and
 // a thrown REAL_CLOCK_IN_TEST error at the place; the entry fails a command whose record has a line outside the debt list
 // even when the test swallowed the error. A call from a file on the debt list (config/test-clock-debt.txt, which may only
 // shrink: test-clock-scan.mjs debtVerdict), in a process whose test file is on the list too, is recorded and let through
@@ -91,11 +91,14 @@ function install() {
       return file;
     }
   };
-  const root = env.CLUED_CLOCK_ROOT ? realPath(path.resolve(env.CLUED_CLOCK_ROOT)) : null;
+  // Whimwren 改名 B4: the new names first, the old CLUED_CLOCK_ROOT / CLUED_CLOCK_RECORD still count (a scan that predates the
+  // rename sets only them).
+  const rootSetting = env.WHIMWREN_CLOCK_ROOT || env.CLUED_CLOCK_ROOT;
+  const root = rootSetting ? realPath(path.resolve(rootSetting)) : null;
   let debt = null;
   let allow = null;
   const s = {
-    real, root, record: env.CLUED_CLOCK_RECORD || null,
+    real, root, record: env.WHIMWREN_CLOCK_RECORD || env.CLUED_CLOCK_RECORD || null,
     debt: () => (debt ??= new Set(root ? withCloudMirrors(readLines(path.join(root, 'config', 'test-clock-debt.txt'))) : [])),
     allow: () => (allow ??= root ? readAllow(path.join(root, 'scripts', 'ci', 'test-clock-allow.json')) : []),
   };

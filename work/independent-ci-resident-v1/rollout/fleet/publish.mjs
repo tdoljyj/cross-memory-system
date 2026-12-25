@@ -2159,7 +2159,7 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
   const script = path.join(root, 'scripts', 'ci', 'clued-fleet-accept.mjs');
   // the run's own environment, as the workflow gave each step: no secret reaches the input step; the delivery step gets the database address only
   const base = { ...env, NODE_OPTIONS: '' };
-  for (const k of ['WHIMWREN_MIGRATION_DATABASE_URL', 'CLUED_MIGRATION_DATABASE_URL', 'CLUED_FLEET_DATABASE_URL']) delete base[k];
+  for (const k of ['WHIMWREN_MIGRATION_DATABASE_URL', 'CLUED_MIGRATION_DATABASE_URL', 'WHIMWREN_FLEET_DATABASE_URL', 'CLUED_FLEET_DATABASE_URL']) delete base[k];
   // Whimwren rename: the new name first, the old one while callers still set it.
   const migrationDatabaseUrl = env.WHIMWREN_MIGRATION_DATABASE_URL || env.CLUED_MIGRATION_DATABASE_URL;
   const refused = (what, result) => Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
@@ -2182,7 +2182,9 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
     check(delivery, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'this version has no delivery input: the workflow mode has no psql branch' });
     check(migrationDatabaseUrl, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'WHIMWREN_MIGRATION_DATABASE_URL is not set' });
     const done = await run({ args: [script, 'delivery'], cwd: root, input: input.stdout,
-      env: { ...base, ...fields, CLUED_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl), WHIMWREN_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
+      // Whimwren 改名 B4: the delivery address under both names; a clued-fleet-accept.mjs that predates the rename reads only the old one.
+      env: { ...base, ...fields, WHIMWREN_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl),
+        CLUED_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl), WHIMWREN_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
     if (done.status !== 0) throw refused('delivery', done);
     return done;
   };

@@ -253,15 +253,19 @@ test('U3 只改入口导入的守卫，候选再跑同一套', (t) => {
 test('U4 候选入口收到递归标记，两遍结束', (t) => {
   const trusted = copyEntry(t);
   const candidate = copyEntry(t, `${SOURCE}
-if (process.argv.includes('--run')) console.log('U4 marker ' + process.env.CLUED_CI_CANDIDATE_PASS);
+if (process.argv.includes('--run')) console.log('U4 marker ' + process.env.CLUED_CI_CANDIDATE_PASS + ' ' + process.env.WHIMWREN_CI_CANDIDATE_PASS);
 `, { [COUNTER_TEST]: passing('U4 fixture') });
   const run = cli(trusted.selector, RUN_COUNTER(candidate.root));
   assert.equal(run.status, 0, outputOf(run));
-  assert.match(run.stdout, /^U4 marker 1$/m);
+  // Whimwren 改名 B4: the candidate pass is marked under both names.
+  assert.match(run.stdout, /^U4 marker 1 1$/m);
   assert.equal(groupLines(run.stdout).length, 2, outputOf(run));
-  const marked = cli(trusted.selector, RUN_COUNTER(candidate.root), { CLUED_CI_CANDIDATE_PASS: '1' });
-  assert.equal(marked.status, 0, outputOf(marked));
-  assert.equal(groupLines(marked.stdout).length, 1, outputOf(marked));
+  // Either name alone marks a candidate pass (the old one from a trusted entry that predates the rename).
+  for (const name of ['CLUED_CI_CANDIDATE_PASS', 'WHIMWREN_CI_CANDIDATE_PASS']) {
+    const marked = cli(trusted.selector, RUN_COUNTER(candidate.root), { [name]: '1' });
+    assert.equal(marked.status, 0, outputOf(marked));
+    assert.equal(groupLines(marked.stdout).length, 1, `${name}: ${outputOf(marked)}`);
+  }
 });
 
 test('U5 可信入口失败时不启动候选入口', (t) => {
