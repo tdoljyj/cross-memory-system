@@ -96,7 +96,7 @@ function makeBom(root, contractPath, planPath) {
   return sealBom({
     schema_version: "release-bom-v00.1",
     object_type: "release_bom",
-    release_bom_id: "urn:clued:release-bom:v00:" + head,
+    release_bom_id: "urn:whimwren:release-bom:v00:" + head,
     release_scope: "candidate_non_production",
     source: {
       repository: "tdoljyj/cross-memory-system",
