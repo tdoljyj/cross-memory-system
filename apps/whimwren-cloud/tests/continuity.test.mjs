@@ -100,6 +100,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
       "whimwren_audit_receipts",
       "whimwren_project_mutate",
       "whimwren_project_list",
+      "whimwren_rules_brief",
     ],
   );
 });
