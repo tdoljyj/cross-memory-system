@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 
 export const CI_TOKEN_DOMAIN = 'clued.independent-ci.ci-binding-pin/1\0';
 const MAX_BYTES = 64 * 1024;
-export const HEARTBEAT_TOKEN_DOMAIN = 'clued.independent-ci.heartbeat-token-pin/1\0';
+export const HEARTBEAT_TOKEN_DOMAIN = 'whimwren.independent-ci.heartbeat-token-pin/1\0';
 const TOKEN = /^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}$/;
 const HEARTBEAT_TOKEN = /^(?:clued|whimwren)_hbt_[A-Za-z0-9_-]{43}$/;   // 32 random bytes, base64url without padding (as issued)
 const refuse = () => { throw Object.assign(new Error('SECRET_FINGERPRINT_REFUSED'), { code: 'SECRET_FINGERPRINT_REFUSED' }); };

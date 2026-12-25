@@ -18,11 +18,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_RELATIVE = "development/contracts/model-program/stage-admission/m2-scoped-successor"
 FIXTURE_RELATIVE = "tests/fixtures/model-stage-admission/pr441-e76a7"
 SOURCE_LOCK_SHA = "8780055e39f00ba8308d4ecdc00f5523186d0803e466baf371105cb1c863f472"
-PREPARER_SHA = "42b8be9f088592d1042801ffc667f1a10a09d70d6f15dbb14b1071d3ace2b7f6"
-PREPARATION_SHA = "636c7add97638235859163ff880339ed9090a7b8211628ea5ad18cc970d19291"
+PREPARER_SHA = "c8b8b4d877542e11f2b2eff40cbf81973af62ee47552e98de3ec7b36ef897ad0"
+PREPARATION_SHA = "00652644c94974c908f5e5cde1ae9cdc7c87308e8aad89a8bb79e76f3553c85d"
 OWNER_RULE = {"decision_id": "07696647-1557-4b0d-9eed-c1f698f4b011", "version": 1,
               "receipt_id": "7313df9c-b97f-4d90-beb6-f43d32cf469c"}
-SCHEMA = "clued.model-m2-scoped-consumer-envelope/1"
+SCHEMA = "whimwren.model-m2-scoped-consumer-envelope/1"
+# 改名前写好的信封用旧名，读侧也认；新信封写 SCHEMA。
+SCHEMAS = (SCHEMA, "clued.model-m2-scoped-consumer-envelope/1")
 CONSUMERS = ("split_mapping", "dataset_split", "dataset_foundation", "adopted_definition")
 MAX_BYTES = 262144
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -36,7 +38,7 @@ PURPOSE_USES = {"training": {"weight_learning"}, "development": {"prompt_or_arch
 
 class ScopedError(ValueError):
     def __init__(self, code):
-        self.code = "CLUED_MODEL_M2_SCOPED_" + code
+        self.code = "WHIMWREN_MODEL_M2_SCOPED_" + code
         super().__init__(self.code)
 
 
@@ -110,7 +112,7 @@ class VerificationContext:
         value = exact(self.contract, ("schema", "version", "status", "owner_rule", "consumers", "envelope_schema",
             "source_lock_sha256", "preparation_contract_sha256", "preparer_sha256", "fixture_root", "jsonschema_version",
             "authority_effect", "live_backend_configured", "domain_authority_receipt", "m2_verdict", "m3_verdict"), "CONTRACT_SHAPE")
-        require(value["schema"] == "clued.model-m2-scoped-successor-contract/1" and value["version"] == "v0.2" and
+        require(value["schema"] == "whimwren.model-m2-scoped-successor-contract/1" and value["version"] == "v0.2" and
                 value["status"] == "ENGINEERING_CONSUMER_NOT_FORMAL_ACCEPTANCE" and value["owner_rule"] == OWNER_RULE and
                 type(value["owner_rule"].get("version")) is int and value["consumers"] == list(CONSUMERS) and
                 value["envelope_schema"] == SCHEMA and value["source_lock_sha256"] == SOURCE_LOCK_SHA and
@@ -175,7 +177,7 @@ class VerificationContext:
     def scoped_inputs(self, envelope, consumer):
         exact(envelope, ("schema_version", "version", "consumer", "payload", "owner_rule",
             "preparation_contract_sha256", "scope_id", "stage_bindings"), "V02_ENVELOPE_SHAPE")
-        require(envelope["schema_version"] == SCHEMA and envelope["version"] == "v0.2" and
+        require(envelope["schema_version"] in SCHEMAS and envelope["version"] == "v0.2" and
                 envelope["consumer"] == consumer, "V02_DISPATCH_IDENTITY")
         require(type(envelope["owner_rule"]) is dict and envelope["owner_rule"] == OWNER_RULE and
                 type(envelope["owner_rule"].get("version")) is int and
@@ -223,7 +225,7 @@ def validate_envelope(envelope, consumer, *, repo_root=REPO_ROOT, require_domain
     version = envelope.get("version")
     if version == "v0.1":
         exact(envelope, ("schema_version", "version", "consumer", "payload"), "V01_ENVELOPE_SHAPE")
-        require(envelope["schema_version"] == SCHEMA and envelope["consumer"] == consumer, "V01_DISPATCH_IDENTITY")
+        require(envelope["schema_version"] in SCHEMAS and envelope["consumer"] == consumer, "V01_DISPATCH_IDENTITY")
     elif version != "v0.2":
         raise ScopedError("UNKNOWN_VERSION_NO_FALLBACK")
     try:
@@ -235,6 +237,7 @@ def validate_envelope(envelope, consumer, *, repo_root=REPO_ROOT, require_domain
     except (OSError, ImportError):
         raise ScopedError("SOURCE_OR_SCHEMA_DEPENDENCY_UNAVAILABLE") from None
     except (KeyError, TypeError, ValueError, RecursionError) as exc:
+        # 原消费者（固定的 pr441 历史副本）抛改名前的 CLUED_MODEL_M2_* 码，这里只去掉前缀。
         code = getattr(exc, "code", "INVALID_INPUT").removeprefix("CLUED_MODEL_M2_")
         raise ScopedError("LEGACY_OR_SCOPED_GUARD_REJECTED_" + code) from None
     return {"status": "SCOPED_OFFLINE_CANDIDATE_CHECKS_ONLY", "consumer": consumer, "version": version,
@@ -257,7 +260,7 @@ def main(consumer, argv=None):
             require_domain_authority=args.require_domain_authority, require_live_currentness=args.require_live_currentness)
     except (ScopedError, OSError, ValueError, KeyError, TypeError, ImportError, RecursionError) as exc:
         print(json.dumps({"status": "SCOPED_CANDIDATE_REJECTED", "error": exc.code if isinstance(exc, ScopedError) else
-            "CLUED_MODEL_M2_SCOPED_INVALID_INPUT", "execution_ready": False, "actual_execution": "NONE",
+            "WHIMWREN_MODEL_M2_SCOPED_INVALID_INPUT", "execution_ready": False, "actual_execution": "NONE",
             "authority_effect": "NONE", "domain_authority_receipt": "NOT_ISSUED", "m2_verdict": "NOT_ISSUED", "m3_verdict": "NOT_ISSUED"}, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))

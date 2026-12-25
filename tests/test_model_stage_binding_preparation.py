@@ -16,7 +16,7 @@ class StageBindingTests(unittest.TestCase):
         root = ROOT / "tests/fixtures/model-stage-admission/pr441-e76a7"
         self.sources = {path: (root / path).read_bytes() for path in M.PINS}
         self.contract = json.loads((ROOT / "development/contracts/model-program/stage-admission/M2StageBindingPreparation.v0.1.json").read_bytes())
-        self.q = {"schema": "clued.model-program.m2-stage-binding-request/1", "status": "PREPARATION_ONLY", "original_source_commit": M.COMMIT,
+        self.q = {"schema": "whimwren.model-program.m2-stage-binding-request/1", "status": "PREPARATION_ONLY", "original_source_commit": M.COMMIT,
                   "purpose_id": "training", "parent_boundary": "TRAINING", "use_key": "weight_learning", "stage_id": "T0",
                   "report_consumer": "TRAINING_ENGINEERING_PREPARATION", "fixed_candidate_binding": None, "reserved_source_pool": None,
                   "experiment_profile_ref": None, "data_permission_ref": None, "domain_authority_receipt_ref": None}

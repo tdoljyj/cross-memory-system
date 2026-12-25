@@ -49,7 +49,7 @@ clued-runner、clued-control 名下的计划任务，非提权看不到（任务
   - 冻结的 `upgrader/src/plan.mjs` 要求 `policy.companion.userSid === config.ownerSid`，`policy.mjs` 要求它等于 `node.ownerSid`。
   - Source v2 的 `NodeProfileV2` 同样是 9 个固定键，改它就要重新接受 Source。
 - **为什么改 `ownerSid` 是对的**：Source v2 对这个字段的定义本来就是“companion、relay、incoming spool 的写入者所用的账户”（`prepare-record.mjs` 注释）；`FormalPublicBoundaryV2.WriterAllowed` 只允许 `ownerSid` 写 `formal-spool\incoming`，而这个目录正是 companion 经 WSL 的 DrvFs 写的，DrvFs 用的是发行版所属用户的令牌。所以 companion 换账户，`ownerSid` 就必须跟着换，否则 Source 会拒绝 incoming 的写入者。`reinstall/tools/node-inputs.py` 也把 `policy.companion.userSid` 注释为“the owner SID the companion runs as”。
-- **Owner 本人放在哪**：安装的新参数 `-OperatorSid`（启动器配置的新键 `operatorSid`），安装写 `install\companion-account.json`（`clued.independent-ci.companion-account/1`：`companionSid`、`operatorSid`，管理员专用写）。读它的地方：`rearm-resident.ps1`、`request-upgrade.ps1`、`replace-heartbeat-token.ps1`（谁是 Owner）、`verify-resident.ps1`（核对账户）。没有这个文件的节点和今天完全一样（Owner = `ownerSid`）。
+- **Owner 本人放在哪**：安装的新参数 `-OperatorSid`（启动器配置的新键 `operatorSid`），安装写 `install\companion-account.json`（`whimwren.independent-ci.companion-account/1`：`companionSid`、`operatorSid`，管理员专用写）。读它的地方：`rearm-resident.ps1`、`request-upgrade.ps1`、`replace-heartbeat-token.ps1`（谁是 Owner）、`verify-resident.ps1`（核对账户）。没有这个文件的节点和今天完全一样（Owner = `ownerSid`）。
 - **安装时的身份**：安装、启动器、Source 的 `migrate-acl.ps1 -Apply` 都要求“当前用户 = Owner 且提权”，现在核对 `-OperatorSid`（`migrate-acl.ps1` 的 `-OwnerSid` 参数只用于这个身份核对，ACL 模型里没有 `{OWNER}`）。Source v2 的 `ResidentScmV2.InstallTimeStableDigest` 只接受 LocalSystem 或提权的 `ownerSid`：安装在 M5-b 节点上改为经一次性 SYSTEM 任务运行 `SwapBroker.exe --stable-digest`（`Invoke-AsSystemOnce`，任务和输出目录用完即删；升级通道的 Compile 本来就以 SYSTEM 运行它）。
 
 ## 4. 密码：随机、无人知晓

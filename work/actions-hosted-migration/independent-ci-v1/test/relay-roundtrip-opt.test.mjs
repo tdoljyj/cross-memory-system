@@ -211,10 +211,10 @@ test('B: absence, refusals and their order are the per-file ones', async t => {
 // ================================================================================================================
 // C. The relay context keeps every role policy / Source manifest / qualification check of loadLinuxContext.
 // ================================================================================================================
-function relayWorld({ entryFile = fileURLToPath(new URL('linux-worker.mjs', BRIDGE)), dropPin = null, descriptorRef = null, qualifiedAt = Date.now() - 1000, expiresAt = null } = {}) {
+function relayWorld({ entryFile = fileURLToPath(new URL('linux-worker.mjs', BRIDGE)), dropPin = null, descriptorRef = null, qualifiedAt = Date.now() - 1000, expiresAt = null, relayContract = 'whimwren.independent-ci.protected-os-relay/2' } = {}) {
   const refs = { runtimeIdentity: 'turing-linux', sourceAcceptanceRef: randomUUID(), hostAcceptanceRef: randomUUID() };
   const paths = [...new Set([...REQUIRED_SOURCE_PATHS, ...requiredSourcePaths('gitleaks')])].filter(p => p !== dropPin).sort();
-  const controllerRelay = { contract: 'clued.independent-ci.protected-os-relay/2', mode: 'resident-companion-file-transfer', windowsRoot: WINDOWS_ROOT, linuxRoot: LINUX_ROOT,
+  const controllerRelay = { contract: relayContract, mode: 'resident-companion-file-transfer', windowsRoot: WINDOWS_ROOT, linuxRoot: LINUX_ROOT,
     linuxWriterUid: 0, ownerBoundary: 'owner-wsl-administrator', sourceAcceptanceRef: descriptorRef ?? refs.sourceAcceptanceRef, hostQualificationRef: refs.hostAcceptanceRef };
   const manifestBytes = Buffer.from(canonical({ schema: 'independent-ci.sources.v2', repo: REPO, sourceSha: 'c'.repeat(40), roles: { gitleaks: {
     containerCommand: { image: GITLEAKS_IMAGE, scanner: 'gitleaks', executable: '/usr/bin/gitleaks', args: [...SCAN_ARGS], cwd: '/input' },
@@ -244,6 +244,11 @@ test('C: the relay context passes for the accepted policy and refuses whatever l
   assert.throws(() => relayContextOf(entry.job, entry.loaded), { code: 'FORMAL_LINUX_ENTRY_NOT_ACCEPTED' });
   const relay = relayWorld({ descriptorRef: randomUUID() });
   assert.throws(() => relayContextOf(relay.job, relay.loaded), { code: 'ACCEPTED_FORMAL_RELAY_MISSING' });
+  // B7 rename: a Source manifest written before the rename names the relay contract clued; it is still read, another name is not
+  const cluedRelay = relayWorld({ relayContract: 'clued.independent-ci.protected-os-relay/2' });
+  assert.equal(relayContextOf(cluedRelay.job, cluedRelay.loaded).side, 'linux-relay');
+  const otherRelay = relayWorld({ relayContract: 'whimwren.independent-ci.protected-os-relay/3' });
+  assert.throws(() => relayContextOf(otherRelay.job, otherRelay.loaded), { code: 'ACCEPTED_FORMAL_RELAY_MISSING' });
   const pin = relayWorld({ dropPin: 'scripts/ci/clued-work-admission.mjs' });
   assert.throws(() => relayContextOf(pin.job, pin.loaded), { code: 'BRIDGE_ACCEPTED_SOURCE_INCOMPLETE' }, 'the bridge closure pins stay complete');
   const rolePin = relayWorld({ dropPin: requiredSourcePaths('gitleaks')[0] });

@@ -22,7 +22,7 @@ const keyPin = createHash('sha256').update(publicKey.export({ type: 'spki', form
 const { files } = fixtureRecord({ ciTokenPinSha256: pin(oldToken), appPublicKeySha256Base64: keyPin });
 const record = { config: JSON.parse(files['installation.json']), accepted: JSON.parse(files['acceptance.json']),
   hashes: { acceptanceSha256: digest(files['acceptance.json']) } };
-const connection = { contract: 'clued.independent-ci.ci-connection/1',
+const connection = { contract: 'whimwren.independent-ci.ci-connection/1',
   baseNodeIdentitySha256: nodeIdentitySha256(nodeIdentityOf(record.config, record.accepted, record.hashes.acceptanceSha256)),
   bindingId: '97422e7a-250d-46a1-8205-efe28713d117', bindingGeneration: 2,
   rebindReceiptId: '07c17825-c99c-45c8-a6d0-24f8d62708dc', tokenPinSha256: pin(newToken),

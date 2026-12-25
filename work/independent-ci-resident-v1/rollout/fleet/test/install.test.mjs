@@ -38,7 +38,7 @@ export function acceptanceOf(release, over = {}) {
   const decision = randomUUID(), receipt = randomUUID();
   const fleetRefs = { sourceAcceptanceRef: decision, hostQualificationRef: randomUUID(), ownerAuthorizationRef: decision, publisherQualificationRef: decision,
     ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt, formalRoles: roles() };
-  return { contract: 'clued.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
+  return { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
     commit: release.source.commit, repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z', fleetRefs, firstInstallKitSha256: 'd'.repeat(64), ...over };
 }
 
@@ -68,7 +68,7 @@ function pythonTools({ real = [], rehearsal = 'REHEARSAL_PASS', liveRoot = null,
       const root = path.dirname(path.dirname(cfg.nodeExe));
       const { residentManifestSha256 } = readJson(path.join(root, 'upgrade', 'current.json'));
       const verify = fsSync.readFileSync(path.join(root, 'resident', residentManifestSha256, 'windows', 'verify-resident.ps1'));
-      const report = { checks: { verify: { sha256: sha(verify) } }, contract: 'clued.independent-ci.reinstall-rehearsal/1', status: rehearsal, findings: rehearsal === 'REHEARSAL_PASS' ? [] : [{ code: 'FIXTURE_FINDING' }],
+      const report = { checks: { verify: { sha256: sha(verify) } }, contract: 'whimwren.independent-ci.reinstall-rehearsal/1', status: rehearsal, findings: rehearsal === 'REHEARSAL_PASS' ? [] : [{ code: 'FIXTURE_FINDING' }],
         node: cfg.node, commit: opt('--commit'), packageManifestSha256: sha(fsSync.readFileSync(path.join(opt('--package'), 'package-manifest.json'))),
         configSha256: sha(fsSync.readFileSync(args[0])), observedAt: new Date(now ?? Date.now()).toISOString().replace(/\.\d+Z$/, 'Z') };
       const file = path.join(cfg.workDir, 'rehearsal', 'rehearsal.stub.json');
@@ -597,7 +597,7 @@ test('H1 续期公开记录覆盖安装回执，prepare 将新指纹钉入 launc
   const receipt=readJson(path.join(n.root,'install','install-receipt.json'));
   const sample='clued_bnd_reinstall_fixture_123';
   const renewedPin=sha(Buffer.from('clued.independent-ci.ci-binding-pin/1\0'+sample));
-  const pin={contract:'clued.independent-ci.upgrade-connection/1',baseNodeIdentitySha256:receipt.nodeIdentitySha256,
+  const pin={contract:'whimwren.independent-ci.upgrade-connection/1',baseNodeIdentitySha256:receipt.nodeIdentitySha256,
     bindingId:randomUUID(),bindingGeneration:2,receiptId:randomUUID(),tokenPinSha256:renewedPin};
   const recordFile=path.join(n.root,'install','resident-upgrade.connection.json');
   await fs.writeFile(recordFile,JSON.stringify(pin));
@@ -687,6 +687,8 @@ test('the target version\'s acceptance without firstInstallKitSha256 is refused 
     const { ciSourceManifestSha256, ...draft } = noKit;
     validateAcceptance(draft, Date.now(), { draft: true });   // source-hash reads the draft before the kit exists
     validateAcceptance(w.acceptance);
+    // B7 rename: an acceptance published before the rename carries the clued name; it is still read
+    assert.equal(validateAcceptance({ ...w.acceptance, contract: 'clued.independent-ci.fleet-node-acceptance/1' }).contract, 'clued.independent-ci.fleet-node-acceptance/1');
   });
 const fixtureCiConnection = node => ({
   state: 'current',

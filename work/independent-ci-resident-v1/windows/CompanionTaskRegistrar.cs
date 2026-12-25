@@ -89,7 +89,7 @@ public static class RegistrarCore {
   public static readonly string FixedRoot = NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident");
   public static readonly string TaskFolder = @"\" + NodeName("Whimwren");
   public static readonly string TaskName = NodeName("WhimwrenCIResidentCompanion");
-  public const string Contract = "clued.independent-ci.companion-registrar/1";
+  public const string Contract = "whimwren.independent-ci.companion-registrar/1";
   static readonly Regex Sid = new Regex(@"\AS-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z");
   public static bool ValidSid(string s) { return s != null && Sid.IsMatch(s); }
   // The task's protection (ADR 0022 §4.1): SYSTEM and Administrators full, the Owner read only (no execute: the Owner's session
@@ -160,7 +160,7 @@ public static class RegistrarCore {
     Dictionary<string, object> d;
     try { d = new JavaScriptSerializer().DeserializeObject(markerJson) as Dictionary<string, object>; } catch { return "PENDING_MARKER_UNREADABLE"; }
     object pid, start, contract;
-    if (d == null || !d.TryGetValue("contract", out contract) || (contract as string) != "clued.independent-ci.companion-headless-pending/1") return "PENDING_MARKER_UNREADABLE";
+    if (d == null || !d.TryGetValue("contract", out contract) || (contract as string) != "whimwren.independent-ci.companion-headless-pending/1") return "PENDING_MARKER_UNREADABLE";
     if (!d.TryGetValue("pid", out pid) || !(pid is int) || (int)pid != parentPid) return "PENDING_MARKER_NOT_THIS_SWITCH";
     if (!d.TryGetValue("processStart", out start) || parentStartUtc == null || (start as string) != parentStartUtc) return "PENDING_MARKER_NOT_THIS_SWITCH";
     return null;
@@ -225,7 +225,7 @@ function " + MachineWslClientName + @" {
   try { $h = (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $p -Algorithm SHA256 -ErrorAction Stop).Hash }
   catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   if ($h -cnotmatch '^[0-9A-Fa-f]{64}$') { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
-  [pscustomobject]@{ contract = 'clued.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
+  [pscustomobject]@{ contract = 'whimwren.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
 }
 ";
   const string PwUpper = "ABCDEFGHJKLMNPQRSTUVWXYZ", PwLower = "abcdefghijkmnopqrstuvwxyz", PwDigits = "23456789", PwSymbols = "!#%+-.:=?@^_~";

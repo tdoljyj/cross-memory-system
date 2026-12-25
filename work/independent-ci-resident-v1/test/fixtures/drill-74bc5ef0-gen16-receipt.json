@@ -1,6 +1,6 @@
 {
   "_fixture": "Trimmed from D:/clued-drill/runs/20261123T201433Z-2026.11.24-74bc5ef0-52d496e7/receipt.json (generation 16, rung 4, 70 minutes): the top-level fields the ladder reads and evidence.stageTimeline / evidence.guestProgress, unchanged.",
-  "contract": "clued.independent-ci.drill-receipt/1",
+  "contract": "whimwren.independent-ci.drill-receipt/1",
   "version": "2026.11.24-74bc5ef0",
   "kitSha256": "ddb7cd15a31dab917b5d195d48c5e201b1d55fe628ba4be1f714c0952241ec9a",
   "startedAt": "2026-11-23T20:14:33Z",

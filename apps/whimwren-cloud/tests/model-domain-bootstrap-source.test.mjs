@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import {readBootstrapReadiness,commitBootstrap,EXACT_BOOTSTRAP_PLAN,BOOTSTRAP_READINESS_RPC,BOOTSTRAP_COMMIT_RPC,BootstrapInputDenied,BootstrapExecutionDenied,BootstrapCompletionUnknown,BootstrapReadinessDenied} from '../worker/model-domain-bootstrap-source.mjs';
-const planBytes=fs.readFileSync(new URL('../../../development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json',import.meta.url));
+const planBytes=fs.readFileSync(new URL('../../../development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',import.meta.url));
 assert.equal(crypto.createHash('sha256').update(planBytes).digest('hex'),EXACT_BOOTSTRAP_PLAN.sha256);
 const plan=JSON.parse(planBytes.toString('utf8'));
 const now=Date.parse('2026-10-08T11:00:00Z');
@@ -153,4 +153,14 @@ test('diagnostic fixture: commit result time denial stays completion unknown wit
   assert.deepEqual(s.calls.map(v=>v.name),[BOOTSTRAP_COMMIT_RPC]);
   assert.equal(logs.length,0);assert.equal(sampleCalls(),0);
  });
+});
+test('pinned plan is db8c6063: only schema and subject.definition_id carry new names, every hash unchanged',()=>{
+ assert.match(EXACT_BOOTSTRAP_PLAN.resource,/\/DatasetSplitBootstrapPlan\.db8c6063\.json$/);
+ assert.equal(EXACT_BOOTSTRAP_PLAN.sha256,'db8c60635625ffaec8a5ce2d4ba3a036d0338348e52288e50c7319efc82c924f');
+ assert.equal(plan.schema,'whimwren.model-dataset-split-bootstrap-exact/1');
+ assert.deepEqual(plan.subject,{definition_id:'whimwren.model-program.DatasetSplit',version:'v0.1',
+  definition_sha256:'f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77',
+  instance_schema_sha256:'062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f'});
+ assert(!planBytes.toString('utf8').includes('clued'));
+ assert(!fs.existsSync(new URL('../../../development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json',import.meta.url)));
 });

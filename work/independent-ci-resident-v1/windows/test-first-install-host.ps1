@@ -233,7 +233,7 @@ if ([IO.File]::ReadAllText($installMjs).Contains('first-install-facts-check')) {
 } else { $script:skipped = 'm1:install.mjs-has-no-first-install-facts-check-yet' }
 
 # ---- the Linux facts first-install-facts.py prints
-$lf = $js.DeserializeObject('{"contract":"clued.independent-ci.linux-first-install-facts/1","root":true,"toolchainNode":{"path":"/x","present":true,"protected":true,"sha256":"' + ('4' * 64) + '"},' +
+$lf = $js.DeserializeObject('{"contract":"whimwren.independent-ci.linux-first-install-facts/1","root":true,"toolchainNode":{"path":"/x","present":true,"protected":true,"sha256":"' + ('4' * 64) + '"},' +
   '"resultPublicKey":{"present":true,"protected":true,"sha256":"x","pem":"P"},"resultKey":{"present":true,"protected":true},"executables":{},"linuxCiPresent":[],' +
   '"systemdPid1":true,"cgroupV2":true,"dockerActive":true,"python312":true}')
 Yes ((Test-LinuxFirstInstallFacts $lf ('4' * 64)).Count -eq 0) 'linux:ready'
@@ -366,44 +366,44 @@ try {
     $keep = $script:CredentialList
     $write = { param([string]$name, [string]$body) $f = Join-Path $tmp $name; [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding($false))); $f }
     try {
-      $script:CredentialList = Read-CredentialFiles (& $write 'hb-required.json' '{"contract":"clued.independent-ci.credential-files/1","required":{"appKey":"a.pem","ciToken":"c.token","upgradeToken":"u.token","public":"p.json","companionToken":"g.token","heartbeatToken":"h.token"},"optional":{}}')
+      $script:CredentialList = Read-CredentialFiles (& $write 'hb-required.json' '{"contract":"whimwren.independent-ci.credential-files/1","required":{"appKey":"a.pem","ciToken":"c.token","upgradeToken":"u.token","public":"p.json","companionToken":"g.token","heartbeatToken":"h.token"},"optional":{}}')
       Yes (((Get-MissingCredentials $all @('appKey', 'ciToken', 'upgradeToken')) -join ',') -ceq 'heartbeatToken') 'k1:heartbeat-made-required-is-missing'
-      $script:CredentialList = Read-CredentialFiles (& $write 'up-optional.json' '{"contract":"clued.independent-ci.credential-files/1","required":{"appKey":"a.pem","ciToken":"c.token","public":"p.json","companionToken":"g.token"},"optional":{"heartbeatToken":"h.token","upgradeToken":"u.token"}}')
+      $script:CredentialList = Read-CredentialFiles (& $write 'up-optional.json' '{"contract":"whimwren.independent-ci.credential-files/1","required":{"appKey":"a.pem","ciToken":"c.token","public":"p.json","companionToken":"g.token"},"optional":{"heartbeatToken":"h.token","upgradeToken":"u.token"}}')
       Yes ((Get-MissingCredentials $all @('appKey', 'ciToken')).Count -eq 0) 'k1:upgrade-made-optional-is-not-missing'
     } finally { $script:CredentialList = $keep }
     foreach ($c in @(@('missing', $null, 'CREDENTIAL_FILES_MISSING'), @('unreadable', '{not json', 'CREDENTIAL_FILES_UNREADABLE'),
         @('contract', '{"contract":"x/1","required":{"a":"a.pem"},"optional":{}}', 'CREDENTIAL_FILES_CONTRACT'),
-        @('duplicate', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"x.token","b":"x.token"},"optional":{}}', 'CREDENTIAL_FILES_DUPLICATE_FILE'),
-        @('both', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"a.token"},"optional":{"a":"b.token"}}', 'CREDENTIAL_FILES_NAME_IN_BOTH'),
-        @('shape', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"..\\x"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('duplicate', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"x.token","b":"x.token"},"optional":{}}', 'CREDENTIAL_FILES_DUPLICATE_FILE'),
+        @('both', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"a.token"},"optional":{"a":"b.token"}}', 'CREDENTIAL_FILES_NAME_IN_BOTH'),
+        @('shape', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"..\\x"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
         # the rules the drill's kit build holds the same file to (DESK, 11-20): exactly the three top-level keys, names and file names unique
         # also when they differ only in case, plain file names, a non-empty required group
-        @('extra-key', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"a.token"},"optional":{},"note":"x"}', 'CREDENTIAL_FILES_SHAPE'),
-        @('no-optional', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"a.token"}}', 'CREDENTIAL_FILES_SHAPE'),
-        @('required-empty', '{"contract":"clued.independent-ci.credential-files/1","required":{},"optional":{"a":"a.token"}}', 'CREDENTIAL_FILES_REQUIRED_EMPTY'),
-        @('file-case', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"X.token"},"optional":{"b":"x.TOKEN"}}', 'CREDENTIAL_FILES_DUPLICATE_FILE'),
-        @('name-case-both', '{"contract":"clued.independent-ci.credential-files/1","required":{"appKey":"a.token"},"optional":{"AppKey":"b.token"}}', 'CREDENTIAL_FILES_NAME_IN_BOTH'),
-        @('name-case-one', '{"contract":"clued.independent-ci.credential-files/1","required":{"appKey":"a.token","APPKEY":"b.token"},"optional":{}}', 'CREDENTIAL_FILES_DUPLICATE_NAME'),
+        @('extra-key', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"a.token"},"optional":{},"note":"x"}', 'CREDENTIAL_FILES_SHAPE'),
+        @('no-optional', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"a.token"}}', 'CREDENTIAL_FILES_SHAPE'),
+        @('required-empty', '{"contract":"whimwren.independent-ci.credential-files/1","required":{},"optional":{"a":"a.token"}}', 'CREDENTIAL_FILES_REQUIRED_EMPTY'),
+        @('file-case', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"X.token"},"optional":{"b":"x.TOKEN"}}', 'CREDENTIAL_FILES_DUPLICATE_FILE'),
+        @('name-case-both', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"appKey":"a.token"},"optional":{"AppKey":"b.token"}}', 'CREDENTIAL_FILES_NAME_IN_BOTH'),
+        @('name-case-one', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"appKey":"a.token","APPKEY":"b.token"},"optional":{}}', 'CREDENTIAL_FILES_DUPLICATE_NAME'),
         # the names allowed (DESK, 11-20; the drill's kit build holds the file to the same): a name ^[A-Za-z][A-Za-z0-9]*$, a file name
         # ^[A-Za-z0-9][A-Za-z0-9._-]*$ not ending in '.' and not a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without
         # an extension); ASCII only, so case is the same thing in both readers
-        @('sub-path', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"x/a.token"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('key-non-ascii', '{"contract":"clued.independent-ci.credential-files/1","required":{"\u00e4ppKey":"a.token"},"optional":{}}', 'CREDENTIAL_FILES_NAME_REFUSED'),
-        @('key-digit-first', '{"contract":"clued.independent-ci.credential-files/1","required":{"1a":"a.token"},"optional":{}}', 'CREDENTIAL_FILES_NAME_REFUSED'),
-        @('key-dash', '{"contract":"clued.independent-ci.credential-files/1","required":{"app-key":"a.token"},"optional":{}}', 'CREDENTIAL_FILES_NAME_REFUSED'),
-        @('file-trailing-dot', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"a.token."},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('file-non-ascii', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"\u00e4.token"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('file-con', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"CON"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('file-nul-ext', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"nul.txt"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('file-com1', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"com1.log"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('file-lpt9', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"LPT9"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('file-aux-ext', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"Aux.token"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
-        @('file-prn', '{"contract":"clued.independent-ci.credential-files/1","required":{"a":"prn"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'))) {
+        @('sub-path', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"x/a.token"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('key-non-ascii', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"\u00e4ppKey":"a.token"},"optional":{}}', 'CREDENTIAL_FILES_NAME_REFUSED'),
+        @('key-digit-first', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"1a":"a.token"},"optional":{}}', 'CREDENTIAL_FILES_NAME_REFUSED'),
+        @('key-dash', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"app-key":"a.token"},"optional":{}}', 'CREDENTIAL_FILES_NAME_REFUSED'),
+        @('file-trailing-dot', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"a.token."},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('file-non-ascii', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"\u00e4.token"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('file-con', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"CON"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('file-nul-ext', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"nul.txt"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('file-com1', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"com1.log"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('file-lpt9', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"LPT9"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('file-aux-ext', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"Aux.token"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'),
+        @('file-prn', '{"contract":"whimwren.independent-ci.credential-files/1","required":{"a":"prn"},"optional":{}}', 'CREDENTIAL_FILES_FILE_NAME_REFUSED'))) {
       $f = if ($null -eq $c[1]) { Join-Path $tmp 'no-such-credential-files.json' } else { & $write ('cf-' + $c[0] + '.json') $c[1] }
       Throws { Read-CredentialFiles $f } $c[2] ('k1:refused:' + $c[0])
     }
     # allowed: long names (no length cap in either reader), COM10 (not a device), dots inside a file name
-    $ok = try { Read-CredentialFiles (& $write 'cf-allowed.json' '{"contract":"clued.independent-ci.credential-files/1","required":{"appKeyWithAVeryLongNameIndeedThatGoesOnAndOnForMoreThanFortyChars":"COM10.token"},"optional":{"b":"x.y.z"}}') } catch { $_.Exception.Message }
+    $ok = try { Read-CredentialFiles (& $write 'cf-allowed.json' '{"contract":"whimwren.independent-ci.credential-files/1","required":{"appKeyWithAVeryLongNameIndeedThatGoesOnAndOnForMoreThanFortyChars":"COM10.token"},"optional":{"b":"x.y.z"}}') } catch { $_.Exception.Message }
     Yes ($ok -is [Collections.IDictionary] -and $ok.files.Count -eq 2) ('k1:allowed ' + $ok)
     Yes ($text -match "required\.Contains\('companionToken'\)") 'k1:the-companion-token-reads-it-too'
   }

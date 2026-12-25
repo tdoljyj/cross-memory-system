@@ -1,6 +1,9 @@
 import { check, HEX64, sha256 } from '../../src/canonical.mjs';
 
-export const KIT_CONTRACT = 'clued.independent-ci.fleet-node-first-install-kit/1';
+export const KIT_CONTRACT = 'whimwren.independent-ci.fleet-node-first-install-kit/1';
+// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
+export const KIT_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-first-install-kit/1';
+export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT, KIT_CONTRACT_LEGACY]);
 export const NODE_ENTRY = Object.freeze(Object.fromEntries(
   ['bootstrap.ps1', 'prereq-manifest.json'].map(name => [name, `tree/work/independent-ci-resident-v1/rollout/fleet/${name}`]),
 ));
@@ -23,7 +26,7 @@ export function prereqStoreName(digest) {
 
 export function localImagesOf(kit) {
   const local = Array.isArray(kit?.images?.local) ? kit.images.local : null;
-  check(kit?.contract === KIT_CONTRACT && local && local.every(i => HEX64.test(i?.id ?? '') && i.asset === `role-image-${i.id}.tar.gz`),
+  check(KIT_CONTRACTS.includes(kit?.contract) && local && local.every(i => HEX64.test(i?.id ?? '') && i.asset === `role-image-${i.id}.tar.gz`),
     'FIRST_INSTALL_KIT_IMAGES_REFUSED');
   return [...new Set(local.map(i => i.id))].sort();
 }

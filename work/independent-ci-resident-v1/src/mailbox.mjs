@@ -11,7 +11,7 @@ import { JOB_HOST_GRACE_MS } from './runner.mjs';
 // PR-A (plan S8 癸′-2 2.1): stage-timing.mjs went with the old road; the mailbox no longer carries a pump's relay times.
 import { TEMP_PREFIX, ensureDir, exists, nonce, readBounded, sweepTemp, writeNew, writeNewAtomic } from './store.mjs';
 
-export const REQUEST_CONTRACT = 'clued.independent-ci.resident-companion-request/1';
+export const REQUEST_CONTRACT = 'whimwren.independent-ci.resident-companion-request/1';
 // /2 (DESIGN §24, Task 8e1f07d3): every answer also says what the companion's job host found about the children of this
 // request: jobTree null (each child ended on its own and its job was drained, or no child started at all), 'zero' (a child's
 // job had to be ended - it outlived the limit, or the host reported a failure after it started - and no process of it was
@@ -23,22 +23,22 @@ export const REQUEST_CONTRACT = 'clued.independent-ci.resident-companion-request
 // /4 (DESIGN §35, Task 4aedda54): also `prune`, the facts of an archive-prune answer (the Linux spool's retention pass: what
 // was deleted, what each class keeps, what the Owner's keep list protects, and why a pass stopped or was refused), null in
 // every other answer. Same practice: one package, installed together.
-export const RESPONSE_CONTRACT = 'clued.independent-ci.resident-companion-response/4';
+export const RESPONSE_CONTRACT = 'whimwren.independent-ci.resident-companion-response/4';
 export const JOB_TREES = Object.freeze(['zero', 'unconfirmed']);
-export const HEARTBEAT_CONTRACT = 'clued.independent-ci.resident-companion-heartbeat/1';
+export const HEARTBEAT_CONTRACT = 'whimwren.independent-ci.resident-companion-heartbeat/1';
 // Owner abort (DESIGN §6.5): the service asks the companion to stop working on ONE pending request (today only the
 // bridge pump of a stage being stopped). Create-only <requestId>.cancel.json next to the request; pending() never
 // lists it as a request. The companion only stops what it does for that request; it never stops or kills a unit.
 // DESIGN §26 adds two reasons, both written and read: stage-ended (the Windows stage ended without success while its pump
 // had not answered yet) and heartbeat-lost (the companion's heartbeat stopped while the stage ran). The companion treats
 // every reason the same way (COMPANION_PUMP_CANCELLED); only the ledger's 80-owner-abort makes an Owner abort.
-export const CANCEL_CONTRACT = 'clued.independent-ci.resident-companion-cancel/1';
+export const CANCEL_CONTRACT = 'whimwren.independent-ci.resident-companion-cancel/1';
 // 'service-stopping' (defect 8f8240ff): the service stops and gives up a retention request (archive-usage, archive-prune) it still waits for.
 export const CANCEL_REASONS = Object.freeze(['owner-abort', 'stage-ended', 'heartbeat-lost', 'service-stopping']);
 // One pump per relay-stage request (DESIGN §26.5; r3 implementation review MINOR 1): the companion's first pump of a request
 // creates <requestId>.pump.json in responses/ (create-only). A companion restarted while that pump ran finds it and starts no
 // second one: no second issue transfer, no second worker start. pending() never lists it.
-export const PUMP_MARK_CONTRACT = 'clued.independent-ci.resident-companion-pump-mark/1';
+export const PUMP_MARK_CONTRACT = 'whimwren.independent-ci.resident-companion-pump-mark/1';
 export const BATCH_ID = /^[0-9a-f]{16}-[0-9a-f]{12}$/;
 const REASON = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ARCHIVE_DIR = /^(failed|archive)-[0-9a-z-]{1,120}$/;
@@ -55,7 +55,7 @@ export const QUIESCENCE_RECHECK_MS = 120_000;
 export const QUIESCENCE_TOTAL_MS = QUIESCENCE_REQUEST_MS + QUIESCENCE_RECHECK_MS;
 export const QUIESCENCE_FINAL_READ_MS = 500;
 export const PROBE_DELIVERY_MS = 10_000;
-const PUBLICATION = 'clued.independent-ci.quiescence-publication/1';
+const PUBLICATION = 'whimwren.independent-ci.quiescence-publication/1';
 // PR-A (plan S8 癸′-2 2.1): the quiescence proof is the one probe the slimmed resident still makes (the live PR read went with the old road).
 export const PROBE_KINDS = Object.freeze(['linux-quiescence']);
 const MAX_PROBE_TICKETS = 64; // 每类上限，包括等待判定的近期过期请求

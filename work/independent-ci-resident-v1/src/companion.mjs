@@ -25,7 +25,10 @@ import { SELFCHECK_BUSY_RETRY_MS, SELFCHECK_REFRESH_MS, SELFCHECK_TIMEOUT_MS, cl
 import { ROLES_PUBLIC_LINUX_DIR, ROLES_PUBLIC_NAMES, ROLES_PUBLIC_TIMEOUT_MS, readRolesPublic, rolePublicBytes, rolesPublicCurrent, rolesPublicDocument, rolesPublicWanted, writeRolesPublic } from './roles-public.mjs';
 import { brandOfRoot, nodeName } from './node-names.mjs';
 
-export const COMPANION_CONFIG_CONTRACT = 'clued.independent-ci.resident-companion-config/2';
+export const COMPANION_CONFIG_CONTRACT = 'whimwren.independent-ci.resident-companion-config/2';
+// B7 rename: a configuration built before the rename (published packages, installed nodes) carries the clued name; both are read.
+export const COMPANION_CONFIG_CONTRACT_LEGACY = 'clued.independent-ci.resident-companion-config/2';
+export const COMPANION_CONFIG_CONTRACTS = Object.freeze([COMPANION_CONFIG_CONTRACT, COMPANION_CONFIG_CONTRACT_LEGACY]);
 // The Linux side of the Source v2 bridge spool (protected-job-bridge-v4/mailbox.mjs LINUX_ROOT): only its
 // outgoing names are listed, to know when a relay call has something to move.
 export const LINUX_OUTGOING = '/var/lib/clued-independent-ci/formal-spool/outgoing';
@@ -129,7 +132,7 @@ export const HOT_LISTING_CAP_MS = 3000;
 export const HANDOVER_LISTING_CAP_MS = 5000;
 export const listingDelayMs = (quietMs, capMs = LISTING_CAP_MS) => Math.min(capMs, Math.max(LISTING_MIN_MS, Math.floor(quietMs / LISTING_QUIET_DIVISOR)));
 const WORKER_RUNNING_STATES = new Set(['activating', 'active', 'deactivating']);
-const RELAY_RECEIPT_CONTRACT ='clued.independent-ci.formal-public-relay-receipt/2';
+const RELAY_RECEIPT_CONTRACT ='whimwren.independent-ci.formal-public-relay-receipt/2';
 // EAGAIN, ENOMEM and ETIMEDOUT: what the Linux child meets when the WSL VM stalls (a relay call that took 53 s on 2026-11-04
 // instead of the usual 3 s, DESIGN §47). They are retried only before the child could have written (the stages below).
 const CHILD_TRANSIENT_REASONS = new Set(['EBUSY', 'EMFILE', 'ENFILE', 'EINTR', 'EAGAIN', 'ENOMEM', 'ETIMEDOUT', 'FORMAL_RELAY_STDIN_TIMEOUT']);
@@ -372,7 +375,7 @@ export function assertSourceScripts(c, { root = RESIDENT_INSTALL_ROOT, ciSourceM
 // start pass it, so a config that points into another Source directory is refused where it is made and where it is loaded.
 export function validateCompanionConfig(c, source = null) {
   exactKeys(c, ['contract', 'wslExe', 'powershellExe', 'relayScript', 'bundleScript', 'windowsSpool', 'distribution', 'bridgeManifestSha256', 'linuxTool', 'node', 'nodeProfileSha256'], 'COMPANION_CONFIG_KEYS_INVALID');
-  check(c && c.contract === COMPANION_CONFIG_CONTRACT, 'COMPANION_CONFIG_CONTRACT_INVALID');
+  check(c && COMPANION_CONFIG_CONTRACTS.includes(c.contract), 'COMPANION_CONFIG_CONTRACT_INVALID');
   for (const k of COMPANION_PATH_KEYS) check(typeof c[k] === 'string' && /^[A-Z]:\\/.test(c[k]), 'COMPANION_CONFIG_PATH_INVALID', k);
   if (source) assertSourceScripts(c, source);
   const node = pinnedNodeProfile(c.node, c.nodeProfileSha256);
@@ -627,7 +630,7 @@ export class Companion {
       case 'archive-usage': {
         const r = await this.run(this.a.archiveUsage(), { timeoutMs: 2 * 60_000 });
         const v = r.code === 0 ? json(r.stdout) : null;
-        const ok = v?.contract === 'clued.independent-ci.linux-archive-usage/1' && Number.isSafeInteger(v.bytes) && v.bytes >= 0 && Number.isSafeInteger(v.directories) && v.directories >= 0;
+        const ok = v?.contract === 'whimwren.independent-ci.linux-archive-usage/1' && Number.isSafeInteger(v.bytes) && v.bytes >= 0 && Number.isSafeInteger(v.directories) && v.directories >= 0;
         return ok ? { ok: true, usage: { bytes: v.bytes, directories: v.directories } } : { ok: false, code: 'LINUX_ARCHIVE_USAGE_UNCONFIRMED' };
       }
       // DESIGN §35: the root tool's facts of one retention pass, carried as they are (exact shape) with the usage after it. A
@@ -636,7 +639,7 @@ export class Companion {
         const r = await this.run(this.a.archivePrune(), { timeoutMs: 9 * 60_000 });
         const v = 'tree' in r ? null : json(r.stdout);
         let prune = null;
-        try { prune = v?.contract === 'clued.independent-ci.linux-archive-prune/1' ? validatePrune(v.prune) : null; } catch { prune = null; }
+        try { prune = v?.contract === 'whimwren.independent-ci.linux-archive-prune/1' ? validatePrune(v.prune) : null; } catch { prune = null; }
         const usage = v?.usage && Number.isSafeInteger(v.usage.bytes) && v.usage.bytes >= 0 && Number.isSafeInteger(v.usage.directories) && v.usage.directories >= 0
           ? { bytes: v.usage.bytes, directories: v.usage.directories } : null;
         if (!prune) return { ok: false, code: 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED' };

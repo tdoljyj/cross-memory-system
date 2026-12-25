@@ -7,6 +7,8 @@ import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 export const COMPONENT_VERSION='1.0.7';
 export const NON_PR_CONTROL_SOURCE_PATH='scripts/ci/whimwren-non-pr-control-sources.json';
 export const NON_PR_CONTROL_SOURCE_SCHEMA='clued.non-pr-control-sources/1';
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；登记表本身仍写旧名，换写新名另一个 PR。
+export const NON_PR_CONTROL_SOURCE_SCHEMAS=Object.freeze(['whimwren.non-pr-control-sources/1',NON_PR_CONTROL_SOURCE_SCHEMA]);
 export const NON_PR_CONTROL_MAX_BYTES=524288;
 const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;};
 // Independently pinned complete workflow and every job, including the gate.
@@ -78,7 +80,7 @@ export function classifyNonPrControlWorkflowSource(registry,file,text,{repositor
   try{
     const fixed=NON_PR_CONTROL_FILES[file];
     if(!fixed||!keys(registry,['schema','repository','default_branch','purpose','source_acceptance','execution_authority','workflows','roles'])||
-      registry.schema!==NON_PR_CONTROL_SOURCE_SCHEMA||registry.repository!=='tdoljyj/cross-memory-system'||
+      !NON_PR_CONTROL_SOURCE_SCHEMAS.includes(registry.schema)||registry.repository!=='tdoljyj/cross-memory-system'||
       registry.repository!==repository||registry.default_branch!=='main'||
       registry.purpose!=='exact_non_pr_source_classification_only'||registry.source_acceptance!==null||registry.execution_authority!==false||
       !keys(registry.workflows,Object.keys(NON_PR_CONTROL_FILES))||!keys(registry.roles,Object.keys(NON_PR_CONTROL_FILES)))

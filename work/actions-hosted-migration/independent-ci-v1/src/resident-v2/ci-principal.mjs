@@ -20,7 +20,7 @@ export function effectiveCiPrincipal(record, bytes) {
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
     const current = JSON.parse(text);
     if (!current || Object.getPrototypeOf(current) !== Object.prototype || Object.keys(current).sort().join('|') !== fields.join('|')
-      || canonical(current) !== text || current.contract !== 'clued.independent-ci.ci-connection/1'
+      || canonical(current) !== text || current.contract !== 'whimwren.independent-ci.ci-connection/1'
       || !Number.isSafeInteger(current.bindingGeneration) || current.bindingGeneration < 1
       || !valid(uuid, current.bindingId) || !valid(uuid, current.rebindReceiptId) || !valid(hash, current.tokenPinSha256)
       || !(current.previousSha256 === null || valid(hash, current.previousSha256))

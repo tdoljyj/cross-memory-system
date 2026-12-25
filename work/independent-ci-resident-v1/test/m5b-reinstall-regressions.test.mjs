@@ -149,7 +149,7 @@ async function execute(t, { importExit = 9, probeExit = 7, registered = true, wr
   const adapter = `
 function Get-FixtureWslClient {
   if ($env:FAKE_CLIENT_REFUSAL -eq '1') { throw 'WSL_MACHINE_CLIENT_SIGNATURE_INVALID' }
-  [pscustomobject]@{ contract = 'clued.independent-ci.wsl-client/1'; path = '${tools.fake}'; sha256 = ('a'*64); signerThumbprint = ('B'*40) }
+  [pscustomobject]@{ contract = 'whimwren.independent-ci.wsl-client/1'; path = '${tools.fake}'; sha256 = ('a'*64); signerThumbprint = ('B'*40) }
 }
 function global:Get-ChildItem { param([string]$LiteralPath)
   if ($LiteralPath -eq 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss') {
@@ -412,7 +412,7 @@ $results = foreach ($script:c in $cases) {
   if ($actual -cne $script:c.want) { throw ('CASE_FAILED:' + $script:c.kind + ':' + $script:c.path + ':' + $actual) }
   if ($value) {
     if (($value.PSObject.Properties.Name -join ',') -cne 'contract,path,sha256,signerThumbprint' -or
-        $value.contract -cne 'clued.independent-ci.wsl-client/1' -or $value.path -cne 'C:\Program Files\WSL\wsl.exe' -or
+        $value.contract -cne 'whimwren.independent-ci.wsl-client/1' -or $value.path -cne 'C:\Program Files\WSL\wsl.exe' -or
         $value.sha256 -cne 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789' -or
         $value.signerThumbprint -cne '0123456789ABCDEF0123456789ABCDEF01234567') { throw 'VALID_METADATA_WRONG' }
     if (($script:seen -join '|') -cne 'C:\|C:\Program Files|C:\Program Files\WSL|C:\Program Files\WSL\wsl.exe') { throw 'ANCESTOR_ORDER_WRONG' }

@@ -58,7 +58,7 @@ if os.path.lexists(OUT):
     refuse('OUTPUT_EXISTS_PRESERVE')
 pub_sha = protected_sha(PUB)
 os.makedirs(OUT, mode=0o700)
-report = {'status': None, 'contract': 'clued.independent-ci.linux-first-node-facts/1', 'keyId': KEY_ID, 'runtimeIdentity': RUNTIME_ID,
+report = {'status': None, 'contract': 'whimwren.independent-ci.linux-first-node-facts/1', 'keyId': KEY_ID, 'runtimeIdentity': RUNTIME_ID,
           'resultPublicKeySha256': pub_sha, 'roles': {}}
 for role in ROLES:
     pol = json.load(open(os.path.join(IN, role + '.json'), encoding='utf-8'))

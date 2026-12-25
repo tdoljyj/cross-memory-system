@@ -99,7 +99,7 @@ def git(*args, cwd=None):
 
 def source_manifest(commit, version):
     pins = [{'path': p, 'sha256': sha(d)} for p, d in sorted(SOURCE[version].items())]
-    relay = {'contract': 'clued.independent-ci.protected-os-relay/2', 'sourceAcceptanceRef': REF[version], 'hostQualificationRef': HOST_REF}
+    relay = {'contract': 'whimwren.independent-ci.protected-os-relay/2', 'sourceAcceptanceRef': REF[version], 'hostQualificationRef': HOST_REF}
     roles = {r: {'sourceFiles': pins, 'controllerRelay': relay} for r in ROLES + ('work-admission',)}
     return tool.canonical_bytes({'schema': 'independent-ci.sources.v2', 'repo': 'tdoljyj/cross-memory-system', 'sourceSha': commit, 'roles': roles})
 
@@ -326,7 +326,7 @@ class World(unittest.TestCase):
         for p, d in files.items():
             write(os.path.join(work, *p.split('/')), d)
         m = {'contract': tool.PACKAGE_CONTRACT, 'ciSourceManifestSha256': sha(self.manifest[source or 'A']), 'files': [],
-             'acceptance': {'decisionRef': REF['B']}, 'windowsLayout': 'clued.independent-ci.resident-layout/1',
+             'acceptance': {'decisionRef': REF['B']}, 'windowsLayout': 'whimwren.independent-ci.resident-layout/1',
              'linux': {'manifestSha256': sha(files['linux/manifest.json']), 'sourceV2': None, 'files': lx_files}}
         if source:
             bundle = pathlib.Path(self.bundle).read_bytes()
@@ -879,7 +879,7 @@ class ReinstallTests(World):
         facts = tool.version_facts(self.P, self.host)
         self.assertEqual((facts['upgradeOrdinal'], facts['manifestSha256'], facts['pinsOk'], facts['staged']), (1, lm_re, True, None))
         if NODE:  # the resident's own consistency function, with the reinstalled Windows half at o1
-            current = {'contract': 'clued.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': pkg_re, 'residentManifestSha256': '2' * 64,
+            current = {'contract': 'whimwren.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': pkg_re, 'residentManifestSha256': '2' * 64,
                        'ciSourceManifestSha256': facts['ciSourceManifestSha256'], 'policySha256': '3' * 64, 'installReceiptSha256': '4' * 64,
                        'stateCompat': {'schema': 1, 'readableBySchemas': [1]}, 'opId': None, 'at': NOW,
                        'linux': {'upgradeOrdinal': 1, 'manifestSha256': lm_re, 'ciSourceManifestSha256': facts['ciSourceManifestSha256']}}

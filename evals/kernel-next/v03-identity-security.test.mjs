@@ -114,20 +114,20 @@ test("V03-ID-03 tenant, binding, scope, purpose and target remain exact", () => 
 test("V03-KEY-01 synthetic key is test-only, dual-verifies, rejects old signing, and is destroyed", () => {
   const ring = new InMemoryTestGenerationKeyRing();
   ring.installInitial({ generation: 1, keyMaterial: Buffer.alloc(32, 1) });
-  const oldSignature = ring.sign("payload", { audience: "urn:clued:test:v03" });
-  assert.equal(ring.verify("payload", oldSignature, { audience: "urn:clued:test:v03", now: 10 }), true);
-  assert.throws(() => ring.sign("payload", { audience: "urn:clued:production" }), {
+  const oldSignature = ring.sign("payload", { audience: "urn:whimwren:test:v03" });
+  assert.equal(ring.verify("payload", oldSignature, { audience: "urn:whimwren:test:v03", now: 10 }), true);
+  assert.throws(() => ring.sign("payload", { audience: "urn:whimwren:production" }), {
     code: "PRODUCTION_AUDIENCE_FORBIDDEN",
   });
   ring.rotate({ generation: 2, keyMaterial: Buffer.alloc(32, 2), dualVerifyThrough: 20 });
-  const currentSignature = ring.sign("payload", { audience: "urn:clued:test:v03" });
-  assert.equal(ring.verify("payload", oldSignature, { audience: "urn:clued:test:v03", now: 20 }), true);
-  assert.equal(ring.verify("payload", currentSignature, { audience: "urn:clued:test:v03", now: 20 }), true);
-  assert.throws(() => ring.sign("payload", { audience: "urn:clued:test:v03", generation: 1 }), {
+  const currentSignature = ring.sign("payload", { audience: "urn:whimwren:test:v03" });
+  assert.equal(ring.verify("payload", oldSignature, { audience: "urn:whimwren:test:v03", now: 20 }), true);
+  assert.equal(ring.verify("payload", currentSignature, { audience: "urn:whimwren:test:v03", now: 20 }), true);
+  assert.throws(() => ring.sign("payload", { audience: "urn:whimwren:test:v03", generation: 1 }), {
     code: "OLD_GENERATION_SIGNING_FORBIDDEN",
   });
   ring.finalizeRotation({ now: 21 });
-  assert.equal(ring.verify("payload", oldSignature, { audience: "urn:clued:test:v03", now: 21 }), false);
+  assert.equal(ring.verify("payload", oldSignature, { audience: "urn:whimwren:test:v03", now: 21 }), false);
   ring.destroyAll();
   assert.deepEqual(ring.attestation(), {
     profile_id: "test_generation",
@@ -141,34 +141,29 @@ test("V03-KEY-01 synthetic key is test-only, dual-verifies, rejects old signing,
   });
 });
 
-test("V03-KEY-03 default ring writes urn:whimwren: and still dual-reads urn:clued:test:", () => {
+test("V03-KEY-03 default ring signs and verifies only under urn:whimwren:test:", () => {
   const ring = new InMemoryTestGenerationKeyRing();
   ring.installInitial({ generation: 1, keyMaterial: Buffer.alloc(32, 5) });
   assert.equal(ring.attestation().audience_prefix, "urn:whimwren:test:");
-  const legacyAudience = "urn:clued:test:v03";
-  const legacySignature = ring.sign("payload", { audience: legacyAudience });
-  assert.equal(legacySignature.audience, legacyAudience);
-  assert.equal(ring.verify("payload", legacySignature, { audience: legacyAudience, now: 10 }), true);
-  const renamedAudience = "urn:whimwren:test:v03";
-  const renamedSignature = ring.sign("payload", { audience: renamedAudience });
-  assert.equal(ring.verify("payload", renamedSignature, { audience: renamedAudience, now: 10 }), true);
-  assert.throws(() => ring.sign("payload", { audience: "urn:clued:production" }), {
+  const audience = "urn:whimwren:test:v03";
+  const signature = ring.sign("payload", { audience });
+  assert.equal(signature.audience, audience);
+  assert.equal(ring.verify("payload", signature, { audience, now: 10 }), true);
+  assert.throws(() => ring.sign("payload", { audience: "urn:other:test:v03" }), {
     code: "PRODUCTION_AUDIENCE_FORBIDDEN",
   });
-  assert.throws(() => ring.verify("payload", legacySignature, { audience: "urn:clued:production", now: 10 }), {
+  assert.throws(() => ring.verify("payload", signature, { audience: "urn:other:test:v03", now: 10 }), {
     code: "PRODUCTION_AUDIENCE_FORBIDDEN",
   });
   ring.destroyAll();
 });
 
-test("V03-KEY-02 renamed whimwren test audience prefix is dual-read and production stays forbidden", () => {
+test("V03-KEY-02 whimwren test audience prefix signs and production stays forbidden", () => {
   const ring = new InMemoryTestGenerationKeyRing();
   ring.installInitial({ generation: 1, keyMaterial: Buffer.alloc(32, 3) });
   const renamedSignature = ring.sign("payload", { audience: "urn:whimwren:test:v03" });
   assert.equal(renamedSignature.audience, "urn:whimwren:test:v03");
   assert.equal(ring.verify("payload", renamedSignature, { audience: "urn:whimwren:test:v03", now: 10 }), true);
-  const legacySignature = ring.sign("payload", { audience: "urn:clued:test:v03" });
-  assert.equal(ring.verify("payload", legacySignature, { audience: "urn:clued:test:v03", now: 10 }), true);
   assert.throws(() => ring.sign("payload", { audience: "urn:whimwren:production" }), {
     code: "PRODUCTION_AUDIENCE_FORBIDDEN",
   });

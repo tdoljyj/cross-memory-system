@@ -241,7 +241,7 @@ test('bad settings stop both spool ports', async t => {
 
 // PLAN-839cd26a §2.2/§2.3：读者统一分类操作目录（src/upgrade-ops.mjs）。a–e 修前必红；1–5 守现有统一出口，修前就该绿，
 // 用变异（删掉再查判断、清空例外列表）证明它们修后也能拦住回退。
-const REQUEST = JSON.stringify({ contract: 'clued.independent-ci.upgrade-request/1', opId: OP });
+const REQUEST = JSON.stringify({ contract: 'whimwren.independent-ci.upgrade-request/1', opId: OP });
 const OP2 = '2f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6c';
 const TERMINAL_AT = (outcome, at) => JSON.stringify({ contract: 'x', opId: OP, seq: 900, step: 'terminal', kind: 'terminal', outcome, code: null, upgradeOrdinal: 9, grantId: null, at });
 

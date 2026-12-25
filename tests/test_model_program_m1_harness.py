@@ -33,13 +33,13 @@ class M1InvocationHarnessTests(unittest.TestCase):
         x = copy.deepcopy(fx["positive_request"]); x["adapter_id"] = "unknown"
         with self.assertRaises(m.HarnessError) as ctx:
             m.validate_static_request_envelope(x)
-        self.assertEqual(ctx.exception.code, "CLUED_MODEL_M1_HARNESS_UNKNOWN_ADAPTER")
+        self.assertEqual(ctx.exception.code, "WHIMWREN_MODEL_M1_HARNESS_UNKNOWN_ADAPTER")
 
     def test_output_schema_is_enforced(self):
         x = copy.deepcopy(fx["positive_result"]); x["output_payload"]["extra"] = "x"
         with self.assertRaises(m.HarnessError) as ctx:
             m.validate_static_result_envelope(x, fx["positive_request"])
-        self.assertEqual(ctx.exception.code, "CLUED_MODEL_M1_HARNESS_OUTPUT_INVALID")
+        self.assertEqual(ctx.exception.code, "WHIMWREN_MODEL_M1_HARNESS_OUTPUT_INVALID")
 
     def test_unknown_error_normalizes_to_internal_without_raw_detail(self):
         e = m.normalize_error("new-unknown-error", "SECRET RAW PROVIDER DETAIL")

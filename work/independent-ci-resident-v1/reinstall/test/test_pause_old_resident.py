@@ -28,7 +28,7 @@ class PauseProtocol(unittest.TestCase):
         (self.root / name).write_text(json.dumps(value), encoding='utf-8')
 
     def status(self, *, executor='IDLE', current=None, paused=False, halt=None):
-        self.doc('state/status.json', {'contract': 'clued.independent-ci.resident-status/8', 'executor': {'state': executor},
+        self.doc('state/status.json', {'contract': 'whimwren.independent-ci.resident-status/8', 'executor': {'state': executor},
                                       'current': current, 'paused': paused, 'halt': halt})
 
     def record(self, sha=WANT, reason=REASON):
@@ -105,9 +105,9 @@ class PauseProtocol(unittest.TestCase):
         self.refused('OLD_RESIDENT_HALTED_GET_A_REVIEW', emit=raced); self.assertEqual(self.sleeps, [])
 
     def test_bad_json_unknown_executor_or_missing_current_refuses_before_drop(self):
-        for raw in ('{broken', '[]', json.dumps({'contract': 'clued.independent-ci.resident-status/8', 'executor': {'state': 'NEW_UNKNOWN'},
+        for raw in ('{broken', '[]', json.dumps({'contract': 'whimwren.independent-ci.resident-status/8', 'executor': {'state': 'NEW_UNKNOWN'},
                                                 'current': None, 'paused': False, 'halt': None}),
-                    json.dumps({'contract': 'clued.independent-ci.resident-status/8', 'executor': {'state': 'IDLE'}, 'paused': False, 'halt': None})):
+                    json.dumps({'contract': 'whimwren.independent-ci.resident-status/8', 'executor': {'state': 'IDLE'}, 'paused': False, 'halt': None})):
             with self.subTest(raw=raw):
                 (self.root / 'state/status.json').write_text(raw)
                 self.refused('OLD_RESIDENT_STATE_UNREADABLE_DO_NOT_START_LINUX')

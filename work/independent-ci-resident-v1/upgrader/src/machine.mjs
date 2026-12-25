@@ -44,7 +44,7 @@ export const GRANT_DOOR_GIVE_UP_MS = 24 * HOUR;
 export const ROLLBACK_WAIT_MAX_MS = 24 * HOUR;
 const ROLE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const HEX = /^[0-9a-f]{64}$/;
-export const RECEIPT_CONTRACT_V7 = 'clued.independent-ci.resident-install-receipt/7';
+export const RECEIPT_CONTRACT_V7 = 'whimwren.independent-ci.resident-install-receipt/7';
 const ABORT_AT_SWITCH = new Set([U.LINUX_QUIESCENCE_UNCONFIRMED, U.LINUX_HOST_FACTS_CHANGED]);
 const LINUX_STAGE_CODES = new Set([U.LINUX_STAGE_REFUSED, U.LINUX_HOST_FACTS_CHANGED]);
 // The receipt fields /5 names after the files the install compiled (install-resident.ps1 'service-hosts', 'broker-config').

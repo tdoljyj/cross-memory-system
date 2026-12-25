@@ -8,7 +8,7 @@ export const STRICT_PROOF_CONTRACT = 'clued.independent-ci.train-strict-coverage
 export const STRICT_ROUND_CONTRACT = 'clued.independent-ci.train-strict-coverage-round/1';
 export const STRICT_READINESS_CONTRACT = 'clued.independent-ci.train-strict-readiness/1';
 export const STRICT_FRONT_PROOF_CONTRACT = 'clued.independent-ci.train-strict-front-proof/1';
-export const STRICT_FRONT_READINESS_CONTRACT = 'clued.independent-ci.train-strict-front-readiness/1';
+export const STRICT_FRONT_READINESS_CONTRACT = 'whimwren.independent-ci.train-strict-front-readiness/1';
 export const STRICT_SCOPE_VERSION = 'gen15-all-current/1';
 export const STRICT_AUTHORITY_BINDING = 'stage8-native-current';
 const SHA = /^[a-f0-9]{40}$/, HEX = /^[a-f0-9]{64}$/, UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;

@@ -36,7 +36,7 @@ const NO_RECORD = 'no install\\companion-wsl.json, live or kept';
 export function judgeCompanionWslRecord({ account, ownerSid, recordState, record, distribution }) {
   const refusals = [], notEvaluated = [];
   if (ownerSid === undefined) notEvaluated.push('COMPANION_ACCOUNT_OWNER_SID');
-  if (!(account?.contract === 'clued.independent-ci.companion-account/1' && (ownerSid === undefined || account.companionSid === ownerSid)
+  if (!(account?.contract === 'whimwren.independent-ci.companion-account/1' && (ownerSid === undefined || account.companionSid === ownerSid)
     && USER_SID.test(account.companionSid ?? '') && USER_SID.test(account.operatorSid ?? '') && account.operatorSid !== account.companionSid)) {
     refusals.push({ code: 'NODE_COMPANION_ACCOUNT_REFUSED', detail: undefined });
     return { refusals, notEvaluated, companionAccount: null };

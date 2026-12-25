@@ -16,7 +16,7 @@ import { exists } from '../../src/store.mjs';
 import { UPGRADE_OUTCOMES } from '../../src/upgrade-mailbox.mjs';
 import { U } from './codes.mjs';
 
-export const JOURNAL_CONTRACT = 'clued.independent-ci.resident-upgrade-journal/1';
+export const JOURNAL_CONTRACT = 'whimwren.independent-ci.resident-upgrade-journal/1';
 export const STEPS = Object.freeze({
   accept: 10, grant: 20, hold: 30, drain: 40, pause: 50, 'stage-windows': 60, 'stage-linux': 65, stop: 70, 'switch-linux': 80, 'switch-windows': 85,
   start: 90, verify: 100, resume: 110, 'rollback-stop': 200, 'rollback-switch-windows': 210, 'rollback-switch-linux': 215, 'rollback-start': 220,

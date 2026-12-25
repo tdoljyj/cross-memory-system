@@ -64,7 +64,7 @@ import { extractTar } from './tar.mjs';
 import { BUNDLE_NAME, bundleHeads } from './universal.mjs';
 import { defaultWslConfigPath, wslCapacityNotApplied, wslCapacityOfArchive } from './wsl-capacity.mjs';
 
-export const UPGRADE_CONTRACT = 'clued.independent-ci.fleet-node-upgrade/1';
+export const UPGRADE_CONTRACT = 'whimwren.independent-ci.fleet-node-upgrade/1';
 // upgrade\status.json op states in which the upgrader still owns an operation (rollout/precheck.mjs OP_MOVING)
 export const OP_MOVING = Object.freeze(['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK']);
 // precheck refusals no in-place upgrade can mend: the node's way is the reinstall

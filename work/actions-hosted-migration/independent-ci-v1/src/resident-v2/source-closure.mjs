@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { canonical } from '../proof.mjs';
 import { ENTRY_V2 } from './layout.mjs';
 
-export const CLOSURE_CONTRACT = 'clued.independent-ci.source-closure/2';
+export const CLOSURE_CONTRACT = 'whimwren.independent-ci.source-closure/2';
 const CI = 'work/actions-hosted-migration/independent-ci-v1/';
 // Node entry points: the four stage entries, the bridge v4 halves, the resident-side tools, the evaluator.
 export const WALK_ENTRIES = Object.freeze([...Object.values(ENTRY_V2),

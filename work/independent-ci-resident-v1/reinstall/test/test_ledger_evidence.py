@@ -34,7 +34,7 @@ class LedgerEvidence(unittest.TestCase):
     def backfill(self):
         path = self.terminal('state/backfill/3/ledger')
         data = path.read_bytes()
-        manifest = {'contract': 'clued.independent-ci.resident-backfill-manifest/1', 'sources': [
+        manifest = {'contract': 'whimwren.independent-ci.resident-backfill-manifest/1', 'sources': [
             {'dir': '3', 'files': [{'path': 'ledger\\' + KEY + '\\90-terminal.json',
                                   'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)}]}]}
         (self.root / 'install/backfill-manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
@@ -131,7 +131,7 @@ class LedgerEvidence(unittest.TestCase):
 
 class AdoptedRehearsal(unittest.TestCase):
     def report(self, package='a' * 64):
-        return {'contract': 'clued.independent-ci.reinstall-rehearsal/1', 'status': 'REHEARSAL_PASS',
+        return {'contract': 'whimwren.independent-ci.reinstall-rehearsal/1', 'status': 'REHEARSAL_PASS',
                 'findings': [], 'packageManifestSha256': package, 'commit': 'c' * 40, 'configSha256': 'd' * 64}
 
     def test_current_package_stays_accepted_and_old_needs_explicit_proof(self):

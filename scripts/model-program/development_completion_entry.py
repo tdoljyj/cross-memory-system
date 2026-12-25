@@ -23,9 +23,9 @@ IDENTITY_FIELDS |= {"ledger_directory"}
 PHASES = {"preflight", "before_observation_open", "observation_opened", "consume", "before_start",
           "before_resume", "running", "before_result"}
 
-BOOTSTRAP_SCHEMA = "clued.fixed-development-child-bootstrap/1"
-# B8 新旧并存：宿主（development_request_host.cjs，已钉住）写旧名，读侧也认新名。
-BOOTSTRAP_SCHEMAS = (BOOTSTRAP_SCHEMA, "whimwren.fixed-development-child-bootstrap/1")
+BOOTSTRAP_SCHEMA = "whimwren.fixed-development-child-bootstrap/1"
+# 宿主写新名；读侧也认改名前的旧名（按旧 Source 钉住的宿主仍写旧名）。
+BOOTSTRAP_SCHEMAS = (BOOTSTRAP_SCHEMA, "clued.fixed-development-child-bootstrap/1")
 
 
 def _capture_child_job():
@@ -96,7 +96,7 @@ def run_captured_stdio_bootstrap(reader, writer):
         raise ValueError("FIXED_HOST_BOOTSTRAP_BINDING")
     plan = copy.deepcopy(plan)
     plan["deadline_monotonic"] = time.monotonic() + remaining
-    with FixedDevelopmentEntry.for_clued_stdio(reader=reader, writer=writer,
+    with FixedDevelopmentEntry.for_whimwren_stdio(reader=reader, writer=writer,
             live_pins=bootstrap["live_pins"], ledger_directory=identity["ledger_directory"],
             output_directory=bootstrap["output_directory"], output_name=bootstrap["output_name"],
             timeout_seconds=min(30, remaining),
@@ -135,7 +135,7 @@ class FixedDevelopmentEntry:
         self._owned_namespace = None
 
     @classmethod
-    def for_clued_stdio(cls, *, reader, writer, live_pins, ledger_directory,
+    def for_whimwren_stdio(cls, *, reader, writer, live_pins, ledger_directory,
                         output_directory, output_name, timeout_seconds=15,
                         deadline_monotonic=None):
         """Compose the private Host channel with actual Windows namespace checks.

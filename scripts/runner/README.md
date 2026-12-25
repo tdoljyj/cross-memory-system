@@ -14,7 +14,7 @@ Qualification must include a current PR and a gated branch dispatch; stale epoch
 
 Keep the service execution policy staged throughout installation. Activate only in a separately reviewed exact-source migration after all publication paths and independent runners are qualified, existing claims and queued work are accounted for, and the production authorization gate admits that migration. Unit tests and the page's default-On setting do not activate enforcement. After activation, repeat an actual voluntary receiving flow and prove that the old session cannot authorize a new head or start new queued execution while original provider recovery and settlement remain available.
 
-Task `869d2db7`, Owner Decision `b0c53143`. Every self-hosted runner that serves this repository runs `clued-runner-job-started.mjs` before each job, through the runner's `ACTIONS_RUNNER_HOOK_JOB_STARTED` setting. The check lives on the runner machine, outside the repository. A branch that edits a workflow therefore cannot remove it.
+Task `869d2db7`, Owner Decision `b0c53143`. Every self-hosted runner that serves this repository runs the job-started hook (`whimwren-runner-job-started.mjs`, or `clued-runner-job-started.mjs` on a host installed before the Whimwren rename) before each job, through the runner's `ACTIONS_RUNNER_HOOK_JOB_STARTED` setting. The check lives on the runner machine, outside the repository. A branch that edits a workflow therefore cannot remove it.
 
 ## What it allows
 
@@ -49,7 +49,7 @@ Native `kooyumi-work-admission`（绑定、时效、当前 head 与重跑规则�
 
 `native-admission-no-wait-v1` 的版本副本供源码资格验证。
 `qualify-native-admission-retry-candidate.mjs --candidate` 用模拟读取覆盖准入缺失、未完成和瞬时网络故障。
-loader 从 main 读取 `clued-runner-job-started.mjs`，合入后在每次作业启动时读取新版本。
+loader 从 main 读取 `whimwren-runner-job-started.mjs`，合入后在每次作业启动时读取新版本。
 
 ### 必需运行缺失补发后继（G3，Task 7067280f）
 
@@ -60,7 +60,7 @@ loader 从 main 读取 `clued-runner-job-started.mjs`，合入后在每次作业
 execution epoch 查询绑定 PR，而不是把本次补发当作普通分支任务。
 
 按 loader 模式（见下文 “Updating the check”），本版不再新增逐版本不可变副本：
-合并 `clued-runner-job-started.mjs` 即为发布，runner 在每个作业开始时从 main 读取。
+合并 `whimwren-runner-job-started.mjs` 即为发布，runner 在每个作业开始时从 main 读取。
 `1.0.3` 及更早的源保留不改。合并后用真实缺失运行的测试 PR 验证，并在
 “Set up runner” 日志核对 `[hook required-tests-dispatch-v1]`。
 
@@ -264,10 +264,10 @@ The old hook's leftover copies and temporary files in `/opt/clued-runner-hook/` 
 
 With the loader, a hook merged into main is at once every runner's hook, and a broken one would refuse
 every job, the revert's required checks included. So a pull request that changes
-`scripts/runner/clued-runner-job-started*.mjs` gets one more required step in `whimwren-required-tests.yml`,
+`scripts/runner/whimwren-runner-job-started*.mjs` gets one more required step in `whimwren-required-tests.yml`,
 on a Linux and on a Windows runner: run the pull request's candidate hook with this job's real
 environment and App (`node <candidate> ` with `CLUED_RUNNER_HOOK_ENFORCE=false`, judging only), and
-require that it exits 0 and prints `clued-runner-hook: ALLOW` for this very job. A hook that crashes,
+require that it exits 0 and prints `whimwren-runner-hook: ALLOW` for this very job. A hook that crashes,
 cannot mint its token or refuses an admitted job then fails before it is merged. Tests to write with it:
 a candidate that throws on import, one that refuses the job and one that needs a permission the App lacks
 each fail the step; the unchanged hook passes; a pull request that does not touch the hook skips the step;

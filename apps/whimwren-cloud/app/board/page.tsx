@@ -218,7 +218,7 @@ async function readKeyLink(hash: string): Promise<KeyLink | "bad" | null> {
     const digest = await crypto.subtle.digest("SHA-256",
       new TextEncoder().encode(JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y })));
     const thumbprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    return { jwk, thumbprint, label: (fragment.get("label") ?? "").trim().slice(0, 200) || "未命名的电脑" };
+    return { jwk, thumbprint, label: (fragment.get("label") ?? "").trim().slice(0, 200) || "未命名的设备" };
   } catch { return "bad"; }
 }
 const shortCode = (thumbprint: string) => thumbprint.slice(0, 16).replace(/(.{4})(?=.)/g, "$1 ");
@@ -484,29 +484,29 @@ function ProjectBoard() {
 
   function keyCard() {
     if (!link) return null;
-    if (link === "bad") return <section className="board-card" aria-label="允许电脑读写看板">
-      <p role="alert">这条链接不完整，不能用。请在那台电脑上重新生成链接再打开。</p></section>;
+    if (link === "bad") return <section className="board-card" aria-label="允许设备读写看板">
+      <p role="alert">这条链接不完整，不能用。请在那台设备上重新生成链接再打开。</p></section>;
     const known = dedicated?.keys.find(key => key.thumbprint === link.thumbprint);
     const allowed = !!known && !known.revokedAt;
-    return <section className="board-card" aria-label="允许电脑读写看板">
-      <h2>{allowed ? "这台电脑已经可以读写本项目看板" : "有一台电脑请求读写本项目看板"}</h2>
+    return <section className="board-card" aria-label="允许设备读写看板">
+      <h2>{allowed ? "这台设备已经可以读写本项目看板" : "有一台设备请求读写本项目看板"}</h2>
       <dl>
-        <dt>电脑名</dt><dd>{link.label}</dd>
+        <dt>设备名</dt><dd>{link.label}</dd>
         <dt>短码</dt><dd><code className="board-code">{shortCode(link.thumbprint)}</code></dd>
       </dl>
-      {!allowed && <p>请先核对：上面的短码和那台电脑上显示的一致，才点允许。不是你自己刚打开的链接，请直接关掉本页。</p>}
-      <p>允许后，这台电脑上的程序可以读取和修改本项目的看板（包括锁定的段，改锁定段要写明出处），也可以整份导入、开关看板。它碰不到别的项目和记录。
+      {!allowed && <p>请先核对：上面的短码和那台设备上显示的一致，才点允许。不是你自己刚打开的链接，请直接关掉本页。</p>}
+      <p>允许后，这台设备上的程序可以读取和修改本项目的看板（包括锁定的段，改锁定段要写明出处），也可以整份导入、开关看板。它碰不到别的项目和记录。
         允许一直有效，你可以随时撤销，撤销后立刻失效。</p>
       {allowed ? revokeButton(link.thumbprint)
         : <button type="button" disabled={pending || !dedicated}
-          onClick={() => void setKey({ action: "allow", public_jwk: link.jwk, label: link.label })}>允许这台电脑读写本项目看板</button>}
-      {known?.revokedAt && <p className="context-muted">这台电脑已于 {when(known.revokedAt)} 撤销。</p>}
+          onClick={() => void setKey({ action: "allow", public_jwk: link.jwk, label: link.label })}>允许这台设备读写本项目看板</button>}
+      {known?.revokedAt && <p className="context-muted">这台设备已于 {when(known.revokedAt)} 撤销。</p>}
     </section>;
   }
 
   function keyList(keys: AllowedKey[]) {
-    return <section className="board-card" aria-label="能读写看板的电脑">
-      <h2>能读写看板的电脑</h2>
+    return <section className="board-card" aria-label="能读写看板的设备">
+      <h2>能读写看板的设备</h2>
       {keys.length === 0 && <p className="context-muted">还没有。</p>}
       <ul>{keys.map(key => <li key={key.thumbprint}>
         <strong>{key.label}</strong> <code className="board-code">{shortCode(key.thumbprint)}</code>
@@ -629,7 +629,7 @@ function ProjectBoard() {
         onClick={() => void readParts([])}>重试</button></p>}
       {keyCard()}
       {dedicated ? keyList(dedicated.keys)
-        : <p><button type="button" disabled={pending} onClick={() => void readParts([])}>查看能读写看板的电脑</button></p>}
+        : <p><button type="button" disabled={pending} onClick={() => void readParts([])}>查看能读写看板的设备</button></p>}
       {columns(board)}
     </>;
   }
