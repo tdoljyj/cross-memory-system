@@ -550,12 +550,14 @@ begin
        ('whimwren_private', 'ci_renew_binding_v1'));
   if hits is not null then raise exception 'whimwren_b8cv2_single_format_comparison: %', hits; end if;
   -- No cv1-only format check, whole-request comparison or inline cv1 computation outside the verifier functions.
+  -- A trigger function that computes cv1 inline only writes a new value, and writers keep writing cv1 in this step.
   select string_agg(n.nspname || '.' || p.proname, ', ' order by 1) into hits
     from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
    where p.prokind in ('f', 'p') and n.nspname not in ('information_schema') and n.nspname !~ '^pg_'
      and (strpos(pg_catalog.pg_get_functiondef(p.oid), '^cv1:') > 0
        or pg_catalog.pg_get_functiondef(p.oid) ~ '=\s*whimwren_private\.credential_request_verifiers_v1\('
        or (strpos(pg_catalog.pg_get_functiondef(p.oid), 'clued.credential-verifier.v1:') > 0
+           and p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype
            and (n.nspname, p.proname) not in (('whimwren_private', 'credential_verifier_v1'),
              ('whimwren_private', 'credential_verifiers_v2'))));
   if hits is not null then raise exception 'whimwren_b8cv2_single_format_check: %', hits; end if;
