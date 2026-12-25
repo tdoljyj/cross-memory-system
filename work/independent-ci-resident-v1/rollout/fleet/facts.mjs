@@ -17,6 +17,8 @@ import { pathToFileURL } from 'node:url';
 export const RESIDENT = 'work/independent-ci-resident-v1';
 export const CIV1 = 'work/actions-hosted-migration/independent-ci-v1';
 export const CLOSURE = `${CIV1}/src/resident-v2/source-closure.json`;
+// B7 rename: a commit from before the rename (a previous package's tree) carries the clued name; both are read.
+export const CLOSURE_CONTRACTS = Object.freeze(['whimwren.independent-ci.source-closure/2', 'clued.independent-ci.source-closure/2']);
 export const PREPARE_RECORD = `${CIV1}/src/resident-v2/prepare-record.mjs`;
 // The nodes' capacity profiles, carried in the package at this repository path (wsl-capacity.mjs; Task 87d330d0).
 export const NODE_PROFILES = 'scripts/ci/self-hosted/node-profiles.json';
@@ -67,7 +69,7 @@ export async function computeUniversalFacts({ tree }) {
   const residentManifestSha256 = manifestSha({ contract: INSTALLED_MANIFEST_CONTRACT, root: 'resident', files: residentEntries });
 
   const closure = JSON.parse((await fs.readFile(path.join(tree, ...CLOSURE.split('/')))).toString('utf8'));
-  if (closure?.contract !== 'whimwren.independent-ci.source-closure/2' || !Array.isArray(closure.paths)) fail('SOURCE_CLOSURE_REFUSED');
+  if (!CLOSURE_CONTRACTS.includes(closure?.contract) || !Array.isArray(closure.paths)) fail('SOURCE_CLOSURE_REFUSED');
   const sourceEntries = [];
   for (const rel of closure.paths) sourceEntries.push(await fileEntry(path.join(tree, ...rel.split('/')), rel));
   let bridgeManifestSha256 = null;

@@ -27,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { VERSION_PREFIXES, versionOrderOf } from '../../src/selfcheck.mjs';
 import { parseArgs } from 'node:util';
-import { CIV1, CLOSURE, NODE_PROFILES, PREPARE_RECORD, RESIDENT, computeUniversalFacts } from './facts.mjs';
+import { CIV1, CLOSURE, CLOSURE_CONTRACTS, NODE_PROFILES, PREPARE_RECORD, RESIDENT, computeUniversalFacts } from './facts.mjs';
 import { RESIDENT_EXTERNAL, RESIDENT_EXTERNAL_LEGACY } from '../../tools/build-package.mjs';
 import { cloudPathWhere } from '../../src/cloud-app-dir.mjs';
 import { pyCanonical } from './pyjson.mjs';
@@ -109,7 +109,7 @@ export async function selectTree(listing, read) {
     check(listing.has(p), 'UNIVERSAL_TREE_FILE_MISSING', p); chosen.add(p);
   }
   const closure = JSON.parse((await read([CLOSURE])).get(CLOSURE).toString('utf8'));
-  check(closure?.contract === 'whimwren.independent-ci.source-closure/2' && Array.isArray(closure.paths), 'SOURCE_CLOSURE_REFUSED');
+  check(CLOSURE_CONTRACTS.includes(closure?.contract) && Array.isArray(closure.paths), 'SOURCE_CLOSURE_REFUSED');
   for (const p of closure.paths) { check(listing.has(p), 'SOURCE_CLOSURE_FILE_MISSING', p); chosen.add(p); }
   const scanned = new Set();
   for (;;) {

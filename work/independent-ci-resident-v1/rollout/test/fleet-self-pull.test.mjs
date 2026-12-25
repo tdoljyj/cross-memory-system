@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { until } from '../../../../scripts/ci/test-clock-guard.mjs';
-import { acceptanceBytes } from '../../src/fleet-acceptance.mjs';
+import { ACCEPTANCE_CONTRACT_LEGACY, acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { serviceLoop } from '../../src/service-main.mjs';
 import { acceptanceOf, REQUEST_CONTRACT } from '../fleet/publish.mjs';
 import { CHECKOUT, RES, brokerFixture, fixtureRepo, fleetFacts, git, nodeSite, sha, tempDir } from '../fleet/test/fleet-fixtures.mjs';
@@ -307,8 +307,10 @@ test('场景 1：登记目标后，无人发命令，待命节点升到目标 So
     [before.upgradeOrdinal + 1, targetRelease.request.ciSourceManifestSha256, targetRelease.request.ciSourceManifestSha256],
     '目标获批后，节点应自动切换两侧 Source 并增加代次');
   assert.equal(automatic.posted.length, 1);
+  // 2026.11.25-d2 is an unsealed version (before order 25): published before the rename, its acceptance carries the clued name.
   assert.deepEqual(automatic.uploaded, [json(acceptanceOf(targetRelease.request,
-    { decision: targetRelease.target.grant_id, receipt: targetRelease.target.receipt_id, acceptedAt: '2026-11-01T00:00:00Z' }))]);
+    { decision: targetRelease.target.grant_id, receipt: targetRelease.target.receipt_id, acceptedAt: '2026-11-01T00:00:00Z' },
+    ACCEPTANCE_CONTRACT_LEGACY))]);
   // current.json 不带包名（fixtures.mjs:98-101 只有 upgradeOrdinal 与各 sha），所以诊断只写本机升级序号，不写“第 N 代”。
   t.diagnostic(`upgradeOrdinal ${before.upgradeOrdinal} → ${after.upgradeOrdinal}，两侧 Source ${after.ciSourceManifestSha256}，请求 ${automatic.posted.length} 条`);
   const processed = path.join(node.root, 'upgrade', 'inbox-archive', 'processed');
