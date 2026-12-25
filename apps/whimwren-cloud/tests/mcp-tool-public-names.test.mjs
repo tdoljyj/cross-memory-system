@@ -64,7 +64,7 @@ async function callRaw(name, { env = production, bearer = oauthToken, ctx, reply
 const authCtx = () => ({ authenticatedMcpAccount: { id: UUID } });
 
 // T1: production-equivalent tools/list lists whimwren_* only, exactly the
-// frozen baseline set (public names), 43 tools plus the profile when authenticated.
+// frozen baseline set (public names), 44 tools plus the profile when authenticated.
 test("T1 tools/list lists only whimwren_ public names", async () => {
   const tools = await listTools(production);
   for (const tool of tools) {
