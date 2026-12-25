@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-m1-invocation-harness-binding/1",
+  "schema_version": "whimwren.model-m1-invocation-harness-binding/1",
   "record_id": "CLUED-MODEL-M1-INVOCATION-HARNESS-BINDING-v1-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-04",
