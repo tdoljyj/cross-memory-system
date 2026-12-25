@@ -760,6 +760,8 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     [...queue, ...held, ...gates, ...batches.flatMap(b => b.members), ...events.flatMap(e => [...(e.members ?? []), ...(e.batch?.members ?? [])])]
       .forEach(add);
     // 块 V2：本拍已见到的成员按本拍算；settled 只补其余的。
+    // 任务 5a93b325：服务端辅助统计没取到（答 null，不是没有）时记一条，本拍不补写、不改结论。
+    if (pending.settled === null) failed(null, 'train_settled_unread');
     const settled = (Array.isArray(pending.settled) ? pending.settled : []).filter(row => ['released', 'landed'].includes(row?.state)
       && Number.isSafeInteger(row.pr) && /^[0-9a-f]{40}$/.test(row.headSha ?? '') && !candidates.has(keyOf(row)));
     settled.forEach(add);
