@@ -227,7 +227,7 @@ $verdicts = foreach ($node in @(Get-Content -LiteralPath $InputPath -Raw -Encodi
         if ($swap) { $notEvaluated.Add('VHDX_SWAP_STATE:' + $_) }
         [ordered]@{ path = [string]$_; swap = $swap; state = $(if ($swap) { 'free' } else { $null }) } })
       $rebuild = [ordered]@{ seamsMissing = @(); profile = $profile; record = $false; rebuilt = $false
-        companionAccount = $(if ($account['ok']) { [ordered]@{ ok = $true; comment = [string]$account['comment']; commentPrefix = (Get-FleetCompanionPrepareCommentPrefix)
+        companionAccount = $(if ($account['ok']) { [ordered]@{ ok = $true; comment = [string]$account['comment']; commentPrefix = (Get-FleetCompanionPrepareCommentPrefix ([string]$account['comment']))
           administrator = [bool]$account['administrator']; caller = [bool]$account['caller']; local = [bool]$account['local'] } } else { [ordered]@{ ok = $false } })
         profilePin = $(if ($pin['ok']) { [ordered]@{ ok = $true; profileDirectory = [string]$pin['profileDirectory'] } } else { [ordered]@{ ok = $false } })
         hiveLoaded = $(if ($loaded['ok']) { [ordered]@{ ok = $true; loaded = [bool]$loaded['loaded'] } } else { [ordered]@{ ok = $false } })

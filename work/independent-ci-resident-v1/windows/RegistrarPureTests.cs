@@ -119,6 +119,7 @@ public static class RegistrarPureTests {
     string prepareComment = "Whimwren CI resident companion (ADR 0023): runs the companion task only; random password known to nobody";
     if (rebuildGuard != null) {
       Ok((string)rebuildGuard.Invoke(null, new object[] { prepareComment, false, false, true }) == null, "rebuild-profile-guard-usable");
+      Ok((string)rebuildGuard.Invoke(null, new object[] { "Clued CI resident companion (ADR 0023): runs the companion task only; random password known to nobody", false, false, true }) == null, "rebuild-profile-guard-old-brand-account");
       Ok((string)rebuildGuard.Invoke(null, new object[] { "some other comment", false, false, true }) == "ACCOUNT_NOT_MADE_BY_PREPARE", "rebuild-profile-guard-comment");
       Ok((string)rebuildGuard.Invoke(null, new object[] { null, false, false, true }) == "ACCOUNT_NOT_MADE_BY_PREPARE", "rebuild-profile-guard-no-comment");
       Ok((string)rebuildGuard.Invoke(null, new object[] { prepareComment, true, false, true }) == "COMPANION_ACCOUNT_IS_ADMINISTRATOR", "rebuild-profile-guard-administrator");

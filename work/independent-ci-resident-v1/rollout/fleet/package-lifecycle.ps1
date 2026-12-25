@@ -2571,10 +2571,15 @@ function Get-FleetCompanionAccountFacts([string]$sid) {
 }
 
 # The prefix of the comment prepare-account writes, read from the registrar source in this package (one constant).
-function Get-FleetCompanionPrepareCommentPrefix {
+# B7: an account an older prepare-account made carries the registrar's old-brand prefix (LegacyPrepareCommentPrefix); given
+# that account's comment, the prefix it starts with is answered, else today's prefix.
+function Get-FleetCompanionPrepareCommentPrefix([string]$Comment) {
   $source = Join-Path $PSScriptRoot '..\..\windows\CompanionTaskRegistrar.cs'
-  $found = [regex]::Match([IO.File]::ReadAllText($source), 'public const string PrepareCommentPrefix = "([^"]+)";')
+  $text = [IO.File]::ReadAllText($source)
+  $found = [regex]::Match($text, 'public const string PrepareCommentPrefix = "([^"]+)";')
   if (-not $found.Success) { throw 'COMPANION_PREPARE_PREFIX_UNREADABLE' }
+  $legacy = [regex]::Match($text, 'public const string LegacyPrepareCommentPrefix = "([^"]+)";')
+  if ($Comment -and $legacy.Success -and $Comment.StartsWith($legacy.Groups[1].Value, [StringComparison]::Ordinal)) { return $legacy.Groups[1].Value }
   $found.Groups[1].Value
 }
 
@@ -2743,7 +2748,7 @@ function Get-FleetCompanionProfileRebuildFacts($context, [string]$sid, [string]$
     record = [bool]$record; rebuilt = $false; companionAccount = [ordered]@{ ok = $false }; profilePin = $null; hiveLoaded = $null; profileVhdx = $null; ghCarriable = $null }
   try {
     $account = Get-FleetCompanionAccountFacts $sid
-    $facts.companionAccount = [ordered]@{ ok = $true; comment = [string]$account.comment; commentPrefix = (Get-FleetCompanionPrepareCommentPrefix)
+    $facts.companionAccount = [ordered]@{ ok = $true; comment = [string]$account.comment; commentPrefix = (Get-FleetCompanionPrepareCommentPrefix ([string]$account.comment))
       administrator = [bool]$account.administrator; caller = [bool]$account.caller; local = [bool]$account.local }
   } catch { $facts.companionAccount = [ordered]@{ ok = $false } }
   if (-not $profile) { return $facts }

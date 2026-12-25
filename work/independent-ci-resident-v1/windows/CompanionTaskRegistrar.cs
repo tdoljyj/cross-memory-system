@@ -258,8 +258,13 @@ function " + MachineWslClientName + @" {
   // when the profile hive no longer loads). The comment prefix remove-account recognises (one constant, not a copy), the same
   // account checks as AccountRefusal minus "disabled"; null: rebuildable; else the refusal code.
   public const string PrepareCommentPrefix = "Whimwren CI resident companion (ADR 0023)";
+  // B7: an account an older prepare-account made carries the old-brand prefix; it is still one this registrar made.
+  public const string LegacyPrepareCommentPrefix = "Clued CI resident companion (ADR 0023)";
+  public static bool MadeByPrepare(string comment) {
+    return comment != null && (comment.StartsWith(PrepareCommentPrefix, StringComparison.Ordinal) || comment.StartsWith(LegacyPrepareCommentPrefix, StringComparison.Ordinal));
+  }
   public static string RebuildProfileGuard(string comment, bool administrator, bool isCaller, bool local) {
-    if (comment == null || !comment.StartsWith(PrepareCommentPrefix, StringComparison.Ordinal)) return "ACCOUNT_NOT_MADE_BY_PREPARE";
+    if (!MadeByPrepare(comment)) return "ACCOUNT_NOT_MADE_BY_PREPARE";
     if (administrator) return "COMPANION_ACCOUNT_IS_ADMINISTRATOR";
     if (isCaller) return "COMPANION_ACCOUNT_IS_THE_CALLER";
     if (!local) return "COMPANION_ACCOUNT_NOT_LOCAL";
@@ -1596,7 +1601,7 @@ public static class WhimwrenCompanionTaskRegistrar {
     if (why == "COMPANION_ACCOUNT_IS_ADMINISTRATOR" || why == "COMPANION_ACCOUNT_IS_THE_CALLER" || why == "COMPANION_ACCOUNT_NOT_LOCAL") { Print(why, null); return 2; }
     IntPtr ub; string comment = null;
     if (NetUserGetInfo(null, name, 1, out ub) == 0) { try { comment = Marshal.PtrToStringUni(((USER_INFO_1_OUT)Marshal.PtrToStructure(ub, typeof(USER_INFO_1_OUT))).comment); } finally { NetApiBufferFree(ub); } }
-    if (comment == null || !comment.StartsWith(RegistrarCore.PrepareCommentPrefix, StringComparison.Ordinal)) { Print("ACCOUNT_NOT_MADE_BY_PREPARE", null); return 2; }
+    if (!RegistrarCore.MadeByPrepare(comment)) { Print("ACCOUNT_NOT_MADE_BY_PREPARE", null); return 2; }
     step = "task";
     try {
       object t = Call(Call(Service(), "GetFolder", RegistrarCore.TaskFolder), "GetTask", RegistrarCore.TaskName);
