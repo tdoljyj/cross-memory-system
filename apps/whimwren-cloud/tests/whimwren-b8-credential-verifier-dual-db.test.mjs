@@ -261,12 +261,15 @@ test('B8 credential verifier v2 step 1: cv1 and cv2 both accepted everywhere, no
         managed_root: '/test/Whimwren_资料中心', root_folder_id: 'cv2-root', root_parent_id: 'cv2-parent', root_folder_version: '1' });
       const profile = registered.target_refs.find((r) => r.role === 'primary').id;
       const readerProof = sha256('cv2-reader'), writerProof = sha256('cv2-writer'), renewalProof = sha256('cv2-renewal');
+      // Expiry comes from the database clock, not the test's, so the verdict doesn't depend on the host.
+      const { readerExpiry, writerExpiry } = (await admin.query(`select to_json(now() + interval '1 hour') "readerExpiry",
+        to_json(now() + interval '3500 seconds') "writerExpiry"`)).rows[0];
       const read = await adminCall({ action: 'binding_issue', profile_id: profile, token_hash: readerProof,
-        expires_at: new Date(Date.now() + 3600000).toISOString() });
+        expires_at: readerExpiry });
       const reader = read.target_refs.find((r) => r.role === 'primary').id;
       const writerIssue = (token) => call('whimwren_resource_center_writer_admin_v1', USER, { action: 'issue',
         authority_binding_id: reader, token_hash: token, source_decision_id: DECISION,
-        expires_at: new Date(Date.now() + 3500000).toISOString(), idempotency_key: crypto.randomUUID() });
+        expires_at: writerExpiry, idempotency_key: crypto.randomUUID() });
       const invalid = (error) => error.code === '22023' && /resource_center_writer_binding_invalid/.test(error.message);
       await assert.rejects(writerIssue(readerProof), invalid, 'writer reuses the reader proof (reader stored as cv1)');
       const write = await writerIssue(writerProof);
