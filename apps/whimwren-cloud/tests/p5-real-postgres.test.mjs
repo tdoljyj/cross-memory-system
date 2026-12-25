@@ -1891,8 +1891,8 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
         'apps/clued-cloud/supabase/migrations/20260827084500_p5_attempt_reissue_linearization.sql',
         'apps/clued-cloud/supabase/migrations/20260828125643_clued_log_card_api_contract_v12.sql',
         'apps/clued-cloud/supabase/migrations/20260829091757_clued_log_isolation_forward_fix.sql',
-        'cloud/postgres/README.md',
-        'cloud/postgres/migrations/0001_cloud_data_foundation.up.sql',
+        'archive/legacy/cloud-postgres-k2/README.md',
+        'archive/legacy/cloud-postgres-k2/migrations/0001_cloud_data_foundation.up.sql',
       ],
     };
     record('p5_raw_results.jsonl', 'P5_REAL_POSTGRES_SUMMARY', summary);
