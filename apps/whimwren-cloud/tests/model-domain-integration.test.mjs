@@ -18,7 +18,7 @@ const source = stripTypeScriptTypes(readFileSync(dispatchUrl, 'utf8')).replace(
 const { dispatchModelDomainTool } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const selectors = { permission_record_id: id(1), producer_registration_id: id(2), recognition_record_id: id(3) };
-const bootstrapInput = {"producer_record_id":"36f0b1f1-3352-4a0a-abab-011b39164143","permission_record_id":"adfb0f98-c415-42a5-944c-c5fc91af0fc6","recognition_record_id":"1f443b83-e612-4bec-84ea-b5f2e0e22eb5","idempotency_key":"model-bootstrap-1b397478-b792-4d73-864b-cee9af714052","immutable_plan_resource":"repo:tdoljyj/cross-memory-system/__B7_MERGE_SHA__/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json"};
+const bootstrapInput = {"producer_record_id":"36f0b1f1-3352-4a0a-abab-011b39164143","permission_record_id":"adfb0f98-c415-42a5-944c-c5fc91af0fc6","recognition_record_id":"1f443b83-e612-4bec-84ea-b5f2e0e22eb5","idempotency_key":"model-bootstrap-1b397478-b792-4d73-864b-cee9af714052","immutable_plan_resource":"repo:tdoljyj/cross-memory-system/4fc97b2668e41192d747546dfd66e8029faefcaa/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json"};
 const anchorOutput = () => ({
   owner_adoption_server_ref: { id: P.domain.owner_adoption.canonical_record_id, version: 1, content_hash: P.domain.owner_adoption.record_content_sha256 },
   final_recognizer_server_ref: { id: P.server.owner_final_recognizer.record_ref.id, version: 1, content_hash: P.server.owner_final_recognizer.record_ref.content_hash },

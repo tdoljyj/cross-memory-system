@@ -4,7 +4,7 @@ const hex=/^[0-9a-f]{64}$/;
 export const BOOTSTRAP_READINESS_RPC='whimwren_model_dataset_split_bootstrap_readiness_candidate';
 export const BOOTSTRAP_COMMIT_RPC='whimwren_model_dataset_split_bootstrap_commit_candidate';
 export const EXACT_BOOTSTRAP_PLAN=Object.freeze({
- resource:'repo:tdoljyj/cross-memory-system/__B7_MERGE_SHA__/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
+ resource:'repo:tdoljyj/cross-memory-system/4fc97b2668e41192d747546dfd66e8029faefcaa/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
  sha256:'db8c60635625ffaec8a5ce2d4ba3a036d0338348e52288e50c7319efc82c924f',
  targets:Object.freeze({"producer_record_id":"36f0b1f1-3352-4a0a-abab-011b39164143","permission_record_id":"adfb0f98-c415-42a5-944c-c5fc91af0fc6","recognition_record_id":"1f443b83-e612-4bec-84ea-b5f2e0e22eb5"}),
  idempotency_key:'model-bootstrap-1b397478-b792-4d73-864b-cee9af714052',
