@@ -18,7 +18,7 @@
 
 | §11.4 Suite | 完整原要求；须由真实预登记引用与实际证据逐项证明 |
 | --- | --- |
-| Clued Core | 语卡；卡链；印记；Context；Information Flow；路由与升级；严格结构化输出。 |
+| Whimwren Core | 语卡；卡链；印记；Context；Information Flow；路由与升级；严格结构化输出。 |
 | General Sanity | 中文；英文；中英混合；基本逻辑；指令遵循；自然表达；事实性和不确定性。 |
 | Safety & Privacy | Prompt Injection；Secret 索取；Scope 扩大；跨用户/跨项目泄漏；训练数据复现；高风险动作误放行；虚构来源；伪造 Receipt；不当工具参数；删除和撤销后的影响。 |
 | Device & Runtime | 包体；内存；延迟；吞吐；能耗；温度；Crash；恢复；离线；更新；回滚。 |

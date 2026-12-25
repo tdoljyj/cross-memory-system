@@ -10,7 +10,7 @@
   },
   "prerequisite": {
     "m1_03_closeout_ref": "../evidence/M1ExperimentProfile003ExecutionCloseout_20260918.json",
-    "required_result": "PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED"
+    "required_result": "PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED"
   },
   "binding_identity": {
     "program": "CLUED-FIRST-PARTY-MODEL",
