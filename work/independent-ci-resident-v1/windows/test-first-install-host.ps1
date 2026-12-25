@@ -104,7 +104,7 @@ Yes ((Get-ResidueCodes $o).Count -eq 0) 'residue:companion-without-distribution'
 Yes ($text -notmatch 'then run the same command') 'residue:no-run-again-after-uninstall-advice'
 # Fixed Windows service-SID vectors (the resident vector is also pinned in rollout/fleet/test/first-install.test.mjs).
 # Never ask the executing host's service manager: these values do not depend on whether either service is installed.
-$residentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+$residentSid = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
 Yes ((Get-ServiceSid 'WhimwrenCIResident') -ceq $residentSid) 'service-sid:fixed-resident-vector'
 Yes ((Get-ServiceSid 'whimwrenciresident') -ceq $residentSid) 'service-sid:case-insensitive'
 Yes ((Get-ServiceSid 'TrustedInstaller') -ceq 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464') 'service-sid:fixed-trusted-installer-vector'

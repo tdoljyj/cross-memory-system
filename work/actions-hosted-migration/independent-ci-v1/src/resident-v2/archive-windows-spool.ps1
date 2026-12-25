@@ -46,7 +46,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
 # The install root (Whimwren rename, round C: one root).
 $CiRoot='C:\ProgramData\WhimwrenIndependentCI'
 $Spool=Join-Path $CiRoot 'formal-spool'
-$ResidentSid='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'   # NT SERVICE\WhimwrenCIResident
+$ResidentSid='S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'   # NT SERVICE\WhimwrenCIResident
 # Who gets modify on the new archive directory: always the resident service in production, whoever runs it
 # (the service itself, or the elevated Owner recovery); only the explicit TEMP fixture mode grants its own caller.
 function Get-ArchiveWriterSid{if($OfflineFixtureSpool){return [Security.Principal.WindowsIdentity]::GetCurrent().User.Value};return $ResidentSid}

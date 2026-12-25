@@ -212,10 +212,10 @@ public static class UpgraderHostPureTests
                 foreach (string nm in new[] { "WhimwrenCIUpgrader", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" })
                 {
                     Yes(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-                    Yes(N(nm, "whimwren") == nm, "brand-whimwren-derives:" + nm);
+                    Yes(N(nm, null) == nm, "brand-unread-keeps:" + nm);
                 }
                 string running = N("WhimwrenCIUpgrader", null);
-                Yes(running=="WhimwrenCIUpgrader", "running-brand-is-one-of-the-two:" + running);
+                Yes(running == "WhimwrenCIUpgrader", "running-brand-is-whimwren:" + running);
             }
             Console.WriteLine("{\"status\":\"UPGRADER_HOST_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;

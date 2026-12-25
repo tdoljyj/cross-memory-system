@@ -34,7 +34,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
  public static readonly string Node=Resident+"\\runtime\\node.exe";
  public static string Controller {get{return NodeProfileV2.Current.ControllerSid;}}
  public static string OwnerUser {get{return NodeProfileV2.Current.OwnerSid;}}
- public const string ResidentSid="S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629";
+ public const string ResidentSid="S-1-5-80-642663610-3801659025-165086513-464666502-2648882447";
  static readonly string[] Management={"S-1-5-18","S-1-5-32-544","S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"};
  const string P="work/actions-hosted-migration/independent-ci-v1/";
  // Stage 9 is a reserved number (the hosted relay, removed; resident DESIGN §76): it has no entry role, no jobs and

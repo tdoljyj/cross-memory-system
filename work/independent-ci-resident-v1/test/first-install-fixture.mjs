@@ -30,7 +30,7 @@ export const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tm
 
 export const SID = 'S-1-5-21-111111111-2222222222-3333333333-';
 export const OPERATOR = `${SID}1000`, CONTROLLER = `${SID}1007`, COMPANION = `${SID}1008`, STRANGER = `${SID}1099`;
-export const RESIDENT = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';
+export const RESIDENT = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447';
 
 // One Windows PowerShell 5.1 run of `command` (the parent's process scope: `policy`); its last stdout line is JSON. A command too long for
 // one command line (32767 characters) runs from a script file (UTF-8 with BOM) under TEMP instead, removed after the file's tests. `spawn` is

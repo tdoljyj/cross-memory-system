@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
 $tool=Join-Path (Split-Path -Parent $PSScriptRoot) 'migrate-acl.ps1';$cases=0
 function Yes([bool]$v,[string]$what){if(-not $v){throw ('ACL_TEST_FAILED:'+$what)};$script:cases++}
 $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$res='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';$ctrl='S-1-5-21-1-2-3-1015';$owner='S-1-5-21-1-2-3-1001'
+$res='S-1-5-80-642663610-3801659025-165086513-464666502-2648882447';$ctrl='S-1-5-21-1-2-3-1015';$owner='S-1-5-21-1-2-3-1001'
 $root=Join-Path ([IO.Path]::GetTempPath()) ('whimwren-acl-'+[Guid]::NewGuid().ToString('N').Substring(0,10))
 function Run([string[]]$extra){$o=& $Powershell -NoProfile -NonInteractive -File $tool -ResidentSid $res -OwnerSid $owner -ControllerSid $ctrl -OfflineFixtureRoot $root @extra;return ($o|Select-Object -Last 1)|ConvertFrom-Json}
 try{

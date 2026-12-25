@@ -3687,7 +3687,7 @@ $InstalledRoot = $ResidentRoot; $TargetRoot = $ResidentRoot; $InstalledCiRoot = 
 $CiSweepParents = @($Work); $InstalledSpool = Join-Path $Work 'formal-spool'; $Spool = Join-Path $Work 'formal-spool'
 # B7-4b: the launcher names services, tasks and the firewall rule through top-level variables derived from the brand of its root
 # (template.ps1 lines 83-91); the extracted functions read them from this scope. Over this fixture's root (a temp path) the
-# brand is whimwren and the names are the pre-rename ones.
+# brand is whimwren (Get-NodeBrand answers it for every root) and the names are the Whimwren ones.
 foreach ($name in @('NodeBrand','SvcResident','SvcBroker','SvcUpgrader','FirewallRule','TaskFolder','TaskCompanion','TaskCompanionStart','TaskCompanionFallback')) {
   $assign = $ast.Find({ param($entry) $entry -is [Management.Automation.Language.AssignmentStatementAst] -and $entry.Parent -is [Management.Automation.Language.NamedBlockAst] -and $entry.Left.Extent.Text -ceq ('$' + $name) }, $false)
   Assert-Test ($null -ne $assign) ('MISSING_LAUNCHER_NAME:' + $name)

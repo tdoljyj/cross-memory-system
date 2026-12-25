@@ -87,7 +87,7 @@ $plan = Get-PrivilegePlan
 Yes ((@($plan.residentPrivileges) -join '/') -ceq 'SeChangeNotifyPrivilege' -and $plan.firewall.direction -ceq 'Outbound' -and $plan.firewall.action -ceq 'Block' -and $plan.firewall.service -ceq $ServiceName) 'privilege-plan'
 
 # 3. Directory ACL plan, ACE by ACE.
-$res = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+$res = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
 $acl = Get-AclPlan $res
 $fileWrite = 0x2 -bor 0x4 -bor 0x10 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000
 function Aces([string]$sddl) { @((New-Object Security.AccessControl.RawSecurityDescriptor($sddl)).DiscretionaryAcl) }
@@ -755,7 +755,7 @@ foreach ($name in @('install-resident.ps1:Get-ServiceSid', 'install-resident.ps1
 foreach ($name in @('Get-ServiceSid', 'Test-ParentAclRule', 'Test-CompanionSourceScripts')) { Yes ($functions.ContainsKey('verify-resident.ps1:' + $name)) ('verify-present:' + $name); . ([scriptblock]::Create($functions['verify-resident.ps1:' + $name])) }
 Yes ($functions['install-resident.ps1:Get-ServiceSid'] -ceq $functions['verify-resident.ps1:Get-ServiceSid']) 'service-sid-function-identical'
 $svcSid = Get-ServiceSid 'WhimwrenCIResident'
-Yes ($svcSid -ceq 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629') 'service-sid-is-the-one-the-plan-and-the-spool-helpers-use'
+Yes ($svcSid -ceq 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447') 'service-sid-is-the-one-the-plan-and-the-spool-helpers-use'
 
 # (a) the companion's Source scripts, over the shared cases.
 $srcCases = [IO.File]::ReadAllText((Join-Path $here '..\test\fixtures\companion-source-cases.json'), (New-Object Text.UTF8Encoding($false, $true))) | ConvertFrom-Json

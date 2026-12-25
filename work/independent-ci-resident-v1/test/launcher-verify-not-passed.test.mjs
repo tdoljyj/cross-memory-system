@@ -59,7 +59,7 @@ foreach ($name in @(${vars.map(psLiteral).join(', ') || "''"})) { if (-not $name
 // Wait-Until is a clock stand-in: it records the seconds it was given and asks the condition once. Before a pause wait it does what the
 // executor would do with a request it finds: write PAUSED.json naming that request's sha256.
 // B7-4b: Step-PauseAfterInstall stops the resident through $SvcResident, derived from the brand of $TargetRoot (the test's
-// temp root carries no Whimwren root, so the brand is whimwren and the name WhimwrenCIResident); the root variables are set first so that
+// temp root: Get-NodeBrand answers whimwren for every root, so the name is WhimwrenCIResident); the root variables are set first so that
 // the template's own top-level assignments can be taken as they are.
 const pauseScript = (root, verified) => `$InstalledRoot = ${psLiteral(path.join(root, 'resident'))}; $TargetRoot = $InstalledRoot
 $InstalledCiRoot = ${psLiteral(root)}; $TargetCiRoot = $InstalledCiRoot

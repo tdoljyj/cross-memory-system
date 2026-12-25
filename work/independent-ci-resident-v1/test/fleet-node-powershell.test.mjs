@@ -96,7 +96,7 @@ test('rollout/fleet/test/test-bootstrap.ps1: the bootstrap\'s offline checks pas
 
 // Model both kinds of runner without inspecting or changing the actual host. An installed service's SID and root ACE exist
 // even if sc returns no usable SID (the failure seen on company-win-01). Every attempted probe is recorded and fails the test.
-const residentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';
+const residentSid = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447';
 for (const host of ['clean', 'resident-installed', 'resident-installed-sc-unavailable']) {
   test(`windows/test-first-install-host.ps1: offline checks ignore ${host}, none skipped`, { skip, timeout: 900_000 }, async t => {
     const installed = host !== 'clean';

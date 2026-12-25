@@ -444,7 +444,7 @@ $p = Write-ScratchPackage 'p3' (Get-UpgraderContents) $extra4; $p.contract = 'wh
 Yes (Test-Refused { Assert-Package4 $p } 'RESIDENT_PACKAGE_4_REQUIRED') 'package-3-refused'
 
 # 5c. The new directories, ACE by ACE, then created in the scratch directory and read back.
-$res = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+$res = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
 $acl = Get-AclPlan $res
 $fileWrite = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000
 $admins = @('S-1-5-18', 'S-1-5-32-544')

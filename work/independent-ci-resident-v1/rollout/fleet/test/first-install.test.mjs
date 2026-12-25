@@ -350,7 +350,7 @@ test('first install refuses: residue by name, a kit not accepted, facts not this
     await fs.rm(site.root, { recursive: true });
     // what an uninstall leaves is residue too, named: a kept root, the installer's read ACE for the resident's service SID on the CI
     // root (sc.exe showsid WhimwrenCIResident gives this SID), and a CI root whose ACL cannot be read is not taken for a clean one
-    assert.equal(RESIDENT_SERVICE_SID, 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629');
+    assert.equal(RESIDENT_SERVICE_SID, 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447');
     const kept = path.join(site.ciRoot, 'resident-uninstalled-20261101T000000Z-abcdef012345');
     await fs.mkdir(kept);
     await attempt(site, {}, e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.join() === `kept-root:${kept}` && /clean machine/.test(e.detail.next));

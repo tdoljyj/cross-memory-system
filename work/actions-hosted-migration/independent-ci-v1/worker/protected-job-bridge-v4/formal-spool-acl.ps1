@@ -17,7 +17,7 @@ Add-Type -Path (Join-Path $PSScriptRoot '..\..\src\resident-v2\windows\NodeProfi
 # (list/traverse + add-subdirectory on the spool, list/traverse + delete-child on incoming/outgoing, read on
 # their files). Those exact grants are the only extra allowance; any other right for it, or any other SID, is
 # still WRITABLE_ANCESTOR_REFUSED. The resident can archive (rename) records, never create one.
-$ResidentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+$ResidentSid = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
 # Hold every ancestor against rename/replacement. Read only the handle whose
 # owner/DACL/type/path have actually been checked; return no diagnostics/bytes on refusal.
 Add-Type -TypeDefinition @'

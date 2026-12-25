@@ -15,7 +15,7 @@ $FleetReinstallFolder = NodeName 'Whimwren' $Brand
 $FleetDeliveryPowerShell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $FleetReinstallExecutable = 'C:\Windows\System32\conhost.exe'
 $FleetReinstallArguments = '--headless ' + $FleetDeliveryPowerShell + ' -NoProfile -ExecutionPolicy Bypass -File ' + (Join-Path $FleetDeliveryRoot 'interactive.ps1')
-$FleetDeliveryResidentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+$FleetDeliveryResidentSid = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
 
 function Get-FleetDeliveryAcl([string]$operator, [bool]$claims) {
   $opMask = if ($claims) { '0x1301bf' } else { '0x1200a9' }

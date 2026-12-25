@@ -45,7 +45,7 @@ function New-M5bFixture{
  $root=Split-Path -Parent $s;$install=Join-Path $root 'resident\install';[void][IO.Directory]::CreateDirectory($install)
  $script:controller=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
  $prefix=$script:controller.Substring(0,$script:controller.LastIndexOf('-'))
- $script:companion=$prefix+'-424242';$script:operator=$prefix+'-424243';$script:resident='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+ $script:companion=$prefix+'-424242';$script:operator=$prefix+'-424243';$script:resident='S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
  $profile=$FixtureNodeProfile|ConvertFrom-Json;$profile.controllerSid=$controller;$profile.ownerSid=$companion;$profile.hostname=[Environment]::MachineName;$profile.mutationMutex='Global\WhimwrenControlControllerMutationV1-'+$profile.hostname+'-'+$controller.Split('-')[-1]
  $script:FixtureNodeProfile=$profile|ConvertTo-Json -Compress
  $safe='O:'+ $controller+'G:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;'+$controller+')'
@@ -145,7 +145,7 @@ try{
  $ast=[Management.Automation.Language.Parser]::ParseFile($tool,[ref]$null,[ref]$null)
  $fn=@($ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-ArchiveWriterSid'},$true))
  Yes ($fn.Count -eq 1) 'writer-function-present'
- $resident='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+ $resident='S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
  $writerFor={param($fixture,$definition,$residentSid)$OfflineFixtureSpool=$fixture;$ResidentSid=$residentSid;. ([ScriptBlock]::Create($definition));Get-ArchiveWriterSid}
  Yes ((& $writerFor $null $fn[0].Extent.Text $resident) -ceq $resident) 'production-writer-is-fixed-resident-not-caller'
  Yes ((& $writerFor $s $fn[0].Extent.Text $resident) -ceq $me) 'fixture-writer-is-caller'
