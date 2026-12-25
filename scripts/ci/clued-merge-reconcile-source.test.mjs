@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {verifyReconcileSource,SOURCE_FILE,WORKFLOW_FILE,canonical,hash} from './clued-merge-reconcile-source.mjs';
+import {verifyReconcileSource,verifyReconcileRegistration,SOURCE_FILE,WORKFLOW_FILE,canonical,hash} from './clued-merge-reconcile-source.mjs';
 import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 
 // 已审定的候选工作流摘要，原样内联自 merge-reconcile-config.mjs#MERGE_RECONCILE_WORKFLOW_SHA256（该模块随执行器删除；
@@ -52,3 +52,11 @@ test('mechanical policy bytes are part of the complete reconcile Source and cann
 });
 
 // 已删：原用例校验 companion 的 merge-reconcile 配置（merge-reconcile-config.mjs），该配置随常驻执行器一起退役。
+
+test('B4 rename: the registration schema is read under the new name and the old one; any other is refused',()=>{
+  const as=schema=>(name,encoding)=>name===path.join(root,SOURCE_FILE)
+    ?fs.readFileSync(name,'utf8').replace('"schema": "clued.merge-reconcile-source/1"',`"schema": "${schema}"`):fs.readFileSync(name,encoding);
+  for(const schema of ['whimwren.merge-reconcile-source/1','clued.merge-reconcile-source/1'])
+    assert.equal(verifyReconcileRegistration(root,as(schema)).schema,schema);
+  assert.throws(()=>verifyReconcileRegistration(root,as('other.merge-reconcile-source/1')),/UNQUALIFIED/);
+});

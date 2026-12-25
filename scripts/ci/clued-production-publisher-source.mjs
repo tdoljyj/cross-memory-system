@@ -5,6 +5,8 @@ import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 export const COMPONENT_VERSION = "1.0.0";
 export const PUBLISHER_SOURCE_PATH='scripts/ci/clued-production-publisher-sources.json';
 export const PUBLISHER_SOURCE_SCHEMA='clued.production-publisher-sources/1';
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；登记表本身仍写旧名，换写新名另一个 PR。
+export const PUBLISHER_SOURCE_SCHEMAS=Object.freeze(['whimwren.production-publisher-sources/1',PUBLISHER_SOURCE_SCHEMA]);
 export const PUBLISHER_SOURCE_PIN_FIX='node scripts/ci/clued-publisher-source-pins.mjs --root <checkout> --write';
 // Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the fleet release source also has this job. It replays the
 // previous sealed generation's node contract on a GitHub-hosted Windows machine, with no environment, no Secret and a read-only
@@ -204,7 +206,7 @@ function fleetRequiresReplay(job) {
 export function registeredPublisherSource(registry,file,text,{repository='tdoljyj/cross-memory-system'}={}) {
   try {
     if(!keys(registry,['schema','repository','default_branch','workflows','roles'])||
-      registry.schema!==PUBLISHER_SOURCE_SCHEMA||registry.repository!==repository||registry.default_branch!=='main'||
+      !PUBLISHER_SOURCE_SCHEMAS.includes(registry.schema)||registry.repository!==repository||registry.default_branch!=='main'||
       !plain(registry.workflows)||!plain(registry.roles)||
       Object.keys(registry.workflows).some(p=>!Object.hasOwn(PUBLISHER_FILES,p))||
       !same(Object.keys(registry.roles).sort(),Object.keys(registry.workflows).sort()))return unknown('publisher catalogue identity');
