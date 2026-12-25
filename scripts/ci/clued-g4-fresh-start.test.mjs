@@ -9,20 +9,23 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { cloudPathIn } from './cloud-app.mjs';
+// Test hooks (another module or checkout under test): WHIMWREN_G4_TEST_*, else the names from before the rename.
+function testModulePath() { return process.env.WHIMWREN_G4_TEST_MODULE_PATH || process.env.CLUED_G4_TEST_MODULE_PATH; }
+function testRepoRoot() { return process.env.WHIMWREN_G4_TEST_REPO_ROOT || process.env.CLUED_G4_TEST_REPO_ROOT; }
 const { identity, freshConfig, requireUnused, verifyHistory, migrationSources, verifySourceState, verifyContainer,
   prepare, verify, verifyConfiguration, cleanup, freshPortMap, parsePortPolicy, publishedPorts,
-  startupLockPath, verifyStartupLock, portCandidates, probePorts, PORT_BLOCK_LIMIT, dockerArgv } = await import(process.env.CLUED_G4_TEST_MODULE_PATH ?
-    pathToFileURL(process.env.CLUED_G4_TEST_MODULE_PATH).href : new URL('./clued-g4-fresh-start.mjs', import.meta.url));
-const fixtureFile = relative => process.env.CLUED_G4_TEST_REPO_ROOT ? path.join(process.env.CLUED_G4_TEST_REPO_ROOT, relative) : new URL('../../' + relative, import.meta.url);
+  startupLockPath, verifyStartupLock, portCandidates, probePorts, PORT_BLOCK_LIMIT, dockerArgv, g4Env, ownName } = await import(testModulePath() ?
+    pathToFileURL(testModulePath()).href : new URL('./clued-g4-fresh-start.mjs', import.meta.url));
+const fixtureFile = relative => testRepoRoot() ? path.join(testRepoRoot(), relative) : new URL('../../' + relative, import.meta.url);
 
 const env = { GITHUB_RUN_ID: '100', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: 'a'.repeat(40), GITHUB_REPOSITORY: 'owner/repo' };
 const config = 'project_id = "clued-cloud"\n[api]\nport = 54321\n[db]\nport = 54322\nshadow_port = 54320\n[studio]\nport = 54323\n[local_smtp]\nport = 54324\n[analytics]\nport = 54327\n[db.pooler]\nport = 54329\n[edge_runtime]\ninspector_port = 8083\n[db.seed]\nenabled = false\n[other]\nvalue = true\n';
 
 test('every attempt has a unique project and a different isolated port block', () => {
-  assert.equal(identity(env).project, 'clued-g4-100-1');
+  assert.equal(identity(env).project, 'whimwren-g4-100-1');
   const second = { ...env, GITHUB_RUN_ATTEMPT: '2' };
-  assert.equal(identity(second).project, 'clued-g4-100-2');
-  assert.match(freshConfig(config, env), /project_id = "clued-g4-100-1"/);
+  assert.equal(identity(second).project, 'whimwren-g4-100-2');
+  assert.match(freshConfig(config, env), /project_id = "whimwren-g4-100-1"/);
   assert.match(freshConfig(config, env), /port = 17601/);
   assert.match(freshConfig(config, second), /port = 17617/);
   assert.match(freshConfig(config, env), /\[other\]\nvalue = true/);
@@ -30,13 +33,13 @@ test('every attempt has a unique project and a different isolated port block', (
 
 test('freshness requires an empty container and volume inventory, including unlabelled db backups', () => {
   const empty = { labelledContainers: [], labelledVolumes: [], volumeNames: ['unrelated_project'], containerNames: ['unrelated_container'] };
-  assert.doesNotThrow(() => requireUnused(empty, 'clued-g4-100-1'));
-  assert.throws(() => requireUnused({ ...empty, labelledContainers: ['leftover'] }, 'clued-g4-100-1'));
-  assert.throws(() => requireUnused({ ...empty, labelledVolumes: ['leftover'] }, 'clued-g4-100-1'));
-  assert.throws(() => requireUnused({ ...empty, volumeNames: ['supabase_db_clued-g4-100-1'] }, 'clued-g4-100-1'));
-  assert.throws(() => requireUnused({ ...empty, volumeNames: undefined }, 'clued-g4-100-1'));
-  assert.throws(() => requireUnused({ ...empty, containerNames: ['supabase_db_clued-g4-100-1'] }, 'clued-g4-100-1'));
-  assert.throws(() => requireUnused({ ...empty, containerNames: ['/supabase_auth_clued-g4-100-1'] }, 'clued-g4-100-1'));
+  assert.doesNotThrow(() => requireUnused(empty, 'whimwren-g4-100-1'));
+  assert.throws(() => requireUnused({ ...empty, labelledContainers: ['leftover'] }, 'whimwren-g4-100-1'));
+  assert.throws(() => requireUnused({ ...empty, labelledVolumes: ['leftover'] }, 'whimwren-g4-100-1'));
+  assert.throws(() => requireUnused({ ...empty, volumeNames: ['supabase_db_whimwren-g4-100-1'] }, 'whimwren-g4-100-1'));
+  assert.throws(() => requireUnused({ ...empty, volumeNames: undefined }, 'whimwren-g4-100-1'));
+  assert.throws(() => requireUnused({ ...empty, containerNames: ['supabase_db_whimwren-g4-100-1'] }, 'whimwren-g4-100-1'));
+  assert.throws(() => requireUnused({ ...empty, containerNames: ['/supabase_auth_whimwren-g4-100-1'] }, 'whimwren-g4-100-1'));
 });
 
 test('verify and cleanup reject a changed checkout, incomplete prepare or unrelated tracked edit', () => {
@@ -49,9 +52,9 @@ test('verify and cleanup reject a changed checkout, incomplete prepare or unrela
 });
 
 test('the database must be the exact labelled project container and its own named volume', () => {
-  const marker = { project: 'clued-g4-100-1' };
-  const container = { name: '/supabase_db_clued-g4-100-1', project: marker.project,
-    mounts: [{ Type: 'volume', Name: 'supabase_db_clued-g4-100-1', Destination: '/var/lib/postgresql/data' }] };
+  const marker = { project: 'whimwren-g4-100-1' };
+  const container = { name: '/supabase_db_whimwren-g4-100-1', project: marker.project,
+    mounts: [{ Type: 'volume', Name: 'supabase_db_whimwren-g4-100-1', Destination: '/var/lib/postgresql/data' }] };
   const labels = { 'com.supabase.cli.project': marker.project };
   assert.doesNotThrow(() => verifyContainer(marker, container, labels));
   assert.throws(() => verifyContainer(marker, { ...container, project: null }, labels));
@@ -70,9 +73,9 @@ test('unknown identity, project template, port set or enabled seed never qualifi
 
 test('the real committed configuration retains its commented seed section and all unrelated settings', () => {
   // Whimwren 改名 B5-T1 过渡：已提交的配置在检出里实际的应用目录下（apps/whimwren-cloud 在则用它）。
-  const source = fs.readFileSync(fixtureFile(cloudPathIn(process.env.CLUED_G4_TEST_REPO_ROOT || fileURLToPath(new URL('../../', import.meta.url)), 'apps/clued-cloud/supabase/config.toml')), 'utf8');
+  const source = fs.readFileSync(fixtureFile(cloudPathIn(testRepoRoot() || fileURLToPath(new URL('../../', import.meta.url)), 'apps/clued-cloud/supabase/config.toml')), 'utf8');
   const actual = freshConfig(source, env);
-  assert.match(actual, /project_id = "clued-g4-100-1"/);
+  assert.match(actual, /project_id = "whimwren-g4-100-1"/);
   assert.match(actual, /major_version = 17/);
   assert.match(actual, /\[db\.seed\][\s\S]*?enabled = false/);
   assert.equal((actual.match(/^[ \t]*(?:port|shadow_port|inspector_port)[ \t]*=[ \t]*176[01][0-9]$/gm) ?? []).length, 8);
@@ -88,7 +91,7 @@ test('history must contain exactly the complete source versions and names', () =
 });
 
 test('migration source digest detects changed bytes, rejects invalid and duplicate versions', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-g4-source-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-g4-source-test-'));
   try {
     fs.writeFileSync(path.join(dir, '202608230001_first.sql'), 'select 1;\n');
     const before = migrationSources(dir);
@@ -103,13 +106,13 @@ test('migration source digest detects changed bytes, rejects invalid and duplica
 });
 
 function workflowFixture(run, attempt = 1) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-g4-flow-test-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-g4-flow-test-'));
   const app = path.join(root, 'apps/clued-cloud/supabase');
   fs.mkdirSync(path.join(app, 'migrations'), { recursive: true });
   fs.writeFileSync(path.join(app, 'config.toml'), config);
   fs.writeFileSync(path.join(app, 'migrations/202608230001_first.sql'), 'select 1;\n');
   const e = { ...env, GITHUB_RUN_ID: String(run), GITHUB_RUN_ATTEMPT: String(attempt), RUNNER_TEMP: root, GITHUB_ENV: path.join(root, 'github-env'),
-    CLUED_G4_FRESH_PROJECT: `clued-g4-${run}-${attempt}` };
+    WHIMWREN_G4_FRESH_PROJECT: `whimwren-g4-${run}-${attempt}` };
   const calls = [];
   const runtime = { platform: 'linux', portProbe: async () => true, startLock: () => {},
     applyMigrations: (checkout) => { calls.push(['apply-migrations', checkout]); },
@@ -124,10 +127,10 @@ function workflowFixture(run, attempt = 1) {
     if (args[0] === 'ps' && args.includes('-q') && args.includes('--filter')) return 'c'.repeat(64);
     if (args[0] === 'inspect' && args.includes('{{json .NetworkSettings.Ports}}'))
       return JSON.stringify({ '5432/tcp': [{ HostIp: '0.0.0.0', HostPort: String(JSON.parse(fs.readFileSync(
-        path.join(root, `clued-g4-fresh-${run}-${attempt}.json`), 'utf8')).ports['db.port']) }] });
-    if (args[0] === 'inspect') return JSON.stringify({ name: `/supabase_db_${e.CLUED_G4_FRESH_PROJECT}`,
-      project: e.CLUED_G4_FRESH_PROJECT, mounts: [{ Type: 'volume', Name: `supabase_db_${e.CLUED_G4_FRESH_PROJECT}`, Destination: '/var/lib/postgresql/data' }] });
-    if (args[0] === 'volume' && args[1] === 'inspect') return JSON.stringify({ 'com.supabase.cli.project': e.CLUED_G4_FRESH_PROJECT });
+        path.join(root, `whimwren-g4-fresh-${run}-${attempt}.json`), 'utf8')).ports['db.port']) }] });
+    if (args[0] === 'inspect') return JSON.stringify({ name: `/supabase_db_${e.WHIMWREN_G4_FRESH_PROJECT}`,
+      project: e.WHIMWREN_G4_FRESH_PROJECT, mounts: [{ Type: 'volume', Name: `supabase_db_${e.WHIMWREN_G4_FRESH_PROJECT}`, Destination: '/var/lib/postgresql/data' }] });
+    if (args[0] === 'volume' && args[1] === 'inspect') return JSON.stringify({ 'com.supabase.cli.project': e.WHIMWREN_G4_FRESH_PROJECT });
     if (args[0] === 'exec') return JSON.stringify([{ version: '202608230001', name: 'first' }]);
     return '';
   } };
@@ -162,7 +165,7 @@ test('verify applies the migration chain once, after the container identity is p
     // A container that is not this run's own database is never written to.
     f.calls.length = 0;
     assert.throws(() => verify(f.e, { ...f.runtime, docker: (...args) =>
-      args[0] === 'volume' && args[1] === 'inspect' ? JSON.stringify({ 'com.supabase.cli.project': 'clued-g4-1-1' }) : f.runtime.docker(...args) }),
+      args[0] === 'volume' && args[1] === 'inspect' ? JSON.stringify({ 'com.supabase.cli.project': 'whimwren-g4-1-1' }) : f.runtime.docker(...args) }),
     /fresh_/);
     assert.equal(f.calls.some((args) => args[0] === 'apply-migrations' || args[0] === 'exec'), false);
     // A failing chain is the verification's failure; no history is accepted after it.
@@ -186,7 +189,7 @@ test('existing containers fail before configuration or marker is written', async
   const f = workflowFixture(112);
   try {
     await assert.rejects(() => prepare(f.e, { ...f.runtime, docker: (...args) =>
-      args[0] === 'ps' && !args.includes('--filter') ? 'supabase_db_clued-g4-112-1' : f.runtime.docker(...args) }));
+      args[0] === 'ps' && !args.includes('--filter') ? 'supabase_db_whimwren-g4-112-1' : f.runtime.docker(...args) }));
     assert.equal(fs.readFileSync(path.join(f.app, 'config.toml'), 'utf8'), config);
     assert.equal(fs.existsSync(f.e.GITHUB_ENV), false);
   } finally { f.dispose(); }
@@ -198,7 +201,7 @@ test('post-start source or target changes prevent any history query and cleanup 
     await prepare(f.e, f.runtime);
     const changed = { ...f.runtime, git: (verb, ref) => verb === 'rev-parse' && ref === 'HEAD' ? 'b'.repeat(40) : f.runtime.git(verb, ref) };
     assert.throws(() => verify(f.e, changed), /fresh_checkout_changed/);
-    assert.throws(() => verifyConfiguration({ ...f.e, CLUED_G4_FRESH_PROJECT: 'foreign-project' }, f.runtime));
+    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project' }, f.runtime));
     assert.equal(f.calls.some((args) => args[0] === 'exec'), false);
   } finally { f.dispose(); }
 });
@@ -215,10 +218,10 @@ test('both G4 routes prove freshness before start, keep every database test, and
     for (const command of ['supabase db lint --local', 'supabase test db supabase/tests/m1_runtime_contracts.test.sql',
       'npm run test:project:lifecycle:v2']) assert.ok(route.includes(command));
     assert.ok(route.indexOf('--verify') < route.indexOf('supabase db lint'));
-    assert.match(route, /if: always\(\) && env\.CLUED_G4_FRESH_PROJECT != ''/);
+    assert.match(route, /if: always\(\) && env\.WHIMWREN_G4_FRESH_PROJECT != ''/);
     assert.match(route, /exec 9>>"\$lock"[\s\S]*flock --exclusive --timeout 300 9/);
     assert.ok(route.indexOf('flock --exclusive') < route.indexOf('--prepare'));
-    assert.match(route, /export CLUED_G4_START_LOCK_FD=9/);
+    assert.match(route, /export WHIMWREN_G4_START_LOCK_FD=9/);
     assert.match(route, /--cleanup/);
     assert.equal(route.includes('supabase stop'), false, 'cleanup must never invoke the CLI global prune');
     assert.match(route, /Preserve this attempt's safe allocation and cleanup diagnostics/);
@@ -227,6 +230,49 @@ test('both G4 routes prove freshness before start, keep every database test, and
     // route keeps its original bytes (runner budget policy) and its explicit /var/run socket still qualifies.
     assert.equal(route.includes('export DOCKER_HOST=unix:///var/run/docker.sock'), index === 1);
   }
+});
+
+// Whimwren 改名 B7: the project, the lock and the marker are named whimwren-g4; the job's variables are WHIMWREN_G4_*, and a
+// run that still sets only the names from before the rename (CLUED_G4_*) is read the same way.
+test('the project, lock and marker use the whimwren-g4 prefix; the job variables are read by their new names first, else by the old ones', async () => {
+  assert.equal(identity(env).project, 'whimwren-g4-100-1');
+  assert.match(startupLockPath('fixture-daemon-identity'), /^\/tmp\/whimwren-g4-docker-[0-9a-f]{24}\.lock$/);
+  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: 'new', CLUED_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'new', 'the new name wins');
+  assert.equal(g4Env({ CLUED_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'the old name alone still counts');
+  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: '', CLUED_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'an empty new name is unset');
+  assert.equal(g4Env({}, 'FRESH_PROJECT'), undefined);
+  // the startup lock: fd 9 named by either variable, nothing else
+  const daemon = 'fixture-daemon-identity', same = { dev: 7, ino: 11 };
+  const lockFs = { fstatSync: () => ({ ...same, isFile: () => true }),
+    lstatSync: () => ({ ...same, isFile: () => true, isSymbolicLink: () => false, nlink: 1, uid: process.getuid(), mode: 0o100600 }),
+    readFileSync: () => 'pos:\t0\nflags:\t02102001\nlock:\t1: FLOCK  ADVISORY  WRITE 4242 00:2a:11 0 EOF\n' };
+  assert.doesNotThrow(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '9' }, lockFs));
+  assert.doesNotThrow(() => verifyStartupLock(daemon, { CLUED_G4_START_LOCK_FD: '9' }, lockFs));
+  assert.throws(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '8', CLUED_G4_START_LOCK_FD: '9' }, lockFs), /fresh_start_lock_required/);
+  assert.throws(() => verifyStartupLock(daemon, {}, lockFs), /fresh_start_lock_required/);
+  const f = workflowFixture(140);
+  try {
+    await prepare(f.e, f.runtime);
+    assert.match(fs.readFileSync(f.e.GITHUB_ENV, 'utf8'), /^WHIMWREN_G4_FRESH_PROJECT=whimwren-g4-140-1$/m);
+    assert.doesNotMatch(fs.readFileSync(f.e.GITHUB_ENV, 'utf8'), /CLUED_G4/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-140-1.json'), 'utf8')).project, 'whimwren-g4-140-1');
+    const { WHIMWREN_G4_FRESH_PROJECT: project, ...rest } = f.e;
+    assert.doesNotThrow(() => verifyConfiguration({ ...rest, CLUED_G4_FRESH_PROJECT: project }, f.runtime), 'the old variable alone');
+    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project', CLUED_G4_FRESH_PROJECT: project }, f.runtime),
+      /fresh_cleanup_target_missing/, 'the new variable decides when both are set');
+    assert.throws(() => verifyConfiguration(rest, f.runtime), /fresh_cleanup_target_missing/);
+  } finally { f.dispose(); }
+});
+
+test('cleanup ownership accepts the whimwren-g4 and the old clued-g4 prefix, for the run\'s own project only', () => {
+  assert.equal(ownName('supabase_db_whimwren-g4-100-1', 'whimwren-g4-100-1'), true);
+  assert.equal(ownName('supabase_network_whimwren-g4-100-1', 'whimwren-g4-100-1'), true);
+  assert.equal(ownName('supabase_db_clued-g4-100-1', 'clued-g4-100-1'), true, 'a project named before the rename');
+  assert.equal(ownName('supabase_db_clued-g4-100-1', 'whimwren-g4-100-1'), false, 'another prefix is another project');
+  assert.equal(ownName('supabase_db_whimwren-g4-100-2', 'whimwren-g4-100-1'), false, 'another attempt');
+  assert.equal(ownName('supabase_db_other-g4-100-1', 'other-g4-100-1'), false, 'never a foreign prefix');
+  assert.equal(ownName('supabase_db_xwhimwren-g4-100-1', 'xwhimwren-g4-100-1'), false);
+  assert.equal(ownName('supabase_db_whimwren-g4-100-1-extra', 'whimwren-g4-100-1-extra'), false);
 });
 
 test('a one-shot slot\'s local rootless socket qualifies, remote and foreign contexts still do not', async () => {
@@ -372,7 +418,7 @@ test('PORT3: selection is bounded and unknown or failed probes cannot write prep
       assert.equal(probes, outcome === false ? PORT_BLOCK_LIMIT : 1);
       assert.equal(fs.readFileSync(path.join(f.app, 'config.toml'), 'utf8'), config);
       assert.equal(fs.existsSync(f.e.GITHUB_ENV), false);
-      assert.equal(fs.existsSync(path.join(f.root, 'clued-g4-fresh-121-1.json')), false);
+      assert.equal(fs.existsSync(path.join(f.root, 'whimwren-g4-fresh-121-1.json')), false);
     } finally { f.dispose(); }
   }
 });
@@ -381,7 +427,7 @@ test('PORT4: selected marker base and all existing source/config/identity pins a
   const f = workflowFixture(122); let probes = 0;
   try {
     await prepare(f.e, { ...f.runtime, portProbe: async () => ++probes > 1 });
-    const markerFile = path.join(f.root, 'clued-g4-fresh-122-1.json');
+    const markerFile = path.join(f.root, 'whimwren-g4-fresh-122-1.json');
     const original = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
     assert.equal(original.port_base, portCandidates(f.e)[1]);
     assert.doesNotThrow(() => verifyConfiguration(f.e, f.runtime));
@@ -493,7 +539,7 @@ test('unproved startup lock and malformed Docker publishing cannot prepare a pro
 });
 
 function cleanupWorld(f, { foreignLabel = false, stopFails = false, stopError, stopStaysRunning = false, networkFails = false } = {}) {
-  const project = f.e.CLUED_G4_FRESH_PROJECT;
+  const project = f.e.WHIMWREN_G4_FRESH_PROJECT;
   const own = { container: [{ id: 'a'.repeat(64), name: `supabase_db_${project}`, project, running: true }],
     network: [{ id: 'b'.repeat(64), name: `supabase_network_${project}`, project: foreignLabel ? 'foreign' : project }],
     volume: [{ id: `supabase_db_${project}`, name: `supabase_db_${project}`, project }] };
@@ -537,8 +583,8 @@ test('exact cleanup removes only this project, without global prune or forced re
     assert.equal(result.status, 'completed'); assert.ok(Object.values(world.own).every(rows => rows.length === 0));
     assert.equal(Object.keys(world.foreign).length, 3);
     assert.equal(world.calls.some(args => args.includes('prune') || args.includes('--force') || args.includes('-f')), false);
-    assert.deepEqual(world.mutations.map(args => args.at(-1)), ['a'.repeat(64), 'a'.repeat(64), 'b'.repeat(64), `supabase_db_${f.e.CLUED_G4_FRESH_PROJECT}`]);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'clued-g4-fresh-127-1.json'), 'utf8')).cleanup.status, 'completed');
+    assert.deepEqual(world.mutations.map(args => args.at(-1)), ['a'.repeat(64), 'a'.repeat(64), 'b'.repeat(64), `supabase_db_${f.e.WHIMWREN_G4_FRESH_PROJECT}`]);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-127-1.json'), 'utf8')).cleanup.status, 'completed');
   } finally { f.dispose(); }
 });
 
@@ -547,7 +593,7 @@ test('a mismatched project label fails the whole cleanup preflight before any re
   try {
     await prepare(f.e, f.runtime); const world = cleanupWorld(f, { foreignLabel: true });
     assert.throws(() => cleanup(f.e, world.runtime), /fresh_cleanup_identity/); assert.deepEqual(world.mutations, []);
-    const marker = JSON.parse(fs.readFileSync(path.join(f.root, 'clued-g4-fresh-128-1.json'), 'utf8'));
+    const marker = JSON.parse(fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-128-1.json'), 'utf8'));
     assert.deepEqual(marker.cleanup, { status: 'failed', reason_code: 'fresh_cleanup_identity' });
   } finally { f.dispose(); }
 });
@@ -561,7 +607,7 @@ test('failed or unproven container exit preserves the resources and a fixed safe
       assert.throws(() => cleanup(f.e, world.runtime), new RegExp(reason));
       assert.equal(world.mutations.length, 1); assert.equal(world.own.container.length, 1);
       assert.equal(world.own.network.length, 1); assert.equal(world.own.volume.length, 1);
-      const marker = fs.readFileSync(path.join(f.root, 'clued-g4-fresh-129-1.json'), 'utf8');
+      const marker = fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-129-1.json'), 'utf8');
       assert.equal(JSON.parse(marker).cleanup.reason_code, reason); assert.doesNotMatch(marker, /private docker failure/);
     } finally { f.dispose(); }
   }
@@ -587,7 +633,7 @@ test('cleanup distinguishes bounded child failures without disclosing Docker out
       });
       const world = cleanupWorld(f, { stopError });
       assert.throws(() => cleanup(f.e, world.runtime), /fresh_cleanup_container_stop_failed/);
-      const marker = fs.readFileSync(path.join(f.root, 'clued-g4-fresh-132-1.json'), 'utf8');
+      const marker = fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-132-1.json'), 'utf8');
       const failure = JSON.parse(marker).cleanup;
       assert.equal(failure.status, 'failed');
       assert.equal(failure.reason_code, 'fresh_cleanup_container_stop_failed');
@@ -612,7 +658,7 @@ test('diagnostic metadata never executes accessors or lets reflection failures r
       await prepare(f.e, f.runtime);
       const world = cleanupWorld(f, { stopError });
       assert.throws(() => cleanup(f.e, world.runtime), /fresh_cleanup_container_stop_failed/);
-      const marker = fs.readFileSync(path.join(f.root, 'clued-g4-fresh-134-1.json'), 'utf8');
+      const marker = fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-134-1.json'), 'utf8');
       assert.deepEqual(JSON.parse(marker).cleanup, { status: 'failed', reason_code: 'fresh_cleanup_container_stop_failed' });
       assert.doesNotMatch(marker, /private_sensitive|child_failure/);
       assert.equal(world.mutations.length, 1);
@@ -637,7 +683,7 @@ test('actual child exit and timeout reach cleanup diagnostics without retaining 
       await prepare(f.e, f.runtime);
       const world = cleanupWorld(f, { stopError: childError });
       assert.throws(() => cleanup(f.e, world.runtime), /fresh_cleanup_container_stop_failed/);
-      const marker = fs.readFileSync(path.join(f.root, 'clued-g4-fresh-133-1.json'), 'utf8');
+      const marker = fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-133-1.json'), 'utf8');
       const detail = JSON.parse(marker).cleanup.child_failure;
       if (timeout) assert.equal(detail.code, 'ETIMEDOUT');
       else assert.equal(detail.status, 7);
@@ -671,7 +717,7 @@ test('failed or malformed cleanup inventory is unknown, never an empty list perm
       };
       assert.throws(() => cleanup(f.e, world.runtime), /fresh_cleanup_inventory_unknown/);
       assert.deepEqual(world.mutations, []);
-      const marker = fs.readFileSync(path.join(f.root, 'clued-g4-fresh-131-1.json'), 'utf8');
+      const marker = fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-131-1.json'), 'utf8');
       assert.equal(JSON.parse(marker).cleanup.reason_code, 'fresh_cleanup_inventory_unknown');
       assert.doesNotMatch(marker, /private inventory failure/);
     } finally { f.dispose(); }
@@ -705,29 +751,7 @@ test('post-start inspection rejects a real published host port missing from the 
   } finally { f.dispose(); }
 });
 
-// Whimwren 改名 B4: the start lock and the project are read under WHIMWREN_<name> first, the old CLUED_<name> as fallback (the
-// gated workflow still exports only the old ones), and prepare hands the project on under both names.
-test('the start-lock and project names: the new one first, the old one alone still works', async () => {
-  const stub = { fstatSync: () => { throw new Error('past the name check'); }, lstatSync: () => { throw new Error('past the name check'); } };
-  for (const env of [{ WHIMWREN_G4_START_LOCK_FD: '9' }, { CLUED_G4_START_LOCK_FD: '9' }]) {
-    assert.throws(() => verifyStartupLock('g4-name-test', env, stub), /past the name check/, JSON.stringify(env));
-  }
-  assert.throws(() => verifyStartupLock('g4-name-test', { WHIMWREN_G4_START_LOCK_FD: '8', CLUED_G4_START_LOCK_FD: '9' }, stub),
-    /fresh_start_lock_required/, 'a non-empty new name wins');
-  const f = workflowFixture(191);
-  try {
-    await prepare(f.e, f.runtime);
-    const project = f.e.CLUED_G4_FRESH_PROJECT;
-    const written = fs.readFileSync(f.e.GITHUB_ENV, 'utf8');
-    assert.ok(written.includes(`WHIMWREN_G4_FRESH_PROJECT=${project}\n`), written);
-    assert.ok(written.includes(`\nCLUED_G4_FRESH_PROJECT=${project}\n`), written);
-    const { CLUED_G4_FRESH_PROJECT: _old, ...renamed } = f.e;
-    assert.doesNotThrow(() => verifyConfiguration({ ...renamed, WHIMWREN_G4_FRESH_PROJECT: project }, f.runtime));
-    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project' }, f.runtime), /fresh_cleanup_target_missing/);
-  } finally { f.dispose(); }
-});
-
-const moduleURL = process.env.CLUED_G4_TEST_MODULE_PATH ? pathToFileURL(process.env.CLUED_G4_TEST_MODULE_PATH).href : new URL('./clued-g4-fresh-start.mjs', import.meta.url).href;
+const moduleURL = testModulePath() ? pathToFileURL(testModulePath()).href : new URL('./clued-g4-fresh-start.mjs', import.meta.url).href;
 const lockChild = `
 import fs from 'node:fs';
 import { verifyStartupLock } from ${JSON.stringify(moduleURL)};
@@ -748,7 +772,7 @@ function flockFixture(t) {
   fs.writeFileSync(ledger, '');
   const launch = (slot, mode = 'complete', wait = '5') => {
     const runnerTemp = path.join(root, `runner-${slot}`); fs.mkdirSync(runnerTemp);
-    const script = 'umask 077; exec 9>>"$1"; printf \'{"phase":"waiting"}\\n\'; flock --exclusive --conflict-exit-code 75 --timeout "$2" 9 || exit $?; export CLUED_G4_START_LOCK_FD=9; exec "$3" --input-type=module -e "$4" "$5" "$6" "$7" "$8"';
+    const script = 'umask 077; exec 9>>"$1"; printf \'{"phase":"waiting"}\\n\'; flock --exclusive --conflict-exit-code 75 --timeout "$2" 9 || exit $?; export WHIMWREN_G4_START_LOCK_FD=9; exec "$3" --input-type=module -e "$4" "$5" "$6" "$7" "$8"';
     const child = spawn('bash', ['-c', script, 'g4-owned-fixture', lock, wait, process.execPath, lockChild, daemon, ledger, slot, mode], {
       cwd: runnerTemp, env: { ...process.env, RUNNER_TEMP: runnerTemp }, stdio: ['pipe', 'pipe', 'pipe'],
     });

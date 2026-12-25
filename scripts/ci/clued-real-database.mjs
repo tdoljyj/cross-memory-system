@@ -27,7 +27,7 @@
 //
 // Under the selector a suite command gets only the variables test-env.mjs passes (no GITHUB_RUN_ID, GITHUB_SHA or
 // RUNNER_TEMP), so this run gives clued-g4-fresh-start.mjs an identity of its own: a random run number (the project
-// clued-g4-<n>-1 and its port block), the checkout's HEAD and a temporary directory for its marker.
+// whimwren-g4-<n>-1 and its port block), the checkout's HEAD and a temporary directory for its marker.
 import { randomInt } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -149,9 +149,7 @@ export async function realDatabase({ argv = process.argv.slice(2), env = process
     work = runtime.tempDir();
     child = { ...env, GITHUB_RUN_ID: String(id), GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: head.stdout.trim(),
       GITHUB_REPOSITORY: 'clued/real-database', RUNNER_TEMP: work, GITHUB_ENV: path.join(work, 'github-env'),
-      // Whimwren 改名 B4: both names; clued-g4-fresh-start.mjs reads the new one first.
-      WHIMWREN_G4_FRESH_PROJECT: `clued-g4-${id}-1`, CLUED_G4_FRESH_PROJECT: `clued-g4-${id}-1`, DOCKER_HOST: SOCKET,
-      DOCKER_CONTEXT: 'default', WHIMWREN_G4_START_LOCK_FD: '9', CLUED_G4_START_LOCK_FD: '9' };
+      WHIMWREN_G4_FRESH_PROJECT: `whimwren-g4-${id}-1`, DOCKER_HOST: SOCKET, DOCKER_CONTEXT: 'default', WHIMWREN_G4_START_LOCK_FD: '9' };
     const options = { cwd, env: child };
     const exec = (argv, extra = {}, more = {}) => runtime.run(argv, { cwd, env: { ...child, ...extra }, ...more }).status;
     const fresh = (mode) => exec(['node', FRESH, mode], {}, { lock });
@@ -173,7 +171,7 @@ export async function realDatabase({ argv = process.argv.slice(2), env = process
       return;
     }
     config = readFileSync(configAt(root), 'utf8');
-    marker = path.join(work, `clued-g4-fresh-${id}-1.json`);
+    marker = path.join(work, `whimwren-g4-fresh-${id}-1.json`);
     let from = runtime.now();
     at.start = from;
     const prepare = fresh('--prepare');

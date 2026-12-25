@@ -49,7 +49,7 @@ async function run(t, { argv = [BACKUP_TEST], fail = {}, images = [true, false],
       const name = step(argv);
       calls.push({ step: name, argv, options });
       if (name === 'image') return { status: images[BACKUP_IMAGES.indexOf(argv.at(-1))] ? 0 : 1, stdout: '' };
-      return { status: fail[name] ?? 0, stdout: name === 'lock-path' ? '/tmp/clued-g4-docker-x.lock\n' : '"daemon"\n' };
+      return { status: fail[name] ?? 0, stdout: name === 'lock-path' ? '/tmp/whimwren-g4-docker-x.lock\n' : '"daemon"\n' };
     },
     run: (argv, options) => {
       const name = step(argv);
@@ -57,8 +57,8 @@ async function run(t, { argv = [BACKUP_TEST], fail = {}, images = [true, false],
       if (name === 'pull') return { status: pulled++ < pulls ? 1 : 0 };
       if (name === 'prepare' && fail.prepare === undefined) {
         // As prepare does: the marker, then this run's ports in the checkout's config.
-        writeFileSync(path.join(options.env.RUNNER_TEMP, `clued-g4-fresh-${options.env.GITHUB_RUN_ID}-1.json`), '{}\n');
-        writeFileSync(path.join(root, CONFIG), 'project_id = "clued-g4-4242-1"\n');
+        writeFileSync(path.join(options.env.RUNNER_TEMP, `whimwren-g4-fresh-${options.env.GITHUB_RUN_ID}-1.json`), '{}\n');
+        writeFileSync(path.join(root, CONFIG), 'project_id = "whimwren-g4-4242-1"\n');
       }
       return { status: fail[name] ?? 0 };
     },
@@ -90,12 +90,9 @@ test('a passing run: lock, prepare, start, verify, the three checks each say the
     assert.equal(call.options.lock, 99, call.step);
   }
   const prepare = result.calls.find(({ step }) => step === 'prepare');
-  assert.equal(prepare.options.env.CLUED_G4_START_LOCK_FD, '9');
-  assert.equal(prepare.options.env.GITHUB_SHA, 'a'.repeat(40));
-  assert.equal(prepare.options.env.CLUED_G4_FRESH_PROJECT, 'clued-g4-4242-1');
-  // Whimwren 改名 B4: both names.
   assert.equal(prepare.options.env.WHIMWREN_G4_START_LOCK_FD, '9');
-  assert.equal(prepare.options.env.WHIMWREN_G4_FRESH_PROJECT, 'clued-g4-4242-1');
+  assert.equal(prepare.options.env.GITHUB_SHA, 'a'.repeat(40));
+  assert.equal(prepare.options.env.WHIMWREN_G4_FRESH_PROJECT, 'whimwren-g4-4242-1');
   const backup = result.calls.find(({ step }) => step === 'backup');
   assert.equal(backup.options.env.CLUED_BACKUP_TEST_IMAGE, BACKUP_IMAGES[0]);
   assert.deepEqual(backup.argv.slice(-2), ['--test', BACKUP_TEST]);
