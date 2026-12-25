@@ -146,26 +146,28 @@ test('changed build configuration during HMR cannot silently reuse another proje
 const buildConfigSource = ts.transpileModule(readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
 }).outputText;
-async function evaluateBuildConfig(environment) {
+async function evaluateBuildConfig(environment, { processEnv = {}, git = true } = {}) {
   let runtimeImports = 0;
-  const exports = {};
-  vm.runInNewContext(buildConfigSource, { exports, process: { env: {}, cwd: () => '/fixture' },
+  const exports = {}, workerConfigs = [];
+  vm.runInNewContext(buildConfigSource, { exports, process: { env: { ...processEnv }, cwd: () => '/fixture' },
     require(name) {
       if (name === 'vite') return { defineConfig: callback => callback, loadEnv: (mode, cwd, prefix) => {
-        assert.equal(mode, 'fixture'); assert.equal(cwd, '/fixture'); assert.equal(prefix, 'VITE_CLUED_'); return environment;
+        assert.equal(mode, 'fixture'); assert.equal(cwd, '/fixture'); assert.deepEqual([...prefix], ['VITE_WHIMWREN_', 'VITE_CLUED_']); return environment;
       } };
-      if (name === 'node:child_process') return { execFileSync: (_bin, args) =>
-        args[0] === 'rev-parse' ? 'a'.repeat(40) : '' };
+      if (name === 'node:child_process') return { execFileSync: (_bin, args) => {
+        if (!git) throw new Error('no .git in a source archive');
+        return args[0] === 'rev-parse' ? 'a'.repeat(40) : '';
+      } };
       if (name === './app/supabase-public-config') return publicConfigExports;
       if (name === 'vinext') return { __esModule: true, default: () => ({ name: 'vinext-fixture' }) };
       if (name === './.openai/hosting.json') return {};
       if (name === './build/sites-vite-plugin') return { sites: () => ({ name: 'sites-fixture' }) };
-      if (name === '@cloudflare/vite-plugin') { runtimeImports++; return { cloudflare: () => ({ name: 'worker-fixture' }) }; }
+      if (name === '@cloudflare/vite-plugin') { runtimeImports++; return { cloudflare: options => { workerConfigs.push(options.config); return { name: 'worker-fixture' }; } }; }
       throw new Error('Unexpected build import: ' + name);
     },
   });
-  try { return { config: await exports.default({ mode: 'fixture' }), runtimeImports }; }
-  catch (error) { return { error, runtimeImports }; }
+  try { return { config: await exports.default({ mode: 'fixture' }), runtimeImports, workerConfigs }; }
+  catch (error) { return { error, runtimeImports, workerConfigs }; }
 }
 
 test('actual Vite config rejects private or incomplete public values before Worker plugin loading', async () => {
@@ -180,4 +182,35 @@ test('actual Vite config rejects private or incomplete public values before Work
 test('actual Vite config accepts a complete public pair and preserves the existing plugins', async () => {
   const result = await evaluateBuildConfig({ VITE_CLUED_SUPABASE_URL: 'https://preview.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' });
   assert.equal(result.error, undefined); assert.equal(result.runtimeImports, 1); assert.equal(result.config.plugins.length, 3);
+});
+
+// Whimwren rename (B8): every build variable is read under its WHIMWREN_ name first; the old CLUED_ name still works alone.
+test('public build values: VITE_WHIMWREN_ names win, the old VITE_CLUED_ names still work alone', () => {
+  const both = fixture(undefined, { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_new',
+    VITE_CLUED_SUPABASE_URL: 'https://old.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' });
+  both.evaluate(); assert.equal(both.creations[0].url, 'https://new.example.test'); assert.equal(both.creations[0].key, 'sb_publishable_fixture_new');
+  const renamed = fixture(undefined, { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_new' });
+  renamed.evaluate(); assert.equal(renamed.creations[0].url, 'https://new.example.test');
+  const old = fixture(undefined, { VITE_CLUED_SUPABASE_URL: 'https://old.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' });
+  old.evaluate(); assert.equal(old.creations[0].url, 'https://old.example.test');
+  // The pair rule holds across both names: a new URL alone, or with a private key under the new name, still fails.
+  for (const environment of [
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test' },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: privateKeyFixture,
+      VITE_CLUED_SUPABASE_URL: 'https://old.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' },
+  ]) {
+    const f = fixture(undefined, environment); assert.throws(() => f.evaluate()); assert.equal(f.creations.length, 0);
+  }
+});
+
+test('actual Vite config reads WHIMWREN_BUILD_SHA and WHIMWREN_LOCAL_COMPAT_DATE first and the old CLUED_ names alone', async () => {
+  const pair = { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' };
+  const sha = (env) => evaluateBuildConfig(pair, { processEnv: env, git: false }).then(r => r.config.define.__CLUED_BUILD_SHA__);
+  assert.equal(await sha({ WHIMWREN_BUILD_SHA: 'b'.repeat(40), CLUED_BUILD_SHA: 'c'.repeat(40), GITHUB_SHA: 'd'.repeat(40) }), JSON.stringify('b'.repeat(40)));
+  assert.equal(await sha({ CLUED_BUILD_SHA: 'c'.repeat(40), GITHUB_SHA: 'd'.repeat(40) }), JSON.stringify('c'.repeat(40)));
+  assert.equal(await sha({ GITHUB_SHA: 'd'.repeat(40) }), JSON.stringify('d'.repeat(40)));
+  const date = (env) => evaluateBuildConfig(pair, { processEnv: env }).then(r => r.workerConfigs[0].compatibility_date);
+  assert.equal(await date({ WHIMWREN_LOCAL_COMPAT_DATE: '2026-12-01', CLUED_LOCAL_COMPAT_DATE: '2026-11-01' }), '2026-12-01');
+  assert.equal(await date({ CLUED_LOCAL_COMPAT_DATE: '2026-11-01' }), '2026-11-01');
+  assert.equal(await date({}), '2026-08-23');
 });

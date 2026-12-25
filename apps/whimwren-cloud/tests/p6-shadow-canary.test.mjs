@@ -124,7 +124,7 @@ async function createP6Database(root, label) {
       array['project:p6'],$4,$5,'project:p6','owner','project_delivery',1,1,now()+interval '1 day','agent_binding')`,
     [id, user, token, org, workspace]);
   }
-  await client.query(`insert into public.clued_memories(
+  await client.query(`insert into public.whimwren_memories(
     id,user_id,title,content,record_type,scope,status,version,organization_id,workspace_id,p5_visibility
   ) values
     ($1,$2,'p6-a','p6-a-v1','note','global','active',1,$3,$4,'workspace'),
@@ -182,7 +182,7 @@ async function databaseFingerprint(server) {
     const grants = await client.query(`select grantee,table_schema,table_name,privilege_type
         from information_schema.role_table_grants where table_schema in ('public','whimwren_private')
         order by grantee,table_schema,table_name,privilege_type`);
-    const state = await client.query("select id,version,content from public.clued_memories where id=$1", [DB_IDS.recordA]);
+    const state = await client.query("select id,version,content from public.whimwren_memories where id=$1", [DB_IDS.recordA]);
     const atomicity = await client.query(`select
         (select count(*)::int from public.clued_p5_events where target_id=$1) as events,
         (select count(*)::int from public.clued_p5_receipts where target_id=$1 and status='committed') as receipts`, [DB_IDS.recordA]);
@@ -212,7 +212,7 @@ async function assertTenantBRlsDenied(server) {
     await client.query("set role authenticated");
     await client.query("select set_config('request.jwt.claim.sub',$1,false)", [DB_IDS.owner]);
     await client.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: DB_IDS.owner, role: "authenticated" })]);
-    const result = await client.query("select id from public.clued_memories where id=$1", [DB_IDS.recordB]);
+    const result = await client.query("select id from public.whimwren_memories where id=$1", [DB_IDS.recordB]);
     assert.equal(result.rowCount, 0);
   } finally {
     await client.end();

@@ -48,14 +48,14 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
     // Raw fixture creation follows the production early Owner writer protocol.
     await db.query('begin');
     try {
-      await db.query('select clued_private.authorization_writer_guard_v2($1)', [U]);
-      assert.equal((await db.query('select clued_private.authorization_writer_guard_held_v2($1) held', [U])).rows[0].held, true);
-      await db.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Integration project','integration project',$3)", [P, U, 'project:' + P]);
+      await db.query('select whimwren_private.authorization_writer_guard_v2($1)', [U]);
+      assert.equal((await db.query('select whimwren_private.authorization_writer_guard_held_v2($1) held', [U])).rows[0].held, true);
+      await db.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Integration project','integration project',$3)", [P, U, 'project:' + P]);
       await db.query('commit');
     } catch (error) { await db.query('rollback'); throw error; }
     const issuer = crypto.randomBytes(32).toString('hex');
     await allowTestIssuerCredentials(db);
-    await db.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'Integration fixture')", [hash(issuer), resource]);
+    await db.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'Integration fixture')", [hash(issuer), resource]);
     const human = server.getPgClient(), gateway = server.getPgClient(), invited = server.getPgClient();
     for (const connection of [human, gateway, invited]) { connections.push(connection); await connection.connect(); }
     await human.query('set role authenticated'); await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)", [U, JSON.stringify({ sub: U })]);
@@ -66,7 +66,7 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
     await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
     assert.deepEqual((await gateway.query('select session_user, current_user')).rows[0],
       { session_user: 'authenticator', current_user: 'clued_worker_gateway' });
-    const context = (await human.query("select public.clued_development_owner_v14($1) value", [{ op: 'context_create', name: 'Integration development', project_id: P, environment: 'test', idempotency_key: crypto.randomUUID() }])).rows[0].value.result.id;
+    const context = (await human.query("select public.whimwren_development_owner_v14($1) value", [{ op: 'context_create', name: 'Integration development', project_id: P, environment: 'test', idempotency_key: crypto.randomUUID() }])).rows[0].value.result.id;
     const gatewayToken = 'synthetic-authorization-e2e-worker-gateway';
     const env = { WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken, OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: issuer, SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key', PROJECT_VIEWS_V2: 'true', WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true' };
     globalThis.fetch = async (url, options = {}) => {
@@ -100,7 +100,7 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
     }
     const read = await connect(['read']), write = await connect(['write']);
     assert.equal(read.scope, 'context:read'); assert.equal(write.scope, 'context:write');
-    assert.equal((await db.query('select count(*)::int n from clued_private.authorizations_v12')).rows[0].n, 2);
+    assert.equal((await db.query('select count(*)::int n from whimwren_private.authorizations_v12')).rows[0].n, 2);
     const call = (token, input) => run('/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_context', arguments: { context_id: context, mode: 'development_history', ...input } } }) });
     const input = { op: 'record_put', record_type: 'note', body: { content: 'Integration record' }, idempotency_key: crypto.randomUUID() };
     // The gateway's scope refusal is a tool error (PermissionSimplification §3.2); a
@@ -111,9 +111,9 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
     assert.equal('suggested_request' in refusal.structuredContent.error, false);
     const written = await call(write.access_token, input); assert.equal(written.status, 200, await written.clone().text());
     const repeated = await call(write.access_token, input); assert.equal(repeated.status, 200, await repeated.clone().text());
-    const operations = await db.query("select id,receipt_id,event_id from clued_private.development_operations_v14 where op='record_put' and idempotency_key=$1", [input.idempotency_key]);
+    const operations = await db.query("select id,receipt_id,event_id from whimwren_private.development_operations_v14 where op='record_put' and idempotency_key=$1", [input.idempotency_key]);
     assert.equal(operations.rows.length, 1); assert.ok(operations.rows[0].receipt_id); assert.ok(operations.rows[0].event_id);
-    assert.equal((await db.query('select count(*)::int n from clued_private.development_records_v14 where context_id=$1', [context])).rows[0].n, 1);
+    assert.equal((await db.query('select count(*)::int n from whimwren_private.development_records_v14 where context_id=$1', [context])).rows[0].n, 1);
     assert.equal((await call(read.access_token, { op: 'record_list' })).status, 200);
     const revoke = await run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: write.refresh_token, client_id: clientId }) });
     assert.equal(revoke.status, 200, await revoke.clone().text());

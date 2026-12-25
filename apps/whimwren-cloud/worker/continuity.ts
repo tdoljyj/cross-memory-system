@@ -99,7 +99,7 @@ import {
   type IntegrationToolName,
 } from "./integrations";
 import { measurePack } from "./context-pack";
-import { canonicalToolName, PUBLIC_TOOL_PREFIX, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
+import { canonicalToolName, legacyToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
@@ -151,7 +151,7 @@ const SUPPORTED_MCP_VERSIONS = [
 ] as const;
 const MAX_JSON_BYTES = 1024 * 1024;
 // Task 7a226a65: registers a local script key (script-identity-v1.ts is its door); gated with work claims.
-const SCRIPT_IDENTITY_TOOL = "clued_script_identity_register" as const;
+const SCRIPT_IDENTITY_TOOL = "whimwren_script_identity_register" as const;
 // The mcp.server version in config/clued-components.json (Task 6dfd7560).
 const KERNEL_VERSION = MCP_SERVER_VERSION;
 const RESOURCE_CENTER_AUTHORITY_CONTRACT = "whimwren.resource-center-authority/1";
@@ -329,31 +329,31 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       binding_policy: "one independent, revocable, least-privilege binding per authorization instance",
       scopes: ALL_SCOPES,
     },
-    // 489152fa B8-G: the tool names an Agent is told to call are the public
-    // whimwren_* names; the retired clued_* names are refused as unknown tools.
+    // 489152fa B8-G: the tool names an Agent is told to call are the whimwren_*
+    // names; the retired clued_* names are refused as unknown tools.
     lifecycle: {
       required: true,
-      start: publicToolName("clued_session_resume"),
-      reconcile_when_required: publicToolName("clued_session_reconcile"),
+      start: "whimwren_session_resume",
+      reconcile_when_required: "whimwren_session_reconcile",
       contract: { version: AGENT_CONTRACT_VERSION, url: `${origin}${AGENT_CONTRACT_PATH}` },
       durable_changes: {
         condition: "authorized_business_change_only",
         capture: "material_outcomes_in_same_turn_before_reporting",
-        records: publicToolName("clued_record_mutate"),
-        decisions: publicToolName("clued_decision_supersede"),
-        extension_events: publicToolName("clued_event_append"),
-        legacy_event_adapter: publicToolName("clued_append_event"),
+        records: "whimwren_record_mutate",
+        decisions: "whimwren_decision_supersede",
+        extension_events: "whimwren_event_append",
+        legacy_event_adapter: "whimwren_append_event",
         duplicate_event_after_canonical_mutation: false,
       },
-      end: publicToolName("clued_session_checkpoint"),
+      end: "whimwren_session_checkpoint",
       checkpoint_condition: "supported_authorized_and_admitted_session",
       session_ttl_seconds: 3600,
       conflict_policy: "optimistic-version-check",
       idempotency: "required for durable writes",
     },
     capabilities: {
-      import_log: publicToolName("clued_import_log"),
-      read_log: publicToolName("clued_read_log"),
+      import_log: "whimwren_import_log",
+      read_log: "whimwren_read_log",
       search_mode: "deterministic-lexical",
       semantic_recall: false,
       continuity_hardening: {
@@ -1303,7 +1303,7 @@ async function revokeBinding(request: Request, env: ContinuityEnv) {
 
 const tools = [
   {
-    name: "clued_agent_bootstrap",
+    name: "whimwren_agent_bootstrap",
     description:
       "Read public Whimwren connection metadata and the full Whimwren Agent Contract in content[1]. When agent_contract.parts is above 1, read every part in order before work. This call never returns user context or credentials.",
     inputSchema: {
@@ -1315,7 +1315,7 @@ const tools = [
     },
   },
   {
-    name: "clued_session_resume",
+    name: "whimwren_session_resume",
     description:
       "Call at the start of every authorized session. Restores the latest canonical Whimwren checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. unread_scopes names scopes this connection may not read (profile): say they were not read instead of answering from other scopes.",
     inputSchema: {
@@ -1362,9 +1362,9 @@ const tools = [
     },
   },
   {
-    name: "clued_append_event",
+    name: "whimwren_append_event",
     description:
-      "Legacy continuity adapter for action, failure, blocker and note events. It rejects decision, correction and retraction events with decision_event_requires_record: record an Owner decision with clued_record_mutate (or clued_decision_supersede), correct a record with clued_record_mutate update, and clear an active event with clued_event_carrier_transition. Use clued_event_append for extension events.",
+      "Legacy continuity adapter for action, failure, blocker and note events. It rejects decision, correction and retraction events with decision_event_requires_record: record an Owner decision with whimwren_record_mutate (or whimwren_decision_supersede), correct a record with whimwren_record_mutate update, and clear an active event with whimwren_event_carrier_transition. Use whimwren_event_append for extension events.",
     inputSchema: {
       type: "object",
       required: ["session_token", "base_version", "event_type", "payload"],
@@ -1372,7 +1372,7 @@ const tools = [
         context_key: { type: "string" },
         session_token: {
           type: "string",
-          description: "Short-lived token returned by clued_session_resume.",
+          description: "Short-lived token returned by whimwren_session_resume.",
         },
         event_type: {
           type: "string",
@@ -1386,7 +1386,7 @@ const tools = [
     },
   },
   {
-    name: "clued_event_carrier_transition",
+    name: "whimwren_event_carrier_transition",
     description:
       "Atomically supersede, retract, or resolve one authorized active continuity Event carrier using its transition version. Supersede and retract append a separate successor Event in the same transaction; resolve requires a verified continuity-only proof receipt. The original Event remains history and never becomes a Record.",
     inputSchema: {
@@ -1413,7 +1413,7 @@ const tools = [
     },
   },
   {
-    name: "clued_session_reconcile",
+    name: "whimwren_session_reconcile",
     description:
       "Compare this authorized session with the server currentness vector and create a typed admission or observation receipt. Only an eligible result updates the session admission state; an observation does not unlock checkpointing.",
     inputSchema: {
@@ -1431,7 +1431,7 @@ const tools = [
     },
   },
   {
-    name: "clued_projection_rebuild",
+    name: "whimwren_projection_rebuild",
     description:
       "Bind an already written active Global Record to one authorized projection generation. Requires a separate projection builder grant, exact invalidation revision and source vector digest; all checks and fence release occur in the database transaction.",
     inputSchema: {
@@ -1447,7 +1447,7 @@ const tools = [
     },
   },
   {
-    name: "clued_full_global_reconcile",
+    name: "whimwren_full_global_reconcile",
     description:
       "Resolve the Global unknown-impact aggregate fence only after an authorized complete source scan and all specific projections are current. Requires a separate aggregate builder grant and exact revision/source digest CAS.",
     inputSchema: {
@@ -1461,7 +1461,7 @@ const tools = [
     },
   },
   {
-    name: "clued_currentness_g6_gate",
+    name: "whimwren_currentness_g6_gate",
     description:
       "Read the server G6 currentness gate for one Project. Requires authorized Global and Project reads; returns a generic not_ready result while any required source remains unresolved.",
     inputSchema: {
@@ -1472,7 +1472,7 @@ const tools = [
     },
   },
   {
-    name: "clued_mtpe_snapshot",
+    name: "whimwren_mtpe_snapshot",
     description:
       "Read the deterministic Universal Intake candidate universe, system recommendations, Owner-selected focus, executability, and selected Frontier. Requires complete authorized source coverage.",
     inputSchema: {
@@ -1482,7 +1482,7 @@ const tools = [
     },
   },
   {
-    name: "clued_mtpe_validate",
+    name: "whimwren_mtpe_validate",
     description:
       "Validate Universal Intake coverage, priority/executability completeness, and successor bindings without mutating Canonical work.",
     inputSchema: {
@@ -1492,9 +1492,9 @@ const tools = [
     },
   },
   {
-    name: "clued_mtpe_owner_pin",
+    name: "whimwren_mtpe_owner_pin",
     description:
-      "Set or cancel the Owner-selected current focus for one eligible Universal Intake Task using explicit user confirmation, exact Task-version CAS, Event, Receipt, and projection invalidation. There is one focus per user: a set must name the focus it replaces in expected_current_focus_id (null when no focus is expected) and is rejected with owner_pin_focus_conflict, which returns the current focus, when that is not the current focus. Use it only when the Owner chooses a new focus; parallel work is claimed with clued_work_claim, never pinned. " +
+      "Set or cancel the Owner-selected current focus for one eligible Universal Intake Task using explicit user confirmation, exact Task-version CAS, Event, Receipt, and projection invalidation. There is one focus per user: a set must name the focus it replaces in expected_current_focus_id (null when no focus is expected) and is rejected with owner_pin_focus_conflict, which returns the current focus, when that is not the current focus. Use it only when the Owner chooses a new focus; parallel work is claimed with whimwren_work_claim, never pinned. " +
       "Operation custom_priority_set sets the Owner's custom priority of one active record (priority 0-100, 0 clears it); record writes cannot set priority. " +
       "Use it only when the Owner explicitly asks for that priority, never on your own judgement, and send the Owner's own words in owner_instruction. " +
       "base_version is then the record's custom priority version, 0 when it has none; custom_priority_version_conflict returns the current value and version. " +
@@ -1519,7 +1519,7 @@ const tools = [
         },
         expected_current_focus_id: {
           anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
-          description: "Required on set: the record_id of the current Owner focus, or null when there is none. Read it from clued_mtpe_snapshot owner_selected_current_focus.",
+          description: "Required on set: the record_id of the current Owner focus, or null when there is none. Read it from whimwren_mtpe_snapshot owner_selected_current_focus.",
         },
         idempotency_key: { type: "string", minLength: 8, maxLength: 160 },
         user_confirmed: { type: "boolean", const: true },
@@ -1530,7 +1530,7 @@ const tools = [
     },
   },
   {
-    name: "clued_session_checkpoint",
+    name: "whimwren_session_checkpoint",
     description:
       "Call before ending or handing off an authorized session. Atomically commits a canonical checkpoint using optimistic concurrency and returns an audit receipt or explicit conflict. A checkpoint covers only events of its own context_key: checkpoint project-scope writes in a session resumed with that project's context_key, and global writes in a global session.",
     inputSchema: {
@@ -1544,7 +1544,7 @@ const tools = [
         },
         session_token: {
           type: "string",
-          description: "Short-lived token returned by clued_session_resume.",
+          description: "Short-lived token returned by whimwren_session_resume.",
         },
         base_version: { type: "integer", minimum: 0 },
         snapshot: { type: "object" },
@@ -1572,7 +1572,7 @@ const tools = [
     },
   },
   {
-    name: "clued_search_context",
+    name: "whimwren_search_context",
     description:
       "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms; a number of up to six digits matches whole numbers only). A record or checkpoint ID, or at least its first 8 characters, finds that row first (checkpoints and superseded or archived records need include_history=true). Rows are summaries (excerpt, snippets, text_chars); for the full text pass the row's id as query with view=full and limit=1, or, for an event, repeat the query with view=full. When nothing matches, low_confidence lists the nearest current records, which may be unrelated. Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch.",
     inputSchema: {
@@ -1593,7 +1593,7 @@ const tools = [
     },
   },
   {
-    name: "clued_read_log",
+    name: "whimwren_read_log",
     description:
       "Read the canonical human-readable 日志.md projection for this authorized context. The projection is generated from the same checkpoints and events used by every vendor.",
     inputSchema: {
@@ -1607,7 +1607,7 @@ const tools = [
     },
   },
   {
-    name: "clued_import_log",
+    name: "whimwren_import_log",
     description:
       "Import an authorized # 日志 Markdown baseline into the canonical context. Resume first and supply the exact current base version plus an idempotency key.",
     inputSchema: {
@@ -1625,7 +1625,7 @@ const tools = [
     },
   },
   {
-    name: "clued_audit_receipts",
+    name: "whimwren_audit_receipts",
     description:
       "Read recent receipts, compliance and fixed-watermark journal pages. Typed clock_open and clock_seal persist bounded private queue observations and create a new epoch or seal on each call. Clock pages read a fixed seal. These observations do not establish source acceptance or official metrics.",
     inputSchema: {
@@ -1692,13 +1692,14 @@ const tools = [
 
 // 489152fa B6 batch 1: the known tool names for the publication boundary's
 // whole-word text rename — every tool definition, including storage and the
-// profile tool, regardless of feature flags. Internal names stay clued_*.
+// profile tool, regardless of feature flags. Internal names are whimwren_* too;
+// the registry gives publicToolText the old clued_ spellings to rewrite.
 registerPublicToolNames([
   ...tools.map(tool => tool.name),
   ...storageAgentTools.map(tool => tool.name),
   storageUploadBeginTool.name, storageReadTool.name, storageContentTool.name, storageConnectionsTool.name,
   mcpProfileTool.name,
-  "clued_storage_trash_batch",
+  "whimwren_storage_trash_batch",
 ]);
 
 type PublicToolName = (typeof tools)[number]["name"];
@@ -1718,113 +1719,113 @@ const structuredObjectOutputSchema = {
 } as const;
 
 export const publicToolPolicies = {
-  clued_context: {
+  whimwren_context: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
-  clued_agent_bootstrap: {
+  whimwren_agent_bootstrap: {
     scopes: [], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
   },
-  clued_session_resume: {
+  whimwren_session_resume: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_append_event: {
+  whimwren_append_event: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_event_carrier_transition: {
+  whimwren_event_carrier_transition: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
-  clued_session_reconcile: {
+  whimwren_session_reconcile: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true,
   },
-  clued_projection_rebuild: {
+  whimwren_projection_rebuild: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true,
   },
-  clued_full_global_reconcile: {
+  whimwren_full_global_reconcile: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true,
   },
-  clued_currentness_g6_gate: {
+  whimwren_currentness_g6_gate: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_mtpe_snapshot: {
+  whimwren_mtpe_snapshot: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_mtpe_validate: {
+  whimwren_mtpe_validate: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_mtpe_owner_pin: {
+  whimwren_mtpe_owner_pin: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_session_checkpoint: {
+  whimwren_session_checkpoint: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true,
   },
-  clued_search_context: {
+  whimwren_search_context: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_read_log: {
+  whimwren_read_log: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_import_log: {
+  whimwren_import_log: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
-  clued_audit_receipts: {
+  whimwren_audit_receipts: {
     scopes: ["audit:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true,
   },
-  clued_project_mutate: {
+  whimwren_project_mutate: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
-  clued_project_list: {
+  whimwren_project_list: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_record_list: {
+  whimwren_record_list: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_record_mutate: {
+  whimwren_record_mutate: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
-  clued_decision_supersede: {
+  whimwren_decision_supersede: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
-  clued_evidence_ingest: {
+  whimwren_evidence_ingest: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_event_append: {
+  whimwren_event_append: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_canonical_export: {
+  whimwren_canonical_export: {
     scopes: ["context:read", "audit:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_intake_submit: {
+  whimwren_intake_submit: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_intake_list: {
+  whimwren_intake_list: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_intake_withdraw: {
+  whimwren_intake_withdraw: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_knowledge_propose: {
+  whimwren_knowledge_propose: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_context_pack: {
+  whimwren_context_pack: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_p5_session_open: {
+  whimwren_p5_session_open: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_p5_mutate: {
+  whimwren_p5_mutate: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
-  clued_p5_workspace_switch: {
+  whimwren_p5_workspace_switch: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_p5_pending_intent: {
+  whimwren_p5_pending_intent: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_p5_git_divergence: {
+  whimwren_p5_git_divergence: {
     scopes: ["audit:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
   ...workClaimToolPolicies,
-  clued_script_identity_register: {
+  whimwren_script_identity_register: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
   ...ownerRequestToolPolicies,
@@ -1841,12 +1842,10 @@ const projectionWriteTools = new Set<string>([
   ...[...storageAgentTools, storageUploadBeginTool].filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name),
 ]);
 
-// 489152fa B8-G: tools/call passes the already canonical internal clued_X name;
-// a public whimwren_X name maps to it. canonicalToolName is not applied to an
-// internal name, because a public clued_X name is retired and maps to no tool.
+// 489152fa B8-G: tools/call passes the already canonical whimwren_X name; a
+// public clued_X name is retired and canonicalized to no tool before this.
 export function isProjectionWriteTool(name: unknown) {
-  if (typeof name !== "string") return false;
-  return projectionWriteTools.has(name.startsWith(PUBLIC_TOOL_PREFIX) ? canonicalToolName(name) as string : name);
+  return typeof name === "string" && projectionWriteTools.has(name);
 }
 
 // 489152fa B6 batch 1: publication-boundary text rename. Only whole words of
@@ -1905,8 +1904,9 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
   ).map(publishTool);
   const binary = storageBinaryEnabled(env);
   // 489152fa B6 batch 1: the publication boundary. tools/list names only whimwren_*
-  // and every agent-facing string passes the whole-word rename; the canonical
-  // clued_* names stay internal (tools/call, policies, the database p_tool).
+  // and every agent-facing string passes the whole-word rename of old clued_
+  // spellings; the canonical names are the same whimwren_* names (the database
+  // p_tool of whimwren_oauth_call still takes the old spelling, see callRpc).
   return [...existing, ...(storageJobsEnabled(env) ? storageAgentToolsFor(binary) : []), ...(binary ? [storageUploadBeginTool] : []),
     ...(storageReadEnabled(env) ? [storageReadTool, storageContentTool] : []),
     // Owner Decision 1721045d: where every storage tool's connection_id comes from.
@@ -1994,27 +1994,27 @@ async function callStorageJob(request: Request, env: ContinuityEnv, input: Recor
 
 const rpcByTool = {
   ...contextRpcByTool,
-  clued_session_resume: "whimwren_mcp_restore",
-  clued_append_event: "whimwren_mcp_append_event",
-  clued_event_carrier_transition: "whimwren_mcp_event_carrier_transition",
-  clued_session_reconcile: "whimwren_mcp_session_reconcile",
-  clued_projection_rebuild: "whimwren_mcp_projection_rebuild",
-  clued_full_global_reconcile: "whimwren_mcp_full_global_reconcile",
-  clued_currentness_g6_gate: "whimwren_mcp_currentness_g6_gate",
-  clued_mtpe_snapshot: "whimwren_mcp_mtpe_snapshot",
-  clued_mtpe_validate: "whimwren_mcp_mtpe_validate",
-  clued_mtpe_owner_pin: "whimwren_mcp_mtpe_owner_pin",
-  clued_session_checkpoint: "whimwren_mcp_commit_checkpoint",
-  clued_search_context: "whimwren_mcp_search_context",
-  clued_read_log: "whimwren_mcp_read_log",
-  clued_import_log: "whimwren_mcp_import_log",
-  clued_audit_receipts: "whimwren_mcp_audit_receipts",
+  whimwren_session_resume: "whimwren_mcp_restore",
+  whimwren_append_event: "whimwren_mcp_append_event",
+  whimwren_event_carrier_transition: "whimwren_mcp_event_carrier_transition",
+  whimwren_session_reconcile: "whimwren_mcp_session_reconcile",
+  whimwren_projection_rebuild: "whimwren_mcp_projection_rebuild",
+  whimwren_full_global_reconcile: "whimwren_mcp_full_global_reconcile",
+  whimwren_currentness_g6_gate: "whimwren_mcp_currentness_g6_gate",
+  whimwren_mtpe_snapshot: "whimwren_mcp_mtpe_snapshot",
+  whimwren_mtpe_validate: "whimwren_mcp_mtpe_validate",
+  whimwren_mtpe_owner_pin: "whimwren_mcp_mtpe_owner_pin",
+  whimwren_session_checkpoint: "whimwren_mcp_commit_checkpoint",
+  whimwren_search_context: "whimwren_mcp_search_context",
+  whimwren_read_log: "whimwren_mcp_read_log",
+  whimwren_import_log: "whimwren_mcp_import_log",
+  whimwren_audit_receipts: "whimwren_mcp_audit_receipts",
   ...projectRpcByTool,
   ...recordRpcByTool,
   ...informationFlowRpcByTool,
   ...p5RpcByTool,
   ...workClaimRpcByTool,
-  clued_script_identity_register: "whimwren_script_identity_register_v1",
+  whimwren_script_identity_register: "whimwren_script_identity_register_v1",
   ...agentMessageRpcByTool,
 } as const;
 
@@ -2158,12 +2158,12 @@ async function callRpc(
   // transport context, never work-claim intent, authority or receiving proof
   // (nor part of an Owner Pin or custom priority request).
   // Keep the business RPC's strict allowlist and every other argument intact.
-  const payload = (name in workClaimRpcByTool || name === "clued_mtpe_owner_pin") && !Array.isArray(supplied)
+  const payload = (name in workClaimRpcByTool || name === "whimwren_mtpe_owner_pin") && !Array.isArray(supplied)
     ? Object.fromEntries(Object.entries(supplied).filter(([key]) => key !== "_meta"))
-    : name === "clued_project_mutate" ? withBooleanCreateConfirmation(supplied) : supplied;
-  if (name === "clued_record_list") validateRecordListInput(payload);
-  if (name === "clued_event_carrier_transition") validateEventCarrierTransitionInput(payload);
-  if (name === "clued_record_mutate") validateRecordMutationInput(payload);
+    : name === "whimwren_project_mutate" ? withBooleanCreateConfirmation(supplied) : supplied;
+  if (name === "whimwren_record_list") validateRecordListInput(payload);
+  if (name === "whimwren_event_carrier_transition") validateEventCarrierTransitionInput(payload);
+  if (name === "whimwren_record_mutate") validateRecordMutationInput(payload);
 
   if (name in contextRpcByTool) {
     if (!contextsEnabled(env)) throw new HttpError(404, "Development context is disabled.");
@@ -2183,7 +2183,7 @@ async function callRpc(
       throw new HttpError(403, "P5 tenant operations require an independent revocable Agent Binding.");
     }
     const tokenHash = await sha256(token);
-    if (name === "clued_p5_mutate") {
+    if (name === "whimwren_p5_mutate") {
       return await callP5Mutation(env, tokenHash, payload as Record<string, unknown>);
     }
     return await p5GatewayRpc(env, rpcByTool[name], {
@@ -2194,7 +2194,7 @@ async function callRpc(
 
   // Bind G6 to the Worker serving this request. A later deploy or rollback
   // cannot reuse a previous commit's production transport attestation.
-  const transportPayload = name === "clued_currentness_g6_gate"
+  const transportPayload = name === "whimwren_currentness_g6_gate"
     ? {
         ...(!Array.isArray(payload) ? payload : {}),
         __transport_source_commit: typeof __CLUED_BUILD_SHA__ === "string" &&
@@ -2206,7 +2206,8 @@ async function callRpc(
     return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
-      body: JSON.stringify({ p_tool: name, p_input: transportPayload }),
+      // whimwren_oauth_call still dispatches on the old clued_X spelling.
+      body: JSON.stringify({ p_tool: legacyToolName(name), p_input: transportPayload }),
     });
   }
 
@@ -2225,10 +2226,10 @@ async function callRpc(
 const REQUEST_RULE_REJECTIONS: Readonly<Record<string, string | null>> = {
   lifecycle_action_cannot_edit_record_content:
     "close and restore may only carry mutation.closure_summary and mutation.closed_reason; omit source_refs, source_unavailable_reason, observed_at, confidence and other content fields.",
-  resume_required: "Call clued_session_resume and retry with the returned session_token.",
+  resume_required: "Call whimwren_session_resume and retry with the returned session_token.",
   resume_required_or_session_expired:
-    "Use session_renewal.session_token from your last committed checkpoint if you have it; otherwise call clued_session_resume and retry with the returned session_token.",
-  session_not_found: "Call clued_session_resume and retry with the returned session_token.",
+    "Use session_renewal.session_token from your last committed checkpoint if you have it; otherwise call whimwren_session_resume and retry with the returned session_token.",
+  session_not_found: "Call whimwren_session_resume and retry with the returned session_token.",
   session_context_mismatch:
     "This session_token was resumed with a different context_key. Omit context_key to use the session's own context, or pass the context_key you resumed with; to work in another context, resume with that context_key.",
   requested_context_not_authorized:
@@ -2238,7 +2239,7 @@ const REQUEST_RULE_REJECTIONS: Readonly<Record<string, string | null>> = {
   checkpoint_event_not_authorized:
     "coverage.event_ids may list only events of this checkpoint's context_key. Checkpoint each context separately: resume with that context's context_key (for example project:<id> for project-scope writes), reconcile, then checkpoint with the same context_key and its own event ids.",
   decision_event_requires_record:
-    "clued_append_event no longer accepts decision, correction or retraction events: they withhold every State/Task/Decision record of their scope until materialized. Record an Owner decision with clued_record_mutate (operation create, record_type decision) or replace one with clued_decision_supersede; correct a record with clued_record_mutate update; clear an existing active event with clued_event_carrier_transition. Do not resend it as another event type.",
+    "whimwren_append_event no longer accepts decision, correction or retraction events: they withhold every State/Task/Decision record of their scope until materialized. Record an Owner decision with whimwren_record_mutate (operation create, record_type decision) or replace one with whimwren_decision_supersede; correct a record with whimwren_record_mutate update; clear an existing active event with whimwren_event_carrier_transition. Do not resend it as another event type.",
   authority_escalation_forbidden: null,
   authorized_exact_annotation_source_required: null,
   carrier_transition_receipt_invalid: null,
@@ -2306,7 +2307,7 @@ function recordValidationRejection(error: unknown) {
 function clockAuditTargetRejection(error: unknown, name: string, args: unknown) {
   if (!(error instanceof HttpError) || error.status !== 403 ||
     (error.details as Record<string, unknown> | null | undefined)?.code !== "42501") return null;
-  if (name === "clued_audit_receipts" && error.message === "clock_transport_contributor_not_authorized") {
+  if (name === "whimwren_audit_receipts" && error.message === "clock_transport_contributor_not_authorized") {
     const measurement = args && typeof args === "object" && !Array.isArray(args)
       ? (args as Record<string, unknown>).measurement : undefined;
     const operation = measurement && typeof measurement === "object" && !Array.isArray(measurement)
@@ -2347,10 +2348,10 @@ async function permissionRejection(error: unknown, name: string, args: unknown,
     if (active !== true) throw new HttpError(503, "Connection authorization status is unavailable.");
   }
   const policy = publicToolPolicies[name as keyof typeof publicToolPolicies] as { scopes: readonly string[] } | undefined;
-  return permissionDenial(error.message, name, args, policy ? policy.scopes : null);
+  return permissionDenial(error.message, legacyToolName(name), args, policy ? policy.scopes : null);
 }
 
-// Search re-review (Task f46591b2): clued_search_context refuses malformed
+// Search re-review (Task f46591b2): whimwren_search_context refuses malformed
 // input with SQLSTATE 22023, which PostgREST answers with HTTP 400. Without
 // this the Agent got a transport failure with no hint; now it is a tool error
 // with a fixed message.
@@ -2364,7 +2365,7 @@ const SEARCH_INPUT_REJECTIONS: Readonly<Record<string, string>> = {
 };
 
 function searchInputRejection(error: unknown, name: string) {
-  if (name !== "clued_search_context" || !(error instanceof HttpError) || error.status !== 400) return null;
+  if (name !== "whimwren_search_context" || !(error instanceof HttpError) || error.status !== 400) return null;
   const details = error.details as Record<string, unknown> | null | undefined;
   if (details?.code !== "22023" || !Object.prototype.hasOwnProperty.call(SEARCH_INPUT_REJECTIONS, error.message)) return null;
   return {
@@ -2386,7 +2387,7 @@ const RECORD_LIST_INPUT_REJECTIONS: Readonly<Record<string, string>> = {
 };
 
 function recordListInputRejection(error: unknown, name: string) {
-  if (name !== "clued_record_list" || !(error instanceof HttpError) || error.status !== 400) return null;
+  if (name !== "whimwren_record_list" || !(error instanceof HttpError) || error.status !== 400) return null;
   const details = error.details as Record<string, unknown> | null | undefined;
   if (details?.code !== "22023" || !Object.prototype.hasOwnProperty.call(RECORD_LIST_INPUT_REJECTIONS, error.message)) return null;
   return {
@@ -2644,7 +2645,7 @@ async function callTool(
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
     }
   }
-  if (name === "clued_storage_trash_batch") {
+  if (name === "whimwren_storage_trash_batch") {
     if (!storageJobsEnabled(env)) throw new HttpError(404, "Storage jobs are disabled.");
     // StorageFullCapability P5 (Decision 7f9daf68): one Owner-confirmed batch of trash/untrash items.
     // Only registers a pending batch; never dispatches execution.
@@ -2681,8 +2682,8 @@ async function callTool(
     if (!storageJobsEnabled(env)) throw new HttpError(404, "Storage jobs are disabled.");
     let binary = false;
     try {
-      // clued_storage_upload_begin was routed above; only submit and inspect reach this point.
-      let input = storageAgentInput(name as "clued_storage_submit" | "clued_storage_inspect", args);
+      // whimwren_storage_upload_begin was routed above; only submit and inspect reach this point.
+      let input = storageAgentInput(name as "whimwren_storage_submit" | "whimwren_storage_inspect", args);
       const m = input.mutation as Record<string, unknown> | undefined;
       binary = !!m && ("staging_id" in m || "content_base64" in m);
       if (binary) {
@@ -2737,7 +2738,7 @@ async function callTool(
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
     }
   }
-  if (name === "clued_agent_bootstrap") {
+  if (name === "whimwren_agent_bootstrap") {
     const result = bootstrapContract(new URL(request.url).origin, env);
     const part = args && typeof args === "object" && !Array.isArray(args)
       ? (args as Record<string, unknown>).part : undefined;
@@ -2776,13 +2777,13 @@ async function callTool(
     // Agents get summary rows unless they ask for full text (Task f8e2fc28). The database and the REST route
     // keep full as their default, for programs that read content.
     // Arguments that are not an object go on unchanged, for callRpc to refuse.
-    const rpcArgs = name === "clued_search_context" && args && typeof args === "object" && !Array.isArray(args)
+    const rpcArgs = name === "whimwren_search_context" && args && typeof args === "object" && !Array.isArray(args)
       ? { ...args, view: (args as Record<string, unknown>).view ?? "summary" } : args;
     rawResult = await callRpc(request, env, name as keyof typeof rpcByTool, rpcArgs);
   } catch (error) {
     const denial = await permissionRejection(error, name, args, request, env);
     if (denial) return permissionDenialResult(denial);
-    const rejection = (name === "clued_record_mutate" ? recordValidationRejection(error) : null)
+    const rejection = (name === "whimwren_record_mutate" ? recordValidationRejection(error) : null)
       ?? searchInputRejection(error, name) ?? recordListInputRejection(error, name) ?? requestRuleRejection(error);
     if (!rejection) throw error;
     return { content: [{ type: "text", text: JSON.stringify(rejection) }],
@@ -2794,14 +2795,14 @@ async function callTool(
   // A refusal by the measurement step (tokenizer unavailable, integrity or
   // budget) is an MCP tool error.
   let measurementRefused = false;
-  if (name === "clued_context_pack") {
+  if (name === "whimwren_context_pack") {
     const measured = await measurePack(rawResult);
     rawResult = measured.result;
     measurementRefused = measured.httpStatus !== undefined;
   }
-  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeCluedResult(rawResult, name);
+  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeCluedResult(rawResult, legacyToolName(name) as string);
   const sourceCommit = buildSourceCommit();
-  const gated = name === "clued_currentness_g6_gate" &&
+  const gated = name === "whimwren_currentness_g6_gate" &&
     (sanitized as Record<string, unknown> | null)?.status === "transport_precheck_ready"
     ? sourceCommit
       ? { ...(sanitized as Record<string, unknown>), status: "closed" }
@@ -2835,7 +2836,7 @@ function writeRefused(name: string, result: unknown): boolean {
   if (name in workClaimRpcByTool || name in agentMessageRpcByTool) return false;
   if (!result || typeof result !== "object" || Array.isArray(result)) return false;
   const body = result as Record<string, unknown>;
-  const receipt = name === "clued_canonical_export" && body.receipt && typeof body.receipt === "object"
+  const receipt = name === "whimwren_canonical_export" && body.receipt && typeof body.receipt === "object"
     ? body.receipt as Record<string, unknown> : null;
   const status = receipt ? receipt.status : body.status;
   return status === "rejected" || status === "failed";
@@ -2851,7 +2852,7 @@ const authorityCaptureUnknown = {
 } as const;
 
 function withAuthorityCapture(name: string, value: unknown): unknown {
-  if (name !== "clued_session_resume" && name !== "clued_session_reconcile") return value;
+  if (name !== "whimwren_session_resume" && name !== "whimwren_session_reconcile") return value;
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
   if (record.error || "authority_capture_completeness" in record) return value;
@@ -2879,7 +2880,7 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
 }
 
 function withComponentVersions(name: string, value: unknown): unknown {
-  if (name !== "clued_session_resume" || !value || typeof value !== "object" || Array.isArray(value)) return value;
+  if (name !== "whimwren_session_resume" || !value || typeof value !== "object" || Array.isArray(value)) return value;
   if ((value as Record<string, unknown>).error) return value;
   return { ...(value as Record<string, unknown>), clued_components: cluedComponents(),
     contract_version: AGENT_CONTRACT_VERSION, agent_contract_sha256: AGENT_CONTRACT_SHA256 };
@@ -2887,7 +2888,7 @@ function withComponentVersions(name: string, value: unknown): unknown {
 
 async function withWorkClaims(request: Request, env: ContinuityEnv, name: string, args: unknown, raw: unknown): Promise<unknown> {
   const value = withComponentVersions(name, raw);
-  if (name !== "clued_session_resume" || !workClaimsEnabled(env)) return value;
+  if (name !== "whimwren_session_resume" || !workClaimsEnabled(env)) return value;
   if (!value || typeof value !== "object" || Array.isArray(value) || (value as Record<string, unknown>).error) return value;
   const scope = args && typeof args === "object" && !Array.isArray(args)
     && typeof (args as Record<string, unknown>).context_key === "string"
@@ -2934,10 +2935,10 @@ function startAgentInboxSummary(request: Request, env: ContinuityEnv, name: stri
   if (!agentMessagesEnabled(env)) return null;
   const body = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
   if (!body || body.error) return null;
-  if (name !== "clued_session_resume" && !(name === "clued_work_renew" && body.status === "committed")) return null;
-  const input: Record<string, unknown> = { scope: name === "clued_session_resume"
+  if (name !== "whimwren_session_resume" && !(name === "whimwren_work_renew" && body.status === "committed")) return null;
+  const input: Record<string, unknown> = { scope: name === "whimwren_session_resume"
     ? stringArg(args, "context_key") ?? "global" : stringArg(args, "scope") ?? "global" };
-  if (name === "clued_session_resume") {
+  if (name === "whimwren_session_resume") {
     const session = stringArg(args, "client_session_id");
     if (session) input.session_ref = session;
   } else {
@@ -3015,7 +3016,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "Whimwren Continuity", version: KERNEL_VERSION },
           instructions:
-            publicToolText(`Whimwren is the service brand. Read the full Whimwren Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}${AGENT_CONTRACT_PATH}, and follow it. An installed older Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if Whimwren cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
+            publicToolText(`Whimwren is the service brand. Read the full Whimwren Agent Contract through whimwren_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}${AGENT_CONTRACT_PATH}, and follow it. An installed older Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after whimwren_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if Whimwren cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with whimwren_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
             " Tool names are published as whimwren_*: a clued_X name in an installed Skill or older text means the tool whimwren_X; call it by its whimwren_ name, because clued_X names are retired and refused as unknown tools.",
         }),
         200,
@@ -3034,9 +3035,9 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
         ? [...tools, publicMcpProfileTool] : tools }), 200, corsHeaders(request));
     }
     if (rpc.method === "tools/call") {
-      // 489152fa B6 batch 1 / B8-G: the public whimwren_X name canonicalizes by
-      // syntax to the internal clued_X before any branch; a public clued_X name
-      // is retired and canonicalizes to no tool, so it is refused as unknown.
+      // 489152fa B6 batch 1 / B8-G: the public whimwren_X name is the canonical
+      // name; a public clued_X name is retired and canonicalizes to no tool
+      // before any branch, so it is refused as unknown.
       const name = canonicalToolName(rpc.params?.name) as string | undefined;
       // 489152fa B8-G0 只计数观察：旧 clued_ 名用量（B8-G 后这些调用按未知工具被拒，仍只计数）。
       countLegacyToolNameUse(rpc.params?.name, "mcp_tools_call");
@@ -3081,13 +3082,13 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
 }
 
 const restToolByPath = {
-  "/v1/continuity/resume": "clued_session_resume",
-  "/v1/continuity/events": "clued_append_event",
-  "/v1/continuity/checkpoint": "clued_session_checkpoint",
-  "/v1/continuity/search": "clued_search_context",
-  "/v1/continuity/log": "clued_read_log",
-  "/v1/continuity/log/import": "clued_import_log",
-  "/v1/continuity/audit": "clued_audit_receipts",
+  "/v1/continuity/resume": "whimwren_session_resume",
+  "/v1/continuity/events": "whimwren_append_event",
+  "/v1/continuity/checkpoint": "whimwren_session_checkpoint",
+  "/v1/continuity/search": "whimwren_search_context",
+  "/v1/continuity/log": "whimwren_read_log",
+  "/v1/continuity/log/import": "whimwren_import_log",
+  "/v1/continuity/audit": "whimwren_audit_receipts",
 } as const;
 
 async function handleRestContinuity(request: Request, env: ContinuityEnv) {
@@ -3112,7 +3113,7 @@ async function handleRestContinuity(request: Request, env: ContinuityEnv) {
     throw error;
   }
   const result = await withWorkClaims(request, env, tool, input,
-    withAuthorityCapture(tool, sanitizeCluedResult(rpcValue, tool)));
+    withAuthorityCapture(tool, sanitizeCluedResult(rpcValue, legacyToolName(tool) as string)));
   return json(result, 200, corsHeaders(request));
 }
 
@@ -3267,7 +3268,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     }
     validateRecordListInput(input);
     return json(
-      sanitizeCluedResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), "clued_record_list"),
+      sanitizeCluedResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), legacyToolName("whimwren_record_list")),
       200,
       corsHeaders(request),
     );
@@ -3275,7 +3276,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, "whimwren_user_record_mutate", input, receivedPayloadHash);
-    return json(sanitizeCluedResult(result, "clued_record_mutate"), m1HttpStatus(result), corsHeaders(request));
+    return json(sanitizeCluedResult(result, legacyToolName("whimwren_record_mutate")), m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
     "/v1/decisions/supersede": "whimwren_user_decision_supersede",
@@ -3287,7 +3288,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (rpc && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, rpc, input, receivedPayloadHash);
-    return json(sanitizeCluedResult(result, url.pathname === "/v1/export" ? "clued_canonical_export" : undefined),
+    return json(sanitizeCluedResult(result, url.pathname === "/v1/export" ? legacyToolName("whimwren_canonical_export") : undefined),
       m1HttpStatus(result), corsHeaders(request));
   }
   return json({ error: "Method not allowed." }, 405, {
@@ -4167,7 +4168,7 @@ async function handleContinuityRequestInner(
         });
         return json(result, 200, corsHeaders(request));
       }
-      return json(sanitizeContextResult(await callRpc(request, env, "clued_context", input)), 200, corsHeaders(request));
+      return json(sanitizeContextResult(await callRpc(request, env, "whimwren_context", input)), 200, corsHeaders(request));
     }
     if (url.pathname in restToolByPath) return await handleRestContinuity(request, env);
     if (url.pathname === "/v1/projects" || url.pathname.startsWith("/v1/projects/")) {

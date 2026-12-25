@@ -36,8 +36,8 @@ export async function run(ctx, r) {
   const promoted = await promoteCandidate(r, U, 'information', candidateId, issued.body ?? {});
   r.check('01.promote', 'step 2 promotes the candidate', ['committed', 'promoted', 1],
     [promoted.body?.status, promoted.body?.supplemental?.outcome, promoted.body?.supplemental?.record_version]);
-  r.check('01.promote_rpc_once', 'the promote step runs clued_candidate_promote_v1 exactly once through the Worker',
-    1, r.steps.at(-1).ledger.filter((row) => row.path_class === 'rpc:clued_candidate_promote_v1').length);
+  r.check('01.promote_rpc_once', 'the promote step runs whimwren_candidate_promote_v1 exactly once through the Worker',
+    1, r.steps.at(-1).ledger.filter((row) => row.path_class === 'rpc:whimwren_candidate_promote_v1').length);
 
   const policy = await acceptPolicy(r, U, policyDoc('e2e.01', [scope], { require_evidence: true,
     fields: { required: ['title', 'content'], optional: [] } }));

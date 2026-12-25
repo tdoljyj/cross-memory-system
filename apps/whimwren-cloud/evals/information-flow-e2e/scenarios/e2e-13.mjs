@@ -27,8 +27,8 @@ export async function run(ctx, r) {
   // Internal-state observation (read-only observer): human_confirmed has no
   // transport read route for Records that are excluded from every pack.
   const confirmed = await r.observe('internal-state observation: human_confirmed and writer binding', `select m.id::text id,
-    clued_private.record_human_confirmed_v1(m.user_id,m.id,m.version) human_confirmed, rc.binding_id::text binding
-    from public.clued_memories m left join public.clued_audit_receipts rc on rc.id=m.receipt_id where m.id=any($1::uuid[])`,
+    whimwren_private.record_human_confirmed_v1(m.user_id,m.id,m.version) human_confirmed, rc.binding_id::text binding
+    from public.whimwren_memories m left join public.whimwren_audit_receipts rc on rc.id=m.receipt_id where m.id=any($1::uuid[])`,
   [[maintenance, doomed]]);
   const byId = Object.fromEntries(confirmed.map((row) => [row.id, row]));
   r.check('13.a.not_confirmed', '(a) internal-state observation: the null-binding maintenance Record is human_confirmed=false', [false, null],
