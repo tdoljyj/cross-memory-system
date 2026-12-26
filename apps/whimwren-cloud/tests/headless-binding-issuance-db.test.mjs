@@ -154,7 +154,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const binding = (await admin.query(`select b.*,a.issuance,a.request_id,a.expires_at auth_expires,a.client_id
       from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
     [result.binding_id])).rows[0];
-    assert.equal(binding.token_hash, (await admin.query('select whimwren_private.credential_verifier_v1($1) v', [sha256(result.token)])).rows[0].v,
+    assert.equal(binding.token_hash, (await admin.query('select whimwren_private.credential_verifier_v2($1) v', [sha256(result.token)])).rows[0].v,
       'the Binding stores the verifier of sha256(token)');
     assert.equal(binding.vendor, 'Headless');
     assert.equal(binding.issuance, 'headless');
