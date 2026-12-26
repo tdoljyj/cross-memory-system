@@ -4,9 +4,9 @@ Owner Decision `78388e18-eb33-40a6-876d-8e0a1ae1db45`；执行 Task `9b560d13-ef
 
 ## 状态和接口
 
-`clued_owner_grants_list_v1` 的 `auto_approve` 返回 `on:boolean`、`version:integer`、`persistent:true`、动作覆盖及排除列表。账号无设置为 `on:true/version:0`；未知或旧服务结果不得被客户端推断为开启。读取没有设置写副作用。
+`whimwren_owner_grants_list_v1` 的 `auto_approve` 返回 `on:boolean`、`version:integer`、`persistent:true`、动作覆盖及排除列表。账号无设置为 `on:true/version:0`；未知或旧服务结果不得被客户端推断为开启。读取没有设置写副作用。
 
-仅 Native Owner 登录会话可调用 `clued_owner_auto_approve_set_v1({enabled:boolean,base_version:integer})`。客户端固定点击时账号的请求 Authorization，防止等待异步认证期间切换账号导致写入新账号；不修改共享客户端的全局认证头。保存前服务校验直接账号与真实 session_id，按 owner_grant_lock 串行化并执行版本 CAS。只有 `status:committed` 加有效状态才报告保存成功；并发失败返回 `owner_auto_approve_version_conflict` 与当前状态，客户端保持或刷新权威状态后由 Owner 再次选择。开关保存不选择时长、不生成无限期 Grant。
+仅 Native Owner 登录会话可调用 `whimwren_owner_auto_approve_set_v1({enabled:boolean,base_version:integer})`。客户端固定点击时账号的请求 Authorization，防止等待异步认证期间切换账号导致写入新账号；不修改共享客户端的全局认证头。保存前服务校验直接账号与真实 session_id，按 owner_grant_lock 串行化并执行版本 CAS。只有 `status:committed` 加有效状态才报告保存成功；并发失败返回 `owner_auto_approve_version_conflict` 与当前状态，客户端保持或刷新权威状态后由 Owner 再次选择。开关保存不选择时长、不生成无限期 Grant。
 
 旧 `confirmation_issue/on/off` RPC 统一拒绝 `owner_auto_approve_successor_required`，防止旧页面或延迟的令牌覆盖新的选择；历史令牌、时段和回执保留。
 

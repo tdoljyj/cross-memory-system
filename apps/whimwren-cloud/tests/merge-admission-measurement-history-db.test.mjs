@@ -20,7 +20,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('measurement history: real PostgreSQL transaction, privacy, immutability and stable page bounds',
   { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-measurement-history-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-measurement-history-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
     persistent: true, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {},
     onError(message) { process.stderr.write(`${message}\n`); } });
@@ -216,7 +216,7 @@ test('measurement history: real PostgreSQL transaction, privacy, immutability an
         create function whimwren_private.merge_measurement_page_v1(p_user uuid,p_input jsonb)
         returns jsonb language plpgsql stable security definer set search_path='' as $$
         begin
-          if current_setting('clued_test.pause_measurement',true)='on' and p_input ? 'end_sequence' then
+          if current_setting('whimwren_test.pause_measurement',true)='on' and p_input ? 'end_sequence' then
             perform pg_advisory_lock(192611007);
             perform pg_advisory_unlock(192611007);
           end if;
@@ -224,7 +224,7 @@ test('measurement history: real PostgreSQL transaction, privacy, immutability an
         end $$;
         revoke all on function whimwren_private.merge_measurement_page_v1(uuid,jsonb) from public,anon,authenticated,service_role;`);
       await admin.query('select pg_advisory_lock(192611007)');
-      await reader.query("select set_config('clued_test.pause_measurement','on',false)");
+      await reader.query("select set_config('whimwren_test.pause_measurement','on',false)");
       await setWorkerGatewayCaller(reader);
       const pending = reader.query(`select public.whimwren_mcp_audit_receipts($1,$2) v`,
         [globalOnlyToken, { context_key: 'global', measurement: {} }]);
@@ -379,7 +379,7 @@ test('measurement history: real PostgreSQL transaction, privacy, immutability an
     await stopCluster(server);
     // Delete only the test-owned temporary directory after absolute boundary verification.
     const actual = await fs.realpath(directory);
-    if (actual !== directory || !path.basename(actual).startsWith('clued-measurement-history-') ||
+    if (actual !== directory || !path.basename(actual).startsWith('whimwren-measurement-history-') ||
         path.dirname(actual) !== await fs.realpath(os.tmpdir())) throw new Error('test cleanup boundary changed');
     await removeTestDirectory(actual);
   }

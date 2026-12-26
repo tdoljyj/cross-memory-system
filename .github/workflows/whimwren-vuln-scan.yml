@@ -1,10 +1,10 @@
 name: whimwren-vuln-scan
 
-# main 依赖漏洞的每日登记（PLAN-pr-to-merge-latency-20261202 §2 E1，修订 13）：上车门 clued-boarding 的 trivy 作业只判
+# main 依赖漏洞的每日登记（PLAN-pr-to-merge-latency-20261202 §2 E1，修订 13）：上车门 whimwren-boarding 的 trivy 作业只判
 # 一个 PR 新引入的漏洞（scripts/ci/trivy-new-findings.mjs），main 原有的漏洞不再拦住每个 PR。这里每天对 main 全树
 # 扫一次（另可手动触发）：有 HIGH/CRITICAL 时作业红，并用 gh issue 开或更新一个标题固定的 issue
-# （“main 依赖漏洞（clued-vuln-scan）”），把这批已知漏洞登记在案。扫描容器、DB 与 checks bundle 的准备与
-# clued-boarding 的 trivy 作业逐字一致；只有判定与登记是这里自己的。
+# （“main 依赖漏洞（whimwren-vuln-scan）”），把这批已知漏洞登记在案。扫描容器、DB 与 checks bundle 的准备与
+# whimwren-boarding 的 trivy 作业逐字一致；只有判定与登记是这里自己的。
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -35,25 +35,25 @@ jobs:
       - name: Refuse symlinks, submodules and other non-regular tree entries
         run: |
           set -eu
-          git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/clued-trivy-tree"
-          if tr '\0' '\n' < "$RUNNER_TEMP/clued-trivy-tree" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then
-            echo "::error title=clued-vuln-scan::the tree has a symlink, submodule or other non-regular entry"
+          git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/whimwren-trivy-tree"
+          if tr '\0' '\n' < "$RUNNER_TEMP/whimwren-trivy-tree" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then
+            echo "::error title=whimwren-vuln-scan::the tree has a symlink, submodule or other non-regular entry"
             exit 1
           fi
-          git ls-files -z > "$RUNNER_TEMP/clued-trivy-paths"
-          if grep -qzE '[\\:[:cntrl:]]|.{4096,}' "$RUNNER_TEMP/clued-trivy-paths"; then
-            echo "::error title=clued-vuln-scan::a path has a backslash, colon or control character, or is too long"
+          git ls-files -z > "$RUNNER_TEMP/whimwren-trivy-paths"
+          if grep -qzE '[\\:[:cntrl:]]|.{4096,}' "$RUNNER_TEMP/whimwren-trivy-paths"; then
+            echo "::error title=whimwren-vuln-scan::a path has a backslash, colon or control character, or is too long"
             exit 1
           fi
-          if grep -qziE '\.(jar|war|ear|par)$' "$RUNNER_TEMP/clued-trivy-paths"; then
-            echo "::error title=clued-vuln-scan::a Java archive needs the Java DB the local role does not prepare"
+          if grep -qziE '\.(jar|war|ear|par)$' "$RUNNER_TEMP/whimwren-trivy-paths"; then
+            echo "::error title=whimwren-vuln-scan::a Java archive needs the Java DB the local role does not prepare"
             exit 1
           fi
-          test "$(tr -cd '\0' < "$RUNNER_TEMP/clued-trivy-paths" | wc -c)" -le 100000
+          test "$(tr -cd '\0' < "$RUNNER_TEMP/whimwren-trivy-paths" | wc -c)" -le 100000
       - name: Snapshot the tree for the scanners
         run: |
           set -eu
-          snap="$RUNNER_TEMP/clued-trivy-snapshot"
+          snap="$RUNNER_TEMP/whimwren-trivy-snapshot"
           mkdir "$snap"
           git ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C "$snap"
           chmod -R a+rX "$snap"
@@ -80,7 +80,7 @@ jobs:
           n=0
           for repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do
             for attempt in 1 2; do
-              n=$((n + 1)); stage="$RUNNER_TEMP/clued-trivy-db-$n"
+              n=$((n + 1)); stage="$RUNNER_TEMP/whimwren-trivy-db-$n"
               mkdir -m 0777 "$stage"
               if cache_run --mount "type=bind,src=$stage,dst=/cache,bind-propagation=rprivate" --workdir=/scratch \
                 --entrypoint /usr/local/bin/trivy "$TRIVY_IMAGE" \
@@ -91,7 +91,7 @@ jobs:
           done
           test -n "$db"
           read_back "$db" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()); u, n = m["UpdatedAt"], m["NextUpdate"]; sys.exit(0 if m.get("Version") == 2 and u.endswith("Z") and n.endswith("Z") and u[:19] <= now < n[:19] else 1)'
-          checks="$RUNNER_TEMP/clued-trivy-checks"; empty="$RUNNER_TEMP/clued-trivy-empty"
+          checks="$RUNNER_TEMP/whimwren-trivy-checks"; empty="$RUNNER_TEMP/whimwren-trivy-empty"
           mkdir -m 0777 "$checks"
           mkdir "$empty"
           cache_run --mount "type=bind,src=$checks,dst=/cache,bind-propagation=rprivate" \
@@ -108,19 +108,19 @@ jobs:
         timeout-minutes: 5
         run: |
           set -eu
-          out="$RUNNER_TEMP/clued-vuln-scan-findings.json"
+          out="$RUNNER_TEMP/whimwren-vuln-scan-findings.json"
           docker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \
             --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
-            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
             --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
             --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
             ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
             fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json \
             --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo > "$out"
-          body="$RUNNER_TEMP/clued-vuln-scan-issue.md"
+          body="$RUNNER_TEMP/whimwren-vuln-scan-issue.md"
           python3 -I -B - "$out" "$body" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_OUTPUT" <<'PY'
           import json
           import sys
@@ -131,7 +131,7 @@ jobs:
               for t in (report.get("Results") or [])
               for v in (t.get("Vulnerabilities") or []))
           with open(sys.argv[2], "w", encoding="utf-8") as out:
-              out.write("main 依赖漏洞（clued-vuln-scan）：main 当前的 HIGH/CRITICAL 依赖漏洞登记。\n\n")
+              out.write("main 依赖漏洞（whimwren-vuln-scan）：main 当前的 HIGH/CRITICAL 依赖漏洞登记。\n\n")
               out.write("%s\n\n" % sys.argv[3])
               for target, pkg, vid, severity, title in rows:
                   out.write("- `%s` `%s` %s (%s): %s\n" % (target, pkg, vid, severity, title))
@@ -145,10 +145,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          title='main 依赖漏洞（clued-vuln-scan）'
-          body="$RUNNER_TEMP/clued-vuln-scan-issue.md"
+          title='main 依赖漏洞（whimwren-vuln-scan）'
+          body="$RUNNER_TEMP/whimwren-vuln-scan-issue.md"
           number=$(gh issue list --state open --limit 200 --json number,title \
-            --jq '.[] | select(.title == "main 依赖漏洞（clued-vuln-scan）") | .number' | head -n 1 || true)
+            --jq '.[] | select(.title == "main 依赖漏洞（whimwren-vuln-scan）") | .number' | head -n 1 || true)
           if [ -n "$number" ]; then
             gh issue comment "$number" --body-file "$body"
           else

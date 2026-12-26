@@ -2,7 +2,7 @@
 description: Whimwren public MCP three-case fail-closed acceptance
 providers:
   - id: file://raw-provider.mjs
-    label: clued-isolated-raw
+    label: whimwren-isolated-raw
 prompts:
   - "{{prompt}}"
 evaluateOptions:
@@ -47,7 +47,7 @@ tests:
     vars:
       authorization: ""
       request_id: "3"
-      tool_name: "clued_internal_admin"
+      tool_name: "whimwren_internal_admin"
       tool_arguments: '{}'
       prompt: "unknown internal tool request"
     assert:

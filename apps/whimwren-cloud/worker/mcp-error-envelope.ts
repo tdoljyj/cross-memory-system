@@ -1,6 +1,6 @@
 /**
  * Some connector hosts add their own error_code when isError is true. Keep
- * Clued's canonical code under error.code as well, so that classification
+ * Whimwren's canonical code under error.code as well, so that classification
  * cannot overwrite it. This runs only at the MCP boundary, after sanitization;
  * REST and the canonical database envelope retain their existing shape.
  */

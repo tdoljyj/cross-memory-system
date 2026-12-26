@@ -142,7 +142,7 @@ export async function launchIsolatedWorker({port,sourceCommit,credentialProvider
   if(sourceCommit!==undefined&&!/^[a-f0-9]{40}$/.test(sourceCommit))throw Error('isolated source commit invalid');
   const credentials=await credentialProvider({signal});
   if(signal?.aborted)throw Error('isolated launch cancelled');
-  fs.writeFileSync(secretFile,`SUPABASE_PUBLISHABLE_KEY=${credentials.key}\nCLUED_DB_GATEWAY_TOKEN=${credentials.gateway}\n`,{mode:0o600});
+  fs.writeFileSync(secretFile,`SUPABASE_PUBLISHABLE_KEY=${credentials.key}\nWHIMWREN_DB_GATEWAY_TOKEN=${credentials.gateway}\n`,{mode:0o600});
   if(process.platform!=='win32')fs.chmodSync(secretFile,0o600);
   let child;
   try{child=spawnOwnedCommand(workerCommand?.command??process.execPath,workerCommand?.args??[

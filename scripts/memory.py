@@ -66,7 +66,7 @@ def _validate_bundle_uncached(root: Path = MEMORY) -> tuple[dict, list[str]]:
     except Exception as exc:
         return {}, errors + [f"manifest-invalid:{exc}"]
     expected = {
-        "contract": "clued.two-level-five-view.snapshot",
+        "contract": "whimwren.two-level-five-view.snapshot",
         "baseline_claim": "current",
         "source_verification": "live_rechecked",
         "views_complete": True,

@@ -2,7 +2,7 @@
 
 The current product brand is Whimwren. Existing protocol, Skill, schema, component, repository and storage identifiers that still carry an earlier brand name keep working until their rename batch lands; see [the earlier branding note](archive/docs/maintenance/beamingface-branding.md) for the previous rename.
 
-This repository follows `Clued_单一数据源与两级五视图架构方案_v1.6`.
+This repository follows `Whimwren_单一数据源与两级五视图架构方案_v1.6`.
 
 ## Agent contract
 

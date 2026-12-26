@@ -36,7 +36,7 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
   const publisher=await fs.readFile(path.join(root,'../../.github/workflows/whimwren-cloud-production-release.yml'),'utf8');
   assert.match(publisher,/execute s;/);assert.match(publisher,/insert into supabase_migrations\.schema_migrations/);
   const tempParent=await fs.realpath(os.tmpdir());
-  const directory=await fs.mkdtemp(path.join(tempParent,'clued-r9-capabilities-'));
+  const directory=await fs.mkdtemp(path.join(tempParent,'whimwren-r9-capabilities-'));
   const server=newCluster({databaseDir:directory,user:'postgres',password:hash(),
     persistent:true,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(message){process.stderr.write(message+'\n');}});
   const clients=[];let admin,legacy,fixture,legacyBefore,beforeCatalog,beforeLedger;
@@ -307,6 +307,6 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
   }finally {
     for(const client of clients)await client.end().catch(()=>{});await stopCluster(server);
     const actual=await fs.realpath(directory);assert.equal(actual,directory);assert.equal(path.dirname(actual),tempParent);
-    assert.ok(path.basename(actual).startsWith('clued-r9-capabilities-'));await removeTestDirectory(actual);
+    assert.ok(path.basename(actual).startsWith('whimwren-r9-capabilities-'));await removeTestDirectory(actual);
   }
 });

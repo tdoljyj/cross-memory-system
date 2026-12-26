@@ -78,7 +78,7 @@ test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍
 });
 
 test('B8-C 双认：会话 id 头只带新名与只带旧名结果相同；两个都带且值不同视同无效头，不静默取一个', () => {
-  const affinity = headers => p6.resolveVersionAffinity(new Request('https://clued.test/healthz', { headers }));
+  const affinity = headers => p6.resolveVersionAffinity(new Request('https://whimwren.test/healthz', { headers }));
   const key = 'session-key-0123456789', other = 'session-key-9876543210';
   assert.equal(affinity({ 'x-clued-session-id': key }).source, 'session_header');
   assert.deepEqual(affinity({ 'x-whimwren-session-id': key }), affinity({ 'x-clued-session-id': key }), '只带新名与只带旧名结果相同');

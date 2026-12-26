@@ -13,7 +13,7 @@ __version__ = "1.0.2"
 
 SOURCE = Path(__file__).resolve().parents[1] / 'skills'
 NAME = 'whimwren'
-RETIRED_NAMES = ('clued', 'clued-developer', 'clued-user', 'clued-continuity')
+RETIRED_NAMES = ('whimwren', 'clued-developer', 'clued-user', 'clued-continuity')
 
 
 def is_link(path):
@@ -74,7 +74,7 @@ def update(target, check=False):
 
     target.mkdir(parents=True, exist_ok=True)
     # Backups, staging and failed candidates are outside Skill discovery.
-    backup_root = target.parent / 'clued-skill-backups'
+    backup_root = target.parent / 'whimwren-skill-backups'
     if is_link(backup_root):
         raise ValueError(f'Linked backup paths are unsupported: {backup_root}')
     backup_root.mkdir(exist_ok=True)

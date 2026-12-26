@@ -48,7 +48,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/replace-exec-${suffix}/Clued_资料中心`, rootId = `rx-root-${suffix}`;
+    const suffix = randomUUID(), root = `/replace-exec-${suffix}/Whimwren_资料中心`, rootId = `rx-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `replace-exec/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `rx-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -132,9 +132,9 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
   const provider = target => {
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, explicitlyTrashed: false, permissions: [{ id: "fixture-owner", type: "user", role: "owner" }], mimeType: "application/vnd.google-apps.folder" });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
-      [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, "20_P_产品与体验", target.rootId)],
-      // The Owner's own Clued-named doc beside the root (StorageNormalUse §3.1): listed, not app-authorized.
-      ["owner-clued-doc", { id: "owner-clued-doc", name: "Clued_单一数据源方案", parents: [target.parentId], version: "1", trashed: false,
+      [target.rootId, directory(target.rootId, "Whimwren_资料中心", target.parentId)], [target.trackId, directory(target.trackId, "20_P_产品与体验", target.rootId)],
+      // The Owner's own Whimwren-named doc beside the root (StorageNormalUse §3.1): listed, not app-authorized.
+      ["owner-whimwren-doc", { id: "owner-whimwren-doc", name: "Whimwren_单一数据源方案", parents: [target.parentId], version: "1", trashed: false,
         mimeType: "application/vnd.google-apps.document", isAppAuthorized: false }]]);
     const revisions = new Map(); // file id -> Map(revision id -> {id, keepForever, bytes})
     const state = { posts: 0, writes: 0, losePost: false, loseUpload: false, loseRelease: false, keptExtra: 0, files, revisions };
@@ -290,7 +290,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
     return issued.staging_id;
   };
   const binaryReplace = (path, version, id, bytes, mime = XLSX) => replace(path, version, { mime_type: mime, content_sha256: sha(bytes), staging_id: id });
-  // A registered .xlsx: created by Clued, then held in Drive as a spreadsheet with its own bytes.
+  // A registered .xlsx: created by Whimwren, then held in Drive as a spreadsheet with its own bytes.
   const createSheet = async (target, client, storage, name, bytes) => {
     const created = await createFile(target, client, storage, name, "placeholder\n");
     const file = storage.files.get(created.provider_file_id);
@@ -332,7 +332,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
       assert.equal((await pins(created.id)).length, 2, "the replaced content is kept as well, so the revert can be undone");
     });
 
-    await t.test("at most 10 Clued pins stay; the oldest is released on Drive and in the registry", async () => {
+    await t.test("at most 10 Whimwren pins stay; the oldest is released on Drive and in the registry", async () => {
       const { target, client, storage } = await setup();
       const created = await createFile(target, client, storage, "many.txt");
       for (let i = 0; i < 11; i++) {
@@ -382,7 +382,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
       const ownerRows = rows.filter(r => r.revision_id === ownerKept && r.job_id === first.job.reference.job_id);
       assert.equal(ownerRows.length, 1);
       assert.equal(ownerRows[0].state, "owner_kept"); assert.equal(rows.filter(r => r.state === "pinned").length, 10);
-      assert.equal(storage.revisions.get(file.id).get(ownerKept).keepForever, true, "Clued never releases the Owner's revision");
+      assert.equal(storage.revisions.get(file.id).get(ownerKept).keepForever, true, "Whimwren never releases the Owner's revision");
       const reverted = await run(target, client, storage, replace(created.path, storage.files.get(file.id).version, { restore_job_id: first.job.reference.job_id }));
       assert.equal(reverted.result.status, "committed", JSON.stringify(reverted.result));
       assert.equal(storage.content(file.id), "owner kept this\n");

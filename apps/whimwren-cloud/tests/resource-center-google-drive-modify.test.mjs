@@ -6,7 +6,7 @@ import { createGoogleDriveModifyPostconditionVerifier } from "../../../kernel/ho
 
 // StorageFullCapability.v0.1 P3: the Drive rename/move effect and verifier,
 // against an in-memory Drive. Never Google.
-const ROOT = "G:/test/Clued_资料中心", TRACK = ROOT + "/20_P_产品与体验";
+const ROOT = "G:/test/Whimwren_资料中心", TRACK = ROOT + "/20_P_产品与体验";
 const profile = { profile_id: "modify-test", profile_version: "test/1", managed_root: ROOT };
 const intent = "10000000-0000-4000-8000-000000000001";
 const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
@@ -15,7 +15,7 @@ const CONTENT_FIELDS = Object.freeze({ size: "12", sha256Checksum: "c".repeat(64
 const folder = (id, name, parent) => ({ id, name, parents: [parent], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" });
 
 function drive() {
-  const files = new Map([["root", folder("root", "Clued_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
+  const files = new Map([["root", folder("root", "Whimwren_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
     ["topic", folder("topic", "topic", "track")],
     ["file", { id: "file", name: "a.txt", parents: ["track"], version: "5", trashed: false, mimeType: "text/plain", ...CONTENT_FIELDS }]]);
   return { files, getFile: async id => structuredClone(files.get(id)),
@@ -25,7 +25,7 @@ const before = (destinationParent = "track") => ({ root_folder_id: "root", root_
   source_file_id: "file", source_file_version: "5", destination_parent_id: destinationParent, destination_parent_version: "1",
   destination_file_id: null, destination_file_version: null, provider_version: "a".repeat(64) });
 const renameMutation = { operation: "rename", target_kind: "file", source_path: TRACK + "/a.txt", destination_path: TRACK + "/b.txt",
-  source_file_version: "5", artifact_role: "clued_resource" };
+  source_file_version: "5", artifact_role: "whimwren_resource" };
 const moveMutation = { ...renameMutation, operation: "move", destination_path: TRACK + "/topic/a.txt" };
 
 function effectFixture(mutation, d = drive(), overrides = {}) {

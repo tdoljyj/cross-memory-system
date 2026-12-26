@@ -1,6 +1,6 @@
 // Migration 20261116090000 (resident DESIGN §80): a head that only merged main into an authorized head keeps that authorization when
 // the CI admission issuer says so (carry_main_merge). Before it, the same merge commit stayed head_not_authorized until the holder
-// authorized it with the private lease key (CLUED_MAIN_MERGE_BASELINE=1 runs this file without the migration: the first case fails).
+// authorized it with the private lease key (WHIMWREN_MAIN_MERGE_BASELINE=1 runs this file without the migration: the first case fails).
 // Migration 20261122090000 lets the same carry and every read-only resolve treat a relation the CI has not yet seen ('unknown')
 // as open; T1a, T1c and T1d failed before it, T1b guards the terminal states either way.
 import { stopCluster, waitForPidExit, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
@@ -22,7 +22,7 @@ const sha = c => c.repeat(40);
 const repo = 'fixture/main-merge';
 
 test('a merge of main into an authorized head keeps the authorization, only by the CI issuer and only from a live source', { timeout: 300000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-main-merge-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-main-merge-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];
@@ -38,7 +38,7 @@ test('a merge of main into an authorized head keeps the authorization, only by t
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     for (const name of (await fs.readdir(path.join(cloud, 'supabase/migrations'))).filter(n => n.endsWith('.sql')).sort()) {
-      if (process.env.CLUED_MAIN_MERGE_BASELINE === '1' && name.endsWith('_work_claim_main_merge_authorization_v1.sql')) continue;
+      if (process.env.WHIMWREN_MAIN_MERGE_BASELINE === '1' && name.endsWith('_work_claim_main_merge_authorization_v1.sql')) continue;
       try { await admin.query(await fs.readFile(path.join(cloud, 'supabase/migrations', name), 'utf8')); }
       catch (e) { throw new Error('Migration ' + name + ': ' + e.message, { cause: e }); }
     }

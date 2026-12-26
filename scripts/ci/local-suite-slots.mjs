@@ -19,7 +19,7 @@ const POLL_MS = 1_000;
 const PROBE_MS = 5_000;
 const PROBE_TIMEOUT_MS = 5_000;
 const WINDOWS_GUARD_TIMEOUT_MS = 30_000; // Windows service startup default.
-const REQUEST = /^clued-local-suite-v1-(\d+)-([a-f\d]+)-[a-f\d-]{36}$/;
+const REQUEST = /^whimwren-local-suite-v1-(\d+)-([a-f\d]+)-[a-f\d-]{36}$/;
 // A targeted run's ticket name ends in -targeted (no suite id does: local-suite-slots.test.mjs); an older ticket has no suffix and is a whole-suite one.
 const TICKET = /^ticket-(\d+)-([a-z][a-z\d-]*?)(-targeted)?$/;
 const NEED = /^need-(\d+)$/;
@@ -502,7 +502,7 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
     announce(reason);
     await wait(Math.min(probeMs, remaining));
   }
-  const name = `clued-local-suite-v1-${process.pid}-${start}-${randomUUID()}`;
+  const name = `whimwren-local-suite-v1-${process.pid}-${start}-${randomUUID()}`;
   const requestPath = path.join(directory, name);
   let jobGone = false;
   // Open the bakery algorithm's choosing phase with an atomic mkdir. A

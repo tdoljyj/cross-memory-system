@@ -141,7 +141,7 @@ async function identity(env: DelegatedOAuthEnv, token: string): Promise<{ id: st
 }
 async function pendingRequest(request: Request, env: DelegatedOAuthEnv, id: string): Promise<Pending> {
   if (!/^[a-f0-9]{64}$/.test(id)) throw new AuthorizationFailure(400, '授权请求无效。');
-  const pending = await env.OAUTH_KV!.get<Pending>(`clued:pending:${id}`, 'json');
+  const pending = await env.OAUTH_KV!.get<Pending>(`whimwren:pending:${id}`, 'json');
   const cookie = request.headers.get('Cookie')?.split(';').map(v => v.trim()).find(v => v.startsWith(`clued_auth_${id}=`))?.split('=')[1];
   if (!pending || !cookie || await hash(cookie) !== pending.cookieHash || Date.now() - pending.createdAt > PENDING_TTL * 1000) {
     throw new AuthorizationFailure(400, '授权请求已过期或不属于此浏览器，请重新连接。');
@@ -233,7 +233,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
     const client = await env.OAUTH_PROVIDER!.lookupClient(auth.clientId);
     if (!client) return json({ error: '客户端无效。' }, 400);
     const id = randomHex(); const cookie = randomHex();
-    await env.OAUTH_KV!.put(`clued:pending:${id}`, JSON.stringify({ auth, clientName: client.clientName || auth.clientId, cookieHash: await hash(cookie), createdAt: Date.now() } satisfies Pending), { expirationTtl: PENDING_TTL });
+    await env.OAUTH_KV!.put(`whimwren:pending:${id}`, JSON.stringify({ auth, clientName: client.clientName || auth.clientId, cookieHash: await hash(cookie), createdAt: Date.now() } satisfies Pending), { expirationTtl: PENDING_TTL });
     return new Response(null, { status: 302, headers: {
       Location: `${originOf(env)}/oauth/consent?request_id=${id}`,
       'Set-Cookie': `clued_auth_${id}=${cookie}; Path=/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=${PENDING_TTL}`,
@@ -255,7 +255,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   const body = JSON.parse(raw) as Json;
   if (body.action === 'deny') {
     await rpc(env, token, 'whimwren_authorization_deny_v12', { p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id, p_base_version: body.version });
-    await env.OAUTH_KV!.delete(`clued:pending:${id}`);
+    await env.OAUTH_KV!.delete(`whimwren:pending:${id}`);
     return json({ redirect_url: terminalRedirect(pending.auth, 'access_denied') });
   }
   if (body.action !== 'approve' || !Array.isArray(body.selected) || !body.selected.length || !LIFETIME_DAYS.includes(Number(body.days))) return json({ error: '请选择至少一项权限和有效期。' }, 400);
@@ -277,7 +277,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
       props: { userId: user.id, bindingId: approved.binding_id, bindingToken, scopes: approved.granted_scopes, expiresAt,
         ...(profileSnapshot.email ? { profileSnapshot } : {}) } satisfies AuthProps,
     });
-    await env.OAUTH_KV!.delete(`clued:pending:${id}`);
+    await env.OAUTH_KV!.delete(`whimwren:pending:${id}`);
     return json({ redirect_url: result.redirectTo });
   } catch {
     // Never retry approval or create a second authorization silently. Attempt to
@@ -325,7 +325,7 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
       // denial checks; whimwren_X is the canonical name. A public clued_X name is
       // retired: it canonicalizes to no tool and is refused like any unknown name.
       const name = canonicalToolName(params?.name);
-      // 489152fa B8-G0 只计数观察。B8-G 后旧 clued_ 名在此即按未知工具被拒、不再转给
+      // 489152fa B8-G0 只计数观察。B8-G 后旧 whimwren_ 名在此即按未知工具被拒、不再转给
       // handleContinuityRequest，所以委托入口的一次旧名调用只记这一条。
       countLegacyToolNameUse(params?.name, "delegated_scope_check");
       const required = requiredToolScopes(String(name), (params?.arguments || {}) as Json);

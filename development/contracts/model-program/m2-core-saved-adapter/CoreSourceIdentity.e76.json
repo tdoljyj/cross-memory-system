@@ -82,13 +82,13 @@
     {
       "path": "development/contracts/information-flow/vendored/m0a/segment-input.v1.schema.json",
       "bytes": 1809,
-      "sha256": "a4f174a56a3e53bad8c72ba0e888bd012164542920df293466c2e711aaece865",
+      "sha256": "ae476b39340afeb61ceac851a1a0481fa12a99aa103b2e1457ba4d1e4b539d0d",
       "git_blob_sha1": "92d89d2edcdb0e77fe72b82b911dbe1679dc41b8"
     },
     {
       "path": "development/contracts/information-flow/vendored/m0a/candidate-information.v1.schema.json",
       "bytes": 5710,
-      "sha256": "52b270b24458a76ae40257df4e9a3d220aad232ba9ee939b2fde96f33b9c7702",
+      "sha256": "a9d1f6f0cb7175d59a5264467fa2d4322826ed3831dc3caebb6fc05d0f767b19",
       "git_blob_sha1": "9c92ed0c933101e8f3891be8a0194ee567a9068b"
     },
     {

@@ -157,12 +157,12 @@ export const PDF_TEXT_ITEMS_MAX = 200_000;
 type DecodeBudget = { allocated: number; tokens: number; primitives: number; cmap: number; objects: number; content: number; chars: number; glyphs: number;
   xref: number; scan: number; exceeded: boolean; calls: number; clock: () => number; deadline: number; timedOut: boolean; streams: WeakMap<object, number> };
 const decodeBudgets = new AsyncLocalStorage<DecodeBudget>();
-/** Thrown by the guard; `cluedPdfLimit` lets the patched CMap parser rethrow it
+/** Thrown by the guard; `whimwrenPdfLimit` lets the patched CMap parser rethrow it
  * instead of skipping to the next token. Once a call is over a limit or past its
  * deadline every further guard call throws the same prebuilt error, so a pdf.js
  * loop that swallows errors (one per token) does not also build a stack trace
  * per token (800 000 of them took 10 s). */
-class DecodeLimit extends Error { readonly cluedPdfLimit = true; }
+class DecodeLimit extends Error { readonly whimwrenPdfLimit = true; }
 const OVER_LIMIT = new DecodeLimit("pdf resource limit"), OVER_TIME = new DecodeLimit("pdf time limit");
 /** Called by the patched pdf.js worker (build/pdfjs-decode-guard.mjs): before
  * it allocates `bytes` of decoded data for `stream` ("decode"), for each
@@ -204,12 +204,12 @@ function decodeGuard(kind: "decode" | "token" | "primitive" | "cmap" | "object" 
       if (Number.isFinite(bytes) && (budget.cmap += Math.max(0, bytes) * weight) <= PDF_CMAP_ENTRIES_MAX) return;
     }
     else if (kind === "object" && stream) {
-      // __cluedTree: the size of the top-level object this parser is building
+      // __whimwrenTree: the size of the top-level object this parser is building
       // (reset by the patched Parser.getObj at depth 0).
       // allowStreams: an indirect-object parser (PDF_OBJECTS_MAX); any other
       // parser reads a content stream (PDF_CONTENT_OBJECTS_MAX).
-      const parser = stream as { __cluedTree?: number; allowStreams?: unknown };
-      const tree = parser.__cluedTree = (parser.__cluedTree ?? 0) + bytes;
+      const parser = stream as { __whimwrenTree?: number; allowStreams?: unknown };
+      const tree = parser.__whimwrenTree = (parser.__whimwrenTree ?? 0) + bytes;
       if (tree <= PDF_OBJECT_TREE_MAX && (parser.allowStreams === true ? (budget.objects += bytes) <= PDF_OBJECTS_MAX
         : (budget.content += bytes) <= PDF_CONTENT_OBJECTS_MAX)) return;
     }
@@ -234,13 +234,13 @@ type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let loading: Promise<PdfJs> | null = null;
 function loadPdfJs(): Promise<PdfJs> {
   loading ??= (async () => {
-    (globalThis as { __cluedPdfDecodeGuard?: unknown }).__cluedPdfDecodeGuard = decodeGuard;
+    (globalThis as { __whimwrenPdfDecodeGuard?: unknown }).__whimwrenPdfDecodeGuard = decodeGuard;
     // pdf.js uses globalThis.pdfjsWorker.WorkerMessageHandler as its in-thread worker.
     const worker = await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
     // Only the worker patched with the decode guard may parse a PDF.
-    if (worker.CLUED_PDF_DECODE_GUARD !== true) throw new Error("pdf.js worker without the decode guard");
+    if (worker.WHIMWREN_PDF_DECODE_GUARD !== true) throw new Error("pdf.js worker without the decode guard");
     // ... and only one that never parses embedded font programs.
-    if (worker.CLUED_PDF_FONT_PROGRAMS !== "skipped") throw new Error("pdf.js worker that parses embedded font programs");
+    if (worker.WHIMWREN_PDF_FONT_PROGRAMS !== "skipped") throw new Error("pdf.js worker that parses embedded font programs");
     (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
     return await import("pdfjs-dist/legacy/build/pdf.mjs");
   })();

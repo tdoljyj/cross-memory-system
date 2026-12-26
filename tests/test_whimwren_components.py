@@ -206,12 +206,12 @@ class CheckTest(unittest.TestCase):
 
     def test_generated_module_must_match(self):
         write(self.repo.dir / cc.GENERATED,
-              'export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {"pkg": "1.0.0"};\n')
+              'export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {"pkg": "1.0.0"};\n')
         problems = cc.check(self.repo.dir)
         self.assertTrue(any("does not match the manifest" in p for p in problems), problems)
         versions = {"pkg": "1.0.0", "tool": "2", "svc": "0.1.0"}
         write(self.repo.dir / cc.GENERATED,
-              f"export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {json.dumps(versions)};\n")
+              f"export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {json.dumps(versions)};\n")
         self.assertEqual(cc.check(self.repo.dir), [])
 
 
@@ -354,10 +354,10 @@ class QueuedPullRequestTest(unittest.TestCase):
     workflow registration remains valid when the second PR takes main in.
     """
 
-    REGISTRY = "scripts/ci/clued-merge-reconcile-source.json"
+    REGISTRY = "scripts/ci/whimwren-merge-reconcile-source.json"
     GENERATOR = r"""import fs from 'node:fs';
 import {createHash} from 'node:crypto';
-const OUT='scripts/ci/clued-merge-reconcile-source.json';
+const OUT='scripts/ci/whimwren-merge-reconcile-source.json';
 const sha256=createHash('sha256').update(fs.readFileSync('workflow.yml')).digest('hex');
 const text=JSON.stringify({schema:'fixture',workflow:{path:'workflow.yml',sha256}},null,2)+'\n';
 if(process.argv[2]==='--check')process.exit(fs.existsSync(OUT)&&fs.readFileSync(OUT,'utf8')===text?0:1);

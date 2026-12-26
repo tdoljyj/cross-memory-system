@@ -34,7 +34,7 @@ test('standard private fixture verifies only source refs and hides actual actors
 test('unregistered issuer stops before canonical reads',async()=>{const f=fixture();f.ctx.issuer_catalog=[];await rejected(f);assert.equal(f.canonicalReads,0);});
 test('context read and user editable flags cannot replace native grants',async()=>{const f=fixture();f.ctx.native_grants=[];f.rows.permission.type_fields.domain_permission.authorized=true;await rejected(f);assert.equal(f.canonicalReads,0);});
 test('missing protected producer registration stops before canonical reads',async()=>{const f=fixture();f.ctx.native_grants.pop();await rejected(f);assert.equal(f.canonicalReads,0);});
-test('ordinary Record storage claimed as native grant is rejected',async()=>{const f=fixture();f.ctx.native_grants[0].storage_source='clued_memories.type_fields';await rejected(f);assert.equal(f.canonicalReads,0);});
+test('ordinary Record storage claimed as native grant is rejected',async()=>{const f=fixture();f.ctx.native_grants[0].storage_source='whimwren_memories.type_fields';await rejected(f);assert.equal(f.canonicalReads,0);});
 test('revoked or expired grant stops before canonical reads',async()=>{for(const mutation of [g=>g.revoked_at=at,g=>g.expires_at=at]){const f=fixture();mutation(f.ctx.native_grants[0]);await rejected(f);assert.equal(f.canonicalReads,0);}});
 test('wrong binding/task or wildcard resource cannot widen grant',async()=>{for(const mutation of [g=>g.grantee_binding_id=id(90),g=>g.task_id=id(90),g=>g.resources=['*']]){const f=fixture();mutation(f.ctx.native_grants[0]);await rejected(f);assert.equal(f.canonicalReads,0);}});
 test('missing/foreign transaction actor rejects recognition',async()=>{for(const value of [undefined,id(99)]){const f=fixture();f.rows.event.actor_binding_id=value;await rejected(f);}});
@@ -50,8 +50,8 @@ test('public RPC adapter rejects raw actor identity fields',async()=>{
 });
 test('SQL catalog and protected grants precede canonical reads; register/read separate',()=>{
   const sql=readFileSync(new URL('../../../development/contracts/model-program/stage-admission/repo-integration-candidate/readonly/domain-reader.candidate.sql',import.meta.url),'utf8');
-  assert(sql.indexOf('DOMAIN_ISSUER_NOT_REGISTERED')<sql.indexOf('from public.clued_memories'));
-  assert(sql.indexOf('INDEPENDENT_NATIVE_GRANT_MISSING')<sql.indexOf('from public.clued_memories'));
+  assert(sql.indexOf('DOMAIN_ISSUER_NOT_REGISTERED')<sql.indexOf('from public.whimwren_memories'));
+  assert(sql.indexOf('INDEPENDENT_NATIVE_GRANT_MISSING')<sql.indexOf('from public.whimwren_memories'));
   assert(!/insert\s+into|update\s+public\.|delete\s+from|grant\s+execute/i.test(sql.replace(/--[^\n]*/g,'')));
   assert(sql.includes('m.content_hash'));assert(sql.includes('e.actor_user_id'));assert(sql.includes('e.actor_binding_ref'));
   assert(sql.includes('resolve_binding'));assert(sql.includes('record_currentness_fence'));assert(sql.includes('from public,anon,authenticated,service_role'));
@@ -111,7 +111,7 @@ test('extra unregistered resource kinds or different exact record pin denies',as
 });
 test('same acceptance timestamp is returned by SQL after final binding check',()=>{
   const sql=readFileSync(new URL('../../../development/contracts/model-program/stage-admission/repo-integration-candidate/readonly/domain-reader.candidate.sql',import.meta.url),'utf8');
-  const tail=sql.slice(sql.lastIndexOf('perform clued_private.resolve_binding'));
+  const tail=sql.slice(sql.lastIndexOf('perform whimwren_private.resolve_binding'));
   assert(tail.indexOf('now_at:=clock_timestamp()')>0);
   assert(tail.includes("'evaluated_at',to_char(now_at at time zone 'UTC'"));
   assert(!tail.includes("'evaluated_at',to_char(clock_timestamp()"));

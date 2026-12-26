@@ -6,7 +6,7 @@
 
 export type VapidKeys = { public_key: string; private_key: string };
 
-// What the database hands out for one device (clued_private.owner_notify_subscriptions_v1): endpoint, p256dh, auth.
+// What the database hands out for one device (whimwren_private.owner_notify_subscriptions_v1): endpoint, p256dh, auth.
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
 
 export type PushAnswer = { status: number; ok: boolean; gone: boolean; error: string | null };

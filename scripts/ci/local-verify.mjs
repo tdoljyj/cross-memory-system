@@ -133,7 +133,7 @@ export const NEEDS_APP_DEPENDENCIES = new Set(['clued-cloud', 'production-schema
 const GITHUB_BRANCHES = 'refs/local-verify/github/';
 const GITHUB_TAGS = 'refs/local-verify/tags/';
 const MAIN_REF = `${GITHUB_BRANCHES}main`;
-const LINUX_HOME = '.cache/clued-local-verify';
+const LINUX_HOME = '.cache/whimwren-local-verify';
 // Where a Linux run takes a bundle's refs in, for as long as it reads them.
 const INCOMING = 'refs/local-verify/incoming/';
 const RESULT_MARK = 'LOCAL_VERIFY_RESULT ';
@@ -225,7 +225,7 @@ export function fixedDrives({ run = spawnSync, exists = fs.existsSync } = {}) {
   return guessed;
 }
 
-// Whimwren 改名 B7: the data directory, the cache folder and their variables were named clued before the rename. The old
+// Whimwren 改名 B7: the data directory, the cache folder and their variables were named whimwren before the rename. The old
 // ones are still used where a machine has not moved them yet (see dataRoot and cacheHome).
 export const DATA_DIR = 'whimwren-dev', OLD_DATA_DIR = 'clued-dev';
 export const CACHE_DIR = 'whimwren-local-verify', OLD_CACHE_DIR = 'clued-local-verify';
@@ -934,7 +934,7 @@ export function snapshot(root, committed) {
   const included = [...new Set([...nul(git(['diff', '--name-only', '--no-renames', '-z', 'HEAD'], { cwd: root, raw: true })),
     ...nul(git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, raw: true }))])].sort();
   if (included.length === 0) return { commit: head, included };
-  const index = path.join(os.tmpdir(), `clued-local-verify-index-${process.pid}`);
+  const index = path.join(os.tmpdir(), `whimwren-local-verify-index-${process.pid}`);
   const env = { ...process.env, ...IDENTITY, GIT_INDEX_FILE: index };
   try {
     const real = path.resolve(root, git(['rev-parse', '--git-path', 'index'], { cwd: root }));
@@ -1347,7 +1347,7 @@ export function runCommands(selector, id, root, main, logFile, { spawn = spawnSy
   // test environment, made for each child so a changed identity is not handed on (Codex reviews of 2ee162c2, high 1 and
   // second review medium 1).
   const fd = fs.openSync(logFile, 'w');
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), `clued-local-verify-${id}-`));
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), `whimwren-local-verify-${id}-`));
   const log = (line) => fs.writeSync(fd, `${line}\n`);
   const results = [];
   try {

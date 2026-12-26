@@ -25,7 +25,7 @@ const committed = result => {
 
 test('PR 合入事件释放符合条件的认领', { timeout: 300000 }, async t => {
   const server = newCluster({
-    databaseDir: await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merged-event-')),
+    databaseDir: await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-merged-event-')),
     user: 'postgres', password: randomUUID(), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { console.error(message); },
   });

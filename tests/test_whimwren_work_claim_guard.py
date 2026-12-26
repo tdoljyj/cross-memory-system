@@ -621,7 +621,7 @@ class WorkClaimGuardTest(unittest.TestCase):
 
     def test_old_claim_file_is_read_until_the_new_one_is_written(self):
         # Whimwren rename B7: an older checkout's .clued/work-claim.json is still read; removed in the final clean-up batch.
-        old = self.project / ".clued" / "work-claim.json"
+        old = self.project / ".whimwren" / "work-claim.json"
         old.parent.mkdir()
         old.write_text(json.dumps({"claims": {CLAIM_ID: {**claim(), "session_id": "s1"}}}), encoding="utf-8")
         self.assertEqual(self.bash("git push", session="old-file").returncode, 0)
@@ -675,9 +675,9 @@ class WorkClaimGuardTest(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test",
-               "CLUED_SUPABASE_URL": f"http://127.0.0.1:{server.server_port}",
-               "CLUED_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}
+        env = {**self.env, "WHIMWREN_CONTEXT_READ_TOKEN": "clued_bnd_test",
+               "WHIMWREN_SUPABASE_URL": f"http://127.0.0.1:{server.server_port}",
+               "WHIMWREN_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}
         text = self.session_start(env)
         self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", text)
         self.assertEqual(seen["path"], "/rest/v1/rpc/whimwren_work_claims_active_v1")
@@ -1174,7 +1174,7 @@ class PublishBindingTest(unittest.TestCase):
 
     def test_new_pr_needs_live_claim_but_not_a_preexisting_pr_binding(self):
         self.commit("First push")
-        for n, body in enumerate(("Summary only", CLAIM_LINE, f"{CLAIM_LINE}\nClued-Work-Scope: global")):
+        for n, body in enumerate(("Summary only", CLAIM_LINE, f"{CLAIM_LINE}\nWhimwren-Work-Scope: global")):
             result = self.pre("mcp__github__create_pull_request",
                               {"owner": OWNER, "repo": REPOSITORY_NAME, "base": "main", "body": body},
                               session=f"new-pr-{n}")
@@ -1184,7 +1184,7 @@ class PublishBindingTest(unittest.TestCase):
     def test_stale_text_does_not_revive_or_select_another_claim(self):
         stale = project_claim(claim_id=OTHER_ID, status="RELEASED")
         self.post(committed(stale))
-        self.commit(f"Explanatory old claim\nClued-Work-Claim: {OTHER_ID}\nClued-Work-Scope: global")
+        self.commit(f"Explanatory old claim\nWhimwren-Work-Claim: {OTHER_ID}\nWhimwren-Work-Scope: global")
         result = self.bash("git push origin HEAD")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("amend", result.stderr)
@@ -1270,7 +1270,7 @@ class NativePRPublicationTest(unittest.TestCase):
         payload = {"session_id": "s1", "tool_name": "mcp__github__create_pull_request",
                    "tool_input": {"owner": OWNER, "repo": REPOSITORY_NAME, "base": "main", "body": "Summary only"}}
         self.assertEqual(GUARD.publish_findings(payload, {CLAIM_ID: current}, now), [])
-        payload["tool_input"]["body"] = f"Stale explanatory text\nClued-Work-Claim: {OTHER_ID}\nClued-Work-Scope: global"
+        payload["tool_input"]["body"] = f"Stale explanatory text\nWhimwren-Work-Claim: {OTHER_ID}\nWhimwren-Work-Scope: global"
         self.assertEqual(GUARD.publish_findings(payload, {CLAIM_ID: current}, now), [])
 
 

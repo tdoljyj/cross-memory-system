@@ -144,7 +144,7 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
 def _npm_ci(app: Path) -> None:
     """Install through scripts/ci/ci-deps.mjs, the one CI entry: offline from the runner's ~/.npm dependency
     store, which it prepares (the only networked step) only when the store lacks this lockfile's packages.
-    apps/clued-cloud/.npmrc names a relative cache, empty in this throwaway worktree: downloading every package
+    apps/whimwren-cloud/.npmrc names a relative cache, empty in this throwaway worktree: downloading every package
     here failed ci-suites on an ECONNRESET (#1078, 2026-11-12). Its output goes to stderr as it comes."""
     node = shutil.which("node")
     if not node:

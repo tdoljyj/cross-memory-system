@@ -25,7 +25,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('work claims hardening: glob/glob overlap and pull request binding',
   { timeout: 420000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-hardening-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-hardening-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -60,7 +60,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     const intersects = async (a, b) => (await admin.query(
       'select whimwren_private.work_claim_globs_intersect($1,$2) v', [a, b])).rows[0].v;
     const overlapping = [
-      ['apps/clued-cloud/**', '**/package-lock.json'], // the #443/#444 lockfile case
+      ['apps/whimwren-cloud/**', '**/package-lock.json'], // the #443/#444 lockfile case
       ['apps/*/foo.ts', 'apps/x/*.ts'],
       ['src/**', 'src'],
       ['src/**', 'src/a/b/c.ts'],
@@ -88,7 +88,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
       assert.equal(await intersects(b, a), false, `${b} ∩ ${a}`);
     }
     // Agreement with the old one-sided rule on every literal path it covers.
-    for (const [glob, file] of [['apps/clued-cloud/**', 'apps/clued-cloud/package.json'],
+    for (const [glob, file] of [['apps/whimwren-cloud/**', 'apps/whimwren-cloud/package.json'],
       ['docs/*.md', 'docs/a.md'], ['src/**', 'src']]) {
       const covered = (await admin.query('select whimwren_private.work_claim_path_covered($1,array[$2]) v',
         [file, glob])).rows[0].v;
@@ -180,11 +180,11 @@ test('work claims hardening: glob/glob overlap and pull request binding',
 
     // --- Glob/glob conflicts reach the claim RPC. ---
     const lock = committed(await claim(tokens.A, { task_id: await createTask('lockfile A'),
-      write_set: ['apps/clued-cloud/**'] })).claim;
+      write_set: ['apps/whimwren-cloud/**'] })).claim;
     const lockfile = await claim(tokens.B, { task_id: await createTask('lockfile B'), write_set: ['**/package-lock.json'] });
     assert.equal(lockfile.error_code, 'work_claim_conflict', JSON.stringify(lockfile));
     assert.equal(lockfile.conflicts[0].claim_id, lock.claim_id);
-    assert.deepEqual(lockfile.conflicts[0].overlap.paths, ['**/package-lock.json', 'apps/clued-cloud/**']);
+    assert.deepEqual(lockfile.conflicts[0].overlap.paths, ['**/package-lock.json', 'apps/whimwren-cloud/**']);
     committed(await release(tokens.A, lock));
     const star = committed(await claim(tokens.A, { task_id: await createTask('star A'), write_set: ['apps/*/foo.ts'] })).claim;
     assert.equal((await claim(tokens.B, { task_id: await createTask('star B'), write_set: ['apps/x/*.ts'] })).error_code,

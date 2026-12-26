@@ -11,7 +11,7 @@ import { build, stop } from "esbuild";
 // native recovery; scheduled recovery never loads a directory move)
 // re-verifies a directory move by GET only and settles through the verified
 // record with the directory move proof.
-const dir = await mkdtemp(path.join(os.tmpdir(), "clued-directory-move-recovery-"));
+const dir = await mkdtemp(path.join(os.tmpdir(), "whimwren-directory-move-recovery-"));
 async function load(name) {
   const outfile = path.join(dir, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL("../worker/" + name + ".ts", import.meta.url))], outfile, bundle: true, platform: "node", format: "esm" });
@@ -21,7 +21,7 @@ const { createStorageCloudRecovery } = await load("storage-cloud-recovery");
 const { createStorageCredentialVault } = await load("storage-credential-vault");
 stop();
 
-const ROOT = "G:/test/Clued_资料中心", TRACK = ROOT + "/20_P_产品与体验";
+const ROOT = "G:/test/Whimwren_资料中心", TRACK = ROOT + "/20_P_产品与体验";
 const ids = { owner: "10000000-0000-4000-8000-000000000001", connection: "20000000-0000-4000-8000-000000000002",
   job: "30000000-0000-4000-8000-000000000003", intent: "40000000-0000-4000-8000-000000000004", receipt: "50000000-0000-4000-8000-000000000005" };
 const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
@@ -35,7 +35,7 @@ const ACCESS = googleDriveAccessDigest({ permissions: PERMISSIONS });
 const SAMPLE = [{ provider_file_id: "note", relative_path: "note.md", target_kind: "file" }];
 
 async function setup({ moved = true, sample = SAMPLE, descendants = [], legacy = false } = {}) {
-  const files = new Map([["root", folder("root", "Clued_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
+  const files = new Map([["root", folder("root", "Whimwren_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
     ["topic", folder("topic", "topic", "track")], ["dir", { ...folder("dir", "folder", moved ? "topic" : "track"), version: "9" }],
     ["note", { id: "note", name: "note.md", parents: ["dir"], version: "3", trashed: false, mimeType: "text/markdown",
       size: "12", sha256Checksum: "a".repeat(64) }]]);

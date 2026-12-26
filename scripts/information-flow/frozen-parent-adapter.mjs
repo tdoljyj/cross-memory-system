@@ -56,7 +56,7 @@ export function bindFrozenParent(stage, directory) {
 export function bindFrozenParents(directories) {
   const parents = Object.keys(PARENT_ROOTS).map(stage => bindFrozenParent(stage, directories[stage]));
   return {
-    adapter: 'clued.information-flow.frozen-parent-adapter/1',
+    adapter: 'whimwren.information-flow.frozen-parent-adapter/1',
     status: 'PASS_SOURCE_BINDING_ONLY', parents,
     original_bytes_modified: false,
     canonical_write: false,

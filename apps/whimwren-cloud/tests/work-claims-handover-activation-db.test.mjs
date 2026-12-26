@@ -13,7 +13,7 @@ const app = new URL('../', import.meta.url);
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 test('qualified activation drains legacy execution, preserves private holder and never completes later handover', {timeout:300000}, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'clued-activation-candidate-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-activation-candidate-'));
   const server = newCluster({databaseDir:dir,user:'postgres',password:hash(),
     persistent:false,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(message){process.stderr.write(message+'\n');}});
   const clients=[];

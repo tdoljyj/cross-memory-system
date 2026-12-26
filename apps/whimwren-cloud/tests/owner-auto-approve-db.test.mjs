@@ -25,7 +25,7 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
 
 test('owner auto-approval: the switch approves requests at once, never connection.permission, and stops when off',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-auto-approve-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-auto-approve-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -233,7 +233,7 @@ test('owner auto-approval: the switch approves requests at once, never connectio
 
     // A bundle: each member approved.
     const bundled = committed(await agent('claude', 'whimwren_owner_request_bundle_v1', { idempotency_key: 'auto-bundle-1',
-      actions: [{ action: 'migration.production', resources: [sha('c') + '/apps/clued-cloud/supabase/migrations/x.sql'] },
+      actions: [{ action: 'migration.production', resources: [sha('c') + '/apps/whimwren-cloud/supabase/migrations/x.sql'] },
         { action: 'release.production', resources: [sha('c')] }] }));
     assert.deepEqual(bundled.request.bundle.map((m) => m.status), ['approved_once', 'approved_once']);
 

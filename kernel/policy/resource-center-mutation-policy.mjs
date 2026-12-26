@@ -232,7 +232,7 @@ export function detectResourceCenterBoundaryViolations(input) {
     // opened it. Only an explicit `is_app_authorized: false` (Drive's
     // isAppAuthorized) exempts it; a missing or other value still counts.
     const appAuthorized = !(typeof entry === "object" && entry?.is_app_authorized === false);
-    const whimwrenNamed = appAuthorized && path.split("/").some((segment) => /clued/i.test(segment));
+    const whimwrenNamed = appAuthorized && path.split("/").some((segment) => /whimwren/i.test(segment));
     const inManagedParent = parent ? isWithin(path, parent) : false;
     if (!explicitRole && !whimwrenNamed) continue;
 
@@ -243,7 +243,7 @@ export function detectResourceCenterBoundaryViolations(input) {
       managed_root: managedRoot,
       reason: inManagedParent
         ? "resource_center_parent_or_sibling_island"
-        : "unregistered_clued_resource_location",
+        : "unregistered_whimwren_resource_location",
     });
   }
 

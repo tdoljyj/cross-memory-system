@@ -624,7 +624,7 @@ function readIntermediateSource(binding) {
   const bytes = readFileSync(sourcePath);
   if (bytes.length !== binding.size || 'sha256:' + sha256(bytes) !== binding.sha256) throw new Error('intermediate_source bytes binding mismatch');
   const source = JSON.parse(bytes.toString('utf8'));
-  if (source.schema_version !== 'clued.v15.g1-core-source/1' || source.object_type !== 'G1CoreProtocolSource' || source.package_id !== 'G1_core_contract' || source.definition_version !== '1.0.0-local-rc-v15' || !Array.isArray(source.core_rules) || source.core_rules.length !== 16 || !Array.isArray(source.model_rules) || source.model_rules.length !== 16 || !claimValid(source.claim_boundary)) throw new Error('intermediate_source identity invalid');
+  if (source.schema_version !== 'whimwren.v15.g1-core-source/1' || source.object_type !== 'G1CoreProtocolSource' || source.package_id !== 'G1_core_contract' || source.definition_version !== '1.0.0-local-rc-v15' || !Array.isArray(source.core_rules) || source.core_rules.length !== 16 || !Array.isArray(source.model_rules) || source.model_rules.length !== 16 || !claimValid(source.claim_boundary)) throw new Error('intermediate_source identity invalid');
   const rules = [...source.core_rules, ...source.model_rules];
   const ids = new Set();
   for (const rule of rules) {

@@ -1,6 +1,6 @@
 """Independently installed local TM-19 launcher, not a Git-main write guard.
 
-Install exact reviewed bytes under .git/clued-phase2 using a separately issued
+Install exact reviewed bytes under .git/whimwren-phase2 using a separately issued
 Bootstrap.json. This template cannot bootstrap itself or accept candidate pins.
 Run with the pinned absolute Python executable and -I.
 """
@@ -24,7 +24,7 @@ BOOTSTRAP = "Bootstrap.json"
 PUBLICATION = "publication.py"
 POST_MIGRATION = "post_migration.py"
 POLICY = "policy.json"
-CONTRACT = "clued.phase2.local-trust-config/v1"
+CONTRACT = "whimwren.phase2.local-trust-config/v1"
 BOOTSTRAP_TYPE = "Phase2TrustedLauncherBootstrap"
 
 
@@ -102,9 +102,9 @@ def trust():
         launcher = Path.cwd() / launcher
     no_links(launcher)
     directory = launcher.parent
-    require(launcher.name == "trusted_launcher.py" and directory.name == "clued-phase2" and
+    require(launcher.name == "trusted_launcher.py" and directory.name == "whimwren-phase2" and
             directory.parent.name == ".git" and directory.parent.is_dir(),
-            "launcher is not independently installed under .git/clued-phase2")
+            "launcher is not independently installed under .git/whimwren-phase2")
     root = directory.parent.parent.resolve(strict=True)
     config_path = no_links(directory / CONFIG)
     config = load_json(config_path.read_bytes())

@@ -93,7 +93,7 @@ function canonicalSource({ verification = "bundle_only", viewsComplete = true } 
     projects: [{
       canonical_project_id: projectId,
       project_schema_version: 2,
-      name: "Clued",
+      name: "Whimwren",
       progress_status: "active",
       lifecycle_status: "active",
       merged_into_project_id: null,
@@ -134,7 +134,7 @@ function canonicalSource({ verification = "bundle_only", viewsComplete = true } 
 }
 
 async function buildFixture(source = canonicalSource(), epoch = BUILD_EPOCH, run = "run_fixture") {
-  const parent = await mkdtemp(path.join(os.tmpdir(), "clued-v16-"));
+  const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-v16-"));
   const snapshot = path.join(parent, "snapshot");
   const result = await buildSnapshot({ source, outputDirectory: snapshot, buildEpoch: epoch, migrationRunId: run });
   return { parent, snapshot, result };

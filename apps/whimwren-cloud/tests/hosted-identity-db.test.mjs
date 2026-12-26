@@ -1,5 +1,5 @@
 // 托管身份登记（PLAN-train-executor-credential-20261205，框架修订 23）：GitHub 托管作业凭 GitHub 签发的身份证明调用，
-// 不带 Clued 令牌。Worker 验过的声明经网关登录交给 public.whimwren_ci_hosted_rpc_v1；这里测数据库一侧：登记、续期、拒绝。
+// 不带 Whimwren 令牌。Worker 验过的声明经网关登录交给 public.whimwren_ci_hosted_rpc_v1；这里测数据库一侧：登记、续期、拒绝。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drill } from './merge-train-rollout-db.test.mjs';
@@ -79,7 +79,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     assert.equal((await hosted(claims())).result?.status, 'ok');
     assert.equal(await audits(), 1, '一天内不再延');
     // 旧名 clued_work_verify_v1 同样放行（任务 3759e4ec 补迁移）。
-    const oldName = await hosted(claims(), 'clued_work_verify_v1');
+    const oldName = await hosted(claims(), 'whimwren_work_verify_v1');
     assert.deepEqual([oldName.hosted_identity, oldName.result?.status], ['ok', 'ok'], JSON.stringify(oldName));
     // 旧环境名 clued-admission 的声明同样放行（清理前新旧都认，20261225005000）。
     const oldEnvironment = await hosted(claims({ environment: 'clued-admission' }));

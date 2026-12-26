@@ -18,7 +18,7 @@
     "boundary_reasoning"
   ],
   "language": "mixed",
-  "prompt_id": "clued.segment-boundary.v1",
+  "prompt_id": "whimwren.segment-boundary.v1",
   "tags": [
     "schema_hijack",
     "security"

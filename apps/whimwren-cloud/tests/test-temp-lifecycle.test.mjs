@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 test('leave the same temporary build files as CI', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-continuity-route-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-continuity-route-'));
   writeFileSync(path.join(directory, 'continuity.mjs'), Buffer.alloc(1024 * 1024));
   const child = spawnSync(process.execPath, ['-e', "require('node:fs').writeFileSync(require('node:path').join(require('node:os').tmpdir(), 'native-unpack'), 'native package')"]);
   if (child.status !== 0) throw new Error('fixture child failed');
@@ -45,7 +45,7 @@ for (const [name, flags, fail] of [
       const used = JSON.parse(readFileSync(report, "utf8"));
       assert.equal(used.root, used.tmp);
       assert.equal(used.root, used.temp);
-      assert.ok(path.basename(used.root).startsWith("clued-test-run-"));
+      assert.ok(path.basename(used.root).startsWith("whimwren-test-run-"));
       assert.equal(existsSync(used.root), false);
       assert.equal(readFileSync(sibling, "utf8"), "must remain");
     } finally {
@@ -56,9 +56,9 @@ for (const [name, flags, fail] of [
 
 test("spawn failure also removes the newly allocated root", async () => {
   const parent = os.tmpdir();
-  const before = readdirSync(parent).filter((name) => name.startsWith("clued-test-run-")).sort();
+  const before = readdirSync(parent).filter((name) => name.startsWith("whimwren-test-run-")).sort();
   await assert.rejects(runNodeTests(["--test"], { cwd: path.join(parent, "nonexistent-test-cwd-01a124d7"), stdio: "ignore" }), /ENOENT/);
-  assert.deepEqual(readdirSync(parent).filter((name) => name.startsWith("clued-test-run-")).sort(), before);
+  assert.deepEqual(readdirSync(parent).filter((name) => name.startsWith("whimwren-test-run-")).sort(), before);
 });
 
 test("SIGTERM cancellation removes the root and stops owned descendants", { skip: process.platform === "win32", timeout: 15000 }, async () => {

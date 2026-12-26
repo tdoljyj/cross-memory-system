@@ -52,9 +52,9 @@ function memoryObject({ id, category, scope = "global", projectId = null, status
 }
 
 async function fixtureMemory() {
-  const root = await mkdtemp(path.join(os.tmpdir(), "clued-umb-memory-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-memory-"));
   await mkdir(path.join(root, "objects"), { recursive: true });
-  await mkdir(path.join(root, "contexts", "projects", "clued"), { recursive: true });
+  await mkdir(path.join(root, "contexts", "projects", "whimwren"), { recursive: true });
   await mkdir(path.join(root, "audit"), { recursive: true });
   const objects = [
     memoryObject({ id: "mem_a1", category: "state", content: "Current global state body." }),
@@ -65,8 +65,8 @@ async function fixtureMemory() {
       id: "mem_e5",
       category: "state",
       scope: "project",
-      projectId: "clued",
-      content: "Clued project is active.",
+      projectId: "whimwren",
+      content: "Whimwren project is active.",
     }),
   ];
   for (const object of objects) {
@@ -75,7 +75,7 @@ async function fixtureMemory() {
   for (const name of ["画像.md", "状态.md", "决策.md", "待办.md", "归档.md"]) {
     await writeFile(path.join(root, name), `# ${name}\nprivate legacy evidence\n`);
   }
-  await writeFile(path.join(root, "contexts", "projects", "clued", "日志.md"), "# log\nlegacy evidence\n");
+  await writeFile(path.join(root, "contexts", "projects", "whimwren", "日志.md"), "# log\nlegacy evidence\n");
   await writeFile(path.join(root, "contexts", "routes.json"), "{\"system\":true}\n");
   await writeFile(path.join(root, "object-index.json"), "{\"derived\":true}\n");
   await writeFile(path.join(root, "index.json"), "{\"system\":true}\n");
@@ -85,7 +85,7 @@ async function fixtureMemory() {
 
 async function exportedFixture() {
   const memoryDirectory = await fixtureMemory();
-  const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-output-"));
+  const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-output-"));
   const outputDirectory = path.join(parent, "bundle");
   const result = await exportUserMemoryBundle({
     memoryDirectory,
@@ -152,7 +152,7 @@ test("User Memory Bundle v2 exports one canonical record payload plus read-only 
   assert.equal(result.manifest.boundaries.fixture_authority, false);
   assert.equal(result.manifest.boundaries.current_truth_authority, false);
   assert.ok(result.manifest.evidence_files.includes("evidence/状态.md"));
-  assert.ok(result.manifest.evidence_files.includes("evidence/contexts/projects/clued/日志.md"));
+  assert.ok(result.manifest.evidence_files.includes("evidence/contexts/projects/whimwren/日志.md"));
   assert.ok(result.manifest.excluded_system_paths.includes("object-index.json"));
   assert.ok(!result.manifest.files.some((file) => file.path.endsWith("object-index.json")));
   assert.ok(!result.manifest.files.some((file) => file.path.endsWith("routes.json")));
@@ -210,7 +210,7 @@ test("mapping is conservative, deterministic, and preserves source IDs for idemp
   assert.equal(byId.get("mem_b2").record_type, "task");
   assert.equal(byId.get("mem_c3").record_type, "decision");
   assert.equal(byId.get("mem_d4").record_type, "archive_snapshot");
-  assert.equal(byId.get("mem_e5").source_project_id, "clued");
+  assert.equal(byId.get("mem_e5").source_project_id, "whimwren");
   assert.equal(byId.get("mem_a1").status, "current");
   assert.equal(byId.get("mem_b2").status, "in_progress");
   assert.equal(byId.get("mem_c3").status, "active");
@@ -259,7 +259,7 @@ for (const relative of ["objects", "contexts", "audit"]) {
   test(`export refuses an outside ${relative} junction, including prefix-sharing siblings`, async () => {
     const memoryDirectory = await fixtureMemory();
     await redirectOutside(memoryDirectory, relative);
-    const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-denied-"));
+    const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-denied-"));
     await assert.rejects(exportUserMemoryBundle({ memoryDirectory, outputDirectory: path.join(parent, "bundle"),
       sourceGitCommit: SOURCE_COMMIT, createdAt: CREATED_AT }), /Path escapes authorized root/);
   });
@@ -270,7 +270,7 @@ for (const relative of ["objects/mem_a1.json", "状态.md"]) {
     const memoryDirectory = await fixtureMemory();
     try { await redirectOutside(memoryDirectory, relative, "file"); }
     catch (error) { if (error.code === "EPERM") { t.skip("OS does not grant file symlink creation; directory junction cases still run"); return; } throw error; }
-    const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-denied-"));
+    const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-denied-"));
     await assert.rejects(exportUserMemoryBundle({ memoryDirectory, outputDirectory: path.join(parent, "bundle"),
       sourceGitCommit: SOURCE_COMMIT, createdAt: CREATED_AT }), /Path escapes authorized root/);
   });
@@ -293,7 +293,7 @@ for (const relative of ["manifest.json", "records.jsonl", "projects.jsonl"]) {
 
 test("an explicitly selected root reached through a junction remains a valid authorized root", async () => {
   const memoryDirectory = await fixtureMemory();
-  const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-root-link-"));
+  const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-root-link-"));
   const selectedRoot = path.join(parent, "selected-memory");
   await symlink(memoryDirectory, selectedRoot, "junction");
   const result = await exportUserMemoryBundle({ memoryDirectory: selectedRoot, outputDirectory: path.join(parent, "bundle"),
@@ -303,7 +303,7 @@ test("an explicitly selected root reached through a junction remains a valid aut
 
 test("dry-run is explicitly historical mapping with zero network and filesystem writes", async () => {
   const { outputDirectory } = await exportedFixture();
-  const targets = await mkdtemp(path.join(os.tmpdir(), "clued-umb-no-writes-"));
+  const targets = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-no-writes-"));
   let networkCalls = 0;
   const result = await importUserMemoryBundle({ bundleDirectory: outputDirectory, execute: false,
     receiptPath: path.join(targets, "receipt.json"), targetMirrorDirectory: path.join(targets, "mirrors"),

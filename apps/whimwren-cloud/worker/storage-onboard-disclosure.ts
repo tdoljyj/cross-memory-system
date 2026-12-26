@@ -54,8 +54,8 @@ export function onboardChoiceValid(value: unknown): value is OnboardChoice {
 export const normalUseDisclosureText = (root: string) =>
   `开启后，你授权的 Agent 可以读取「${root}」内的全部文件，包括你手动上传的文件：文本、文档、表格、PDF 的文字，图片内容，压缩包的目录和其中单个文件；其他文件可通过几分钟内有效的下载链接取回原始内容。视频和音频只读取时长、分辨率、大小等信息。Agent 还可以按内容搜索文件，并在该目录中新建图片、PDF、压缩包等文件（每个最多 20 MB），不会覆盖或删除已有文件；你手动上传的文件 Agent 不能改名、移动或删除。\n` +
   "读取到的内容会发送给该 Agent 所用的模型服务，已经返回的内容无法收回。\n" +
-  "Google 页面会显示“查看你 Google 云端硬盘中的所有文件”。Clued 服务端只允许访问所选目录，这个限制由 Clued 保证，不由 Google 保证。\n" +
-  "默认每小时额度：读取 256 MB、上传 256 MB。关闭“正常使用”会立即停止读正文、按内容搜索和上传，但不会收回 Google 授权；“撤回全部文件读取授权”会断开该 Google 账号在 Clued 中的所有连接。";
+  "Google 页面会显示“查看你 Google 云端硬盘中的所有文件”。Whimwren 服务端只允许访问所选目录，这个限制由 Whimwren 保证，不由 Google 保证。\n" +
+  "默认每小时额度：读取 256 MB、上传 256 MB。关闭“正常使用”会立即停止读正文、按内容搜索和上传，但不会收回 Google 授权；“撤回全部文件读取授权”会断开该 Google 账号在 Whimwren 中的所有连接。";
 
 /** The full text the Owner confirms with “确认并连接 Google Drive” (§8.1 step 1). */
 export function renderOnboardDisclosure(choice: OnboardChoice, version = ONBOARD_DISCLOSURE_VERSION): string {
@@ -72,11 +72,11 @@ export function renderOnboardDisclosure(choice: OnboardChoice, version = ONBOARD
       "你可以随时在连接页关闭总开关或断开连接。";
   }
   if (!contractIs(version, ONBOARD_LEGACY_DISCLOSURE_VERSION)) throw new TypeError("unknown onboard disclosure");
-  return `点击“确认并连接 Google Drive”即表示你确认：Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录` +
+  return `点击“确认并连接 Google Drive”即表示你确认：Whimwren 使用你 Google 云端硬盘中的「${name}」作为资料根目录` +
     (choice.root.mode === "new" ? `，在“我的云端硬盘”下新建该目录及子目录${tracks}` : `，并在该目录下新建子目录${tracks}`) +
     "，并以你的名义记录这一决定；你授权的 Agent 可以在该目录内查看目录结构、新建文件和子目录。" +
     (choice.normal_use ? "\n" + normalUseDisclosureText(name) + "\n" : "") +
-    (choice.default_refresh ? "Clued 会在后台自动续期 Google 授权，直到你关闭或断开连接。" : "") +
+    (choice.default_refresh ? "Whimwren 会在后台自动续期 Google 授权，直到你关闭或断开连接。" : "") +
     "你可以随时在本页关闭或断开连接。";
 }
 

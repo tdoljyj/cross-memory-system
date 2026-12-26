@@ -10,17 +10,17 @@
 -- They deliberately omit user_confirmed, real Native window and new server
 -- hash placeholders until an authenticated SQL Native confirmation chain can
 -- derive them. Do not pass these templates to M1 or replace placeholders.
-create or replace function public.clued_model_dataset_split_bootstrap_candidate(
+create or replace function public.whimwren_model_dataset_split_bootstrap_candidate(
  p_token_hash text,p_input jsonb
 ) returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare b public.clued_agent_bindings;
+declare b public.whimwren_agent_bindings;
 begin
-  b:=clued_private.resolve_binding_action_v12(p_token_hash,'context:write',
+  b:=whimwren_private.resolve_binding_action_v12(p_token_hash,'context:write',
     'project:0597aa60-9b98-4da6-a4ab-63d7705b632f','write');
   -- context:write proves only M1 business-write scope. It cannot authorize a
   -- domain producer. No Canonical target read or M1 mutation is reached here.
   raise exception 'MODEL_DOMAIN_BOOTSTRAP_NOT_READY_NATIVE_ATOMIC_PRODUCER_NOT_VALIDATED'
     using errcode='42501';
 end $$;
-revoke all on function public.clued_model_dataset_split_bootstrap_candidate(text,jsonb)
+revoke all on function public.whimwren_model_dataset_split_bootstrap_candidate(text,jsonb)
  from public,anon,authenticated,service_role;

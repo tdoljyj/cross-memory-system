@@ -1,5 +1,5 @@
 // Merge queue page (/merge-queue, Tasks a3701d3d and d4bd8faa; task 53326f79 PR-C: the page reads only the train view,
-// the ordering setting read/switch and clued_merge_queue_v1 / clued_merge_queue_ordering_set_v1 are gone)
+// the ordering setting read/switch and whimwren_merge_queue_v1 / whimwren_merge_queue_ordering_set_v1 are gone)
 // under controlled hooks/auth/RPC; no browser or live API calls.
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -112,7 +112,7 @@ test('the page has no ordering switch and no setting text; it never goes through
     assert.ok(!f.text().includes(word), word);
   assert.equal(f.fetches.length, 0, 'the page never goes through a Worker route');
   const source = readFileSync(new URL('../app/merge-queue/page.tsx', import.meta.url), 'utf8');
-  for (const gone of ['clued_merge_queue_v1', 'clued_merge_queue_ordering_set_v1'])
+  for (const gone of ['whimwren_merge_queue_v1', 'whimwren_merge_queue_ordering_set_v1'])
     assert.ok(!source.includes(gone), gone + ' is dropped by migration 20261212050000');
 });
 

@@ -26,6 +26,6 @@ for (const [file, pattern] of Object.entries(PINNED)) {
     const pin = pattern.exec(source)?.[1];
     assert.ok(pin, `cannot read the pin of ${file} from ${PIN_TEST}; update this test with the pin's new form`);
     assert.equal(sha256(file), pin,
-      `${file} changed without changing its pin: update the sha256 in apps/clued-cloud/tests/${PIN_TEST} (and its comment)`);
+      `${file} changed without changing its pin: update the sha256 in apps/whimwren-cloud/tests/${PIN_TEST} (and its comment)`);
   });
 }

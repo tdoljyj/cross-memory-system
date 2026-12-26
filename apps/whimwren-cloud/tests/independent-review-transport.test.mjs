@@ -7,7 +7,7 @@ import ts from 'typescript';
 const source = readFileSync(new URL('../worker/result-sanitization.ts',import.meta.url),'utf8');
 const compiled = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const exports = {}; vm.runInNewContext(compiled,{exports,Set,Object,Array});
-const sanitize = (value,tool) => JSON.parse(JSON.stringify(exports.sanitizeCluedResult(value,tool)));
+const sanitize = (value,tool) => JSON.parse(JSON.stringify(exports.sanitizeWhimwrenResult(value,tool)));
 
 for (const enabled of [true,false]) test(`resume keeps the service review policy (${enabled}) while stripping account identities`,()=>{
   const policy = {enabled,version:enabled?0:1,default:enabled,execution_authority:false,authority_effect:'independent_read_only_review'};

@@ -17,7 +17,7 @@ const m = await import('data:text/javascript;base64,' + Buffer.from(bundle.outpu
 const hex = text => crypto.createHash('sha256').update(text).digest('hex');
 const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', WHIMWREN_DB_GATEWAY_TOKEN: 'gw' };
 const ids = Array.from({ length: 4 }, (_, i) => `${i + 1}`.repeat(8) + '-1111-4111-8111-' + `${i + 1}`.repeat(12));
-const token = 'clued_node_fixture_' + 'a'.repeat(32);
+const token = 'whimwren_node_fixture_' + 'a'.repeat(32);
 const pair = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
 const e = await webcrypto.subtle.exportKey('jwk', pair.publicKey);
 const jwk = { kty: e.kty, crv: e.crv, x: e.x, y: e.y };
@@ -50,7 +50,7 @@ function db(replies) {
 const ok = { whimwren_ci_node_trust_v1: () => trustDoc(), whimwren_ci_node_command_v1: () => ({ status: 'committed', operation: 'qualification_report', result: { status: 'qualified' }, replayed: false }) };
 async function call(body, { route = '/v1/ci/node', method = 'POST', auth = 'Bearer ' + token, type = 'application/json', replies = ok, environment = env, raw } = {}) {
   const d = db(replies);
-  const response = await m.handleCiNodeGatewayV1(new Request('https://clued.example.test' + route, { method,
+  const response = await m.handleCiNodeGatewayV1(new Request('https://whimwren.example.test' + route, { method,
     headers: { ...(type ? { 'content-type': type } : {}), ...(auth ? { authorization: auth } : {}) },
     ...(method === 'POST' ? { body: raw ?? JSON.stringify(body) } : {}) }), environment, { fetchImpl: d.fetchImpl });
   return { status: response.status, body: await response.json(), headers: response.headers, calls: d.calls };

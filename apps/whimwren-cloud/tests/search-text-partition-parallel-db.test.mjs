@@ -38,7 +38,7 @@ const DRIFT = `with expected as (
 // A fresh server holding the migrations before MIGRATION; run() gets an administrator connection,
 // a way to open more, every migration name and how to apply one.
 async function withDatabase(run) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-partition-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-search-partition-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

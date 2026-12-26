@@ -12,11 +12,11 @@ import { build } from "esbuild";
 // StorageNormalUse.v0.1 N0 page (§8.1 steps 1 and 3): pre-ticked options, the
 // disclosure shown is exactly the one the Worker renders, the Picker token is
 // drive.file-only (a superset is dropped and never revoked) and never sent to
-// Clued, a missing Picker configuration fails closed, orphans and retry.
+// Whimwren, a missing Picker configuration fails closed, orphans and retry.
 const source = readFileSync(new URL("../app/storage/onboard/page.tsx", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
   target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
-const outfile = path.join(await mkdtemp(path.join(os.tmpdir(), "clued-onboard-page-")), "disclosure.mjs");
+const outfile = path.join(await mkdtemp(path.join(os.tmpdir(), "whimwren-onboard-page-")), "disclosure.mjs");
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-onboard-disclosure.ts", import.meta.url))], outfile, bundle: true, platform: "node", format: "esm" });
 const disclosure = await import(pathToFileURL(outfile));
 const DRIVE_FILE = disclosure.DRIVE_FILE_SCOPE;
@@ -126,7 +126,7 @@ test("Picker token: a scope superset is discarded with no revoke and no Picker; 
   assert.deepEqual(wide.tokenConfig.scope, DRIVE_FILE); assert.equal(wide.tokenConfig.include_granted_scopes, false);
   assert.equal(wide.revokes, 0, "no revoke request"); assert.equal(wide.builds.length, 0);
   assert.match(f.text(), /已丢弃（未撤销任何授权）/);
-  assert.equal(f.calls.length, 1, "nothing reached Clued");
+  assert.equal(f.calls.length, 1, "nothing reached Whimwren");
   // Exact: Picker with App ID, token and developer key; the folder is chosen.
   const exact = google(DRIVE_FILE, { action: "picked", docs: [{ id: "folder-1", name: "我的资料", mimeType: "application/vnd.google-apps.folder" }] });
   const g = fixture({ google: exact.google }); await g.settle(); g.respond(0, config({ picker })); await g.settle();
@@ -147,7 +147,7 @@ test("Picker token: a scope superset is discarded with no revoke and no Picker; 
 });
 
 test("failed attempts list their orphans; retry resumes without a new consent", async () => {
-  const attempt = { onboard_attempt_id: "11111111-1111-4111-8111-111111111111", state: "failed", root: { name: "Clued_资料中心" },
+  const attempt = { onboard_attempt_id: "11111111-1111-4111-8111-111111111111", state: "failed", root: { name: "Whimwren_资料中心" },
     failure_code: "activation_unconfirmed", orphans: [{ role: "root", provider_file_id: "r" }, { role: "track:资料", provider_file_id: "t" }],
     expires_at: "2099-01-01T00:00:00Z", retryable: true };
   // No retry when the server says resume cannot succeed (credential dropped, or another run holds the attempt).
@@ -161,7 +161,7 @@ test("failed attempts list their orphans; retry resumes without a new consent", 
   assert.equal(f.calls[1].url, "/v1/storage/onboard/resume");
   assert.deepEqual(JSON.parse(f.calls[1].init.body), { onboard_attempt_id: attempt.onboard_attempt_id });
   f.respond(1, { status: "completed", receipt_id: "r-1" }); await f.settle();
-  assert.match(f.text(), /已连接「Clued_资料中心」/);
+  assert.match(f.text(), /已连接「Whimwren_资料中心」/);
   // Unticking refresh says what happens.
   const g = fixture(); await g.settle(); g.respond(0, config({ refresh_available: false })); await g.settle();
   assert.match(g.text(), /连接约 1 小时后读写都不可用/);

@@ -15,7 +15,7 @@ const migration='20260908102500_clued_checkpoint_replay_receipt.sql';
 const uuid=()=>crypto.randomUUID(),hash=()=>crypto.randomBytes(32).toString('hex');
 
 test('checkpoint replay returns its unique original Receipt without changing stored history',{timeout:180000},async t=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-checkpoint-receipt-'));
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-checkpoint-receipt-'));
  const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(m){process.stderr.write(m+'\n');}});
  const clients=[];let admin;
  try {
@@ -86,7 +86,7 @@ test('checkpoint replay returns its unique original Receipt without changing sto
   });
  } finally {
   for(const db of clients.reverse())await db.end().catch(()=>{});await stopCluster(server);
-  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('clued-checkpoint-receipt-'))throw Error('Unsafe test cleanup');
+  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('whimwren-checkpoint-receipt-'))throw Error('Unsafe test cleanup');
   await removeTestDirectory(target);
  }
 });

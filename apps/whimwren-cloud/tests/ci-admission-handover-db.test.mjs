@@ -32,7 +32,7 @@ const minutes = (later, earlier) => (new Date(later).getTime() - new Date(earlie
 
 test('ci-admission handover (Z1): one transaction, delayed start, purposes, parking and every exact-holder reader',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-ci-admission-handover-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-ci-admission-handover-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

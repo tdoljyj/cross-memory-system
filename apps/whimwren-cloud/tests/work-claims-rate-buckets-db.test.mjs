@@ -35,7 +35,7 @@ const M2_STARTS = [1790873728, 1790876695, 1790878920, 1790880496, 1790880940, 1
 
 test('work claims: per-Task and per-Binding rate buckets, exemptions and rejection Receipts',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-buckets-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-buckets-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

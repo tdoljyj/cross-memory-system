@@ -73,7 +73,7 @@ test("accepts only the fixed A03 PKCE authorization request", () => {
 });
 
 test("persists only a redacted one-shot PKCE assertion", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "clued-a03-pkce-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "whimwren-a03-pkce-"));
   const outputPath = pkceAssertionPath(directory);
   const url = new URL(A03.authorizationEndpoint);
   url.searchParams.set("response_type", "code");
@@ -102,7 +102,7 @@ test("persists only a redacted one-shot PKCE assertion", async () => {
 });
 
 test("refuses to echo unexpected fields from a tampered PKCE assertion", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "clued-a03-pkce-tamper-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "whimwren-a03-pkce-tamper-"));
   const outputPath = pkceAssertionPath(directory);
   const valid = {
     authorization_endpoint: A03.authorizationEndpoint,
@@ -111,7 +111,7 @@ test("refuses to echo unexpected fields from a tampered PKCE assertion", async (
     code_challenge_length: 43,
     code_challenge_method: "S256",
     code_challenge_present: true,
-    contract: "clued-a03-pkce-redacted-v1",
+    contract: "whimwren-a03-pkce-redacted-v1",
     redirect_uri: A03.callbackUrl,
     resource: A03.resource,
     response_type: "code",
@@ -162,7 +162,7 @@ test("finds the pinned navigation hook in the installed Inspector 2.4.0 bundle",
 });
 
 test("proxies the Inspector bundle and accepts exactly one redacted assertion", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "clued-a03-proxy-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "whimwren-a03-proxy-"));
   const source = "before;return t?.(n),window.location.href=n.href,e?.(n);after";
   const upstream = http.createServer((request, response) => {
     if (request.url === "/") {
@@ -303,7 +303,7 @@ test("builds one fail-closed Inspector call with exact empty arguments", () => {
 });
 
 test("executes the Inspector transport exactly once and emits no project bodies", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "clued-a03-call-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "whimwren-a03-call-"));
   const statePath = path.join(directory, "oauth.json");
   const original = `${JSON.stringify(isolatedOAuthState(), null, 2)}\n`;
   await writeFile(statePath, original, { mode: 0o600 });
@@ -343,7 +343,7 @@ test("executes the Inspector transport exactly once and emits no project bodies"
 });
 
 test("restores issuer-scoped OAuth state after one fail-closed Inspector attempt", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "clued-a03-fail-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "whimwren-a03-fail-"));
   const statePath = path.join(directory, "oauth.json");
   const original = JSON.stringify(isolatedOAuthState("failure-path-token"));
   await writeFile(statePath, original, { mode: 0o600 });
@@ -369,7 +369,7 @@ test("restores issuer-scoped OAuth state after one fail-closed Inspector attempt
 });
 
 test("reads and clears only the fixed A03 OAuth state", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "clued-a03-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "whimwren-a03-"));
   const statePath = path.join(directory, "oauth.json");
   const other = "https://other.example/mcp";
   const state = {

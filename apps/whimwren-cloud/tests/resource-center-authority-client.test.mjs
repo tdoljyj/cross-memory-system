@@ -6,11 +6,11 @@ import { createResourceCenterAuthorityClient } from "../../../kernel/host/resour
 const TOKEN = `clued_rcb_${"a".repeat(40)}`;
 const profile = { profile_id: "registered-profile", profile_version: "2" };
 const mutation = {
-  operation: "create", destination_path: "G:/My Drive/Clued_资料中心/20_P/主题",
-  target_kind: "directory", directory_semantics: "topic", artifact_role: "clued_resource",
+  operation: "create", destination_path: "G:/My Drive/Whimwren_资料中心/20_P/主题",
+  target_kind: "directory", directory_semantics: "topic", artifact_role: "whimwren_resource",
 };
 const authority = {
-  artifact_id: null, artifact_role: "clued_resource", governance_class: "ordinary",
+  artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary",
   delete_authority: false, authority_version: "canonical/1",
   currentness_identity: "currentness/1", workspace_version: "workspace/1",
 };
@@ -25,7 +25,7 @@ const providerIdentity = {
 test("dedicated resolver binds the exact request and keeps its token out of tool input", async () => {
   const calls = [];
   const resolve = createResourceCenterAuthorityClient({
-    endpoint: "https://clued.example/v1/resource-center/authority",
+    endpoint: "https://whimwren.example/v1/resource-center/authority",
     binding_token: TOKEN,
     resolve_provider_identity: async () => providerIdentity,
     fetch: async (url, options) => {
@@ -56,7 +56,7 @@ test("dedicated resolver binds the exact request and keeps its token out of tool
 test("provider identity drift changes the local admission binding even with unchanged Canonical authority", async () => {
   let reads = 0;
   const resolve = createResourceCenterAuthorityClient({
-    endpoint: "https://clued.example/v1/resource-center/authority",
+    endpoint: "https://whimwren.example/v1/resource-center/authority",
     binding_token: TOKEN,
     resolve_provider_identity: async () => ({
       ...providerIdentity, destination_parent_version: String(++reads),
@@ -78,7 +78,7 @@ test("resolver sends the whimwren request id and accepts the reply id in either 
   let replyContract;
   const sent = [];
   const resolve = createResourceCenterAuthorityClient({
-    endpoint: "https://clued.example/v1/resource-center/authority",
+    endpoint: "https://whimwren.example/v1/resource-center/authority",
     binding_token: TOKEN,
     resolve_provider_identity: async () => providerIdentity,
     fetch: async (_url, options) => {
@@ -103,7 +103,7 @@ test("resolver sends the whimwren request id and accepts the reply id in either 
 
 test("resolver rejects reply substitution, stale identity and non-TLS endpoint", async () => {
   const resolve = createResourceCenterAuthorityClient({
-    endpoint: "https://clued.example/v1/resource-center/authority",
+    endpoint: "https://whimwren.example/v1/resource-center/authority",
     binding_token: TOKEN,
     resolve_provider_identity: async () => providerIdentity,
     fetch: async (_url, options) => {
@@ -119,19 +119,19 @@ test("resolver rejects reply substitution, stale identity and non-TLS endpoint",
   });
   await assert.rejects(resolve({ profile, mutation }), /RESPONSE_MISMATCH/);
   assert.throws(() => createResourceCenterAuthorityClient({
-    endpoint: "http://clued.example/v1/resource-center/authority", binding_token: TOKEN,
+    endpoint: "http://whimwren.example/v1/resource-center/authority", binding_token: TOKEN,
     resolve_provider_identity: async () => providerIdentity,
   }), /HTTPS/);
   assert.throws(() => createResourceCenterAuthorityClient({
-    endpoint: "https://clued.example/v1/resource-center/authority?root=other", binding_token: TOKEN,
+    endpoint: "https://whimwren.example/v1/resource-center/authority?root=other", binding_token: TOKEN,
     resolve_provider_identity: async () => providerIdentity,
   }), /fixed Resource Center route/);
 });
 
-test("resolver never calls Clued when provider IDs cannot be proven", async () => {
+test("resolver never calls Whimwren when provider IDs cannot be proven", async () => {
   let networkCalls = 0;
   const resolve = createResourceCenterAuthorityClient({
-    endpoint: "https://clued.example/v1/resource-center/authority",
+    endpoint: "https://whimwren.example/v1/resource-center/authority",
     binding_token: TOKEN,
     resolve_provider_identity: async () => ({ ...providerIdentity, destination_parent_id: null }),
     fetch: async () => { networkCalls += 1; throw new Error("must not call"); },

@@ -24,7 +24,7 @@ const preflightModule = () => import('./push-preflight.mjs');
 // 规则集里出现过的必需 context（main write policy、hosted scaffold、staging）：新工作流的作业名一个都不能重名。
 const REQUIRED_CONTEXTS = ['gitleaks', 'trivy', 'kooyumi-work-admission', 'kooyumi-admission-verified', 'kooyumi-merge-slot',
   'contract-placement', 'ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows', 'hosted-ci-suites',
-  'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks', 'hosted-trivy',
+  'hosted-ci-suites-windows', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks', 'hosted-trivy',
   'hosted-contract-placement'];
 
 function topBlock(text, key) {
@@ -166,7 +166,7 @@ test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boardi
     assert.ok(run, `${id} 有运行步骤`);
     for (const name of NAMES) assert.ok(run.includes(`\n          ${name}: hosted\n`), `${id} ${name} 设在运行步骤的 env 里，值 hosted`);
   }
-  // 任务 cebb0699：令牌只防跑候选代码的作业拿到。设 CLUED_CI_TARGETED_REMOTE 的作业整块不见令牌；全文件引用令牌的
+  // 任务 cebb0699：令牌只防跑候选代码的作业拿到。设 WHIMWREN_CI_TARGETED_REMOTE 的作业整块不见令牌；全文件引用令牌的
   // 只许 affected-plan 的两步实测秒数（只跑 trusted/ 下的脚本、令牌只在步骤 env、作业令牌只读），别处出现即红。
   const TOKEN = /github\.token|GH_TOKEN|GITHUB_TOKEN|secrets\./;
   const boardingJobs = jobs(boarding);
@@ -318,7 +318,7 @@ function putFile(dir, name, text) {
 // 钉死发行包的替身：按当前平台作键（Linux 上的 CI 也能跑），zip 里放 exe 和一份说明，pin 记下包和 exe 的摘要。
 const PLATFORM = `${process.platform}-${process.arch}`;
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const cachedExe = (home) => path.join(home, '.cache', 'clued-tools', 'gitleaks-test', 'gitleaks.exe');
+const cachedExe = (home) => path.join(home, '.cache', 'whimwren-tools', 'gitleaks-test', 'gitleaks.exe');
 const noNetwork = async () => { throw new Error('测试里不该访问网络'); };
 function tempDir(t, prefix) {
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -610,7 +610,7 @@ function fakeGitHub({ visibility = 'public', workflow = { status: 0, stdout: 'ac
     if (verb === 'api' && target.includes(`workflows/${WORKFLOW}/runs?event=workflow_dispatch`)) {
       if (!runAppears(calls)) return ok(JSON.stringify({ workflow_runs: [] }));
       return ok(JSON.stringify({ workflow_runs: [{ id: 76 + state.dispatched, html_url: `https://github.test/runs/${76 + state.dispatched}`,
-        display_title: `clued-targeted-tests s ${SNAP} NONCE` }] }));
+        display_title: `whimwren-targeted-tests s ${SNAP} NONCE` }] }));
     }
     if (verb === 'api' && target.includes(`workflows/${WORKFLOW}/runs`)) return ok(JSON.stringify({ workflow_runs: [] }));
     const own = /\/runs\/(\d+)\/jobs\?per_page=100$/.exec(target);
@@ -1072,7 +1072,7 @@ test('用例 7：清旧引用：运行都结束的删；没有运行、推上来
   const sha = (c) => c.repeat(40);
   const now = Date.parse('2026-11-30T12:00:00Z');
   const ago = (ms) => new Date(now - ms).toISOString();
-  const title = (each) => `clued-targeted-tests selection ${each} nonce-${each.slice(0, 4)}`;
+  const title = (each) => `whimwren-targeted-tests selection ${each} nonce-${each.slice(0, 4)}`;
   const refs = [sha('a'), sha('b'), sha('c'), sha('1'), sha('2')];
   const runs = [{ id: 1, status: 'completed', display_title: title(sha('a')) }, { id: 2, status: 'in_progress', display_title: title(sha('1')) },
     { id: 3, status: 'queued', display_title: title(sha('3')) }, { id: 4, status: 'completed', display_title: title(sha('4')) }];
