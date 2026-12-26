@@ -3,7 +3,7 @@
 export const WHIMWREN_COMPONENTS_SCHEMA = "whimwren.components/1";
 export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "product": "1.6",
-  "skill.whimwren": "1.0.35",
+  "skill.whimwren": "1.0.36",
   "agent-contract": "74",
   "mcp.server": "0.9.23",
   "hook.runner-job-started": "1.0.15",
@@ -20,7 +20,7 @@ export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.gated-proof-runtime": "1.0.7",
   "script.handover-external-driver": "1.1.0",
   "script.workflow-source-profile": "1.0.10",
-  "plugin.claude-code": "1.0.4",
+  "plugin.claude-code": "1.0.5",
   "script.whimwren-plugin-bundle": "1.0.12",
   "script.storage-google-redirect-cutover": "1.0.1",
   "script.storage-zip": "1.0.0",

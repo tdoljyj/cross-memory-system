@@ -19,7 +19,7 @@
     {
       "id": "skill.whimwren",
       "kind": "skill",
-      "version": "1.0.35",
+      "version": "1.0.36",
       "description": "The Whimwren Skill package (SKILL.md, agents/ and references/), installed on Claude, Codex and other hosts.",
       "root": "skills/whimwren",
       "files": [
@@ -252,7 +252,7 @@
     {
       "id": "plugin.claude-code",
       "kind": "plugin",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "description": "The Whimwren plugin for Claude Code: connection, Skill and hooks in one install. Users install it from main, so a merge that changes it must raise its version.",
       "main_release_command": "git fetch origin main && git merge origin/main && python3 scripts/build_claude_code_plugin.py --release && node apps/whimwren-cloud/scripts/generate-agent-contract.mjs",
       "root": "integrations/claude-code/whimwren",
