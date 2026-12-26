@@ -14,7 +14,7 @@ stop();
 const { handleContinuityRequest: handle, publicMcpTools } = await import(pathToFileURL(path.join(dir, 'worker/continuity.mjs')));
 const { ContextSession, localDraft } = await import(pathToFileURL(path.join(dir, 'app/contexts/context-session.mjs')));
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://db.example', SUPABASE_PUBLISHABLE_KEY: 'test-public-key' };
-const request = (body = { op: 'context_list' }, token = 'clued_bnd_developer-test', route = '/v1/development', headers = {}) => new Request(`https://clued.example${route}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const request = (body = { op: 'context_list' }, token = 'whimwren_bnd_developer-test', route = '/v1/development', headers = {}) => new Request(`https://clued.example${route}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
 test('API: default-off rejects and does not contact storage; tool list unchanged', async () => {
   let called = false;
@@ -35,8 +35,8 @@ test('API: scoped binding hash only, ordinary default, no-store and stable IDs',
     assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(calls[0].url, 'https://db.example/rest/v1/rpc/whimwren_development_call_v14');
     const body = JSON.parse(calls[0].init.body);
-    assert.equal(body.p_token_hash, createHash('sha256').update('clued_bnd_developer-test').digest('hex'));
-    assert.equal(body.p_input.mode, 'ordinary'); assert.equal(JSON.stringify(calls).includes('clued_bnd_developer-test'), false);
+    assert.equal(body.p_token_hash, createHash('sha256').update('whimwren_bnd_developer-test').digest('hex'));
+    assert.equal(body.p_input.mode, 'ordinary'); assert.equal(JSON.stringify(calls).includes('whimwren_bnd_developer-test'), false);
     assert.deepEqual((await response.json()).records, [{ id: 'canonical-id', body: { content: 'authorized-only' } }]);
   } finally { globalThis.fetch = old; }
 });

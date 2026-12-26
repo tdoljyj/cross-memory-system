@@ -83,7 +83,7 @@ const IDS = {
   projectB: '60000000-0000-4000-8000-000000000002',
 };
 
-const RAW_WORKER_BINDING_TOKEN = `clued_bnd_${crypto.randomBytes(32).toString('hex')}`;
+const RAW_WORKER_BINDING_TOKEN = `whimwren_bnd_${crypto.randomBytes(32).toString('hex')}`;
 
 const TOKENS = {
   owner: 'a'.repeat(64), editor: 'b'.repeat(64), reader: 'c'.repeat(64), tenantB: 'd'.repeat(64),

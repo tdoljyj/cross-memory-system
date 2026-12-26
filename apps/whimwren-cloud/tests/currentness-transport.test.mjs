@@ -24,7 +24,7 @@ const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
 };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${"x".repeat(43)}`;
+const bindingToken = `whimwren_bnd_${"x".repeat(43)}`;
 
 test("M-LIVE-01: resume and log transport preserve omitted constraints and separate historical log authority", async () => {
   const worker = await loadWorker();

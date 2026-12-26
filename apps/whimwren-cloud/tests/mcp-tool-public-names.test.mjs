@@ -12,7 +12,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid";
 const UUID = "40000000-0000-4000-8000-0000000000c1";
-const bndToken = "clued_bnd_" + "s".repeat(40);
+const bndToken = "whimwren_bnd_" + "s".repeat(40);
 const oauthToken = "test-oauth-access-token";
 const baseline = JSON.parse(readFileSync(new URL("../evals/public-mcp/tools-list.baseline.json", import.meta.url), "utf8"));
 const baselineNames = baseline.tools.map(tool => tool.name);
@@ -147,7 +147,7 @@ test("T3 tools/call serves whimwren_ names and refuses the retired clued_ names 
 // isProjectionWriteTool sees the canonical internal name (observed through the
 // wake: B8-G must not re-canonicalize that internal clued_ name into no tool).
 test("T5 a public write tool triggers the projection wake", async () => {
-  const env = { ...production, WHIMWREN_PROJECTION_BUILDER_TOKEN: "clued_bnd_" + "p".repeat(40) };
+  const env = { ...production, WHIMWREN_PROJECTION_BUILDER_TOKEN: "whimwren_bnd_" + "p".repeat(40) };
   const pending = [];
   const ctx = { waitUntil: promise => pending.push(promise) };
   const write = await callRaw("whimwren_event_append", { env, ctx,

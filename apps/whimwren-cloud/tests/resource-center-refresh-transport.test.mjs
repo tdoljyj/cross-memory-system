@@ -23,7 +23,7 @@ test("refresh management defaults off, rejects Bindings and forwards only native
   try {
     assert.equal((await worker.fetch(request({}), {})).status, 404);
     assert.equal((await worker.fetch(request({}), { ...env, WHIMWREN_STORAGE_REFRESH_V1: "false" })).status, 404);
-    assert.equal((await worker.fetch(request({}, "clued_bnd_"+"a".repeat(64)), env)).status, 401); assert.equal(calls.length, 0);
+    assert.equal((await worker.fetch(request({}, "whimwren_bnd_"+"a".repeat(64)), env)).status, 401); assert.equal(calls.length, 0);
     const response = await worker.fetch(request({ action: "status", connection_id: connection }), env);
     assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store"); assert.equal(calls.length, 2);
     assert.equal(JSON.stringify(await response.json()).includes(issuer), false);
