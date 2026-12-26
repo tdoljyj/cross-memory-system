@@ -156,7 +156,7 @@ for role in ROLES:
 SIGN_SHA = 'b7a78ce641188d0a33fee1f4173c9f40adc346552826b85329d81482650ee117'   # sign-qualification.mjs (= prep.py's), imported by the first-install signer
 VERIFY_TEMPLATE_SHA = '909bad2fc6c642816d3c89c1147c99e7fd76a18a4115c030b9733973623632b0'   # = prep.py's
 # the two first-install root tools as reviewed (Z1 review round 1); a change needs a new review and new pins here
-SIGN_FIRST_SHA = '4a540c66936deccc3c142cc6466a7eb56633411ee22de8977617a1711c12b6e2'
+SIGN_FIRST_SHA = '8a4fc17b92faed72650691c0bdc51b1a300aaba607db5abd23e3eec796f67669'
 NODE_FACTS_SHA = '0a65ffad8800f7121cec4f2fe6f9e1aa7bbe8e73fa3dfc002cb977fc74575f34'
 assert sha(os.path.join(TOOLS, 'sign-first-qualification.mjs')) == SIGN_FIRST_SHA and sha(os.path.join(TOOLS, 'first-node-facts.py')) == NODE_FACTS_SHA, 'FIRST_INSTALL_TOOLS_CHANGED'
 assert sha(os.path.join(TOOLS, 'sign-qualification.mjs')) == SIGN_SHA and sha(os.path.join(TOOLS, 'verify-source-v2.template.sh')) == VERIFY_TEMPLATE_SHA, 'REVIEW_COPY_TOOLS_CHANGED'
