@@ -150,7 +150,7 @@ const AUTHORIZATION_DB_TESTS = [
   'project-board-db', 'project-board-sections-db', 'project-invitations-db', 'project-owner-create-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
   'migration-size-gate-db', 'resume-constraint-index-db', 'rules-brief-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-recall-db', 'search-context-rereview-db', 'search-text-partition-parallel-db', 'session-context-from-token-db',
-  'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
+  'execution-intent-source-db', 'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
   'work-claims-resource-kinds-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
   // Database tests no required suite ran until ci-required-selection.test.mjs required each to run or be exempted

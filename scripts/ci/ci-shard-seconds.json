@@ -84,6 +84,7 @@
   "apps/whimwren-cloud/tests/ephemeral-postgres-flags-source.test.mjs": 1,
   "apps/whimwren-cloud/tests/event-carrier-block-reasons-db.test.mjs": 4,
   "apps/whimwren-cloud/tests/event-continuity-manifest-db.test.mjs": 4,
+  "apps/whimwren-cloud/tests/execution-intent-source-db.test.mjs": 12,
   "apps/whimwren-cloud/tests/fleet-delivery-release-db-2.test.mjs": 96,
   "apps/whimwren-cloud/tests/fleet-delivery-release-db.test.mjs": 62,
   "apps/whimwren-cloud/tests/fleet-evidence-window-db.test.mjs": 40,
