@@ -273,7 +273,7 @@ class ManifestBoundaryRegression(unittest.TestCase):
             pointer_path=self.current_pointer,
             version_path=ROOT / "VERSION",
             remote_head=REMOTE_SHA,
-            endpoint_trust=EndpointTrust.load(ROOT / "config" / "clued-endpoint-trust.json"),
+            endpoint_trust=EndpointTrust.load(ROOT / "config" / "whimwren-endpoint-trust.json"),
         )
 
     def test_f05_source_hash_failure_blocks_before_copy(self):

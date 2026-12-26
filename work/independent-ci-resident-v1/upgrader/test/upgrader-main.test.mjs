@@ -32,7 +32,7 @@ test('the service loop: inbox to operation, the grant link in status.json, a sec
   const status = parseUpgradeStatus(await fs.readFile(path.join(env.root, 'upgrade', 'status.json')));
   assert.equal(status.op.opId, OP1);
   assert.equal(status.op.state, 'WAITING_GRANT');
-  assert.match(status.op.confirmUrl, /^https:\/\/kooyumi\.pixelgrav\.com\/confirm\/[0-9a-f-]{36}$/);
+  assert.match(status.op.confirmUrl, /^https:\/\/whimwren\.com\/confirm\/[0-9a-f-]{36}$/);
   assert.equal(status.current.upgradeOrdinal, 1);
   // Another request meanwhile: its own operation, refused at once.
   env.clock.advance(1_000);

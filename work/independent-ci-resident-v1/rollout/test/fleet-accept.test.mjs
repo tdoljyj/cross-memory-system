@@ -35,7 +35,7 @@ const B_AT_NEW = { node: 'fixture-b', ciSourceManifestSha256: NEW, paused: false
 //   door     pending | accepted | rejected | expired | not-opened (seal's run did not open the request); ownerClicksAt: the sleep
 //            (1-based) at which the Owner approves on the page
 //   intake   what the upgrader does with a request in upgrade\inbox (s.intake, may change between runs): take (archived processed, an
-//            operation opens), ignored | rejected (archived so, no operation: src/inbox.mjs dispose), stopped (CluedCIUpgrader not
+//            operation opens), ignored | rejected (archived so, no operation: src/inbox.mjs dispose), stopped (WhimwrenCIUpgrader not
 //            running: nothing taken, status.json not rewritten)
 //   startOp  an operation already under way (RUNNING) when the command starts: 'ours' (it ends as `ending` says) or 'foreign' (another
 //            package's: it ends SUCCEEDED and this node stays at OLD)

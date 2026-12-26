@@ -17,9 +17,9 @@ Agent 和 Owner 共用同一个 Windows 会话和同一个 GitHub 身份，所�
 
 | 身份 | 只做 | 不做 |
 |---|---|---|
-| `NT SERVICE\CluedCIResident`（虚拟账户，非管理员，按服务 SID 封出站） | 全部调度决定，写自己的 state | 联网、读秘密、加载用户目录的代码、碰 runner 服务 |
-| `CluedCISwapBroker`（LocalSystem） | 把 runner 服务在原始二进制和白名单里的通用助手之间切换，启动一次再换回 | 改账户、启动类型、DACL；运行白名单以外的东西；杀进程 |
-| `.\clued-control`（runner 账户） | 读 App 私钥和 ci-admission token，做实时核验与发布 | — |
+| `NT SERVICE\WhimwrenCIResident`（虚拟账户，非管理员，按服务 SID 封出站） | 全部调度决定，写自己的 state | 联网、读秘密、加载用户目录的代码、碰 runner 服务 |
+| `WhimwrenCISwapBroker`（LocalSystem） | 把 runner 服务在原始二进制和白名单里的通用助手之间切换，启动一次再换回 | 改账户、启动类型、DACL；运行白名单以外的东西；杀进程 |
+| `.\whimwren-control`（runner 账户） | 读 App 私钥和 ci-admission token，做实时核验与发布 | — |
 | companion（Owner 会话，不提权） | 用 Owner 的读凭据打 bundle、搬运记录、启动固定的 unit、轮询 | 任何授权判断、任意命令、写执行器的 state 和 owner 目录 |
 
 另外两条：
@@ -36,6 +36,6 @@ Agent 和 Owner 共用同一个 Windows 会话和同一个 GitHub 身份，所�
 ## 后果
 
 - 每批 0 次 UAC。
-- 秘密只有 clued-control 能读，换 App 私钥或 token 要走安装（只新建、从不覆盖）。
+- 秘密只有 whimwren-control 能读，换 App 私钥或 token 要走安装（只新建、从不覆盖）。
 - Linux 侧以 WSL root 运行。WSL root 能从 Owner 会话直接拿到，所以 Linux 侧的事实最多和 Owner 会话一样可信。这是明确接受的边界（resident constraint `4fedfc84`），用"root 实测、测不出就失败"加上下一批的 root 预检来兜底。
 - companion 依赖 Owner 的登录会话。见 [ADR 0011](0011-companion-without-logon.md)。

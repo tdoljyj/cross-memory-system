@@ -1,5 +1,5 @@
-// Source v2 runner-service primitive of CluedCISwapBroker (DESIGN S1). It is the reviewed v1
-// FixedScm.cs (CluedSession0ScmV2) with exactly these changes:
+// Source v2 runner-service primitive of WhimwrenCISwapBroker (DESIGN S1). It is the reviewed v1
+// FixedScm.cs (WhimwrenSession0ScmV2) with exactly these changes:
 //   - it runs as LocalSystem inside the broker service, not under the Owner's elevated token;
 //   - the start passes TWO arguments (nonce, configSha256) to the one installed generic helper (S12);
 //   - the PID handshake event is the v2 one (owner SYSTEM, see ScmPidHandshakeV2.cs).

@@ -39,7 +39,8 @@ export function googleDriveSemanticState(file) {
     provider_file_id: file.id, parent_ids: Array.isArray(file.parents) ? [...file.parents] : null,
     name: file.name, trashed: file.trashed, explicitly_trashed: file.explicitlyTrashed,
     mime_type: file.mimeType, head_revision_id: file.headRevisionId ?? null,
-    sha256: file.sha256Checksum ?? null, marker: file.appProperties?.clued_intent_id ?? null,
+    // Whimwren 改名：标记键先认 whimwren_intent_id，再认旧的 clued_intent_id（写侧仍写旧键，读方都认了再切）。
+    sha256: file.sha256Checksum ?? null, marker: file.appProperties?.whimwren_intent_id ?? file.appProperties?.clued_intent_id ?? null,
   };
   if (!stateValid(state)) fail();
   return Object.freeze({ ...state, parent_ids: Object.freeze(state.parent_ids) });

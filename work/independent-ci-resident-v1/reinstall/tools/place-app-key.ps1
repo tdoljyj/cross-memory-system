@@ -1,4 +1,4 @@
-# Replace this node's GitHub App private key file (C:\ProgramData\CluedControl\trusted\controller-checks-app.pem) with a new key the
+# Replace this node's GitHub App private key file (C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem) with a new key the
 # Owner downloaded from GitHub, for a record-only reinstall (README section 8b). The Owner runs it, ELEVATED, on the node; no Agent ever
 # sees the key. Nothing is changed unless the new key's fingerprint equals both the one GitHub shows and the reinstall package's record.
 #   1. The new file (no reparse point, at most 16 KiB, read once under one handle) is fingerprinted by the package's own pinned
@@ -10,7 +10,7 @@
 #   4. The new key is written create-only beside it (controller-checks-app.pem.new-<UTC>) with that ACL from the first moment, read back
 #      and fingerprinted again; then the old file is renamed to controller-checks-app.pem.retired-<UTC> (kept, never deleted) and the
 #      new one renamed into place. If the second rename fails, the old file is renamed back.
-#   5. Read-only: names (never contents) of files under C:\ProgramData\CluedControl, other than key files, that still mention the old
+#   5. Read-only: names (never contents) of files under C:\ProgramData\WhimwrenControl, other than key files, that still mention the old
 #      key's fingerprint or -OldKeyId.
 # Prints one JSON verdict: fingerprints and paths only. The downloaded file is left where it is; delete it yourself afterwards.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File place-app-key.ps1 -NewKeyFile <downloaded .pem> -ExpectedFingerprint <SHA256:...>
@@ -20,7 +20,7 @@ param([Parameter(Mandatory)][string]$NewKeyFile, [Parameter(Mandatory)][string]$
       [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-\d+-\d+-\d+-\d+$')][string]$ControllerSid, [ValidatePattern('^\d{1,12}$')][string]$OldKeyId = '')
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
-$Target = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'
+$Target = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'
 $Sddl = 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $ControllerSid + ')'   # install-resident.ps1 Get-SecretFileSddl
 $Utc = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
 function Sha256Bytes([byte[]]$b) { -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b) | ForEach-Object { $_.ToString('x2') }) }
@@ -49,7 +49,7 @@ if ($inst.appPublicKeySha256Base64 -cne $want) { throw ('PACKAGE_RECORD_IS_NOT_T
 
 # install-resident.ps1 New-SecretWorkDirectory + Get-SecretFingerprint, for this script.
 function New-WorkDirectory {
-  $dir = Join-Path 'C:\Windows\Temp' ('clued-keyfp-' + [Guid]::NewGuid().ToString('N'))
+  $dir = Join-Path 'C:\Windows\Temp' ('whimwren-keyfp-' + [Guid]::NewGuid().ToString('N'))
   if (Test-Path -LiteralPath $dir) { throw 'WORK_DIRECTORY_EXISTS' }
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
   [void][IO.Directory]::CreateDirectory($dir, $ds)
@@ -144,10 +144,10 @@ try {
   [Array]::Clear($new, 0, $new.Length); if ($null -ne $old) { [Array]::Clear($old, 0, $old.Length) }
 }
 
-# Read-only: other CluedControl files that still name the old key (paths only); unreadable ones are listed as such.
+# Read-only: other WhimwrenControl files that still name the old key (paths only); unreadable ones are listed as such.
 $needles = @(@($oldFp, $OldKeyId) | Where-Object { $_ })
 $mentions = @(); $unreadable = @()
-foreach ($file in @(Get-ChildItem -LiteralPath 'C:\ProgramData\CluedControl' -Recurse -File -Force -Attributes !ReparsePoint -ErrorAction SilentlyContinue)) {
+foreach ($file in @(Get-ChildItem -LiteralPath 'C:\ProgramData\WhimwrenControl' -Recurse -File -Force -Attributes !ReparsePoint -ErrorAction SilentlyContinue)) {
   if ($file.Length -gt 5MB -or $file.Name -match '\.(pem|token|key)$|\.pem\.(retired|new)-') { continue }
   try { $t = [IO.File]::ReadAllText($file.FullName) } catch { $unreadable += $file.FullName; continue }
   if (@($needles | Where-Object { $t.Contains($_) }).Count -gt 0) { $mentions += $file.FullName }

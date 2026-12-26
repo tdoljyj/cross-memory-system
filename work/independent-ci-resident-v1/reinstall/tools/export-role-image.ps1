@@ -297,7 +297,7 @@ $Tree = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path   # work\independe
 # B7-delta1 (task 489152fa): this tool exports for the node installed under the old CI root ($CarryParent); the target root of the
 # template functions it dot-sources is that same root (today's only root). Every script-level variable those functions read is set
 # here, since the tool runs under Set-StrictMode -Version 2.0 (:28).
-$CarryParent = 'C:\ProgramData\CluedIndependentCI'; $ResidentRoot = Join-Path $CarryParent 'resident'
+$CarryParent = 'C:\ProgramData\WhimwrenIndependentCI'; $ResidentRoot = Join-Path $CarryParent 'resident'
 $InstalledRoot = $ResidentRoot; $InstalledCiRoot = $CarryParent; $TargetCiRoot = $CarryParent
 $CiSweepParents = @($InstalledCiRoot); $InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'; $FleetFirstInstall = $false
 function Stop-Launch([string]$code, $detail) { throw ($code + ' ' + ($detail | ConvertTo-Json -Compress -Depth 4)) }

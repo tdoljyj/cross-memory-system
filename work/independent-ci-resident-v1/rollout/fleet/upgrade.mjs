@@ -1,7 +1,7 @@
 // The node side of a universal-package IN-PLACE UPGRADE (ADR 0030): from the same accepted universal package and the same acceptance
 // file a reinstall takes (install.mjs prepare), and from nothing but what is installed on this node, the node's /4 upgrade package,
 // the installed upgrader's ACCEPT run beforehand (the archive's precheck.mjs), and ONE request file in the installed upgrade inbox,
-// written by the INSTALLED request-upgrade.ps1. Everything after that is the installed upgrader's (CluedCIUpgrader): the Grant, the
+// written by the INSTALLED request-upgrade.ps1. Everything after that is the installed upgrader's (WhimwrenCIUpgrader): the Grant, the
 // drain, both sides' switch, the verify, the rollback. NON-elevated, Owner session; no UAC anywhere; writes only under a new work
 // directory of its own under --work (run-*, one per run that assembles a package: the same --work can be given again), that one
 // inbox file, and the Owner's %USERPROFILE%\.wslconfig: only the [wsl2] memory= value, from the node's capacity profile in the
@@ -199,7 +199,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   need(sourcePin === undefined || HEX64.test(sourcePin), 'COMPANION_SUPERVISOR_RECEIPT_REFUSED');
   const companionSupervisor = sourcePin === undefined || exePin === undefined ? 'UNPROVEN'
     : sourcePin === sha(supervisorSource) ? 'SATISFIED' : 'NEEDS_REPLACEMENT';
-  // The runner slot supervisor (CluedRunnerSlots, a LocalSystem service: cbe653ca step 3) arrives only by the reinstall that installs
+  // The runner slot supervisor (WhimwrenRunnerSlots, a LocalSystem service: cbe653ca step 3) arrives only by the reinstall that installs
   // the service; its receipt pins the exe it compiled and the sources it compiled it from (RunnerSlotSupervisor.cs with
   // CompanionJobHost.cs, runnerSlotSourcesSha256). A package without it asks for nothing.
   const slotSupervisorSource = byPath.get('tree/' + RESIDENT + '/windows/RunnerSlotSupervisor.cs');
@@ -362,7 +362,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
 
 export const OK_STATUSES = Object.freeze(['FLEET_NODE_UPGRADE_REQUESTED', 'FLEET_NODE_UPGRADE_IN_PROGRESS', 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED']);
 // The runner slot supervisor's source pin: the SHA-256 of the lines '<file> <sha256>' (each ending in LF) of the two files
-// CluedRunnerSlots.exe is compiled from, in this order (install-resident.ps1 step runner-slots writes the same into the receipt).
+// WhimwrenRunnerSlots.exe is compiled from, in this order (install-resident.ps1 step runner-slots writes the same into the receipt).
 export function runnerSlotSourcesSha256(supervisorSource, jobHostSource) {
   return sha(Buffer.from(`RunnerSlotSupervisor.cs ${sha(supervisorSource)}\nCompanionJobHost.cs ${sha(jobHostSource)}\n`, 'utf8'));
 }

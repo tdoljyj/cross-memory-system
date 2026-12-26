@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:clued:schema:model-m1-harness-result-envelope:v1",
+  "$id": "urn:whimwren:schema:model-m1-harness-result-envelope:v1",
   "title": "M1HarnessResultEnvelope",
   "type": "object",
   "additionalProperties": false,

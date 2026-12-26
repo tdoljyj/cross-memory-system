@@ -14,9 +14,9 @@ import { TEST_NODE, TEST_NODE_SHA, tempRoot } from './helpers.mjs';
 
 const T0 = Date.parse('2026-11-07T08:00:00Z');
 const cfg = validateCompanionConfig({ contract: COMPANION_CONFIG_CONTRACT, node: TEST_NODE, nodeProfileSha256: TEST_NODE_SHA, wslExe: 'C:\\Windows\\System32\\wsl.exe',
-  powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', relayScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\relay-public.ps1',
-  bundleScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\CluedIndependentCI\\formal-spool',
-  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' });
+  powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', relayScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\relay-public.ps1',
+  bundleScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\WhimwrenIndependentCI\\formal-spool',
+  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux' });
 
 // The live roles-v3 of one upgrade ordinal: six files of public JSON.
 const liveRoles = upgradeOrdinal => Object.fromEntries(ROLES_PUBLIC_NAMES.map(n => [n, Buffer.from(canonicalJson(n.endsWith('.qualification.json')
@@ -54,7 +54,7 @@ async function host(t) {
 test('roles-public: the fixed root read is base64 of one of the six fixed files, nothing else', () => {
   const a = argv(cfg);
   assert.deepEqual(a.rolePublic('trivy.qualification.json'), [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i',
-    'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', '/usr/bin/base64', '-w', '0', '--', '/etc/clued-independent-ci/roles-v3/trivy.qualification.json']);
+    'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', '/usr/bin/base64', '-w', '0', '--', '/etc/whimwren-independent-ci/roles-v3/trivy.qualification.json']);
   for (const bad of ['../secrets/key.pem', 'gitleaks', 'trivy.qualification.payload.json', '/etc/shadow', 'gitleaks.json ', '', null]) {
     assert.throws(() => a.rolePublic(bad), { code: 'COMPANION_ROLE_PUBLIC_NAME_INVALID' }, String(bad));
   }

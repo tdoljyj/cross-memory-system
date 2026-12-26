@@ -70,8 +70,8 @@ function rconfigDoc(d, { node, base, policyInput = 'C:\\p.json', companionInput 
 test('node-inputs.py == nodeInputs, byte for byte; the same refusal for a base node left behind', { skip: skip || winOnly }, async t => {
   const d = await tmp(t);
   const baseNode = nodeProfile();
-  const node = nodeProfile({ nodeName: 'fixture-b', hostname: 'FIXTURE-B', ownerSid: 'S-1-5-21-1-2-3-1002', mutationMutex: 'Global\\CluedControlControllerMutationV1-FIXTURE-B-1015',
-    runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-b', ownerProfileDirectory: 'C:\\Users\\fixture-b' });
+  const node = nodeProfile({ nodeName: 'fixture-b', hostname: 'FIXTURE-B', ownerSid: 'S-1-5-21-1-2-3-1002', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-B-1015',
+    runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-b', ownerProfileDirectory: 'C:\\Users\\fixture-b' });
   const policy = JSON.parse(await fs.readFile(path.join(RES, 'config', 'policy.example.json'), 'utf8'));
   Object.assign(policy, { node: baseNode, nodeProfileSha256: 'a'.repeat(64), ratio: 0.5, label: 'caf\u00e9' });
   policy.companion.userSid = baseNode.ownerSid; policy.linux.distribution = baseNode.wslDistribution;

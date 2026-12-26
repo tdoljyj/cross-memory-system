@@ -1,4 +1,4 @@
-// linux/bin/clued-ci-sign-qualification-v2.mjs (task 018da927 B3): the original v1-referenced signing and the in-place
+// linux/bin/whimwren-ci-sign-qualification-v2.mjs (task 018da927 B3): the original v1-referenced signing and the in-place
 // upgrade mode that signs against the INSTALLED v2 qualification. Offline, temporary directories only. The Ed25519 key is
 // generated in memory for this test (never a real result key, never written to the repository).
 import test from 'node:test';
@@ -29,10 +29,10 @@ function policyOf(role, source = 'old') {
     dockerExecutable: '/usr/bin/docker', dockerEndpoint: 'unix:///run/docker.sock', dockerExecutableSha256: h('docker'), dockerRootDirectory: '/var/lib/docker',
     containerUser: '65532:65532', memoryBytes: 2147483648, cpus: 2, pids: 128,
     nodeExecutable: FIXED.node, nodeExecutableSha256: h('node'), gitExecutable: '/usr/bin/git', gitExecutableSha256: h('git'),
-    entryFile: '/opt/clued-independent-ci/source-v2/work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4/linux-worker.mjs',
-    sourceManifestFile: '/etc/clued-independent-ci/formal-source-manifest-v2.json', publicKeyFile: FIXED.pub, signingKeyFile: FIXED.key,
-    qualificationFile: `/etc/clued-independent-ci/roles-v3/${role}.qualification.json`, workspaceRoot: '/var/lib/clued-independent-ci/workspaces',
-    runsRoot: '/var/lib/clued-independent-ci/runs', trustedSourceDirectory: '/opt/clued-independent-ci/source-v2',
+    entryFile: '/opt/whimwren-independent-ci/source-v2/work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4/linux-worker.mjs',
+    sourceManifestFile: '/etc/whimwren-independent-ci/formal-source-manifest-v2.json', publicKeyFile: FIXED.pub, signingKeyFile: FIXED.key,
+    qualificationFile: `/etc/whimwren-independent-ci/roles-v3/${role}.qualification.json`, workspaceRoot: '/var/lib/whimwren-independent-ci/workspaces',
+    runsRoot: '/var/lib/whimwren-independent-ci/runs', trustedSourceDirectory: '/opt/whimwren-independent-ci/source-v2',
     hostAcceptanceRef: 'f6aafe6e-738a-4e9d-9448-04bdbc0f78bc', sourceAcceptanceRef: source === 'old' ? 'f6aafe6e-738a-4e9d-9448-04bdbc0f78bc' : '11111111-2222-4333-8444-555555555555',
     ...Object.fromEntries(['sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'proofSha256', 'jobSha256'].map(k => [k, h(`${source}-${k}`)])),
   };
@@ -49,7 +49,7 @@ const signed = (payload, keyPem) => ({ payload, signature: sign(null, Buffer.fro
 const writeJson = (file, v) => fs.writeFileSync(file, canonicalJson(v) + '\n');
 
 function world({ installedKey = K, v1 = true } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-signer-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-signer-'));
   const dirs = Object.fromEntries(['v1', 'v2', 'in'].map(d => [d, path.join(root, d)]));
   for (const d of Object.values(dirs)) fs.mkdirSync(d);
   const derived = {};
@@ -68,9 +68,9 @@ const refusal = code => err => err.code === code;
 
 // Task 38140843: under a simulated Linux (process.platform faked on NTFS by the force-linux preload) chmod is not honoured and a
 // symlink needs a privilege, so the POSIX checks cannot hold; the tests that depend on them are skipped there with this reason.
-// On real Linux (CluedDev-Linux) and on Windows they run.
+// On real Linux (WhimwrenDev-Linux) and on Windows they run.
 const POSIX_UNHONOURED = process.platform !== 'win32' && await (async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-posix-probe-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-posix-probe-'));
   try { const f = path.join(dir, 'p'); fs.writeFileSync(f, ''); fs.chmodSync(f, 0o600); return (fs.statSync(f).mode & 0o777) !== 0o600; }
   finally { await removeTestDirectory(dir); }
 })() && 'POSIX modes are not honoured by this file system (simulated Linux)';

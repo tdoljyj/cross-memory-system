@@ -64,7 +64,7 @@ import { installedPackageView, versionOrderOf, parseInstalledPackage, parseSelfc
 import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
   consistent as versionsConsistent } from './upgrade-mailbox.mjs';
 
-// Contract /8 (optimisation plan P1, Clued bf57ff10): a new top-level key `timing` (stage-timing.mjs): the newest finished batch's segment
+// Contract /8 (optimisation plan P1, Whimwren bf57ff10): a new top-level key `timing` (stage-timing.mjs): the newest finished batch's segment
 // times (`last`), the batch in flight so far (`current`), the median and P90 of each segment over the newest 20 finished batches
 // (`stats`), the day's push-to-first-green figures (`pushToGreen`), stage 10's rounds (`train`), and `done` / `open`, the records the
 // service reads back on start (restore) so a restart keeps them. Every existing field keeps its meaning. The reader accepts /5 to /8;
@@ -501,7 +501,7 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
       || terminal.upgradeOrdinal !== current.upgradeOrdinal || !success.includes(terminal.outcome)
       || (status.op && (status.op.opId !== current.opId || status.op.state !== terminal.outcome))
       || status.recent?.some(r => r.opId === current.opId && r.outcome !== terminal.outcome)
-      || receipt.contract !== 'whimwren.independent-ci.resident-install-receipt/7' || ![nodeName('WhimwrenCIUpgrader', 'clued'), nodeName('WhimwrenCIUpgrader', 'whimwren')].includes(receipt.writtenBy) || receipt.upgradeOrdinal !== current.upgradeOrdinal
+      || receipt.contract !== 'whimwren.independent-ci.resident-install-receipt/7' || ![nodeName('WhimwrenCIUpgrader', 'whimwren'), nodeName('WhimwrenCIUpgrader', 'whimwren')].includes(receipt.writtenBy) || receipt.upgradeOrdinal !== current.upgradeOrdinal
       || receipt.upgrade?.opId !== current.opId || receipt.upgrade.decisionRef !== plan.acceptanceDecisionRef
       || !UUID.test(terminal.grantId ?? '') || receipt.upgrade.grantId !== terminal.grantId || receipt.packageManifestSha256 !== current.packageManifestSha256
       || manifest.contract !== 'whimwren.independent-ci.resident-package/4' || manifest.acceptance?.decisionRef !== plan.acceptanceDecisionRef

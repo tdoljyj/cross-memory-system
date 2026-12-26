@@ -2,7 +2,7 @@
 // Linux result key. It reads the private key itself and never prints, copies or logs it; the output is the signed
 // qualification files (public data) next to byte copies of the reviewed role policies v3.
 //
-//   /var/lib/clued-independent-ci/toolchain-build-legacy-v1/node sign-qualification-v2.mjs --in DIR --out NEW_DIR
+//   /var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node sign-qualification-v2.mjs --in DIR --out NEW_DIR
 //
 // DIR holds, for each of gitleaks, trivy, contract-placement: <role>.json (policy v3) and
 // <role>.qualification.payload.json (unsigned, qualifiedAt null), as written by derive-linux-v2.mjs roles.
@@ -16,12 +16,12 @@
 // qualifiedAt is set to the signing instant (the only field the signer adds). Each signature is verified with the
 // public key before anything is written; files are created, never replaced.
 //
-// In-place upgrade (task 018da927, installed frozen as /opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs
-// and run by clued-ci-upgrade-linux stage):
+// In-place upgrade (task 018da927, installed frozen as /opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs
+// and run by whimwren-ci-upgrade-linux stage):
 //
-//   node clued-ci-sign-qualification-v2.mjs --in DIR --out NEW_DIR --against-installed-v2 <gitleaks>,<trivy>,<contract-placement>
+//   node whimwren-ci-sign-qualification-v2.mjs --in DIR --out NEW_DIR --against-installed-v2 <gitleaks>,<trivy>,<contract-placement>
 //
-// The reference is then the INSTALLED v2 qualification (/etc/clued-independent-ci/roles-v3), not v1: it must verify against
+// The reference is then the INSTALLED v2 qualification (/etc/whimwren-independent-ci/roles-v3), not v1: it must verify against
 // the same public key, and the new policy and payload may differ from the installed policy and payload only in the Source
 // binding fields of qualification-v2.mjs:46-56 (SOURCE_KEYS; qualifiedAt is null until signed). Each new policy must hash
 // to the value named on the command line (the package's rolesDerivedSha256), so only the derived, reviewed policy is
@@ -33,11 +33,11 @@ import { pathToFileURL } from 'node:url';
 
 export const ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
 export const FIXED = Object.freeze({
-  key: '/etc/clued-independent-ci/verify-result-key.pem',
-  pub: '/etc/clued-independent-ci/verify-result-public.pem',
-  v1: '/etc/clued-independent-ci/roles',
-  v2: '/etc/clued-independent-ci/roles-v3',
-  node: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node',
+  key: '/etc/whimwren-independent-ci/verify-result-key.pem',
+  pub: '/etc/whimwren-independent-ci/verify-result-public.pem',
+  v1: '/etc/whimwren-independent-ci/roles',
+  v2: '/etc/whimwren-independent-ci/roles-v3',
+  node: '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node',
 });
 const FACTS = ['prCannotReadSignerKey', 'noControllerMounts', 'noCredentials', 'networkDisabled', 'cleanupQualified'];
 const BIND = ['runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256', 'qualificationSha256', 'executionMode', 'workerSha256', 'proofSha256',

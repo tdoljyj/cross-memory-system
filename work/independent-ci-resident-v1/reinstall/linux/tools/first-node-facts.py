@@ -4,7 +4,7 @@ README section 8c), root on Linux, NO private key. derive-roles-r7.py has alread
 signed payloads into this record's (sourceManifestSha256 and the two refs; every Source pin checked in the commit). This step puts
 in the facts that belong to THIS node and nothing else:
   policy and payload: keyId, runtimeIdentity (the node's result signer, as its record's signers.json names it)
-  payload:            resultPublicKeySha256 = SHA-256 of this node's /etc/clued-independent-ci/verify-result-public.pem
+  payload:            resultPublicKeySha256 = SHA-256 of this node's /etc/whimwren-independent-ci/verify-result-public.pem
   policy:             dockerExecutableSha256, gitExecutableSha256, nodeExecutableSha256 = the live root-protected files the policy names
 Any other difference is refused. Writes create-only into --out (0400).
   python3.12 -I first-node-facts.py --in <derived roles dir> --key-id <id> --runtime-id <id> --out <new dir>
@@ -13,7 +13,7 @@ import hashlib, json, os, re, stat, sys
 
 A = sys.argv[1:]
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
-PUB = '/etc/clued-independent-ci/verify-result-public.pem'
+PUB = '/etc/whimwren-independent-ci/verify-result-public.pem'
 POLICY_KEYS = ('keyId', 'runtimeIdentity', 'dockerExecutableSha256', 'gitExecutableSha256', 'nodeExecutableSha256')
 PAYLOAD_KEYS = ('keyId', 'runtimeIdentity', 'resultPublicKeySha256')
 EXES = (('dockerExecutable', 'dockerExecutableSha256'), ('gitExecutable', 'gitExecutableSha256'), ('nodeExecutable', 'nodeExecutableSha256'))

@@ -22,7 +22,7 @@ export const iso = ms => new Date(ms).toISOString();
 // ce2e5c1a step 2; it was Date.now() + 1 h, taken at load).
 export const FAR_FUTURE = Date.parse('2099-01-01T00:00:00.000Z');
 // A slow host, as a fixture that reads the real clock twice sees it (task ce2e5c1a step 2; CI run 44895513321 on
-// clued-company-win-01): every read of Date.now() or new Date() is stepMs after the one before. A fixture that takes its
+// whimwren-company-win-01): every read of Date.now() or new Date() is stepMs after the one before. A fixture that takes its
 // time only from the clock it was given gives the same verdict under it. Restored when fn settles.
 export async function withFastWallClock(fn, stepMs = 2000) {
   const Real = globalThis.Date;
@@ -35,7 +35,7 @@ export async function withFastWallClock(fn, stepMs = 2000) {
   try { return await fn(); } finally { globalThis.Date = Real; }
 }
 
-export async function tempDir(t, prefix = 'clued-v2-') {
+export async function tempDir(t, prefix = 'whimwren-v2-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => removeTestDirectory(dir));
   return dir;
@@ -68,14 +68,14 @@ export function signerKeys() {
 // A fixture node profile (prepare-record.mjs#validateNodeProfile); its controller is the stage tests' CONTROLLER.
 export function nodeProfile(o = {}) {
   return { contract: NODE_PROFILE_CONTRACT, nodeName: 'fixture-node', hostname: 'FIXTURE-NODE', ownerSid: 'S-1-5-21-1-2-3-1001', ownerProfileDirectory: 'C:\\Users\\fixture-owner',
-    controllerSid: 'S-1-5-21-1-2-3-1015', runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02',
-    mutationMutex: 'Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015', wslDistribution: 'Fixture-24.04', ...o };
+    controllerSid: 'S-1-5-21-1-2-3-1015', runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-win-02',
+    mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-NODE-1015', wslDistribution: 'Fixture-24.04', ...o };
 }
 
 export function recordInputs(overrides = {}, refs = null, signer = signerKeys()) {
   const references = refs ?? Object.fromEntries(['sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef', 'ciPrincipalQualificationRef', 'ownerPackageAcceptanceRef', 'installationReceiptRef'].map(k => [k, randomUUID()]));
   return { contract: RECORD_INPUTS_CONTRACT, repository: 'tdoljyj/cross-memory-system', sourceCommit: 'c'.repeat(40), scope: `project:${randomUUID()}`, node: nodeProfile(),
-    controllerAccount: 'clued-control', appId: 5368905, installationId: 172706661, repositoryId: 1334673495, appKeyId: 4918220,
+    controllerAccount: 'whimwren-control', appId: 5368905, installationId: 172706661, repositoryId: 1334673495, appKeyId: 4918220,
     ciPrincipalBindingId: randomUUID(), ciPrincipalRoleRef: randomUUID(), ciTokenPinSha256: hex(32), appPublicKeySha256Base64: Buffer.from(randomBytes(32)).toString('base64'),
     supabaseUrl: 'https://fixtureproject.supabase.co', publishableKey: 'sb_publishable_fixture', controllerNodeSha256: hex(32), references,
     owner: { ownerDecisionRef: randomUUID(), ownerReceiptRef: randomUUID(), acceptedAt: '2026-01-01T00:00:00.000Z', validUntil: null },

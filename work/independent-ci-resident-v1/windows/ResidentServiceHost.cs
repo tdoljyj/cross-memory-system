@@ -1,7 +1,7 @@
-// CluedCIResident service host (DRAFT, compiled once by install-resident.ps1 with the in-box
+// WhimwrenCIResident service host (DRAFT, compiled once by install-resident.ps1 with the in-box
 // .NET Framework csc.exe; its SHA-256 is pinned in the install receipt).
 //
-// Runs as NT SERVICE\CluedCIResident in Session 0. It starts exactly one pinned node.exe with the
+// Runs as NT SERVICE\WhimwrenCIResident in Session 0. It starts exactly one pinned node.exe with the
 // pinned service-main.mjs and the policy pin from its own command line, a fixed environment and no
 // inherited handles. It never kills the executor: on Stop it only asks the executor to stop between
 // batches (a STOP-REQUESTED file) and reports how it ended. A running batch always finishes or
@@ -19,15 +19,12 @@ using System.Threading;
 
 public sealed class ResidentServiceHost : ServiceBase
 {
-    // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
-    // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+    // Machine names are written once, as the Whimwren name (Whimwren rename, round C: NodeName is the identity).
     static string NodeName(string name, string brand = null) {
-      if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
-      if (brand == "whimwren") return name;
-      return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+      return name;   // one spelling only (Whimwren rename, round C: the old install root exists on no node)
     }
     static readonly string Name = NodeName("WhimwrenCIResident");
-    // Review MAJOR-1: the only privilege the resident needs (`sc privs CluedCIResident SeChangeNotifyPrivilege`).
+    // Review MAJOR-1: the only privilege the resident needs (`sc privs WhimwrenCIResident SeChangeNotifyPrivilege`).
     public static readonly string[] AllowedPrivileges = { "SeChangeNotifyPrivilege" };
     readonly string root, policySha, nodeExe, entry, nodeSha, entrySha;
     readonly ResidentStopGate stop;

@@ -69,10 +69,10 @@ test('limited certificate: same-claim new generation rejects old batch and permi
   const since = iso(NOW - 100_000), writtenAt = iso(NOW - 1000), job = batchJobsV2({ repo: REPO, pr: 910, headSha: H, baseSha: T, testSha: S,
     sourceManifestSha256: SOURCE, createdAt: writtenAt, attempt: 1 })['control-merge-slot'];
   const identity = strictIdentity({ job: jobOf(), holder: { pr: 910, claimId: CLAIM, takenAt: since }, headSha: H, mainSha: T, scope: 'all' });
-  const strictProof = { contract: 'clued.independent-ci.train-strict-coverage-proof/1', ...identity, writtenAt, runId: RUN, clean: true,
+  const strictProof = { contract: 'whimwren.independent-ci.train-strict-coverage-proof/1', ...identity, writtenAt, runId: RUN, clean: true,
     enumerationComplete: true, eligibleRevocationsConfirmed: true, unconfirmed: 0, prUpdatedCursor: writtenAt, sweepFreshMs: 900_000, slotHardCapMinutes: 120,
     coverage: { prs: 1, commits: 1, heads: 1, eligible: 1, deferred: 0, revoked: 0 } };
-  const proof = { contract: 'clued.independent-ci.train-sweep-proof/1', writtenAt, runId: RUN, mode: 'on', pr: 910, headSha: H, claimId: CLAIM, since,
+  const proof = { contract: 'whimwren.independent-ci.train-sweep-proof/1', writtenAt, runId: RUN, mode: 'on', pr: 910, headSha: H, claimId: CLAIM, since,
     mainSha: T, clean: true, unconfirmed: 0, fullSweepSinceOn: false, sweepFreshMs: 900_000, slotHardCapMinutes: 120, prUpdatedCursor: writtenAt };
   validateSweepProof(proof);
   const generation = { claimId: CLAIM, fence: 4, epoch: 7 };
@@ -107,7 +107,7 @@ test('summary and provider quota reject malformed or stale authority-shaped hint
   const id = strictIdentity({ job: jobOf(), holder: { pr: 910, claimId: CLAIM, takenAt: iso(NOW - 10_000) }, headSha: H, mainSha: T, scope: 'all' });
   const r = strictReadiness({ identity: id, state: 'ready', proofRef: `strict-proof-${NOW}-${RUN}-12345678.json`, writtenAt: iso(NOW), sweepFreshMs: 900_000 });
   assert.equal(validStrictReadiness(r), true); assert.equal(validStrictReadiness({ ...r, expiresAt: iso(NOW) }), false);
-  const b = { contract: 'clued.independent-ci.train-provider-budget/1', state: 'ok', requests: 2, restRequests: 1, graphqlRequests: 1,
+  const b = { contract: 'whimwren.independent-ci.train-provider-budget/1', state: 'ok', requests: 2, restRequests: 1, graphqlRequests: 1,
     rest: { limit: 5000, remaining: 4000, resetAt: iso(NOW + 100_000) }, graphql: { limit: 5000, remaining: 4000, resetAt: iso(NOW + 100_000) },
     retryAt: null, observedAt: iso(NOW), extraSlicesAllowed: true };
   assert.equal(validTrainProviderBudget(b, NOW), true);
@@ -156,7 +156,7 @@ test('budget seeds only on duty; a 180-second advancing all slice refreshes befo
   }
   for (const exhausted of [false, true]) {
     const e = await setup(t, { strict: true, fullDone: false }); let observed = null, reads = 0;
-    const budget = () => { const fresh = observed !== null && e.now - observed <= 60_000; return { contract: 'clued.independent-ci.train-provider-budget/1',
+    const budget = () => { const fresh = observed !== null && e.now - observed <= 60_000; return { contract: 'whimwren.independent-ci.train-provider-budget/1',
       state: fresh ? 'ok' : 'unknown', requests: reads, restRequests: reads, graphqlRequests: 0,
       rest: { limit: 5000, remaining: 4000, resetAt: iso(NOW + 3_600_000) }, graphql: { limit: 5000, remaining: 4000, resetAt: iso(NOW + 3_600_000) },
       observedAt: observed === null ? null : iso(observed), retryAt: null, extraSlicesAllowed: fresh }; };

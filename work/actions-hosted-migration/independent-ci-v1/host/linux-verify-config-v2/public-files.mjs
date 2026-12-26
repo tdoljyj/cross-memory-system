@@ -4,13 +4,10 @@ import path from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 
 export const MAX=1048576;
-// B7 delta 1s (FABLE revision 41): the same root rule as resident-v2/layout.mjs#brandOfPath, kept local because this
-// file is deployed on its own. A copy under the Whimwren root uses that root; the legacy root, a development tree and a
-// test keep /etc|/var/lib|/opt/clued-independent-ci exactly as before.
-const NEW_ROOT=/whimwrenindependentci|whimwren-independent-ci/i.test(String(import.meta.url).replace(/\\/g,'/'));
-export const ROOT=(NEW_ROOT?'/etc/whimwren-independent-ci':'/etc/clued-independent-ci');
-const STATE_ROOT=NEW_ROOT?'/var/lib/whimwren-independent-ci':'/var/lib/clued-independent-ci';
-const OPT_ROOT=NEW_ROOT?'/opt/whimwren-independent-ci':'/opt/clued-independent-ci';
+// The one install root (Whimwren rename, round C), kept local because this file is deployed on its own.
+export const ROOT='/etc/whimwren-independent-ci';
+const STATE_ROOT='/var/lib/whimwren-independent-ci';
+const OPT_ROOT='/opt/whimwren-independent-ci';
 export const SPOOL=STATE_ROOT+'/verify-spool';
 export const NODE='/opt/actions-runner/externals/node24/bin/node';
 export const ENTRY=OPT_ROOT+'/verify-worker.mjs';

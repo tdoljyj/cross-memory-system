@@ -8,7 +8,7 @@ roles-v3, README section 8c). Windows, non-elevated, no WSL: writes the two root
           derives the role policies v3 from the TEMPLATE node's reviewed, signed roles-v3 for this record (derive-roles-r7.py: the Source values) and puts in this node's facts (first-node-facts.py); host pins
           (check-host-r4.py); the resident install plan.
   phase B (root, READS THE NEW PRIVATE KEY through sign-first-qualification.mjs; nothing prints it): signs, verifies the signed set
-          (verify-signed-r4.mjs), installs Source v2 (clued-ci-install-source-v2 package / --plan / --apply), verifies it (verify-source-v2,
+          (verify-signed-r4.mjs), installs Source v2 (whimwren-ci-install-source-v2 package / --plan / --apply), verifies it (verify-source-v2,
           no Source v1), installs the Linux resident half, the upgrade tool, adopts upgrade ordinal 1 with this package, writes the version
           facts and runs verify-resident-linux. Each step is done once and checked when found done, so running B again continues.
 
@@ -34,17 +34,13 @@ import datetime, hashlib, json, os, re, shlex, shutil, sys
 
 
 def node_brand():
-    """B7-4b: the node's brand, read from the object itself (this script's own location), never from a switch: under
-    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
-    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+    """The node's brand. Whimwren rename, round C: the old install root exists on no node, so it is always whimwren."""
+    return 'whimwren'
 
 
 def node_name(name, brand):
-    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
-    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    """The installed name: one spelling only (Whimwren rename, round C)."""
+    return name
 
 
 if sys.flags.optimize:   # the gates below are asserts
@@ -138,10 +134,10 @@ for role in ROLES:
     assert tq['payload']['resultPublicKeySha256'] == TEMPLATE_PUB_SHA and tq['payload']['keyId'] == TEMPLATE_KEY_ID, ('TEMPLATE_KEY_NOT_THE_BASE_SIGNER', role)
 assert TEMPLATE_PUB_SHA != PUB_SHA, 'NODE_KEY_IS_THE_TEMPLATE_KEY'
 # the run roots readiness requires as root directories (loadQualifiedPolicyV2); a first install creates them in phase B
-ROOTS = ('/var/lib/clued-independent-ci/workspaces', '/var/lib/clued-independent-ci/runs')
+ROOTS = ('/var/lib/whimwren-independent-ci/workspaces', '/var/lib/whimwren-independent-ci/runs')
 # the other directories prepare-workspaces.py demands (root-owned, no group/other write), made and read back by the same two loops; parent first.
 # Not part of ROOTS: the template assertion below compares ROOTS with the role policies' (workspaceRoot, runsRoot).
-SPOOL_DIRS = ('/var/lib/clued-independent-ci/formal-spool', '/var/lib/clued-independent-ci/formal-spool/incoming', '/var/lib/clued-independent-ci/formal-spool/outgoing')
+SPOOL_DIRS = ('/var/lib/whimwren-independent-ci/formal-spool', '/var/lib/whimwren-independent-ci/formal-spool/incoming', '/var/lib/whimwren-independent-ci/formal-spool/outgoing')
 # the role images: the worker runs them with --pull=never, so they must be in the node's docker before the first job. A registry
 # image pinned by digest is pulled by that digest; a local image id (built on the template node) is loaded from
 # <in-dir>/images/<hex>.tar (docker save on the template node). An image ID means the containerd image store's .Id (the OCI index
@@ -157,11 +153,11 @@ for role in ROLES:
         PULL_IMAGES += [tp['image']] if tp['image'] not in PULL_IMAGES else []
 
 # ---- the assembled input (linux/assemble.py) + the first-install tools, the generated verify-source-v2.sh and the template ----
-SIGN_SHA = '6f212ec46ab115776858ec6059c75a51f388be5768b41c53342800c6c884cae8'   # sign-qualification.mjs (= prep.py's), imported by the first-install signer
-VERIFY_TEMPLATE_SHA = '4dd35484578ebd01c8296543980c095ad7a809690b2713dd4c2354f3f61dcfd9'   # = prep.py's
+SIGN_SHA = 'b7a78ce641188d0a33fee1f4173c9f40adc346552826b85329d81482650ee117'   # sign-qualification.mjs (= prep.py's), imported by the first-install signer
+VERIFY_TEMPLATE_SHA = '909bad2fc6c642816d3c89c1147c99e7fd76a18a4115c030b9733973623632b0'   # = prep.py's
 # the two first-install root tools as reviewed (Z1 review round 1); a change needs a new review and new pins here
-SIGN_FIRST_SHA = '03f789904cb1fa6e48af13a6a71dc610c84be6552377c0ae383e408fa4eb50fb'
-NODE_FACTS_SHA = '5a186b9837bd691d5651d2909cec105d6b17c101e72b36b7afea3b585aee2863'
+SIGN_FIRST_SHA = '4a540c66936deccc3c142cc6466a7eb56633411ee22de8977617a1711c12b6e2'
+NODE_FACTS_SHA = '0a65ffad8800f7121cec4f2fe6f9e1aa7bbe8e73fa3dfc002cb977fc74575f34'
 assert sha(os.path.join(TOOLS, 'sign-first-qualification.mjs')) == SIGN_FIRST_SHA and sha(os.path.join(TOOLS, 'first-node-facts.py')) == NODE_FACTS_SHA, 'FIRST_INSTALL_TOOLS_CHANGED'
 assert sha(os.path.join(TOOLS, 'sign-qualification.mjs')) == SIGN_SHA and sha(os.path.join(TOOLS, 'verify-source-v2.template.sh')) == VERIFY_TEMPLATE_SHA, 'REVIEW_COPY_TOOLS_CHANGED'
 for src, name in (('check-host.py', 'check-host-r4.py'), ('verify-signed.mjs', 'verify-signed-r4.mjs'), ('derive-roles.py', 'derive-roles-r7.py')):
@@ -187,13 +183,13 @@ for rel, data in extra.items():
         open(p, 'xb').write(data)
 
 # ---- the package's Linux files and the plans the root scripts must reproduce (as prep.py) ----
-assert sha(os.path.join(IN, 'tools', 'clued-ci-install-source-v2')) == sha(os.path.join(PKG, 'linux', 'bin', 'clued-ci-install-source-v2'))
+assert sha(os.path.join(IN, 'tools', 'whimwren-ci-install-source-v2')) == sha(os.path.join(PKG, 'linux', 'bin', 'whimwren-ci-install-source-v2'))
 for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json'):
     assert sha(os.path.join(IN, 'record', f)) == sha(os.path.join(PKG, 'record', f)), f
 LINUX_RES_MANIFEST = pkg['linux']['manifestSha256']
 assert LINUX_RES_MANIFEST == sha(os.path.join(PKG, 'linux', 'manifest.json')) == sha(os.path.join(IN, 'linux-res-pkg', 'manifest.json')), 'LINUX_MANIFEST_NOT_THE_PACKAGES'
-UPG_FILES = ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
-RES_FILES = ['bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-worker@.service', 'systemd/clued-ci-wsprep@.service', 'systemd/clued-ci-archive@.service']
+UPG_FILES = ['upgrade-v2/bin/whimwren-ci-upgrade-linux', 'upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
+RES_FILES = ['bin/whimwren-ci-resident-linux', 'manifest.json', 'systemd/whimwren-ci-worker@.service', 'systemd/whimwren-ci-wsprep@.service', 'systemd/whimwren-ci-archive@.service']
 for f in UPG_FILES:
     assert sha(os.path.join(IN, 'linux-pkg', *f.split('/'))) == sha(os.path.join(PKG, 'linux', *f.split('/'))), ('UPGRADE_FILE_NOT_THE_PACKAGES', f)
 for f in RES_FILES:
@@ -206,8 +202,8 @@ VERIFIED = rconfig.verified_status(open(os.path.join(IN, 'tools', 'verify-reside
 # B7-4b: the installed unit names follow the node's brand (the package file names in RES_FILES never change).
 UNITS = [node_name(f'whimwren-ci-{u}@.service', node_brand()) for u in ('worker', 'wsprep', 'archive')]
 # installed path -> package path of the resident files, as the phase A gate checks the resident manifest
-OWN = '{"/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux":"bin/clued-ci-resident-linux",' + ','.join(
-    '"/etc/systemd/system/' + u + '":"systemd/' + node_name(u, 'clued') + '"' for u in UNITS) + '}'
+OWN = '{"/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux":"bin/whimwren-ci-resident-linux",' + ','.join(
+    '"/etc/systemd/system/' + u + '":"systemd/' + node_name(u, 'whimwren') + '"' for u in UNITS) + '}'
 res_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', 'install-resident-linux.sh'))]
                      + [sha(os.path.join(IN, 'linux-res-pkg', *f.split('/'))) + '  ' + f for f in RES_FILES]
                      + ['wsl.conf.boot=enabled', 'pid1=systemd', 'cgroup2=yes', 'opt.exists=no'] + ['unit.' + u + '.exists=no' for u in UNITS])
@@ -216,7 +212,7 @@ upg_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', '
                      + [sha(os.path.join(IN, 'linux-pkg', *f.split('/'))) + '  ' + f for f in UPG_FILES]
                      + ['resident.exists=yes', 'upgrade-v2.exists=no', 'upgrade-ordinal.current.exists=no'])
 UPG_PLAN = shab(upg_text.encode('utf-8'))
-files = (['tools/' + f for f in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'clued-ci-install-source-v2', 'derive-roles-r7.py', 'verify-signed-r4.mjs',
+files = (['tools/' + f for f in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'whimwren-ci-install-source-v2', 'derive-roles-r7.py', 'verify-signed-r4.mjs',
                                  'check-host-r4.py', 'sign-qualification.mjs', 'sign-first-qualification.mjs', 'first-node-facts.py', 'verify-source-v2.sh')]
          + ['linux-pkg/' + f for f in UPG_FILES] + ['linux-res-pkg/' + f for f in RES_FILES]
          + ['record/' + f for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json')]
@@ -228,7 +224,7 @@ sums = ''.join('%s  %s\n' % (sha(os.path.join(IN, *f.split('/'))), f) for f in f
 NODE_IN = WSL_IN if FLEET else ARGV[8] if len(ARGV) > 8 else '/mnt/' + IN[0].lower() + '/' + IN[3:].replace('\\', '/')
 assert re.fullmatch(r'/[A-Za-z0-9._/-]+', NODE_IN) and '..' not in NODE_IN.split('/'), 'NODE_IN_DIR_SHAPE'
 W = shlex.quote(NODE_IN)
-BASE = '/root/clued-ci-first-install-' + COMMIT[:8]   # one staging per commit: the package path continues in it (CONTINUE below)
+BASE = '/root/whimwren-ci-first-install-' + COMMIT[:8]   # one staging per commit: the package path continues in it (CONTINUE below)
 MODS = ['worker/qualification-v2.mjs', 'src/worker-v2.mjs', 'src/job-v2.mjs', 'src/proof.mjs', 'src/queue.mjs']
 CI = 'work/actions-hosted-migration/independent-ci-v1'
 
@@ -375,8 +371,8 @@ INSTALL_PLAN=@@INSTALL_PLAN@@
 KEY_ID=@@KEY_ID@@
 RUNTIME_ID=@@RUNTIME_ID@@
 TEMPLATE_PUB_SHA=@@TEMPLATE_PUB_SHA@@
-UPG=/opt/clued-independent-ci/upgrade-v2
-NODE=/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node
+UPG=/opt/whimwren-independent-ci/upgrade-v2
+NODE=/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node
 NODE_SHA=@@NODE_SHA@@
 PUB_SHA=@@PUB_SHA@@
 SIGN_SHA=@@SIGN_SHA@@
@@ -398,10 +394,10 @@ host_ready() {
   [ -e /sys/fs/cgroup/cgroup.controllers ] || refuse CGROUP_V2_REQUIRED
   docker_ready
   [ "$(sha256sum "$NODE" | cut -d' ' -f1)" = "$NODE_SHA" ] || refuse TOOLCHAIN_NODE_NOT_THE_CONFIGURED_ONE
-  [ "$(sha256sum /etc/clued-independent-ci/verify-result-public.pem | cut -d' ' -f1)" = "$PUB_SHA" ] || refuse RESULT_PUBLIC_KEY_NOT_THE_CONFIGURED_ONE
-  [ -f /etc/clued-independent-ci/verify-result-key.pem ] || refuse RESULT_KEY_MISSING
-  [ ! -e /var/lib/clued-independent-ci/formal-role.lock ] || refuse ROLE_LOCK_PRESENT
-  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*' 'whimwren-ci-*') || refuse SYSTEMCTL_FAILED
+  [ "$(sha256sum /etc/whimwren-independent-ci/verify-result-public.pem | cut -d' ' -f1)" = "$PUB_SHA" ] || refuse RESULT_PUBLIC_KEY_NOT_THE_CONFIGURED_ONE
+  [ -f /etc/whimwren-independent-ci/verify-result-key.pem ] || refuse RESULT_KEY_MISSING
+  [ ! -e /var/lib/whimwren-independent-ci/formal-role.lock ] || refuse ROLE_LOCK_PRESENT
+  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'whimwren-ci-*' 'whimwren-ci-*') || refuse SYSTEMCTL_FAILED
   [ -z "$u" ] || refuse LINUX_UNITS_ACTIVE
 }
 """
@@ -428,12 +424,12 @@ done <<'HOST_TOOLS'
 A = "#!/bin/bash\n" + r"""# First install of this node's Linux half, phase A (root, NO private key, writes only under $BASE). Commit @@C8@@, node @@NODE_NAME@@.
 @@HOW_A@@""" + COMMON + r"""host_ready
 """ + HOST_TOOLS_GATE + r"""@@CONTINUE@@# a first install: nothing of a Linux CI here yet
-for p in /opt/clued-independent-ci/source-v2 /opt/clued-independent-ci/resident-v1 /opt/clued-independent-ci/upgrade-v2 \
-         /etc/clued-independent-ci/roles-v3 /etc/clued-independent-ci/formal-source-manifest-v2.json \
-         /var/lib/clued-independent-ci/resident/source-v2-install-receipt.json /var/lib/clued-independent-ci/resident/upgrade/current.json; do
+for p in /opt/whimwren-independent-ci/source-v2 /opt/whimwren-independent-ci/resident-v1 /opt/whimwren-independent-ci/upgrade-v2 \
+         /etc/whimwren-independent-ci/roles-v3 /etc/whimwren-independent-ci/formal-source-manifest-v2.json \
+         /var/lib/whimwren-independent-ci/resident/source-v2-install-receipt.json /var/lib/whimwren-independent-ci/resident/upgrade/current.json; do
   [ ! -e "$p" ] || refuse "NOT_A_FIRST_INSTALL:$p"
 done
-[ -z "$(ls -A /var/lib/clued-independent-ci/runs 2>/dev/null)" ] || refuse RUNS_NOT_EMPTY
+[ -z "$(ls -A /var/lib/whimwren-independent-ci/runs 2>/dev/null)" ] || refuse RUNS_NOT_EMPTY
 @@BASE_GATE@@install -d -o root -g root -m 0700 "$BASE" "$STG" "$STG/tools" "$STG/record" "$STG/template" "$STG/linux-pkg" "$STG/linux-pkg/upgrade-v2" "$STG/linux-pkg/upgrade-v2/bin" "$STG/linux-res-pkg" "$STG/linux-res-pkg/bin" "$STG/linux-res-pkg/systemd"
 printf '%s\n' "$PKG_SHA" > "$BASE/package.sha256"
 for f in @@FILES@@; do install -o root -g root -m 0400 "$W/$f" "$STG/$f"; done
@@ -459,7 +455,7 @@ $CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SH
 cat "$STG/host-A.stdout.json"
 # the resident manifest pins this commit's source-v2 files, the toolchain node and exactly the staged resident files (= prep.py r7)
 $CLEAN $PY -I -c 'import json,sys,subprocess,hashlib
-m=json.load(open(sys.argv[1])); s="/opt/clued-independent-ci/source-v2/"; e={"PATH":"/usr/bin:/bin","GIT_NO_REPLACE_OBJECTS":"1","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null"}; bad=[]
+m=json.load(open(sys.argv[1])); s="/opt/whimwren-independent-ci/source-v2/"; e={"PATH":"/usr/bin:/bin","GIT_NO_REPLACE_OBJECTS":"1","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null"}; bad=[]
 own=@@OWN@@
 for f in m["files"]:
   p=f["installedPath"]
@@ -481,13 +477,13 @@ bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan "$STG/linu
 echo "{\"status\":\"PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED\",\"phaseAManifestSha256\":\"$(sha256sum "$STG/phaseA.sha256" | cut -d' ' -f1)\"}"
 """
 
-B = "#!/bin/bash\n" + r"""# First install of this node's Linux half, phase B (root). STEP B1 READS THIS NODE'S NEW PRIVATE KEY /etc/clued-independent-ci/verify-result-key.pem
+B = "#!/bin/bash\n" + r"""# First install of this node's Linux half, phase B (root). STEP B1 READS THIS NODE'S NEW PRIVATE KEY /etc/whimwren-independent-ci/verify-result-key.pem
 # through sign-first-qualification.mjs; nothing prints it. Each step is done once and checked when found done: run B again to continue.
 @@HOW_B@@""" + COMMON + r"""@@WANT_A@@(cd "$STG" && sha256sum --quiet -c phaseA.sha256) || refuse STAGED_BYTES_CHANGED_SINCE_PHASE_A
 src_git_clean
 [ "$(sha256sum "$STG/tools/sign-qualification.mjs" | cut -d' ' -f1)" = "$SIGN_SHA" ] || refuse SIGN_TOOL_CHANGED
 T=$(mktemp -d "$STG/b-$(date -u +%Y%m%dT%H%M%SZ)-XXXX")
-if [ ! -e /var/lib/clued-independent-ci/resident/source-v2-install-receipt.json ]; then
+if [ ! -e /var/lib/whimwren-independent-ci/resident/source-v2-install-receipt.json ]; then
   host_ready
   $CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SHA" > "$T/host-B0.stdout.json" || { cat "$T/host-B0.stdout.json"; refuse HOST_PINS_CHANGED; }
   # B1 [PRIVATE KEY]: sign the three qualifications v2 with this node's key, each checked against the template node's signed one
@@ -500,11 +496,11 @@ if [ ! -e /var/lib/clued-independent-ci/resident/source-v2-install-receipt.json 
   grep -q FIRST_QUALIFICATIONS_V2_SIGNED "$STG/sign.stdout.json" || refuse SIGNED_OUTPUT_WITHOUT_ITS_REPORT_SEE_RECOVERY
   # B2 (public key only): the imported modules straight from the commit, checked against the record manifest pins before any import
   [ -e "$STG/check" ] || { install -d -m 0700 "$T/check" "$T/check/worker" "$T/check/src"; for rel in @@MODS@@; do G cat-file blob "$COMMIT:@@CI@@/$rel" > "$T/check/$rel" || refuse "MODULE_EXTRACT_FAILED:$rel"; done; mv -T "$T/check" "$STG/check"; }
-  $CLEAN "$NODE" "$STG/tools/verify-signed-r4.mjs" "$STG/check" "$STG/roles-signed" "$STG/roles-in" /etc/clued-independent-ci/verify-result-public.pem "$STG/record/source-manifest.json" > "$T/verify-signed.stdout.json" || { cat "$T/verify-signed.stdout.json"; refuse SIGNED_SET_REFUSED; }
+  $CLEAN "$NODE" "$STG/tools/verify-signed-r4.mjs" "$STG/check" "$STG/roles-signed" "$STG/roles-in" /etc/whimwren-independent-ci/verify-result-public.pem "$STG/record/source-manifest.json" > "$T/verify-signed.stdout.json" || { cat "$T/verify-signed.stdout.json"; refuse SIGNED_SET_REFUSED; }
   grep -q SIGNED_QUALIFICATIONS_V2_VERIFIED "$T/verify-signed.stdout.json" || refuse SIGNED_SET_REFUSED
   # B3-B5: the Linux Source v2 package, its plan (every target absent, this commit and manifest, the toolchain node), apply
   if [ ! -e "$STG/pkg" ]; then
-    $CLEAN $PY -I "$STG/tools/clued-ci-install-source-v2" package --record "$STG/record" --source-root "$STG/src.git" --roles "$STG/roles-signed" --out "$STG/pkg" > "$T/package.stdout.json" || { cat "$T/package.stdout.json"; refuse PACKAGE_FAILED_SEE_RECOVERY; }
+    $CLEAN $PY -I "$STG/tools/whimwren-ci-install-source-v2" package --record "$STG/record" --source-root "$STG/src.git" --roles "$STG/roles-signed" --out "$STG/pkg" > "$T/package.stdout.json" || { cat "$T/package.stdout.json"; refuse PACKAGE_FAILED_SEE_RECOVERY; }
     cp -f "$T/package.stdout.json" "$STG/package.stdout.json"
   fi
   grep -q LINUX_SOURCE_V2_PACKAGE_WRITTEN "$STG/package.stdout.json" || refuse PACKAGE_PARTIAL_SEE_RECOVERY
@@ -513,10 +509,10 @@ if [ ! -e /var/lib/clued-independent-ci/resident/source-v2-install-receipt.json 
     [ -e "$d" ] || install -d -o root -g root -m 0755 "$d"
     { [ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c %u "$d")" = 0 ] && [ $(( 0$(stat -c %a "$d") & 022 )) = 0 ]; } || refuse "RUN_ROOT_NOT_ROOT_PROTECTED:$d"
   done
-  $CLEAN $PY -I "$STG/tools/clued-ci-install-source-v2" --plan "$STG/pkg" > "$T/source-plan.stdout.json" || { cat "$T/source-plan.stdout.json"; refuse SOURCE_PLAN_REFUSED; }
+  $CLEAN $PY -I "$STG/tools/whimwren-ci-install-source-v2" --plan "$STG/pkg" > "$T/source-plan.stdout.json" || { cat "$T/source-plan.stdout.json"; refuse SOURCE_PLAN_REFUSED; }
   PLAN=$($CLEAN $PY -I -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d["plan"]; h=p["host"]; ok=d["status"]=="DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN" and p["sourceCommit"]==sys.argv[2] and p["ciSourceManifestSha256"]==sys.argv[3] and all(h["targetsAbsent"].values()) and h["receiptAbsent"] and h["roleLockAbsent"] and h["gitPresent"] and h["nodeSha256"]==sys.argv[4]; print(d["planSha256"] if ok else "")' "$T/source-plan.stdout.json" "$COMMIT" "$NEW_MANIFEST" "$NODE_SHA")
   [ -n "$PLAN" ] || refuse SOURCE_PLAN_NOT_AS_EXPECTED
-  $CLEAN $PY -I "$STG/tools/clued-ci-install-source-v2" --apply "$STG/pkg" "$PLAN" > "$T/source-apply.stdout.json" || { cat "$T/source-apply.stdout.json"; refuse SOURCE_APPLY_NOT_CONFIRMED_SEE_RECOVERY; }
+  $CLEAN $PY -I "$STG/tools/whimwren-ci-install-source-v2" --apply "$STG/pkg" "$PLAN" > "$T/source-apply.stdout.json" || { cat "$T/source-apply.stdout.json"; refuse SOURCE_APPLY_NOT_CONFIRMED_SEE_RECOVERY; }
   cp -f "$T/source-apply.stdout.json" "$STG/source-apply.stdout.json"
 fi
 grep -q INSTALLED_READINESS_CONFIRMED_NOT_EXECUTED "$STG/source-apply.stdout.json" || refuse SOURCE_APPLY_NOT_CONFIRMED_SEE_RECOVERY
@@ -524,11 +520,11 @@ grep -q INSTALLED_READINESS_CONFIRMED_NOT_EXECUTED "$STG/source-apply.stdout.jso
 bash --noprofile --norc "$STG/tools/verify-source-v2.sh" "$STG/roles-signed" > "$T/verify-source.stdout.json" || true
 cat "$T/verify-source.stdout.json"
 grep -q LINUX_SOURCE_V2_VERIFIED "$T/verify-source.stdout.json" || refuse SOURCE_V2_VERIFY_FAILED_SEE_RECOVERY
-h=$(git -C /opt/clued-independent-ci/source-v2 -c safe.directory=/opt/clued-independent-ci/source-v2 rev-parse HEAD) || refuse INSTALLED_SOURCE_UNREADABLE
+h=$(git -C /opt/whimwren-independent-ci/source-v2 -c safe.directory=/opt/whimwren-independent-ci/source-v2 rev-parse HEAD) || refuse INSTALLED_SOURCE_UNREADABLE
 [ "$h" = "$COMMIT" ] || refuse INSTALLED_SOURCE_NOT_THIS_COMMIT
 # B7: the Linux resident half with exactly the plan generated on Windows. When the installer asks for a restart, the Owner restarts
 # ONLY this distribution from Windows (wsl -t @@DISTRO@@, never wsl --shutdown) and runs this phase B command again: it continues.
-if [ -e /opt/clued-independent-ci/resident-v1 ] || [ -e /var/lib/clued-independent-ci/resident/install-plan.json ]; then
+if [ -e /opt/whimwren-independent-ci/resident-v1 ] || [ -e /var/lib/whimwren-independent-ci/resident/install-plan.json ]; then
   bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --continue-after-boot "$INSTALL_PLAN" > "$T/install.stdout.json" || { cat "$T/install.stdout.json"; refuse RESIDENT_INSTALL_FAILED_SEE_RECOVERY; }
 else
   bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --apply "$STG/linux-res-pkg" "$INSTALL_PLAN" > "$T/install.stdout.json" || { cat "$T/install.stdout.json"; refuse RESIDENT_INSTALL_FAILED_SEE_RECOVERY; }
@@ -543,10 +539,10 @@ for ref in @@PULL_IMAGES@@; do
   docker image inspect "$ref" >/dev/null 2>&1 || refuse "IMAGE_NOT_PRESENT:$ref"
 done
 """ + LOCAL_IMAGE_LOAD + r"""
-[ "$(sha256sum /opt/clued-independent-ci/resident-v1/manifest.json | cut -d' ' -f1)" = "$LINUX_RES_MANIFEST" ] || refuse LINUX_RESIDENT_MANIFEST_NOT_THIS_PACKAGE
+[ "$(sha256sum /opt/whimwren-independent-ci/resident-v1/manifest.json | cut -d' ' -f1)" = "$LINUX_RES_MANIFEST" ] || refuse LINUX_RESIDENT_MANIFEST_NOT_THIS_PACKAGE
 # B8: the frozen upgrade tool with exactly the plan generated on Windows; found installed, it must have been this plan
 if [ -e "$UPG" ]; then
-  grep -q "\"planSha256\":\"$UPG_PLAN\"" /var/lib/clued-independent-ci/resident/upgrade-v2-install-plan.json || refuse UPGRADE_TOOL_PRESENT_NOT_THIS_PLAN_SEE_RECOVERY
+  grep -q "\"planSha256\":\"$UPG_PLAN\"" /var/lib/whimwren-independent-ci/resident/upgrade-v2-install-plan.json || refuse UPGRADE_TOOL_PRESENT_NOT_THIS_PLAN_SEE_RECOVERY
 else
   bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v2 "$STG/linux-pkg" > "$T/upgrade-plan.stdout.txt" || { cat "$T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_REFUSED; }
   [ "$(printf '%s' "$(head -n -1 "$T/upgrade-plan.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$UPG_PLAN" ] || { cat "$T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_NOT_AS_GENERATED; }
@@ -558,7 +554,7 @@ bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --adopt-upgrade-o
 grep -q LINUX_UPGRADE_ORDINAL_ADOPTED "$T/upgrade-adopt.stdout.json" || refuse UPGRADE_ORDINAL_ADOPT_FAILED_SEE_RECOVERY
 # B10: the version facts for the Windows side, from the installed frozen tool, read-only
 VF="@@VF@@"
-$CLEAN $PY -I "$UPG/bin/clued-ci-upgrade-linux" version-facts > "$VF" || { cat "$VF"; refuse VERSION_FACTS_FAILED; }
+$CLEAN $PY -I "$UPG/bin/whimwren-ci-upgrade-linux" version-facts > "$VF" || { cat "$VF"; refuse VERSION_FACTS_FAILED; }
 $CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="whimwren.independent-ci.linux-version-facts/2" and f.get("upgradeOrdinal")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("liveMatchesCurrent") is True))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" || { cat "$VF"; refuse VERSION_FACTS_NOT_THIS_INSTALL; }
 # B11: verify-resident-linux, every check fatal
 bash --noprofile --norc "$STG/tools/verify-resident-linux.sh" > "$T/verify-resident.stdout.json" || true
@@ -603,13 +599,13 @@ if FLEET:
             'BASE_GATE': '[ ! -e "$BASE" ] || mv -n -T "$BASE" "$BASE.cut-$(date -u +%Y%m%dT%H%M%SZ)" || refuse STAGING_CUT_OFF_NOT_KEPT_ASIDE\n[ ! -e "$BASE" ] || refuse STAGING_EXISTS_PRESERVE\n',
             'VF': '$O/linux-version-facts.$(date -u +%Y%m%dT%H%M%SZ).json',
             'B_DONE': ('# 留下已核验的源盘 o1，供账户交接在导入后的文件系统复核。\n'
-                       'install -m 0600 /var/lib/clued-independent-ci/resident/upgrade/o1.json "$T/transfer-o1.json"\n'
+                       'install -m 0600 /var/lib/whimwren-independent-ci/resident/upgrade/o1.json "$T/transfer-o1.json"\n'
                        'if [ -e "$BASE/transfer-o1.json" ]; then cmp -s "$BASE/transfer-o1.json" "$T/transfer-o1.json" || refuse FIRST_INSTALL_TRANSFER_RECORD_CHANGED; '
                        'else mv -T "$T/transfer-o1.json" "$BASE/transfer-o1.json"; fi\n'
                        'E="$O/linux-live-manifest.$(date -u +%Y%m%dT%H%M%SZ).txt"\n'
                        '{ echo "source: first-install-linux-B (root, launcher)"; echo "package: $PKG_SHA"; echo "capturedAt: $(date -u +%Y-%m-%dT%H:%M:%SZ)"; '
-                       'echo "command: /usr/bin/sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json"; echo "exit: 0"; '
-                       'echo "sha256: $(sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json | cut -d\' \' -f1)"; } > "$E"\n'
+                       'echo "command: /usr/bin/sha256sum /etc/whimwren-independent-ci/formal-source-manifest-v2.json"; echo "exit: 0"; '
+                       'echo "sha256: $(sha256sum /etc/whimwren-independent-ci/formal-source-manifest-v2.json | cut -d\' \' -f1)"; } > "$E"\n'
                        'echo "{\\"status\\":\\"LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1\\",\\"evidence\\":\\"$E\\",\\"versionFacts\\":\\"$VF\\",\\"node\\":\\"@@NODE_NAME@@\\"}"\n')}
 else:
     FORM = {'ENV_GATE': '# The Owner runs this under `/usr/bin/env -i R4_CLEAN_ENV=1 PATH=/usr/bin:/bin HOME=/root LANG=C LC_ALL=C /usr/bin/bash --noprofile --norc`\n'

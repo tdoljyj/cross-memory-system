@@ -13,7 +13,7 @@ import {canonical} from '../../src/proof.mjs';
 import {hash as profileHash,validateNodeProfile} from '../../src/resident-v2/prepare-record.mjs';
 import {protectedPath} from '../qualification-v2.mjs';
 import {takeAcceptedBridgeContext} from './boundary.mjs';
-// B7 delta 1s (FABLE revision 41): both mailboxes of the root this Source sits in (legacy root under neither).
+// Both mailboxes of the install root (Whimwren rename, round C: one root).
 import {WIN_SPOOL,LINUX_SPOOL} from '../../src/resident-v2/layout.mjs';
 export const WINDOWS_ROOT=WIN_SPOOL;
 export const LINUX_ROOT=LINUX_SPOOL;
@@ -25,7 +25,7 @@ export function validateRelayDescriptor(d,context){
   // Relay /2 (resident-v2/prepare-record.mjs): the companion moves the records; the Windows writer is the
   // controller account exactly as before, enforced by formal-spool-acl.ps1 rather than named here.
   const keys=['contract','mode','windowsRoot','linuxRoot','linuxWriterUid','ownerBoundary','sourceAcceptanceRef','hostQualificationRef'];
-  check(d&&Object.keys(d).sort().join('|')===keys.sort().join('|')&&(d.contract==='whimwren.independent-ci.protected-os-relay/2'||d.contract==='clued.independent-ci.protected-os-relay/2')&&d.mode==='resident-companion-file-transfer'&&
+  check(d&&Object.keys(d).sort().join('|')===keys.sort().join('|')&&(d.contract==='whimwren.independent-ci.protected-os-relay/2')&&d.mode==='resident-companion-file-transfer'&&
     d.windowsRoot===WINDOWS_ROOT&&d.linuxRoot===LINUX_ROOT&&d.linuxWriterUid===0&&
     d.ownerBoundary==='owner-wsl-administrator'&&d.sourceAcceptanceRef===context?.sourceAcceptanceRef&&d.hostQualificationRef===context?.hostQualificationRef,
     'ACCEPTED_FORMAL_RELAY_MISSING');return d;
@@ -74,10 +74,10 @@ async function openFixed({side,root,fixtureOnly=false,nodeProfileSha256=null,acl
     else for(const dir of [root,path.join(root,'incoming'),path.join(root,'outgoing')])await protectedPath(dir,{directory:true});}
   if(acl)await acl(spoolAclArgs([root],root,nodeProfileSha256));
   const box=Object.freeze({side,fixture:fixtureOnly,
-    async lock(){await exclusive(path.join(root,'outgoing','active.lock'),Buffer.from(canonical({contract:'clued.independent-ci.formal-bridge-lock/2',pid:process.pid,automaticRetryAllowed:false})));},
+    async lock(){await exclusive(path.join(root,'outgoing','active.lock'),Buffer.from(canonical({contract:'whimwren.independent-ci.formal-bridge-lock/2',pid:process.pid,automaticRetryAllowed:false})));},
     async write(name,bytes){check(names(name)&&Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=MAX,'FORMAL_MAILBOX_FIXED_WRITE_REQUIRED');
       const file=path.join(root,'outgoing',name+'.json'),ready=path.join(root,'outgoing',name+'.ready.json');
-      await exclusive(file,bytes);await exclusive(ready,Buffer.from(canonical({contract:'clued.independent-ci.complete-public-file/1',bytes:bytes.length,sha256:hash(bytes)})));
+      await exclusive(file,bytes);await exclusive(ready,Buffer.from(canonical({contract:'whimwren.independent-ci.complete-public-file/1',bytes:bytes.length,sha256:hash(bytes)})));
       if(process.platform==='linux'){const h=await fsp.open(path.dirname(file),'r');try{await h.sync();}finally{await h.close();}}
       return{bytes:bytes.length,sha256:hash(bytes)};
     },
@@ -94,7 +94,7 @@ async function openFixed({side,root,fixtureOnly=false,nodeProfileSha256=null,acl
         if(both){try{await guard([readyFile,dataFile],root,o);checked=true;}catch{jointRefused=true;/* the old order decides which refusal */}}}
       const pendingReady=!jointRefused;
       const ready=checked?await stableRead(readyFile,{pendingReady}):await safeFile(readyFile,root,{...o,pendingReady}),r=JSON.parse(ready.toString('utf8'));
-      check(canonical(r)===ready.toString('utf8')&&Object.keys(r).sort().join('|')==='bytes|contract|sha256'&&r.contract==='clued.independent-ci.complete-public-file/1'&&Number.isSafeInteger(r.bytes)&&r.bytes>0&&r.bytes<=MAX&&/^[a-f0-9]{64}$/.test(r.sha256??''),'FORMAL_MAILBOX_READY_REQUIRED');
+      check(canonical(r)===ready.toString('utf8')&&Object.keys(r).sort().join('|')==='bytes|contract|sha256'&&r.contract==='whimwren.independent-ci.complete-public-file/1'&&Number.isSafeInteger(r.bytes)&&r.bytes>0&&r.bytes<=MAX&&/^[a-f0-9]{64}$/.test(r.sha256??''),'FORMAL_MAILBOX_READY_REQUIRED');
       const bytes=checked?await stableRead(dataFile):await safeFile(dataFile,root,o);check(bytes.length===r.bytes&&hash(bytes)===r.sha256,'FORMAL_MAILBOX_PACKET_CHANGED');check(!jointRefused,'FORMAL_MAILBOX_ACL_JOINT_REFUSED');return bytes;
     },
     async wait(name,{deadline,signal}={}){check(Number.isFinite(deadline),'FORMAL_MAILBOX_DEADLINE_REQUIRED');while(true){check(!signal?.aborted&&Date.now()<deadline,'FORMAL_MAILBOX_WAIT_UNCONFIRMED');try{return await box.read(name);}catch(e){if(e.code!=='ENOENT')throw e;}await new Promise(resolve=>setTimeout(resolve,100));}}

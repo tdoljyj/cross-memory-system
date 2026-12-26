@@ -4,7 +4,7 @@
 // %USERPROFILE%\.wslconfig, and nothing else:
 //   - every other byte stays: other keys and sections, comments, line ends, a BOM (only the value of a [wsl2] memory= line changes;
 //     a missing key is added under the first [wsl2] header, a missing section at the end);
-//   - a backup of the old file first (<file>.clued-backup-<UTC>, create-only), then the new bytes through a temporary file and a rename;
+//   - a backup of the old file first (<file>.whimwren-backup-<UTC>, create-only), then the new bytes through a temporary file and a rename;
 //   - no wsl.exe, no restart, no distribution touched: the limit takes effect when the Owner's WSL VM next starts.
 // The node is found by its host name (hosts[].hostname, case-insensitive, exactly one; the drill finds its registry entry the same way).
 // It never fails its caller: a host it cannot place, a profile or file it cannot read, or a write that fails is { status: 'skipped',
@@ -18,7 +18,7 @@ import { REFUSED_UNDER_TEST, writableUnderTest } from '../../src/production-root
 import { NODE_PROFILES } from './facts.mjs';
 
 export { NODE_PROFILES };
-export const BACKUP_INFIX = '.clued-backup-';
+export const BACKUP_INFIX = '.whimwren-backup-';
 export const defaultWslConfigPath = () => path.join(os.homedir(), '.wslconfig');
 
 const SECTION = /^\s*\[([^\]]*)\]\s*(?:[#;].*)?$/;
@@ -95,7 +95,7 @@ export function applyWslCapacity({ profilesBytes, hostname, configPath = default
       backup = `${configPath}${BACKUP_INFIX}${stamp}`;
       fs.writeFileSync(backup, old, { flag: 'wx' });
     }
-    const temporary = `${configPath}.clued-new-${stamp}`;
+    const temporary = `${configPath}.whimwren-new-${stamp}`;
     try {
       fs.writeFileSync(temporary, text, { flag: 'wx' });
       fs.renameSync(temporary, configPath);

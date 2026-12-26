@@ -145,9 +145,9 @@ async function stageReinstall(run, bundle, target, files) {
 // cached by request under broker/fleet-pull/cache/<request_sha256>/ (.part + Range resume in fetch.mjs), then
 // copied into run/assets. The cache is shared across rounds; only a digest match is ever used.
 async function stageReinstallFromRelease(root, run, target, files) {
-  // The anonymous Release read is the public one. Only a fixture (WHIMWREN_UNDER_TEST, old name CLUED_UNDER_TEST as fallback,
+  // The anonymous Release read is the public one. Only a fixture (WHIMWREN_UNDER_TEST,
   // which the Broker sets solely for a test-temp child and never in production) may point the same read at its local server.
-  const override = (process.env.WHIMWREN_UNDER_TEST || process.env.CLUED_UNDER_TEST) === '1' ? process.env.FLEET_RELEASE_BASE : undefined;
+  const override = process.env.WHIMWREN_UNDER_TEST === '1' ? process.env.FLEET_RELEASE_BASE : undefined;
   const releaseBase = typeof override === 'string' && override !== '' ? override : undefined;
   check(HEX64.test(target.request_sha256 ?? ''), 'FLEET_REQUEST_SHA_MISMATCH');
   const assets = path.join(run, 'assets');

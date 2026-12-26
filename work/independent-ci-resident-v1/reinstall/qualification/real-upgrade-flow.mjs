@@ -13,10 +13,10 @@ const BEFORE = '019c1b7719c2b400915d16293e6c4d6e34585efd';
 const AFTER = '1cba7ba527dc4755560e05f956c3f888350d3249';
 if (process.env.CLUED_UPGRADE_REPLAY !== '1') throw new Error('EXPLICIT_HISTORICAL_REPLAY_REQUIRED');
 if (process.platform !== 'win32') throw new Error('HISTORICAL_REPLAY_REQUIRES_WINDOWS_PS51');
-if (!process.env.CLUED_UPGRADE_AFTER_REPO || !process.env.CLUED_UPGRADE_BEFORE_REPO) throw new Error('EXACT_BEFORE_AND_AFTER_REPOSITORIES_REQUIRED');
-const afterRepo = path.resolve(process.env.CLUED_UPGRADE_AFTER_REPO);
+if (!process.env.WHIMWREN_UPGRADE_AFTER_REPO || !process.env.WHIMWREN_UPGRADE_BEFORE_REPO) throw new Error('EXACT_BEFORE_AND_AFTER_REPOSITORIES_REQUIRED');
+const afterRepo = path.resolve(process.env.WHIMWREN_UPGRADE_AFTER_REPO);
 const gitAt = (root, args) => execFileSync('git', ['-C', root, ...args], { windowsHide: true });
-for (const [root, expected] of [[afterRepo, AFTER], [path.resolve(process.env.CLUED_UPGRADE_BEFORE_REPO), BEFORE]]) {
+for (const [root, expected] of [[afterRepo, AFTER], [path.resolve(process.env.WHIMWREN_UPGRADE_BEFORE_REPO), BEFORE]]) {
   assert.equal(gitAt(root, ['rev-parse', 'HEAD']).toString().trim(), expected, 'historical replay needs its exact Source checkout');
   assert.equal(gitAt(root, ['status', '--porcelain', '--untracked-files=no']).toString(), '', 'historical Source must remain clean');
 }
@@ -45,7 +45,7 @@ const jsonWrite = (file, value) => fs.writeFile(file, canonicalJson(value) + '\n
 const jsonRead = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 
 async function run(t, { before = false, oldReceiptOnly = false, corrupt = false } = {}) {
-  const baseline = process.env.CLUED_UPGRADE_BEFORE_REPO;
+  const baseline = process.env.WHIMWREN_UPGRADE_BEFORE_REPO;
   if (before && !baseline) throw new Error('EXACT_BEFORE_REPOSITORY_REQUIRED');
   const git = (root, args) => execFileSync('git', ['-C', root, ...args], { windowsHide: true });
   if (before) {
@@ -149,9 +149,9 @@ async function run(t, { before = false, oldReceiptOnly = false, corrupt = false 
     boundary: { realMachineAndUpgradeOrdinals: true, realExecutorAndResidentPort: true, realPS51PinnedReadersAndUpgradeOrdinalPredicates: true,
       realReceiptChainVerifier: true, physicalHostServicesExercised: false, physicalLinuxSystemdExercised: false,
       substituted: ['SCM/task observations', 'Linux host/companion', 'Grant door', 'Native role reply'] } };
-  if (process.env.CLUED_UPGRADE_REPORT_DIR) {
+  if (process.env.WHIMWREN_UPGRADE_REPORT_DIR) {
     const name = before ? (oldReceiptOnly ? 'before-receipt' : 'before-full') : (corrupt ? 'after-rollback' : 'after-success');
-    await fs.writeFile(path.join(process.env.CLUED_UPGRADE_REPORT_DIR, name + '.json'), canonicalJson(evidence) + '\n', { flag: 'wx' });
+    await fs.writeFile(path.join(process.env.WHIMWREN_UPGRADE_REPORT_DIR, name + '.json'), canonicalJson(evidence) + '\n', { flag: 'wx' });
   }
   return evidence;
 }

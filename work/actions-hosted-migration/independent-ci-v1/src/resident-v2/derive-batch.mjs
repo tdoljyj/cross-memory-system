@@ -25,9 +25,9 @@ import { BATCH_ID, ENTRY_V2, FORMAL_STAGES_V2, HEX64, RECORD_FILES, REPO, TRAIN_
 import { TRAIN_RUN_ROLE, TRAIN_RUN_SHADOW_DEFAULTS, makeTrainRun } from './train-run.mjs';
 import { STAGE_CONTRACT, PLAN_CONTRACT_V2, stageDirectory, workManifest } from './stage-package.mjs';
 
-export const BATCH_CONTRACT = 'clued.independent-ci.resident-batch/2';
+export const BATCH_CONTRACT = 'whimwren.independent-ci.resident-batch/2';
 // Must equal the resident ledger's batchKey (independent-ci-resident-v1/src/ledger.mjs).
-export const BATCH_KEY_CONTRACT = 'clued.independent-ci.resident-batch-key/1';
+export const BATCH_KEY_CONTRACT = 'whimwren.independent-ci.resident-batch-key/1';
 const SHA = /^[a-f0-9]{40}$/;
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/;
 const fail = code => { throw Object.assign(new Error(code), { code }); };

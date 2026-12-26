@@ -55,8 +55,8 @@ foreach ($file in @('install-resident.ps1', 'upgrade-apply.ps1')) {
 . ([scriptblock]::Create($texts['companion-headless.ps1']))
 $root = Join-Path $Scratch 'root'; $profileDir = 'C:\Users\owner'
 foreach ($d in @('config', 'install', 'runtime', ('resident\' + ('b' * 64) + '\src'))) { [void][IO.Directory]::CreateDirectory((Join-Path $root $d)) }
-$sa = Get-SupervisorAction 'C:\ProgramData\CluedIndependentCI\resident'
-Yes ($sa.path -ceq 'C:\ProgramData\CluedIndependentCI\resident\bin\CluedCompanionSupervisor.exe' -and $sa.arguments -ceq '"C:\ProgramData\CluedIndependentCI\resident"') 'supervisor-action'
+$sa = Get-SupervisorAction 'C:\ProgramData\WhimwrenIndependentCI\resident'
+Yes ($sa.path -ceq 'C:\ProgramData\WhimwrenIndependentCI\resident\bin\WhimwrenCompanionSupervisor.exe' -and $sa.arguments -ceq '"C:\ProgramData\WhimwrenIndependentCI\resident"') 'supervisor-action'
 Yes ((Get-CompanionTaskSddl 'S-1-5-21-1-2-3-1001') -ceq 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;S-1-5-21-1-2-3-1001)') 'task-sddl-owner-read-only'
 # 2026-11-08, the 29th DESK reinstall: the Task Scheduler reads the protected DACL back as D:PAI(...) (a D:P(...) cannot be stored), so
 # Get-CompanionTaskFacts compares the DACL as a security descriptor (protected, the same ACEs in order), not as a string. Run against a
@@ -72,9 +72,9 @@ $fakeFacts = {
     Settings = [pscustomobject]@{ MultipleInstances = 2; ExecutionTimeLimit = 'PT0S'; DisallowStartIfOnBatteries = $false; StopIfGoingOnBatteries = $false; RestartCount = 0; StartWhenAvailable = $true } }
   $task = [pscustomobject]@{ Definition = $def; State = 3; LastTaskResult = 0; Xml = '<Task/>'; Dacl = $dacl }
   $task | Add-Member -MemberType ScriptMethod -Name GetSecurityDescriptor -Value { param($f) if ($f -eq 4) { $this.Dacl } else { 'O:BA' } }
-  $folder = [pscustomobject]@{ Task = $task }; $folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($name) if ($name -cne 'CluedCIResidentCompanion') { throw 'NO_TASK' }; $this.Task }
+  $folder = [pscustomobject]@{ Task = $task }; $folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($name) if ($name -cne 'WhimwrenCIResidentCompanion') { throw 'NO_TASK' }; $this.Task }
   $svc = [pscustomobject]@{ Folder = $folder }; $svc | Add-Member -MemberType ScriptMethod -Name Connect -Value { }
-  $svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($path) if ($path -cne '\Clued') { throw 'NO_FOLDER' }; $this.Folder }
+  $svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($path) if ($path -cne '\Whimwren') { throw 'NO_FOLDER' }; $this.Folder }
   function New-Object { param([string]$ComObject) if ($ComObject -cne 'Schedule.Service') { throw 'UNEXPECTED_NEW_OBJECT' }; $svc }
   Get-CompanionTaskFacts $root $ownerT
 }
@@ -93,10 +93,10 @@ foreach ($c in @(@('not-protected', ('D:AI' + $aces)), @('no-flags', ('D:' + $ac
     Yes ($f.mode -ceq 'other' -and @($f.problems) -ccontains 'sddl') ('task-dacl-semantic-refused:' + $c[0] + ':' + $lt + ':' + $f.mode + ':' + (@($f.problems) -join ','))
   }
 }
-$json = Get-CompanionLaunchJson 'C:\ProgramData\CluedIndependentCI\resident' 3 ('a' * 64) ('b' * 64) ('c' * 64) ('d' * 64) $profileDir (Get-CompanionPathDirs 'C:\Program Files\GitHub CLI\gh.exe')
+$json = Get-CompanionLaunchJson 'C:\ProgramData\WhimwrenIndependentCI\resident' 3 ('a' * 64) ('b' * 64) ('c' * 64) ('d' * 64) $profileDir (Get-CompanionPathDirs 'C:\Program Files\GitHub CLI\gh.exe')
 $parsed = $json | ConvertFrom-Json
 Yes ((@($parsed.PSObject.Properties.Name) -join ',') -ceq 'contract,upgradeOrdinal,nodeExe,nodeExeSha256,entry,entrySha256,configSha256,ghConfigDir,homeDir,pathDirs') 'launch-keys-in-order'
-Yes ($parsed.ghConfigDir -ceq 'C:\Users\owner\AppData\Local\CluedIndependentCI\companion-gh\gh' -and $parsed.homeDir -ceq 'C:\Users\owner\AppData\Local\CluedIndependentCI\companion-gh\home') 'launch-own-gh-login'
+Yes ($parsed.ghConfigDir -ceq 'C:\Users\owner\AppData\Local\WhimwrenIndependentCI\companion-gh\gh' -and $parsed.homeDir -ceq 'C:\Users\owner\AppData\Local\WhimwrenIndependentCI\companion-gh\home') 'launch-own-gh-login'
 Yes (((@($parsed.pathDirs)) -join ';') -ceq 'C:\Program Files\GitHub CLI;C:\Program Files\Git\cmd') 'launch-path-dirs'
 $refusedHash = try { $null = Get-CompanionLaunchJson $root 1 ('A' * 64) ('b' * 64) ('c' * 64) ('d' * 64) $profileDir @(); $false } catch { $_.Exception.Message -ceq 'COMPANION_LAUNCH_HASH_REFUSED' }
 Yes $refusedHash 'launch-hash-shape'
@@ -105,8 +105,8 @@ $sha1 = Write-CompanionLaunch $root '{"a":1}'
 $sha2 = Write-CompanionLaunch $root '{"a":2}'
 Yes (([IO.File]::ReadAllText((Join-Path $root 'config\companion-launch.json'))) -ceq '{"a":2}' -and $sha1 -cne $sha2) 'launch-replaced'
 Yes (@(Get-ChildItem -LiteralPath (Join-Path $root 'config') -Filter '*.tmp').Count -eq 0) 'launch-no-temporary-left'
-$na = Get-NotifierAction 'C:\ProgramData\CluedIndependentCI\resident' ('b' * 64)
-Yes ($na.path -ceq 'C:\Windows\System32\conhost.exe' -and $na.arguments.Contains('\src\notifier-main.mjs" --root "C:\ProgramData\CluedIndependentCI\resident"')) 'notifier-action'
+$na = Get-NotifierAction 'C:\ProgramData\WhimwrenIndependentCI\resident' ('b' * 64)
+Yes ($na.path -ceq 'C:\Windows\System32\conhost.exe' -and $na.arguments.Contains('\src\notifier-main.mjs" --root "C:\ProgramData\WhimwrenIndependentCI\resident"')) 'notifier-action'
 # the lockout rule (ADR 0022 section 4.1): threshold 0, or >= 6 with a window under 15 minutes
 $net = "Force user logoff how long after time expires?:       Never`r`nMinimum password age (days):                          0`r`nMaximum password age (days):                          42`r`nMinimum password length:                              0`r`nLength of password history maintained:                None`r`nLockout threshold:                                    10`r`nLockout duration (minutes):                           10`r`nLockout observation window (minutes):                 10`r`nComputer role:                                        WORKSTATION`r`nThe command completed successfully.`r`n"
 $p = ConvertFrom-NetAccounts $net
@@ -181,8 +181,8 @@ Yes ($functions['companion-headless.ps1:Get-ProcessTokenFacts'].Contains("Invoke
 $cscLine = { param([string]$f) @($f -split "`r?`n" | Where-Object { $_ -match '^\s*& \$compiler ' } | ForEach-Object { $_.Trim() }) }
 $installCsc = @(& $cscLine $functions['install-resident.ps1:Invoke-CompanionSupervisorCompile']); $mineCsc = @(& $cscLine $functions['companion-headless.ps1:Invoke-CompanionBinaryCompile'])
 Yes ($installCsc.Count -eq 1 -and $mineCsc.Count -eq 1 -and $installCsc[0].Replace('$pair[1]', '$cs') -ceq $mineCsc[0] -and $mineCsc[0].Contains('/noconfig /target:winexe /platform:x64 /optimize+')) ('build-recipe-is-install:' + ($mineCsc -join '|'))
-Yes ((@($CompanionBuildPrograms.Keys) -join ',') -ceq 'registrar' -and $CompanionBuildPrograms.registrar[0] -ceq 'windows/CompanionTaskRegistrar.cs' -and $CompanionBuildPrograms.registrar[1] -ceq 'CluedCompanionTaskRegistrar.exe' -and
-  $functions['install-resident.ps1:Invoke-CompanionSupervisorCompile'].Contains("(NodeName 'WhimwrenCompanionTaskRegistrar.exe' `$Brand), `$registrarCs") -and -not $sw.Contains('CluedCompanionSupervisor.exe')) 'build-only-the-registrar'
+Yes ((@($CompanionBuildPrograms.Keys) -join ',') -ceq 'registrar' -and $CompanionBuildPrograms.registrar[0] -ceq 'windows/CompanionTaskRegistrar.cs' -and $CompanionBuildPrograms.registrar[1] -ceq 'WhimwrenCompanionTaskRegistrar.exe' -and
+  $functions['install-resident.ps1:Invoke-CompanionSupervisorCompile'].Contains("(NodeName 'WhimwrenCompanionTaskRegistrar.exe' `$Brand), `$registrarCs") -and -not $sw.Contains('WhimwrenCompanionSupervisor.exe')) 'build-only-the-registrar'
 Yes ($CompanionCsc -ceq ($CompanionFramework + 'csc.exe') -and $CompanionFramework -ceq 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\' -and $texts['install-resident.ps1'].Contains("`$Csc = '$CompanionCsc'")) 'build-compiler-is-installs'
 Yes ($CompanionBuildSddl -ceq 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' -and $functions['companion-headless.ps1:New-CompanionBuild'].Contains('[string]$dacl = $CompanionBuildSddl')) 'build-directory-system-and-administrators-only'
 Yes ($functions['companion-headless.ps1:Get-CompanionHeadlessPreflight'].Contains("'COMPANION_HEADLESS_COMPILER_MISSING'")) 'preflight-needs-the-compiler'
@@ -281,7 +281,7 @@ $runSwitch = {
   [IO.File]::WriteAllText((Join-Path $dir 'install\install-receipt.json'), '{"residentManifestSha256":"' + ('b' * 64) + '"}')
   $fakeCalls = [Collections.Generic.List[string]]::new()
   $fakeBuild = Join-Path $dir ('install\companion-build-' + ('c' * 32))
-  $fakeRegistrar = Join-Path $fakeBuild 'CluedCompanionTaskRegistrar.exe'
+  $fakeRegistrar = Join-Path $fakeBuild 'WhimwrenCompanionTaskRegistrar.exe'
   # New-Object refuses a COM object, so a missing fake can never reach the Task Scheduler
   function New-Object { param([string]$TypeName, [object[]]$ArgumentList, [string]$ComObject) if ($ComObject) { throw 'UNEXPECTED_COM_OBJECT' }; if ($null -eq $ArgumentList) { Microsoft.PowerShell.Utility\New-Object -TypeName $TypeName } else { Microsoft.PowerShell.Utility\New-Object -TypeName $TypeName -ArgumentList $ArgumentList } }
   function Get-CompanionHeadlessPreflight { $fakeCalls.Add('preflight'); [ordered]@{ refusals = @() } }
@@ -368,7 +368,7 @@ Yes ($LASTEXITCODE -eq 0 -and $out -match 'SUPERVISOR_PURE_PASS') ('supervisor-p
 $supervisorCsharp = [int](($out | ConvertFrom-Json).assertions)
 & $csc /nologo /noconfig /target:exe /main:RegistrarPureTests $refs "/reference:$($fw)System.Xml.dll" ('/out:' + (Join-Path $Scratch 'registrar-pure.exe')) (Join-Path $here 'CompanionTaskRegistrar.cs') (Join-Path $here 'RegistrarPureTests.cs') | Out-Null
 Yes ($LASTEXITCODE -eq 0) 'compile-registrar-pure'
-$out = & (Join-Path $Scratch 'registrar-pure.exe') (Join-Path $bin 'CluedCompanionTaskRegistrar.exe') | Out-String
+$out = & (Join-Path $Scratch 'registrar-pure.exe') (Join-Path $bin 'WhimwrenCompanionTaskRegistrar.exe') | Out-String
 Yes ($LASTEXITCODE -eq 0 -and $out -match 'REGISTRAR_PURE_PASS') ('registrar-pure:' + $out.Trim())
 $registrarCsharp = [int](($out | ConvertFrom-Json).assertions)
 # 2026-11-08 (30th DESK): every P/Invoke of every program install compiles binds on this machine. The registrar imported
@@ -387,8 +387,8 @@ foreach ($d in @($pbin, $phelpers)) { [void][IO.Directory]::CreateDirectory($d) 
 $null = Invoke-CompileRecipe $csc $fw $pbin $phelpers (Join-Path $here 'ResidentServiceHost.cs') (Join-Path $here 'SwapBroker.cs') $v2 (Join-Path $here 'CompanionJobHost.cs')
 $null = Invoke-UpgraderHostCompile $csc $fw $pbin (Join-Path $here 'UpgraderServiceHost.cs')
 $programs = @(
-  @((Join-Path $bin 'CluedCompanionTaskRegistrar.exe'), @((Join-Path $here 'CompanionTaskRegistrar.cs'))),
-  @((Join-Path $bin 'CluedCompanionSupervisor.exe'), @((Join-Path $here 'CompanionSupervisor.cs'))),
+  @((Join-Path $bin 'WhimwrenCompanionTaskRegistrar.exe'), @((Join-Path $here 'CompanionTaskRegistrar.cs'))),
+  @((Join-Path $bin 'WhimwrenCompanionSupervisor.exe'), @((Join-Path $here 'CompanionSupervisor.cs'))),
   @((Join-Path $pbin $CompanionJobHost), @((Join-Path $here 'CompanionJobHost.cs'))),
   @((Join-Path $pbin 'ResidentServiceHost.exe'), @((Join-Path $here 'ResidentServiceHost.cs'))),
   @((Join-Path $pbin 'SwapBroker.exe'), @((Join-Path $here 'SwapBroker.cs'), (Join-Path $v2 'ResidentScmV2.cs'), (Join-Path $v2 'ScmPidHandshakeV2.cs'), (Join-Path $v2 'NodeProfileV2.cs'))),
@@ -415,10 +415,10 @@ foreach ($pr in $programs) {
 # the launch file PowerShell writes is the one the supervisor accepts; one changed byte of shape is refused
 $lf = Join-Path $Scratch 'launch.json'
 [IO.File]::WriteAllText($lf, $json, (New-Object Text.UTF8Encoding($false)))
-$v = (& (Join-Path $Scratch 'supervisor-pure.exe') --parse $lf 'C:\ProgramData\CluedIndependentCI\resident' $profileDir | Out-String).Trim()
+$v = (& (Join-Path $Scratch 'supervisor-pure.exe') --parse $lf 'C:\ProgramData\WhimwrenIndependentCI\resident' $profileDir | Out-String).Trim()
 Yes ($v -ceq 'LAUNCH_ACCEPTED') ('launch-accepted-by-the-supervisor:' + $v)
 [IO.File]::WriteAllText($lf, $json.Replace('companion-gh\\gh', 'gh'), (New-Object Text.UTF8Encoding($false)))
-$v = (& (Join-Path $Scratch 'supervisor-pure.exe') --parse $lf 'C:\ProgramData\CluedIndependentCI\resident' $profileDir | Out-String).Trim()
+$v = (& (Join-Path $Scratch 'supervisor-pure.exe') --parse $lf 'C:\ProgramData\WhimwrenIndependentCI\resident' $profileDir | Out-String).Trim()
 Yes ($v -ceq 'LAUNCH_FILE_GH_CONFIG') ('launch-other-gh-config-refused:' + $v)
 
 # 7. The companion's git configuration: the same text in PowerShell (companion-gh-login.ps1) and node (companion-session.mjs).
@@ -444,7 +444,7 @@ foreach ($bad in @('Set-Content', 'Set-Acl', 'Set-Item', 'Set-Service', 'Set-Sch
 # 9. M5-b (ADR 0023): the companion as its own non-administrator account. Pure functions and the order of the account switch; nothing on
 # the host is read or changed (the prepare script runs only in -Plan mode, read-only and not elevated).
 $acct = 'S-1-5-21-10-11-12-1010'; $opr = 'S-1-5-21-10-11-12-1000'; $ctl = 'S-1-5-21-10-11-12-1007'
-$nodeB = [pscustomobject]@{ ownerSid = $acct; ownerProfileDirectory = (Join-Path $Scratch 'companion-profile'); wslDistribution = 'CluedResident-Linux' }
+$nodeB = [pscustomobject]@{ ownerSid = $acct; ownerProfileDirectory = (Join-Path $Scratch 'companion-profile'); wslDistribution = 'WhimwrenResident-Linux' }
 # the record: exactly three keys, the account is the profile's ownerSid, the operator another user SID
 $rec = { param($c, $a, $o) [pscustomobject]([ordered]@{ contract = $c; companionSid = $a; operatorSid = $o }) }
 Yes (Test-CompanionAccountRecord (& $rec 'whimwren.independent-ci.companion-account/1' $acct $opr) $nodeB) 'account-record-accepted'
@@ -463,26 +463,26 @@ Yes ((Get-CompanionOperatorSid $rootB $nodeB) -ceq $opr) 'operator-from-the-reco
 $threw = try { $null = Get-CompanionOperatorSid $rootB $nodeB; $false } catch { $_.Exception.Message -ceq 'COMPANION_ACCOUNT_RECORD_REFUSED' }
 Yes $threw 'operator-record-that-does-not-fit-throws'
 # the WSL move plan
-$regD = [ordered]@{ guid = '{x}'; name = 'CluedResident-Linux'; basePath = 'C:\Users\Windows\WSL\CluedResident-Linux' }
-$p = Get-CompanionWslMovePlan $regD $true 'D:\clued-resident\wsl\CluedResident-Linux' $false
+$regD = [ordered]@{ guid = '{x}'; name = 'WhimwrenResident-Linux'; basePath = 'C:\Users\Windows\WSL\WhimwrenResident-Linux' }
+$p = Get-CompanionWslMovePlan $regD $true 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' $false
 Yes ($p.action -ceq 'move' -and -not $p.sameVolume) 'wsl-plan-desk-copy-to-d'
 $regT = [ordered]@{ guid = '{y}'; name = 'Ubuntu-24.04'; basePath = 'C:\Users\owner-b\AppData\Local\wsl\{7483e0fe-20a8-4d63-8ff8-8572cdf2e45c}' }
-$p = Get-CompanionWslMovePlan $regT $true 'C:\clued-resident\wsl\Ubuntu-24.04' $false
+$p = Get-CompanionWslMovePlan $regT $true 'C:\whimwren-resident\wsl\Ubuntu-24.04' $false
 Yes ($p.action -ceq 'move' -and $p.sameVolume) 'wsl-plan-node-b-rename-on-c'
-Yes ((Get-CompanionWslMovePlan $regD $false 'D:\clued-resident\wsl\CluedResident-Linux' $true).action -ceq 'forget') 'wsl-plan-file-moved-registration-left-forget'
-Yes ((Get-CompanionWslMovePlan $null $false 'D:\clued-resident\wsl\CluedResident-Linux' $true).action -ceq 'done') 'wsl-plan-done-earlier'
-Yes ((Get-CompanionWslMovePlan $regD $true 'D:\clued-resident\wsl\CluedResident-Linux' $true).code -ceq 'WSL_TARGET_EXISTS') 'wsl-plan-both-present-refused'
-Yes ((Get-CompanionWslMovePlan $null $false 'D:\clued-resident\wsl\CluedResident-Linux' $false).code -ceq 'WSL_DISTRIBUTION_NOT_FOUND') 'wsl-plan-nothing-anywhere-refused'
-Yes ((Get-CompanionWslMovePlan $regD $false 'D:\clued-resident\wsl\CluedResident-Linux' $false).code -ceq 'WSL_SOURCE_MISSING') 'wsl-plan-no-file-refused'
-Yes ((Get-CompanionWslMovePlan $regD $true 'D:\clued resident\x' $false).code -ceq 'WSL_TARGET_REFUSED' -and (Get-CompanionWslMovePlan $regD $true 'D:\a\..\b' $false).code -ceq 'WSL_TARGET_REFUSED' -and (Get-CompanionWslMovePlan $regD $true '\\server\share' $false).code -ceq 'WSL_TARGET_REFUSED') 'wsl-plan-target-shape-refused'
-$regAt = [ordered]@{ guid = '{z}'; name = 'CluedResident-Linux'; basePath = 'D:\clued-resident\wsl\CluedResident-Linux' }
-Yes ((Get-CompanionWslMovePlan $regAt $true 'D:\clued-resident\wsl\CluedResident-Linux' $true).action -ceq 'forget') 'wsl-plan-already-there-only-forget'
+Yes ((Get-CompanionWslMovePlan $regD $false 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' $true).action -ceq 'forget') 'wsl-plan-file-moved-registration-left-forget'
+Yes ((Get-CompanionWslMovePlan $null $false 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' $true).action -ceq 'done') 'wsl-plan-done-earlier'
+Yes ((Get-CompanionWslMovePlan $regD $true 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' $true).code -ceq 'WSL_TARGET_EXISTS') 'wsl-plan-both-present-refused'
+Yes ((Get-CompanionWslMovePlan $null $false 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' $false).code -ceq 'WSL_DISTRIBUTION_NOT_FOUND') 'wsl-plan-nothing-anywhere-refused'
+Yes ((Get-CompanionWslMovePlan $regD $false 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' $false).code -ceq 'WSL_SOURCE_MISSING') 'wsl-plan-no-file-refused'
+Yes ((Get-CompanionWslMovePlan $regD $true 'D:\whimwren resident\x' $false).code -ceq 'WSL_TARGET_REFUSED' -and (Get-CompanionWslMovePlan $regD $true 'D:\a\..\b' $false).code -ceq 'WSL_TARGET_REFUSED' -and (Get-CompanionWslMovePlan $regD $true '\\server\share' $false).code -ceq 'WSL_TARGET_REFUSED') 'wsl-plan-target-shape-refused'
+$regAt = [ordered]@{ guid = '{z}'; name = 'WhimwrenResident-Linux'; basePath = 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' }
+Yes ((Get-CompanionWslMovePlan $regAt $true 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' $true).action -ceq 'forget') 'wsl-plan-already-there-only-forget'
 Yes ((Get-CompanionVhdxSddl $acct) -ceq ('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;' + $acct + ')')) 'vhdx-sddl-admins-and-the-account-only'
 Yes ($CompanionVhdxParentSddl -ceq 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)' -and $functions['companion-headless.ps1:Assert-CompanionVhdxParents'].Contains('New-CompanionProtectedDirectory $d $CompanionVhdxParentSddl') -and $functions['companion-headless.ps1:Invoke-CompanionWslMove'].Contains('Assert-CompanionVhdxParents $targetDir')) 'vhdx-missing-parents-created-protected'
 # the verified copy (a real small file in the scratch directory): both hashes, then the move deletes the source only after they match
 $src = Join-Path $Scratch 'vhdx-src.bin'; $dst = Join-Path $Scratch 'vhdx-dst.bin'
 $bytes = New-Object byte[] 9437185; (New-Object Random 7).NextBytes($bytes); [IO.File]::WriteAllBytes($src, $bytes)
-$script:CompanionRegistrarExe = Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe'
+$script:CompanionRegistrarExe = Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe'
 $c = Copy-CompanionFileVerified $src $dst
 Yes ($c.sourceSha256 -ceq $c.targetSha256 -and $c.length -eq 9437185 -and $c.sourceSha256 -ceq (Get-CompanionFileSha256 $src)) 'wsl-copy-hashed-on-both-sides'
 $mv = $functions['companion-headless.ps1:Invoke-CompanionWslMove']
@@ -554,11 +554,11 @@ Yes ($functions['companion-headless.ps1:Invoke-CompanionRootShell'].Contains("@(
 $okFacts = [pscustomobject]@{ code = 'ACCOUNT_FACTS'; exists = $true; refusal = $null; rights = @('SeBatchLogonRight', 'SeDenyNetworkLogonRight'); profileDirectory = $nodeB.ownerProfileDirectory; hardening = @() }
 $lockGood = [ordered]@{ threshold = 10; durationMinutes = 10; windowMinutes = 10 }
 $ghB = Get-CompanionGhDirs $nodeB.ownerProfileDirectory
-$pf = Get-CompanionAccountPreflight $rootB $nodeB $okFacts 'D:\clued-resident\wsl\CluedResident-Linux' 0 $lockGood
-Yes (@($pf.refusals) -ccontains 'COMPANION_GH_CONFIG_MISSING' -and @($pf.refusals) -ccontains 'COMPANION_HEADLESS_NOT_INSTALLED:bin\CluedCompanionSupervisor.exe') 'account-preflight-needs-gh-config-and-install'
+$pf = Get-CompanionAccountPreflight $rootB $nodeB $okFacts 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' 0 $lockGood
+Yes (@($pf.refusals) -ccontains 'COMPANION_GH_CONFIG_MISSING' -and @($pf.refusals) -ccontains 'COMPANION_HEADLESS_NOT_INSTALLED:bin\WhimwrenCompanionSupervisor.exe') 'account-preflight-needs-gh-config-and-install'
 foreach ($d in @($ghB.gh, $ghB.home, (Join-Path $rootB 'bin'), (Join-Path $rootB 'config'))) { [void][IO.Directory]::CreateDirectory($d) }
-foreach ($f in @((Join-Path $ghB.gh 'hosts.yml'), (Join-Path $ghB.home '.gitconfig'), (Join-Path $rootB 'bin\CluedCompanionSupervisor.exe'), (Join-Path $rootB 'config\companion-launch.json'))) { [IO.File]::WriteAllText($f, 'x') }
-$pf = Get-CompanionAccountPreflight $rootB $nodeB $okFacts 'D:\clued-resident\wsl\CluedResident-Linux' 0 $lockGood
+foreach ($f in @((Join-Path $ghB.gh 'hosts.yml'), (Join-Path $ghB.home '.gitconfig'), (Join-Path $rootB 'bin\WhimwrenCompanionSupervisor.exe'), (Join-Path $rootB 'config\companion-launch.json'))) { [IO.File]::WriteAllText($f, 'x') }
+$pf = Get-CompanionAccountPreflight $rootB $nodeB $okFacts 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' 0 $lockGood
 Yes (@($pf.refusals | Where-Object { $_ -notlike 'COMPANION_HEADLESS_INJECTION_VARIABLES:*' }).Count -eq 0) ('account-preflight-passes:' + (@($pf.refusals) -join ','))
 $bad = [pscustomobject]@{ code = 'ACCOUNT_FACTS'; exists = $true; refusal = 'COMPANION_ACCOUNT_IS_ADMINISTRATOR'; rights = @('SeDenyBatchLogonRight'); profileDirectory = 'C:\Users\other' }
 $pf = Get-CompanionAccountPreflight $rootB $nodeB $bad 'D:\x y' 0 $lockGood
@@ -626,7 +626,7 @@ $tg = Join-Path $cpRoot 'target-hosts.yml'
 $op = New-OwnerProfile 'ok' ("other.example.com:`n    oauth_token: ghp_" + ('Z' * 36) + "`ngithub.com:`n    user: someone`n    oauth_token: $fakeClassic`n    git_protocol: ssh`nthird.example.com:`n    oauth_token: ghp_" + ('Y' * 36) + "`n")
 Yes ((Copy-OwnerToken $op $meSid $tg $cpRoot) -ceq 'copied' -and [IO.File]::ReadAllText($tg) -ceq "github.com:`n    oauth_token: $fakeClassic`n    git_protocol: https`n" -and @(Get-ChildItem -LiteralPath $cpRoot -Filter '*.tmp' -Recurse).Count -eq 0) 'copy-owner-token-classic-regenerated-github-only'
 # the real default profile root (C:\Users): the pattern that once threw on a single backslash accepts C:\Users\x and refuses elsewhere
-Yes ((Get-OwnerTokenState 'C:\Users\clued-test-no-such-profile' $meSid) -ceq 'OWNER_TOKEN_MISSING' -and (Get-OwnerTokenState 'C:\Windows\x' $meSid) -ceq 'OWNER_PROFILE_REFUSED') 'copy-owner-token-default-profile-pattern'
+Yes ((Get-OwnerTokenState 'C:\Users\whimwren-test-no-such-profile' $meSid) -ceq 'OWNER_TOKEN_MISSING' -and (Get-OwnerTokenState 'C:\Windows\x' $meSid) -ceq 'OWNER_PROFILE_REFUSED') 'copy-owner-token-default-profile-pattern'
 Yes ((Get-OwnerTokenState $op 'S-1-5-21-1-2-3-4' $cpRoot) -ceq 'OWNER_SID_MISMATCH') 'copy-owner-token-wrong-sid-refused'
 Remove-Item -LiteralPath $tg -Force
 Yes ((Copy-OwnerToken (Join-Path $cpRoot 'absent') $meSid $tg $cpRoot) -ceq 'OWNER_TOKEN_MISSING' -and -not (Test-Path -LiteralPath $tg)) 'copy-owner-token-missing-nothing-written'
@@ -679,20 +679,20 @@ $rootR = Join-Path $Scratch 'r1-root'; foreach ($d in @('install', 'bin', 'confi
 [IO.File]::WriteAllText((Join-Path $rootR 'install\install-receipt.json'), '{"residentManifestSha256":"' + ('a' * 64) + '"}')
 $profR = Join-Path $Scratch 'r1-profile'; $ghR = Get-CompanionGhDirs $profR
 foreach ($d in @($ghR.gh, $ghR.home)) { [void][IO.Directory]::CreateDirectory($d) }
-foreach ($f in @((Join-Path $ghR.gh 'hosts.yml'), (Join-Path $ghR.home '.gitconfig'), (Join-Path $rootR 'bin\CluedCompanionSupervisor.exe'), (Join-Path $rootR 'config\companion-launch.json'))) { [IO.File]::WriteAllText($f, 'x') }
-$nodeR = [pscustomobject]@{ ownerSid = $acctR; ownerProfileDirectory = $profR; wslDistribution = 'CluedResident-Linux' }
+foreach ($f in @((Join-Path $ghR.gh 'hosts.yml'), (Join-Path $ghR.home '.gitconfig'), (Join-Path $rootR 'bin\WhimwrenCompanionSupervisor.exe'), (Join-Path $rootR 'config\companion-launch.json'))) { [IO.File]::WriteAllText($f, 'x') }
+$nodeR = [pscustomobject]@{ ownerSid = $acctR; ownerProfileDirectory = $profR; wslDistribution = 'WhimwrenResident-Linux' }
 $factsR = [pscustomobject]@{ code = 'ACCOUNT_FACTS'; exists = $true; refusal = $null; rights = @('SeBatchLogonRight', 'SeDenyNetworkLogonRight', 'SeDenyRemoteInteractiveLogonRight'); profileDirectory = $profR; hardening = @() }
 $lockOk = [ordered]@{ threshold = 10; durationMinutes = 10; windowMinutes = 10 }
 
 # A fresh scenario: a source vhdx in "the Owner's" folder, a target directory, a fake Lxss registration. Returns the paths and a log.
 function New-R1Scenario([string]$name, [int]$bytes = 3145730) {
   $base = Join-Path $Scratch ('r1-' + $name)
-  $src = Join-Path $base 'owner\CluedResident-Linux'; [void][IO.Directory]::CreateDirectory($src)
+  $src = Join-Path $base 'owner\WhimwrenResident-Linux'; [void][IO.Directory]::CreateDirectory($src)
   $data = New-Object byte[] $bytes; (New-Object Random $bytes).NextBytes($data); [IO.File]::WriteAllBytes((Join-Path $src 'ext4.vhdx'), $data)
   Remove-Item -LiteralPath (Join-Path $rootR 'install\companion-wsl.json') -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath (Join-Path $rootR $CompanionPendingFile) -Force -ErrorAction SilentlyContinue
   Get-ChildItem -LiteralPath (Join-Path $rootR 'install') -Filter 'companion-wsl-owner-*' -ErrorAction SilentlyContinue | Remove-Item -Force
-  [ordered]@{ base = $base; source = (Join-Path $src 'ext4.vhdx'); sourceDir = $src; targetDir = (Join-Path $base 'd\clued-resident\wsl\CluedResident-Linux'); sha = (Get-CompanionFileSha256 (Join-Path $src 'ext4.vhdx'))
+  [ordered]@{ base = $base; source = (Join-Path $src 'ext4.vhdx'); sourceDir = $src; targetDir = (Join-Path $base 'd\whimwren-resident\wsl\WhimwrenResident-Linux'); sha = (Get-CompanionFileSha256 (Join-Path $src 'ext4.vhdx'))
     log = (New-Object Collections.ArrayList); keyPresent = $true; default = '{g1}' }
 }
 # The stubs every switch scenario uses; $sc is the scenario, $opt overrides (registrar code, import result, faults).
@@ -715,7 +715,7 @@ function Invoke-R1Switch($sc, $opt, [string]$vhdxDir) {
     # as the real ones: the interactive definition comes back and the pending marker goes
     function Invoke-CompanionFallback { [void]$script:sc.log.Add('fallback'); Remove-Item -LiteralPath (Join-Path $rootR $CompanionPendingFile) -Force -ErrorAction SilentlyContinue; [ordered]@{ fellBack = $true } }
     function Invoke-CompanionStopAndFallback { [void]$script:sc.log.Add('stop-and-fallback'); Remove-Item -LiteralPath (Join-Path $rootR $CompanionPendingFile) -Force -ErrorAction SilentlyContinue; [ordered]@{ fellBack = $true } }
-    function Get-WslRegistrations { if ($script:sc.keyPresent) { @([ordered]@{ guid = '{g1}'; name = 'CluedResident-Linux'; basePath = $script:sc.sourceDir; defaultUid = 1000; values = [ordered]@{ DistributionName = 'CluedResident-Linux'; BasePath = $script:sc.sourceDir; DefaultUid = 1000; VhdFileName = 'ext4.vhdx' } }) } else { @() } }
+    function Get-WslRegistrations { if ($script:sc.keyPresent) { @([ordered]@{ guid = '{g1}'; name = 'WhimwrenResident-Linux'; basePath = $script:sc.sourceDir; defaultUid = 1000; values = [ordered]@{ DistributionName = 'WhimwrenResident-Linux'; BasePath = $script:sc.sourceDir; DefaultUid = 1000; VhdFileName = 'ext4.vhdx' } }) } else { @() } }
     function Export-CompanionLxssKey([string]$guid, [string]$file) { [void]$script:sc.log.Add('export:' + $guid); [IO.File]::WriteAllText($file, 'REGEDIT4') }
     function Remove-CompanionLxssKey([string]$guid) { [void]$script:sc.log.Add('remove-key:' + $guid); $script:sc.keyPresent = $false; if ($script:opt.ContainsKey('throwAfterKeyRemoved')) { throw 'BOOM_AFTER_KEY' } }
     function Get-CompanionLxssDefault { $script:sc.default }
@@ -763,8 +763,8 @@ R1 'M1-parent-acl-rules' {
   if ($null -ne (Get-CompanionDirAclProblem 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;GA;;;CO)(A;OICI;0x1200a9;;;BU)' $false)) { throw 'INHERIT_ONLY_COUNTED' }
 }
 R1 'M1-existing-unsafe-parent-refused-before-anything' {
-  $sc = New-R1Scenario 'm1'; [void][IO.Directory]::CreateDirectory((Join-Path $sc.base 'd\clued-resident'))
-  $r = Invoke-R1Switch $sc @{ unsafeParent = 'd\clued-resident' } $sc.targetDir
+  $sc = New-R1Scenario 'm1'; [void][IO.Directory]::CreateDirectory((Join-Path $sc.base 'd\whimwren-resident'))
+  $r = Invoke-R1Switch $sc @{ unsafeParent = 'd\whimwren-resident' } $sc.targetDir
   if ($r.failed -cne 'COMPANION_WSL_MOVE_FAILED:WSL_TARGET_PARENT_UNSAFE') { throw ('got:' + $r.failed) }
   if (-not (Test-Path -LiteralPath $sc.source) -or @($sc.log) -contains 'remove-key:{g1}') { throw 'SOURCE_OR_KEY_TOUCHED' }
 }
@@ -775,11 +775,11 @@ R1 'M3-copy-fault-leaves-no-partial-and-rerun-copies' {
   if (-not $threw -or (Test-Path -LiteralPath $partial) -or (Get-CompanionFileSha256 $sc.source) -cne $sc.sha) { throw 'PARTIAL_LEFT_OR_SOURCE_CHANGED' }
   # a partial left by a cut-off earlier run does not block the move
   [void][IO.Directory]::CreateDirectory($sc.targetDir); [IO.File]::WriteAllText((Join-Path $sc.targetDir 'ext4.vhdx.partial'), 'stale')
-  $rec = & { function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'CluedResident-Linux'; basePath = $sc.sourceDir; values = [ordered]@{ DefaultUid = 0 } }) }
+  $rec = & { function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'WhimwrenResident-Linux'; basePath = $sc.sourceDir; values = [ordered]@{ DefaultUid = 0 } }) }
     function Export-CompanionLxssKey($g, $f) { [IO.File]::WriteAllText($f, 'x') }; function Invoke-CompanionWslTerminate { }; function Test-CompanionSameVolume { $false }
     function Get-CompanionDirSddl { $CompanionVhdxParentSddl.Replace('O:BAG:BAD:', 'O:BAG:SYD:') }; function New-CompanionProtectedDirectory($p, $s) { [void][IO.Directory]::CreateDirectory($p) }
     function Set-CompanionVhdxAcl { }; function Get-CompanionFileSha256Unbuffered($p) { Get-CompanionFileSha256 $p }
-    Invoke-CompanionWslMove $rootR 'CluedResident-Linux' $sc.targetDir $acctR }
+    Invoke-CompanionWslMove $rootR 'WhimwrenResident-Linux' $sc.targetDir $acctR }
   if ((Get-CompanionFileSha256 (Join-Path $sc.targetDir 'ext4.vhdx')) -cne $sc.sha -or (Test-Path -LiteralPath (Join-Path $sc.targetDir 'ext4.vhdx.partial')) -or (Test-Path -LiteralPath $sc.source) -or $rec.stage -cne 'moved') { throw 'RERUN_DID_NOT_MOVE' }
 }
 R1 'M3-hash-mismatch-deletes-the-partial-keeps-the-source' {
@@ -796,7 +796,7 @@ R1 'M4-record-and-export-before-registrar-key-only-after-import' {
   if (-not $r.qualified -or $iExport -lt 0 -or $iExport -gt $iReg -or $iImp -lt 0 -or $iKey -lt $iImp) { throw ('order:' + ($log -join ',')) }
   $rec = Read-CompanionWslRecord $rootR
   if ($rec.stage -cne 'qualified' -or -not (Test-Path -LiteralPath ([string]$rec.ownerExport)) -or [string]$rec.ownerRegistration.values.VhdFileName -cne 'ext4.vhdx' -or [int64]$rec.ownerRegistration.values.DefaultUid -ne 1000) { throw 'RECORD_INCOMPLETE' }
-  if (@($log | Where-Object { $_ -like 'registrar:register-account * CluedResident-Linux *ext4.vhdx 1000' }).Count -ne 1) { throw 'DEFAULT_UID_NOT_PASSED' }
+  if (@($log | Where-Object { $_ -like 'registrar:register-account * WhimwrenResident-Linux *ext4.vhdx 1000' }).Count -ne 1) { throw 'DEFAULT_UID_NOT_PASSED' }
   if (-not ($log -contains 'remove-default')) { throw 'DEFAULT_NOT_CLEARED' }
 }
 R1 'M4-registrar-failure-after-move-keeps-the-owner-key-and-resumes' {
@@ -852,7 +852,7 @@ R1 'M4-restore-moves-back-and-reimports-the-key' {
     function Get-WslRegistrations { @() }; function Import-CompanionLxssKey($f) { [void]$script:sc.log.Add('import-key') }; function Invoke-CompanionStopAndFallback { [void]$script:sc.log.Add('stop-and-fallback') }
     function Test-CompanionSameVolume { $false }; function Set-CompanionOwnerFileAcl { }
     # review r2 N1: the real unbuffered hash through a real registrar build (only the build's location is the scratch one)
-    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-build'); generation = ('a' * 64); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe'); sourceSha256 = ('b' * 64); sha256 = ('c' * 64) } } }
+    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-build'); generation = ('a' * 64); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe'); sourceSha256 = ('b' * 64); sha256 = ('c' * 64) } } }
     function Remove-CompanionBuild { }
     Invoke-CompanionWslRestore $rootR $nodeR }
   if (-not $res.restored -or (Get-CompanionFileSha256 $sc.source) -cne $sc.sha -or (Test-Path -LiteralPath (Join-Path $sc.targetDir 'ext4.vhdx')) -or -not (@($sc.log) -contains 'import-key') -or -not (@($sc.log) -contains 'restore-leaf-acl') -or $res.record.restoreTargetDirectory.status -cne 'REUSABLE') { throw ('restore:' + $res.failed) }
@@ -862,7 +862,7 @@ R1 'M4-restore-unexpected-failure-retains-stage-and-cleans-build-without-secret-
   $null = Invoke-R1Switch $sc @{} $sc.targetDir
   $script:sc = $sc
   $res = & {
-    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-error-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe') } } }
+    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-error-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe') } } }
     function Remove-CompanionBuild { [void]$script:sc.log.Add('error-build-cleaned') }
     function Invoke-CompanionStopAndFallback { throw [InvalidOperationException]::new('fixture-private-message-must-not-appear') }
     Invoke-CompanionWslRestore $rootR $nodeR
@@ -879,7 +879,7 @@ R1 'M4-restore-expected-refusal-keeps-code-and-identifies-stage' {
   $script:sc = $sc
   [IO.File]::WriteAllText($sc.source, 'existing source must be preserved')
   $res = & {
-    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-known-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe') } } }
+    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-known-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe') } } }
     function Remove-CompanionBuild { }
     function Invoke-CompanionStopAndFallback { }
     Invoke-CompanionWslRestore $rootR $nodeR
@@ -893,7 +893,7 @@ R1 'M4-restore-missing-vhdx-reports-path-check-not-stop' {
   $null = Invoke-R1Switch $sc @{} $sc.targetDir
   [IO.File]::Delete((Join-Path $sc.targetDir 'ext4.vhdx'))
   $res = & {
-    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-missing-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe') } } }
+    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-missing-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe') } } }
     function Remove-CompanionBuild { }
     function Invoke-CompanionStopAndFallback { }
     Invoke-CompanionWslRestore $rootR $nodeR
@@ -906,7 +906,7 @@ R1 'M4-restore-same-volume-move-race-reports-move-and-retains-vhdx' {
   $held = [IO.File]::Open((Join-Path $sc.targetDir 'ext4.vhdx'), 'Open', 'Read', 'Read')
   try {
     $res = & {
-      function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-move-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe') } } }
+      function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r1-restore-move-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe') } } }
       function Remove-CompanionBuild { }
       function Invoke-CompanionStopAndFallback { }
       function Wait-CompanionVhdxFree { $true } # A new holder races the preflight.
@@ -918,7 +918,7 @@ R1 'M4-restore-same-volume-move-race-reports-move-and-retains-vhdx' {
   } finally { $held.Dispose() }
 }
 R1 'm2-preflight-domain-creds-and-lockout-before-the-move' {
-  $p = Get-CompanionAccountPreflight $rootR $nodeR $factsR 'D:\clued-resident\wsl\CluedResident-Linux' 1 ([ordered]@{ threshold = 3; durationMinutes = 10; windowMinutes = 30 })
+  $p = Get-CompanionAccountPreflight $rootR $nodeR $factsR 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' 1 ([ordered]@{ threshold = 3; durationMinutes = 10; windowMinutes = 30 })
   if (-not (@($p.refusals) -ccontains 'COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED') -or -not (@($p.refusals) -ccontains 'COMPANION_LOCKOUT_MARGIN_INSUFFICIENT')) { throw (@($p.refusals) -join ',') }
   $sc = New-R1Scenario 'm2'
   $r = Invoke-R1Switch $sc @{ lsa = 1 } $sc.targetDir
@@ -926,13 +926,13 @@ R1 'm2-preflight-domain-creds-and-lockout-before-the-move' {
 }
 R1 'm3-unbuffered-rehash-through-the-registrar' {
   $f = Join-Path $Scratch 'r1-hash.bin'; $b = New-Object byte[] 5000001; (New-Object Random 3).NextBytes($b); [IO.File]::WriteAllBytes($f, $b)
-  $script:CompanionRegistrarExe = Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe'
+  $script:CompanionRegistrarExe = Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe'
   if ((Get-CompanionFileSha256Unbuffered $f) -cne (Get-CompanionFileSha256 $f)) { throw 'HASH_DIFFERS' }
   if (-not ([IO.File]::ReadAllText((Join-Path $here 'CompanionTaskRegistrar.cs'))).Contains('0x20000000')) { throw 'NO_FILE_FLAG_NO_BUFFERING' }
 }
 R1 'm5-hardening-in-preflight-and-verify' {
   $f2 = $factsR.PSObject.Copy(); $f2.hardening = @('PASSWORD_EXPIRES', 'NOT_HIDDEN')
-  $p = Get-CompanionAccountPreflight $rootR $nodeR $f2 'D:\clued-resident\wsl\CluedResident-Linux' 0 $lockOk
+  $p = Get-CompanionAccountPreflight $rootR $nodeR $f2 'D:\whimwren-resident\wsl\WhimwrenResident-Linux' 0 $lockOk
   if (-not (@($p.refusals) -ccontains 'COMPANION_ACCOUNT_NOT_HARDENED:PASSWORD_EXPIRES,NOT_HIDDEN')) { throw (@($p.refusals) -join ',') }
   $recH = [pscustomobject]@{ contract = 'whimwren.independent-ci.companion-account/1'; companionSid = $acctR; operatorSid = $oprR }
   $inc = "O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$acctR)"
@@ -989,7 +989,7 @@ function New-R2Moved([string]$name, [string]$stage = 'qualified') {
 function Invoke-R2RestoreFixture($scenario) {
   $script:sc = $scenario; $script:restoreLeafAcl = Get-CompanionVhdxSddl $acctR
   & {
-    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r2-cycle-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe') } } }
+    function New-CompanionBuild { [ordered]@{ directory = (Join-Path $Scratch 'r2-cycle-build'); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe') } } }
     function Remove-CompanionBuild { }
     function Get-WslRegistrations { @() }
     function Import-CompanionLxssKey { $script:sc.keyPresent = $true }
@@ -1020,7 +1020,7 @@ R2 'copied-cut-persists-proof-before-copy-and-restores-after-resume' {
   $script:realWriteWslRecord = ${function:Write-CompanionWslRecord}
   $script:realCopyVerified = ${function:Copy-CompanionFileVerified}
   $platform = {
-    function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'CluedResident-Linux'; basePath = $script:sc.sourceDir; values = [ordered]@{ DefaultUid = 0 } }) }
+    function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'WhimwrenResident-Linux'; basePath = $script:sc.sourceDir; values = [ordered]@{ DefaultUid = 0 } }) }
     function Export-CompanionLxssKey($g, $f) { [IO.File]::WriteAllText($f, 'x') }
     function Invoke-CompanionWslTerminate { }
     function Test-CompanionSameVolume { $false }
@@ -1036,12 +1036,12 @@ R2 'copied-cut-persists-proof-before-copy-and-restores-after-resume' {
       & $script:realCopyVerified $source $partial $progress
     }
     function Write-CompanionWslRecord($root, $record) { & $script:realWriteWslRecord $root $record; if ($record.stage -ceq 'copied') { throw 'SIMULATED_COPIED_CUT' } }
-    try { $null = Invoke-CompanionWslMove $rootR 'CluedResident-Linux' $sc.targetDir $acctR; 'NO_CUT' } catch { [string]$_.Exception.Message }
+    try { $null = Invoke-CompanionWslMove $rootR 'WhimwrenResident-Linux' $sc.targetDir $acctR; 'NO_CUT' } catch { [string]$_.Exception.Message }
   }
   if ($cut -cne 'SIMULATED_COPIED_CUT') { throw ('CUT:' + $cut) }
   $rec = Read-CompanionWslRecord $rootR
   if ($rec.stage -cne 'copied' -or @($rec.parentsCreated) -inotcontains $sc.targetDir -or -not (Test-Path -LiteralPath ($sc.targetDir + '\ext4.vhdx.partial'))) { throw 'CUT_PROOF_OR_PARTIAL_MISSING' }
-  $rec = & { . $platform; Invoke-CompanionWslMove $rootR 'CluedResident-Linux' $sc.targetDir $acctR }
+  $rec = & { . $platform; Invoke-CompanionWslMove $rootR 'WhimwrenResident-Linux' $sc.targetDir $acctR }
   if ($rec.stage -cne 'moved' -or @($rec.parentsCreated) -inotcontains $sc.targetDir) { throw 'RESUME_LOST_PROOF' }
   $res = Invoke-R2RestoreFixture $sc
   if (-not $res.restored -or (Get-CompanionFileSha256 $sc.source) -cne $sc.sha) { throw ('COPIED_RESTORE:' + $res.failed) }
@@ -1052,7 +1052,7 @@ R2 'N1-restore-across-volumes-builds-its-own-hash-tool' {
     $script:restoreLeafAcl = Get-CompanionVhdxSddl $acctR
     function Get-CompanionDirSddl([string]$path) { if ($path -ieq $script:sc.targetDir) { $script:restoreLeafAcl } else { $CompanionVhdxParentSddl } }
     function Set-CompanionRestoreTargetAcl([string]$dir) { if ($dir -ine $script:sc.targetDir) { throw 'UNEXPECTED_RESTORE_ACL_TARGET' }; $script:restoreLeafAcl = $CompanionRestoredVhdxSddl; [void]$script:sc.log.Add('restore-leaf-acl') }
-    function New-CompanionBuild { $script:built++; [ordered]@{ directory = (Join-Path $Scratch 'r2-build'); generation = ('a' * 64); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\CluedCompanionTaskRegistrar.exe'); sourceSha256 = ('b' * 64); sha256 = ('c' * 64) } } }
+    function New-CompanionBuild { $script:built++; [ordered]@{ directory = (Join-Path $Scratch 'r2-build'); generation = ('a' * 64); registrar = [ordered]@{ exe = (Join-Path $Scratch 'bin\WhimwrenCompanionTaskRegistrar.exe'); sourceSha256 = ('b' * 64); sha256 = ('c' * 64) } } }
     function Remove-CompanionBuild { $script:removed++ }
     function Get-WslRegistrations { @() }; function Import-CompanionLxssKey($f) { [void]$script:sc.log.Add('import-key') }; function Invoke-CompanionStopAndFallback { }
     function Test-CompanionSameVolume { $false }; function Set-CompanionOwnerFileAcl { }
@@ -1076,22 +1076,22 @@ R2 'n3-restore-refuses-while-a-switch-runs' {
 R2 'n4-copied-stage-resumes-a-cut-between-rename-and-delete' {
   $sc = New-R1Scenario 'n4'
   $script:sc = $sc
-  $stubs = { function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'CluedResident-Linux'; basePath = $script:sc.sourceDir; values = [ordered]@{ DefaultUid = 0 } }) }
+  $stubs = { function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'WhimwrenResident-Linux'; basePath = $script:sc.sourceDir; values = [ordered]@{ DefaultUid = 0 } }) }
     function Export-CompanionLxssKey($g, $f) { [IO.File]::WriteAllText($f, 'x') }; function Invoke-CompanionWslTerminate { }; function Test-CompanionSameVolume { $false }
     function Get-CompanionDirSddl { $CompanionVhdxParentSddl.Replace('O:BAG:BAD:', 'O:BAG:SYD:') }; function New-CompanionProtectedDirectory($p, $s) { [void][IO.Directory]::CreateDirectory($p) }
     function Set-CompanionVhdxAcl { }; function Get-CompanionFileSha256Unbuffered($p) { Get-CompanionFileSha256 $p } }
   # the state a cut leaves: both files there, the record at 'copied' with the hashes
   [void][IO.Directory]::CreateDirectory($sc.targetDir); Copy-Item -LiteralPath $sc.source -Destination (Join-Path $sc.targetDir 'ext4.vhdx')
-  Write-CompanionWslRecord $rootR ([ordered]@{ contract = $CompanionWslContract; distro = 'CluedResident-Linux'; target = (Join-Path $sc.targetDir 'ext4.vhdx'); companionSid = $acctR; stage = 'copied'; imported = $false
+  Write-CompanionWslRecord $rootR ([ordered]@{ contract = $CompanionWslContract; distro = 'WhimwrenResident-Linux'; target = (Join-Path $sc.targetDir 'ext4.vhdx'); companionSid = $acctR; stage = 'copied'; imported = $false
     source = $sc.source; ownerRegistration = [ordered]@{ guid = '{g1}'; values = [ordered]@{ DefaultUid = 0 } }; ownerExport = (Join-Path $rootR 'install\x.reg'); copy = [ordered]@{ sourceSha256 = $sc.sha; targetSha256 = $sc.sha; length = 3145730 } })
-  $rec = & { . $stubs; Invoke-CompanionWslMove $rootR 'CluedResident-Linux' $sc.targetDir $acctR }
+  $rec = & { . $stubs; Invoke-CompanionWslMove $rootR 'WhimwrenResident-Linux' $sc.targetDir $acctR }
   if ($rec.stage -cne 'moved' -or (Test-Path -LiteralPath $sc.source) -or (Get-CompanionFileSha256 (Join-Path $sc.targetDir 'ext4.vhdx')) -cne $sc.sha) { throw ('both-files:' + $rec.stage) }
   # the other cut: the partial is complete, not renamed yet
   $sc2 = New-R1Scenario 'n4b'; $script:sc = $sc2
   [void][IO.Directory]::CreateDirectory($sc2.targetDir); Copy-Item -LiteralPath $sc2.source -Destination (Join-Path $sc2.targetDir 'ext4.vhdx.partial')
-  Write-CompanionWslRecord $rootR ([ordered]@{ contract = $CompanionWslContract; distro = 'CluedResident-Linux'; target = (Join-Path $sc2.targetDir 'ext4.vhdx'); companionSid = $acctR; stage = 'copied'; imported = $false
+  Write-CompanionWslRecord $rootR ([ordered]@{ contract = $CompanionWslContract; distro = 'WhimwrenResident-Linux'; target = (Join-Path $sc2.targetDir 'ext4.vhdx'); companionSid = $acctR; stage = 'copied'; imported = $false
     source = $sc2.source; ownerRegistration = [ordered]@{ guid = '{g1}'; values = [ordered]@{ DefaultUid = 0 } }; ownerExport = (Join-Path $rootR 'install\x.reg'); copy = [ordered]@{ sourceSha256 = $sc2.sha; targetSha256 = $sc2.sha; length = 3145730 } })
-  $rec = & { . $stubs; Invoke-CompanionWslMove $rootR 'CluedResident-Linux' $sc2.targetDir $acctR }
+  $rec = & { . $stubs; Invoke-CompanionWslMove $rootR 'WhimwrenResident-Linux' $sc2.targetDir $acctR }
   if ($rec.stage -cne 'moved' -or (Test-Path -LiteralPath $sc2.source) -or (Test-Path -LiteralPath (Join-Path $sc2.targetDir 'ext4.vhdx.partial')) -or (Get-CompanionFileSha256 (Join-Path $sc2.targetDir 'ext4.vhdx')) -cne $sc2.sha) { throw ('partial:' + $rec.stage) }
   $mv2 = $functions['companion-headless.ps1:Invoke-CompanionWslMove']
   if ($mv2.IndexOf("'copied'") -lt 0 -or $mv2.IndexOf("'copied'") -gt $mv2.IndexOf('[IO.File]::Move($partial, $target)')) { throw 'COPIED_NOT_RECORDED_BEFORE_THE_RENAME' }
@@ -1122,13 +1122,13 @@ R2 'm5b-copied-source-changed-is-never-deleted' {
   [void][IO.Directory]::CreateDirectory($sc.targetDir)
   Copy-Item -LiteralPath $sc.source -Destination (Join-Path $sc.targetDir 'ext4.vhdx')
   [IO.File]::WriteAllText($sc.source, 'NEW_OWNER_DATA')
-  Write-CompanionWslRecord $rootR ([ordered]@{ contract = $CompanionWslContract; distro = 'CluedResident-Linux'; target = (Join-Path $sc.targetDir 'ext4.vhdx'); companionSid = $acctR; stage = 'copied'; imported = $false
+  Write-CompanionWslRecord $rootR ([ordered]@{ contract = $CompanionWslContract; distro = 'WhimwrenResident-Linux'; target = (Join-Path $sc.targetDir 'ext4.vhdx'); companionSid = $acctR; stage = 'copied'; imported = $false
     source = $sc.source; ownerRegistration = [ordered]@{ guid = '{g1}'; values = [ordered]@{ DefaultUid = 0 } }; ownerExport = (Join-Path $rootR 'install\x.reg'); copy = [ordered]@{ sourceSha256 = $sc.sha; targetSha256 = $sc.sha; length = 3145730 } })
   $refused = & {
     function Invoke-CompanionWslTerminate { }
     function Wait-CompanionVhdxFree { $true }
     function Get-CompanionFileSha256Unbuffered($path) { Get-CompanionFileSha256 $path }
-    try { Invoke-CompanionWslMove $rootR 'CluedResident-Linux' $sc.targetDir $acctR | Out-Null; $false }
+    try { Invoke-CompanionWslMove $rootR 'WhimwrenResident-Linux' $sc.targetDir $acctR | Out-Null; $false }
     catch { $_.Exception.Message -ceq 'WSL_COPY_SOURCE_CHANGED' }
   }
   if (-not $refused -or -not (Test-Path -LiteralPath $sc.source) -or [IO.File]::ReadAllText($sc.source) -cne 'NEW_OWNER_DATA') { throw 'CHANGED_SOURCE_WAS_NOT_PRESERVED' }

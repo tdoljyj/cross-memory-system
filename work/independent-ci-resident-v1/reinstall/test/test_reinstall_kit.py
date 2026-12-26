@@ -22,7 +22,7 @@ def rd(*p):
 
 rj = lambda *p: json.loads(rd(*p).decode('utf-8'))
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
-NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
+NODE = '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node'
 FACTS = ('prCannotReadSignerKey', 'noControllerMounts', 'noCredentials', 'networkDisabled', 'cleanupQualified')
 # the live root-protected host files of the node (the signer reads them itself; offline tests give it this map instead) and the pins the
 # INSTALLED policy has: its git pin is the one from before the system package update (task d81efffe)
@@ -76,10 +76,10 @@ class SignFromInstalled(unittest.TestCase):
         return json.loads(r.stdout)
 
     def policy(self, role, manifest, ref, worker='4' * 64, pins=None):
-        return {'schema': 'independent-ci.linux-policy.v3', 'role': role, 'formalEnabled': True, 'signingKeyFile': '/etc/clued-independent-ci/verify-result-key.pem',
-                'publicKeyFile': '/etc/clued-independent-ci/verify-result-public.pem', 'nodeExecutable': NODE, 'runtimeIdentity': 'NODE-cluedresident-independent-ci-v1',
+        return {'schema': 'independent-ci.linux-policy.v3', 'role': role, 'formalEnabled': True, 'signingKeyFile': '/etc/whimwren-independent-ci/verify-result-key.pem',
+                'publicKeyFile': '/etc/whimwren-independent-ci/verify-result-public.pem', 'nodeExecutable': NODE, 'runtimeIdentity': 'NODE-whimwrenresident-independent-ci-v1',
                 'sourceManifestSha256': manifest, 'image': 'img@sha256:' + '1' * 64, 'entrySha256': '2' * 64, 'qualificationSha256': '3' * 64,
-                'executionMode': 'scanner', 'entryFile': '/opt/clued-independent-ci/source-v2/entry.mjs', 'workerSha256': worker, 'proofSha256': '5' * 64,
+                'executionMode': 'scanner', 'entryFile': '/opt/whimwren-independent-ci/source-v2/entry.mjs', 'workerSha256': worker, 'proofSha256': '5' * 64,
                 'jobSha256': '6' * 64, 'keyId': 'node-first-run-20261030', 'hostAcceptanceRef': ref, 'sourceAcceptanceRef': ref,
                 'dockerExecutable': '/usr/bin/docker', 'gitExecutable': '/usr/bin/git', **(pins or LIVE_PINS)}
 
@@ -142,7 +142,7 @@ class SignFromInstalled(unittest.TestCase):
             pay['containerUser'] = 'root'
         self.assertEqual(self.node('sign-installed', self.build(runtime))['code'], 'PAYLOAD_DIFFERS_FROM_THE_INSTALLED_OUTSIDE_SOURCE_VALUES')
         def entry(role, pol, pay):
-            pol['entryFile'] = '/opt/clued-independent-ci/source-v2/other.mjs'
+            pol['entryFile'] = '/opt/whimwren-independent-ci/source-v2/other.mjs'
         self.assertEqual(self.node('sign-installed', self.build(entry))['code'], 'POLICY_DIFFERS_FROM_THE_INSTALLED_OUTSIDE_SOURCE_VALUES')
 
     def test_a_git_updated_under_the_installed_policy_takes_the_live_pin_and_is_signed(self):
@@ -205,11 +205,11 @@ def build_prep(d, verified_word=None):
     os.rename(os.path.join(w, 'tree'), os.path.join(w, 'tree-' + commit[:8]))
     pkg = os.path.join(d, 'pkg')
     files = {'record/source-manifest.json': b'{"sourceSha":"%s"}' % commit.encode(), 'record/installation.json': b'{}', 'record/record-manifest.json': b'{}',
-             'record/signers.json': b'{}', 'linux/bin/clued-ci-install-source-v2': b'installer\n', 'linux/upgrade-v2/bin/clued-ci-upgrade-linux': b'upgrade\n',
-             'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs': b'upgrade sign\n', 'linux/upgrade-v2/manifest.json': b'{"u":1}',
-             'linux/manifest.json': b'{"r":1}', 'linux/bin/clued-ci-resident-linux': b'resident\n'}
+             'record/signers.json': b'{}', 'linux/bin/whimwren-ci-install-source-v2': b'installer\n', 'linux/upgrade-v2/bin/whimwren-ci-upgrade-linux': b'upgrade\n',
+             'linux/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs': b'upgrade sign\n', 'linux/upgrade-v2/manifest.json': b'{"u":1}',
+             'linux/manifest.json': b'{"r":1}', 'linux/bin/whimwren-ci-resident-linux': b'resident\n'}
     for u in ('worker', 'wsprep', 'archive'):
-        files['linux/systemd/clued-ci-%s@.service' % u] = b'[Unit]\n'
+        files['linux/systemd/whimwren-ci-%s@.service' % u] = b'[Unit]\n'
     files['record/acceptance.json'] = json.dumps({'sourceAcceptanceRef': 'dddddddd-1111-4111-8111-111111111111', 'hostQualificationRef': 'dddddddd-1111-4111-8111-111111111111',
                                                   'installationReceiptRef': 'eeeeeeee-1111-4111-8111-111111111111', 'ownerReceiptRef': 'eeeeeeee-1111-4111-8111-111111111111',
                                                   'ownerDecisionRef': 'dddddddd-1111-4111-8111-111111111111'}).encode()
@@ -222,9 +222,9 @@ def build_prep(d, verified_word=None):
         json.dump({'ciSourceManifestSha256': new, 'linux': {'manifestSha256': sha(files['linux/manifest.json'])}}, f)
     ind = os.path.join(w, 'linux', 'in-t')
     copies = {('record', f): ('record', f) for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json')}
-    copies.update({('tools', 'clued-ci-install-source-v2'): ('linux', 'bin', 'clued-ci-install-source-v2')})
-    copies.update({('linux-pkg', 'upgrade-v2', *f.split('/')): ('linux', 'upgrade-v2', *f.split('/')) for f in ('bin/clued-ci-upgrade-linux', 'bin/clued-ci-sign-qualification-v2.mjs', 'manifest.json')})
-    for f in ['manifest.json', 'bin/clued-ci-resident-linux'] + ['systemd/clued-ci-%s@.service' % u for u in ('worker', 'wsprep', 'archive')]:
+    copies.update({('tools', 'whimwren-ci-install-source-v2'): ('linux', 'bin', 'whimwren-ci-install-source-v2')})
+    copies.update({('linux-pkg', 'upgrade-v2', *f.split('/')): ('linux', 'upgrade-v2', *f.split('/')) for f in ('bin/whimwren-ci-upgrade-linux', 'bin/whimwren-ci-sign-qualification-v2.mjs', 'manifest.json')})
+    for f in ['manifest.json', 'bin/whimwren-ci-resident-linux'] + ['systemd/whimwren-ci-%s@.service' % u for u in ('worker', 'wsprep', 'archive')]:
         copies[('linux-res-pkg', *f.split('/'))] = ('linux', *f.split('/'))
     for dst, src in copies.items():
         os.makedirs(os.path.join(ind, *dst[:-1]), exist_ok=True)
@@ -311,7 +311,7 @@ class Prep(unittest.TestCase):
         self.assertLess(a.index('quiet_and_installed\n'), moved)
         self.assertLess(moved, a.index('install -d -o root -g root -m 0700 "$BASE"'))
         self.assertIn('V1KEEP="$BASE.v1-retired"', a)
-        for p in ('/opt/clued-independent-ci/source-first-formal-v1', '/etc/clued-independent-ci/roles', '/etc/clued-independent-ci/formal-source-manifest-v1.json'):
+        for p in ('/opt/whimwren-independent-ci/source-first-formal-v1', '/etc/whimwren-independent-ci/roles', '/etc/whimwren-independent-ci/formal-source-manifest-v1.json'):
             self.assertIn(p, a[a.index('for p in '):moved])
         self.assertIn('[ -e "$p" ] || [ -L "$p" ] || continue', a)
         self.assertIn('\\"v1Retired\\":', a)
@@ -435,7 +435,7 @@ class Prep(unittest.TestCase):
         self.assertEqual(verdict['codes'], ['REHEARSAL_FILE_LOCKS_DEFERRED_TO_FLEET_LAUNCHER'])
 
     def test_phase_a_manifest_rejects_a_bundle_changed_after_staging(self):
-        bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
+        bash = os.environ.get('WHIMWREN_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
             self.skipTest('needs non-WSL Git Bash on Windows or ordinary POSIX bash')
         argv, w, _ = self.source_v2_inputs()
@@ -507,7 +507,7 @@ class Prep(unittest.TestCase):
         self.assertIn('"$STG/tools/first-node-facts.py"', text)
 
     def test_generated_bundle_staging_actually_copies_the_pinned_bytes(self):
-        bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
+        bash = os.environ.get('WHIMWREN_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
             self.skipTest('needs non-WSL Git Bash on Windows or ordinary POSIX bash')
         argv, w, manifest = self.source_v2_inputs()
@@ -617,7 +617,7 @@ class PrepFleet(unittest.TestCase):
         self.assertLess(guard.start(), a.index('\nquiet_and_installed\n')); self.assertLess(a.index('refuse RESIDENT_PINS_NOT_THE_NEW_SOURCE'), shape.start()); self.assertLess(shape.start(), a.index('# r7: three read-only plans'))
         self.assertIn('[ -d "$d" ] && [ "$d" != "$STG" ] && [ ! -e "$d/phaseA.sha256" ] || continue', guard.group(0)); self.assertIn("pgrep -f 'linux-run-[0-9a-f]{32}/script\\.sh'", guard.group(0))
         self.assertIn('[ "$pp" != "$$" ] || continue', guard.group(0))   # a command substitution of this shell is not another phase A
-        self.assertIn('/opt/clued-independent-ci/resident-v1/manifest.json "$STG/linux-res-pkg/manifest.json"', shape.group(0)); self.assertIn('a.get("contract")==b.get("contract") and p(a)==p(b)', shape.group(0))
+        self.assertIn('/opt/whimwren-independent-ci/resident-v1/manifest.json "$STG/linux-res-pkg/manifest.json"', shape.group(0)); self.assertIn('a.get("contract")==b.get("contract") and p(a)==p(b)', shape.group(0))
         for other in (b, resume):
             self.assertNotIn('ANOTHER_PHASE_A_RUNNING', other); self.assertNotIn('INSTALLED_LINUX_MANIFEST_NOT_THE_PACKAGES_SHAPE', other)
         texts['A.sh'] = a.replace(guard.group(0), '').replace(shape.group(0), '')

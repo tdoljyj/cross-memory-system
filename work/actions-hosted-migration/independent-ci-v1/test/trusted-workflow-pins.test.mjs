@@ -41,7 +41,7 @@ const h = n => String(n).repeat(64).slice(0, 64);
 const FILES = [GITLEAKS, TRIVY, PLACEMENT];
 
 test('the one table and the fixture name the same exact bytes of all three workflows on both sides of PR-B', () => {
-  assert.equal(WORKFLOWS.contract, 'clued.independent-ci.test.trusted-workflows/2');
+  assert.equal(WORKFLOWS.contract, 'whimwren.independent-ci.test.trusted-workflows/2');
   assert.deepEqual(Object.keys(WORKFLOWS.versions), [...VERSIONS]);
   assert.deepEqual(Object.values(TRUSTED_WORKFLOW_PATHS).sort(), [...FILES].sort());
   assert.ok(Object.isFrozen(TRUSTED_WORKFLOWS) && Object.isFrozen(TRUSTED_WORKFLOW_PATHS));
@@ -103,7 +103,7 @@ test('the fixture bytes are the git objects of its two commits (re-pin tool, rea
 });
 
 test('a malformed table refuses to load: duplicate, non-hex, unknown path, or a workflow without a row', async t => {
-  const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'clued-trusted-table-'));
+  const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'whimwren-trusted-table-'));
   t.after(() => removeTestDirectory(directory));
   const text = fs.readFileSync(TABLE_FILE, 'utf8'), [mainGitleaks] = acceptedSha256s(GITLEAKS);
   const row = WORKFLOWS.versions.main.files[GITLEAKS];
@@ -189,7 +189,7 @@ test('placement role profile (v1, v2): both reviewed contract-placement.yml vers
       esbuildJs: { path: '/opt/esbuild/lib/main.js', sha256: h(5) }, esbuildBinary: { path: '/opt/esbuild/bin/esbuild', sha256: h(6) } };
     const config = { executionMode: 'node-entry', image: 'sha256:' + h(7), containerNodeExecutable: tools.node.path, containerNodeSha256: tools.node.sha256,
       containerUser: '65532:65532', memoryBytes: entry.LIMITS.memoryBytes, cpus: entry.LIMITS.cpus, pids: entry.LIMITS.pids, dockerRootDirectory: '/var/lib/docker',
-      nodeExecutable: '/opt/clued/node/bin/node', nodeExecutableSha256: h(8) };
+      nodeExecutable: '/opt/whimwren/node/bin/node', nodeExecutableSha256: h(8) };
     const role = workflowSha256 => ({ timeoutMs: entry.LIMITS.timeoutMs, maxOutputBytes: entry.LIMITS.maxOutputBytes,
       command: { executable: config.nodeExecutable, executableSha256: config.nodeExecutableSha256, args: ['/control/contract-placement-entry.mjs'], cwd: '.' },
       formalContractPlacement: { profile: entry.PROFILE, workflowSha256, esbuildVersion: '0.28.1', tools } });
@@ -206,13 +206,13 @@ test('placement role profile (v1, v2): both reviewed contract-placement.yml vers
 const GIT = ['C:\\Program Files\\Git\\mingw64\\libexec\\git-core\\git.exe', '/usr/bin/git']
   .find(file => { try { const s = fs.lstatSync(file); return s.isFile() && s.nlink === 1; } catch { return false; } }) ?? null;
 const GIT_ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
-  GIT_AUTHOR_NAME: 'Clued CI test', GIT_AUTHOR_EMAIL: 'ci-test@example.invalid', GIT_COMMITTER_NAME: 'Clued CI test',
+  GIT_AUTHOR_NAME: 'Whimwren CI test', GIT_AUTHOR_EMAIL: 'ci-test@example.invalid', GIT_COMMITTER_NAME: 'Whimwren CI test',
   GIT_COMMITTER_EMAIL: 'ci-test@example.invalid', GIT_AUTHOR_DATE: '2026-10-20T00:00:00Z', GIT_COMMITTER_DATE: '2026-10-20T00:00:00Z' };
 const git = (args, input) => { const r = spawnSync(GIT, args, { input, env: GIT_ENV });
   if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${String(r.stderr).slice(0, 300)}`); return r.stdout.toString('utf8').trim(); };
 
 test('gitleaks v4 prepare: only the active successor workflow with the 737 helper pins passes; legacy, swapped or tampered bytes are refused before output', { skip: !GIT ? 'no single-link git executable' : !GITLEAKS_SUCCESSOR && 'successor workflow awaits a real freeze commit' }, async t => {
-  const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'clued-workflow-pins-'));
+  const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'whimwren-workflow-pins-'));
   t.after(async () => {
     const open = async p => { const s = await fsp.lstat(p); await fsp.chmod(p, s.isDirectory() ? 0o700 : 0o600);
       if (s.isDirectory()) for (const name of await fsp.readdir(p)) await open(path.join(p, name)); };
@@ -235,7 +235,7 @@ test('gitleaks v4 prepare: only the active successor workflow with the 737 helpe
       roles: { gitleaks: { containerCommand: { image: gitleaksV4.IMAGE, scanner: 'gitleaks', executable: '/usr/bin/gitleaks', cwd: '/input', args: [...gitleaksV4.SCAN_ARGS] },
         sourceFiles: [...Object.keys(gitleaksV4.SOURCE_PINS).map(file => ({ path: file, sha256: sha256(fs.readFileSync(path.join(source, ...file.split('/')))) })), ...pins.map(sha => ({ path: GITLEAKS, sha256: sha }))] } } }));
     const job = makeJobV2({ repo: REPO, pr: 884, headSha: head, baseSha: base, testSha: head, role: 'gitleaks', sourceManifestSha256: sha256(bytes), createdAt: new Date().toISOString(), attempt: 1 });
-    const snapshot = { contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: new Date().toISOString(), refs: [{ name: 'refs/heads/main', objectSha: base }] };
+    const snapshot = { contract: 'whimwren.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: new Date().toISOString(), refs: [{ name: 'refs/heads/main', objectSha: base }] };
     try {
       await gitleaksV4.prepareRequiredHistory({ job, sourceManifestBytes: bytes, expectedSourceManifestSha256: sha256(bytes), trustedSourceDirectory: source,
         gitDirectory: store, remoteSnapshot: snapshot, outputDirectory: path.join(run, 'history'), gitExecutable: GIT, expectedGitSha256: gitSha });

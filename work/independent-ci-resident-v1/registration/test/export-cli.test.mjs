@@ -16,13 +16,13 @@ const SCRIPT_PS = path.resolve(here, '../export-node-registration.ps1');
 const BINDING = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
 // Task 38140843: under a simulated Linux (process.platform faked on NTFS by the force-linux preload) chmod is not honoured and a
 // symlink needs a privilege, so the POSIX checks cannot hold; the tests that depend on them are skipped there with this reason.
-// On real Linux (CluedDev-Linux) and on Windows they run.
+// On real Linux (WhimwrenDev-Linux) and on Windows they run.
 const POSIX_UNHONOURED = process.platform !== 'win32' && (() => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-posix-probe-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-posix-probe-'));
   try { const f = path.join(dir, 'p'); fs.writeFileSync(f, ''); fs.chmodSync(f, 0o600); return (fs.statSync(f).mode & 0o777) !== 0o600; }
   finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })() && 'POSIX modes are not honoured by this file system (simulated Linux)';
-const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clued-node-reg-'));
+const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-node-reg-'));
 const listing = dir => fs.readdirSync(dir).sort();
 const sink = () => { let text = ''; return { write: chunk => { text += chunk; }, get text() { return text; } }; };
 

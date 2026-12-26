@@ -7,8 +7,7 @@ import path from 'node:path';
 import { LINUX_STATE } from '../resident-v2/layout.mjs';
 
 export const PROVENANCE_DIRECTORY = 'provenance';
-// B7 delta 1s (FABLE revision 41): the Linux state root of the Source this copy sits in (/var/lib/clued-independent-ci
-// under the legacy root, /var/lib/whimwren-independent-ci under the Whimwren root, legacy in a development tree).
+// The Linux state root (/var/lib/whimwren-independent-ci; Whimwren rename, round C: one root).
 export const LINUX_PROVENANCE_DIR = `${LINUX_STATE}/${PROVENANCE_DIRECTORY}`;
 export const PROVENANCE_NAME = /^([a-f0-9]{40})-([a-z][a-z0-9_.-]{0,79})-([a-f0-9]{16})\.dsse\.json$/;
 export const MAX_PROVENANCE_BYTES = 256 * 1024;

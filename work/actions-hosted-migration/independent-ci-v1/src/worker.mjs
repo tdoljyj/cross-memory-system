@@ -21,7 +21,7 @@ function text(value, max = 200) { return typeof value === 'string' && value.leng
 function identityOf(job) {
   insist(job && typeof job === 'object' && !Array.isArray(job), 'INVALID_JOB');
   const identity = Object.fromEntries(identityKeys.map(k => [k, k === 'jobId' ? job.jobId ?? job.id : job[k]]));
-  if (job.contract !== undefined) insist(job.contract === 'clued.independent-ci.job/1', 'INVALID_JOB_CONTRACT');
+  if (job.contract !== undefined) insist(job.contract === 'whimwren.independent-ci.job/1', 'INVALID_JOB_CONTRACT');
   insist(text(identity.jobId) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(identity.repo ?? ''), 'INVALID_JOB');
   insist(Number.isSafeInteger(identity.pr) && identity.pr > 0 && SHA.test(identity.headSha) && SHA.test(identity.baseSha), 'INVALID_JOB');
   insist(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(identity.claimId ?? ''), 'INVALID_CLAIM');

@@ -102,9 +102,9 @@ test('grant client: only the configured endpoint, the public key, the token hash
   const calls = [];
   const answer = { status: 200, body: { status: 'ok', consumed: false, action: 'ci.resident_upgrade', resources: [resource], owner_request: { request_id: OP, status: 'pending', confirm_path: `/confirm/${OP}`, expires_at: new Date(T0).toISOString() } } };
   const fetchImpl = async (url, init) => { calls.push({ url, init }); return { status: answer.status, text: async () => JSON.stringify(answer.body) }; };
-  const c = grantClient({ supabaseUrl: 'https://fixture-project.supabase.co', publishableKey: 'sb_publishable_FIXTUREONLY', confirmOrigin: 'https://kooyumi.pixelgrav.com', tokenFile, fetchImpl });
+  const c = grantClient({ supabaseUrl: 'https://fixture-project.supabase.co', publishableKey: 'sb_publishable_FIXTUREONLY', confirmOrigin: 'https://whimwren.com', tokenFile, fetchImpl });
   const r = await c.consume({ opId: OP, resource, note: 'n' });
-  assert.deepEqual(r, { kind: 'pending', requestId: OP, status: 'pending', confirmUrl: `https://kooyumi.pixelgrav.com/confirm/${OP}`, expiresAt: new Date(T0).toISOString() });
+  assert.deepEqual(r, { kind: 'pending', requestId: OP, status: 'pending', confirmUrl: `https://whimwren.com/confirm/${OP}`, expiresAt: new Date(T0).toISOString() });
   assert.equal(calls[0].url, 'https://fixture-project.supabase.co/rest/v1/rpc/clued_owner_grant_door_consume_v1');
   assert.equal(calls[0].init.headers.apikey, 'sb_publishable_FIXTUREONLY');
   assert.equal(calls[0].init.headers.authorization, 'Bearer sb_publishable_FIXTUREONLY');
@@ -112,7 +112,7 @@ test('grant client: only the configured endpoint, the public key, the token hash
   assert.equal(body.p_token_hash, createHash('sha256').update('fixture-token-not-a-secret-000000').digest('hex'));
   assert.deepEqual(body.p_input, { action: 'ci.resident_upgrade', resources: [resource], op_id: OP, note: 'n' });
   assert.ok(!calls[0].init.body.includes('fixture-token'), 'the token itself never leaves');
-  const ctx = { resource, origin: 'https://kooyumi.pixelgrav.com' };
+  const ctx = { resource, origin: 'https://whimwren.com' };
   const grant = { grant_id: OP, receipt_id: OP, use: 1, max_uses: 1, expires_at: new Date(T0).toISOString(), replayed: true };
   assert.equal(interpret(200, { status: 'ok', consumed: true, action: 'ci.resident_upgrade', resources: [resource], grant }, ctx).grant.replayed, true);
   assert.equal(interpret(200, { status: 'ok', consumed: true, action: 'ci.resident_upgrade', resources: [`ci-resident:other/${PKG}`], grant }, ctx).kind, 'unavailable', 'another resource is no answer');
@@ -190,7 +190,7 @@ test('resident port: the frozen observation surface and the drop boxes, with the
   }
   // The pause request: exact bytes, create-only; withdrawn by rename; PAUSED.json read by its raw bytes.
   const bytes = pauseRequestBytes(OP, 50);
-  assert.deepEqual(JSON.parse(bytes), { contract: 'clued.independent-ci.resident-pause/1', reason: `resident-upgrade ${OP} 50` });
+  assert.deepEqual(JSON.parse(bytes), { contract: 'whimwren.independent-ci.resident-pause/1', reason: `resident-upgrade ${OP} 50` });
   assert.equal(await p.requestPause('0000000000001-aaaaaaaaaaaa.json', bytes), true);
   assert.equal(await p.requestPause('0000000000001-aaaaaaaaaaaa.json', bytes), false);
   assert.equal(await p.pauseRequestPending('0000000000001-aaaaaaaaaaaa.json'), true);
@@ -251,7 +251,7 @@ test('linux port: through the upgrade mailbox; a resumed call finds its own requ
   answer = () => ({ exit: 1, stdout: JSON.stringify({ status: 'REFUSED', sub: 'stage', code: 'X', upgradeCode: 'SOMETHING_ELSE' }) });
   const s = await port.stage({ opId: OP, packageManifestSha256: PKG, upgradeOrdinal: 2, linuxManifestSha256: PKG }, 65);
   assert.equal(s.code, 'UPGRADE_LINUX_TOOL_FAILED');
-  // retain: the tool's argv (clued-ci-upgrade-linux SPEC: --op and --keep required, --upgrade-ordinal = current).
+  // retain: the tool's argv (whimwren-ci-upgrade-linux SPEC: --op and --keep required, --upgrade-ordinal = current).
   answer = r2 => { assert.deepEqual(upgradeToolArgs(r2), ['retain', '--op', OP, '--keep', '3', '--upgrade-ordinal', '2']); return { exit: 0, stdout: '{"status":"LINUX_RETAINED","upgradeOrdinal":2}' }; };
   assert.equal((await port.retain({ opId: OP, upgradeOrdinal: 2 }, 300)).ok, true);
 });

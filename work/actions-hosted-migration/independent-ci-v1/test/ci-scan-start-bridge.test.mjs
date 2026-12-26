@@ -17,7 +17,7 @@ const clone = v => JSON.parse(JSON.stringify(v));
 test('accepted bridge pins must include both the Native gate implementation and its registry boundary', () => {
   const prefix = 'work/actions-hosted-migration/independent-ci-v1/';
   const pins = REQUIRED_SOURCE_PATHS.map(path => ({ path, sha256: 'c'.repeat(64) }));
-  for (const name of ['src/scan-start-v1/grant.mjs', 'src/scan-start-v1/native-port.mjs', 'src/scan-start-v1/registry.mjs', 'src/scan-start-v1/registry.json']) {
+  for (const name of ['src/scan-start-v1/grant.mjs', 'src/scan-start-v1/native-port.mjs', 'src/scan-start-v1/registry.mjs', 'src/scan-start-v1/registry-v3.json']) {
     assert.ok(REQUIRED_SOURCE_PATHS.includes(prefix + name));
     assert.throws(() => validateSourcePins(pins.filter(p => p.path !== prefix + name)), { code: 'BRIDGE_ACCEPTED_SOURCE_INCOMPLETE' });
   }
@@ -68,7 +68,7 @@ test('response successor /3 ordinary rounds cannot carry a grant, scan-start mus
     assert.throws(() => requireFreshScanStartGrant(other, value), { code: 'SCAN_START_GRANT_REFUSED' });
   assert.throws(() => requireFreshScanStartGrant(f.job, value, Date.parse(response.expiresAt)), { code: 'SCAN_START_GRANT_REFUSED' });
   assert.throws(() => requireFreshScanStartGrant(f.job, clone(value)), { code: 'SCAN_START_GRANT_REFUSED' });
-  const legacy = { ...clone(response), contract: 'clued.independent-ci.protected-job-response/2' };
+  const legacy = { ...clone(response), contract: 'whimwren.independent-ci.protected-job-response/2' };
   assert.throws(() => decode(Buffer.from(JSON.stringify(legacy))));
   assert.throws(() => makeResponse(issue, ch, f.facts(), null));
   const ordinary = makeChallenge(issue, 'admission', 1);
@@ -134,7 +134,7 @@ test('local start binds the exact job and issue id; Native and local permissions
   for (const role of ['gitleaks', 'trivy', 'contract-placement']) {
     const f = setup(role), id = randomUUID(), local = localScanStart(f.job, id);
     assert.ok(Object.isFrozen(local));
-    assert.deepEqual({ ...local }, { contract: 'clued.ci-scan-start-not-required/1', native: false, execution_id: id, head_sha: f.job.headSha, role });
+    assert.deepEqual({ ...local }, { contract: 'whimwren.ci-scan-start-not-required/1', native: false, execution_id: id, head_sha: f.job.headSha, role });
     assert.equal(scanStartPermission(f.job, local, false), local);
     assert.equal(scanStartPermission(f.job, local).execution_id, id, 'the Source default is local');
     assert.throws(() => scanStartPermission(f.job, local, true), { code: 'SCAN_START_GRANT_REFUSED' }, 'a local start never passes as Native');

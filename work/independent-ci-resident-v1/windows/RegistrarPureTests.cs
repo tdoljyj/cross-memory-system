@@ -11,12 +11,12 @@ using System.Xml;
 public static class RegistrarPureTests {
   static int n = 0;
   static void Ok(bool c, string what) { n++; if (!c) { Console.Out.WriteLine("{\"status\":\"REGISTRAR_PURE_FAIL\",\"at\":\"" + what + "\"}"); Environment.Exit(1); } }
-  const string Root = @"C:\ProgramData\CluedIndependentCI\resident";
+  const string Root = @"C:\ProgramData\WhimwrenIndependentCI\resident";
   const string Owner = "S-1-5-21-20-21-22-1001";
 
   public static int Main(string[] args) {
     var terminate = typeof(RegistrarCore).GetMethod("TerminateDistributionCommandLine");
-    Ok(terminate != null && (string)terminate.Invoke(null, null) == "\"C:\\Program Files\\WSL\\wsl.exe\" --terminate CluedResident-Linux", "terminate-exact-companion-distribution");
+    Ok(terminate != null && (string)terminate.Invoke(null, null) == "\"C:\\Program Files\\WSL\\wsl.exe\" --terminate WhimwrenResident-Linux", "terminate-exact-companion-distribution");
     // the capture's BY_HANDLE_FILE_INFORMATION must match the native layout (52 bytes; links at 40), else the link count is another field
     Type fi = typeof(WhimwrenCompanionTaskRegistrar).GetNestedType("BY_HANDLE_FILE_INFORMATION", BindingFlags.NonPublic);
     Ok(fi != null && Marshal.SizeOf(fi) == 52 && (int)Marshal.OffsetOf(fi, "VolumeSerialNumber") == 28 && (int)Marshal.OffsetOf(fi, "FileSizeLow") == 36
@@ -38,7 +38,7 @@ public static class RegistrarPureTests {
     Ok(at("/t:Task/t:Settings/t:MultipleInstancesPolicy") == "IgnoreNew", "xml-ignore-new");
     Ok(at("/t:Task/t:Settings/t:StartWhenAvailable") == "true" && at("/t:Task/t:Settings/t:ExecutionTimeLimit") == "PT0S", "xml-start-when-available-no-limit");
     Ok(at("/t:Task/t:Settings/t:DisallowStartIfOnBatteries") == "false" && at("/t:Task/t:Settings/t:StopIfGoingOnBatteries") == "false", "xml-batteries");
-    Ok(at("/t:Task/t:Actions/t:Exec/t:Command") == Root + @"\bin\CluedCompanionSupervisor.exe" && at("/t:Task/t:Actions/t:Exec/t:Arguments") == "\"" + Root + "\"", "xml-fixed-action");
+    Ok(at("/t:Task/t:Actions/t:Exec/t:Command") == Root + @"\bin\WhimwrenCompanionSupervisor.exe" && at("/t:Task/t:Actions/t:Exec/t:Arguments") == "\"" + Root + "\"", "xml-fixed-action");
     Ok(x.SelectNodes("/t:Task/t:Actions/*", ns).Count == 1, "xml-one-action");
     Ok(RegistrarCore.PasswordTaskXml(Root, Owner).IndexOf("Password<", StringComparison.Ordinal) > 0 && RegistrarCore.PasswordTaskXml(Root, Owner).IndexOf("<Password>", StringComparison.Ordinal) < 0, "xml-holds-no-password");
     bool threw = false; try { RegistrarCore.PasswordTaskXml(Root, "S-1-5-18"); } catch (ArgumentException) { threw = true; }
@@ -116,7 +116,7 @@ public static class RegistrarPureTests {
     // one assertion instead of the whole compilation; no profile is ever deleted or created by these tests.
     MethodInfo rebuildGuard = typeof(RegistrarCore).GetMethod("RebuildProfileGuard");
     Ok(rebuildGuard != null, "rebuild-profile-guard-exists");
-    string prepareComment = "Clued CI resident companion (ADR 0023): runs the companion task only; random password known to nobody";
+    string prepareComment = "Whimwren CI resident companion (ADR 0023): runs the companion task only; random password known to nobody";
     if (rebuildGuard != null) {
       Ok((string)rebuildGuard.Invoke(null, new object[] { prepareComment, false, false, true }) == null, "rebuild-profile-guard-usable");
       Ok((string)rebuildGuard.Invoke(null, new object[] { "some other comment", false, false, true }) == "ACCOUNT_NOT_MADE_BY_PREPARE", "rebuild-profile-guard-comment");
@@ -142,16 +142,16 @@ public static class RegistrarPureTests {
     MethodInfo rebuildPath = typeof(RegistrarCore).GetMethod("RebuildProfilePathSame");
     Ok(rebuildPath != null, "rebuild-profile-path-check-exists");
     if (rebuildPath != null) {
-      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\clued-companion", @"C:\Users\clued-companion" }) == null, "rebuild-profile-path-same");
-      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\clued-companion", @"C:\Users\clued-companion-DESKTOP-1" }) == "COMPANION_PROFILE_REBUILD_PATH_CHANGED", "rebuild-profile-path-changed");
-      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\clued-companion", null }) == "COMPANION_PROFILE_REBUILD_PATH_CHANGED", "rebuild-profile-path-missing");
+      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\whimwren-companion", @"C:\Users\whimwren-companion" }) == null, "rebuild-profile-path-same");
+      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\whimwren-companion", @"C:\Users\whimwren-companion-DESKTOP-1" }) == "COMPANION_PROFILE_REBUILD_PATH_CHANGED", "rebuild-profile-path-changed");
+      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\whimwren-companion", null }) == "COMPANION_PROFILE_REBUILD_PATH_CHANGED", "rebuild-profile-path-missing");
     }
-    Ok(RegistrarCore.ValidAccountName("clued-companion") && !RegistrarCore.ValidAccountName("Administrator") && !RegistrarCore.ValidAccountName("a b") && !RegistrarCore.ValidAccountName("x"), "account-name-shape");
-    Ok(RegistrarCore.ValidVhdx(@"D:\clued-resident\wsl\CluedResident-Linux\ext4.vhdx") && RegistrarCore.ValidVhdx(@"C:\clued-resident\wsl\Ubuntu-24.04\ext4.vhdx"), "vhdx-shape");
+    Ok(RegistrarCore.ValidAccountName("whimwren-companion") && !RegistrarCore.ValidAccountName("Administrator") && !RegistrarCore.ValidAccountName("a b") && !RegistrarCore.ValidAccountName("x"), "account-name-shape");
+    Ok(RegistrarCore.ValidVhdx(@"D:\whimwren-resident\wsl\WhimwrenResident-Linux\ext4.vhdx") && RegistrarCore.ValidVhdx(@"C:\whimwren-resident\wsl\Ubuntu-24.04\ext4.vhdx"), "vhdx-shape");
     Ok(!RegistrarCore.ValidVhdx(@"D:\x\..\y\ext4.vhdx") && !RegistrarCore.ValidVhdx(@"D:\a b\ext4.vhdx") && !RegistrarCore.ValidVhdx(@"D:\x\other.vhdx") && !RegistrarCore.ValidVhdx("D:\\x\\\"ext4.vhdx") && !RegistrarCore.ValidVhdx(@"\\server\x\ext4.vhdx"), "vhdx-refused");
-    Ok(RegistrarCore.DistroFromAcceptance("{\"node\":{\"wslDistribution\":\"CluedResident-Linux\"}}") == "CluedResident-Linux" && RegistrarCore.DistroFromAcceptance("{\"node\":{\"wslDistribution\":\"a b\"}}") == null, "distro-from-record");
+    Ok(RegistrarCore.DistroFromAcceptance("{\"node\":{\"wslDistribution\":\"WhimwrenResident-Linux\"}}") == "WhimwrenResident-Linux" && RegistrarCore.DistroFromAcceptance("{\"node\":{\"wslDistribution\":\"a b\"}}") == null, "distro-from-record");
     XmlDocument ix = new XmlDocument();
-    ix.LoadXml(RegistrarCore.ImportTaskXml(Owner, "CluedResident-Linux", @"D:\clued-resident\wsl\CluedResident-Linux\ext4.vhdx", 1000));
+    ix.LoadXml(RegistrarCore.ImportTaskXml(Owner, "WhimwrenResident-Linux", @"D:\whimwren-resident\wsl\WhimwrenResident-Linux\ext4.vhdx", 1000));
     XmlNamespaceManager ins = new XmlNamespaceManager(ix.NameTable); ins.AddNamespace("t", "http://schemas.microsoft.com/windows/2004/02/mit/task");
     Ok(ix.SelectSingleNode("//t:Principal/t:LogonType", ins).InnerText == "Password" && ix.SelectSingleNode("//t:Principal/t:RunLevel", ins).InnerText == "LeastPrivilege" && ix.SelectSingleNode("//t:Principal/t:UserId", ins).InnerText == Owner, "import-task-password-lua-account");
     Ok(ix.SelectSingleNode("//t:Triggers", ins) == null, "import-task-on-demand-only");
@@ -159,16 +159,16 @@ public static class RegistrarPureTests {
     Ok(ix.SelectSingleNode("//t:Exec/t:Command", ins).InnerText == @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" && iargs.StartsWith("-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "), "import-task-action-encoded");
     string wrapper = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(iargs.Substring(iargs.LastIndexOf(' ') + 1)));
     Ok(wrapper.StartsWith("try {") && wrapper.Contains("[IO.Compression.CompressionMode]::Decompress"), "import-task-action-guards-decode");
-    string iscript = RegistrarCore.ImportScript("CluedResident-Linux", @"D:\clued-resident\wsl\CluedResident-Linux\ext4.vhdx", 1000);
+    string iscript = RegistrarCore.ImportScript("WhimwrenResident-Linux", @"D:\whimwren-resident\wsl\WhimwrenResident-Linux\ext4.vhdx", 1000);
     // review r1 m1: exit 0 only when registered and running; an import that fails is accepted when the distribution then starts (a re-run)
-    Ok(iscript.Contains("$distro = 'CluedResident-Linux'; $vhdx = 'D:\\clued-resident\\wsl\\CluedResident-Linux\\ext4.vhdx'") && iscript.Contains("$import = Invoke-IW 'import' @('--import-in-place', $distro, $vhdx) 120000") && iscript.Contains("$probe = Invoke-IW 'probe' @('--distribution', $distro, '--exec', '/bin/true') 120000") && iscript.Contains("if ($probe.exitCode -ne 0) { $code = 3 }"), "import-script-allows-already-registered-only-if-it-runs");
+    Ok(iscript.Contains("$distro = 'WhimwrenResident-Linux'; $vhdx = 'D:\\whimwren-resident\\wsl\\WhimwrenResident-Linux\\ext4.vhdx'") && iscript.Contains("$import = Invoke-IW 'import' @('--import-in-place', $distro, $vhdx) 120000") && iscript.Contains("$probe = Invoke-IW 'probe' @('--distribution', $distro, '--exec', '/bin/true') 120000") && iscript.Contains("if ($probe.exitCode -ne 0) { $code = 3 }"), "import-script-allows-already-registered-only-if-it-runs");
     // review r1 m11: the Owner's DefaultUid written back
     Ok(iscript.Contains("$uid = 1000") && iscript.Contains("-Name 'DefaultUid' -Value $uid -Type DWord") && iscript.Contains("if ($k.Count -ne 1 -or -not $same) { $code = 4 }") && RegistrarCore.ImportScript("D", @"D:\a\ext4.vhdx", 0).Contains("$uid = 0"), "import-script-default-uid");
     Ok(iscript.Contains("whimwren.independent-ci.companion-wsl-import-result/1") && iscript.Contains("companion-wsl-import-result.json") && iscript.Contains("[IO.File]::Replace($tmp, $dp, [NullString]::Value)") && iscript.Contains("$r.finishedAt = [DateTimeOffset]::UtcNow.ToString('o')"), "import-diagnostic-fixed-atomic-result");
     Ok(iscript.Contains("$proc.StartInfo.UseShellExecute = $false") && iscript.Contains("$proc.StartInfo.RedirectStandardOutput = $true; $proc.StartInfo.RedirectStandardError = $true") && iscript.Contains("16384 - [int]$rd.bytes.Length") && iscript.Contains("$b.Length -gt 65536"), "import-diagnostic-bounded-fixed-process-capture");
     Ok(iscript.Contains("$proc.StartInfo.Arguments = $av -join ' '") && !iscript.Contains("$av -join '\" \"'"), "import-wsl-options-unquoted-under-validated-token-grammar");
     Ok(iscript.Contains("[REDACTED_SENSITIVE_LINE]") && iscript.Contains("[REDACTED_LONG_VALUE]") && iscript.Contains("[Text.Encoding]::Unicode.GetString($b)") && !iscript.Contains("GetEnvironmentVariables"), "import-diagnostic-no-secret-environment-dump");
-    Ok(RegistrarCore.WslExe == @"C:\Program Files\WSL\wsl.exe" && iscript.Contains("$r.client = Get-CluedMachineWslClient") && iscript.Contains("$code = 8; throw") && iscript.Contains("WSL_MACHINE_CLIENT_SIGNATURE_INVALID"), "import-validates-machine-wide-client-before-command");
+    Ok(RegistrarCore.WslExe == @"C:\Program Files\WSL\wsl.exe" && iscript.Contains("$r.client = Get-WhimwrenMachineWslClient") && iscript.Contains("$code = 8; throw") && iscript.Contains("WSL_MACHINE_CLIENT_SIGNATURE_INVALID"), "import-validates-machine-wide-client-before-command");
     string maxVhdx = @"C:\"; for (int i = 0; i < 15; i++) maxVhdx += new string('a', 64) + @"\"; maxVhdx += "ext4.vhdx";
     Ok(RegistrarCore.ImportArguments(new string('a', 64), maxVhdx, 4294967295L).Length + RegistrarCore.PowerShellExe.Length + 3 < 32767, "import-diagnostic-action-fits-win32-command-line-at-max-input");
     Ok(ix.SelectSingleNode("//t:ExecutionTimeLimit", ins).InnerText == "PT30M" && RegistrarCore.ImportTaskSddl == "D:P(A;;FA;;;SY)(A;;FA;;;BA)", "import-task-limit-and-admin-only");
@@ -186,7 +186,7 @@ public static class RegistrarPureTests {
     XmlDocument px = new XmlDocument(); px.LoadXml(RegistrarCore.InteractiveTaskXml(Root, Owner));
     XmlNamespaceManager pns = new XmlNamespaceManager(px.NameTable); pns.AddNamespace("t", "http://schemas.microsoft.com/windows/2004/02/mit/task");
     Ok(px.SelectSingleNode("//t:Principal/t:LogonType", pns).InnerText == "InteractiveToken" && px.SelectSingleNode("//t:LogonTrigger/t:UserId", pns).InnerText == Owner && px.SelectSingleNode("//t:BootTrigger", pns) == null && px.SelectSingleNode("//t:RestartOnFailure", pns) == null
-      && px.SelectSingleNode("//t:Exec/t:Command", pns).InnerText == Root + @"\bin\CluedCompanionSupervisor.exe" && px.SelectSingleNode("//t:MultipleInstancesPolicy", pns).InnerText == "IgnoreNew", "parked-definition-interactive-no-password");
+      && px.SelectSingleNode("//t:Exec/t:Command", pns).InnerText == Root + @"\bin\WhimwrenCompanionSupervisor.exe" && px.SelectSingleNode("//t:MultipleInstancesPolicy", pns).InnerText == "IgnoreNew", "parked-definition-interactive-no-password");
     // review r1 M2/M5: the order once the password exists, with fakes for every host call
     System.Collections.Generic.List<string> calls = new System.Collections.Generic.List<string>(); string det;
     string fc = RegistrarFlow.PasswordFlow(() => { calls.Add("set"); return 0; }, () => { calls.Add("task"); return unchecked((int)0x8007052E); }, () => { calls.Add("import"); return 0; }, () => { calls.Add("park"); return true; }, out det);
@@ -208,7 +208,7 @@ public static class RegistrarPureTests {
     Func<string, string, string, string, string, RootRunRequest> rr = (root, script, sha, outDir, timeout) => RegistrarCore.ParseRootRun(new[] { "root-run", root, script, sha, outDir, timeout });
     RootRunRequest rq = rr(Root, runDir + @"\script.sh", runSha, runDir + @"\out", "5400");
     Ok(rq != null && rq.ScriptPath == runDir + @"\script.sh" && rq.Directory == runDir && rq.OutDirectory == runDir + @"\out" && rq.Sha256 == runSha && rq.TimeoutSeconds == 5400
-      && rq.WslScript == "/mnt/c/ProgramData/CluedIndependentCI/resident/install/linux-run-" + runId + "/script.sh", "root-run-arguments-accepted");
+      && rq.WslScript == "/mnt/c/ProgramData/WhimwrenIndependentCI/resident/install/linux-run-" + runId + "/script.sh", "root-run-arguments-accepted");
     Ok(rr(Root.ToLowerInvariant(), runDir + @"\script.sh", runSha, runDir + @"\out", "1") != null && rr(Root, runDir + @"\script.sh", runSha, runDir + @"\out", "86400") != null, "root-run-root-any-case-and-timeout-bounds");
     Ok(rr(@"C:\Temp", runDir + @"\script.sh", runSha, runDir + @"\out", "60") == null && rr(Root, @"C:\Temp\install\linux-run-" + runId + @"\script.sh", runSha, @"C:\Temp\install\linux-run-" + runId + @"\out", "60") == null, "root-run-refuses-another-root");
     foreach (string bad in new[] { Root + @"\install\linux-run-" + runId.ToUpperInvariant() + @"\script.sh", Root + @"\install\linux-run-" + runId.Substring(1) + @"\script.sh", Root + @"\install\linux-run-" + runId + @"\other.sh",
@@ -248,7 +248,7 @@ public static class RegistrarPureTests {
       && RegistrarCore.CaptureRefusal(0x20, 1, 101, 100) == "ROOT_RUN_OUTPUT_TOO_LARGE" && RegistrarCore.CaptureRefusal(0x20, 1, 1UL << 40, 100) == "ROOT_RUN_OUTPUT_TOO_LARGE", "capture-refuses-link-directory-second-name-or-size");
     string outRoot = RegistrarCore.CiRoot + @"\reinstall-linux-out-" + runId, facts = "linux-version-facts.20261112T100000Z.json";
     string[] cf = RegistrarCore.ParseCaptureFile(new[] { "capture-file", outRoot + @"\" + facts, runDir + @"\captured\" + facts });
-    Ok(cf != null && cf[0] == outRoot + @"\" + facts && cf[1] == runDir + @"\captured\" + facts && RegistrarCore.CiRoot == @"C:\ProgramData\CluedIndependentCI", "capture-file-arguments-accepted");
+    Ok(cf != null && cf[0] == outRoot + @"\" + facts && cf[1] == runDir + @"\captured\" + facts && RegistrarCore.CiRoot == @"C:\ProgramData\WhimwrenIndependentCI", "capture-file-arguments-accepted");
     foreach (string[] bad in new[] { new[] { outRoot + @"\" + facts, runDir + @"\captured\other.json" }, new[] { outRoot + @"\sub\" + facts, runDir + @"\captured\" + facts }, new[] { outRoot + @"\" + facts, runDir + @"\out\" + facts },
         new[] { @"D:\w\linux-out\" + facts, runDir + @"\captured\" + facts }, new[] { outRoot + @"\" + facts, Root + @"\secrets\" + facts }, new[] { outRoot + @"\a..b", runDir + @"\captured\a..b" }, new[] { outRoot + @"\a b", runDir + @"\captured\a b" },
         new[] { Root + @"\secrets\resident-upgrade.token", runDir + @"\captured\resident-upgrade.token" }, new[] { outRoot + @"\" + facts + ".", runDir + @"\captured\" + facts + "." } })
@@ -271,36 +271,36 @@ public static class RegistrarPureTests {
       && RegistrarCore.CaptureDirectoryRefusal(null, true, null, 0) == "ROOT_RUN_CAPTURE_DIRECTORY_NOT_ADMIN_ONLY", "capture-directory-refuses-other-owner-inheritance-or-anyone-else");
     Ok(RegistrarCore.RootRunCaptureRefused("ROOT_RUN_OUTPUT_IS_A_LINK") == "CAPTURE_REFUSED ROOT_RUN_OUTPUT_IS_A_LINK" && RegistrarCore.RootRunCaptureRefused("free text\nROOT_RUN_EXITED 0") == "CAPTURE_REFUSED REGISTRAR_UNEXPECTED", "capture-refused-line-is-a-code-only");
     // root-run only over the task this program registers: one action, the supervisor of this root
-    Ok(RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\CluedCompanionSupervisor.exe", "\"" + Root + "\"", Root) == null, "root-run-task-action-as-registered");
-    Ok(RegistrarCore.RootRunActionRefusal(2, Root + @"\bin\CluedCompanionSupervisor.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(1, @"C:\other.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
-      && RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\CluedCompanionSupervisor.exe", "x", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(0, null, null, Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
-      && RegistrarCore.RootRunActionRefusal(1, (Root + @"\bin\CluedCompanionSupervisor.exe").ToUpperInvariant(), "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS", "root-run-task-action-differs-refused");
-    string runCmd = RegistrarCore.RootRunCommandLine("CluedResident-Linux", rq);
-    Ok(runCmd == "cmd.exe /d /c \"\"C:\\Program Files\\WSL\\wsl.exe\" --distribution CluedResident-Linux --user root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/bash --noprofile --norc "
-      + "/mnt/c/ProgramData/CluedIndependentCI/resident/install/linux-run-" + runId + "/script.sh > " + runDir + @"\out\stdout.txt 2> " + runDir + @"\out\stderr.txt" + "\"", "root-run-command-line:" + runCmd);
+    Ok(RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\WhimwrenCompanionSupervisor.exe", "\"" + Root + "\"", Root) == null, "root-run-task-action-as-registered");
+    Ok(RegistrarCore.RootRunActionRefusal(2, Root + @"\bin\WhimwrenCompanionSupervisor.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(1, @"C:\other.exe", "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
+      && RegistrarCore.RootRunActionRefusal(1, Root + @"\bin\WhimwrenCompanionSupervisor.exe", "x", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS" && RegistrarCore.RootRunActionRefusal(0, null, null, Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS"
+      && RegistrarCore.RootRunActionRefusal(1, (Root + @"\bin\WhimwrenCompanionSupervisor.exe").ToUpperInvariant(), "\"" + Root + "\"", Root) == "ROOT_RUN_TASK_DEFINITION_DIFFERS", "root-run-task-action-differs-refused");
+    string runCmd = RegistrarCore.RootRunCommandLine("WhimwrenResident-Linux", rq);
+    Ok(runCmd == "cmd.exe /d /c \"\"C:\\Program Files\\WSL\\wsl.exe\" --distribution WhimwrenResident-Linux --user root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/bash --noprofile --norc "
+      + "/mnt/c/ProgramData/WhimwrenIndependentCI/resident/install/linux-run-" + runId + "/script.sh > " + runDir + @"\out\stdout.txt 2> " + runDir + @"\out\stderr.txt" + "\"", "root-run-command-line:" + runCmd);
     Ok(RegistrarCore.CmdExe == @"C:\Windows\System32\cmd.exe" && runCmd.IndexOf(runSha) < 0 && runCmd.Split('"').Length == 5, "root-run-command-line-fixed-shell-and-quotes");
     threw = false; try { RegistrarCore.RootRunCommandLine("a b", rq); } catch (ArgumentException) { threw = true; }
-    threw2 = false; try { RegistrarCore.RootRunCommandLine("CluedResident-Linux", null); } catch (ArgumentException) { threw2 = true; }
+    threw2 = false; try { RegistrarCore.RootRunCommandLine("WhimwrenResident-Linux", null); } catch (ArgumentException) { threw2 = true; }
     Ok(threw && threw2, "root-run-command-line-refuses-bad-distro-or-request");
     Ok(RegistrarCore.RootRunExited(0) == "ROOT_RUN_EXITED 0" && RegistrarCore.RootRunExited(1) == "ROOT_RUN_EXITED 1" && RegistrarCore.RootRunExited(4294967295u) == "ROOT_RUN_EXITED 4294967295" && RegistrarCore.RootRunTimeout == "ROOT_RUN_TIMEOUT", "root-run-lines-exited-and-timeout");
     Ok(RegistrarCore.RootRunRefused("ROOT_RUN_SCRIPT_SHA256_MISMATCH") == "ROOT_RUN_REFUSED ROOT_RUN_SCRIPT_SHA256_MISMATCH" && RegistrarCore.RootRunRefused("my secret\nROOT_RUN_EXITED 0") == "ROOT_RUN_REFUSED REGISTRAR_UNEXPECTED"
       && RegistrarCore.RootRunRefused(null) == "ROOT_RUN_REFUSED REGISTRAR_UNEXPECTED" && RegistrarCore.RootRunRefused("lower") == "ROOT_RUN_REFUSED REGISTRAR_UNEXPECTED", "root-run-refusal-line-is-a-code-only");
 
     // B7-4b gamma-a (PLAN-489152fa-B7-4b section 3.1): one name rule per brand. The machine names are written once, as the
-    // Whimwren name; NodeName derives the old name for brand "clued" and leaves the name for "whimwren". The brand of the
-    // running program is read from where it sits (this scratch directory: "clued"), so the Whimwren names are the ones a root
-    // under ...\WhimwrenIndependentCI\ carries and the Clued names the ones an old node carries.
+    // Whimwren name; NodeName leaves the name as written (round C: one spelling). The brand of the
+    // running program is read from where it sits (this scratch directory: "whimwren"), so the names are the ones a root
+    // under ...\WhimwrenIndependentCI\ carries.
     string[] both = { "WhimwrenCIResidentCompanion", "WhimwrenCIResidentNotifier", "WhimwrenCIResidentCompanionFallback",
       "WhimwrenCIResidentCompanionWslImport", "WhimwrenCompanionSupervisor.exe", "WhimwrenCompanionTaskRegistrar.exe",
       "WhimwrenCIResident", "WhimwrenCISwapBroker", "WhimwrenCIUpgrader", "WhimwrenIndependentCI", "Whimwren",
       @"C:\ProgramData\WhimwrenIndependentCI", @"C:\ProgramData\WhimwrenIndependentCI\resident", "Get-WhimwrenMachineWslClient" };
     foreach (string nm in both) {
       Ok(RegistrarCore.NodeName(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-      Ok(RegistrarCore.NodeName(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+      Ok(RegistrarCore.NodeName(nm, "whimwren") == nm, "brand-whimwren-derives:" + nm);
     }
     string runningName = RegistrarCore.NodeName("WhimwrenCIResidentCompanion", null);
-    Ok(runningName == "WhimwrenCIResidentCompanion" || runningName == "CluedCIResidentCompanion", "running-brand-is-one-of-the-two:" + runningName);
-    string runningBrand = runningName == "WhimwrenCIResidentCompanion" ? "whimwren" : "clued";
+    Ok(runningName=="WhimwrenCIResidentCompanion", "running-brand-is-one-of-the-two:" + runningName);
+    string runningBrand = runningName == "WhimwrenCIResidentCompanion" ? "whimwren" : "whimwren";
     Ok(RegistrarCore.FixedRoot == RegistrarCore.NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident", runningBrand), "fixed-root-follows-the-running-brand:" + runningBrand);
     Ok(RegistrarCore.CiRoot == RegistrarCore.NodeName(@"C:\ProgramData\WhimwrenIndependentCI", runningBrand), "ci-root-follows-the-running-brand:" + runningBrand);
     Ok(RegistrarCore.TaskFolder == "\\" + RegistrarCore.NodeName("Whimwren", runningBrand), "task-folder-follows-the-running-brand:" + runningBrand);

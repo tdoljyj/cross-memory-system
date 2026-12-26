@@ -6,11 +6,11 @@
 //      ready marker and subject) — no Public file is ever replaced, so there are no .bak/.tmp names to
 //      collide across batches (lesson: rNN had to archive 8 helpers and 18 backups per batch); for stages 1 and 8 also the
 //      installed train mode (train-mode.json, DESIGN §41.2; the C# boundary reads only the files it names, never lists the directory);
-//   3. ask CluedCISwapBroker (SYSTEM) to run the ONE installed generic helper once with
+//   3. ask WhimwrenCISwapBroker (SYSTEM) to run the ONE installed generic helper once with
 //      (nonce, configSha256); the resident itself has no right on the runner service;
 //   4. read the helper's native receipt and the entry's outcome record (bound by hash) and print one
 //      stage fact with a stable failure code (stage-fact.mjs).
-// Runs as NT SERVICE\CluedCIResident. Never elevated, never reads a secret, never kills anything.
+// Runs as NT SERVICE\WhimwrenCIResident. Never elevated, never reads a secret, never kills anything.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,7 +32,7 @@ import { STAGE_TRAIN_LANDING_FILE, TRAIN_LANDING_STAGES, stageTrainLandingText, 
 import { STAGE_BATCH_ROUTE_FILE, BATCH_ROUTE_STAGES, BATCH_ROUTES, stageBatchRouteText } from '../independent-control-checks-v2/batch-route.mjs';
 import { HEX64, NONCE32, STATE_V2, WIN_RESIDENT, WIN_RECORD, WIN_SPOOL, WIN_STAGE, ENTRY_V2 } from './layout.mjs';
 
-export const RESULT_WRAPPER_CONTRACT_V2 = 'clued.independent-ci.protected-job-result/2';
+export const RESULT_WRAPPER_CONTRACT_V2 = 'whimwren.independent-ci.protected-job-result/2';
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const check = (ok, code) => { if (!ok) fail(code); };
 const plain = v => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
@@ -64,7 +64,7 @@ export async function readSpoolResult(spoolRoot, job) {
   const readyRaw = await readBounded(path.join(dir, 'result.ready.json'), 4096);
   check(raw && readyRaw, 'STAGE_INPUT_RESULT_MISSING');
   const ready = parse(readyRaw);
-  check(plain(ready) && Object.keys(ready).sort().join('|') === 'bytes|contract|sha256' && ready.contract === 'clued.independent-ci.complete-public-file/1'
+  check(plain(ready) && Object.keys(ready).sort().join('|') === 'bytes|contract|sha256' && ready.contract === 'whimwren.independent-ci.complete-public-file/1'
     && ready.bytes === raw.length && ready.sha256 === hash(raw), 'STAGE_INPUT_RESULT_MISSING');
   const wrapper = parse(raw);
   check(plain(wrapper) && wrapper.contract === RESULT_WRAPPER_CONTRACT_V2 && wrapper.domain === 'production' && plain(wrapper.envelope)
@@ -151,8 +151,8 @@ export async function invokeRoleProbe({ runKey, runId, nodeProfileSha256, stageR
   nonce = randomBytes(16).toString('hex'), watchPr = null }) {
   // Generation 12 (resident DESIGN 56.2): a queue watch names its PR in the intent (/2) and the job (role-probe-run/2); without
   // one both keep /1 byte for byte.
-  const intent = watchPr === null ? { contract: 'clued.independent-ci.role-probe-intent/1', runKey, runId, nodeProfileSha256 }
-    : { contract: 'clued.independent-ci.role-probe-intent/2', runKey, runId, nodeProfileSha256, watchPr };
+  const intent = watchPr === null ? { contract: 'whimwren.independent-ci.role-probe-intent/1', runKey, runId, nodeProfileSha256 }
+    : { contract: 'whimwren.independent-ci.role-probe-intent/2', runKey, runId, nodeProfileSha256, watchPr };
   const workManifestSha256 = hash(canonical(intent));
   let record, plan, jobsText, planText;
   try {
@@ -182,7 +182,7 @@ export async function invokeRoleProbe({ runKey, runId, nodeProfileSha256, stageR
 export async function invokeRevocationMaintenance({ runKey, runId, nodeProfileSha256, stageRoot = WIN_STAGE, brokerRoot = path.join(WIN_RESIDENT, 'broker'),
   receiptsRoot = STATE_V2.receipts, recordDocs = null, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)),
   nonce = randomBytes(16).toString('hex') }) {
-  const intent = { contract: 'clued.independent-ci.revocation-maintenance-intent/1', runKey, runId, nodeProfileSha256 };
+  const intent = { contract: 'whimwren.independent-ci.revocation-maintenance-intent/1', runKey, runId, nodeProfileSha256 };
   const workManifestSha256 = hash(canonical(intent));
   let record, plan, jobsText, planText;
   try {

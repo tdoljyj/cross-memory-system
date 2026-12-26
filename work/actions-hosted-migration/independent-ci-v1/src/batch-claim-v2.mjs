@@ -24,7 +24,7 @@ import { canonical, digest } from './proof.mjs';
 import { batchRefV2, claimGeneration, isTrainFrontJobV2, sameClaimGeneration, validateJobV2, validateObservedClaim } from './job-v2.mjs';
 
 export const BATCH_CLAIM_CONTRACT = 'clued.independent-ci.batch-claim/1';
-export const BATCH_CLAIM_CONTRACT_FRONT = 'clued.independent-ci.batch-claim/2';
+export const BATCH_CLAIM_CONTRACT_FRONT = 'whimwren.independent-ci.batch-claim/2';
 const FIELDS = ['contract', 'batchRef', 'repo', 'pr', 'headSha', 'baseSha', 'sourceManifestSha256', 'attempt', 'createdAt', 'claim', 'observedAt', 'integrity'];
 const FIELDS_FRONT = [...FIELDS.slice(0, 6), 'testSha', ...FIELDS.slice(6)];
 const HASH = /^[a-f0-9]{64}$/;

@@ -143,7 +143,7 @@ for (const kind of ['token', 'status', 'scm', 'delivery']) {
 
 test('真实 Runner 的宿主兜底已结算但没有 close 时，探测不增开且心跳照常推进', async t => {
   let starts = 0, kills = 0;
-  const runner = new Runner({ jobHost: 'C:\\fixture\\CluedCompanionJobHost.exe', spawnImpl: (_file, [nonce]) => {
+  const runner = new Runner({ jobHost: 'C:\\fixture\\WhimwrenCompanionJobHost.exe', spawnImpl: (_file, [nonce]) => {
     const child = new EventEmitter();
     child.pid = ++starts;
     child.stdout = new PassThrough();
@@ -151,7 +151,7 @@ test('真实 Runner 的宿主兜底已结算但没有 close 时，探测不增�
     child.kill = () => { kills++; };
     if (starts === 1) setImmediate(() => {
       child.stdout.write('STATE : 4 RUNNING');
-      child.stderr.write(`clued-job-host ${nonce} ${JSON.stringify({ contract: JOB_HOST_REPORT_CONTRACT, started: true, failure: null,
+      child.stderr.write(`whimwren-job-host ${nonce} ${JSON.stringify({ contract: JOB_HOST_REPORT_CONTRACT, started: true, failure: null,
         childPid: 2, timedOut: false, exitCode: 0, leftover: 0, activeProcesses: 0, totalProcesses: 1, treeZero: true })}\n`);
       child.emit('close', 0);
     });
@@ -446,7 +446,7 @@ test('the self-report is the server\'s p_input: the Source the executor runs, th
   for (const x of [p, halted, paused, intake, ...unknowns, heartbeatPayload({ nodeName: null, status: status({ node: null }), serviceRunning: true, now: NOW }),
     heartbeatPayload({ nodeName: 'node-b', status: status({ node: { name: 'node-b', mode: 'STANDBY', probe: { at: NOW, result: 'not-held' } } }), serviceRunning: true, now: NOW })]) assert.ok(serverAccepts(x), JSON.stringify(x));
   assert.equal(serverAccepts({ ...p, contract: 'x' }), false, 'the mirror refuses an extra key');
-  assert.equal(serviceRunningFrom({ code: 0, stdout: 'SERVICE_NAME: CluedCIResident\n        STATE              : 4  RUNNING ' }), true);
+  assert.equal(serviceRunningFrom({ code: 0, stdout: 'SERVICE_NAME: WhimwrenCIResident\n        STATE              : 4  RUNNING ' }), true);
   assert.equal(serviceRunningFrom({ code: 0, stdout: '        STATE              : 1  STOPPED ' }), false);
   assert.equal(serviceRunningFrom({ code: 1060, stdout: '[SC] OpenService FAILED 1060' }), null);
 });
@@ -596,7 +596,7 @@ test('an automatic take-over to this node: one marked @Owner comment on the comp
   await two.hb.handoverStep();
   await two.hb.handoverStep();
   assert.equal(two.comments.length, 2);
-  assert.equal(handoverComment(h, 'tdoljyj', 'node-a').split('\n')[0], `<!-- clued-auto-handover:${RECEIPT} -->`);
+  assert.equal(handoverComment(h, 'tdoljyj', 'node-a').split('\n')[0], `<!-- whimwren-auto-handover:${RECEIPT} -->`);
 });
 
 test('换手通知一直待决时，生产心跳仍连续发送五分钟，重复回执只提交一次通知', async () => {

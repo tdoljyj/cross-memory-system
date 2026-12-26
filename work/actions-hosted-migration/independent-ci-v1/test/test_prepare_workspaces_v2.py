@@ -87,7 +87,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
 
     def test_base_on_main_real_git(self):
         """bc982192: base must be an ancestor of the head and of main's tip, or that tip (git rev-list --count x..base == 0)."""
-        tmp = tempfile.mkdtemp(prefix='clued-wsprep-base-')
+        tmp = tempfile.mkdtemp(prefix='whimwren-wsprep-base-')
         try:
             env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'f', 'GIT_AUTHOR_EMAIL': 'f@f', 'GIT_COMMITTER_NAME': 'f', 'GIT_COMMITTER_EMAIL': 'f@f'}
             run = lambda *a: subprocess.run(['git', '-C', tmp, *a], env=env, capture_output=True, text=True, check=True).stdout
@@ -119,7 +119,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         d = descriptor()
         now = time.time()
         stamp = datetime.fromtimestamp(now - 60, timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-        r = {'contract': 'clued.independent-ci.resident-bundle-receipt/1', 'status': 'EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED', 'batchId': BATCH, 'descriptorSha256': 'f' * 64,
+        r = {'contract': 'whimwren.independent-ci.resident-bundle-receipt/1', 'status': 'EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED', 'batchId': BATCH, 'descriptorSha256': 'f' * 64,
              'headSha': d['headSha'], 'mainSha': d['baseSha'], 'sourceCommit': d['sourceCommit'], 'gitleaksTomlSha256': d['gitleaksTomlSha256'], 'prerequisites': 0, 'bundleVersion': 2,
              'headPresent': True, 'basePresent': True, 'bundleSha256': 'a' * 64, 'refListSha256': 'b' * 64, 'reviewedRefListSha256': 'c' * 64, 'lsRemoteCompletedAt': stamp,
              'testSha': d['testSha'], 'testRefCount': 0, 'testRefListSha256': pw.ref_list_sha({})}
@@ -145,7 +145,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         now = time.time()
         stamp = datetime.fromtimestamp(now - 60, timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
         old = datetime.fromtimestamp(now - 7300, timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-        r1 = {'contract': 'clued.independent-ci.resident-bundle-receipt/1', 'status': 'EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED', 'batchId': BATCH, 'descriptorSha256': 'f' * 64,
+        r1 = {'contract': 'whimwren.independent-ci.resident-bundle-receipt/1', 'status': 'EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED', 'batchId': BATCH, 'descriptorSha256': 'f' * 64,
               'headSha': d['headSha'], 'mainSha': d['baseSha'], 'sourceCommit': d['sourceCommit'], 'gitleaksTomlSha256': d['gitleaksTomlSha256'], 'prerequisites': 0, 'bundleVersion': 2,
               'headPresent': True, 'basePresent': True, 'bundleSha256': 'a' * 64, 'refListSha256': 'b' * 64, 'reviewedRefListSha256': 'c' * 64, 'lsRemoteCompletedAt': stamp,
               'testSha': d['testSha'], 'testRefCount': 0, 'testRefListSha256': pw.ref_list_sha({})}
@@ -195,7 +195,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('git'), 'git required')
     def test_real_bundle_header_and_ref_list(self):
-        tmp = tempfile.mkdtemp(prefix='clued-wsprep-')
+        tmp = tempfile.mkdtemp(prefix='whimwren-wsprep-')
         try:
             env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'f', 'GIT_AUTHOR_EMAIL': 'f@f', 'GIT_COMMITTER_NAME': 'f', 'GIT_COMMITTER_EMAIL': 'f@f'}
             run = lambda *a: subprocess.run(['git', '-C', tmp, *a], env=env, capture_output=True, text=True, check=True).stdout
@@ -226,7 +226,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('git'), 'git required')
     def test_real_test_merge_in_the_bundle(self):
         """Step 3c-2: GitHub's test merge S of [T, H], carried under refs/whimwren-test/<S>, parses and passes the parents check."""
-        tmp = tempfile.mkdtemp(prefix='clued-wsprep-s-')
+        tmp = tempfile.mkdtemp(prefix='whimwren-wsprep-s-')
         try:
             env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'f', 'GIT_AUTHOR_EMAIL': 'f@f', 'GIT_COMMITTER_NAME': 'f', 'GIT_COMMITTER_EMAIL': 'f@f'}
             run = lambda *a: subprocess.run(['git', '-C', tmp, *a], env=env, capture_output=True, text=True, check=True).stdout
@@ -321,7 +321,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         d = descriptor(contract=pw.DESCRIPTOR_CHAIN_CONTRACT, headSha=heads[0], testSha='4' * 40, testTree='8' * 40, members=members)
         now = time.time()
         stamp = datetime.fromtimestamp(now - 60, timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-        r = {'contract': 'clued.independent-ci.resident-bundle-receipt/1', 'status': 'EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED', 'batchId': BATCH, 'descriptorSha256': 'f' * 64,
+        r = {'contract': 'whimwren.independent-ci.resident-bundle-receipt/1', 'status': 'EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED', 'batchId': BATCH, 'descriptorSha256': 'f' * 64,
              'headSha': d['headSha'], 'mainSha': d['baseSha'], 'sourceCommit': d['sourceCommit'], 'gitleaksTomlSha256': d['gitleaksTomlSha256'], 'prerequisites': 0, 'bundleVersion': 2,
              'headPresent': True, 'basePresent': True, 'bundleSha256': 'a' * 64, 'refListSha256': 'b' * 64, 'reviewedRefListSha256': 'c' * 64, 'lsRemoteCompletedAt': stamp,
              'testSha': d['testSha'], 'testRefCount': 1, 'testRefListSha256': 'd' * 64, 'chainMembers': members, 'testTree': '8' * 40}
@@ -337,7 +337,7 @@ class PrepareWorkspacesV2Tests(unittest.TestCase):
         """ADR 0019 on real objects: T -> S1 = merge(T, H1) -> S2 = merge(S1, H2) -> S3 = merge(S2, H3) passes check_chain on a store and on a
         candidate cloned from the bundle; a wrong parent, a third parent, a head that is not a member, members in another order or a
         different count, another base, S's tree, a member head that is no branch tip are each refused."""
-        tmp = tempfile.mkdtemp(prefix='clued-wsprep-chain-')
+        tmp = tempfile.mkdtemp(prefix='whimwren-wsprep-chain-')
         real_git = pw.git
         try:
             env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'f', 'GIT_AUTHOR_EMAIL': 'f@f', 'GIT_COMMITTER_NAME': 'f', 'GIT_COMMITTER_EMAIL': 'f@f'}
