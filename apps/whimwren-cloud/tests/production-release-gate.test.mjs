@@ -626,14 +626,14 @@ test('fleet-accept only checks the published request and opens the Owner request
   assert.match(check.text, /FLEET_OPERATION: \$\{\{ inputs\.fleet_operation \}\}\n/);
   assert.match(check.text, /FLEET_DELIVERY_KEY: \$\{\{ inputs\.fleet_delivery_key \}\}\n/);
   assert.match(check.text, /FLEET_ACCEPTANCE_SHA256: \$\{\{ inputs\.fleet_acceptance_sha256 \}\}\n/);
-  assert.match(check.text, /node scripts\/ci\/clued-fleet-accept\.mjs input > "\$RUNNER_TEMP\/clued-fleet-accept-input\.json"/);
+  assert.match(check.text, /node scripts\/ci\/whimwren-fleet-accept\.mjs input > "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"/);
   // The door gets that file as COPY data; no input is spliced into shell or SQL text.
   assert.match(open.text, /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
-  assert.match(open.text, /if \[ "\$delivery" = yes \]; then\n +CLUED_FLEET_DATABASE_URL="\$database_url" node scripts\/ci\/clued-fleet-accept\.mjs delivery < "\$RUNNER_TEMP\/clued-fleet-accept-input\.json"\n +exit\n +fi\n +psql\(\)/);
+  assert.match(open.text, /if \[ "\$delivery" = yes \]; then\n +CLUED_FLEET_DATABASE_URL="\$database_url" node scripts\/ci\/whimwren-fleet-accept\.mjs delivery < "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"\n +exit\n +fi\n +psql\(\)/);
   assert.match(open.text, /-c "copy door_input\(line\) from stdin with \(format csv, delimiter e'\\x01', quote e'\\x02'\)"/);
   assert.match(open.text, /-c "select clued_private\.fleet_accept_door_v1\(line::jsonb\)::text from door_input"/);
-  assert.match(open.text, /< "\$RUNNER_TEMP\/clued-fleet-accept-input\.json"/);
-  assert.match(open.text, /clued-fleet-accept\.mjs report --error-file "\$err"/);
+  assert.match(open.text, /< "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"/);
+  assert.match(open.text, /whimwren-fleet-accept\.mjs report --error-file "\$err"/);
   assert.match(open.text, /to_regprocedure\('clued_private\.fleet_accept_door_v1\(jsonb\)'\)/);
   for (const step of [check, open]) {
     assert.match(step.text, /NODE_OPTIONS: ''/);
@@ -711,14 +711,14 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   const install = replaySteps.find(step => step.name === 'Install isolated replay dependencies');
   assert.ok(replaySteps.indexOf(checkout) < replaySteps.indexOf(install) && replaySteps.indexOf(install) < replaySteps.indexOf(replay));
   assert.match(replay.text, /^ {8}timeout-minutes: 30$/m);
-  assert.match(replay.text, /node scripts\/ci\/clued-fleet-accept\.mjs previous-interfaces/);
+  assert.match(replay.text, /node scripts\/ci\/whimwren-fleet-accept\.mjs previous-interfaces/);
   assert.match(replay.text, /NODE_OPTIONS: ''/);
   // The replay job's steps fit its own timeout with five minutes for the runner's set-up and post steps.
   const replayTotal = replaySteps.reduce((sum, step) => sum + Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step.text)?.[1] ?? NaN), 0);
   assert.ok(Number(/^ {4}timeout-minutes: (\d+)$/m.exec(replayJobText)?.[1]) >= replayTotal + 5, String(replayTotal));
   // Nothing of the replay is left in the release job but requiring its result and recording its evidence.
   assert.ok(!releaseSteps.some(step => step.id === 'replay' ||
-    /^(?! *#).*(?:setup-python|ci-deps\.mjs install|clued-fleet-accept\.mjs previous-interfaces)/m.test(step.text)));
+    /^(?! *#).*(?:setup-python|ci-deps\.mjs install|whimwren-fleet-accept\.mjs previous-interfaces)/m.test(step.text)));
   const requireStep = releaseSteps.find(step => step.name === REQUIRE_REPLAY_STEP);
   const record = releaseSteps.find(step => step.name === RECORD_REPLAY_STEP);
   const read = releaseSteps.find(step => step.name === 'Read the fleet migration prerequisites');
@@ -732,7 +732,7 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   }
   assert.match(record.text, /FLEET_INTERFACE_RESULT: \$\{\{ needs\.previous-interfaces\.outputs\.evidence \}\}/);
   assert.match(record.text, /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
-  assert.match(record.text, /clued-fleet-accept\.mjs record-interfaces/);
+  assert.match(record.text, /whimwren-fleet-accept\.mjs record-interfaces/);
   // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1): a refused replay still fails the run,
   // but the ledger it read is handed back in the same round, so this one step's condition is the release gate plus !cancelled().
   assert.equal(read?.condition, "!cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != ''");
@@ -749,7 +749,7 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   assert.ok(confirm.ran.includes(FLEET_OPEN_STEP));
   for (const name of names.slice(0, 2)) assert.ok(!confirm.ran.includes(name), name);
   assert.equal(jobTimeoutMinutes('fleet-accept', 'confirm'), 10);
-  assert.equal(productionWorkflow.match(/clued-fleet-accept\.mjs delivery/g)?.length, 1);
+  assert.equal(productionWorkflow.match(/whimwren-fleet-accept\.mjs delivery/g)?.length, 1);
   const seal = releaseSteps.find(step => step.name === FLEET_OPEN_STEP);
   assert.doesNotMatch(seal.text, /FLEET_INTERFACE_RESULT/);
   assert.doesNotMatch(productionWorkflow, /FLEET_INTERFACE_PROOF_KEY/);
@@ -795,14 +795,14 @@ test('舰队交付 DB 回放文件不注册会被跳过的平台和本地资产�
 // Task 976a131c PR-2: the release preflight's Windows replay job replays the previous generation's node contract
 // (previousContractCheck), no longer the previous package's two DB test files.
 test('发布预检回放默认走上一代节点契约（previousContractCheck）', async () => {
-  const { PREFLIGHT_REPLAY } = await import('../../../scripts/ci/clued-fleet-accept.mjs');
+  const { PREFLIGHT_REPLAY } = await import('../../../scripts/ci/whimwren-fleet-accept.mjs');
   const { previousContractCheck } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs');
   assert.equal(typeof previousContractCheck, 'function');
   assert.equal(PREFLIGHT_REPLAY, previousContractCheck);
 });
 
 test('预检运行回放上一封存包并按同次运行落表，确认只带迁移摘要交封存事务按键查', async t => {
-  const { replayPreviousInterfaces, main, REQUEST_CONTRACT } = await import('../../../scripts/ci/clued-fleet-accept.mjs');
+  const { replayPreviousInterfaces, main, REQUEST_CONTRACT } = await import('../../../scripts/ci/whimwren-fleet-accept.mjs');
   const { migrationTreeDigest } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs');
   const { deliverySubject } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs');
   const { INTERFACES_LABEL } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs');
@@ -926,7 +926,7 @@ test('预检运行回放上一封存包并按同次运行落表，确认只带�
 });
 
 test('the fleet-accept script lets only a checked request of this repository on main reach the door', async () => {
-  const fleet = await import('../../../scripts/ci/clued-fleet-accept.mjs');
+  const fleet = await import('../../../scripts/ci/whimwren-fleet-accept.mjs');
   const repository = 'acme/widgets';
   const version = '1.4.0';
   const archive = 'b'.repeat(64);
@@ -1039,7 +1039,7 @@ test('the fleet-accept script lets only a checked request of this repository on 
   assert.equal(await fleet.main(['report'], {}, { ...io, stdin: '' }), 1);
   assert.equal(await fleet.main(['input'], { ...env, FLEET_VERSION: '' }, io), 1);
   assert.equal(await fleet.main(['nonsense'], {}, io), 2);
-  const source = await readFile(new URL('../../../scripts/ci/clued-fleet-accept.mjs', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../../../scripts/ci/whimwren-fleet-accept.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /DATABASE_URL: |process\.env\.CLUED_MIGRATION|GITHUB_TOKEN|GH_TOKEN|authorization/i);
   assert.doesNotMatch(source, /\bexecSync\b|shell: true|\bspawn\b/);
 });
@@ -1074,8 +1074,8 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   assert.match(steps[migrateGrant], /if: \$\{\{ inputs\.mode == 'migrate' \}\}/);
   assert.match(steps[deployGrant], /if: \$\{\{ inputs\.mode == 'deploy' \|\| inputs\.mode == 'release' \}\}/);
   // The deploy grant step names deploy for both modes; nothing passes the mode through.
-  assert.match(steps[deployGrant], /clued-release-door\.mjs input --mode deploy \|/);
-  assert.match(steps[deployGrant], /clued-release-door\.mjs report --mode deploy /);
+  assert.match(steps[deployGrant], /whimwren-release-door\.mjs input --mode deploy \|/);
+  assert.match(steps[deployGrant], /whimwren-release-door\.mjs report --mode deploy /);
   assert.doesNotMatch(steps[deployGrant], /RELEASE_MODE|--mode "/);
   // What production serves is recorded, and a release whose settings a version
   // rollback cannot undo is refused, before the deploy grant is used.
@@ -1083,7 +1083,7 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   assert.ok(names.indexOf('name: Record the Worker versions production serves') < deployGrant);
   for (const grant of [migrateGrant, deployGrant]) {
     assert.match(steps[grant], /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
-    assert.match(steps[grant], /clued-release-door\.mjs/);
+    assert.match(steps[grant], /whimwren-release-door\.mjs/);
     assert.match(steps[grant], /input --mode (deploy|migrate)/);
     assert.match(steps[grant], /clued_private\.release_door_v1\(/);
   }
@@ -1484,9 +1484,9 @@ const BUCKET_STEP = 'Ensure Storage staging bucket exists';
 const VERIFY_STEPS = ['Wait until production serves this commit', 'Verify production serves the repository Agent contract',
   'Verify the PDF extractor service binding', 'Verify Whimwren Connect production release', 'Verify projection currentness after deployment'];
 const DEPLOY_STEPS = ['Deploy Whimwren PDF extractor Worker', 'Deploy Whimwren production Worker', 'Deploy Whimwren Connect Worker'];
-// Release door v1: the steps that call clued-release-door.mjs consume a grant
+// Release door v1: the steps that call whimwren-release-door.mjs consume a grant
 // (deploy in its own step, migrate inside the apply step's transaction).
-const grantSteps = (run) => run.steps.filter((step) => /\n {10}[^\n#]*node (?:\.\.\/\.\.\/)?scripts\/ci\/clued-release-door\.mjs /.test(step.text));
+const grantSteps = (run) => run.steps.filter((step) => /\n {10}[^\n#]*node (?:\.\.\/\.\.\/)?scripts\/ci\/whimwren-release-door\.mjs /.test(step.text));
 const writesAttestation = (step) => /verify-currentness-transport\.mjs --production /.test(step.text);
 const MIGRATION = '20261003170000_owner_grants_release_door.sql';
 // The production wrangler configuration, read as Wrangler reads it (JSONC).
@@ -1508,7 +1508,7 @@ test('release mode runs preflight, deploy and verification in one run and uses i
   assert.ok(!run.rolledBack, 'a successful release rolled back');
   const [deployGrant] = grantSteps(run);
   // A release consumes as deploy: the step names deploy for both modes.
-  assert.match(deployGrant.text, /clued-release-door\.mjs input --mode deploy \|/);
+  assert.match(deployGrant.text, /whimwren-release-door\.mjs input --mode deploy \|/);
   assert.doesNotMatch(deployGrant.text, /RELEASE_MODE/);
   assert.match(deployGrant.text, /NODE_OPTIONS: ''/);
   // Every credential is checked before the grant is used.
@@ -2723,7 +2723,7 @@ test('the applied production history export is read-only, skips delivery project
   // Read-only: the attestation login, one read-only transaction, the committed query; names, md5 and order only.
   assert.deepEqual([...exportStep.text.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]), ['WHIMWREN_ATTESTATION_DATABASE_URL_V2']);
   assert.match(exportStep.text, /-c 'begin read only' -f supabase\/production-schema\/applied\.sql -c 'commit'/);
-  assert.doesNotMatch(exportStep.text, /MIGRATION_DATABASE_URL|clued-release-door|statements\b(?!_)/);
+  assert.doesNotMatch(exportStep.text, /MIGRATION_DATABASE_URL|whimwren-release-door|clued-release-door|statements\b(?!_)/);
   const query = fs.readFileSync(new URL('../supabase/production-schema/applied.sql', import.meta.url), 'utf8');
   assert.match(query, /'statements_md5', md5\(array_to_string\(statements, ''\)\)/);
   assert.doesNotMatch(query.replace(/--[^\n]*/g, ''), /\b(?:insert|update|delete|create|alter|drop|grant|truncate)\b/i);

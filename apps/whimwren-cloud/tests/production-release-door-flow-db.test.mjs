@@ -104,7 +104,7 @@ const INSTALL = '20990101000000_fixture_release_door.sql';
 
 test('release door v1: the release workflow consumes, probes and boots the door inside the migration transaction',
   { timeout: 600000 }, async (t) => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-release-door-flow-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-release-door-flow-'));
     const password = crypto.randomBytes(16).toString('hex');
     const server = newCluster({ databaseDir: path.join(directory, 'db'), user: 'postgres', password,
       persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });
@@ -141,7 +141,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const migrations = path.join(checkout, 'apps/clued-cloud/supabase/migrations');
         await fs.mkdir(migrations, { recursive: true });
         await fs.mkdir(path.join(checkout, 'scripts/ci'), { recursive: true });
-        await fs.copyFile(path.join(repoRoot, 'scripts/ci/clued-release-door.mjs'), path.join(checkout, 'scripts/ci/clued-release-door.mjs'));
+        await fs.copyFile(path.join(repoRoot, 'scripts/ci/whimwren-release-door.mjs'), path.join(checkout, 'scripts/ci/whimwren-release-door.mjs'));
         const summary = path.join(checkout, 'summary.md');
         const write = (file, text) => fs.writeFile(path.join(migrations, file), text);
         const run = (stepName, cwd, env) => {

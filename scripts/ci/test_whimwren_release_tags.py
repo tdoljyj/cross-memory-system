@@ -17,7 +17,7 @@ IDENTITY = ["-c", "user.email=t@t", "-c", "user.name=t"]
 
 class Repo:
     def __init__(self) -> None:
-        self.dir = Path(tempfile.mkdtemp(prefix="clued-release-tags-"))
+        self.dir = Path(tempfile.mkdtemp(prefix="whimwren-release-tags-"))
         self.git("init", "-q", "-b", "main")
         self.commits: dict[str, str] = {}
 
@@ -91,7 +91,7 @@ class ProductTagTest(unittest.TestCase):
         self.assertEqual(len(rt.check("HEAD", self.repo.dir)), 1)
 
     def test_push_sends_the_tag_and_a_refused_push_leaves_no_local_tag(self):
-        remote = Path(tempfile.mkdtemp(prefix="clued-release-tags-remote-"))
+        remote = Path(tempfile.mkdtemp(prefix="whimwren-release-tags-remote-"))
         self.addCleanup(shutil.rmtree, remote, True)
         self.repo.git("remote", "add", "origin", str(remote / "missing.git"))
         plan = rt.product_plan("HEAD", self.repo.dir)

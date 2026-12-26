@@ -41,7 +41,7 @@ const resource = (version, tar, request, repo = REPO) => `fleet-node:${repo}/${v
 
 
 test('owner grants: fleet.accept is asked by the release login, given only on the page, and recorded by the approval', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-fleet-accept-door-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-fleet-accept-door-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
