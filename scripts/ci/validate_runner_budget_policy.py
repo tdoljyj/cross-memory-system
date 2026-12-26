@@ -507,9 +507,11 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "bccce4e299d9d4b5b1894a7f96aac9808923fa9bd082ce9cb2290466ae22f667",
         "jobs": {
             "plan": "1864f8d27a8c5c0b92cba4088d5e9ecc4062921a6b25fa0e65bd83a686ec7fc7",
-            "previous-interfaces": "c587fab8ca098fcde107814184f244c3c0f30f7056efb215dfd51127df4122ab",
+            # Whimwren 改名 B4（第三轮）：scripts/ci/clued-fleet-accept.mjs 改名 whimwren-fleet-accept.mjs（was c587fab8…）。
+            "previous-interfaces": "581887edaa523a2805dfc792dd589860348d019556eb51ea03efe30a8a4e5ef1",
             # Whimwren 改名 B4：交付库地址新旧两个名字都设（was 48633064…）。
-            "fleet-publish": "1d4844489dc01d5eb32db3ff3a6c568543a7eba93ade8073bb1b6f1171a72257"
+            # Whimwren 改名 B4（第三轮）：同上，fleet-accept 脚本改新名（was 1d484448…）。
+            "fleet-publish": "66f24ef4d098382c5c8ec8e0803936860e225b613bafccb3478d41054ff0805a"
         }
     },
     "whimwren-train-hosted.yml": {
@@ -569,7 +571,8 @@ LONG_TERM_HOSTED_JOBS = {
             # Whimwren 改名 B4：trivy 库和策略的作业变量改叫 WHIMWREN_TRIVY_*（was 8e467e8c…）；affected-part 两个作业的
             # 应用依赖标记新旧两个名字都设（was 6421cf56…、9c140ad8…）。
             "trivy": "21140b58abd44f93456815067ea5bfe6b761cd4c8445a955e73fbae912cb8e79",
-            "contract-placement": "b66d15d537621bba48fb0768a379548a74464633c9b55bf9a009f2e8a853b46c",
+            # Whimwren 改名 B4（第三轮）：构建常量改定义新名 __WHIMWREN_BUILD_SHA__（continuity.ts 先读新名、再认旧名）（was b66d15d5…）。
+            "contract-placement": "52f5cb5f4d162b67d2a835434637d9b3761a22beef1a65c5f2c5f235f3f88049",
             "affected-plan": "b51f16478488f24941bee3dd8b438734fe7858d7af998a8d1b07f74acac78213",
             "affected-part": "807add132526a970049f68a35428e67ad036b091115b23507b0a9df9787c7c44",
             "affected-part-windows": "9759997c4304844c5c1dab90ca44eb9f66176646bae24da6c8b68a2e4bd52c47",

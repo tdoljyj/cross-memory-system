@@ -537,7 +537,7 @@ export async function main(env = process.env, fetchImpl = globalThis.fetch) {
   const event = env.GITHUB_EVENT_PATH && (env.GITHUB_EVENT_NAME === 'workflow_dispatch' || strictEntry && env.GITHUB_EVENT_NAME === 'workflow_run')
     ? JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) : null;
   if (strictEntry && !executorEntryAllowed(env, event)) {
-    console.error('clued-merge-executor: event, actor or run attempt refused');
+    console.error('whimwren-merge-executor: event, actor or run attempt refused');
     return 1;
   }
   if (env.GITHUB_EVENT_NAME === 'workflow_dispatch' && event?.inputs?.measurement_opt_in === 'true') {
@@ -548,9 +548,9 @@ export async function main(env = process.env, fetchImpl = globalThis.fetch) {
   const result = await runExecutor({ env, fetchImpl, workspace: env.GITHUB_WORKSPACE });
   console.log(JSON.stringify(result, null, 2));
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, renderSummary(result));
-  for (const notice of result.notices) console.error(`::notice title=clued-merge-executor::${notice}`);
+  for (const notice of result.notices) console.error(`::notice title=whimwren-merge-executor::${notice}`);
   if (result.errors.length) {
-    for (const error of result.errors) console.error(`::error title=clued-merge-executor::${error}`);
+    for (const error of result.errors) console.error(`::error title=whimwren-merge-executor::${error}`);
     return 1;
   }
   return 0;

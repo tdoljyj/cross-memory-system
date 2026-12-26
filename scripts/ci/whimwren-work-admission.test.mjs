@@ -4038,7 +4038,7 @@ test("required-tests failure rule: one protected module the gate imports; the co
   const classifier = text => text.match(/export const SETUP_STEPS[\s\S]*?\nexport function jobFailureKind[\s\S]*?\n\}/)?.[0];
   const history = text => text.match(/const REPAIR_GATE_JOB[\s\S]*?\nexport async function requiredTestsRepairHistory[\s\S]*?\n\}/)?.[0];
   const moduleSource = source("./required-tests-failure-rule.mjs");
-  const hookSource = source("../runner/clued-runner-job-started.mjs");
+  const hookSource = source("../runner/whimwren-runner-job-started.mjs");
   assert.equal(source("../../work/independent-ci-resident-v1/src/env-failure.mjs"), moduleSource, "the companion's copy is the module, byte for byte");
   assert.match(classifier(moduleSource), /kind: "timeout"/);
   assert.match(history(moduleSource), /hasRepairRecovery/);

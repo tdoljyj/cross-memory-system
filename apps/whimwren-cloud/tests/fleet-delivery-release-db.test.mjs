@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readTar, extractTar } from '../../../work/independent-ci-resident-v1/rollout/fleet/tar.mjs';
 import { landMain } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
 import { createMergeTrainNativeWriter } from '../../../scripts/ci/whimwren-merge-train-native.mjs';
-import { qualifyDelivery } from '../../../scripts/ci/clued-fleet-accept.mjs';
+import { qualifyDelivery } from '../../../scripts/ci/whimwren-fleet-accept.mjs';
 import { acceptResourceOf, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { fleetDeliveryPreflight } from '../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
