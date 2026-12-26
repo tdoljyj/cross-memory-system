@@ -2,8 +2,8 @@
 // every reader takes only the new names, so publish renames the fixed list of fields below, and nothing else. The template's
 // qualification signatures stay as they were signed (they are verified here first; reinstall/linux/tools/sign-first-qualification.mjs
 // restores the one path they were signed over). A clued name anywhere the list and the kept places do not cover is refused, all named at once.
-// TRANSITION: delete this module (and the linux-version-facts/1 reading) once the first kit under the new names is sealed: from then on
-// every previous kit is a new-name one.
+// TRANSITION: delete this module once the first kit under the new names is sealed: from then on every previous kit is a new-name one.
+// The linux-version-facts/1 reading in install.mjs is permanent and stays.
 import { createHash, verify } from 'node:crypto';
 import { readLegacyLinuxFacts } from './install.mjs';
 import { Refused } from './ports.mjs';

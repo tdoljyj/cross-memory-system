@@ -307,3 +307,24 @@ test('a kit that is not the one the previous request names is refused before it 
   const w = await getWorld();
   await refused(t, w, { requestKitSha256: '8'.repeat(64) }, { code: 'FLEET_DELIVERY_KIT_REFUSED' });
 });
+
+test('a kit whose role bytes are not the ones its version facts name is refused, and so is one that cannot be read', async t => {
+  const w = await getWorld();
+  const edited = change => {
+    const kit = JSON.parse(oldNameKit(w.kit, w.template.signer.privateKey).toString('utf8'));
+    change(kit);
+    return Buffer.from(JSON.stringify(kit) + '\n');
+  };
+  const swapped = edited(k => { k.template.roles['trivy.json'] = b64(text(k.template.roles['trivy.json']) + '\n'); });
+  await refused(t, w, { priorKit: swapped }, e => {
+    assert.equal(e.code, 'PREPARE_SEALED_TEMPLATE_REFUSED', e.message);
+    assert.deepEqual(e.detail.roles, ['trivy']);
+    return true;
+  });
+  const unreadable = edited(k => { k.template.versionFacts = b64('not json'); });
+  await refused(t, w, { priorKit: unreadable }, e => {
+    assert.equal(e.code, 'PREPARE_SEALED_TEMPLATE_REFUSED', e.message);
+    assert.equal(e.detail.where, 'the sealed kit cannot be read');
+    return true;
+  });
+});
