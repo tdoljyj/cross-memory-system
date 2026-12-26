@@ -23,13 +23,16 @@ and not copied here. Task 67c97003.
 plugin.json carries the version of component plugin.claude-code, and an
 installed plugin is updated only when that version changes, so files that
 changed must never be published under the old number (Decision 46e6cb3f).
-`--release` rebuilds the copies and raises the patch version when the files
-differ from what the current version stood for; `--release-check` is run on the
-commit being published and refuses it otherwise. A plain build and `--check`
-never raise or demand a version: pull requests that only rebuild copies would
-then conflict with each other (ComponentVersioning v0.4).
+Marketplace users install from main, so merging a change publishes it: a pull
+request that changes the plugin runs `--release`, which rebuilds the copies and
+raises the patch version when the files differ from what the number stood for,
+here or on main (`--base`, default origin/main: fetch it first).
+`whimwren_components.py check --base` refuses the merge otherwise
+(ComponentVersioning v0.4 section 2.6). If another pull request took the same
+number first, take main in and run `--release` again. `--release-check` is run
+on the merged commit before uploading the plugin to a claude.ai account.
 
-Usage: python3 scripts/build_claude_code_plugin.py [--check | --release | --release-check]
+Usage: python3 scripts/build_claude_code_plugin.py [--check | --release [--base REF] | --release-check]
 """
 from __future__ import annotations
 
@@ -126,17 +129,35 @@ def release_blocker() -> str | None:
         return f"cannot tell which commit released the plugin: {error}"
 
 
-def release() -> int:
-    """Rebuild the copies and raise the patch version if the files changed since the version was released."""
+def raise_pending() -> bool:
+    """No commit carries the version yet: it is already raised and waits for its commit."""
+    return whimwren_components.released_at(COMPONENT, ROOT) is None
+
+
+def taken_on_main(base: str | None) -> bool:
+    """Whether main already has this version with other files. Without --base, a checkout with no origin/main is not compared."""
+    try:
+        commit = whimwren_components.resolve_base(base or "origin/main", ROOT)
+    except whimwren_components.BaseRefError as error:
+        if base is not None:
+            raise
+        print(f"claude-code plugin: not compared with main: {error}", file=sys.stderr)
+        return False
+    manifest = whimwren_components.base_manifest(commit, ROOT)
+    component = whimwren_components.by_id(whimwren_components.load_manifest(ROOT))[COMPONENT]
+    return manifest is not None and whimwren_components.unraised_on_main(component, manifest, commit, ROOT) is not None
+
+
+def release(base: str | None = None) -> int:
+    """Rebuild the copies and raise the patch version if the files changed under the current one."""
     build()
     version = whimwren_components.by_id(whimwren_components.load_manifest(ROOT))[COMPONENT]["version"]
     try:
-        # No commit carries the version yet: it is already raised and waits for its commit.
-        pending = whimwren_components.released_at(COMPONENT, ROOT) is None
+        stands = not taken_on_main(base) and (raise_pending() or release_blocker() is None)
     except whimwren_components.BaseRefError as error:
         print(f"claude-code plugin: {error}", file=sys.stderr)
         return 1
-    if pending or release_blocker() is None:
+    if stands:
         print(f"claude-code plugin: version {version} stands")
         return 0
     parts = list(whimwren_components.parse_version(version))
@@ -155,9 +176,12 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--release", action="store_true", help="rebuild and raise the version if the files changed")
     mode.add_argument("--release-check", action="store_true",
                       help="fail unless this commit may be published under its version")
+    parser.add_argument("--base", help="with --release: the main commit to compare with (default origin/main)")
     args = parser.parse_args(argv)
+    if args.base is not None and not args.release:
+        parser.error("--base goes with --release")
     if args.release:
-        return release()
+        return release(args.base)
     if args.check or args.release_check:
         found = differences()
         for line in found:
@@ -167,6 +191,13 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         blocker = release_blocker() if args.release_check else None
         if blocker:
+            try:
+                if raise_pending():
+                    print("claude-code plugin: the raised version is not committed yet; commit it, then check again",
+                          file=sys.stderr)
+                    return 1
+            except whimwren_components.BaseRefError:
+                pass  # the blocker says so
             print(f"claude-code plugin: {blocker}", file=sys.stderr)
             print("Run: python3 scripts/build_claude_code_plugin.py --release", file=sys.stderr)
             return 1

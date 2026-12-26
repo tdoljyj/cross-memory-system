@@ -38,7 +38,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path("config/whimwren-components.json")
@@ -319,6 +319,26 @@ def against_base(data: dict, base: dict, root: Path | None = None) -> list[str]:
     return problems
 
 
+def unraised_on_main(component: dict, base: dict, commit: str, root: Path = ROOT) -> str | None:
+    """Why this component may not merge onto `commit` under its version, or None (ComponentVersioning v0.4 section 2.6).
+
+    Only for a component with `main_release_command`: its users install it from main, so a merge publishes it, and an
+    installed copy is updated only when the version changes. Other components are never asked for a version here."""
+    command = component.get("main_release_command")
+    before = by_id(base).get(component["id"])
+    if not command or before is None:
+        return None
+    try:
+        if compare_versions(component["version"], before["version"]) != 0:
+            return None  # raised; a lower one is reported by against_base
+    except ValueError:
+        return None  # reported by component_status
+    if committed_digest(commit, component, root) == content_digest(component_base(root, component), component["files"]):
+        return None
+    return (f"{component['id']}: its files differ from version {component['version']} on main ({commit[:12]}); users install "
+            f"it from main and are updated only when the version changes. Run: {command}")
+
+
 def generated_versions(root: Path = ROOT) -> dict | None:
     try:
         match = GENERATED_VERSIONS.search((root / cloud_path_in(root, GENERATED.as_posix())).read_text(encoding="utf-8"))
@@ -350,6 +370,8 @@ def check(root: Path = ROOT, base_ref: str | None = None) -> list[str]:
                       "nothing was compared", file=sys.stderr)
             else:
                 problems += against_base(data, base, root)
+                commit = resolve_base(base_ref, root)
+                problems += filter(None, (unraised_on_main(c, base, commit, root) for c in data["components"]))
     return problems
 
 

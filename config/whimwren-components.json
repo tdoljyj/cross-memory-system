@@ -167,7 +167,7 @@
     {
       "id": "script.components",
       "kind": "script",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "description": "Component manifest tool (this manifest's checker).",
       "root": "scripts",
       "files": [
@@ -252,8 +252,9 @@
     {
       "id": "plugin.claude-code",
       "kind": "plugin",
-      "version": "1.0.0",
-      "description": "The Whimwren plugin for Claude Code: connection, Skill and hooks in one install. Published only after build_claude_code_plugin.py --release-check.",
+      "version": "1.0.1",
+      "description": "The Whimwren plugin for Claude Code: connection, Skill and hooks in one install. Users install it from main, so a merge that changes it must raise its version.",
+      "main_release_command": "python3 scripts/build_claude_code_plugin.py --release",
       "root": "integrations/claude-code/whimwren",
       "files": [
         "**/*"
