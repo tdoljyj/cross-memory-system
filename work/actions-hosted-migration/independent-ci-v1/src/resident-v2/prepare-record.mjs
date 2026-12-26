@@ -30,7 +30,7 @@ import { revocationQualification } from './revocation-run.mjs';
 import { validTrainInstall } from './train-transport.mjs';
 
 export const RECORD_INPUTS_CONTRACT = 'whimwren.independent-ci.resident-record-inputs/2';
-export const RECORD_MANIFEST_CONTRACT = 'clued.independent-ci.resident-record/2';
+export const RECORD_MANIFEST_CONTRACT = 'whimwren.independent-ci.resident-record/2';
 export const INSTALLATION_CONTRACT_V2 = 'whimwren.independent-ci.one-shot/2';
 export const ACCEPTANCE_CONTRACT_V2 = 'whimwren.independent-ci.accepted-installation/2';
 export const SOURCES_SCHEMA_V2 = 'independent-ci.sources.v2';
@@ -59,25 +59,23 @@ const noSecrets = v => { if (plain(v)) { check(!Object.keys(v).some(k => /privat
 // installers (install/verify/uninstall-resident.ps1), the controller read lease (hold-record.ps1, held-record.mjs)
 // and the v2 entries' secret reads (entry-runtime.mjs) take the host identity from it; every node's profile lives only
 // in its own install record. Every rule is a shape rule except mutationMutex, which must be the name derived from the
-// host and the controller account's RID (Global\CluedControlControllerMutationV1-<HOSTNAME>-<RID>, or the Whimwren row's
+// host and the controller account's RID (Global\WhimwrenControlControllerMutationV1-<HOSTNAME>-<RID>, or the Whimwren row's
 // prefix: CONTROL_NAMES; one fixed name per host). install-resident.ps1#Assert-NodeProfile is
 // the PowerShell twin; test/fixtures/node-profile-cases.json holds both to the same answers and refusal codes.
 //   nodeName              lower-case node label (resident-queue/<nodeName> on the PR page, design §5.2)
 //   hostname              NetBIOS computer name, upper-case (COMPUTERNAME, Environment.MachineName)
 //   ownerSid              the Owner's account (companion, relay, incoming spool writer)
 //   ownerProfileDirectory the Owner's profile directory (USERPROFILE of the WSL relay call)
-//   controllerSid         .\clued-control (the generic helper, the v2 entries, the outgoing spool writer)
+//   controllerSid         .\whimwren-control (the generic helper, the v2 entries, the outgoing spool writer)
 //   runnerService         the carrier runner service the broker swaps (never routed a workflow)
 //   wslDistribution       the Owner's WSL distribution that holds the Linux half
-// B7 control-machine rename, step 1: the controller's Windows names, one row per brand. The live control nodes run the
-// Clued names (LEGACY_CONTROL_BRAND) and keep them until their reinstall; a node installed with the Whimwren names is
-// accepted as well. A profile is all one brand: its runner service and its mutex name the same row, and the record's
-// controllerAccount is that row's account (controllerAccountOf). resident src/node-profile.mjs, NodeProfileV2.cs and the
-// PowerShell twins (install-resident.ps1, verify-resident.ps1) carry the same rows.
-export const LEGACY_CONTROL_BRAND = 'clued';
+// The controller's Windows names, one row per brand. Whimwren rename, round C: the control nodes run the Whimwren names and
+// no node carries the names of before the rename, so the Whimwren row is the only one. A profile is all one brand: its runner
+// service and its mutex name the same row, and the record's controllerAccount is that row's account (controllerAccountOf).
+// resident src/node-profile.mjs, NodeProfileV2.cs and the PowerShell twins (install-resident.ps1, verify-resident.ps1) carry
+// the same rows.
 export const CONTROL_NAMES = Object.freeze({
   whimwren: Object.freeze({ controllerAccount: 'whimwren-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', mutationMutexPrefix: 'Global\\WhimwrenControlControllerMutationV1-' }),
-  clued: Object.freeze({ controllerAccount: 'clued-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', mutationMutexPrefix: 'Global\\CluedControlControllerMutationV1-' }),
 });
 const USER_SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-(\d{1,10})$/;
 const RUNNER_SUFFIX = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -94,9 +92,8 @@ export function controlBrandOf(n) {
 // The controller account a valid profile's install record must name.
 export const controllerAccountOf = n => CONTROL_NAMES[controlBrandOf(n)]?.controllerAccount ?? null;
 export const NODE_PROFILE_CONTRACT = 'whimwren.independent-ci.node-profile/1';
-// B7 rename: profiles written before the rename (installed records, published packages) carry the clued name; both are read.
-export const NODE_PROFILE_CONTRACT_LEGACY = 'clued.independent-ci.node-profile/1';
-export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT, NODE_PROFILE_CONTRACT_LEGACY]);
+// Whimwren rename, round C: no installed record carries the name of before the rename, so only the Whimwren name is read.
+export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT]);
 export const NODE_PROFILE_KEYS = Object.freeze(['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution']);
 export function validateNodeProfile(n) {
   check(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_KEYS.every(k => typeof n[k] === 'string') && NODE_PROFILE_CONTRACTS.includes(n.contract), 'NODE_PROFILE_FIELDS_REQUIRED');
@@ -185,7 +182,7 @@ export function assembleRecord(inputs, sourceFiles) {
     installationId: inputs.installationId, appKeyId: inputs.appKeyId, appPublicKeySha256Base64: inputs.appPublicKeySha256Base64, scope: inputs.scope,
     ciPrincipalBindingId: inputs.ciPrincipalBindingId, ciPrincipalQualificationRef: inputs.references.ciPrincipalQualificationRef, ciPrincipalRoleRef: inputs.ciPrincipalRoleRef,
     ciTokenPinSha256: inputs.ciTokenPinSha256, supabaseUrl: inputs.supabaseUrl, publishableKey: inputs.publishableKey,
-    evaluatorSha256: pin('scripts/ci/clued-work-admission.mjs'), policySha256: pin('config/merge-admission-policy.json'),
+    evaluatorSha256: pin('scripts/ci/whimwren-work-admission.mjs'), policySha256: pin('config/merge-admission-policy.json'),
     controllerNodeSha256: inputs.controllerNodeSha256, acceptanceSha256: null, sourceManifestSha256: hash(manifestText), checks: CHECKS_V2,
     ...Object.fromEntries(['mergeTrainProtocolVersion', 'mergeTrainNode'].filter(k => Object.hasOwn(inputs, k)).map(k => [k, inputs[k]])) };
   const signersText = canonical(inputs.signers);

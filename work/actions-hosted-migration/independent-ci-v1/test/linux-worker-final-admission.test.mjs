@@ -36,7 +36,7 @@ function harness({role='trivy',observationNames='last'}={}){
   const job=batchJobsV2({repo:REPO,pr:888,headSha:HEAD,baseSha:BASE,testSha:HEAD,sourceManifestSha256:'e'.repeat(64),createdAt:iso(Date.now()-60_000),attempt:1})[role];
   const claim={claimId:randomUUID(),fence:3,epoch:1,expiresAt:iso(Date.now()+3600_000)};
   const context={role,config:{sourceManifestSha256:job.sourceManifestSha256},sourceAcceptanceRef:randomUUID(),hostQualificationRef:randomUUID()};
-  const issue=makeIssue(job,admittedFacts(job,claim,PACKET,{batchClaim:claim}),role==='gitleaks'?{contract:'clued.independent-ci.remote-heads-tags/1',repository:REPO,complete:true,observedAt:iso(Date.now()),refs:[{name:'refs/heads/main',objectSha:BASE}]}:null,{sourceAcceptanceRef:context.sourceAcceptanceRef,hostQualificationRef:context.hostQualificationRef,expiresAt:iso(Date.now()+600_000)});
+  const issue=makeIssue(job,admittedFacts(job,claim,PACKET,{batchClaim:claim}),role==='gitleaks'?{contract:'whimwren.independent-ci.remote-heads-tags/1',repository:REPO,complete:true,observedAt:iso(Date.now()),refs:[{name:'refs/heads/main',objectSha:BASE}]}:null,{sourceAcceptanceRef:context.sourceAcceptanceRef,hostQualificationRef:context.hostQualificationRef,expiresAt:iso(Date.now()+600_000)});
   // Each answer gets its own strictly increasing observedAt (in the past, never after the challenge): the facts digest includes it, so two answers made in the same
   // millisecond (real clock) would be byte-identical and the 'first'-vs-'last' naming below could not tell them apart.
   const answerBase=Date.now()-5000;let answers=0;

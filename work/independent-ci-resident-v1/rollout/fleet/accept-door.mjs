@@ -1,5 +1,5 @@
 // The acceptance door (PLAN-accept-auto-seal-20261125 section 2 and 5; PLAN-accept-binding-20261125 section 3: who calls it; part A serves it,
-// this is part B's client). The Owner accepts one universal node package by approving one fleet.accept Grant on the Clued confirm page;
+// this is part B's client). The Owner accepts one universal node package by approving one fleet.accept Grant on the Whimwren confirm page;
 // publish.mjs seal seals only on the door's "accepted". Its own small file on purpose: the frozen upgrader's grant-client.mjs is not
 // imported (it ships inside the package and changes only with a package).
 //
@@ -123,7 +123,7 @@ export async function runFailureAnnotations({ runGh, repository, runId }) {
   } catch { return null; }
 }
 
-// The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/clued-work-admission.mjs
+// The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/whimwren-work-admission.mjs
 // resolvePublicSupabaseConfig reads its default (not imported: this file ships in the package, scripts/ci does not). seal runs in a checkout.
 // PUBLIC_CONFIG_SOURCE is in its old form: the checkout's own app directory is read, the new one first (readCloudPath, B5).
 export function publicConfigOf({ root = CHECKOUT, readFile = readFileSync } = {}) {
@@ -145,7 +145,7 @@ export function httpStatus({ supabaseUrl, publishableKey, fetchImpl = globalThis
     try {
       response = await fetchImpl(endpoint, {
         method: 'POST',
-        headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'clued-fleet-accept' },
+        headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'whimwren-fleet-accept' },
         body: JSON.stringify(payload ?? { p_resource: resource }),
         signal: AbortSignal.timeout(Math.min(CALL_TIMEOUT_MS, timeoutMs)),
         redirect: 'error',

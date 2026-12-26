@@ -1,25 +1,20 @@
 // Source v2 fixed layout for the resident executor (DESIGN §3, §7, §8.3). Pure constants and pure
 // helpers; no I/O. Everything here is a fixed install fact, never derived from a trigger or a PR.
-// B7 delta 1s (FABLE revision 41): the install root is not a literal. It is whichever of the two legal
-// roots this copy of the Source sits in; a copy under neither (a development tree, a test runner) keeps
-// the legacy root, so every path a node installed in the legacy root derives is byte-identical.
+// The install root is the one Whimwren root (Whimwren rename, round C: the old root of B7 delta 1s exists on no
+// node, so there is no second root to recognise or derive).
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 export const REPO = 'tdoljyj/cross-memory-system';
 
-// ---- the two legal install roots (revision 41: one active root per node; recognition of the other is for upgrade) ----
-export const ROOT_BRANDS = Object.freeze(['clued', 'whimwren']);
-const NEW_ROOT_MARKERS = Object.freeze(['whimwrenindependentci', 'whimwren-independent-ci']);
+// ---- the install root ----
+export const ROOT_BRANDS = Object.freeze(['whimwren']);
 export const INSTALL_ROOTS = Object.freeze({
-  clued: Object.freeze({ winRoot: 'C:\\ProgramData\\CluedIndependentCI', linuxRoot: '/opt/clued-independent-ci', linuxState: '/var/lib/clued-independent-ci', linuxEtc: '/etc/clued-independent-ci' }),
   whimwren: Object.freeze({ winRoot: 'C:\\ProgramData\\WhimwrenIndependentCI', linuxRoot: '/opt/whimwren-independent-ci', linuxState: '/var/lib/whimwren-independent-ci', linuxEtc: '/etc/whimwren-independent-ci' }),
 });
-// The one root rule: the brand of a Source path. A path under the Whimwren root (Windows or Linux) is
-// whimwren; anything else (the legacy root, a development tree, a test, an empty value) is clued.
+// The brand of a Source path: always whimwren (one root only).
 export function brandOfPath(sourcePath) {
-  const p = typeof sourcePath === 'string' ? sourcePath.replace(/\\/g, '/').toLowerCase() : '';
-  return NEW_ROOT_MARKERS.some(m => p.includes(m)) ? 'whimwren' : 'clued';
+  return 'whimwren';
 }
 // The root record a Source path implies: { brand, winRoot, linuxRoot, linuxState, linuxEtc }.
 export function installRootOf(sourcePath) {
@@ -59,7 +54,7 @@ export const ROOT_BRAND = OWN_LAYOUT.brand;
 export const WIN_ROOT = OWN_LAYOUT.winRoot;
 export const WIN_RESIDENT = OWN_LAYOUT.winResident;
 // Claim-free install record written ONCE by the elevated Source v2 install (admin-only; read by the
-// resident and by clued-control). It replaces the per-batch installation/acceptance rebinds (S5, S6).
+// resident and by whimwren-control). It replaces the per-batch installation/acceptance rebinds (S5, S6).
 export const WIN_RECORD = OWN_LAYOUT.winRecord;
 export const RECORD_FILES = Object.freeze(['installation.json', 'acceptance.json', 'source-manifest.json', 'signers.json']);
 // Per-invocation stage inputs, one fresh directory per broker nonce (resident: modify; controller: read).
@@ -67,7 +62,7 @@ export const WIN_STAGE = OWN_LAYOUT.winStage;
 export const WIN_HELPERS = OWN_LAYOUT.winHelpers;
 export const GENERIC_HELPER = 'controller-formal-generic-v2.exe';
 export const WIN_SPOOL = OWN_LAYOUT.winSpool;
-// Controller (clued-control) state for Source v2. Effect journals live here, never in the spool, so
+// Controller (whimwren-control) state for Source v2. Effect journals live here, never in the spool, so
 // no archive can ever move them (S13).
 export const WIN_STATE_V2 = OWN_LAYOUT.winStateV2;
 export const STATE_V2 = Object.freeze({
@@ -77,25 +72,25 @@ export const STATE_V2 = Object.freeze({
   batchClaims: `${WIN_STATE_V2}\\batch-claims`,
   receipts: `${WIN_STATE_V2}\\receipts`,
   temp: `${WIN_STATE_V2}\\temp`,
-  // Quota phase 2, step 3a: every whimwren-merge-slot green stage 8 writes (green-ledger.mjs; clued-control only).
+  // Quota phase 2, step 3a: every whimwren-merge-slot green stage 8 writes (green-ledger.mjs; whimwren-control only).
   greenLedger: `${WIN_STATE_V2}\\green-ledger`,
-  // Quota phase 2, step 3c-1: one shadow record per stage-10 run (train-shadow-store.mjs; clued-control only).
+  // Quota phase 2, step 3c-1: one shadow record per stage-10 run (train-shadow-store.mjs; whimwren-control only).
   trainShadow: `${WIN_STATE_V2}\\train-shadow`,
   // Step 3c-2b (DESIGN §41.3): stage 10's sweep proofs, full-sweep cursor and front-batch records (train-sweep-store.mjs;
-  // clued-control only, create-only files). Stage 8 reads the newest proof.
+  // whimwren-control only, create-only files). Stage 8 reads the newest proof.
   trainSweep: `${WIN_STATE_V2}\\train-sweep`,
 });
 // The package's pinned node (install-resident.ps1 runtime\node.exe = record controllerNodeSha256), not the shared system node.
 export const NODE_EXE = OWN_LAYOUT.nodeExe;
-export const ORIGINAL_BINARY = '"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe"';
+export const ORIGINAL_BINARY = '"C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe"';
 
 // Virtual service account SID: S-1-5-80 + SHA-1 of the upper-case service name (UTF-16LE).
 export function serviceSid(name) {
   const h = createHash('sha1').update(Buffer.from(name.toUpperCase(), 'utf16le')).digest();
   return `S-1-5-80-${[0, 1, 2, 3, 4].map(i => h.readUInt32LE(i * 4)).join('-')}`;
 }
-export const RESIDENT_SERVICE = 'CluedCIResident';
-export const BROKER_SERVICE = 'CluedCISwapBroker';
+export const RESIDENT_SERVICE = 'WhimwrenCIResident';
+export const BROKER_SERVICE = 'WhimwrenCISwapBroker';
 export const RESIDENT_SID = serviceSid(RESIDENT_SERVICE);
 export const SYSTEM_SID = 'S-1-5-18';
 export const ADMINS_SID = 'S-1-5-32-544';

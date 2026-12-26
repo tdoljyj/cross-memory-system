@@ -47,7 +47,7 @@
 | Worker，人类会话转发（33 个 `clued_user_*` 等，及 7 个带发行方哈希、5 个带原始发行方密钥 `p_issuer_secret` 的） | `Authorization: Bearer <用户 JWT>` | `authenticated` | 用户 JWT（+ 发行方哈希或原始密钥） |
 | CI 准入 `scripts/ci/clued-work-admission.mjs` | publishable key | `anon` | `sha256(CLUED_ADMISSION_CLUED_TOKEN)`：`clued_owner_grant_admission_door_v1`、`clued_work_verify_v1`、`clued_work_claim_adopt_v1`、`clued_work_merge_slot_return_v1` |
 | CI 发布 `scripts/ci/clued-release-door.mjs`（2026-11-19 起，迁移 `20261119130000_release_door_db_identity_v1`） | 直连 Postgres（`WHIMWREN_MIGRATION_DATABASE_URL`） | 登录角色（只有它能执行） | 数据库口令：`clued_private.release_door_v1`。发布令牌与公开门的发布动作已退役 |
-| 钩子 `scripts/hooks/clued_work_claim_guard.py` | publishable key | `anon` | `sha256(WHIMWREN_CONTEXT_READ_TOKEN)`：`clued_work_claims_active_v1` |
+| 钩子 `scripts/hooks/whimwren_work_claim_guard.py` | publishable key | `anon` | `sha256(WHIMWREN_CONTEXT_READ_TOKEN)`：`clued_work_claims_active_v1` |
 | Console `app/supabase-browser.ts` | supabase-js + 用户会话 | `authenticated` | 用户 JWT |
 | 部署核验 `scripts/verify-currentness-transport.mjs` | 直连 Postgres（`WHIMWREN_ATTESTATION_DATABASE_URL`） | 登录角色 | 数据库口令；写 G6 运输证明行 |
 
@@ -185,7 +185,7 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 | 选项 | 做法 | 优点 | 缺点 |
 |---|---|---|---|
 | **C1 Worker 专用角色 + Worker 持有的 JWT（Owner 已选，Decision `818a9b05`）** | 新建 NOLOGIN 角色 `clued_worker_gateway`，授予 `authenticator`；Worker 以 `Authorization: Bearer <Worker JWT>`（`role` 声明为该角色）调用；先加授、发布与观察，第二阶段才收回 Worker 专用 RPC 的旧授权 | 先例 `clued_p5_gateway`；PostgREST 在执行函数前按授权拒绝；每个函数仍要原有 Binding/发行方证明 | 需要 Owner 导入专用签名密钥、独立轮换与真实调用证据；现有 P5 凭据不是新角色凭据的替代品 |
-| C2 PostgREST 预请求函数 + Worker 请求头密钥 | 配置 `pgrst.db_pre_request`：读请求头 `x-clued-worker-proof`，与库内校验值比对，设事务级 GUC `whimwren.caller = 'worker'`；Worker 用的函数开头断言该 GUC | 不依赖 JWT；两个校验值并存即可无缝轮换 | 角色仍是 anon，函数仍对互联网开放、执行到断言才拒；安全检查仍报 anon；每个请求（含 Console）多一次函数调用；84 个函数都要加断言 |
+| C2 PostgREST 预请求函数 + Worker 请求头密钥 | 配置 `pgrst.db_pre_request`：读请求头 `x-whimwren-worker-proof`，与库内校验值比对，设事务级 GUC `whimwren.caller = 'worker'`；Worker 用的函数开头断言该 GUC | 不依赖 JWT；两个校验值并存即可无缝轮换 | 角色仍是 anon，函数仍对互联网开放、执行到断言才拒；安全检查仍报 anon；每个请求（含 Console）多一次函数调用；84 个函数都要加断言 |
 | C3 Supabase secret key（`service_role`） | Worker 改用 `sb_secret_` | 最省事 | `service_role` 绕过 RLS，且本项目已把它从几乎所有函数收回；Worker 密钥一旦泄露即等于整个库，**否决** |
 | C4 Worker 直连 Postgres（Hyperdrive + 登录角色） | 不经 PostgREST | 完全不暴露 Data API | 改动 131 个调用点与连接管理，超出本审计范围，**否决** |
 

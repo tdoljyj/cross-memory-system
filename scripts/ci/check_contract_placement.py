@@ -20,7 +20,9 @@ from typing import Callable
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = "config/clued-components.json"
+MANIFEST = "config/whimwren-components.json"
+# Commits before the Whimwren rename keep the manifest under its old name.
+LEGACY_MANIFEST = "config/clued-components.json"
 # The pre-split layout (contract inside the Skill) only exists in history, under the Skill's old path.
 LEGACY = "skills/clued/references/agent-contract.md"
 COPY = "integrations/claude-code/clued/skills/clued/references/agent-contract.md"
@@ -67,6 +69,8 @@ def under(path: str, root: str) -> bool:
 
 def components(tree: dict[str, Blob]) -> dict[str, dict]:
     blob = tree.get(MANIFEST)
+    if blob is None:
+        blob = tree.get(LEGACY_MANIFEST)
     if blob is None or blob.mode not in REGULAR:
         raise ValueError("component manifest missing or not a regular file")
     manifest = json.loads(blob.data)
@@ -220,7 +224,7 @@ def git_tree(root: Path, revision: str) -> dict[str, Blob]:
         mode, kind, oid = metadata.decode("ascii").split()
         path = path_bytes.decode("utf-8")
         # All Skill bytes are read independently of editable manifest globs.
-        if not (skill_path(path) or path in {MANIFEST, NEW} or
+        if not (skill_path(path) or path in {MANIFEST, LEGACY_MANIFEST, NEW} or
                 (mode not in REGULAR and path.split("/")[0] in {"skills", "integrations"})):
             continue
         data = subprocess.run(["git", "cat-file", "blob", oid], cwd=root,

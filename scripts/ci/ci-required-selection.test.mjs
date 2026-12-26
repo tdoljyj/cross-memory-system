@@ -930,7 +930,7 @@ test('all four trusted exports use the same three directories and cover their ru
       .map(([, file]) => `${action[1]}/${file}`);
     const files = [
       ...closure([inRoot('scripts/ci/ci-required-selection.mjs'), REPORTER_PATH]),
-      'config/clued-mechanical-files.json', actionFile, ...actionScripts,
+      'config/whimwren-mechanical-files.json', actionFile, ...actionScripts,
     ];
     for (const file of files) {
       assert.ok(existsSync(inRoot(file)), `${id}: runtime file ${file} exists`);
@@ -1040,11 +1040,11 @@ test('a change to the selection or the required-check workflow selects every sui
 test('resident, Source v2 and CI-script changes run the resident and Source v2 suites', () => {
   const both = ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill', 'source-v2-node', 'source-v2-python'];
   for (const file of ['work/independent-ci-resident-v1/src/executor.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs',
-    'scripts/ci/clued-independent-publication-port.mjs', '.gitleaks.toml']) {
+    'scripts/ci/whimwren-independent-publication-port.mjs', '.gitleaks.toml']) {
     const { suites } = selectSuites('ci-suites', [file]);
     for (const id of both) assert.ok(suites.includes(id), `${file}: ${id}`);
   }
-  assert.ok(selectSuites('ci-suites', ['scripts/ci/clued-work-admission.mjs']).suites.includes('admission-self-tests'));
+  assert.ok(selectSuites('ci-suites', ['scripts/ci/whimwren-work-admission.mjs']).suites.includes('admission-self-tests'));
 });
 
 test('the reinstall Python tests run for reinstall, resident and Source v2 changes (task e0f07515)', () => {
@@ -1122,8 +1122,8 @@ test('any workflow change runs the runner budget policy, the admission self-test
 });
 
 test('a generator, the generated-file list or any file it names runs the mechanical-outputs audit', () => {
-  const policy = JSON.parse(readFileSync(new URL('../../config/clued-mechanical-files.json', import.meta.url), 'utf8'));
-  for (const file of ['config/clued-mechanical-files.json', 'scripts/ci/clued-merge-reconcile-source-build.mjs',
+  const policy = JSON.parse(readFileSync(new URL('../../config/whimwren-mechanical-files.json', import.meta.url), 'utf8'));
+  for (const file of ['config/whimwren-mechanical-files.json', 'scripts/ci/whimwren-merge-reconcile-source-build.mjs',
     'apps/clued-cloud/scripts/generate-agent-contract.mjs', ...policy.marker_paths, ...policy.mechanical_paths.map(p => p.replace(/\*\*$/, 'x.ts'))]) {
     assert.ok(selectSuites('ci-suites', [file]).suites.includes('mechanical-outputs'), file);
   }
@@ -1135,7 +1135,7 @@ test('a generator, the generated-file list or any file it names runs the mechani
 test('a change to a file a pinned registry holds runs the pinned-registry check', () => {
   for (const file of ['config/merge-admission-policy.json', 'scripts/ci/merge-admission-source-producer.mjs', 'scripts/runner/clued-runner-job-started.mjs',
     '.github/workflows/clued-merge-executor.yml', '.github/actions/ci-temporary-storage/setup.mjs', 'apps/clued-cloud/package-lock.json',
-    'apps/clued-cloud/app/supabase-public-config.ts', 'config/clued-components.json', 'scripts/clued_components.py',
+    'apps/clued-cloud/app/supabase-public-config.ts', 'config/whimwren-components.json', 'scripts/whimwren_components.py',
     'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/pdf-cmaps.ts', 'apps/clued-cloud/scripts/generate-pdf-cmaps.mjs',
     'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/20261016124233_imprint_auto_domains_v1.sql',
     'scripts/build_claude_code_plugin.py', 'skills/whimwren/SKILL.md', 'integrations/claude-code/whimwren/skills/whimwren/SKILL.md']) {
@@ -1343,13 +1343,13 @@ test('every file a moved database test imports selects production-schema', () =>
 // PostgreSQL 17 backup coverage) run in production-schema, the suite of the required migration-verify, as one command on a
 // real Supabase database, last; first with --observe. The files it runs and starts from select it.
 const REAL_DATABASE = { cwd: 'apps/clued-cloud',
-  argv: ['node', '../../scripts/ci/clued-real-database.mjs', '--observe', 'tests/production-backup-scope-db.test.mjs'] };
+  argv: ['node', '../../scripts/ci/whimwren-real-database.mjs', '--observe', 'tests/production-backup-scope-db.test.mjs'] };
 
 test('production-schema runs the real database checks last, selected by the files they run and start from', () => {
   assert.deepEqual(SUITE_COMMANDS['production-schema'].at(-1), REAL_DATABASE);
   for (const file of ['apps/clued-cloud/scripts/verify-production-backup-scope.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs',
-    'scripts/ci/clued-real-database.mjs', 'scripts/ci/clued-real-database.test.mjs', 'scripts/ci/clued-g4-fresh-start.mjs',
-    'scripts/ci/clued-local-migrate.mjs', 'apps/clued-cloud/supabase/tests/m1_runtime_contracts.test.sql']) {
+    'scripts/ci/whimwren-real-database.mjs', 'scripts/ci/whimwren-real-database.test.mjs', 'scripts/ci/whimwren-g4-fresh-start.mjs',
+    'scripts/ci/whimwren-local-migrate.mjs', 'apps/clued-cloud/supabase/tests/m1_runtime_contracts.test.sql']) {
     assert.ok(existsSync(inRoot(file)), `${file} exists`);
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
@@ -1358,11 +1358,11 @@ test('production-schema runs the real database checks last, selected by the file
 // A script command's test file operands are files the command runs: coverage (check-tests-covered.mjs) counts them as run
 // and --run-files runs the whole command for one. Any other second operand still leaves the command unplannable.
 test('a node script command takes its script and its test file operands, nothing else', () => {
-  const named = new Set(['apps/clued-cloud/tests/production-backup-scope-db.test.mjs', 'scripts/ci/clued-real-database.mjs']);
+  const named = new Set(['apps/clued-cloud/tests/production-backup-scope-db.test.mjs', 'scripts/ci/whimwren-real-database.mjs']);
   const result = selection.filterCommand(REAL_DATABASE, REAL_DATABASE.argv, named);
-  assert.deepEqual(result.accepts, ['scripts/ci/clued-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
+  assert.deepEqual(result.accepts, ['scripts/ci/whimwren-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
   assert.deepEqual(result.runs, [REAL_DATABASE.argv]);
-  assert.deepEqual(result.matched, ['scripts/ci/clued-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
+  assert.deepEqual(result.matched, ['scripts/ci/whimwren-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
   const drift = { cwd: 'apps/clued-cloud', argv: ['node', 'scripts/production-schema-drift.mjs', 'check', '--report', 'r.json'] };
   assert.deepEqual(selection.filterCommand(drift, drift.argv, new Set(['apps/clued-cloud/scripts/production-schema-drift.mjs'])),
     { runs: [], matched: [], accepts: [] });
@@ -1526,7 +1526,7 @@ test('outputs name every suite of the check', () => {
 // by a job that installs them first and tells the suite so (APP_DEPS_MARKER). Every workflow GitHub runs is read, so a new
 // suite with such a need, or a suite moved to another job or workflow, cannot run where nothing installs what it needs.
 // The step runs in every run (no if:): a required primary's registered steps must all succeed in the execution proof
-// (clued-gated-proof.mjs), so a step that is skipped when no selected suite needs dependencies would make every such run
+// (whimwren-gated-proof.mjs), so a step that is skipped when no selected suite needs dependencies would make every such run
 // unqualified. It decides from the selection's app_deps itself, with exactly the reviewed script below.
 const APP_DEPS_STEP = 'Install the application dependencies the selected suites need';
 
@@ -1819,7 +1819,7 @@ test('--run=$s and two spaces before the suite are variables', () => {
   assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run  $s --root .'), noStep('fleet-contract, fleet-publish-chain'));
 });
 
-// The execution proof requires every registered step of a required primary to succeed (clued-gated-proof.mjs); only
+// The execution proof requires every registered step of a required primary to succeed (whimwren-gated-proof.mjs); only
 // migration-verify's steps have an independent applicability branch there. A conditional step anywhere else must have a
 // condition that holds in every run, or a run that legitimately skips it is never qualified (Codex review of 10399304, high 2).
 test('the required primaries have no conditional step that a run can skip, except where the execution proof expects it', () => {
@@ -1853,7 +1853,7 @@ test('the required primaries have no conditional step that a run can skip, excep
 });
 
 // 庚′ 尾段 H (PLAN-s6v3-geng-tail-20261201 §3): each job that runs the selection keeps the job's flaky record (FLAKY_RECORD_DIR)
-// as its last step, for the train tick to record (scripts/ci/clued-train-flaky.mjs): kept after a red run, never failing the job,
+// as its last step, for the train tick to record (scripts/ci/whimwren-train-flaky.mjs): kept after a red run, never failing the job,
 // nothing uploaded when nothing was written, named per job and attempt, 7 days.
 test('H every job that runs the selection keeps its flaky record as its last step', () => {
   const step = [
@@ -2838,7 +2838,7 @@ test('bors staging, Windows side: the train App push to clued-train/staging publ
     assert.equal(evaluate('name', run), run === 'true' ? 'ci-suites-windows' : 'ci-suites-windows-skipped');
   }
   // place decides run: main pushes, and S pushed by a train login (TRAIN_LOGINS); nothing else.
-  const { eligible } = await import('./clued-place.mjs');
+  const { eligible } = await import('./whimwren-place.mjs');
   for (const [change, allowed] of [[{}, true], [{ actor: 'clued-admission[bot]' }, true], [{ actor: 'owner' }, false],
     [{ ref: 'refs/heads/clued-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
     [{ ref: 'refs/heads/clued-train/staging-hosted' }, true], [{ ref: 'refs/heads/clued-train/staging-hosted', actor: 'owner' }, false],
@@ -2916,7 +2916,7 @@ function trainCheckout(t) {
   };
   git('init', '-q', '-b', 'work');
   mkdirSync(path.join(dir, 'scripts', 'runner'), { recursive: true });
-  copyFileSync(inRoot('scripts', 'runner', 'clued-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'clued-runner-job-started.mjs'));
+  copyFileSync(inRoot('scripts', 'runner', 'whimwren-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'whimwren-runner-job-started.mjs'));
   mkdirSync(path.join(dir, 'scripts', 'ci'), { recursive: true });
   copyFileSync(inRoot('scripts', 'ci', 'ci-base.mjs'), path.join(dir, 'scripts', 'ci', 'ci-base.mjs'));
   git('add', '-A');
@@ -3569,7 +3569,7 @@ test('f44b11aa 4: a command whose files the candidate all removed, with the comm
   assert.match(serial.out, new RegExp(`::notice title=${UNDET_ID}::.*${UNDET_MISSING.replaceAll('.', '\\.')}`));
 });
 
-// The flaky record is the run's: without GITHUB_RUN_ID the reader (clued-train-flaky.mjs) drops every line, so none is written.
+// The flaky record is the run's: without GITHUB_RUN_ID the reader (whimwren-train-flaky.mjs) drops every line, so none is written.
 test('f44b11aa 5: a failed test is recorded only with GITHUB_RUN_ID', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'undet-a-flaky-'));
   t.after(() => removeTestDirectory(root));

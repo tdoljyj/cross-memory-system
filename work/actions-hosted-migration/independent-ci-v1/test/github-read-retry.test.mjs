@@ -19,7 +19,7 @@ import { transportFault } from '../src/full-admission-v2.mjs';
 import { sanitizeAdmissionDiagnosticV2 } from '../src/admission-facts-v2.mjs';
 import { createStagedCheckPublisherV2, MAX_REPUBLICATIONS, republicationKey } from '../src/staged-check-publisher-v2.mjs';
 import { readRolePublication } from '../src/effect-journal.mjs';
-import { independentCheckBindsPullRequest } from '../../../../scripts/ci/clued-merge-slot-ci.mjs';
+import { independentCheckBindsPullRequest } from '../../../../scripts/ci/whimwren-merge-slot-ci.mjs';
 import { recordBatchClaim, readBatchClaim } from '../src/batch-claim-v2.mjs';
 import { withReadRetry, READ_RETRY_DELAYS_MS, READ_RETRY_BUDGET_MS } from '../src/read-retry.mjs';
 import { withdrawalTitle, verificationUnavailable, admissionVerificationRetryable, ADMISSION_REREAD_REASONS, withdrawnForUnavailability } from '../src/withdrawal-text.mjs';
@@ -201,7 +201,7 @@ const blocked = (reason, diagnostic) => ({ contract: 'whimwren.independent-ci.fu
 // Native unreachable inside the evaluation: what full-admission-v2.mjs reports for a caught transport fault (generation 10).
 const NATIVE_DOWN = Object.freeze({ phase: 'native', transport: true });
 function admitted(job, observed, packet, { batchClaim = null, mode = {} } = {}) {
-  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/whimwren-work-admission.mjs#evaluate',
     domain: 'fixture', repository: REPO, scope: 'project:x', prRef: `${REPO}#${job.pr}`, headSha: job.headSha, baseSha: job.baseSha, jobId: job.id, role: job.role, attempt: job.attempt,
     claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: batchClaim ? claimGeneration(batchClaim) : null,
     sourceManifestSha256: job.sourceManifestSha256, executionPolicy: 'staged', guarded: false, executionHandoverPending: false, mergeQueueHead: false,
@@ -327,15 +327,15 @@ test('work admission v2 (gen 10): what is not a passing cause is never read agai
 
 test('full admission v2 (gen 10): the catch-all says whether it caught a transport fault, and the diagnostic keeps that flag', () => {
   const net = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' }) });
-  // the shapes the evaluation's own code throws: Source github.mjs (coded), githubJson and the Native RPC (clued-work-admission.mjs describe())
+  // the shapes the evaluation's own code throws: Source github.mjs (coded), githubJson and the Native RPC (whimwren-work-admission.mjs describe())
   const coded = code => Object.assign(new Error(code), { code });
   for (const e of [net, Object.assign(new Error('timed out'), { name: 'TimeoutError' }), coded('github_http_502'), coded('github_http_503'), coded('github_transport_unconfirmed'),
-    new Error('GitHub API /repos/x/pulls/1 returned 502'), new Error('Clued whimwren_work_verify_v1 returned 503'),
-    new Error('Clued whimwren_work_verify_v1 returned 504: code=PGRST000 message=upstream [server=cloudflare content-type=application/json]')])
+    new Error('GitHub API /repos/x/pulls/1 returned 502'), new Error('Whimwren whimwren_work_verify_v1 returned 503'),
+    new Error('Whimwren whimwren_work_verify_v1 returned 504: code=PGRST000 message=upstream [server=cloudflare content-type=application/json]')])
     assert.equal(transportFault(e), true, String(e?.message));
   for (const e of [coded('github_http_403'), coded('github_http_429'), coded('github_http_501'), new Error('GitHub API /repos/x/pulls/1 returned 403'), new Error('GitHub API /x returned 401'),
-    new Error('Clued whimwren_work_verify_v1 returned 401: code=x'), new Error('Clued whimwren_work_verify_v1 returned 5031'), new Error('returned 502 but more'),
-    new Error('Clued whimwren_work_verify_v1 returned no verdict (503: x).'), new TypeError('fetch failed'), new TypeError('x is not a function'),
+    new Error('Whimwren whimwren_work_verify_v1 returned 401: code=x'), new Error('Whimwren whimwren_work_verify_v1 returned 5031'), new Error('returned 502 but more'),
+    new Error('Whimwren whimwren_work_verify_v1 returned no verdict (503: x).'), new TypeError('fetch failed'), new TypeError('x is not a function'),
     Object.assign(new Error('aborted'), { name: 'AbortError' }), null, 'returned 502'])
     assert.equal(transportFault(e), false, String(e?.message ?? e));
   assert.equal(sanitizeAdmissionDiagnosticV2({ phase: 'native', transport: true }).transport, true);
@@ -520,7 +520,7 @@ test('scanner publisher v2 (C): the safe-to-rerun flag is the entry own, set onl
 test('the flag survives the entry\'s outcome record and the stage fact the resident reads (stage 3)', async t => {
   const github = fakeGithub(); github.failReads('github_http_502');
   const r = await (await scannerWorld(t, 'gitleaks')).publish(github);
-  const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'clued-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 3, entryRole: 'check-publisher' }, jobIds: [], result: r });
+  const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'whimwren-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 3, entryRole: 'check-publisher' }, jobIds: [], result: r });
   const facts = outcomeFacts(written);
   assert.deepEqual([facts.safeToRerun, facts.sideEffects, facts.mayHavePublished], [true, 0, false]);
   assert.equal(outcomeFailureCode(written, 3), 'GITHUB_TRANSIENT_UNAVAILABLE');
@@ -619,10 +619,10 @@ test('scanner publisher v2 (gen 28, 664cc8eb): the read after the write times ou
   assert.match(github.checks[0].output.title, /withdrawn: verification unavailable/);
   assert.equal((await w.journal.read(first.effectKey)).details.republishable, true);
   // it travels through the entry's outcome record and the stage fact, and stays the clean final code (the resident decides on the flag)
-  const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'clued-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 7, entryRole: 'check-publisher' }, jobIds: [], result: first });
+  const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'whimwren-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 7, entryRole: 'check-publisher' }, jobIds: [], result: first });
   assert.deepEqual([outcomeFacts(written).republishSafe, outcomeFacts(written).safeToRerun, outcomeFailureCode(written, 7)], [true, false, 'PUBLICATION_REVOKED']);
   // only a check publisher's REVOKED carries it
-  const other = await writeOutcome({ receiptsRoot: await tempDir(t, 'clued-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 8, entryRole: 'control-pair' }, jobIds: [], result: first });
+  const other = await writeOutcome({ receiptsRoot: await tempDir(t, 'whimwren-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 8, entryRole: 'control-pair' }, jobIds: [], result: first });
   assert.equal(outcomeFacts(other).republishSafe, undefined);
   // the resident's next try of the stage: a republication, completely re-proven, settled
   const again = await w.publish(github);

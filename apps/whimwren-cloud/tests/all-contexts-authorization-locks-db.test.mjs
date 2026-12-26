@@ -133,7 +133,7 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
         values($1,$2,'https://storage-locks.invalid/storage/google/callback',true,true)`, [sha(storageSecret), `locks-${uuid()}`]);
       await admin.query(`insert into whimwren_private.storage_onboard_allowlist_v1(owner_id,note)
         values($1,'Synthetic Native entrance qualification') on conflict(owner_id) do nothing`, [owner]);
-      const envelope = (tag) => ({ contract: 'clued.storage-credential/1', key_id: 'fixture', nonce: 'N'.repeat(16),
+      const envelope = (tag) => ({ contract: 'whimwren.storage-credential/1', key_id: 'fixture', nonce: 'N'.repeat(16),
         ciphertext: tag + crypto.randomBytes(48).toString('base64url') });
       const call = async (input, caller = db, credential = storageSecret) => (await caller.query(
         'select public.whimwren_storage_onboard_v1($1,$2::jsonb) v', [credential, JSON.stringify(input)])).rows[0].v;
@@ -141,7 +141,7 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       const disclosure = `点击“确认并连接 Google Drive”即表示你确认：Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
       const input = { action: 'begin', owner_id: owner, onboard_attempt_id: uuid(), oauth_attempt_id: uuid(), connection_id: uuid(),
         state_hash: sha(uuid()), verifier_envelope: envelope('V'), root: { mode: 'new', name }, tracks: ['资料'],
-        normal_use_requested: false, default_refresh_requested: false, disclosure_version: 'clued.storage-onboard-disclosure/1',
+        normal_use_requested: false, default_refresh_requested: false, disclosure_version: 'whimwren.storage-onboard-disclosure/1',
         disclosure_text: disclosure, disclosure_sha256: sha(disclosure) };
       assert.equal((await call(input)).status, 'begun');
       const claimed = (await db.query('select public.whimwren_storage_oauth_callback_v2($1,$2::jsonb) v',

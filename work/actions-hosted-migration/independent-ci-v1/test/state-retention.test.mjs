@@ -1,4 +1,4 @@
-// Stage 10's retention of clued-control's state (step 3c-2b, DESIGN §41.7, safety as §35.3; resident-v2/state-retention.mjs):
+// Stage 10's retention of whimwren-control's state (step 3c-2b, DESIGN §41.7, safety as §35.3; resident-v2/state-retention.mjs):
 // the stage outcomes stay flat while their month is open and move, under their own names, into receipts\<yyyy-mm>\ once it
 // is past (sealed by index\<yyyy-mm>.json); train-shadow waits for the Owner's review, then 90 days; sweep records 90 days;
 // closed ledger months a year; the newest of each kind stays; links refuse, second hard links stay; one pass a day.

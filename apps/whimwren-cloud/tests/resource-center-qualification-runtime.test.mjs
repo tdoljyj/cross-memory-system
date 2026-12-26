@@ -25,7 +25,7 @@ if(process.env.CLUED_QUALIFICATION_RUNTIME_CHILD!=='1') {
       const root='/drive/Clued_资料中心',folder='application/vnd.google-apps.folder';
       const item=(id,name,parent)=>({id,name,parents:parent?[parent]:[],mimeType:folder,version:'1',trashed:false,isAppAuthorized:true,capabilities:{canAddChildren:true}});
       const files=[item('parent','drive'),item('root','Clued_资料中心','parent'),item('track','10_E','root')];
-      const layout={contract:'clued.storage-directory-layout/1',managed_root:root,root_folder_id:'root',root_parent_id:'parent',allowed_root_children:['10_E'],
+      const layout={contract:'whimwren.storage-directory-layout/1',managed_root:root,root_folder_id:'root',root_parent_id:'parent',allowed_root_children:['10_E'],
         directories:[{path:root,provider_file_id:'root'},{path:root+'/10_E',provider_file_id:'track'}]};
       let calls=0,writes=0,aborted=false;
       const getCredential=async()=>({access_token:'synthetic-access-token',scope:'https://www.googleapis.com/auth/drive.metadata.readonly'});

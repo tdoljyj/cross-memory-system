@@ -60,7 +60,7 @@ foreach ($f in $files) {
 `;
 
 async function scan(t, root) {
-  const dir = await tempRoot(t, 'clued-comma-scan-');
+  const dir = await tempRoot(t, 'whimwren-comma-scan-');
   const script = path.join(dir, 'scan.ps1');
   await fsp.writeFile(script, SCAN);
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Root', root], { encoding: 'utf8', windowsHide: true, timeout: 120_000 });
@@ -69,7 +69,7 @@ async function scan(t, root) {
 }
 
 test('comma return: the scan finds both wrong calls and leaves the right ones (a fixture)', { skip: !windows }, async t => {
-  const root = await tempRoot(t, 'clued-comma-fixture-');
+  const root = await tempRoot(t, 'whimwren-comma-fixture-');
   await fsp.mkdir(path.join(root, 'a'), { recursive: true });
   await fsp.writeFile(path.join(root, 'a', 'lib.ps1'), [
     'function Get-Whole { $found = @(); , $found }',

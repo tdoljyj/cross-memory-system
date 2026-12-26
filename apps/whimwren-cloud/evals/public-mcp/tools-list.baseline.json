@@ -1136,7 +1136,7 @@
     },
     {
       "name": "whimwren_project_mutate",
-      "description": "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. A Project is created only when the Owner explicitly asked for it in this conversation: recognition.source=v2_explicit_create, the Owner's words in recognition.reason, user_confirmed=true. Never create one on your own recognition. Creating is normally the only operation a connection can run; ask the Owner for the others. Required Whimwren scope: context:write.",
+      "description": "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. A Project is created only when the Owner explicitly asked for it in this conversation: recognition.source=v2_explicit_create, the Owner's words in recognition.reason, user_confirmed=true. Never create one on your own recognition. update, complete, archive, restore and delete run only when the Owner asked for that operation on that Project: send the Owner's words in owner_instruction (never secrets or unrelated content) with user_confirmed=true; the connection needs write on that Project, and delete also needs expected_name, its current name. merge never runs from this tool: the refusal returns suggested_request for whimwren_owner_request, and the Owner's one approval on the confirm page merges. A Project with dismissed_at set in whimwren_project_list is a deleted one that restore brings back. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1233,6 +1233,16 @@
           },
           "user_confirmed": {
             "type": "boolean"
+          },
+          "owner_instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expected_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "additionalProperties": false
@@ -1396,7 +1406,7 @@
     },
     {
       "name": "whimwren_record_mutate",
-      "description": "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. The profile scope accepts only profile_fact, and a new profile_fact must use scope=profile: the Owner's identity, preferences and requirements for every AI. For a resident constraint set type_fields.constraint=true: on a profile_fact when it applies to every AI, on a project decision when it applies to that project only. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through whimwren_decision_supersede. Required Whimwren scope: context:write.",
+      "description": "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. The profile scope accepts only profile_fact, and a new profile_fact must use scope=profile: the Owner's identity, preferences and requirements for every AI. For a resident constraint set type_fields.constraint=true: on a profile_fact when it applies to every AI, on a project decision when it applies to that project only. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through whimwren_decision_supersede. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1834,7 +1844,7 @@
           },
           "user_confirmed": {
             "type": "boolean",
-            "description": "Must be true with authority=user_explicit. It records that the main claim is the Owner's own words in this conversation; it is not a step to ask the Owner again."
+            "description": "Must be true with authority=user_explicit. It records that the main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires; it is not a step to ask the Owner again."
           },
           "observed_at": {
             "anyOf": [
@@ -2058,7 +2068,7 @@
           },
           "user_confirmed": {
             "type": "boolean",
-            "description": "Must be true with replacement.authority=user_explicit. It records that the replacement's main claim is the Owner's own words in this conversation; it is not a step to ask the Owner again."
+            "description": "Must be true with replacement.authority=user_explicit. It records that the replacement's main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires; it is not a step to ask the Owner again."
           }
         },
         "additionalProperties": false
@@ -3852,6 +3862,61 @@
       "inputSchema": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "clued/requiredScopes": [
+          "context:read"
+        ],
+        "clued/scopeEnforcement": "server-side"
+      }
+    },
+    {
+      "name": "whimwren_rules_brief",
+      "title": "Brief standing rules",
+      "description": "Return the standing rules for this connection as the output of an automatic host action: personal (profile) rules in full, other global rules one line each, at most 10,000 characters, ending in whimwren-rules:<fingerprint>. Takes no message content and writes nothing. A session that already received the same fingerprint gets one unchanged line unless force is true. Project rules are not included: resume the project first. Required Whimwren scope: context:read.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "UserPromptSubmit",
+              "SessionStart",
+              "SubagentStart"
+            ],
+            "description": "Host event name, echoed in the output."
+          },
+          "client_session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Host session ID."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Return the full text even if this session already received it."
+          },
+          "subagent": {
+            "type": "boolean",
+            "description": "A subagent start: full text, without reading or writing the main session's delivery mark."
+          }
+        },
+        "required": [
+          "event",
+          "client_session_id"
+        ],
         "additionalProperties": false
       },
       "outputSchema": {

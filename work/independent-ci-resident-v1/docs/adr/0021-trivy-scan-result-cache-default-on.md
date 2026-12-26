@@ -9,17 +9,17 @@
 
 ## 背景
 
-M4 的开关是 trivy 角色策略 `/etc/clued-independent-ci/roles-v3/trivy.json` 里的可选字段 `scanResultCache: {enabled, root}`。按 §68.4，字段缺失就等于关。逐处查了这个字段在哪里生成、在哪里安装：
+M4 的开关是 trivy 角色策略 `/etc/whimwren-independent-ci/roles-v3/trivy.json` 里的可选字段 `scanResultCache: {enabled, root}`。按 §68.4，字段缺失就等于关。逐处查了这个字段在哪里生成、在哪里安装：
 
 | 环节 | 文件 | 写不写这个字段 |
 |---|---|---|
 | 打包时派生角色策略（原地升级） | `R/rollout/tools/roles-derived.py`：加载已装的冻结工具，调用它的 `derive_role` | 不写。`derive_role` 从**已装**策略复制，只换 `SOURCE_KEYS`，并要求 `set(new_policy) == set(policy)`（`POLICY_DIFF_OUTSIDE_SOURCE_BINDING`） |
-| Linux 切代时写 roles-v3 | `R/linux/bin/clued-ci-upgrade-linux#stage`：同一个 `derive_role`，派生结果的哈希必须等于包里的 `rolesDerivedSha256` | 不写，规则同上 |
+| Linux 切代时写 roles-v3 | `R/linux/bin/whimwren-ci-upgrade-linux#stage`：同一个 `derive_role`，派生结果的哈希必须等于包里的 `rolesDerivedSha256` | 不写，规则同上 |
 | roles 导出 | `R/src/roles-public.mjs`（companion 的 `roles-public.json`）、§57.7 的 root 导出 | 不写，只照原样复制当前生效的六个文件 |
-| 首次安装、整套重装 | `R/reinstall/linux/first-install.py`、`R/reinstall/linux/tools/derive-roles.py`、`R/linux/bin/clued-ci-install-source-v2` | 不写 |
+| 首次安装、整套重装 | `R/reinstall/linux/first-install.py`、`R/reinstall/linux/tools/derive-roles.py`、`R/linux/bin/whimwren-ci-install-source-v2` | 不写 |
 | Source 清单里的角色材料 | `CI/src/resident-v2/prepare-record.mjs#validateRoles`（`formalTrivy`） | 没有这个字段，而且开关也不从这里读 |
 
-所以装好的 trivy 策略都没有这个字段，缓存一直是关的。原地升级通道又不允许任何一代往策略里加键：加键要改冻结的 `clued-ci-upgrade-linux`，那属于 R 类冻结通道，必须整套重装。另一种办法是 root 手工改 `trivy.json`，但这会让当前代的记录 `rec['roles'][trivy].policySha256` 对不上，`verify` 的 `checks.roles` 就会失败。
+所以装好的 trivy 策略都没有这个字段，缓存一直是关的。原地升级通道又不允许任何一代往策略里加键：加键要改冻结的 `whimwren-ci-upgrade-linux`，那属于 R 类冻结通道，必须整套重装。另一种办法是 root 手工改 `trivy.json`，但这会让当前代的记录 `rec['roles'][trivy].policySha256` 对不上，`verify` 的 `checks.roles` 就会失败。
 
 ## 决定
 
@@ -27,7 +27,7 @@ M4 的开关是 trivy 角色策略 `/etc/clued-independent-ci/roles-v3/trivy.jso
 
 | 角色策略 | 结果 |
 |---|---|
-| **没有 `scanResultCache` 字段** | **开**，根目录 `DEFAULT_CACHE_ROOT = /var/lib/clued-independent-ci/scan-result-cache`，就是 §68.4 建议的位置 |
+| **没有 `scanResultCache` 字段** | **开**，根目录 `DEFAULT_CACHE_ROOT = /var/lib/whimwren-independent-ci/scan-result-cache`，就是 §68.4 建议的位置 |
 | `{enabled: true, root}` | 开，用给出的 root（同以前） |
 | `{enabled: false, root}` | 关。以后要关掉缓存就这样写 |
 | 字段不合格、根目录与其它目录重叠 | 关（同以前）。默认根目录同样要过重叠检查 |
@@ -38,17 +38,17 @@ M4 的开关是 trivy 角色策略 `/etc/clued-independent-ci/roles-v3/trivy.jso
 - gitleaks 仍然永远不缓存。
 - 键、记录、签名核对、TTL、命中时照样准入、照样取扫描许可，全部按 §68 不变。
 
-**根目录在受保护区。** 父目录是状态根 `/var/lib/clued-independent-ci`。它归 root 所有、组和其他用户不可写，每个角色的 `workspaceRoot` 都在它下面，`protectedPath` 逐级核对过。第一次写入时，缓存模块以 root 0700 创建 `scan-result-cache/` 和 `trivy/`，读写都经过三级 `protectedPath`（根目录、角色目录、0600 记录）。
+**根目录在受保护区。** 父目录是状态根 `/var/lib/whimwren-independent-ci`。它归 root 所有、组和其他用户不可写，每个角色的 `workspaceRoot` 都在它下面，`protectedPath` 逐级核对过。第一次写入时，缓存模块以 root 0700 创建 `scan-result-cache/` 和 `trivy/`，读写都经过三级 `protectedPath`（根目录、角色目录、0600 记录）。
 
 缓存根不与下面这些重叠：
 
-- `/var/lib/clued-independent-ci/workspaces`、`runs`；
-- `/opt/clued-independent-ci/source-v2`；
+- `/var/lib/whimwren-independent-ci/workspaces`、`runs`；
+- `/opt/whimwren-independent-ci/source-v2`；
 - `/var/lib/docker`；
-- trivy 漏洞库缓存 `/var/lib/clued-independent-ci-trivy-cache`；
+- trivy 漏洞库缓存 `/var/lib/whimwren-independent-ci-trivy-cache`；
 - `/etc` 下的密钥与资格文件。
 
-worker unit 的视图（§70.3）里，状态根是 `ReadWritePaths`，缓存根也不在 `InaccessiblePaths` 或 `TemporaryFileSystem` 里，所以 trivy worker 能读能写。归档与 §35 的回收不碰它。trivy 漏洞库缓存 `/var/lib/clued-independent-ci-trivy-cache` 不在状态根下，也不是 `ReadWritePaths` 的可选项：它由 worker unit 的 `StateDirectory=`（`StateDirectoryMode=0700`）在每次启动、`ExecStartPre` 之前以 root:root 创建并保持可写，任何安装路径都不建它；单元、常驻工具的 `TRIVY_CACHE` 与角色材料的 `cacheRoot` 三处同值由 `test/test_trivy_cache_root.py` 守住。
+worker unit 的视图（§70.3）里，状态根是 `ReadWritePaths`，缓存根也不在 `InaccessiblePaths` 或 `TemporaryFileSystem` 里，所以 trivy worker 能读能写。归档与 §35 的回收不碰它。trivy 漏洞库缓存 `/var/lib/whimwren-independent-ci-trivy-cache` 不在状态根下，也不是 `ReadWritePaths` 的可选项：它由 worker unit 的 `StateDirectory=`（`StateDirectoryMode=0700`）在每次启动、`ExecStartPre` 之前以 root:root 创建并保持可写，任何安装路径都不建它；单元、常驻工具的 `TRIVY_CACHE` 与角色材料的 `cacheRoot` 三处同值由 `test/test_trivy_cache_root.py` 守住。
 
 ## 理由
 
@@ -58,7 +58,7 @@ worker unit 的视图（§70.3）里，状态根是 `ReadWritePaths`，缓存根
 ## 后果
 
 - **装好这一代以后 trivy 缓存是开的**，Owner 不需要额外操作。照常装这一代：打包、预检、一次 UAC 批准；Linux 三个角色在切代时自动重签，和每一代相同。装好后确认缓存生效：
-  1. 第一次有 trivy 的批次结束后，root 下看 `/var/lib/clued-independent-ci/scan-result-cache/trivy/`，应该有一条 0600 记录，目录是 0700、归 root；
+  1. 第一次有 trivy 的批次结束后，root 下看 `/var/lib/whimwren-independent-ci/scan-result-cache/trivy/`，应该有一条 0600 记录，目录是 0700、归 root；
   2. 该批次运行目录的 `result-cache.json` 里 `enabled: true`，`result-cache-store.json` 的 `stored: true`；
   3. 同一棵树再跑一次（例如车头批次），`result-cache.json` 的 `lookup` 是 `SCAN_RESULT_CACHE_HIT`。
 - **以后要关掉**：不能经原地升级加字段，原因见背景。可以选两种办法：

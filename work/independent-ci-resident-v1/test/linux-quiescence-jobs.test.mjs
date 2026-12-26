@@ -7,18 +7,17 @@ import { TEST_NODE, TEST_NODE_SHA } from './helpers.mjs';
 const BATCH='0123456789abcdef-0123456789ab';
 const cfg=validateCompanionConfig({contract:COMPANION_CONFIG_CONTRACT,node:TEST_NODE,nodeProfileSha256:TEST_NODE_SHA,
   wslExe:'C:\\Program Files\\WSL\\wsl.exe',powershellExe:'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-  relayScript:'C:\\x\\relay-public.ps1',bundleScript:'C:\\x\\build-bundle.ps1',windowsSpool:'C:\\ProgramData\\CluedIndependentCI\\formal-spool',
-  distribution:'Ubuntu-24.04',bridgeManifestSha256:'b'.repeat(64),linuxTool:'/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux'});
+  relayScript:'C:\\x\\relay-public.ps1',bundleScript:'C:\\x\\build-bundle.ps1',windowsSpool:'C:\\ProgramData\\WhimwrenIndependentCI\\formal-spool',
+  distribution:'Ubuntu-24.04',bridgeManifestSha256:'b'.repeat(64),linuxTool:'/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux'});
 const probe=argv(cfg).linuxTool('quiescence',BATCH);
 const code=probe[probe.indexOf('-c')+1];
 const quiet={linuxUnitsInactive:true,containersZero:true};
 const noProof={linuxUnitsInactive:false,containersZero:false};
-const tool='/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux';
-// F5 (B7-4b): the probe lists both brands' units, in the order src/companion.mjs builds them:
-// prefixes ('whimwren-ci-','clued-ci-') outer, kinds ('worker','wsprep','archive') inner.
+const tool='/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux';
+// The probe lists the resident's units, in the order src/companion.mjs builds them (Whimwren rename, round C: one prefix,
+// 'whimwren-ci-'; kinds 'worker','wsprep','archive').
 const jobsArgv=['/usr/bin/systemctl','list-jobs','--no-legend','--no-pager','--plain','--full',
-  'whimwren-ci-worker@*.service','whimwren-ci-wsprep@*.service','whimwren-ci-archive@*.service',
-  'clued-ci-worker@*.service','clued-ci-wsprep@*.service','clued-ci-archive@*.service'];
+  'whimwren-ci-worker@*.service','whimwren-ci-wsprep@*.service','whimwren-ci-archive@*.service'];
 
 // Execute the ACTUAL fixed Python program locally, replacing subprocess.run
 // with a stand-in before exec. Neither command is ever started: no WSL,
@@ -31,14 +30,14 @@ for case in cases:
     calls=[]
     def run(args,**kwargs):
         calls.append({'args':args,'shell':kwargs.get('shell',False),'timeout':kwargs.get('timeout')})
-        if args[0]=='/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux':
+        if args[0]=='/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux':
             value=case.get('root',{})
             default=json.dumps({'linuxUnitsInactive':True,'containersZero':True})
         elif args[0]=='/usr/bin/systemctl':
             value=case.get('jobs',{})
             default=''
             if case.get('queuedJobVanishesAfterRoot'):
-                default='' if any(c['args'][0]=='/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' for c in calls) else '17 clued-ci-worker@'+'a'*64+'.service start waiting\n'
+                default='' if any(c['args'][0]=='/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux' for c in calls) else '17 whimwren-ci-worker@'+'a'*64+'.service start waiting\n'
         else:
             raise AssertionError('UNEXPECTED_PROCESS')
         if value.get('throws'):
@@ -80,7 +79,7 @@ test('one fixed isolated WSL probe, validated batch argv, two fixed read-only su
 });
 
 test('inactive and empty cgroups cannot hide a dependency-waiting worker, wsprep or archive job',()=>{
-  const units=[`clued-ci-worker@${'a'.repeat(64)}.service`,`clued-ci-wsprep@${BATCH}.service`,`clued-ci-archive@${BATCH}_rearm-unknown-failure.service`];
+  const units=[`whimwren-ci-worker@${'a'.repeat(64)}.service`,`whimwren-ci-wsprep@${BATCH}.service`,`whimwren-ci-archive@${BATCH}_rearm-unknown-failure.service`];
   const cases=units.flatMap(unit=>['waiting','running'].map(state=>({jobs:{stdout:`123 ${unit} start ${state}\n`}})));
   for(const r of evaluate(cases)){
     assert.equal(r.code,0);
@@ -91,8 +90,8 @@ test('inactive and empty cgroups cannot hide a dependency-waiting worker, wsprep
 
 test('known unrelated system jobs do not block the original CI unit scope; every related job type does',()=>{
   const kinds=['start','verify-active','stop','reload','reload-or-start','restart','try-restart','try-reload','nop'];
-  const cases=[{jobs:{stdout:'12 docker.service start waiting\n13 apt-daily.timer start running\n14 clued-ci-unrelated@abc.service start waiting\n'}},
-    ...kinds.map(kind=>({jobs:{stdout:`15 clued-ci-worker@${'a'.repeat(64)}.service ${kind} waiting\n`}}))];
+  const cases=[{jobs:{stdout:'12 docker.service start waiting\n13 apt-daily.timer start running\n14 whimwren-ci-unrelated@abc.service start waiting\n'}},
+    ...kinds.map(kind=>({jobs:{stdout:`15 whimwren-ci-worker@${'a'.repeat(64)}.service ${kind} waiting\n`}}))];
   const results=evaluate(cases);
   assert.equal(results[0].answer.pendingJobsQuiet,true);
   for(const r of results.slice(1))assert.equal(r.answer.pendingJobsQuiet,false);
@@ -100,10 +99,10 @@ test('known unrelated system jobs do not block the original CI unit scope; every
 
 test('query errors, missing proof and unknown/truncated/duplicate output fail closed without disclosing text',()=>{
   const invalidJobs=['JOB UNIT TYPE STATE\n','No jobs running.\n','SECRET_RAW_OUTPUT\n','1 nonsense start waiting\n',
-    `1 clued-ci-worker@${'a'.repeat(64)}.service start\n`,
-    `1 clued-ci-worker@${'a'.repeat(64)}.service mystery waiting\n`,
-    `1 clued-ci-worker@${'a'.repeat(64)}.service start mystery\n`,
-    '1 clued-ci-worker@A.service start waiting\n','1 clued-ci-worker@x\u2026.service start waiting\n',
+    `1 whimwren-ci-worker@${'a'.repeat(64)}.service start\n`,
+    `1 whimwren-ci-worker@${'a'.repeat(64)}.service mystery waiting\n`,
+    `1 whimwren-ci-worker@${'a'.repeat(64)}.service start mystery\n`,
+    '1 whimwren-ci-worker@A.service start waiting\n','1 whimwren-ci-worker@x\u2026.service start waiting\n',
     '4294967296 docker.service start waiting\n','0 docker.service start waiting\n',
     '1 docker.service start waiting\n1 other.service start running\n'];
   const cases=[...invalidJobs.map(stdout=>({jobs:{stdout}})),{jobs:{code:1,stdout:'',stderr:'SECRET_ERROR'}},

@@ -84,12 +84,12 @@ const PREP = path.join(RES, 'windows', 'prepare-companion-account.ps1');
 const STANDIN = `param([switch]$Login, [switch]$Check, [switch]$CopyFromOwner, [string]$ProfileDirectory, [string]$AccountSid, [string]$GhExe)
 $ErrorActionPreference = 'Stop'
 $mode = if ($CopyFromOwner) { 'CopyFromOwner' } elseif ($Login) { 'Login' } else { 'Check' }
-Add-Content -LiteralPath $env:CLUED_TEST_CALLS -Value $(if ($GhExe -ceq 'C:\\Program Files\\GitHub CLI\\gh.exe') { $mode } else { $mode + ':no-gh-exe' })
+Add-Content -LiteralPath $env:WHIMWREN_TEST_CALLS -Value $(if ($GhExe -ceq 'C:\\Program Files\\GitHub CLI\\gh.exe') { $mode } else { $mode + ':no-gh-exe' })
 $plan = @{}
-foreach ($pair in ($env:CLUED_TEST_PLAN -split ';')) { $kv = $pair -split '=', 2; $plan[$kv[0]] = $kv[1] }
+foreach ($pair in ($env:WHIMWREN_TEST_PLAN -split ';')) { $kv = $pair -split '=', 2; $plan[$kv[0]] = $kv[1] }
 $what = [string]$plan[$mode]
 if ($what -like 'throw:*') { throw $what.Substring(6) }
-if ($what -ceq 'start-missing') { [void][Diagnostics.Process]::Start('C:\\clued-test-no-such\\gh.exe') }
+if ($what -ceq 'start-missing') { [void][Diagnostics.Process]::Start('C:\\whimwren-test-no-such\\gh.exe') }
 if ($what -like 'warn+*') { [Console]::Error.WriteLine('a warning on stderr only'); $what = $what.Substring(5) }
 $status, $exit = $what -split ',', 2
 '{"status":"' + $status + '"}'
@@ -110,9 +110,9 @@ foreach ($name in @('Invoke-NativeChild', 'Get-ChildErrorId', 'Invoke-CompanionT
   . ([scriptblock]::Create($f[0].Extent.Text))
 }
 $steps = [ordered]@{}; $thrown = $null
-try { Invoke-CompanionTokenStep 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' ${psLiteral(gl)} 'C:\\Users\\clued-companion' 'S-1-5-21-1-2-3-1008' $steps 'C:\\Program Files\\GitHub CLI\\gh.exe' } catch { $thrown = [string]$_.Exception.Message }
+try { Invoke-CompanionTokenStep 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' ${psLiteral(gl)} 'C:\\Users\\whimwren-companion' 'S-1-5-21-1-2-3-1008' $steps 'C:\\Program Files\\GitHub CLI\\gh.exe' } catch { $thrown = [string]$_.Exception.Message }
 (New-Object Web.Script.Serialization.JavaScriptSerializer).Serialize([ordered]@{ thrown = $thrown; steps = $steps })`,
-  { CLUED_TEST_PLAN: Object.entries(plan).map(([k, v]) => `${k}=${v}`).join(';'), CLUED_TEST_CALLS: calls });
+  { WHIMWREN_TEST_PLAN: Object.entries(plan).map(([k, v]) => `${k}=${v}`).join(';'), WHIMWREN_TEST_CALLS: calls });
   assert.equal(r.status, 0, r.out);
   return { ...JSON.parse(r.lines.at(-1)), calls: fs.readFileSync(calls, 'utf8').split(/\r?\n/).filter(Boolean), out: r.out };
 }
@@ -149,23 +149,23 @@ test('token children: a line on stderr alone ends nothing (H1); the answers are 
 });
 
 // What a verdict line may carry: nothing in P1's stage, no credential directory, nothing token- or key-shaped.
-const STAGE_RE = /clued-p1-[0-9a-f]{8,}/i;
+const STAGE_RE = /whimwren-p1-[0-9a-f]{8,}/i;
 const leaks = text => [
   ...(STAGE_RE.test(text) ? ['stage path'] : []),
-  ...(/first-install\\\\credentials|first-install\\credentials|clued-drill-credentials|CredentialDirectory/i.test(text) ? ['credential directory'] : []),
+  ...(/first-install\\\\credentials|first-install\\credentials|whimwren-drill-credentials|CredentialDirectory/i.test(text) ? ['credential directory'] : []),
   ...(/ghp_[A-Za-z0-9]{36}|github_pat_|clued_(?:bnd|hbt)_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY/.test(text) ? ['token- or key-shaped'] : []),
 ];
 
 test('the leak check itself: a stage path, a credential directory, a token are each found', () => {
-  assert.deepEqual(leaks('{"detail":"C:\\\\Windows\\\\Temp\\\\clued-p1-0123456789abcdef\\\\companion-log\\\\x.json"}'), ['stage path']);
-  assert.deepEqual(leaks('{"detail":"C:\\\\ProgramData\\\\CluedIndependentCI\\\\first-install\\\\credentials\\\\resident-upgrade.token"}'), ['credential directory']);
+  assert.deepEqual(leaks('{"detail":"C:\\\\Windows\\\\Temp\\\\whimwren-p1-0123456789abcdef\\\\companion-log\\\\x.json"}'), ['stage path']);
+  assert.deepEqual(leaks('{"detail":"C:\\\\ProgramData\\\\WhimwrenIndependentCI\\\\first-install\\\\credentials\\\\resident-upgrade.token"}'), ['credential directory']);
   assert.deepEqual(leaks(`{"detail":"ghp_${'a'.repeat(36)}"}`), ['token- or key-shaped']);
   assert.deepEqual(leaks('{"detail":"clued_bnd_abcdefghijkl"}'), ['token- or key-shaped']);
   assert.deepEqual(leaks('{"status":"FIRST_INSTALL_HOST_REFUSED","code":"COMPANION_ACCOUNT_NOT_PREPARED"}'), []);
 });
 
 test('the evidence goes with the verdict: error and steps inline, no stage path, the stage removed', { skip, timeout: 600_000 }, (t) => {
-  const stage = path.join(tempDir(t, 'evidence-'), 'clued-p1-0123456789abcdef0123456789abcdef');
+  const stage = path.join(tempDir(t, 'evidence-'), 'whimwren-p1-0123456789abcdef0123456789abcdef');
   fs.mkdirSync(path.join(stage, 'companion-log'), { recursive: true });
   const r = ps(`$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
@@ -175,12 +175,12 @@ $f = @($ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionD
 if ($f.Count -ne 1) { throw 'FUNCTION_MISSING:Get-PrepareOutput' }
 . ([scriptblock]::Create($f[0].Extent.Text))
 $stage = ${psLiteral(stage)}
-$logFile = Join-Path (Join-Path $stage 'companion-log') 'companion-account-prepare.CLUED-DRILL.20261119T181025Z.json'
+$logFile = Join-Path (Join-Path $stage 'companion-log') 'companion-account-prepare.WHIMWREN-DRILL.20261119T181025Z.json'
 [IO.File]::WriteAllText($logFile, '{}')
 # the log as the script keeps it when the token step refused (a registrar answer read by ConvertFrom-Json, as the script reads it)
 $log = [ordered]@{ contract = 'whimwren.independent-ci.companion-account-prepare/1'; status = 'COMPANION_ACCOUNT_NOT_PREPARED'; steps = [ordered]@{}; nodeProfile = $null; facts = [ordered]@{ tasks = @('not inlined') } }
 $log.steps.registrar = [ordered]@{ sourceSha256 = ('a' * 64); pinned = ('a' * 64) }
-$log.steps.account = '{"code":"ACCOUNT_PREPARED","sid":"S-1-5-21-1-2-3-1008","profileDirectory":"C:\\\\Users\\\\clued-companion"}' | ConvertFrom-Json
+$log.steps.account = '{"code":"ACCOUNT_PREPARED","sid":"S-1-5-21-1-2-3-1008","profileDirectory":"C:\\\\Users\\\\whimwren-companion"}' | ConvertFrom-Json
 $log.steps.tokenLogin = [ordered]@{ source = 'owner-existing-token'; exit = 1; status = $null; errorId = 'GH_EXE_MISSING' }
 $log.error = 'GH_EXE_MISSING'
 $prepStdout = (Get-PrepareOutput $log $logFile) | ConvertTo-Json -Depth 8
@@ -258,7 +258,7 @@ ConvertTo-Json -InputObject $sites.ToArray() -Depth 4 -Compress`);
 // stand-in tool that answers the bytes it got on stdin as hex; the console's input encoding put in the code page 65001 state on any machine.
 const FP_STANDIN = `const chunks = []; for await (const c of process.stdin) chunks.push(c);
 process.stdout.write(JSON.stringify({ kind: process.argv[2], fingerprint: Buffer.concat(chunks).toString('hex') }) + '\\n');\n`;
-const SECRET = 'clued-test-secret-on-stdin\n';
+const SECRET = 'whimwren-test-secret-on-stdin\n';
 const UTF8_CONSOLE = `[Console].GetField('_inputEncoding', [Reflection.BindingFlags]'NonPublic, Static').SetValue($null, [Text.Encoding]::UTF8)
 if ([Console]::InputEncoding.GetPreamble().Length -ne 3) { throw 'NOT_A_UTF8_CONSOLE_ENCODING_WITH_A_BOM' }`;
 const functionsFrom = (file, names) => `$tokens = $null; $errors = $null

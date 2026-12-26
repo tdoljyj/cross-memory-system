@@ -1,5 +1,5 @@
 export const ACCEPTANCE_CONTRACT = 'whimwren.independent-ci.fleet-node-acceptance/1';
-// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
+// B7 rename: Releases published before the rename carry the pre-rename name; new documents are written with whimwren, both are read.
 export const ACCEPTANCE_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-acceptance/1';
 export const ACCEPTANCE_CONTRACTS = Object.freeze([ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACT_LEGACY]);
 export const REQUEST_CONTRACT = 'clued.independent-ci.fleet-node-acceptance-request/1';

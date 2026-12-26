@@ -18,7 +18,7 @@ import { retainServerAnswerForFacts } from '../src/clock-skew.mjs';
 import { ADOPT_READ_DELAYS_MS, createStagedCheckPublisherV2 } from '../src/staged-check-publisher-v2.mjs';
 import { validateRecordV2 } from '../src/resident-v2/record.mjs';
 import { protectedAuthority, createRecoverableCheckPublisherV2, createPublicationRecoveryAuditWriter, PUBLICATION_OBSERVE_BUDGET_MS, PUBLICATION_POST_WRITE_OBSERVE_BUDGET_MS } from '../runtime/one-shot-v2.mjs';
-import { createIndependentPublicationPort } from '../../../../scripts/ci/clued-independent-publication-port.mjs';
+import { createIndependentPublicationPort } from '../../../../scripts/ci/whimwren-independent-publication-port.mjs';
 import { HEAD, BASE, tempDir, fixtureRecord, signResult, admittedFacts, subject, withFastWallClock } from './resident-v2-fixtures.mjs';
 import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
@@ -90,7 +90,7 @@ async function publisherWith(t, steps, { recover = false, clock = null, changeGi
   const observed = { claimId: c.claimId, fence: c.fence, epoch: c.epoch, expiresAt: c.expiresAt }, slotUntil = iso(now() + 3600_000);
   const nativeAdmission = { fixture: true, async evaluatePr(j, packet, options) {
     if (clock) clock.now += admissions[evals++] ?? 0;
-    const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+    const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/whimwren-work-admission.mjs#evaluate',
       domain: 'fixture', repository: REPO, scope: 'project:x', prRef: `${REPO}#${j.pr}`, headSha: j.headSha, baseSha: j.baseSha, jobId: j.id, role: j.role, attempt: j.attempt,
       claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: options?.batchClaim ? claimGeneration(options.batchClaim) : null,
       sourceManifestSha256: j.sourceManifestSha256, executionPolicy: 'staged', guarded: false, executionHandoverPending: false, mergeQueueHead: false,
@@ -146,7 +146,7 @@ for (const [name, admissions] of [['40 s before, 40 s after', [40000, 40000]], [
   });
 }
 
-// CI run 44895513321 (clued-company-win-01) had "5 s before, 56 s after" BLOCKED execution_proof_refused while it was green here:
+// CI run 44895513321 (whimwren-company-win-01) had "5 s before, 56 s after" BLOCKED execution_proof_refused while it was green here:
 // the fixture signed the result with the real clock and the publisher judged it with the fake one (task ce2e5c1a step 2). Under a
 // wall clock that runs 2 s per read, every case above gives the same verdict.
 for (const [name, admissions] of [['fast before, 35 s after', [5000, 35000]], ['40 s before, 40 s after', [40000, 40000]], ['5 s before, 56 s after', [5000, 56000]]]) {

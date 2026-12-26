@@ -21,7 +21,7 @@ export async function prEraWorkflow(file) {
 
 export const TEST_NODE = Object.freeze({ contract: 'whimwren.independent-ci.node-profile/1', nodeName: 'fixture-node', hostname: 'NODE-B',
   ownerSid: 'S-1-5-21-1-2-3-1001', ownerProfileDirectory: 'C:\\Users\\fixture-owner', controllerSid: 'S-1-5-21-1-2-3-1015',
-  runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b', mutationMutex: 'Global\\CluedControlControllerMutationV1-NODE-B-1015', wslDistribution: 'Ubuntu-24.04' });
+  runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-b', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-NODE-B-1015', wslDistribution: 'Ubuntu-24.04' });
 export const TEST_NODE_SHA = nodeProfileSha256(TEST_NODE);
 export const SOURCE = 'a'.repeat(64);
 export const RESIDENT = 'b'.repeat(64);
@@ -51,14 +51,14 @@ export function rawPolicy(overrides = {}) {
     park: { maxParked: 4, maxParkedOutsideTop2: 8, maxMs: 86_400_000, stage8MaxTries: 12, stage8RetriesPer24h: 100 },
     companion: { userSid: 'S-1-5-21-1-2-3-1001', heartbeatMaxAgeMs: 60_000 },
     stageRunMilliseconds: [900000, 2700000, 900000, 1800000, 900000, 600000, 900000, 2700000, 900000, 300000],
-    linux: { distribution: 'Ubuntu-24.04', workerUnit: 'clued-ci-worker@.service', wsprepUnit: 'clued-ci-wsprep@.service', archiveUnit: 'clued-ci-archive@.service' },
+    linux: { distribution: 'Ubuntu-24.04', workerUnit: 'whimwren-ci-worker@.service', wsprepUnit: 'whimwren-ci-wsprep@.service', archiveUnit: 'whimwren-ci-archive@.service' },
     automaticAttempt2: { enabled: true, delayMs: 600_000 },
     retention: { reminderBytes: 50 * 1024 ** 3, checkEveryMs: 3_600_000 },
     ...overrides,
   };
 }
 
-export async function tempRoot(t, prefix = 'clued-resident-') {
+export async function tempRoot(t, prefix = 'whimwren-resident-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => removeTestDirectory(dir));
   return dir;

@@ -98,7 +98,7 @@ test('registration reconciliation: actual program authority, independent of the 
    });
    const state=(await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:'status',connection_id:f.target.connection})])).rows[0].v;
    const granted=(await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:'set_classes',connection_id:f.target.connection,
-    classes:['modify','destructive'],base_generation:state.policy_generation,disclosure_version:'clued.storage-modify-disclosure/1',idempotency_key:uuid()})])).rows[0].v;
+    classes:['modify','destructive'],base_generation:state.policy_generation,disclosure_version:'whimwren.storage-modify-disclosure/1',idempotency_key:uuid()})])).rows[0].v;
    assert.equal(granted.status,'committed',JSON.stringify(granted));
    await t.test('current modify/full authorizes the program, without reviving the old Agent',async()=>{
     await db.query('begin');try{

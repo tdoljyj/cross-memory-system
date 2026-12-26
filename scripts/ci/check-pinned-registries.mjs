@@ -11,7 +11,7 @@
 // Registries covered (id: registry -> regeneration):
 //   reconcile  scripts/ci/clued-merge-reconcile-source.json   fixed workflow and Role (manual review)
 //   control-source-pins  pure component-version changes in the initial control Source; all other historical pins stay fixed
-//   components config/clued-components.json                   scripts/clued_components.py (bump; no stored digest)
+//   components config/whimwren-components.json                   scripts/whimwren_components.py (bump; no stored digest)
 //   agent-contract worker/generated/{agent-contract,components}.ts  generate-agent-contract.mjs
 //   plugin     integrations/claude-code/whimwren/ (copies of skills/hooks)  build_claude_code_plugin.py
 //   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/clued-cloud)
@@ -66,7 +66,7 @@ export function resolveBase(root, explicit, env = process.env, knownMainRefs = (
 // The generator may be checking its uncommitted outputs. Only the controller
 // authenticates a complete checkout against HEAD before loading credentials.
 async function checkReconcile(root) {
-  const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/clued-merge-reconcile-source.mjs')).href);
+  const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/whimwren-merge-reconcile-source.mjs')).href);
   try {
     mod.verifyReconcileRegistration(root);
     return { id: 'reconcile', status: 'ok' };
@@ -79,11 +79,11 @@ async function checkReconcile(root) {
 function checkComponents(root, base) {
   if (!base) return { id: 'components', status: 'unchecked', reason: 'no base: pass --base <main commit>', fix: COMPONENTS_FIX };
   if (!gitOk(root, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])) return { id: 'components', status: 'unchecked', reason: `base ${base} is not a commit here; fetch main first`, fix: COMPONENTS_FIX };
-  const result = spawnSync(PYTHON, ['scripts/clued_components.py', 'check', '--base', base], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(PYTHON, ['scripts/whimwren_components.py', 'check', '--base', base], { cwd: root, encoding: 'utf8' });
   if (result.error) return { id: 'components', status: 'unchecked', reason: `${PYTHON} did not run: ${result.error.message}`, fix: COMPONENTS_FIX };
   if (result.status === 0) return { id: 'components', status: 'ok' };
   const lines = (result.stderr + result.stdout).split('\n').map((l) => l.trim()).filter(Boolean);
-  return { id: 'components', status: 'stale', registry: 'config/clued-components.json', details: lines, fix: COMPONENTS_FIX };
+  return { id: 'components', status: 'stale', registry: 'config/whimwren-components.json', details: lines, fix: COMPONENTS_FIX };
 }
 
 const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/clued-cloud && npm ci)';

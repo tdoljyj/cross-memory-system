@@ -31,7 +31,7 @@
 
 选 (b) 续装到完成，不选 (a) 回退 Linux。理由：B 不可撤销（卸载并重装 Linux 常驻、切 Source、重签资格），回退要再写一条同样重的反向 root 路径，而且断电时根本跑不了；续装只需要删掉几条“先一致”的要求。停下之后节点处于暂停（或版本不一致的 intake hold）之下不接活，再跑一次同样的通用命令就收敛，不存在只能人工处理的中间状态。
 
-1. **两侧各按自己的记录描述（删要求，不加特例）。** `readNode` 不再要求 Linux 事实等于 `current.json` 的 `linux` 块：Windows 侧取回执与 `current.json`，Linux 侧取它自己的版本事实（已落定、一小时内）与 `roles-public.json`。`expectedInstalledLinux` 就是 facts；`rolesDerivedReinstall` 的 OLD 取 Linux 自己的 Source。Linux 侧的 Source manifest 字节只有两侧同包时才在 Windows 侧（记录里那份）；不同包时不给副本，需要它的两项（副本一致、角色推导里的旧 relay 引用）记 `deferredTo: linux-phase-a`，由 A 以 root 用 `/etc/clued-independent-ci/formal-source-manifest-v2.json` 核对——与已装 Linux manifest 延后给 A 是同一条规矩。`rehearse.py --fleet` 把两侧不同记为 `sameAsTheGenerationRecord: false`，此时已装 verify 只许 `two-sides-consistent` 一项不过；`prep.py` 在 fleet 形态下不再比 `current.json`。非 fleet 的手工路径不变。
+1. **两侧各按自己的记录描述（删要求，不加特例）。** `readNode` 不再要求 Linux 事实等于 `current.json` 的 `linux` 块：Windows 侧取回执与 `current.json`，Linux 侧取它自己的版本事实（已落定、一小时内）与 `roles-public.json`。`expectedInstalledLinux` 就是 facts；`rolesDerivedReinstall` 的 OLD 取 Linux 自己的 Source。Linux 侧的 Source manifest 字节只有两侧同包时才在 Windows 侧（记录里那份）；不同包时不给副本，需要它的两项（副本一致、角色推导里的旧 relay 引用）记 `deferredTo: linux-phase-a`，由 A 以 root 用 `/etc/whimwren-independent-ci/formal-source-manifest-v2.json` 核对——与已装 Linux manifest 延后给 A 是同一条规矩。`rehearse.py --fleet` 把两侧不同记为 `sameAsTheGenerationRecord: false`，此时已装 verify 只许 `two-sides-consistent` 一项不过；`prep.py` 在 fleet 形态下不再比 `current.json`。非 fleet 的手工路径不变。
    - 于是：被更早的包装了一半的节点（DESK），用新包照常 `prepare` + 启动器，Linux 从它现在的代到新包，Windows 从旧装到新包。
    - 本包自己装了一半（Linux 已是本包、Windows 不是）：Linux 步骤不能在自己上面再跑一遍，`prepare` 在写任何东西之前拒绝 `LINUX_SIDE_ALREADY_THIS_PACKAGE_CONTINUE_THE_STOPPED_LAUNCH`，detail 给出续行命令。
 2. **暂停按原因认领。** `prepare`：现装 `PAUSED.json` 的 reason 是重装 W1 的形状（`fleet-node-reinstall-<版本>-w1-before-linux-switch`，任何版本）时，本次 W1 就是它（`plan.reasons.w1Pause` 取它的 reason），`pause-old-resident.py` 立即确认，不发第二个请求，不需要人先解除。别的暂停照旧拒绝。二选一里选“接受”而不是“早停时撤掉”：断电时撤不了，而且 A 之后停下时节点必须保持暂停。A 之前停下时自动解除（`Restore-W1Pause`）不变。
@@ -64,7 +64,7 @@
 | 已装（旧）`verify-resident.ps1` 的 `two-sides-consistent` | 只在预演里跑 | 第 3 节已放行 |
 | 新包 `verify-resident.ps1`、`Test-FleetLinuxOutput`、`generate.py` 的各项 | 在，但比的是新装的两侧或新包自己 | 不受影响 |
 | 已装（旧）`uninstall-resident.ps1`、`rearm-resident.ps1` | 在 | 不读 facts（已读 DESK 现装文件确认；且两次现场的 `windows-preflight-before-linux` 都在两侧不同的状态下通过了它的 dry run） |
-| Linux 侧其余脚本（`install/uninstall/verify-resident-linux.sh`、`clued-ci-upgrade-linux` 的 `version-facts`/`adopt-upgrade-ordinal`、`derive-roles`、`check-host`） | 在 | 只读 Linux 自己的文件 |
+| Linux 侧其余脚本（`install/uninstall/verify-resident-linux.sh`、`whimwren-ci-upgrade-linux` 的 `version-facts`/`adopt-upgrade-ordinal`、`derive-roles`、`check-host`） | 在 | 只读 Linux 自己的文件 |
 | `src/upgrade-mailbox.mjs#consistent`、`engine-windows.mjs`、`status.mjs`（常驻运行时的 version-skew hold） | 旧常驻运行时 | 只停接活，不影响暂停、卸载 |
 | `rollout/fleet/assemble.mjs`、`rollout/precheck.mjs`、`upgrader/` | 不在（原地升级通道） | 未动；两侧不同时原地升级本来就不该走 |
 

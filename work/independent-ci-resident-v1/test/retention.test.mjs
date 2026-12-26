@@ -164,9 +164,9 @@ test('the rule is the node governance standard (config/node-governance-standard.
 
 const cfg = validateCompanionConfig({ contract: COMPANION_CONFIG_CONTRACT, node: TEST_NODE, nodeProfileSha256: TEST_NODE_SHA, wslExe: 'C:\\Windows\\System32\\wsl.exe',
   powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-  relayScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\protected-job-bridge-v4\\relay-public.ps1',
-  bundleScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\CluedIndependentCI\\formal-spool',
-  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' });
+  relayScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\protected-job-bridge-v4\\relay-public.ps1',
+  bundleScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\WhimwrenIndependentCI\\formal-spool',
+  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux' });
 
 test('archive-prune: one fixed root command; its facts travel through the mailbox in their exact shape', async t => {
   assert.deepEqual(argv(cfg).archivePrune().slice(-2), [cfg.linuxTool, 'archive-prune']);

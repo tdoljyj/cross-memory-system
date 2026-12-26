@@ -11,11 +11,11 @@ What it does (acl-model.json, next to this script):
     on files) so the resident can rename protocol records into a new archive directory and read the
     signed scanner result; it removes, re-orders by hand or re-owns nothing;
   - CREATES the Source v2 controller state directories state\v2\* with their final protected DACLs
-    (clued-control modify; the resident may only read state\v2\receipts);
+    (whimwren-control modify; the resident may only read state\v2\receipts);
   - APPENDS a separate read-only controller ACE on resident\broker and first-level file-only read ACEs
     on its requests/responses directories. Existing broker writers, owners and all other ACEs remain;
     this grants no controller write/delete/ownership/DACL right and does not inherit from broker root;
-  - never touches secrets\, state\effects or CluedControl, and never reads or changes file contents.
+  - never touches secrets\, state\effects or WhimwrenControl, and never reads or changes file contents.
 Compare-and-swap: each target's security descriptor is re-read immediately before it is changed and
 must equal the one the plan was computed from; the result is read back. Idempotent: a target that
 already carries exactly the planned ACEs (or a created directory with the planned DACL) is skipped.
@@ -28,11 +28,10 @@ param(
   [string]$OfflineFixtureRoot
 )
 $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
-# B7 delta 1s (FABLE revision 41): the model writes every path under $ModelPrefix (the legacy root, kept as the model's
-# prefix so its shape is unchanged) and this script maps that prefix onto the install root the Source copy sits in:
-# WhimwrenIndependentCI under the Whimwren root, CluedIndependentCI under the legacy root (and nothing else).
-$ModelPrefix='C:\ProgramData\CluedIndependentCI'
-$OwnRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+# The model writes every path under $ModelPrefix, the install root (Whimwren rename, round C: one root, so the map is
+# the identity; any other prefix is refused).
+$ModelPrefix='C:\ProgramData\WhimwrenIndependentCI'
+$OwnRoot='C:\ProgramData\WhimwrenIndependentCI'
 $out=[ordered]@{contract='whimwren.independent-ci.resident-acl-migration/1';status='REFUSED';apply=[bool]$Apply;steps=@();code=$null}
 function Sddl([string]$p){(Get-Acl -LiteralPath $p).Sddl}
 function Sub([string]$s){$s.Replace('{RES}',$ResidentSid).Replace('{CTRL}',$ControllerSid).Replace('{OWNER}',$OwnerSid)}
@@ -52,7 +51,7 @@ try{
  if($OfflineFixtureRoot){$t=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\');$f=[IO.Path]::GetFullPath($OfflineFixtureRoot).TrimEnd('\');if(-not $f.StartsWith($t+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'OFFLINE_FIXTURE_OUTSIDE_TEMP_REFUSED'};$script:Root=$f}
  elseif($Apply){$id=[Security.Principal.WindowsIdentity]::GetCurrent();if($id.User.Value -cne $OwnerSid -or -not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'ELEVATED_OWNER_REQUIRED'}}
  $mb=[IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'acl-model.json'));$model=(New-Object Text.UTF8Encoding($false,$true)).GetString($mb)|ConvertFrom-Json
- if($model.contract -cne 'clued.independent-ci.resident-acl-model/1'){throw 'ACL_MODEL_CONTRACT_REFUSED'}
+ if($model.contract -cne 'whimwren.independent-ci.resident-acl-model/1'){throw 'ACL_MODEL_CONTRACT_REFUSED'}
  $plan=@()
  foreach($a in $model.add){
   $p=Map $a.path;if(-not [IO.Directory]::Exists($p)){throw 'ACL_TARGET_MISSING'};if(((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'ACL_TARGET_REPARSE_REFUSED'}

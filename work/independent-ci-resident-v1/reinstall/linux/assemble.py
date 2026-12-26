@@ -20,8 +20,8 @@ for d in ('record', 'tools', os.path.join('linux-pkg', 'upgrade-v2', 'bin'), os.
     os.makedirs(os.path.join(IN, d))
 for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json'):
     shutil.copyfile(os.path.join(PKG, 'record', f), os.path.join(IN, 'record', f))
-shutil.copyfile(os.path.join(PKG, 'linux', 'bin', 'clued-ci-install-source-v2'), os.path.join(IN, 'tools', 'clued-ci-install-source-v2'))
-for f in ('upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json'):
+shutil.copyfile(os.path.join(PKG, 'linux', 'bin', 'whimwren-ci-install-source-v2'), os.path.join(IN, 'tools', 'whimwren-ci-install-source-v2'))
+for f in ('upgrade-v2/bin/whimwren-ci-upgrade-linux', 'upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json'):
     shutil.copyfile(os.path.join(PKG, 'linux', *f.split('/')), os.path.join(IN, 'linux-pkg', *f.split('/')))
 manifest = json.load(open(os.path.join(PKG, 'package-manifest.json'), encoding='utf-8'))
 sv2 = manifest.get('linux', {}).get('sourceV2')
@@ -34,7 +34,7 @@ if sv2 is not None:
 for f in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'uninstall-resident-linux.sh'):   # r7: + uninstall
     shutil.copyfile(os.path.join(TREE_LINUX, f), os.path.join(IN, 'tools', f))
 # r7: the Linux resident half of the package, laid out as install-resident-linux.sh's FILES expect
-for f in ('bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-worker@.service', 'systemd/clued-ci-wsprep@.service', 'systemd/clued-ci-archive@.service'):
+for f in ('bin/whimwren-ci-resident-linux', 'manifest.json', 'systemd/whimwren-ci-worker@.service', 'systemd/whimwren-ci-wsprep@.service', 'systemd/whimwren-ci-archive@.service'):
     shutil.copyfile(os.path.join(PKG, 'linux', *f.split('/')), os.path.join(IN, 'linux-res-pkg', *f.split('/')))
 # the committed helper tools, under the names the root scripts use
 for src, dst in (('check-host.py', 'check-host-r4.py'), ('verify-signed.mjs', 'verify-signed-r4.mjs'), ('derive-roles.py', 'derive-roles-r7.py')):

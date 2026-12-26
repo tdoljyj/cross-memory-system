@@ -83,7 +83,7 @@ test("current-state answers are sourced from Whimwren on every injected surface 
       )
       .then((r) => r.json()),
   ]);
-  const manifest = JSON.parse(await readFile(new URL("../../../config/clued-components.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(await readFile(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"));
   assert.equal(contractVersionOf(contract), Number(manifest.components.find((component) => component.id === "agent-contract").version));
   // Owner auto-approval switch and Owner answers (OwnerCredential §12, §13; Task ce42fc18).
   assert.match(contract, /That result is the receipt: go on with the gated step and do not hand the Owner a link/);
@@ -310,7 +310,7 @@ test("the Worker serves the contract and discovery at the whimwren_ paths and no
 // clued_ word left is the clued_lk_ credential prefix, and every whimwren_ name
 // the contract uses is a tool the Worker publishes. B8-W: v71 names the service
 // Whimwren only; the lease-key prefix whimwren_lk_ is a credential, not a tool.
-test("the served contract is version 72 and names only published whimwren_ tools", async () => {
+test("the served contract is version 74 and names only published whimwren_ tools", async () => {
   const worker = await loadWorker();
   const flags = { ...baseEnv, WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: "https://db.example.invalid",
     SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", PROJECT_VIEWS_V2: "true", P5_TENANT_WRITES: "true",
@@ -324,8 +324,8 @@ test("the served contract is version 72 and names only published whimwren_ tools
       headers: { authorization: `Bearer clued_bnd_${"s".repeat(40)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags, ctx).then((r) => r.json()),
   ]);
-  assert.equal(contractVersionOf(contract), 72);
-  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 72");
+  assert.equal(contractVersionOf(contract), 74);
+  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 74");
   assert.equal(contract.split("\n")[0], "# Whimwren Agent Contract");
   assert.doesNotMatch(contract, /BeamingFace/);
   const legacyTokens = [...new Set(contract.match(/\bclued_[a-z_]+/g) ?? [])].sort();
@@ -338,10 +338,10 @@ test("the served contract is version 72 and names only published whimwren_ tools
 });
 
 // Task 6dfd7560: the service reports the component versions of
-// config/clued-components.json, so a client can tell whether its Skill, hooks
+// config/whimwren-components.json, so a client can tell whether its Skill, hooks
 // and scripts are current (scripts/hooks/clued_version_check.py).
-test("the Worker reports the component versions of config/clued-components.json", async () => {
-  const manifest = JSON.parse(await readFile(new URL("../../../config/clued-components.json", import.meta.url), "utf8"));
+test("the Worker reports the component versions of config/whimwren-components.json", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"));
   const versions = Object.fromEntries(manifest.components.map((c) => [c.id, String(c.version)]));
   const { renderComponentsModule } = await import("../scripts/generate-agent-contract.mjs");
   const committed = await readFile(new URL("../worker/generated/components.ts", import.meta.url), "utf8");

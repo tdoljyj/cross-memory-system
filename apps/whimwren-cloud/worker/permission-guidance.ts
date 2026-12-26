@@ -58,14 +58,14 @@ function roleFor(context: string, action: string) {
   return role ? { ...role, resources: [`permission:${context}/${role.role}`] } : null;
 }
 
-// Project lifecycle (0b47b996): a connection may only create, and only on the
-// Owner's instruction in the conversation (the database refuses any other create
-// with its own message). Say who can do what instead of suggesting a permission.
+// Project lifecycle (0b47b996, 96b52978): the database answers a call that lacks
+// the Owner's words or write on the Project with its own message and request. A
+// permission error here means the connection cannot write at all.
 function projectDenialMessage(args: Json) {
   if (args.operation === 'delete' || args.operation === 'merge') {
-    return 'A connection cannot do this, and the Projects page has no button for it yet; tell the Owner truthfully.';
+    return 'This connection has no write access (read only, revoked or expired), and the Projects page has no button for it yet; tell the Owner truthfully.';
   }
-  if (args.operation !== 'create') return 'A connection cannot do this; ask the Owner to do it on the Projects page.';
+  if (args.operation !== 'create') return 'This connection has no write access (read only, revoked or expired); ask the Owner to do it on the Projects page.';
   return publicToolText('This connection has no write permission anywhere outside development contexts. Ask the Owner where to allow it to write, then request write there with clued_owner_request and retry after approval; or the Owner creates the Project on the Projects page.');
 }
 

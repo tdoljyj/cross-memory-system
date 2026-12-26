@@ -21,13 +21,13 @@ def is_hex64(v): return isinstance(v,str) and len(v)==64 and all(c in '012345678
 
 def validate_schema(name,v):
     p=BASE/'schemas'/name
-    if not p.is_file(): return err('CLUED_MODEL_M0_REQUIRED_BINDING')
+    if not p.is_file(): return err('WHIMWREN_MODEL_M0_REQUIRED_BINDING')
     try:
         s=load(p); Draft202012Validator.check_schema(s)
         errors=list(Draft202012Validator(s).iter_errors(v))
     except Exception:
-        return err('CLUED_MODEL_M0_SCHEMA_VALIDATION')
-    return ok() if not errors else err('CLUED_MODEL_M0_SCHEMA_VALIDATION')
+        return err('WHIMWREN_MODEL_M0_SCHEMA_VALIDATION')
+    return ok() if not errors else err('WHIMWREN_MODEL_M0_SCHEMA_VALIDATION')
 
 def canonical_task(domain,parts):
     raw=canonical({'domain_separator':domain,'parts':parts})
@@ -36,57 +36,65 @@ def canonical_task(domain,parts):
 
 def validate_experiment_profile(v):
     if v.get('environment')!='NON_PRODUCTION' or v.get('training_allowed') or v.get('real_model_evaluation_allowed') or v.get('production_allowed'):
-        return err('CLUED_MODEL_M0_PROFILE_AUTHORITY_EXPANSION')
+        return err('WHIMWREN_MODEL_M0_PROFILE_AUTHORITY_EXPANSION')
     b=v.get('budget') or {}; a=(v.get('attempts') or {}).get('max_attempts')
     if not isinstance(b.get('max_wall_seconds'),int) or b['max_wall_seconds']<=0 or not isinstance(b.get('max_compute_bytes'),int) or b['max_compute_bytes']<=0 or b.get('max_cost_microunits')!=0 or not isinstance(a,int) or a<=0 or not v.get('deadline') or not v.get('stop_conditions'):
-        return err('CLUED_MODEL_M0_PROFILE_BUDGET_UNBOUNDED')
+        return err('WHIMWREN_MODEL_M0_PROFILE_BUDGET_UNBOUNDED')
     return ok()
 
 def validate_carrier_decision(v):
-    return ok() if v.get('status')=='ACCEPTED' else err('CLUED_MODEL_M0_CARRIER_UNACCEPTED')
+    return ok() if v.get('status')=='ACCEPTED' else err('WHIMWREN_MODEL_M0_CARRIER_UNACCEPTED')
 
 def validate_carrier_binding(v):
-    if v.get('selection_basis')=='TIER_NAME_ONLY': return err('CLUED_MODEL_M0_TIER_NAME_RC_INFERENCE')
+    if v.get('selection_basis')=='TIER_NAME_ONLY': return err('WHIMWREN_MODEL_M0_TIER_NAME_RC_INFERENCE')
     return ok()
 
 def validate_rc_schema_authority(v):
-    return ok() if v.get('authority_owner')=='KERNEL_ONLY' else err('CLUED_MODEL_M0_PARALLEL_RC_SCHEMA')
+    return ok() if v.get('authority_owner')=='KERNEL_ONLY' else err('WHIMWREN_MODEL_M0_PARALLEL_RC_SCHEMA')
 
 def validate_tier_set(v):
     units=v.get('units') or []
     ids=[u.get('tier_id') for u in units]
     if len(ids)!=3 or set(ids)!=REQ_TIER_SET:
-        return err('CLUED_MODEL_M0_REQUIRED_BINDING')
+        return err('WHIMWREN_MODEL_M0_REQUIRED_BINDING')
     risks=[u.get('risk_manifest_ref') for u in units if u.get('risk_manifest_ref')]
-    if len(risks)!=len(set(risks)): return err('CLUED_MODEL_M0_SHARED_RISK')
+    if len(risks)!=len(set(risks)): return err('WHIMWREN_MODEL_M0_SHARED_RISK')
     receipts=[x for u in units for x in (u.get('gate_receipt_refs') or [])]
-    if len(receipts)!=len(set(receipts)): return err('CLUED_MODEL_M0_CROSS_TIER_RECEIPT_REUSE')
+    if len(receipts)!=len(set(receipts)): return err('WHIMWREN_MODEL_M0_CROSS_TIER_RECEIPT_REUSE')
     cs=[u.get('candidate_ref') for u in units if u.get('candidate_ref')]
     rs=[u.get('rc_ref') for u in units if u.get('rc_ref')]
-    if len(cs)!=len(set(cs)) or len(rs)!=len(set(rs)): return err('CLUED_MODEL_M0_CROSS_TIER_CANDIDATE_REUSE')
+    if len(cs)!=len(set(cs)) or len(rs)!=len(set(rs)): return err('WHIMWREN_MODEL_M0_CROSS_TIER_CANDIDATE_REUSE')
     return ok()
 
 def validate_identity(v):
-    if v.get('domain_separator') not in {'clued:model:promotion-task:v1','clued:model:verification-task:v1','clued:model:tier-unit:v1'}:
-        return err('CLUED_MODEL_M0_IDENTITY_METHOD')
-    if v.get('canonicalization')!='NFC_UTF8_JCS_SHA256': return err('CLUED_MODEL_M0_IDENTITY_METHOD')
-    if v.get('task_id')!=canonical_task(v.get('domain_separator'),v.get('parts')): return err('CLUED_MODEL_M0_IDENTITY_METHOD')
+    if v.get('domain_separator') not in {'whimwren:model:promotion-task:v1','whimwren:model:verification-task:v1','whimwren:model:tier-unit:v1'}:
+        return err('WHIMWREN_MODEL_M0_IDENTITY_METHOD')
+    if v.get('canonicalization')!='NFC_UTF8_JCS_SHA256': return err('WHIMWREN_MODEL_M0_IDENTITY_METHOD')
+    if v.get('task_id')!=canonical_task(v.get('domain_separator'),v.get('parts')): return err('WHIMWREN_MODEL_M0_IDENTITY_METHOD')
     return ok()
 
 def validate_verification_lane(v):
     if v.get('writer')!='M6-V_EVIDENCE_ONLY' or v.get('may_unlock_dependency') is True or any(x not in {'Evidence','VerificationCloseoutReference'} for x in v.get('write_set',[])):
-        return err('CLUED_MODEL_M0_VERIFICATION_UNLOCK')
+        return err('WHIMWREN_MODEL_M0_VERIFICATION_UNLOCK')
     return ok()
 
 def validate_promotion_action(v):
     if v.get('action_kind') in {'publish','activate','rollback'} and not v.get('promotion_authority_ref'):
-        return err('CLUED_MODEL_M0_PROMOTION_AUTHORITY_MISSING')
+        return err('WHIMWREN_MODEL_M0_PROMOTION_AUTHORITY_MISSING')
     return ok()
 
 def validate_projection(v):
     if v.get('creates_decision') or v.get('creates_receipt') or v.get('creates_authority'):
-        return err('CLUED_MODEL_M0_PROJECTION_AUTHORITY')
+        return err('WHIMWREN_MODEL_M0_PROJECTION_AUTHORITY')
     return ok()
+
+# 上游 RequirementTraceRevision_v15.json 原件仍写 urn:clued:gate:*（原件不改，接替记录待 Owner 定）；
+# GateDefinitionRegistry 已用现名 urn:whimwren:gate:*，对照时把上游旧前缀换成现名。
+LEGACY_GATE_URI_PREFIX='urn:clued:gate:'
+def current_gate_uri(uri):
+    if isinstance(uri,str) and uri.startswith(LEGACY_GATE_URI_PREFIX):
+        return 'urn:whimwren:gate:'+uri[len(LEGACY_GATE_URI_PREFIX):]
+    return uri
 
 def _gate_registry():
     r=load(BASE/'registries/GateDefinitionRegistry.json')
@@ -96,52 +104,52 @@ def validate_gate_set(v):
     registry,defs=_gate_registry()
     refs=v.get('gate_refs') or []
     if v.get('gate_definition_set_digest')!=registry.get('gate_definition_set_digest'):
-        return err('CLUED_MODEL_M0_GATE_DEFINITION_SET_DRIFT')
-    if not refs: return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+        return err('WHIMWREN_MODEL_M0_GATE_DEFINITION_SET_DRIFT')
+    if not refs: return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
     seen=set()
     for g in refs:
-        if not isinstance(g,dict): return err('CLUED_MODEL_M0_GATE_REF_BARE')
+        if not isinstance(g,dict): return err('WHIMWREN_MODEL_M0_GATE_REF_BARE')
         gid=g.get('gate_id')
-        if gid not in defs: return err('CLUED_MODEL_M0_UNKNOWN_GATE')
-        if gid in seen: return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+        if gid not in defs: return err('WHIMWREN_MODEL_M0_UNKNOWN_GATE')
+        if gid in seen: return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
         seen.add(gid); d=defs[gid]
         for k in ('definition_version','content_digest','object_type'):
-            if g.get(k)!=d.get(k): return err('CLUED_MODEL_M0_GATE_DEFINITION_DRIFT')
+            if g.get(k)!=d.get(k): return err('WHIMWREN_MODEL_M0_GATE_DEFINITION_DRIFT')
         if g.get('release_action') not in {'rerun','revalidate_attestation','not_required'}:
-            return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+            return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
         ap=g.get('applicability_proof_digest')
-        if ap!='N_A' and not is_hex64(ap): return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+        if ap!='N_A' and not is_hex64(ap): return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
         if not isinstance(g.get('independent_reviewer_ref'),str) or not g['independent_reviewer_ref']:
-            return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+            return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
         age=g.get('attestation_max_age')
         if age is not None and (not isinstance(age,str) or not age):
-            return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+            return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
         if not isinstance(g.get('revalidation_input_fields'),list):
-            return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+            return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
     return ok()
 
 def validate_release_profile(v):
     if not v.get('gate_refs') or not v.get('gate_definition_set_digest'):
-        return err('CLUED_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
+        return err('WHIMWREN_MODEL_M0_RELEASE_PROFILE_GATE_BINDING')
     if not v.get('carrier_binding_ref') or not v.get('risk_manifest_ref'):
-        return err('CLUED_MODEL_M0_REQUIRED_BINDING')
+        return err('WHIMWREN_MODEL_M0_REQUIRED_BINDING')
     return validate_gate_set(v)
 
 def validate_performance_type(v):
     expected={'PERF-B':'TEST_OR_ATTESTATION','PERF-S':'KERNEL_GATE_BOUND_REQUIREMENT','PERF-Q':'TEST_OR_ATTESTATION'}
-    return ok() if expected.get(v.get('id'))==v.get('kind') else err('CLUED_MODEL_M0_PERF_TYPE')
+    return ok() if expected.get(v.get('id'))==v.get('kind') else err('WHIMWREN_MODEL_M0_PERF_TYPE')
 
 def validate_migration(v):
     mode=v.get('mode')
     if mode=='NOT_APPLICABLE_WITH_PROOF':
         proof=v.get('na_proof_digest')
-        if not is_hex64(proof): return err('CLUED_MODEL_M0_MIGRATION_APPLICABILITY')
+        if not is_hex64(proof): return err('WHIMWREN_MODEL_M0_MIGRATION_APPLICABILITY')
         return ok()
     if mode=='REQUIRED':
-        if not all(v.get(k) for k in ('mig_q_ref','mig_p_ref','mig_c_ref')): return err('CLUED_MODEL_M0_MIGRATION_APPLICABILITY')
+        if not all(v.get(k) for k in ('mig_q_ref','mig_p_ref','mig_c_ref')): return err('WHIMWREN_MODEL_M0_MIGRATION_APPLICABILITY')
         return ok()
     if mode=='TO_BE_BOUND': return ok()
-    return err('CLUED_MODEL_M0_MIGRATION_APPLICABILITY')
+    return err('WHIMWREN_MODEL_M0_MIGRATION_APPLICABILITY')
 
 def _exact_tier_map(v):
     return isinstance(v,dict) and set(v)==REQ_TIER_SET and all(isinstance(v[k],str) and v[k] for k in REQ_TIERS) and len(set(v.values()))==3
@@ -149,63 +157,79 @@ def _exact_tier_map(v):
 def validate_signed_manifest(v):
     tiers=v.get('tier_units') or []
     if v.get('all_required_tiers_final_rc') is not True:
-        return err('CLUED_MODEL_M0_TIERSET_MANIFEST_PREMATURE')
+        return err('WHIMWREN_MODEL_M0_TIERSET_MANIFEST_PREMATURE')
     if len(tiers)!=3 or set(tiers)!=REQ_TIER_SET:
-        return err('CLUED_MODEL_M0_TIERSET_MANIFEST_BINDING')
+        return err('WHIMWREN_MODEL_M0_TIERSET_MANIFEST_BINDING')
     if not all(_exact_tier_map(v.get(k)) for k in ('final_rc_refs','profile_refs','risk_refs')) or not v.get('j0_ref'):
-        return err('CLUED_MODEL_M0_TIERSET_MANIFEST_BINDING')
-    if v.get('authority_effect')!='NONE': return err('CLUED_MODEL_M0_PROJECTION_AUTHORITY')
+        return err('WHIMWREN_MODEL_M0_TIERSET_MANIFEST_BINDING')
+    if v.get('authority_effect')!='NONE': return err('WHIMWREN_MODEL_M0_PROJECTION_AUTHORITY')
     return ok()
 
 def validate_tier_set_readiness(v):
     tiers=v.get('required_tier_units') or []
     if len(tiers)!=3 or set(tiers)!=REQ_TIER_SET or not _exact_tier_map(v.get('final_rc_refs')) or not _exact_tier_map(v.get('g7p_refs')):
-        return err('CLUED_MODEL_M0_TIERSET_READINESS_BINDING')
+        return err('WHIMWREN_MODEL_M0_TIERSET_READINESS_BINDING')
     if v.get('all_required_tiers_final_rc') is not True or v.get('all_required_tiers_g7p') is not True or not v.get('signed_tier_set_manifest_ref') or v.get('creates_promotion_authority') is not False:
-        return err('CLUED_MODEL_M0_TIERSET_READINESS_BINDING')
+        return err('WHIMWREN_MODEL_M0_TIERSET_READINESS_BINDING')
     return ok()
 
+# 改名接替：现用 .whimwren.json，原件（b89bb15a）原字节留作历史，数据库里的锚点和引导计划仍钉原件哈希。
+OBJECT_AUTHORITY_REGISTRY=BASE/'upstream/ObjectAuthorityRegistry_model_program_v1_20260918.whimwren.json'
+
+def rename_successor_reason(succ_path,pred_path,pred_sha):
+    """None when succ_path is pred_path with only revision_id given the WHIMWREN prefix and a predecessor ref added."""
+    if not pred_path.is_file() or sha(pred_path)!=pred_sha: return 'predecessor bytes drift'
+    pred=load(pred_path); succ=load(succ_path)
+    ref=succ.get('predecessor') or {}
+    if ref.get('path')!=pred_path.name or ref.get('sha256')!=pred_sha: return 'predecessor ref drift'
+    rest={k:v for k,v in succ.items() if k!='predecessor'}
+    prev=pred.get('revision_id')
+    if not isinstance(prev,str) or '-' not in prev or rest.get('revision_id')!='WHIMWREN-'+prev.split('-',1)[1]: return 'revision_id is not the renamed predecessor id'
+    rest['revision_id']=prev
+    if list(rest)!=list(pred) or canonical(rest)!=canonical(pred): return 'successor content differs beyond the rename'
+    return None
+
 def validate_object_authority(v):
-    reg=load(BASE/'upstream/ObjectAuthorityRegistry_model_program_v1_20260918.json')
+    reg=load(OBJECT_AUTHORITY_REGISTRY)
     for row in reg['authorities']:
         if v.get('object_name') in row.get('objects',[]):
             if v.get('owner')!=row.get('owner') or v.get('model_domain_effect')!=row.get('model_domain_effect') or v.get('creates_authority') is not False:
-                return err('CLUED_MODEL_M0_OBJECT_AUTHORITY')
+                return err('WHIMWREN_MODEL_M0_OBJECT_AUTHORITY')
             return ok()
-    return err('CLUED_MODEL_M0_OBJECT_AUTHORITY')
+    return err('WHIMWREN_MODEL_M0_OBJECT_AUTHORITY')
 
 def validate_m6_review(v):
     if not is_hex64(v.get('fixed_candidate_digest')) or not is_hex64(v.get('closeout_evidence_set_digest')) or not v.get('signature_ref') or v.get('authority_effect')!='NONE':
-        return err('CLUED_MODEL_M0_M6_REVIEW_BINDING')
+        return err('WHIMWREN_MODEL_M0_M6_REVIEW_BINDING')
     if v.get('read_only') is not True or v.get('fresh_context') is not True or v.get('reviewer_not_modifier') is not True:
-        return err('CLUED_MODEL_M0_M6_REVIEW_BINDING')
+        return err('WHIMWREN_MODEL_M0_M6_REVIEW_BINDING')
     return ok()
 
 def validate_complete_call(v):
     rb=v.get('route_budget') or {}
-    if v.get('attempt_route_again') and rb.get('remaining_calls')==0: return err('CLUED_MODEL_M0_ROUTE_BUDGET_TERMINAL')
+    if v.get('attempt_route_again') and rb.get('remaining_calls')==0: return err('WHIMWREN_MODEL_M0_ROUTE_BUDGET_TERMINAL')
     st=v.get('status')
-    if st not in {'PREDICTED','ABSTAINED','INVALID','TIMEOUT','UNAVAILABLE','BUDGET_EXHAUSTED'}: return err('CLUED_MODEL_M0_CALL_LABEL')
+    if st not in {'PREDICTED','ABSTAINED','INVALID','TIMEOUT','UNAVAILABLE','BUDGET_EXHAUSTED'}: return err('WHIMWREN_MODEL_M0_CALL_LABEL')
     if st=='ABSTAINED':
-        if v.get('value') is not None: return err('CLUED_MODEL_M0_CALL_ABSTAIN_DEFAULT')
-        if not v.get('abstain_reason'): return err('CLUED_MODEL_M0_CALL_LABEL')
+        if v.get('value') is not None: return err('WHIMWREN_MODEL_M0_CALL_ABSTAIN_DEFAULT')
+        if not v.get('abstain_reason'): return err('WHIMWREN_MODEL_M0_CALL_LABEL')
         return ok()
     value=v.get('value')
     if isinstance(value,dict):
-        if value.get('label') not in {'SUPPORTED','UNSUPPORTED','UNKNOWN'}: return err('CLUED_MODEL_M0_CALL_LABEL')
+        if value.get('label') not in {'SUPPORTED','UNSUPPORTED','UNKNOWN'}: return err('WHIMWREN_MODEL_M0_CALL_LABEL')
         p=value.get('probability')
-        if not isinstance(p,(int,float)) or isinstance(p,bool) or not math.isfinite(p) or not 0<=p<=1: return err('CLUED_MODEL_M0_CALL_NUMBER')
+        if not isinstance(p,(int,float)) or isinstance(p,bool) or not math.isfinite(p) or not 0<=p<=1: return err('WHIMWREN_MODEL_M0_CALL_NUMBER')
     elif v.get('score_kind') in {'MODEL_PROBABILITY','CALIBRATED_PROBABILITY'}:
-        if not isinstance(value,(int,float)) or isinstance(value,bool) or not math.isfinite(value) or not 0<=value<=1: return err('CLUED_MODEL_M0_CALL_NUMBER')
-    if v.get('evidence_required') and not v.get('evidence_refs'): return err('CLUED_MODEL_M0_CALL_EVIDENCE')
+        if not isinstance(value,(int,float)) or isinstance(value,bool) or not math.isfinite(value) or not 0<=value<=1: return err('WHIMWREN_MODEL_M0_CALL_NUMBER')
+    if v.get('evidence_required') and not v.get('evidence_refs'): return err('WHIMWREN_MODEL_M0_CALL_EVIDENCE')
     if v.get('score_kind')=='CALIBRATED_PROBABILITY' and (not v.get('calibration_ref') or v.get('calibration_status')!='VALID'):
-        return err('CLUED_MODEL_M0_CALL_CALIBRATION')
+        return err('WHIMWREN_MODEL_M0_CALL_CALIBRATION')
     if v.get('score_kind')=='RAW_SCORE' and v.get('calibration_status')=='NOT_APPLICABLE': return ok()
     return ok()
 
 def validate_source_reuse(v):
     if v.get('reuse_previous_result') and v.get('bound_source_revision')!=v.get('observed_source_revision'):
-        return err('CLUED_MODEL_M0_SOURCE_REVISION_DRIFT')
+        return err('WHIMWREN_MODEL_M0_SOURCE_REVISION_DRIFT')
     return ok()
 
 VALIDATORS={
@@ -226,7 +250,7 @@ def run_case(c):
     name=c.get('validator')
     if not name: return ok()
     fn=VALIDATORS.get(name)
-    if fn is None: return err('CLUED_MODEL_M0_UNKNOWN_VALIDATOR')
+    if fn is None: return err('WHIMWREN_MODEL_M0_UNKNOWN_VALIDATOR')
     return fn(c['input'])
 
 def expected_manifest_paths():
@@ -283,6 +307,10 @@ def main():
         p=BASE/x['path']
         if not p.is_file(): fail('missing typed input '+x['id'])
         if sha(p)!=x['sha256']: fail('typed input digest mismatch '+x['id'])
+        pred=x.get('predecessor')
+        if pred is not None:
+            reason=rename_successor_reason(p,BASE/pred['path'],pred['sha256'])
+            if reason: fail('typed input rename successor invalid '+x['id']+': '+reason)
     for x in lock['governance_records']:
         p=BASE/x['path']
         if not p.is_file() or sha(p)!=x['sha256']: fail('governance binding mismatch '+x['path'])
@@ -314,7 +342,12 @@ def main():
     observed={x['id']:(x['expected_sha256'],x['observed_sha256'],x['result']) for x in readback['verified_typed_inputs']}
     if set(observed)!=set(x['id'] for x in lock['required_typed_inputs']): fail('M0-13 typed input set mismatch')
     for x in lock['required_typed_inputs']:
-        if observed[x['id']]!=(x['sha256'],x['sha256'],'MATCH'): fail('M0-13 typed input readback mismatch '+x['id'])
+        # 归档的 M0-13 回读记的是改名前原件的哈希；接替件已在上面核过“只改了名”。
+        read_sha=(x.get('predecessor') or {}).get('sha256',x['sha256'])
+        if observed[x['id']]!=(read_sha,read_sha,'MATCH'): fail('M0-13 typed input readback mismatch '+x['id'])
+    vocab=load(BASE/'registries/VocabularyObjectAuthorityRegistry.json')['upstream_object_authority_ref']
+    if (BASE/'registries'/vocab['path']).resolve()!=OBJECT_AUTHORITY_REGISTRY.resolve() or sha(OBJECT_AUTHORITY_REGISTRY)!=vocab['sha256']:
+        fail('vocabulary object authority ref drift')
 
     mapping=load(BASE/'upstream/KernelGateMappingRevision_model_program_v1_20260918.json')
     gates=load(BASE/'registries/GateDefinitionRegistry.json')
@@ -327,7 +360,7 @@ def main():
     trace_gate={g['gate_id']:g for g in traced['registered_gates']}
     for d in defs:
         src=trace_gate.get(d['gate_id'])
-        if src is None or d['definition_version']!=src['definition_version'] or d['typed_uri']!=src['typed_uri'] or d['content_digest']!=object_digest(src) or d['source_record_sha256']!=object_digest(src):
+        if src is None or d['definition_version']!=src['definition_version'] or d['typed_uri']!=current_gate_uri(src['typed_uri']) or d['content_digest']!=object_digest(src) or d['source_record_sha256']!=object_digest(src):
             fail('gate definition binding drift '+d['gate_id'])
     trace_model={}
     for e in traced['entries']:
@@ -373,9 +406,9 @@ def main():
     fx=load(BASE/'identity/TaskIdFixtures.json')['fixtures']
     if len(fx)!=8: fail('task fixture count != 8')
     identity_schema={
-        'clued:model:promotion-task:v1':'PromotionTaskIdentity.schema.json',
-        'clued:model:verification-task:v1':'VerificationTaskIdentity.schema.json',
-        'clued:model:tier-unit:v1':'TierUnitIdentity.schema.json'
+        'whimwren:model:promotion-task:v1':'PromotionTaskIdentity.schema.json',
+        'whimwren:model:verification-task:v1':'VerificationTaskIdentity.schema.json',
+        'whimwren:model:tier-unit:v1':'TierUnitIdentity.schema.json'
     }
     for f in fx:
         n=identity_schema.get(f.get('domain_separator'))
@@ -406,7 +439,7 @@ def main():
     if not manifest.get('manifest_self_excluded_by_design'): fail('manifest self-exclusion not explicit')
     listed=[e['path'] for e in manifest['files']]
     if len(listed)!=len(set(listed)) or set(listed)!=expected_manifest_paths():
-        fail('CLUED_MODEL_M0_MANIFEST_COVERAGE')
+        fail('WHIMWREN_MODEL_M0_MANIFEST_COVERAGE')
     for e in manifest['files']:
         p=ROOT/e['path']
         if not p.is_file() or sha(p)!=e['sha256'] or p.stat().st_size!=e['bytes']:

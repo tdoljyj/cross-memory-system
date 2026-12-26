@@ -6,7 +6,7 @@
 
 ## 发布者与执行者
 
-- **发布者只有一个。** 规则集 `24182890` 的六项必需检查 `gitleaks`、`trivy`、`kooyumi-work-admission`、`kooyumi-admission-verified`、`kooyumi-merge-slot`、`contract-placement` 都钉在 App `5368905`，始终由 TURING 上的独立 CI 发布。有没有免费分钟都一样：规则集不按月切换，也不为此改代码。
+- **发布者只有一个。** 规则集 `24182890` 的六项必需检查 `gitleaks`、`trivy`、`whimwren-work-admission`、`whimwren-admission-verified`、`whimwren-merge-slot`、`contract-placement` 都钉在 App `5368905`，始终由 TURING 上的独立 CI 发布。有没有免费分钟都一样：规则集不按月切换，也不为此改代码。
 - **托管转发已移除（Owner 2026-11-14，`work/independent-ci-resident-v1/DESIGN.md` §76、§77）。** 常驻执行器不等托管、不跑转发段，三个重型角色一律本地执行，六项必需检查全部由本地正式角色产出、`5368905` 发布。CI Source 里的转发代码、第 9 段（保留编号，不再可运行）和第 13 段、Worker 的托管扫描许可入口 `/v1/ci/scan-start` 都已删除。
 - **三个托管工作流为什么还在。** `gitleaks.yml`、`trivy.yml`、`contract-placement.yml` 保持停用（disabled_manually），文件不删也不改：本地正式角色按精确字节钉着它们（`worker/trusted-workflows.mjs`、各节点 `roles-v3` 档案的 `workflowSha256`、桥 v4 的 Source 清单），改一个字节本地角色就以 `ORIGINAL_*_WORKFLOW_*` 拒绝。`scripts/ci/validate_runner_budget_policy.py` 的 `OWNER_DECISION_HOSTED_JOBS` 按同样的精确字节放行其中的托管 job，两者一起留到正式角色不再钉这些字节时再删（§77）。
   - 托管 job 名（`*-hosted-executor`、`*-hosted-executor-skipped`）绝不能是六个必需检查名之一（`bc6fdad1`：同名的托管 job 失败会挡合并）。
@@ -56,24 +56,24 @@ node scripts/ci/local-verify.mjs --affected
 **为什么要先做这些。**
 
 - 规则集停用期间没有任何必需检查，开着 auto-merge 的 PR 会立即合入。
-- `strict` 关着时，钉住合并基础靠的是列车的不变量：不在 main 里、又带着 `5368905` 成功 `kooyumi-merge-slot` 的提交至多一个，就是车头。
+- `strict` 关着时，钉住合并基础靠的是列车的不变量：不在 main 里、又带着 `5368905` 成功 `whimwren-merge-slot` 的提交至多一个，就是车头。
 
 **应急停用规则集**（Owner 修 main）：
 
 1. 停用之前：
-   - **暂停执行器**：写 PAUSE 请求，也就是往常驻目录的 `requests\` 放一个合同为 `clued.independent-ci.resident-pause/1` 的请求，只有提权的 Owner 能恢复。不能用“暂停接新”（`rearm-tool.mjs request-intake-pause`）代替：它不停正在跑的批次和停在 B 点的批次，它们仍可能在第 8 段发出新绿。执行器不可达时跳过这一步。
+   - **暂停执行器**：写 PAUSE 请求，也就是往常驻目录的 `requests\` 放一个合同为 `whimwren.independent-ci.resident-pause/1` 的请求，只有提权的 Owner 能恢复。不能用“暂停接新”（`rearm-tool.mjs request-intake-pause`）代替：它不停正在跑的批次和停在 B 点的批次，它们仍可能在第 8 段发出新绿。执行器不可达时跳过这一步。
      - 怎么写：仓库里还没有写 PAUSE 的命令（第 3c-2 步要给 `rearm-tool.mjs` 加一个，Task `6451a55d`）。在那之前，在 PowerShell 里运行下面这一行（不用提权）。文件名必须是“13 位毫秒时间-12 位十六进制.json”，内容恰好 `contract`、`reason` 两个键，不能带 BOM，否则执行器会默默拒绝；这条命令三样都满足。
 
        ```powershell
-       $n = '{0:D13}-{1}.json' -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(), (-join (1..12 | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })); [IO.File]::WriteAllText((Join-Path 'C:\ProgramData\CluedIndependentCI\resident\requests' $n), '{"contract":"clued.independent-ci.resident-pause/1","reason":"Owner emergency: ruleset change"}', (New-Object Text.UTF8Encoding $false))
+       $n = '{0:D13}-{1}.json' -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(), (-join (1..12 | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })); [IO.File]::WriteAllText((Join-Path 'C:\ProgramData\WhimwrenIndependentCI\resident\requests' $n), '{"contract":"whimwren.independent-ci.resident-pause/1","reason":"Owner emergency: ruleset change"}', (New-Object Text.UTF8Encoding $false))
        ```
 
-     - 怎么确认：`C:\ProgramData\CluedIndependentCI\resident\state\PAUSED.json` 出现，并且状态显示没有批次在跑（不带 `-Request` 运行已安装的 `windows\rearm-resident.ps1` 也会显示是否已暂停和 `PAUSED.json` 的 sha256）。确认之后再做下一步。
+     - 怎么确认：`C:\ProgramData\WhimwrenIndependentCI\resident\state\PAUSED.json` 出现，并且状态显示没有批次在跑（不带 `-Request` 运行已安装的 `windows\rearm-resident.ps1` 也会显示是否已暂停和 `PAUSED.json` 的 sha256）。确认之后再做下一步。
      - 事后恢复：应急结束（列车开着时还要等全量清扫完成）后，提权运行已安装的 `windows\rearm-resident.ps1 -Request Resume -ExpectedPausedSha256 <PAUSED.json 的 sha256>`。不恢复的话，独立 CI 会一直停着；
    - **跑一次第 10 段**，撤销车头的绿（若有）并读回确认。第 3c-2 步必须让只做撤销和清扫的第 10 段在 PAUSE 期间也能运行（设计 §4.3）；第 3c-1 步的 PAUSE 期间第 10 段不跑（`work/independent-ci-resident-v1/DESIGN.md` §22.3）。做不到时，按下面“先把 `strict` 改回 true”那一条处理；
    - 按下面“关掉 auto-merge”关掉所有打开 PR 的 auto-merge，停用前一刻再列一次；
    - 执行器不可达（例如 TURING 不在线），或者车头的绿没能撤销并读回确认时，**Owner 先把 `strict` 改回 true**，规则集重新启用后保持 true，第 3 步的全量清扫完成后才再关。理由：main 向前修时（新尖端含旧尖端），`strict` 开着，没撤掉的旧绿只能合入一个已含新 main 尖端的 head，这个 head 也就含旧尖端，落地的就是它自己测过的树；`strict` 关着时，它可能落在修过的 main 上，而那棵树没测过；
-   - 建议停用期间把仓库变量 `CLUED_MERGE_ADMISSION_STATE` 切到 `frozen`（按 MergeAdmission v0.1 §4.1 第 2 条写 Decision）。Agent 按合同在 `frozen` 下不合并、不开 auto-merge；脚本只能在停用前关一次 auto-merge，挡不住之后有人再打开或手动合并。
+   - 建议停用期间把仓库变量 `WHIMWREN_MERGE_ADMISSION_STATE` 切到 `frozen`（按 MergeAdmission v0.1 §4.1 第 2 条写 Decision）。Agent 按合同在 `frozen` 下不合并、不开 auto-merge；脚本只能在停用前关一次 auto-merge，挡不住之后有人再打开或手动合并。
 2. 停用规则集、修 main、重新启用，回读规则集确认。**修 main 只用向前的提交**（例如 revert 提交）；列车开着时，不把 main 强推回旧提交。强推回旧提交之后，以前已合入、带着六项绿的 head 不再在 main 里，从它新开一个 PR 就能在清扫之前合入。万一必须回退：停用之前先把 `strict` 改回 true、状态切到 `frozen`，两样都保持到全量清扫完成。
 3. 重新启用之后、恢复列车之前，做一次**全量**清扫（不是增量）。main 已经在列车之外动过，所有旧绿都要撤销（包括停用前来不及撤的），列车从新的 main 尖端重新开始。切过 `frozen` 的，清扫完成后再切回。
    - 第 15 代起（`work/independent-ci-resident-v1/DESIGN.md` §60.2）：第 10 段自己能发现 main 被改写，发现后作废开车后的全量清扫，自动开一轮扫全部 PR 和全部提交的清扫，完成之前不发新绿，状态页和 PR 页面会写明原因。但被改写时 strict 若是关的，companion 会立即暂停执行器，而暂停期间这一轮不会进行：先把 strict 开回 true，再恢复执行器，等这一轮完成后才关 strict。
@@ -97,7 +97,7 @@ node scripts/ci/local-verify.mjs --affected
 
 3. 再运行一次第 1 条命令，没有任何输出才算完成。有输出就回到第 2 条。停用规则集之前一刻，再运行一次第 1 条命令。
 
-**托管工作流**：`clued-merge-executor.yml`（会把 main 合进车头分支）、`clued-merge-slot-ci.yml`、`whimwren-work-admission.yml`、`clued-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造。
+**托管工作流**：`whimwren-merge-executor.yml`（会把 main 合进车头分支）、`whimwren-merge-slot-ci.yml`、`whimwren-work-admission.yml`、`whimwren-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造。
 
 ## 主备与切换
 
@@ -233,7 +233,7 @@ node scripts/ci/local-verify.mjs --affected
 
 ### 连接与私钥
 
-每个节点有自己的 Whimwren 连接（`ci-admission.token`，只在本机 `secrets\` 下，只有 clued-control 能读）和自己的一把 App `5368905` 私钥（Decision `1c5d34fd` 第 4 项）。安装回执和 Note 只记连接 id 和指纹，不记 token 和私钥。
+每个节点有自己的 Whimwren 连接（`ci-admission.token`，只在本机 `secrets\` 下，只有 whimwren-control 能读）和自己的一把 App `5368905` 私钥（Decision `1c5d34fd` 第 4 项）。安装回执和 Note 只记连接 id 和指纹，不记 token 和私钥。
 
 - **连接最长 90 天有效。** 到期后会被清扫吊销，而角色只能标在有效的连接上，所以待命节点的连接一过期就接不了班。
   - 每个节点的连接有效期都选 90 天，到期前 2–3 周续期。
@@ -242,7 +242,7 @@ node scripts/ci/local-verify.mjs --affected
   - 连接要续期或更换时：先续待命节点的连接，再把角色移交给它，再续原当班节点的连接（新连接要接受新包、UAC 重装）。只在另一个节点不可用时才暂停 CI 来做。没有停车位时，不要先取消旧连接的角色，否则这期间角色对所有连接开放。具体步骤按 Owner 的决定执行。
   - 角色探测遇到“连接已吊销或过期”时会单独弹通知，PR 页面的“停摆”状态带上这个码（C2、C3；吊销、过期这条通知本次没有实测）。
 - **不要轮换当班节点的连接。** 轮换会把角色立即搬到新连接上（C10 上线后带着生效时间搬，已生效的在新连接上立即生效），而新 token 还没装到机器上，当班节点会立即无法准入；如果把新 token 装到另一台节点上，旧节点在途的发布又可能和它重叠。要换，先切到另一个节点再处理。给待命节点换连接不影响角色，但同样要重装。
-- **App 私钥**：Owner 在 GitHub App 设置页为每个节点生成一把，直接在那台机器上下载，由安装脚本（UAC）放到只有 clued-control 能读的位置，然后彻底删除下载的副本（不要留在回收站）。私钥不在机器之间拷贝，不经过 Agent、聊天、Whimwren、仓库或网盘。一个节点出事，只删它那把。
+- **App 私钥**：Owner 在 GitHub App 设置页为每个节点生成一把，直接在那台机器上下载，由安装脚本（UAC）放到只有 whimwren-control 能读的位置，然后彻底删除下载的副本（不要留在回收站）。私钥不在机器之间拷贝，不经过 Agent、聊天、Whimwren、仓库或网盘。一个节点出事，只删它那把。
 
 ### 连接要绑对项目
 
@@ -266,7 +266,7 @@ node scripts/ci/local-verify.mjs --affected
 
 - **每月一次计划内切换**：切到待命节点，至少跑一个真实 PR，再按需切回。这同时证明待命节点能用、交换代理的载体服务还在。演练前后各记一条 Note。频率见下面第三条：主机实测之前要更密。
 - 演练时顺便核对两个连接的到期日。演练前可以由 Owner 重启一次 TURING 的 WSL（它有已知的 WSL 退化和内存碎片）。
-- **载体 runner 的注册 14 天会被移除。** 交换代理用的载体服务（TURING 上是 `clued-ci-home-win-02`）平时就是停的，而 GitHub 会移除离线超过 14 天的 runner 注册（Decision `0d3ab1a6`）。所以在主机实测（§10 P4）证明注册被移除后交换代理仍然能用之前，演练间隔要短于 14 天；证明之后，再按每月一次。
+- **载体 runner 的注册 14 天会被移除。** 交换代理用的载体服务（TURING 上是 `whimwren-ci-home-win-02`）平时就是停的，而 GitHub 会移除离线超过 14 天的 runner 注册（Decision `0d3ab1a6`）。所以在主机实测（§10 P4）证明注册被移除后交换代理仍然能用之前，演练间隔要短于 14 天；证明之后，再按每月一次。
 
 - **2026-10-30 第一次演练（Z1）**：TURING→DESK 15:26Z 移交；DESK 15:31Z 生效后不久公司网络升级断网，当时没有节点当班；Owner 15:49Z 在 `/bindings` 移交回 TURING（相当于一次计划外切换，不碰任何机器），15:54Z 生效。还差：DESK 当班跑一个真实 PR，以及 DESK 联网后确认它探测到“没有角色”回到待命（Note `e34fb95e`、`e2e56148`）。
 - 移交前先看当班节点手上有没有批次（PR 页面 `resident-queue/<节点>`），有就等它合入或结束；合并位（`merge:tdoljyj/cross-memory-system:main`）由常驻测通后自动入队，认领自己带这个 ref 入不了队；要退出，就在续期时给不含它的列表，或释放认领。
@@ -288,4 +288,4 @@ node scripts/ci/local-verify.mjs --affected
 - Whimwren 后端的 Supabase 项目域名 `ccxsikzwxlolxqlosril.supabase.co`。常驻执行器连的是它，不是 Owner 确认页面所在的域名；
 - Docker 镜像源与 trivy 漏洞库下载源（准备 trivy 缓存时）；
 
-安装前要确认公司网络能否直连这些地址、要不要代理、有没有 TLS 解密。有 TLS 解密时，这些域名必须放行、不解密：钉住的 node 和 git 不认公司的根证书。常驻服务本身仍然封出站，联网的只有 clued-control 和 companion，与 TURING 一样。
+安装前要确认公司网络能否直连这些地址、要不要代理、有没有 TLS 解密。有 TLS 解密时，这些域名必须放行、不解密：钉住的 node 和 git 不认公司的根证书。常驻服务本身仍然封出站，联网的只有 whimwren-control 和 companion，与 TURING 一样。

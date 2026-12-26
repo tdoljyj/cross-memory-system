@@ -31,7 +31,7 @@ const receiptBodies = async (root, type) => {
 const statusState = async root => JSON.parse(await fs.readFile(path.join(root, 'state', 'status.json'), 'utf8')).executor.state;
 
 test('service-main: a pause request lands in state\\PAUSED.json and the Owner resume lifts it into state\\halts\\', { skip }, async t => {
-  const root = await tempRoot(t, 'clued-pause-wiring-');
+  const root = await tempRoot(t, 'whimwren-pause-wiring-');
   const policy = Buffer.from(JSON.stringify(rawPolicy()));
   const pin = sha256(policy);
   await fs.mkdir(path.join(root, 'config'), { recursive: true });

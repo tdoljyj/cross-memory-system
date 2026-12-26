@@ -1279,9 +1279,9 @@ class MechanicalClaimDisplayTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.policy = json.loads((ROOT / "config/clued-mechanical-files.json").read_text(encoding="utf-8"))
+        self.policy = json.loads((ROOT / "config/whimwren-mechanical-files.json").read_text(encoding="utf-8"))
         (self.root / "config").mkdir()
-        self.file = self.root / "config/clued-mechanical-files.json"
+        self.file = self.root / "config/whimwren-mechanical-files.json"
         self.file.write_text(json.dumps(self.policy), encoding="utf-8")
         self.generated = next(p for p in self.policy["mechanical_paths"] if not p.endswith("/**"))
         self.marker = self.policy["marker_paths"][0]
@@ -1297,11 +1297,11 @@ class MechanicalClaimDisplayTest(unittest.TestCase):
         self.assertIn(self.marker, rendered, "a hand-written marker file stays exclusive")
 
     def test_other_context_or_repository_keeps_same_named_source_exclusive(self):
-        current = {**claim(), "context_key": "global", "write_set": ["config/clued-components.json"]}
-        self.assertIn("clued-components.json", GUARD.describe(current, root=self.root))
+        current = {**claim(), "context_key": "global", "write_set": ["config/whimwren-components.json"]}
+        self.assertIn("whimwren-components.json", GUARD.describe(current, root=self.root))
         current.update(context_key=self.policy["context_keys"][0],
-                       write_set=["repo:someone/else/config/clued-components.json"])
-        self.assertIn("someone/else/config/clued-components.json", GUARD.describe(current, root=self.root))
+                       write_set=["repo:someone/else/config/whimwren-components.json"])
+        self.assertIn("someone/else/config/whimwren-components.json", GUARD.describe(current, root=self.root))
 
     def test_exact_typed_repository_is_filtered_but_broad_source_glob_is_not(self):
         current = {**claim(), "context_key": self.policy["context_keys"][0], "write_set": [
@@ -1314,12 +1314,12 @@ class MechanicalClaimDisplayTest(unittest.TestCase):
 
     def test_missing_or_malformed_policy_keeps_all_paths(self):
         current = {**claim(), "context_key": self.policy["context_keys"][0],
-                   "write_set": ["config/clued-components.json"]}
+                   "write_set": ["config/whimwren-components.json"]}
         for text in ("{bad", json.dumps({**self.policy, "mechanical_paths": ["../*"]})):
             self.file.write_text(text, encoding="utf-8")
-            self.assertIn("clued-components.json", GUARD.describe(current, root=self.root))
+            self.assertIn("whimwren-components.json", GUARD.describe(current, root=self.root))
         self.file.unlink()
-        self.assertIn("clued-components.json", GUARD.describe(current, root=self.root))
+        self.assertIn("whimwren-components.json", GUARD.describe(current, root=self.root))
 
 
 if __name__ == "__main__":

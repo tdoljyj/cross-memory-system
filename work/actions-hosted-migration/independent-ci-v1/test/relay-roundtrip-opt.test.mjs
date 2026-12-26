@@ -64,7 +64,7 @@ function aclTestCopy(text) {
   return text;
 }
 async function aclWorld(t) {
-  const dir = await tmp(t, 'clued-acl-'), spool = path.join(dir, 'formal-spool'), script = path.join(dir, 'formal-spool-acl.ps1');
+  const dir = await tmp(t, 'whimwren-acl-'), spool = path.join(dir, 'formal-spool'), script = path.join(dir, 'formal-spool-acl.ps1');
   const helper = path.join(dir, 'protected-job-bridge-v4');
   await fs.mkdir(helper);
   await fs.writeFile(script, aclTestCopy(await fs.readFile(new URL('formal-spool-acl.ps1', BRIDGE), 'utf8')));
@@ -120,7 +120,7 @@ test("A': the ACL helper checks several targets with the per-path code: one refu
 
 // relay-public.ps1: its Check-Spool, run for real against a stand-in helper that records each start.
 test("A': relay-public.ps1 starts ONE helper per transfer (was 3 for a Receive, 5 for a Send) and refuses on its refusal", { skip: !WIN && 'Windows PowerShell' }, async t => {
-  const dir = await tmp(t, 'clued-relay-acl-'), log = path.join(dir, 'starts.log');
+  const dir = await tmp(t, 'whimwren-relay-acl-'), log = path.join(dir, 'starts.log');
   await fs.writeFile(path.join(dir, 'formal-spool-acl.ps1'), "param([string]$LiteralTarget,[string]$ProtectedRoot,[switch]$RelayReadOutgoing,[string]$ExpectedNodeProfileSha256)\n"
     + "Add-Content -LiteralPath $env:ACL_FAKE_LOG -Value ($LiteralTarget+'#'+$ProtectedRoot+'#'+$RelayReadOutgoing.IsPresent+'#'+$ExpectedNodeProfileSha256)\nexit [int]$env:ACL_FAKE_EXIT\n");
   const script = fileURLToPath(new URL('relay-public.ps1', BRIDGE));
@@ -155,12 +155,12 @@ ConvertTo-Json -Compress -InputObject $out`;
 // B. mailbox.mjs: a Windows record read checks its ready marker and data file with one helper call.
 // ================================================================================================================
 async function probeWorld(t, refuse = () => false) {
-  const root = await tmp(t, 'clued-mbx-'), calls = [];
+  const root = await tmp(t, 'whimwren-mbx-'), calls = [];
   for (const d of ['incoming', 'outgoing']) await fs.mkdir(path.join(root, d));
   const acl = async args => { const targets = args[args.indexOf('-LiteralTarget') + 1].split('|'); calls.push(targets.map(f => path.relative(root, f) || '.'));
     if (refuse(targets)) throw Object.assign(new Error('Command failed'), { code: 2 }); };
   const box = await createAclProbeMailbox(root, acl);
-  const put = async (name, bytes, marker = canonical({ bytes: bytes.length, contract: 'clued.independent-ci.complete-public-file/1', sha256: sha(bytes) })) => {
+  const put = async (name, bytes, marker = canonical({ bytes: bytes.length, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: sha(bytes) })) => {
     if (bytes !== null) await fs.writeFile(path.join(root, 'incoming', `${name}.json`), bytes);
     if (marker !== null) await fs.writeFile(path.join(root, 'incoming', `${name}.ready.json`), marker); };
   calls.length = 0; // the open's own root check
@@ -184,7 +184,7 @@ test('B: absence, refusals and their order are the per-file ones', async t => {
   let w = await probeWorld(t);
   await assert.rejects(w.box.read('result'), { code: 'ENOENT' }); assert.deepEqual(w.calls, []);
   // data absent: the ready marker alone is checked, then ENOENT, as before
-  w = await probeWorld(t); await w.put('result', null, canonical({ bytes: 1, contract: 'clued.independent-ci.complete-public-file/1', sha256: 'a'.repeat(64) }));
+  w = await probeWorld(t); await w.put('result', null, canonical({ bytes: 1, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: 'a'.repeat(64) }));
   await assert.rejects(w.box.read('result'), { code: 'ENOENT' }); assert.deepEqual(w.calls, [[R('result')]]);
   // the helper refuses the ready marker: its refusal, the data file never checked alone
   w = await probeWorld(t, ts => ts.some(f => f.endsWith('result.ready.json'))); await w.put('result', Buffer.from('{}'));
@@ -201,7 +201,7 @@ test('B: absence, refusals and their order are the per-file ones', async t => {
   w = await probeWorld(t); await w.put('result', Buffer.from('{}'), '{"bytes":2}');
   await assert.rejects(w.box.read('result'), { code: 'FORMAL_MAILBOX_READY_REQUIRED' }); assert.deepEqual(w.calls, [[R('result'), D('result')]]);
   // bytes that are not the ones the marker names
-  w = await probeWorld(t); await w.put('result', Buffer.from('{"y":2}'), canonical({ bytes: 7, contract: 'clued.independent-ci.complete-public-file/1', sha256: 'a'.repeat(64) }));
+  w = await probeWorld(t); await w.put('result', Buffer.from('{"y":2}'), canonical({ bytes: 7, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: 'a'.repeat(64) }));
   await assert.rejects(w.box.read('result'), { code: 'FORMAL_MAILBOX_PACKET_CHANGED' });
   // wait(): absence is waited out; a refusal is not
   w = await probeWorld(t); setTimeout(() => w.put('blocked', Buffer.from('{"b":1}')), 250);
@@ -245,12 +245,12 @@ test('C: the relay context passes for the accepted policy and refuses whatever l
   assert.throws(() => relayContextOf(entry.job, entry.loaded), { code: 'FORMAL_LINUX_ENTRY_NOT_ACCEPTED' });
   const relay = relayWorld({ descriptorRef: randomUUID() });
   assert.throws(() => relayContextOf(relay.job, relay.loaded), { code: 'ACCEPTED_FORMAL_RELAY_MISSING' });
-  // B7 rename: a Source manifest written before the rename names the relay contract clued; it is still read, another name is not
-  const cluedRelay = relayWorld({ relayContract: 'clued.independent-ci.protected-os-relay/2' });
-  assert.equal(relayContextOf(cluedRelay.job, cluedRelay.loaded).side, 'linux-relay');
+  // Whimwren rename: the relay contract is read under the Whimwren name; another name is not
+  const whimwrenRelay = relayWorld({ relayContract: 'whimwren.independent-ci.protected-os-relay/2' });
+  assert.equal(relayContextOf(whimwrenRelay.job, whimwrenRelay.loaded).side, 'linux-relay');
   const otherRelay = relayWorld({ relayContract: 'whimwren.independent-ci.protected-os-relay/3' });
   assert.throws(() => relayContextOf(otherRelay.job, otherRelay.loaded), { code: 'ACCEPTED_FORMAL_RELAY_MISSING' });
-  const pin = relayWorld({ dropPin: 'scripts/ci/clued-work-admission.mjs' });
+  const pin = relayWorld({ dropPin: 'scripts/ci/whimwren-work-admission.mjs' });
   assert.throws(() => relayContextOf(pin.job, pin.loaded), { code: 'BRIDGE_ACCEPTED_SOURCE_INCOMPLETE' }, 'the bridge closure pins stay complete');
   const rolePin = relayWorld({ dropPin: requiredSourcePaths('gitleaks')[0] });
   assert.throws(() => relayContextOf(rolePin.job, rolePin.loaded), { code: 'FIXED_SELECTOR_SOURCE_NOT_ACCEPTED' });
@@ -261,7 +261,7 @@ test('C: an imported issue must name the relay context\'s role, manifest and ref
   const w = relayWorld(), c = relayContextOf(w.job, w.loaded);
   const claim = { claimId: randomUUID(), fence: 3, epoch: 1, expiresAt: iso(Date.now() + 3600_000) };
   const issue = refs => makeIssue(w.job, admittedFacts(w.job, claim, { complete: true, paths: ['a.txt'] }, { batchClaim: claim }),
-    { contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(Date.now()), refs: [{ name: 'refs/heads/main', objectSha: BASE }] },
+    { contract: 'whimwren.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(Date.now()), refs: [{ name: 'refs/heads/main', objectSha: BASE }] },
     { sourceAcceptanceRef: refs.source, hostQualificationRef: refs.host, expiresAt: iso(Date.now() + 600_000) });
   assert.ok(issueBinding(decode(encode(issue({ source: w.refs.sourceAcceptanceRef, host: w.refs.hostAcceptanceRef }))), c));
   assert.throws(() => issueBinding(decode(encode(issue({ source: randomUUID(), host: w.refs.hostAcceptanceRef }))), c), { code: 'FORMAL_RELAY_ISSUER_CONTEXT_CHANGED' });
@@ -693,7 +693,7 @@ test('E3: only SHA-fixed reads are cached, per process; a hit still asserts the 
 });
 
 test('E3 + timing: controllerPorts serves a repeated SHA-fixed read from its cache and logs each fetch as a pattern only', async t => {
-  const dir = await tmp(t, 'clued-timing-'), lines = [];
+  const dir = await tmp(t, 'whimwren-timing-'), lines = [];
   const record = { config: { repository: REPO, scope: SCOPE, supabaseUrl: 'https://fixture.supabase.co', publishableKey: 'sb_publishable_test' }, accepted: {}, ciTokenPinSha256: 'a'.repeat(64) };
   const c = countingFetch(), log = observationLog(dir, 'f'.repeat(64));
   const ports = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log, baseFetch: c.f });

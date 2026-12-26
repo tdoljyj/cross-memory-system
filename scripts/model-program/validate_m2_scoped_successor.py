@@ -17,7 +17,7 @@ import types
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_RELATIVE = "development/contracts/model-program/stage-admission/m2-scoped-successor"
 FIXTURE_RELATIVE = "tests/fixtures/model-stage-admission/pr441-e76a7"
-SOURCE_LOCK_SHA = "8780055e39f00ba8308d4ecdc00f5523186d0803e466baf371105cb1c863f472"
+SOURCE_LOCK_SHA = "14ae2316f870112a03d55a9fba1f03a1669dcb2c0f4337a88b70afe7bb962be6"
 PREPARER_SHA = "c8b8b4d877542e11f2b2eff40cbf81973af62ee47552e98de3ec7b36ef897ad0"
 PREPARATION_SHA = "00652644c94974c908f5e5cde1ae9cdc7c87308e8aad89a8bb79e76f3553c85d"
 OWNER_RULE = {"decision_id": "07696647-1557-4b0d-9eed-c1f698f4b011", "version": 1,

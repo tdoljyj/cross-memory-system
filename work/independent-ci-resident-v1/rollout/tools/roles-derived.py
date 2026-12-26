@@ -2,7 +2,7 @@
 
 The Linux upgrade tool's stage derives each role policy v3 for the new Source from the INSTALLED one and refuses a package whose
 rolesDerivedSha256 differs (ROLES_DERIVED_MISMATCH). This computes the same value with the same code: it loads the frozen tool
-linux/bin/clued-ci-upgrade-linux of the commit's tree (which must be the installed tool, else the package is a channel change anyway)
+linux/bin/whimwren-ci-upgrade-linux of the commit's tree (which must be the installed tool, else the package is a channel change anyway)
 and calls its derive_role and canonical_bytes on root's copy of the installed roles-v3 (configuration linux.installedRoles), the new
 record's source-manifest.json and the new commit's blobs (git cat-file, GIT_NO_REPLACE_OBJECTS=1).
 
@@ -21,7 +21,7 @@ import base64, binascii, datetime, hashlib, importlib.machinery, importlib.util,
 
 TOOL = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux'
 # A commit from before the B7 rename has the same frozen tool under its old name.
-TOOL_BEFORE_RENAME = 'work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux'
+TOOL_BEFORE_RENAME = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/2'
 FACTS_MAX_AGE = datetime.timedelta(hours=1)   # the companion rewrites them every 5 minutes
@@ -50,8 +50,8 @@ def load_tool(tree, installed_sha):
     # build-upgrade.ps1 reuses on purpose and checks blob by blob (tree.py), so the next attempt for the same commit was refused
     # (TREE_NOT_THE_COMMIT_FILES, the generation 12 package, 2026-11-06). `python -I` ignores PYTHONDONTWRITEBYTECODE.
     sys.dont_write_bytecode = True
-    loader = importlib.machinery.SourceFileLoader('clued_ci_upgrade_linux', path)
-    spec = importlib.util.spec_from_loader('clued_ci_upgrade_linux', loader)
+    loader = importlib.machinery.SourceFileLoader('whimwren_ci_upgrade_linux', path)
+    spec = importlib.util.spec_from_loader('whimwren_ci_upgrade_linux', loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
     return mod, tool_sha

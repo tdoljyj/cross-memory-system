@@ -1,4 +1,4 @@
-// Stage 1 entry of Source v2 (run by the generic helper as clued-control):
+// Stage 1 entry of Source v2 (run by the generic helper as whimwren-control):
 //   node startup.mjs --run --stage <nonce> --config-sha256 <sha>
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,7 +10,7 @@ import { createProductionWorkAdmissionPublisherV2 } from './publisher.mjs';
 import { readStageTrainModeFact, trainPortsV2 } from '../independent-control-checks-v2/train-mode.mjs';
 import { readStageBatchRoute } from '../independent-control-checks-v2/batch-route.mjs';
 import { createClaimAssistNative, stage1WithLease, stage1FrontRequeue } from '../independent-control-checks-v2/claim-assist-native.mjs';
-import { trainHeadProtocolOf } from '../../../../../scripts/ci/clued-independent-publication-port.mjs';
+import { trainHeadProtocolOf } from '../../../../../scripts/ci/whimwren-independent-publication-port.mjs';
 import { isTrainFrontJobV2 } from '../job-v2.mjs';
 import { createSharedTrainPorts } from '../independent-control-checks-v2/train-shared-ports.mjs';
 

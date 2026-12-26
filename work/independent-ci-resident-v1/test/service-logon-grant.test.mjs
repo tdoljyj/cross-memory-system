@@ -1,4 +1,4 @@
-// The right to log on as a service for clued-control in the first install (Fable renew-key ruling, supplement "service logon grant"): by the
+// The right to log on as a service for whimwren-control in the first install (Fable renew-key ruling, supplement "service logon grant"): by the
 // system's account-rights interface, through the companion registrar's own grant (the one that gives the companion its batch logon), never
 // by exporting, editing and writing back the whole security policy (secedit /configure: probe round one stopped there with exit 1 and an
 // empty stderr, cause still to be found). Success is the result read back: the account's rights must hold SeServiceLogonRight. A refusal
@@ -90,7 +90,7 @@ test('no whole-policy write-back is left; the one grant is the registrar\'s, sha
     assert.doesNotMatch(text, /secedit(\.exe)?['"]?\s*[^\r\n]*\/(configure|import)\b/i, `${name}: no secedit /configure or /import`);
     assert.doesNotMatch(text, /\bLsaAddAccountRights\b/, `${name}: no second grant written in the script`);
   }
-  // the host hands clued-control's SID to the companion account script, which grants through the registrar and reads back
+  // the host hands whimwren-control's SID to the companion account script, which grants through the registrar and reads back
   assert.match(host, /'-ServiceLogonSid', \$controllerSid/);
   assert.match(host, /Assert-ServiceLogonGranted \$pr/);
   assert.match(prep, /Invoke-PrepRegistrar \$exe @\('grant-service-logon', \$sid\)/);

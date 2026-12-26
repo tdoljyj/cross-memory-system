@@ -14,7 +14,7 @@ using System.IO;
 using System.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-public static class CluedRuntimeRead {
+public static class WhimwrenRuntimeRead {
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   static extern SafeFileHandle CreateFileW(string p,uint a,uint s,IntPtr x,uint c,uint f,IntPtr t);
   [DllImport("kernel32.dll", SetLastError=true)]
@@ -83,8 +83,8 @@ try {
     [Security.AccessControl.FileSystemRights]::TakeOwnership -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles
   foreach ($item in $chain) {
     $isLeaf = [string]::Equals($item,$target,[StringComparison]::OrdinalIgnoreCase)
-    $h = [CluedRuntimeRead]::Open($item,($ReadFile -and $isLeaf)); $held.Add($h)
-    $security = [CluedRuntimeRead]::Security($h)
+    $h = [WhimwrenRuntimeRead]::Open($item,($ReadFile -and $isLeaf)); $held.Add($h)
+    $security = [WhimwrenRuntimeRead]::Security($h)
     $raw = New-Object Security.AccessControl.RawSecurityDescriptor($security,0)
     if ($null -eq $raw.DiscretionaryAcl) { throw 'NULL_DACL_REFUSED' }
     $acl = New-Object Security.AccessControl.FileSecurity
@@ -102,7 +102,7 @@ try {
       if ($private -and ($rule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ReadData) -ne 0 -and $admins -notcontains $sid -and $sid -cne $ControllerSid) { throw 'SECRET_READER_REFUSED' }
     }
   }
-  if ($ReadFile) { [Console]::Out.Write([Convert]::ToBase64String([CluedRuntimeRead]::Read($held[$held.Count-1]))) }
+  if ($ReadFile) { [Console]::Out.Write([Convert]::ToBase64String([WhimwrenRuntimeRead]::Read($held[$held.Count-1]))) }
   exit 0
 } catch { exit 2 }
 finally { foreach ($handle in $held) { $handle.Dispose() } }

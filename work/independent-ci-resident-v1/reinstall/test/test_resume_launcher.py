@@ -25,7 +25,7 @@ class LocalPaths(unittest.TestCase):
     of reinstall-python with TEMP on D:)."""
 
     def test_any_drive_letter_is_a_local_path(self):
-        for value in [r'C:\w\x', r'D:\agent-temp\run-slots\tmp\clued-resume-1', r'e:\data']:
+        for value in [r'C:\w\x', r'D:\agent-temp\run-slots\tmp\whimwren-resume-1', r'e:\data']:
             self.assertEqual(RESUME.windows_path(value), value)
 
     def test_relative_unc_device_and_dot_paths_stay_refused(self):
@@ -44,7 +44,7 @@ class LocalPaths(unittest.TestCase):
 @unittest.skipUnless(os.name == 'nt', 'Windows paths are the source contract')
 class ResumeLauncher(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix='clued-resume-')
+        self.temporary = tempfile.TemporaryDirectory(prefix='whimwren-resume-')
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.prior = self.root / 'prior'; self.prior.mkdir()
@@ -153,7 +153,7 @@ class ResumeLauncher(unittest.TestCase):
 @unittest.skipUnless(PS.is_file(), 'Windows PowerShell 5.1 required')
 class RenameFixture(unittest.TestCase):
     def test_query_errors_and_changed_facts_stop_before_rename(self):
-        with tempfile.TemporaryDirectory(prefix='clued-resume-guards-') as directory:
+        with tempfile.TemporaryDirectory(prefix='whimwren-resume-guards-') as directory:
             script = Path(directory) / 'guards.ps1'
             script.write_text(r'''
 param([string]$Library)
@@ -168,14 +168,14 @@ function Get-ScheduledTask {
   [CmdletBinding()]param()
   $script:Queries++
   if ($script:Mode -eq 'task-error') { Write-Error 'fixture provider denied'; return }
-  if ($script:Mode -eq 'task-present') { [pscustomobject]@{TaskPath='\Clued\';TaskName='CluedCIResidentCompanion'}; return }
+  if ($script:Mode -eq 'task-present') { [pscustomobject]@{TaskPath='\Whimwren\';TaskName='WhimwrenCIResidentCompanion'}; return }
   [pscustomobject]@{TaskPath='\Other\';TaskName='Unrelated'}
 }
 function Get-NetFirewallRule {
   [CmdletBinding()]param()
   $script:Queries++
   if ($script:Mode -eq 'firewall-error') { Write-Error 'fixture provider unavailable'; return }
-  if ($script:Mode -eq 'firewall-present') { [pscustomobject]@{Name='CluedCIResident-BlockOutbound'}; return }
+  if ($script:Mode -eq 'firewall-present') { [pscustomobject]@{Name='WhimwrenCIResident-BlockOutbound'}; return }
   [pscustomobject]@{Name='Unrelated'}
 }
 function Complete-PartialUninstallRename { $script:Renames++ }
@@ -206,7 +206,7 @@ $results | ConvertTo-Json -Compress
             self.assertLess(body.index('Assert-ResumeCurrentFactsAndRemovedConfig'), body.index('$receipt = Complete-PartialUninstallRename'))
 
     def test_finish_only_renames_once_and_retains_all_existing_bytes(self):
-        with tempfile.TemporaryDirectory(prefix='clued-finish-') as directory:
+        with tempfile.TemporaryDirectory(prefix='whimwren-finish-') as directory:
             parent = Path(directory); root = parent / 'resident'; (root / 'install').mkdir(parents=True)
             (root / 'state').mkdir(); evidence = b'original evidence stays byte-for-byte'
             (root / 'state' / 'retained.json').write_bytes(evidence)
@@ -236,7 +236,7 @@ $receipt | ConvertTo-Json -Depth 6 -Compress
 
 
     def test_a_cut_off_launch_receipt_names_the_dry_run_it_was_proven_by(self):
-        with tempfile.TemporaryDirectory(prefix='clued-finish-cut-') as directory:
+        with tempfile.TemporaryDirectory(prefix='whimwren-finish-cut-') as directory:
             parent = Path(directory); root = parent / 'resident'; (root / 'install').mkdir(parents=True)
             target = parent / 'resident-uninstalled-20261102T000000Z-0123456789ab'
             script = parent / 'probe.ps1'

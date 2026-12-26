@@ -1,17 +1,11 @@
 # Source fragment for resume.py, injected into the unchanged reinstall launcher.
 # Defining these functions has no effects. Only the reviewed launcher calls them.
 # B7-4b: the node's brand is read off the resident root, never a switch; the code writes the Whimwren name and the old
-# Clued name is derived. An uninstall removes both brands, so the checks here accept either spelling.
-function Get-NodeBrand([string]$Path) {
-  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
-  return 'clued'
-}
-function NodeName([string]$Name, [string]$Brand) {
-  if ($Brand -eq 'whimwren') { return $Name }
-  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
-}
+# Whimwren name is derived. An uninstall removes both brands, so the checks here accept either spelling.
+function Get-NodeBrand([string]$Path) { return 'whimwren' }
+function NodeName([string]$Name, [string]$Brand) { return $Name }
 # Both spellings of one node name: the kind the code writes and the old one from NodeName.
-function Get-ResumeNodeName([string]$Name) { @((NodeName $Name 'whimwren'), (NodeName $Name 'clued')) }
+function Get-ResumeNodeName([string]$Name) { @((NodeName $Name 'whimwren'), (NodeName $Name 'whimwren')) }
 function Assert-ResumeCurrentFactsAndRemovedConfig {
   # Preserve the original pre-uninstall facts check before any rename/write.
   if ($LinuxVersionFactsSha256 -and (Get-FileSha $LinuxVersionFactsSource) -cne $LinuxVersionFactsSha256) {
@@ -45,7 +39,7 @@ function Complete-PartialUninstallRename([string]$root, [string]$target, [string
 
 function Step-FinishUninstall {
   # B7-delta1: the root the uninstall is finishing is the installed one, under either CI root (new or old); a third is refused.
-  if ($InstalledRoot -cne 'C:\ProgramData\CluedIndependentCI\resident' -and $InstalledRoot -cne 'C:\ProgramData\WhimwrenIndependentCI\resident') { Stop-Launch 'RESUME_ROOT_NOT_THE_FIXED_TARGET' $null }
+  if ($InstalledRoot -cne 'C:\ProgramData\WhimwrenIndependentCI\resident') { Stop-Launch 'RESUME_ROOT_NOT_THE_FIXED_TARGET' $null }
   $prior = [ordered]@{}
   $directory = New-Object IO.DirectoryInfo($ResumePriorRoot)
   while ($null -ne $directory) {

@@ -54,7 +54,7 @@ function pythonTools({ real = [], rehearsal = 'REHEARSAL_PASS', liveRoot = null,
     calls.push({ name, script, args, plan: name.startsWith('generate.py') ? readJson(opt('--fleet-plan')) : null });
     if (real.includes(path.basename(script))) {
       if (path.basename(script) === 'generate.py' && liveRoot) {
-        const live = "LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])";
+        const live = "LIVE_ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident'])";
         const text = fsSync.readFileSync(script, 'utf8');
         assert.equal(text.split(live).length, 2, 'generate.py names its live root once');
         script = path.join(path.dirname(script), 'generate.fixture-root.py');
@@ -80,7 +80,7 @@ function pythonTools({ real = [], rehearsal = 'REHEARSAL_PASS', liveRoot = null,
       // pause again is confirmed at once (reusedExistingRequest), another one is refused as the real tool refuses it
       const cfg = readJson(args[0]), root = path.dirname(path.dirname(cfg.nodeExe)), reason = cfg.launcher.w1PauseReason;
       const file = path.join(root, 'state', 'PAUSED.json');
-      const want = sha(Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.resident-pause/1', reason })));
+      const want = sha(Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.resident-pause/1', reason })));
       let reused = true;
       if (!fsSync.existsSync(file)) { fsSync.mkdirSync(path.dirname(file), { recursive: true }); fsSync.writeFileSync(file, JSON.stringify({ source: { reason, requestSha256: want } })); reused = false; }
       const raw = fsSync.readFileSync(file), paused = JSON.parse(raw);
@@ -198,7 +198,7 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.equal(plan.linux.distribution, n.profile.wslDistribution);
       // the out directory: a new one under the CI root that only the elevated launcher makes (prepare made nothing there)
       assert.equal(plan.linux.inDir, path.join(work, 'linux-in'));
-      assert.match(plan.linux.outDir, /^C:\\ProgramData\\CluedIndependentCI\\reinstall-linux-out-[0-9a-f]{32}$/);
+      assert.match(plan.linux.outDir, /^C:\\ProgramData\\WhimwrenIndependentCI\\reinstall-linux-out-[0-9a-f]{32}$/);
       assert.equal(fsSync.existsSync(plan.linux.outDir), false);
       assert.equal(plan.linux.wslInDir, `/mnt/${work[0].toLowerCase()}/${work.slice(3).replace(/\\/g, '/')}/linux-in`);
       for (const [k, file] of Object.entries(LINUX_SCRIPTS)) assert.deepEqual(plan.linux.scripts[k], { path: path.join(work, 'linux', file), sha256: sha(await fs.readFile(path.join(work, 'linux', file))) });
@@ -257,8 +257,8 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.equal(spawnSync('git', ['-C', cfg.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), w.commit);
       // the companion account: RX on the inputs, Modify on the scripts' output directory; none on an Owner-run node
       // linux-in: assemble.py's layout, the package's bytes, src.git at the commit
-      for (const f of ['record/source-manifest.json', 'tools/clued-ci-install-source-v2', 'linux-pkg/upgrade-v2/bin/clued-ci-upgrade-linux', 'linux-pkg/upgrade-v2/manifest.json',
-        'linux-pkg/source-v2/source.bundle', 'linux-res-pkg/manifest.json', 'linux-res-pkg/systemd/clued-ci-worker@.service', 'tools/install-resident-linux.sh',
+      for (const f of ['record/source-manifest.json', 'tools/whimwren-ci-install-source-v2', 'linux-pkg/upgrade-v2/bin/whimwren-ci-upgrade-linux', 'linux-pkg/upgrade-v2/manifest.json',
+        'linux-pkg/source-v2/source.bundle', 'linux-res-pkg/manifest.json', 'linux-res-pkg/systemd/whimwren-ci-worker@.service', 'tools/install-resident-linux.sh',
         'tools/check-host-r4.py', 'tools/verify-signed-r4.mjs', 'tools/derive-roles-r7.py']) await fs.access(path.join(work, 'linux-in', ...f.split('/')));
       assert.equal(sha(await fs.readFile(path.join(work, 'linux-in', 'linux-res-pkg', 'manifest.json'))), plan.linuxManifestSha256);
       assert.equal(spawnSync('git', ['-C', path.join(work, 'linux-in', 'src.git'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), w.commit);
@@ -276,9 +276,9 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.deepEqual(policy.ownerAcceptance, { decisionRef: w.acceptance.fleetRefs.ownerDecisionRef, installReceiptRef: w.acceptance.fleetRefs.installationReceiptRef });
       // the Linux resident manifest's external pins: the package's units' entry points (section 8.2), source-v2 files of this commit, the node's toolchain
       const readTree = rel => fsSync.readFileSync(path.join(work, `tree-${w.commit.slice(0, 8)}`, ...rel.split('/')));
-      const SV2 = '/opt/clued-independent-ci/source-v2/';
+      const SV2 = '/opt/whimwren-independent-ci/source-v2/';
       assert.deepEqual(readJson(path.join(plan.packageDir, 'linux', 'manifest.json')).files.slice(4), [
-        { installedPath: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node', sha256: n.toolchainSha },
+        { installedPath: '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node', sha256: n.toolchainSha },
         ...['work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4/linux-worker.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-workspaces.py']
           .map(rel => ({ installedPath: SV2 + rel, sha256: sha(readTree(rel)) }))]);
       // the record: the node's own values, the fleet's references
@@ -365,7 +365,7 @@ async function leaveHalfInstalled(root, { ciSourceManifestSha256, w1Reason = nul
   await fs.writeFile(path.join(responses, 'roles-public.json'), JSON.stringify(copy));
   let pausedSha256 = null;
   if (w1Reason) {
-    const paused = Buffer.from(JSON.stringify({ at: '2026-11-13T09:09:58.000Z', source: { reason: w1Reason, requestSha256: sha(Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.resident-pause/1', reason: w1Reason }))) } }));
+    const paused = Buffer.from(JSON.stringify({ at: '2026-11-13T09:09:58.000Z', source: { reason: w1Reason, requestSha256: sha(Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.resident-pause/1', reason: w1Reason }))) } }));
     await fs.mkdir(path.join(root, 'state'), { recursive: true });
     await fs.writeFile(path.join(root, 'state', 'PAUSED.json'), paused);
     pausedSha256 = sha(paused);
@@ -401,7 +401,7 @@ test('install: a node an earlier package\'s launch left half installed (Linux ne
     assert.match(a, new RegExp(`^OLD_MANIFEST=${half.facts.ciSourceManifestSha256}$`, 'm'));
     assert.match(a, new RegExp(`^OLD_LINUX_RES_MANIFEST=${half.facts.manifestSha256}$`, 'm'));
     assert.match(a, /^OLD_UPGRADE_ORDINAL=1$/m);
-    assert.ok(a.includes('refuse INSTALLED_MANIFEST_NOT_SOURCE34') && a.includes('--old-manifest-file /etc/clued-independent-ci/formal-source-manifest-v2.json'), 'A reads the Linux side\'s own Source manifest, as root');
+    assert.ok(a.includes('refuse INSTALLED_MANIFEST_NOT_SOURCE34') && a.includes('--old-manifest-file /etc/whimwren-independent-ci/formal-source-manifest-v2.json'), 'A reads the Linux side\'s own Source manifest, as root');
     const m = readJson(path.join(plan.packageDir, 'package-manifest.json'));
     assert.deepEqual(m.linux.sourceV2.rolesDerivedSha256, rolesDerivedReinstall({ node, newManifestBytes: fsSync.readFileSync(path.join(plan.packageDir, 'record', 'source-manifest.json')),
       readTreeFile: rel => fsSync.readFileSync(path.join(work, `tree-${w.commit.slice(0, 8)}`, ...rel.split('/'))) }));
@@ -517,8 +517,8 @@ test('install refuses: archive sha, acceptance, tampered entry, climbing path, a
     await fs.mkdir(empty);
     await assert.rejects(prepare(w, w.a, path.join(d, 'first'), { root: empty, serviceState: () => 'absent' }), e => e.code === 'FIRST_INSTALL_RESIDUE_PRESENT' && e.detail.residue.includes(`directory:${empty}`));
     // the receipt's installed tokens: missing, unplaced or ambiguous entries are refused with what is missing
-    const up = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token', placed: true, fingerprint: 'a'.repeat(64) };
-    const hbt = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\heartbeat\\ci-node-heartbeat.token', placed: true, fingerprint: 'b'.repeat(64), bindingId: randomUUID() };
+    const up = { target: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\secrets\\resident-upgrade.token', placed: true, fingerprint: 'a'.repeat(64) };
+    const hbt = { target: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\secrets\\heartbeat\\ci-node-heartbeat.token', placed: true, fingerprint: 'b'.repeat(64), bindingId: randomUUID() };
     assert.deepEqual(installedSecretsOf({ upgradeToken: up }), { source: 'installed', upgradeToken: { target: up.target, fingerprint: up.fingerprint }, heartbeatToken: null });
     assert.equal(installedSecretsOf({ upgradeToken: up, heartbeatToken: { ...hbt, placed: false } }).heartbeatToken, null);
     assert.deepEqual(installedSecretsOf({ upgradeToken: up, heartbeatToken: { ...hbt, bindingId: null } }).heartbeatToken, { target: hbt.target, fingerprint: hbt.fingerprint, bindingId: null });
@@ -687,7 +687,7 @@ test('the target version\'s acceptance without firstInstallKitSha256 is refused 
     const { ciSourceManifestSha256, ...draft } = noKit;
     validateAcceptance(draft, Date.now(), { draft: true });   // source-hash reads the draft before the kit exists
     validateAcceptance(w.acceptance);
-    // B7 rename: an acceptance published before the rename carries the clued name; it is still read
+    // B7 rename: an acceptance published before the rename carries the pre-rename name; it is still read
     assert.equal(validateAcceptance({ ...w.acceptance, contract: 'clued.independent-ci.fleet-node-acceptance/1' }).contract, 'clued.independent-ci.fleet-node-acceptance/1');
   });
 const fixtureCiConnection = node => ({

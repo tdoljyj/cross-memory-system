@@ -7,7 +7,7 @@ const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
 };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const componentManifest = JSON.parse(readFileSync(new URL("../../../config/clued-components.json", import.meta.url), "utf8"));
+const componentManifest = JSON.parse(readFileSync(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"));
 const mcpComponents = componentManifest.components.filter((component) => component.id === "mcp.server");
 assert.equal(mcpComponents.length, 1, "the independent manifest must name one MCP version");
 const EXPECTED_MCP_VERSION = mcpComponents[0].version;
@@ -100,6 +100,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
       "whimwren_audit_receipts",
       "whimwren_project_mutate",
       "whimwren_project_list",
+      "whimwren_rules_brief",
     ],
   );
 });

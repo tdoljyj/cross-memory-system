@@ -6,8 +6,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 
-export const JOB_CONTRACT = 'clued.independent-ci.job/1';
-const STATE_CONTRACT = 'clued.independent-ci.queue/1';
+export const JOB_CONTRACT = 'whimwren.independent-ci.job/1';
+const STATE_CONTRACT = 'whimwren.independent-ci.queue/1';
 const SHA = /^[a-f0-9]{40}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -66,7 +66,7 @@ async function exclusiveFile(filename, value) {
 
 async function takeLock(directory, recoverDeadOwner) {
   const filename = path.join(directory, 'owner.lock');
-  const owner = { contract: 'clued.independent-ci.lock/1', pid: process.pid, host: os.hostname(), token: randomUUID() };
+  const owner = { contract: 'whimwren.independent-ci.lock/1', pid: process.pid, host: os.hostname(), token: randomUUID() };
   try { await exclusiveFile(filename, owner); return owner; }
   catch (error) { if (error.code !== 'EEXIST') throw error; }
   if (!recoverDeadOwner) fail('queue_locked');
@@ -302,7 +302,7 @@ export class PersistentQueue {
       const existing = state.outbox.find(intent => intent.id === id);
       if (existing) return existing;
       if (state.outbox.length >= this.limits.maxOutbox) fail('outbox_limit');
-      const intent = { contract: 'clued.independent-ci.intent/1', id, kind, identity: copy(slot.identity),
+      const intent = { contract: 'whimwren.independent-ci.intent/1', id, kind, identity: copy(slot.identity),
         jobIds: [...slot.jobIds], createdAt: new Date(now).toISOString(), status: 'pending' };
       state.outbox.push(intent); return intent;
     });

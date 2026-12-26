@@ -35,6 +35,12 @@ export const CI_SIGNATURES = [
 // revocation that follows it: SCOPE_MIGRATIONS is the list they apply right after it.
 SCOPE_MIGRATIONS.push('20261224231000_whimwren_credential_prefix_issue_headless_bnd_v1.sql',
   '20261224232000_whimwren_revoke_unused_legacy_bindings_v1.sql');
+// Task 00bc04ad: the rules brief wraps the renamed resume, so it too is created only after the expand.
+SCOPE_MIGRATIONS.push('20261225235000_rules_brief_read_v1.sql');
+// 96b52978 patches the Owner request door and calls the writer-lock helpers, both installed by the successors.
+SCOPE_MIGRATIONS.push('20261226010000_project_owner_ops_v1.sql');
+// Task edef9c71 narrows the read scopes the authorization views above return, so it follows every one of them.
+SCOPE_MIGRATIONS.push('20261226020000_legacy_connection_read_scope_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
@@ -77,6 +83,9 @@ export const SCRIPT_IDENTITY_SIGNATURES = ['whimwren_script_identity_register_v1
   'whimwren_script_identity_rpc_v1(uuid,text,text,jsonb)', 'whimwren_script_identity_trust_v1(uuid,text)'];
 // Project board (_project_board_sections_v1): the /project-board/v1 door's two, gateway only.
 export const PROJECT_BOARD_SIGNATURES = ['whimwren_project_board_key_rpc_v1(jsonb)', 'whimwren_project_board_key_trust_v1(jsonb)'];
+
+// The rules brief's read (20261225235000): one more serving-Worker door, for the Worker gateway only.
+export const RULES_BRIEF_SIGNATURE = 'whimwren_rules_brief_v1(text)';
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -124,6 +133,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.'+WORKER_DUE_SIGNATURE, GATEWAY_ROLE],
   ['public.' + PR_MERGED_EVENT_SIGNATURE, GATEWAY_ROLE],
   ['public.' + HOSTED_RPC_SIGNATURE, GATEWAY_ROLE],
+  ['public.' + RULES_BRIEF_SIGNATURE, GATEWAY_ROLE],
   ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...PROJECT_BOARD_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
@@ -219,12 +229,13 @@ export async function assertGatewayCloseoutBoundary(db) {
   const ownerNotify = (await db.query('select to_regprocedure($1) is not null present', ['public.' + OWNER_NOTIFY_GATEWAY_SIGNATURES[0]])).rows[0].present;
   const hostedInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + HOSTED_RPC_SIGNATURE])).rows[0].present;
   const scriptIdentity = (await db.query('select to_regprocedure($1) is not null present', ['public.' + SCRIPT_IDENTITY_SIGNATURES[1]])).rows[0].present;
+  const rulesBrief = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RULES_BRIEF_SIGNATURE])).rows[0].present;
   const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const retired = (await db.query(`select array(select 'whimwren_'||substr(s,7) from unnest($1::text[]) s where to_regprocedure('public.'||s) is null and to_regprocedure('public.whimwren_'||substr(s,7)) is null) retired`,
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
-    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
+    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
     ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');

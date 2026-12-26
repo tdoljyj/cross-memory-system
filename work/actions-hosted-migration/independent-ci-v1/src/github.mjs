@@ -1,9 +1,9 @@
 import { createHash, createSign } from 'node:crypto';
-import { collectPRPaths } from '../../../../scripts/ci/clued-pr-write-set.mjs';
+import { collectPRPaths } from '../../../../scripts/ci/whimwren-pr-write-set.mjs';
 // Shared with the optional modern controller's retry wrapper without adding a
 // module dependency to the legacy v1 Source's frozen closure.
-const READ_REQUEST_DEADLINE = Symbol.for('clued-read-request-deadline');
-const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
+const READ_REQUEST_DEADLINE = Symbol.for('whimwren-read-request-deadline');
+const READ_REQUEST_GUARD = Symbol.for('whimwren-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
@@ -12,7 +12,7 @@ export const ADMISSION_STATE_VARIABLE = 'WHIMWREN_MERGE_ADMISSION_STATE';
 export const ADMISSION_STATE_VARIABLES = Object.freeze([ADMISSION_STATE_VARIABLE, 'CLUED_MERGE_ADMISSION_STATE']);
 export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission', 'clued-admission']);
 // B4 批三 PR-α（双认）：工作流文件不存在时 GitHub 答 404。两种端口报法都认：App 端口抛 code github_http_404，
-// 托管 Actions 端口（clued-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
+// 托管 Actions 端口（whimwren-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
 const missingWorkflow = error => error?.status === 404
   || /^(?:github_http|actions_github)_404$/.test(String(error?.code ?? error?.message ?? ''));
 // Whimwren 改名 B4 批三 PR-β（双认不变）：列车两条暂存工作流新旧文件名都认，唯一出处在 TRAIN_STAGING_WORKFLOW_ALIASES（按平台，规范路径翻到新名，
@@ -107,7 +107,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
   stagedScanJournal = null, batchRoute = null, hostedExecutor = false, actionsRequest = null, actionsPost = null,
   trainActorLogin = NODE_TRAIN_ACTOR_LOGINS } = {}) {
-  // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
+  // The hosted train entry (scripts/ci/whimwren-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
   const hosted = hostedExecutor === true;
   if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
     || (hosted ? appId !== HOSTED_EXECUTOR_APP_ID : [5365273, 5164952].includes(appId)) || !Array.isArray(forbiddenAppIds)
@@ -126,7 +126,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
   // Optional telemetry is injected by the modern controller. A legacy consumer
   // has no observer/capability and keeps its original request behavior.
   let budgetBroken = false, fallbackRequests = 0, fallbackGraphql = 0;
-  const unknownBudget = () => ({ contract: 'clued.independent-ci.train-provider-budget/1', state: 'unknown', requests: fallbackRequests,
+  const unknownBudget = () => ({ contract: 'whimwren.independent-ci.train-provider-budget/1', state: 'unknown', requests: fallbackRequests,
     restRequests: fallbackRequests - fallbackGraphql, graphqlRequests: fallbackGraphql, rest: null, graphql: null,
     retryAt: null, observedAt: null, extraSlicesAllowed: false });
   const budgetCall = (method, ...args) => {
@@ -162,7 +162,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         ...(maintenanceRateControl ? { [READ_REQUEST_GUARD]: respectProviderHold } : {}),
         ...(noRetry ? { [READ_REQUEST_NO_RETRY]: true } : {}),
         headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${bearer}`,
-          'x-github-api-version': '2022-11-28', 'user-agent': 'clued-independent-ci',
+          'x-github-api-version': '2022-11-28', 'user-agent': 'whimwren-independent-ci',
           ...(body ? { 'content-type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}) };
     if (!budgetObservedAtFetch) budget.begin(url);

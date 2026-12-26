@@ -8,7 +8,7 @@ const rootUrl = new URL('../../../../', import.meta.url);
 const root = fileURLToPath(rootUrl);
 const manifest = 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json';
 // In its old form: read() takes the migration from whichever app directory the commit has (readCloudPath, B5).
-const sqlDir = 'apps/clued-cloud/supabase/migrations';
+const sqlDir = 'apps/whimwren-cloud/supabase/migrations';
 const supabaseCa = fileURLToPath(new URL('scripts/ci/resources/supabase-official-prod-ca-2021.crt', rootUrl));
 const containerCa = '/ca/supabase.crt';
 const version = /^[0-9]{14}$/;
@@ -364,8 +364,8 @@ export function missingMigrations(requirements, snapshot) {
 }
 
 export const requirementsDigest = requirements => sha256(JSON.stringify(requirements));
-export const SNAPSHOT_LABEL = 'CLUED_FLEET_MIGRATIONS_V1';
-export const INTERFACES_LABEL = 'CLUED_FLEET_PREVIOUS_INTERFACES_V1';
+export const SNAPSHOT_LABEL = 'WHIMWREN_FLEET_MIGRATIONS_V1';
+export const INTERFACES_LABEL = 'WHIMWREN_FLEET_PREVIOUS_INTERFACES_V1';
 
 export function readbackSql(requirements) {
   const quote = values => values.map(value => `'${value}'`).join(',');

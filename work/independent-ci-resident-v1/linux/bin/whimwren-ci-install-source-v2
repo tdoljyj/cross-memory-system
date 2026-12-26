@@ -2,13 +2,13 @@
 """Linux side of the Source v2 install (DESIGN v0.7, gap list of v0.6 §7.4). DRAFT, offline-tested only.
 
 What it installs, create-only, nothing existing is ever replaced or deleted:
-  /opt/clued-independent-ci/source-v2                       trusted git checkout of the accepted Source commit
+  /opt/whimwren-independent-ci/source-v2                       trusted git checkout of the accepted Source commit
                                                             (cloned from the package's git bundle, detached, clean)
-  /etc/clued-independent-ci/formal-source-manifest-v2.json  the install record's source-manifest.json, byte for byte
+  /etc/whimwren-independent-ci/formal-source-manifest-v2.json  the install record's source-manifest.json, byte for byte
                                                             (its SHA-256 is the ciSourceManifestSha256 of every job)
-  /etc/clued-independent-ci/roles-v3/<role>.json            the three role policies v3 (no currentClaim), 0600
-  /etc/clued-independent-ci/roles-v3/<role>.qualification.json   the signed runtime qualifications v2, 0600
-  /var/lib/clued-independent-ci/resident/source-v2-install-receipt.json   the receipt
+  /etc/whimwren-independent-ci/roles-v3/<role>.json            the three role policies v3 (no currentClaim), 0600
+  /etc/whimwren-independent-ci/roles-v3/<role>.qualification.json   the signed runtime qualifications v2, 0600
+  /var/lib/whimwren-independent-ci/resident/source-v2-install-receipt.json   the receipt
 The qualifications are signed BEFORE this step, by root, with the Linux result key (a separate reviewed host
 step; this tool never reads a private key). After the files are in place the tool asks the pinned toolchain
 node to load each role with worker/qualification-v2.mjs#loadQualifiedPolicyV2 (read-only: policy shape,
@@ -35,13 +35,13 @@ RECEIPT_CONTRACT = 'whimwren.independent-ci.linux-source-v2-install/1'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 CI = 'work/actions-hosted-migration/independent-ci-v1/'
 FIXED = {
-    'trusted': '/opt/clued-independent-ci/source-v2',
-    'etc': '/etc/clued-independent-ci',
-    'manifest': '/etc/clued-independent-ci/formal-source-manifest-v2.json',
-    'roles': '/etc/clued-independent-ci/roles-v3',
-    'state': '/var/lib/clued-independent-ci',
-    'receipt': '/var/lib/clued-independent-ci/resident/source-v2-install-receipt.json',
-    'node': '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node',
+    'trusted': '/opt/whimwren-independent-ci/source-v2',
+    'etc': '/etc/whimwren-independent-ci',
+    'manifest': '/etc/whimwren-independent-ci/formal-source-manifest-v2.json',
+    'roles': '/etc/whimwren-independent-ci/roles-v3',
+    'state': '/var/lib/whimwren-independent-ci',
+    'receipt': '/var/lib/whimwren-independent-ci/resident/source-v2-install-receipt.json',
+    'node': '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node',
     'git': '/usr/bin/git',
 }
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
@@ -275,7 +275,7 @@ def node_readiness(paths):
     """loadQualifiedPolicyV2 for every role, run by the pinned toolchain node with an empty environment."""
     module = f"file://{paths['trusted']}/{CI}worker/qualification-v2.mjs"
     script = (f"const m=await import({json.dumps(module)});const out={{}};for(const r of {json.dumps(list(ROLES))})"
-              "{try{await m.loadQualifiedPolicyV2('/etc/clued-independent-ci/roles-v3/'+r+'.json');out[r]=true;}catch(e){out[r]=String(e.code||'REFUSED');}}"
+              "{try{await m.loadQualifiedPolicyV2('/etc/whimwren-independent-ci/roles-v3/'+r+'.json');out[r]=true;}catch(e){out[r]=String(e.code||'REFUSED');}}"
               "process.stdout.write(JSON.stringify(out));")
     p = subprocess.run([paths['node'], '--input-type=module', '-e', script], env={}, capture_output=True, timeout=120, check=False)
     try:

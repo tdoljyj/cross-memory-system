@@ -380,13 +380,13 @@ legacy/local-memory-engine-vnext2/tests/test_truth_state_conformance.py
 scripts/ci/ci-required-selection-flaky.test.mjs
 scripts/ci/ci-required-selection-lanes.test.mjs
 scripts/ci/ci-required-selection.test.mjs
-scripts/ci/clued-g4-fresh-start.test.mjs
-scripts/ci/clued-work-admission.test.mjs
 scripts/ci/local-verify-concurrency.test.mjs
 scripts/ci/self-hosted/node-governance/governance.test.mjs
 scripts/ci/self-hosted/resource-maintenance/test_maintenance.py
 scripts/ci/self-hosted/resource-maintenance/test_producer.py
 scripts/ci/self-hosted/resource-maintenance/test_schedule_probe.py
+scripts/ci/whimwren-g4-fresh-start.test.mjs
+scripts/ci/whimwren-work-admission.test.mjs
 scripts/runner/install-hook-loader.test.mjs
 scripts/runner/qualify-work-handover.test.mjs
 scripts/runner/whimwren-runner-hook-loader.test.mjs
@@ -402,10 +402,10 @@ tests/test_clued_capture_guard.py
 tests/test_clued_work_claim_guard.py
 tests/test_development_completion_entry.py
 tests/test_model_decision_candidate_projection.py
-tests/test_model_development_clued_currentness.cjs
 tests/test_model_development_currentness_channel.py
 tests/test_model_development_host_bridge.cjs
 tests/test_model_development_request_host.cjs
+tests/test_model_development_whimwren_currentness.cjs
 tests/test_model_local_completion_execution.py
 tests/test_model_observed_completion_execution.py
 tests/test_naming_governance_trusted_launcher.py

@@ -158,7 +158,7 @@ test('on a real directory: the lock state, the staging leftovers and a reclaim w
   // directories cannot be fsynced on Windows; on Linux the real directory sync runs
   const { type: osType } = await import('node:os');
   const NOSYNC = osType() === 'Windows_NT' ? async () => {} : undefined; // the real OS (a Linux preload still runs on NTFS)
-  const root = await mkdtemp(join(tmpdir(), 'clued-trivy-lock-'));
+  const root = await mkdtemp(join(tmpdir(), 'whimwren-trivy-lock-'));
   t.after(() => removeTestDirectory(root));
   await mkdir(join(root, 'staging'));
   assert.equal(await readLockState(root), null);

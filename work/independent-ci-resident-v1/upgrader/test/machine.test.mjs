@@ -108,10 +108,10 @@ test('N -> N+1: every step in order, upgradeOrdinal 2 live, upgradeOrdinal 1 kep
   await fs.access(path.join(env.root, 'resident', env.pkgs.n2.residentSha, 'src', 'service-main.mjs'));
   const receipt = JSON.parse(await live(env, RECEIPT_SLOT));
   assert.equal(receipt.contract, 'whimwren.independent-ci.resident-install-receipt/7');
-  assert.equal(receipt.writtenBy, 'CluedCIUpgrader');
+  assert.equal(receipt.writtenBy, 'WhimwrenCIUpgrader');
   assert.equal(receipt.inheritedFrom, before.installReceiptSha256);
   assert.equal(receipt.upgrade.opId, op);
-  assert.deepEqual(receipt.upgrader, { service: 'CluedCIUpgrader', manifestSha256: 'c3'.repeat(32) }, 'the upgrader block is inherited unchanged');
+  assert.deepEqual(receipt.upgrader, { service: 'WhimwrenCIUpgrader', manifestSha256: 'c3'.repeat(32) }, 'the upgrader block is inherited unchanged');
   assert.equal(current.installReceiptSha256, sha256(await live(env, RECEIPT_SLOT)));
   const rec = await readJson(path.join(env.root, 'upgrade-ordinals', 'o2', 'ordinal.json'));
   assert.equal(rec.upgradeOrdinal, 2);
@@ -486,8 +486,8 @@ test('linuxFailure: journal-safe values only (other characters become ".", lists
   assert.deepEqual(linuxFailure('stage', null), { where: 'stage', linuxCode: null, toolCode: null });
   assert.deepEqual(linuxFailure('switch', { code: 'not a code', result: { code: 'bad code!', detail: ['a'] } }), { where: 'switch', linuxCode: null, toolCode: null });
   assert.deepEqual(linuxFailure('verify', { code: 'UPGRADE_SWITCH_FAILED', result: { code: 'LINUX_UPGRADE_ORDINAL_NOT_VERIFIED',
-    detail: { item: 'units/clued-ci-worker@.service', failed: ['contents', 'identities'], readiness: { trivy: true }, empty: '' } } }),
-  { where: 'verify', linuxCode: 'UPGRADE_SWITCH_FAILED', toolCode: 'LINUX_UPGRADE_ORDINAL_NOT_VERIFIED', toolItem: 'units.clued-ci-worker..service', toolFailed: 'contents.identities' });
+    detail: { item: 'units/whimwren-ci-worker@.service', failed: ['contents', 'identities'], readiness: { trivy: true }, empty: '' } } }),
+  { where: 'verify', linuxCode: 'UPGRADE_SWITCH_FAILED', toolCode: 'LINUX_UPGRADE_ORDINAL_NOT_VERIFIED', toolItem: 'units.whimwren-ci-worker..service', toolFailed: 'contents.identities' });
   const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`k${i}`, i]));
   const r = linuxFailure('verify', { code: 'UPGRADE_LINUX_STAGE_REFUSED', result: { code: 'X_Y', detail: { ...many, 'bad key': 1, nested: { a: 1 } } } });
   assert.equal(Object.keys(r).filter(k => k.startsWith('tool') && k !== 'toolCode').length, 8);

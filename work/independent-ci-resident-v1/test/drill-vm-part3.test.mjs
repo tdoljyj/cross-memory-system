@@ -55,7 +55,7 @@ test('A7 judges each sample against the boot it was read in: a PASS left between
   const status = (writtenAt, observedAt) => ({ writtenAt, node: { mode: 'UNCERTAIN' }, versions: { selfcheck: { result: 'PASS', observedAt } } });
   const between = { status: status('2026-11-16T02:51:00Z', '2026-11-16T02:45:00Z'), readAt: '2026-11-16T02:51:30Z', boot: boot2 };
   // K3: the companion up by itself after the second boot (its start task and its supervisor after 02:50)
-  const up = { ...COMPANION_AFTER_BOOT, boot: boot2, startTask: { lastRun: '2026-11-16T02:50:40Z', lastResult: 0 }, supervisors: [{ pid: 4120, owner: 'clued-companion', created: '2026-11-16T02:50:41Z' }] };
+  const up = { ...COMPANION_AFTER_BOOT, boot: boot2, startTask: { lastRun: '2026-11-16T02:50:40Z', lastResult: 0 }, supervisors: [{ pid: 4120, owner: 'whimwren-companion', created: '2026-11-16T02:50:41Z' }] };
   const fresh = { status: status('2026-11-16T02:56:00Z', '2026-11-16T02:55:00Z'), readAt: '2026-11-16T02:56:30Z', boot: boot2, companionAfterBoot: up };
   const wait = samples => ps(`
     $script:samples = New-Object Collections.Queue; foreach ($s in (${q(JSON.stringify(samples))} | ConvertFrom-Json)) { $script:samples.Enqueue($s) }
@@ -88,7 +88,7 @@ test('A7 (K3): under the password definition the companion up by itself after th
   const enginePidOnly = a7({ companionAfterBoot: { ...cab, companionState: 2, companionInstances: [{ state: 2, enginePid: 4120 }] } });
   assert.equal(enginePidOnly.pass, true, 'an instance with an engine process is running, the task\'s State 2 notwithstanding: ' + enginePidOnly.detail);
   for (const [reason, value, named] of [
-    ['the supervisor started before this boot (the boot before\'s)', { ...cab, supervisors: [{ pid: 4120, owner: 'clued-companion', created: '2026-11-16T02:44:00Z' }] }, /supervisorAfterBoot/],
+    ['the supervisor started before this boot (the boot before\'s)', { ...cab, supervisors: [{ pid: 4120, owner: 'whimwren-companion', created: '2026-11-16T02:44:00Z' }] }, /supervisorAfterBoot/],
     ['a supervisor of another account', { ...cab, supervisors: [{ pid: 4120, owner: 'drill', created: '2026-11-16T02:45:41Z' }] }, /supervisorAfterBoot/],
     ['no supervisor', { ...cab, supervisors: [] }, /supervisorAfterBoot/],
     ['the start task never ran', { ...cab, startTask: { lastRun: null, lastResult: 267011 } }, /startTaskRanAfterBoot.*startTaskResult=267011/],
@@ -120,7 +120,7 @@ test('A7 (K3): under the password definition the companion up by itself after th
 test('A7 (K3): the wait goes on until the companion is up too, and the guest read carries the five', opts, () => {
   const boot = '2026-11-16T02:40:00.0000000Z';
   const st = { writtenAt: '2026-11-16T02:42:00Z', node: { mode: 'UNCERTAIN' }, versions: { selfcheck: { result: 'PASS', observedAt: '2026-11-16T02:41:30Z' } } };
-  const up = { ...COMPANION_AFTER_BOOT, boot, startTask: { lastRun: '2026-11-16T02:40:40Z', lastResult: 0 }, supervisors: [{ pid: 4120, owner: 'clued-companion', created: '2026-11-16T02:40:41Z' }] };
+  const up = { ...COMPANION_AFTER_BOOT, boot, startTask: { lastRun: '2026-11-16T02:40:40Z', lastResult: 0 }, supervisors: [{ pid: 4120, owner: 'whimwren-companion', created: '2026-11-16T02:40:41Z' }] };
   const notYet = { status: st, readAt: '2026-11-16T02:42:10Z', boot, companionAfterBoot: { ...up, companionState: 2, companionInstances: [{ state: 2, enginePid: 0 }], supervisors: [] } };
   const later = { status: st, readAt: '2026-11-16T02:42:40Z', boot, companionAfterBoot: up };
   const got = ps(`
@@ -135,7 +135,7 @@ test('A7 (K3): the wait goes on until the companion is up too, and the guest rea
   assert.equal(got.r.done, true);
   assert.equal(got.r.readAt, later.readAt);
   assert.equal(got.reads, 2);
-  assert.equal(got.r.companionAfterBoot.supervisors[0].owner, 'clued-companion');
+  assert.equal(got.r.companionAfterBoot.supervisors[0].owner, 'whimwren-companion');
   assert.equal(pass(verdictOf(evidence({ reboot: got.r }))).A7, true);
   // the guest's read: the companion's definition, the interactive sessions, the start task, the companion's state, its supervisors
   const src = fs.readFileSync(script, 'utf8');
@@ -151,26 +151,26 @@ test('A7 (K3): the wait goes on until the companion is up too, and the guest rea
 // same name, so the real one is never built); this machine's tasks are not read.
 test('A7 (K3): the guest read counts the sessions with a user logged on, not the drill\'s own PowerShell Direct logon; running is an instance', opts, () => {
   const read = users => ps(`
-    Add-Type -TypeDefinition 'public static class CluedDrillWts { public static string[] Users = new string[0]; public static string[] UserSessions() { return Users; } }'
-    [CluedDrillWts]::Users = [string[]]@(${users.map(q).join(', ')})
+    Add-Type -TypeDefinition 'public static class WhimwrenDrillWts { public static string[] Users = new string[0]; public static string[] UserSessions() { return Users; } }'
+    [WhimwrenDrillWts]::Users = [string[]]@(${users.map(q).join(', ')})
     function Get-CimInstance { [CmdletBinding()] param([Parameter(Position = 0)][string]$ClassName, [string]$Filter)
       switch ($ClassName) {
         'Win32_OperatingSystem' { [pscustomobject]@{ LastBootUpTime = ([DateTimeOffset]'2026-11-16T02:45:00Z').LocalDateTime } }
         'Win32_LogonSession' { @([pscustomobject]@{ LogonId = '7001'; LogonType = 2 }, [pscustomobject]@{ LogonId = '999'; LogonType = 0 }) }
-        'Win32_LoggedOnUser' { @([pscustomobject]@{ Antecedent = [pscustomobject]@{ Name = 'drill'; Domain = 'CLUED-DRILL' }; Dependent = [pscustomobject]@{ LogonId = '7001' } }) }
+        'Win32_LoggedOnUser' { @([pscustomobject]@{ Antecedent = [pscustomobject]@{ Name = 'drill'; Domain = 'WHIMWREN-DRILL' }; Dependent = [pscustomobject]@{ LogonId = '7001' } }) }
         'Win32_Process' { @([pscustomobject]@{ ProcessId = 4120; CreationDate = ([DateTimeOffset]'2026-11-16T02:45:41Z').LocalDateTime }) }
         default { throw ('not stood in: ' + $ClassName) } } }
-    function Invoke-CimMethod { [CmdletBinding()] param($InputObject, [string]$MethodName) [pscustomobject]@{ User = 'clued-companion' } }
+    function Invoke-CimMethod { [CmdletBinding()] param($InputObject, [string]$MethodName) [pscustomobject]@{ User = 'whimwren-companion' } }
     function New-Object { [CmdletBinding()] param([Parameter(Position = 0)]$TypeName, [string]$ComObject)
       if ($ComObject -cne 'Schedule.Service') { throw ('not stood in: ' + $ComObject) }
       $companion = [pscustomobject]@{ State = 2; Definition = [pscustomobject]@{ Principal = [pscustomobject]@{ LogonType = 1 } } }
       $companion | Add-Member -MemberType ScriptMethod -Name GetInstances -Value { param($f) ,@([pscustomobject]@{ State = 4; EnginePID = 4120 }) }
       $start = [pscustomobject]@{ LastRunTime = ([DateTimeOffset]'2026-11-16T02:45:40Z').LocalDateTime; LastTaskResult = 0 }
-      $folder = [pscustomobject]@{ tasks = @{ CluedCIResidentCompanion = $companion; CluedCIResidentCompanionStart = $start } }
+      $folder = [pscustomobject]@{ tasks = @{ WhimwrenCIResidentCompanion = $companion; WhimwrenCIResidentCompanionStart = $start } }
       $folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($n) $this.tasks[$n] }
       $svc = [pscustomobject]@{ folder = $folder }
       $svc | Add-Member -MemberType ScriptMethod -Name Connect -Value { }
-      $svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Clued') { throw $p }; $this.folder }
+      $svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Whimwren') { throw $p }; $this.folder }
       $svc }
     (& $script:GuestReadStatus ${q(path.join(tmp, 'no-drill-root'))}).companionAfterBoot`);
   const nobody = read([]);
@@ -333,7 +333,7 @@ test('the entry writes a stage child\'s stdout to its log line by line: a stage 
     [ordered]@{ timedOut = $r.timedOut; status = $r.last.status }`);
   assert.deepEqual(cut, { timedOut: true, status: 'STAGE_CHILD_STILL_RUNNING' });
   assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split(/\r?\n/), ['{"name":"a","result":"ok"}', '{"name":"b","result":"ok"}']);
-  const done = entryPs(`$r = Invoke-EntryStreamedChild ${q(powershell)} @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ${q(child)}, 'run') 60 ${q(log)} @{ CLUED_STREAM_TEST = '1' } -NoWindow
+  const done = entryPs(`$r = Invoke-EntryStreamedChild ${q(powershell)} @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ${q(child)}, 'run') 60 ${q(log)} @{ WHIMWREN_STREAM_TEST = '1' } -NoWindow
     [ordered]@{ timedOut = $r.timedOut; exit = $r.exit; stderr = ([string]$r.stderr).Trim(); lines = @($r.stdout.Trim() -split "\`r?\`n").Count }`);
   assert.deepEqual(done, { timedOut: false, exit: 3, stderr: 'a note', lines: 3 });
   assert.equal(fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).length, 3);

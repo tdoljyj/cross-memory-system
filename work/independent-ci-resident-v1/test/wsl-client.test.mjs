@@ -12,7 +12,7 @@ import { tempRoot } from './helpers.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const facts = () => ({ contract: WSL_CLIENT_CONTRACT, path: MACHINE_WSL_EXE, sha256: 'a'.repeat(64), signerThumbprint: 'B'.repeat(40) });
 async function fixture(t) {
-  const root = await tempRoot(t), bytes = Buffer.from('function Get-CluedMachineWslClient { throw "test only" }\n');
+  const root = await tempRoot(t), bytes = Buffer.from('function Get-WhimwrenMachineWslClient { throw "test only" }\n');
   const manifest = Buffer.from(canonicalJson({ contract: 'whimwren.independent-ci.resident-installed-manifest/1', root: 'resident', files: [{ path: 'windows/wsl-client.ps1', sha256: sha256(bytes), bytes: bytes.length }] }) + '\n');
   const residentSha = sha256(manifest), residentDirectory = path.join(root, 'resident', residentSha);
   for (const dir of ['config', 'install', path.join('resident', residentSha, 'windows')]) await fs.mkdir(path.join(root, dir), { recursive: true });
@@ -34,7 +34,7 @@ test('machine WSL: existing stub declaration is inert; only the validated machin
     assert.equal(a[0], 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
     assert.deepEqual(a.slice(1, 6), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand']);
     const command = Buffer.from(a[6], 'base64').toString('utf16le');
-    assert.ok(command.includes(`. '${f.helper}'`)); assert.ok(command.includes('Get-CluedMachineWslClient'));
+    assert.ok(command.includes(`. '${f.helper}'`)); assert.ok(command.includes('Get-WhimwrenMachineWslClient'));
     assert.ok(command.includes("$env:PSModulePath='C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules'"));
     assert.equal(a.some(s => /wsl\.exe$/i.test(s)), false, 'validation never spawns WSL');
   }
@@ -86,7 +86,7 @@ test('machine WSL: verifier facts reject alternate paths, wrong types and extra 
 });
 
 test('machine WSL: every Linux runtime builder uses the derived client, including upgrade, memory and keepalive', async () => {
-  const cfg = { wslExe: MACHINE_WSL_EXE, distribution: 'Ubuntu-24.04', linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' };
+  const cfg = { wslExe: MACHINE_WSL_EXE, distribution: 'Ubuntu-24.04', linuxTool: '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux' };
   const a = argv(cfg), id = '1234567890abcdef-1234567890ab', op = '12345678-1234-1234-1234-1234567890ab';
   const calls = [a.startWait('worker', id), a.startNoBlock('worker', id), a.unitFacts('worker', id), a.linuxTool('quiescence', id), a.archiveUsage(), a.archivePrune(), a.linuxOutgoing(), a.linuxIncoming(), a.linuxRelayProcs(), a.memoryFacts(), a.archiveStatus(id + '_gitleaks'), a.keepalive(), a.upgradeTool(['version-facts']), a.upgradeTool(['verify', '--op', op, '--upgrade-ordinal', '1']), ...ROLES_PUBLIC_NAMES.map(n => a.rolePublic(n))];
   for (const args of calls) assert.equal(args[0], MACHINE_WSL_EXE);

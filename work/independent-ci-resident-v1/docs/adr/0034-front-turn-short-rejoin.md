@@ -5,7 +5,7 @@
 - 设计：Fable 2026-11-19《车头位子“时间不够跑一批”要人手放弃重排 — 修法设计》
 - Owner Decision：统领原则（`42d5bf8d`）；全自动，不为难用户（`2a06b57c`）
 - 代码：Source v2 `independent-control-checks-v2/train-maintenance.mjs`（`frontBatchPlan`、第 10 段）、`merge-slot-native.mjs`（`yieldSlot` 的 `reason`）；服务端迁移 `20261119120000_merge_queue_yield_turn_short_v1.sql`；常驻层只改文案（`src/train.mjs`、`src/failure-table.json`）
-- 测试：Source v2 `test/train-sweep.test.mjs`（turn_short 三组）；服务端 `apps/clued-cloud/tests/merge-queue-yield-turn-short-db.case.mjs`（在 `work-claims-reject-receipts-db.test.mjs` 登记）
+- 测试：Source v2 `test/train-sweep.test.mjs`（turn_short 三组）；服务端 `apps/whimwren-cloud/tests/merge-queue-yield-turn-short-db.case.mjs`（在 `work-claims-reject-receipts-db.test.mjs` 登记）
 
 ## 1. 现场（2026-11-19，北京时间）
 

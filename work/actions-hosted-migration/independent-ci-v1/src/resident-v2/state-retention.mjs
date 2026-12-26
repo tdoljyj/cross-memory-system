@@ -1,5 +1,5 @@
-// Retention of clued-control's state (merge train step 3c-2b, DESIGN §41.7, §22.5; safety as §35.3). The resident service may
-// only read state\v2\receipts and cannot write the other areas, so stage 10 runs this as clued-control
+// Retention of whimwren-control's state (merge train step 3c-2b, DESIGN §41.7, §22.5; safety as §35.3). The resident service may
+// only read state\v2\receipts and cannot write the other areas, so stage 10 runs this as whimwren-control
 // (train-maintenance.mjs#main): at most once a day, after its facts are written, within a time budget. Nothing here fails the
 // run: each pass writes its record (PASS_CONTRACT) to state\v2\receipts\retention\<ms>-<runId>.json, readable by the resident
 // and the Owner, and to the observation log; an error is only logged.
@@ -16,12 +16,12 @@
 // it has left the open segment, and later passes read only that index until the next month. A closed outcome is found at
 // receipts\<yyyy-mm>\outcome-<nonce>.json (the index lists the months); a flat one from before this code is simply part of the
 // open segment until a pass closes its month. The helper's windows-formal-entry-<nonce>.json receipts carry a protected DACL
-// without DELETE for clued-control and stay flat, as do the observation log and the publication-recovery audits. Month
-// directories, the index and retention\ inherit the receipts ACL (acl-model.json: clued-control modify, the resident read).
+// without DELETE for whimwren-control and stay flat, as do the observation log and the publication-recovery audits. Month
+// directories, the index and retention\ inherit the receipts ACL (acl-model.json: whimwren-control modify, the resident read).
 //
 // Pruning, by the time a record's own name carries (never a modification time), the newest record of each kind always staying:
 //   train-shadow         kept whole until the Owner's review before the train goes on (TRAIN_REVIEW_FILE), then 90 days. The
-//                        mark lives in resident\owner\train-review\, the one folder under owner\ clued-control may read
+//                        mark lives in resident\owner\train-review\, the one folder under owner\ whimwren-control may read
 //                        (install-resident.ps1 Get-AclPlan 'owner\train-review'; written by the Owner with tools/rearm-tool.mjs
 //                        mark-train-shadow-reviewed, §41.9 step 3); an install without that folder leaves the mark unreadable and
 //                        every shadow record stays.
@@ -39,9 +39,9 @@ import { canonical } from '../proof.mjs';
 import { STATE_V2, WIN_RESIDENT } from './layout.mjs';
 
 const DAY = 86_400_000;
-export const PASS_CONTRACT = 'clued.independent-ci.state-retention-pass/1';
-export const SEGMENTS_CONTRACT = 'clued.independent-ci.entry-outcome-segments/1';
-export const TRAIN_REVIEW_CONTRACT = 'clued.independent-ci.train-shadow-reviewed/1';
+export const PASS_CONTRACT = 'whimwren.independent-ci.state-retention-pass/1';
+export const SEGMENTS_CONTRACT = 'whimwren.independent-ci.entry-outcome-segments/1';
+export const TRAIN_REVIEW_CONTRACT = 'whimwren.independent-ci.train-shadow-reviewed/1';
 export const TRAIN_REVIEW_DIRECTORY = 'train-review';
 export const TRAIN_REVIEW_NAME = 'train-shadow-reviewed.json';
 export const TRAIN_REVIEW_FILE = `${WIN_RESIDENT}\\owner\\${TRAIN_REVIEW_DIRECTORY}\\${TRAIN_REVIEW_NAME}`;
@@ -50,7 +50,7 @@ export const INDEX_DIRECTORY = 'index';
 export const PASS_EVERY_MS = DAY;
 export const PASS_BUDGET_MS = 20_000;
 // Seven days, not one (review R2 minor 7): the flat-path readers by nonce (invoke-stage.mjs, and the supervisor's stop bundle
-// Read-StopFiles of an old nonce, scripts/ci/clued-independent-supervisor.mjs) never look in a month directory, so an outcome
+// Read-StopFiles of an old nonce, scripts/ci/whimwren-independent-supervisor.mjs) never look in a month directory, so an outcome
 // a stop request or a late reader may still need stays flat for a week after its month ended.
 export const CLOSE_MARGIN_MS = 7 * DAY;
 export const MAX_MOVES_PER_PASS = 10_000;

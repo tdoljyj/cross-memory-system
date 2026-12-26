@@ -143,7 +143,20 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // The online project board (8e58eb40) only adds one import and one fixed route line for the signed board door, dispatched before
   // ordinary tracing; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the board door): 812216a034d645c9a31c2a33e19b63a806518d878683d617a2508b7d6232df9c.
-  assert.equal(hash(workerSource),'821ebc7cf3bd3e09042ed585fa59583c1abb7edbced9273901a21c314e9956a1');
+  // The rules brief (Task 00bc04ad) only imports and registers the rules brief tool and answers it from its own branch of
+  // callTool; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the rules brief): 821ebc7cf3bd3e09042ed585fa59583c1abb7edbced9273901a21c314e9956a1.
+  // The B8 internal tool-name rename (489152fa) only renames the canonical clued_X tool keys to the published whimwren_X names;
+  // the database p_tool of whimwren_oauth_call and the pinned permission/sanitization helpers still get the old spelling
+  // through legacyToolName, so the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (rules brief, before that rename): b0b0277d70748b654abc8c1d423cf798ccb36a951361a205ffafdc05921a1139.
+  // The B8 build-constant rename only reads __WHIMWREN_BUILD_SHA__ before the old define, accepts whimwren_ rc token prefixes beside
+  // clued_ ones and emits whimwren_components beside clued_components; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the build-constant rename): f322df72269450b606624ea04719804065a3e40232cc6c773a327225edc0d72c.
+  // Owner-requested project operations (96b52978) only add two lines to the project_lifecycle description; the C1 audit
+  // tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before them): e85c075514489e021c886bba4e9a17eae8ec2fe9c27beac324ef9ed102c7ecd9.
+  assert.equal(hash(workerSource),'b9e4bd921d03847ca18db573f68465f745a1e3033c10e2d0bc99feb86f36ee51');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
@@ -151,7 +164,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the profile reads): 89c589f73779b3b61fafedb0a1adcf2a7ff84f9c5725fc6646e9595f6c3b4853.
   // Owner-requested Project creation (0b47b996) only adds the refusal text of the project tool.
   // Prior pin (before owner-requested creation): 2455766bede6ef7ad7d498a3feaa188179667c1d689ba2f95b21959c5a4613a9.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'d351434cd482f8dafb720ec54a176d816efd4dce01d9e29d806f545869282d7b');
+  // Owner-requested project operations (96b52978) only change the refusal text of the project tool.
+  // Prior pin (before them): d351434cd482f8dafb720ec54a176d816efd4dce01d9e29d806f545869282d7b.
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'fc449ec366fff8e0124bfb496cb6eabfbab750c884fbd6fbdf1c687572e2faef');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');

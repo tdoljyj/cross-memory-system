@@ -50,12 +50,12 @@
                 "GITHUB_TOKEN": "${{ github.token }}"
               },
               "id": "gate",
-              "run": "node scripts/ci/clued-work-admission.mjs --mode gate"
+              "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
+        "definition_sha256": "3a1c2df3c779477eaa3e0474a3fb29200df48d900242754af8964566089fdb60",
         "job_id": "admission-gate"
       },
       {
@@ -351,12 +351,12 @@
                 "GITHUB_TOKEN": "${{ github.token }}"
               },
               "id": "gate",
-              "run": "node scripts/ci/clued-work-admission.mjs --mode gate"
+              "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
+        "definition_sha256": "3a1c2df3c779477eaa3e0474a3fb29200df48d900242754af8964566089fdb60",
         "job_id": "admission-gate"
       },
       {
@@ -377,11 +377,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Windows)",
               "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
@@ -389,11 +389,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "failure()",
               "name": "Remove what this run left (Windows)",
@@ -403,7 +403,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "93081b7b88147544df83e3081287de990028305f6dfa167ed423ea9f9253a57f",
+        "definition_sha256": "b1dcc2b69bd9e8395819b1c0bb2132fd426822bbc514d8eb0baf4cb6cdfa2389",
         "job_id": "leave-company-win-01"
       },
       {
@@ -427,11 +427,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Windows)",
               "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
@@ -439,11 +439,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "always()",
               "name": "Remove what this run left (Windows)",
@@ -453,7 +453,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "cb1d2d4ccfe97abe1c7a6a66c51f5aca3e67f1ab8db8c83cf3b99213ccbbd391",
+        "definition_sha256": "29ea0514a945bdccf98bc15f715bdebc56c1d49c49d30130fefdbf67bf978a45",
         "job_id": "check-company-win-01"
       },
       {
@@ -474,11 +474,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Windows)",
               "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
@@ -486,11 +486,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "failure()",
               "name": "Remove what this run left (Windows)",
@@ -500,7 +500,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "9fc14b44d51a5e3a8119d9a3d63bf7ca55b980fa4d3343296e6114f7bd4b73bf",
+        "definition_sha256": "6969796737e84b0734233aee2488ce15b0f723e45e41b765e9c710302dcc7967",
         "job_id": "leave-home-win-01"
       },
       {
@@ -524,11 +524,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Windows)",
               "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
@@ -536,11 +536,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "always()",
               "name": "Remove what this run left (Windows)",
@@ -550,7 +550,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "258e0793fc1d07f8b4b09a1749300e1e0fd871b9113ab3779f304e5e59a27d7a",
+        "definition_sha256": "bf7151de8084d61e60b411f8eb32aea4f63b0db5126fa55fa59a8077237d5016",
         "job_id": "check-home-win-01"
       },
       {
@@ -571,11 +571,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
               "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -583,11 +583,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
@@ -597,7 +597,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "7382703d25aab2689ec01f5ba0c9ff69a8f682bf2ce6fd996e63ab3ca07bf8e2",
+        "definition_sha256": "ac640652e6328555714c010fc0b011b7af0b3fde53fb49ecaf951ccd18d01290",
         "job_id": "leave-company-linux-01"
       },
       {
@@ -621,11 +621,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Probe B acceptance observations (Linux)",
               "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
@@ -633,11 +633,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
               "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -645,11 +645,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
@@ -658,11 +658,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "always()",
               "name": "Report disk, memory and governance for the compute panel (Linux)",
@@ -672,7 +672,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "fa97551a31be94f3226255ce3d95457886c60b3f4cd97a01a8caf48c7b9de619",
+        "definition_sha256": "cc2782d1b94b16a90d97c284756b18793a1df6c0798996a0a0b5b8a8112cc9cd",
         "job_id": "check-company-linux-01"
       },
       {
@@ -694,11 +694,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
               "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -706,11 +706,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
@@ -720,7 +720,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "dad899e448d1cdc3c64f42ac3ed746c67f54cb704f6480e890b7df205127fe14",
+        "definition_sha256": "04cad36acedb5a66878a627adef6776c78c50b4d4c349615cb5bca0fc672e42e",
         "job_id": "leave-company-linux-02"
       },
       {
@@ -745,11 +745,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
               "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -757,11 +757,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
@@ -771,7 +771,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "ca5ec1d8226a32387d957303288b4756d274c1c8ca3d778bd69648ea9df50e42",
+        "definition_sha256": "34a0687dd585ffa21e60a104811f90a60b4da31bfa171ccef003699a1692481e",
         "job_id": "check-company-linux-02"
       },
       {
@@ -793,11 +793,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
               "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -805,11 +805,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
@@ -819,7 +819,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "31a028f0f028669c827c02fa5b4d8ccd463216090f7a47ceb5fa91af833dcdd0",
+        "definition_sha256": "b49dcb17a90b48547ce5518b373778bda920b7024e5e39484c7f4cf493656af2",
         "job_id": "leave-company-linux-03"
       },
       {
@@ -844,11 +844,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
               "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -856,11 +856,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
@@ -870,7 +870,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "0d9fcb0ca88ffb6527975c3d099dabd366760e66cb98468880b8866b05b4f44d",
+        "definition_sha256": "6659c67bd938ab2a2eb3669c65eab5dd9fd4734fc8d8605de8a5eba02216be57",
         "job_id": "check-company-linux-03"
       },
       {
@@ -892,11 +892,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
               "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -904,11 +904,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
@@ -918,7 +918,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "8a91311c798b4b81f80d8caccdf1d6c73530215f77986065212696831176a101",
+        "definition_sha256": "51bb438cdb1b6692e623ee8ef0d0b2997edbec6b693b92c782e8cd511229ccb4",
         "job_id": "leave-company-linux-04"
       },
       {
@@ -943,11 +943,11 @@
           "steps": [
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
               "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -955,11 +955,11 @@
             },
             {
               "env": {
-                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                 "TEMP": "${{ runner.temp }}",
                 "TMP": "${{ runner.temp }}",
                 "TMPDIR": "${{ runner.temp }}",
-                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
@@ -969,7 +969,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "2197fe2dc9318d171d5a0f0d6864aa422293ef8b4c4455c8cbba3d30be2dc072",
+        "definition_sha256": "e981508ae0b150532c605940fb694eea4c6093f1beda0db0ed4056ab5ee2209f",
         "job_id": "check-company-linux-04"
       }
     ]
@@ -979,7 +979,7 @@
   "workflows": {
     ".github/workflows/whimwren-compute-panel.yml": {
       "family": "compute_panel",
-      "source_sha256": "cdba9df8ec700413fb41238c339fe875d1699737d959d6e7a22854152c8704ba",
+      "source_sha256": "cad9fb10364997e4aa2248a46c087ef62716246521bb7354d44b31f53074a71b",
       "source_yaml_lines": [
         "# Compute panel (Task 679a0c2b, Owner Decision 183ee67c): every five minutes",
         "# each general-pool runner answers a route probe (its name, free disk,",
@@ -1044,7 +1044,7 @@
         "      - id: gate",
         "        env:",
         "          GITHUB_TOKEN: ${{ github.token }}",
-        "        run: node scripts/ci/clued-work-admission.mjs --mode gate",
+        "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate",
         "",
         "  # One probe per runner, each on its own literal route. The job name is what",
         "  # compute_panel.py reads; it prints one COMPUTE_PANEL_PROBE line.",
@@ -1280,7 +1280,7 @@
         "        run: python3 -I scripts/ci/self-hosted/compute_panel.py",
         ""
       ],
-      "workflow_blob": "3f0132d704d1bc277ae23bd57182524c3276d612",
+      "workflow_blob": "ec552f434e83698eeaff2c02973b86edc9ae0b5e",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": true,
@@ -1331,7 +1331,7 @@
                   "GITHUB_TOKEN": "${{ github.token }}"
                 },
                 "id": "gate",
-                "run": "node scripts/ci/clued-work-admission.mjs --mode gate"
+                "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
               }
             ],
             "timeout-minutes": 10
@@ -1572,11 +1572,11 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "f677b57b0d0f1ade073b0ecff048fd3bfb5f9f658f603b5bfd46f96ac9ad9539"
+      "workflow_definition_sha256": "2a5ae5b52afeff43a9a26571e79421983e48ff570924a01a2fec3e225e0aeaee"
     },
     ".github/workflows/whimwren-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
-      "source_sha256": "8493924214b5034229bd7b3441171c104524a0d78e27c993dc8735fc0fa6107d",
+      "source_sha256": "f506d78677c638d0874f516c12d2baf82795998c11eedc431c1bcca94c089240",
       "source_yaml_lines": [
         "# Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the",
         "# work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows",
@@ -1647,7 +1647,7 @@
         "      - id: gate",
         "        env:",
         "          GITHUB_TOKEN: ${{ github.token }}",
-        "        run: node scripts/ci/clued-work-admission.mjs --mode gate",
+        "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate",
         "",
         "  leave-company-win-01:",
         "    name: leave / whimwren-ci-company-win-01",
@@ -1662,8 +1662,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $ErrorActionPreference = 'Stop'",
         "          $run = $env:GITHUB_RUN_ID",
@@ -1682,8 +1682,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
@@ -1710,8 +1710,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $run = $env:GITHUB_RUN_ID",
         "          $left = @()",
@@ -1736,8 +1736,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
@@ -1764,8 +1764,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $ErrorActionPreference = 'Stop'",
         "          $run = $env:GITHUB_RUN_ID",
@@ -1784,8 +1784,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
@@ -1812,8 +1812,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $run = $env:GITHUB_RUN_ID",
         "          $left = @()",
@@ -1838,8 +1838,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
@@ -1866,8 +1866,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -1887,8 +1887,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -1911,8 +1911,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          probe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
@@ -1942,8 +1942,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          left=0",
@@ -1967,8 +1967,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -1987,8 +1987,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -u",
         "          disk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')",
@@ -2025,8 +2025,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2046,8 +2046,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2070,8 +2070,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          left=0",
@@ -2095,8 +2095,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2119,8 +2119,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2140,8 +2140,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2164,8 +2164,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          left=0",
@@ -2189,8 +2189,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2213,8 +2213,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2234,8 +2234,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2258,8 +2258,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          left=0",
@@ -2283,8 +2283,8 @@
         "          TMPDIR: ${{ runner.temp }}",
         "          TMP: ${{ runner.temp }}",
         "          TEMP: ${{ runner.temp }}",
-        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
-        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
@@ -2295,7 +2295,7 @@
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         ""
       ],
-      "workflow_blob": "c4304d191f070995e8ac578cd930136cce122ad5",
+      "workflow_blob": "3612c9a0709d733457ce389b0c1b61075405f87b",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -2346,7 +2346,7 @@
                   "GITHUB_TOKEN": "${{ github.token }}"
                 },
                 "id": "gate",
-                "run": "node scripts/ci/clued-work-admission.mjs --mode gate"
+                "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
               }
             ],
             "timeout-minutes": 10
@@ -2371,11 +2371,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Probe B acceptance observations (Linux)",
                 "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
@@ -2383,11 +2383,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
                 "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -2395,11 +2395,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
@@ -2408,11 +2408,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "always()",
                 "name": "Report disk, memory and governance for the compute panel (Linux)",
@@ -2443,11 +2443,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
                 "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -2455,11 +2455,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
@@ -2490,11 +2490,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
                 "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -2502,11 +2502,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
@@ -2537,11 +2537,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
                 "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
@@ -2549,11 +2549,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
@@ -2583,11 +2583,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Windows)",
                 "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
@@ -2595,11 +2595,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Windows)",
@@ -2629,11 +2629,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Windows)",
                 "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
@@ -2641,11 +2641,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Windows)",
@@ -2672,11 +2672,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
                 "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -2684,11 +2684,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
@@ -2716,11 +2716,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
                 "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -2728,11 +2728,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
@@ -2760,11 +2760,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
                 "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -2772,11 +2772,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
@@ -2804,11 +2804,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
                 "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
@@ -2816,11 +2816,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
@@ -2847,11 +2847,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Windows)",
                 "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
@@ -2859,11 +2859,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Windows)",
@@ -2890,11 +2890,11 @@
             "steps": [
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Windows)",
                 "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
@@ -2902,11 +2902,11 @@
               },
               {
                 "env": {
-                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
                   "TEMP": "${{ runner.temp }}",
                   "TMP": "${{ runner.temp }}",
                   "TMPDIR": "${{ runner.temp }}",
-                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Windows)",
@@ -2941,7 +2941,7 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "93f5f664a7c04776886e1ba7438c3ca84d841d8c2cd5d94228f95602becb1863"
+      "workflow_definition_sha256": "64aa329ba892930757ddba4a839f2bb415c5e4d7b4ef7e38d235514758cbc80f"
     }
   }
 }

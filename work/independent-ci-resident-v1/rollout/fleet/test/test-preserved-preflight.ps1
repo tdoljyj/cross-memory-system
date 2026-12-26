@@ -50,7 +50,7 @@ if ($HostChild) {
   $SecretTargets = [ordered]@{appKey=$appKeyPath; ciToken=$ciTokenPath}
   function Get-HostElevatedOperator { $operator }
   function Get-LocalUser([string]$Name, $ErrorAction) {
-    @{ Name=$Name; Enabled=$true; SID=@{ Value= $(if ($Name -ceq 'clued-control') { $controllerSidFixture } else { $workingSid }) } }
+    @{ Name=$Name; Enabled=$true; SID=@{ Value= $(if ($Name -ceq 'whimwren-control') { $controllerSidFixture } else { $workingSid }) } }
   }
   function Get-LocalGroupMember([string]$SID) { }
   function Get-NodeKeyObservation { @{ tpm=$true; identity=@{origin='tpm';valid=$true}; encryption=@{origin='tpm';valid=$true} } }
@@ -201,7 +201,7 @@ $script:rpc = 0
 function Get-LocalUser([string]$Name, $ErrorAction) { @{SID=@{Value=$controllerSidFixture}} }
 $hostFixture = @{ feature='Enabled'; foreignService=$false }
 function Get-FleetServices {
-  if ($hostFixture.foreignService) { @{Name='CluedCIResident'; PathName=(Join-Path $root 'foreign.exe')} }
+  if ($hostFixture.foreignService) { @{Name='WhimwrenCIResident'; PathName=(Join-Path $root 'foreign.exe')} }
 }
 function Get-FleetFirewallRules { }
 function Get-WindowsOptionalFeature([switch]$Online, [string]$FeatureName, $ErrorAction) { @{State=$hostFixture.feature} }

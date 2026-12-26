@@ -9,7 +9,7 @@ export interface McpProfile {
 }
 
 export const mcpProfileTool = {
-  name: "clued_account_profile",
+  name: "whimwren_account_profile",
   description: "Read the authenticated account's own stable identity for account display. " +
     "Takes no arguments. Requires the current connection to be authenticated; reads no business memory.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },

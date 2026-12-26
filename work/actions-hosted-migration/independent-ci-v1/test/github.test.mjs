@@ -361,9 +361,9 @@ const TREE = 'c'.repeat(40);
 
 test('readGitCommit returns the commit message (PLAN-85203b96: the drill trailer); a reply without one gives null', async () => {
   const withMessage = readGithub({ [`GET /repos/${REPO}/git/commits/${HEAD}`]: { sha: HEAD, tree: { sha: TREE }, parents: [{ sha: BASE }],
-    message: 'fix: x\n\nClued-Drill: batch-lease-expiry\n' } });
+    message: 'fix: x\n\nWhimwren-Drill: batch-lease-expiry\n' } });
   assert.deepEqual(await withMessage.port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE],
-    message: 'fix: x\n\nClued-Drill: batch-lease-expiry\n' });
+    message: 'fix: x\n\nWhimwren-Drill: batch-lease-expiry\n' });
   const without = readGithub({ [`GET /repos/${REPO}/git/commits/${HEAD}`]: { sha: HEAD, tree: { sha: TREE }, parents: [{ sha: BASE }] } });
   assert.deepEqual(await without.port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE], message: null });
 });
@@ -519,7 +519,7 @@ function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, staging
     const runsMatch = /^\/actions\/workflows\/([^/]+)\/runs$/.exec(parsed.pathname);
     if (runsMatch) {
       const file = '.github/workflows/' + runsMatch[1];
-      // 托管 Actions 端口对不存在的工作流文件的报法（clued-train-hosted.mjs actionsPort）：只有 status，没有 code。
+      // 托管 Actions 端口对不存在的工作流文件的报法（whimwren-train-hosted.mjs actionsPort）：只有 status，没有 code。
       if (missing.includes(file)) throw Object.assign(new Error('actions_github_404'), { status: 404 });
       const count = stagingCounts[file] ?? 0;
       const workflow_runs = [];

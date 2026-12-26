@@ -28,8 +28,8 @@ tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
 
 WORKER_UNIT = (R / 'linux' / 'systemd' / 'whimwren-ci-worker@.service').read_text(encoding='utf8')
-STATE = '/var/lib/clued-independent-ci'
-CACHE = '/var/lib/clued-independent-ci-trivy-cache'
+STATE = '/var/lib/whimwren-independent-ci'
+CACHE = '/var/lib/whimwren-independent-ci-trivy-cache'
 B1 = '1111111111111111-111111111111'
 B2 = '2222222222222222-222222222222'
 CID = [c * 64 for c in 'abcdef']
@@ -136,7 +136,7 @@ def write(root, path, text='x'):
 
 class FakeDocker:
     """docker ps / inspect / diff / rm over a dict of labelled containers; records every argv.
-    `labels` names the one verify label a container carries (default: the legacy clued one)."""
+    `labels` names the one verify label a container carries (default: the Whimwren one)."""
     def __init__(self, containers=None, rm_fail=(), ps_fail=0, inspect_override=None, diff_fail=(), labels=None):
         self.containers = dict(containers or {})
         self.rm_fail, self.ps_fail, self.diff_fail = set(rm_fail), ps_fail, set(diff_fail)
@@ -199,7 +199,7 @@ class WorkerUnitView(unittest.TestCase):
         for p in (STATE, f'{STATE}/formal-role.lock', f'{STATE}/runs/trivy-x', f'{CACHE}/db', f'{STATE}/workspaces/{"f" * 64}/candidate',
                   f'{STATE}/formal-spool/incoming/response-01.json', f'{STATE}/formal-spool/outgoing/result.json'):
             self.assertEqual(classify(rules, p), 'rw', p)
-        for p in (f'{STATE}/toolchain-build-legacy-v1/node', '/etc/clued-independent-ci/result.key', '/opt/clued-independent-ci/source-v2/x'):
+        for p in (f'{STATE}/toolchain-build-legacy-v1/node', '/etc/whimwren-independent-ci/result.key', '/opt/whimwren-independent-ci/source-v2/x'):
             self.assertEqual(classify(rules, p), 'ro', p)
         for p in (f'{STATE}/formal-spool/failed-x/candidate', f'{STATE}/workspaces/{"e" * 64}', f'{STATE}/resident/archive-status/a.json',
                   '/mnt/c/ProgramData/x', '/run/WSL/1_interop'):
@@ -210,7 +210,7 @@ class WorkerUnitView(unittest.TestCase):
         props = tool.namespace_properties(WORKER_UNIT, job)
         self.assertIn(f'--property=BindPaths=-{STATE}/workspaces/{job}', props)
         self.assertIn('--property=ProtectSystem=strict', props)
-        self.assertIn('--property=StateDirectory=clued-independent-ci-trivy-cache', props)
+        self.assertIn('--property=StateDirectory=whimwren-independent-ci-trivy-cache', props)
         self.assertTrue(all('%' not in p for p in props))
         keys = [p.split('=', 2)[1] for p in props]
         self.assertEqual(sorted(set(keys)), sorted(tool.VIEW_KEYS))
@@ -234,10 +234,10 @@ class TwoBatches(unittest.TestCase):
         write(self.root, f'{STATE}/toolchain-build-legacy-v1/node', 'node')
         write(self.root, f'{STATE}/resident/upgrade/current.json', '{}')
         write(self.root, f'{STATE}/trusted-source/old.txt', 'legacy')
-        write(self.root, '/mnt/c/ProgramData/CluedIndependentCI/resident/outbox/x', 'windows')
+        write(self.root, '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/outbox/x', 'windows')
         write(self.root, '/run/WSL/1_interop', 'interop')
-        write(self.root, '/etc/clued-independent-ci/result.key', 'key')
-        write(self.root, '/opt/clued-independent-ci/resident-v1/manifest.json', '{}')
+        write(self.root, '/etc/whimwren-independent-ci/result.key', 'key')
+        write(self.root, '/opt/whimwren-independent-ci/resident-v1/manifest.json', '{}')
         self.d1, self.d2 = descriptor(B1, '1'), descriptor(B2, '3')
 
     def tearDown(self):
@@ -403,7 +403,7 @@ class Sweep(unittest.TestCase):
         docker = FakeDocker()
         self.assertEqual(self.sweep(docker), [])
         self.assertEqual(docker.calls, tool.NONCE_LISTS)
-        self.assertEqual(len(tool.NONCE_LISTS), 2, 'one read per verify label: the legacy and the Whimwren one')
+        self.assertEqual(len(tool.NONCE_LISTS), 1, 'one read per verify label: the Whimwren one')
         self.assertFalse(os.path.exists(self.dir))
 
     def test_each_container_is_recorded_then_removed_and_the_list_proven_empty(self):
@@ -411,7 +411,7 @@ class Sweep(unittest.TestCase):
         swept = self.sweep(docker)
         self.assertEqual([s['id'] for s in swept], [CID[0], CID[1]])
         self.assertEqual(docker.containers, {})
-        self.assertEqual(docker.calls[-2:], tool.NONCE_LISTS)
+        self.assertEqual(docker.calls[-1:], tool.NONCE_LISTS)
         for s in swept:
             path = os.path.join(self.dir, s['evidence'])
             with open(path, 'rb') as f:
@@ -421,7 +421,7 @@ class Sweep(unittest.TestCase):
             self.assertEqual((rec['contract'], rec['id'], rec['inspect']['Id'], rec['diff']), (tool.SWEEP_CONTRACT, s['id'], s['id'], ['C /scratch']))
         # order per container: inspect, diff, rm (the evidence exists before the removal); one read per label around them
         verbs = [c[0] for c in docker.calls]
-        self.assertEqual(verbs, ['ps', 'ps', 'inspect', 'diff', 'rm', 'inspect', 'diff', 'rm', 'ps', 'ps'])
+        self.assertEqual(verbs, ['ps', 'inspect', 'diff', 'rm', 'inspect', 'diff', 'rm', 'ps'])
 
     def test_an_orphan_that_carries_only_the_whimwren_label_is_swept_too(self):
         # B7-5: a worker now writes whimwren.verify.nonce only; an orphan left under that label alone must not be missed.
@@ -429,7 +429,7 @@ class Sweep(unittest.TestCase):
         swept = self.sweep(docker)
         self.assertEqual([s['id'] for s in swept], [CID[0]])
         self.assertEqual(docker.containers, {})
-        self.assertEqual(docker.calls[:2], tool.NONCE_LISTS)
+        self.assertEqual(docker.calls[:1], tool.NONCE_LISTS)
         with open(os.path.join(self.dir, swept[0]['evidence']), 'rb') as f:
             rec = json.loads(f.read())
         self.assertEqual(rec['inspect']['Config']['Labels'], {'whimwren.verify.nonce': 'n' * 64})
@@ -450,7 +450,7 @@ class Sweep(unittest.TestCase):
             self.assertEqual(len(docker.containers), 2)
 
     def test_an_identity_that_does_not_match_refuses_before_any_removal(self):
-        for wrong in ([{'Id': CID[1], 'Config': {'Labels': {'clued.verify.nonce': 'n'}}}], [{'Id': CID[1], 'Config': {'Labels': {'whimwren.verify.nonce': 'n'}}}],
+        for wrong in ([{'Id': CID[1], 'Config': {'Labels': {'whimwren.verify.nonce': 'n'}}}], [{'Id': CID[1], 'Config': {'Labels': {'whimwren.verify.nonce': 'n'}}}],
                       [{'Id': CID[0], 'Config': {'Labels': {}}}], [{'Id': CID[0], 'Config': {'Labels': {'whimwren.verify.execution': 'n'}}}], [], {'Id': CID[0]}):
             docker = FakeDocker({CID[0]: 'exited'}, inspect_override={CID[0]: wrong})
             with self.assertRaises(tool.Refused) as e:
@@ -495,8 +495,8 @@ class Sweep(unittest.TestCase):
         self.assertEqual(tool.DOCKER_VERBS, ('ps', 'inspect', 'diff', 'rm'))
         text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')
         self.assertNotRegex(text, r"\[DOCKER, '(?!ps')")  # the only direct docker argv left is the quiescence list
-        self.assertEqual([argv[:3] for argv in tool.NONCE_LISTS], [['ps', '--all', '--no-trunc']] * 2)
-        self.assertEqual(tool.NONCE_LABELS, ('clued.verify.nonce', 'whimwren.verify.nonce'))
+        self.assertEqual([argv[:3] for argv in tool.NONCE_LISTS], [['ps', '--all', '--no-trunc']])
+        self.assertEqual(tool.NONCE_LABELS, ('whimwren.verify.nonce',))
 
     def test_a_malformed_list_is_unreadable(self):
         for out in ('abc exited\n', f'{CID[0]}\n', f'{CID[0]} exited extra\n'):
@@ -535,15 +535,14 @@ class Guard(unittest.TestCase):
 
 
 class WhimwrenUnits(unittest.TestCase):
-    """F5 (B7-4b): the Linux units are installed as <node name>-ci-*@.service. A node under the Whimwren root has
-    whimwren-ci-* units; an older node keeps clued-ci-*. The tool must see an active unit of either name and name
-    the units it starts itself after its own root."""
+    """The Linux units are installed as whimwren-ci-*@.service (Whimwren rename, round C: one name). The tool must see an
+    active unit and name the units it starts itself the same way."""
 
     def test_a_running_whimwren_unit_is_visible_and_blocks_quiescence(self):
         unit = f'whimwren-ci-archive@{B1}_between-roles-1.service'
         active = f'{unit}  loaded active running archive\n'
         self.assertEqual(tool.other_units_quiet(active, None), [unit])
-        # the caller's own unit is not counted against itself, under either name
+        # the caller's own unit is not counted against itself
         self.assertEqual(tool.other_units_quiet(active, unit), [])
         with mock.patch.object(tool, 'list_units', lambda: active), mock.patch.object(tool, 'nonce_containers', lambda: []), \
                 mock.patch.object(tool, 'worker_processes', lambda: []), mock.patch.object(tool, 'cgroup_events', lambda u: 'populated 0\n'), \
@@ -552,13 +551,13 @@ class WhimwrenUnits(unittest.TestCase):
         self.assertEqual((q['linuxUnitsInactive'], q['details']['busyUnits']), (False, [unit]))
 
     def test_a_node_under_the_whimwren_root_starts_whimwren_units(self):
-        self.assertEqual(tool.unit_name('archive', f'{B1}_success-close'), f'clued-ci-archive@{B1}_success-close.service')
+        self.assertEqual(tool.unit_name('archive', f'{B1}_success-close'), f'whimwren-ci-archive@{B1}_success-close.service')
         with mock.patch.object(tool, 'OPT', '/opt/whimwren-independent-ci/resident-v1'):
             self.assertEqual(tool.unit_name('archive', f'{B1}_success-close'), f'whimwren-ci-archive@{B1}_success-close.service')
         seen = []
         with mock.patch.object(tool, 'run', lambda *a, **k: (seen.append(list(a[0])), (0, ''))[1]):
             self.assertEqual(tool.list_units(), '')
-        self.assertEqual(sorted(p for p in seen[0] if p.startswith(('clued-ci-', 'whimwren-ci-'))), ['clued-ci-*@*.service', 'whimwren-ci-*@*.service'])
+        self.assertEqual(sorted(p for p in seen[0] if p.startswith(('whimwren-ci-'))), ['whimwren-ci-*@*.service'])
 
 
 if __name__ == '__main__':

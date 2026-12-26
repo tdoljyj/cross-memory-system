@@ -1,4 +1,4 @@
-// The test boundary of the request writers (Clued Task fe8a2cbf; Fable rulings 2026-11-19 "补：测试碰生产" layer B and
+// The test boundary of the request writers (Whimwren Task fe8a2cbf; Fable rulings 2026-11-19 "补：测试碰生产" layer B and
 // "补：测试守卫判据"). On 11-19 a drill test reached the INSTALLED rearm-tool.mjs request-intake-pause and held the live DESK's
 // intake for two hours: tests run on the node, as the operator, so nothing told the two apart.
 //
@@ -10,9 +10,9 @@
 // failure on the way (no resolution, no identity, a zero identity, not inside) refuses. There is no switch that widens it.
 //
 // Markers: NODE_TEST_CONTEXT (node --test sets it in every test process; children inherit it) or WHIMWREN_UNDER_TEST (the single
-// test entry, scripts/ci/ci-required-selection.mjs --run, sets it for every suite; Whimwren 改名 B4: the old name CLUED_UNDER_TEST,
-// which the entry still sets too, counts as well). windows/request-upgrade.ps1 names the same
-// three (a test keeps the lists equal); its root is fixed, so it refuses on the marker alone. Without a marker nothing is judged
+// test entry, scripts/ci/ci-required-selection.mjs --run, sets it for every suite; the entry also still sets the
+// pre-rename name, which is no longer looked for: round C). windows/request-upgrade.ps1 names the same
+// two (a test keeps the lists equal); its root is fixed, so it refuses on the marker alone. Without a marker nothing is judged
 // and the file system is not touched. A cooperative marker: it stops a mistake, not code that clears its own environment; the
 // moment between the judgment and the write is not covered.
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { check } from './canonical.mjs';
 
-export const TEST_MARKERS = Object.freeze(['NODE_TEST_CONTEXT', 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST']);
+export const TEST_MARKERS = Object.freeze(['NODE_TEST_CONTEXT', 'WHIMWREN_UNDER_TEST']);
 export const REFUSED_UNDER_TEST = 'REFUSED_UNDER_TEST';
 
 export function underTest(env = process.env) {

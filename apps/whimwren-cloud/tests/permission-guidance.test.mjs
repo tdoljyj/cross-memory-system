@@ -26,7 +26,7 @@ test('the missing context follows the arguments the database checks', () => {
   assert.deepEqual(resources('clued_search_context', { scope: 'context', context_key: `project:${project}` }, ['context:read']),
     [`permission:project:${project}/read`]);
   assert.deepEqual(resources('clued_search_context', { scope: 'all' }, ['context:read']), ['permission:global/read']);
-  assert.deepEqual(resources('clued_audit_receipts', {}, ['audit:read']), ['permission:global/audit']);
+  assert.deepEqual(resources('whimwren_audit_receipts', {}, ['audit:read']), ['permission:global/audit']);
 });
 
 test('close and restore are their own actions', () => {
@@ -99,7 +99,7 @@ test('a refused create asks the Owner where to allow writing', () => {
 test('the other Project operations name who can do them', () => {
   for (const operation of ['update', 'complete', 'archive', 'restore']) {
     const message = projectMessage({ ...declared, operation });
-    assert.match(message, /A connection cannot do this; ask the Owner to do it on the Projects page/);
+    assert.match(message, /no write access \(read only, revoked or expired\); ask the Owner to do it on the Projects page/);
   }
   for (const operation of ['delete', 'merge']) {
     const message = projectMessage({ ...declared, operation });

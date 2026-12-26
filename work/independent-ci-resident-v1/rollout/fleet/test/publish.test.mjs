@@ -141,13 +141,16 @@ test('attach-first-install-kit: the kit, its local role images and one sums file
   assert.equal((await w.calls()).length, n + 1, 'only the view, nothing uploaded');
 });
 
-// B7 rename: a kit written before the rename carries the clued contract name; it is attached the same way (its local images read alike)
-test('attach-first-install-kit: a kit under the clued name of before the rename is attached the same way', async t => {
+// Whimwren rename, round C: a kit under the clued contract name of before the rename is refused before anything is uploaded
+// (a new node reads only the Whimwren name, install.mjs KIT_CONTRACTS)
+test('attach-first-install-kit: a kit under the clued name of before the rename is refused, nothing uploaded', async t => {
   const w = await kitWorld(t);
   const kit = JSON.parse(await fs.readFile(w.kit, 'utf8'));
   assert.equal(kit.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
+  const n = (await w.calls()).length;
   await fs.writeFile(w.kit, JSON.stringify({ ...kit, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' }));
-  assert.equal((await w.attach()).status, 'FLEET_FIRST_INSTALL_KIT_ATTACHED');
+  await assert.rejects(w.attach(), { code: 'FIRST_INSTALL_KIT_CONTRACT_REFUSED' });
+  assert.equal((await w.calls()).length, n, 'nothing uploaded');
 });
 
 test('attach-first-install-kit refuses a kit and images that do not name each other, a wrong name, another version', async t => {
@@ -1250,10 +1253,10 @@ test('accept-door: the anonymous read is one POST of the resource with the repos
     { kind: 'pending', confirmUrl: 'https://whimwren.com/confirm/0b0b0b0b-1111-4111-8111-000000000001', expiresAt: '2099-01-01T00:00:00Z' });
 });
 
-test('accept-door: the Supabase address and key are the repository\'s one source (apps/clued-cloud/app/supabase-public-config.ts), never the environment; no token anywhere', async t => {
+test('accept-door: the Supabase address and key are the repository\'s one source (apps/whimwren-cloud/app/supabase-public-config.ts), never the environment; no token anywhere', async t => {
   const door = await import('../accept-door.mjs');
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const { resolvePublicSupabaseConfig } = await import(new URL('../../../../../scripts/ci/clued-work-admission.mjs', import.meta.url));
+  const { resolvePublicSupabaseConfig } = await import(new URL('../../../../../scripts/ci/whimwren-work-admission.mjs', import.meta.url));
   const same = resolvePublicSupabaseConfig({}, path.resolve(here, '../../../../..'));
   assert.deepEqual(door.publicConfigOf(), { url: same.url, key: same.key });
   // an address in the environment (another host answering "accepted") changes nothing

@@ -1,15 +1,15 @@
-// KooYomi merge-slot reads with the CI identity (resident quota redesign phase 2, step 3c-1; design v0.5 §5.5 item 1,
+// Whimwren merge-slot reads with the CI identity (resident quota redesign phase 2, step 3c-1; design v0.5 §5.5 item 1,
 // §5.8; DESIGN §21.2). Step 3c-1 reads only: whimwren_work_merge_slot_holders_v1 (pinned in ci_signatures by migration
 // 20261010161848) returns the live merge-slot holder of the repository's queue in this scope. It needs the
 // ci-admission role, so it doubles as the on-duty probe: without the role Native answers
 // {status:'ok', holders:[], reason:'admission_binding_required'}, which means "not on duty", never "queue empty".
 // Merge train (DESIGN §41.4, §41.6): the writes touch, adopt, return, lifecycleReport, keepalive and the sweep watermark, and the read
-// nodesStatus (ci_nodes_status: nodes, watchdog, watermarks), are Source A's port (scripts/ci/clued-merge-train-native.mjs),
+// nodesStatus (ci_nodes_status: nodes, watchdog, watermarks), are Source A's port (scripts/ci/whimwren-merge-train-native.mjs),
 // offered here with the same config and token. Holders require the Native Task/PR
 // projection; an older API is unknown, never authority from its old scalar column.
 import { digest } from '../proof.mjs';
 import { TRAIN_PROBE_FIELDS, TRAIN_PROTOCOL_VERSION } from '../merge-train-v2-contract.mjs';
-import { createMergeTrainNativeWriter } from '../../../../../scripts/ci/clued-merge-train-native.mjs';
+import { createMergeTrainNativeWriter } from '../../../../../scripts/ci/whimwren-merge-train-native.mjs';
 
 export const HOLDERS_RPC = 'whimwren_work_merge_slot_holders_v1';
 export const NOT_ON_DUTY = 'admission_binding_required';

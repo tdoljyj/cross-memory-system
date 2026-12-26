@@ -55,7 +55,7 @@ function Invoke-RestMethod($Uri, $Method, $ContentType, $MaximumRedirection, $Ti
   $script:ServerReply
 }
 function Invoke-FixtureSc([string]$action, [string]$name) {
-  if ($name -cne 'CluedCISwapBroker') { throw 'FIXTURE_UNEXPECTED_SERVICE' }
+  if ($name -cne 'WhimwrenCISwapBroker') { throw 'FIXTURE_UNEXPECTED_SERVICE' }
   $global:LASTEXITCODE = 0
   $script:ScCalls.Add($action)
   switch ($action) {
@@ -93,7 +93,7 @@ $productionSddl = 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)'
 $fixtureSddl = "O:${ControllerSid}D:P(A;;FA;;;SY)(A;;FA;;;$ControllerSid)"
 # B7-4b: the extracted functions name services, tasks and the firewall rule through the launcher's top-level brand-derived
 # variables (template.ps1 lines 83-91). The brand rule comes along with them and the variables are set below from this
-# fixture's own resident root, exactly as the launcher does, so the names stay Clued* here.
+# fixture's own resident root, exactly as the launcher does, so the names stay Whimwren* here.
 $names = @('Get-NodeBrand','NodeName','Sha256Bytes','Get-FleetCiPlan','Get-FleetCiProofPath','Read-FleetCiVerifyHelpers','Assert-CiReinstallServicePins',
   'Read-FleetCiCandidate','Confirm-CiReinstallServer','Get-FleetCiProofPin','Assert-FleetCiSameProof','Write-FleetCiProof',
   'Confirm-FleetCiBeforeApply','Assert-FleetCiInstallPause','Confirm-FleetCiAfterInstall',
@@ -137,7 +137,7 @@ $TokenFile = Join-Path $CiRoot 'secrets\ci-admission.token'
 foreach ($dir in @('secrets','resident\state','resident\secrets','resident\upgrade','resident\record','resident\install','package\record')) {
   $null = [IO.Directory]::CreateDirectory((Join-Path $CiRoot $dir))
 }
-# template.ps1 lines 83-91: the same algorithm, over this fixture's own resident root (a temp path, so the brand is clued).
+# template.ps1 lines 83-91: the same algorithm, over this fixture's own resident root (a temp path, so the brand is whimwren).
 $NodeBrand = Get-NodeBrand $ResidentRoot
 $SvcResident = NodeName 'WhimwrenCIResident' $NodeBrand
 $SvcBroker = NodeName 'WhimwrenCISwapBroker' $NodeBrand
@@ -147,7 +147,7 @@ $TaskFolder = '\' + (NodeName 'Whimwren' $NodeBrand) + '\'
 $TaskCompanion = NodeName 'WhimwrenCIResidentCompanion' $NodeBrand
 $TaskCompanionStart = NodeName 'WhimwrenCIResidentCompanionStart' $NodeBrand
 $TaskCompanionFallback = NodeName 'WhimwrenCIResidentCompanionFallback' $NodeBrand
-if ($SvcBroker -cne 'CluedCISwapBroker') { throw 'FIXTURE_UNEXPECTED_SERVICE_BRAND' }
+if ($SvcBroker -cne 'WhimwrenCISwapBroker') { throw 'FIXTURE_UNEXPECTED_SERVICE_BRAND' }
 # install-resident.ps1 lines 120-131: the CI verify helpers it loads (Assert-CiReinstallBrokerStopped) read $BrokerName.
 $Brand = Get-NodeBrand $CiRoot
 $ServiceName = NodeName 'WhimwrenCIResident' $Brand

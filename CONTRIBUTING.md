@@ -46,9 +46,9 @@ The protected layer is `CORE_PROTECTED_PATHS` in [scripts/ci/merge-admission-pol
 From `apps/whimwren-cloud` (Node 22.22 or newer, see `engines` in [package.json](./apps/whimwren-cloud/package.json)): `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit` (`tests/rendered-html.test.mjs` reads the built server bundle, so build first). The database suites (`npm run test:db`, or a named suite such as `npm run test:work:claims`) start an embedded PostgreSQL, which needs a non-root OS user and libicu. Python checks run from the repository root as the workflows do:
 
 ```sh
-python3 -m unittest tests.test_clued_components tests.test_whimwren_version_check -v
+python3 -m unittest tests.test_whimwren_components tests.test_whimwren_version_check -v
 python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard -v
-python3 -m unittest scripts/ci/test_clued_release_tags.py -v
+python3 -m unittest scripts/ci/test_whimwren_release_tags.py -v
 python3 scripts/ci/check_design_refs.py
 python3 scripts/ci/check_active_doc_links.py
 ```

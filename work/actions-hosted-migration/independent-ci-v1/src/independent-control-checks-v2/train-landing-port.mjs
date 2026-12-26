@@ -36,7 +36,7 @@ function jwt(appId, key, now) {
   return `${input}.${createSign('RSA-SHA256').update(input).sign(key).toString('base64url')}`;
 }
 
-// The hosted train entry (scripts/ci/clued-train-hosted.mjs) lands as the hosted admission App, and only it, and only when it says so.
+// The hosted train entry (scripts/ci/whimwren-train-hosted.mjs) lands as the hosted admission App, and only it, and only when it says so.
 const HOSTED_EXECUTOR_APP = 5164952;
 
 export function createLandingPort({ repository, repositoryId, appId, installationId, privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, timeoutMs = 15_000,
@@ -203,7 +203,7 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
         || !['activate', 'stage', 'land', 'invalidate'].includes(transition)
         || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(createdAt ?? '') || !Number.isFinite(Date.parse(createdAt))) fail('LANDING_REF_REFUSED');
       const bearer = await credential();
-      const identity = { name: 'BeamingFace Merge Train', email: 'beamingface-merge-train@users.noreply.github.com', date: createdAt };
+      const identity = { name: 'Whimwren Merge Train', email: 'whimwren-merge-train@users.noreply.github.com', date: createdAt };
       const r = await send(`${root}/git/commits`, 'POST', bearer, {
         author: identity, committer: identity, message: `whimwren-train/2 ${transition} ${effectId}`, tree: treeOid, parents: [parentOid],
       });

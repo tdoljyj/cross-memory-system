@@ -1,7 +1,7 @@
 ﻿# drill-vm.ps1 -- the new-node first-install drill machine: one Hyper-V VM on this host (plan PLAN-drill-vm-20261116, phase A).
 #
 #   pwsh -NoProfile -File drill-vm.ps1 -BaselineOnly
-#   pwsh -NoProfile -File drill-vm.ps1 -PrereqOnly      (baseline copy + the pinned prerequisites from D:\clued-drill\prereq, then restored)
+#   pwsh -NoProfile -File drill-vm.ps1 -PrereqOnly      (baseline copy + the pinned prerequisites from D:\whimwren-drill\prereq, then restored)
 #   pwsh -NoProfile -File drill-vm.ps1 -Version <v> -From <dir with tar/acceptance/SHA256SUMS> -Kit <first-install kit dir> [-RunTimeoutMinutes 70 | -Ladder]
 #     (a candidate: -From without an acceptance; the kit carries a drill-only one, see Test-DrillPackageDir and FIRST-INSTALL-KIT.md)
 #   pwsh -NoProfile -File drill-vm.ps1 -Finalize <receipt.json> -ProductionReadback <readback.json> [-Request <fleet-node-<v>.acceptance-request.json>]
@@ -12,9 +12,9 @@
 #   pwsh -NoProfile -File drill-vm.ps1 -SyncServer [-Rebuild] -From <Release dir> -Version <v>   (the test project brought to production's
 #     applied list on its own, as before every drill; -Rebuild: from empty, the first time and after DRILL_SERVER_DIVERGED only)
 #
-# Inputs on the host: D:\clued-drill\iso (the Windows 11 ISO and expected-sha256.txt), D:\clued-drill\prereq\prereq.json (the
+# Inputs on the host: D:\whimwren-drill\iso (the Windows 11 ISO and expected-sha256.txt), D:\whimwren-drill\prereq\prereq.json (the
 # pinned WSL package, Ubuntu image and docker .debs, see Read-DrillPrereq), and the kit's kit.json:
-#   { contract: clued.drill.first-install-kit/1, files: [{path, sha256}], entry: {file: <.ps1>, arguments: [-Name | {from} {kit}
+#   { contract: whimwren.drill.first-install-kit/1, files: [{path, sha256}], entry: {file: <.ps1>, arguments: [-Name | {from} {kit}
 #     {fake} {work} {version}]}, timeoutMinutes: 5..240, perNodeSteps: [..], prereqSha256: <sha256 of prereq.json> }
 # The entry's last stdout line is { status, stopCode, tree, node } (tree: the unpacked package; node: a node.exe to run it).
 # No node parameter. Every state is read from the scene (does the VM exist, is the checkpoint there); there is no state file.
@@ -28,7 +28,7 @@
 # The machine is never registered, has no heartbeat link and is never in the failover list. Its role probe is answered "holds no role":
 # it rests STANDBY, which starts nothing, and its first train is not applicable (A6).
 #
-# Host boundary: writes only under D:\clued-drill\; touches only the VM whose name AND notes are ours; never touches the
+# Host boundary: writes only under D:\whimwren-drill\; touches only the VM whose name AND notes are ours; never touches the
 # host services, scheduled tasks, switches, or any process by name. Read the public host status and installed generation pointer.
 # In the WSL distribution this host's Linux Actions runners live in (scripts/ci/self-hosted/node-profiles.json), and only while it is
 # already running: a read-only process listing and memory reading, and a release of its file cache -- before a boot only while idle (no
@@ -61,12 +61,12 @@ param(
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 # B7-4b: the node's brand is read off the guest's install root, never a switch. The code writes the Whimwren name; the
-# old Clued name is derived by DrillNodeName. The guest root below is the old one until the root switch, so the names
+# pre-rename name is derived by DrillNodeName. The guest root below is the old one until the root switch, so the names
 # the drill probes for are today's, byte for byte.
-function Get-DrillNodeBrand([string]$Path) { if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }; return 'clued' }
+function Get-DrillNodeBrand([string]$Path) { return 'whimwren' }
 function DrillNodeName([string]$Name) {
-  if ((Get-DrillNodeBrand 'C:\ProgramData\CluedIndependentCI\resident') -eq 'whimwren') { return $Name }
-  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+  if ((Get-DrillNodeBrand 'C:\ProgramData\WhimwrenIndependentCI\resident') -eq 'whimwren') { return $Name }
+  return $Name
 }
 $script:DrillScriptPath = $PSCommandPath
 $script:HostGuard = $null
@@ -94,36 +94,36 @@ $script:DrillBootWait = $null
 
 # ---------------------------------------------------------------- constants (the one place each fact lives)
 $script:Drill = [ordered]@{
-  Root = 'D:\clued-drill'
-  VmName = 'clued-drill-win11'
-  Marker = 'clued.drill-vm/1'
+  Root = 'D:\whimwren-drill'
+  VmName = 'whimwren-drill-win11'
+  Marker = 'whimwren.drill-vm/1'
   Checkpoint = 'S0-clean-os'
-  Iso = 'D:\clued-drill\iso\Win11_zh-cn_x64.iso'
-  IsoExpectedSha = 'D:\clued-drill\iso\expected-sha256.txt'
-  VmDir = 'D:\clued-drill\vm'
-  Vhd = 'D:\clued-drill\vm\os.vhdx'
-  AnswerDir = 'D:\clued-drill\vm\answer'
-  AnswerIso = 'D:\clued-drill\vm\answer.iso'
-  Credential = 'D:\clued-drill\guest-admin.clixml'
+  Iso = 'D:\whimwren-drill\iso\Win11_zh-cn_x64.iso'
+  IsoExpectedSha = 'D:\whimwren-drill\iso\expected-sha256.txt'
+  VmDir = 'D:\whimwren-drill\vm'
+  Vhd = 'D:\whimwren-drill\vm\os.vhdx'
+  AnswerDir = 'D:\whimwren-drill\vm\answer'
+  AnswerIso = 'D:\whimwren-drill\vm\answer.iso'
+  Credential = 'D:\whimwren-drill\guest-admin.clixml'
   # the Owner's drill binding in the test project (connection id, token), beside the guest credential and read by the same function
-  BindingCredential = 'D:\clued-drill\drill-binding.clixml'
+  BindingCredential = 'D:\whimwren-drill\drill-binding.clixml'
   # the host's copy of the drill server's public key: where drill-server-check.mjs keeps it (make-drill-kit.mjs HOST_KEY_FILE) unless a
   # test names its own
   ServerKeyFile = ''
   # the test project's database password (user postgres.<the project's ref>), handed over by the Owner once (-ServerDatabaseCredential):
   # beside the binding, read by the same function; given to the sync script on its standard input only (Sync-DrillServer)
-  ServerDatabaseCredential = 'D:\clued-drill\drill-server-database.clixml'
+  ServerDatabaseCredential = 'D:\whimwren-drill\drill-server-database.clixml'
   # production's applied list as the newest successful release run on main exported it, one run's copy (drill-server-check.mjs --production-list)
-  ProductionListCache = 'D:\clued-drill\production-applied'
-  # the sync script: this checkout's own (apps/clued-cloud/scripts/drill-test-sync.mjs) unless a test names its own
+  ProductionListCache = 'D:\whimwren-drill\production-applied'
+  # the sync script: this checkout's own (apps/whimwren-cloud/scripts/drill-test-sync.mjs) unless a test names its own
   SyncTool = ''
   # a rebuild replays production's ~330 rows (6-10 minutes by the design's estimate, not yet measured on the hosted project); a sync
   # already in step is a list comparison
   SyncTimeoutSeconds = 1800
   ProductionListTimeoutSeconds = 900
-  Runs = 'D:\clued-drill\runs'
+  Runs = 'D:\whimwren-drill\runs'
   GuestUser = 'drill'
-  ComputerName = 'CLUED-DRILL'
+  ComputerName = 'WHIMWREN-DRILL'
   # Microsoft's published generic install key for Windows 11 Pro: it only selects the edition; the VM is never activated.
   ProProductKey = @('VK7JG', 'NPHTM', 'C97JM', '9MPGT', '3V66T') -join '-'
   MemoryBytes = 8GB
@@ -170,15 +170,15 @@ $script:Drill = [ordered]@{
   # an extended regular expression matched whole (-x) in any case (-i), its dot a literal dot (Codex review of addf1ffa5, low 1).
   WslJobPattern = 'Runner[.]Worker'
   HostStatusStaleSeconds = 300 # resident src/status.mjs: STATUS_STALE_MS
-  HostStatus = 'C:\ProgramData\CluedIndependentCI\resident\state\status.json'
+  HostStatus = 'C:\ProgramData\WhimwrenIndependentCI\resident\state\status.json'
   IntakeHolder = 'drill'
   IntakeWaitMinutes = 40
   IntakeMarginMinutes = 10
   IntakeMaxMinutes = 120 # resident src/intake-pause.mjs: INTAKE_PAUSE_MAX_MS
   LadderFirstMinutes = 10 # ladder mode's first rung (coordinator, Owner 11-23: the first real round after 甲 is 10 minutes)
   IntakePollSeconds = 5
-  HostMutex = 'Global\CluedFirstInstallDrill'
-  BootMutex = 'Global\CluedFirstInstallDrillBoot'
+  HostMutex = 'Global\WhimwrenFirstInstallDrill'
+  BootMutex = 'Global\WhimwrenFirstInstallDrillBoot'
   MinDiskFreeBytes = 100GB
   VhdBytes = 80GB
   Cpu = 4; CpuMaximum = 75; CpuWeight = 50; MaxIops = 2000
@@ -187,25 +187,25 @@ $script:Drill = [ordered]@{
   # No logon attempt while Windows setup is still copying and rebooting: SetupComplete.cmd (written in specialize) runs when
   # setup hands over to OOBE and publishes one Hyper-V KVP item, read on the host without logging on (Msvm_KvpExchangeComponent).
   # From there Wait-DrillGuest's probes take over (ImageState IMAGE_STATE_COMPLETE, OOBEInProgress 0, the same boot twice).
-  SetupSignalName = 'CluedDrillSetup'
-  SetupSignalCommand = 'cmd.exe /c "if not exist %WINDIR%\Setup\Scripts mkdir %WINDIR%\Setup\Scripts & echo reg add "HKLM\SOFTWARE\Microsoft\Virtual Machine\Guest" /v CluedDrillSetup /t REG_SZ /d complete /f>%WINDIR%\Setup\Scripts\SetupComplete.cmd"'
+  SetupSignalName = 'WhimwrenDrillSetup'
+  SetupSignalCommand = 'cmd.exe /c "if not exist %WINDIR%\Setup\Scripts mkdir %WINDIR%\Setup\Scripts & echo reg add "HKLM\SOFTWARE\Microsoft\Virtual Machine\Guest" /v WhimwrenDrillSetup /t REG_SZ /d complete /f>%WINDIR%\Setup\Scripts\SetupComplete.cmd"'
   BootKeySeconds = 30
-  GuestRoot = 'C:\ProgramData\CluedIndependentCI\resident'
+  GuestRoot = 'C:\ProgramData\WhimwrenIndependentCI\resident'
   GuestWork = 'C:\drill'
   # Every line the kit entry prints also goes here (under the guest work directory) as it comes, so a first install cut off by its
   # timeout still leaves what it printed (Save-DrillGuestEvidence).
   GuestEntryLog = 'first-install.stdout.log'
   SelfcheckFreshMinutes = 30
   UnattendedRebootMinutes = 10
-  KitContract = 'clued.drill.first-install-kit/1'
-  PrereqDir = 'D:\clued-drill\prereq'
-  PrereqContract = 'clued.drill.prereq/1'
+  KitContract = 'whimwren.drill.first-install-kit/1'
+  PrereqDir = 'D:\whimwren-drill\prereq'
+  PrereqContract = 'whimwren.drill.prereq/1'
   PrereqTimeoutMinutes = 40
   ReceiptContract = 'whimwren.independent-ci.drill-receipt/1'
-  ReadbackContract = 'clued.drill.production-readback/1'
+  ReadbackContract = 'whimwren.drill.production-readback/1'
   # The read-only guest probe (4.3 of Fable ruling 0e418483): the distribution the first install makes (windows/first-install-host.ps1 $Distribution,
   # checked by test/drill-guest-probe.test.mjs) and the one file inventory it reads.
-  ProbeDistribution = 'CluedResident-Linux'
+  ProbeDistribution = 'WhimwrenResident-Linux'
   ProbeFiles = (Join-Path (Split-Path -Parent $script:DrillScriptPath) 'guest-probe-files.json')
   # ---- Early stop and evidence while the first install runs (Fable plan 87d330d0, D:/w/tmp/PLAN-drill-loop-root-20261123.md 2.2 A1-A4,
   # 2.4, section 3 block A). The one place these values live.
@@ -221,7 +221,7 @@ $script:Drill = [ordered]@{
   EvidenceWindowShare = 0.3
   EvidenceWindowMinMinutes = 1
   # A3: the no-progress gates, per stage (Get-DrillProgressStop). Progress: any of the guest's progress files grew (plan 2.4). The stage is
-  # the latest whose log is there: entry (none yet), host, prepare, launcher. Basis (plan 2.4, receipts under D:\clued-drill\runs):
+  # the latest whose log is there: entry (none yet), host, prepare, launcher. Basis (plan 2.4, receipts under D:\whimwren-drill\runs):
   # - entry: the entry's front part (assets, prereq, unpack, check) writes no stage log; it took 464 s in 20261122T142427Z-...-cbecb80d-a97892ae
   #   (r13, the one run timed by segment): host.stdout.log must appear within EntryHostLogMinutes of the entry's start.
   # - host: 392-1467 s over 10 runs (1467 s in 20261121T061228Z-...-998ab86a-39d3d3b3); r13's largest gap between two steps 137 s:
@@ -612,7 +612,7 @@ public static class DrillIsoWriter {
   }
   $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
   $fsi.FileSystemsToCreate = 3   # ISO9660 + Joliet
-  $fsi.VolumeName = 'CLUEDANSWER'
+  $fsi.VolumeName = 'WHIMWRENANSWER'
   $fsi.Root.AddTree($SourceDir, $false)
   [void][DrillIsoWriter]::Write($fsi.CreateResultImage().ImageStream, $IsoPath)
   return $IsoPath
@@ -667,7 +667,7 @@ function Test-DrillPackageDir([string]$Dir, [string]$Version, $KitInfo = $null) 
     firstInstallKitSha256 = $kitSha; drillFirstInstallKitSha256 = $drillKitSha; candidate = ($null -ne $candidate) }
 }
 
-# The first-install kit (kit.json, contract clued.drill.first-install-kit/1): every file pinned by sha256; one entry run in the
+# The first-install kit (kit.json, contract whimwren.drill.first-install-kit/1): every file pinned by sha256; one entry run in the
 # guest with only the fixed placeholders {from} {kit} {fake} {work} {version} (no node value can be passed); perNodeSteps names
 # the manual per-node steps the kit still stands in for (A10 passes only when it is empty, i.e. after the universal first install).
 function Read-DrillKit([string]$Dir) {
@@ -721,7 +721,7 @@ function Read-DrillKit([string]$Dir) {
   # the drill's) and the three files the kit carries in place of the Release's, each one of the kit's pinned files
   $server = $null; $sv = Get-Prop $kit 'server'
   if ($null -ne $sv) {
-    if ([string](Get-Prop $sv 'contract') -cne 'clued.drill.server-stand-in/1') { throw (New-DrillError 'DRILL_KIT_REFUSED' 'server.contract') }
+    if ([string](Get-Prop $sv 'contract') -cne 'whimwren.drill.server-stand-in/1') { throw (New-DrillError 'DRILL_KIT_REFUSED' 'server.contract') }
     $server = [ordered]@{ project = [string](Get-Prop $sv 'project'); supabaseUrl = [string](Get-Prop $sv 'supabaseUrl'); replaced = @(Get-Prop $sv 'replaced' | ForEach-Object { [string]$_ })
       blackholeHosts = @(Get-Prop $sv 'blackholeHosts' | ForEach-Object { [string]$_ }); overrides = @{} }
     if ($server.supabaseUrl -cnotmatch '^https://[a-z0-9]+\.supabase\.co$' -or $server.blackholeHosts.Count -lt 1) { throw (New-DrillError 'DRILL_KIT_REFUSED' 'server') }
@@ -751,7 +751,7 @@ function Read-DrillKit([string]$Dir) {
 # spells otherwise is no decision at either end.
 function Read-DrillCredentialDecisions([string]$File) {
   $t = [IO.File]::ReadAllText($File, [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
-  if ([string]$t.contract -cne 'clued.drill.credential-decisions/1') { throw (New-DrillError 'DRILL_CREDENTIAL_DECISIONS_REFUSED' $File) }
+  if ([string]$t.contract -cne 'whimwren.drill.credential-decisions/1') { throw (New-DrillError 'DRILL_CREDENTIAL_DECISIONS_REFUSED' $File) }
   $o = New-Object System.Collections.Specialized.OrderedDictionary -ArgumentList ([StringComparer]::Ordinal)
   foreach ($p in $t.decisions.PSObject.Properties) { $d = [ordered]@{}; foreach ($f in $p.Value.PSObject.Properties) { $d[$f.Name] = $f.Value }; $o[$p.Name] = $d }
   $o
@@ -855,10 +855,9 @@ function Sync-DrillServer([string]$From, [string]$Version, [switch]$Rebuild) {
 }
 function Get-DrillSyncTool {
   if ($script:Drill.SyncTool) { return [string]$script:Drill.SyncTool }
-  # the app's directory in this checkout: apps\whimwren-cloud when it is there, else apps\clued-cloud (B5, the app's move)
+  # the app's directory in this checkout (apps\whimwren-cloud)
   $apps = Join-Path (Split-Path -Parent $script:DrillScriptPath) '..\..\..\apps'
   $tool = Join-Path $apps 'whimwren-cloud\scripts\drill-test-sync.mjs'
-  if (-not (Test-Path -LiteralPath $tool)) { $tool = Join-Path $apps 'clued-cloud\scripts\drill-test-sync.mjs' }
   [IO.Path]::GetFullPath($tool)
 }
 # The two calls Sync-DrillServer makes, each its own function (a test answers in their place): production's list (gh, three tries a
@@ -970,8 +969,8 @@ function Get-DrillReleaseFiles($Package, $KitInfo) {
 }
 
 # The prerequisites a new node needs before the first install (plan 1.2; Owner approved 11-16): the WSL package, the Ubuntu
-# 24.04 WSL image and the .deb closure of docker.io, all downloaded once from their official sources into D:\clued-drill\prereq
-# and pinned in prereq.json (contract clued.drill.prereq/1, one place for these pins; the kit names it by sha256). The drill
+# 24.04 WSL image and the .deb closure of docker.io, all downloaded once from their official sources into D:\whimwren-drill\prereq
+# and pinned in prereq.json (contract whimwren.drill.prereq/1, one place for these pins; the kit names it by sha256). The drill
 # injects them into the VM: nothing is downloaded inside the VM, so every drill starts from the same bytes.
 function Read-DrillPrereq([string]$Dir) {
   $file = Join-Path $Dir 'prereq.json'
@@ -1498,7 +1497,7 @@ function Get-DrillProductionVerdict($Receipt, $Readback) {
 # after the receipt is final (seal reads it). The Owner accepts by approving the
 # fleet.accept Grant at the confirm link it answers; nothing else here is the Owner's. Auxiliary (the board's rule: an auxiliary step that
 # fails only does not happen): whatever it answers, the drill's conclusion and receipt stay as the read-back made them, and the answer
-# says why the request is not open (accept.mjs run opens it as well). Under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST, as
+# says why the request is not open (accept.mjs run opens it as well). Under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST, as
 # Request-DrillIntake) the real opener never runs -- it reaches the door and GitHub -- and only an injected one
 # ($script:DrillAcceptanceOpener: { param($Node, $Arguments) ... returns @{ exit; stdout } }) is used; without a marker an injected one
 # is refused.
@@ -1509,7 +1508,7 @@ function Open-DrillAcceptance([string]$Request, [string]$Receipt) {
   $notOpened = { param($code) [ordered]@{ status = 'NOT_OPENED'; code = $code; confirmUrl = $null
     next = "node $accept run --request <the candidate's acceptance-request.json> --drill-receipt $Receipt --work <a new directory> (it opens the request too)" } }
   if (-not $Request) { return (& $notOpened 'DRILL_FINALIZE_NO_REQUEST') }
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillAcceptanceOpener) { return (& $notOpened 'DRILL_HOST_ACCESS_UNDER_TEST') }
   if (-not $marked -and $null -ne $script:DrillAcceptanceOpener) { return (& $notOpened 'DRILL_ACCEPTANCE_OPENER_WITHOUT_TEST_MARKER') }
   $run = $null; $opened = $null
@@ -1580,16 +1579,16 @@ function New-DrillFakeCredentials {
   if ($Make -contains 'app-key.pem') { [IO.File]::WriteAllText((Join-Path $OutDir 'app-key.pem'), $pem, $enc) }
   # The companion GitHub classic token stand-in (Fable renew-key ruling, supplement "token pending" 1C), made only when the drilled package
   # requires it ($Make, Get-DrillCredentialPlan): the shape of a classic token (ghp_ and 36 letters or digits), fake at a glance
-  # (CLUEDDRILLFAKE), made and read in the guest only; GitHub refuses it.
+  # (WHIMWRENDRILLFAKE and 19 random letters or digits), made and read in the guest only; GitHub refuses it.
   $gh = $null
   if ($Make -contains 'companion-github.token') {
     $alnum = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-    $r22 = New-Object byte[] 22; $rng.GetBytes($r22)
-    $gh = 'ghp_CLUEDDRILLFAKE' + (-join ($r22 | ForEach-Object { $alnum[$_ % 62] }))
+    $r19 = New-Object byte[] 19; $rng.GetBytes($r19)
+    $gh = 'ghp_WHIMWRENDRILLFAKE' + (-join ($r19 | ForEach-Object { $alnum[$_ % 62] }))
     [IO.File]::WriteAllText((Join-Path $OutDir 'companion-github.token'), $gh, $enc)
   }
   $public = [ordered]@{
-    contract = 'clued.drill.fake-credentials/1'
+    contract = 'whimwren.drill.fake-credentials/1'
     note = 'the upgrade token and the App key are generated inside the drill VM and registered nowhere; the CI token is the drill binding of the drill server (no role there)'
     ciPrincipalBindingId = $(if ($null -ne $Binding) { [string]$Binding.UserName } else { [guid]::NewGuid().ToString() })
     ciPrincipalRoleRef = [guid]::NewGuid().ToString()
@@ -1790,12 +1789,12 @@ function Get-DrillRunnerDistributions([string]$HostName = $env:COMPUTERNAME) {
 }
 
 # The one way the drill reaches WSL: wsl.exe with fixed literals and a validated distribution name, bounded (on a time out only the client
-# this call started is ended, by its handle). Like the intake request: under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST) wsl.exe
+# this call started is ended, by its handle). Like the intake request: under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST) wsl.exe
 # is never executed, only an injected runner ($script:DrillWslRunner: { param($Arguments, $TimeoutSeconds) ... returns @{ exit; stdout;
 # stderr } }); without a marker an injected runner is refused.
 $script:DrillWslRunner = $null
 function Invoke-DrillWsl([string[]]$Arguments, [int]$TimeoutSeconds = $script:Drill.WslTimeoutSeconds) {
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillWslRunner) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' "wsl $($Arguments -join ' ')") }
   if (-not $marked -and $null -ne $script:DrillWslRunner) { throw (New-DrillError 'DRILL_WSL_RUNNER_WITHOUT_TEST_MARKER') }
   if ($marked) { return & $script:DrillWslRunner $Arguments $TimeoutSeconds }
@@ -1806,7 +1805,7 @@ function Invoke-DrillWsl([string[]]$Arguments, [int]$TimeoutSeconds = $script:Dr
 # The distributions registered for this (the operator's) account: the DistributionName of each key under HKCU\...\Lxss, read only.
 # Host state: under a test marker it is not read (tests define this function), as wsl.exe is not run.
 function Get-DrillWslRegisteredNames {
-  if ($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' 'HKCU Lxss') }
+  if ($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' 'HKCU Lxss') }
   @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction Stop |
     ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath -Name DistributionName -ErrorAction Stop).DistributionName })
 }
@@ -1931,7 +1930,7 @@ function Get-DrillWslMemory([string]$HostName = $env:COMPUTERNAME, [int]$WithinS
 # <number>MB (the unit in any case), once, in bytes rounded up. No file, no such key, the key twice, or anything else in the value: $null
 # (not read) -- WSL's own default is never guessed. Never the Owner's real file under test.
 function Read-DrillWslConfigMemory([string]$Path = $script:Drill.WslConfig) {
-  if (($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST) -and [string]::Equals([IO.Path]::GetFullPath($Path),
+  if (($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST) -and [string]::Equals([IO.Path]::GetFullPath($Path),
       [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.wslconfig')), [StringComparison]::OrdinalIgnoreCase)) {
     throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' '.wslconfig')
   }
@@ -2120,9 +2119,9 @@ function Invoke-DrillProcess([string]$File, [string[]]$Arguments, [int]$TimeoutS
   } finally { $child.Dispose() }
 }
 
-# Clued Task fe8a2cbf (Fable renew-key ruling, supplements "test touching production" and "the test guard criterion"): the one act of
+# Whimwren Task fe8a2cbf (Fable renew-key ruling, supplements "test touching production" and "the test guard criterion"): the one act of
 # the drill that changes the host is executing the installed intake tool (it writes a request the service on duty acts on). Under a test
-# marker -- NODE_TEST_CONTEXT, which the node test runner gives every test process and its children inherit, or WHIMWREN_UNDER_TEST (old name CLUED_UNDER_TEST),
+# marker -- NODE_TEST_CONTEXT, which the node test runner gives every test process and its children inherit, or WHIMWREN_UNDER_TEST,
 # honoured here as well (the one test entry is to set it for every suite: PR-丁, not yet) -- no tool is executed, whatever its paths:
 # nothing about a path is judged, so no spelling of a root can slip through. A test that needs the hold logic injects the sender
 # ($script:DrillIntakeSender: { param($Tool, $Verb, $Minutes, $Arguments) ... returns @{ exit; stdout } }), used only under a marker (without one an injected sender is refused, DRILL_INTAKE_SENDER_WITHOUT_TEST_MARKER). Reading the host status and
@@ -2138,7 +2137,7 @@ function Get-DrillIntakeArguments($Tool, [ValidateSet('pause', 'resume')][string
 function Request-DrillIntake($Tool, [ValidateSet('pause', 'resume')][string]$Verb, [int]$Minutes = 0) {
   # first, before the tool record is read: under a marker only an injected sender is used; without one an injected sender is refused
   # (production never takes a request from a stand-in: Codex review r5), so neither it nor the real tool runs
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillIntakeSender) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' "request-intake-$Verb") }
   if (-not $marked -and $null -ne $script:DrillIntakeSender) { throw (New-DrillError 'DRILL_INTAKE_SENDER_WITHOUT_TEST_MARKER' "request-intake-$Verb") }
   $argsForTool = Get-DrillIntakeArguments $Tool $Verb $Minutes
@@ -2503,7 +2502,7 @@ function Assert-DrillHost([DateTimeOffset]$HoldUntil = [DateTimeOffset]::MinValu
   return $mem
 }
 
-# The drill's two credentials, one place (D:\clued-drill, DPAPI, this Windows user only) and one reader: the guest's administrator (made
+# The drill's two credentials, one place (D:\whimwren-drill, DPAPI, this Windows user only) and one reader: the guest's administrator (made
 # by the baseline) and, with -Binding, the Owner's drill binding in the drill's server (handed over once: Save-DrillBindingCredential).
 # The binding: user name = the connection id, password = the whimwren_bnd_ (or older clued_bnd_) token (the shape first-install-host.ps1 takes). Missing or of
 # another shape, the drill refuses before any boot; nothing is made in its place.
@@ -2549,19 +2548,19 @@ function Get-DrillCredential([switch]$Binding, [switch]$ServerDatabase) {
 # never the console's prompt. User name: the connection id; password: the token. Held to its shape, then written where the guest
 # credential is (DPAPI, this Windows user only). The token is never printed, logged or passed on a command line.
 function Read-DrillBindingFromDialog {
-  Read-DrillCredentialFromDialog 'Clued drill binding' 'Clued drill binding (clued-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its whimwren_bnd_ (or older clued_bnd_) token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
+  Read-DrillCredentialFromDialog 'Whimwren drill binding' 'Whimwren drill binding (clued-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its whimwren_bnd_ (or older clued_bnd_) token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
 }
 # The test project's database password, the same dialog: the user name is filled in (an emptied box falls back to it),
 # the Owner pastes the password reset in the Supabase dashboard (clued-auth-test, Database, reset password).
 function Read-DrillServerDatabaseFromDialog {
-  Read-DrillCredentialFromDialog 'Clued drill test database' 'Clued drill test database (clued-auth-test)' 'User name: leave it as it is (empty is fine). Password: the database password of the TEST project clued-auth-test (Supabase dashboard, Database, reset password). Never production. Stored for this Windows user only; never shown.' (Get-DrillServerDatabaseUser) 'DRILL_SERVER_DATABASE_DIALOG'
+  Read-DrillCredentialFromDialog 'Whimwren drill test database' 'Whimwren drill test database (clued-auth-test)' 'User name: leave it as it is (empty is fine). Password: the database password of the TEST project clued-auth-test (Supabase dashboard, Database, reset password). Never production. Stored for this Windows user only; never shown.' (Get-DrillServerDatabaseUser) 'DRILL_SERVER_DATABASE_DIALOG'
 }
 # $User: filled in (editable; an emptied box falls back to it); empty: the person types it. $Codes: the prefix of the two stops (_CANCELLED, _FAILED).
 function Read-DrillCredentialFromDialog([string]$Target, [string]$Caption, [string]$Message, [string]$User, [string]$Codes) {
-  if (-not ('CluedDrillCredUiV2' -as [type])) {
+  if (-not ('WhimwrenDrillCredUiV2' -as [type])) {
     Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices; using System.Text;
-public static class CluedDrillCredUiV2 {
+public static class WhimwrenDrillCredUiV2 {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   public struct Info { public int cbSize; public IntPtr hwndParent; public string pszMessageText; public string pszCaptionText; public IntPtr hbmBanner; }
   [DllImport("credui.dll", CharSet = CharSet.Unicode)]
@@ -2580,18 +2579,18 @@ public static class CluedDrillCredUiV2 {
 }
 '@
   }
-  $size = [CluedDrillCredUiV2]::PasswordChars * 2; $zero = New-Object byte[] $size
+  $size = [WhimwrenDrillCredUiV2]::PasswordChars * 2; $zero = New-Object byte[] $size
   $buf = [Runtime.InteropServices.Marshal]::AllocHGlobal($size)
   try {
     [Runtime.InteropServices.Marshal]::Copy($zero, 0, $buf, $size)
     # Not $user: PowerShell names are case-insensitive, and it would overwrite the parameter $User.
     $nameBuf = New-Object Text.StringBuilder 514
     if ($User) { [void]$nameBuf.Append($User) }
-    $rc = [CluedDrillCredUiV2]::Prompt($nameBuf, $Target, $Caption, $Message, $buf, [bool]$User)
+    $rc = [WhimwrenDrillCredUiV2]::Prompt($nameBuf, $Target, $Caption, $Message, $buf, [bool]$User)
     if ($rc -eq 1223) { throw (New-DrillError "$($Codes)_CANCELLED") }
     if ($rc -ne 0) { throw (New-DrillError "$($Codes)_FAILED" $rc) }
     $secure = New-Object Security.SecureString
-    for ($n = 0; $n -lt [CluedDrillCredUiV2]::PasswordChars; $n++) {
+    for ($n = 0; $n -lt [WhimwrenDrillCredUiV2]::PasswordChars; $n++) {
       $c = [Runtime.InteropServices.Marshal]::ReadInt16($buf, $n * 2); if ($c -eq 0) { break }
       $secure.AppendChar([char]$c)
     }
@@ -3172,12 +3171,12 @@ function Get-DrillWatchdogTimeout([DateTimeOffset]$ReadyBy) {
 }
 
 function Start-DrillDetachedWatchdog([string]$EncodedCommand, [DateTimeOffset]$ReadyBy) {
-  if (-not ('CluedDrill.WatchdogJob' -as [type])) {
+  if (-not ('WhimwrenDrill.WatchdogJob' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 
-namespace CluedDrill {
+namespace WhimwrenDrill {
   public static class WatchdogJob {
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool inJob);
@@ -3217,7 +3216,7 @@ namespace CluedDrill {
     throw (New-DrillError 'DRILL_WATCHDOG_IDENTITY_UNCONFIRMED' @{ processId = $id; reason = (Get-DrillCode $_).detail })
   }
   $inJob = $false
-  $queried = [CluedDrill.WatchdogJob]::IsProcessInJob($worker.Handle, [IntPtr]::Zero, [ref]$inJob)
+  $queried = [WhimwrenDrill.WatchdogJob]::IsProcessInJob($worker.Handle, [IntPtr]::Zero, [ref]$inJob)
   if ($queried -and -not $inJob) { return $worker }
   # A watchdog inside a job dies with its launcher, so it protects nothing; it must be gone before the refusal stands,
   # or it would keep the boot mutex and block the next drill.
@@ -3274,7 +3273,7 @@ $script:GuestShutdownTimer = {
   $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
   $triggers = @((New-ScheduledTaskTrigger -Once -At $when.LocalDateTime), (New-ScheduledTaskTrigger -AtStartup))
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
-  Register-ScheduledTask -TaskName 'CluedDrillGuestShutdown' -Action $action -Trigger $triggers -Settings $settings -User 'SYSTEM' -ErrorAction Stop | Out-Null
+  Register-ScheduledTask -TaskName 'WhimwrenDrillGuestShutdown' -Action $action -Trigger $triggers -Settings $settings -User 'SYSTEM' -ErrorAction Stop | Out-Null
   return $true
 }
 
@@ -3488,13 +3487,13 @@ $script:GuestReadStatus = {
     } catch { $cab.errors['startTask'] = [string]$_.Exception.Message }
   }
   try {
-    if (-not ('CluedDrillWts' -as [type])) {
+    if (-not ('WhimwrenDrillWts' -as [type])) {
       Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-public static class CluedDrillWts {
+public static class WhimwrenDrillWts {
   [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr info, out int count);
   [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -3523,7 +3522,7 @@ public static class CluedDrillWts {
 }
 '@
     }
-    $cab.interactiveUsers = @([CluedDrillWts]::UserSessions())
+    $cab.interactiveUsers = @([WhimwrenDrillWts]::UserSessions())
     $cab.interactiveSessions = $cab.interactiveUsers.Count
   } catch { $cab.errors['sessions'] = [string]$_.Exception.Message }
   try {
@@ -3538,7 +3537,7 @@ public static class CluedDrillWts {
 # logged on -- all five: this boot's time; no session with a user logged on; the start task ran after the boot and returned 0; an instance
 # of the companion task running; a supervisor of the companion account started after the boot. Any one missing: no pass, named in the detail. Under the
 # interactive definition (a person logs on; -Interactive) it adds nothing. No read, or a definition that cannot be told: no pass.
-$script:DrillCompanionAccount = 'clued-companion'
+$script:DrillCompanionAccount = 'whimwren-companion'
 function Test-DrillCompanionAfterBoot($Cab, [string]$Boot) {
   if ($null -eq $Cab) { return @{ pass = $false; detail = 'companionAfterBoot=missing' } }
   $definition = [string](Get-Prop $Cab 'definition')
@@ -3606,7 +3605,7 @@ function Wait-DrillRebootRefresh([pscredential]$Cred, [DateTimeOffset]$Boot, [Da
 # reading"; it always holds /usr/bin/python3.12). The drill reads it from beside this script; adding a file is one line there. Where the image
 # references come from: the first-install kit among the release files the drill already holds (images.local[].id, referenced as sha256:<id>,
 # the form the role policies use for a local image).
-$script:ProbeFilesContract = 'clued.drill.guest-probe-files/1'
+$script:ProbeFilesContract = 'whimwren.drill.guest-probe-files/1'
 $script:ProbeImageRef = '^sha256:[0-9a-f]{64}$'
 $script:ProbePath = '^/[A-Za-z0-9._+@/-]+$'
 $script:DrillProbeImageIds = @()
@@ -3622,7 +3621,7 @@ function Read-DrillProbeFiles([string]$File = $script:Drill.ProbeFiles) {
   if ($paths.Count -lt 1) { throw (New-DrillError 'DRILL_PROBE_FILES_REFUSED' 'empty') }
   foreach ($p in $paths) { if ($p -isnot [string] -or -not (Test-DrillProbePath $p)) { throw (New-DrillError 'DRILL_PROBE_FILES_REFUSED' 'path') } }
   # B7-4b: the inventory writes the Whimwren unit names; the guest's install root gives the brand (DrillNodeName), so the three
-  # unit files it names are the old clued-ci-* ones under today's root, byte for byte, and follow the root when it moves.
+  # unit files it names are the pre-rename-ci-* ones under today's root, byte for byte, and follow the root when it moves.
   return @($paths | ForEach-Object { DrillNodeName $_ } | Sort-Object -Unique -CaseSensitive)
 }
 
@@ -3681,7 +3680,7 @@ echo '--- boot 0'; timeout -k 3s 35s journalctl -b 0 -o short-monotonic --no-pag
   $c.Add((& $one 'systemd-failed' 'systemctl --failed --no-pager --plain'))
   $c.Add((& $one 'systemd-is-system-running' 'systemctl is-system-running'))
   $c.Add((& $one 'systemd-version' 'systemctl --version'))
-  $c.Add((& $one 'runner-service-enabled' 'systemctl is-enabled --quiet actions.runner.tdoljyj-cross-memory-system.clued-ci-home-linux-01.service; echo "is-enabled-exit=$?"'))
+  $c.Add((& $one 'runner-service-enabled' 'systemctl is-enabled --quiet actions.runner.tdoljyj-cross-memory-system.whimwren-ci-home-linux-01.service; echo "is-enabled-exit=$?"'))
   $c.Add((& $one 'guest-nproc' 'nproc'))
   $c.Add((& $one 'guest-meminfo' "grep -E 'MemTotal|SwapTotal' /proc/meminfo"))
   $c.Add((& $one 'guest-uname' 'uname -r'))
@@ -3704,7 +3703,7 @@ $script:ProbeLateInstance = 'r8-probe-rejected'
 function Get-DrillLateProbeCommands {
   $unit = DrillNodeName 'whimwren-ci-worker'
   $s = @'
-n="$1"; d=/var/lib/clued-independent-ci-trivy-cache; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-before-exit=$?"; timeout 60 systemctl start "__UNIT__@${n}.service"; echo "start-exit=$?"; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-after-exit=$?"; systemctl reset-failed "__UNIT__@${n}.service"; echo "reset-failed-exit=$?"
+n="$1"; d=/var/lib/whimwren-independent-ci-trivy-cache; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-before-exit=$?"; timeout 60 systemctl start "__UNIT__@${n}.service"; echo "start-exit=$?"; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-after-exit=$?"; systemctl reset-failed "__UNIT__@${n}.service"; echo "reset-failed-exit=$?"
 '@.Trim().Replace('__UNIT__', $unit)
   return @([ordered]@{ id = 'trivy-cache-by-rejected-worker'; script = $s; args = [string[]]@($script:ProbeLateInstance) })
 }
@@ -3751,7 +3750,7 @@ $script:GuestInspect = {
     $list.Add($r)
     if ($spool) { try { [IO.File]::AppendAllText($spool, (ConvertTo-Json -Compress -Depth 5 -InputObject $r) + "`n", $utf8) } catch { } }
   }
-  $res = [ordered]@{ schema = 'clued.drill.guest-probe/1'; distribution = [string]$Plan['distribution']; commands = $list.ToArray() }
+  $res = [ordered]@{ schema = 'whimwren.drill.guest-probe/1'; distribution = [string]$Plan['distribution']; commands = $list.ToArray() }
   if ($Plan['windows'] -eq $true) {
     $w = [ordered]@{ computerSystem = $null; wslVersion = $null; wslconfig = @(); errors = @() }
     $errs = New-Object Collections.Generic.List[string]
@@ -3785,7 +3784,7 @@ function Read-DrillProbeSpool([pscredential]$Cred, $Spool, [string]$Step) {
     if ($null -ne $x -and (Get-DrillField $x 'id')) { $commands.Add($x) } else { $cut++ }
   }
   if ($commands.Count -eq 0) { return $null }
-  [ordered]@{ schema = 'clued.drill.guest-probe/1'; distribution = $script:Drill.ProbeDistribution; partial = $true; cutLines = $cut; commands = $commands.ToArray() }
+  [ordered]@{ schema = 'whimwren.drill.guest-probe/1'; distribution = $script:Drill.ProbeDistribution; partial = $true; cutLines = $cut; commands = $commands.ToArray() }
 }
 function Invoke-DrillGuestProbe([pscredential]$Cred, [ValidateSet('main', 'late')][string]$Phase = 'main') {
   $step = if ($Phase -ceq 'late') { 'guest-probe-late' } else { 'guest-probe' }
@@ -3796,7 +3795,7 @@ function Invoke-DrillGuestProbe([pscredential]$Cred, [ValidateSet('main', 'late'
   } catch { return @{ result = $null; state = 'not-run'; code = [string](Get-DrillCode $_).code; partial = $false } }
   try {
     $got = Invoke-DrillGuest $Cred $script:GuestInspect -ArgumentList @($plan, $script:DrillNativeText) -TimeoutMinutes 5 -Step $step
-    if ([string](Get-DrillField $got 'schema') -cne 'clued.drill.guest-probe/1' -or $null -eq (Get-DrillField $got 'commands')) { return @{ result = $null; state = 'not-run'; code = 'DRILL_PROBE_NO_ANSWER'; partial = $false } }
+    if ([string](Get-DrillField $got 'schema') -cne 'whimwren.drill.guest-probe/1' -or $null -eq (Get-DrillField $got 'commands')) { return @{ result = $null; state = 'not-run'; code = 'DRILL_PROBE_NO_ANSWER'; partial = $false } }
     return @{ result = $got; state = 'read'; code = $null; partial = $false }
   } catch {
     $code = [string](Get-DrillCode $_).code

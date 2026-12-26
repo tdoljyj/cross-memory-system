@@ -12,7 +12,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-# 现名 whimwren.*；development/contracts 里的候选 Profile 和阶段合约还写改名前的旧名，读侧也认。
+# 现名 whimwren.*；仓库里的候选 Profile 和阶段合约已写新名，改名前写好的旧副本用旧名，读侧也认。
 SCHEMA = "whimwren.model-program.ExperimentAuthorizationProfile/preparation-v3"
 CONTRACT_SCHEMA = "whimwren.model-program-stage-admission-successor/1"
 SCHEMAS = (SCHEMA, "clued." + SCHEMA.removeprefix("whimwren."))

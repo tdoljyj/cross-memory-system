@@ -9,7 +9,7 @@
 - 路径约定：
   - `R/`：常驻层 `work/independent-ci-resident-v1/`；
   - `CI/`：Source v2 `work/actions-hosted-migration/independent-ci-v1/src/`；
-  - `<root>`：节点上的 `C:\ProgramData\CluedIndependentCI\resident`。
+  - `<root>`：节点上的 `C:\ProgramData\WhimwrenIndependentCI\resident`。
 - 每节开头的"代码"一行列出该节对应的文件。DESIGN 的节号放在"档案"一行。
 
 ---
@@ -20,7 +20,7 @@
 
 - **输入**：PR 的 head（由轮询器自动发现）。
 - **输出**：
-  - 六项必需检查：`kooyumi-work-admission`、gitleaks、trivy、contract-placement，以及两项控制检查 `kooyumi-admission-verified`、`kooyumi-merge-slot`。
+  - 六项必需检查：`whimwren-work-admission`、gitleaks、trivy、contract-placement，以及两项控制检查 `whimwren-admission-verified`、`whimwren-merge-slot`。
   - 合并列车开着时，由它决定"下一个合进 main 的是谁"，只给那一个 PR 发合并位的绿。
 - **人工**：每批 0 次 UAC、0 次 root。Owner 只在以下场合出现：
   - 安装或整套重装；
@@ -33,7 +33,7 @@
 1. **每个作业最多执行一次**：同一个 head 的同一项检查只真跑一次（[ADR 0003](adr/0003-execute-once.md)）。
 2. **fail closed**：认不出的失败一律 HALT，等 Owner 复位（[ADR 0004](adr/0004-fail-closed-halt.md)）。
 3. **PR 代码只当数据**：执行器只从管理员专用目录加载代码，用户可写目录里的东西只当数据（[ADR 0001](adr/0001-permission-separation.md)）。
-4. **常驻服务不联网、不读秘密**：联网的核验和发布只在 `.\clued-control` 身份下的阶段助手里做。
+4. **常驻服务不联网、不读秘密**：联网的核验和发布只在 `.\whimwren-control` 身份下的阶段助手里做。
 5. **测什么就落什么**：strict 永久开，合入的树等于测过的树（[ADR 0007](adr/0007-strict-permanent.md)）。
 
 ---
@@ -46,29 +46,29 @@
 ```
                          ┌───────────────── GitHub（App 5368905 发检查；Owner 的 gh 登录只读 + 少量固定写） ─────────────┐
                          │                                                                                              │
-   KooYomi / Native ◀────┼──── 通用助手（.\clued-control，Session 0）：实时准入、发布、撤绿、角色探测                       │
+   Whimwren / Native ◀────┼──── 通用助手（.\whimwren-control，Session 0）：实时准入、发布、撤绿、角色探测                       │
    （ci-admission、       │            ▲  只由交换代理以"换 runner 二进制 → 启动一次 → 换回"的方式拉起                       │
     合并队列、Grant）      │            │                                                                                 │
-                         │   CluedCISwapBroker（LocalSystem）◀── broker\requests\ ── CluedCIResident 常驻执行器（虚拟账户） │
+                         │   WhimwrenCISwapBroker（LocalSystem）◀── broker\requests\ ── WhimwrenCIResident 常驻执行器（虚拟账户） │
                          │                                                          │  ▲          不联网、不读秘密           │
                          │                                                          │  │ mailbox\（只新建文件）             │
                          │                                                          ▼  │                                    │
-                         └──── companion（Owner 登录会话，不提权）：轮询、bundle、泵、PR 页面、心跳、升级信箱 ──── wsl.exe ──▶ WSL：clued-ci-* unit（root，沙箱）
+                         └──── companion（Owner 登录会话，不提权）：轮询、bundle、泵、PR 页面、心跳、升级信箱 ──── wsl.exe ──▶ WSL：whimwren-ci-* unit（root，沙箱）
                                                                                                      
-   CluedCIUpgrader（LocalSystem）：原地升级的唯一执行者，只认 Owner 对精确包哈希的 Grant
+   WhimwrenCIUpgrader（LocalSystem）：原地升级的唯一执行者，只认 Owner 对精确包哈希的 Grant
 ```
 
 | 组件 | 身份 / 会话 | 能做 | 不能做 | 代码 |
 |---|---|---|---|---|
-| **常驻执行器** `CluedCIResident` | `NT SERVICE\CluedCIResident` 虚拟账户，Session 0，非管理员，只保留 `SeChangeNotifyPrivilege`，按服务 SID 封掉出站 | 全部调度决定：读触发、排队、预留、驱动各段、分类失败、归档、写账本和回执、写状态 | 联网、读秘密、加载用户目录里的代码、对 runner 服务有任何权限 | `src/service-main.mjs`、`src/executor.mjs`、`windows/ResidentServiceHost.cs` |
-| **交换代理** `CluedCISwapBroker` | LocalSystem | 把 runner 服务的二进制路径在"原始"和"已安装、哈希在白名单里的通用助手"之间切换，带 nonce 启动一次，等它停下再换回；Owner 中止时向这一次交换的助手发一次 SCM 停止 | 改账户、启动类型、依赖、DACL；运行白名单外的东西；杀进程 | `windows/SwapBroker.cs`、`CI/resident-v2/windows/ResidentScmV2.cs` |
-| **通用助手** | 以 runner 服务的账户 `.\clued-control` 运行 | 读 App 私钥和 ci-admission token；对 GitHub、Whimwren 做全部实时核验和发布 | 加载 `<root>\source\<ciSourceManifestSha256>\` 以外的代码 | `CI/resident-v2/`（`invoke-stage.mjs`、`FormalPublicBoundaryV2.cs`、`entry-runtime.mjs`） |
-| **companion** | Owner 本人，计划任务 `\Clued\CluedCIResidentCompanion`，不提权。现装版本 AtLogOn 触发、Interactive 令牌；旧编号版本 29（ADR 0022，未安装）改为密码登录、会话 0，由监督进程 `bin\CluedCompanionSupervisor.exe` 拉起 | WSL 保活；用 Owner 的 git 凭据打 bundle；在两端 spool 之间搬运 bridge 记录；启动固定的 Linux unit；轮询 PR；写 PR 页面状态；发节点心跳；搬运升级信箱 | 任何授权判断；任意命令（只有固定 argv）；写执行器的 `state\` 和 `owner\` | `src/companion-main.mjs`、`src/companion.mjs` 等，见 §9 |
-| **Linux unit** | WSL 内 root，systemd oneshot 模板，沙箱加固 | `clued-ci-worker@`（扫描 worker）、`clued-ci-wsprep@`（建工作区）、`clued-ci-archive@`（归档）；每个都由 root 自己实测前提 | 让 PR 内容驱动执行代码 | `linux/systemd/`、`linux/bin/clued-ci-resident-linux` |
-| **升级代理** `CluedCIUpgrader` | LocalSystem | 原地升级：暂存、停服、切换、启动、校验，失败自动回滚 | 在没有 Owner Grant 的情况下改任何东西 | `upgrader/src/`、`windows/UpgraderServiceHost.cs`、`windows/upgrade-apply.ps1` |
-| **服务端（Whimwren / Native）** | Supabase 上的 RPC，用每节点的 ci-admission Binding 调用 | 准入评估、合并队列（车头、touch、adopt、return、保活）、角色持有、心跳与自动接班看门狗、Grant | — | `apps/clued-cloud/supabase/migrations/`（不在本目录） |
+| **常驻执行器** `WhimwrenCIResident` | `NT SERVICE\WhimwrenCIResident` 虚拟账户，Session 0，非管理员，只保留 `SeChangeNotifyPrivilege`，按服务 SID 封掉出站 | 全部调度决定：读触发、排队、预留、驱动各段、分类失败、归档、写账本和回执、写状态 | 联网、读秘密、加载用户目录里的代码、对 runner 服务有任何权限 | `src/service-main.mjs`、`src/executor.mjs`、`windows/ResidentServiceHost.cs` |
+| **交换代理** `WhimwrenCISwapBroker` | LocalSystem | 把 runner 服务的二进制路径在"原始"和"已安装、哈希在白名单里的通用助手"之间切换，带 nonce 启动一次，等它停下再换回；Owner 中止时向这一次交换的助手发一次 SCM 停止 | 改账户、启动类型、依赖、DACL；运行白名单外的东西；杀进程 | `windows/SwapBroker.cs`、`CI/resident-v2/windows/ResidentScmV2.cs` |
+| **通用助手** | 以 runner 服务的账户 `.\whimwren-control` 运行 | 读 App 私钥和 ci-admission token；对 GitHub、Whimwren 做全部实时核验和发布 | 加载 `<root>\source\<ciSourceManifestSha256>\` 以外的代码 | `CI/resident-v2/`（`invoke-stage.mjs`、`FormalPublicBoundaryV2.cs`、`entry-runtime.mjs`） |
+| **companion** | Owner 本人，计划任务 `\Whimwren\WhimwrenCIResidentCompanion`，不提权。现装版本 AtLogOn 触发、Interactive 令牌；旧编号版本 29（ADR 0022，未安装）改为密码登录、会话 0，由监督进程 `bin\WhimwrenCompanionSupervisor.exe` 拉起 | WSL 保活；用 Owner 的 git 凭据打 bundle；在两端 spool 之间搬运 bridge 记录；启动固定的 Linux unit；轮询 PR；写 PR 页面状态；发节点心跳；搬运升级信箱 | 任何授权判断；任意命令（只有固定 argv）；写执行器的 `state\` 和 `owner\` | `src/companion-main.mjs`、`src/companion.mjs` 等，见 §9 |
+| **Linux unit** | WSL 内 root，systemd oneshot 模板，沙箱加固 | `whimwren-ci-worker@`（扫描 worker）、`whimwren-ci-wsprep@`（建工作区）、`whimwren-ci-archive@`（归档）；每个都由 root 自己实测前提 | 让 PR 内容驱动执行代码 | `linux/systemd/`、`linux/bin/whimwren-ci-resident-linux` |
+| **升级代理** `WhimwrenCIUpgrader` | LocalSystem | 原地升级：暂存、停服、切换、启动、校验，失败自动回滚 | 在没有 Owner Grant 的情况下改任何东西 | `upgrader/src/`、`windows/UpgraderServiceHost.cs`、`windows/upgrade-apply.ps1` |
+| **服务端（Whimwren / Native）** | Supabase 上的 RPC，用每节点的 ci-admission Binding 调用 | 准入评估、合并队列（车头、touch、adopt、return、保活）、角色持有、心跳与自动接班看门狗、Grant | — | `apps/whimwren-cloud/supabase/migrations/`（不在本目录） |
 
-三个账户（常驻、代理、clued-control）互相隔离。常驻服务能让代理做的，只有"对一个已钉住的阶段包启动一次助手"这一件事。见 [ADR 0001](adr/0001-permission-separation.md)。
+三个账户（常驻、代理、whimwren-control）互相隔离。常驻服务能让代理做的，只有"对一个已钉住的阶段包启动一次助手"这一件事。见 [ADR 0001](adr/0001-permission-separation.md)。
 
 ---
 
@@ -84,23 +84,23 @@
 | 目录 | 谁写 | 谁读 | 内容 |
 |---|---|---|---|
 | `resident\<residentManifestSha256>\` | 安装（管理员） | 所有人 | 常驻层代码，按内容寻址 |
-| `source\<ciSourceManifestSha256>\` | 安装 | 常驻、clued-control、Owner | Source v2 代码 |
+| `source\<ciSourceManifestSha256>\` | 安装 | 常驻、whimwren-control、Owner | Source v2 代码 |
 | `bin\`、`helpers\`、`runtime\` | 安装（在节点上用 csc 编译） | 各服务 | 服务宿主、交换代理、作业宿主、通用助手、钉住的 `node.exe` |
 | `config\`、`install\` | 安装 | 常驻、Owner | `policy.json`（哈希写进服务启动参数）、`broker.json`、`companion.json`、安装回执 |
 | `inbox\` | Owner 会话进程（只能新建） | 常驻 | 触发记录 |
 | `requests\` | Owner 会话进程（只能新建） | 常驻 | 暂停、暂停接新、立即探测、撤车头 |
 | `owner\` | **只有 Administrators 能建文件** | 常驻 | 复位、恢复、中止、排空、放行熔断，以及升级代理的 resume、`retention-keep.json` |
-| `owner\train-review\` | Owner（**不需要提权**，与 `owner\` 不同；已接受的残余风险） | 常驻、clued-control | 影子数据复核标记；最坏只让影子记录的 90 天清理提前开始 |
+| `owner\train-review\` | Owner（**不需要提权**，与 `owner\` 不同；已接受的残余风险） | 常驻、whimwren-control | 影子数据复核标记；最坏只让影子记录的 90 天清理提前开始 |
 | `mailbox\requests\`、`responses\` | 常驻 / companion | 对方 | 执行器与 companion 之间的固定种类请求和回答，以及心跳 |
 | `broker\requests\`、`responses\` | 常驻 / 代理 | 对方 | 交换请求 `{stage, nonce, deadline, configSha256}`、`.taken`、`.stop` |
 | `outbox\<batchId>\` | 常驻 | companion、Linux unit | 公开批次描述符 `resident-batch-descriptor/3` |
-| `stage\`、`work\` | 常驻 | clued-control | 每段封存的输入、导出的批次 |
+| `stage\`、`work\` | 常驻 | whimwren-control | 每段封存的输入、导出的批次 |
 | `bundles\` | companion（Owner） | ws-prep | 每批的 git bundle、种子库 `_seed\seed.git` |
-| `state\` | 常驻（`state\v2\*` 由 clued-control 写，这些子目录及其授权由 Source v2 `resident-v2/migrate-acl.ps1` 在安装时建立） | Owner 只读 | 账本、HALT/PAUSE、排队表、回执链、`status.json`、已执行记录、绿色台账 |
+| `state\` | 常驻（`state\v2\*` 由 whimwren-control 写，这些子目录及其授权由 Source v2 `resident-v2/migrate-acl.ps1` 在安装时建立） | Owner 只读 | 账本、HALT/PAUSE、排队表、回执链、`status.json`、已执行记录、绿色台账 |
 | `upgrade\` | 升级代理 | 常驻、companion、Owner | `current.json`、`status.json`、`inbox\`（Owner 只能新建）、`mailbox\` |
 | `secrets\` | 安装 | SYSTEM、Administrators | 升级令牌；`secrets\heartbeat\`（心跳令牌，Owner 只读） |
 
-App 私钥和 ci-admission token 不在 `<root>` 下，放在 `C:\ProgramData\CluedControl\trusted\` 和 `C:\ProgramData\CluedIndependentCI\secrets\`，只有 clued-control 能读（DESIGN §30.5）。
+App 私钥和 ci-admission token 不在 `<root>` 下，放在 `C:\ProgramData\WhimwrenControl\trusted\` 和 `C:\ProgramData\WhimwrenIndependentCI\secrets\`，只有 whimwren-control 能读（DESIGN §30.5）。
 
 ### 3.2 通道规则
 
@@ -165,7 +165,7 @@ App 私钥和 ci-admission token 不在 `<root>` 下，放在 `C:\ProgramData\Cl
 | 资格冻结 | `14-qualification-hold.json` | 只收紧的转发资格冻结标记（`relay-qualification-hold.mjs`），存在就挡住这个 head；转发关着时不出现 |
 | 托管等待 | `15-relay-wait.json` | 停靠点 A。转发关着时立即通过 |
 | 计划 | `20-plan-intent.json`、`25-plan.json` | 每个角色本地跑还是转发。转发关着时全部本地 |
-| 工作区 | — | `clued-ci-wsprep@<batchId>`：root 预检、`git fsck --strict`、建工作区。从这里开始进入 Linux 独占区 |
+| 工作区 | — | `whimwren-ci-wsprep@<batchId>`：root 预检、`git fsck --strict`、建工作区。从这里开始进入 Linux 独占区 |
 | 第 2–7 段 | — | 每个本地角色先执行，再发布。第 4、6 段之前做角色间归档（只移协议记录） |
 | 收尾归档 | — | 两端只改名归档最后一个角色的协议记录 |
 | 停靠点 B | `70-parked.json` | 退出独占区，第 8 段按"尝试"跑 |
@@ -179,7 +179,7 @@ App 私钥和 ci-admission token 不在 `<root>` 下，放在 `C:\ProgramData\Cl
 1. 封存这一段的输入到 `stage\`；
 2. 往 `broker\requests\` 写交换请求；
 3. 代理把 runner 换成通用助手，启动一次；
-4. 助手以 clued-control 身份跑这一段的入口，写原生回执和结局记录；
+4. 助手以 whimwren-control 身份跑这一段的入口，写原生回执和结局记录；
 5. 代理换回原始二进制，回复；
 6. 三份记录（代理回复、助手回执、入口结局）合成一个**阶段事实** `resident-stage-fact/2`。
 
@@ -192,13 +192,13 @@ Linux 段（2/4/6）额外经过：
 3. 版本兜底：两侧不一致时报 `UPGRADE_VERSION_SKEW`；
 4. companion 的泵：在两端 formal-spool 之间搬运 issue → challenge → response → result，并启动 worker unit。
 
-trivy 的扫描结果缓存（M4，DESIGN §68）：同一棵树、同样的工具与数据已经真跑并签过名的成功结论，在 24 小时内直接复用，不再启动三个扫描器容器；准入、扫描许可与签名照做。旧编号版本 28起默认打开，根目录 `/var/lib/clued-independent-ci/scan-result-cache`，placement 与 gitleaks 不缓存（[ADR 0021](adr/0021-trivy-scan-result-cache-default-on.md)）。
+trivy 的扫描结果缓存（M4，DESIGN §68）：同一棵树、同样的工具与数据已经真跑并签过名的成功结论，在 24 小时内直接复用，不再启动三个扫描器容器；准入、扫描许可与签名照做。旧编号版本 28起默认打开，根目录 `/var/lib/whimwren-independent-ci/scan-result-cache`，placement 与 gitleaks 不缓存（[ADR 0021](adr/0021-trivy-scan-result-cache-default-on.md)）。
 
 ### 4.4 第 1 段：准入
 
-代码：`CI/formal-work-admission-check-v2/`、`CI/full-admission-v2.mjs`、`scripts/ci/clued-work-admission.mjs`
+代码：`CI/formal-work-admission-check-v2/`、`CI/full-admission-v2.mjs`、`scripts/ci/whimwren-work-admission.mjs`
 
-clued-control 用本节点的 ci-admission Binding 做完整的 Native 准入，核对：
+whimwren-control 用本节点的 ci-admission Binding 做完整的 Native 准入，核对：
 
 - PR 是 open 的，head 和 base 正确；
 - claim 是 ACTIVE，fence 和 epoch 一致；
@@ -206,7 +206,7 @@ clued-control 用本节点的 ci-admission Binding 做完整的 Native 准入，
 - Task 的 CI 计量没超；
 - 改到受保护路径时，有对确切 head 的 `repo.protected_change` Grant。Grant 只能来自 Owner 登录的页面，或 Owner 的自动审批开关。
 
-准入通过后发布 `kooyumi-work-admission`，写后再读回核对（等 10/30/60 秒，`reverified`）。认领租约不足 90 分钟时，由 CI 自动延长（`claim-assist-native.mjs`）。
+准入通过后发布 `whimwren-work-admission`，写后再读回核对（等 10/30/60 秒，`reverified`）。认领租约不足 90 分钟时，由 CI 自动延长（`claim-assist-native.mjs`）。
 
 几种结局：
 
@@ -365,7 +365,7 @@ B 上的第 8 段尝试：
 - **strict 永久开，合并方式只有 merge**（[ADR 0007](adr/0007-strict-permanent.md)）。GitHub 只合入包含 main 尖端 T 的 H，此时 merge(T, H) 的树就是 H 的树，测什么落什么。
 - **全量清扫不挡任何事**（[ADR 0008](adr/0008-full-sweep-audit.md)），每天最多一轮后台审计（`AUDIT_EVERY_MS` 24 小时）。
 - `gate` 模式保留为回退路径：一次 UAC 把策略写成 `train.sweep: "gate"`，回到旧的接管门（DESIGN §65.5）。
-- **落地方式 `train.landing`**（旧编号版本 28，[ADR 0018](adr/0018-bors-landing.md)、[ADR 0019](adr/0019-train-batch-member-chain.md)）：默认 `github-merge`，第 8 段写 `kooyumi-merge-slot` 绿，由 GitHub 合并，和上面说的完全一样。`push` 是 bors 式落地：第 8 段在全部实时准入通过后，把测过的 S 快进推上 main；第 10 段组批（`train.batchMax`，默认 1）、生成累积合并、二分，并 adopt 每个成员。`push` 要求 `sweep` 是 `audit` 或 `off`，并且要先完成 ADR 0018 第 8 节的 App 权限、规则集和工作流前提；Owner 决定按 ADR 0010 的触发条件再打开。代码在 `CI/independent-control-checks-v2/train-landing.mjs`、`train-landing-port.mjs`。
+- **落地方式 `train.landing`**（旧编号版本 28，[ADR 0018](adr/0018-bors-landing.md)、[ADR 0019](adr/0019-train-batch-member-chain.md)）：默认 `github-merge`，第 8 段写 `whimwren-merge-slot` 绿，由 GitHub 合并，和上面说的完全一样。`push` 是 bors 式落地：第 8 段在全部实时准入通过后，把测过的 S 快进推上 main；第 10 段组批（`train.batchMax`，默认 1）、生成累积合并、二分，并 adopt 每个成员。`push` 要求 `sweep` 是 `audit` 或 `off`，并且要先完成 ADR 0018 第 8 节的 App 权限、规则集和工作流前提；Owner 决定按 ADR 0010 的触发条件再打开。代码在 `CI/independent-control-checks-v2/train-landing.mjs`、`train-landing-port.mjs`。
 
 ### 7.2 车头与 S
 
@@ -393,7 +393,7 @@ B 上的第 8 段尝试：
    - 对合并位 `touch running`，时钟最长 90 分钟，受 `slotHardCapMinutes` 约束。
 4. 车头批次跑第 1–7 段，停到 B。
 5. 第 8 段之前，证明剩余不足 3 分钟时先跑一次第 10 段刷新（`frontProofShort`）。
-6. 第 8 段发 `kooyumi-merge-slot` 绿 → `touch green`，服务端给 30 分钟合并时间。
+6. 第 8 段发 `whimwren-merge-slot` 绿 → `touch green`，服务端给 30 分钟合并时间。
 7. 合并执行器按 merge 方式合入。之后第 10 段核对合并提交恰为 [T, H]、树等于 S 的树，然后 `adopt` 认领：
    - 树不同 → `TRAIN_LANDED_TREE_MISMATCH`，锁 PAUSE 并通知 Owner。
 
@@ -493,9 +493,9 @@ B 上的第 8 段尝试：
 
 静止证明在失败时从两端**现取**（`executor.mjs#proofFor`）：
 
-- **Windows**：`sc.exe` 回读到原始二进制、STOPPED、pid 0、账户仍是 clued-control；阶段的作业树为 0；本服务没有在跑的子进程。
+- **Windows**：`sc.exe` 回读到原始二进制、STOPPED、pid 0、账户仍是 whimwren-control；阶段的作业树为 0；本服务没有在跑的子进程。
 - **Linux**（root 工具原样转交）：
-  - 所有 clued-ci unit 都是 inactive；
+  - 所有 whimwren-ci unit 都是 inactive；
   - 每个 unit 的 cgroup `populated 0`；
   - 带 nonce 标签的容器全部是 exited 或 dead；
   - 没有残留进程。
@@ -555,7 +555,7 @@ P2 的停止路径：经代理写 `.stop`，助手走自己的停止路径（只
 - **只改名、不删除、只碰白名单**：bridge 定义的记录对，加上 `outgoing/active.lock`。
 - 不遍历目录；拒绝 junction 和多重硬链接；改名前后都核实父目录。
 - **Windows 侧**：Source v2 `archive-windows-spool.ps1` 持有父目录句柄执行，从不提权运行。
-- **Linux 侧**：`clued-ci-archive@<batchId>_<reason>`，用 `renameat2(RENAME_NOREPLACE)`。每个实例名对应一个只新建的状态文件，所以重跑幂等。
+- **Linux 侧**：`whimwren-ci-archive@<batchId>_<reason>`，用 `renameat2(RENAME_NOREPLACE)`。每个实例名对应一个只新建的状态文件，所以重跑幂等。
 - **保留**（DESIGN §35）：成功类和失败类分开算，各保留最新的 20 GiB，且至少保留 10 个。`owner\retention-keep.json` 不存在时一个都不删。
 
 ---
@@ -565,7 +565,7 @@ P2 的停止路径：经代理写 `.stop`，助手走自己的停止路径（只
 代码：`R/src/companion-main.mjs`（各通道）、`companion.mjs`、`poller.mjs`、`pr-status.mjs`、`node-duty.mjs`、`ruleset-backstop.mjs`、`companion-heartbeat.mjs`、`panel-dispatch.mjs`、`admission-rerun.mjs`、`merge-reconcile.mjs`、`upgrade-mailbox.mjs`、`roles-public.mjs`、`pool-alert.mjs`、`runner.mjs`、`windows/CompanionJobHost.cs`
 档案：DESIGN §16.6、§24–§26、§39、§43、§56.5、§63
 
-companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本 29起由计划任务的固定动作 `bin\CluedCompanionSupervisor.exe` 按管理员专用的 `config\companion-launch.json` 启动并退避重启（ADR 0022 §4.2）。每个通道有自己的 Runner，一个通道卡住不影响别的通道。每个子进程都建在作业宿主（`bin\CluedCompanionJobHost.exe`）自己的作业对象里，超时后整棵树一起结束。
+companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本 29起由计划任务的固定动作 `bin\WhimwrenCompanionSupervisor.exe` 按管理员专用的 `config\companion-launch.json` 启动并退避重启（ADR 0022 §4.2）。每个通道有自己的 Runner，一个通道卡住不影响别的通道。每个子进程都建在作业宿主（`bin\WhimwrenCompanionJobHost.exe`）自己的作业对象里，超时后整棵树一起结束。
 
 | 通道 | 周期 | 做什么 |
 |---|---|---|
@@ -576,7 +576,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本
 | 心跳 | 30 秒检查，每 1 分钟发一次（ADR 0026） | 用本节点专用的心跳令牌上报自身状态（§10.3） |
 | 面板触发 | 30 秒 | 当班节点每 5 分钟对算力面板发一次 `workflow_dispatch` |
 | 准入补跑 | 1 分钟 | `admission-gate` 以 `ADMISSION_PENDING` 结束时，用 Owner 的 gh 登录点一次 "Re-run all jobs"，每个 head 最多一次（Decision `207c0cd0`） |
-| 合并对账 | 30 秒 | 唤醒原合并控制器（`clued-merge-reconcile.yml`），不做任何合并判断。**默认关闭**：只有 companion.json 写了 `mergeReconcile.enabled=true` 的包才运行，仓库里现有配置都没有打开 |
+| 合并对账 | 30 秒 | 唤醒原合并控制器（`whimwren-merge-reconcile.yml`），不做任何合并判断。**默认关闭**：只有 companion.json 写了 `mergeReconcile.enabled=true` 的包才运行，仓库里现有配置都没有打开 |
 | 信箱心跳 | 每 10 秒 | 执行器据此判断 companion 是否活着；超过 120 秒没更新算失联（信号 D） |
 | 内核池到线通知 | 每 10 分钟 | 内核分页池最大标签过软线或硬线，只通知 Owner，绝不自动重启（§9.1） |
 
@@ -589,10 +589,10 @@ companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本
 
 现在的限制：现装版本的 companion 要靠 Owner 登录才运行（AtLogOn，Interactive），无人登录时冷启动链没有闭合。Owner 已决定改为 B2 方案（[ADR 0011](adr/0011-companion-without-logon.md)），旧编号版本 29已实施，未安装（[ADR 0022](adr/0022-companion-headless-implementation.md)）：
 
-- companion 任务：Owner 本人、密码登录、LUA；触发器只有开机加 30 秒和每 15 分钟一次；SDDL 里 Owner 只有读。密码由 `CluedCompanionTaskRegistrar.exe` 在安全桌面上收取，切换后 8 分钟内由提权一侧实测，不通过就自动退回 InteractiveToken。
-- 通知：节点不弹吐司（框架修订 27，任务 d324c74e）。Owner 该知道的节点告警（内核池到线、节点落后、归档检查）由 companion 心跳载荷的 `alerts` 上云，云端并入 Owner 的同一条网页推送，送达记 `owner_notify_deliveries_v1`；节点失联由云端按心跳新鲜度报。通知队列与吐司脚本已删。`CluedCluedCIResidentNotifier` 仍由冻结的升级通道每代注册，它指向的 `src/notifier-main.mjs` 是立即退出的空壳，随下一次因别的原因必须的重装删注册。
+- companion 任务：Owner 本人、密码登录、LUA；触发器只有开机加 30 秒和每 15 分钟一次；SDDL 里 Owner 只有读。密码由 `WhimwrenCompanionTaskRegistrar.exe` 在安全桌面上收取，切换后 8 分钟内由提权一侧实测，不通过就自动退回 InteractiveToken。
+- 通知：节点不弹吐司（框架修订 27，任务 d324c74e）。Owner 该知道的节点告警（内核池到线、节点落后、归档检查）由 companion 心跳载荷的 `alerts` 上云，云端并入 Owner 的同一条网页推送，送达记 `owner_notify_deliveries_v1`；节点失联由云端按心跳新鲜度报。通知队列与吐司脚本已删。`WhimwrenWhimwrenCIResidentNotifier` 仍由冻结的升级通道每代注册，它指向的 `src/notifier-main.mjs` 是立即退出的空壳，随下一次因别的原因必须的重装删注册。
 - 升级通道：升级、回滚、Recover 不再注册 companion 任务，只写 launch 文件并重启子进程（`upgrader/src/machine.mjs` 的 `write-companion-launch`）。
-- GitHub：companion 用只限本仓库的细粒度令牌，放在 `%LOCALAPPDATA%\CluedIndependentCI\companion-gh\`，读不到就不启动。
+- GitHub：companion 用只限本仓库的细粒度令牌，放在 `%LOCALAPPDATA%\WhimwrenIndependentCI\companion-gh\`，读不到就不启动。
 - 状态：`executor.companion.firstBeatAfterServiceStartMs`；服务启动 10 分钟仍无心跳时出 `companion-absent`。
 - 上线只能整套重装（R 类），步骤见 [`../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md`](../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md)。
 
@@ -610,7 +610,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本
 
 - 绝不重启：本通道只运行 `read-pool-tags.ps1` 这一条只读命令；不关机、不重启、不暂停接新、不等空闲。常驻包（`src`、`tools`、`windows`）和升级代理里不出现任何重启或关机命令、接口和权限名，由 `test/pool-alert.test.mjs` 扫描把关。
 - 阈值与开关：`companion.json` 的可选键 `poolAlert: { enabled, softBytes, hardBytes }`，缺省开、取上表默认值；`tools/build-package.mjs` 校验。连续 2 次过线才算；量不出就什么都不做。
-- 节流（固定，不可配）：从第一次到线起算一轮，每条线每轮只通知一次；先到硬线就只发硬线；连续 2 次低于软线这一轮才结束，再到线算新一轮。轮次存在 companion 自己的 `%LOCALAPPDATA%\CluedIndependentCI\pool-alert\state.json`，companion 重启后这一轮下一拍照报。
+- 节流（固定，不可配）：从第一次到线起算一轮，每条线每轮只通知一次；先到硬线就只发硬线；连续 2 次低于软线这一轮才结束，再到线算新一轮。轮次存在 companion 自己的 `%LOCALAPPDATA%\WhimwrenIndependentCI\pool-alert\state.json`，companion 重启后这一轮下一拍照报。
 - 告警内容（随心跳上云，云端推给 Owner）：分页池总量与最大标签、离提交上限还有多少、本次开机近 6 小时（至少 1 小时）的增速，以及按此增速几小时到硬线、几小时用完提交余量；建议重启时刻（北京时间）：软线为到硬线或用完余量中较早的时刻之前，硬线为今天尽快、最迟用完余量之前。增速不足 1 小时或不增长时照实写“估不出”。代码 `POOL_ALERT_SOFT` / `POOL_ALERT_HARD`。
 
 ---
@@ -738,7 +738,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本
 | 排队表 | `<root>\state\queue\queue.json` | 每个 PR 一行 |
 | PR 页面 | commit status `resident-queue/<node> (info only)` | 当班、停摆码、排第几、停靠原因。不是必需检查 |
 | 网页推送 | Owner 订阅过的设备 | 节点告警（内核池、节点落后、归档检查）与节点失联，云端按节点、类别、键去重；送达记 `owner_notify_deliveries_v1` |
-| companion 日志 | `%LOCALAPPDATA%\CluedIndependentCI\companion-log\relay-YYYYMMDD.jsonl` | 每次中继尝试、bundle 拒绝。代理账户读不到，只能在 Owner 会话里看 |
+| companion 日志 | `%LOCALAPPDATA%\WhimwrenIndependentCI\companion-log\relay-YYYYMMDD.jsonl` | 每次中继尝试、bundle 拒绝。代理账户读不到，只能在 Owner 会话里看 |
 | 只读查看 | `rearm-resident.ps1`（不带参数、不提权）→ `rearm-tool.mjs inspect` | HALT 内容和摘要、未终结批次的 `abortTargets`、熔断、暂停接新、升级状态 |
 
 ---
@@ -803,7 +803,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本
 | 排队与熔断 | `src/queue.mjs`、`src/breaker.mjs` | — |
 | 段的调用 | `src/engine-windows.mjs` | `resident-v2/invoke-stage.mjs`、`derive-batch.mjs`、`stage-fact.mjs` |
 | 失败分类 | `src/classify.mjs`、`src/failure-table.json`、`src/attempts.mjs` | `resident-v2/stage-fact.mjs` |
-| 归档 | `src/archive.mjs`、`linux/bin/clued-ci-resident-linux` | `resident-v2/archive-windows-spool.ps1` |
+| 归档 | `src/archive.mjs`、`linux/bin/whimwren-ci-resident-linux` | `resident-v2/archive-windows-spool.ps1` |
 | 第 1 段 | — | `formal-work-admission-check-v2/`、`full-admission-v2.mjs` |
 | 扫描与发布 | — | `worker-v2.mjs`、`staged-check-publisher-v2.mjs`、`resident-v2/` 下的 bridge |
 | 第 8 段 | — | `independent-control-checks-v2/publisher.mjs`、`train-rules.mjs`、`green-ledger.mjs`、`claim-assist-native.mjs` |

@@ -98,7 +98,7 @@ export async function main(argv = process.argv.slice(2)) {
   check(process.platform === 'linux' && process.getuid?.() === 0 && argv.length >= 3 && ['git', 'docker'].includes(argv[1]), 'FIXED_LINUX_SHIM_ONLY');
   const [configFile, mode, ...args] = argv; await protectedFile(configFile);
   const c = JSON.parse(await fs.readFile(configFile, 'utf8'));
-  check(c.contract === 'clued.independent-ci.gitleaks-self-test-shim/1' && c.docker.path === '/usr/bin/docker'
+  check(c.contract === 'whimwren.independent-ci.gitleaks-self-test-shim/1' && c.docker.path === '/usr/bin/docker'
     && Date.parse(c.deadline) > Date.now(), 'SELF_TEST_CONFIG_INVALID');
   check(path.resolve(process.cwd()) === c.prepared.repository || within(path.resolve(process.cwd()), c.temp), 'SELF_TEST_CWD_SCOPE');
   await noLinks(process.cwd());

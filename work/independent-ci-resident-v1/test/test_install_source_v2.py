@@ -1,4 +1,4 @@
-"""Offline tests of linux/bin/clued-ci-install-source-v2 (run on any OS, temp directories only, never as root):
+"""Offline tests of linux/bin/whimwren-ci-install-source-v2 (run on any OS, temp directories only, never as root):
 python -I -B -m unittest discover -s test -p "test_*.py" (from work/independent-ci-resident-v1)."""
 import hashlib
 import importlib.machinery
@@ -28,14 +28,14 @@ def sha(b):
 @unittest.skipIf(GIT is None, 'git not available')
 class Package(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix='clued-src-v2-')
+        self.tmp = tempfile.mkdtemp(prefix='whimwren-src-v2-')
         self.addCleanup(shutil.rmtree, self.tmp, True)
         # A throwaway fixture repository, isolated from the user's git configuration (no hooks, no global config).
         env = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@x', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@x',
                'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
         self.src = os.path.join(self.tmp, 'checkout')
         os.makedirs(os.path.join(self.src, *tool.CI.rstrip('/').split('/'), 'worker'))
-        files = {f'{tool.CI}worker/qualification-v2.mjs': b'export const x = 1;\n', 'scripts/ci/clued-work-admission.mjs': b'// evaluator\n'}
+        files = {f'{tool.CI}worker/qualification-v2.mjs': b'export const x = 1;\n', 'scripts/ci/whimwren-work-admission.mjs': b'// evaluator\n'}
         for rel, data in files.items():
             os.makedirs(os.path.dirname(os.path.join(self.src, *rel.split('/'))), exist_ok=True)
             with open(os.path.join(self.src, *rel.split('/')), 'wb') as f:

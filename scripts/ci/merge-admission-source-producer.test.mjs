@@ -1,4 +1,4 @@
-import {WORKFLOW_PROFILES_MAX_BYTES} from './clued-workflow-profile.mjs';
+import {WORKFLOW_PROFILES_MAX_BYTES} from './whimwren-workflow-profile.mjs';
 import {loadPublisherSourceHistoryFixture} from './production-publisher-source-history.fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,9 +23,9 @@ registerHooks({resolve(specifier,context,next){
     if(!fs.existsSync(local)&&fs.existsSync(actual))return {url:pathToFileURL(actual).href,shortCircuit:true};
   }return next(specifier,context);
 }});
-const {evaluate,reverify,appCheck,postAppCheck}=await import('./clued-work-admission.mjs');
-const {appRequest}=await import('./clued-managed-auto-merge.mjs');
-const {runRecordedHolderOperation}=await import('./clued-merge-executor.mjs');
+const {evaluate,reverify,appCheck,postAppCheck}=await import('./whimwren-work-admission.mjs');
+const {appRequest}=await import('./whimwren-managed-auto-merge.mjs');
+const {runRecordedHolderOperation}=await import('./whimwren-merge-executor.mjs');
 
 test('original operation snapshots retain the planned Task epoch and exact head authorization',()=>{
   const id='11111111-2222-4333-8444-555555555555';
@@ -39,7 +39,7 @@ test('original operation snapshots retain the planned Task epoch and exact head 
 });
 const head='a'.repeat(40),base='b'.repeat(40),at='2026-10-11T06:00:03.000Z';
 const env={GITHUB_REPOSITORY:'tdoljyj/cross-memory-system',GITHUB_RUN_ID:'42',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'admission',GITHUB_SHA:base};
-const recorder=write=>createNaturalRecorder({env,sourcePath:'scripts/ci/clued-work-admission.mjs',now:()=>at,write});
+const recorder=write=>createNaturalRecorder({env,sourcePath:'scripts/ci/whimwren-work-admission.mjs',now:()=>at,write});
 
 test('typed PR reference preserves a real repo#PR identity without admitting arbitrary secret-bearing text',()=>{
   const projected=formatNaturalPayload('admission_final',{completion:'returned',outcome:{pr_ref:'tdoljyj/cross-memory-system#727'}});
@@ -97,7 +97,7 @@ test('37a-compatible final input bridge refuses missing Native identity/checkout
   assert.ok(admissionEnvelopeInput({finalEvent:f}).missing.includes('ENTRY_NOT_IN_PER_PR_GRAMMAR'));
 });
 test('self-contained installed runner patch emits only pre-job permission and preserves original enforce exits',()=>{
-  const file=fs.readFileSync(path.join(stage,'scripts/runner/clued-runner-job-started.mjs'),'utf8');
+  const file=fs.readFileSync(path.join(stage,'scripts/runner/whimwren-runner-job-started.mjs'),'utf8');
   assert.match(file,/phase:"pre_job_permission",native_job_started_at:null,native_job_completed_at:null/);
   assert.match(file,/return enforce \? 1 : 0/);assert.ok(!file.includes('merge-admission-source-producer.mjs'));
 });
@@ -108,7 +108,7 @@ const tempFixture=()=>{const directory=fs.mkdtempSync(path.join(os.tmpdir(),'clu
 test('actual local file streams export a sealed same-attempt packet and refuse cross-attempt or caller authority',()=>{
   const f=tempFixture();try{
     const e={...env,GITHUB_WORKSPACE:f.directory},r=createNaturalRecorder({env:e,sourceUrl:import.meta.url,
-      sourcePath:'scripts/ci/clued-work-admission.mjs',readCheckout:()=>base,now:()=>at});
+      sourcePath:'scripts/ci/whimwren-work-admission.mjs',readCheckout:()=>base,now:()=>at});
     r.record('admission_final',{completion:'returned',outcome:{pr_ref:'tdoljyj/cross-memory-system#727'}});r.finish();
     const result=exportNaturalArtifact({env:e,expected:['admission'],now:()=>at}),raw=fs.readFileSync(result.filename,'utf8'),p=JSON.parse(raw);
     assert.equal(result.local_stream.status,'CLOSED_LOCAL_STREAM');assert.equal(p.sessions[0].executed_checkout_sha,base);
@@ -121,7 +121,7 @@ test('actual local file streams export a sealed same-attempt packet and refuse c
 test('B4 rename: an exported packet is read under the new artifact, event and session schema names and the old ones',()=>{
   const f=tempFixture();try{
     const e={...env,GITHUB_WORKSPACE:f.directory},r=createNaturalRecorder({env:e,sourceUrl:import.meta.url,
-      sourcePath:'scripts/ci/clued-work-admission.mjs',readCheckout:()=>base,now:()=>at});
+      sourcePath:'scripts/ci/whimwren-work-admission.mjs',readCheckout:()=>base,now:()=>at});
     r.record('admission_final',{completion:'returned',outcome:{pr_ref:'tdoljyj/cross-memory-system#727'}});r.finish();
     const result=exportNaturalArtifact({env:e,expected:['admission'],now:()=>at}),p=JSON.parse(fs.readFileSync(result.filename,'utf8'));
     const renamed=structuredClone(p);renamed.schema=renamed.schema.replace(/^clued\./,'whimwren.');
@@ -134,7 +134,7 @@ test('B4 rename: an exported packet is read under the new artifact, event and se
 });
 test('open, missing-producer, unknown-selection and corrupt streams retain explicit gaps rather than empty zeros',()=>{
   const f=tempFixture();try{
-    const e={...env,GITHUB_WORKSPACE:f.directory},r=createNaturalRecorder({env:e,sourceUrl:import.meta.url,sourcePath:'scripts/ci/clued-work-admission.mjs',readCheckout:()=>base});
+    const e={...env,GITHUB_WORKSPACE:f.directory},r=createNaturalRecorder({env:e,sourceUrl:import.meta.url,sourcePath:'scripts/ci/whimwren-work-admission.mjs',readCheckout:()=>base});
     r.record('batch_candidate',{selection_state:'unknown',reason_code:'SELECTION_READ_FAILED'});
     const first=exportNaturalArtifact({env:e,expected:['admission','slot']});assert.ok(first.local_stream.known_gaps.includes('PRODUCER_SESSION_NOT_CLOSED'));
     assert.ok(first.local_stream.known_gaps.includes('EXPECTED_PRODUCER_MISSING:slot'));assert.ok(first.local_stream.known_gaps.includes('BATCH_SELECTION_UNKNOWN'));
@@ -264,12 +264,12 @@ test('holder 202 with unchanged actual fresh post stays unconfirmed, rather than
   assert.equal(result.confirmation,'NOT_YET_CHANGED');assert.equal(events.at(-1).payload.head_sha,head);
 });
 const targetScope={project_id:'0597aa60-9b98-4da6-a4ab-63d7705b632f',queue_ref:'merge:tdoljyj/cross-memory-system:main'};
-function sourceFixture(){const paths={script:'scripts/ci/clued-work-admission.mjs',workflow:'.github/workflows/clued-work-admission.yml',
+function sourceFixture(){const paths={script:'scripts/ci/whimwren-work-admission.mjs',workflow:'.github/workflows/clued-work-admission.yml',
   reverify_workflow:'.github/workflows/clued-work-admission-reverify.yml',policy:'config/merge-admission-policy.json'};
   const bytes=Object.fromEntries(Object.entries(paths).map(([k,v])=>[k,fs.readFileSync(path.join(repo,v),'utf8')]));
   const s={grammar:'whimwren.work-admission.evaluate-observation/1',...Object.fromEntries(Object.entries(paths).flatMap(([k,v])=>[[k+'_path',v],[k+'_blob',gitBlob(bytes[k])]])),app_id:5164952};
-  const execution={profiles_sha256:sha256(fs.readFileSync(path.join(repo,'scripts/ci/clued-gated-proof-profiles.json'))),
-    role_specs_sha256:sha256(fs.readFileSync(path.join(repo,'scripts/ci/clued-gated-proof-role-specs.json')))};
+  const execution={profiles_sha256:sha256(fs.readFileSync(path.join(repo,'scripts/ci/whimwren-gated-proof-profiles.json'))),
+    role_specs_sha256:sha256(fs.readFileSync(path.join(repo,'scripts/ci/whimwren-gated-proof-role-specs.json')))};
   return {paths,bytes,s,execution};}
 test('real request/response mapping leaves 202 pending and requires an independently observed Native post',()=>{
   const events=[],r=recorder(e=>events.push(e)),operation_id='10000000-0000-4000-8000-000000000001',pr={number:727,head:{sha:head},base:{sha:base,ref:'main'}};
