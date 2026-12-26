@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ import test from 'node:test';
 import { digest, schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+import { removeTestDirectory } from './cluster-cleanup.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -136,13 +137,13 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
   try {
     const sql = async (q, args) => (await f.admin.query(q, args)).rows[0];
     const contract = JSON.parse(await readFile(contractFile, 'utf8'));
-    assert.equal((await sql('select count(*)::int n from clued_private.ci_renew_standing_decision_v1')).n, 0, 'no standing Decision');
+    assert.equal((await sql('select count(*)::int n from whimwren_private.ci_renew_standing_decision_v1')).n, 0, 'no standing Decision');
     // Since 76b9825e a renewal follows the Owner's automatic approval switch (on in the fixture): with it on the first ask is
     // approved and committed in the same call. The Owner turns it off through the real switch, as ci-connection-renew-db.test.mjs
     // does, so the request waits for the Owner's own confirmation.
-    const switchState = (await f.native('clued_owner_grants_list_v1', {})).auto_approve;
+    const switchState = (await f.native('whimwren_owner_grants_list_v1', {})).auto_approve;
     assert.equal(switchState.on, true);
-    f.committed(await f.native('clued_owner_auto_approve_set_v1', { enabled: false, base_version: switchState.version }));
+    f.committed(await f.native('whimwren_owner_auto_approve_set_v1', { enabled: false, base_version: switchState.version }));
 
     // The Worker's renewal route over the migrated database (the same bridge as ci-connection-renew-db.test.mjs).
     const worker = await loadContinuityWorker();
@@ -154,27 +155,27 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
       const rpc = new URL(url).pathname.split('/').pop();
       const p = JSON.parse(init.body);
       if (rpc === 'whimwren_ci_connection_renew_trust_v1')
-        return Response.json(await gateway('select public.clued_ci_connection_renew_trust_v1($1,$2,$3,$4) v',
+        return Response.json(await gateway('select public.whimwren_ci_connection_renew_trust_v1($1,$2,$3,$4) v',
           [p.p_project_id, p.p_node_id, p.p_fingerprint, p.p_source]));
       assert.equal(rpc, 'whimwren_ci_connection_renew_v1');
-      return Response.json(await gateway('select public.clued_ci_connection_renew_v1($1) v', [p.p_input]));
+      return Response.json(await gateway('select public.whimwren_ci_connection_renew_v1($1) v', [p.p_input]));
     });
 
     // One registered, approved node whose CI connection has expired and been swept.
     const scope = 'project:' + f.project;
-    const preview = await f.native('clued_headless_binding_confirmation_issue_v1', { label: 'splice-node', days: 30,
+    const preview = await f.native('whimwren_headless_binding_confirmation_issue_v1', { label: 'splice-node', days: 30,
       selected: [{ resource_kind: 'scope', resource_id: scope, environment: 'canonical', actions: ['read'] }] });
-    const old = f.committed(await f.native('clued_headless_binding_issue_v1', {
+    const old = f.committed(await f.native('whimwren_headless_binding_issue_v1', {
       confirmation_token: preview.confirmation_token, view_digest: preview.view_digest }));
     const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     const pub = pair.publicKey.export({ format: 'jwk' });
-    const node = f.committed(await f.native('clued_ci_node_registration_v1', { ...f.registration(), name: 'Splice node',
+    const node = f.committed(await f.native('whimwren_ci_node_registration_v1', { ...f.registration(), name: 'Splice node',
       binding_id: old.binding_id, identity_public_jwk: { crv: pub.crv, kty: pub.kty, x: pub.x, y: pub.y } }));
     await f.approve(node.node_id);
-    const { identity_fingerprint: fingerprint } = await sql('select identity_fingerprint from clued_private.ci_nodes_v1 where node_id=$1', [node.node_id]);
-    await sql("update clued_private.authorizations_v12 set expires_at=now()-interval '1 day' where binding_id=$1", [old.binding_id]);
-    await sql('update clued_private.authorization_sources_v2 s set expires_at=a.expires_at from clued_private.authorizations_v12 a where a.binding_id=s.binding_id and a.binding_id=$1', [old.binding_id]);
-    await sql('select clued_private.binding_expiry_sweep_v1()');
+    const { identity_fingerprint: fingerprint } = await sql('select identity_fingerprint from whimwren_private.ci_nodes_v1 where node_id=$1', [node.node_id]);
+    await sql("update whimwren_private.authorizations_v12 set expires_at=now()-interval '1 day' where binding_id=$1", [old.binding_id]);
+    await sql('update whimwren_private.authorization_sources_v2 s set expires_at=a.expires_at from whimwren_private.authorizations_v12 a where a.binding_id=s.binding_id and a.binding_id=$1', [old.binding_id]);
+    await sql('select whimwren_private.binding_expiry_sweep_v1()');
 
     // The loopback edge: renewal -> Worker, self-check -> database as anon, control -> the test.
     const anon = await f.connect('anon');
@@ -184,9 +185,9 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
     const publishable = 'sb_publishable_splicefixture';
     const approve = async () => {
       const id = pendings[0].request_id;
-      const c = await f.native('clued_owner_grant_confirmation_issue_v1', { request_id: id, choice: 'once' });
+      const c = await f.native('whimwren_owner_grant_confirmation_issue_v1', { request_id: id, choice: 'once' });
       assert.equal(c.status, 'issued', JSON.stringify(c));
-      f.committed(await f.native('clued_owner_grant_v1', { confirmation_token: c.confirmation_token, view_digest: c.view_digest }));
+      f.committed(await f.native('whimwren_owner_grant_v1', { confirmation_token: c.confirmation_token, view_digest: c.view_digest }));
       approvedAt = events.length;
       events.push('approved');
     };
@@ -206,11 +207,13 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
           const input = JSON.parse(body);
           events.push('renew:' + (input.new_token_hash === null ? 'probe' : 'replace') + ':' + status + ':' + reply.status);
           if (status === 202) pendings.push(reply);
-        } else if (url.pathname === '/fixture.supabase.co/rest/v1/rpc/clued_ci_connection_self_v1') {
+        } else if (/^\/fixture\.supabase\.co\/rest\/v1\/rpc\/(?:clued|whimwren)_ci_connection_self_v1$/.test(url.pathname)) {
+          // the node calls the new name (whimwren_ci_connection_self_v1, B7); an older node the old-name shim. Each reaches the function it names.
           assert.equal(req.headers.apikey, publishable);
           const p = JSON.parse(body);
+          const self = url.pathname.split('/').pop();
           try {
-            reply = (await anon.query('select public.clued_ci_connection_self_v1($1,$2) v', [p.p_token_hash, JSON.stringify(p.p_input)])).rows[0].v;
+            reply = (await anon.query(`select public.${self}($1,$2) v`, [p.p_token_hash, JSON.stringify(p.p_input)])).rows[0].v;
           } catch (e) {
             // PostgREST's error document; 42501 for the anon role is 401.
             status = e.code === '42501' ? 401 : 400;
@@ -283,7 +286,7 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
     // The successor is in the store and the server knows it as this node's connection.
     const token = (await readFile(path.join(store, 'token'), 'utf8')).trim();
     assert.notEqual(token, old.token);
-    const self = (await anon.query('select public.clued_ci_connection_self_v1($1,$2) v', [digest(token), JSON.stringify({ scope })])).rows[0].v;
+    const self = (await anon.query('select public.whimwren_ci_connection_self_v1($1,$2) v', [digest(token), JSON.stringify({ scope })])).rows[0].v;
     assert.equal(self.status, 'ok');
     assert.equal(self.binding_id, answers[2].bindingId);
     assert.equal(self.node.node_id, node.node_id);
@@ -301,6 +304,6 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     await f.close();
-    await rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await removeTestDirectory(work);
   }
 });

@@ -13,7 +13,7 @@ except ImportError:
 class AgentHandler(BaseHTTPRequestHandler):
     client: GatewayClient = None  # type: ignore
     access_secret: str = ""
-    server_version="CluedMPS03ThirdPartyAgentAdapter/1"
+    server_version="WhimwrenMPS03ThirdPartyAgentAdapter/1"
     def log_message(self,fmt,*args):
         if os.environ.get("MPS03_HTTP_LOG")=="1": super().log_message(fmt,*args)
     def _body(self):

@@ -12,17 +12,18 @@ import { controllerPrincipal } from '../src/resident-v2/entry-runtime.mjs';
 import { assertProtectedPaths, readProtected } from '../runtime/protected-files.mjs';
 import { fixtureRecord } from './resident-v2-fixtures.mjs';
 import { nodeIdentityOf, nodeIdentitySha256 } from '../../../independent-ci-resident-v1/src/node-identity.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const pin = token => digest('clued.independent-ci.ci-binding-pin/1\0' + token);
 const oldToken = 'clued_bnd_fixture_previous';
-const newToken = 'clued_bnd_fixture_rebound';
+const newToken = 'whimwren_bnd_fixture_rebound';   // a rebind after 20261224231000: old prefix installed, new prefix issued
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const keyBytes = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const keyPin = createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
 const { files } = fixtureRecord({ ciTokenPinSha256: pin(oldToken), appPublicKeySha256Base64: keyPin });
 const record = { config: JSON.parse(files['installation.json']), accepted: JSON.parse(files['acceptance.json']),
   hashes: { acceptanceSha256: digest(files['acceptance.json']) } };
-const connection = { contract: 'clued.independent-ci.ci-connection/1',
+const connection = { contract: 'whimwren.independent-ci.ci-connection/1',
   baseNodeIdentitySha256: nodeIdentitySha256(nodeIdentityOf(record.config, record.accepted, record.hashes.acceptanceSha256)),
   bindingId: '97422e7a-250d-46a1-8205-efe28713d117', bindingGeneration: 2,
   rebindReceiptId: '07c17825-c99c-45c8-a6d0-24f8d62708dc', tokenPinSha256: pin(newToken),
@@ -30,7 +31,7 @@ const connection = { contract: 'clued.independent-ci.ci-connection/1',
 
 async function disk(t, connectionText, token) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-connection-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const secrets = path.join(root, 'secrets');
   await fs.mkdir(secrets);
   const keyFile = path.join(root, 'fixture.pem');
@@ -60,7 +61,7 @@ test('换绑后真实角色探测只读取一份记录和一个令牌，向只�
   let calls = 0;
   const result = await probeRole({ record, ...io, live() {}, fetchImpl: async (url, opts) => {
     calls++;
-    assert.ok(url.endsWith('/rpc/clued_work_merge_slot_holders_v1'));
+    assert.ok(url.endsWith('/rpc/whimwren_work_merge_slot_holders_v1'));
     assert.equal(JSON.parse(opts.body).p_token_hash, digest(newToken));
     return Response.json({ status: 'ok', holders: [], reason: 'admission_binding_required' });
   } });

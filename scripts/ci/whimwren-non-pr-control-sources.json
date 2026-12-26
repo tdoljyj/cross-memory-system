@@ -1,0 +1,2947 @@
+{
+  "default_branch": "main",
+  "execution_authority": false,
+  "purpose": "exact_non_pr_source_classification_only",
+  "repository": "tdoljyj/cross-memory-system",
+  "roles": {
+    ".github/workflows/whimwren-compute-panel.yml": [
+      {
+        "definition": {
+          "name": "admission-gate",
+          "outputs": {
+            "admitted": "${{ steps.gate.outputs.admitted }}",
+            "enforced": "${{ steps.gate.outputs.enforced }}",
+            "verdict": "${{ steps.gate.outputs.verdict }}"
+          },
+          "permissions": {
+            "actions": "read",
+            "checks": "read",
+            "contents": "read",
+            "pull-requests": "read"
+          },
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false,
+                "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
+              }
+            },
+            {
+              "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+              "with": {
+                "node-version": "24.19.0"
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "env": {
+                "GITHUB_TOKEN": "${{ github.token }}"
+              },
+              "id": "gate",
+              "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "3a1c2df3c779477eaa3e0474a3fb29200df48d900242754af8964566089fdb60",
+        "job_id": "admission-gate"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+          "name": "compute-probe / whimwren-ci-company-linux-02",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "runner-company-linux-02"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "env": {
+                "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-02"
+              },
+              "name": "Probe the runner",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 5
+        },
+        "definition_sha256": "d8d1fa22f98b276d12cd9b49b661029b73c150aa0224c5e037221096468e589e",
+        "job_id": "probe-company-linux-02"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+          "name": "compute-probe / whimwren-ci-company-linux-03",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "runner-company-linux-03"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "env": {
+                "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-03"
+              },
+              "name": "Probe the runner",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 5
+        },
+        "definition_sha256": "1933ea892664861cd066ec266292dbfbeefcb7dccf73cff7e5983bbccd192e34",
+        "job_id": "probe-company-linux-03"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+          "name": "compute-probe / whimwren-ci-company-linux-04",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "runner-company-linux-04"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "env": {
+                "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-04"
+              },
+              "name": "Probe the runner",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 5
+        },
+        "definition_sha256": "e08c80dddb327b47487de882c8e97928f93ea4b36b54f6c2b779ddb19df16272",
+        "job_id": "probe-company-linux-04"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+          "name": "compute-probe / whimwren-ci-company-win-01",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Windows",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-python312",
+            "site-company"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "env": {
+                "EXPECTED_RUNNER_NAME": "whimwren-ci-company-win-01"
+              },
+              "name": "Probe the runner",
+              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+              "shell": "powershell"
+            }
+          ],
+          "timeout-minutes": 5
+        },
+        "definition_sha256": "28dc45277ba81d1fdecf1a679f7333de94f9843490ed2674e2b27661690a60c4",
+        "job_id": "probe-company-win-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+          "name": "compute-probe / whimwren-ci-home-win-01",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Windows",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-python312",
+            "site-home"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "env": {
+                "EXPECTED_RUNNER_NAME": "whimwren-ci-home-win-01"
+              },
+              "name": "Probe the runner",
+              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+              "shell": "powershell"
+            }
+          ],
+          "timeout-minutes": 5
+        },
+        "definition_sha256": "12f9c555fa9011a2d2950e18d594fa4bc5e03201e8a199a2e5e7c4ba6c92abd6",
+        "job_id": "probe-home-win-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+          "name": "compute-panel",
+          "needs": "admission-gate",
+          "permissions": {
+            "actions": "read",
+            "checks": "read",
+            "contents": "read",
+            "issues": "write",
+            "pull-requests": "read",
+            "statuses": "read"
+          },
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "name": "Self-test the panel (no network)",
+              "run": "python3 -I tests/test_compute_panel.py"
+            },
+            {
+              "env": {
+                "GITHUB_TOKEN": "${{ github.token }}"
+              },
+              "name": "Rebuild the panel issue",
+              "run": "python3 -I scripts/ci/self-hosted/compute_panel.py"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "c8e29fa2b60eb2faf30d61843174da3380653173d4d0b9aa152f77ca3f2d5e39",
+        "job_id": "panel"
+      }
+    ],
+    ".github/workflows/whimwren-runner-isolation-probe.yml": [
+      {
+        "definition": {
+          "name": "admission-gate",
+          "outputs": {
+            "admitted": "${{ steps.gate.outputs.admitted }}",
+            "enforced": "${{ steps.gate.outputs.enforced }}",
+            "verdict": "${{ steps.gate.outputs.verdict }}"
+          },
+          "permissions": {
+            "actions": "read",
+            "checks": "read",
+            "contents": "read",
+            "pull-requests": "read"
+          },
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal"
+          ],
+          "steps": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "with": {
+                "persist-credentials": false,
+                "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
+              }
+            },
+            {
+              "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+              "with": {
+                "node-version": "24.19.0"
+              }
+            },
+            {
+              "name": "Configure job temporary storage",
+              "uses": "./.github/actions/ci-temporary-storage"
+            },
+            {
+              "env": {
+                "GITHUB_TOKEN": "${{ github.token }}"
+              },
+              "id": "gate",
+              "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "3a1c2df3c779477eaa3e0474a3fb29200df48d900242754af8964566089fdb60",
+        "job_id": "admission-gate"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')",
+          "name": "leave / whimwren-ci-company-win-01",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Windows",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-python312",
+            "site-company"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Leave markers (Windows)",
+              "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "failure()",
+              "name": "Remove what this run left (Windows)",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "b1dcc2b69bd9e8395819b1c0bb2132fd426822bbc514d8eb0baf4cb6cdfa2389",
+        "job_id": "leave-company-win-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')",
+          "name": "check / whimwren-ci-company-win-01",
+          "needs": [
+            "admission-gate",
+            "leave-company-win-01"
+          ],
+          "runs-on": [
+            "self-hosted",
+            "Windows",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-python312",
+            "site-company"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Nothing of job 1 is left (Windows)",
+              "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Remove what this run left (Windows)",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "29ea0514a945bdccf98bc15f715bdebc56c1d49c49d30130fefdbf67bf978a45",
+        "job_id": "check-company-win-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')",
+          "name": "leave / whimwren-ci-home-win-01",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Windows",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-python312",
+            "site-home"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Leave markers (Windows)",
+              "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "failure()",
+              "name": "Remove what this run left (Windows)",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "6969796737e84b0734233aee2488ce15b0f723e45e41b765e9c710302dcc7967",
+        "job_id": "leave-home-win-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')",
+          "name": "check / whimwren-ci-home-win-01",
+          "needs": [
+            "admission-gate",
+            "leave-home-win-01"
+          ],
+          "runs-on": [
+            "self-hosted",
+            "Windows",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-python312",
+            "site-home"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Nothing of job 1 is left (Windows)",
+              "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Remove what this run left (Windows)",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "shell": "powershell"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "bf7151de8084d61e60b411f8eb32aea4f63b0db5126fa55fa59a8077237d5016",
+        "job_id": "check-home-win-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')",
+          "name": "leave / whimwren-ci-company-linux-01",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "trust-internal",
+            "runtime-wsl2",
+            "cap-probe-oneshot",
+            "runner-company-linux-01"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Leave markers (Linux)",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "failure()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "5f09ec79f29d85961fd0f61f6e7c1182a941ef1d211f2b6fbacf0f9b600c0cc3",
+        "job_id": "leave-company-linux-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')",
+          "name": "check / whimwren-ci-company-linux-01",
+          "needs": [
+            "admission-gate",
+            "leave-company-linux-01"
+          ],
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "trust-internal",
+            "runtime-wsl2",
+            "cap-probe-oneshot",
+            "runner-company-linux-01"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Probe B acceptance observations (Linux)",
+              "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Nothing of job 1 is left (Linux)",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Report disk, memory and governance for the compute panel (Linux)",
+              "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "cdb80595fc4e66a990cb0e95eb48afa57cbfda3a520318f7b1f3a44bd9a67934",
+        "job_id": "check-company-linux-01"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')",
+          "name": "leave / whimwren-ci-company-linux-02",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-docker-linux",
+            "runtime-wsl2",
+            "runner-company-linux-02"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Leave markers (Linux)",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "failure()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "3713d59604cccb2f664f3048bd12e7ca0747d57d4bb6975dc793ce832bb4b91f",
+        "job_id": "leave-company-linux-02"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')",
+          "name": "check / whimwren-ci-company-linux-02",
+          "needs": [
+            "admission-gate",
+            "leave-company-linux-02"
+          ],
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-docker-linux",
+            "runtime-wsl2",
+            "runner-company-linux-02"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Nothing of job 1 is left (Linux)",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "051d3c19cb4e98545a7c250b7fbea0f0b4c7a3605d8179a8c7df862889f609de",
+        "job_id": "check-company-linux-02"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')",
+          "name": "leave / whimwren-ci-company-linux-03",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-docker-linux",
+            "runtime-wsl2",
+            "runner-company-linux-03"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Leave markers (Linux)",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "failure()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "a536b4f86b15ed38fba8d8aca95d913cc86d95d2cffe968584ed46e93dc5200e",
+        "job_id": "leave-company-linux-03"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')",
+          "name": "check / whimwren-ci-company-linux-03",
+          "needs": [
+            "admission-gate",
+            "leave-company-linux-03"
+          ],
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-docker-linux",
+            "runtime-wsl2",
+            "runner-company-linux-03"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Nothing of job 1 is left (Linux)",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "b03551e2a94acb89becbe9ed4f4db53000efad8c3335123891793695ecb2fae9",
+        "job_id": "check-company-linux-03"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')",
+          "name": "leave / whimwren-ci-company-linux-04",
+          "needs": "admission-gate",
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-docker-linux",
+            "runtime-wsl2",
+            "runner-company-linux-04"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Leave markers (Linux)",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "failure()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "ea922a9c6bd788754074f0a164541b88bc1c0919e298654391c79edd02349d0e",
+        "job_id": "leave-company-linux-04"
+      },
+      {
+        "definition": {
+          "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')",
+          "name": "check / whimwren-ci-company-linux-04",
+          "needs": [
+            "admission-gate",
+            "leave-company-linux-04"
+          ],
+          "runs-on": [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "whimwren",
+            "pool-general",
+            "trust-internal",
+            "cap-docker-linux",
+            "runtime-wsl2",
+            "runner-company-linux-04"
+          ],
+          "steps": [
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "name": "Nothing of job 1 is left (Linux)",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Remove what this run left (Linux)",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "shell": "bash"
+            }
+          ],
+          "timeout-minutes": 10
+        },
+        "definition_sha256": "5fad2e0783ac53671fd7e532c71e8093ebe71000cc1bfa74fb4ae811b4a5ae57",
+        "job_id": "check-company-linux-04"
+      }
+    ]
+  },
+  "schema": "clued.non-pr-control-sources/1",
+  "source_acceptance": null,
+  "workflows": {
+    ".github/workflows/whimwren-compute-panel.yml": {
+      "family": "compute_panel",
+      "source_sha256": "cad9fb10364997e4aa2248a46c087ef62716246521bb7354d44b31f53074a71b",
+      "source_yaml_lines": [
+        "# Compute panel (Task 679a0c2b, Owner Decision 183ee67c): every five minutes",
+        "# each general-pool runner answers a route probe (its name, free disk,",
+        "# available memory and node governance level), and one Linux runner rebuilds the panel issue from those",
+        "# probes, the in-progress jobs of every workflow, the resident executors'",
+        "# info-only PR statuses and, for the duplicate-run alert (Task e435e658), the",
+        "# check runs of recent PR heads (checks: read). It uses only this workflow's",
+        "# GITHUB_TOKEN; no secret reaches the pool. See scripts/ci/self-hosted/compute_panel.py and",
+        "# docs/maintenance/compute-panel.md. whimwren-ci-health and whimwren-ci-usage-report",
+        "# stay on hosted runners: the pool cannot watch its own complete loss.",
+        "name: whimwren-compute-panel",
+        "",
+        "on:",
+        "  # The cron is only the fallback (04f9b91b 题 2): the dispatcher on the resident node starts a run every five",
+        "  # minutes, so while it is up every cron run is surplus. Twice an hour keeps the panel alive when it is not;",
+        "  # off the hour, where GitHub drops schedules most.",
+        "  schedule:",
+        "    - cron: \"11,41 * * * *\"",
+        "  # A run by hand (the dispatcher's route): GitHub may delay or skip schedules (none ran in the first hour after #935).",
+        "  workflow_dispatch:",
+        "",
+        "permissions:",
+        "  contents: read",
+        "",
+        "# A new run cancels the previous one, so an offline runner holds at most one",
+        "# queued probe. Probes that already finished keep their result.",
+        "concurrency:",
+        "  group: whimwren-compute-panel",
+        "  cancel-in-progress: true",
+        "",
+        "jobs:",
+        "  # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when",
+        "  # Clued admits this pull request. The gate does not call Clued and gets no",
+        "  # Clued token (this job runs PR code): it waits for the trusted",
+        "  # pull_request_target run of clued-work-admission.yml on this head and reads",
+        "  # its result, always enforced (Merge Admission step 6 retired the advisory",
+        "  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.",
+        "  # Self-hosted Linux pool, pinned Node (Decision f86179b3).",
+        "  admission-gate:",
+        "    name: admission-gate",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
+        "    timeout-minutes: 10",
+        "    permissions:",
+        "      actions: read",
+        "      checks: read",
+        "      contents: read",
+        "      pull-requests: read",
+        "    outputs:",
+        "      admitted: ${{ steps.gate.outputs.admitted }}",
+        "      enforced: ${{ steps.gate.outputs.enforced }}",
+        "      verdict: ${{ steps.gate.outputs.verdict }}",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+        "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0",
+        "        with:",
+        "          node-version: 24.19.0",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      - id: gate",
+        "        env:",
+        "          GITHUB_TOKEN: ${{ github.token }}",
+        "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate",
+        "",
+        "  # One probe per runner, each on its own literal route. The job name is what",
+        "  # compute_panel.py reads; it prints one COMPUTE_PANEL_PROBE line.",
+        "  # company-linux-01 has none: it is registered without pool-general (node-profiles.json, isolation probe only), so",
+        "  # nobody ever took its probe and every run stayed queued until the next one cancelled it.",
+        "  probe-company-linux-02:",
+        "    name: compute-probe / whimwren-ci-company-linux-02",
+        "    needs: admission-gate",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, runner-company-linux-02]",
+        "    timeout-minutes: 5",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      - name: Probe the runner",
+        "        shell: bash",
+        "        env:",
+        "          EXPECTED_RUNNER_NAME: whimwren-ci-company-linux-02",
+        "        run: |",
+        "          set -euo pipefail",
+        "          if [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then",
+        "            echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2",
+        "            exit 1",
+        "          fi",
+        "          disk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')",
+        "          memory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)",
+        "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
+        "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
+        "          # Node governance level from the node's one status file; never fails the probe.",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
+        "          level, written = \"unknown\", None",
+        "          try:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
+        "                  row = json.load(handle)",
+        "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
+        "                  level = row[\"level\"]",
+        "              if isinstance(row.get(\"writtenAt\"), str):",
+        "                  written = row[\"writtenAt\"][:64]",
+        "          except Exception:",
+        "              pass",
+        "          print(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))",
+        "          PY",
+        "            printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'",
+        "",
+        "  probe-company-linux-03:",
+        "    name: compute-probe / whimwren-ci-company-linux-03",
+        "    needs: admission-gate",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, runner-company-linux-03]",
+        "    timeout-minutes: 5",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      - name: Probe the runner",
+        "        shell: bash",
+        "        env:",
+        "          EXPECTED_RUNNER_NAME: whimwren-ci-company-linux-03",
+        "        run: |",
+        "          set -euo pipefail",
+        "          if [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then",
+        "            echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2",
+        "            exit 1",
+        "          fi",
+        "          disk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')",
+        "          memory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)",
+        "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
+        "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
+        "          # Node governance level from the node's one status file; never fails the probe.",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
+        "          level, written = \"unknown\", None",
+        "          try:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
+        "                  row = json.load(handle)",
+        "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
+        "                  level = row[\"level\"]",
+        "              if isinstance(row.get(\"writtenAt\"), str):",
+        "                  written = row[\"writtenAt\"][:64]",
+        "          except Exception:",
+        "              pass",
+        "          print(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))",
+        "          PY",
+        "            printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'",
+        "",
+        "  probe-company-linux-04:",
+        "    name: compute-probe / whimwren-ci-company-linux-04",
+        "    needs: admission-gate",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, runner-company-linux-04]",
+        "    timeout-minutes: 5",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      - name: Probe the runner",
+        "        shell: bash",
+        "        env:",
+        "          EXPECTED_RUNNER_NAME: whimwren-ci-company-linux-04",
+        "        run: |",
+        "          set -euo pipefail",
+        "          if [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then",
+        "            echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2",
+        "            exit 1",
+        "          fi",
+        "          disk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')",
+        "          memory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)",
+        "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
+        "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
+        "          # Node governance level from the node's one status file; never fails the probe.",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
+        "          level, written = \"unknown\", None",
+        "          try:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
+        "                  row = json.load(handle)",
+        "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
+        "                  level = row[\"level\"]",
+        "              if isinstance(row.get(\"writtenAt\"), str):",
+        "                  written = row[\"writtenAt\"][:64]",
+        "          except Exception:",
+        "              pass",
+        "          print(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))",
+        "          PY",
+        "            printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'",
+        "",
+        "  # The two general Windows runners are told apart by their site label.",
+        "  probe-company-win-01:",
+        "    name: compute-probe / whimwren-ci-company-win-01",
+        "    needs: admission-gate",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+        "    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-company]",
+        "    timeout-minutes: 5",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      - name: Probe the runner",
+        "        shell: powershell",
+        "        env:",
+        "          EXPECTED_RUNNER_NAME: whimwren-ci-company-win-01",
+        "        run: |",
+        "          if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {",
+        "            throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"",
+        "          }",
+        "          $drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name",
+        "          $disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)",
+        "          $memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)",
+        "          $line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress",
+        "          Write-Output \"COMPUTE_PANEL_PROBE $line\"",
+        "          # Node governance level from the node's one status file; never fails the probe.",
+        "          $level = 'unknown'; $written = $null",
+        "          try {",
+        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
+        "            if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }",
+        "            if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }",
+        "            elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }",
+        "          } catch { }",
+        "          $governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress",
+        "          Write-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"",
+        "",
+        "  probe-home-win-01:",
+        "    name: compute-probe / whimwren-ci-home-win-01",
+        "    needs: admission-gate",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+        "    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-home]",
+        "    timeout-minutes: 5",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      - name: Probe the runner",
+        "        shell: powershell",
+        "        env:",
+        "          EXPECTED_RUNNER_NAME: whimwren-ci-home-win-01",
+        "        run: |",
+        "          if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {",
+        "            throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"",
+        "          }",
+        "          $drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name",
+        "          $disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)",
+        "          $memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)",
+        "          $line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress",
+        "          Write-Output \"COMPUTE_PANEL_PROBE $line\"",
+        "          # Node governance level from the node's one status file; never fails the probe.",
+        "          $level = 'unknown'; $written = $null",
+        "          try {",
+        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
+        "            if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }",
+        "            if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }",
+        "            elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }",
+        "          } catch { }",
+        "          $governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress",
+        "          Write-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"",
+        "",
+        "  panel:",
+        "    name: compute-panel",
+        "    needs: admission-gate",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
+        "    timeout-minutes: 10",
+        "    permissions:",
+        "      actions: read",
+        "      checks: read",
+        "      contents: read",
+        "      issues: write",
+        "      pull-requests: read",
+        "      statuses: read",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      # -I: the runner is shared, so ignore user site-packages and PYTHON* settings.",
+        "      - name: Self-test the panel (no network)",
+        "        run: python3 -I tests/test_compute_panel.py",
+        "      - name: Rebuild the panel issue",
+        "        env:",
+        "          GITHUB_TOKEN: ${{ github.token }}",
+        "        run: python3 -I scripts/ci/self-hosted/compute_panel.py",
+        ""
+      ],
+      "workflow_blob": "ec552f434e83698eeaff2c02973b86edc9ae0b5e",
+      "workflow_definition": {
+        "concurrency": {
+          "cancel-in-progress": true,
+          "group": "whimwren-compute-panel"
+        },
+        "jobs": {
+          "admission-gate": {
+            "name": "admission-gate",
+            "outputs": {
+              "admitted": "${{ steps.gate.outputs.admitted }}",
+              "enforced": "${{ steps.gate.outputs.enforced }}",
+              "verdict": "${{ steps.gate.outputs.verdict }}"
+            },
+            "permissions": {
+              "actions": "read",
+              "checks": "read",
+              "contents": "read",
+              "pull-requests": "read"
+            },
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false,
+                  "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
+                }
+              },
+              {
+                "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                "with": {
+                  "node-version": "24.19.0"
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "env": {
+                  "GITHUB_TOKEN": "${{ github.token }}"
+                },
+                "id": "gate",
+                "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "panel": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+            "name": "compute-panel",
+            "needs": "admission-gate",
+            "permissions": {
+              "actions": "read",
+              "checks": "read",
+              "contents": "read",
+              "issues": "write",
+              "pull-requests": "read",
+              "statuses": "read"
+            },
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "name": "Self-test the panel (no network)",
+                "run": "python3 -I tests/test_compute_panel.py"
+              },
+              {
+                "env": {
+                  "GITHUB_TOKEN": "${{ github.token }}"
+                },
+                "name": "Rebuild the panel issue",
+                "run": "python3 -I scripts/ci/self-hosted/compute_panel.py"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "probe-company-linux-02": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+            "name": "compute-probe / whimwren-ci-company-linux-02",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "runner-company-linux-02"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "env": {
+                  "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-02"
+                },
+                "name": "Probe the runner",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 5
+          },
+          "probe-company-linux-03": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+            "name": "compute-probe / whimwren-ci-company-linux-03",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "runner-company-linux-03"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "env": {
+                  "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-03"
+                },
+                "name": "Probe the runner",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 5
+          },
+          "probe-company-linux-04": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+            "name": "compute-probe / whimwren-ci-company-linux-04",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "runner-company-linux-04"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "env": {
+                  "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-04"
+                },
+                "name": "Probe the runner",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 5
+          },
+          "probe-company-win-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+            "name": "compute-probe / whimwren-ci-company-win-01",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Windows",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-python312",
+              "site-company"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "env": {
+                  "EXPECTED_RUNNER_NAME": "whimwren-ci-company-win-01"
+                },
+                "name": "Probe the runner",
+                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+                "shell": "powershell"
+              }
+            ],
+            "timeout-minutes": 5
+          },
+          "probe-home-win-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))",
+            "name": "compute-probe / whimwren-ci-home-win-01",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Windows",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-python312",
+              "site-home"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "env": {
+                  "EXPECTED_RUNNER_NAME": "whimwren-ci-home-win-01"
+                },
+                "name": "Probe the runner",
+                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+                "shell": "powershell"
+              }
+            ],
+            "timeout-minutes": 5
+          }
+        },
+        "name": "whimwren-compute-panel",
+        "on": {
+          "schedule": [
+            {
+              "cron": "11,41 * * * *"
+            }
+          ],
+          "workflow_dispatch": null
+        },
+        "permissions": {
+          "contents": "read"
+        }
+      },
+      "workflow_definition_sha256": "2a5ae5b52afeff43a9a26571e79421983e48ff570924a01a2fec3e225e0aeaee"
+    },
+    ".github/workflows/whimwren-runner-isolation-probe.yml": {
+      "family": "runner_isolation_probe",
+      "source_sha256": "12db4bc4f3a7ba798b23dbe0b3e49290f215373babbd3c560eeac486f3c78159",
+      "source_yaml_lines": [
+        "# Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the",
+        "# work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows",
+        "# cmdkey) or starts one container (Linux docker run -d), each named with this run's id. Job 2 runs on the same slot afterwards and fails when any",
+        "# of them is still there; its cleanup step removes them all, whatever the verdict (job 1 does so too when it fails), so a run never leaves anything",
+        "# for the next one. With one-job runners both jobs get fresh runners and the probe is green; on a resident runner it is red.",
+        "# One leave/check pair per slot with a literal route (the runner budget policy admits no hosted or dynamic route); only the",
+        "# chosen slot's pair runs. Not a required check and in no required list; nothing here reads a secret.",
+        "# check / whimwren-ci-company-linux-01 ends with a read-only step that prints this dedicated runner's disk, memory and",
+        "# governance level for the compute panel, which schedules no job on it; the verdict steps are unchanged.",
+        "# Every job needs admission-gate (copied byte for byte from whimwren-compute-panel.yml, Work Claim Admission); a run by hand is",
+        "# not a pull request, so the gate admits it.",
+        "name: whimwren-runner-isolation-probe",
+        "",
+        "on:",
+        "  workflow_dispatch:",
+        "    inputs:",
+        "      slot:",
+        "        description: \"Slot to probe (runner name without the -j suffix)\"",
+        "        required: true",
+        "        type: choice",
+        "        options:",
+        "          - whimwren-ci-company-win-01",
+        "          - whimwren-ci-home-win-01",
+        "          - whimwren-ci-company-linux-01",
+        "          - whimwren-ci-company-linux-02",
+        "          - whimwren-ci-company-linux-03",
+        "          - whimwren-ci-company-linux-04",
+        "",
+        "permissions:",
+        "  contents: read",
+        "",
+        "concurrency:",
+        "  group: whimwren-runner-isolation-probe-${{ inputs.slot }}",
+        "  cancel-in-progress: false",
+        "",
+        "jobs:",
+        "  # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when",
+        "  # Clued admits this pull request. The gate does not call Clued and gets no",
+        "  # Clued token (this job runs PR code): it waits for the trusted",
+        "  # pull_request_target run of clued-work-admission.yml on this head and reads",
+        "  # its result, always enforced (Merge Admission step 6 retired the advisory",
+        "  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.",
+        "  # Self-hosted Linux pool, pinned Node (Decision f86179b3).",
+        "  admission-gate:",
+        "    name: admission-gate",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
+        "    timeout-minutes: 10",
+        "    permissions:",
+        "      actions: read",
+        "      checks: read",
+        "      contents: read",
+        "      pull-requests: read",
+        "    outputs:",
+        "      admitted: ${{ steps.gate.outputs.admitted }}",
+        "      enforced: ${{ steps.gate.outputs.enforced }}",
+        "      verdict: ${{ steps.gate.outputs.verdict }}",
+        "    steps:",
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+        "        with:",
+        "          persist-credentials: false",
+        "          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+        "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0",
+        "        with:",
+        "          node-version: 24.19.0",
+        "      - name: Configure job temporary storage",
+        "        uses: ./.github/actions/ci-temporary-storage",
+        "      - id: gate",
+        "        env:",
+        "          GITHUB_TOKEN: ${{ github.token }}",
+        "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate",
+        "",
+        "  leave-company-win-01:",
+        "    name: leave / whimwren-ci-company-win-01",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')",
+        "    needs: admission-gate",
+        "    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-company]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Leave markers (Windows)",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $ErrorActionPreference = 'Stop'",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'",
+        "          }",
+        "          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"",
+        "          cmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null",
+        "          Write-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"",
+        "      - name: Remove what this run left (Windows)",
+        "        if: failure()",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "          }",
+        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
+        "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          $global:LASTEXITCODE = 0",
+        "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
+        "",
+        "  check-company-win-01:",
+        "    name: check / whimwren-ci-company-win-01",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')",
+        "    needs: [admission-gate, leave-company-win-01]",
+        "    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-company]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Nothing of job 1 is left (Windows)",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $left = @()",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }",
+        "          }",
+        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })",
+        "          if ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }",
+        "          $creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)",
+        "          if ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }",
+        "          if ($left.Count -gt 0) {",
+        "            $left | ForEach-Object { Write-Output \"LEFT: $_\" }",
+        "            throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"",
+        "          }",
+        "          Write-Output \"clean on $env:RUNNER_NAME\"",
+        "      - name: Remove what this run left (Windows)",
+        "        if: always()",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "          }",
+        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
+        "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          $global:LASTEXITCODE = 0",
+        "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
+        "",
+        "  leave-home-win-01:",
+        "    name: leave / whimwren-ci-home-win-01",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')",
+        "    needs: admission-gate",
+        "    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-home]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Leave markers (Windows)",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $ErrorActionPreference = 'Stop'",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'",
+        "          }",
+        "          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"",
+        "          cmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null",
+        "          Write-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"",
+        "      - name: Remove what this run left (Windows)",
+        "        if: failure()",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "          }",
+        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
+        "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          $global:LASTEXITCODE = 0",
+        "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
+        "",
+        "  check-home-win-01:",
+        "    name: check / whimwren-ci-home-win-01",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')",
+        "    needs: [admission-gate, leave-home-win-01]",
+        "    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-home]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Nothing of job 1 is left (Windows)",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $left = @()",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }",
+        "          }",
+        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })",
+        "          if ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }",
+        "          $creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)",
+        "          if ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }",
+        "          if ($left.Count -gt 0) {",
+        "            $left | ForEach-Object { Write-Output \"LEFT: $_\" }",
+        "            throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"",
+        "          }",
+        "          Write-Output \"clean on $env:RUNNER_NAME\"",
+        "      - name: Remove what this run left (Windows)",
+        "        if: always()",
+        "        shell: powershell",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          $run = $env:GITHUB_RUN_ID",
+        "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
+        "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "          }",
+        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
+        "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          $global:LASTEXITCODE = 0",
+        "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
+        "",
+        "  leave-company-linux-01:",
+        "    name: leave / whimwren-ci-company-linux-01",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')",
+        "    needs: admission-gate",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Leave markers (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -euo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "          done",
+        "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
+        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          # The image is the one the gitleaks job already pins.",
+        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
+        "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: failure()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "",
+        "  check-company-linux-01:",
+        "    name: check / whimwren-ci-company-linux-01",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')",
+        "    needs: [admission-gate, leave-company-linux-01]",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Probe B acceptance observations (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          probe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
+        "          echo \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"",
+        "          echo \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"",
+        "          ls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'",
+        "          docker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'",
+        "          docker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'",
+        "          if docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then",
+        "            echo 'PROBE_B cgroupns_private=ok'",
+        "          else",
+        "            echo 'PROBE_B cgroupns_private=failed'",
+        "          fi",
+        "          if timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then",
+        "            echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2",
+        "          else",
+        "            echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'",
+        "          fi",
+        "          if timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then",
+        "            echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'",
+        "          else",
+        "            echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2",
+        "          fi",
+        "      - name: Nothing of job 1 is left (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          left=0",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "          done",
+        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          fi",
+        "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
+        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          fi",
+        "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
+        "          echo \"clean on $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: always()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "      # The compute panel's row for this dedicated runner (scripts/ci/self-hosted/compute_panel.py, dedicated_health): the",
+        "      # panel schedules no job here, so this job, after its verdict and whatever it was, prints what this runner itself",
+        "      # sees, in the panel probe's lines. Read only, writes nothing, never fails the job.",
+        "      - name: Report disk, memory and governance for the compute panel (Linux)",
+        "        if: always()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -u",
+        "          disk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')",
+        "          memory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)",
+        "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
+        "            \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
+        "          level, written = \"unknown\", None",
+        "          try:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
+        "                  row = json.load(handle)",
+        "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
+        "                  level = row[\"level\"]",
+        "              if isinstance(row.get(\"writtenAt\"), str):",
+        "                  written = row[\"writtenAt\"][:64]",
+        "          except Exception:",
+        "              pass",
+        "          print(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))",
+        "          PY",
+        "            printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'",
+        "          exit 0",
+        "",
+        "  leave-company-linux-02:",
+        "    name: leave / whimwren-ci-company-linux-02",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')",
+        "    needs: admission-gate",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Leave markers (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -euo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "          done",
+        "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
+        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          # The image is the one the gitleaks job already pins.",
+        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
+        "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: failure()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "",
+        "  check-company-linux-02:",
+        "    name: check / whimwren-ci-company-linux-02",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')",
+        "    needs: [admission-gate, leave-company-linux-02]",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Nothing of job 1 is left (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          left=0",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "          done",
+        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          fi",
+        "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
+        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          fi",
+        "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
+        "          echo \"clean on $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: always()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "",
+        "  leave-company-linux-03:",
+        "    name: leave / whimwren-ci-company-linux-03",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')",
+        "    needs: admission-gate",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Leave markers (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -euo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "          done",
+        "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
+        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          # The image is the one the gitleaks job already pins.",
+        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
+        "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: failure()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "",
+        "  check-company-linux-03:",
+        "    name: check / whimwren-ci-company-linux-03",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')",
+        "    needs: [admission-gate, leave-company-linux-03]",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Nothing of job 1 is left (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          left=0",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "          done",
+        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          fi",
+        "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
+        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          fi",
+        "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
+        "          echo \"clean on $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: always()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "",
+        "  leave-company-linux-04:",
+        "    name: leave / whimwren-ci-company-linux-04",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')",
+        "    needs: admission-gate",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Leave markers (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -euo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "          done",
+        "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
+        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          # The image is the one the gitleaks job already pins.",
+        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
+        "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: failure()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "",
+        "  check-company-linux-04:",
+        "    name: check / whimwren-ci-company-linux-04",
+        "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')",
+        "    needs: [admission-gate, leave-company-linux-04]",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - name: Nothing of job 1 is left (Linux)",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          left=0",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
+        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "          done",
+        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          fi",
+        "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
+        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          fi",
+        "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
+        "          echo \"clean on $RUNNER_NAME\"",
+        "      - name: Remove what this run left (Linux)",
+        "        if: always()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs",
+        "        run: |",
+        "          set -uo pipefail",
+        "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
+        "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
+        "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        ""
+      ],
+      "workflow_blob": "453748b343d37e4d503a1c96c35239c184099ea2",
+      "workflow_definition": {
+        "concurrency": {
+          "cancel-in-progress": false,
+          "group": "whimwren-runner-isolation-probe-${{ inputs.slot }}"
+        },
+        "jobs": {
+          "admission-gate": {
+            "name": "admission-gate",
+            "outputs": {
+              "admitted": "${{ steps.gate.outputs.admitted }}",
+              "enforced": "${{ steps.gate.outputs.enforced }}",
+              "verdict": "${{ steps.gate.outputs.verdict }}"
+            },
+            "permissions": {
+              "actions": "read",
+              "checks": "read",
+              "contents": "read",
+              "pull-requests": "read"
+            },
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal"
+            ],
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "persist-credentials": false,
+                  "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
+                }
+              },
+              {
+                "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                "with": {
+                  "node-version": "24.19.0"
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "env": {
+                  "GITHUB_TOKEN": "${{ github.token }}"
+                },
+                "id": "gate",
+                "run": "node scripts/ci/whimwren-work-admission.mjs --mode gate"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "check-company-linux-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')",
+            "name": "check / whimwren-ci-company-linux-01",
+            "needs": [
+              "admission-gate",
+              "leave-company-linux-01"
+            ],
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "trust-internal",
+              "runtime-wsl2",
+              "cap-probe-oneshot",
+              "runner-company-linux-01"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Probe B acceptance observations (Linux)",
+                "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Nothing of job 1 is left (Linux)",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Report disk, memory and governance for the compute panel (Linux)",
+                "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "check-company-linux-02": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')",
+            "name": "check / whimwren-ci-company-linux-02",
+            "needs": [
+              "admission-gate",
+              "leave-company-linux-02"
+            ],
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-docker-linux",
+              "runtime-wsl2",
+              "runner-company-linux-02"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Nothing of job 1 is left (Linux)",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "check-company-linux-03": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')",
+            "name": "check / whimwren-ci-company-linux-03",
+            "needs": [
+              "admission-gate",
+              "leave-company-linux-03"
+            ],
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-docker-linux",
+              "runtime-wsl2",
+              "runner-company-linux-03"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Nothing of job 1 is left (Linux)",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "check-company-linux-04": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')",
+            "name": "check / whimwren-ci-company-linux-04",
+            "needs": [
+              "admission-gate",
+              "leave-company-linux-04"
+            ],
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-docker-linux",
+              "runtime-wsl2",
+              "runner-company-linux-04"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Nothing of job 1 is left (Linux)",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "check-company-win-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')",
+            "name": "check / whimwren-ci-company-win-01",
+            "needs": [
+              "admission-gate",
+              "leave-company-win-01"
+            ],
+            "runs-on": [
+              "self-hosted",
+              "Windows",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-python312",
+              "site-company"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Nothing of job 1 is left (Windows)",
+                "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Remove what this run left (Windows)",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "check-home-win-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')",
+            "name": "check / whimwren-ci-home-win-01",
+            "needs": [
+              "admission-gate",
+              "leave-home-win-01"
+            ],
+            "runs-on": [
+              "self-hosted",
+              "Windows",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-python312",
+              "site-home"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Nothing of job 1 is left (Windows)",
+                "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Remove what this run left (Windows)",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "leave-company-linux-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')",
+            "name": "leave / whimwren-ci-company-linux-01",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "trust-internal",
+              "runtime-wsl2",
+              "cap-probe-oneshot",
+              "runner-company-linux-01"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Leave markers (Linux)",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "failure()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "leave-company-linux-02": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')",
+            "name": "leave / whimwren-ci-company-linux-02",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-docker-linux",
+              "runtime-wsl2",
+              "runner-company-linux-02"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Leave markers (Linux)",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "failure()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "leave-company-linux-03": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')",
+            "name": "leave / whimwren-ci-company-linux-03",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-docker-linux",
+              "runtime-wsl2",
+              "runner-company-linux-03"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Leave markers (Linux)",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "failure()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "leave-company-linux-04": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')",
+            "name": "leave / whimwren-ci-company-linux-04",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-docker-linux",
+              "runtime-wsl2",
+              "runner-company-linux-04"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Leave markers (Linux)",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "failure()",
+                "name": "Remove what this run left (Linux)",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "leave-company-win-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')",
+            "name": "leave / whimwren-ci-company-win-01",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Windows",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-python312",
+              "site-company"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Leave markers (Windows)",
+                "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "failure()",
+                "name": "Remove what this run left (Windows)",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              }
+            ],
+            "timeout-minutes": 10
+          },
+          "leave-home-win-01": {
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')",
+            "name": "leave / whimwren-ci-home-win-01",
+            "needs": "admission-gate",
+            "runs-on": [
+              "self-hosted",
+              "Windows",
+              "X64",
+              "whimwren",
+              "pool-general",
+              "trust-internal",
+              "cap-python312",
+              "site-home"
+            ],
+            "steps": [
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "name": "Leave markers (Windows)",
+                "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/whimwren-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
+                },
+                "if": "failure()",
+                "name": "Remove what this run left (Windows)",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "shell": "powershell"
+              }
+            ],
+            "timeout-minutes": 10
+          }
+        },
+        "name": "whimwren-runner-isolation-probe",
+        "on": {
+          "workflow_dispatch": {
+            "inputs": {
+              "slot": {
+                "description": "Slot to probe (runner name without the -j suffix)",
+                "options": [
+                  "whimwren-ci-company-win-01",
+                  "whimwren-ci-home-win-01",
+                  "whimwren-ci-company-linux-01",
+                  "whimwren-ci-company-linux-02",
+                  "whimwren-ci-company-linux-03",
+                  "whimwren-ci-company-linux-04"
+                ],
+                "required": true,
+                "type": "choice"
+              }
+            }
+          }
+        },
+        "permissions": {
+          "contents": "read"
+        }
+      },
+      "workflow_definition_sha256": "822feccb07437541ba3fd2aad431a4f07e71f2ecf3566d97852d0795959b60b2"
+    }
+  }
+}

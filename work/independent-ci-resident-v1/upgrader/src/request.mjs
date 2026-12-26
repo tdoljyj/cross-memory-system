@@ -5,8 +5,8 @@ import { CODE, HEX64, UUID, check, exactKeys, parseBoundedJson, sha256 } from '.
 import { NODE_NAME, localAbsolutePath } from './config.mjs';
 import { U } from './codes.mjs';
 
-export const UPGRADE_REQUEST_CONTRACT = 'clued.independent-ci.resident-upgrade-request/1';
-export const UPGRADE_CANCEL_CONTRACT = 'clued.independent-ci.resident-upgrade-cancel/1';
+export const UPGRADE_REQUEST_CONTRACT = 'whimwren.independent-ci.resident-upgrade-request/1';
+export const UPGRADE_CANCEL_CONTRACT = 'whimwren.independent-ci.resident-upgrade-cancel/1';
 export const REQUEST_MAX_BYTES = 2048;
 export const DRAIN_MINUTES = Object.freeze({ min: 10, max: 120, default: 120 });
 const NONCE = /^[0-9a-f]{16,32}$/;

@@ -15,13 +15,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TPL = path.join(RES, 'reinstall', 'launcher', 'template.ps1');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const skip = process.platform === 'win32' ? false : 'Windows PowerShell 5.1 runs on Windows only';
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
-const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; };
 
 // Every stdout line that is a JSON object, in order: the step lines the launcher prints, then the test's own answer (the last one).
 function ps(command) {
@@ -206,7 +207,7 @@ $Stage = ${psLiteral(root)}; $InstalledRoot = $Stage; $FleetFileLocksSha256 = 'f
 $FleetPackageLifecycleSha256 = 'fixture'
 function Get-FileSha { 'fixture' }; function Write-Json {}; function Tail { '' }; function Start-Sleep {}; function Stop-Launch($code,$report) { throw $code }
 $row = @{pid=4; startedFileTime=0; expected=$false; application=''}
-$v = @{contract='clued.independent-ci.rehearsal-file-locks/1';status='OBSERVED';coverage='installed-public-binaries-only';fileCount=1;directoryHandlesCovered=$false;secretsEnumerated=$false;unknownProcesses=@();rootProcesses=@();lockers=@($row);external=@($row)}
+$v = @{contract='whimwren.independent-ci.rehearsal-file-locks/1';status='OBSERVED';coverage='installed-public-binaries-only';fileCount=1;directoryHandlesCovered=$false;secretsEnumerated=$false;unknownProcesses=@();rootProcesses=@();lockers=@($row);external=@($row)}
 $script:tries = 0; $script:changes = 0; $r = @{}
 function Invoke-Child { $script:tries++; @{exit=0;stdout=($v | ConvertTo-Json -Compress -Depth 6);stderr=''} }
 foreach ($phase in @('before-linux-b','before-uninstall')) {

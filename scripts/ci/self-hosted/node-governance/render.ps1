@@ -8,7 +8,7 @@
 #   and memory and its in-distribution sweep; an active Windows runner is reported, never started).
 # The rendered script probes memory and the declared drives every probe_seconds, judges each drive green/yellow/red,
 # runs the hourly and daily classes of the standard while the executors are idle (pressure sweeps on yellow/red), and
-# writes the one status file every reader takes (C:\ProgramData\Clued\node-governance\status.json).
+# writes the one status file every reader takes (C:\ProgramData\Whimwren\node-governance\status.json).
 param(
     [Parameter(Mandatory = $true)]
     [string]$HostId,
@@ -24,7 +24,8 @@ if (-not $ProfilesPath) { $ProfilesPath = Join-Path (Split-Path -Parent $PSScrip
 if (-not $StandardPath) { $StandardPath = Join-Path $PSScriptRoot '..\..\..\..\config\node-governance-standard.json' }
 $data = Get-Content $ProfilesPath -Raw | ConvertFrom-Json
 $standard = Get-Content $StandardPath -Raw | ConvertFrom-Json
-if ($standard.schema -ne 'clued.node-governance-standard/1') { throw "Not a node governance standard: $StandardPath" }
+# The standard's schema; the name from before the Whimwren rename is still taken, so an older standard file keeps working.
+if (@('whimwren.node-governance-standard/1', 'clued.node-governance-standard/1') -notcontains $standard.schema) { throw "Not a node governance standard: $StandardPath" }
 $hosts = @($data.hosts | Where-Object { $_.host_id -eq $HostId })
 if ($hosts.Count -ne 1) { throw "Unknown or duplicate HostId: $HostId" }
 $hostRecord = $hosts[0]
@@ -142,7 +143,7 @@ function Send-CapacityAlert([string]$kind,[string]$detail){
   try{
     if($kind -eq 'Resume'){
       $script:linuxHold=$null
-      Log ("ALERT cleared: runners resumed ({0})" -f $detail); Show-Toast 'Clued CI runners resumed' $detail; return
+      Log ("ALERT cleared: runners resumed ({0})" -f $detail); Show-Toast 'Whimwren CI runners resumed' $detail; return
     }
     $now=Get-Date
     $since=$now.ToString('o')
@@ -150,7 +151,7 @@ function Send-CapacityAlert([string]$kind,[string]$detail){
     $script:linuxHold=[ordered]@{suspended=$true;since=$since;detail=$detail}
     $script:lastAlert=$now
     Log ("ALERT {0}: Linux runners are stopped for low capacity ({1})" -f $kind,$detail)
-    Show-Toast 'Clued CI runners are stopped' $detail
+    Show-Toast 'Whimwren CI runners are stopped' $detail
   }catch{Log ("Capacity alert failed: {0}" -f $_.Exception.Message)}
 }
 # END capacity-alert
@@ -367,19 +368,19 @@ $govRoot='__GOV_ROOT__'; $logDir=Join-Path $govRoot 'logs'; $stateDir=Join-Path 
 New-Item -ItemType Directory -Force -Path $logDir,$stateDir | Out-Null
 $statusFile=if($DryRun){'__STATUS_FILE_DRYRUN__'}else{'__STATUS_FILE__'}
 $log=Join-Path $logDir ('governance-{0}{1}.log' -f $hostId,$sfx); function Log([string]$m){if($DryRun){$m='[DRYRUN] '+$m}; Add-Content $log ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'),$m)}
-$mutex=New-Object System.Threading.Mutex($false,('Local\CluedNodeGovernance-{0}{1}' -f $hostId,$sfx)); if(-not $mutex.WaitOne(0,$false)){exit 0}
+$mutex=New-Object System.Threading.Mutex($false,('Local\WhimwrenNodeGovernance-{0}{1}' -f $hostId,$sfx)); if(-not $mutex.WaitOne(0,$false)){exit 0}
 $interval=__INTERVAL__
 # BEGIN notify
 function Show-Toast([string]$title,[string]$text){
-  if($env:CLUED_WATCHDOG_NO_TOAST -or $DryRun){return}
+  if($env:WHIMWREN_WATCHDOG_NO_TOAST -or $DryRun){return}
   try{
-    $registered='HKCU:\Software\Classes\AppUserModelId\Clued node governance'
-    if(-not (Test-Path -LiteralPath $registered)){[void](New-Item -Path $registered -Force); [void](New-ItemProperty -Path $registered -Name DisplayName -Value 'Clued node governance' -PropertyType String -Force)}
+    $registered='HKCU:\Software\Classes\AppUserModelId\Whimwren node governance'
+    if(-not (Test-Path -LiteralPath $registered)){[void](New-Item -Path $registered -Force); [void](New-ItemProperty -Path $registered -Name DisplayName -Value 'Whimwren node governance' -PropertyType String -Force)}
     [void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]
     $xml=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
     $nodes=$xml.GetElementsByTagName('text')
     [void]$nodes.Item(0).AppendChild($xml.CreateTextNode($title)); [void]$nodes.Item(1).AppendChild($xml.CreateTextNode($text))
-    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Clued node governance').Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Whimwren node governance').Show([Windows.UI.Notifications.ToastNotification]::new($xml))
   }catch{Log ("Alert notification failed: {0}" -f $_.Exception.Message)}
 }
 # One alert channel (standard section 6): an ALERT line and a notification, the same key at most once per $everyMinutes.
@@ -441,7 +442,7 @@ $actions=New-Object System.Collections.ArrayList; $debt=@{}; $debtRounds=@{}
 function Add-Action([string]$what,[string]$result){[void]$script:actions.Add([ordered]@{at=(Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ');what=$what;result=$result}); while($script:actions.Count -gt 24){$script:actions.RemoveAt(0)}}
 function Set-Debt([string]$key,[int]$n){
   if($n -gt 0){$script:debt[$key]=$n; $script:debtRounds[$key]=1+[int]$script:debtRounds[$key]
-    if($script:debtRounds[$key] -ge $debtAlertRounds){[void](Send-Alert ("debt:{0}" -f $key) 'Clued node governance: debt' ("{0}: {1} object(s) left after {2} rounds; the budget is not raised to hide it" -f $key,$n,$script:debtRounds[$key]) $repeatMinutes)}}
+    if($script:debtRounds[$key] -ge $debtAlertRounds){[void](Send-Alert ("debt:{0}" -f $key) 'Whimwren node governance: debt' ("{0}: {1} object(s) left after {2} rounds; the budget is not raised to hide it" -f $key,$n,$script:debtRounds[$key]) $repeatMinutes)}}
   else{[void]$script:debt.Remove($key); [void]$script:debtRounds.Remove($key)}
 }
 function Invoke-Sweep([string]$name,[string]$user,[object[]]$sweepArgs){
@@ -460,7 +461,7 @@ function Invoke-Sweep([string]$name,[string]$user,[object[]]$sweepArgs){
   $result=if($code -ne 0){"exit $code"}else{"{0} object(s), {1} MB" -f $n,$freed}
   Log ("Sweep {0} as {1}: {2}{3}" -f $key,$user,$result,$(if($tail){': '+$tail}else{''}))
   Add-Action $key $result
-  if($code -ne 0 -and $code -ne 124){[void](Send-Alert ("sweep:{0}" -f $key) 'Clued node governance: a sweep failed' ("{0} could not run (exit {1}); nothing more was deleted" -f $key,$code) $repeatMinutes)}
+  if($code -ne 0 -and $code -ne 124){[void](Send-Alert ("sweep:{0}" -f $key) 'Whimwren node governance: a sweep failed' ("{0} could not run (exit {1}); nothing more was deleted" -f $key,$code) $repeatMinutes)}
   Set-Debt $key $left
   return [pscustomobject]@{Exit=$code;Freed=$freed;Objects=$n;Debt=$left;Lines=$out}
 }
@@ -468,7 +469,7 @@ function Invoke-Sweep([string]$name,[string]$user,[object[]]$sweepArgs){
 # BEGIN windows-sweep
 # This account's rebuildable files on Windows (standard 7, 8, 13): never inside a protected folder, never through a link,
 # a file in use is left; at most $maxSeconds per root.
-$protectedRoots=@('C:\ProgramData\CluedIndependentCI','C:\ProgramData\Clued','C:\clued-resident','C:\w','D:\w',(Join-Path $env:TEMP 'claude'),__PROTECTED_EXTRA__)
+$protectedRoots=@('C:\ProgramData\WhimwrenIndependentCI','C:\ProgramData\Whimwren','C:\w','D:\w',(Join-Path $env:TEMP 'claude'),__PROTECTED_EXTRA__)
 function Test-Protected([string]$p){
   $f=[IO.Path]::GetFullPath($p).TrimEnd('\')+'\'
   foreach($r in $protectedRoots){$x=$r.TrimEnd('\')+'\'; if($f.StartsWith($x,[StringComparison]::OrdinalIgnoreCase) -or $x.StartsWith($f,[StringComparison]::OrdinalIgnoreCase)){return $true}}
@@ -497,7 +498,7 @@ function Invoke-WindowsSweep([switch]$Pressure){
   $d=if($Pressure){$pressureDays}else{$null}
   $verb=if($DryRun){'would remove'}else{'removed'}
   $roots=@(@($env:TEMP,(Pick $d $C.temp.days)),@((Join-Path $env:LOCALAPPDATA 'npm-cache'),(Pick $d $C.package_caches.days)),@((Join-Path $env:LOCALAPPDATA 'pip\Cache'),(Pick $d $C.package_caches.days)),
-    @((Join-Path $env:LOCALAPPDATA 'NuGet\v3-cache'),(Pick $d $C.package_caches.days)),@($logDir,$C.logs.days),@('C:\clued-ci\logs',$C.logs.days))
+    @((Join-Path $env:LOCALAPPDATA 'NuGet\v3-cache'),(Pick $d $C.package_caches.days)),@($logDir,$C.logs.days))
   foreach($r in $roots){$x=Remove-OldFiles $r[0] $r[1]; if($x.Files -gt 0){Log ("Windows sweep, {0}: {1} {2} file(s), {3} MB" -f $r[0],$verb,$x.Files,[math]::Round($x.Bytes/1MB)); Add-Action ("windows:{0}" -f $r[0]) ("{0} file(s), {1} MB" -f $x.Files,[math]::Round($x.Bytes/1MB))}}
 }
 # END windows-sweep
@@ -517,7 +518,7 @@ function Invoke-DailyChecks{
     $usedGb=[math]::Round([double]($usedLine[0] -replace '^used_kb ','')/1MB,1)
     $bloat=[math]::Round($fileGb-$usedGb,1); $limit=[math]::Max($C.vhdx.bloat_gb,$fileGb*$C.vhdx.bloat_pct/100)
     $script:vhdx+=[ordered]@{distro=$name;drive=$dd.Drive;fileGb=$fileGb;usedGb=$usedGb;bloatGb=$bloat;compactDue=($bloat -gt $limit)}
-    if($bloat -gt $limit){[void](Send-Alert ("vhdx:{0}" -f $name) 'Clued node governance: virtual disk swollen' ("{0}: {1} GB file, {2} GB used; {3} GB can come back by a sparse disk or an idle-window compaction" -f $name,$fileGb,$usedGb,$bloat) $repeatMinutes)}
+    if($bloat -gt $limit){[void](Send-Alert ("vhdx:{0}" -f $name) 'Whimwren node governance: virtual disk swollen' ("{0}: {1} GB file, {2} GB used; {3} GB can come back by a sparse disk or an idle-window compaction" -f $name,$fileGb,$usedGb,$bloat) $repeatMinutes)}
   }
   $stale=0
   foreach($w in $worktreeRoots){
@@ -525,7 +526,7 @@ function Invoke-DailyChecks{
     $stale+=@(Get-ChildItem -LiteralPath $w -Directory -Force -ErrorAction SilentlyContinue | Where-Object {-not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.LastWriteTime -lt (Get-Date).AddDays(-$C.worktrees.days)}).Count
   }
   $script:staleWorktrees=$stale
-  if($stale -gt 0){[void](Send-Alert 'worktrees' 'Clued node governance: old worktrees' ("{0} development worktree(s) untouched for {1} days under {2}; delete the merged ones" -f $stale,$C.worktrees.days,($worktreeRoots -join ', ')) $repeatMinutes)}
+  if($stale -gt 0){[void](Send-Alert 'worktrees' 'Whimwren node governance: old worktrees' ("{0} development worktree(s) untouched for {1} days under {2}; delete the merged ones" -f $stale,$C.worktrees.days,($worktreeRoots -join ', ')) $repeatMinutes)}
 }
 $staleWorktrees=0
 # END daily-checks
@@ -537,16 +538,16 @@ function Invoke-DriveRound{
   $facts=@(); $worst='green'; $pressure=$false; $script:pressureDrives=@()
   foreach($drive in $probeDrives){
     try{$p=Get-PSDrive $drive -ErrorAction Stop; $free=[math]::Round($p.Free/1GB,1); $total=[math]::Round(($p.Free+$p.Used)/1GB,1)}
-    catch{[void](Send-Alert ("drive:{0}:unreadable" -f $drive) 'Clued node governance: a drive cannot be read' ("{0}: cannot be read: {1}" -f $drive,$_.Exception.Message) $repeatMinutes); continue}
+    catch{[void](Send-Alert ("drive:{0}:unreadable" -f $drive) 'Whimwren node governance: a drive cannot be read' ("{0}: cannot be read: {1}" -f $drive,$_.Exception.Message) $repeatMinutes); continue}
     $prev=[string]$script:driveLevels[$drive]
     $level=Get-DriveLevel $free $drive $prev
     $script:driveLevels[$drive]=$level
     $facts+=[ordered]@{drive=$drive;freeGb=$free;totalGb=$total;level=$level;redGb=(Get-RedGb $drive);yellowGb=(Get-YellowGb $drive);recoverGb=(Get-RecoverGb $drive)}
     if($level -eq 'red'){$worst='red'}elseif($level -eq 'yellow' -and $worst -ne 'red'){$worst='yellow'}
     if($level -ne 'green'){$pressure=$true; $script:pressureDrives+=$drive}
-    if($level -eq 'red'){[void](Send-Alert ("drive:{0}:red" -f $drive) ("Clued node {0}: {1}: red" -f $hostId,$drive) ("{0}: {1} GB free of {2} GB, below {3} GB: new resident batches wait until {4} GB" -f $drive,$free,$total,(Get-RedGb $drive),(Get-RecoverGb $drive)) $redRepeatMinutes)}
-    elseif($level -eq 'yellow'){[void](Send-Alert ("drive:{0}:yellow" -f $drive) ("Clued node {0}: {1}: yellow" -f $hostId,$drive) ("{0}: {1} GB free of {2} GB, below {3} GB; pressure sweeps run" -f $drive,$free,$total,(Get-YellowGb $drive)) $repeatMinutes)}
-    if($prev -eq 'red' -and $level -ne 'red'){$script:alertsSent.Remove(("drive:{0}:red" -f $drive)); Log ("ALERT drive:{0}: recovered: {1} GB free" -f $drive,$free); Show-Toast ("Clued node {0}: {1}: recovered" -f $hostId,$drive) ("{0}: {1} GB free" -f $drive,$free)}
+    if($level -eq 'red'){[void](Send-Alert ("drive:{0}:red" -f $drive) ("Whimwren node {0}: {1}: red" -f $hostId,$drive) ("{0}: {1} GB free of {2} GB, below {3} GB: new resident batches wait until {4} GB" -f $drive,$free,$total,(Get-RedGb $drive),(Get-RecoverGb $drive)) $redRepeatMinutes)}
+    elseif($level -eq 'yellow'){[void](Send-Alert ("drive:{0}:yellow" -f $drive) ("Whimwren node {0}: {1}: yellow" -f $hostId,$drive) ("{0}: {1} GB free of {2} GB, below {3} GB; pressure sweeps run" -f $drive,$free,$total,(Get-YellowGb $drive)) $repeatMinutes)}
+    if($prev -eq 'red' -and $level -ne 'red'){$script:alertsSent.Remove(("drive:{0}:red" -f $drive)); Log ("ALERT drive:{0}: recovered: {1} GB free" -f $drive,$free); Show-Toast ("Whimwren node {0}: {1}: recovered" -f $hostId,$drive) ("{0}: {1} GB free" -f $drive,$free)}
   }
   $script:driveFacts=$facts; $script:nodeLevel=$worst
   $script:pressureDue=$pressure -and ((Get-Date)-$script:lastPressure).TotalMinutes -ge $pressureGapMinutes
@@ -555,7 +556,7 @@ function Invoke-DriveRound{
 $nodeLevel='green'; $pressureDue=$false; $pressureDrives=@()
 # END drive-round
 # BEGIN status
-# The one status file (contract clued.node-governance-status/1), rewritten whole every probe, UTF-8 without a byte order
+# The one status file (contract whimwren.node-governance-status/1), rewritten whole every probe, UTF-8 without a byte order
 # mark: the executor (red on its drive holds new batches), the PR page, the compute panel and the Owner read it.
 # Beside it, at most one line an hour into logs\history-<host>.csv: the same round's free memory, each probed drive's
 # free GiB and whether the Linux runners are held; the history the status file does not keep. An aid: a line it cannot
@@ -577,7 +578,7 @@ function Write-Status{
   $intake=@($script:driveFacts | Where-Object {$_.drive -eq $intakeDrive})
   $intakeLevel=if($intake.Count){$intake[0].level}else{'green'}
   $status=[ordered]@{
-    contract='clued.node-governance-status/1'; host=$hostId; writtenAt=(Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); dryRun=[bool]$DryRun
+    contract='whimwren.node-governance-status/1'; host=$hostId; writtenAt=(Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); dryRun=[bool]$DryRun
     level=$script:nodeLevel; intake=[ordered]@{drive=$intakeDrive;level=$intakeLevel}; drives=@($script:driveFacts)
     memoryFreeGb=[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory*1KB/1GB,2)
     linuxRunners=$script:linuxHold
@@ -596,12 +597,14 @@ __BODIES__
 # The resident CI's WSL disk: the install record's target (companion-headless.ps1; the distribution may belong to the
 # companion account), else this account's registration of resident_distro, else C:. Only its drive is judged here: the
 # resident distribution's own cleanup is the resident's (its executor and companion), never this task's.
+# The record's contract: the Whimwren name, or the one the resident's installer still writes from before the rename.
 $residentDrive='C'
-try{$rec=Get-Content -LiteralPath 'C:\ProgramData\CluedIndependentCI\resident\install\companion-wsl.json' -Raw -ErrorAction Stop | ConvertFrom-Json
-  if($rec.contract -eq 'clued.independent-ci.companion-wsl/1' -and [string]$rec.target -match '^([A-Za-z]):\\'){$residentDrive=$Matches[1].ToUpper()}}catch{}
-if(-not (Test-Path -LiteralPath 'C:\ProgramData\CluedIndependentCI\resident\install\companion-wsl.json')){$rd=Get-DistroDisk $residentDistro; if($rd){$residentDrive=$rd.Drive}}
+$residentRecord='C:\ProgramData\WhimwrenIndependentCI\resident\install\companion-wsl.json'
+try{$rec=Get-Content -LiteralPath $residentRecord -Raw -ErrorAction Stop | ConvertFrom-Json
+  if(@('whimwren.independent-ci.companion-wsl/1','clued.independent-ci.companion-wsl/1') -contains $rec.contract -and [string]$rec.target -match '^([A-Za-z]):\\'){$residentDrive=$Matches[1].ToUpper()}}catch{}
+if(-not (Test-Path -LiteralPath $residentRecord)){$rd=Get-DistroDisk $residentDistro; if($rd){$residentDrive=$rd.Drive}}
 if($probeDrives -notcontains $residentDrive){$probeDrives+=$residentDrive}
-Log ("Clued node governance of {0} started; drives {1}; resident {2} on {3}:" -f $hostId,($probeDrives -join ','),$(if($residentDistro){$residentDistro}else{'none'}),$residentDrive)
+Log ("Whimwren node governance of {0} started; drives {1}; resident {2} on {3}:" -f $hostId,($probeDrives -join ','),$(if($residentDistro){$residentDistro}else{'none'}),$residentDrive)
 $lastHourly=[datetime]::MinValue; $lastDailyDate=''; $nextDaily=''
 try{
 __INITS__
@@ -622,7 +625,7 @@ __STEPS__
   Write-Status
   $iter++; if($MaxIterations -gt 0 -and $iter -ge $MaxIterations){break}
   Start-Sleep -Seconds $interval
-}}finally{try{$mutex.ReleaseMutex()}catch{};$mutex.Dispose();Log 'Clued node governance stopped.'}
+}}finally{try{$mutex.ReleaseMutex()}catch{};$mutex.Dispose();Log 'Whimwren node governance stopped.'}
 '@
 $template = $template.Replace('__BODIES__', (@($executors | ForEach-Object { $_.Body }) -join "`n"))
 $template = $template.Replace('__INITS__', (@($executors | Where-Object { $_.Init } | ForEach-Object { $_.Init }) -join "`n"))

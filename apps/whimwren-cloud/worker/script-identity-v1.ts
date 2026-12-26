@@ -1,5 +1,5 @@
 // Script identity door (Task 7a226a65; PLAN-7a226a65-auto-credential-20261211 §4 block B).
-// A local script registered through clued_script_identity_register signs each request with its P-256 key.
+// A local script registered through whimwren_script_identity_register signs each request with its P-256 key.
 // The body names the anchor connection, the key thumbprint, the RPC and its input; issued_at must be within
 // 300 seconds of now. The registered public key is read from the database (clued_script_identity_trust_v1),
 // the signature is verified here with WebCrypto (PostgreSQL cannot), and one database call then decides and
@@ -9,13 +9,11 @@ import { ciCanonicalJson, verifyCiIdentitySignature } from './ci-scheduling-v1';
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from './database-gateway';
 
 export const SCRIPT_IDENTITY_PATH = '/script-identity/v1';
-// 489152fa B8-C: every answer carries the door header under both names. The Whimwren name is current;
-// the Clued name stays exported (SCRIPT_IDENTITY_DOOR_HEADER) and is still sent until B8 removes it.
-export const SCRIPT_IDENTITY_DOOR_HEADER_CURRENT = 'x-whimwren-script-identity';
-export const SCRIPT_IDENTITY_DOOR_HEADER = 'x-clued-script-identity';
-export const SCRIPT_IDENTITY_DOOR_HEADERS = [SCRIPT_IDENTITY_DOOR_HEADER_CURRENT, SCRIPT_IDENTITY_DOOR_HEADER] as const;
+// B8: every answer carries the door header under the Whimwren name only. The Clued name was sent
+// alongside it during the rename (489152fa B8-C) and is no longer sent: the local lease scripts read the new name.
+export const SCRIPT_IDENTITY_DOOR_HEADER = 'x-whimwren-script-identity';
 function doorHeaders(): Record<string, string> {
-  return Object.fromEntries(SCRIPT_IDENTITY_DOOR_HEADERS.map(name => [name, '1']));
+  return { [SCRIPT_IDENTITY_DOOR_HEADER]: '1' };
 }
 const MAX_SKEW_MS = 300000;
 const KEYS = ['anchor_binding_id', 'input', 'issued_at', 'rpc', 'signature', 'thumbprint', 'v'];

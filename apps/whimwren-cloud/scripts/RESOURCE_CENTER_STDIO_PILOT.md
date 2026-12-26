@@ -1,8 +1,8 @@
 # Resource Center stdio pilot (read-only)
 
 This endpoint pilot validates a separate, closed-world MCP tool surface on the
-Codex Windows Host. It exposes only `clued_resource_center_mutate` and
-`clued_resource_center_scan_boundary`. Every mutation returns
+Codex Windows Host. It exposes only `whimwren_resource_center_mutate` and
+`whimwren_resource_center_scan_boundary`. Every mutation returns
 `TRUSTED_ARTIFACT_CURRENTNESS_RESOLVER_UNAVAILABLE` before any filesystem effect.
 The boundary scan is deterministic and read-only.
 

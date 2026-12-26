@@ -9,7 +9,7 @@
 //   files migrate mode would apply next.
 // The repository chain also applies the files the ledger lists as
 // repository_only (never applied, or diverged). Tonight's bug lived there:
-// the never-applied P5 series adds public.clued_agent_bindings.expires_at, so
+// the never-applied P5 series adds public.whimwren_agent_bindings.expires_at, so
 // a function using that column passed every test and failed in production.
 //
 // Nothing here connects to a database. The production history comes from the

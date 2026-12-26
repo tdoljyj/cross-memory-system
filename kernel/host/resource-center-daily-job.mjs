@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { qualifyResourceCenterHost } from "./resource-center-host-qualification.mjs";
 import { RESOURCE_CENTER_MUTATION_TOOL, RESOURCE_CENTER_BOUNDARY_SCAN_TOOL } from "./resource-center-governed-tool-surface.mjs";
 import { isUnreservedPreparationFailure } from "./resource-center-write-client.mjs";
-import { isContractId } from "../policy/resource-center-contract-ids.mjs";
+import { isContractId, legacyContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const fail = (code) => { throw new Error(code); };
 const keys = (value, allowed) => value && typeof value === "object" && !Array.isArray(value) &&
@@ -22,7 +22,7 @@ export function parseDailyLedger(text) {
   const jobs = new Map();
   for (const line of text.split("\n").filter(Boolean)) {
     let row;try { row = JSON.parse(line); } catch { fail("DAILY_JOB_JOURNAL_CORRUPT"); }
-    if (!isContractId(row.contract, "clued.resource-center-daily-job/1") || !/^[0-9a-f-]{36}$/i.test(row.job_id ?? "") ||
+    if (!isContractId(row.contract, "whimwren.resource-center-daily-job/1") || !/^[0-9a-f-]{36}$/i.test(row.job_id ?? "") ||
       !/^[0-9a-f]{64}$/.test(row.request_sha256 ?? "") || typeof row.profile_id !== "string") fail("DAILY_JOB_JOURNAL_CORRUPT");
     const prior = jobs.get(row.job_id.toLowerCase());
     const transition = prior && ((prior.state === "pending" && ["finished", "unreconciled"].includes(row.state)) ||
@@ -75,7 +75,8 @@ export async function runDailyJob({ job: input, state_directory: stateDirectory,
     // Pre-provisioned single ledger: no per-job directory-entry durability
     // assumption. A lost crash-lock directory entry cannot erase pending work.
     const jobPath = path.join(stateDirectory, "jobs.jsonl");
-    const identity = { contract: "clued.resource-center-daily-job/1", job_id: job.job_id,
+    // Local ledger row: an installed pre-rename bundle sharing this state directory reads only the old-prefix id.
+    const identity = { contract: legacyContractId("whimwren.resource-center-daily-job/1"), job_id: job.job_id,
       profile_id: profile.profile_id, request_sha256: createHash("sha256").update(JSON.stringify(job)).digest("hex") };
     const before = await fs.lstat(jobPath);
     if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > 64 * 1024 * 1024) fail("DAILY_JOB_JOURNAL_UNSAFE");
@@ -86,7 +87,8 @@ export async function runDailyJob({ job: input, state_directory: stateDirectory,
       const jobs = parseDailyLedger(await journal.readFile("utf8"));
       const prior = jobs.get(job.job_id.toLowerCase());
       if (prior) {
-        if (Object.entries(identity).some(([key, value]) => prior[key] !== value)) fail("DAILY_JOB_IDENTITY_CONFLICT");
+        if (Object.entries(identity).some(([key, value]) => key === "contract" ? !isContractId(prior[key], value) : prior[key] !== value))
+          fail("DAILY_JOB_IDENTITY_CONFLICT");
         if (!["finished", "reconciled"].includes(prior.state)) fail("DAILY_JOB_RECONCILIATION_REQUIRED");
         release = true;
         return Object.freeze({ ...identity, result: prior.result, replayed: true, execution_boundary: "dedicated-isolated-consumer-not-whole-codex" });

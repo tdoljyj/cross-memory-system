@@ -1,4 +1,4 @@
-"""Offline tests for linux/host-tuning/clued-wsl-host-tuning (run on any OS; the symlink case needs Linux):
+"""Offline tests for linux/host-tuning/whimwren-wsl-host-tuning (run on any OS; the symlink case needs Linux):
 python -I -m unittest discover -s test -p "test_*.py" (from work/independent-ci-resident-v1)."""
 import importlib.machinery
 import importlib.util
@@ -13,13 +13,13 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 TUNING = HERE.parent / 'linux' / 'host-tuning'
-TOOL = TUNING / 'clued-wsl-host-tuning'
+TOOL = TUNING / 'whimwren-wsl-host-tuning'
 loader = importlib.machinery.SourceFileLoader('wsl_host_tuning', str(TOOL))
 spec = importlib.util.spec_from_loader('wsl_host_tuning', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
 
-CONF = (TUNING / '60-clued-ci-hvsock-memory.conf').read_bytes()
+CONF = (TUNING / '60-whimwren-ci-hvsock-memory.conf').read_bytes()
 TARGET_NAME = '60-clued-ci-hvsock-memory.conf'
 DEFAULTS = {'net.core.rmem_default': 212992, 'net.core.wmem_default': 212992, 'vm.watermark_scale_factor': 10, 'vm.watermark_boost_factor': 15000}
 TOOL_SHA = 'a' * 64
@@ -115,7 +115,7 @@ class ConfAndRing(unittest.TestCase):
 
 class Host(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         self.p = {'proc_sys': str(r / 'proc'), 'target': str(r / 'etc' / TARGET_NAME), 'state': str(r / 'state'),
                   'hv_sock': str(r / 'hv_sock'), 'buddyinfo': str(r / 'buddyinfo'), 'zoneinfo': str(r / 'zoneinfo'),
@@ -311,7 +311,7 @@ class Host(unittest.TestCase):
             self.assertEqual(run('apply', '--conf', 'x', '--plan', 'y'), (1, {'status': 'REFUSED', 'code': 'ROOT_REQUIRED'}))
 
 
-GUARD = TUNING / 'clued-wsl-memguard'
+GUARD = TUNING / 'whimwren-wsl-memguard'
 gloader = importlib.machinery.SourceFileLoader('wsl_memguard', str(GUARD))
 gspec = importlib.util.spec_from_loader('wsl_memguard', gloader)
 guard = importlib.util.module_from_spec(gspec)
@@ -327,7 +327,7 @@ LITTLE_GAIN = ('Node 0, zone    DMA32   5131   2227    703    424    335    263 
 
 class MemGuard(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         self.proc = r / 'proc'
         (self.proc / 'vm').mkdir(parents=True)
@@ -463,12 +463,12 @@ class FakeSystemctl:
 
 class GuardInstall(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         self.p = {'state': str(r / 'state'),
-                  'guard_files': (('clued-wsl-memguard', str(r / 'lib' / 'clued-wsl-memguard'), 0o755),
-                                  ('clued-wsl-memguard.service', str(r / 'systemd' / 'clued-wsl-memguard.service'), 0o644),
-                                  ('clued-wsl-memguard.timer', str(r / 'systemd' / 'clued-wsl-memguard.timer'), 0o644))}
+                  'guard_files': (('whimwren-wsl-memguard', str(r / 'lib' / 'clued-wsl-memguard'), 0o755),
+                                  ('whimwren-wsl-memguard.service', str(r / 'systemd' / 'clued-wsl-memguard.service'), 0o644),
+                                  ('whimwren-wsl-memguard.timer', str(r / 'systemd' / 'clued-wsl-memguard.timer'), 0o644))}
         self.pkg = str(TUNING)
 
     def tearDown(self):

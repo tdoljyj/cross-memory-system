@@ -1,17 +1,17 @@
 // Pure validation of complete Native admission facts of contract /2 (DESIGN S6). Split out of
 // full-admission-v2.mjs so that the Linux side (bridge v4 protocol, scanner adapters) can validate the
-// facts it receives without loading the Windows-only evaluator (scripts/ci/clued-work-admission.mjs).
+// facts it receives without loading the Windows-only evaluator (scripts/ci/whimwren-work-admission.mjs).
 // No I/O. full-admission-v2.mjs re-exports everything here unchanged.
 import { digest } from './proof.mjs';
 import { freshStamp, retainedServerAnswerCurrent } from './clock-skew.mjs';
 import { sameClaimGeneration } from './job-v2.mjs';
 import { mergeQueueEntryV2, MERGE_QUEUE_STATES } from './independent-control-checks-v2/queue-facts.mjs';
 
-export const FULL_ADMISSION_CONTRACT_V2 = 'clued.independent-ci.full-admission/2';
+export const FULL_ADMISSION_CONTRACT_V2 = 'whimwren.independent-ci.full-admission/2';
 // /2 retains its frozen staged+unguarded meaning. Active facts use a separate
 // contract so an old bridge or publisher cannot silently accept new authority.
 export const FULL_ADMISSION_CONTRACT_V3 = 'clued.independent-ci.full-admission/3';
-export const ADMISSION_ENGINE = 'scripts/ci/clued-work-admission.mjs#evaluate';
+export const ADMISSION_ENGINE = 'scripts/ci/whimwren-work-admission.mjs#evaluate';
 const sha = /^[a-f0-9]{64}$/;
 const plain = value => value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
 const at = value => typeof value === 'string' ? Date.parse(value) : NaN;

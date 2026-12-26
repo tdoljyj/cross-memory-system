@@ -14,16 +14,16 @@ import { createGitHubChecksPort } from '../github.mjs';
 import { createGitHubBudgetObserver, guardedGitHubBudgetObserver } from '../github-budget.mjs';
 import { createFullAdmissionPortV2 } from '../full-admission-v2.mjs';
 import { effectiveGuard } from '../admission-facts-v2.mjs';
-import { resolvePRTaskBinding } from '../../../../../scripts/ci/clued-pr-task-binding.mjs';
+import { resolvePRTaskBinding } from '../../../../../scripts/ci/whimwren-pr-task-binding.mjs';
 import { INSTALL_ROOT, APP_KEY_FILE, assertProtectedPaths, readProtected } from '../../runtime/protected-files.mjs';
 import { openHeldRecord, takeHeldRecord, assertOwnSourceRoot, sourceRootOfModule } from './held-record.mjs';
 import { loadStageInputs, parseEntryArgs, writeOutcome } from './stage-inputs.mjs';
 import { STATE_V2 } from './layout.mjs';
 import { FIXED_APP } from './record.mjs';
 import { readCiCredential } from './ci-principal.mjs';
-import { cluedRpc, mainMergeSource } from '../../../../../scripts/ci/clued-work-admission.mjs';
-import { createIndependentPublicationPortsForJobs, independentControllerId } from '../../../../../scripts/ci/clued-independent-publication-port.mjs';
-import { registerIndependentController } from '../../../../../scripts/ci/clued-independent-revoker.mjs';
+import { cluedRpc, mainMergeSource } from '../../../../../scripts/ci/whimwren-work-admission.mjs';
+import { createIndependentPublicationPortsForJobs, independentControllerId } from '../../../../../scripts/ci/whimwren-independent-publication-port.mjs';
+import { registerIndependentController } from '../../../../../scripts/ci/whimwren-independent-revoker.mjs';
 import { revocationQualification } from './revocation-run.mjs';
 import { ALL_STAGE_CODES } from './stage-fact.mjs';
 import { withReadRetry } from '../read-retry.mjs';
@@ -94,7 +94,7 @@ export function observationLog(directory, jobId) {
     const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT, 0o600);
     try {
       const s = fs.fstatSync(fd); check(s.isFile() && s.nlink === 1 && s.size < 64 * 1024 * 1024, 'OBSERVATION_LOG_BOUNDARY');
-      const b = Buffer.from(canonical({ contract: 'clued.independent-ci.source-observation/1', id: randomUUID(), kind, jobId: data?.jobId ?? jobId, observedAt: new Date().toISOString(), dataSha256: digest(data) }) + '\n');
+      const b = Buffer.from(canonical({ contract: 'whimwren.independent-ci.source-observation/1', id: randomUUID(), kind, jobId: data?.jobId ?? jobId, observedAt: new Date().toISOString(), dataSha256: digest(data) }) + '\n');
       check(fs.writeSync(fd, b) === b.length, 'OBSERVATION_LOG_UNCONFIRMED'); fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
   };
@@ -134,7 +134,7 @@ export async function controllerPrincipal(record, { tokenFile = path.join(INSTAL
 // The merge-slot holders RPC (holders and the role probe) is a read as well.
 export const NATIVE_READ_ACTIONS = Object.freeze(['revocations_list', 'independent_revocation_heads']);
 export function nativeReadPost(supabaseUrl) {
-  const base = `${String(supabaseUrl).replace(/\/+$/, '')}/rest/v1/rpc/`, rpc = `${base}clued_work_verify_v1`, holders = `${base}${HOLDERS_RPC}`;
+  const base = `${String(supabaseUrl).replace(/\/+$/, '')}/rest/v1/rpc/`, rpc = `${base}whimwren_work_verify_v1`, holders = `${base}${HOLDERS_RPC}`;
   return (url, opts) => {
     if (url === holders) return true;
     if (url !== rpc || typeof opts?.body !== 'string') return false;
@@ -148,9 +148,9 @@ export function nativeReadPost(supabaseUrl) {
 // MINOR 4): a path word or query key outside it becomes {seg} / {key}; the repository, SHAs, numbers, file paths and
 // compare ranges are placeholders; query values are never kept; another host than api.github.com is 'native'.
 const PATH_WORDS = new Set(['repos', 'pulls', 'files', 'commits', 'check-runs', 'compare', 'contents', 'branches', 'actions', 'variables',
-  'environments', 'clued-admission', 'app', 'installations', 'access_tokens', 'installation', 'repositories', 'git', 'trees', 'rate_limit',
+  'environments', 'whimwren-admission', 'clued-admission', 'app', 'installations', 'access_tokens', 'installation', 'repositories', 'git', 'trees', 'rate_limit',
   'graphql', 'annotations', 'runs', 'jobs', 'rules', 'events', 'issues', 'comments', 'timeline', 'rest', 'v1', 'rpc']);
-const RPC_WORDS = new Set(['clued_work_verify_v1', HOLDERS_RPC]);
+const RPC_WORDS = new Set(['whimwren_work_verify_v1', HOLDERS_RPC]);
 const QUERY_WORDS = new Set(['per_page', 'page', 'ref', 'filter', 'check_name', 'app_id', 'state', 'sort', 'direction', 'select']);
 export function fetchUrlPattern(url) {
   try {
@@ -239,8 +239,10 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
     modeProvider: () => github.readAdmissionMode(),
     tokenProvider: async () => ({ githubToken: await github.getInstallationToken(), ciAdmissionToken: nativeToken, ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: record.config.ciPrincipalQualificationRef }),
     recorderProvider: async () => ({ domain: 'production', kind: 'independent-controller', observedAt: new Date().toISOString(), observationRef: randomUUID(), recorder: { newId: randomUUID, record: log } }) });
-  const env = { CLUED_CONTEXT_READ_TOKEN: nativeToken, CLUED_SUPABASE_URL: record.config.supabaseUrl,
-    CLUED_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
+  // Whimwren 改名 B4: the Supabase address and key under both names (the admission functions read the new one first once
+  // they know it, the old one until then).
+  const env = { CLUED_CONTEXT_READ_TOKEN: nativeToken, WHIMWREN_SUPABASE_URL: record.config.supabaseUrl, CLUED_SUPABASE_URL: record.config.supabaseUrl,
+    WHIMWREN_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey, CLUED_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
   const commands = new Set(['publication_begin_independent','publication_finish','publication_abort_independent','publication_reconcile','revocations_list',
     'independent_revocation_heads','independent_legacy_drain_finish','scan_start_independent','resolve_pr_claim']);
   const trainCommands = new Set(['role_probe', 'batch_reserve', 'batch_seal', 'batch_bisect', 'staging_publish',
@@ -266,7 +268,7 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
       && input.pr_ref.startsWith(`${record.config.repository}#`)
       && /^[1-9][0-9]*$/.test(input.pr_ref.slice(record.config.repository.length + 1)), 'NATIVE_PUBLICATION_SCOPE_REFUSED');
     const commandFetch = options.signal ? (url, opts) => fetchImpl(url, { ...opts, signal: options.signal }) : fetchImpl;
-    const reply = await cluedRpc(commandFetch, env, sourceRoot, 'clued_work_verify_v1', input);
+    const reply = await cluedRpc(commandFetch, env, sourceRoot, 'whimwren_work_verify_v1', input);
     check(reply.status === 200 && reply.body && typeof reply.body === 'object', 'NATIVE_PUBLICATION_UNAVAILABLE');
     return reply.body;
   }, async current(identity,mode,admissionCommand) {
@@ -284,7 +286,7 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
       head_sha: identity.job.headSha, base_sha: identity.job.baseSha, changed_paths: mode.paths };
     const reply = admissionCommand
       ? { status: 200, body: await admissionCommand({ ...input, action: 'verify_head', read_only: true }) }
-      : await cluedRpc(fetchImpl, env, sourceRoot, 'clued_work_verify_v1', input);
+      : await cluedRpc(fetchImpl, env, sourceRoot, 'whimwren_work_verify_v1', input);
     const b=reply.body,c=b?.claim,failed=[];
     for (const [name, ok] of [['reply',reply.status===200&&b?.status==='ok'],['verdict',b?.verdict==='ADMITTED'],
       ['execution_policy',b?.execution_policy===mode.executionPolicy],['lease_key_required',effectiveGuard(b?.execution_policy,c?.lease_key_required)===mode.guarded],

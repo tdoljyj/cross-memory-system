@@ -20,7 +20,7 @@ const MODEL_SCHEMA_V2_EIA = ["EIA-41","EIA-42","EIA-43","EIA-44","EIA-45","EIA-4
 const MODEL_SCHEMA_V2_ERRORS = ["MODEL_PROVIDER_UNAVAILABLE","MODEL_TIMEOUT","MODEL_CANCELLED","MODEL_BUDGET_EXCEEDED","MODEL_SCOPE_DENIED","MODEL_OUTPUT_INVALID","MODEL_POLICY_BLOCKED","MODEL_REVISION_DRIFT","MODEL_PAYLOAD_UNAVAILABLE","MODEL_INTERNAL_ERROR"];
 const MODEL_SCHEMA_V2 = {
   "protocol/continuity/v1/schemas/model/provider-descriptor.schema.json": {
-    "id": "urn:clued:schema:model-provider-descriptor:v2",
+    "id": "urn:whimwren:schema:model-provider-descriptor:v2",
     "object_type": "ModelProviderDescriptor",
     "properties": [
       "adapter_version",
@@ -96,7 +96,7 @@ const MODEL_SCHEMA_V2 = {
     }
   },
   "protocol/continuity/v1/schemas/model/model-invocation-request.schema.json": {
-    "id": "urn:clued:schema:model-invocation-request:v2",
+    "id": "urn:whimwren:schema:model-invocation-request:v2",
     "object_type": "ModelInvocationRequest",
     "properties": [
       "adapter_version",
@@ -205,7 +205,7 @@ const MODEL_SCHEMA_V2 = {
     }
   },
   "protocol/continuity/v1/schemas/model/model-invocation-attempt.schema.json": {
-    "id": "urn:clued:schema:model-invocation-attempt:v2",
+    "id": "urn:whimwren:schema:model-invocation-attempt:v2",
     "object_type": "ModelInvocationAttempt",
     "properties": [
       "adapter_version",
@@ -293,7 +293,7 @@ const MODEL_SCHEMA_V2 = {
     }
   },
   "protocol/continuity/v1/schemas/model/model-invocation-result.schema.json": {
-    "id": "urn:clued:schema:model-invocation-result:v2",
+    "id": "urn:whimwren:schema:model-invocation-result:v2",
     "object_type": "ModelInvocationResult",
     "properties": [
       "adapter_artifact_digest",
@@ -426,7 +426,7 @@ const MODEL_SCHEMA_V2 = {
     }
   },
   "protocol/continuity/v1/schemas/model/model-output-candidate.schema.json": {
-    "id": "urn:clued:schema:model-output-candidate:v2",
+    "id": "urn:whimwren:schema:model-output-candidate:v2",
     "object_type": "ModelOutputCandidate",
     "properties": [
       "adapter_artifact_digest",
@@ -636,7 +636,7 @@ function readIntermediateSource(binding) {
 
 function validateManifest(root, manifestPath) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  if (manifest.schema_version !== 'clued.protocol-manifest/1' || manifest.object_type !== 'ProtocolManifest' || manifest.status !== CONTRACT_STATUS) throw new Error('unexpected protocol manifest identity');
+  if (manifest.schema_version !== 'whimwren.protocol-manifest/1' || manifest.object_type !== 'ProtocolManifest' || manifest.status !== CONTRACT_STATUS) throw new Error('unexpected protocol manifest identity');
   if (manifest.validation_scope !== 'G1_MACHINE_CONTRACT_GENERATION_AND_STRUCTURE_ONLY' || manifest.registered_identifier_execution !== IDENTIFIER_EXECUTION || !claimValid(manifest.claim_boundary)) throw new Error('manifest claim boundary exceeds G1 local machine contract');
   const generated = manifest.generated_from;
   if (!bindingValid(generated && generated.intermediate_source)) throw new Error('manifest intermediate_source binding invalid');
@@ -647,7 +647,7 @@ function validateManifest(root, manifestPath) {
   const limitedControlSuccessor = controlSuccessor?.revision_id === 'phase2-control-root-nonproduction-v1-20260908';
   if (controlSuccessor && !limitedControlSuccessor) throw new Error('unknown control root successor');
   if (!limitedControlSuccessor && manifest.control_uri_templates) throw new Error('control mapping without accepted successor identity');
-  if (limitedControlSuccessor && (!same(controlSuccessor, {"authority_effect":"NONE","predecessor_manifest_sha256":"05ca5bb70c642dba9c3f58c0b943020d6188636e60cc569b3802c90a9afd36b5","revision_id":"phase2-control-root-nonproduction-v1-20260908","root_set_id":"ctr_414bd3c724264a83894b0c55cf2ab878","schema_sha256":"87f094fa079034aa886d6c568730370a3264e106529b4bfd79bc3369f30b79e5","scope":"NEW_SCHEMA_AND_TYPED_URI_ONLY_NOT_ROOT_REGISTRATION","source_contract":"sha256:f967fdf3e63028d29ed191160698726b5d707aaae63bd951f6ba2e8584936fec"}) || !same(manifest.control_uri_templates, {"ControlTrustRootSet":{"adapter_kind":"PRIVATE_SQL_IN_EXISTING_NONPRODUCTION_CLUED","allowed_root_set_ids":["ctr_414bd3c724264a83894b0c55cf2ab878"],"authority_effect":"NONE","fragments":{"history":"events","revocations":"events filtered to ROOT_REVOKED or GENERATION_REVOKED"},"new_concretization_not_historical_template":true,"object_type":"ControlTrustRootSet","parameter":"root_set_id","project_ref":"uscrdifznmlvczcekqpw","public_rest_exposure":false,"query":"select clued_control.read_root($1) value","schema_path":"protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json","schema_sha256":"87f094fa079034aa886d6c568730370a3264e106529b4bfd79bc3369f30b79e5","uri_template":"urn:clued:control-trust-root-set:uscrdifznmlvczcekqpw:{root_set_id}"}}))) throw new Error('control successor scope mismatch');
+  if (limitedControlSuccessor && (!same(controlSuccessor, {"authority_effect":"NONE","predecessor_manifest_sha256":"05ca5bb70c642dba9c3f58c0b943020d6188636e60cc569b3802c90a9afd36b5","revision_id":"phase2-control-root-nonproduction-v1-20260908","root_set_id":"ctr_414bd3c724264a83894b0c55cf2ab878","schema_sha256":"7d26bd4e2c0dc1fef0a983773914ee21614819294c5c78bd38e3f2beb57c5cbd","scope":"NEW_SCHEMA_AND_TYPED_URI_ONLY_NOT_ROOT_REGISTRATION","source_contract":"sha256:f967fdf3e63028d29ed191160698726b5d707aaae63bd951f6ba2e8584936fec"}) || !same(manifest.control_uri_templates, {"ControlTrustRootSet":{"adapter_kind":"PRIVATE_SQL_IN_EXISTING_NONPRODUCTION_WHIMWREN","allowed_root_set_ids":["ctr_414bd3c724264a83894b0c55cf2ab878"],"authority_effect":"NONE","fragments":{"history":"events","revocations":"events filtered to ROOT_REVOKED or GENERATION_REVOKED"},"new_concretization_not_historical_template":true,"object_type":"ControlTrustRootSet","parameter":"root_set_id","project_ref":"uscrdifznmlvczcekqpw","public_rest_exposure":false,"query":"select clued_control.read_root($1) value","schema_path":"protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json","schema_sha256":"7d26bd4e2c0dc1fef0a983773914ee21614819294c5c78bd38e3f2beb57c5cbd","uri_template":"urn:whimwren:control-trust-root-set:uscrdifznmlvczcekqpw:{root_set_id}"}}))) throw new Error('control successor scope mismatch');
   if (!Array.isArray(manifest.entries) || manifest.entries.length !== (limitedControlSuccessor ? 92 : 91)) throw new Error('exact manifest entry count mismatch');
   if (limitedControlSuccessor && !manifest.entries.some(e => e.path === 'protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json' && e.sha256 === 'sha256:' + controlSuccessor.schema_sha256)) throw new Error('control successor schema binding mismatch');
   const paths = new Set();
@@ -679,7 +679,7 @@ function validateRequirements(root, manifest, sourceProjection) {
     ids.add(item.requirement_id);
     if (!sourceRule || item.requirement_id !== sourceRule.rule_id || item.statement !== sourceRule.statement || !same(item.source_refs, sourceRule.source_refs)) throw new Error('requirements registry is not exact intermediate_source projection at ' + index);
     if (item.rule_phase !== 'authoritative' || item.canonical_uri !== REQUIREMENTS_PATH || item.canonical_pointer !== '#/requirements/' + index) throw new Error('non-authoritative requirement pointer: ' + item.requirement_id);
-    if (item.typed_uri !== 'urn:clued:requirement:' + item.requirement_id || item.content_digest !== 'sha256:' + sha256(Buffer.from(item.statement || '', 'utf8'))) throw new Error('requirement identity/digest mismatch: ' + item.requirement_id);
+    if (item.typed_uri !== 'urn:whimwren:requirement:' + item.requirement_id || item.content_digest !== 'sha256:' + sha256(Buffer.from(item.statement || '', 'utf8'))) throw new Error('requirement identity/digest mismatch: ' + item.requirement_id);
     for (const key of ['test_refs','gate_refs','profile_refs']) if (key in item) throw new Error('reverse trace field forbidden in requirements authority: ' + item.requirement_id + '/' + key);
   }
   const actualModel = new Set([...ids].filter((id) => id.startsWith('MODEL-')));
@@ -702,13 +702,13 @@ function assertRegistered(items, idKey, prefix, label) {
 function validateTrace(root, requirements, manifest) {
   const trace = JSON.parse(readFileSync(repoPath(root, TRACE_PATH), 'utf8'));
   requireBindingEqual(trace.intermediate_source, manifest.generated_from.intermediate_source, 'trace');
-  if (trace.schema_version !== 'clued.requirement-trace/2' || trace.requirements_count !== 32 || trace.model_rule_count !== 16 || trace.rule_set_digest !== requirements.registry.rule_set_digest || trace.registered_identifier_execution !== IDENTIFIER_EXECUTION || !Array.isArray(trace.entries) || trace.entries.length !== 32) throw new Error('trace identity/count mismatch');
-  const testUris = assertRegistered(trace.registered_tests, 'test_id', 'urn:clued:test:', 'test');
-  const gateUris = assertRegistered(trace.registered_gates, 'gate_id', 'urn:clued:gate:', 'gate');
-  const profileUris = assertRegistered(trace.registered_release_profiles, 'profile_id', 'urn:clued:release-profile:', 'profile');
-  const expectedTestUris = [...new Set(requirements.sourceRules.flatMap((rule) => rule.tests).map((id) => 'urn:clued:test:' + id))].sort();
-  const expectedGateUris = [...new Set(requirements.sourceRules.flatMap((rule) => rule.gates).map((id) => 'urn:clued:gate:' + id))].sort();
-  const expectedProfileUris = [...new Set(requirements.sourceRules.flatMap((rule) => rule.profiles).map((id) => 'urn:clued:release-profile:' + id))].sort();
+  if (trace.schema_version !== 'whimwren.requirement-trace/2' || trace.requirements_count !== 32 || trace.model_rule_count !== 16 || trace.rule_set_digest !== requirements.registry.rule_set_digest || trace.registered_identifier_execution !== IDENTIFIER_EXECUTION || !Array.isArray(trace.entries) || trace.entries.length !== 32) throw new Error('trace identity/count mismatch');
+  const testUris = assertRegistered(trace.registered_tests, 'test_id', 'urn:whimwren:test:', 'test');
+  const gateUris = assertRegistered(trace.registered_gates, 'gate_id', 'urn:whimwren:gate:', 'gate');
+  const profileUris = assertRegistered(trace.registered_release_profiles, 'profile_id', 'urn:whimwren:release-profile:', 'profile');
+  const expectedTestUris = [...new Set(requirements.sourceRules.flatMap((rule) => rule.tests).map((id) => 'urn:whimwren:test:' + id))].sort();
+  const expectedGateUris = [...new Set(requirements.sourceRules.flatMap((rule) => rule.gates).map((id) => 'urn:whimwren:gate:' + id))].sort();
+  const expectedProfileUris = [...new Set(requirements.sourceRules.flatMap((rule) => rule.profiles).map((id) => 'urn:whimwren:release-profile:' + id))].sort();
   if (!same([...testUris].sort(), expectedTestUris) || !same([...gateUris].sort(), expectedGateUris) || !same([...profileUris].sort(), expectedProfileUris)) throw new Error('global registered identifier sets are not exact intermediate_source projection');
   const seenRequirements = new Set();
   const usedTests = new Set();
@@ -733,16 +733,16 @@ function validateTrace(root, requirements, manifest) {
     }
   };
   for (const entry of trace.entries) {
-    const id = entry.requirement_ref && entry.requirement_ref.replace('urn:clued:requirement:', '');
+    const id = entry.requirement_ref && entry.requirement_ref.replace('urn:whimwren:requirement:', '');
     const sourceRule = requirements.sourceRulesById.get(id);
     if (!requirements.ids.has(id) || seenRequirements.has(id) || entry.trace_entry_id !== 'TRACE-' + id || entry.execution_status !== IDENTIFIER_EXECUTION) throw new Error('unknown/duplicate trace requirement: ' + entry.requirement_ref);
     seenRequirements.add(id);
     const testRefs = entry.registered_test_refs;
     const gateRefs = entry.registered_gate_refs;
     const profileRefs = entry.registered_release_profile_refs;
-    const expectedTestRefs = [...new Set(sourceRule.tests)].sort().map((item) => 'urn:clued:test:' + item);
-    const expectedGateRefs = [...new Set(sourceRule.gates)].sort().map((item) => 'urn:clued:gate:' + item);
-    const expectedProfileRefs = [...new Set(sourceRule.profiles)].sort().map((item) => 'urn:clued:release-profile:' + item);
+    const expectedTestRefs = [...new Set(sourceRule.tests)].sort().map((item) => 'urn:whimwren:test:' + item);
+    const expectedGateRefs = [...new Set(sourceRule.gates)].sort().map((item) => 'urn:whimwren:gate:' + item);
+    const expectedProfileRefs = [...new Set(sourceRule.profiles)].sort().map((item) => 'urn:whimwren:release-profile:' + item);
     if (!same(testRefs, expectedTestRefs) || !same(gateRefs, expectedGateRefs) || !same(profileRefs, expectedProfileRefs)) throw new Error('per-rule trace is not exact intermediate_source projection: ' + id);
     if (!Array.isArray(testRefs) || !testRefs.length || testRefs.some((ref) => !testUris.has(ref))) throw new Error('invalid registered test trace: ' + id);
     if (!Array.isArray(gateRefs) || !gateRefs.length || gateRefs.some((ref) => !gateUris.has(ref))) throw new Error('invalid registered gate trace: ' + id);
@@ -759,9 +759,9 @@ function validateTrace(root, requirements, manifest) {
     for (const edge of exactEdges) expectedEdges.push({ trace_entry_id: entry.trace_entry_id, requirement_ref: entry.requirement_ref, ...edge });
     mappings.push({ requirement_ref: entry.requirement_ref, registered_test_refs: testRefs, registered_gate_refs: gateRefs, registered_release_profile_refs: profileRefs });
     const r = entry.requirement_ref;
-    const t = 'urn:clued:trace-layer:' + id + ':tests';
-    const g = 'urn:clued:trace-layer:' + id + ':gates';
-    const p = 'urn:clued:trace-layer:' + id + ':profiles';
+    const t = 'urn:whimwren:trace-layer:' + id + ':tests';
+    const g = 'urn:whimwren:trace-layer:' + id + ':gates';
+    const p = 'urn:whimwren:trace-layer:' + id + ':profiles';
     addEdge(r, t);
     addEdge(t, g);
     addEdge(g, p);
@@ -856,11 +856,14 @@ function validateSchemas(root, paths) {
   const hasControlRoot = paths.has('protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json');
   if (schemaPaths.length !== (hasControlRoot ? 66 : 65)) throw new Error('exact schema count mismatch');
   const modelPaths = new Set(Object.keys(MODEL_SCHEMA_V2));
+  // The five model v2 schemas still carry x-clued-* keywords: four of them are pinned byte-for-byte by
+  // development/contracts/model-program/m1/harness/M1InvocationHarnessBinding.v1.0.1.json, so the group
+  // moves to x-whimwren-* together once that binding is re-pinned. Every other schema uses x-whimwren-*.
   const ids = new Set();
   for (const path of schemaPaths) {
     const schema = JSON.parse(readFileSync(repoPath(root, path), 'utf8'));
     const expectedDefinition = path === 'protocol/continuity/v1/schemas/core/control-trust-root-set.schema.json' ? '1.0.0-phase2-control-root-nonproduction' : (modelPaths.has(path) ? MODEL_SCHEMA_V2_DEFINITION : '1.0.0-local-rc-v15');
-    if (schema.$schema !== 'https://json-schema.org/draft/2020-12/schema' || typeof schema.$id !== 'string' || ids.has(schema.$id) || schema['x-clued-definition-version'] !== expectedDefinition || schema.additionalProperties !== false || !Array.isArray(schema.required) || !schema.required.includes('schema_version') || !schema.required.includes('object_type')) throw new Error('invalid generated schema: ' + path);
+    if (schema.$schema !== 'https://json-schema.org/draft/2020-12/schema' || typeof schema.$id !== 'string' || ids.has(schema.$id) || schema[(modelPaths.has(path) ? 'x-clued-' : 'x-whimwren-') + 'definition-version'] !== expectedDefinition || schema.additionalProperties !== false || !Array.isArray(schema.required) || !schema.required.includes('schema_version') || !schema.required.includes('object_type')) throw new Error('invalid generated schema: ' + path);
     ids.add(schema.$id);
   }
   return { count: schemaPaths.length, model_schema_v2: validateModelSchemasV2(root) };

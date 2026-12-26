@@ -61,8 +61,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
           [[ "$MODE" =~ ^(enable|disable)$ ]] || { echo "unknown mode"; exit 1; }
@@ -75,17 +75,17 @@ jobs:
         if: inputs.mode == 'enable'
         working-directory: ${{ runner.temp }}
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
-          test -n "$CLUED_ATTESTATION_DATABASE_URL"
+          test -n "$WHIMWREN_ATTESTATION_DATABASE_URL"
           # The URL is written for node-postgres; libpq reads sslmode=no-verify as an error.
-          database_url=$(node -e 'const url = new URL(process.env.CLUED_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           echo "::add-mask::$database_url"
           result=$(docker run --rm -i -e DATABASE_URL="$database_url" postgres:17-alpine \
             sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -X -tA' <<'SQL'
@@ -142,8 +142,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
           value=false; [[ "$MODE" == enable ]] && value=true

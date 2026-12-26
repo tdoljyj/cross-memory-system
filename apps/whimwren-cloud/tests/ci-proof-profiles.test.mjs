@@ -7,27 +7,27 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
-import {compileRegisteredWorkflow,workflowBlob,roleDefinitionDigest,rolesForSource,registeredWorkflowSource,parseWorkflowProfiles} from '../../../scripts/ci/clued-workflow-profile.mjs';
-import {ciWorkflows} from '../../../scripts/ci/clued-merge-slot-ci.mjs';
-import {recognizeCatalogueWorkflow,SOURCE_METADATA_ONLY_DISABLED} from '../../../scripts/ci/clued-source-only-workflow.mjs';
-import {qualifyPrimary} from '../../../scripts/ci/clued-gated-proof.mjs';
+import {compileRegisteredWorkflow,workflowBlob,roleDefinitionDigest,rolesForSource,registeredWorkflowSource,parseWorkflowProfiles} from '../../../scripts/ci/whimwren-workflow-profile.mjs';
+import {ciWorkflows} from '../../../scripts/ci/whimwren-merge-slot-ci.mjs';
+import {recognizeCatalogueWorkflow,SOURCE_METADATA_ONLY_DISABLED} from '../../../scripts/ci/whimwren-source-only-workflow.mjs';
+import {qualifyPrimary} from '../../../scripts/ci/whimwren-gated-proof.mjs';
 // These critical negative cases run through the existing quality unit entry.
-import '../../../scripts/ci/clued-gated-proof.test.mjs';
-import '../../../scripts/ci/clued-workflow-profile.test.mjs';
-import '../../../scripts/ci/clued-workflow-profile-codec.test.mjs';
-import '../../../scripts/ci/clued-source-only-workflow.test.mjs';
-import '../../../scripts/ci/clued-non-pr-control-source.test.mjs';
-import '../../../scripts/ci/clued-required-applicability.test.mjs';
-import '../../../scripts/ci/clued-gated-proof-runtime.test.mjs';
-import '../../../scripts/ci/clued-reader-budget-cache.test.mjs';
+import '../../../scripts/ci/whimwren-gated-proof.test.mjs';
+import '../../../scripts/ci/whimwren-workflow-profile.test.mjs';
+import '../../../scripts/ci/whimwren-workflow-profile-codec.test.mjs';
+import '../../../scripts/ci/whimwren-source-only-workflow.test.mjs';
+import '../../../scripts/ci/whimwren-non-pr-control-source.test.mjs';
+import '../../../scripts/ci/whimwren-required-applicability.test.mjs';
+import '../../../scripts/ci/whimwren-gated-proof-runtime.test.mjs';
+import '../../../scripts/ci/whimwren-reader-budget-cache.test.mjs';
 // Consumer regressions execute on the actual PR's quality unit entry too.
-import '../../../scripts/ci/clued-merge-executor.test.mjs';
+import '../../../scripts/ci/whimwren-merge-executor.test.mjs';
 import '../../../scripts/ci/npm-cache-observation.test.mjs';
 const require=createRequire(import.meta.url);
 const YAML=require('yaml');
 const root=fileURLToPath(new URL('../../../',import.meta.url));
-const registry=parseWorkflowProfiles(fs.readFileSync(path.join(root,'scripts/ci/clued-gated-proof-profiles.json'),'utf8'));
-const roleSpecs=JSON.parse(fs.readFileSync(path.join(root,'scripts/ci/clued-gated-proof-role-specs.json'),'utf8'));
+const registry=parseWorkflowProfiles(fs.readFileSync(path.join(root,'scripts/ci/whimwren-gated-proof-profiles.json'),'utf8'));
+const roleSpecs=JSON.parse(fs.readFileSync(path.join(root,'scripts/ci/whimwren-gated-proof-role-specs.json'),'utf8'));
 const parseYaml=text=>{const doc=YAML.parseDocument(text);assert.deepEqual(doc.errors,[]);assert.deepEqual(doc.warnings,[]);return doc.toJS({maxAliasCount:0});};
 
 function assertRegisteredDefinitions(registry,roleSpecs) {

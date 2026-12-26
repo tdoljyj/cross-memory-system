@@ -6,8 +6,8 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CHECK_IDS, GENERATED, COMPONENTS_FIX, checkAll, exitCode, render, resolveBase } from './check-pinned-registries.mjs';
-import { APP_DEPS_MARKER, PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
-import { SOURCE_FILE, sourceClosure } from './clued-merge-reconcile-source.mjs';
+import { APP_DEPS_MARKER, LEGACY_APP_DEPS_MARKER, PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
+import { SOURCE_FILE, sourceClosure } from './whimwren-merge-reconcile-source.mjs';
 import { cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.resolve(here, '../..');
@@ -26,16 +26,16 @@ test('unobservable control Source version pins fail closed even in CI', () => {
 });
 
 test('a change to the mechanical policy always selects pinned registries', () => {
-  assert.ok(PINNED_REGISTRY_PATHS.some(pattern => globToRegExp(pattern).test('config/clued-mechanical-files.json')),
-    'the selector integration must register config/clued-mechanical-files.json');
+  assert.ok(PINNED_REGISTRY_PATHS.some(pattern => globToRegExp(pattern).test('config/whimwren-mechanical-files.json')),
+    'the selector integration must register config/whimwren-mechanical-files.json');
 });
 
 test('the single generated-file list must parse and tampering fails', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-mechanical-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'config'), { recursive: true });
-  const file = path.join(root, 'config/clued-mechanical-files.json');
-  fs.copyFileSync(path.join(repo, 'config/clued-mechanical-files.json'), file);
+  const file = path.join(root, 'config/whimwren-mechanical-files.json');
+  fs.copyFileSync(path.join(repo, 'config/whimwren-mechanical-files.json'), file);
   const run = () => checkAll({ root, only: ['mechanical-policy'], knownMainRefs: () => [] });
   let report = await run();
   assert.equal(report.results.length, 1);
@@ -49,7 +49,7 @@ test('the single generated-file list must parse and tampering fails', async t =>
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commit = (dir, message) => { git(dir, 'add', '-A'); git(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', message); };
 // The copies never have node_modules, so the job's own app-dependency marker must not leak in (it turns "could not check" into MISSING).
-const cli = (root, ...args) => spawnSync(process.execPath, [CLI, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', [APP_DEPS_MARKER]: '' } });
+const cli = (root, ...args) => spawnSync(process.execPath, [CLI, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', [APP_DEPS_MARKER]: '', [LEGACY_APP_DEPS_MARKER]: '' } });
 // The checks that need no installed dependencies; pdf-cmaps and imprint-rules are "could not check" without npm ci.
 const NO_DEPS = ['reconcile', 'components', 'agent-contract', 'plugin'].flatMap((id) => ['--only', id]);
 const matches = (file) => PINNED_REGISTRY_PATHS.some((p) => globToRegExp(p).test(file));
@@ -146,15 +146,15 @@ test('a stored closure table cannot pass the registration check', () => {
 test('a stale component manifest is reported with the integration command; a stored digest is refused', () => {
   const dir = registeredCopy();
   try {
-    const file = path.join(dir, 'config/clued-components.json'), manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const file = path.join(dir, 'config/whimwren-components.json'), manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.ok(manifest.components.every((c) => !('content_sha256' in c)), 'no component stores a digest');
     manifest.components[0].content_sha256 = '0'.repeat(64);
     fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
     let r = cli(dir, '--base', 'HEAD', '--only', 'components');
     assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stdout, /STALE\s+components\s+\(config\/clued-components\.json\)/);
+    assert.match(r.stdout, /STALE\s+components\s+\(config\/whimwren-components\.json\)/);
     assert.match(r.stdout, /stores content_sha256/);
-    assert.match(r.stdout, /component-version-integration\.py/); assert.doesNotMatch(r.stdout, /clued_components\.py update/);
+    assert.match(r.stdout, /component-version-integration\.py/); assert.doesNotMatch(r.stdout, /whimwren_components\.py update/);
     // --only must still run/report only the component check.
     assert.doesNotMatch(r.stdout, /^\s*(?:ok|STALE|UNCHECKED)\s+(?:r9|reconcile)\b/m);
     assert.match(r.stdout, /1 registry is stale/);

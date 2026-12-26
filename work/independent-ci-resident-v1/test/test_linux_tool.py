@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
-loader = importlib.machinery.SourceFileLoader('resident_linux', str(HERE.parent / 'linux' / 'bin' / 'clued-ci-resident-linux'))
+loader = importlib.machinery.SourceFileLoader('resident_linux', str(HERE.parent / 'linux' / 'bin' / 'whimwren-ci-resident-linux'))
 spec = importlib.util.spec_from_loader('resident_linux', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
@@ -47,7 +47,7 @@ class Instances(unittest.TestCase):
 
 class Archive(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         (r / 'formal-spool' / 'incoming').mkdir(parents=True)
         (r / 'formal-spool' / 'outgoing').mkdir(parents=True)
@@ -191,7 +191,7 @@ class Archive(unittest.TestCase):
         (r / 'formal-spool' / 'archive-0123456789ab-success-close-aaaaaaaaaaaa').mkdir()
         (r / 'formal-spool' / 'archive-0123456789ab-success-close-aaaaaaaaaaaa' / 'x.json').write_bytes(b'1234567890')
         u = tool.archive_usage(self.root)
-        self.assertEqual(u, {'contract': 'clued.independent-ci.linux-archive-usage/1', 'bytes': 13, 'directories': 2})
+        self.assertEqual(u, {'contract': 'whimwren.independent-ci.linux-archive-usage/1', 'bytes': 13, 'directories': 2})
 
     def test_plan_refuses_bad_ids(self):
         with self.assertRaises(tool.Refused):
@@ -205,7 +205,7 @@ class Retention(unittest.TestCase):
     CASES = json.loads((HERE / 'fixtures' / 'retention-cases.json').read_text(encoding='utf-8'))
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = pathlib.Path(self.tmp.name)
 
     def tearDown(self):
@@ -259,8 +259,8 @@ class Retention(unittest.TestCase):
         self.assertTrue((spool / 'archive-a').exists())
         for gone in ({'emptyKeep': 'allow'}, {'linux': {}}, {'disk': {'drives': ['C:'], 'thresholdBytes': 1}}, {'upgradeOrdinals': {'enabled': True, 'keepNewest': 3, 'protected': []}}):
             with self.assertRaises(tool.Refused):
-                tool.parse_retention_settings(json.dumps({'contract': 'clued.independent-ci.retention-settings/2', **gone}).encode())
-        settings.write_text(json.dumps({'contract': 'clued.independent-ci.retention-settings/2', 'upgradeOrdinals': {'protected': ['o2']}}))
+                tool.parse_retention_settings(json.dumps({'contract': 'whimwren.independent-ci.retention-settings/2', **gone}).encode())
+        settings.write_text(json.dumps({'contract': 'whimwren.independent-ci.retention-settings/2', 'upgradeOrdinals': {'protected': ['o2']}}))
         result = tool.configured_prune(str(spool), str(keep), str(settings))
         self.assertEqual(result['refused'], None)
         self.assertNotIn('warnings', result)
@@ -345,7 +345,7 @@ class Retention(unittest.TestCase):
         result = tool.apply_archive(str(r), plan)
         self.assertEqual((result['deleted'], result['slimmed']), (0, []))
         self.assertTrue((r / plan['target'] / f'workspace-{JOB}' / 'candidate' / 'src' / 'big.txt').exists())
-        other = tempfile.TemporaryDirectory()
+        other = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(other.cleanup)
         self.root = pathlib.Path(other.name)
         r2 = self._batch_scene(with_git=False)
@@ -366,7 +366,7 @@ class WorkspaceSweep(unittest.TestCase):
     OLD, JOB1, BATCH = 'a' * 64, 'b' * 64, '0123456789abcdef-0123456789ab'
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.state = pathlib.Path(self.tmp.name)
 
     def tearDown(self):
@@ -407,7 +407,7 @@ class WorkspaceSweep(unittest.TestCase):
         self.assertEqual((outside / 'precious').read_text(), 'keep')
 
     def test_runs_in_the_quiet_pass_only_and_never_blocks_it(self):
-        src = (HERE.parent / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf-8')
+        src = (HERE.parent / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf-8')
         block = src[src.index("    if cmd == 'archive-prune':"):src.index("    raise Refused('COMMAND_REFUSED')")]
         self.assertLess(block.index("if q['linuxUnitsInactive'] and q['containersZero']:"), block.index('sweep_stale_workspaces('))
         self.assertLess(block.index('sweep_stale_workspaces('), block.index('else:'))
@@ -433,7 +433,7 @@ class Trim(unittest.TestCase):
         self.assertEqual(tool.trim_root(missing), {'exit': None, 'error': 'FileNotFoundError'})
 
     def test_only_after_a_quiet_pass(self):
-        src = (HERE.parent / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf-8')
+        src = (HERE.parent / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf-8')
         block = src[src.index("    if cmd == 'archive-prune':"):src.index("    raise Refused('COMMAND_REFUSED')")]
         self.assertLess(block.index("if q['linuxUnitsInactive'] and q['containersZero']:"), block.index('trim = trim_root()'))
         self.assertLess(block.index('trim = trim_root()'), block.index('else:'))

@@ -31,13 +31,13 @@ import { readCloudPath } from '../../src/cloud-app-dir.mjs';
 
 export const ACCEPT_ACTION = 'fleet.accept';
 // part A's anonymous read (PLAN-accept-binding-20261125 section 3, A item 4); the one place its name is written on this side
-export const ACCEPT_STATUS_RPC = 'clued_fleet_accept_status_v1';
+export const ACCEPT_STATUS_RPC = 'whimwren_fleet_accept_status_v1';
 // the request's notice: its own anonymous read (PLAN-owner-confirm-notify-20261205 2.1 item 6, 2.4), because the status answer above keeps
 // the shape the older readers hold to; the five things and whether the Owner's devices have been told come from here
-export const ACCEPT_NOTICE_RPC = 'clued_fleet_accept_notice_v1';
+export const ACCEPT_NOTICE_RPC = 'whimwren_fleet_accept_notice_v1';
 // 在班前缀判定的匿名读取（任务 b886f783 PR-D，迁移 20261213130000_fleet_version_prefix_public_v1）：
 // 返回 { prefix: 'g' | 'v' }，是全局判定；发布端在分配版本串之前读它（见下方 versionPrefixReader）。
-export const VERSION_PREFIX_RPC = 'clued_fleet_version_prefix_v1';
+export const VERSION_PREFIX_RPC = 'whimwren_fleet_version_prefix_v1';
 // the release workflow and its mode that open the request (part A adds the mode); its inputs, written here only
 export const RELEASE_WORKFLOW = 'whimwren-cloud-production-release.yml';
 export const OPEN_MODE = 'fleet-accept';
@@ -123,7 +123,7 @@ export async function runFailureAnnotations({ runGh, repository, runId }) {
   } catch { return null; }
 }
 
-// The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/clued-work-admission.mjs
+// The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/whimwren-work-admission.mjs
 // resolvePublicSupabaseConfig reads its default (not imported: this file ships in the package, scripts/ci does not). seal runs in a checkout.
 // PUBLIC_CONFIG_SOURCE is in its old form: the checkout's own app directory is read, the new one first (readCloudPath, B5).
 export function publicConfigOf({ root = CHECKOUT, readFile = readFileSync } = {}) {
@@ -179,7 +179,7 @@ export function statusReader({ root, readFile, fetchImpl = globalThis.fetch } = 
   };
 }
 
-// A notice on its own (public.clued_fleet_accept_notice_v1, part A's anonymous read): the five things and whether the Owner's devices have
+// A notice on its own (public.whimwren_fleet_accept_notice_v1, part A's anonymous read): the five things and whether the Owner's devices have
 // been told. The same transport as the status read, the same refusals.
 export function noticeReader({ root, readFile, fetchImpl = globalThis.fetch } = {}) {
   const { url, key } = publicConfigOf({ ...(root ? { root } : {}), ...(readFile ? { readFile } : {}) });

@@ -58,7 +58,12 @@ const MESSAGES: Record<string, string> = {
   confirmation_token_revoked: "确认已被更新的选择取代，请按页面当前内容操作。",
   confirmation_token_binding_mismatch: "确认与当前登录会话或页面内容不一致，请刷新页面后重试。",
   confirmation_view_stale: "请求在你查看后发生了变化，请刷新页面后重新核对。",
+  binding_not_authorized: "提请求的连接已撤销、过期或不能写入，这次没有批准任何东西。",
+  project_write_not_authorized: "提请求的连接现在没有其中某个项目的写权限，什么都没有合并。",
+  project_version_conflict: "项目在请求发出后有改动，什么都没有合并。请拒绝这个请求，让 Agent 重新发起。",
+  merge_target_terminal: "目标项目现在不能并入内容，什么都没有合并。请拒绝这个请求。",
 };
+const PROJECT_STATUS: Record<string, string> = { not_started: "未开始", active: "进行中", paused: "已暂停", completed: "已完成", archived: "已归档" };
 const STATUS: Record<string, string> = {
   approved_once: "已批准（只这一次）", granted: "已授权一段时间", rejected: "已拒绝", expired: "已过期", pending: "等待你确认",
 };
@@ -163,6 +168,7 @@ function durationText(seconds: number) {
   return seconds % 3600 === 0 ? seconds / 3600 + " 小时" : Math.round(seconds / 60) + " 分钟";
 }
 const list = (value: unknown) => Array.isArray(value) ? value.map(String) : [];
+const projectLine = (side: Json) => String(side.name ?? side.id) + "（" + (PROJECT_STATUS[String(side.status)] ?? String(side.status)) + "，版本 " + String(side.version) + "）";
 // The other members of this request's bundle, as listed by Clued.
 function bundleOthers(request: Json, id: string): Json[] {
   return Array.isArray(request.bundle) ? request.bundle.filter(object)
@@ -183,6 +189,7 @@ function noticeOf(request: Json | null): Notice | null {
   return notice && NOTICE_KEYS.every(key => typeof notice[key] === "string" && notice[key] !== "") ? notice as Notice : null;
 }
 
+const MERGE_ACTION = "project.merge";
 const PERMISSION_ACTION = "connection.permission";
 const ACTION_LABELS: Record<string, string> = { read: "读取", write: "新增和修改", close: "关闭和归档", restore: "恢复", audit: "查看审计回执", feedback_submit: "提交反馈", reader: "只读", developer: "可编辑（新上下文策略）", full: "全部操作（本次可用）" };
 const ENVIRONMENT_LABELS: Record<string, string> = { test: "测试环境", preview: "预览环境", production: "生产环境" };
@@ -293,7 +300,8 @@ export default function OwnerConfirmPage() {
       const others = bundleOthers(value.request, id).filter(member => member.status === "pending");
       const datasetSplitBootstrap = value.request.action === "model.dataset_split.bootstrap";
       const offered = others.length || datasetSplitBootstrap ? [] : scopeRows(value.resource_options);
-      const initial: Options = { choice: datasetSplitBootstrap ? "grant" : value.default_choice === "once" ? "once" : "grant",
+      const once = value.request.action === MERGE_ACTION || value.default_choice === "once";
+      const initial: Options = { choice: datasetSplitBootstrap ? "grant" : once ? "once" : "grant",
         seconds: datasetSplitBootstrap ? 3600 : Number.isInteger(seconds) && seconds >= 60 ? seconds : 14400,
         anyAgent: false, scope: offered.map(row => row.resource), datasetSplitBootstrap };
       setRows(offered); setOptions(initial);
@@ -536,6 +544,10 @@ export default function OwnerConfirmPage() {
   const task = view && object(view.task) ? view.task : null;
   const kept = options.scope.filter(Boolean).length;
   const permission = request?.action === PERMISSION_ACTION;
+  const merge = request?.action === MERGE_ACTION;
+  const pairs = view && Array.isArray(view.project_merge) ? view.project_merge.filter(object)
+    .map(pair => ({ source: object(pair.source) ? pair.source : {}, target: object(pair.target) ? pair.target : {} })) : [];
+  const movedOn = pairs.some(pair => [pair.source, pair.target].some(side => side.version !== side.pinned_version));
   const connection = view && object(view.connection) ? view.connection : null;
   const permissions = view && Array.isArray(view.permissions) ? view.permissions.filter(object) : [];
   const existing = connection && Array.isArray(connection.current) ? connection.current.filter(object) : [];
@@ -573,7 +585,9 @@ export default function OwnerConfirmPage() {
         {done?.kind === "granted" && permission && <section aria-label="已批准" role="status"><h2>已批准</h2>
           <p>权限已加到这个连接上。Agent 重试刚才被拒的操作即可，不用重新连接。</p>
           <p>可以在 <Link href="/oauth/connections">连接管理</Link> 随时收窄或撤销这个连接的权限。</p></section>}
-        {done?.kind === "granted" && !permission && <section aria-label="已批准" role="status"><h2>{done.subjectChanged ? "接续会话授权已确认" : done.corrected ? "授权期限已修正" : "已批准"}</h2>
+        {done?.kind === "granted" && merge && <section aria-label="已批准" role="status"><h2>已合并</h2>
+          <p>这批项目已经合并完成，不需要再做别的事。</p></section>}
+        {done?.kind === "granted" && !permission && !merge && <section aria-label="已批准" role="status"><h2>{done.subjectChanged ? "接续会话授权已确认" : done.corrected ? "授权期限已修正" : "已批准"}</h2>
           {done.corrected && <p>{done.subjectChanged
             ? "旧授权已撤销，原申请和批准历史保留；新授权仅给刚才确认的接续会话，在 1 小时内使用 1 次。"
             : "旧授权已撤销，原申请和批准历史保留；新授权仅给原发起者，在 1 小时内使用 1 次。"}</p>}
@@ -620,7 +634,7 @@ export default function OwnerConfirmPage() {
             setOptions({ ...options, datasetSplitCorrection: false }); }}>返回原批准</button>
         </section>}
         {!done && status === "pending" && <>
-          {!permission && <section aria-label="选择" className="owner-choice"><h2>怎么批</h2>
+          {!permission && !merge && <section aria-label="选择" className="owner-choice"><h2>怎么批</h2>
             {options.datasetSplitBootstrap ? <p>仅给发起请求的 Agent，在 1 小时内使用 1 次，范围保持这份请求列出的对象。</p> : <>
             <div className="context-row">
               <button type="button" aria-pressed={options.choice === "once"} disabled={working}
@@ -682,7 +696,17 @@ export default function OwnerConfirmPage() {
               </>}
             </section>}
             </section>}
-          {view && !permission && <section aria-label="要批准什么"><h2>要批准什么</h2>
+          {view && merge && <section aria-label="要批准什么"><h2>要合并的项目</h2>
+            <p className="owner-warning" role="note">合并不可撤销：来源项目从此只读，内容并入目标项目。</p>
+            <p className="context-muted">以下内容由 Whimwren 生成，Agent 改不了。只批这一次，点了就在同一步里完成。</p>
+            {pairs.map(pair => <dl key={String(pair.source.id)}>
+              <dt>来源项目</dt><dd>{projectLine(pair.source)}，记录 {String(pair.source.records)} 条，任务 {String(pair.source.tasks)} 个</dd>
+              <dt>并入目标项目</dt><dd>{projectLine(pair.target)}</dd>
+              <dt>合并后目标的别名</dt><dd>{list(pair.target.aliases_after).join("、")}</dd>
+            </dl>)}
+            <dl><dt>谁提的</dt><dd>{String(grantee?.agent_name ?? "发起请求的 Agent")}{grantee?.vendor ? "（" + String(grantee.vendor) + "）" : ""}</dd></dl>
+            {movedOn && <p role="alert">项目在请求发出后有改动，批准会被拒绝。请拒绝这个请求，让 Agent 重新发起。</p>}</section>}
+          {view && !permission && !merge && <section aria-label="要批准什么"><h2>要批准什么</h2>
             <p className="context-muted">以下内容由 Whimwren 生成，Agent 改不了。</p>
             <dl>
               {!items.length && <><dt>动作</dt><dd>{actionText(view)}</dd>
@@ -715,7 +739,7 @@ export default function OwnerConfirmPage() {
             <p className="context-muted">这段话是 Agent 自己写的，不改变上面要批准的内容。</p><p>{note}</p></section>}
           {!pending && <div className="owner-actions">
             <button type="button" disabled={working || incompleteCoverage || (items.length ? !picked.length || picked.some(item => !item.view) : !issued)}
-              onClick={() => void approve()}>批准</button>
+              onClick={() => void approve()}>{merge ? "批准一次" : "批准"}</button>
             <button type="button" disabled={working} onClick={() => void reject()}>拒绝</button>
           </div>}
         </>}

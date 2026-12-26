@@ -4,7 +4,7 @@ import path from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { parseDailyLedger } from "./resource-center-daily-job.mjs";
-import { isContractId } from "../policy/resource-center-contract-ids.mjs";
+import { isContractId, legacyContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const fail = code => { throw new Error(code); };
 const digest = value => createHash("sha256").update(value).digest("hex");
@@ -50,7 +50,7 @@ export async function openRenewalStore(filename, identity, { seal, unseal }) {
     if (!text.endsWith("\n")) fail("DAILY_RENEWAL_STORE_INCOMPLETE");
     for (const line of text.trimEnd().split("\n")) {
       const state = await unseal(line);
-      if (!isContractId(state.contract, "clued.resource-center-renewal-state/1") || state.sequence !== (current?.sequence ?? -1) + 1 ||
+      if (!isContractId(state.contract, "whimwren.resource-center-renewal-state/1") || state.sequence !== (current?.sequence ?? -1) + 1 ||
         !["active", "pending", "stopped"].includes(state.phase) || (current?.phase === "stopped" && state.phase !== "stopped") ||
         (current && (state.profile_id !== current.profile_id || state.grant_id !== current.grant_id))) fail("DAILY_RENEWAL_STORE_CORRUPT");
       current = state;
@@ -59,7 +59,8 @@ export async function openRenewalStore(filename, identity, { seal, unseal }) {
   return {
     read: () => structuredClone(current),
     append: async state => {
-      const next = { ...state, contract: "clued.resource-center-renewal-state/1", sequence: current.sequence + 1 };
+      // Local sealed journal: an installed pre-rename bundle reading it accepts only the old-prefix id.
+      const next = { ...state, contract: legacyContractId("whimwren.resource-center-renewal-state/1"), sequence: current.sequence + 1 };
       const ciphertext = await seal(next);
       if (!/^[A-Za-z0-9+/=]+$/.test(ciphertext) || !isDeepStrictEqual(await unseal(ciphertext), next)) fail("DAILY_RENEWAL_SEAL_FAILED");
       await handle.writeFile(ciphertext + "\n");await handle.sync();
@@ -84,7 +85,7 @@ export async function callRenewal(token, request, fetchImpl = fetch) {
   const response = await fetchImpl("https://whimwren.com/v1/resource-center/renew", {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ contract: "clued.resource-center-renewal/1", request }),
+    body: JSON.stringify({ contract: "whimwren.resource-center-renewal/1", request }),
   });
   if (!response.ok) fail(response.status === 403 ? "DAILY_RENEWAL_DENIED" : "DAILY_RENEWAL_UNAVAILABLE");
   const result = await response.json();

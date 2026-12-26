@@ -4,7 +4,7 @@ const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
 const version = (v: unknown): v is string => typeof v === "string" && /^[1-9][0-9]{0,39}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
-const CONTRACT = "clued.storage-registration-recovery/1";
+const CONTRACT = "whimwren.storage-registration-recovery/1";
 const same = (a: Data, b: Data) => Object.keys(a).length === Object.keys(b).length &&
   Object.keys(a).every(key => a[key] === b[key]);
 

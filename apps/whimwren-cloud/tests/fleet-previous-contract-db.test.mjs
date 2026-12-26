@@ -3,12 +3,13 @@
 // from the local git only. The release preflight stays the authoritative check.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as previousCheck from '../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
+import { removeTestDirectory } from './cluster-cleanup.mjs';
 
 const { migrationTreeDigest, previousContractCheck } = previousCheck;
 const CONTRACT_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
@@ -32,7 +33,7 @@ function latestSealed() {
 }
 
 // A commit on top of `parent` that adds or replaces files ({ path: text }), written without touching the checkout, its index or any ref.
-function commitWriting(parent, files) {
+async function commitWriting(parent, files) {
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'fleet-contract-break-'));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index'), GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
@@ -45,7 +46,7 @@ function commitWriting(parent, files) {
     const tree = git(['write-tree'], { env });
     return git(['commit-tree', tree, '-p', parent, '-m', 'fixture: a candidate that breaks the node contract'], { env });
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    await removeTestDirectory(scratch);
   }
 }
 
@@ -57,6 +58,21 @@ test('the latest sealed generation\'s node contract replays against this tree, z
     files: [contractFileAt(previous.commit)] }, previous.tag);
 });
 
+// Task 2027641b: the candidate's fixture imported a helper new in scripts/ci, and the replay tree did not have it (ERR_MODULE_NOT_FOUND).
+test('a repository file the fixture needs and the previous commit lacks goes into the replay; one it has stays the previous one', async () => {
+  const appDir = previousCheck.appDirAt(head(), root);
+  const fixtureFile = `${appDir}/tests/fleet-node-contract-fixture.mjs`;
+  const fixture = git(['show', `${head()}:${fixtureFile}`]);
+  const candidate = await commitWriting(head(), {
+    [fixtureFile]: `import '../../../scripts/ci/replay-new-helper.mjs';\nimport '../../../scripts/ci/test-clock-guard.mjs';\n${fixture}\n`,
+    'scripts/ci/replay-new-helper.mjs': "import './replay-new-inner.mjs';\nimport './test-clock-guard.mjs';\n",
+    'scripts/ci/replay-new-inner.mjs': 'export {};\n',
+  });
+  const { files } = await previousCheck.contractFixtureClosure(candidate, appDir, { commit: head(), appDir }, { cwd: root, maxBuffer: 1 << 26 });
+  assert.deepEqual(files.filter(file => !file.startsWith(`${appDir}/tests/`)),
+    ['scripts/ci/replay-new-helper.mjs', 'scripts/ci/replay-new-inner.mjs']);
+});
+
 // Refused because the contract's call is refused, not because the replay could not set up its database or its own fixture
 // (task 976a131c, PLAN-1517-windows-initdb-20261204: on the hosted runner initdb failed and this case passed all the same).
 // A real revoke PR also drops the signature from the fixture's CI_SIGNATURES (else the fixture's own anon-grant check
@@ -66,7 +82,7 @@ test('a candidate whose migration takes a node RPC away from anon is refused at 
   const fixtureFile = 'apps/whimwren-cloud/tests/worker-gateway-caller-fixture.mjs';
   const fixture = git(['show', `${head()}:${fixtureFile}`]);
   assert.ok(fixture.includes("'whimwren_work_verify_v1(text,jsonb)', "), 'the signature to drop is still in CI_SIGNATURES');
-  const breaking = commitWriting(head(), {
+  const breaking = await commitWriting(head(), {
     'apps/whimwren-cloud/supabase/migrations/29991231000000_fleet_contract_break_fixture.sql':
       'revoke execute on function public.whimwren_work_verify_v1(text, jsonb) from public, anon;\n',
     [fixtureFile]: fixture.replace("'whimwren_work_verify_v1(text,jsonb)', ", ''),
@@ -98,17 +114,19 @@ test('the contract file holds the shape the replay holds it to (assertContractSh
 });
 
 test('the coverage gate names every package RPC the contract did not call, all at once', async () => {
-  // the package names the published old RPC names (answered by the old-name shims), so the surface is spelled with them
+  // the surface is the names a migration spells as `function public.<name>(`: the old clued_* names only (the expand migration
+  // 20261217000000 renames them in the catalog). The node clients call the new names (B7, task 3d4589fe); the old names that
+  // pinned or inventory files still spell stay in the surface and the contract calls them through the old-name shims.
   const { assertExercised, FLEET_PREVIOUS_CONTRACT_UNEXERCISED, packageRpcSurface } = await import('./fleet-node-contract-fixture.mjs');
   const surface = await packageRpcSurface(root);
-  for (const name of ['clued_ci_connection_self_v1', 'clued_work_verify_v1', 'clued_fleet_accept_status_v1', 'clued_owner_grant_door_consume_v1',
+  for (const name of ['clued_work_verify_v1', 'clued_fleet_accept_notice_v1', 'clued_owner_grant_door_consume_v1',
     'clued_work_merge_slot_holders_v1']) assert.ok(surface.includes(name), name);
   assert.ok(!surface.includes('clued_ci_connection_renew_v1'), 'a schema readback the publisher writes as public.<name> is not a node call');
   const all = new Map(surface.map(name => [name, 1]));
   assert.doesNotThrow(() => assertExercised(surface, all));
   const partial = new Map(all);
   partial.delete('clued_work_merge_slot_holders_v1');
-  partial.set('clued_fleet_accept_status_v1', 0);
+  partial.set('clued_fleet_accept_notice_v1', 0);
   assert.throws(() => assertExercised(surface, partial),
-    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_status_v1 clued_work_merge_slot_holders_v1` });
+    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_notice_v1 clued_work_merge_slot_holders_v1` });
 });

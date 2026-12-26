@@ -76,7 +76,7 @@ test("qualified submit schedules only fixed issuer execution; status reads never
     assert.equal(body.p_issuer_hash,createHash('sha256').update(secret).digest('hex'));
     if(body.p_input.action==='recovery_load')return Response.json({error:'not_recoverable'},{status:403});
     assert.deepEqual(body.p_input,{...ref,action:'load'});
-    return Response.json({...ref,contract:'clued.storage-job-execution/1',owner_id:'30000000-0000-4000-8000-000000000001',request_digest:'a'.repeat(64),status:'committed'});
+    return Response.json({...ref,contract:'whimwren.storage-job-execution/1',owner_id:'30000000-0000-4000-8000-000000000001',request_digest:'a'.repeat(64),status:'committed'});
   };
   try {
     const response=await worker.fetch(request({...ref,action:'submit',mutation:{}}),enabled,{waitUntil:p=>pending.push(p)});
@@ -124,7 +124,7 @@ test("with a job queue binding, submit enqueues the exact job and the consumer r
     assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_cloud_worker_v1");
     if (body.p_input.action === "recovery_load") return Response.json({ error: "not_recoverable" }, { status: 403 });
     assert.deepEqual(body.p_input, { ...ref, action: "load" });
-    return Response.json({ ...ref, contract: "clued.storage-job-execution/1", owner_id: "30000000-0000-4000-8000-000000000001",
+    return Response.json({ ...ref, contract: "whimwren.storage-job-execution/1", owner_id: "30000000-0000-4000-8000-000000000001",
       request_digest: "a".repeat(64), status: "committed" });
   };
   try {
@@ -153,7 +153,7 @@ test("job queue consumer acks malformed messages without dispatch, and a failed 
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
     if (String(url).endsWith("/whimwren_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
     if (body.p_input.action === "recovery_load") return Response.json({ error: "not_recoverable" }, { status: 403 });
-    return Response.json({ ...ref, contract: "clued.storage-job-execution/1", owner_id: "30000000-0000-4000-8000-000000000001",
+    return Response.json({ ...ref, contract: "whimwren.storage-job-execution/1", owner_id: "30000000-0000-4000-8000-000000000001",
       request_digest: "a".repeat(64), status: "committed" });
   };
   const warn = console.warn; console.warn = () => {};

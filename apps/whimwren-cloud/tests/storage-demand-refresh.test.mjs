@@ -36,7 +36,7 @@ async function fixture(options = {}) {
       const snapshot = { version, enabled, generation, state, expires };
       const envelope = await vault.seal(JSON.stringify({ access_token: "synthetic-private-access-token", refresh_token: "synthetic-private-refresh-token",
         token_type: "Bearer", scope: options.tokenScope ?? scope, expires_at_ms: snapshot.expires }), { ...context, credential_version: snapshot.version });
-      return { contract: "clued.storage-demand-preflight/1", ...context, credential_version: snapshot.version,
+      return { contract: "whimwren.storage-demand-preflight/1", ...context, credential_version: snapshot.version,
         credential_envelope: envelope, delegation_version: snapshot.generation, renewal_enabled: snapshot.enabled, provider_scope_profile: "legacy",
         refresh_state: snapshot.state, proof: "clued_srp_" + snapshot.version.toString(16).padStart(64, "0"), ...(options.descriptor ?? {}) };
     },

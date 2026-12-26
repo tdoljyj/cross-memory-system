@@ -48,9 +48,9 @@ jobs:
       - id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
-          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"
-        run: node scripts/ci/clued-work-admission.mjs --mode gate
+          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
+          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"
+        run: node scripts/ci/whimwren-work-admission.mjs --mode gate
 
   contract-placement:
     name: contract-placement-hosted-executor
@@ -73,14 +73,14 @@ jobs:
           node-version: 24.19.0
       - name: Require a qualified ordinary CI subject before candidate execution
         env:
-          CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}
+          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}
         run: |
           node --input-type=module - <<'NODE'
           import fs from 'node:fs';
           const e=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
           const own=process.env.GITHUB_REPOSITORY==='tdoljyj/cross-memory-system' && e.repository?.full_name===process.env.GITHUB_REPOSITORY;
           const trustedPush=process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/main';
-          const trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.CLUED_AUTOMATION_SELF_HOSTED==='true');
+          const trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.WHIMWREN_AUTOMATION_SELF_HOSTED==='true');
           if(!own || (!trustedPush && !trustedPr)){console.error('contract-placement: subject is not qualified for the persistent internal CI pool');process.exit(1);}
           NODE
       - name: Configure job temporary storage
@@ -88,17 +88,17 @@ jobs:
       - name: Placement and renderer fixtures
         run: |
           python3 -I -B -m unittest discover -s scripts/ci -p test_check_contract_placement.py -v
-          node --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs
+          node --test apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs
       - name: Build actual public bootstrap without the application dependency tree
         env:
           CANDIDATE: ${{ github.sha }}
         run: |
           npm install --prefix "$RUNNER_TEMP/contract-build" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1
-          node "$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild" apps/clued-cloud/worker/continuity.ts \
+          node "$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild" apps/whimwren-cloud/worker/continuity.ts \
             --bundle --platform=node --format=esm --external:js-tiktoken/* \
             --define:__CLUED_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
       - name: Render all actual and synthetic contract parts
-        run: node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
+        run: node apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
       - name: Enforce placement and one-time production gate
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}

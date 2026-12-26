@@ -16,7 +16,7 @@ const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-context-independen
 await build({ entryPoints: ['worker/continuity.ts'], outdir: directory, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
 const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join(directory, 'continuity.mjs')));
-const env = { WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://independent.invalid', SUPABASE_PUBLISHABLE_KEY: 'public-test-key' };
+const env = { WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://independent.invalid', SUPABASE_PUBLISHABLE_KEY: 'public-test-key', WHIMWREN_DB_GATEWAY_TOKEN: 'synthetic-gateway-token' };
 const make = (route, input) => new Request(`https://clued.example${route}`, { method: 'POST', headers: { authorization: 'Bearer clued_bnd_independent_fixture', 'content-type': 'application/json' }, body: JSON.stringify(input) });
 
 for (const route of ['/v1/development', '/mcp']) {
@@ -36,6 +36,19 @@ for (const route of ['/v1/development', '/mcp']) {
   });
 }
 
+test('independent development entry fails closed without the database gateway token', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return Response.json({ status: 'ok', records: [] }); };
+  try {
+    const { WHIMWREN_DB_GATEWAY_TOKEN: _omitted, ...bare } = env;
+    const input = { op: 'record_list', mode: 'development_history' };
+    const response = await handle(make('/v1/development', input), bare);
+    assert.equal(response.status, 503);
+    assert.equal(calls, 0, 'Nothing is sent to the database without the gateway credential.');
+  } finally { globalThis.fetch = original; }
+});
+
 test('independent revoked MCP call never returns a successful old package', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ code: '42501', message: 'context_access_denied' }, { status: 403 });
@@ -43,6 +56,7 @@ test('independent revoked MCP call never returns a successful old package', asyn
     const response = await handle(make('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whimwren_context', arguments: { op: 'record_list', mode: 'development_history' } } }), env);
     const body = await response.json();
     assert.ok(body.error || body.result?.isError === true);
+    assert.match(JSON.stringify(body), /context_access_denied/, 'Rejected because of the revocation, not a missing configuration.');
     assert.equal(body.result?.structuredContent?.records, undefined);
     assert.equal(response.headers.get('cache-control'), 'no-store');
   } finally { globalThis.fetch = original; }
@@ -67,12 +81,12 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
       await admin.query(await readFile(path.join(migrations, name), 'utf8'));
     }
     // Exercise production baseline plus a future optional Binding expiry column.
-    await admin.query('alter table public.clued_agent_bindings add column if not exists expires_at timestamptz');
+    await admin.query('alter table public.whimwren_agent_bindings add column if not exists expires_at timestamptz');
     const ownerId = crypto.randomUUID(), projectId = crypto.randomUUID();
     const bindingId = crypto.randomUUID(), tokenHash = crypto.randomBytes(32).toString('hex');
     await admin.query('insert into auth.users(id,email) values($1,$2)', [ownerId, 'independent@example.invalid']);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Independent','independent',$3)`, [projectId, ownerId, `project:${projectId}`]);
-    await admin.query(`insert into public.clued_agent_bindings(id,user_id,vendor,agent_name,token_hash,context_keys) values($1,$2,'fixture','restricted fixture',$3,array['*'])`, [bindingId, ownerId, tokenHash]);
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Independent','independent',$3)`, [projectId, ownerId, `project:${projectId}`]);
+    await admin.query(`insert into public.whimwren_agent_bindings(id,user_id,vendor,agent_name,token_hash,context_keys) values($1,$2,'fixture','restricted fixture',$3,array['*'])`, [bindingId, ownerId, tokenHash]);
     const owner = server.getPgClient(), anon = server.getPgClient(); clients.push(owner, anon);
     await owner.connect(); await anon.connect();
     await owner.query('set role authenticated'); await anon.query('set role anon');
@@ -86,7 +100,7 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
     await t.test('owner project inventory excludes another account projects', async () => {
       const otherOwner = crypto.randomUUID(), otherProject = crypto.randomUUID();
       await admin.query('insert into auth.users(id,email) values($1,$2)', [otherOwner, 'another-independent@example.invalid']);
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'OTHER-PRIVATE-PROJECT','other-private-project',$3)`, [otherProject, otherOwner, `project:${otherProject}`]);
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'OTHER-PRIVATE-PROJECT','other-private-project',$3)`, [otherProject, otherOwner, `project:${otherProject}`]);
       const inventory = await own({ op: 'owner_list' });
       assert.deepEqual(inventory.projects.map(p => p.id), [projectId]);
       assert.equal(JSON.stringify(inventory).includes('OTHER-PRIVATE-PROJECT'), false);
@@ -97,10 +111,10 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
       assert.equal(result.contexts.length, 0);
     });
     await t.test('list does not enumerate a project outside Binding context_keys', async () => {
-      await admin.query('update public.clued_agent_bindings set context_keys=$1 where id=$2', [[`project:${crypto.randomUUID()}`], bindingId]);
+      await admin.query('update public.whimwren_agent_bindings set context_keys=$1 where id=$2', [[`project:${crypto.randomUUID()}`], bindingId]);
       const result = await call({ op: 'context_list', mode: 'development_history', environment: 'test' });
       assert.equal(result.contexts.length, 0);
-      await admin.query(`update public.clued_agent_bindings set context_keys=array['*'] where id=$1`, [bindingId]);
+      await admin.query(`update public.whimwren_agent_bindings set context_keys=array['*'] where id=$1`, [bindingId]);
     });
     await t.test('staged publication interruption preserves old head; tampering rejects; same delivery retries safely', async () => {
       await own({ op: 'grant_upsert', context_id: cid, binding_id: bindingId, grant_id: grant.id, base_version: grant.version,
@@ -133,7 +147,7 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
       assert.equal(Number((await admin.query('select count(*) from clued_private.context_receipts_v11 where id=$1', [delivered.receipt_id])).rows[0].count), 1);
     });
     await t.test('expired Binding rejects a still-live Grant and token', async () => {
-      await admin.query(`update public.clued_agent_bindings set expires_at=now()-interval '1 second' where id=$1`, [bindingId]);
+      await admin.query(`update public.whimwren_agent_bindings set expires_at=now()-interval '1 second' where id=$1`, [bindingId]);
       await assert.rejects(call({ op: 'context_list', mode: 'development_history', environment: 'test' }), e => ['42501','28000'].includes(e.code));
     });
   } finally {

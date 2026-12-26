@@ -10,7 +10,7 @@ claims only in the same qualified project. Typed `repo:` resources must name the
 policy repository. A broader source glob, other resource kind, other context,
 same-Task conflict and shared trigger remain governed by the existing rules.
 
-`clued_work_verify` adds optional `mechanical_paths_proven: string[]`. Only an
+`whimwren_work_verify` adds optional `mechanical_paths_proven: string[]`. Only an
 explicit, live `ci-admission` Binding may supply it. Native validates the policy
 scope, exact repository/PR, 40-hex head/base, literal paths, policy membership and
 subset of `changed_paths` before any first PR binding, head metering or execution

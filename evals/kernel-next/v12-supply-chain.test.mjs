@@ -36,7 +36,7 @@ function artifact(files = [
 function fixture(bytes = artifact()) {
   const digest = sha256(bytes);
   const sbom = {
-    schema_version: "clued.v15.sbom-evidence/1",
+    schema_version: "whimwren.v15.sbom-evidence/1",
     tool: { id: "syft", version: "1.30.0", artifact_digest: TOOL },
     format: "spdx-json", subject_digest: digest,
     components: [
@@ -45,16 +45,16 @@ function fixture(bytes = artifact()) {
     ],
   };
   const provenance = {
-    schema_version: "clued.v15.provenance/1", subject_digest: digest,
+    schema_version: "whimwren.v15.provenance/1", subject_digest: digest,
     builder: { id: "builder-a", image_digest: BUILD },
     workflow: { id: "v12-local-reference", digest: WORKFLOW },
     source: { commit: COMMIT, tree: TREE },
-    materials: [{ uri: "git+local://clued@" + COMMIT, digest: "sha256:" + "6".repeat(64) }],
+    materials: [{ uri: "git+local://whimwren@" + COMMIT, digest: "sha256:" + "6".repeat(64) }],
   };
   const provenanceDigest = sha256(Buffer.from(canonicalJson(provenance)));
   const keys = generateKeyPairSync("ed25519");
   const envelope = {
-    schema_version: "clued.v15.local-signature/1", algorithm: "Ed25519",
+    schema_version: "whimwren.v15.local-signature/1", algorithm: "Ed25519",
     trust_scope: "test_generation", production_trusted: false,
     subject_digest: digest, statement_digest: provenanceDigest,
     key_id: "v12-test-root", generation: 1,
@@ -66,9 +66,9 @@ function fixture(bytes = artifact()) {
     public_key_digest: sha256(keys.publicKey.export({ type: "spki", format: "der" })),
   }];
   const descriptor = {
-    schema_version: "clued.v15.oci-descriptor/1", digest, size: bytes.length,
+    schema_version: "whimwren.v15.oci-descriptor/1", digest, size: bytes.length,
     media_type: "application/vnd.whimwren.local-rc.artifact.v1+json",
-    repository: "local/clued/kernel-next", reference: "local/clued/kernel-next@" + digest,
+    repository: "local/whimwren/kernel-next", reference: "local/whimwren/kernel-next@" + digest,
     retention_policy_id: "local-append-only", access_policy_id: "local-read-only", consumer_verified: true,
   };
   const releaseObjects = [{
@@ -187,7 +187,7 @@ test("V12-CLI-01 isolated builders emit identical artifact and content manifest"
   mkdirSync(join(source, "src"), { recursive: true });
   writeFileSync(join(source, "src", "main.mjs"), "export const answer = 42;\n");
   const common = {
-    schema_version: "clued.v15.v12-build-input/1", object_type: "V12BuildInput",
+    schema_version: "whimwren.v15.v12-build-input/1", object_type: "V12BuildInput",
     source_date_epoch: 1_788_194_400, environment: "minimum-local-rc", build_environment_digest: BUILD,
     disabled_adapters: ["sentry"], clean: true,
     files: [{ path: "src/main.mjs", mode: "0644", sha256: sha256(readFileSync(join(source, "src", "main.mjs"))) }],
@@ -197,7 +197,7 @@ test("V12-CLI-01 isolated builders emit identical artifact and content manifest"
     const input = join(temp, builder + ".json"), out = join(temp, builder);
     writeFileSync(input, canonicalJson({ ...common, builder_id: builder }) + "\n");
     execFileSync(process.execPath, [CLI, "--input", input, "--source-root", source, "--out", out], { cwd: ROOT });
-    built.push([readFileSync(join(out, "artifact.clued-local-rc.json")), readFileSync(join(out, "content-manifest.json"))]);
+    built.push([readFileSync(join(out, "artifact.whimwren-local-rc.json")), readFileSync(join(out, "content-manifest.json"))]);
   }
   assert.equal(Buffer.compare(built[0][0], built[1][0]), 0);
   assert.equal(Buffer.compare(built[0][1], built[1][1]), 0);

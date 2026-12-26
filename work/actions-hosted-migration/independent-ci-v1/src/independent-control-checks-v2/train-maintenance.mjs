@@ -65,8 +65,8 @@ import { TrainSweepStore } from './train-sweep-store.mjs';
 import { runStrictLane, strictIdentity, strictSettingsDigest, strictReadiness, strictFrontReadiness, strictFrontSourceHealthy, sealedHolderStop, sweepProgress, recordFollows } from './train-strict.mjs';
 import { ScanProgress } from './train-scan-progress.mjs';
 import { layerOf, loadPolicy } from '../../../../../scripts/ci/merge-admission-policy.mjs';
-import { resolvePRTaskBinding } from '../../../../../scripts/ci/clued-pr-task-binding.mjs';
-import { BATCH_MAX_LIMIT, STAGING_REF, STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
+import { resolvePRTaskBinding } from '../../../../../scripts/ci/whimwren-pr-task-binding.mjs';
+import { BATCH_MAX_LIMIT, WHIMWREN_STAGING_REF, WHIMWREN_STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
   invalidateTrainIntent, publishTrainStaging, reconcileTrainIntent, trainMainContains, validTrainMembers, fixTrainMarker, sharedTrainMembers,
   TRAIN_STAGING_WORKFLOWS, runsOfRequired, ABSENT_OID, exactTrainChecksDecision, TRAIN_LANDING_CHECK_FAILED, TRAIN_LANDING_RULES_MISSING,
   TRAIN_CHECKS_WAITING } from './train-landing.mjs';
@@ -266,7 +266,7 @@ const queueSubject = ({ pr, headSha, claimId, fence, epoch }) =>
 const workHandle = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 
 // executorAppId (己′＋乙′, PLAN-cicd-endstate-v3-20261130 §2.2): the App main's rules and the landing route are read as; the node entry
-// leaves it (this App), the train tick (scripts/ci/clued-train-hosted.mjs) passes the hosted admission App.
+// leaves it (this App), the train tick (scripts/ci/whimwren-train-hosted.mjs) passes the hosted admission App.
 async function runSharedTrain({ job, trainV2: train, github, native, landing, trainLanding, admission, live = () => {},
   clock = Date.now, startedAt, executorAppId = APP_ID, sleep = wait, notice = line => console.log(line) }, fx) {
   validateTrainRun(job);
@@ -587,6 +587,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
   const { testSha, checksPolicyVersion: policyVersion } = batch;
   if (!Array.isArray(batch.requiredRuns) || !Array.isArray(batch.requiredRunRecovery)) return batch;
   // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：按这批记下的暂存引用查运行、登记（没有即节点那条）。
+  // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删（没有 stagingRef 的旧意图 = 旧名 clued-train/staging）
   const stagingRef = batch.stagingIntent?.stagingRef ?? 'refs/heads/clued-train/staging';
   const stagingBranch = stagingRef.slice('refs/heads/'.length);
   const handle = batchHandle(batch);
@@ -648,7 +649,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
 }
 
 // The shared train's ports over one transport, the same for every executor: a node's resident (main below) and the hosted
-// train entry (scripts/ci/clued-train-hosted.mjs) call it; only the transport, the App the ports act as and verifyMember differ.
+// train entry (scripts/ci/whimwren-train-hosted.mjs) call it; only the transport, the App the ports act as and verifyMember differ.
 export function sharedTrainRuntime({ transport, batchEffects, admission, github, job, live, executorAppId = APP_ID }) {
   if (transport == null) return transport;
   const command = payload => transport.command({ ...payload, scope: transport.scope.contextKey, repository: job.repo });
@@ -908,7 +909,7 @@ function inspection(result) {
 
 // K10 / A2 (PLAN-pr-to-merge-latency-20261202 §2): a single member located red on S (the end of a bisection, or a batch of one) is
 // handed to train.noteEscape, which decides from the checks it already reads whether affected-tests was green on that head (an
-// affected_escape, scripts/ci/clued-train-flaky.mjs#affectedEscape). Bookkeeping only: it runs after the kick-out was sent and an
+// affected_escape, scripts/ci/whimwren-train-flaky.mjs#affectedEscape). Bookkeeping only: it runs after the kick-out was sent and an
 // error or a missing port just means nothing is recorded; it never blocks the tick.
 export async function noteAffectedEscape(train, info) {
   if (typeof train?.noteEscape !== 'function') return false;
@@ -2158,7 +2159,8 @@ async function openFront({ job, github, native, claimScope, until, sweepStore, h
   if (refusal === 'TRAIN_FRONT_BATCH_RUNNING' && pushing && !pushing.rehearsalOnly && running) {
     try {
       if (!(await sweepStore.landingBatchByTest(running.testSha))) {
-        fx.n++; await pushing.landing.pointRef(STAGING_REF, running.testSha);
+        // B7-2：协议 1 的暂存写入也落在新前缀 whimwren-train/ 下（读侧新旧都认）。
+        fx.n++; await pushing.landing.pointRef(WHIMWREN_STAGING_REF, running.testSha);
         await sweepStore.appendLandingBatch({ writtenAt: isoOf(clock()), runId: job.runId, frontPr: running.pr, frontHeadSha: running.headSha,
           baseSha: running.baseSha, testSha: running.testSha, testTree: running.testTree, attempt: running.attempt,
           members: [{ pr: running.pr, headSha: running.headSha, claimId: running.claimId }] });
@@ -2252,8 +2254,8 @@ async function findRiders({ github, native, fx, job, rows, claimScope, holder, w
 }
 
 // ADR 0018 §3: the members, S and S's tree of the batch push opens, with the landing port's writes (counted). One member: GitHub's test merge.
-// Several: clued-train/staging.tmp forced to T, each member merged in (a conflict or a head already in T leaves that member out), the
-// chain read back. Either way clued-train/staging is forced to S (the CI trigger for the required checks other Apps produce on S).
+// Several: whimwren-train/staging.tmp forced to T, each member merged in (a conflict or a head already in T leaves that member out), the
+// chain read back. Either way whimwren-train/staging is forced to S (the CI trigger for the required checks other Apps produce on S).
 async function composeBatch({ github, native, landing, max, rows, claimScope, state, job, holder, front, mainSha, fx, layerOfPaths, frontBaseSha, landability = null }) {
   // D6 §8.4 (b): the landing state could not be read while this node has landing batches (adoptLanded): its own decision, not a sweep's.
   if (!state) return { refusal: 'TRAIN_LANDING_STATE_UNREADABLE' };
@@ -2266,7 +2268,7 @@ async function composeBatch({ github, native, landing, max, rows, claimScope, st
   let members = picked.members, testSha = front.testMerge?.sha ?? null, testTree = front.testMerge?.tree ?? null;
   try {
     if (members.length > 1) {
-      fx.n++; await landing.pointRef(STAGING_TMP_REF, mainSha);
+      fx.n++; await landing.pointRef(WHIMWREN_STAGING_TMP_REF, mainSha);
       const kept = [], steps = [];
       for (const m of members) {
         fx.n++;
@@ -2283,7 +2285,7 @@ async function composeBatch({ github, native, landing, max, rows, claimScope, st
       }
     }
     if (!SHA.test(testSha ?? '') || !SHA.test(testTree ?? '')) return { refusal: 'FRONT_TEST_MERGE_NOT_READY' };
-    fx.n++; await landing.pointRef(STAGING_REF, testSha);
+    fx.n++; await landing.pointRef(WHIMWREN_STAGING_REF, testSha);
   } catch { return { refusal: 'FRONT_TEST_MERGE_NOT_READY' }; }
   return { members, testSha, testTree, suspect: picked.suspect, stateSuspect: state.suspect, state };
 }

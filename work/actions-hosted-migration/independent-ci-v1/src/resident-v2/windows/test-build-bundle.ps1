@@ -6,7 +6,7 @@ function Yes([bool]$v,[string]$what){if(-not $v){throw ('BUNDLE_TEST_FAILED:'+$w
 function Refuse([scriptblock]$f,[string]$what){$no=$false;try{& $f}catch{$no=$true};Yes $no $what}
 function Refused-With([scriptblock]$f,[string]$code,[string]$what){$got=$null;try{& $f}catch{$got=$_.Exception.Message};Yes ($got -ceq $code) ($what+':'+$got)}
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($tool,[ref]$t,[ref]$e);if($e.Count){throw 'BUILD_BUNDLE_PARSE_FAILED'}
-$ReviewedPrefix='refs/reviewed/';$TestPrefix='refs/clued-test/'
+$ReviewedPrefix='refs/reviewed/';$TestPrefix='refs/whimwren-test/'
 foreach($name in @('Utc','Hash-Bytes','Hash-Text','Absent','Quote-Arg','Invoke-Git','Assert-FormalRefName','New-RefMap','Split-Refs','Ref-Map','Same-Map','Ref-List-Sha','Reviewed-Map','Reviewed-Commits','Bundle-Header',
   'Ref-Diff','Ref-Target-Types','Ref-Type-Allowed','Build-Store','Retry-Allowed','Race-Retry-Allowed','Fetch-Store','Branch-Only-Hint','Move-FailedGen2',
   'Remove-Tree','Test-RealDir','Seed-Lock','Seed-Unlock','Seed-Shape-Problem','Seed-Discard','Seed-Meta-Read','Unix-Now','Seed-Wanted','Seed-Begin','Seed-Prime','Seed-Drop-Refs','Seed-Failure','Seed-Error-Text','Seed-Bytes','Seed-Update',
@@ -29,10 +29,10 @@ Refuse {Ref-Map "$a`trefs/pull/1/head`n" "`t" $true} 'non-formal-ref'
 Refuse {Ref-Map "$a`trefs/heads/x.lock`n" "`t" $true} 'lock-ref'
 Refuse {Split-Refs "$a refs/reviewed/$b`n$a refs/heads/main`n" ' ' $false $true} 'reviewed-ref-must-name-its-sha'
 # step 3c-2: the tested commit S of a train front batch, at most one ref, named by its own SHA, only where reviewed refs are
-$sp=Split-Refs "$a refs/heads/main`n$b refs/clued-test/$b`n" ' ' $false $true;Yes ($sp.test.Count -eq 1 -and $sp.test["refs/clued-test/$b"] -ceq $b -and $sp.formal.Count -eq 1) 'test-ref'
-Refused-With {Split-Refs "$a refs/heads/main`n$a refs/clued-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'test-ref-must-name-its-sha'
-Refused-With {Split-Refs "$a refs/heads/main`n$a refs/clued-test/$a`n$b refs/clued-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'one-test-ref'
-Refuse {Ref-Map "$b`trefs/clued-test/$b`n$a`trefs/heads/main`n" "`t" $true} 'test-ref-never-from-ls-remote'
+$sp=Split-Refs "$a refs/heads/main`n$b refs/whimwren-test/$b`n" ' ' $false $true;Yes ($sp.test.Count -eq 1 -and $sp.test["refs/whimwren-test/$b"] -ceq $b -and $sp.formal.Count -eq 1) 'test-ref'
+Refused-With {Split-Refs "$a refs/heads/main`n$a refs/whimwren-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'test-ref-must-name-its-sha'
+Refused-With {Split-Refs "$a refs/heads/main`n$a refs/whimwren-test/$a`n$b refs/whimwren-test/$b`n" ' ' $false $true} 'EXACT_TEST_REF_REQUIRED' 'one-test-ref'
+Refuse {Ref-Map "$b`trefs/whimwren-test/$b`n$a`trefs/heads/main`n" "`t" $true} 'test-ref-never-from-ls-remote'
 # the receipt's test-ref list hash is prepare-workspaces.py#ref_list_sha's: sha256 of '' for S = H
 Yes ((Ref-List-Sha (New-RefMap)) -ceq 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855') 'empty-test-ref-list-sha'
 # reviewed records: exact count line, unique fingerprints, commits derived and sorted
@@ -50,7 +50,7 @@ Refuse {Reviewed-Commits ($toml.Replace('# clued-reviewed-count: ','# other-revi
 $h1='1'*40;$h2='2'*40;$h3='3'*40;$tS='4'*40;$tT='5'*40;$tTree='6'*40
 function Desc4($o){$d=[ordered]@{contract=$ChainContract;pr=901;headSha=$h1;baseSha=$tT;testSha=$tS;testTree=$tTree;members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h2},[ordered]@{pr=903;headSha=$h3})};foreach($k in $o.Keys){$d[$k]=$o[$k]};return (($d|ConvertTo-Json -Depth 5 -Compress)|ConvertFrom-Json)}
 $ch=Chain-Of (Desc4 @{});Yes ($ch.members.Count -eq 3 -and $ch.members[2].pr -eq 903 -and $ch.members[0].headSha -ceq $h1 -and $ch.testTree -ceq $tTree) 'chain-of'
-Yes ($ChainContract -ceq 'clued.independent-ci.resident-batch-descriptor/4' -and $ChainMembersMax -eq 4) 'chain-contract'
+Yes ($ChainContract -ceq 'whimwren.independent-ci.resident-batch-descriptor/4' -and $ChainMembersMax -eq 4) 'chain-contract'
 foreach($bad in @(@{members=@([ordered]@{pr=901;headSha=$h1})},@{members=@([ordered]@{pr=902;headSha=$h2},[ordered]@{pr=901;headSha=$h1})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=901;headSha=$h2})},
   @{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h1})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$tS})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$tT})},
   @{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h2;claimId='x'})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=$true;headSha=$h2})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr='902';headSha=$h2})},
@@ -73,7 +73,7 @@ foreach($bad in @("$h1`trefs/pull/901/head`n$h2`trefs/pull/901/head`n","x`trefs/
 $rdDir=Join-Path ([IO.Path]::GetTempPath()) ('rd4-'+[Guid]::NewGuid().ToString('N'));[void][IO.Directory]::CreateDirectory($rdDir)
 try{
  $BatchId='0123456789abcdef-0123456789ab';$Descriptor=Join-Path $rdDir 'descriptor.json'
- $base3=[ordered]@{contract='clued.independent-ci.resident-batch-descriptor/3';batchId=$BatchId;repo='tdoljyj/cross-memory-system';pr=901;headSha=$h1;testSha=$tS;baseSha=$tT;sourceCommit=$tT;gitleaksTomlSha256=('e'*64)}
+ $base3=[ordered]@{contract='whimwren.independent-ci.resident-batch-descriptor/3';batchId=$BatchId;repo='tdoljyj/cross-memory-system';pr=901;headSha=$h1;testSha=$tS;baseSha=$tT;sourceCommit=$tT;gitleaksTomlSha256=('e'*64)}
  function Put-Desc($o){$d=[ordered]@{};foreach($k in $base3.Keys){$d[$k]=$base3[$k]};foreach($k in $o.Keys){$d[$k]=$o[$k]};[IO.File]::WriteAllText($Descriptor,($d|ConvertTo-Json -Depth 5 -Compress))}
  Put-Desc @{};$rd=Read-Descriptor;Yes ($null -eq $rd.chain -and $rd.value.testSha -ceq $tS) 'read-descriptor-3'
  $m4=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h2})
@@ -81,7 +81,7 @@ try{
  Put-Desc @{members=$m4};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-3-never-with-members'
  Put-Desc @{testTree=$tTree};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-3-never-with-tree'
  Put-Desc @{contract=$ChainContract;members=$m4};Refused-With {Read-Descriptor} 'BATCH_CHAIN_DESCRIPTOR_REFUSED' 'descriptor-4-needs-tree'
- Put-Desc @{contract='clued.independent-ci.resident-batch-descriptor/5';testTree=$tTree;members=$m4};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-5-refused'
+ Put-Desc @{contract='whimwren.independent-ci.resident-batch-descriptor/5';testTree=$tTree;members=$m4};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-5-refused'
 }finally{[IO.Directory]::Delete($rdDir,$true)}
 # The branch-only hint (Decision 98fec682): its table is empty since PR #991 brought d94cd486 into main, so no step gives one.
 $d94='d94cd486e29a7362888fc32cd807ceb38890acb6'
@@ -254,11 +254,11 @@ if($git){
   New-Case @{} $null;$Base=$c2
   Refused-With {Fetch-Store} 'REMOTE_MAIN_BASE_CHANGED' 'refusal-final'
   Yes ($attempts -eq 1 -and -not (Test-Path -LiteralPath $FetchDir2)) 'refusal-not-retried'
-  # 6b. step 3c-2, a train front batch: S fetched by SHA under refs/clued-test/<S>, its parents exactly [T, H]
+  # 6b. step 3c-2, a train front batch: S fetched by SHA under refs/whimwren-test/<S>, its parents exactly [T, H]
   New-Case @{} $null;$Test=$cS;$s=Fetch-Store
   Yes ($attempts -eq 1 -and $s.expectedTest.Count -eq 1 -and $s.expectedTest[$TestPrefix+$cS] -ceq $cS -and (Same-Map $s.remote $expected)) 'front-store'
   Yes (@($calls|Where-Object{$_ -ceq 'fetch-test'}).Count -eq 1 -and (@($s.branchesAtHead)-join '|') -ceq 'refs/heads/feature') 'front-fetch-test'
-  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
   $hdr=Bundle-Header $fb;Yes ((Same-Map $hdr.formal $expected) -and (Same-Map $hdr.reviewed $s.expectedReviewed) -and (Same-Map $hdr.test $s.expectedTest)) 'front-bundle'
   # S = H: no test ref anywhere, the same glob adds nothing
   New-Case @{} $null;$s=Fetch-Store
@@ -297,7 +297,7 @@ if($git){
    Chain-Case $k @{};$s=Fetch-Store
    Yes ($attempts -eq 1 -and $s.expectedTest.Count -eq 1 -and $s.expectedTest[$TestPrefix+$k.s3] -ceq $k.s3 -and (Same-Map $s.remote $chainRefs)) 'chain-store'
    Yes (@($calls|Where-Object{$_ -ceq 'test-parents'}).Count -eq 3 -and @($calls|Where-Object{$_ -ceq 'ls-remote-members'}).Count -eq 1 -and @($calls|Where-Object{$_ -ceq 'test-tree'}).Count -eq 1 -and @($calls|Where-Object{$_ -ceq 'member-cat-file'}).Count -eq 3) 'chain-store-steps'
-   $cb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$cb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+   $cb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$cb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
    $hdr=Bundle-Header $cb;Yes ((Same-Map $hdr.formal $chainRefs) -and (Same-Map $hdr.test $s.expectedTest)) 'chain-bundle'
    # a wrong parent (S2's parents swapped), a head that is not a member's, members in another order, one member fewer: refused, never retried
    Chain-Case $k @{testSha=$k.sw3};Refused-With {Fetch-Store} 'BATCH_CHAIN_REQUIRED' 'chain-swapped';Yes ($attempts -eq 1 -and $stage -ceq 'test-chain-readback') 'chain-swapped-not-retried'
@@ -414,7 +414,7 @@ if($git){
   $all=Store-Refs $s;Yes ((Same-Map $all.formal $expected) -and $all.reviewed.Count -eq 1 -and $all.test.Count -eq 0) 'seeded-store-no-seed-refs'
   Yes (Git-Ok @(('--git-dir='+$s.dir),'fsck','--full','--strict')) 'seeded-store-fsck'
   foreach($f in @('shallow','info\grafts','objects\info\alternates','objects\info\http-alternates')){Yes (-not (Test-Path -LiteralPath (Join-Path $s.dir $f))) ('seeded-store-no-'+$f)}
-  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
   $hdr=Bundle-Header $fb;Yes ((Same-Map $hdr.formal $expected) -and (Same-Map $hdr.reviewed $s.expectedReviewed)) 'seeded-bundle'
   $metaBefore=[IO.File]::ReadAllText($SeedMeta);Seed-Update $s
   Yes ($seedReport.updated -and ([IO.File]::ReadAllText($SeedMeta) | ConvertFrom-Json).lastFullFetchSeconds -eq 500) 'seeded-update-keeps-the-unseeded-measurement'
@@ -426,7 +426,7 @@ if($git){
   $all=Store-Refs $s
   Yes ($s.unseeded -eq $false -and (Same-Map $all.formal $expected) -and $all.reviewed.Count -eq 1 -and -not $all.formal.ContainsKey('refs/heads/evil')) 'seed-refs-never-survive'
   # the seed's object may sit unreachable in the store, but a ref is only what GitHub says, and the bundle carries reachable objects only
-  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'))
+  $fb=Join-Path $Root 'all-refs.bundle';$null=Invoke-Git 'bundle-create' ($Common+@($s.gd,'bundle','create','--quiet','--version=2',$fb,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'))
   $hdr=Bundle-Header $fb;Yes ((Same-Map $hdr.formal $expected) -and (Same-Map $hdr.reviewed $s.expectedReviewed)) 'seed-evil-bundle-refs'
   $clone=Join-Path $tmp 'bundle-clone.git';Yes (Git-Ok @('clone','-q','--bare',$fb,$clone)) 'bundle-clones'
   Yes (-not (Git-Ok @(('--git-dir='+$clone),'cat-file','-e',$evil))) 'seed-evil-object-not-in-bundle'
@@ -560,7 +560,7 @@ if($git){
   if($mainBlockRun){
    $res=Join-Path $tmp 'resident';$batch='0123456789abcdef-0123456789ab';$ob=Join-Path $res ('outbox\'+$batch)
    [void][IO.Directory]::CreateDirectory($ob);[void][IO.Directory]::CreateDirectory((Join-Path $res 'bundles'))
-   $descriptor=[ordered]@{contract='clued.independent-ci.resident-batch-descriptor/3';batchId=$batch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$c2;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
+   $descriptor=[ordered]@{contract='whimwren.independent-ci.resident-batch-descriptor/3';batchId=$batch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$c2;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
    [IO.File]::WriteAllText((Join-Path $ob 'descriptor.json'),($descriptor|ConvertTo-Json -Compress))
    $text=[IO.File]::ReadAllText($tool)
    foreach($pair in @(@("`$Resident=Join-Path `$CiRoot 'resident'","`$Resident='$res'"),@("`$Url='https://github.com/tdoljyj/cross-memory-system.git'","`$Url='$Url'"),
@@ -620,7 +620,7 @@ if($git){
    Yes ($code -eq 2 -and $v.reason -ceq 'SOURCE_COMMIT_NOT_ON_REMOTE') ('source-commit-not-on-remote:'+$out)
    # step 3c-2: a train front batch's whole run carries S in the bundle and the receipt
    $fbatch='0123456789abcdef-abcdef012345';$fob=Join-Path $res ('outbox\'+$fbatch);[void][IO.Directory]::CreateDirectory($fob)
-   $fd=[ordered]@{contract='clued.independent-ci.resident-batch-descriptor/3';batchId=$fbatch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$cS;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
+   $fd=[ordered]@{contract='whimwren.independent-ci.resident-batch-descriptor/3';batchId=$fbatch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$cS;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
    [IO.File]::WriteAllText((Join-Path $fob 'descriptor.json'),($fd|ConvertTo-Json -Compress))
    $out=(& powershell -NoProfile -NonInteractive -File $copy -BatchId $fbatch)-join '';$code=$LASTEXITCODE;$v=$out|ConvertFrom-Json
    Yes ($code -eq 0 -and $v.status -ceq 'BUNDLE_WRITTEN') ('front-main-block-answer:'+$out)

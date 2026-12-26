@@ -66,17 +66,19 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions   # JavaScriptSerializer (Windows PowerShell 5.1 does not load it by itself)
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 $CredentialDirectory = 'C:\ProgramData\CluedIndependentCI\first-install\credentials'
-$WorkParent = 'C:\ProgramData\CluedBootstrap'
-$ProtectedToolCache = 'C:\ProgramData\CluedBootstrapTools'
+$WorkParent = 'C:\ProgramData\WhimwrenBootstrap'
+$ProtectedToolCache = 'C:\ProgramData\WhimwrenBootstrapTools'
 $FleetDebugRoot = 'C:\ProgramData\CluedFleetDebug'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $TarExe = 'C:\Windows\System32\tar.exe'
 $Resident = 'tree/work/independent-ci-resident-v1'
-$PrereqContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
+$PrereqContract = 'whimwren.independent-ci.fleet-node-prereq-manifest/1'
+# B7 rename: a manifest published before the rename carries the clued name; both are read.
+$PrereqLegacyContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
 $PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh')
 $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
-$InstallProgressRoot = 'C:\ProgramData\CluedInstallProgress'
-$FleetDeliveryEntry = 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
+$InstallProgressRoot = 'C:\ProgramData\WhimwrenInstallProgress'
+$FleetDeliveryEntry = 'C:\ProgramData\WhimwrenFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
 $HostLimitSeconds = 4 * 3600      # P1: Windows features, WSL, accounts, the distribution, docker in it
 $LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + runner-quiet wait + verify, with margin
 # B7-4b: the node's brand is read off the CI root, never a switch (the same rule as package-lifecycle.ps1, kept local
@@ -158,7 +160,7 @@ function Get-DeliveryReadyProblems([string]$dir, [string]$version, [hashtable]$h
 #   install). Every item's shape is checked whatever the run.
 function Test-PrereqManifest($m, [string[]]$needed = $PrereqNames, [bool]$debsNeeded = $true) {
   $codes = @()
-  if ((Get-Key $m 'contract') -cne $PrereqContract -or $null -eq (Get-Key $m 'items')) { return , @('PREREQ_MANIFEST_SHAPE') }
+  if ((Get-Key $m 'contract') -cnotin @($PrereqContract, $PrereqLegacyContract) -or $null -eq (Get-Key $m 'items')) { return , @('PREREQ_MANIFEST_SHAPE') }
   $names = @()
   foreach ($i in @($m['items'])) {
     if ($i -isnot [Collections.IDictionary]) { $codes += 'PREREQ_ITEM_SHAPE'; continue }
@@ -286,7 +288,7 @@ function Stop-StageWithCause([string]$code, [string]$cause) {
 function Protect-FleetDebugText([string]$text) {
   # Free-form error messages can contain arguments, headers or opaque credentials.
   # Keep the type and location even when the message cannot be published.
-  if ($text -match '(?im)-----BEGIN |\b(?:bearer|basic)\s+\S|(?:clued_bnd_|clued_hbt_|gh[pousr]_|github_pat_|sb_secret_|sbp_|AKIA|eyJ)[A-Za-z0-9_-]{8,}|\b[a-f0-9]{64}\b|https?://[^\s/]+@|https?://[^\s''"]+\?|\b(?:authorization|apikey|authHash|[A-Za-z0-9_-]*(?:token|password|secret|lease[ _-]?key|private[ _-]?key|app[ _-]?key))["'']?\s*[:=]|^\s*[A-Z_][A-Z0-9_]*=') {
+  if ($text -match '(?im)-----BEGIN |\b(?:bearer|basic)\s+\S|(?:clued_bnd_|whimwren_bnd_|clued_hbt_|gh[pousr]_|github_pat_|sb_secret_|sbp_|AKIA|eyJ)[A-Za-z0-9_-]{8,}|\b[a-f0-9]{64}\b|https?://[^\s/]+@|https?://[^\s''"]+\?|\b(?:authorization|apikey|authHash|[A-Za-z0-9_-]*(?:token|password|secret|lease[ _-]?key|private[ _-]?key|app[ _-]?key))["'']?\s*[:=]|^\s*[A-Z_][A-Z0-9_]*=') {
     return '[redacted]'
   }
   if ($text.Length -gt 4096) { return $text.Substring(0,4096) + ' [truncated]' }
@@ -463,7 +465,7 @@ function Write-FleetDebugFailure($verdict, $bootstrapTail, [string]$hostLog, [st
     try { Get-FleetDebugLogTail @(Get-Content -LiteralPath $hostLog -Encoding UTF8 -Tail 30) }
     catch { $hostLogError = $_.Exception.GetType().FullName }
   }
-  $evidence = [ordered]@{ contract='clued.independent-ci.fleet-debug-failure/1'
+  $evidence = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-failure/1'
     verdict=(ConvertTo-FleetDebugDiagnostic $verdict)
     logs=@{bootstrap=@(Get-FleetDebugLogTail $bootstrapTail); host=@($hostTail); hostLogError=$hostLogError} }
   $child = Get-Key $verdict 'child'
@@ -665,7 +667,7 @@ function Assert-FleetDeliveryTrust([string]$path) {
 
 function Get-FleetReinstallEntryEvidence {
   $root = Join-Path $FleetResources.ciRoot 'resident'
-  $delivery = 'C:\ProgramData\CluedFleetDelivery'
+  $delivery = 'C:\ProgramData\WhimwrenFleetDelivery'
   $files = @((Join-Path $root 'upgrade\current.json'), (Join-Path $root 'install\install-receipt.json'))
   try {
     $hasDelivery = $null -ne (Get-FleetPathItem $delivery)
@@ -689,8 +691,8 @@ function Get-FleetReinstallEntryEvidence {
     try { $digest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
     $receipt = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([Text.Encoding]::UTF8.GetString($raw))
-    if ($current.contract -cne 'clued.independent-ci.resident-upgrade-ordinal/1' -or
-        $receipt.contract -cnotmatch '^clued\.independent-ci\.resident-install-receipt/[1-7]$' -or
+    if ($current.contract -cne 'whimwren.independent-ci.resident-upgrade-ordinal/1' -or
+        $receipt.contract -cnotmatch '^whimwren\.independent-ci\.resident-install-receipt/[1-7]$' -or
         $current.installReceiptSha256 -cne $digest) {
       throw 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED'
     }
@@ -704,7 +706,7 @@ function Get-FleetReinstallEntryEvidence {
       Assert-FleetLocalPath $account
       Assert-FleetDeliveryTrust $account
       $record = Read-FleetConnectionJson $account
-      if ($record.contract -cne 'clued.independent-ci.companion-account/1') {
+      if ($record.contract -cne 'whimwren.independent-ci.companion-account/1') {
         return @{ problem = 'FLEET_REINSTALL_OPERATOR_REFUSED' }
       }
       $sid = $record.operatorSid
@@ -739,7 +741,7 @@ function Get-FleetDeliverySubject([string]$operatorSid, [string]$operationId, [s
   $f = try { $p.targetFingerprint } catch { $null }
   $d = try { Join-Path $FleetDeliveryRoot ([string]$p.requestSha256 + '\' + $p.operationId + '\assets') } catch { '' }
   $problems = New-Object Collections.Generic.List[string]
-  foreach ($t in @(@('contract', { $p.contract -ceq 'clued.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
+  foreach ($t in @(@('contract', { $p.contract -ceq 'whimwren.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
       @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
       @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }), @('version', { $f.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
       @('upgradeOrdinal', { $co = $c.PSObject.Properties['upgradeOrdinal']; $po = $p.PSObject.Properties['upgradeOrdinal']; $co -and $po -and $co.Value -eq $po.Value }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
@@ -767,7 +769,7 @@ function Get-FleetDeliverySubject([string]$operatorSid, [string]$operationId, [s
 # 048768df: the Owner's window keeps no quick edit, so a click cannot select in it and hold every write. Best effort only.
 function Disable-FleetConsoleQuickEdit {
   try {
-    $t = Add-Type -Name ConsoleMode -Namespace CluedBootstrap -PassThru -MemberDefinition @'
+    $t = Add-Type -Name ConsoleMode -Namespace WhimwrenBootstrap -PassThru -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateFileW(string n, uint a, uint s, IntPtr p, uint d, uint f, IntPtr t);
 [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint m);
 [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint m);
@@ -866,7 +868,7 @@ function Copy-FleetDebugSnapshot([string]$source, [string]$target, [string]$cach
   }
   $js = New-Object Web.Script.Serialization.JavaScriptSerializer
   $inputData = $js.DeserializeObject([IO.File]::ReadAllText((Join-Path $target "$tag.debug.json")))
-  if ((Get-Key $inputData 'contract') -cne 'clued.independent-ci.fleet-debug-input/1' -or
+  if ((Get-Key $inputData 'contract') -cne 'whimwren.independent-ci.fleet-debug-input/1' -or
       (Get-Key $inputData 'commit') -cnotmatch '^[0-9a-f]{40}$' -or $version -cne ('debug-' + $inputData.commit.Substring(0,12)) -or
       (Get-Key $inputData 'version') -cne $version -or (Get-Key $inputData 'archive_sha256') -cnotmatch '^[0-9a-f]{64}$' -or
       $inputData.archive_sha256 -cne (Get-Key $sums "$tag.tar")) { throw 'FLEET_DEBUG_INPUT_REFUSED' }
@@ -889,7 +891,7 @@ function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]
     foreach ($item in $pending) {
       $file = Join-Path $results ($item.Name + '.json')
       if ([IO.File]::Exists($file)) { continue }
-      $result = @{ contract='clued.independent-ci.fleet-debug-result/1'; round=$item.Name; machine=[Environment]::MachineName
+      $result = @{ contract='whimwren.independent-ci.fleet-debug-result/1'; round=$item.Name; machine=[Environment]::MachineName
         status='FLEET_DEBUG_ROUND_FAILED'; at=[DateTimeOffset]::UtcNow.ToString('o') }
       Write-Host ('Round ' + $item.Name + ' started.')
       try { & $Apply $item.FullName $result } catch {
@@ -1035,7 +1037,7 @@ function Get-InstallStageVerdict($terminal) {
 function New-BootstrapFailureDirectory {
   # The normal bootstrap work parent is user writable. Keep elevated evidence
   # under a separate, checked Administrator/SYSTEM directory.
-  $root = 'C:\ProgramData\CluedBootstrapFailures'
+  $root = 'C:\ProgramData\WhimwrenBootstrapFailures'
   $ds = New-Object Security.AccessControl.DirectorySecurity
   $ds.SetSecurityDescriptorSddlForm($AdminOnlySddl)
   $item = [IO.Directory]::CreateDirectory($root, $ds)
@@ -1911,7 +1913,7 @@ function Expand-Cached([string]$zip, [string]$name, [string]$sha256, $maxEntryPa
   $lock = $null; $locked = $false
   try {
     if (-not $protectedInputDirectory) {
-      $lock = [Threading.Mutex]::new($false, ('Local\CluedBootstrap.Tool.' + $name + '.' + $sha256))
+      $lock = [Threading.Mutex]::new($false, ('Local\WhimwrenBootstrap.Tool.' + $name + '.' + $sha256))
       try { $locked = $lock.WaitOne() } catch [Threading.AbandonedMutexException] { $locked = $true }
     }
     $state = Get-ExtractState $dir $sha256
@@ -2209,7 +2211,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   $acceptance = Get-Key $launch 'acceptanceSha256'
   $step = Get-Key $launch 'step'
   $sha256 = '^[0-9a-f]{64}$'
-  $contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'
+  $contract = 'whimwren.independent-ci.source-v2-windows-launch-terminal/1'
   $paused = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'
   Assert-FleetLocalPath $log
   $hasLog = [IO.File]::Exists($log)
@@ -2354,7 +2356,7 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
   $record = Read-FleetRecoveryEvidence $path 16384
   $approval = $record.value
   $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-  if ((Get-Key $approval 'contract') -cne 'clued.independent-ci.stale-reinstall-approval/1' -or
+  if ((Get-Key $approval 'contract') -cne 'whimwren.independent-ci.stale-reinstall-approval/1' -or
       (Get-Key $approval 'operatorSid') -cne $operator -or
       (Get-Key $approval 'journalId') -cnotmatch '^[0-9a-f]{32}$' -or
       (Get-Key $approval 'maintenanceOperationId') -cne (Split-Path -Leaf $directory) -or
@@ -2387,7 +2389,7 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
 function Assert-FleetStaleReinstallArguments([bool]$admin, [bool]$debugRound) {
   if (-not $StaleReinstall) { return }
   if (-not $admin -or $debugRound -or $Stage -or $DebugFrom -or $DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or
-      $StaleReinstallApproval -or $Action -cne 'Install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+      $StaleReinstallApproval -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
     throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED'
   }
 }
@@ -2399,7 +2401,7 @@ function Get-FleetStaleReinstallOperationId([string]$journalId, [string]$nodeId,
     [string]$previousOperationId, [string]$grantId) {
   $digest = [Security.Cryptography.SHA256]::Create()
   try {
-    $bytes = $digest.ComputeHash([Text.Encoding]::UTF8.GetBytes((@('clued.independent-ci.stale-reinstall-approval/1', $journalId,
+    $bytes = $digest.ComputeHash([Text.Encoding]::UTF8.GetBytes((@('whimwren.independent-ci.stale-reinstall-approval/1', $journalId,
       $nodeId, $bindingId, [string]$bindingGeneration, $previousOperationId, $grantId) -join '|')))
   } finally { $digest.Dispose() }
   $bytes[6] = ($bytes[6] -band 0x0f) -bor 0x80
@@ -2646,7 +2648,7 @@ function Exit-FleetStaleReinstallFence([string]$residentRoot, $approval, $recove
 function Read-FleetStaleReinstallCompletion([string]$path, $context, $record) {
   $approval = $record.value
   $receipt = (Read-FleetRecoveryEvidence $path 16384).value
-  if ((Get-Key $receipt 'contract') -cne 'clued.independent-ci.fleet-reinstall-completion/1' -or
+  if ((Get-Key $receipt 'contract') -cne 'whimwren.independent-ci.fleet-reinstall-completion/1' -or
       $receipt.recoveryApprovalSha256 -cne $record.sha256 -or $receipt.operationId -cne $approval.journalId -or
       $receipt.maintenanceOperationId -cne $approval.maintenanceOperationId -or $receipt.grantId -cne $context.grantId -or
       $receipt.nodeId -cne $context.nodeConnection.nodeId -or $receipt.sourceSha256 -cne $context.sourceSha256 -or
@@ -2654,7 +2656,7 @@ function Read-FleetStaleReinstallCompletion([string]$path, $context, $record) {
       -not (Test-FleetInstalledReceipt $receipt.receiptSha256)) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
   $node = $context.nodeConnection
   $read = @{action='fleet_maintenance';command='status';scope=$node.scope;node_id=$node.nodeId;binding_generation=$node.generation}
-  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  $status = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $read
   Assert-FleetMaintenanceStatus $status $read $context.grantId
   if ($status.state -cne 'returned' -or $status.install_ready -or $status.operation_id -cne $receipt.maintenanceOperationId -or
       $status.receipt_id -cne $receipt.returnReceiptId) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
@@ -2735,7 +2737,7 @@ function Test-FleetInstalledLinuxUpgradeOrdinal([string]$root, $current, [string
   $manifest = Get-Key $linux 'manifestSha256'
   $match = Get-Key $facts 'liveMatchesCurrent'
   $pins = Get-Key $facts 'pinsOk'
-  return ((Get-Key $facts 'contract') -ceq 'clued.independent-ci.linux-version-facts/2' -and
+  return ((Get-Key $facts 'contract') -ceq 'whimwren.independent-ci.linux-version-facts/2' -and
     (Get-Key $facts 'upgradeOrdinal') -eq $UpgradeOrdinal -and (Get-Key $linux 'upgradeOrdinal') -eq $UpgradeOrdinal -and
     $match -is [bool] -and $match -and $pins -is [bool] -and $pins -and $facts.ContainsKey('staged') -and $null -eq $facts.staged -and
     (Get-Key $facts 'sourceCommit') -ceq $commit -and (Get-Key $facts 'ciSourceManifestSha256') -ceq $sourceSha -and
@@ -2774,7 +2776,7 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
 
 function Write-FleetDeliveryResult([string]$path, $delivery, [string]$phase, [string]$code, [string]$receiptSha, [string]$returnReceiptId = '') {
   Write-FleetJournalJson $path @{
-    contract = 'clued.independent-ci.fleet-reinstall-result/1'; operationId = $delivery.operationId
+    contract = 'whimwren.independent-ci.fleet-reinstall-result/1'; operationId = $delivery.operationId
     grantId = $delivery.grantId; requestSha256 = $delivery.requestSha256; sourceSha256 = $delivery.sourceSha256
     nodeId = $delivery.nodeId; bindingGeneration = $delivery.bindingGeneration
     phase = $phase; receiptSha256 = $receiptSha; returnReceiptId = $returnReceiptId; code = $code; pid = $PID; at = [DateTimeOffset]::UtcNow.ToString('o')
@@ -2798,7 +2800,7 @@ function Confirm-FleetDeliveryComplete([string]$path, $delivery, $progress, $ins
 }
 
 function Assert-FleetDeliveryResult($back, $delivery, [string]$receiptSha, [string]$returned) {
-  if ((Get-Key $back 'contract') -cne 'clued.independent-ci.fleet-reinstall-result/1' -or
+  if ((Get-Key $back 'contract') -cne 'whimwren.independent-ci.fleet-reinstall-result/1' -or
       $back.phase -cne 'COMPLETE' -or $back.operationId -cne $delivery.operationId -or $back.grantId -cne $delivery.grantId -or
       $back.requestSha256 -cne $delivery.requestSha256 -or $back.sourceSha256 -cne $delivery.sourceSha256 -or
       $back.nodeId -cne $delivery.nodeId -or $back.bindingGeneration -ne $delivery.bindingGeneration -or
@@ -2856,7 +2858,7 @@ function Complete-FleetReinstall([string]$progressFile, $context, $delivery, [st
   if (Get-Key $context 'recoveryResult') {
     Assert-FleetLocalPath $context.recoveryResult
     Write-FleetJournalJson $context.recoveryResult @{
-      contract='clued.independent-ci.fleet-reinstall-completion/1'; status='FLEET_LIFECYCLE_COMPLETE'; mode='Reinstall'
+      contract='whimwren.independent-ci.fleet-reinstall-completion/1'; status='FLEET_LIFECYCLE_COMPLETE'; mode='Reinstall'
       recoveryApprovalSha256=$progress.recoveryApprovalSha256; operationId=$progress.operationId
       maintenanceOperationId=(Get-FleetProgressMaintenanceId $progress); grantId=$proof.grantId; nodeId=$proof.nodeId
       bindingId=$progress.bindingId; bindingGeneration=$progress.bindingGeneration; sourceSha256=$proof.sourceSha256
@@ -2916,7 +2918,7 @@ function Assert-FleetCompletedReinstallCanRetarget($progress, $context, $deliver
     return
   }
   # A pending delivery for this operation still needs its original result path.
-  $deliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
+  $deliveryRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
   if ($null -ne (Get-FleetPathItem $deliveryRoot)) {
     Assert-FleetDeliveryTrust $deliveryRoot
     $pendingFile = Join-Path $deliveryRoot 'pending.json'
@@ -2924,7 +2926,7 @@ function Assert-FleetCompletedReinstallCanRetarget($progress, $context, $deliver
       Assert-FleetDeliveryTrust $pendingFile
       $pending = Read-FleetConnectionJson $pendingFile
       $pendingOperation = Get-Key $pending 'operationId'
-      if ((Get-Key $pending 'contract') -cne 'clued.independent-ci.fleet-reinstall/1' -or
+      if ((Get-Key $pending 'contract') -cne 'whimwren.independent-ci.fleet-reinstall/1' -or
           $pendingOperation -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
           $pendingOperation -ceq (Get-FleetProgressMaintenanceId $progress)) {
         throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET'
@@ -3031,7 +3033,7 @@ function Invoke-Stage {
     Assert-FleetStaleReinstallArguments $true $false
     if ($StaleReinstallApproval) {
       if ($DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
-          $LifecycleMode -cne 'Reinstall' -or $Stage -cne 'install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+          $LifecycleMode -cne 'Reinstall' -or $Stage -cne 'install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
         throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED'
       }
       $recoveryRecord = Read-FleetStaleReinstallApproval $StaleReinstallApproval $me.User.Value
@@ -3042,10 +3044,10 @@ function Invoke-Stage {
           $FirstInstallSumsSha256 -cne $approval.firstInstallSumsSha256) { throw 'FLEET_STALE_REINSTALL_ASSETS_CHANGED' }
     }
     if ($ReinstallOperation) {
-      if ($Reset -or $Action -cne 'Install' -or $LifecycleMode -cne 'Reinstall' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+      if ($Reset -or $Action -cne 'Install' -or $LifecycleMode -cne 'Reinstall' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
         throw 'FLEET_REINSTALL_ARGUMENT_REFUSED'
       }
-      Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
+      Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
       Assert-FleetDeliveryTrust $FleetDeliveryEntry
       . (Get-FleetEntryFunctions $FleetDeliveryEntry)
       $delivery = Get-FleetDeliverySubject $me.User.Value $ReinstallOperation $PSCommandPath $ArchiveSha256 $AcceptanceSha256 -AfterSpent
@@ -3195,7 +3197,7 @@ function Invoke-Stage {
         if ($progress.step -ceq 'launcher') {
           $terminal = (Read-StageResult $freshOutput).last
           $terminalStatus = Get-Key $terminal 'status'
-          $launcherTerminal = (Get-Key $terminal 'contract') -ceq 'clued.independent-ci.source-v2-windows-launch-terminal/1' -and
+          $launcherTerminal = (Get-Key $terminal 'contract') -ceq 'whimwren.independent-ci.source-v2-windows-launch-terminal/1' -and
             $terminalStatus -cin @('STOPPED','R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED','PAUSE_NOT_CONFIRMED','R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED')
           # Old journals could already say launcher when prepare refused.
           if ($terminalStatus -ceq 'FLEET_NODE_INSTALL_REFUSED' -or
@@ -3360,17 +3362,17 @@ function Invoke-Stage {
         }
         if ($delivery -and ($context.bindingId -cne $delivery.bindingId -or $context.bindingGeneration -ne $delivery.bindingGeneration -or
             $context.nodeConnection.nodeId -cne $delivery.nodeId)) { throw 'FLEET_REINSTALL_BINDING_CHANGED' }
-        if (-not $DebugBase -and -not $delivery -and -not $recoveryRecord -and -not $env:CLUED_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
+        if (-not $DebugBase -and -not $delivery -and -not $recoveryRecord -and -not $env:WHIMWREN_UNDER_TEST -and -not $env:CLUED_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
           # An explicitly restarted bootstrap can finish the very same operation
           # after the old resident and its probe have already been removed.
-          $resultRoot = 'C:\ProgramData\CluedFleetDelivery'
+          $resultRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
           $pending = try {
             Assert-FleetDeliveryTrust $resultRoot
             $pendingFile = Join-Path $resultRoot 'pending.json'
             Assert-FleetDeliveryTrust $pendingFile
             Read-FleetConnectionJson $pendingFile
           } catch { $null }
-          if ($pending -and (Get-Key $pending 'contract') -ceq 'clued.independent-ci.fleet-reinstall/1' -and
+          if ($pending -and (Get-Key $pending 'contract') -ceq 'whimwren.independent-ci.fleet-reinstall/1' -and
               (Get-Key $pending 'operationId') -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
               (-not $progress -or (Get-Key $pending 'operationId') -ceq (Get-FleetProgressMaintenanceId $progress)) -and
               (Get-Key $pending 'requestSha256') -cmatch '^[0-9a-f]{64}$' -and
@@ -3630,7 +3632,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   Assert-FleetStaleReinstallArguments $admin $DebugRound.IsPresent
   if ($StaleReinstallApproval) {
     if (-not $admin -or $DebugRound -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
-        $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED' }
+        $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED' }
     $approval = (Read-FleetStaleReinstallApproval $StaleReinstallApproval $id.User.Value).value
     $tag = 'fleet-node-' + $approval.targetFingerprint.version
     $formalSums = Join-Path $script:From "$tag.first-install.SHA256SUMS"
@@ -3647,8 +3649,8 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $operator = $id.User.Value
   $delivery = $null
   if ($ReinstallOperation) {
-    if ($Reset -or $Action -cne 'Install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
-    Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
+    if ($Reset -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
+    Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
     Assert-FleetDeliveryTrust $FleetDeliveryEntry
     . (Get-FleetEntryFunctions $FleetDeliveryEntry)
     $delivery = try { Get-FleetDeliverySubject $operator $ReinstallOperation $script:Self -from $script:From } catch {

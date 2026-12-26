@@ -115,7 +115,8 @@ async function createP6Database(root, label) {
     [DB_IDS.bindingA, DB_IDS.owner, DB_IDS.orgA, DB_IDS.workspaceA, DB_TOKEN],
     [DB_IDS.bindingB, DB_IDS.tenantBUser, DB_IDS.orgB, DB_IDS.workspaceB, "b".repeat(64)],
   ]) {
-    await client.query(`insert into public.clued_agent_bindings(
+    // token_hash is reachable only under the new table name since 20261217000000_whimwren_db_rename_expand_v1.
+    await client.query(`insert into public.whimwren_agent_bindings(
       id,user_id,vendor,agent_name,token_hash,scopes,context_keys,organization_id,workspace_id,
       active_context_key,role,purpose,policy_version,revocation_epoch,expires_at,actor_kind
     ) values ($1,$2,'codex','p6-fixture',$3,
@@ -123,7 +124,7 @@ async function createP6Database(root, label) {
       array['project:p6'],$4,$5,'project:p6','owner','project_delivery',1,1,now()+interval '1 day','agent_binding')`,
     [id, user, token, org, workspace]);
   }
-  await client.query(`insert into public.clued_memories(
+  await client.query(`insert into public.whimwren_memories(
     id,user_id,title,content,record_type,scope,status,version,organization_id,workspace_id,p5_visibility
   ) values
     ($1,$2,'p6-a','p6-a-v1','note','global','active',1,$3,$4,'workspace'),
@@ -135,60 +136,35 @@ async function createP6Database(root, label) {
   return { server, databaseDir, migrations };
 }
 
-function p6MutationInput() {
-  return {
-    organization_id: DB_IDS.orgA,
-    workspace_id: DB_IDS.workspaceA,
-    context_key: "project:p6",
-    role: "owner",
-    scope: "canonical:write",
-    purpose: "project_delivery",
-    policy_version: 1,
-    revocation_epoch: 1,
-    target_kind: "record",
-    target_id: DB_IDS.recordA,
-    base_version: 1,
-    idempotency_key: "p6-twin-write-replay",
-    mutation: { content: "p6-a-v2" },
-  };
-}
-
-async function replayP6Write(server, { dryRun = false } = {}) {
+// 20261205190200_drop_p5_tables_v1 removed the P5 replayable write (its tables and attempt/mutate functions were never
+// applied to production), so the final database has no write to replay: a P5 session still opens, the write path is gone.
+async function p5Surface(server) {
   const client = server.getPgClient();
   await client.connect();
-  await client.query("set role clued_p5_gateway");
-  if (dryRun) await client.query("begin");
   try {
-    const sessionInput = {
-      organization_id: DB_IDS.orgA,
-      workspace_id: DB_IDS.workspaceA,
-      context_key: "project:p6",
-      role: "owner",
-      scope: "canonical:write",
-      purpose: "project_delivery",
-      policy_version: 1,
-      revocation_epoch: 1,
-    };
+    await client.query("set role clued_p5_gateway");
     const session = (await client.query(
       "select public.clued_p5_session_open($1,$2::jsonb) as result",
-      [DB_TOKEN, JSON.stringify(sessionInput)],
+      [DB_TOKEN, JSON.stringify({
+        organization_id: DB_IDS.orgA,
+        workspace_id: DB_IDS.workspaceA,
+        context_key: "project:p6",
+        role: "owner",
+        scope: "canonical:write",
+        purpose: "project_delivery",
+        policy_version: 1,
+        revocation_epoch: 1,
+      })],
     )).rows[0].result;
-    assert.equal(session.status, "authorized", JSON.stringify(session));
-    const input = { ...p6MutationInput(), session_token: session.session_token };
-    const attempt = (await client.query(
-      "select public.clued_p5_attempt_begin($1,$2::jsonb) as result",
-      [DB_TOKEN, JSON.stringify(input)],
-    )).rows[0].result;
-    assert.equal(attempt.status, "open", JSON.stringify(attempt));
-    const result = (await client.query(
-      "select public.clued_p5_mutate($1,$2::jsonb,$3::uuid) as result",
-      [DB_TOKEN, JSON.stringify(input), attempt.attempt_id],
-    )).rows[0].result;
-    if (dryRun) await client.query("rollback");
-    return result;
-  } catch (error) {
-    if (dryRun) await client.query("rollback").catch(() => {});
-    throw error;
+    await client.query("reset role");
+    const removed = (await client.query(`select
+        to_regprocedure('public.clued_p5_attempt_begin(text,jsonb)') as attempt_begin,
+        to_regprocedure('public.clued_p5_attempt_resolve(text,jsonb,uuid)') as attempt_resolve,
+        to_regprocedure('public.clued_p5_mutate(text,jsonb,uuid)') as mutate,
+        to_regprocedure('public.clued_p5_record_commit_failure(text,jsonb,uuid,text)') as record_commit_failure,
+        to_regclass('public.clued_p5_gateway_attempts') as attempts,
+        to_regclass('public.clued_p5_idempotency') as idempotency`)).rows[0];
+    return { session_status: session.status, removed };
   } finally {
     await client.end();
   }
@@ -199,20 +175,19 @@ async function databaseFingerprint(server) {
   await client.connect();
   try {
     const schema = await client.query(`select table_schema,table_name,column_name,data_type,is_nullable
-        from information_schema.columns where table_schema in ('public','clued_private')
+        from information_schema.columns where table_schema in ('public','whimwren_private')
         order by table_schema,table_name,ordinal_position`);
     const policies = await client.query(`select schemaname,tablename,policyname,roles,cmd,qual,with_check
-        from pg_policies where schemaname in ('public','clued_private') order by schemaname,tablename,policyname`);
+        from pg_policies where schemaname in ('public','whimwren_private') order by schemaname,tablename,policyname`);
     const grants = await client.query(`select grantee,table_schema,table_name,privilege_type
-        from information_schema.role_table_grants where table_schema in ('public','clued_private')
+        from information_schema.role_table_grants where table_schema in ('public','whimwren_private')
         order by grantee,table_schema,table_name,privilege_type`);
-    const state = await client.query("select id,version,content from public.clued_memories where id=$1", [DB_IDS.recordA]);
+    const state = await client.query("select id,version,content from public.whimwren_memories where id=$1", [DB_IDS.recordA]);
     const atomicity = await client.query(`select
         (select count(*)::int from public.clued_p5_events where target_id=$1) as events,
-        (select count(*)::int from public.clued_p5_receipts where target_id=$1 and status='committed') as receipts,
-        (select count(*)::int from public.clued_p5_idempotency where idempotency_key='p6-twin-write-replay') as idempotency`, [DB_IDS.recordA]);
+        (select count(*)::int from public.clued_p5_receipts where target_id=$1 and status='committed') as receipts`, [DB_IDS.recordA]);
     const rlsFailures = await client.query(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
-        where n.nspname='public' and c.relkind='r' and c.relname like 'clued_%' and not c.relrowsecurity
+        where n.nspname='public' and c.relkind='r' and c.relname like 'whimwren\\_%' and not c.relrowsecurity
         order by c.relname`);
     return {
       schema_sha256: sha256(JSON.stringify(schema.rows)),
@@ -237,7 +212,7 @@ async function assertTenantBRlsDenied(server) {
     await client.query("set role authenticated");
     await client.query("select set_config('request.jwt.claim.sub',$1,false)", [DB_IDS.owner]);
     await client.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: DB_IDS.owner, role: "authenticated" })]);
-    const result = await client.query("select id from public.clued_memories where id=$1", [DB_IDS.recordB]);
+    const result = await client.query("select id from public.whimwren_memories where id=$1", [DB_IDS.recordB]);
     assert.equal(result.rowCount, 0);
   } finally {
     await client.end();
@@ -254,6 +229,8 @@ async function bundleWorkerModule(entry) {
     bundle: true,
     format: "esm",
     platform: "browser",
+    // Production runs with nodejs_compat; same external list as scripts/build-pdf-extractor.mjs.
+    external: ["node:*", "cloudflare:*"],
     target: "es2022",
     logLevel: "silent",
   });
@@ -885,7 +862,7 @@ test("G6-3B v4 paired latency summaries validate samples and gate every endpoint
   });
 });
 
-test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, replay writes, dry-run, RLS/GRANT, and restore backup", { timeout: 180_000 }, async () => {
+test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, check the removed P5 write path, RLS/GRANT, and restore backup", { timeout: 180_000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "clued-p6-twin-pg-"));
   const left = await createP6Database(root, "left");
   const right = await createP6Database(root, "right");
@@ -896,34 +873,26 @@ test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, replay writes, dry-
     assert.deepEqual(left.migrations, right.migrations);
     assert.ok(left.migrations.length >= 15);
 
-    const dryRunResult = await replayP6Write(right.server, { dryRun: true });
-    assert.equal(dryRunResult.status, "committed");
-    const afterDryRun = await databaseFingerprint(right.server);
-    assert.equal(afterDryRun.state[0].version, "1");
-    assert.equal(afterDryRun.atomicity.events, 0);
-    assert.equal(afterDryRun.atomicity.receipts, 0);
-    assert.equal(afterDryRun.atomicity.idempotency, 0);
-
-    const [leftResult, rightResult] = await Promise.all([
-      replayP6Write(left.server),
-      replayP6Write(right.server),
-    ]);
-    const replayComparison = compareShadowPair({
-      fixture_id: "twin-postgres-write-replay",
-      baseline: envelope({ business_result: leftResult, canonical: { id: DB_IDS.recordA, version: 2, snapshot_version: "isolated-db" } }),
-      candidate: envelope({ business_result: rightResult, canonical: { id: DB_IDS.recordA, version: 2, snapshot_version: "isolated-db" } }),
+    const [leftSurface, rightSurface] = await Promise.all([p5Surface(left.server), p5Surface(right.server)]);
+    assert.deepEqual(leftSurface, {
+      session_status: "authorized",
+      removed: { attempt_begin: null, attempt_resolve: null, mutate: null, record_commit_failure: null, attempts: null, idempotency: null },
     });
-    assert.equal(replayComparison.result, "PASS", JSON.stringify({ leftResult, rightResult, replayComparison }));
+    const replayComparison = compareShadowPair({
+      fixture_id: "twin-postgres-rebuild",
+      baseline: envelope({ business_result: leftSurface, canonical: { id: DB_IDS.recordA, version: 1, snapshot_version: "isolated-db" } }),
+      candidate: envelope({ business_result: rightSurface, canonical: { id: DB_IDS.recordA, version: 1, snapshot_version: "isolated-db" } }),
+    });
+    assert.equal(replayComparison.result, "PASS", JSON.stringify({ leftSurface, rightSurface, replayComparison }));
 
     const [leftFingerprint, rightFingerprint] = await Promise.all([
       databaseFingerprint(left.server),
       databaseFingerprint(right.server),
     ]);
     assert.deepEqual(leftFingerprint, rightFingerprint);
-    assert.equal(leftFingerprint.state[0].version, "2");
-    assert.equal(leftFingerprint.atomicity.events, 1);
-    assert.equal(leftFingerprint.atomicity.receipts, 1);
-    assert.equal(leftFingerprint.atomicity.idempotency, 1);
+    assert.equal(leftFingerprint.state[0].version, "1");
+    assert.equal(leftFingerprint.atomicity.events, 0);
+    assert.equal(leftFingerprint.atomicity.receipts, 0);
     assert.deepEqual(leftFingerprint.rls_failures, []);
     assert.deepEqual(leftFingerprint.unsafe_public_grants, []);
     await Promise.all([assertTenantBRlsDenied(left.server), assertTenantBRlsDenied(right.server)]);
@@ -950,13 +919,11 @@ test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, replay writes, dry-
       schema_sha256: leftFingerprint.schema_sha256,
       policies_sha256: leftFingerprint.policies_sha256,
       grants_sha256: leftFingerprint.grants_sha256,
-      dry_run_side_effects: 0,
       replay_hard_differences: replayComparison.hard_difference_count,
       rls_failures: leftFingerprint.rls_failures.length,
       unsafe_public_grants: leftFingerprint.unsafe_public_grants.length,
       event_count: leftFingerprint.atomicity.events,
       receipt_count: leftFingerprint.atomicity.receipts,
-      idempotency_count: leftFingerprint.atomicity.idempotency,
       backup_restore_fingerprint_match: true,
       new_migration_added: false,
       old_worker_compatibility_basis: "schema_unchanged_and_p5_worker_regression_required",

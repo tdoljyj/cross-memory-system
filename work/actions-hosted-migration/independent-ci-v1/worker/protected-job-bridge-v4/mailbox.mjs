@@ -25,7 +25,7 @@ export function validateRelayDescriptor(d,context){
   // Relay /2 (resident-v2/prepare-record.mjs): the companion moves the records; the Windows writer is the
   // controller account exactly as before, enforced by formal-spool-acl.ps1 rather than named here.
   const keys=['contract','mode','windowsRoot','linuxRoot','linuxWriterUid','ownerBoundary','sourceAcceptanceRef','hostQualificationRef'];
-  check(d&&Object.keys(d).sort().join('|')===keys.sort().join('|')&&d.contract==='clued.independent-ci.protected-os-relay/2'&&d.mode==='resident-companion-file-transfer'&&
+  check(d&&Object.keys(d).sort().join('|')===keys.sort().join('|')&&(d.contract==='whimwren.independent-ci.protected-os-relay/2'||d.contract==='clued.independent-ci.protected-os-relay/2')&&d.mode==='resident-companion-file-transfer'&&
     d.windowsRoot===WINDOWS_ROOT&&d.linuxRoot===LINUX_ROOT&&d.linuxWriterUid===0&&
     d.ownerBoundary==='owner-wsl-administrator'&&d.sourceAcceptanceRef===context?.sourceAcceptanceRef&&d.hostQualificationRef===context?.hostQualificationRef,
     'ACCEPTED_FORMAL_RELAY_MISSING');return d;

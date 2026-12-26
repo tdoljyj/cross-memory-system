@@ -10,6 +10,7 @@ import { prepare, readBuild, seal, stageNodeEntry } from '../publish.mjs';
 import { writeTar } from '../tar.mjs';
 import { TREE_FILES, UNIVERSAL_CONTRACT } from '../universal.mjs';
 import { FAKE_GH, runFakeGh } from './fleet-fixtures.mjs';
+import { removeTestDirectory } from '../../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const IMAGE = 'c'.repeat(64);
 const uploadsOf = async w => (await w.calls()).filter(c => c.args[1] === 'upload');
@@ -28,7 +29,7 @@ const PREREQ_PINS = [...[['node', 'zip'], ['python', 'zip'], ['git', 'zip'], ['u
   url: `https://prereq.example/${name}.bin`, ...(kind === 'zip' ? { maxEntryPathLength: 20 } : {}), ...(name === 'wsl' ? { version: '2.6.1.0' } : {}) },
   `${name}.bin`)), prereqPin({ package: 'fixture-deb', version: '1.0', url: 'https://snapshot.ubuntu.com/ubuntu/20260101T000000Z/pool/main/f/fixture-deb/fixture-deb_1.0_amd64.deb' }, 'fixture-deb_1.0_amd64.deb')];
 const pinOnly = ({ body, ...item }) => item;
-const PREREQ_MANIFEST = { contract: 'clued.independent-ci.fleet-node-prereq-manifest/1',
+const PREREQ_MANIFEST = { contract: 'whimwren.independent-ci.fleet-node-prereq-manifest/1',
   items: PREREQ_PINS.filter(p => p.name).map(pinOnly), debs: PREREQ_PINS.filter(p => p.package).map(pinOnly) };
 const PREREQ = Buffer.from(JSON.stringify(PREREQ_MANIFEST) + '\n');
 // The cache as a run that fetched them leaves it: every pin but those named in `except` (file names).
@@ -56,7 +57,7 @@ function makeBuild(version = VERSION, bootstrap = BOOTSTRAP) {
   const source = { version, release_tag: tag, archive_sha256: sha(tar), commit: COMMIT, resident_manifest_sha256: '2'.repeat(64),
     source_manifest_sha256: '3'.repeat(64), upgrader_manifest_sha256: '4'.repeat(64), bundle_sha256: '5'.repeat(64), universal_files_sha256: '6'.repeat(64),
     ...(numbered ? { built_at: '2026-11-25T00:00:00.000Z' } : {}) };
-  const release = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }, null, 1) + '\n');
+  const release = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }, null, 1) + '\n');
   return { tar, source, files: {
     [`${tag}.tar`]: tar,
     [`${tag}.release.json`]: release,
@@ -68,7 +69,7 @@ const BUILD = makeBuild();
 async function world(t, version = VERSION, bootstrap = BOOTSTRAP) {
   const build = version === VERSION && bootstrap === BOOTSTRAP ? BUILD : makeBuild(version, bootstrap);
   const d = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpub'));
-  t.after(() => fs.rm(d, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(d));
   const out = path.join(d, 'out');
   await fs.mkdir(out);
   // Each case gets private copies so corrupt-build cases can rewrite them.
@@ -198,11 +199,11 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   const kitOf = async () => {
     if (s.kitBroken) throw Object.assign(new Error('the node was asked for a kit'), { code: 'TEST_NODE_ASKED_FOR_A_KIT' });
     const observedAt = new Date(Date.UTC(2026, 10, 19, 12, 0, s.kitReads++)).toISOString();
-    return { contract: 'clued.independent-ci.fleet-node-first-install-kit/1', template: { versionFacts: Buffer.from(JSON.stringify({ observedAt })).toString('base64') },
+    return { contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', template: { versionFacts: Buffer.from(JSON.stringify({ observedAt })).toString('base64') },
       config: { ciSourceManifestSha256: templateSource }, images: { pull: [], local: [{ id: IMAGE, asset: `role-image-${IMAGE}.tar.gz` }] } };
   };
   // the fake acceptance door (PLAN-accept-binding-20261125 section 3, the contract with part A): the anonymous read of one resource
-  // (public.clued_fleet_accept_status_v1) as the door would answer it now, every answer echoing the request's sha256; `status` is flipped
+  // (public.whimwren_fleet_accept_status_v1) as the door would answer it now, every answer echoing the request's sha256; `status` is flipped
   // by a test (none, pending, accepted, rejected, expired). A `gh workflow run` (the release workflow's fleet-accept mode) the door has not
   // seen yet opens a request: none or expired become `openTo` (pending) on the next read; rejected stays rejected (part A: final, never
   // opened again; PLAN-accept-align-open-20261125 1.2). accepted replays the same row on every read.

@@ -47,7 +47,7 @@ test('a candidate from its build alone: prepare makes the Release, then -From, t
   const tar = fs.readFileSync(path.join(f.build, `${tag}.tar`));
   const source = { version, release_tag: tag, archive_sha256: sha(tar), commit, resident_manifest_sha256: '2'.repeat(64), source_manifest_sha256: '3'.repeat(64),
     upgrader_manifest_sha256: '4'.repeat(64), bundle_sha256: '5'.repeat(64), universal_files_sha256: '6'.repeat(64) };
-  const release = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }) + '\n');
+  const release = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }) + '\n');
   fs.writeFileSync(path.join(f.build, `${tag}.release.json`), release);
   fs.writeFileSync(path.join(f.build, 'SHA256SUMS'), `${sha(release)}  ${tag}.release.json\n${sha(tar)}  ${tag}.tar\n`);
   const fake = path.join(f.root, 'fake-gh.mjs'); fs.writeFileSync(fake, FAKE_GH);
@@ -59,7 +59,7 @@ test('a candidate from its build alone: prepare makes the Release, then -From, t
   const image = 'b'.repeat(64), imageFile = path.join(f.images, `role-image-${image}.tar.gz`);
   const U = n => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
   const deps = { readKit: () => ({}), sourceHash: async () => ({ ciSourceManifestSha256: S }),
-    kitOf: async () => ({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', template: {}, config: { ciSourceManifestSha256: L }, images: { pull: [], local: [{ id: image, asset: `role-image-${image}.tar.gz` }] },
+    kitOf: async () => ({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', template: {}, config: { ciSourceManifestSha256: L }, images: { pull: [], local: [{ id: image, asset: `role-image-${image}.tar.gz` }] },
       record: { ...PRODUCTION_SERVER } }),
     fleetMaterial: async () => ({ formalRoles: { gitleaks: {}, trivy: {}, 'contract-placement': {} },
       installed: { sourceAcceptanceRef: U(5), hostQualificationRef: U(6), ownerAuthorizationRef: U(5), publisherQualificationRef: U(5), ownerPackageAcceptanceRef: U(5), ciSourceManifestSha256: L } }) };
@@ -493,11 +493,11 @@ test('wsl.exe and the registry are never touched under a test marker, and an inj
     $marked = try { Invoke-DrillWsl @('--list', '--running', '--quiet') | Out-Null; $null } catch { (Get-DrillCode $_).code }
     $registry = try { Get-DrillWslRegisteredNames | Out-Null; $null } catch { (Get-DrillCode $_).code }
     $release = Invoke-DrillWslCacheRelease
-    $saved = $env:NODE_TEST_CONTEXT; $savedClued = $env:CLUED_UNDER_TEST
-    $env:NODE_TEST_CONTEXT = $null; $env:CLUED_UNDER_TEST = $null
+    $saved = $env:NODE_TEST_CONTEXT; $savedClued = $env:CLUED_UNDER_TEST; $savedWhimwren = $env:WHIMWREN_UNDER_TEST
+    $env:NODE_TEST_CONTEXT = $null; $env:CLUED_UNDER_TEST = $null; $env:WHIMWREN_UNDER_TEST = $null
     $script:DrillWslRunner = { param($a) $script:ran = $true; @{ exit = 0; stdout = ''; stderr = '' } }
     $unmarked = try { Invoke-DrillWsl @('--list', '--running', '--quiet') | Out-Null; $null } catch { (Get-DrillCode $_).code }
-    $env:NODE_TEST_CONTEXT = $saved; $env:CLUED_UNDER_TEST = $savedClued
+    $env:NODE_TEST_CONTEXT = $saved; $env:CLUED_UNDER_TEST = $savedClued; $env:WHIMWREN_UNDER_TEST = $savedWhimwren
     @{ marked = $marked; registry = $registry; release = $release; unmarked = $unmarked; ran = [bool](Get-Variable -Name ran -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }`);
   assert.equal(r.marked, 'DRILL_HOST_ACCESS_UNDER_TEST');
   assert.equal(r.registry, 'DRILL_HOST_ACCESS_UNDER_TEST');

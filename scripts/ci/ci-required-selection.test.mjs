@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { copyFileSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +15,7 @@ import { REQUIRED_RUNS_ON } from './allocation.mjs';
 import { ROOT, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RETRIGGER, TARGET_RESIDENT, asQuarantine, candidateSelector, childEnv, copyToolchain, fixtureBase, fixtureGit, fixtureWrite, log, packedCommand, pidAlive, targetShard, waitForSlotFixture, withListedFiles } from './ci-required-selection-fixtures.mjs';
 import { setTimeout as realDelay } from 'node:timers/promises';
 import { canonicalCloudPath, cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
+import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 // 仓库里的文件按检出实际的应用目录读：apps/clued-cloud/** 与 apps/whimwren-cloud/** 哪个在读哪个（其余路径原样）。
 const inRoot = (...parts) => path.join(ROOT, cloudPathIn(ROOT, path.posix.join(...parts.map((part) => String(part).split(path.sep).join('/')))));
 
@@ -65,7 +65,7 @@ function slotWaitFixture(t) {
     await run;
     t.mock.restoreAll();
     syncBuiltinESMExports();
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+    await removeTestDirectory(directory);
   });
   const state = { started: false };
   return { errors, lines, state, directory, start: async (options) => {
@@ -96,7 +96,7 @@ function slotFixture(t) {
       let calls = 0;
       childProcess.execFileSync = (file, args, options) => {
         if (args.includes('-Probe') && process.env.SLOT_FIXTURE_JOB_DENIED && existsSync(process.env.SLOT_FIXTURE_JOB_DENIED)) {
-          return JSON.parse(options.env.CLUED_LOCAL_SUITE_JOB_PROBE).map((name) => name + ' unknown-5').join('\\n');
+          return JSON.parse(options.env.WHIMWREN_LOCAL_SUITE_JOB_PROBE).map((name) => name + ' unknown-5').join('\\n');
         }
         if (file === 'powershell.exe' && args.includes('-Command') && ++calls > Number(process.env.SLOT_FIXTURE_PROBE_AFTER)
           && calls <= Number(process.env.SLOT_FIXTURE_PROBE_AFTER) + Number(process.env.SLOT_FIXTURE_PROBE_ERROR)) {
@@ -154,7 +154,7 @@ function slotFixture(t) {
       const deadline = performance.now() + 5_000;
       while (pidAlive(descendant()) && performance.now() < deadline) await delay(20);
     }
-    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+    await removeTestDirectory(dir);
   });
   function start(name, {
     waitMs = 25_000, holdMs = 35_000, ci, tree = false, probeErrors = 0, probeAfter = 0, suite = 'retrigger-counter', mode = '--run', body = null, named = null, extraFiles = {},
@@ -294,7 +294,7 @@ const TARGET_SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 
 test('定向跨套件：两跳、环和多条路径只执行每个入口一次，第二组的失败保留', async (t) => {
   const marksDir = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-cross-'));
-  t.after(() => rmSync(marksDir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(marksDir));
   const marks = path.join(marksDir, 'ran');
   const mark = (label) => "import { appendFileSync } from 'node:fs'; appendFileSync(" + JSON.stringify(marks) + ", '" + label + "\\n');\n";
   const run = slotFixture(t)('two-groups', { mode: '--run-files', suite: 'cron-budget', named: [TARGET_CRON],
@@ -404,7 +404,7 @@ test('run-files 10: only the named file of a multi-file suite reaches the worker
 test('run-files 11: a local run links the application dependencies a fresh checkout lacks before its database test runs', async (t) => {
   const start = slotFixture(t);
   const home = mkdtempSync(path.join(os.tmpdir(), 'clued-run-files-deps-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const packageJson = JSON.stringify({ name: 'fixture-app', private: true, dependencies: { 'fixture-dep': '1.0.0' } });
   const lock = JSON.stringify({ name: 'fixture-app', lockfileVersion: 3, packages: { '': {}, 'node_modules/fixture-dep': { version: '1.0.0' } } });
   const { dependencyKey } = await import('./local-verify.mjs');
@@ -417,7 +417,7 @@ test('run-files 11: a local run links the application dependencies a fresh check
   writeFileSync(path.join(ready, 'package-lock.json'), lock);
   writeFileSync(path.join(ready, 'complete'), '');
   const file = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
-  const run = start('deps', { mode: '--run-files', suite: 'production-schema', named: [file], extraEnv: { CLUED_LOCAL_VERIFY_HOME: home },
+  const run = start('deps', { mode: '--run-files', suite: 'production-schema', named: [file], extraEnv: { WHIMWREN_LOCAL_VERIFY_HOME: home },
     extraFiles: { 'apps/clued-cloud/package.json': packageJson, 'apps/clued-cloud/package-lock.json': lock,
       [file]: "import assert from 'node:assert/strict';\nimport value from 'fixture-dep';\nassert.equal(value, 42);\n" } });
   assert.deepEqual(await run.done, [0, null], run.output());
@@ -471,7 +471,7 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
       'apps/clued-cloud/scripts/select-tests.mjs': 'console.log("tests/fixture.test.mjs");\n',
     };
     const markers = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-marks-'));
-    t.after(() => rmSync(markers, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(markers));
     for (const [name, changed, code] of [
       ['bad-default', fixture.replace('spawnGh = true', 'spawnGh = false'), 1],
       ['fixed-default', `${fixture}// keep a worktree change after fixing the default\n`, 0],
@@ -494,6 +494,21 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
       targetTiming(t, '#1363 ' + name, run);
     }
   });
+
+// Whimwren 改名 B4: the slot wait a targeted run hands its worker is read under WHIMWREN_CI_TARGETED_WAIT_MS first; the old
+// CLUED_CI_TARGETED_WAIT_MS alone still counts, and a non-empty new name wins.
+test('the targeted slot wait is read under the new name first and the old one alone still works', () => {
+  const waited = (env) => {
+    const lines = [];
+    assert.throws(() => selection.executeSuite('no-such-suite', { root: os.tmpdir(), env, log: (line) => lines.push(String(line)) }),
+      /unknown suite/);
+    return lines.find((line) => line.includes('等槽')) ?? null;
+  };
+  assert.equal(waited({ WHIMWREN_CI_TARGETED_WAIT_MS: '5' }), 'run-files no-such-suite 等槽 5 ms');
+  assert.equal(waited({ CLUED_CI_TARGETED_WAIT_MS: '7' }), 'run-files no-such-suite 等槽 7 ms');
+  assert.equal(waited({ WHIMWREN_CI_TARGETED_WAIT_MS: '5', CLUED_CI_TARGETED_WAIT_MS: '7' }), 'run-files no-such-suite 等槽 5 ms');
+  assert.equal(waited({}), null);
+});
 
 function targetTiming(t, label, run) {
   const timing = run.output().split(/\r?\n/).filter((line) => /^run-files (?:建图|组 )|^run-files \S+ (?:等槽|执行) /.test(line));
@@ -856,7 +871,7 @@ for (const [name, operands] of [
     if (operands) run = start('runtime-edge', options);
     else {
       const dir = mkdtempSync(path.join(os.tmpdir(), 'runtime-helper-'));
-      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      t.after(() => removeTestDirectory(dir));
       fixtureWrite(dir, 'helper.mjs', `export function launch(run, options) {
         return run('runtime-edge', { ...options, named: ['scripts/ci/retrigger-counter.test.mjs'] });
       }`);
@@ -915,7 +930,7 @@ test('all four trusted exports use the same three directories and cover their ru
       .map(([, file]) => `${action[1]}/${file}`);
     const files = [
       ...closure([inRoot('scripts/ci/ci-required-selection.mjs'), REPORTER_PATH]),
-      'config/clued-mechanical-files.json', actionFile, ...actionScripts,
+      'config/whimwren-mechanical-files.json', actionFile, ...actionScripts,
     ];
     for (const file of files) {
       assert.ok(existsSync(inRoot(file)), `${id}: runtime file ${file} exists`);
@@ -1025,11 +1040,11 @@ test('a change to the selection or the required-check workflow selects every sui
 test('resident, Source v2 and CI-script changes run the resident and Source v2 suites', () => {
   const both = ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill', 'source-v2-node', 'source-v2-python'];
   for (const file of ['work/independent-ci-resident-v1/src/executor.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs',
-    'scripts/ci/clued-independent-publication-port.mjs', '.gitleaks.toml']) {
+    'scripts/ci/whimwren-independent-publication-port.mjs', '.gitleaks.toml']) {
     const { suites } = selectSuites('ci-suites', [file]);
     for (const id of both) assert.ok(suites.includes(id), `${file}: ${id}`);
   }
-  assert.ok(selectSuites('ci-suites', ['scripts/ci/clued-work-admission.mjs']).suites.includes('admission-self-tests'));
+  assert.ok(selectSuites('ci-suites', ['scripts/ci/whimwren-work-admission.mjs']).suites.includes('admission-self-tests'));
 });
 
 test('the reinstall Python tests run for reinstall, resident and Source v2 changes (task e0f07515)', () => {
@@ -1107,8 +1122,8 @@ test('any workflow change runs the runner budget policy, the admission self-test
 });
 
 test('a generator, the generated-file list or any file it names runs the mechanical-outputs audit', () => {
-  const policy = JSON.parse(readFileSync(new URL('../../config/clued-mechanical-files.json', import.meta.url), 'utf8'));
-  for (const file of ['config/clued-mechanical-files.json', 'scripts/ci/clued-merge-reconcile-source-build.mjs',
+  const policy = JSON.parse(readFileSync(new URL('../../config/whimwren-mechanical-files.json', import.meta.url), 'utf8'));
+  for (const file of ['config/whimwren-mechanical-files.json', 'scripts/ci/whimwren-merge-reconcile-source-build.mjs',
     'apps/clued-cloud/scripts/generate-agent-contract.mjs', ...policy.marker_paths, ...policy.mechanical_paths.map(p => p.replace(/\*\*$/, 'x.ts'))]) {
     assert.ok(selectSuites('ci-suites', [file]).suites.includes('mechanical-outputs'), file);
   }
@@ -1120,7 +1135,7 @@ test('a generator, the generated-file list or any file it names runs the mechani
 test('a change to a file a pinned registry holds runs the pinned-registry check', () => {
   for (const file of ['config/merge-admission-policy.json', 'scripts/ci/merge-admission-source-producer.mjs', 'scripts/runner/clued-runner-job-started.mjs',
     '.github/workflows/clued-merge-executor.yml', '.github/actions/ci-temporary-storage/setup.mjs', 'apps/clued-cloud/package-lock.json',
-    'apps/clued-cloud/app/supabase-public-config.ts', 'config/clued-components.json', 'scripts/clued_components.py',
+    'apps/clued-cloud/app/supabase-public-config.ts', 'config/whimwren-components.json', 'scripts/whimwren_components.py',
     'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/pdf-cmaps.ts', 'apps/clued-cloud/scripts/generate-pdf-cmaps.mjs',
     'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/20261016124233_imprint_auto_domains_v1.sql',
     'scripts/build_claude_code_plugin.py', 'skills/whimwren/SKILL.md', 'integrations/claude-code/whimwren/skills/whimwren/SKILL.md']) {
@@ -1328,13 +1343,13 @@ test('every file a moved database test imports selects production-schema', () =>
 // PostgreSQL 17 backup coverage) run in production-schema, the suite of the required migration-verify, as one command on a
 // real Supabase database, last; first with --observe. The files it runs and starts from select it.
 const REAL_DATABASE = { cwd: 'apps/clued-cloud',
-  argv: ['node', '../../scripts/ci/clued-real-database.mjs', '--observe', 'tests/production-backup-scope-db.test.mjs'] };
+  argv: ['node', '../../scripts/ci/whimwren-real-database.mjs', '--observe', 'tests/production-backup-scope-db.test.mjs'] };
 
 test('production-schema runs the real database checks last, selected by the files they run and start from', () => {
   assert.deepEqual(SUITE_COMMANDS['production-schema'].at(-1), REAL_DATABASE);
   for (const file of ['apps/clued-cloud/scripts/verify-production-backup-scope.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs',
-    'scripts/ci/clued-real-database.mjs', 'scripts/ci/clued-real-database.test.mjs', 'scripts/ci/clued-g4-fresh-start.mjs',
-    'scripts/ci/clued-local-migrate.mjs', 'apps/clued-cloud/supabase/tests/m1_runtime_contracts.test.sql']) {
+    'scripts/ci/whimwren-real-database.mjs', 'scripts/ci/whimwren-real-database.test.mjs', 'scripts/ci/whimwren-g4-fresh-start.mjs',
+    'scripts/ci/whimwren-local-migrate.mjs', 'apps/clued-cloud/supabase/tests/m1_runtime_contracts.test.sql']) {
     assert.ok(existsSync(inRoot(file)), `${file} exists`);
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
@@ -1343,11 +1358,11 @@ test('production-schema runs the real database checks last, selected by the file
 // A script command's test file operands are files the command runs: coverage (check-tests-covered.mjs) counts them as run
 // and --run-files runs the whole command for one. Any other second operand still leaves the command unplannable.
 test('a node script command takes its script and its test file operands, nothing else', () => {
-  const named = new Set(['apps/clued-cloud/tests/production-backup-scope-db.test.mjs', 'scripts/ci/clued-real-database.mjs']);
+  const named = new Set(['apps/clued-cloud/tests/production-backup-scope-db.test.mjs', 'scripts/ci/whimwren-real-database.mjs']);
   const result = selection.filterCommand(REAL_DATABASE, REAL_DATABASE.argv, named);
-  assert.deepEqual(result.accepts, ['scripts/ci/clued-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
+  assert.deepEqual(result.accepts, ['scripts/ci/whimwren-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
   assert.deepEqual(result.runs, [REAL_DATABASE.argv]);
-  assert.deepEqual(result.matched, ['scripts/ci/clued-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
+  assert.deepEqual(result.matched, ['scripts/ci/whimwren-real-database.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs']);
   const drift = { cwd: 'apps/clued-cloud', argv: ['node', 'scripts/production-schema-drift.mjs', 'check', '--report', 'r.json'] };
   assert.deepEqual(selection.filterCommand(drift, drift.argv, new Set(['apps/clued-cloud/scripts/production-schema-drift.mjs'])),
     { runs: [], matched: [], accepts: [] });
@@ -1507,11 +1522,11 @@ test('outputs name every suite of the check', () => {
   assert.ok(outputLines('ci-suites', { suites: ['offline-drill', 'pinned-registries'] }).includes('app_deps=["apps/clued-cloud"]'));
 });
 
-// Clued Task 10399304: a suite the selection says needs an application's dependencies (SUITE_APP_DEPENDENCIES) is run only
+// Whimwren Task 10399304: a suite the selection says needs an application's dependencies (SUITE_APP_DEPENDENCIES) is run only
 // by a job that installs them first and tells the suite so (APP_DEPS_MARKER). Every workflow GitHub runs is read, so a new
 // suite with such a need, or a suite moved to another job or workflow, cannot run where nothing installs what it needs.
 // The step runs in every run (no if:): a required primary's registered steps must all succeed in the execution proof
-// (clued-gated-proof.mjs), so a step that is skipped when no selected suite needs dependencies would make every such run
+// (whimwren-gated-proof.mjs), so a step that is skipped when no selected suite needs dependencies would make every such run
 // unqualified. It decides from the selection's app_deps itself, with exactly the reviewed script below.
 const APP_DEPS_STEP = 'Install the application dependencies the selected suites need';
 
@@ -1527,6 +1542,8 @@ const APP_DEPS_RUN = [
   '  node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"',
   'done',
   `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
+  // Whimwren 改名 B4: the old marker too, while a trusted entry that predates the rename reads only it.
+  `echo "${selection.LEGACY_APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
 ].join('\n');
 
 function workflowJobs(text) {
@@ -1559,7 +1576,7 @@ function workflowJobs(text) {
   return jobs;
 }
 
-// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (whimwren-boarding.yml's affected parts:
+// Whimwren Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (whimwren-boarding.yml's affected parts:
 // --run "$suite", --run-files $suite, from the PLAN they read; whimwren-targeted-tests.yml's hosted job: --run-files $env:SUITE,
 // from the dispatch; or an expression in the command, ${{ matrix.suite }}) can run any suite of its platform, so it is held to
 // the step too, whatever the variable is called. Its checkout is the candidate's alone (no trusted copy), so its step is the
@@ -1583,6 +1600,8 @@ const PLAN_APP_DEPS_RUN = [
   '  node scripts/ci/ci-deps.mjs install "$app"',
   'done',
   `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
+  // Whimwren 改名 B4: the old marker too, while a trusted entry that predates the rename reads only it.
+  `echo "${selection.LEGACY_APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
 ].join('\n');
 
 const stepEnv = (step, name) => new RegExp(`\\n {10}${name}: (.+)`).exec(`\n${step.text}`)?.[1] ?? null;
@@ -1713,6 +1732,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // The marker reaches the suites' processes through the environment the selection gives them.
   assert.equal(selection.testEnv({ [selection.APP_DEPS_MARKER]: '1' })[selection.APP_DEPS_MARKER], '1');
+  assert.equal(selection.testEnv({ [selection.LEGACY_APP_DEPS_MARKER]: '1' })[selection.LEGACY_APP_DEPS_MARKER], '1', 'the old marker too');
   // Task 15a422bb: a job that runs a plan's suites (--run "$suite", --run-files $suite) can run every suite of its platform.
   const planned = (label, run) => 'name: planned\non:\n  pull_request:\njobs:\n  part:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        env:\n          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}\n'
@@ -1743,7 +1763,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(parts(crossed), ['the step that selects (select) reads PLAN=${{ needs.affected-plan.outputs.linux_plan }}, the step that runs does not read it']);
 });
 
-// Clued Task 242c07a6: a job that takes its suite from a variable (--run "$suite", --run-files $env:SUITE, --run "${{ matrix.suite }}")
+// Whimwren Task 242c07a6: a job that takes its suite from a variable (--run "$suite", --run-files $env:SUITE, --run "${{ matrix.suite }}")
 // is held to the one rule above whatever the variable is called or where it comes from; the rule also fails a step that can
 // fail silently (continue-on-error) or be skipped (a condition on the step that selects), and reads the suite the run reads.
 test('a job that takes its suite from a variable is held to the same application dependency rule as one that names it', () => {
@@ -1799,7 +1819,7 @@ test('--run=$s and two spaces before the suite are variables', () => {
   assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run  $s --root .'), noStep('fleet-contract, fleet-publish-chain'));
 });
 
-// The execution proof requires every registered step of a required primary to succeed (clued-gated-proof.mjs); only
+// The execution proof requires every registered step of a required primary to succeed (whimwren-gated-proof.mjs); only
 // migration-verify's steps have an independent applicability branch there. A conditional step anywhere else must have a
 // condition that holds in every run, or a run that legitimately skips it is never qualified (Codex review of 10399304, high 2).
 test('the required primaries have no conditional step that a run can skip, except where the execution proof expects it', () => {
@@ -1833,7 +1853,7 @@ test('the required primaries have no conditional step that a run can skip, excep
 });
 
 // 庚′ 尾段 H (PLAN-s6v3-geng-tail-20261201 §3): each job that runs the selection keeps the job's flaky record (FLAKY_RECORD_DIR)
-// as its last step, for the train tick to record (scripts/ci/clued-train-flaky.mjs): kept after a red run, never failing the job,
+// as its last step, for the train tick to record (scripts/ci/whimwren-train-flaky.mjs): kept after a red run, never failing the job,
 // nothing uploaded when nothing was written, named per job and attempt, 7 days.
 test('H every job that runs the selection keeps its flaky record as its last step', () => {
   const step = [
@@ -1842,7 +1862,7 @@ test('H every job that runs the selection keeps its flaky record as its last ste
     '        continue-on-error: true',
     '        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2',
     '        with:',
-    '          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}',
+    '          name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}',
     `          path: \${{ runner.temp }}/${selection.FLAKY_RECORD_DIR}`,
     '          if-no-files-found: ignore',
     '          retention-days: 7',
@@ -1863,7 +1883,7 @@ test('H every job that runs the selection keeps its flaky record as its last ste
   }
 });
 
-test('a missing application dependency fails when the job provided them and is skipped, saying why, when it did not', () => {
+test('a missing application dependency fails when the job provided them and is skipped, saying why, when it did not', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'app-deps-'));
   try {
     const needs = ['apps/clued-cloud/node_modules/typescript/package.json'];
@@ -1872,12 +1892,17 @@ test('a missing application dependency fails when the job provided them and is s
     assert.equal(missing.fail, false);
     assert.equal(missing.reason, `${needs[0]} is missing: this run did not provide the application dependencies (${marker} is not set)`);
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }).fail, true);
+    // Whimwren 改名 B4: the old marker alone still counts, and the reason names the one that was read.
+    const legacy = appDependencyGap(root, needs, { [selection.LEGACY_APP_DEPS_MARKER]: '1' });
+    assert.equal(legacy.fail, true);
+    assert.match(legacy.reason, /\(CLUED_CI_APP_DEPS=1\)$/);
+    assert.match(appDependencyGap(root, needs, { [marker]: '1', [selection.LEGACY_APP_DEPS_MARKER]: '1' }).reason, /\(WHIMWREN_CI_APP_DEPS=1\)$/);
     mkdirSync(path.join(root, 'apps/clued-cloud/node_modules/typescript'), { recursive: true });
     writeFileSync(path.join(root, needs[0]), '{}');
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }), null);
     assert.equal(appDependencyGap(root, needs, {}), null);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 });
 
@@ -1947,19 +1972,20 @@ test('a suite stops at its first failing command and reports a command that did 
   assert.throws(() => executeSuite('nope', { root: ROOT, spawn, log }), /unknown suite/);
 });
 
-// Clued Task fe8a2cbf (ruling 11-19, layer B): every suite command runs with CLUED_UNDER_TEST=1, Python and PowerShell
-// suites too, so the installed request tools can tell a test from the operator; the caller's env object is not changed.
-test('every suite command runs with the test marker CLUED_UNDER_TEST=1', () => {
+// Whimwren Task fe8a2cbf (ruling 11-19, layer B): every suite command runs with WHIMWREN_UNDER_TEST=1 (and, while installed
+// tools predate the rename, the old CLUED_UNDER_TEST=1), Python and PowerShell suites too, so the installed request tools can
+// tell a test from the operator; the caller's env object is not changed.
+test('every suite command runs with the test marker WHIMWREN_UNDER_TEST=1 and the old CLUED_UNDER_TEST=1', () => {
   const seen = [];
   const spawn = (command, args, options) => {
-    seen.push(options.env.CLUED_UNDER_TEST);
+    seen.push(`${options.env.WHIMWREN_UNDER_TEST}/${options.env.CLUED_UNDER_TEST}`);
     return { status: 0 };
   };
   const env = { CI_BASE_SHA: 'b', KEEP: 'x' };
   assert.equal(executeSuite('components', { root: ROOT, env, spawn, log }), 0);
-  assert.equal(executeSuite('resident-python', { root: ROOT, env: { CLUED_UNDER_TEST: '' }, spawn, log }), 0);
+  assert.equal(executeSuite('resident-python', { root: ROOT, env: { WHIMWREN_UNDER_TEST: '', CLUED_UNDER_TEST: '' }, spawn, log }), 0);
   assert.ok(seen.length >= 3);
-  assert.deepEqual([...new Set(seen)], ['1']);
+  assert.deepEqual([...new Set(seen)], ['1/1']);
   assert.deepEqual(env, { CI_BASE_SHA: 'b', KEEP: 'x' });
 });
 
@@ -1968,18 +1994,19 @@ test('the marker is set before any child process: the run flags mark the environ
   for (const flag of ['--run', '--run-selected']) {
     const env = {};
     selection.markTestRun(['x', flag, 'suite'], env);
+    assert.equal(env.WHIMWREN_UNDER_TEST, '1', flag);
     assert.equal(env.CLUED_UNDER_TEST, '1', flag);
   }
   const plain = {};
   selection.markTestRun(['--check', 'ci-suites'], plain);
   assert.deepEqual(plain, {}, '--check runs no suite and is left as it is');
   let seen;
-  const files = selection.unitTestFiles(ROOT, (command, args, options) => { seen = options.env?.CLUED_UNDER_TEST; return { status: 0, stdout: 'tests/a.test.mjs\n' }; });
+  const files = selection.unitTestFiles(ROOT, (command, args, options) => { seen = options.env?.WHIMWREN_UNDER_TEST; return { status: 0, stdout: 'tests/a.test.mjs\n' }; });
   assert.deepEqual(files, ['tests/a.test.mjs']);
   assert.equal(seen, '1');
 });
 
-// Clued Task 2ee162c2 (ruling 11-20 §2): a suite child runs under a fake identity, whatever the caller's is. The probe is a
+// Whimwren Task 2ee162c2 (ruling 11-20 §2): a suite child runs under a fake identity, whatever the caller's is. The probe is a
 // real child process given the env the selector builds; it reads the GitHub token variables, lists gh's configuration
 // directory and asks the real git which global and system settings it sees.
 const IDENTITY_PROBE = `
@@ -2001,13 +2028,13 @@ console.log(JSON.stringify({
 test('suite children get only the listed variables and a fake identity: fake GitHub tokens, an empty gh configuration, a git global configuration with only the test identity, no system configuration', (t) => {
   // The caller's identity, as a run on the Owner's own account inherits it.
   const owner = mkdtempSync(path.join(os.tmpdir(), 'owner-identity-'));
-  t.after(() => rmSync(owner, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(owner));
   mkdirSync(path.join(owner, 'gh'));
   writeFileSync(path.join(owner, 'gh', 'hosts.yml'), 'github.com:\n    user: owner\n');
   writeFileSync(path.join(owner, 'gitconfig'), '[user]\n\tname = Owner\n\temail = owner@example.com\n[credential]\n\thelper = owner-helper\n');
   const env = { ...process.env, GH_TOKEN: 'owner-token', GITHUB_TOKEN: 'owner-token', GH_ENTERPRISE_TOKEN: 'owner-token',
     GITHUB_ENTERPRISE_TOKEN: 'owner-token', GH_CONFIG_DIR: path.join(owner, 'gh'), GIT_CONFIG_GLOBAL: path.join(owner, 'gitconfig'), CI_BASE_SHA: 'b',
-    // Not listed, so not passed (ruling 11-20 "补：测试身份根修" §3): another token, an assistant's key, a Clued setting, git's
+    // Not listed, so not passed (ruling 11-20 "补：测试身份根修" §3): another token, an assistant's key, a Whimwren setting, git's
     // command-line configuration (a credential helper here), a Node option.
     GITHUB_PAT_TOKEN: 'owner-pat', ANTHROPIC_API_KEY: 'owner-key', CLUED_HOME: owner, GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'owner-helper', NODE_OPTIONS: '--no-warnings', PYTHONDONTWRITEBYTECODE: '1',
@@ -2105,12 +2132,13 @@ const runIdentity = (temp, { fail = false } = {}) => {
     markTestRun(['--run', 'selection'], env);
     const child = testEnv(env);
     const inner = require('node:child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(nested)}], { env: child, encoding: 'utf8' });
-    console.log(JSON.stringify({ made: env.CLUED_TEST_IDENTITY_DIR, gh: child.GH_CONFIG_DIR, git: child.GIT_CONFIG_GLOBAL, nested: inner.stdout.trim(),
-      there: require('node:fs').existsSync(env.CLUED_TEST_IDENTITY_DIR) }));
+    console.log(JSON.stringify({ made: env.WHIMWREN_TEST_IDENTITY_DIR, old: env.CLUED_TEST_IDENTITY_DIR, gh: child.GH_CONFIG_DIR,
+      git: child.GIT_CONFIG_GLOBAL, nested: inner.stdout.trim(), there: require('node:fs').existsSync(env.WHIMWREN_TEST_IDENTITY_DIR) }));
     if (${fail}) process.exitCode = 1;
   });`;
   const fresh = { ...process.env };
   delete fresh.CLUED_TEST_IDENTITY_DIR;
+  delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
   const run = spawnSync(process.execPath, ['-e', script, temp], { env: fresh, encoding: 'utf8' });
   assert.equal(run.status, fail ? 1 : 0, run.stderr);
   return JSON.parse(run.stdout);
@@ -2118,10 +2146,11 @@ const runIdentity = (temp, { fail = false } = {}) => {
 
 test('each run makes its own identity directory under the run temporary directory, hands it to its children, and removes it when it ends', (t) => {
   const temp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'identity-run-')));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const first = runIdentity(temp);
   assert.equal(path.dirname(first.made), temp);
   assert.ok(path.basename(first.made).startsWith('clued-test-identity-'));
+  assert.equal(first.old, first.made, 'Whimwren 改名 B4: marked under both names');
   assert.ok(first.there);
   assert.deepEqual([path.dirname(first.gh), path.dirname(first.git), path.dirname(first.nested)], [first.made, first.made, first.made],
     'the children get the run\'s directory through the environment');
@@ -2130,9 +2159,21 @@ test('each run makes its own identity directory under the run temporary director
   assert.deepEqual(readdirSync(temp), [], 'removed when the run ends, failed or not');
 });
 
+// Whimwren 改名 B4: a child's identity directory comes from WHIMWREN_TEST_IDENTITY_DIR first; the old CLUED_TEST_IDENTITY_DIR
+// alone (a parent that predates the rename) still counts, and the child gets both names.
+test('the identity directory is read under the new name first and the old one alone still works', () => {
+  const [fresh, legacy] = [path.resolve('/identity/new'), path.resolve('/identity/old')];
+  const both = selection.testEnv({ WHIMWREN_TEST_IDENTITY_DIR: fresh, CLUED_TEST_IDENTITY_DIR: legacy });
+  assert.equal(both.GH_CONFIG_DIR, path.join(fresh, 'gh'), 'a non-empty new name wins');
+  assert.deepEqual([both.WHIMWREN_TEST_IDENTITY_DIR, both.CLUED_TEST_IDENTITY_DIR], [fresh, fresh]);
+  const old = selection.testEnv({ CLUED_TEST_IDENTITY_DIR: legacy });
+  assert.equal(old.GH_CONFIG_DIR, path.join(legacy, 'gh'), 'the old name alone');
+  assert.deepEqual([old.WHIMWREN_TEST_IDENTITY_DIR, old.CLUED_TEST_IDENTITY_DIR], [legacy, legacy]);
+});
+
 test('a run removes identity directories older than two days and keeps newer ones and other names', (t) => {
   const temp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'identity-old-')));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const day = 24 * 60 * 60 * 1000;
   const at = { 'clued-test-identity-old': 3, 'clued-test-identity-recent': 1, 'other-old': 3 };
   for (const [name, days] of Object.entries(at)) {
@@ -2146,11 +2187,12 @@ test('a run removes identity directories older than two days and keeps newer one
 
 test('a run whose identity directory cannot be made does not start', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'identity-fail-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const notADirectory = path.join(temp, 'file');
   writeFileSync(notADirectory, '');
   const fresh = { ...process.env, RUNNER_TEMP: notADirectory };
   delete fresh.CLUED_TEST_IDENTITY_DIR;
+  delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
   const run = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', ROOT],
     { env: fresh, encoding: 'utf8' });
   assert.equal(run.status, selection.TEST_IDENTITY_EXIT, run.stderr);
@@ -2159,14 +2201,15 @@ test('a run whose identity directory cannot be made does not start', (t) => {
 });
 
 // Codex review 4: the required checks start the TRUSTED BASE's selector, which may predate the marker: every workflow step that
-// runs suites through it sets CLUED_UNDER_TEST itself.
-test('every workflow step that runs suites through the selector sets CLUED_UNDER_TEST', () => {
+// runs suites through it sets the marker itself: WHIMWREN_UNDER_TEST, and the old CLUED_UNDER_TEST for a base that predates it.
+test('every workflow step that runs suites through the selector sets WHIMWREN_UNDER_TEST and CLUED_UNDER_TEST', () => {
   let steps = 0;
   for (const name of readdirSync(inRoot('.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f))) {
     const text = readFileSync(inRoot('.github', 'workflows', name), 'utf8');
     for (const step of text.split(/\n(?=\s*- (?:name|uses|id):)/)) {
       if (!/ci-required-selection\.mjs --run|"\$SELECTOR" --run/.test(step)) continue;
       steps += 1;
+      assert.match(step, /\n\s+WHIMWREN_UNDER_TEST: "1"\n/, `${name}: ${step.trim().split('\n')[0]}`);
       assert.match(step, /\n\s+CLUED_UNDER_TEST: "1"\n/, `${name}: ${step.trim().split('\n')[0]}`);
     }
   }
@@ -2212,7 +2255,7 @@ test('the trusted CLI runs a command added by this PR and its failure fails the 
   assert.match(invalid.stderr, /invalid selector/);
 });
 
-test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', (t) => {
+test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', async (t) => {
   const { root, dir, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
   withListedFiles(root, baseline);
@@ -2230,7 +2273,7 @@ test('candidate commands: no known-failure allowance, nothing outside the checko
   change('retrigger-counter', [{ cwd: '.', argv: [] }]);
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], /invalid candidate command/);
   // A checkout without scripts/ci adds nothing; it lists what this file lists, so a listed file it lacks fails (f44b11aa).
-  rmSync(dir, { recursive: true, force: true });
+  await deleteInTest(dir);
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], selection.ListedFilesMissing);
   const kept = [{ cwd: '.', argv: ['node', '--test', 'tests/kept.test.mjs'] }];
   withListedFiles(root, kept);
@@ -2248,7 +2291,7 @@ const groupLines = (out) => out.split(/\r?\n/).filter((line) => line.startsWith(
 test('a command added by a module the candidate selector imports runs although the selector itself is unchanged', (t) => {
   const checkout = (added) => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ci-pr-import-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(root));
     const dir = path.join(root, 'scripts/ci');
     mkdirSync(dir, { recursive: true });
     copyToolchain(root);
@@ -2408,14 +2451,14 @@ test('L1 guard: the --test-force-exit command of production-schema and a --switc
     ran.filter((arg) => !command.argv.slice(command.argv.indexOf('--test-force-exit') + 1).includes(arg)));
 });
 
-function runFixture(files) {
+function runFixture(t, files) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ci-reporter-'));
+  t.after(() => removeTestDirectory(dir));
   for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text);
   const out = path.join(dir, 'failures.jsonl');
   const result = spawnSync(process.execPath, ['--test', `--test-reporter=${pathToFileURL(REPORTER_PATH).href}`,
     `--test-reporter-destination=${out}`, ...Object.keys(files)], { cwd: dir, encoding: 'utf8', env: childEnv() });
   const report = readReport(existsSync(out) ? readFileSync(out, 'utf8') : '', dir);
-  rmSync(dir, { recursive: true, force: true });
   return { status: result.status, report };
 }
 
@@ -2433,8 +2476,8 @@ test('known one', () => { throw new Error('old reason 12 at /tmp/x/y.mjs'); });
 `,
 };
 
-test('the reporter records every failure with its file, nesting path and fingerprint, and the run summary', () => {
-  const { status, report } = runFixture(FIXTURE);
+test('the reporter records every failure with its file, nesting path and fingerprint, and the run summary', (t) => {
+  const { status, report } = runFixture(t, FIXTURE);
   assert.equal(status, 1);
   assert.ok(report.summary, 'the run summary is recorded');
   const fails = report.events.filter((event) => event.type === 'fail').map((event) => `${event.file} :: ${event.path.join(' > ')}`).sort();
@@ -2448,8 +2491,8 @@ test('the reporter records every failure with its file, nesting path and fingerp
   assert.ok(report.events.some((event) => event.type === 'pass' && event.path.join(' > ') === 'suite > inner ok'));
 });
 
-test('known failures match on file, path and fingerprint: new reasons, new tests, same names elsewhere and masked shapes fail', () => {
-  const { status, report } = runFixture(FIXTURE);
+test('known failures match on file, path and fingerprint: new reasons, new tests, same names elsewhere and masked shapes fail', (t) => {
+  const { status, report } = runFixture(t, FIXTURE);
   const known = report.events.filter((event) => event.type === 'fail').map((event) => ({ ...event, reason: 'fixture' }));
   assert.equal(knownFailureVerdict({ status, report, known }).ok, true, 'every failure listed');
   const withoutHook = known.filter((entry) => entry.path[0] !== 'suite');
@@ -2491,7 +2534,7 @@ test('a known-failure command adds the trusted reporter, warns on known failures
   const summary = { type: 'summary', counts: {}, success: false };
   // Its own runner temporary directory: in CI os.tmpdir() is the job's RUNNER_TEMP, whose flaky record is the job's (f44b11aa).
   const env = { RUNNER_TEMP: mkdtempSync(path.join(os.tmpdir(), 'known-reporter-')) };
-  t.after(() => rmSync(env.RUNNER_TEMP, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(env.RUNNER_TEMP));
   assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log: (line) => lines.push(line),
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint }, summary]) }), 0);
   assert.ok(seen.includes(`--test-reporter=${pathToFileURL(REPORTER_PATH).href}`));
@@ -2550,16 +2593,17 @@ test('the reporter normalizes paths, digests, positions, durations and long numb
 });
 
 test('the same failure in another run directory has the same fingerprint (escaped paths, mkdtemp suffixes)', () => {
-  // local-verify 2026-11-12: tar printed the run's temporary path escaped; the random parts differed per run.
-  const a = String.raw`tar: D\:\\clued-dev\\cache\\clued-local-verify\t(936-5fddb5\\clued-test-run-Igplk1\\pinned-registries-XnxP57: Cannot open: No such file or directory`;
-  const b = String.raw`tar: D\:\\clued-dev\\cache\\clued-local-verify\t(328-91a698\\clued-test-run-Qw3rty\\pinned-registries-ab12CD: Cannot open: No such file or directory`;
+  // local-verify 2026-11-12: tar printed the run's temporary path escaped; the random parts differed per run (the paths
+  // below are that message's, with the cache's names of today: the normalized message does not depend on them).
+  const a = String.raw`tar: D\:\\whimwren-dev\\cache\\whimwren-local-verify\t(936-5fddb5\\clued-test-run-Igplk1\\pinned-registries-XnxP57: Cannot open: No such file or directory`;
+  const b = String.raw`tar: D\:\\whimwren-dev\\cache\\whimwren-local-verify\t(328-91a698\\clued-test-run-Qw3rty\\pinned-registries-ab12CD: Cannot open: No such file or directory`;
   assert.equal(normalizeFailure(a), normalizeFailure(b));
   assert.equal(normalizeFailure('mkdtemp gave clued-m5b-argv-a1B2c3 then failed'), normalizeFailure('mkdtemp gave clued-m5b-argv-Zz9yX8 then failed'));
   assert.notEqual(normalizeFailure('admission-status is wrong'), normalizeFailure('admission-states is wrong'), 'an ordinary word stays');
 });
 
-test('an error after a test ended is a new failure even when its file has a known failure (round 3)', () => {
-  const { status, report } = runFixture({ 'a.test.mjs': `import test from 'node:test';
+test('an error after a test ended is a new failure even when its file has a known failure (round 3)', (t) => {
+  const { status, report } = runFixture(t, { 'a.test.mjs': `import test from 'node:test';
 test('known', () => { throw new Error('old'); });
 test('late', () => { setTimeout(() => { throw new Error('late throw'); }, 1); });
 ` });
@@ -2570,8 +2614,9 @@ test('late', () => { setTimeout(() => { throw new Error('late throw'); }, 1); })
   assert.deepEqual(verdict.unexpected.map((entry) => entry.path.join(' > ')), ['<async activity after the test ended> > late']);
 });
 
-test('report files are matched by real path when the checkout sits behind a link', () => {
+test('report files are matched by real path when the checkout sits behind a link', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ci-real-'));
+  t.after(() => removeTestDirectory(dir));
   const target = path.join(dir, 'real');
   const link = path.join(dir, 'link');
   mkdirSync(path.join(target, 'tests'), { recursive: true });
@@ -2579,7 +2624,6 @@ test('report files are matched by real path when the checkout sits behind a link
   const line = JSON.stringify({ type: 'fail', file: path.join(target, 'tests', 'a.test.mjs'), path: ['t'], fingerprint: 'f'.repeat(16) });
   writeFileSync(path.join(target, 'tests', 'a.test.mjs'), '');
   assert.equal(readReport(line, link).events[0].file, 'tests/a.test.mjs');
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('regenerated entries keep the reason of the same failure only; --keep keeps listed entries too', () => {
@@ -2679,7 +2723,7 @@ test('a change that breaks only on Windows fails ci-suites-windows and passes th
   const job = windowsJob();
   assert.deepEqual(job, { published: 'ci-suites-windows', platform: 'win32', check: 'ci-suites', root: 'candidate' });
   const candidate = mkdtempSync(path.join(os.tmpdir(), 'ci-both-platforms-'));
-  t.after(() => rmSync(candidate, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(candidate));
   mkdirSync(path.join(candidate, 'scripts', 'ci'), { recursive: true });
   mkdirSync(path.join(candidate, 'tools'));
   // A checkout with scripts/ci carries its selector (requiredCommands reads it once the trusted commands pass); this
@@ -2794,7 +2838,7 @@ test('bors staging, Windows side: the train App push to clued-train/staging publ
     assert.equal(evaluate('name', run), run === 'true' ? 'ci-suites-windows' : 'ci-suites-windows-skipped');
   }
   // place decides run: main pushes, and S pushed by a train login (TRAIN_LOGINS); nothing else.
-  const { eligible } = await import('./clued-place.mjs');
+  const { eligible } = await import('./whimwren-place.mjs');
   for (const [change, allowed] of [[{}, true], [{ actor: 'clued-admission[bot]' }, true], [{ actor: 'owner' }, false],
     [{ ref: 'refs/heads/clued-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
     [{ ref: 'refs/heads/clued-train/staging-hosted' }, true], [{ ref: 'refs/heads/clued-train/staging-hosted', actor: 'owner' }, false],
@@ -2863,7 +2907,7 @@ function shellCommand(shell) {
 
 function trainCheckout(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-train-base-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const git = (...args) => {
     const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=', ...args],
       { cwd: dir, encoding: 'utf8' });
@@ -2872,7 +2916,7 @@ function trainCheckout(t) {
   };
   git('init', '-q', '-b', 'work');
   mkdirSync(path.join(dir, 'scripts', 'runner'), { recursive: true });
-  copyFileSync(inRoot('scripts', 'runner', 'clued-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'clued-runner-job-started.mjs'));
+  copyFileSync(inRoot('scripts', 'runner', 'whimwren-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'whimwren-runner-job-started.mjs'));
   mkdirSync(path.join(dir, 'scripts', 'ci'), { recursive: true });
   copyFileSync(inRoot('scripts', 'ci', 'ci-base.mjs'), path.join(dir, 'scripts', 'ci', 'ci-base.mjs'));
   git('add', '-A');
@@ -3032,7 +3076,7 @@ for (const [file, id] of BASELINE_JOBS) {
 // The selector here is this one with a ci-suites table of one suite whose command only leaves a file behind.
 test('in a CI job, --run and --run-selected without a base commit start no command and name CI_BASE_SHA', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ci-no-base-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const tools = path.join(dir, 'scripts/ci');
   mkdirSync(tools, { recursive: true });
   copyToolchain(dir);
@@ -3049,7 +3093,7 @@ SUITE_COMMANDS['retrigger-counter'] = [{ cwd: '.', argv: ['node', '-e', "require
   const run = (args, base) => {
     const env = { ...process.env, GITHUB_ACTIONS: 'true' };
     for (const name of ['NODE_TEST_CONTEXT', 'CI_BASE_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY',
-      'CLUED_CI_HOST_LACKS']) delete env[name];
+      'WHIMWREN_CI_HOST_LACKS', 'CLUED_CI_HOST_LACKS']) delete env[name];
     if (base !== undefined) env.CI_BASE_SHA = base;
     return spawnSync(process.execPath, [selector, ...args, '--root', root], { env, encoding: 'utf8' });
   };
@@ -3227,7 +3271,7 @@ function hostLacksArgv(env, id = 'retrigger-counter') {
 
 function testsThatRan(t, switches) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-host-lacks-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const file = path.join(dir, 'host-lacks-fixture.test.mjs');
   const ranFile = path.join(dir, 'ran.txt');
   writeFileSync(file, HOST_LACKS_FIXTURE);
@@ -3239,10 +3283,10 @@ function testsThatRan(t, switches) {
   return readFileSync(ranFile, 'utf8').split('\n').filter(Boolean).sort();
 }
 
-test('CLUED_CI_HOST_LACKS=non-elevated: the [needs:non-elevated] tests and their subtests do not run; the others do', (t) => {
+test('WHIMWREN_CI_HOST_LACKS=non-elevated: the [needs:non-elevated] tests and their subtests do not run; the others do', (t) => {
   const plain = hostLacksArgv({});
   assert.equal(plain.status, 0);
-  const lacking = hostLacksArgv({ CLUED_CI_HOST_LACKS: 'non-elevated' });
+  const lacking = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: 'non-elevated' });
   assert.equal(lacking.status, 0, lacking.lines.join('\n'));
   assert.equal(lacking.calls.length, plain.calls.length);
   const [argv] = lacking.calls;
@@ -3260,34 +3304,42 @@ test('CLUED_CI_HOST_LACKS=non-elevated: the [needs:non-elevated] tests and their
   assert.deepEqual(testsThatRan(t, []), ['child of the marked parent', 'marked child', 'marked parent', 'unmarked child', 'unmarked parent', 'words only']);
 });
 
-test('CLUED_CI_HOST_LACKS reaches every node --test command of a suite, the resident one included; unset or empty changes none', () => {
+test('WHIMWREN_CI_HOST_LACKS reaches every node --test command of a suite, the resident one included; unset or empty changes none', () => {
   const plain = hostLacksArgv({}, 'resident-node');
-  const empty = hostLacksArgv({ CLUED_CI_HOST_LACKS: '' }, 'resident-node');
+  const empty = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: '' }, 'resident-node');
   assert.deepEqual(empty.calls, plain.calls, 'an empty value is no capability missing');
   assert.ok(plain.calls.length > 0 && plain.calls.every((argv) => !argv.some((arg) => arg.startsWith('--test-skip-pattern'))));
-  const lacking = hostLacksArgv({ CLUED_CI_HOST_LACKS: 'non-elevated' }, 'resident-node');
+  const lacking = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, 'resident-node');
   assert.equal(lacking.calls.length, plain.calls.length);
   for (const argv of lacking.calls) assert.equal(argv.filter((arg) => arg.startsWith('--test-skip-pattern')).length, 1, argv.slice(0, 4).join(' '));
+  // Whimwren 改名 B4：旧名 CLUED_CI_HOST_LACKS 兜底，新名为空时也用旧名。
+  for (const env of [{ CLUED_CI_HOST_LACKS: 'non-elevated' }, { WHIMWREN_CI_HOST_LACKS: '', CLUED_CI_HOST_LACKS: 'non-elevated' }]) {
+    assert.deepEqual(hostLacksArgv(env, 'resident-node').calls, lacking.calls, JSON.stringify(env));
+  }
 });
 
-test('a CLUED_CI_HOST_LACKS value the entry does not know runs nothing (exit 2) and names the known ones', async () => {
+test('a WHIMWREN_CI_HOST_LACKS value the entry does not know runs nothing (exit 2) and names the known ones', async () => {
   for (const value of ['tpm', 'non-elevated,tpm', 'Non-Elevated']) {
-    const { status, calls, lines } = hostLacksArgv({ CLUED_CI_HOST_LACKS: value });
+    const { status, calls, lines } = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: value });
     assert.equal(status, 2, `${value}: ${lines.join('\n')}`);
     assert.deepEqual(calls, [], `${value}: no command starts`);
-    assert.ok(lines.some((line) => line.includes('CLUED_CI_HOST_LACKS') && line.includes('non-elevated')), lines.join('\n'));
+    assert.ok(lines.some((line) => line.includes('WHIMWREN_CI_HOST_LACKS') && line.includes('non-elevated')), lines.join('\n'));
   }
+  // The refusal names the variable it read: an old-name value is named by its old name.
+  const legacy = hostLacksArgv({ CLUED_CI_HOST_LACKS: 'tpm' });
+  assert.equal(legacy.status, 2);
+  assert.ok(legacy.lines.some((line) => line.includes('CLUED_CI_HOST_LACKS=tpm')), legacy.lines.join('\n'));
   // The job step (--run-selected) refuses before any suite, and says so in the step summary.
   const ran = [];
   const summary = [];
-  const status = await runSelected(['retrigger-counter'], { root: ROOT, env: { CLUED_CI_HOST_LACKS: 'tpm' }, log,
+  const status = await runSelected(['retrigger-counter'], { root: ROOT, env: { WHIMWREN_CI_HOST_LACKS: 'tpm' }, log,
     run: async (id) => { ran.push(id); return 0; }, summary: (text) => summary.push(text) });
   assert.equal(status, 2);
   assert.deepEqual(ran, []);
-  assert.match(summary.join(''), /CLUED_CI_HOST_LACKS/);
+  assert.match(summary.join(''), /WHIMWREN_CI_HOST_LACKS/);
   // A known value: the summary says what does not run on this host, and the suites run.
   const okSummary = [];
-  assert.equal(await runSelected(['retrigger-counter'], { root: ROOT, env: { CLUED_CI_HOST_LACKS: 'non-elevated' }, log,
+  assert.equal(await runSelected(['retrigger-counter'], { root: ROOT, env: { WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, log,
     run: async () => 0, summary: (text) => okSummary.push(text) }), 0);
   assert.match(okSummary.join(''), /\[needs:non-elevated\]/);
 });
@@ -3304,8 +3356,18 @@ const UNDET_MISSING = UNDET_FILES[2];
 
 const UNDET_SHA = 'c'.repeat(40);
 
+// Whimwren 改名 B4: a job variable is read under its new name when that is non-empty, else under the old one.
+test('renamedSetting reads WHIMWREN_<name> when it is non-empty, otherwise the old CLUED_<name>', () => {
+  for (const [env, value, name] of [[{ WHIMWREN_TRAIN_TERMINAL_EXIT: '1', CLUED_TRAIN_TERMINAL_EXIT: '0' }, '1', 'WHIMWREN_TRAIN_TERMINAL_EXIT'],
+    [{ WHIMWREN_TRAIN_TERMINAL_EXIT: '', CLUED_TRAIN_TERMINAL_EXIT: '1' }, '1', 'CLUED_TRAIN_TERMINAL_EXIT'],
+    [{ CLUED_TRAIN_TERMINAL_EXIT: '1' }, '1', 'CLUED_TRAIN_TERMINAL_EXIT'], [{}, undefined, 'CLUED_TRAIN_TERMINAL_EXIT']]) {
+    assert.equal(selection.renamedSetting(env, 'TRAIN_TERMINAL_EXIT'), value, JSON.stringify(env));
+    assert.equal(selection.settingName(env, 'TRAIN_TERMINAL_EXIT'), name, JSON.stringify(env));
+  }
+});
+
 const UNDET_STAGING = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: UNDET_SHA,
-  CLUED_TRAIN_TERMINAL_EXIT: '1' };
+  WHIMWREN_TRAIN_TERMINAL_EXIT: '1' };
 
 function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], candidate, present }) {
   const { root, change } = candidateSelector(t);
@@ -3315,7 +3377,7 @@ function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UN
   change(UNDET_ID, candidate);
   for (const file of present) writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('passes', () => {});\n");
   const temp = mkdtempSync(path.join(os.tmpdir(), 'undet-a-run-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   // The missing file alone outweighs the others: by these seconds it is a shard of its own whenever there are two or more.
   const shardSecondsFile = path.join(temp, 'ci-shard-seconds.json');
   writeFileSync(shardSecondsFile, JSON.stringify({ [UNDET_FILES[0]]: 1, [UNDET_FILES[1]]: 1, [UNDET_MISSING]: 100 }));
@@ -3361,7 +3423,7 @@ function testsDirFixture(t, { trusted, candidate, present }) {
     writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('passes', () => {});\n");
   }
   const temp = mkdtempSync(path.join(os.tmpdir(), 'tests-dir-a-run-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const shardSecondsFile = path.join(temp, 'ci-shard-seconds.json');
   writeFileSync(shardSecondsFile, JSON.stringify({}));
   const own = Object.fromEntries(Object.entries(childEnv()).filter(([name]) =>
@@ -3507,10 +3569,10 @@ test('f44b11aa 4: a command whose files the candidate all removed, with the comm
   assert.match(serial.out, new RegExp(`::notice title=${UNDET_ID}::.*${UNDET_MISSING.replaceAll('.', '\\.')}`));
 });
 
-// The flaky record is the run's: without GITHUB_RUN_ID the reader (clued-train-flaky.mjs) drops every line, so none is written.
+// The flaky record is the run's: without GITHUB_RUN_ID the reader (whimwren-train-flaky.mjs) drops every line, so none is written.
 test('f44b11aa 5: a failed test is recorded only with GITHUB_RUN_ID', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'undet-a-flaky-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const file = 'tests/undet-fails.test.mjs';
   mkdirSync(path.join(root, 'tests'));
   writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('fails', () => { throw new Error('red'); });\n");
@@ -3693,7 +3755,7 @@ test('PREPUSH_COMMANDS: the migration ledger check is the clued-cloud suite\'s o
 
 test('runPrepush: the ledger check is red (1) naming no_final_newline for a new migration without a final newline', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-ledger-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const app = path.join(temp, 'apps/clued-cloud');
   mkdirSync(path.join(app, 'scripts'), { recursive: true });
   for (const file of ['package.json', 'scripts/migration-ledger.mjs', 'scripts/production-release-baseline.json']) {
@@ -3726,7 +3788,7 @@ test('runPrepush: the ledger check is red (1) naming no_final_newline for a new 
 
 test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3 for a timeout; no slot, no dependencies', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const commands = [{ cwd: '.', argv: ['node', '--test', 'a.test.mjs'] }, { cwd: '.', argv: ['python', 'b.py'], quiet: true }];
   const run = (outcome) => {
     const calls = [];
@@ -3764,6 +3826,7 @@ test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3
 test('--run-prepush marks its environment as a test run, and needs --root', () => {
   const env = {};
   selection.markTestRun(['--run-prepush', '--root', '.'], env);
+  assert.equal(env.WHIMWREN_UNDER_TEST, '1');
   assert.equal(env.CLUED_UNDER_TEST, '1');
   const missing = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--run-prepush'], { encoding: 'utf8' });
   assert.equal(missing.status, 2, `${missing.stdout}${missing.stderr}`);
@@ -3774,7 +3837,7 @@ test('--run-prepush marks its environment as a test run, and needs --root', () =
 // or throws; and an exception inside the run is "did not run" (3), never the red exit 1 the push entry refuses on.
 test('runPrepush: an earlier red stays 1 when a later command times out, does not start, cannot be expanded or throws; a throw alone is 3', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const run = (commands, outcome) => {
     const lines = [];
     const spawn = (command, args) => ({ status: 0, signal: null, stdout: Buffer.from(''), ...outcome(args) });
@@ -3820,7 +3883,7 @@ const CLOCK_GREW = /prepush 红：\(\.\) node scripts\/ci\/test-clock-scan\.mjs 
 
 function clockTree(t, { grow }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-clock-scan-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   for (const [file, text] of Object.entries(CLOCK_FILES)) fixtureWrite(root, file, text);
   fixtureWrite(root, 'config/test-clock-debt.txt', 'scripts/ci/clocky.test.mjs\n');
   fixtureWrite(root, 'scripts/ci/clocky.test.mjs', clockUse('first'));
@@ -3837,7 +3900,7 @@ function clockTree(t, { grow }) {
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
 function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const loader = path.join(dir, 'loader.mjs');
   writeFileSync(loader, `import childProcess from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
@@ -3945,7 +4008,7 @@ const COVERAGE_RED = /prepush 红：\(\.\) node scripts\/ci\/check-tests-covered
 
 function coverageTree(t, { orphan }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-coverage-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   for (const commands of Object.values(SUITE_COMMANDS)) {
     for (const command of commands) {
       for (const arg of command.argv) {
@@ -4006,7 +4069,7 @@ test('62b35764 PREPUSH_COMMANDS: the vocabulary test is in the list and in a dir
 
 function vocabularyTree(t, { forbidden }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-vocabulary-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const resident = 'work/independent-ci-resident-v1';
   const word = `${'gener'}ation`;
   fixtureWrite(root, `${resident}/test/node-version-vocabulary.test.mjs`, readFileSync(inRoot(resident, 'test/node-version-vocabulary.test.mjs'), 'utf8'));

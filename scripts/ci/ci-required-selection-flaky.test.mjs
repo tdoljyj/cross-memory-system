@@ -14,13 +14,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
 import { executeSuite } from './ci-required-selection.mjs';
 import { failureFingerprint } from './ci-test-failures-reporter.mjs';
+import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const SUITE = 'source-v2-node';
 const DIR = 'work/actions-hosted-migration/independent-ci-v1/test';
-const ADMISSION_FILES = ['scripts/ci/clued-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
+const ADMISSION_FILES = ['scripts/ci/whimwren-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
   'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/clued-release-door.test.mjs',
-  'scripts/runner/clued-runner-job-started.test.mjs', 'scripts/runner/clued-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs',
-  'scripts/ci/clued-merge-slot-ci.test.mjs'];
+  'scripts/runner/whimwren-runner-job-started.test.mjs', 'scripts/runner/whimwren-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs',
+  'scripts/ci/whimwren-merge-slot-ci.test.mjs'];
 
 const git = (root, ...args) => {
   const result = spawnSync('git', ['-c', 'user.name=Clued Test', '-c', 'user.email=clued-test@example.invalid', '-c', 'core.autocrlf=false',
@@ -48,8 +49,8 @@ function checkout(t, files, { changed = {} } = {}) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-flaky-')));
   // A test process a killed runner left may hold the directory for a moment.
   // On Windows it can outlive the retries (P kills its runner: EPERM, main c3d1d714e run 46623968630); a temp
-  // directory that cannot be removed yet is not the test's result, so it is left to the temp area, not thrown.
-  t.after(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch {} });
+  // directory that cannot be removed yet is not the test's result, so removeTestDirectory logs it and does not throw.
+  t.after(() => removeTestDirectory(root));
   const write = (entries) => {
     for (const [file, text] of Object.entries(entries)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -128,9 +129,9 @@ test('train v2: final test failure has a verdict, while a recovered test or a ti
   assert.equal(failed.status, 1, failed.out);
   assert.equal(failed.calls.length, 2, failed.out);
   assert.match(failed.out, verdict);
-  const trusted = run(stable.root, stable.base, { hostEnv: { ...hostEnv, CLUED_TRAIN_TERMINAL_EXIT: '1' } });
+  const trusted = run(stable.root, stable.base, { hostEnv: { ...hostEnv, WHIMWREN_TRAIN_TERMINAL_EXIT: '1' } });
   assert.equal(trusted.status, 86, trusted.out);
-  const childExit = run(stable.root, stable.base, { hostEnv: { ...hostEnv, CLUED_TRAIN_TERMINAL_EXIT: '1' },
+  const childExit = run(stable.root, stable.base, { hostEnv: { ...hostEnv, WHIMWREN_TRAIN_TERMINAL_EXIT: '1' },
     spawn: () => ({ status: 86 }) });
   assert.equal(childExit.status, 1, childExit.out);
   assert.doesNotMatch(childExit.out, verdict);
@@ -371,11 +372,11 @@ test('P: a run again without a summary in its report leaves the command red', (t
 });
 
 // Task 04f9b91b (FABLE-hosted-windows-suites §2.3) with the run again in full: a host that lacks a capability
-// (CLUED_CI_HOST_LACKS) runs neither the first run nor the run again of a [needs:<capability>] test. Here the marked test
+// (WHIMWREN_CI_HOST_LACKS) runs neither the first run nor the run again of a [needs:<capability>] test. Here the marked test
 // fails every time it runs, so a run again without the skip pattern fails on it and keeps the command red.
-test('Q: with CLUED_CI_HOST_LACKS, the run again in full carries the same skip pattern as the first run', (t) => {
+test('Q: with WHIMWREN_CI_HOST_LACKS, the run again in full carries the same skip pattern as the first run', (t) => {
   const { root, base, runsOf } = checkout(t, suite({ 'flaky one': [1], 'needs what this host lacks [needs:non-elevated]': true }));
-  const { status, calls, out } = run(root, base, { hostEnv: { CLUED_CI_HOST_LACKS: 'non-elevated' } });
+  const { status, calls, out } = run(root, base, { hostEnv: { WHIMWREN_CI_HOST_LACKS: 'non-elevated' } });
   assert.equal(calls.length, 2, `the suite run and one run of the same command:\n${out}`);
   const skips = calls.map((args) => args.filter((arg) => arg.startsWith('--test-skip-pattern')));
   assert.equal(skips[0].length, 1, `the first run skips the marked test: ${calls[0].join(' ')}`);
@@ -438,7 +439,9 @@ test('clock: the same test on the debt list passes', (t) => {
 // RUNNER_TEMP, the artifact the train reads; the quarantine list the server keeps (an anonymous read at the job's start) lets
 // a listed test fail without failing its command: it still runs and is recorded. A list that cannot be read is an empty list.
 const RECORD_DIR = 'clued-flaky-record';
-const LIST_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+// Whimwren 改名 B4: the list file is named under the new name first, the old one as fallback; the job start sets both.
+const LIST_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
+const LEGACY_LIST_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 const recordLines = (root) => {
   const dir = path.join(root, RECORD_DIR);
   if (!existsSync(dir)) return [];
@@ -462,11 +465,11 @@ test('quarantine ①: a test that ran again green writes its fingerprint and war
     fingerprint: fingerprintOf('flaky one'), sha: 'c'.repeat(40), run_id: '777', run_attempt: '1', warning });
 });
 
-test('quarantine ①: a listed test that fails every time passes its command with a warning, is not run again and is recorded', (t) => {
+test('quarantine ①: a listed test that fails every time passes its command with a warning, is not run again and is recorded', async (t) => {
   const { root, base, runsOf } = checkout(t, suite({ 'always': true }));
   const red = run(root, base);
   assert.equal(red.status, 1, `off the list it blocks:\n${red.out}`);
-  rmSync(path.join(root, RECORD_DIR), { recursive: true, force: true });
+  await deleteInTest(path.join(root, RECORD_DIR));
   const { status, lines, calls, out } = run(root, base, { quarantine: [listed('always')] });
   assert.equal(status, 0, out);
   assert.equal(calls.length, 1, `a listed failure alone is not run again:\n${out}`);
@@ -515,7 +518,7 @@ test('quarantine ③: the list read: an unreachable or undeployed read is an emp
   const { readQuarantine, readQuarantineFile, withQuarantine } = selection;
   assert.equal(typeof readQuarantine, 'function', 'the job reads the list');
   const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-')));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const configFile = path.join(dir, 'supabase-public-config.ts');
   writeFileSync(configFile, '    return { url: "https://db.example.test", key: "sb_publishable_testkey" };\n');
   const entry = listed('always');
@@ -544,6 +547,13 @@ test('quarantine ③: the list read: an unreachable or undeployed read is an emp
   assert.ok(logged.every((line) => !line.startsWith('::error') && !line.startsWith('::warning')), logged.join('\n'));
   const held = await withQuarantine({ RUNNER_TEMP: dir }, { log: () => {}, read: async () => ({ entries: [entry], problem: null }) });
   assert.deepEqual(readQuarantineFile(held), [entry]);
+  assert.equal(held[LEGACY_LIST_VARIABLE], held[LIST_VARIABLE], 'both names, the same file');
+  assert.deepEqual(readQuarantineFile({ [LEGACY_LIST_VARIABLE]: held[LIST_VARIABLE] }), [entry], 'the old name alone still works');
+  assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'absent.json'), [LEGACY_LIST_VARIABLE]: held[LIST_VARIABLE] }), [],
+    'a non-empty new name wins');
+  const dropped = await withQuarantine({ RUNNER_TEMP: path.join(dir, 'absent', 'dir'), [LIST_VARIABLE]: 'x', [LEGACY_LIST_VARIABLE]: 'x' },
+    { log: () => {}, read: async () => ({ entries: [], problem: null }) });
+  assert.deepEqual([dropped[LIST_VARIABLE], dropped[LEGACY_LIST_VARIABLE]], [undefined, undefined], 'a list that cannot be written: neither name');
   assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'absent.json') }), []);
   writeFileSync(path.join(dir, 'garbage.json'), '{');
   assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'garbage.json') }), []);
@@ -569,7 +579,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENTRY_LIST_URL = 'https://quarantine.example.test';
 function entryCheckout(t) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-entry-')));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  t.after(() => removeTestDirectory(root));
   const put = (file, text) => {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
@@ -593,9 +603,9 @@ globalThis.fetch = async (url) => {
 };\n`);
   const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
   for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_OUTPUT',
-    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
-  return (args, entries) => {
-    rmSync(path.join(temp, RECORD_DIR), { recursive: true, force: true });
+    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, LEGACY_LIST_VARIABLE, 'WHIMWREN_CI_CANDIDATE_PASS', 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
+  return async (args, entries) => {
+    await deleteInTest(path.join(temp, RECORD_DIR));
     const ran = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, '.network/answer-list.mjs')).href,
       path.join(root, 'scripts/ci/ci-required-selection.mjs'), ...args, '--root', root],
       { cwd: root, env: { ...env, FIXTURE_QUARANTINE_ENTRIES: JSON.stringify(entries) }, encoding: 'utf8' });
@@ -604,12 +614,12 @@ globalThis.fetch = async (url) => {
 }
 
 for (const args of [['--run', 'retrigger-counter'], ['--run-selected', 'ci-suites']]) {
-  test(`quarantine ① through the real entry ${args[0]}: a listed test that fails every time passes the job with a warning and is recorded`, (t) => {
+  test(`quarantine ① through the real entry ${args[0]}: a listed test that fails every time passes the job with a warning and is recorded`, async (t) => {
     const entry = entryCheckout(t);
     const file = 'scripts/ci/retrigger-counter.test.mjs';
-    const off = entry(args, []);
+    const off = await entry(args, []);
     assert.equal(off.status, 1, `off the list it blocks:\n${off.out}`);
-    const held = entry(args, [listed('always', { file, suite: 'retrigger-counter' })]);
+    const held = await entry(args, [listed('always', { file, suite: 'retrigger-counter' })]);
     assert.match(held.out, /^隔离名单 1 条$/m, `the entry reads the list at the job's start:\n${held.out}`);
     assert.equal(held.status, 0, held.out);
     assert.ok(held.out.includes(`::warning title=retrigger-counter quarantined::${file} :: always fingerprint=${fingerprintOf('always')}`), held.out);

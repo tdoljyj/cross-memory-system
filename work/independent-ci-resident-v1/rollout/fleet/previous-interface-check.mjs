@@ -15,7 +15,7 @@ const app = CLOUD_APP_OLD;
 const migrations = `${app}/supabase/migrations`;
 // 节点调用契约（任务 976a131c）：每代一个契约文件，只调用包内节点客户端入口、只断言客户端返回；回放取上一代的那份。
 export const CONTRACT_FILE = `${app}/tests/fleet-node-contract-db.test.mjs`;
-// 契约的共用夹具（布置、注入点桥、覆盖闸）：回放取候选的，连同它在 tests 目录里的相对导入闭包。
+// 契约的共用夹具（布置、注入点桥、覆盖闸）：回放取候选的，连同它在 tests 目录里的相对导入闭包，以及闭包用到而旧提交没有的仓库文件。
 export const CONTRACT_FIXTURE = `${app}/tests/fleet-node-contract-fixture.mjs`;
 export const CONTRACT_SUITE = 'fleet-contract';
 const sha = /^[0-9a-f]{40}$/;
@@ -38,6 +38,8 @@ async function appDirAtAsync(commit, options) {
 }
 // A canonical app path written under the app directory `dir`.
 const inDir = (dir, file) => dir + canonicalCloudPath(file).slice(CLOUD_APP_OLD.length);
+// Any repository path of the candidate (app directory `from`) as a tree with the app directory `to` names it.
+const inTree = (from, to, file) => file.startsWith(`${from}/`) ? inDir(to, file) : file;
 
 // 同时散列路径、模式与实际 blob 字节，Windows 和 Linux 对同一提交得出同一摘要。
 // The paths are hashed in their canonical form (B5): the same migrations give the same digest on either side of the app's move.
@@ -154,8 +156,11 @@ function importedNames(source, file, from) {
 }
 
 // The contract fixture and the files of the tests directory it imports, transitively, as the candidate has them (paths in the
-// candidate's own app directory, `appDir`).
-async function contractFixtureClosure(commit, appDir, options) {
+// candidate's own app directory, `appDir`). A file they import from elsewhere in the repository comes along only when the
+// previous commit does not have it (task 2027641b: a new helper in scripts/ci); one it has stays the previous commit's, so the
+// replay never swaps the package under test.
+export async function contractFixtureClosure(commit, appDir, previous, options) {
+  const at = async (ref, file) => (await exec('git', ['ls-tree', '--name-only', ref, '--', file], options)).stdout.trim() !== '';
   const dir = `${appDir}/tests/`;
   const start = inDir(appDir, CONTRACT_FIXTURE);
   const seen = new Set(), todo = [start];
@@ -171,7 +176,8 @@ async function contractFixtureClosure(commit, appDir, options) {
     for (const m of source.matchAll(STATIC_IMPORT)) {
       if (!/^\.\.?\//.test(m[2])) continue;
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), m[2]));
-      if (target.startsWith(dir)) todo.push(target);
+      if (seen.has(target)) continue;
+      if (target.startsWith(dir) || (!await at(previous.commit, inTree(appDir, previous.appDir, target)) && await at(commit, target))) todo.push(target);
     }
   }
   return { files: [...seen].sort(), fixture: sources.get(start) };
@@ -210,7 +216,7 @@ async function restoreAcrossMove({ commit, candidateDir, previousDir, files, roo
   for (const entry of entries) {
     const eol = blobs.indexOf(10, at);
     const size = Number(blobs.subarray(at, eol).toString('latin1').split(' ')[2]);
-    const target = path.join(tree, ...inDir(previousDir, entry.path).split('/'));
+    const target = path.join(tree, ...inTree(candidateDir, previousDir, entry.path).split('/'));
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, blobs.subarray(eol + 1, eol + 1 + size), { mode: entry.mode === '100755' ? 0o755 : 0o644 });
     at = eol + 1 + size + 1;
@@ -228,13 +234,21 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
   const tree = path.join(stage, 'tree');
   // No limit of its own: the workflow step's timeout-minutes and the selector's own hang guard stop a hang. A caller may still pass one.
   const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
-  // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The three CLUED_ names
-  // are only where the dependency store and local-verify's cache are (paths), so the replay reads what the node already holds.
-  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|CLUED_CI_NPM_CACHE|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT|CLUED_LOCAL_SUITE_FULL_OUTPUT)$/i;
+  // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The
+  // The npm store name (WHIMWREN_CI_NPM_CACHE, old CLUED_CI_NPM_CACHE) and the local-verify names are only where the dependency store and local-verify's cache are (paths), so
+  // the replay reads what the node already holds. Whimwren 改名 B7: the local-verify names are WHIMWREN_LOCAL_VERIFY_HOME and
+  // WHIMWREN_DEV_ROOT now (the old CLUED_ ones still count); the previous tree is code from before the rename that reads only
+  // the old names, so a new name the node sets is passed on under the old one too, unless the node sets that itself.
+  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|WHIMWREN_CI_NPM_CACHE|CLUED_CI_NPM_CACHE|WHIMWREN_LOCAL_VERIFY_HOME|WHIMWREN_DEV_ROOT|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT|WHIMWREN_LOCAL_SUITE_FULL_OUTPUT|CLUED_LOCAL_SUITE_FULL_OUTPUT)$/i;
   // The replay reads the selector's full output (ℹ summaries, failing block), so it declares it explicitly: the entry's
   // teeSuiteOutput then pipes everything through instead of writing a log file and showing only the failure summary.
+  // Whimwren 改名 B4: the full-output switch under both names (the previous tree reads only the old one).
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name))),
-    CLUED_LOCAL_SUITE_FULL_OUTPUT: '1' };
+    WHIMWREN_LOCAL_SUITE_FULL_OUTPUT: '1', CLUED_LOCAL_SUITE_FULL_OUTPUT: '1' };
+  for (const [now, old] of [['WHIMWREN_LOCAL_VERIFY_HOME', 'CLUED_LOCAL_VERIFY_HOME'], ['WHIMWREN_DEV_ROOT', 'CLUED_DEV_ROOT'],
+    ['WHIMWREN_CI_NPM_CACHE', 'CLUED_CI_NPM_CACHE']]) {
+    if (env[now] && !env[old]) env[old] = env[now];
+  }
   const options = { cwd: root, env, ...(signal ? { signal } : {}), windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
   // Progress on stderr, so a slow or stuck replay says which stage it is in.
   const started = Date.now();
@@ -247,7 +261,7 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
     // The contract and fixture as the replay tree (the previous commit's layout) names them.
     const contractFile = inDir(previousDir, CONTRACT_FILE), fixtureFile = inDir(previousDir, CONTRACT_FIXTURE);
     const contract = await previousContract(previous.commit, contractFile, options);
-    const fixture = await contractFixtureClosure(commit, candidateDir, options);
+    const fixture = await contractFixtureClosure(commit, candidateDir, { commit: previous.commit, appDir: previousDir }, options);
     progress('clone');
     await exec('git', ['clone', '--shared', '--no-checkout', '--no-tags', '--template=',
       '--config', 'core.longpaths=true', '--', root, tree], options);

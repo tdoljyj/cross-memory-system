@@ -27,14 +27,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { VERSION_PREFIXES, versionOrderOf } from '../../src/selfcheck.mjs';
 import { parseArgs } from 'node:util';
-import { CIV1, CLOSURE, NODE_PROFILES, PREPARE_RECORD, RESIDENT, computeUniversalFacts } from './facts.mjs';
-import { RESIDENT_EXTERNAL } from '../../tools/build-package.mjs';
+import { CIV1, CLOSURE, CLOSURE_CONTRACTS, NODE_PROFILES, PREPARE_RECORD, RESIDENT, computeUniversalFacts } from './facts.mjs';
+import { RESIDENT_EXTERNAL, RESIDENT_EXTERNAL_LEGACY } from '../../tools/build-package.mjs';
 import { cloudPathWhere } from '../../src/cloud-app-dir.mjs';
 import { pyCanonical } from './pyjson.mjs';
 import { extractTar, writeTar } from './tar.mjs';
 
-export const UNIVERSAL_CONTRACT = 'clued.independent-ci.fleet-universal/1';
-export const RELEASE_CONTRACT = 'clued.independent-ci.fleet-node-release/1';
+export const UNIVERSAL_CONTRACT = 'whimwren.independent-ci.fleet-universal/1';
+export const RELEASE_CONTRACT = 'whimwren.independent-ci.fleet-node-release/1';
+// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
+export const RELEASE_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-release/1';
+export const RELEASE_CONTRACTS = Object.freeze([RELEASE_CONTRACT, RELEASE_CONTRACT_LEGACY]);
 export const MANIFEST_NAME = 'universal-manifest.json';
 export const BUNDLE_NAME = 'bundle/accepted.bundle';
 export const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;   // the server's version shape
@@ -98,9 +101,15 @@ export async function selectTree(listing, read) {
   const chosen = new Set();
   for (const p of listing.keys()) if (p !== DEV_VERIFY_NOTE && TREE_PREFIXES.some(x => p.startsWith(x)) && !excluded(p)) chosen.add(p);
   // A tree file under the cloud app (written in its old form) is taken from whichever app directory the commit has (B5).
-  for (const file of TREE_FILES) { const p = cloudPathWhere(file, q => listing.has(q)); check(listing.has(p), 'UNIVERSAL_TREE_FILE_MISSING', p); chosen.add(p); }
+  // A resident file renamed in B7 is taken under its old name from a commit that predates the rename (a previous package's tree).
+  for (const file of TREE_FILES) {
+    let p = cloudPathWhere(file, q => listing.has(q));
+    const legacy = RESIDENT_EXTERNAL_LEGACY.get(p);
+    if (!listing.has(p) && legacy && listing.has(legacy)) p = legacy;
+    check(listing.has(p), 'UNIVERSAL_TREE_FILE_MISSING', p); chosen.add(p);
+  }
   const closure = JSON.parse((await read([CLOSURE])).get(CLOSURE).toString('utf8'));
-  check(closure?.contract === 'clued.independent-ci.source-closure/2' && Array.isArray(closure.paths), 'SOURCE_CLOSURE_REFUSED');
+  check(CLOSURE_CONTRACTS.includes(closure?.contract) && Array.isArray(closure.paths), 'SOURCE_CLOSURE_REFUSED');
   for (const p of closure.paths) { check(listing.has(p), 'SOURCE_CLOSURE_FILE_MISSING', p); chosen.add(p); }
   const scanned = new Set();
   for (;;) {

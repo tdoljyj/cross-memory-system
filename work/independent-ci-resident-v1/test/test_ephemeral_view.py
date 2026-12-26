@@ -22,12 +22,12 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 R = HERE.parent
-loader = importlib.machinery.SourceFileLoader('resident_linux_l2', str(R / 'linux' / 'bin' / 'clued-ci-resident-linux'))
+loader = importlib.machinery.SourceFileLoader('resident_linux_l2', str(R / 'linux' / 'bin' / 'whimwren-ci-resident-linux'))
 spec = importlib.util.spec_from_loader('resident_linux_l2', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
 
-WORKER_UNIT = (R / 'linux' / 'systemd' / 'clued-ci-worker@.service').read_text(encoding='utf8')
+WORKER_UNIT = (R / 'linux' / 'systemd' / 'whimwren-ci-worker@.service').read_text(encoding='utf8')
 STATE = '/var/lib/clued-independent-ci'
 CACHE = '/var/lib/clued-independent-ci-trivy-cache'
 B1 = '1111111111111111-111111111111'
@@ -46,14 +46,14 @@ SHORT_ROOT_LIMIT = 24
 def short_temp_dir():
     if os.name == 'nt':
         try:
-            return tempfile.TemporaryDirectory(prefix='t', dir=os.path.splitdrive(os.path.abspath(tempfile.gettempdir()))[0] + os.sep)
+            return tempfile.TemporaryDirectory(prefix='t', dir=os.path.splitdrive(os.path.abspath(tempfile.gettempdir()))[0] + os.sep, ignore_cleanup_errors=True)
         except OSError:
             pass
-    return tempfile.TemporaryDirectory()
+    return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
 
 def descriptor(batch, head):
-    d = {'contract': 'clued.independent-ci.resident-batch-descriptor/3', 'batchId': batch, 'batchKey': batch[:16] + 'a' * 48,
+    d = {'contract': 'whimwren.independent-ci.resident-batch-descriptor/3', 'batchId': batch, 'batchKey': batch[:16] + 'a' * 48,
          'repo': 'tdoljyj/cross-memory-system', 'pr': 900, 'headSha': head * 40, 'baseSha': '2' * 40, 'testSha': head * 40, 'attempt': 1,
          'ciSourceManifestSha256': 'e' * 64}
     d['linuxJobIds'] = [tool.job_id_v2(d, r) for r in tool.LINUX_ROLES]
@@ -389,7 +389,7 @@ class TwoBatches(unittest.TestCase):
 
 class Sweep(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.dir = os.path.join(self.tmp.name, 'container-sweep', 'inst')
 
     def tearDown(self):
@@ -493,7 +493,7 @@ class Sweep(unittest.TestCase):
                 tool.docker_port([verb, 'x'])
             self.assertEqual(e.exception.code, 'DOCKER_VERB_REFUSED')
         self.assertEqual(tool.DOCKER_VERBS, ('ps', 'inspect', 'diff', 'rm'))
-        text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
+        text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')
         self.assertNotRegex(text, r"\[DOCKER, '(?!ps')")  # the only direct docker argv left is the quiescence list
         self.assertEqual([argv[:3] for argv in tool.NONCE_LISTS], [['ps', '--all', '--no-trunc']] * 2)
         self.assertEqual(tool.NONCE_LABELS, ('clued.verify.nonce', 'whimwren.verify.nonce'))
@@ -522,13 +522,13 @@ class Guard(unittest.TestCase):
         self.assertEqual(e.exception.code, 'DOCKER_READ_UNCONFIRMED')
 
     def test_only_the_worker_guard_reads_docker(self):
-        text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
+        text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')
         body = text[text.index("    if cmd == 'guard':"):text.index("    if cmd == 'view-properties':")]
         self.assertEqual(body.count('guard_no_earlier_containers(docker_port)'), 1)
         self.assertLess(body.index("if unit == 'worker':"), body.index('guard_no_earlier_containers(docker_port)'))
 
     def test_the_archive_sweeps_after_quiescence_and_before_planning(self):
-        text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
+        text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')
         body = text[text.index("    if cmd == 'archive':"):text.index("    if cmd == 'archive-status':")]
         order = [body.index(s) for s in ('earlier_result(', 'quiescence(', 'sweep_containers(', 'plan_archive(', 'apply_archive(')]
         self.assertEqual(order, sorted(order))

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type Session } from "@supabase/supabase-js";
@@ -9,13 +9,17 @@ import "../contexts/contexts.css";
 import "../confirm/owner.css";
 import "./board.css";
 
-// Generic task board of one project (migration 20261223130000, Task 3f060b53).
-// Read-only: it offers no control that changes a task. The completed column is
-// read only when expanded, and each column pages on its own.
+// Task board of one project (migration 20261223130000, Task 3f060b53), and the
+// dedicated board kept as sections of text (Task 8e58eb40). No control changes a
+// task. In the generic columns the completed column is read only when expanded,
+// and each column pages on its own. A dedicated board lets the Owner read, edit
+// and restore its sections and allow or revoke a computer's key. Everything is in
+// this file because a page component is tested with only React, Next and the
+// browser client available to it.
 type Json = Record<string, unknown>;
 type Task = { id: string; title: string; priority: number; owner: string | null; ownerWaiting: boolean };
 type Column = { key: string; total: number; tasks: Task[] };
-type Board = { kind: "ok"; name: string; columns: Column[] } | { kind: "moved"; target: string } | { kind: "missing" };
+type Board = { kind: "ok"; name: string; columns: Column[]; dedicated: boolean } | { kind: "moved"; target: string } | { kind: "missing" };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const NAMES: Record<string, string> = { in_progress: "进行中", blocked: "卡住", next: "接下来", later: "以后",
   unsorted: "未分栏", completed: "已完成" };
@@ -47,8 +51,177 @@ async function read(input: Json): Promise<Board> {
   if (value.status === "moved" && typeof value.project_id === "string") return { kind: "moved", target: value.project_id };
   if (value.status === "rejected" && value.error_code === "project_not_found") return { kind: "missing" };
   if (value.status !== "ok" || !object(value.project)) throw new RequestFailure(FAILED);
-  return { kind: "ok", name: String(value.project.name ?? ""), columns: parseColumns(value.columns) };
+  return { kind: "ok", name: String(value.project.name ?? ""), columns: parseColumns(value.columns),
+    dedicated: value.view === "sections" };
 }
+
+// ---- Markdown: a small safe subset. Only the constructs below become elements;
+// everything else, HTML tags included, is handed to React as plain text.
+const INLINE = /`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]*)\]\(([^\s()]+(?:\([^\s()]*\))?[^\s()]*)\)/g;
+
+function inline(source: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const match of source.matchAll(INLINE)) {
+    const [whole, code, bold, label, url] = match;
+    // A link other than https stays as the text that was written.
+    if (url !== undefined && !/^https:\/\//i.test(url)) continue;
+    if (match.index > last) out.push(source.slice(last, match.index));
+    if (code !== undefined) out.push(<code key={match.index}>{code}</code>);
+    else if (bold !== undefined) out.push(<strong key={match.index}>{inline(bold)}</strong>);
+    else out.push(<a key={match.index} href={url} target="_blank" rel="noopener noreferrer">{label || url}</a>);
+    last = match.index + whole.length;
+  }
+  if (last < source.length) out.push(source.slice(last));
+  return out;
+}
+
+// Cells of one table row; a pipe inside `code` or written as \| is text.
+function cells(line: string): string[] {
+  const out: string[] = [];
+  let cell = "", code = false;
+  const text = line.trim();
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\" && text[i + 1] === "|") { cell += "|"; i++; continue; }
+    if (text[i] === "`") code = !code;
+    if (text[i] === "|" && !code) { out.push(cell); cell = ""; } else cell += text[i];
+  }
+  out.push(cell);
+  if (text.startsWith("|")) out.shift();
+  if (text.endsWith("|") && out.length && !out[out.length - 1].trim()) out.pop();
+  return out.map(value => value.trim());
+}
+
+const HEADING = /^(#{1,6})\s+(.*)$/;
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const FENCE = /^\s*```/;
+const isDivider = (line: string | undefined) => !!line && line.includes("-") && line.includes("|") && /^[\s|:-]+$/.test(line);
+const startsTable = (lines: string[], i: number) => lines[i].includes("|") && isDivider(lines[i + 1]);
+
+function markdown(source: string): ReactNode[] {
+  const lines = source.split("\n");
+  const out: ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const key = i, line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (FENCE.test(line)) {
+      const code: string[] = [];
+      for (i++; i < lines.length && !FENCE.test(lines[i]); i++) code.push(lines[i]);
+      i++;
+      out.push(<pre key={key}><code>{code.join("\n")}</code></pre>);
+      continue;
+    }
+    const heading = HEADING.exec(line);
+    if (heading) {
+      // The section name is the h2, so headings inside start one level lower.
+      const Tag = (["h3", "h3", "h3", "h4", "h5", "h6"] as const)[heading[1].length - 1];
+      out.push(<Tag key={key}>{inline(heading[2])}</Tag>);
+      i++; continue;
+    }
+    if (startsTable(lines, i)) {
+      const head = cells(line), rows: string[][] = [];
+      for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+      // A row with more cells than the header keeps them all.
+      const width = rows.reduce((most, row) => Math.max(most, row.length), head.length);
+      const columns = Array.from({ length: width }, (_, n) => head[n] ?? "");
+      out.push(<div key={key} className="board-table"><table>
+        <thead><tr>{columns.map((name, n) => <th key={n}>{inline(name)}</th>)}</tr></thead>
+        <tbody>{rows.map((row, r) => <tr key={r}>{columns.map((name, n) =>
+          <td key={n} data-label={name.replace(/\*\*|`/g, "")}><div>{inline(row[n] ?? "")}</div></td>)}</tr>)}</tbody>
+      </table></div>);
+      continue;
+    }
+    if (ITEM.test(line)) {
+      const items: { depth: number; mark: string; text: string }[] = [];
+      for (; i < lines.length; i++) {
+        const item = ITEM.exec(lines[i]);
+        if (item) items.push({ depth: Math.min(4, Math.floor(item[1].length / 2)), mark: item[2], text: item[3] });
+        else if (lines[i].trim() && /^\s/.test(lines[i])) items[items.length - 1].text += " " + lines[i].trim();
+        else break;
+      }
+      out.push(<ul key={key} className="board-list">{items.map((item, n) =>
+        <li key={n} className={`board-depth-${item.depth}`}>
+          {/\d/.test(item.mark) && <span className="board-number">{item.mark} </span>}{inline(item.text)}
+        </li>)}</ul>);
+      continue;
+    }
+    const text = [line];
+    for (i++; i < lines.length && lines[i].trim() && !HEADING.test(lines[i]) && !ITEM.test(lines[i])
+      && !FENCE.test(lines[i]) && !startsTable(lines, i); i++) text.push(lines[i]);
+    out.push(<p key={key}>{inline(text.join("\n"))}</p>);
+  }
+  return out;
+}
+
+// ---- The dedicated board.
+type Part = { key: string; position: number; emoji: string; title: string; locked: boolean; wholeFile: boolean;
+  version: number; body?: string; updatedAt: string; updatedBy: string };
+type AllowedKey = { thumbprint: string; label: string; addedAt: string; lastUsedAt: string; revokedAt: string };
+type Version = { version: number; kind: string; actor: string; note: string; createdAt: string };
+type Dedicated = { contentVersion: number; viewKind: string; boardState: string; parts: Part[]; keys: AllowedKey[] };
+type Edit = { draft: string; note: string; version: number; latest?: Part; message: string };
+type History = { list: Version[]; version?: number; body?: string; confirm?: boolean; message: string };
+type KeyLink = { jwk: { kty: string; crv: string; x: string; y: string }; label: string; thumbprint: string };
+
+const OPEN_FIRST = ["goals", "pipes", "queue"];
+const PART_NAMES: Record<string, string> = { preamble: "开头说明", tool_backlog: "待办清单" };
+const partName = (part: Part) => part.title ? `${part.emoji} ${part.title}`.trim() : PART_NAMES[part.key] ?? "其他内容";
+const textOf = (value: unknown) => typeof value === "string" ? value : "";
+const WRITE_FAILED = "没有保存成功，请重试。你写的内容还在。";
+const REFUSED: Record<string, string> = {
+  board_read_only: "看板现在是只读，不能保存。你写的内容还在。",
+  section_body_invalid: "内容不符合要求（例如出现了以“## ”开头的行），请改一下再保存。",
+  body_too_large: "内容太长，存不下。请精简后再保存。",
+  section_not_found: "这一段已经不在看板里了。请先把你写的内容复制出来。",
+  project_not_found: "找不到这个项目。",
+};
+
+function when(value: string) {
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? "" : new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(time);
+}
+
+function parsePart(value: unknown): Part {
+  if (!object(value) || typeof value.section_key !== "string") throw new RequestFailure(FAILED);
+  return { key: value.section_key, position: Number(value.position ?? 0), emoji: textOf(value.emoji),
+    title: textOf(value.title), locked: value.locked === true, wholeFile: value.whole_file === true,
+    version: Number(value.version), body: typeof value.body === "string" ? value.body : undefined,
+    updatedAt: textOf(value.updated_at), updatedBy: textOf(value.updated_by) };
+}
+
+async function call(name: string, input: Json): Promise<Json> {
+  let result: { data: unknown; error: { message?: string } | null };
+  try {
+    result = await supabase.rpc(name, { p_input: input });
+  } catch { throw new RequestFailure(FAILED); }
+  if (result.error) throw new RequestFailure(result.error.message === "direct_human_session_required"
+    ? "需要你本人直接登录 Whimwren，授权给应用的登录不能操作。" : FAILED);
+  if (!object(result.data)) throw new RequestFailure(FAILED);
+  return result.data;
+}
+
+// The link a computer prints: #key=<base64url of its public key>&label=<name>.
+// The short code is computed here from the key itself, never taken from the link.
+async function readKeyLink(hash: string): Promise<KeyLink | "bad" | null> {
+  const fragment = new URLSearchParams(hash.replace(/^#/, ""));
+  const encoded = fragment.get("key");
+  if (encoded === null) return null;
+  try {
+    const bytes = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+    const value: unknown = JSON.parse(new TextDecoder().decode(Uint8Array.from(bytes, c => c.charCodeAt(0))));
+    if (!object(value) || "d" in value || value.kty !== "EC" || value.crv !== "P-256"
+      || typeof value.x !== "string" || typeof value.y !== "string") return "bad";
+    const jwk = { kty: "EC", crv: "P-256", x: value.x, y: value.y };
+    // RFC 7638: required members only, in this order.
+    const digest = await crypto.subtle.digest("SHA-256",
+      new TextEncoder().encode(JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y })));
+    const thumbprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    return { jwk, thumbprint, label: (fragment.get("label") ?? "").trim().slice(0, 200) || "未命名的设备" };
+  } catch { return "bad"; }
+}
+const shortCode = (thumbprint: string) => thumbprint.slice(0, 16).replace(/(.{4})(?=.)/g, "$1 ");
 
 function ProjectBoard() {
   const project = useSearchParams().get("project");
@@ -58,6 +231,16 @@ function ProjectBoard() {
   const [expanded, setExpanded] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [dedicated, setDedicated] = useState<Dedicated | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [histories, setHistories] = useState<Record<string, History>>({});
+  const [link, setLink] = useState<KeyLink | "bad" | null>(null);
+  const [columnsShown, setColumnsShown] = useState(false);
+  const [revoking, setRevoking] = useState("");
+  const [unlocking, setUnlocking] = useState("");
+  const [pending, setPending] = useState(false);
+  const [partError, setPartError] = useState("");
   const current = useRef<Session | null>(null);
   // Changes with the account and with the project, so late answers are dropped.
   const epoch = useRef(0);
@@ -71,24 +254,38 @@ function ProjectBoard() {
       current.current = next; setSession(next); setReady(true);
       if (!changed) return;
       ++epoch.current;
-      setBoard(null); setExpanded(false); setError(""); setWorking(false);
+      setBoard(null); setExpanded(false); setError(""); setWorking(false); forget();
     });
     return () => { disposed = true; ++lifetime.current; data.subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
     ++epoch.current;
-    setBoard(null); setExpanded(false); setError(""); setWorking(false);
+    setBoard(null); setExpanded(false); setError(""); setWorking(false); forget();
     if (session && project) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user.id, project]);
+
+  // Drops everything belonging to the previous account or project.
+  function forget() {
+    setDedicated(null); setOpen({}); setEdits({}); setHistories({}); setLink(null); setColumnsShown(false);
+    setRevoking(""); setUnlocking(""); setPending(false); setPartError("");
+  }
 
   async function load() {
     const generation = epoch.current;
     setWorking(true); setError(""); setExpanded(false);
     try {
       const value = await read({ project_id: project });
-      if (epoch.current === generation) setBoard(value);
+      if (epoch.current !== generation) return;
+      setBoard(value);
+      if (value.kind !== "ok") return;
+      const found = typeof window === "undefined" ? null : await readKeyLink(window.location.hash);
+      if (epoch.current !== generation) return;
+      setLink(found);
+      // A generic board reads nothing more unless a computer is asking for access or the list is opened.
+      if (value.dedicated) void readParts(OPEN_FIRST, true);
+      else if (found && found !== "bad") void readParts([], false);
     } catch (failure) {
       if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : FAILED);
     } finally { if (epoch.current === generation) setWorking(false); }
@@ -114,6 +311,141 @@ function ProjectBoard() {
     } catch (failure) {
       if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : FAILED);
     } finally { if (epoch.current === generation) setWorking(false); }
+  }
+
+  // Reads the dedicated board; only the named sections come with their text.
+  async function readParts(names: string[], first = false) {
+    const generation = epoch.current;
+    const wanted = [...new Set([...names, ...Object.keys(open).filter(key => open[key] && !first)])];
+    setPending(true); setPartError("");
+    try {
+      const value = await call("whimwren_project_board_sections_v1", { project_id: project, bodies: wanted });
+      if (epoch.current !== generation) return;
+      if (value.status !== "ok" || !Array.isArray(value.sections) || !Array.isArray(value.keys))
+        throw new RequestFailure(FAILED);
+      const parts = value.sections.map(parsePart).sort((a, b) => a.position - b.position);
+      const keys = value.keys.map((key): AllowedKey => {
+        if (!object(key) || typeof key.thumbprint !== "string") throw new RequestFailure(FAILED);
+        return { thumbprint: key.thumbprint, label: textOf(key.label), addedAt: textOf(key.added_at),
+          lastUsedAt: textOf(key.last_used_at), revokedAt: textOf(key.revoked_at) };
+      });
+      setDedicated(previous => ({ contentVersion: Number(value.content_version), viewKind: textOf(value.view_kind),
+        boardState: textOf(value.board_state), keys, parts: parts.map(part => {
+          if (part.body !== undefined) return part;
+          const old = previous?.parts.find(item => item.key === part.key);
+          return old?.version === part.version ? { ...part, body: old.body } : part;
+        }) }));
+      if (first) setOpen(Object.fromEntries(OPEN_FIRST.map(key => [key, true])));
+    } catch (failure) {
+      if (epoch.current === generation) setPartError(failure instanceof RequestFailure ? failure.message : FAILED);
+    } finally { if (epoch.current === generation) setPending(false); }
+  }
+
+  function togglePart(part: Part) {
+    const showing = !open[part.key];
+    setOpen({ ...open, [part.key]: showing });
+    if (showing && part.body === undefined) void readParts([part.key]);
+  }
+
+  const putPart = (part: Part, contentVersion?: number) => setDedicated(previous => previous && { ...previous,
+    contentVersion: contentVersion ?? previous.contentVersion,
+    parts: previous.parts.map(item => item.key === part.key ? part : item) });
+  const putEdit = (key: string, change: Partial<Edit>) =>
+    setEdits(previous => previous[key] ? { ...previous, [key]: { ...previous[key], ...change } } : previous);
+  const dropEdit = (key: string) => setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([k]) => k !== key)));
+  const putHistory = (key: string, change: Partial<History> | null) => setHistories(previous => change === null
+    ? Object.fromEntries(Object.entries(previous).filter(([k]) => k !== key))
+    : { ...previous, [key]: { ...(previous[key] ?? { list: [], message: "" }), ...change } });
+
+  // One change to one section, checked against that section's version.
+  async function setPart(part: Part, change: Json, expected: number, report: (message: string, latest?: Part) => void,
+    done: () => void) {
+    if (pending) return;
+    const generation = epoch.current;
+    setPending(true); report("");
+    try {
+      const value = await call("whimwren_project_board_section_set_v1",
+        { project_id: project, section_key: part.key, expected_version: expected, ...change });
+      if (epoch.current !== generation) return;
+      if (value.status === "ok") {
+        putPart(parsePart(value.section), Number(value.content_version));
+        done();
+      } else if (value.error_code === "version_conflict" && object(value.section)) {
+        const latest = parsePart(value.section);
+        putPart(latest, value.content_version === undefined ? undefined : Number(value.content_version));
+        report("别人刚改过这一段，没有保存。你写的内容还在。", latest);
+      } else report(REFUSED[textOf(value.error_code)] ?? WRITE_FAILED);
+    } catch (failure) {
+      if (epoch.current === generation)
+        report(failure instanceof RequestFailure && failure.message !== FAILED ? failure.message : WRITE_FAILED);
+    } finally { if (epoch.current === generation) setPending(false); }
+  }
+
+  function save(part: Part, edit: Edit) {
+    const change: Json = { body: edit.draft };
+    if (edit.note.trim()) change.note = edit.note.trim();
+    void setPart(part, change, edit.version,
+      (message, latest) => putEdit(part.key, latest ? { message, latest } : { message }),
+      () => { dropEdit(part.key); putHistory(part.key, null); });
+  }
+
+  function lock(part: Part, locked: boolean) {
+    setUnlocking("");
+    void setPart(part, { locked }, part.version,
+      message => setPartError(message), () => putHistory(part.key, null));
+  }
+
+  function restore(part: Part, version: number) {
+    void setPart(part, { restore_version: version }, part.version,
+      message => putHistory(part.key, { message, confirm: false }), () => putHistory(part.key, null));
+  }
+
+  // The history list, or with a version the text that version had.
+  async function readHistory(part: Part, version?: number) {
+    if (pending) return;
+    const generation = epoch.current;
+    setPending(true); putHistory(part.key, { message: "" });
+    try {
+      const input: Json = { project_id: project, bodies: [], history: part.key };
+      if (version !== undefined) input.history_version = version;
+      const value = await call("whimwren_project_board_sections_v1", input);
+      if (epoch.current !== generation) return;
+      if (value.status !== "ok" || !Array.isArray(value.history)) throw new RequestFailure(FAILED);
+      const list = value.history.map((entry): Version => {
+        if (!object(entry)) throw new RequestFailure(FAILED);
+        return { version: Number(entry.version), kind: textOf(entry.kind), actor: textOf(entry.actor),
+          note: textOf(entry.note), createdAt: textOf(entry.created_at) };
+      }).sort((a, b) => b.version - a.version);
+      const old = value.history_body;
+      if (version !== undefined && typeof old !== "string") throw new RequestFailure(FAILED);
+      putHistory(part.key, { list, version, body: typeof old === "string" ? old : undefined, confirm: false });
+    } catch (failure) {
+      if (epoch.current === generation)
+        putHistory(part.key, { message: failure instanceof RequestFailure ? failure.message : FAILED });
+    } finally { if (epoch.current === generation) setPending(false); }
+  }
+
+  async function setKey(input: Json) {
+    if (pending) return;
+    const generation = epoch.current;
+    setPending(true); setPartError(""); setRevoking("");
+    let changed = false;
+    try {
+      const value = await call("whimwren_project_board_key_set_v1", { project_id: project, ...input });
+      if (epoch.current !== generation) return;
+      if (value.status !== "ok") throw new RequestFailure(FAILED);
+      changed = true;
+    } catch (failure) {
+      if (epoch.current === generation)
+        setPartError(failure instanceof RequestFailure && failure.message !== FAILED ? failure.message : "操作没有成功，请重试。");
+    } finally { if (epoch.current === generation) setPending(false); }
+    if (changed && epoch.current === generation) await readParts([]);
+  }
+
+  function actorName(actor: string) {
+    if (actor === "owner") return "你（网页）";
+    if (actor.startsWith("key:")) return actor.slice(4) || "未知";
+    return actor || "未知";
   }
 
   function toggle(column: Column) {
@@ -143,15 +475,162 @@ function ProjectBoard() {
     </section>;
   }
 
+  function revokeButton(thumbprint: string) {
+    return revoking === thumbprint
+      ? <><button type="button" disabled={pending} onClick={() => void setKey({ action: "revoke", thumbprint })}>确认撤销</button>
+        <button type="button" onClick={() => setRevoking("")}>不撤销</button></>
+      : <button type="button" disabled={pending} onClick={() => setRevoking(thumbprint)}>撤销</button>;
+  }
+
+  function keyCard() {
+    if (!link) return null;
+    if (link === "bad") return <section className="board-card" aria-label="允许设备读写看板">
+      <p role="alert">这条链接不完整，不能用。请在那台设备上重新生成链接再打开。</p></section>;
+    const known = dedicated?.keys.find(key => key.thumbprint === link.thumbprint);
+    const allowed = !!known && !known.revokedAt;
+    return <section className="board-card" aria-label="允许设备读写看板">
+      <h2>{allowed ? "这台设备已经可以读写本项目看板" : "有一台设备请求读写本项目看板"}</h2>
+      <dl>
+        <dt>设备名</dt><dd>{link.label}</dd>
+        <dt>短码</dt><dd><code className="board-code">{shortCode(link.thumbprint)}</code></dd>
+      </dl>
+      {!allowed && <p>请先核对：上面的短码和那台设备上显示的一致，才点允许。不是你自己刚打开的链接，请直接关掉本页。</p>}
+      <p>允许后，这台设备上的程序可以读取和修改本项目的看板（包括锁定的段，改锁定段要写明出处），也可以整份导入、开关看板。它碰不到别的项目和记录。
+        允许一直有效，你可以随时撤销，撤销后立刻失效。</p>
+      {allowed ? revokeButton(link.thumbprint)
+        : <button type="button" disabled={pending || !dedicated}
+          onClick={() => void setKey({ action: "allow", public_jwk: link.jwk, label: link.label })}>允许这台设备读写本项目看板</button>}
+      {known?.revokedAt && <p className="context-muted">这台设备已于 {when(known.revokedAt)} 撤销。</p>}
+    </section>;
+  }
+
+  function keyList(keys: AllowedKey[]) {
+    return <section className="board-card" aria-label="能读写看板的设备">
+      <h2>能读写看板的设备</h2>
+      {keys.length === 0 && <p className="context-muted">还没有。</p>}
+      <ul>{keys.map(key => <li key={key.thumbprint}>
+        <strong>{key.label}</strong> <code className="board-code">{shortCode(key.thumbprint)}</code>
+        <p className="context-muted">{key.revokedAt ? `已撤销（${when(key.revokedAt)}）`
+          : key.lastUsedAt ? `最后使用 ${when(key.lastUsedAt)}` : "还没用过"}</p>
+        {!key.revokedAt && revokeButton(key.thumbprint)}
+      </li>)}</ul>
+    </section>;
+  }
+
+  function editor(part: Part, edit: Edit) {
+    return <div className="board-editor">
+      <label>内容<textarea rows={14} value={edit.draft} aria-label={`${partName(part)} 内容`}
+        onChange={event => putEdit(part.key, { draft: event.target.value })} /></label>
+      <label>改动说明（可不填）<input value={edit.note} aria-label="改动说明"
+        onChange={event => putEdit(part.key, { note: event.target.value })} /></label>
+      {edit.message && <p role="alert">{edit.message}</p>}
+      {edit.latest && <div className="board-latest">
+        <h3>现在的最新内容</h3>
+        <div>{markdown(edit.latest.body ?? "")}</div>
+        <details><summary>查看原文</summary><pre>{edit.latest.body}</pre></details>
+        <button type="button" onClick={() => putEdit(part.key, { version: edit.latest!.version, latest: undefined,
+          message: "已对上最新版本。请把需要保留的最新内容并进上面的框里，再点保存。" })}>保留我写的，按最新版本继续</button>
+        <button type="button" onClick={() => putEdit(part.key, { version: edit.latest!.version,
+          draft: edit.latest!.body ?? "", latest: undefined, message: "" })}>放弃我写的，换成最新内容</button>
+      </div>}
+      <button type="button" disabled={pending || !!edit.latest} onClick={() => save(part, edit)}>保存</button>
+      <button type="button" onClick={() => dropEdit(part.key)}>取消</button>
+    </div>;
+  }
+
+  function historyView(part: Part, history: History, writable: boolean) {
+    return <div className="board-history">
+      <h3>历史版本</h3>
+      {history.message && <p role="alert">{history.message}</p>}
+      <ul>{history.list.map(entry => <li key={entry.version}>
+        <button type="button" disabled={pending} onClick={() => void readHistory(part, entry.version)}>查看第 {entry.version} 版</button>
+        <span className="context-muted">{when(entry.createdAt)} {actorName(entry.actor)} {entry.kind === "import" ? "导入" : "修改"}
+          {entry.note && `：${entry.note}`}</span>
+      </li>)}</ul>
+      {history.version !== undefined && history.body !== undefined && <div className="board-latest">
+        <h3>第 {history.version} 版的内容</h3>
+        <div>{markdown(history.body)}</div>
+        {writable && !part.locked && history.version !== part.version && (history.confirm
+          ? <><button type="button" disabled={pending} onClick={() => restore(part, history.version!)}>确认还原</button>
+            <button type="button" onClick={() => putHistory(part.key, { confirm: false })}>不还原</button></>
+          : <button type="button" onClick={() => putHistory(part.key, { confirm: true })}>还原成这一版</button>)}
+      </div>}
+      <button type="button" onClick={() => putHistory(part.key, null)}>关闭历史</button>
+    </div>;
+  }
+
+  function part(item: Part, writable: boolean) {
+    const name = partName(item), shown = !!open[item.key], edit = edits[item.key], history = histories[item.key];
+    return <section key={item.key} className="board-part" aria-label={name}>
+      <h2>{name} {item.locked && <span className="context-muted">已锁定</span>}</h2>
+      <button type="button" aria-expanded={shown} disabled={!shown && pending && item.body === undefined}
+        onClick={() => togglePart(item)}>{shown ? "收起" : "展开"}</button>
+      {shown && (item.body === undefined
+        ? <p>{pending ? "正在读取…" : <button type="button" onClick={() => void readParts([item.key])}>读取内容</button>}</p>
+        : <>
+          <div className="board-text">{item.body.trim() ? markdown(item.body) : <p className="context-muted">暂无内容</p>}</div>
+          {writable && !item.locked && !edit && <button type="button"
+            onClick={() => setEdits({ ...edits, [item.key]: { draft: item.body!, note: "", version: item.version, message: "" } })}>编辑</button>}
+          <button type="button" disabled={pending} onClick={() => void readHistory(item)}>历史</button>
+          {writable && (!item.locked
+            ? (item.key === "principles" || item.key === "rules") && <button type="button" disabled={pending}
+              onClick={() => lock(item, true)}>重新锁定</button>
+            : unlocking === item.key
+              ? <><button type="button" disabled={pending} onClick={() => lock(item, false)}>确认解除锁定</button>
+                <button type="button" onClick={() => setUnlocking("")}>保持锁定</button></>
+              : <button type="button" onClick={() => setUnlocking(item.key)}>解除锁定</button>)}
+          {edit && editor(item, edit)}
+          {history && historyView(item, history, writable)}
+        </>)}
+    </section>;
+  }
+
+  function columns(value: Extract<Board, { kind: "ok" }>) {
+    return <>
+      {value.columns.every(column => column.total === 0) && <p>这个项目还没有任务。</p>}
+      <div className="board-columns">{value.columns.map(section)}</div>
+      <p className="context-muted">是否现行以任务详情为准。</p>
+    </>;
+  }
+
+  function sections(value: Extract<Board, { kind: "ok" }>, data: Dedicated) {
+    const writable = data.boardState === "open";
+    const last = data.parts.reduce<Part | null>((latest, item) =>
+      !latest || Date.parse(item.updatedAt) > Date.parse(latest.updatedAt) ? item : latest, null);
+    return <>
+      <h1>{value.name} 的看板</h1>
+      <p className="context-muted">
+        {last && when(last.updatedAt) && `最后修改 ${when(last.updatedAt)}，${actorName(last.updatedBy)}`}
+        {!writable && <strong className="board-readonly">只读</strong>}
+      </p>
+      <button type="button" disabled={pending} onClick={() => void readParts([])}>刷新</button>
+      {partError && <p role="alert">{partError}</p>}
+      {keyCard()}
+      {data.parts.map(item => part(item, writable))}
+      {keyList(data.keys)}
+      <button type="button" aria-expanded={columnsShown} onClick={() => setColumnsShown(!columnsShown)}>
+        {columnsShown ? "收起任务栏目" : "显示任务栏目"}</button>
+      {columnsShown && columns(value)}
+    </>;
+  }
+
   function body() {
     if (!project || board?.kind === "missing") return <p>找不到这个项目。</p>;
     if (board?.kind === "moved") return <p>这个项目已合并到另一个项目。<Link href={`/board?project=${board.target}`}>打开合并后的看板</Link></p>;
     if (!board) return working ? <p role="status">正在读取…</p> : null;
+    if (board.dedicated && dedicated?.viewKind !== "generic") {
+      if (dedicated) return sections(board, dedicated);
+      return partError ? <p role="alert">{partError} <button type="button" disabled={pending}
+        onClick={() => void readParts(OPEN_FIRST, true)}>重试</button></p> : <p role="status">正在读取…</p>;
+    }
     return <>
       <h1>{board.name} 的任务看板</h1>
-      {board.columns.every(column => column.total === 0) && <p>这个项目还没有任务。</p>}
-      <div className="board-columns">{board.columns.map(section)}</div>
-      <p className="context-muted">是否现行以任务详情为准。</p>
+      {partError && <p role="alert">{partError} <button type="button" disabled={pending}
+        onClick={() => void readParts([])}>重试</button></p>}
+      {keyCard()}
+      {dedicated ? keyList(dedicated.keys)
+        : <p><button type="button" disabled={pending} onClick={() => void readParts([])}>查看能读写看板的设备</button></p>}
+      {columns(board)}
     </>;
   }
 

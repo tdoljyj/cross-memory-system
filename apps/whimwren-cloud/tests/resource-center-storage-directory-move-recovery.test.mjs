@@ -52,7 +52,7 @@ async function setup({ moved = true, sample = SAMPLE, descendants = [], legacy =
     version: 2, provider: "google-drive", oauth_client_id: "test-client", provider_subject: "subject", credential_version: 1,
     request_sha256: "b".repeat(64), root_folder_id: "root", root_parent_id: "container",
     profile: { managed_root: ROOT }, mutation, provider_before: provider,
-    attempt: { contract: "clued.storage-subtree-move-attempt/1", intent_id: ids.intent, operation: "move", target_kind: "directory",
+    attempt: { contract: "whimwren.storage-subtree-move-attempt/1", intent_id: ids.intent, operation: "move", target_kind: "directory",
       provider_file_id: "dir", source_path: mutation.source_path, source_file_version: "6", source_parent_id: "track",
       destination_path: mutation.destination_path, parent_id: "topic", subtree_sample: sample,
       ...(legacy ? {} : { descendants }) } };
@@ -89,7 +89,7 @@ test("a lost directory move reply is settled by GET-only re-verification with th
   assert.deepEqual(result, { status: "committed", job_id: ids.job, receipt_id: ids.receipt, execution_permitted: false });
   assert.ok(f.methods.every(method => method === "GET"), "recovery never writes");
   assert.deepEqual(f.calls.map(c => c.action), ["verified_record", "settle_verified"]);
-  assert.equal(f.calls[0].proof.contract, "clued.storage-directory-move-verified/1");
+  assert.equal(f.calls[0].proof.contract, "whimwren.storage-directory-move-verified/1");
   assert.deepEqual(f.calls[0].proof.subtree_sample, SAMPLE);
   assert.equal(f.calls[0].finish.postcondition.parent_id, "topic"); assert.equal(f.calls[0].finish.postcondition.provider_file_version, "9");
 });
@@ -99,7 +99,7 @@ test("an unmoved directory, a wrong attempt contract or a malformed sample stays
   assert.equal((await unmoved.recovery.run({ connection_id: ids.connection, job_id: ids.job })).status, "inspection_required");
   assert.equal(unmoved.calls.length, 0);
   const wrong = await setup();
-  wrong.descriptor.attempt.contract = "clued.storage-modify-attempt/1";
+  wrong.descriptor.attempt.contract = "whimwren.storage-modify-attempt/1";
   assert.equal((await wrong.recovery.run({ connection_id: ids.connection, job_id: ids.job })).status, "inspection_required");
   assert.equal(wrong.calls.length, 0);
   const malformed = await setup({ sample: [{ provider_file_id: "note", relative_path: "../note.md", target_kind: "file" }] });

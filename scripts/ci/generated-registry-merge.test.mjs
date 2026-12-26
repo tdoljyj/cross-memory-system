@@ -6,9 +6,9 @@ import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {REQUIRED_TESTS_SOURCE} from './clued-workflow-profile.mjs';
-import {readRequiredApplicability} from './clued-required-applicability.mjs';
-import {verifyReconcileSource} from './clued-merge-reconcile-source.mjs';
+import {REQUIRED_TESTS_SOURCE} from './whimwren-workflow-profile.mjs';
+import {readRequiredApplicability} from './whimwren-required-applicability.mjs';
+import {verifyReconcileSource} from './whimwren-merge-reconcile-source.mjs';
 import {GENERATED} from './check-pinned-registries.mjs';
 import {appDependencyGap} from './ci-required-selection.mjs';
 import {cloudAppDir} from './cloud-app.mjs';
@@ -16,13 +16,13 @@ import {cloudAppDir} from './cloud-app.mjs';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 // The pinned generators run here need the application's dependencies (check-pinned-registries.mjs's needs). When one is
 // missing: a failure if the job provided them (the selection's marker), otherwise every test is skipped, saying why
-// (Clued Task 10399304).
+// (Whimwren Task 10399304).
 const gap=appDependencyGap(root,GENERATED.flatMap(g=>g.needs));
 if(gap)console.log('generated-registry-merge: '+gap.reason+(gap.fail?'':'; skipped'));
 if(gap?.fail)nodeTest('作业提供的应用依赖确实在场',()=>assert.fail(gap.reason));
 const test=gap?Object.assign(name=>nodeTest(name,{skip:gap.reason},()=>{}),{before(){},after(){}}):nodeTest;
 const selector='scripts/ci/ci-required-selection.mjs';
-const firstHelper='scripts/ci/clued-push-reuse.mjs',secondHelper='scripts/ci/clued-merge-reconcile-source-build.mjs';
+const firstHelper='scripts/ci/whimwren-push-reuse.mjs',secondHelper='scripts/ci/whimwren-merge-reconcile-source-build.mjs';
 const git=(cwd,...args)=>execFileSync('git',['-c','user.name=Registry test','-c','user.email=test@invalid',
   '-c','commit.gpgSign=false','-c','core.hooksPath=',...args],{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 
@@ -56,7 +56,7 @@ function edit(parent,file,label,atStart=false){
 function merge(ref){
   git(tree,'merge','--no-ff','--no-edit',ref);
 }
-const verifyScript="import {verifyReconcileSource} from './scripts/ci/clued-merge-reconcile-source.mjs'; verifyReconcileSource('.');";
+const verifyScript="import {verifyReconcileSource} from './scripts/ci/whimwren-merge-reconcile-source.mjs'; verifyReconcileSource('.');";
 function node(...args){
   const result=spawnSync(process.execPath,args,{cwd:tree,encoding:'utf8'});
   if(result.error)throw result.error;
@@ -70,7 +70,7 @@ function check(label){
   if(source.status!==0)errors.push(source.stderr.trim());
   assert.equal(errors.length,0,label+'\n'+errors.join('\n'));
   const pin=node('--input-type=module','-e',
-    "import {REQUIRED_SELECTOR_SOURCE as pin} from './scripts/ci/clued-required-applicability.mjs'; console.log(JSON.stringify(pin));");
+    "import {REQUIRED_SELECTOR_SOURCE as pin} from './scripts/ci/whimwren-required-applicability.mjs'; console.log(JSON.stringify(pin));");
   assert.equal(pin.status,0,pin.stderr);
   const identity=JSON.parse(pin.stdout);
   assert.equal(identity.path,selector);
@@ -116,12 +116,12 @@ test('套件实际检出的闭包也与其 HEAD 一致',()=>{
 
 test('闭包成员的未提交修改、额外文件、缺失文件分别被拒绝',async t=>{
   checkout(base);
-  const {verifyReconcileSource}=await import(pathToFileURL(path.join(tree,'scripts/ci/clued-merge-reconcile-source.mjs')));
+  const {verifyReconcileSource}=await import(pathToFileURL(path.join(tree,'scripts/ci/whimwren-merge-reconcile-source.mjs')));
   const file=path.join(tree,firstHelper),bytes=fs.readFileSync(file);
   await t.test('未提交修改',()=>{
     try{
       fs.appendFileSync(file,'\n');
-      assert.throws(()=>verifyReconcileSource(tree),/bytes differ from HEAD: scripts\/ci\/clued-push-reuse\.mjs/);
+      assert.throws(()=>verifyReconcileSource(tree),/bytes differ from HEAD: scripts\/ci\/whimwren-push-reuse\.mjs/);
     }finally{fs.writeFileSync(file,bytes);}
   });
   await t.test('未入库的 .mjs',()=>{
@@ -134,13 +134,13 @@ test('闭包成员的未提交修改、额外文件、缺失文件分别被拒�
   await t.test('缺少已入库的文件',()=>{
     try{
       fs.unlinkSync(file);
-      assert.throws(()=>verifyReconcileSource(tree),/missing from checkout: scripts\/ci\/clued-push-reuse\.mjs/);
+      assert.throws(()=>verifyReconcileSource(tree),/missing from checkout: scripts\/ci\/whimwren-push-reuse\.mjs/);
     }finally{fs.writeFileSync(file,bytes);}
   });
 });
 
 test('登记带 files 或工作流多一个字节仍被拒绝',async()=>{
-  const {SOURCE_FILE,WORKFLOW_FILE,verifyReconcileSource}=await import(pathToFileURL(path.join(tree,'scripts/ci/clued-merge-reconcile-source.mjs')));
+  const {SOURCE_FILE,WORKFLOW_FILE,verifyReconcileSource}=await import(pathToFileURL(path.join(tree,'scripts/ci/whimwren-merge-reconcile-source.mjs')));
   const registry=path.join(tree,SOURCE_FILE),original=fs.readFileSync(registry);
   try{
     fs.writeFileSync(registry,JSON.stringify({...JSON.parse(original),files:{}}));
@@ -163,7 +163,7 @@ test('登记带 files 或工作流多一个字节仍被拒绝',async()=>{
 });
 
 test('缺少检出的 .git 时拒绝，即使上级目录也是工作树',async()=>{
-  const {verifyReconcileSource}=await import(pathToFileURL(path.join(tree,'scripts/ci/clued-merge-reconcile-source.mjs')));
+  const {verifyReconcileSource}=await import(pathToFileURL(path.join(tree,'scripts/ci/whimwren-merge-reconcile-source.mjs')));
   const gitfile=path.join(tree,'.git'),saved=path.join(temp,'gitfile');
   fs.renameSync(gitfile,saved);
   try{assert.throws(()=>verifyReconcileSource(tree));}finally{fs.renameSync(saved,gitfile);}
@@ -182,8 +182,8 @@ test('缺少本地选择器时仍能加载准入模块，适用性返回 null',(
   try{
     const result=node('--input-type=module','-e',`
       import assert from 'node:assert/strict';
-      import './scripts/ci/clued-gated-proof-runtime.mjs';
-      import {readRequiredApplicability,REQUIRED_SELECTOR_SOURCE as pin} from './scripts/ci/clued-required-applicability.mjs';
+      import './scripts/ci/whimwren-gated-proof-runtime.mjs';
+      import {readRequiredApplicability,REQUIRED_SELECTOR_SOURCE as pin} from './scripts/ci/whimwren-required-applicability.mjs';
       assert.equal(pin.blob,null);
       assert.equal(pin.sha256,null);
       assert.equal(await readRequiredApplicability({}),null);
@@ -199,8 +199,8 @@ test('本地选择器加载即抛时仍能加载准入模块，适用性返回 n
   try{
     const result=node('--input-type=module','-e',`
       import assert from 'node:assert/strict';
-      import './scripts/ci/clued-gated-proof-runtime.mjs';
-      import {readRequiredApplicability,REQUIRED_SELECTOR_SOURCE as pin} from './scripts/ci/clued-required-applicability.mjs';
+      import './scripts/ci/whimwren-gated-proof-runtime.mjs';
+      import {readRequiredApplicability,REQUIRED_SELECTOR_SOURCE as pin} from './scripts/ci/whimwren-required-applicability.mjs';
       assert.notEqual(pin.blob,null);
       let calls=0;const count=async()=>{calls++;return null;};
       assert.equal(await readRequiredApplicability({read:count,readLog:count,repository:'o/r',prNumber:17,head:'a'.repeat(40),
@@ -216,8 +216,8 @@ test('同一份基线证据在选择器相同时有效，换用另一提交的�
   const changedFile='docs/EXTERNAL_DOCUMENT_ARCHIVE.md';
   const prHead=edit(base,changedFile,'PR change');
   edit(base,selector,'different local selector');
-  const local=await import(pathToFileURL(path.join(tree,'scripts/ci/clued-required-applicability.mjs')));
-  const repository='fixture/repo',prefix='/repos/'+repository,gate='scripts/ci/clued-work-admission.mjs';
+  const local=await import(pathToFileURL(path.join(tree,'scripts/ci/whimwren-required-applicability.mjs')));
+  const repository='fixture/repo',prefix='/repos/'+repository,gate='scripts/ci/whimwren-work-admission.mjs';
   const content=name=>{
     const bytes=execFileSync('git',['show',base+':'+name],{cwd:tree});
     return {type:'file',path:name,sha:git(tree,'rev-parse',base+':'+name),size:bytes.length,

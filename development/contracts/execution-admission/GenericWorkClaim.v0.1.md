@@ -2,20 +2,20 @@
 
 状态：**设计已合入（PR #501）；复审 7 的文档更正见 §4.1、§8、§10.6；§7.2 第 1–4 步已上生产（第 3 步多份模式 2026-10-03 随 PR #523 与 Worker 发布上线）；§10 第 1、3 步已上生产。** 本文不授予实施、迁移、发布、合并或权限变更；每一步实施由 Owner 逐步授权。
 
-- 第 1 步（Owner 授权 2026-10-02，Task `e9a10dbb`）：迁移 `20261002210000_work_claims_resource_kinds.sql`，测试 `apps/clued-cloud/tests/work-claims-resource-kinds-db.test.mjs`。
+- 第 1 步（Owner 授权 2026-10-02，Task `e9a10dbb`）：迁移 `20261002210000_work_claims_resource_kinds.sql`，测试 `apps/whimwren-cloud/tests/work-claims-resource-kinds-db.test.mjs`。
   - 登记了 `repo`、`storage`、`record` 三个 kind，当前只有"认领时冲突"这一个门口。
   - 只含裸路径的写集判定结果与 v1 完全相同。
   - verify 的覆盖判定保持字面：裸路径只被裸路径覆盖，`repo:` 不覆盖。GitHub 门口在第 5 步知道仓库身份后再放开。
-  - kind 至少两个字符：单个字母加冒号（`C:/Clued/...`）是 Windows 盘符，按裸路径处理（生产里已有这种写集）。根目录文件名以两个以上字符加冒号开头（如 `ab:foo`）的变更路径会被当作未登记的 kind，verify 报错，按 fail closed 处理。
+  - kind 至少两个字符：单个字母加冒号（`C:/Whimwren/...`）是 Windows 盘符，按裸路径处理（生产里已有这种写集）。根目录文件名以两个以上字符加冒号开头（如 `ab:foo`）的变更路径会被当作未登记的 kind，verify 报错，按 fail closed 处理。
   - 已应用 clued-prod（2026-10-02，生产版本 `20261002181833`）。
-- 第 2 步（Owner 2026-10-03 选定，Decision `6214c17f`，Task `b244a345`）：迁移 `20261003080000_work_claims_storage_door.sql`，Worker `worker/storage-agent-tools.ts` 与 `worker/continuity.ts`，测试 `apps/clued-cloud/tests/resource-center-storage-work-claim-db.fixture.mjs` 与 `resource-center-agent-tools.test.mjs`。PR #518 合并，已应用 clued-prod（2026-10-03，生产版本 `20261003071945`），Worker 已发布（release run 37106011605）。与 §4.2 的不同与补充：
+- 第 2 步（Owner 2026-10-03 选定，Decision `6214c17f`，Task `b244a345`）：迁移 `20261003080000_work_claims_storage_door.sql`，Worker `worker/storage-agent-tools.ts` 与 `worker/continuity.ts`，测试 `apps/whimwren-cloud/tests/resource-center-storage-work-claim-db.fixture.mjs` 与 `resource-center-agent-tools.test.mjs`。PR #518 合并，已应用 clued-prod（2026-10-03，生产版本 `20261003071945`），Worker 已发布（release run 37106011605）。与 §4.2 的不同与补充：
   - 门卫是 `clued_private.work_claim_gate_v1`（§3.1 的判定，`mode` 支持 `collision_only` 与 `require_claim`），被拒时返回 `{status:"rejected", error_code, ...}` 而不抛异常，并写一条 `WORK_CLAIM_REJECTED` 回执（`attempted_operation` 为 `clued-storage:storage_submit` 或 `clued-storage:storage_trash_batch`）。
   - 门卫放在权限判定与重放检查之后：只有已获授权的 Binding 看得到认领；已有 job 的重放照常返回，不被拒。
   - 目录移动的目标也按 `<目标目录>/**` 计；带新名字的 untrash 另计目标路径；adopt 不改 Drive，不过门卫。
   - 认领的 write_set 不能含空白，含空格的文件名用通配覆盖（如 `storage:<connection>/20_P/**`）。
   - 门卫读已提交的认领，不加认领锁：与写入同时提交的认领可能看不到这次写入。legacy 模式连接（`clued_storage_jobs_v1`）不过门卫，生产没有这种连接。
 - 第 3 步（Owner 2026-10-03 选定，Task `5d379c50`）：多份模式，分两个 PR。
-  - 第一个 PR（数据库）：迁移 `20261003120000_work_claims_multi_copy.sql`，测试 `apps/clued-cloud/tests/work-claims-multi-copy-db.test.mjs`。
+  - 第一个 PR（数据库）：迁移 `20261003120000_work_claims_multi_copy.sql`，测试 `apps/whimwren-cloud/tests/work-claims-multi-copy-db.test.mjs`。
     - 赛马记在新表 `clued_private.work_claim_task_modes_v1`（不放 Task 的 `type_fields`：Binding 能改 `type_fields`，而开启只许 Owner）。开启走 Native 两步：`clued_work_claim_multi_confirmation_issue_v1`（返回建议份数，最近 7 天写过回执的不同宿主数，至少 2）+ `clued_work_claim_multi_enable_v1`。份数 2 到 Task 令牌桶容量（8）；Task 已有活认领或已开过赛马则拒绝。
     - 认领表加 `copy_index`、`outcome`；"每 Task 一个活认领"唯一索引只管独占认领，另加"每份一个活认领"。赛马未决出时，认领按最小空位取份，接管沿用原份；份满返回 `work_claim_copies_full`，在扣令牌与用授权之前。
     - 同 Task 的各份互不冲突（任务相同或资源相交都不算），与其他 Task 照常冲突；每份照常扣 Task 与 Binding 令牌。
@@ -23,14 +23,14 @@
     - verify 对份不比较 fence（各份共用 Task 的 fence 序列），改看是否出局。
     - PR #522 合并（6f7f1ec0）；Owner 在 clued-prod SQL Editor 应用（2026-10-03，生产版本 `20261003144411`，连接器对 `drop index` 等确认超时，未能由 Agent 应用）。
   - 第二个 PR（PR #523，合并 697bab17，Worker 发布 run 37132984242）：
-    - 开启页 `/work-claims/race`（`apps/clued-cloud/app/work-claims/race/page.tsx`，测试 `work-claim-race-ui.test.mjs`），从"我的授权"页进入：填任务、范围、份数（2–8）与共享资源（每行一个），预览里显示建议份数，确认后开启。页面直接以登录会话调 Native RPC，不经 Worker。
-    - 准入 workflow 加 `closed` 类型：原检查 job 跳过 `closed`；新 job `clued-work-adopt` 只在已合并时运行（base 分支当前代码、`clued-admission` 环境），`scripts/ci/clued-work-admission.mjs --mode adopt` 从 PR 正文（或 head 提交）读认领与范围，调 `clued_work_claim_adopt_v1(scope, pr_ref, merge_sha)`。没有认领尾注的 PR 不调用；不是份的 PR 得到 `no_copy_for_pr`，什么都不变；已被别份抢先得到 `copy_not_adopted`，只警告。
+    - 开启页 `/work-claims/race`（`apps/whimwren-cloud/app/work-claims/race/page.tsx`，测试 `work-claim-race-ui.test.mjs`），从"我的授权"页进入：填任务、范围、份数（2–8）与共享资源（每行一个），预览里显示建议份数，确认后开启。页面直接以登录会话调 Native RPC，不经 Worker。
+    - 准入 workflow 加 `closed` 类型：原检查 job 跳过 `closed`；新 job `clued-work-adopt` 只在已合并时运行（base 分支当前代码、`whimwren-admission` 环境），`scripts/ci/clued-work-admission.mjs --mode adopt` 从 PR 正文（或 head 提交）读认领与范围，调 `clued_work_claim_adopt_v1(scope, pr_ref, merge_sha)`。没有认领尾注的 PR 不调用；不是份的 PR 得到 `no_copy_for_pr`，什么都不变；已被别份抢先得到 `copy_not_adopted`，只警告。
 （a42e0150）列车 v2 起合入结算只由列车 claim_adopt 与 webhook pr_end 做；GitHub clued-work-adopt 作业与 --mode adopt 已删。
     - Agent 合同 18：§1.7 加多份模式说明，错误表加 `copy_not_adopted`、`work_claim_copies_full`。
-    - Worker 已发布，合同 18 经 `/clued-agent.md` 与 resume 的 `contract_version` 下发。
-- 第 4 步（Owner 2026-10-03 选定，Task `ae40c8fe`，已上线，后续由合同 17 取代）：Agent 合同 16，§1.7 写明 `write_set` 的类型资源（`storage:`、`repo:`、`record:`）、Whimwren 存储写入检查认领与 `work_claim` 用法，错误表加入存储门卫的拒绝码；`clued_work_claim` 的 `write_set` 说明同步。resume 返回的认领仍是原样的 `write_set`，未另加资源 kind 字段（kind 已在条目前缀中）。合并与 Worker 发布各需 Owner 授权。
-- §10 次数与花费上限（2026-10-03，Decision `136a000e`，Task `c8778299`）：取代 v1 的每 Task 每 24 小时 10 次与每认领 20 个 head。第 1 步（令牌桶）迁移 `20261003050000_work_claims_rate_buckets.sql`、测试 `apps/clued-cloud/tests/work-claims-rate-buckets-db.test.mjs`（Decision `d3d0bbe8`，Task `00af11e4`），已应用 clued-prod（2026-10-03，生产版本 `20261003051745`）。第 3 步（合同 15 与认领工具说明）：Decision `c1fe7cca`，Task `12a42be8`。被拒回执补全（续期、接管前置检查与幂等重放的拒绝）：迁移 `20261003070000_work_claims_reject_receipts_renew_takeover.sql`、测试 `apps/clued-cloud/tests/work-claims-reject-receipts-db.test.mjs`（Decision `bd4243b6`，Task `91272c5d`），已应用 clued-prod（2026-10-03，生产版本 `20261003063641`）。第 2 步（GitHub CI 按 Task 计量，Task `bb9f1e36`）：迁移 `20261003180000_work_claims_task_ci_metering.sql`、测试 `apps/clued-cloud/tests/work-claims-ci-metering-db.test.mjs`；verify 带 `pr_ref` 与 `head_sha` 时，每个新 head 记一行 `work_claim_door_usage_v1`（门口 `github-ci`），该 Task 任意 24 小时内最多 40 个，超出判 `task_ci_head_cap_reached` 并给出 `ci_retry_after`；profile 的 `max_heads_per_claim` 换成 `github_ci_heads_per_task_24h`。同一迁移顺带修好旧豁免状态函数对已删参数的读取（Task `6414f530`）。合同 21 写明到上限后换认领无用。生产应用与 Worker 发布由 Owner 另行授权。
-- §10.8 续接（2026-10-06，Owner Decision `754dff5d`，Task `a881f82b`）：迁移 `20261006180000_work_claims_continuation.sql`、测试 `apps/clued-cloud/tests/work-claims-continuation-db.test.mjs`。合同与工具说明（Task `5966ce77`）、生产应用（Task `aec7f28f`）各需 Owner 授权。
+    - Worker 已发布，合同 18 经 `/whimwren-agent.md` 与 resume 的 `contract_version` 下发。
+- 第 4 步（Owner 2026-10-03 选定，Task `ae40c8fe`，已上线，后续由合同 17 取代）：Agent 合同 16，§1.7 写明 `write_set` 的类型资源（`storage:`、`repo:`、`record:`）、Whimwren 存储写入检查认领与 `work_claim` 用法，错误表加入存储门卫的拒绝码；`whimwren_work_claim` 的 `write_set` 说明同步。resume 返回的认领仍是原样的 `write_set`，未另加资源 kind 字段（kind 已在条目前缀中）。合并与 Worker 发布各需 Owner 授权。
+- §10 次数与花费上限（2026-10-03，Decision `136a000e`，Task `c8778299`）：取代 v1 的每 Task 每 24 小时 10 次与每认领 20 个 head。第 1 步（令牌桶）迁移 `20261003050000_work_claims_rate_buckets.sql`、测试 `apps/whimwren-cloud/tests/work-claims-rate-buckets-db.test.mjs`（Decision `d3d0bbe8`，Task `00af11e4`），已应用 clued-prod（2026-10-03，生产版本 `20261003051745`）。第 3 步（合同 15 与认领工具说明）：Decision `c1fe7cca`，Task `12a42be8`。被拒回执补全（续期、接管前置检查与幂等重放的拒绝）：迁移 `20261003070000_work_claims_reject_receipts_renew_takeover.sql`、测试 `apps/whimwren-cloud/tests/work-claims-reject-receipts-db.test.mjs`（Decision `bd4243b6`，Task `91272c5d`），已应用 clued-prod（2026-10-03，生产版本 `20261003063641`）。第 2 步（GitHub CI 按 Task 计量，Task `bb9f1e36`）：迁移 `20261003180000_work_claims_task_ci_metering.sql`、测试 `apps/whimwren-cloud/tests/work-claims-ci-metering-db.test.mjs`；verify 带 `pr_ref` 与 `head_sha` 时，每个新 head 记一行 `work_claim_door_usage_v1`（门口 `github-ci`），该 Task 任意 24 小时内最多 40 个，超出判 `task_ci_head_cap_reached` 并给出 `ci_retry_after`；profile 的 `max_heads_per_claim` 换成 `github_ci_heads_per_task_24h`。同一迁移顺带修好旧豁免状态函数对已删参数的读取（Task `6414f530`）。合同 21 写明到上限后换认领无用。生产应用与 Worker 发布由 Owner 另行授权。
+- §10.8 续接（2026-10-06，Owner Decision `754dff5d`，Task `a881f82b`）：迁移 `20261006180000_work_claims_continuation.sql`、测试 `apps/whimwren-cloud/tests/work-claims-continuation-db.test.mjs`。合同与工具说明（Task `5966ce77`）、生产应用（Task `aec7f28f`）各需 Owner 授权。
 日期：2026-10-02
 Task：`52739939`（Global）。Owner 决定：门卫原则见 Task `52739939` v3，四条规则见 Decision `2a7391ff`，三条待定见 Decision `357fce4f`（§9）。
 前置：[WorkClaimAdmission.v0.1.md](WorkClaimAdmission.v0.1.md)（v1 认领、准入检查与 GitHub 门口，已在生产生效）。本文只写在 v1 之上要扩什么，v1 已有的租约、fence、续期进展、幂等规则原样沿用，不重复；v1 的次数上限由 §10 候选取代。
@@ -43,7 +43,7 @@ Task：`52739939`（Global）。Owner 决定：门卫原则见 Task `52739939` v
 v1 的领取本身就与 GitHub 无关，但它声明的范围只能是仓库路径，能强制它的只有 GitHub 合并与 Claude Code 钩子。要服务各种职业、各种任务的用户，需要做三件事，且只做这三件：
 
 1. **资源**：`write_set` 从仓库路径推广到任意资源（`kind:value`），旧的裸路径照常有效。
-2. **门卫**：判定只有一个（`clued_work_verify` 的推广），Whimwren 自己的写工具是默认门口，零配置；Whimwren 管不到的地方只装传话口。
+2. **门卫**：判定只有一个（`whimwren_work_verify` 的推广），Whimwren 自己的写工具是默认门口，零配置；Whimwren 管不到的地方只装传话口。
 3. **模式**：独占（默认）、拆分（v1 已可用）、多份（新增，Owner 开启，写回即采纳）。
 
 用户侧的结果：只用一个 Agent 的用户感觉不到这套机制；多个 Agent 撞到同一份资源时，后来的那个被拦下，并被告知谁在做、什么时候到期。
@@ -76,10 +76,10 @@ v1 的领取本身就与 GitHub 无关，但它声明的范围只能是仓库路
 
 | kind | value | 例子 | 首个门口 |
 | --- | --- | --- | --- |
-| （无前缀，旧格式） | 仓库相对路径 | `apps/clued-cloud/**` | GitHub 合并、Claude Code 钩子 |
+| （无前缀，旧格式） | 仓库相对路径 | `apps/whimwren-cloud/**` | GitHub 合并、Claude Code 钩子 |
 | `repo` | `<owner>/<name>/<仓库相对路径>` | `repo:tdoljyj/cross-memory-system/apps/**` | GitHub 合并、Claude Code 钩子 |
 | `storage` | `<connection_id>/<登记根下路径>` | `storage:2f1c…/客户/合同/**` | Whimwren 存储写工具 |
-| `record` | `<canonical record id>` | `record:52739939-a719-…` | `clued_record_mutate`（见 §4.3） |
+| `record` | `<canonical record id>` | `record:52739939-a719-…` | `whimwren_record_mutate`（见 §4.3） |
 | 其他 kind | 由对应门口定义 | `calendar:…`、`mail-thread:…`、`customer:…` | 该门口上线时登记 |
 
 规则：
@@ -128,7 +128,7 @@ work_claim_gate(user, door, resources[], claim_id?, mode)
 | 门口 | 位置 | 模式 | 现状 |
 | --- | --- | --- | --- |
 | Whimwren 写工具（默认门口） | Worker 与数据库，写入事务内 | `collision_only`（Decision `2a7391ff` 第 1 条） | 存储已实施（§7.2 第 2 步），未上生产 |
-| GitHub 合并：本仓库 | 传话口：`clued-work-admission` + `clued-admission` App + 必需检查 | `require_claim` | 已生效 |
+| GitHub 合并：本仓库 | 传话口：`whimwren-work-admission` + `whimwren-admission` App + 必需检查 | `require_claim` | 已生效 |
 | GitHub 合并：其他用户 | 传话口：官方托管 Whimwren GitHub App（Task `4d694640`） | 默认 `collision_only`，仓库可切到 `require_claim`（Owner 已定，§9 第 3 条） | 未实施 |
 | Host 本地（Claude Code） | 传话口：PreToolUse 钩子 | 只提示和拦一次（L3） | 已生效，可关 |
 
@@ -154,7 +154,7 @@ Agent 经 Whimwren 写入时，门卫只拦撞车（Decision `2a7391ff` 第 1 �
 
 ### 4.2 Whimwren 存储（首个默认门口）
 
-`clued_storage_submit` 与 `clued_storage_trash_batch` 在建 job 之前、同一事务内调用门卫：
+`whimwren_storage_submit` 与 `whimwren_storage_trash_batch` 在建 job 之前、同一事务内调用门卫：
 
 | 操作 | 涉及资源 |
 | --- | --- |
@@ -168,7 +168,7 @@ Agent 经 Whimwren 写入时，门卫只拦撞车（Decision `2a7391ff` 第 1 �
 
 ### 4.3 Canonical Record
 
-Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Record，后到的会因版本不符被拒。所以 `record:` 资源第一阶段只用于认领声明，以及让别人在 resume 时看到"这条 Record 有人在改"，`clued_record_mutate` 不接入门卫（Owner 已定，§9 第 1 条）。
+Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Record，后到的会因版本不符被拒。所以 `record:` 资源第一阶段只用于认领声明，以及让别人在 resume 时看到"这条 Record 有人在改"，`whimwren_record_mutate` 不接入门卫（Owner 已定，§9 第 1 条）。
 
 ---
 
@@ -201,7 +201,7 @@ Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Recor
 - 第一份通过门口写回的认领在同一事务内被标为 ADOPTED；Task 记下 `adopted_claim_id`；其余各份立即变为 SUPERSEDED（`outcome = not_adopted`），之后任何门口对它们判 REJECTED（`copy_not_adopted`），不能再写回。产出原样保留作对比。
 - GitHub 上，合并发生在 GitHub，门卫在检查时还不知道哪份会被合并。处理：
   1. 准入检查对多份 Task 的每个 PR 都可以放行（各自的认领绑定各自的 PR）。
-  2. 准入 workflow 增加 `pull_request_target: closed` 且已合并时的一次运行（base 代码、`clued-admission` 环境），调用 `work_claim_adopt(pr_ref, merge_sha)`：只接受已绑定该 PR 的认领，把它标为 ADOPTED，其余各份作废。
+  2. 准入 workflow 增加 `pull_request_target: closed` 且已合并时的一次运行（base 代码、`whimwren-admission` 环境），调用 `work_claim_adopt(pr_ref, merge_sha)`：只接受已绑定该 PR 的认领，把它标为 ADOPTED，其余各份作废。
   3. 其余 PR 的检查在下一次复核（每小时）或立即重跑时变红，合并不了。
   4. 窗口：从第一份合并到采纳记录完成之间，Owner 若手快再合并第二份，第二份会被合进去。这与 v1"判定只在检查运行时成立"同一类限制，写进 §8。
 - 写回本身仍由有权限的人或工具执行：门卫只记录"这一份是被采纳的"，不替任何人合并或写入。
@@ -259,7 +259,7 @@ Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Recor
 
 ## 9. Owner 已定（2026-10-02，Decision `357fce4f`）
 
-1. `record:` 资源第一阶段**不接入** `clued_record_mutate` 的门卫，靠 Record 自带的 CAS（§4.3）。
+1. `record:` 资源第一阶段**不接入** `whimwren_record_mutate` 的门卫，靠 Record 自带的 CAS（§4.3）。
 2. 多份模式的共享资源由 **Owner 开启多份时在页面填写**，随 `claim_mode` 记录（§5.3），不取 Agent 声明的范围。
 3. 官方 GitHub App 的门口**默认 `collision_only`**，仓库所有者可在 App 设置里切到 `require_claim`（§3.2）。本仓库保持 `require_claim`。
 
@@ -295,7 +295,7 @@ Owner 定的原则：规则要能支撑不同宿主的习惯，要成本低、�
 
 ### 10.3 令牌桶：限制开工速度
 
-**开工**指一次新认领（`clued_work_claim` 签发）或接管（`clued_work_takeover`）。续期、释放、verify、同一幂等键的重放、被拒的尝试都不算开工。
+**开工**指一次新认领（`whimwren_work_claim` 签发）或接管（`whimwren_work_takeover`）。续期、释放、verify、同一幂等键的重放、被拒的尝试都不算开工。
 
 每个桶有容量 `capacity` 和补充间隔 `refill_seconds`：
 
@@ -361,7 +361,7 @@ Owner 定的原则：规则要能支撑不同宿主的习惯，要成本低、�
 
 1. 迁移（Task `00af11e4`，Decision `d3d0bbe8`）：令牌桶状态表与两个桶、`work_claim_rate_limited`、被拒回执；从 profile 删 `max_claims_per_task_24h`；豁免按届时 Owner 定的设计接到令牌桶上。DB 测试含历史回放、合成循环与豁免放行。
 2. 迁移（Task `bb9f1e36`）：GitHub CI 计量表与每 Task 24 小时 head 上限，取代 `max_heads_per_claim`。
-3. 合同与工具说明（Task `12a42be8`）：agent-contract §1.7、错误表、`clued_work_claim` 工具描述；Worker 发布。
+3. 合同与工具说明（Task `12a42be8`）：agent-contract §1.7、错误表、`whimwren_work_claim` 工具描述；Worker 发布。
 4. 生产应用与 Worker 发布：第 1 步迁移由 Decision `927b2ac8` 授权上线，Worker 发布见 Task `12a42be8`；第 2 步的生产应用归 Task `bb9f1e36`。
 
 ### 10.8 续接：同一连接接着做，不算开工（Owner Decisions `754dff5d`、`9aa6e329`）
@@ -422,5 +422,5 @@ Owner 定的原则：规则要能支撑不同宿主的习惯，要成本低、�
 **分步（每步单独请 Owner 授权）**：
 
 1. 迁移与 DB 测试（Task `a881f82b`）：本 PR。把这个 DB 测试加进 CI 要改受保护的工作流，另开小 PR 做（Task `6970b90a`）。
-2. 合同 §1.7 与 `clued_work_claim` / `clued_work_release` 工具说明（Task `5966ce77`）：合同 37 与 Whimwren Skill 1.0.9 写明续接条件、按步认领时以 completed 释放并带这一步自己的 `evidence_ref`、15 分钟内认领下一步，以及拒绝里的 `continuation.reason`；Worker 发布后下发。
+2. 合同 §1.7 与 `whimwren_work_claim` / `whimwren_work_release` 工具说明（Task `5966ce77`）：合同 37 与 Whimwren Skill 1.0.9 写明续接条件、按步认领时以 completed 释放并带这一步自己的 `evidence_ref`、15 分钟内认领下一步，以及拒绝里的 `continuation.reason`；Worker 发布后下发。
 3. 生产应用迁移（Task `aec7f28f`）。只改数据库，不用发布 Worker；回答里新增的字段原样透传。

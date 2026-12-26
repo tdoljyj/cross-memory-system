@@ -144,7 +144,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       if (init.method === "PATCH") {
         state.patches++;
         const id = u.pathname.split("/").at(-1), file = files.get(id), body = JSON.parse(init.body || "{}");
-        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='clued.storage-modify-attempt/1'", [id])).rows[0].n;
+        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='whimwren.storage-modify-attempt/1'", [id])).rows[0].n;
         assert.equal(recorded, 1, "the exact attempt is durable before the update");
         if (body.name) file.name = body.name;
         if (body.appProperties) file.appProperties = { ...file.appProperties, ...body.appProperties };
@@ -258,8 +258,8 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       assert.equal(await artifact(target, created.path), undefined);
       const intent = await journal(rename);
       assert.equal(intent.state, "committed");
-      assert.equal(intent.verified_result_v2.proof.contract, "clued.storage-rename-verified/1");
-      assert.equal(intent.provider_attempt.contract, "clued.storage-modify-attempt/1");
+      assert.equal(intent.verified_result_v2.proof.contract, "whimwren.storage-rename-verified/1");
+      assert.equal(intent.provider_attempt.contract, "whimwren.storage-modify-attempt/1");
 
       const movedPath = `${topic.path}/final.txt`;
       const move = await submitJob(target, client, modify("move", renamedPath, movedPath, file.version));
@@ -268,7 +268,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       assert.equal(storage.patches, 2); assert.deepEqual(file.parents, [topic.id]); assert.equal(file.name, "final.txt");
       const afterMove = await artifact(target, movedPath);
       assert.equal(afterMove.id, created.id); assert.equal(afterMove.provider_file_version, file.version);
-      assert.equal((await journal(move)).verified_result_v2.proof.contract, "clued.storage-move-verified/1");
+      assert.equal((await journal(move)).verified_result_v2.proof.contract, "whimwren.storage-move-verified/1");
     });
 
     await t.test("storage step 3: a sibling change during a create no longer fails it; a changed role on the track does", async () => {
@@ -434,12 +434,12 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       // Scheduled recovery: load the descriptor, re-verify by GET only, then
       // settle through the same verified record (as storage-cloud-recovery.ts).
       await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
-        JSON.stringify({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
+        JSON.stringify({ contract: "whimwren.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
       await admin.query("update whimwren_private.resource_center_mutations_v1 set created_at=clock_timestamp()-interval '20 minutes' where id=$1", [row.id]);
       await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
       const descriptor = (await caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value",
         [issuer, JSON.stringify({ action: "load", ...job.reference })])).rows[0].value;
-      assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "clued.storage-modify-attempt/1");
+      assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "whimwren.storage-modify-attempt/1");
       const patches = storage.patches;
       const metadata = createGoogleDriveMetadataApi({ get_credential: async () => ({ access_token: "fixture-modify-exec-access", scope: SCOPES }),
         fetch: async (url, init = {}) => { assert.equal(init.method ?? "GET", "GET"); return storage.fetch(url, init); } });

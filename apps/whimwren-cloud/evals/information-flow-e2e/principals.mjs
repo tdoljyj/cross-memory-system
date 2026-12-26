@@ -94,21 +94,21 @@ export function scopeEntry(scope, actions = ['read', 'write']) {
 
 export function newBindingToken(tag) {
   // Real random secret with the product prefix; only its sha256 is stored.
-  return `clued_bnd_${tag}${crypto.randomBytes(24).toString('base64url')}`;
+  return `whimwren_bnd_${tag}${crypto.randomBytes(24).toString('base64url')}`;
 }
 
-// clued_authorization_prepare_v12 + clued_authorization_approve_v12 over the
+// whimwren_authorization_prepare_v12 + whimwren_authorization_approve_v12 over the
 // gateway (PostgREST) with the owner's GoTrue JWT.
 export async function mintBinding(recorder, owner, { issuerHash, resource, scopes, clientId, raw, requested }) {
   const session = await owner.current();
-  const prepared = await recorder.postgrest('owner_jwt', 'clued_authorization_prepare_v12', {
+  const prepared = await recorder.postgrest('owner_jwt', 'whimwren_authorization_prepare_v12', {
     p_issuer_hash: issuerHash,
     p_request: { request_digest: sha256(`${clientId}:${raw}`), client_id: clientId, client_name: `IF S6 ${clientId}`,
       redirect_uri: 'http://127.0.0.1/ife2e/callback', resource,
       requested_scopes: requested ?? ['context:read', 'context:write'] },
   }, { session, extract: (body) => ({ version: body?.version, eligible_count: body?.eligible?.length }) });
   if (prepared.status !== 200) throw new Error(`prepare_v12 failed: ${prepared.status} ${JSON.stringify(prepared.body)}`);
-  const approved = await recorder.postgrest('owner_jwt', 'clued_authorization_approve_v12', {
+  const approved = await recorder.postgrest('owner_jwt', 'whimwren_authorization_approve_v12', {
     p_issuer_hash: issuerHash, p_request_id: prepared.body.request_id, p_base_version: prepared.body.version,
     p_selected: scopes.map((scope) => scopeEntry(scope)), p_binding_hash: sha256(raw),
     p_expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),

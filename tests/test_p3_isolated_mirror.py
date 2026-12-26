@@ -35,7 +35,7 @@ from verification_context import EndpointTrust, PathIdentity, RequestVerificatio
 
 
 SYNC_PATH = ROOT / "sync-memory.py"
-POLICY_PATH = ROOT / "config" / "clued-local-mirror-backup-policy.json"
+POLICY_PATH = ROOT / "config" / "whimwren-local-mirror-backup-policy.json"
 OWNER = "owner_fixture"
 SCOPE = "fixture-user"
 
@@ -82,10 +82,11 @@ def contextual_validator(root: Path, *, context=None, boundary="repository_snaps
     return context.verify_bundle(root, basic_validator, boundary=boundary)
 
 
-def write_policy(path: Path, *, maximum=3, maximum_age=604800, minimum_lkg=1):
+def write_policy(path: Path, *, maximum=3, maximum_age=604800, minimum_lkg=1,
+                 contract="whimwren.local-mirror-backup-policy.v1"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
-        "contract": "clued.local-mirror-backup-policy.v1",
+        "contract": contract,
         "policy_version": "1.0.0",
         "max_retained_backups": maximum,
         "max_retention_seconds": maximum_age,
@@ -181,7 +182,7 @@ def recovery_validator_for(capsule: Path):
         def validate_expected(path: Path):
             manifest, errors = basic_validator(path)
             try:
-                generation = json.loads((path / ".clued-mirror-generation.json").read_text(encoding="utf-8"))
+                generation = json.loads((path / ".whimwren-mirror-generation.json").read_text(encoding="utf-8"))
             except Exception as exc:
                 return manifest, [*errors, f"recovery:generation-invalid:{exc}"]
             comparisons = {
@@ -358,7 +359,7 @@ class F02F03IsolatedRead(GitReadFixture):
         with mock.patch.object(sync, "run", side_effect=recording_run):
             self.assertEqual(0, self.run_read(sync))
         self.assertEqual(1, sum(call[:2] == ("git", "ls-remote") for call in observed))
-        self.assertEqual(remote_sha, json.loads((self.target / ".clued-mirror-generation.json").read_text(encoding="utf-8"))["remote_head"])
+        self.assertEqual(remote_sha, json.loads((self.target / ".whimwren-mirror-generation.json").read_text(encoding="utf-8"))["remote_head"])
         self.assertEqual("snapshot-b", (self.target / "data.txt").read_text(encoding="utf-8"))
         self.assertEqual(head_before, self._git("rev-parse", "HEAD", cwd=self.endpoint).stdout.strip())
         self.assertEqual(index_before, hashlib.sha256((self.endpoint / ".git" / "index").read_bytes()).hexdigest())
@@ -402,7 +403,7 @@ class F04ConflictPacket(GitReadFixture):
             with self.assertRaises(sync.GitConflictPacketError) as raised:
                 sync.cmd_align_and_verify("PROJECT")
         packet = raised.exception.packet
-        self.assertEqual("clued.git-conflict-packet.v1", packet["contract"])
+        self.assertEqual("whimwren.git-conflict-packet.v1", packet["contract"])
         self.assertEqual(remote_sha, packet["remote"])
         self.assertNotEqual(packet["local"], packet["remote"])
         self.assertRegex(packet["base"], r"^[0-9a-f]{40}$")
@@ -485,7 +486,7 @@ class F27NoopIdentity(TempFixture):
 
     def test_generation_change_invalidates_noop_and_full_revalidates(self):
         capsule, target, backups = self._fixture()
-        metadata_path = target / ".clued-mirror-generation.json"
+        metadata_path = target / ".whimwren-mirror-generation.json"
         metadata_path.chmod(stat.S_IREAD | stat.S_IWRITE)
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         metadata["order_key"][0] = "2026-08-26T02:00:01Z"
@@ -498,6 +499,29 @@ class F27NoopIdentity(TempFixture):
         metadata_path.chmod(stat.S_IREAD)
         with self.assertRaisesRegex(MirrorError, "Mirror Generation changed"):
             apply_capsule(capsule, target, backups, self.policy, "2" * 40)
+
+    def test_old_name_generation_file_is_still_read(self):
+        # Whimwren rename B7: Mirrors written before the rename keep the old file name and contract.
+        import verification_context
+
+        _, target, _ = self._fixture()
+        current = target / ".whimwren-mirror-generation.json"
+        legacy = target / ".clued-mirror-generation.json"
+        payload = json.loads(current.read_text(encoding="utf-8"))
+        self.assertEqual("whimwren.local-mirror-generation.v1", payload["contract"])
+        target.chmod(stat.S_IREAD | stat.S_IWRITE | stat.S_IEXEC)
+        try:
+            current.chmod(stat.S_IREAD | stat.S_IWRITE)
+            current.unlink()
+            legacy.write_text(json.dumps({**payload, "contract": "clued.local-mirror-generation.v1"}), encoding="utf-8")
+            self.assertEqual(legacy, verification_context.mirror_generation_path(target))
+            loaded = isolated_mirror._load_generation(target)
+            self.assertEqual(payload["generation_id"], loaded["generation_id"])
+            isolated_mirror._remove_legacy_generation(target)
+            self.assertFalse(legacy.exists())
+            self.assertIsNone(isolated_mirror._load_generation(target))
+        finally:
+            target.chmod(stat.S_IREAD | stat.S_IEXEC)
 
 
 def worker_apply(spec_path: Path):
@@ -1188,7 +1212,7 @@ class F32ConcurrencyRollbackRetention(TempFixture):
                 self._communicate(old_process)
                 self._communicate(new_process)
                 self.assertEqual("new\n", (target / "data.txt").read_text(encoding="utf-8"))
-                metadata = json.loads((target / ".clued-mirror-generation.json").read_text(encoding="utf-8"))
+                metadata = json.loads((target / ".whimwren-mirror-generation.json").read_text(encoding="utf-8"))
                 self.assertEqual("snap_new", metadata["snapshot_version"])
 
     def test_abnormal_lock_holder_releases_without_changing_lkg(self):
@@ -1333,6 +1357,27 @@ def _control(backup: Path):
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
+class BackupPolicyRenameTests(unittest.TestCase):
+    """The backup policy is written under the new contract name; the old name is still read."""
+
+    def test_committed_policy_uses_the_new_contract(self):
+        payload = json.loads(POLICY_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(payload["contract"], "whimwren.local-mirror-backup-policy.v1")
+        isolated_mirror.BackupPolicy.load(POLICY_PATH)
+
+    def test_both_contract_names_load_and_others_are_refused(self):
+        for contract in ("whimwren.local-mirror-backup-policy.v1", "clued.local-mirror-backup-policy.v1"):
+            with self.subTest(contract=contract), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "policy.json"
+                write_policy(path, contract=contract)
+                self.assertEqual(isolated_mirror.BackupPolicy.load(path).max_retained_backups, 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "policy.json"
+            write_policy(path, contract="other.local-mirror-backup-policy.v1")
+            with self.assertRaises(isolated_mirror.MirrorError):
+                isolated_mirror.BackupPolicy.load(path)
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--worker":
         worker_apply(Path(sys.argv[2]))
@@ -1346,3 +1391,32 @@ if __name__ == "__main__":
             time.sleep(float(sys.argv[4]))
     else:
         unittest.main()
+
+
+class EndpointTrustRenameTests(unittest.TestCase):
+    """The capsule reads the trust policy under either name and keeps it under the new one."""
+
+    def _repo_with(self, root: Path, trust_name: str) -> str:
+        make_capsule(root, snapshot="snap_rename", canonical=1, build_epoch="2026-12-25T00:00:00Z", content="rename")
+        legacy = root / "config" / "clued-endpoint-trust.json"
+        if trust_name != "config/clued-endpoint-trust.json":
+            legacy.rename(root / trust_name)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "-m", "capsule"], check=True)
+        return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_both_names_extract_to_the_new_name(self):
+        sync = load_sync_module()
+        for name in ("config/whimwren-endpoint-trust.json", "config/clued-endpoint-trust.json"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                repo.mkdir()
+                sha = self._repo_with(repo, name)
+                with mock.patch.object(sync, "REPO", repo):
+                    out = sync.extract_snapshot_capsule(sha, Path(tmp) / "capsule")
+                self.assertTrue((out / "config" / "whimwren-endpoint-trust.json").is_file())
+                self.assertFalse((out / "config" / "clued-endpoint-trust.json").exists())
+                EndpointTrust.load(out / "config" / "whimwren-endpoint-trust.json")

@@ -183,13 +183,13 @@
    "id": "b4-train-branch",
    "action": "rename",
    "batch": "B7",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "(?:refs/heads/)?clued-train/staging(?:-hosted)?",
    "switch": "需 Owner",
-   "cutover": "Owner 12-15 定改名（c95ead5e），移到 B7：暂存分支名由节点上的列车代码（resident-v2、independent-control-checks-v2）读写，节点代码重装时一起换；改名时合并列车停一拍",
+   "cutover": "Owner 12-15 定改名（c95ead5e），移到 B7：暂存分支名由节点上的列车代码（resident-v2、independent-control-checks-v2）读写，节点代码重装时一起换；改名时合并列车停一拍；12-24 核：新分支 whimwren-train/staging 已在用并随 main 更新，旧 clued-train/staging 12-23 后不再写入；旧名留在节点列车代码、规则集和 clued-train/generation、clued-train/tmp/** 里，B7 删旧分支和规则集旧模式时标 done",
    "reason": "合并列车用的分支名"
   },
   {
@@ -209,46 +209,46 @@
    "id": "b7-node-identities",
    "action": "rename",
    "batch": "B7",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "(?:.*[\\\\/])?Clued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0-9-]*|Companion[A-Za-z0-9]*|Dev-Linux|Linux|RunnerSlots|RunnerHook|SpoolArchive[A-Za-z0-9]*|RehearsalLocks|MachineWslClient|Session0Scm[A-Za-z0-9]*|WindowsFormalEntry[A-Za-z0-9]*|RootUacControl[0-9]*|NodeAuthority[0-9]*|LocalTransport[0-9]*|Qualification[0-9]+|CacheQualification[0-9]+|FleetDelivery)(?:[./\\\\-].*)?",
    "switch": "需重装",
-   "cutover": "不能热切换：节点上的计划任务、服务、安装目录按名字注册，要卸旧装新（节点重装要 Owner 在场点 UAC）。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
+   "cutover": "不能热切换：节点上的计划任务、服务、安装目录按名字注册，要卸旧装新（节点重装要 Owner 在场点 UAC）。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）；12-24 核（仓库侧）：新节点名 Whimwren* 已在代码里（约 400 行）；#1978 后 linux 源文件名已是 whimwren-*，旧节点名剩在 work/independent-ci-resident-v1（约 1030 处，多是给旧名节点用的路径和回译，如 CluedIndependentCI、CluedRunnerSlots、CluedResident-Linux）、scripts/runner/standard-runner-actor181（约 270 处，按哈希钉住的资格代码）和 work/actions-hosted-migration（约 150 处）；两台节点上的计划任务、服务名待 B7 重装时核",
    "reason": "节点上注册的任务、服务和目录名"
   },
   {
    "id": "b7-github-apps",
    "action": "rename",
    "batch": "B7",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "clued-admission(?:-[a-z]+)?|clued-ci-checks[a-z0-9-]*|kooyumi-train(?:-[a-z]+)?",
    "switch": "需 Owner",
-   "cutover": "GitHub App 改名后登录名会变，检查名和 ruleset 要同步。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
+   "cutover": "GitHub App 改名后登录名会变，检查名和 ruleset 要同步。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）；12-24 核：App 5164952 线上已叫 whimwren-admission，发的检查全是新名，必需检查是 whimwren-train-landed；仓库里的旧名大多是同名的环境 clued-admission（归 b4-ci）和夹具、钉住历史。App 5368905 的线上名待核",
    "reason": "GitHub App 名和它们发的检查名"
   },
   {
    "id": "b7-runner-labels",
    "action": "rename",
    "batch": "B7",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "clued-production-publisher-v1|clued-controller-windows-v1",
    "switch": "需重装",
-   "cutover": "runner 标签在节点注册时写死，要重新注册节点",
+   "cutover": "runner 标签在节点注册时写死，要重新注册节点；12-24 核：工作流已用新标签 whimwren-controller-windows-v1；scripts/ci 的 control-workflow-source 还写旧标签，随 scripts/ci 改名一起换",
    "reason": "自托管 runner 标签"
   },
   {
    "id": "b7-runner-label-clued",
    "action": "rename",
    "batch": "B7",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     ".github/**",
     "scripts/ci/**",
@@ -256,20 +256,20 @@
    ],
    "token": "self-hosted,[^\\]\\n]*\\bclued\\b",
    "switch": "需重装",
-   "cutover": "标签 clued 与词 clued 在覆盖检查里分不开（按整词匹配），这一行只记录意图，命中数恒为 0；标签出现处仍计在 b4-ci。B7 重新注册节点时用 grep \"self-hosted, .*clued,\" 核",
+   "cutover": "标签 clued 与词 clued 在覆盖检查里分不开（按整词匹配），这一行只记录意图，命中数恒为 0；标签出现处仍计在 b4-ci。B7 重新注册节点时用 grep \"self-hosted, .*clued,\" 核；12-24 核：.github 里只剩新标签 whimwren，旧标签 clued 0 处；scripts/ci 4 个现行脚本还写旧标签，随 scripts/ci 改名一起换；节点是否还带旧标签待 B7 核",
    "reason": "自托管 runner 通用标签 clued"
   },
   {
    "id": "b7-runner-names",
    "action": "rename",
    "batch": "B7",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "clued-ci-(?:company|home)-(?:linux|win)-[0-9]+",
    "switch": "需重装",
-   "cutover": "runner 名在节点注册时写死，要重新注册节点",
+   "cutover": "runner 名在节点注册时写死，要重新注册节点；12-24 核：线上 runner 已叫 whimwren-ci-*，.github 里旧名 0 处；剩下的在夹具、测试和钉住历史里",
    "reason": "自托管 runner 名"
   },
   {
@@ -290,26 +290,26 @@
    "id": "b6-connector-name",
    "action": "rename",
    "batch": "B6",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "mcp__(?:Clued|clued|Kooyumi|kooyumi)__.*|mcp__(?:Clued|clued)",
    "switch": "需重装",
-   "cutover": "能不断开：新连接器地址上线后，Claude 和 Codex 端重新装一次；D3 一个连接器多个地址",
+   "cutover": "能不断开：新连接器地址上线后，Claude 和 Codex 端重新装一次；D3 一个连接器多个地址；12-24 核：线上连接器已叫 Whimwren，.claude/settings.json 新旧权限并列；其他客户端重装待 Owner 核",
    "reason": "Claude/Codex 里的连接器名"
   },
   {
    "id": "b6-domains",
    "action": "rename",
    "batch": "B6",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": ".*(?:clued|kooyumi|kooyomi|beamingface)[a-z0-9-]*\\.(?:pixelgrav\\.com|com|app|dev)(?:[/:?#].*)?",
    "switch": "需 Owner",
-   "cutover": "能不断开：whimwren.com 上线并验证后再切，旧域名留到 B8 删旧入口（D4 删前 Owner 确认一次）",
+   "cutover": "能不断开：whimwren.com 上线并验证后再切，旧域名留到 B8 删旧入口（D4 删前 Owner 确认一次）；12-24 核：whimwren.com 已在代码里大量使用，旧域名还剩约 240 处（多在切换测试）；Cloudflare 环境变量和 Google OAuth 待 B8 核",
    "reason": "对外域名和网址",
    "to": "对外域名改到 whimwren.com（Decision 3671583f；具体子域在 B6 按 D3 定），不是把子域名机械替换"
   },
@@ -317,13 +317,13 @@
    "id": "b6-served-paths",
    "action": "rename",
    "batch": "B6",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "(?:.*/)?(?:\\.well-known/clued-[a-z-]+|clued-agent\\.md)",
    "switch": "需 Owner",
-   "cutover": "能不断开：新路径和旧路径同时提供，旧路径留到 B8 删旧入口",
+   "cutover": "能不断开：新路径和旧路径同时提供，旧路径留到 B8 删旧入口；12-24 核：新路径 whimwren-agent.md、.well-known/whimwren-* 已在；旧路径还剩约 50 处",
    "reason": "服务对外提供的固定网址路径（合同、发现文档）"
   },
   {
@@ -358,18 +358,22 @@
    "batch": null,
    "files": [
     "scripts/ci/clued-control-workflow-sources.json",
+    "scripts/ci/whimwren-control-workflow-sources.json",
     "scripts/ci/clued-production-publisher-sources.json",
+    "scripts/ci/whimwren-production-publisher-sources.json",
     "scripts/ci/clued-gated-proof-profiles.json",
+    "scripts/ci/whimwren-gated-proof-profiles.json",
     "scripts/ci/clued-gated-proof-role-specs.json",
+    "scripts/ci/whimwren-gated-proof-role-specs.json",
     "scripts/ci/clued-merge-reconcile-source.json",
-    "scripts/ci/clued-handover-external-source-pins.json",
     "scripts/ci/clued-non-pr-control-sources.json",
     "scripts/ci/clued-publisher-qualification-sources.json",
+    "scripts/ci/whimwren-publisher-qualification-sources.json",
     "scripts/ci/clued-standard-runner-actor-sources.json",
-    "scripts/ci/clued-reader-budget-cache.test.mjs"
+    "scripts/ci/whimwren-standard-runner-actor-sources.json"
    ],
    "token": ".*",
-   "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理"
+   "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理。External2 交接演习退役（2026-12-24）：clued-handover-external-source-pins.json 随它删除，clued-reader-budget-cache.test.mjs 已改名 whimwren-reader-budget-cache.test.mjs，两行从本保留行去掉"
   },
   {
    "id": "b5-cloud-dir",
@@ -441,13 +445,13 @@
    "id": "b8-protocol-ids",
    "action": "rename",
    "batch": "B8",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "urn:clued:.*|x-clued-.*",
    "switch": "需 Owner",
-   "cutover": "已写进记录、收据的协议标识不能直接换：要发新协议版本、旧值继续认。改前请 Owner 定。B8-N PR-1：测试签名 keyring（kernel/policy/test-generation-keyring.mjs）的写侧默认 audience 前缀已换成 urn:whimwren:test:，旧前缀 urn:clued:test: 在读侧永久双认（dualAudiencePrefix），旧值签出的令牌仍能验过",
+   "cutover": "已写进记录、收据的协议标识不能直接换：要发新协议版本、旧值继续认。改前请 Owner 定。B8-N PR-1：测试签名 keyring（kernel/policy/test-generation-keyring.mjs）的写侧默认 audience 前缀已换成 urn:whimwren:test:，旧前缀 urn:clued:test: 在读侧永久双认（dualAudiencePrefix），旧值签出的令牌仍能验过；12-24 核：urn:whimwren:* 和 x-whimwren-* 已大量在用，旧的 urn:clued:*、x-clued-* 还在；删旧要发新协议版本，需 Owner",
    "reason": "协议 URN 和扩展字段名"
   },
   {
@@ -472,11 +476,11 @@
    "files": [
     "scripts/ci/check_contract_placement.py",
     "scripts/ci/test_check_contract_placement.py",
-    "scripts/hooks/clued_version_check.py"
+    "scripts/hooks/whimwren_version_check.py"
    ],
    "token": "(?:.*/)?skills/clued(?:/.*)?|skill\\.clued(?:\\..*)?|clued\\.components/1",
    "switch": "可改",
-   "cutover": "改名前的旧东西还会出现：合同位置检查拿改名前的主线当 base 时要认旧 schema、旧技能 id 和拆分前的旧路径；版本检查要提示删掉装在旧名下的技能副本。B8 再删",
+   "cutover": "改名前的旧东西还会出现：合同位置检查拿改名前的主线当 base 时要认旧 schema、旧技能 id 和拆分前的旧路径；版本检查要提示删掉装在旧名下的技能副本。B8 再删；12-24 核：#1978 已把版本检查改名为 scripts/hooks/whimwren_version_check.py，本行 files 已跟着换；旧名 clued_version_check.py 只是转调新文件的薄壳，不含旧技能路径（路径名计在 b8-repo-code）",
    "reason": "读改名前的 base 树、拆分前的历史提交，和用户机器上旧名的技能副本"
   },
   {
@@ -496,6 +500,7 @@
     "development/contracts/**/*.md",
     "docs/**/*.md",
     "scripts/ci/clued-gated-proof-profiles.json",
+    "scripts/ci/whimwren-gated-proof-profiles.json",
     "scripts/ci/fixtures/workflow-profiles-69e30b6/**"
    ]
   },
@@ -506,9 +511,13 @@
    "status": "done",
    "files": [
     "config/clued-components.json",
+    "config/whimwren-components.json",
     "scripts/clued_components.py",
+    "scripts/whimwren_components.py",
     "scripts/update_clued_skills.py",
+    "scripts/update_whimwren_skills.py",
     "tests/test_clued_components.py",
+    "tests/test_whimwren_components.py",
     "scripts/test_update_whimwren_skills.py",
     "plugins/kooyumi/**",
     "scripts/ci/**"
@@ -526,8 +535,11 @@
    "files": [
     "VERSION",
     "scripts/ci/clued_release_tags.py",
+    "scripts/ci/whimwren_release_tags.py",
     "scripts/ci/test_clued_release_tags.py",
-    "config/clued-components.json"
+    "scripts/ci/test_whimwren_release_tags.py",
+    "config/clued-components.json",
+    "config/whimwren-components.json"
    ],
    "token": "Clued-v[0-9.]*",
    "switch": "可改",
@@ -545,8 +557,25 @@
    ],
    "token": "__clued_work_|__clued_session_resume",
    "switch": "可改",
-   "cutover": "钩子同时认新旧前缀，旧前缀到 B8 再删",
+   "cutover": "钩子同时认新旧前缀，旧前缀到 B8 再删；12-24 核：#1978 已把钩子命令换成 scripts/hooks/whimwren_*.py；匹配式写成 mcp__.*__(clued|whimwren)_work_… 和 …_session_resume，按整词数时其中的 clued 计在 b8-repo-code，mcp__Clued__clued_* 权限计在 b6-mcp-tools，本行命中恒为 0",
    "reason": "Claude Code 钩子的匹配式"
+  },
+  {
+   "id": "b4-contract-names",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    "scripts/ci/**",
+    "scripts/runner/**",
+    "config/merge-admission-policy.json",
+    "development/contracts/components/**",
+    "development/contracts/execution-admission/MergeAdmission.v0.1.md"
+   ],
+   "token": "clued\\.[a-z0-9][a-z0-9.-]*/[0-9]+",
+   "switch": "可改",
+   "cutover": "合约名 clued.<名>/<版本>（写进 JSON、记录、消息里、读方按字符串比对）。12-25 B4 清单 199 个名字：只在同一次运行里产生和读取的直接改名（第一批 PR 改了 15 个：catalogue-workflow-source-recognition、external2-late-idle-source-byte-relation、required-primary-applicability、三个 windows-hook-*、installed-handover-hook-qualification、native-hook-candidate-qualification、main-entry-legacy、prepush-admission-replay-fixture，测试里的反例和夹具名 gated-proof-profiles/4、gated-proof-role-specs/1、merge-admission-policy/2、ci-uncovered-tests/1、work-admission.evaluate-observation；components/1 的写方 B3 已改，这批改了两份契约文档）；会落盘、跨运行或跨机器读的分三步：①读方新旧都认（第一批 PR 给 13 个名字加了：merge-reconcile-source、non-pr-control-sources、production-publisher-sources、standard-runner-actor-sources、merge-admission-policy/1、ci-uncovered-tests/2、tested-tree、controller-supervision、三个 natural-*、两个 bootstrap-ordinary-*）②写方改写新名（被钉住的登记表 keep-ci-pinned-histories 那几份、config/merge-admission-policy.json 要同 PR 重钉）③删旧名兜底。control-workflow-sources 的读方在被钉住的 clued-control-workflow-source.mjs 里（模块形状变了钉子工具就拒），留到预登记那批。暂不动：数据库也在核的 5 个（independent-ci.job/3、publication-identity/1、green-ledger/1、fleet-facts/1、fleet-node-acceptance-request/1，等 B5 让库两名都认）；和 work/independent-ci-resident-v1 或 apps/whimwren-cloud 共用的名字（跟 B7/B8）；scripts/runner/standard-runner-actor181 下被 source-manifest、actor-execution-files221、capture-inputs 钉住的整套协议名（要重钉并重新采集，单独一批）；#2032 正在改的文件。计划见资料中心 whimwren_改名_20261215/B4_合约名改名计划_20261225.md",
+   "reason": "CI 和 runner 脚本里的合约名（schema / contract 字段值）"
   },
   {
    "id": "b2-doc-brand",
@@ -645,7 +674,7 @@
    ],
    "token": ".*",
    "switch": "需 Owner",
-   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames。B4-2 已切环境名（whimwren-admission / whimwren-release / whimwren-ci-jit）、secret/var 名、必需检查名 whimwren-cloud-tests；工作流文件名（B8）、env 里的局部名、`_CLUED_TOKEN` 字面仍留。B4-3 把 whimwren-merge-reconcile.yml 和 whimwren-native617-admission-dispatch.yml 切到 whimwren-admission 环境和 WHIMWREN_ADMISSION_* 密钥，合并对账的准入状态变量也改读 vars.WHIMWREN_MERGE_ADMISSION_STATE（和准入工作流一致；runner 钩子和独立 CI 常驻进程仍读 clued-admission 环境里的 CLUED_MERGE_ADMISSION_STATE，两处现在都没设，B7 之前要停合并得两处都设），同 PR 重钉对账 Source、非 PR 控制登记、gated-proof 登记；两个交接资格工作流（handover-external-qualification、handover-disposable-idle）仍用 clued-admission / clued-handover-source-only，它们的环境写在 Owner 签过的交接边界里，要重签后才能切；clued-admission 环境上的变量还被 runner 钩子读，删这个环境（B8-O）排在 B7 之后",
+   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames。B4-2 已切环境名（whimwren-admission / whimwren-release / whimwren-ci-jit）、secret/var 名、必需检查名 whimwren-cloud-tests；工作流文件名（B8）、env 里的局部名、`_CLUED_TOKEN` 字面仍留。B4-3 把 whimwren-merge-reconcile.yml 和 whimwren-native617-admission-dispatch.yml 切到 whimwren-admission 环境和 WHIMWREN_ADMISSION_* 密钥，合并对账的准入状态变量也改读 vars.WHIMWREN_MERGE_ADMISSION_STATE（和准入工作流一致；runner 钩子和独立 CI 常驻进程仍读 clued-admission 环境里的 CLUED_MERGE_ADMISSION_STATE，两处现在都没设，B7 之前要停合并得两处都设），同 PR 重钉对账 Source、非 PR 控制登记、gated-proof 登记；两个交接资格工作流（handover-external-qualification、handover-disposable-idle）仍用 clued-admission / clued-handover-source-only，它们的环境写在 Owner 签过的交接边界里，要重签后才能切；clued-admission 环境上的变量还被 runner 钩子读，删这个环境（B8-O）排在 B7 之后。B4-4（加载器 1.3.0 之后）：runner 钩子先读 whimwren-admission 环境再读 clued-admission（缺一个照常，两个都缺拒），准入状态和恢复账号变量、列车协议版本、准入策略的状态变量都先认 WHIMWREN_ 名、旧名兜底；独立 CI 常驻进程、工作流里作业环境变量名、删旧名各自另一个 PR。B4-5：只读旧名的作业和脚本环境变量改成先认 WHIMWREN_ 名、旧名兜底，非门控的写入方两名都设（TRIVY_DB/POLICY、TEST_IDENTITY_DIR、FLEET_DATABASE_URL、CI_APP_DEPS/NPM_CACHE/RESUME_FREE_GB/CANDIDATE_PASS/QUARANTINE_FILE/TARGETED_WAIT_MS、LOCAL_SUITE_GUARD/JOB_PROBE/FULL_OUTPUT、LOCAL_VERIFY_RESOURCES、CLOCK_ROOT/RECORD、CACHE_DIR/NODE_BINDING/TEST_BASE、RPC_RETRY_BASE_MS（列车）、SUPABASE_URL/PUBLISHABLE_KEY（认领钩子）），同 PR 重钉 6 个预算作业哈希；G4_FRESH_PROJECT/START_LOCK_FD 由 B7 的 #2031 连同 whimwren-g4-database.yml 一起改成只用新名（读方仍兜底旧名）；准入门控的 trivy.yml、whimwren-cloud-production-release.yml 仍只设旧名（读方已兜底），准入脚本自己读的 DEFAULT_BRANCH、REVERIFY_REASON、GITHUB_RETRY_BASE_MS 等跟 clued-work-admission.mjs 的 PR 走；常驻包内的读写要发新包后才生效，runner 账号上的 CI_NPM_CACHE、CACHE_NODE_BINDING、CI_RESUME_FREE_GB 要在机器上改设新名",
    "reason": "CI 工作流、检查和脚本",
    "files_exclude": [
     "scripts/ci/self-hosted/**"
@@ -663,7 +692,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "节点包随节点重装一起换。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
+   "cutover": "节点包随节点重装一起换。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）；12-24 核：#1978 已把仓库里的源文件名改成 whimwren-*：scripts/runner 的加载器 whimwren-runner-hook-loader（1.1.0，先读新名，404 才读旧名）和钩子 whimwren-runner-job-started.*（含各版本副本、sh/ps1 包装和测试），常驻节点 linux/bin 5 个、linux/host-tuning 5 个、linux/systemd 3 个单元；装到节点上的名字仍跟节点品牌走（旧根 /opt/clued-independent-ci 下回译成 clued-*），节点包里的 linux/ 文件也仍按 clued-* 名打包，搬安装根（PR-delta）整机重装时才换。仓库里还剩：给 1.0.0 加载器读的逐字节旧副本 scripts/runner/clued-runner-job-started.mjs（6 个 runner 都显示 [loader 1.1.0] 后 B8 删）、包装脚本和 install-hook-loader 对旧名、旧目录的回退、CLUED_RUNNER_HOOK_* 环境变量、clued.* 合约名、旧安装根路径、standard-runner-actor181 下按哈希钉住的资格代码；节点侧：两台仍装在旧名下（/opt/clued-runner-hook、C:\\ProgramData\\CluedRunnerHook、clued-ci-* 单元），1.1.0 加载器是否已装到 6 个 runner 待核",
    "reason": "节点和 runner 上装的代码"
   },
   {
@@ -708,7 +737,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文（BeamingFace、KooYomi）和安装包（插件名 clued、zip 名）仍 pending，归 PR-5；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装",
+   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文（BeamingFace、KooYomi）和安装包（插件名 clued、zip 名）仍 pending，归 PR-5；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
    "reason": "安装侧配置，含连接页下发的 Claude 插件包（包里技能路径跟插件名一起在 B6 改）"
   },
   {
@@ -738,7 +767,7 @@
    ],
    "token": ".*",
    "switch": "可改",
-   "cutover": "仓库内部代码名：D1 全改，无兼容期（D2）；收尾前逐目录核对是否仍在用，改名随引用一起",
+   "cutover": "仓库内部代码名：D1 全改，无兼容期（D2）；收尾前逐目录核对是否仍在用，改名随引用一起；12-24 核：#1978 留了 scripts/hooks/clued_{capture_guard,version_check,work_claim_guard}.py 三个转调新名的薄壳，给改名前启动的 Claude Code 会话和双名版之前装的插件用，B8 删；tests/test_clued_capture_guard.py、tests/test_clued_work_claim_guard.py 还是旧文件名",
    "reason": "仓库内部代码与配置"
   }
  ]

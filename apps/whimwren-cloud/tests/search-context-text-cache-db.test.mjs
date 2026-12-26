@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 // search_context reads stored lower-cased texts (migration 20261010030000,
 // Task 775a2292). The same searches answer exactly as before the migration;
@@ -18,6 +19,11 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261010030000_search_context_text_cache_reapply.sql';
+// Adds fields to the answer (its own test: search-context-recall-db), so it follows the comparison.
+// The partition and number reference migrations edit what the recall leaves, so they wait with it.
+const RECALL_MIGRATIONS = ['20261224224000_search_context_recall_v1.sql',
+  '20261225003000_search_near_bound_v1.sql', '20261225013000_search_text_partition_parallel_v1.sql',
+  '20261225014000_search_number_reference_v1.sql'];
 const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -69,11 +75,13 @@ test('search_context on stored lower-cased texts answers as before and stays in 
       [projectId, userId, scope]);
     await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*'])`, [userId, token]);
-    const anon = server.getPgClient();
-    clients.push(anon);
-    await anon.connect();
-    await anon.query('set role anon');
-    const rpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
+    // 20261010161848_worker_gateway_closeout_v1: Binding RPCs are executable by the Worker gateway role only; the role's
+    // grants (20261009070002) predate this MIGRATION, so it serves both stages.
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await setWorkerGatewayCaller(gateway);
+    const rpc = (name, input) => workerGatewayRpc(gateway, name, token, input);
     const create = async (where, title, content, typeFields = { note_kind: 'log' }) => {
       const r = await rpc('whimwren_record_mutate', { operation: 'create', record_type: 'note',
         record_schema_version: 1, lifecycle_status: 'active', scope: where, idempotency_key: uuid(),
@@ -129,8 +137,13 @@ test('search_context on stored lower-cased texts answers as before and stays in 
     // As production: the text it applied first (20261010013611, history-only), then this file on top,
     // which must leave that state as it is; then this file once more.
     await admin.query(await fs.readFile(path.join(root, 'supabase/ledger/history-only/20261010013611_search_context_text_cache_v1.sql'), 'utf8'));
-    await apply(names.filter((name) => name >= MIGRATION));
     await apply([MIGRATION]);
+    const stored = async () => (await admin.query('select * from whimwren_private.search_text_v1 order by source,source_id::text')).rows;
+    const storedOnce = await stored();
+    await apply([MIGRATION]);
+    assert.deepEqual(await stored(), storedOnce, 'replaying the migration changes nothing');
+    // Later migrations redefine what MIGRATION creates, so the replay above has to come before them.
+    await apply(names.filter((name) => name > MIGRATION && !RECALL_MIGRATIONS.includes(name)));
     // Backfill: one stored text per row of the three tables.
     const counts = (await admin.query(`select
       (select count(*) from public.whimwren_memories)::int records,
@@ -143,8 +156,13 @@ test('search_context on stored lower-cased texts answers as before and stays in 
 
     // The same searches answer exactly as before.
     for (const [i, input] of QUERIES.entries()) {
-      assert.deepEqual(await answer(input), before[i], JSON.stringify(input));
+      // 20261223190000_scope_read_profile_v1 adds unread_scopes to every answer (this Binding cannot read profile)
+      // and a scope to every checkpoint and event hit (all of this fixture's are global).
+      const expected = { ...before[i], unread_scopes: ['profile'],
+        results: before[i].results.map((x) => (x.kind === 'record' ? x : { ...x, scope: 'global' })) };
+      assert.deepEqual(await answer(input), expected, JSON.stringify(input));
     }
+    await apply(RECALL_MIGRATIONS);
 
     // Triggers: a new record, an updated record and a new event are searchable at once.
     const fresh = await create('global', 'Fresh record', 'FRESHMARKER after the migration');

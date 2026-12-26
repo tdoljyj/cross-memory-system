@@ -12,7 +12,7 @@ sys.path.insert(0,str(REPO/'development'/'mps'))
 from mps03.mps02b_pg_gateway import PgMPS02BStore
 from mps03.common import ProtocolError
 
-container='clued-mps03-review-'+uuid.uuid4().hex[:12]
+container='whimwren-mps03-review-'+uuid.uuid4().hex[:12]
 def docker(*args,input=None):
     return subprocess.run(['docker',*args],input=input,text=True,capture_output=True,timeout=45)
 def sql(source,variables=None):

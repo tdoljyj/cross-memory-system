@@ -133,7 +133,7 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
         values($1,$2,'https://storage-locks.invalid/storage/google/callback',true,true)`, [sha(storageSecret), `locks-${uuid()}`]);
       await admin.query(`insert into whimwren_private.storage_onboard_allowlist_v1(owner_id,note)
         values($1,'Synthetic Native entrance qualification') on conflict(owner_id) do nothing`, [owner]);
-      const envelope = (tag) => ({ contract: 'clued.storage-credential/1', key_id: 'fixture', nonce: 'N'.repeat(16),
+      const envelope = (tag) => ({ contract: 'whimwren.storage-credential/1', key_id: 'fixture', nonce: 'N'.repeat(16),
         ciphertext: tag + crypto.randomBytes(48).toString('base64url') });
       const call = async (input, caller = db, credential = storageSecret) => (await caller.query(
         'select public.whimwren_storage_onboard_v1($1,$2::jsonb) v', [credential, JSON.stringify(input)])).rows[0].v;
@@ -141,7 +141,7 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       const disclosure = `点击“确认并连接 Google Drive”即表示你确认：Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
       const input = { action: 'begin', owner_id: owner, onboard_attempt_id: uuid(), oauth_attempt_id: uuid(), connection_id: uuid(),
         state_hash: sha(uuid()), verifier_envelope: envelope('V'), root: { mode: 'new', name }, tracks: ['资料'],
-        normal_use_requested: false, default_refresh_requested: false, disclosure_version: 'clued.storage-onboard-disclosure/1',
+        normal_use_requested: false, default_refresh_requested: false, disclosure_version: 'whimwren.storage-onboard-disclosure/1',
         disclosure_text: disclosure, disclosure_sha256: sha(disclosure) };
       assert.equal((await call(input)).status, 'begun');
       const claimed = (await db.query('select public.whimwren_storage_oauth_callback_v2($1,$2::jsonb) v',
@@ -364,7 +364,8 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       const newPid = uuid();
       const input = { operation: 'create', canonical_project_id: newPid, project_schema_version: 2, base_version: null,
         idempotency_key: uuid(), mutation: { name: 'Joint policy fanout', progress_status: 'not_started', aliases: [] },
-        recognition: { confidence: 1, reason: 'Synthetic actual creator lock qualification', source: 'v2_agent_recognition', source_refs: [] } };
+        user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic actual creator lock qualification', source: 'v2_explicit_create', source_refs: [] } };
       const result = await barrier(gateway, () => workerGatewayRpc(gateway, 'whimwren_project_mutate_v2', creator.token, input), second,
         async () => {
           const created = await own(second, { op: 'context_create', project_id: newPid, name: 'Joint policy Context', environment: 'preview' });
@@ -378,6 +379,31 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       }
       assert.equal(await grant(legacy, result.waited), undefined, 'old project policy does not acquire Context meaning');
       assert.ok(await grant(base, result.waited), 'new contexts policy acquires the future precise Context');
+    });
+    await t.test('owner-declared project creation and macro approval serialize in both orderings', async () => {
+      const narrow = await approve(first, await prepare(), [{ resource_kind: 'scope', resource_id: `project:${project}`,
+        environment: 'canonical', actions: ['read', 'write'] }]);
+      const declared = (name) => ({ operation: 'create', canonical_project_id: uuid(), project_schema_version: 2, base_version: null,
+        idempotency_key: uuid(), user_confirmed: true, mutation: { name, progress_status: 'not_started', aliases: [] },
+        recognition: { confidence: 1, reason: 'Synthetic Owner words asking for this project', source: 'v2_explicit_create', source_refs: [] } });
+      const mutate = (input) => workerGatewayRpc(gateway, 'whimwren_project_mutate_v2', narrow.token, input);
+      const has = async (binding, projectId, action) => (await admin.query(`select 1 from whimwren_private.authorization_entries_v12
+        where binding_id=$1 and resource_kind='scope' and resource_id=$2 and $3=any(actions)`,
+      [binding.binding_id, `project:${projectId}`, action])).rowCount;
+
+      const one = declared('Declared creation first');
+      const request = await prepare();
+      const a = await barrier(gateway, () => mutate(one), second, () => approve(second, request));
+      assert.equal(a.held.status, 'committed', JSON.stringify(a.held));
+      assert.ok(await has(narrow, one.canonical_project_id, 'write'), 'creator may write the new Project');
+      assert.ok(await has(a.waited, one.canonical_project_id, 'read'), 'approval sees the Project committed while it waited');
+
+      const two = declared('Declared creation second');
+      const nextRequest = await prepare();
+      const b = await barrier(first, () => approve(first, nextRequest), gateway, () => mutate(two));
+      assert.equal(b.waited.status, 'committed', JSON.stringify(b.waited));
+      assert.ok(await has(narrow, two.canonical_project_id, 'write'));
+      assert.ok(await has(b.held, two.canonical_project_id, 'read'), 'creation sees the policy committed while it waited');
     });
     await t.test('Native permission approval waits before Binding/GrantLock while an actual request producer holds them', async () => {
       const narrow = await approve(first, await prepare(), macro(['read']));

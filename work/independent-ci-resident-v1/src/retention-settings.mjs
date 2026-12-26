@@ -7,7 +7,7 @@ import { check } from './canonical.mjs';
 import { readBounded } from './store.mjs';
 
 export const SETTINGS_FILE = 'retention-settings.json';
-export const SETTINGS_CONTRACT = 'clued.independent-ci.retention-settings/2';
+export const SETTINGS_CONTRACT = 'whimwren.independent-ci.retention-settings/2';
 const object = v => v && typeof v === 'object' && !Array.isArray(v);
 const keys = (v, allowed) => object(v) && Object.keys(v).every(k => allowed.includes(k));
 export function parseRetentionSettings(bytes) {

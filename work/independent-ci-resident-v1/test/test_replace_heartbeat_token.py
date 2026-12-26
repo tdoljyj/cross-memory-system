@@ -169,7 +169,7 @@ class ReplaceHeartbeatToken(unittest.TestCase):
     def test_shape_refusals_and_zeroing(self):
         good = token()
         cases = {
-            'HEARTBEAT_TOKEN_IS_NOT_A_HEARTBEAT_TOKEN': ['clued_bnd_' + 'A' * 43, 'clued_bnd_' + 'A' * 8],
+            'HEARTBEAT_TOKEN_IS_NOT_A_HEARTBEAT_TOKEN': ['clued_bnd_' + 'A' * 43, 'clued_bnd_' + 'A' * 8, 'whimwren_bnd_' + 'A' * 43],
             'HEARTBEAT_TOKEN_SHAPE_REFUSED': [good[:-1], good + 'A', good + ' ', good + '\n\n', good + '\r\n\r\n', '\ufeff' + good, ' ' + good,
                                               good[:-1] + '=', good[:-1] + '.', 'clued_hbt_' + 'A' * 42 + '!', good.replace('clued_hbt_', 'Clued_hbt_'), 'x' * 53],
         }
@@ -244,7 +244,7 @@ class ReplaceHeartbeatToken(unittest.TestCase):
         receipt = self.read(r['receipt']).decode('ascii')
         self.assertNotIn(t, receipt)
         rj = json.loads(receipt)
-        self.assertEqual(rj['contract'], 'clued.independent-ci.heartbeat-token-replace/1')
+        self.assertEqual(rj['contract'], 'whimwren.independent-ci.heartbeat-token-replace/1')
         self.assertFalse(rj['hadToken']); self.assertEqual(rj['tokenLength'], 53); self.assertFalse(rj['installReceiptUpdated'])
         self.assertEqual(rj['connectionId'], '3b0c8a7e-1111-4222-8333-444455556666'); self.assertEqual(rj['planSha256'], r['planSha256'])
         self.assertTrue(set(rj) <= {'contract', 'opId', 'at', 'planSha256', 'target', 'hadToken', 'keptOldCopyAs', 'tokenLength', 'fileSddl',

@@ -32,8 +32,8 @@ test("Projection Builder drains CAS conflicts without exposing or inheriting its
     assert.equal(calls.length, 7);
     assert.ok(calls.every(({ body }) => /^[0-9a-f]{64}$/.test(body.p_token_hash)));
     assert.ok(calls.every(({ body }) => !JSON.stringify(body).includes(env.WHIMWREN_PROJECTION_BUILDER_TOKEN)));
-    assert.match(calls[0].url, /clued_mcp_projection_refresh_claim$/);
-    assert.match(calls[1].url, /clued_mcp_projection_refresh_apply$/);
+    assert.match(calls[0].url, /whimwren_mcp_projection_refresh_claim$/);
+    assert.match(calls[1].url, /whimwren_mcp_projection_refresh_apply$/);
     assert.equal(calls[3].body.p_input.expected_invalidation_revision, 9);
   } finally {
     globalThis.fetch = previousFetch;
@@ -62,7 +62,7 @@ test("scheduled projection refresh claims without writing a heartbeat", async t 
     return Response.json({ status: "idle" });
   });
   await worker.wakeProjectionRefresh(env);
-  assert.deepEqual(calls, ["clued_mcp_projection_refresh_claim"]);
+  assert.deepEqual(calls, ["whimwren_mcp_projection_refresh_claim"]);
 });
 
 test("terminal projection failure stops after applying the claim", async t => {
@@ -105,12 +105,12 @@ async function wakeFixture(t, { outcome = { status: "committed" }, onClaim } = {
   const claims = [];
   t.mock.method(globalThis, "fetch", async url => {
     const rpc = String(url).split("/").at(-1);
-    if (rpc === "clued_mcp_projection_refresh_claim") {
+    if (rpc === "whimwren_mcp_projection_refresh_claim") {
       claims.push(rpc);
       await onClaim?.();
       return Response.json({ status: "idle" });
     }
-    assert.ok(["clued_mcp_append_event", "clued_mcp_read_log"].includes(rpc), rpc);
+    assert.ok(["whimwren_mcp_append_event", "whimwren_mcp_read_log"].includes(rpc), rpc);
     return Response.json(outcome);
   });
   async function post(body, pathname = "/mcp") {

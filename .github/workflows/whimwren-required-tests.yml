@@ -49,7 +49,7 @@ concurrency:
 jobs:
   # 丁′ 单池放置（PLAN-cicd-endstate-v3-20261130 1.4、2.2；PLAN-s6v3-ding-followup-20261130 第 2 条）：首个作业
   # 公开时在托管 slim、私有时在节点 Linux 池（列车一拍判定没有在线节点、把 S 推到 clued-train/staging-hosted 时在托管
-  # slim），用 main 上的 scripts/ci/clued-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按
+  # slim），用 main 上的 scripts/ci/whimwren-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按
   # 仓库可见性与引用给出各组 runs-on：公开或 staging-hosted → 托管机；其余私有 → 节点 runner。place 不读 runner 列表。
   # 不再有 PR 运行，也不再有等节点准入的门作业：PR head 的准入是托管准入，S 由 runner 钩子逐成员核准入。
   place:
@@ -80,7 +80,7 @@ jobs:
       - id: place
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-place.mjs
+        run: node scripts/ci/whimwren-place.mjs
       - id: shard_seconds
         # 块 G（PLAN-train-v3-converged-20261202 第 1 节第 2 条）：各分片按 main 最近一次全绿运行的实测时长装箱；辅助步骤，出错只是不做。
         continue-on-error: true
@@ -88,7 +88,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          wf="${GITHUB_WORKFLOW_REF%@*}"; export CLUED_SHARD_WORKFLOW="${wf##*/}"
+          wf="${GITHUB_WORKFLOW_REF%@*}"; export WHIMWREN_SHARD_WORKFLOW="${wf##*/}" CLUED_SHARD_WORKFLOW="${wf##*/}"
           if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
 
   clued-cloud-tests:
@@ -132,8 +132,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         working-directory: candidate
         shell: bash
         run: |
@@ -146,8 +146,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
           set -euo pipefail
@@ -245,11 +245,15 @@ jobs:
         id: test_verdict
         if: steps.select.outputs.run_clued_cloud == 'true'
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
@@ -269,7 +273,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7
@@ -318,8 +322,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
           set -euo pipefail
@@ -382,16 +386,21 @@ jobs:
           for app in $apps; do
             node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
           done
+          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
           echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the selected suites
         id: test_verdict
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: "1"
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
@@ -411,7 +420,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7
@@ -461,8 +470,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         working-directory: candidate
         shell: bash
         run: |
@@ -475,8 +484,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
           set -euo pipefail
@@ -538,11 +547,15 @@ jobs:
         id: test_verdict
         if: steps.select.outputs.run_production_schema == 'true'
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
@@ -572,7 +585,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7
@@ -602,8 +615,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           echo "whimwren-cloud-tests shards: $RESULT; terminal: $TERMINAL"
           if [ "$RESULT" = success ]; then exit 0; fi
@@ -624,8 +637,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: echo "A shard's trusted selector confirmed a terminal test failure"
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
@@ -637,8 +650,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           curl --fail --silent --show-error --request POST \
             --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
@@ -668,8 +681,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           echo "ci-suites shards: $RESULT; terminal: $TERMINAL"
           if [ "$RESULT" = success ]; then exit 0; fi
@@ -690,8 +703,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: echo "A shard's trusted selector confirmed a terminal test failure"
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
@@ -703,8 +716,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           curl --fail --silent --show-error --request POST \
             --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
@@ -734,8 +747,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           echo "migration-verify shards: $RESULT; terminal: $TERMINAL"
           if [ "$RESULT" = success ]; then exit 0; fi
@@ -756,8 +769,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: echo "A shard's trusted selector confirmed a terminal test failure"
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
@@ -769,8 +782,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           curl --fail --silent --show-error --request POST \
             --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \

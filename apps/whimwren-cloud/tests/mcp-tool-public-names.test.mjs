@@ -50,8 +50,8 @@ function mockUpstream(handler) {
 async function callRaw(name, { env = production, bearer = oauthToken, ctx, reply } = {}) {
   const mock = mockUpstream((pathname) => {
     if (pathname.endsWith("/rpc/whimwren_storage_connections_v1"))
-      return Response.json({ contract: "clued.storage-connections/1", connections: [], complete: true });
-    if (pathname.endsWith("/rpc/clued_mcp_projection_refresh_claim")) return Response.json({ status: "idle" });
+      return Response.json({ contract: "whimwren.storage-connections/1", connections: [], complete: true });
+    if (pathname.endsWith("/rpc/whimwren_mcp_projection_refresh_claim")) return Response.json({ status: "idle" });
     return reply ? reply(pathname) : Response.json({ status: "ok" });
   });
   try {
@@ -64,7 +64,7 @@ async function callRaw(name, { env = production, bearer = oauthToken, ctx, reply
 const authCtx = () => ({ authenticatedMcpAccount: { id: UUID } });
 
 // T1: production-equivalent tools/list lists whimwren_* only, exactly the
-// frozen baseline set (public names), 43 tools plus the profile when authenticated.
+// frozen baseline set (public names), 44 tools plus the profile when authenticated.
 test("T1 tools/list lists only whimwren_ public names", async () => {
   const tools = await listTools(production);
   for (const tool of tools) {

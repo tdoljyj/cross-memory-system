@@ -5,14 +5,14 @@ name: whimwren-work-admission
 # `main` ruleset required check like gitleaks and trivy. It makes one Clued
 # call per run: clued_work_verify_v1 on the Clued database's PostgREST endpoint
 # (public publishable key, SHA-256 of the read-only Binding token in the
-# environment secret CLUED_ADMISSION_CLUED_TOKEN), asking whether the claim
+# environment secret WHIMWREN_ADMISSION_TOKEN), asking whether the claim
 # named in the PR body or head commit (`Clued-Work-Claim: <id>`) admits this head, base, changed-file
 # set and pull request. It also prints which path-filtered workflows apply to
 # the changed paths and what each concluded on this head. The admission-gate
 # jobs of the heavy workflows read this run's result instead of calling Clued.
 #
 # `pull_request_target` (step 7 review, BLOCKER 95a93218): this file and
-# scripts/ci/clued-work-admission.mjs are taken from the base branch, and no
+# scripts/ci/whimwren-work-admission.mjs are taken from the base branch, and no
 # code of the PR is checked out or executed, so a PR cannot change how its own
 # admission is judged. The PR is read through the API only. `edited` re-runs
 # the check only when the pull request's base changed (K4 dedupe): the
@@ -31,7 +31,7 @@ name: whimwren-work-admission
 # CLUED_ADMISSION_APP_KEY) and the old names retired, so a re-run of a run from
 # before this change gets neither and posts nothing.
 #
-# The token lives in the `clued-admission` environment (Owner setting:
+# The token lives in the `whimwren-admission` environment (Owner setting:
 # deployment branches limited to main, no reviewers). A pull_request_target
 # run and the scheduled re-verification run on main, so they get it; a
 # workflow a PR adds or edits runs on refs/pull/N/merge and does not, even if
@@ -102,16 +102,19 @@ jobs:
           node-version: "22"
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
-      - name: Verify the work claim with Clued and summarize applicable workflows
+      - name: Verify the work claim with Whimwren and summarize applicable workflows
         id: admit
         env:
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
           # Merge Admission v0.1 §4: the Owner's global state (normal when
           # unset, efficiency, frozen; any other value is frozen). The rules
           # come from config/merge-admission-policy.json of this checkout.
+          WHIMWREN_MERGE_ADMISSION_STATE: ${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}
           CLUED_MERGE_ADMISSION_STATE: ${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-work-admission.mjs --mode required
+        run: node scripts/ci/whimwren-work-admission.mjs --mode required
       # Owner Decision 37e01bb1: the same result once more as the Owner's
       # clued-admission GitHub App. Its key lives only in this environment, so
       # a pull request's own workflow cannot post this check and the main
@@ -134,8 +137,12 @@ jobs:
           # in the check's title ("ADMITTED [normal · code · reruns 0]").
           ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}
           ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
+          WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
+          WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
-        run: node scripts/ci/clued-work-admission.mjs --mode app-check
+        run: node scripts/ci/whimwren-work-admission.mjs --mode app-check

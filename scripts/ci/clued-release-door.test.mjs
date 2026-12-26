@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { cloudPathIn } from "./cloud-app.mjs";
 
 import { ACTIONS, DOOR_FUNCTION, commitResource, doorInput, explain, main, migrationResources, renderSummary } from "./clued-release-door.mjs";
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = fs.readFileSync(path.join(ROOT, "scripts/ci/clued-release-door.mjs"), "utf8");
@@ -41,7 +42,7 @@ test("release door v1: no release token, no PostgREST door, no advisory mode", (
 
 // Task 57445713: the install branch is gone, so a missing door is never fixed by a migrate run.
 // The script's reason and the apply step's ::error say the same thing, word for word.
-const DOOR_MISSING = /发布门 clued_private\.release_door_v1 不在生产库里（CLUED_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。/;
+const DOOR_MISSING = /发布门 clued_private\.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。/;
 test("release door v1: a missing door says why it is missing and not to rerun, as the workflow does", () => {
   const { reason } = explain({ mode: "deploy", answerText: "", errorText: "ERROR:  function clued_private.release_door_v1(jsonb) does not exist", env: env() });
   assert.match(reason, DOOR_MISSING);
@@ -84,8 +85,11 @@ test("release door v1: a consumed grant admits, a pending request prints its lin
   assert.equal(r.confirm_url, `https://whimwren.com/confirm/${REQUEST}`);
   assert.match(r.reason, /没有授权放行这次迁移/);
   assert.match(renderSummary(r), /同时覆盖 `migration.production` 和 `release.production`/);
-  r = explain({ mode: "deploy", answerText: JSON.stringify(pending), errorText: "", env: env({ CLUED_CONFIRM_ORIGIN: "https://example.test/" }) });
+  r = explain({ mode: "deploy", answerText: JSON.stringify(pending), errorText: "", env: env({ WHIMWREN_CONFIRM_ORIGIN: "https://example.test/" }) });
   assert.equal(r.confirm_url, `https://example.test/confirm/${REQUEST}`);
+  // Whimwren rename: the old CLUED_CONFIRM_ORIGIN still counts until the delete-old-names change.
+  r = explain({ mode: "deploy", answerText: JSON.stringify(pending), errorText: "", env: env({ CLUED_CONFIRM_ORIGIN: "https://old.example.test/" }) });
+  assert.equal(r.confirm_url, `https://old.example.test/confirm/${REQUEST}`);
   r = explain({ mode: "deploy", answerText: JSON.stringify({ status: "ok", consumed: false, owner_request: { confirm_path: "https://evil/x" } }), errorText: "", env: env() });
   assert.equal(r.confirm_url, null, "only a /confirm/<id> path becomes a link");
   // request_only that finds a live grant: nothing to approve, rerun.
@@ -134,7 +138,7 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
     assert.equal(await main(["report", "--mode", "deploy", "--error-file", errorFile], base, io("")), 1);
     assert.match(fs.readFileSync(summary, "utf8"), DOOR_MISSING);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    await removeTestDirectory(dir);
   }
 });
 
@@ -154,12 +158,10 @@ const RAW_EXEMPT_PREFIXES = [
   "scripts/ci/fixtures/", // frozen profile snapshots
 ];
 const RAW_EXEMPT_FILES = [
-  "config/clued-handover-external-acceptance.json", // hash-pinned
-  "scripts/ci/clued-handover-external-source-pins.json",
-  "scripts/ci/clued-control-workflow-source.mjs", // frozen source snapshots
-  "scripts/ci/clued-control-workflow-sources.json",
-  "scripts/ci/clued-production-publisher-sources.json",
-  "scripts/ci/clued-production-publisher-source.test.mjs", // negative case injects the old token on purpose
+  "scripts/ci/whimwren-control-workflow-source.mjs", // frozen source snapshots
+  "scripts/ci/whimwren-control-workflow-sources.json",
+  "scripts/ci/whimwren-production-publisher-sources.json",
+  "scripts/ci/whimwren-production-publisher-source.test.mjs", // negative case injects the old token on purpose
   "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md", // review history
   "development/contracts/connection-authorization/PermissionSimplification.v0.1.md", // superseded design record, outside this cleanup
   "apps/clued-cloud/tests/binding-roles-ui.test.mjs", // retirement assertions

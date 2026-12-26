@@ -93,7 +93,7 @@ test('a real frozen Git closure drift is refused while an unrelated worktree edi
 });
 test('a frozen /1 registry and tampered /2 closure metadata cannot masquerade as the cutover policy',t=>{
   const f=fixture(t),p=fresh(),reader=gitObjectReader(ROOT),r=JSON.parse(reader.blob(reader.entry(COMMIT,REGISTRY_PATH).sha));
-  const legacy={...r,contract:'clued.independent-ci.hosted-relay-registry/1'};delete legacy.scanStart;
+  const legacy={...r,contract:'whimwren.independent-ci.hosted-relay-registry/1'};delete legacy.scanStart;
   const old=f.commitFile(REGISTRY_PATH,JSON.stringify(legacy));assert.throws(()=>buildScanStartCutoverPlan({...INPUT,repoDir:f.dir,frozenCommit:old}));
   r.roles.gitleaks.closure[0].sha256='f'.repeat(64);
   const drift=f.commitFile(REGISTRY_PATH,JSON.stringify(r));assert.throws(()=>buildScanStartCutoverPlan({...INPUT,repoDir:f.dir,frozenCommit:drift}));

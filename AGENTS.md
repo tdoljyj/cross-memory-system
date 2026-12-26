@@ -1,6 +1,6 @@
 # Whimwren continuity and memory contract (v1.6)
 
-The current product brand is Whimwren. Existing Clued/clued protocol, Skill, schema, component, repository and storage identifiers keep working until their rename batch lands; see [the earlier branding note](archive/docs/maintenance/beamingface-branding.md) for the previous rename.
+The current product brand is Whimwren. Existing protocol, Skill, schema, component, repository and storage identifiers that still carry an earlier brand name keep working until their rename batch lands; see [the earlier branding note](archive/docs/maintenance/beamingface-branding.md) for the previous rename.
 
 This repository follows `Clued_单一数据源与两级五视图架构方案_v1.6`.
 
@@ -8,7 +8,7 @@ This repository follows `Clued_单一数据源与两级五视图架构方案_v1.
 
 Every Agent working in this repository follows [protocol/agent/agent-contract.md](protocol/agent/agent-contract.md), the single normative contract for using Whimwren: start, read order, capture of material outcomes, write discipline, error handling and checkpoint. The Whimwren service serves the same text at `/whimwren-agent.md`. This file adds repository rules only; do not restate the contract here.
 
-In Claude Code, `.claude/settings.json` runs `scripts/hooks/clued_capture_guard.py` as a Stop hook that enforces the contract's §3 and §5 (BUG-20260924-001 L3). It blocks a stop once per finding and state: a material outcome (merged PR, including through `gh api`, push to main, applied migration, deployed edge function), also inside a subagent, with no committed Whimwren write about it after it, committed Whimwren writes with no checkpoint after them, a human message since the last committed write that looks like an Owner decision, or an Owner answer to a question (AskUserQuestion, the channel for Owner decisions) with no committed Whimwren write after it. A rejected, failed or unanswered write settles nothing, an Event (`whimwren_append_event`, `whimwren_event_append`) never settles an Owner decision or answer, and a write about an outcome names its PR number or merge commit, migration or function. `CLUED_CAPTURE_GUARD=off` disables it.
+In Claude Code, `.claude/settings.json` runs `scripts/hooks/whimwren_capture_guard.py` as a Stop hook that enforces the contract's §3 and §5 (BUG-20260924-001 L3). It blocks a stop once per finding and state: a material outcome (merged PR, including through `gh api`, push to main, applied migration, deployed edge function), also inside a subagent, with no committed Whimwren write about it after it, committed Whimwren writes with no checkpoint after them, a human message since the last committed write that looks like an Owner decision, or an Owner answer to a question (AskUserQuestion, the channel for Owner decisions) with no committed Whimwren write after it. A rejected, failed or unanswered write settles nothing, an Event (`whimwren_append_event`, `whimwren_event_append`) never settles an Owner decision or answer, and a write about an outcome names its PR number or merge commit, migration or function. `CLUED_CAPTURE_GUARD=off` disables it.
 
 ## Authority and storage
 
@@ -72,7 +72,7 @@ Version truth is the remote commit plus root `VERSION`, git tags, `memory/manife
 - Repository source, Candidate, and active local Mirror are independently fully validated in the same request Context. Candidate construction, validation, deterministic Generation selection, logical atomic switch, rollback, retention, and audit are serialized by one cross-process exclusive lock per target Mirror.
 - A no-op is allowed only for the same Snapshot Generation while the stored canonical path, directory/volume identity, ACL/read-only fingerprint, Manifest, Snapshot Version, and content evidence still match. Any change invalidates no-op evidence and requires full validation or fails closed.
 - Different Snapshots are ordered by the intrinsic deterministic tuple `build_epoch`, numeric Canonical Version, and Snapshot Version. Thread or process lock acquisition order cannot downgrade the active Mirror.
-- Local Backup retention follows `config/clued-local-mirror-backup-policy.json`. Backup is created only after a real replacement; policy decisions and switch/no-op events use `clued.local-mirror-audit.v1`. Legal Hold blocks deletion, Erasure is audited and deletes only when eligible, and deletion rechecks that the target is not the active Mirror, Candidate, or the minimum verified LKG.
+- Local Backup retention follows `config/whimwren-local-mirror-backup-policy.json`. Backup is created only after a real replacement; policy decisions and switch/no-op events use `clued.local-mirror-audit.v1`. Legal Hold blocks deletion, Erasure is audited and deletes only when eligible, and deletion rechecks that the target is not the active Mirror, Candidate, or the minimum verified LKG.
 - Mirror Generation and request-local PASS Evidence are never reused across requests, processes, devices, or Agents. The local Mirror is a read-only derived consumer cache, not a Canonical Store or publication pointer.
 
 ## Canonical writes

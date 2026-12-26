@@ -1,7 +1,7 @@
 name: whimwren-train-hosted
 
 # The train tick (PLAN-cicd-endstate-v3-20261130 §1.2, §2.2 己′＋乙′): the merge train's only executor, one tick on a GitHub-hosted
-# machine, acting as the executor App (the hosted admission App). scripts/ci/clued-train-hosted.mjs runs the train's batch, compose
+# machine, acting as the executor App (the hosted admission App). scripts/ci/whimwren-train-hosted.mjs runs the train's batch, compose
 # and landing code (work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2): it forms or takes the batch,
 # composes S, pushes clued-train/staging, reads S's required checks, lands main or bisects, and exits. It never waits for the checks:
 # the next event runs the next tick. No node is on its path: it runs whether or not any node is on duty.
@@ -13,7 +13,7 @@ name: whimwren-train-hosted
 # environment, which only main reaches. One tick at a time; a running tick is never cancelled (it may be between a write
 # intent and its reconciliation), a queued one waits.
 # Self-rescue: when the tick on main fails and it had failed in the two runs before as well, the job checks out main as it was at
-# the executor's last landing (scripts/ci/clued-train-rescue.mjs reads it; a commit of main's own history) and runs one tick with
+# the executor's last landing (scripts/ci/whimwren-train-rescue.mjs reads it; a commit of main's own history) and runs one tick with
 # that code, so a PR that broke the train cannot keep the PR that repairs it from landing. The run's conclusion stays the tick on
 # main's, so the run history keeps counting.
 
@@ -59,17 +59,21 @@ jobs:
         id: tick
         continue-on-error: true
         env:
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
+          WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
+          WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-train-hosted.mjs
+        run: node scripts/ci/whimwren-train-hosted.mjs
       - name: Find the train code of the last landing
         id: rescue
         if: steps.tick.outcome == 'failure'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-train-rescue.mjs
+        run: node scripts/ci/whimwren-train-rescue.mjs
       - name: Check out the train code of the last landing
         if: steps.rescue.outputs.ref != ''
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -81,10 +85,15 @@ jobs:
         if: steps.rescue.outputs.ref != ''
         working-directory: train-rescue
         env:
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
+          WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
+          WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
-        run: GITHUB_WORKSPACE="$PWD" node scripts/ci/clued-train-hosted.mjs
+        # Whimwren 改名 B4（PR-2）：救援检出的是上一次落地的代码，可能早于改名，那时入口还叫 clued-train-hosted.mjs。
+        run: GITHUB_WORKSPACE="$PWD" node "$(if [ -f scripts/ci/whimwren-train-hosted.mjs ]; then echo scripts/ci/whimwren-train-hosted.mjs; else echo scripts/ci/clued-train-hosted.mjs; fi)"
       - name: The tick on main failed
         if: steps.tick.outcome == 'failure'
         run: exit 1

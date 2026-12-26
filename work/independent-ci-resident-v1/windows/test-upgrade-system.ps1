@@ -54,8 +54,8 @@ $Here = Split-Path -Parent $PSCommandPath
 if (-not $ApplyScript) { $ApplyScript = Join-Path $Here 'upgrade-apply.ps1' }
 if (-not $InstallScript) { $InstallScript = Join-Path $Here 'install-resident.ps1' }
 if (-not $SourceV2Dir) { $SourceV2Dir = Join-Path (Split-Path -Parent (Split-Path -Parent $Here)) 'actions-hosted-migration\independent-ci-v1\src\resident-v2\windows' }
-$PlanContract = 'clued.independent-ci.upgrade-system-test-plan/1'
-$ResultContract = 'clued.independent-ci.upgrade-system-test-result/1'
+$PlanContract = 'whimwren.independent-ci.upgrade-system-test-plan/1'
+$ResultContract = 'whimwren.independent-ci.upgrade-system-test-result/1'
 $TaskName = 'CluedCIUpgradeSystemTest'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $Csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -140,7 +140,7 @@ function Sha256File([string]$p) { $s = [Security.Cryptography.SHA256]::Create();
 '@
 $InnerBody = @'
 $job = [IO.File]::ReadAllText($JobFile) | ConvertFrom-Json
-$res = [ordered]@{ contract = 'clued.independent-ci.upgrade-system-test-result/1'; ok = $false; code = $null; identity = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$res = [ordered]@{ contract = 'whimwren.independent-ci.upgrade-system-test-result/1'; ok = $false; code = $null; identity = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   environmentNames = $envNames; hashes = $null; digest = $null; digestExit = $null }
 try {
   if ($res.identity -cne 'S-1-5-18') { $res.code = 'SYSTEM_NOT_RUNNING_AS_SYSTEM'; throw 'STOP' }

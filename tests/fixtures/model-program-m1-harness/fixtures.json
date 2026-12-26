@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-m1-harness-fixtures/1",
+  "schema_version": "whimwren.model-m1-harness-fixtures/1",
   "positive_request": {
     "mode": "STATIC_VALIDATE_ONLY",
     "adapter_id": "m1-qwen35-08b-llamacpp-v1",
@@ -204,21 +204,21 @@
       "target": "request",
       "path": "adapter_id",
       "value": "unknown-adapter",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_UNKNOWN_ADAPTER"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_UNKNOWN_ADAPTER"
     },
     {
       "id": "NEG-MODEL-REVISION-DRIFT",
       "target": "request",
       "path": "request.model_revision",
       "value": "deadbeef",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_MODEL_REVISION_DRIFT"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_MODEL_REVISION_DRIFT"
     },
     {
       "id": "NEG-TRAINING-MODE",
       "target": "request",
       "path": "request.training_mode",
       "value": "sft",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_TRAINING_FORBIDDEN",
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_TRAINING_FORBIDDEN",
       "additional_mutations": [
         {
           "path": "request.training_opt_in_receipt_ref",
@@ -231,56 +231,56 @@
       "target": "request",
       "path": "request.data_classification",
       "value": "secret_prohibited",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_DATA_CLASSIFICATION_BLOCKED"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_DATA_CLASSIFICATION_BLOCKED"
     },
     {
       "id": "NEG-TEMPLATE-HASH",
       "target": "request",
       "path": "request.template_hash",
       "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_TEMPLATE_DRIFT"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_TEMPLATE_DRIFT"
     },
     {
       "id": "NEG-OUTPUT-SCHEMA-DIGEST",
       "target": "request",
       "path": "request.output_schema_digest",
       "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_OUTPUT_SCHEMA_DRIFT"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_OUTPUT_SCHEMA_DRIFT"
     },
     {
       "id": "NEG-INPUT-DIGEST",
       "target": "request",
       "path": "request.input_digest",
       "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_INPUT_DIGEST_DRIFT"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_INPUT_DIGEST_DRIFT"
     },
     {
       "id": "NEG-STATIC-QUALIFICATION-DRIFT",
       "target": "request",
       "path": "request.provider_qualification_ref",
       "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_QUALIFICATION_BINDING_DRIFT"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_QUALIFICATION_BINDING_DRIFT"
     },
     {
       "id": "NEG-MISSING-REQUEST-FIELD",
       "target": "request",
       "path": "request.provider_id",
       "delete": true,
-      "expected_error": "CLUED_MODEL_M1_HARNESS_SCHEMA_VALIDATION"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_SCHEMA_VALIDATION"
     },
     {
       "id": "NEG-OUTPUT-PAYLOAD",
       "target": "result",
       "path": "output_payload.extra",
       "value": "not-allowed",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_OUTPUT_INVALID"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_OUTPUT_INVALID"
     },
     {
       "id": "NEG-CANDIDATE-AUTHORITY",
       "target": "result",
       "path": "candidate.authority",
       "value": "CANONICAL",
-      "expected_error": "CLUED_MODEL_M1_HARNESS_SCHEMA_VALIDATION"
+      "expected_error": "WHIMWREN_MODEL_M1_HARNESS_SCHEMA_VALIDATION"
     }
   ],
   "error_normalization_cases": [

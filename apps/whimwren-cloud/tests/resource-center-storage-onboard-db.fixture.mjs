@@ -13,11 +13,18 @@ async function writerIdPrefix(admin) {
       and p.prosrc like '%whimwren.storage-account-scope/3%') v`)).rows[0].v ? "whimwren" : "clued";
 }
 
+// Whimwren rename B8 storage slice: onboarding registers /whimwren-cloud/google-drive/<ID> once 20261224237000 is in
+// the chain, and the Host path reserves that prefix; an older chain still uses /clued-cloud/.
+export async function storageRootPrefix(admin) {
+  return (await admin.query(`select bool_or(strpos(p.prosrc, '/whimwren-cloud/google-drive/') > 0) v from pg_catalog.pg_proc p
+    where p.proname = 'storage_onboard_activate_v1'`)).rows[0].v === true ? "/whimwren-cloud" : "/clued-cloud";
+}
+
 // StorageNormalUse.v0.1 N0 at the database layer: the onboard attempt, the
 // onboard dispatch of the outermost OAuth wrapper, idempotent directory
 // effects with orphans, the single activation transaction and its rollback,
 // legacy -> text/1, the default refresh delegation, the allowlist gate, the
-// Host /clued-cloud/ refusal and the Owner's existing connections staying
+// Host managed-prefix refusal and the Owner's existing connections staying
 // unchanged. Synthetic, disposable PostgreSQL only.
 export async function testStorageOnboard(t, admin, server, user, decision) {
   WRITER_IDS = await writerIdPrefix(admin);
@@ -201,8 +208,9 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal(after, false, "an active connection is not eligible, as in 145426");
     });
 
-    await t.test("Host profile_register refuses the /clued-cloud/ prefix", async () => {
-      for (const managed_root of ["/clued-cloud/google-drive/x", "/clued-cloud", "/Clued-Cloud/x"]) {
+    await t.test("Host profile_register refuses the managed storage prefix", async () => {
+      const reserved = await storageRootPrefix(admin), upper = reserved.replace(/\/(\w)/, (_, c) => "/" + c.toUpperCase());
+      for (const managed_root of [reserved + "/google-drive/x", reserved, upper + "/x"]) {
         const result = await register({ action: "profile_register", project_id: project, profile_version: "host/" + randomUUID(), managed_root,
           root_folder_id: "host-" + randomUUID().slice(0, 8), root_parent_id: "host-parent", root_folder_version: "1" });
         assert.notEqual(result.status, "committed", managed_root);
@@ -343,9 +351,14 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal(decisionRow.type_fields.disclosure_version, ONBOARD_DISCLOSURE); assert.equal(decisionRow.type_fields.disclosure_sha256, main.disclosure_sha256);
       assert.deepEqual(decisionRow.type_fields.tracks, main.tracks);
       assert.equal((await admin.query("select whimwren_private.resource_center_decision_current_v1($1,$2,$3) v", [user, done.project_id, done.decision_id])).rows[0].v, true);
-      assert.equal((await admin.query("select name from public.whimwren_projects where id=$1", [done.project_id])).rows[0].name, "Clued 资料中心：" + main.name);
+      // 20261224233000 (B8-T) names the Project of a new onboarding "Whimwren 资料中心："; a test database that stops
+      // before it (issuer-credentials-db) still creates it with the earlier name. Existing Projects are never renamed.
+      const brandMigrated = (await admin.query(`select bool_or(strpos(p.prosrc, 'Whimwren 资料中心：') > 0) b from pg_proc p
+        where p.proname = 'storage_onboard_activate_v1'`)).rows[0].b === true;
+      assert.equal((await admin.query("select name from public.whimwren_projects where id=$1", [done.project_id])).rows[0].name,
+        (brandMigrated ? "Whimwren 资料中心：" : "Clued 资料中心：") + main.name);
       const profile = (await admin.query("select * from whimwren_private.resource_center_profiles_v1 where id=$1", [done.profile_id])).rows[0];
-      assert.equal(profile.managed_root, "/clued-cloud/google-drive/" + main.ids.root); assert.equal(profile.profile_version, WRITER_IDS + ".storage-onboard/1");
+      assert.equal(profile.managed_root, (await storageRootPrefix(admin)) + "/google-drive/" + main.ids.root); assert.equal(profile.profile_version, WRITER_IDS + ".storage-onboard/1");
       assert.equal(profile.root_folder_id, main.ids.root); assert.equal(profile.root_parent_id, "my-drive-root");
       assert.equal(profile.project_id, done.project_id); assert.equal(profile.source_decision_id, done.decision_id); assert.equal(profile.display_name, main.name);
       assert.equal(profile.cloud_runtime.contract, WRITER_IDS + ".storage-cloud-runtime/1"); assert.deepEqual(profile.cloud_runtime.allowed_root_children, main.tracks);

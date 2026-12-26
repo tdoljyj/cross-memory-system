@@ -1,6 +1,6 @@
 {
-  "schema_version": "clued.model-m1-error-normalization-registry/1",
-  "record_id": "CLUED-MODEL-M1-ERROR-NORMALIZATION-v1-20260918",
+  "schema_version": "whimwren.model-m1-error-normalization-registry/1",
+  "record_id": "WHIMWREN-MODEL-M1-ERROR-NORMALIZATION-v1-20260918",
   "canonical_error_schema_ref": "urn:clued:schema:model-invocation-result:v2#/$defs/standard_error",
   "mappings": {
     "provider_unavailable": {

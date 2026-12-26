@@ -1,5 +1,5 @@
 {
-  "contract": "clued.independent-ci.fleet-node-prereq-manifest/1",
+  "contract": "whimwren.independent-ci.fleet-node-prereq-manifest/1",
   "items": [
     {
       "name": "node",

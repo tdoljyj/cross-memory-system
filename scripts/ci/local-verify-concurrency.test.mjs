@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pathToFileURL as cloudFileURL } from 'node:url';
 import { cloudAppPath as cloudAppPathForImport, REPO_ROOT as CLOUD_REPO_ROOT } from './cloud-app.mjs';
+import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 // Whimwren 改名 B5-T1 过渡：从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
 const { importSpecifiers } = await import(cloudFileURL(cloudAppPathForImport(CLOUD_REPO_ROOT, 'scripts', 'select-tests.mjs')).href);
 import { HOST_KEEPS, VM_KEEPS, acquireNamedLock, admitRun, beginRun, dataRoot, ensureAppDependencies, missingDependencies, killCommand, leaveUmbrella, linuxScript, listRuns, pruneDependencyStores, pruneWorktrees,
@@ -20,7 +21,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const TOOL = path.join(ROOT, 'scripts', 'ci', 'local-verify.mjs');
 const tempHome = (t, name = 'lv-conc') => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`)));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   return home;
 };
 const quiet = { log: () => {}, wait: () => {} };
@@ -112,6 +113,22 @@ function machine(t) {
   };
   return { home, state, options };
 }
+
+// Whimwren 改名 B4: WHIMWREN_LOCAL_VERIFY_RESOURCES=off turns the resource checks off, and the old CLUED_ name alone still does.
+test('the resource switch: the new name or the old one alone turns the resource checks off', (t) => {
+  for (const name of ['WHIMWREN_LOCAL_VERIFY_RESOURCES', 'CLUED_LOCAL_VERIFY_RESOURCES']) {
+    const { home, state, options } = machine(t);
+    const { sample, ...unsampled } = options;
+    const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
+    const first = run(0);
+    admitRun(home, first, options);
+    const second = run(1);
+    // With the checks off the sample is endless room, so the second run starts without one look at the machine.
+    admitRun(home, second, { ...unsampled, env: { [name]: 'off' }, wait: () => { throw new Error(`${name}: waited`); } });
+    assert.equal(second.run.state, 'running', name);
+    for (const handle of [first, second]) handle.end();
+  }
+});
 
 test('the queue: first in line starts when there is room, the others wait and say their position; a place that opens goes to the first', (t) => {
   const { home, state, options } = machine(t);
@@ -211,7 +228,7 @@ test('a dependency store a live run uses is not removed, the others past the new
 
 test('a run has a worktree of its own, removed afterwards; a dead run\'s is pruned, a live run\'s and a held shared one are not', (t) => {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lv-conc-repo-')));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(repo));
   const config = `${repo}.gitconfig`;
   fs.writeFileSync(config, '');
   t.after(() => fs.rmSync(config, { force: true }));
@@ -293,7 +310,7 @@ test('embedded PostgreSQL tests take their cluster from the fixture and make a f
 // A repository whose main has a stand-in selection (one suite, "probe") and three changes on top of it.
 function probeRepository(t, { seconds, cancel = false }) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lv-conc-probe-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(base));
   const repo = path.join(base, 'repo');
   fs.mkdirSync(repo);
   const config = path.join(base, 'gitconfig');
@@ -361,13 +378,13 @@ function probeRepository(t, { seconds, cancel = false }) {
         + ' } }); };';
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
     }});`);
-  return { base, repo, main, changes, stamps, env: { ...env, CLUED_LOCAL_VERIFY_RESOURCES: 'off',
+  return { base, repo, main, changes, stamps, env: { ...env, WHIMWREN_LOCAL_VERIFY_RESOURCES: 'off',
     NODE_OPTIONS: `--import=${pathToFileURL(loader).href}` } };
 }
 
 function runTool({ dir, main, env, home }) {
   const child = spawn(process.execPath, [TOOL, '--committed', '--no-fetch', '--no-yield', '--base', main], { cwd: dir, windowsHide: true,
-    env: { ...env, CLUED_LOCAL_VERIFY_HOME: home } });
+    env: { ...env, WHIMWREN_LOCAL_VERIFY_HOME: home } });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { output += chunk; });
@@ -655,7 +672,7 @@ test('a new dependency store is rebuilt before it is complete and then only read
   assert.equal(calls.length, 1, 'and marked');
 });
 
-test('a store marked complete but lacking packages is installed again; an install that still lacks them refuses', (t) => {
+test('a store marked complete but lacking packages is installed again; an install that still lacks them refuses', async (t) => {
   const home = tempHome(t);
   const dir = tempHome(t, 'lv-conc-wt');
   const app = path.join(dir, 'apps', 'clued-cloud');
@@ -677,14 +694,14 @@ test('a store marked complete but lacking packages is installed again; an instal
   assert.equal(installs.length, 1);
   assert.deepEqual(missingDependencies(ready), [], 'an optional package of another platform is not required');
   // emptied through a link, the mark left behind (2026-11-12 03:56Z)
-  fs.rmSync(path.join(ready, 'node_modules', 'b'), { recursive: true });
+  await deleteInTest(path.join(ready, 'node_modules', 'b'));
   assert.deepEqual(missingDependencies(ready), ['node_modules/b']);
   const said = [];
   ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line) });
   assert.equal(installs.length, 2, 'installed again instead of trusting the mark');
   assert.match(said.join('\n'), /marked complete but lacks node_modules\/b/);
   assert.deepEqual(missingDependencies(ready), []);
-  fs.rmSync(path.join(ready, 'node_modules', 'b'), { recursive: true });
+  await deleteInTest(path.join(ready, 'node_modules', 'b'));
   installs_b = false;
   assert.throws(() => ensureAppDependencies(dir, home, { rebuild: false, npm, log: () => {} }), /left out node_modules\/b: cannot verify/);
   assert.equal(fs.existsSync(path.join(ready, 'complete')), false, 'nothing incomplete is marked complete');
@@ -714,11 +731,11 @@ test('the cache stays where it is when the drives could only be guessed; data dr
   const win = { platform: 'win32', systemDrive: 'C:' };
   const guessed = ['C:', 'D:', 'E:'];
   guessed.guessed = true;
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: (dir) => dir === 'E:\\clued-dev' }), path.win32.join('E:\\', 'clued-dev'), 'where the data directory already is');
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: () => false }), path.win32.join('D:\\', 'clued-dev'), 'else the first');
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: (dir) => dir === 'E:\\whimwren-dev' }), path.win32.join('E:\\', 'whimwren-dev'), 'where the data directory already is');
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: () => false }), path.win32.join('D:\\', 'whimwren-dev'), 'else the first');
   // refs a Windows run set for its bundle
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lv-conc-refs-')));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(repo));
   const config = `${repo}.gitconfig`;
   fs.writeFileSync(config, '');
   t.after(() => fs.rmSync(config, { force: true }));

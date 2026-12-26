@@ -22,6 +22,9 @@ async function loadModule(source) {
   try { return await import(pathToFileURL(path.join(dir, 'export.mjs')).href); } finally { await rm(dir, { recursive: true, force: true }); }
 }
 const exportSource = await readFile(new URL('../scripts/secret-migration/export-worker.mjs', import.meta.url), 'utf8');
+// Look for the placeholders by name: a random base64url public key can itself contain '__' (Task 8bc3e7d4).
+const PLACEHOLDERS = ['__RECIPIENT_PUBLIC_KEY__', '__NOT_AFTER_MS__', '__NONCE__'];
+const unfilled = (source) => PLACEHOLDERS.filter((name) => source.includes(name));
 
 test('a sealed box opens only with the one-time private key and carries no plain value', async () => {
   const a = await generateRecipient();
@@ -94,13 +97,13 @@ test('a name missing on the new Worker fails the read-back and the error carries
     });
 });
 
-test('wrangler runs under $CLUED_NODE_BIN and the lockfile cli.js, never through npx', () => {
+test('wrangler runs under $WHIMWREN_NODE_BIN and the lockfile cli.js, never through npx', () => {
   const cli = path.join('apps', 'whimwren-cloud', 'node_modules', 'wrangler', 'wrangler-dist', 'cli.js');
   const calls = [];
   const spawn = (bin, argv, options) => { calls.push({ bin, argv, options }); return { status: 0, stdout: '', stderr: '' }; };
-  wrangler(['secret', 'list', '--name', 'whimwren-cloud'], { env: { CLUED_NODE_BIN: '/opt/node/bin/node' }, input: 'v', spawn });
+  wrangler(['secret', 'list', '--name', 'whimwren-cloud'], { env: { WHIMWREN_NODE_BIN: '/opt/node/bin/node' }, input: 'v', spawn });
   const call = calls[0];
-  assert.equal(call.bin, '/opt/node/bin/node', 'the node binary comes from $CLUED_NODE_BIN');
+  assert.equal(call.bin, '/opt/node/bin/node', 'the node binary comes from $WHIMWREN_NODE_BIN');
   assert.equal(path.basename(call.argv[0]), 'cli.js');
   assert.ok(call.argv[0].endsWith(path.normalize(cli)), `not the lockfile cli.js: ${call.argv[0]}`);
   assert.deepEqual(call.argv.slice(1), ['secret', 'list', '--name', 'whimwren-cloud']);
@@ -109,13 +112,25 @@ test('wrangler runs under $CLUED_NODE_BIN and the lockfile cli.js, never through
   assert.equal(call.options.input, 'v', 'the value still goes in on stdin');
   calls.length = 0;
   wrangler(['secret', 'list'], { env: {}, spawn });
-  assert.equal(calls[0].bin, process.execPath, 'without $CLUED_NODE_BIN the running node is used');
+  assert.equal(calls[0].bin, process.execPath, 'without $WHIMWREN_NODE_BIN the running node is used');
+  // Whimwren rename: the old $CLUED_NODE_BIN is no longer read.
+  calls.length = 0;
+  wrangler(['secret', 'list'], { env: { CLUED_NODE_BIN: '/opt/old/bin/node' }, spawn });
+  assert.equal(calls[0].bin, process.execPath, 'the old $CLUED_NODE_BIN is ignored');
+});
+
+test('the placeholder check accepts a public key with a double underscore and still catches each unfilled placeholder', () => {
+  assert.deepEqual(exportSource.match(/__[A-Z_]+__/g), PLACEHOLDERS, 'the list names every placeholder of the template');
+  const source = buildExportModule(exportSource, { publicKey: 'AB__cd-EF', notAfterMs: 1, nonce: 'n1' });
+  assert.ok(source.includes('AB__cd-EF'));
+  assert.deepEqual(unfilled(source), []);
+  for (const name of PLACEHOLDERS) assert.deepEqual(unfilled(source + name), [name]);
 });
 
 test('the export module seals every movable string binding, refuses a wrong nonce and refuses after its expiry', async () => {
   const { publicKey, privateKey } = await generateRecipient();
   const source = buildExportModule(exportSource, { publicKey, notAfterMs: 8.64e15, nonce: 'n1' });
-  assert.ok(!source.includes('__'));
+  assert.deepEqual(unfilled(source), []);
   const mod = await loadModule(source);
   const env = { CLUED_DB_GATEWAY_TOKEN: 'gw', KOOYUMI_OAUTH_KV: { get() {} }, ASSETS: 'not movable', PLAIN: 'x' };
   assert.equal((await mod.default.fetch(new Request('https://x/', { method: 'POST', headers: { 'x-export-nonce': 'bad' } }), env)).status, 404);
@@ -136,7 +151,7 @@ test('the export module seals every movable string binding, refuses a wrong nonc
 test('the put callback puts under the new name with the value on stdin and no shell', () => {
   const calls = [];
   const spawn = (bin, argv, options) => { calls.push({ bin, argv, options }); return { status: 0, stdout: '', stderr: '' }; };
-  putSecret({ worker: 'whimwren-cloud', name: 'WHIMWREN_STORAGE_VAULT_KEYS', value: 'the-value', env: { CLUED_NODE_BIN: '/opt/node/bin/node' }, spawn });
+  putSecret({ worker: 'whimwren-cloud', name: 'WHIMWREN_STORAGE_VAULT_KEYS', value: 'the-value', env: { WHIMWREN_NODE_BIN: '/opt/node/bin/node' }, spawn });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].bin, '/opt/node/bin/node');
   assert.deepEqual(calls[0].argv.slice(1), ['secret', 'put', 'WHIMWREN_STORAGE_VAULT_KEYS', '--name', 'whimwren-cloud']);

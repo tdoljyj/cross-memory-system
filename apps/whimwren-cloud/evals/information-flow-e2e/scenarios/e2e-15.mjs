@@ -1,4 +1,4 @@
-// E2E-15: direct PostgREST calls to clued_candidate_promote_v1 with the
+// E2E-15: direct PostgREST calls to whimwren_candidate_promote_v1 with the
 // owner's real GoTrue JWT: no token, an expired token (real clock), a reused
 // token, and observed promotion with caller-asserted Evidence. Each is
 // rejected by the RPC with a rejected Receipt; the candidate stays pending.
@@ -29,10 +29,10 @@ export async function run(ctx, r) {
     return listed.body?.candidates?.find((c) => c.id === cid)?.status ?? null;
   };
   const direct = async (tag, input, options = {}, accept = null) => {
-    const res = await r.postgrest('owner_jwt', 'clued_candidate_promote_v1', { p_input: input,
+    const res = await r.postgrest('owner_jwt', 'whimwren_candidate_promote_v1', { p_input: input,
       p_received_payload_hash: sha256(JSON.stringify(input)) }, { ...options,
       extract: (b) => ({ status: b?.status, error_code: b?.error_code ?? null }) });
-    const receipt = await r.observe('Receipt status', 'select status from public.clued_audit_receipts where id=$1',
+    const receipt = await r.observe('Receipt status', 'select status from public.whimwren_audit_receipts where id=$1',
       [res.body?.receipt_id ?? '00000000-0000-0000-0000-000000000000']);
     r.check(`15.${tag}.receipt`, `${tag}: rejected with a rejected Receipt`, ['rejected', ['rejected']],
       [res.body?.status, receipt.map((row) => row.status)]);
@@ -64,7 +64,7 @@ export async function run(ctx, r) {
         view_digest: live.body?.view_digest, [field]: [sub.evidenceId] })));
   }
   for (const field of ['evidence_ids', 'source_refs']) {
-    const refused = await r.postgrest('owner_jwt', 'clued_candidate_confirmation_issue_v1', { p_input: { tier: 'information',
+    const refused = await r.postgrest('owner_jwt', 'whimwren_candidate_confirmation_issue_v1', { p_input: { tier: 'information',
       candidate_id: ca, base_version: 1, authority: 'observed', [field]: [sub.evidenceId] } },
     { extract: (b) => ({ status: b?.status, error_code: b?.error_code ?? null }) });
     r.check(`15.d.confirm_${field}`, `(d) a confirmation body carrying ${field} is refused`,
@@ -85,7 +85,7 @@ export async function run(ctx, r) {
   r.check('15.d.pending', '(d) the candidates stay pending', ['pending', 'pending'], [await statusOf(ca), await statusOf(cb)]);
   // (d) promote-RPC path: an observed-authority token is issued legitimately,
   // then the candidate's Evidence is re-pointed (disclosed fixture) to the
-  // caller-hash Evidence, then clued_candidate_promote_v1 is called directly.
+  // caller-hash Evidence, then whimwren_candidate_promote_v1 is called directly.
   const observedToken = await issueCandidate(r, U, 'information', cc, { authority: 'observed' });
   r.check('15.d2.issued', '(d2) an observed-authority token is issued over server-computed Evidence', 'issued',
     observedToken.body?.status);

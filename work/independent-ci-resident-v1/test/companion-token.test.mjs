@@ -10,13 +10,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { TREE_PREFIXES, isExcludedFromTree } from '../rollout/fleet/universal.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GL = path.join(RES, 'windows', 'companion-gh-login.ps1');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const skip = process.platform === 'win32' ? false : 'Windows PowerShell 5.1 runs on Windows only';
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
-const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; };
 const FAKE = `ghp_${'Fake0'.repeat(7)}F`;   // the classic shape, 36 characters after ghp_; made up
 const GH = 'C:\\Program Files\\GitHub CLI\\gh.exe';
 
@@ -206,7 +207,7 @@ test('the first install accepts only COMPANION_ACCOUNT_PREPARED from the account
 test('the drill\'s fake credential file names are all in the package\'s fixed list', { skip, timeout: 120_000 }, () => {
   // the package's list is data next to the script (windows/credential-files.json), in the archive (the tree takes windows/ whole)
   const data = JSON.parse(fs.readFileSync(path.join(RES, 'windows', 'credential-files.json'), 'utf8'));
-  assert.equal(data.contract, 'clued.independent-ci.credential-files/1');
+  assert.equal(data.contract, 'whimwren.independent-ci.credential-files/1');
   assert.deepEqual(Object.keys(data).sort(), ['contract', 'optional', 'required']);
   assert.ok(TREE_PREFIXES.includes('work/independent-ci-resident-v1/windows/') && !isExcludedFromTree('work/independent-ci-resident-v1/windows/credential-files.json'), 'in the archive, next to the script');
   const names = [...Object.values(data.required), ...Object.values(data.optional)];

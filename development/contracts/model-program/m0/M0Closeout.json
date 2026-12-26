@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-m0-closeout/3",
+  "schema_version": "whimwren.model-m0-closeout/3",
   "stage_id": "MODEL-PROGRAM-M0",
   "plan_sha256": "a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4",
   "implementation_status": "TARGETED_REPAIR_SUCCESSOR_CANDIDATE_READY_FOR_CI_AND_FRESH_CONTEXT_REVIEW",

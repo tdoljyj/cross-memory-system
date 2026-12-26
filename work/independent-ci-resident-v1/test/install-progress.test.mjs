@@ -1,5 +1,5 @@
 // The local install progress record of rollout/fleet/bootstrap.ps1 (PLAN-install-progress-visible-20261204, task b25a55f5): one file,
-// C:\ProgramData\CluedInstallProgress\current.jsonl, written by the elevated install stage that holds the install lock, read by anyone on
+// C:\ProgramData\WhimwrenInstallProgress\current.jsonl, written by the elevated install stage that holds the install lock, read by anyone on
 // the machine without elevation. These checks run the script's real functions under Windows PowerShell 5.1 against a temporary root
 // (the functions take the root; nothing under C:\ProgramData is touched) and answer the three questions from the file alone: which step
 // and since when, has it ended, and how. Windows only (skipped by name elsewhere).
@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { POWERSHELL, RES, childEnv, skip, tail } from './fleet-node-fixtures.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const BOOT = path.join(RES, 'rollout', 'fleet', 'bootstrap.ps1');
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
@@ -27,9 +28,13 @@ function ps(command) {
   return { value, out };
 }
 
-function tempRoot(t) {
+// `children`: processes a test starts that hold files under the root; they are ended and waited for before it is removed.
+function tempRoot(t, children = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-progress-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => {
+    for (const child of children) if (child.exitCode === null) child.kill();
+    return removeTestDirectory(root, { children });
+  });
   return root;
 }
 const records = root => fs.readFileSync(path.join(root, 'current.jsonl'), 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l));
@@ -100,7 +105,8 @@ ConvertTo-JsonLine ([ordered]@{ opened = $opened; second = $second; mid = $mid; 
 // T2: running or cut off, told by the lock alone: a stage process holds running.lock; ended by its PID (never by name), the file has no
 // terminal and the lock is free: interrupted, at the step it was in.
 test('install progress: the lock tells a running stage from one cut off, and where it stopped', { skip }, async t => {
-  const root = tempRoot(t);
+  const held = [];
+  const root = tempRoot(t, held);
   const holder = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded(`
 if (-not (Open-InstallProgress ${psLiteral(root)} 'g000037' 'bootstrap')) { throw 'NOT_OPENED' }
 Write-InstallProgress 'install' 'start'
@@ -108,7 +114,7 @@ Write-InstallProgress 'launcher' 'start'
 Write-InstallProgress 'launcher' 'step-start' 'Step-LinuxRoot'
 [Console]::Out.WriteLine('READY')
 [void][Console]::In.ReadLine()`)], { cwd: RES, env: childEnv(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  t.after(() => { if (holder.exitCode === null) holder.kill(); });
+  held.push(holder);
   let said = '';
   await new Promise((resolve, reject) => {
     holder.stdout.on('data', d => { said += d; if (said.includes('READY')) resolve(); });
@@ -196,7 +202,7 @@ ConvertTo-JsonLine ([ordered]@{ owner = $sd.GetOwner($sid).Value; protected = $s
 // "没在跑"; a held lock answers "在跑" (the same order as Test-InstallProgressRunning: the lock file must exist first).
 test('install progress: the README liveness line says not running when the directory or the lock file is missing', { skip }, t => {
   const readme = fs.readFileSync(path.join(RES, 'rollout', 'fleet', 'README.md'), 'utf8');
-  const PROD = String.raw`C:\ProgramData\CluedInstallProgress\running.lock`;
+  const PROD = String.raw`C:\ProgramData\WhimwrenInstallProgress\running.lock`;
   const line = readme.match(/```powershell\r?\n\s*(.*running\.lock.*)\r?\n\s*```/)?.[1];
   assert.ok(line?.includes(`'${PROD}'`), 'README 5.2 has the liveness line on the production lock');
   const root = tempRoot(t);

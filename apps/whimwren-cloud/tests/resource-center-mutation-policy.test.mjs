@@ -323,7 +323,7 @@ test("Host preflight binds exact operation, paths, artifact role, profile and po
   assert.equal(result.admission.binding.artifact_role, "clued_resource");
   assert.equal(result.admission.binding.profile_id, "resource-center-primary");
   assert.equal(result.admission.binding.profile_version, "resource-center-profile/1");
-  assert.equal(result.admission.binding.policy_version, "clued.resource-center-mutation-policy/1");
+  assert.equal(result.admission.binding.policy_version, "whimwren.resource-center-mutation-policy/1");
   assert.equal(result.admission.binding.currentness_identity, "canonical:cv_155");
   assert.equal(result.admission.binding.workspace_version, "snapshot:snap_f6134235591bfcbfe4ba3a674383c3e0");
   assert.match(result.admission.binding.request_sha256, /^[0-9a-f]{64}$/);
@@ -868,5 +868,40 @@ test("a file written into an existing status-named folder is allowed; a new stat
     const result = check({ operation, artifact_role: "clued_resource", target_kind: "directory", directory_semantics: "topic",
       ...(operation === "rename" ? { source_path: base + "主题" } : {}), destination_path: base + "当前版本" });
     assert.equal(result.error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN", operation);
+  }
+});
+
+// Whimwren rename B8-T: a resource center set up before the rename keeps its old-name navigation entry (folders and
+// files of existing users are never renamed), and one set up after names it Whimwren_资料中心使用前必读.md. Both exact
+// names stay the one maintainable slot under 00_从这里开始 (adopt/replace only); every other name, operation or
+// directory there is still refused.
+test("navigation entry: the old-name and the new-name guide file are both the maintainable slot", () => {
+  const nav = `${profile.managed_root}/00_从这里开始`;
+  for (const name of ["Clued_资料中心使用前必读.md", "Whimwren_资料中心使用前必读.md"]) {
+    const entry = `${nav}/${name}`;
+    const adopt = check({ operation: "adopt", artifact_role: "clued_resource", target_kind: "file", source_path: entry });
+    assert.equal(adopt.status, "allow", JSON.stringify({ name, adopt }));
+    const replace = check({ operation: "replace", artifact_role: "clued_resource", target_kind: "file", destination_path: entry });
+    assert.equal(replace.status, "allow", JSON.stringify({ name, replace }));
+    for (const request of [
+      { operation: "write", target_kind: "file", destination_path: entry },
+      { operation: "create", target_kind: "file", destination_path: entry },
+      { operation: "delete", target_kind: "file", source_path: entry, governance_class: "ordinary" },
+      { operation: "rename", target_kind: "file", source_path: entry, destination_path: `${nav}/x.md` },
+      { operation: "adopt", target_kind: "directory", source_path: entry },
+    ]) {
+      const result = check({ artifact_role: "clued_resource", ...request });
+      assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ name, request }));
+    }
+  }
+  for (const name of ["whimwren_资料中心使用前必读.md", "Whimwren_资料中心使用前必读_v2.md", "Kooyumi_资料中心使用前必读.md",
+    "Whimwren_资料中心使用前必读.md.bak"]) {
+    for (const request of [
+      { operation: "adopt", source_path: `${nav}/${name}` },
+      { operation: "replace", destination_path: `${nav}/${name}` },
+    ]) {
+      const result = check({ artifact_role: "clued_resource", target_kind: "file", ...request });
+      assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ name, request }));
+    }
   }
 });

@@ -28,6 +28,7 @@ import { sourceHashOf } from '../rollout/fleet/install.mjs';
 import { buildUniversal } from '../rollout/fleet/universal.mjs';
 import { upgradeNode } from '../rollout/fleet/upgrade.mjs';
 import { brokerFixture, fixtureRepo, fleetFacts, nodeSite, sha, tempDir } from '../rollout/fleet/test/fleet-fixtures.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const exec = promisify(execFile);
 const windows = process.platform === 'win32';
@@ -41,7 +42,7 @@ const HOOKS = { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\clued-ci\\hooks\\clued-run
 
 async function scratch(t, name) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `clued-${name}-`));
-  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => removeTestDirectory(dir));
   return dir;
 }
 
@@ -101,6 +102,19 @@ test('environment: only the hook variables, TEMP/TMP in the work root, the tool 
   assert.throws(() => runnerEnvironment({ hooks, layout, jitConfig: '' }), /RUNNER_SLOT_JIT_CONFIG_MISSING/);
 });
 
+test('environment: Whimwren rename B4: the hook settings under their new WHIMWREN_RUNNER_HOOK_ names pass with the old ones', () => {
+  const hooks = hookEnvironment(['ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\h.ps1', 'WHIMWREN_RUNNER_HOOK_APP_ID=5231716',
+    'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=C:\\k.pem', 'CLUED_RUNNER_HOOK_APP_ID=5231716', 'CLUED_RUNNER_HOOK_APP_KEY_FILE=C:\\k.pem',
+    'WHIMWREN_RUNNER_HOOK_=empty-suffix', 'whimwren_runner_hook_app_id=lower', 'WHIMWREN_OTHER=x']);
+  assert.deepEqual(hooks, { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\h.ps1', WHIMWREN_RUNNER_HOOK_APP_ID: '5231716',
+    WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem', CLUED_RUNNER_HOOK_APP_ID: '5231716', CLUED_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem' });
+  const env = runnerEnvironment({ hooks, layout: slotLayout('C:\\clued-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' });
+  assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_ID, '5231716');
+  assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_KEY_FILE, 'C:\\k.pem');
+  assert.throws(() => runnerEnvironment({ hooks: { WHIMWREN_OTHER: 'x' }, layout: slotLayout('C:\\clued-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' }),
+    /RUNNER_SLOT_ENVIRONMENT_REFUSED/);
+});
+
 test('runSlot: off -> nothing touched; on -> the old service is disabled before the first job, after the body is ready; off -> restored', async () => {
   const calls = [];
   let state = old({ state: 'running', startType: 'auto', disabledBySupervisor: false });
@@ -139,7 +153,7 @@ test('runSlot: a carrier body that cannot be prepared leaves the old service run
 const LINUX_SLOT = 'clued-ci-company-linux-01';
 const LINUX_SERVICE = `actions.runner.tdoljyj-cross-memory-system.${LINUX_SLOT}.service`;
 const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE=1'];
-const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/clued-runner-slots', import.meta.url));
+const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/whimwren-runner-slots', import.meta.url));
 const TOOL_SHA = createHash('sha256').update(TOOL_BYTES).digest('hex');
 const verbOf = args => args[args.indexOf('-c') + 3];
 const framed = bytes => { const h = Buffer.alloc(8); h.writeBigUInt64BE(BigInt(bytes.length)); return Buffer.concat([h, bytes]); };
@@ -246,7 +260,7 @@ test('Linux slots: the node\'s slots and their distribution from node-profiles.j
 
 // ---- the supervisor's own code, compiled ----
 let compiled = null;
-after(() => compiled && fs.rm(compiled.dir, { recursive: true, force: true, maxRetries: 5 }));
+after(() => compiled && removeTestDirectory(compiled.dir));
 async function harness(t) {
   if (compiled) return compiled;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-runner-slot-cs-'));
@@ -402,7 +416,7 @@ test('upgrade.mjs: the supervisor arrives by the reinstall; a node that has it u
   const built = await buildUniversal({ repo, commit, version: 'g000024', out: path.join(d, 'out') });
   const release = JSON.parse(await fs.readFile(built.release, 'utf8'));
   const decision = randomUUID(), receiptRef = randomUUID();
-  const draft = { contract: 'clued.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
+  const draft = { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
     commit, repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-13T00:00:00Z', firstInstallKitSha256: 'd'.repeat(64),
     fleetRefs: { sourceAcceptanceRef: fleet.sourceAcceptanceRef, hostQualificationRef: fleet.hostQualificationRef, ownerAuthorizationRef: decision,
       publisherQualificationRef: decision, ownerPackageAcceptanceRef: decision, installationReceiptRef: receiptRef, ownerDecisionRef: decision, ownerReceiptRef: receiptRef,
@@ -456,5 +470,5 @@ test('CompanionJobHost.cs alone, with the frozen recipe: refuses bad arguments, 
   assert.match(ok.stdout, /from the child/);
   const report = reportOf(ok.stderr);
   assert.deepEqual([report.contract, report.started, report.failure, report.exitCode, report.treeZero, report.timedOut],
-    ['clued.independent-ci.companion-job-host-report/1', true, null, 7, true, false]);
+    ['whimwren.independent-ci.companion-job-host-report/1', true, null, 7, true, false]);
 });

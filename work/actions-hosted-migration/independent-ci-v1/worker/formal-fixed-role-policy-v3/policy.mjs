@@ -81,7 +81,7 @@ export function validateTreePins(tree,pins){
 // fixed file may exceed the ordinary source-file limit; byte and Git pins still
 // have to agree. This check issues no actual-policy brand or qualification.
 export async function validateTrackedSourceBytes(pin,bytes,readGitObject,expectedObject){
-  const maxBytes=pin.path==='scripts/ci/clued-gated-proof-profiles.json'?2097152:1048576;
+  const maxBytes=pin.path==='scripts/ci/whimwren-gated-proof-profiles.json'?2097152:1048576;
   check(Buffer.isBuffer(bytes)&&bytes.length<=maxBytes&&hash(bytes)===pin.sha256,'ACTUAL_TRACKED_SOURCE_BYTES_CHANGED');
   check((await readGitObject()).trim()===expectedObject,'ACTUAL_TRACKED_SOURCE_BYTES_CHANGED');
 }
@@ -132,7 +132,7 @@ export function validateCleanupObservation(job,o){
   fixedPolicyPath(job.role);check(o?.domain==='production-observation'&&o.fixture===false&&canonical(o.subject)===canonical(subjectOf(job))&&o.sourceManifestSha256===job.sourceManifestSha256&&o.formalEligible===false&&o.qualificationIssued===false&&o.checksWritten===false,'ACTUAL_ROLE_OBSERVATION_REQUIRED');
   // trivy: observation contract /3 only (DESIGN 64.3; formal-trivy-v4 TRIVY_OBSERVATION_CONTRACT, literal here: the policy imports no adapter).
   // A scan result cache hit (DESIGN 68.5) carries no scans of its own: the original ones are inside cacheHit, checked in full by the signer.
-  if(job.role==='trivy'){const scans=o.cacheHit?(Object.hasOwn(o,'scans')?null:o.cacheHit.originalObservation?.scans):o.scans;check(o.contract==='clued.independent-ci.formal-scanner-observation/3'&&o.profile==='required-trivy-three-scanners/1'&&scans?.length===3&&scans.every(s=>s.cleanupConfirmed===true&&s.complete===true)&&o.cleanup?.containersRemoved===true&&o.cleanup.wholeContainerTreesStopped===true&&o.cleanup.snapshotRemoved===true,'ACTUAL_ROLE_CLEANUP_UNCONFIRMED');}
+  if(job.role==='trivy'){const scans=o.cacheHit?(Object.hasOwn(o,'scans')?null:o.cacheHit.originalObservation?.scans):o.scans;check(o.contract==='whimwren.independent-ci.formal-scanner-observation/3'&&o.profile==='required-trivy-three-scanners/1'&&scans?.length===3&&scans.every(s=>s.cleanupConfirmed===true&&s.complete===true)&&o.cleanup?.containersRemoved===true&&o.cleanup.wholeContainerTreesStopped===true&&o.cleanup.snapshotRemoved===true,'ACTUAL_ROLE_CLEANUP_UNCONFIRMED');}
   else check(o.profile===(job.role==='gitleaks'?'required-gitleaks-history/1':'required-contract-placement/1')&&(job.role!=='gitleaks'||o.requiredHistoricalExceptions===REVIEWED_COMMITS.findings&&matchesReviewedHistoryProof(o.reviewedHistoryProof))&&o.cleanup?.complete===true&&o.cleanup.wholeContainerTreeStopped===true&&o.cleanup.containerRemoved===true,'ACTUAL_ROLE_CLEANUP_UNCONFIRMED');return o;
 }
 export async function openFixedRoleSession(job,{preloaded=null}={}){

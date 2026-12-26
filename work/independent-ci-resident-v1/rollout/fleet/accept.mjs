@@ -52,7 +52,7 @@
 // expiresAt); every wait above ends at it.
 //
 // The fleet read is piece B's: rollout/fleet/accept-door.mjs readFleet({ resource }), the resource of this request file (the anonymous
-// read of public.clued_fleet_accept_status_v1; when accepted it carries each registered node's name, Source and pause) -> [{ node,
+// read of public.whimwren_fleet_accept_status_v1; when accepted it carries each registered node's name, Source and pause) -> [{ node,
 // ciSourceManifestSha256, paused }] (or { nodes: [...] }). A read that is not that shape, is empty, names a node twice or lacks this
 // node is unreadable: a node on duty is then never requested, and step 3 answers ROLLOUT_WAITING_OTHER_NODES with code
 // ROLLOUT_FLEET_UNREADABLE, never ROLLOUT_DONE. This node's name is upgrade.mjs's (node.profile.nodeName), else the installed record's
@@ -76,7 +76,7 @@ import { tagOf } from './universal.mjs';
 import { OP_MOVING, main as upgradeMain } from './upgrade.mjs';
 import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
 
-export const ROLLOUT_CONTRACT = 'clued.independent-ci.fleet-rollout/1';
+export const ROLLOUT_CONTRACT = 'whimwren.independent-ci.fleet-rollout/1';
 // seal()'s four answers (plan section 5, the interface pieces B and C share); NOT_OPENED: seal's one workflow run did not open the request
 // within publish.mjs OPEN_WAIT_MS (PLAN-accept-align-open-20261125 2.2)
 export const SEAL_WAITING = 'FLEET_ACCEPTANCE_WAITING_OWNER';

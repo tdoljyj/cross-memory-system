@@ -1,6 +1,6 @@
 // Shared offline world for the hosted and node train entries, moved verbatim from train-hosted-entry.test.mjs (task 1c677eab block E).
 // Used by train-hosted-entry.test.mjs and scripts/ci/train-rehearsal.mjs.
-// H7 (PLAN-public-train-parallel-20261130 §8): the hosted train entry (scripts/ci/clued-train-hosted.mjs, one tick on a GitHub-hosted
+// H7 (PLAN-public-train-parallel-20261130 §8): the hosted train entry (scripts/ci/whimwren-train-hosted.mjs, one tick on a GitHub-hosted
 // machine) and the node entry (stage 10: runTrain over sharedTrainRuntime, as train-maintenance.mjs#main assembles it; stage 8: the
 // production control publisher over createSharedTrainPorts, as startup.mjs assembles it) run the same K/ batch, compose and landing
 // code against one offline world: a server that answers the batch protocol, a GitHub with commits, refs, check runs and Actions
@@ -18,7 +18,7 @@
 //     fast-forwards main (before: K/ read the rules as the node App, the main ruleset was not identified, nobody composed);
 //   ② two ticks at once: one acts; the other, finding the batch held with a write intent not yet settled, only reads and exits;
 //   ③ the tick on the current main throws twice: the third tick runs the train code of main as it was at the last landing
-//     (scripts/ci/clued-train-rescue.mjs; before: no such step).
+//     (scripts/ci/whimwren-train-rescue.mjs; before: no such step).
 // Review fixes (REVIEW-s6v3-ji-yi-20261201), each red before its fix:
 //   B2 the rescue tick lands an unrelated PR first: the next rescue still runs the newest code whose tick passed (the head of the
 //     last successful run), so the PR that repairs the train lands (before: the executor's newest push to main, its own landing);
@@ -57,9 +57,9 @@ import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
-import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
+import * as hostedEntry from '../../../../scripts/ci/whimwren-train-hosted.mjs';
 import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedBoardMember,
-  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
+  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/whimwren-train-hosted.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const REPO = 'tdoljyj/cross-memory-system', REPOSITORY_ID = 1334673495;
@@ -343,7 +343,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const refOf = name => name === 'refs/heads/main' ? 'main' : STAGING_KEYS[name] ? STAGING_KEYS[name]
-    : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
+    : name === 'refs/heads/whimwren-train/generation' ? 'generation' : null;
   const landingFetch = async (url, init = {}) => {
     const u = new URL(url);
     const body = init.body ? JSON.parse(init.body) : null;
@@ -354,6 +354,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
       main: { target: { oid: refs.main } },
       generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
+      // B7-2：旧名代次引用在这个假仓库里从不存在。
+      generationLegacy: null,
       staging: refs.stagingLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingLegacy } },
       stagingHosted: refs.stagingHostedLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingHostedLegacy } },
       stagingWhimwren: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
@@ -362,7 +364,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
       // A batch temp branch is created (prepareBatchTmp) on its own, outside the staging/generation updates the cases look at.
-      if (updates.every(r => r.name.startsWith('refs/heads/clued-train/tmp/'))) {
+      if (updates.every(r => r.name.startsWith('refs/heads/whimwren-train/tmp/'))) {
         for (const r of updates) tmpTips.set(r.name, r.afterOid);
         return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
       }
@@ -727,7 +729,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       return flakyZip([['failed.jsonl', `${failLine}\n`]]);
     },
   };
-  // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起用的假 GitHub（scripts/ci/clued-train-bring-up.mjs 的全部请求）、新 head 上的
+  // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起用的假 GitHub（scripts/ci/whimwren-train-bring-up.mjs 的全部请求）、新 head 上的
   // 准入（synchronize 触发；模型同 mainMergeSource＋carry_main_merge 一跳：head 已授权，或带执行者 App 的 whimwren-main-merge 成功、
   // 父恰为 [已授权 head, 证明里的 main]）与准入重跑（hostedRequeue 用的 Actions 端口）。
   //   updateBranch.status：update-branch 的回答（202 受理；422、403 拒）；parents：合并提交的父（缺省 [旧 head, main]）；
@@ -798,7 +800,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   };
   // 入口的 bringUp 端口：真实模块跑在假 GitHub 上。动态导入：模块不存在（修前）时只有用到它的用例失败。
   const bringUp = async ({ pr, headSha }) => {
-    const { trainBringUp } = await import('../../../../scripts/ci/clued-train-bring-up.mjs');
+    const { trainBringUp } = await import('../../../../scripts/ci/whimwren-train-bring-up.mjs');
     bringUpKey ??= generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
     return trainBringUp({ env: { GITHUB_REPOSITORY: REPO, CLUED_ADMISSION_APP_ID: String(EXECUTOR), CLUED_ADMISSION_APP_PRIVATE_KEY: bringUpKey },
       fetchImpl: bringUpFetch, pr, head: headSha, sleep: async () => {} });
@@ -890,7 +892,7 @@ async function nodeBeat(w) {
   return result;
 }
 
-// The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
+// The hosted entry: its transport over the Clued RPC (one action of whimwren_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
   layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null, bringUp = null,
   clock: tickClock = clock, reader = null } = {}) {

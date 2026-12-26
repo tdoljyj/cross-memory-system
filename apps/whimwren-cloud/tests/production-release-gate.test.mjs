@@ -244,13 +244,13 @@ test('release CLI checks projection state before and after deployment', async (t
       stale_since: new Date(Date.now() - age).toISOString(), source_digest_status: 'not_applicable', ...patch });
     return snapshot;
   };
-  const run = async (mode, snapshots, overrides = {}) => {
+  const run = async (mode, snapshots, overrides = {}, dbName = 'WHIMWREN_ATTESTATION_DATABASE_URL') => {
     await rm(evidence, { force: true });
     await writeFile(reads, '');
     await json(db, { history, frontier, snapshots, reads, ...overrides });
     const result = spawnSync(process.execPath, [path.join(scripts, 'production-release-gate.mjs'),
       mode, '--evidence-out', evidence], { cwd: app, encoding: 'utf8', timeout: 25_000,
-      env: { ...process.env, CLUED_ATTESTATION_DATABASE_URL: db, GITHUB_ACTIONS: 'true',
+      env: { ...process.env, [dbName]: db, GITHUB_ACTIONS: 'true',
         GITHUB_SHA: git('rev-parse', 'HEAD'), GITHUB_REF: 'refs/heads/main' } });
     assert.ifError(result.error);
     return { ...result, reads: (await readFile(reads, 'utf8')).trim().split('\n').filter(Boolean).map(Number),
@@ -268,6 +268,10 @@ test('release CLI checks projection state before and after deployment', async (t
       assert.deepEqual(result.receipt.warnings, []);
       assert.equal(result.reads.length, 1);
     }
+  });
+  // Whimwren rename: the old CLUED_ATTESTATION_DATABASE_URL is no longer read; only the new name reaches the gate.
+  await t.test('旧名 CLUED_ATTESTATION_DATABASE_URL 不再被读取', async () => {
+    blocked(await run('--pre-deploy', [current()], {}, 'CLUED_ATTESTATION_DATABASE_URL'), 'attestation_database_url_missing');
   });
   await t.test('部署后投影追平且无心跳，立即通过', async () => {
     const snapshot = current();
@@ -392,7 +396,7 @@ test('libpq tools get sslmode=require where the node-postgres URL says no-verify
   assert.equal(scripts.length, 8);
   for (const script of scripts) {
     const run = (value) => spawnSync(process.execPath, ['-e', script], {
-      env: { ...process.env, CLUED_ATTESTATION_DATABASE_URL: value, CLUED_MIGRATION_DATABASE_URL: value },
+      env: { ...process.env, WHIMWREN_ATTESTATION_DATABASE_URL: value, WHIMWREN_MIGRATION_DATABASE_URL: value },
       encoding: 'utf8',
     });
     const mapped = run('postgresql://u:p@db.example:5432/postgres?sslmode=no-verify&uselibpqcompat=true');
@@ -423,7 +427,7 @@ test('production backup mode encrypts and verifies the dump before removing plai
   assert.match(backup, /scope_verification:proof/);
   assert.match(backup, /openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt/);
   assert.match(backup, /openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000/);
-  assert.equal([...backup.matchAll(/-pass env:CLUED_PRODUCTION_BACKUP_KEY/g)].length, 2);
+  assert.equal([...backup.matchAll(/-pass env:WHIMWREN_PRODUCTION_BACKUP_KEY/g)].length, 2);
   assert.match(backup, /backup_tmp=\$\(mktemp -d "\$RUNNER_TEMP\/clued-production-backup-XXXXXX"\)/);
   assert.match(backup, /verified_path="\$backup_tmp\//);
   assert.match(backup, /test "\$\(sha256sum "\$verified_path" \| cut -d' ' -f1\)" = "\$dump_sha256"/);
@@ -445,8 +449,8 @@ test('production release deploys the PDF extractor Worker first and verifies the
   // StorageNormalUse §4.5 (Owner decision 7210e5a5): the main Worker's PDF_EXTRACTOR binding names whimwren-storage-pdf.
   const steps = productionWorkflow.split(/\n      - /).slice(1);
   const index = (name) => steps.findIndex((step) => step.startsWith(`name: ${name}\n`));
-  const build = index('Build exact Worker source'), extractor = index('Deploy Clued PDF extractor Worker'),
-    main = index('Deploy Clued production Worker'), live = index('Wait until production serves this commit'),
+  const build = index('Build exact Worker source'), extractor = index('Deploy Whimwren PDF extractor Worker'),
+    main = index('Deploy Whimwren production Worker'), live = index('Wait until production serves this commit'),
     verify = index('Verify the PDF extractor service binding');
   assert.ok(build >= 0 && build < extractor && extractor < main && main < live && live < verify, JSON.stringify({ build, extractor, main, live, verify }));
   // Same deploy token and account as the main Worker; no vars, secrets or extra flags for the extractor.
@@ -454,8 +458,8 @@ test('production release deploys the PDF extractor Worker first and verifies the
   assert.match(steps[extractor], /CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.WHIMWREN_CLOUDFLARE_ACCOUNT_ID \}\}/);
   // b9f75f0e: the deploys spawn wrangler through the captured node and the
   // lockfile-installed CLI, never through npx or PATH.
-  assert.match(steps[extractor], /\n        run: '"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/whimwren-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.pdf-extractor\.jsonc'\n?$/);
-  assert.match(steps[main], /"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/whimwren-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.production\.jsonc --keep-vars/);
+  assert.match(steps[extractor], /\n        run: '"\$WHIMWREN_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/whimwren-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.pdf-extractor\.jsonc'\n?$/);
+  assert.match(steps[main], /"\$WHIMWREN_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/whimwren-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.production\.jsonc --keep-vars/);
   assert.match(steps[verify], /\n        if: \$\{\{ inputs\.mode == 'deploy' \|\| inputs\.mode == 'release' \}\}\n/);
   assert.match(steps[verify], /node scripts\/verify-pdf-extractor\.mjs --evidence-out \.sites-runtime\/release-evidence\/pdf-extractor\.json/);
   assert.match(productionWorkflow, /release-evidence\/pdf-extractor\.json\n/);
@@ -466,9 +470,9 @@ test('production release deploys the PDF extractor Worker first and verifies the
   // The attempts (10 s apart) outlast the check route's 60 s per-isolate cache of an OK result.
   assert.ok((ATTEMPTS - 1) * 10 > 60);
   const expected = expectedExtractorOf(await readFile(new URL('../worker/storage-read-pdf-common.ts', import.meta.url), 'utf8'));
-  assert.deepEqual(expected, { contract: 'clued.storage-pdf-extractor/1', version: 1 });
+  assert.deepEqual(expected, { contract: 'whimwren.storage-pdf-extractor/1', version: 1 });
   assert.equal(CHECK_PATH, '/v1/storage/pdf-extractor/check');
-  const ok = { contract: 'clued.storage-pdf-extractor-check/1', status: 'ok', extractor: expected };
+  const ok = { contract: 'whimwren.storage-pdf-extractor-check/1', status: 'ok', extractor: expected };
   assert.deepEqual(verifyPdfExtractorCheck({ expected, status: 200, body: ok }), []);
   assert.deepEqual(verifyPdfExtractorCheck({ expected, status: 503, body: { ...ok, status: 'unavailable', code: 'storage_read_unavailable' } }),
     ['pdf_extractor_check_http_503', 'pdf_extractor_check_storage_read_unavailable']);
@@ -624,7 +628,7 @@ test('fleet-accept only checks the published request and opens the Owner request
   assert.match(check.text, /FLEET_ACCEPTANCE_SHA256: \$\{\{ inputs\.fleet_acceptance_sha256 \}\}\n/);
   assert.match(check.text, /node scripts\/ci\/clued-fleet-accept\.mjs input > "\$RUNNER_TEMP\/clued-fleet-accept-input\.json"/);
   // The door gets that file as COPY data; no input is spliced into shell or SQL text.
-  assert.match(open.text, /CLUED_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
+  assert.match(open.text, /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
   assert.match(open.text, /if \[ "\$delivery" = yes \]; then\n +CLUED_FLEET_DATABASE_URL="\$database_url" node scripts\/ci\/clued-fleet-accept\.mjs delivery < "\$RUNNER_TEMP\/clued-fleet-accept-input\.json"\n +exit\n +fi\n +psql\(\)/);
   assert.match(open.text, /-c "copy door_input\(line\) from stdin with \(format csv, delimiter e'\\x01', quote e'\\x02'\)"/);
   assert.match(open.text, /-c "select clued_private\.fleet_accept_door_v1\(line::jsonb\)::text from door_input"/);
@@ -727,7 +731,7 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
     assert.equal(runStepScript(requireStep, { REPLAY_RESULT: result }) === 0, result === 'success', `replay ${result || '(empty)'}`);
   }
   assert.match(record.text, /FLEET_INTERFACE_RESULT: \$\{\{ needs\.previous-interfaces\.outputs\.evidence \}\}/);
-  assert.match(record.text, /CLUED_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
+  assert.match(record.text, /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
   assert.match(record.text, /clued-fleet-accept\.mjs record-interfaces/);
   // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1): a refused replay still fails the run,
   // but the ledger it read is handed back in the same round, so this one step's condition is the release gate plus !cancelled().
@@ -1078,7 +1082,7 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   assert.ok(names.indexOf('name: Record the Worker versions production serves') > 0);
   assert.ok(names.indexOf('name: Record the Worker versions production serves') < deployGrant);
   for (const grant of [migrateGrant, deployGrant]) {
-    assert.match(steps[grant], /CLUED_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
+    assert.match(steps[grant], /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
     assert.match(steps[grant], /clued-release-door\.mjs/);
     assert.match(steps[grant], /input --mode (deploy|migrate)/);
     assert.match(steps[grant], /clued_private\.release_door_v1\(/);
@@ -1456,8 +1460,8 @@ const RELEASE_ORDER = [
   'Check production database credential', 'Verify projection and MTPE behavior', 'Build exact Worker source',
   'Verify and build Whimwren Connect release source', 'Verify database prerequisites and record projection state',
   'Check Cloudflare deployment credential', 'Record the Worker versions production serves',
-  'Consume the Owner Grant for this commit', 'Ensure Storage job queue exists', 'Ensure Storage staging bucket exists', 'Deploy Clued PDF extractor Worker',
-  'Deploy Clued production Worker', 'Wait until production serves this commit',
+  'Consume the Owner Grant for this commit', 'Ensure Storage job queue exists', 'Ensure Storage staging bucket exists', 'Deploy Whimwren PDF extractor Worker',
+  'Deploy Whimwren production Worker', 'Wait until production serves this commit',
   'Verify production serves the repository Agent contract', 'Verify the PDF extractor service binding',
   'Deploy Whimwren Connect Worker', 'Verify Whimwren Connect production release',
   'Verify projection currentness after deployment', 'Verify exact live commit and currentness transport', 'Preserve release evidence',
@@ -1479,7 +1483,7 @@ const QUEUE_STEP = 'Ensure Storage job queue exists';
 const BUCKET_STEP = 'Ensure Storage staging bucket exists';
 const VERIFY_STEPS = ['Wait until production serves this commit', 'Verify production serves the repository Agent contract',
   'Verify the PDF extractor service binding', 'Verify Whimwren Connect production release', 'Verify projection currentness after deployment'];
-const DEPLOY_STEPS = ['Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker', 'Deploy Whimwren Connect Worker'];
+const DEPLOY_STEPS = ['Deploy Whimwren PDF extractor Worker', 'Deploy Whimwren production Worker', 'Deploy Whimwren Connect Worker'];
 // Release door v1: the steps that call clued-release-door.mjs consume a grant
 // (deploy in its own step, migrate inside the apply step's transaction).
 const grantSteps = (run) => run.steps.filter((step) => /\n {10}[^\n#]*node (?:\.\.\/\.\.\/)?scripts\/ci\/clued-release-door\.mjs /.test(step.text));
@@ -1522,7 +1526,7 @@ test('the G6 attestation runs after the rollback step, only when everything succ
   assert.ok(releaseSteps.indexOf(g6) > releaseSteps.findIndex((s) => s.name === HANDOFF_STEP));
   // The step is main's verifier unchanged: verify and write in one.
   assert.match(g6.text, /\n {8}run: node scripts\/verify-currentness-transport\.mjs --production --evidence-out \.sites-runtime\/release-evidence\/currentness-attestation\.json(?:\n|$)/);
-  assert.match(g6.text, /CLUED_ATTESTATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_ATTESTATION_DATABASE_URL_V2 \}\}/);
+  assert.match(g6.text, /WHIMWREN_ATTESTATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_ATTESTATION_DATABASE_URL_V2 \}\}/);
   assert.match(g6.text, /\n {8}id: g6\n/);
   for (const mode of ['deploy', 'release']) {
     const ok = simulateRelease({ mode });
@@ -1621,11 +1625,11 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
   // Task 57445713: the rollback command is the rollback job's step, word for word.
   // b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
   const step = rollbackSteps.find((s) => s.name === ROLLBACK_STEP);
-  assert.match(step.text, /"\$CLUED_NODE_BIN" scripts\/release-worker-versions\.mjs rollback --from \.sites-runtime\/release-evidence\/worker-versions\.json --out \.sites-runtime\/release-evidence\/worker-rollback\.json/);
+  assert.match(step.text, /"\$WHIMWREN_NODE_BIN" scripts\/release-worker-versions\.mjs rollback --from \.sites-runtime\/release-evidence\/worker-versions\.json --out \.sites-runtime\/release-evidence\/worker-rollback\.json/);
   assert.match(step.text, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 \}\}/);
   const record = releaseSteps.find((s) => s.name === RECORD_STEP);
   assert.match(record.text, /RELEASE_MODE: \$\{\{ inputs\.mode \}\}/);
-  assert.match(record.text, /"\$CLUED_NODE_BIN" scripts\/release-worker-versions\.mjs record --mode "\$RELEASE_MODE" --out \.sites-runtime\/release-evidence\/worker-versions\.json/);
+  assert.match(record.text, /"\$WHIMWREN_NODE_BIN" scripts\/release-worker-versions\.mjs record --mode "\$RELEASE_MODE" --out \.sites-runtime\/release-evidence\/worker-versions\.json/);
   // Nothing on the release path may fail quietly; the only steps that may are the applied-history export.
   assert.deepEqual(releaseSteps.filter((s) => /continue-on-error/.test(s.text)).map((s) => s.name), APPLIED_EXPORT_STEPS);
   assert.deepEqual(rollbackSteps.filter((s) => /continue-on-error/.test(s.text)).map((s) => s.name), []);
@@ -1636,7 +1640,7 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
 
 // Review high 1: creating the queue is not undone by a Worker rollback. In
 // release mode the queue step only reads; a missing queue stops the release.
-// b9f75f0e: the step spawns wrangler through "$CLUED_NODE_BIN" and the
+// b9f75f0e: the step spawns wrangler through "$WHIMWREN_NODE_BIN" and the
 // lockfile-installed cli.js, so the stand-in is that binary: every call is
 // logged and `queues info` fails as for a missing queue.
 test('release never creates the Storage job queue; deploy still creates a missing one', async () => {
@@ -1651,7 +1655,7 @@ test('release never creates the Storage job queue; deploy still creates a missin
     await writeFile(path.join(dir, 'node-bin'), `#!/usr/bin/env bash\necho "$*" >> "${calls.replaceAll('\\', '/')}"\n[ "$3" = info ] && exit 1\nexit 0\n`);
     const run = async (mode) => {
       await writeFile(calls, '');
-      const result = spawnSync('bash', ['-c', `chmod +x ./node-bin; CLUED_NODE_BIN=./node-bin GITHUB_WORKSPACE="$PWD"; ${script}`], { cwd: dir, encoding: 'utf8',
+      const result = spawnSync('bash', ['-c', `chmod +x ./node-bin; WHIMWREN_NODE_BIN=./node-bin GITHUB_WORKSPACE="$PWD"; ${script}`], { cwd: dir, encoding: 'utf8',
         env: { ...process.env, RELEASE_MODE: mode } });
       return { status: result.status, calls: (await readFile(calls, 'utf8')).trim().split('\n').filter(Boolean) };
     };
@@ -1699,21 +1703,21 @@ test('B5a-B2 6: the release workflow cuts the predecessor over inside the deploy
   // The configuration names are assembled here, so this test never writes one as a literal (the release-path guard).
   const mainConfig = ['wrangler', 'production.jsonc'].join('.');
   const connectConfig = ['../whimwren-connect/wrangler', 'production.jsonc'].join('.');
-  const main = parsedReleaseStep('Deploy Clued production Worker');
+  const main = parsedReleaseStep('Deploy Whimwren production Worker');
   assert.match(main.run, /^set -euo pipefail\n/);
-  assert.ok(main.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record ${record}`),
+  assert.ok(main.run.split('\n').includes(`"$WHIMWREN_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record ${record}`),
     main.run);
   assert.ok(main.run.indexOf('stop-predecessor-cron') < main.run.indexOf(`cli.js" deploy --config ${mainConfig} --keep-vars`),
     'stop-predecessor-cron runs before the main Worker deploy');
   const connect = parsedReleaseStep('Deploy Whimwren Connect Worker');
   assert.match(connect.run, /^set -euo pipefail\n/);
-  assert.ok(connect.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record ${record}`),
+  assert.ok(connect.run.split('\n').includes(`"$WHIMWREN_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record ${record}`),
     connect.run);
   assert.ok(connect.run.indexOf('take-predecessor-routes') < connect.run.indexOf(`--config ${connectConfig} --no-bundle --keep-vars`),
     'take-predecessor-routes runs before the Connect Worker deploy');
   // The PDF extractor has no predecessor holding anything: its step is unchanged.
-  assert.match(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /^\n?"\$CLUED_NODE_BIN".*deploy --config wrangler\.pdf-extractor\.jsonc"?$/);
-  assert.doesNotMatch(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /worker-domain-cutover/);
+  assert.match(parsedReleaseStep('Deploy Whimwren PDF extractor Worker').run, /^\n?"\$WHIMWREN_NODE_BIN".*deploy --config wrangler\.pdf-extractor\.jsonc"?$/);
+  assert.doesNotMatch(parsedReleaseStep('Deploy Whimwren PDF extractor Worker').run, /worker-domain-cutover/);
 });
 
 test('every deploy and release step has a timeout, and the job timeout covers the longest path', async () => {
@@ -2134,7 +2138,7 @@ test('backup identity checks actual trusted connection routing, not a project la
   const direct='postgresql://fixture:synthetic@db.ccxsikzwxlolxqlosril.supabase.co:5432/postgres';
   const pool='postgresql://fixture.ccxsikzwxlolxqlosril:synthetic@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres';
   const run=(backup,migration)=>spawnSync(process.execPath,['-e',script],{encoding:'utf8',env:{...process.env,GITHUB_ENV:output,
-    CLUED_ATTESTATION_DATABASE_URL:backup,CLUED_MIGRATION_DATABASE_URL:migration,CLUED_PRODUCTION_DATABASE_IDENTITY:'supabase:ccxsikzwxlolxqlosril:postgres'}});
+    WHIMWREN_ATTESTATION_DATABASE_URL:backup,WHIMWREN_MIGRATION_DATABASE_URL:migration,CLUED_PRODUCTION_DATABASE_IDENTITY:'supabase:ccxsikzwxlolxqlosril:postgres'}});
   try{
     assert.equal(run(direct,pool).status,0);
     assert.equal(await readFile(output,'utf8'),'CLUED_PRODUCTION_DATABASE_IDENTITY=supabase:ccxsikzwxlolxqlosril:postgres\n');
@@ -2244,7 +2248,7 @@ test('the capacity gate runs only in migrate mode, before the backup, with the s
   assert.match(step, /\n {8}if: \$\{\{ inputs\.mode == 'migrate' \}\}\n/);
   // Five minutes: the first pull of the psql image counts against it (§12).
   assert.match(step, /\n {8}timeout-minutes: 5\n/);
-  assert.match(step, /CLUED_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
+  assert.match(step, /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
   assert.match(step, /MIGRATIONS: \$\{\{ inputs\.migrations \}\}/);
   // The size is read once with ON_ERROR_STOP; a failed read fails the step.
   assert.match(step, /psql "\$database_url" -v ON_ERROR_STOP=1 -X -tA[^\n]*\n/);
@@ -2254,8 +2258,10 @@ test('the capacity gate runs only in migrate mode, before the backup, with the s
   // The sweep reminder never decides the step: its read may fail and it only warns, and only for a registered job that
   // has not succeeded in 48 hours (§12): a database without the job reads 'absent', which is not 0.
   assert.match(step, /\|\| sweep=''/);
-  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname = 'clued-retention-sweep'\) then 'absent'/);
-  assert.match(step, /jobname = 'clued-retention-sweep' and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
+  // Whimwren rename B4: the job is renamed to whimwren-retention-sweep by migration 20261225004000; until that
+  // migration has run in production the release reads either name. A follow-up drops the old name.
+  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\)\) then 'absent'/);
+  assert.match(step, /jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\) and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
   assert.match(step, /\n {10}if \[ "\$sweep" = 0 \]; then\n {12}echo "::warning::[^"\n]+"\n {10}fi\n/);
   assert.ok(step.indexOf("|| sweep=''") < step.indexOf('node scripts/migration-size-gate.mjs'));
 
@@ -2537,7 +2543,7 @@ function releasePathFiles() {
   const named = (text, dir) => {
     const out = [];
     for (const line of text.split('\n')) {
-      for (const match of line.matchAll(/(?:^|[\s;&|('])(?:node|"\$CLUED_NODE_BIN")\s+((?:--[\w-]+(?:=\S+)?\s+)*)([^\s;&|)]+(?:\s+[^\s;&|)-][^\s;&|)]*)*)/g)) {
+      for (const match of line.matchAll(/(?:^|[\s;&|('])(?:node|"\$WHIMWREN_NODE_BIN")\s+((?:--[\w-]+(?:=\S+)?\s+)*)([^\s;&|)]+(?:\s+[^\s;&|)-][^\s;&|)]*)*)/g)) {
         for (const token of match[2].split(/\s+/).map((t) => t.replace(/["']/g, ''))) {
           if (/\.(?:mjs|cjs|js|ts)$/.test(token)) out.push(...expand(dir, token));
         }
@@ -2708,7 +2714,7 @@ test('the applied production history export is read-only, skips delivery project
   assert.deepEqual(simulateRelease({ mode: 'fleet-accept', fleet_operation: 'open' }).ran.slice(-3),
     ['Preserve release evidence', ...APPLIED_EXPORT_STEPS]);
   // A failed release exports nothing: the test project follows only what a successful run reports.
-  const failed = simulateRelease({ mode: 'release' }, 'Deploy Clued production Worker');
+  const failed = simulateRelease({ mode: 'release' }, 'Deploy Whimwren production Worker');
   for (const name of APPLIED_EXPORT_STEPS) assert.ok(!failed.ran.includes(name), name);
   for (const step of [exportStep, publishStep]) {
     assert.match(step.text, /\n {8}continue-on-error: true\n/);
@@ -2723,7 +2729,7 @@ test('the applied production history export is read-only, skips delivery project
   assert.doesNotMatch(query.replace(/--[^\n]*/g, ''), /\b(?:insert|update|delete|create|alter|drop|grant|truncate)\b/i);
   // Its own artifact: the encrypted backup and the release evidence stay where they are.
   assert.doesNotMatch(publishStep.text, /secrets\./);
-  assert.match(publishStep.text, /\n {10}name: clued-production-applied-\$\{\{ github\.run_id \}\}\n/);
+  assert.match(publishStep.text, /\n {10}name: whimwren-production-applied-\$\{\{ github\.run_id \}\}\n/);
   assert.match(publishStep.text, /\n {10}path: apps\/whimwren-cloud\/\.sites-runtime\/production-applied\/production-applied\.json\n/);
   assert.match(publishStep.text, /\n {10}if-no-files-found: ignore\n/);
   assert.doesNotMatch(releaseSteps.find((s) => s.name === 'Preserve release evidence').text, /production-applied/);
@@ -2843,7 +2849,7 @@ test('every workflow step after npm ci that carries a production secret clears B
 // carries a secret after its job's dependency install clears NODE_OPTIONS and
 // BASH_ENV in its own env (a step's env wins over GITHUB_ENV); every step that
 // carries a Cloudflare token and spawns a program calls node through
-// "$CLUED_NODE_BIN" — a step output written by an id'd capture step before the
+// "$WHIMWREN_NODE_BIN" — a step output written by an id'd capture step before the
 // job's dependency install, which later dependency code cannot rewrite (a
 // GITHUB_ENV variable it can) — and spawns wrangler through the lockfile-
 // installed cli.js the recovery script itself spawns (npxWrangler), never
@@ -2883,7 +2889,7 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
   assert.ok(cliPath, 'npxWrangler must spawn the lockfile-installed cli.js');
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.ok(pkg.devDependencies?.wrangler ?? pkg.dependencies?.wrangler, 'wrangler is a pinned dependency of apps/whimwren-cloud');
-  const cliNeedle = `"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/${cliPath}"`;
+  const cliNeedle = `"$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/${cliPath}"`;
   for (const step of tokenSteps) {
     const where = `${step.job}: ${step.name}`;
     assert.equal(typeof step.run, 'string', `${where} is a bash run step`);
@@ -2891,20 +2897,20 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
     const spawns = /(^|\n|\s)node\s|\bwrangler\b/.test(step.run);
     if (/\bwrangler\b/.test(step.run)) assert.ok(step.run.includes(cliNeedle), `${where} must spawn wrangler through ${cliNeedle}`);
     if (!spawns) continue;
-    assert.ok(step.run.includes('"$CLUED_NODE_BIN"'), `${where} must spawn node through "$CLUED_NODE_BIN"`);
+    assert.ok(step.run.includes('"$WHIMWREN_NODE_BIN"'), `${where} must spawn node through "$WHIMWREN_NODE_BIN"`);
     assert.doesNotMatch(step.run, /(^|\n|\s)node\s/, `${where} must not spawn a PATH-resolved node`);
-    assert.equal(step.env?.CLUED_NODE_BIN, '${{ steps.capture-node.outputs.path }}', `${where} must take CLUED_NODE_BIN from the capture step`);
+    assert.equal(step.env?.WHIMWREN_NODE_BIN, '${{ steps.capture-node.outputs.path }}', `${where} must take WHIMWREN_NODE_BIN from the capture step`);
   }
   // ffef528b B6 PR-6b: the step that runs issuer-provision pins the same lockfile-installed
-  // CLI through CLUED_WRANGLER_CLI, so nothing in the issuer path resolves through npx or PATH.
+  // CLI through WHIMWREN_WRANGLER_CLI, so nothing in the issuer path resolves through npx or PATH.
   {
     const yaml = createRequire(new URL('../package.json', import.meta.url))('yaml');
     const workflow = yaml.parse(productionWorkflow);
     const issuer = (workflow.jobs.release.steps ?? []).find(step => step.name === 'Ensure OAuth issuers exist');
     assert.ok(issuer, 'the release job runs the issuer-provision step');
     assert.match(issuer.run, /scripts\/issuer-provision\.mjs ensure --mode/);
-    assert.equal(issuer.env?.CLUED_WRANGLER_CLI, '${{ github.workspace }}/apps/whimwren-cloud/' + cliPath);
-    assert.equal(issuer.env?.CLUED_NODE_BIN, '${{ steps.capture-node.outputs.path }}');
+    assert.equal(issuer.env?.WHIMWREN_WRANGLER_CLI, '${{ github.workspace }}/apps/whimwren-cloud/' + cliPath);
+    assert.equal(issuer.env?.WHIMWREN_NODE_BIN, '${{ steps.capture-node.outputs.path }}');
   }
   // Each job with a token step captures node before its dependency install,
   // into a step output (later dependency code cannot rewrite step outputs).
@@ -3241,7 +3247,8 @@ test('whimwren-migrate-on-main runs on every main push, plans read-only and call
   const planStep = planJob.steps.find((step) => step.id === 'plan');
   assert.match(planStep.run, /-c 'begin read only' -f supabase\/production-schema\/applied\.sql -c 'commit'/);
   assert.match(planStep.run, /node scripts\/migration-ledger\.mjs plan --history /);
-  assert.match(planStep.run, /clued-migrate-halt/);
+  // The halt record's name, and the pre-rename name a record an earlier run left still carries (both are read).
+  assert.match(planStep.run, /for halt_name in whimwren-migrate-halt clued-migrate-halt; do/);
 
   // The release plan reads no credential (production-release-auto.test.mjs runs it).
   const releasePlan = planJob.steps.find((step) => step.id === 'release_plan');
@@ -3277,7 +3284,7 @@ test('whimwren-migrate-on-main runs on every main push, plans read-only and call
     assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode }), true, mode);
     assert.equal(releaseJobRuns({ event_name: 'push', run_attempt: '2', ...BOT }, { mode }), false, `${mode} re-run`);
     const released = simulateRelease({ mode });
-    assert.ok(released.ran.includes('Deploy Clued PDF extractor Worker'), mode);
+    assert.ok(released.ran.includes('Deploy Whimwren PDF extractor Worker'), mode);
     assert.ok(!released.ran.includes('Apply the named migrations'), mode);
   }
 });
@@ -3306,7 +3313,7 @@ test('each call grants at least every permission the release workflow and its jo
 });
 
 // The plan step runs as written, in a copy of this application, with stand-ins for docker (production's applied
-// history, read-only) and gh (the newest clued-migrate-halt record).
+// history, read-only) and gh (the newest whimwren-migrate-halt record, or before the rename clued-migrate-halt).
 test('the plan step hands the pending list to the call; a halt, an unreadable halt store or history leaves no list', async () => {
   const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
   const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
@@ -3336,9 +3343,9 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
     fs.writeFileSync(path.join(bin, 'gh'), '#!/usr/bin/env bash\n' +
       '[ -z "${FAKE_GH_FAIL:-}" ] || exit 1\n' +
       'if [ "$1" = api ]; then\n' +
-      '  case "$2" in "repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100") ;; *) exit 98 ;; esac\n' +
-      '  [ -z "${FAKE_HALT:-}" ] || echo 777\n  exit 0\nfi\n' +
-      'if [ "$1 $2 $3" = "run download 777" ]; then\n' +
+      '  case "$2" in "repos/$GITHUB_REPOSITORY/actions/artifacts?name=whimwren-migrate-halt&per_page=100"|"repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100") ;; *) exit 98 ;; esac\n' +
+      '  [ -z "${FAKE_HALT:-}" ] || [ "$2" != "repos/$GITHUB_REPOSITORY/actions/artifacts?name=${FAKE_HALT_NAME:-whimwren-migrate-halt}&per_page=100" ] || echo 777\n  exit 0\nfi\n' +
+      'if [ "$1 $2 $3 $4 $5 $6 $7" = "run download 777 --repo $GITHUB_REPOSITORY --name ${FAKE_HALT_NAME:-whimwren-migrate-halt}" ]; then\n' +
       '  while [ "$#" -gt 0 ] && [ "$1" != --dir ]; do shift; done\n' +
       '  mkdir -p "$2" && cp -- "$FAKE_HALT" "$2/migrate-halt.json"; exit 0\nfi\nexit 99\n');
     const slash = (file) => file.split(path.sep).join('/');
@@ -3348,7 +3355,7 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
       fs.writeFileSync(output, '');
       const result = spawnSync('bash', ['-c', `chmod +x "$FAKE_BIN"/*; PATH="$(cd "$FAKE_BIN" && pwd):$PATH"\n${script}`], {
         cwd: app, encoding: 'utf8', env: { ...process.env,
-          CLUED_ATTESTATION_DATABASE_URL: 'postgresql://reader:secret@db.example.supabase.co:5432/postgres?sslmode=no-verify',
+          WHIMWREN_ATTESTATION_DATABASE_URL: 'postgresql://reader:secret@db.example.supabase.co:5432/postgres?sslmode=no-verify',
           GH_TOKEN: 'token', GITHUB_REPOSITORY: 'tdoljyj/cross-memory-system', GITHUB_OUTPUT: slash(output),
           RUNNER_TEMP: slash(directory), FAKE_BIN: slash(bin), FAKE_HISTORY: slash(historyFile), ...env } });
       return { status: result.status, out: `${result.stdout}\n${result.stderr}`, output: fs.readFileSync(output, 'utf8') };
@@ -3366,6 +3373,11 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
     assert.notEqual(halted.status, 0, halted.out);
     assert.match(halted.out, new RegExp(`migrate_halted:${pending[0].replaceAll('.', '\\.')}`));
     assert.equal(halted.output, '');
+    // A record an earlier run left under the pre-rename name halts the same, when no record has the new name.
+    const haltedBefore = run({ FAKE_HALT: slash(haltFile), FAKE_HALT_NAME: 'clued-migrate-halt' });
+    assert.notEqual(haltedBefore.status, 0, haltedBefore.out);
+    assert.match(haltedBefore.out, new RegExp(`migrate_halted:${pending[0].replaceAll('.', '\\.')}`));
+    assert.equal(haltedBefore.output, '');
 
     // Not able to tell whether a halt holds, or what production holds: no list; the next push or hour tries again.
     for (const env of [{ FAKE_GH_FAIL: '1' }, { FAKE_DOCKER_FAIL: '1' }]) {
@@ -3388,7 +3400,7 @@ test('the plan step reads the halt record only from an unexpired artifact of a m
     const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
     const filter = /--jq '([^']+)'/.exec(script)?.[1];
     assert.ok(filter, 'the jq filter of the plan step');
-    const artifact = (id, created_at, run, expired = false) => ({ id: id * 10, name: 'clued-migrate-halt', expired, created_at,
+    const artifact = (id, created_at, run, expired = false) => ({ id: id * 10, name: 'whimwren-migrate-halt', expired, created_at,
       workflow_run: { id, repository_id: 1001, head_repository_id: 1001, head_branch: 'main', head_sha: 'a'.repeat(40), ...run } });
     const select = (artifacts) => {
       const result = spawnSync('jq', ['-r', filter], { input: JSON.stringify({ total_count: artifacts.length, artifacts }), encoding: 'utf8' });
@@ -3406,7 +3418,7 @@ test('the plan step reads the halt record only from an unexpired artifact of a m
     assert.equal(select([]), '');
   });
 
-test('a migration whose SQL fails leaves the halt record as clued-migrate-halt for the next plan', () => {
+test('a migration whose SQL fails leaves the halt record as whimwren-migrate-halt for the next plan', () => {
   const apply = releaseSteps.find((s) => s.name === 'Apply the named migrations');
   assert.match(apply.text, /migrate-halt\.json/);
   assert.match(apply.text, /clued\.migrate-halt\.v1/);
@@ -3426,7 +3438,7 @@ test('a migration whose SQL fails leaves the halt record as clued-migrate-halt f
   const upload =releaseSteps.find((s) => s.name === 'Record the migration halt');
   assert.ok(upload, 'the halt upload step');
   assert.equal(upload.condition, "always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure'");
-  assert.match(upload.text, /\n {10}name: clued-migrate-halt\r?\n/);
+  assert.match(upload.text, /\n {10}name: whimwren-migrate-halt\r?\n/);
   assert.match(upload.text, /\n {10}path: apps\/whimwren-cloud\/\.sites-runtime\/release-evidence\/migrate-halt\.json\r?\n/);
   assert.match(upload.text, /\n {10}if-no-files-found: ignore\r?\n/);
   const failed = simulateRelease({ mode: 'migrate', migrations: MIGRATION }, 'Apply the named migrations');
@@ -3528,7 +3540,7 @@ const RECOVER_WORKFLOW = new URL('../../../.github/workflows/whimwren-cloud-rele
 const UPLOAD_RECORD_STEP = 'Upload the recorded Worker versions';
 const RECOVER_STEP = 'Recover production from an unfinished earlier release';
 const CONSUME_STEP = 'Consume the Owner Grant for this commit';
-const RECORD_ARTIFACT = 'clued-cloud-worker-versions';
+const RECORD_ARTIFACT = 'whimwren-cloud-worker-versions';
 const UPLOAD_ARTIFACT = 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02';
 const parsedReleaseStep = (name) => parseWorkflow(productionWorkflow).jobs.release.steps.find((step) => step.name === name);
 
@@ -3606,8 +3618,8 @@ test('6794b63f T2: the recovery workflow follows every unsuccessful release run,
   const step = recover.steps.find((s) => /release-worker-versions\.mjs recover\b/.test(s.run ?? ''));
   assert.ok(step, 'a step runs release-worker-versions.mjs recover');
   // f6100558: node is the binary captured before the install, and NODE_OPTIONS is cleared, as in the release workflow.
-  assert.equal(step.run, '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
-  assert.deepEqual(step.env, { BASH_ENV: '', CLUED_NODE_BIN: '${{ steps.capture-node.outputs.path }}', NODE_OPTIONS: '', GH_TOKEN: '${{ github.token }}',
+  assert.equal(step.run, '"$WHIMWREN_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
+  assert.deepEqual(step.env, { BASH_ENV: '', WHIMWREN_NODE_BIN: '${{ steps.capture-node.outputs.path }}', NODE_OPTIONS: '', GH_TOKEN: '${{ github.token }}',
     CLOUDFLARE_API_TOKEN: '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}', CLOUDFLARE_ACCOUNT_ID: '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}' });
   assert.deepEqual(recover.steps.filter((s) => /secrets\./.test(JSON.stringify(s))).map((s) => s.name), [step.name]);
   const workers = await import('../scripts/release-worker-versions.mjs');
@@ -3697,7 +3709,7 @@ test('6794b63f T3: a force-cancel or a lost runner from the first deploy on is r
 
 // f6100558: the recovery workflow's token step runs after the same dependency install as the release workflow's, so
 // the b9f75f0e rule holds there too: every step after the install that carries a secret clears NODE_OPTIONS and
-// BASH_ENV, spawns node only as "$CLUED_NODE_BIN" taken from the id'd capture step that runs once before the install
+// BASH_ENV, spawns node only as "$WHIMWREN_NODE_BIN" taken from the id'd capture step that runs once before the install
 // (a step output; a GITHUB_ENV variable a dependency could rewrite), and never resolves a program through npx.
 test('f6100558: the recovery workflow isolates NODE_OPTIONS and pins node for its secret step', async () => {
   const workflow = await recoverWorkflow();
@@ -3719,8 +3731,8 @@ test('f6100558: the recovery workflow isolates NODE_OPTIONS and pins node for it
       assert.equal(step.env?.BASH_ENV, '', `${where} must clear BASH_ENV`);
       assert.doesNotMatch(step.run, /\bnpx\b/, `${where} must not resolve a program through npx`);
       assert.doesNotMatch(step.run, /(^|\n|\s)node\s/, `${where} must not spawn a PATH-resolved node`);
-      assert.ok(step.run.includes('"$CLUED_NODE_BIN"'), `${where} must spawn node through "$CLUED_NODE_BIN"`);
-      assert.equal(step.env?.CLUED_NODE_BIN, `\${{ steps.${captures[0].id}.outputs.path }}`, `${where} must take CLUED_NODE_BIN from the capture step`);
+      assert.ok(step.run.includes('"$WHIMWREN_NODE_BIN"'), `${where} must spawn node through "$WHIMWREN_NODE_BIN"`);
+      assert.equal(step.env?.WHIMWREN_NODE_BIN, `\${{ steps.${captures[0].id}.outputs.path }}`, `${where} must take WHIMWREN_NODE_BIN from the capture step`);
     }
   }
   assert.equal(secretSteps, 1, 'the recovery workflow has exactly one secret step after an install');
@@ -3733,8 +3745,8 @@ test('6794b63f T6: deploy and release recover before the record, and the release
   assert.ok(step, 'the release job has no recover step');
   assert.equal(step.if, "${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}");
   // b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
-  assert.equal(step.run, '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
-  assert.deepEqual(step.env, { BASH_ENV: '', CLUED_NODE_BIN: '${{ steps.capture-node.outputs.path }}', NODE_OPTIONS: '',
+  assert.equal(step.run, '"$WHIMWREN_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
+  assert.deepEqual(step.env, { BASH_ENV: '', WHIMWREN_NODE_BIN: '${{ steps.capture-node.outputs.path }}', NODE_OPTIONS: '',
     GH_TOKEN: '${{ github.token }}', CLOUDFLARE_API_TOKEN: '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}',
     CLOUDFLARE_ACCOUNT_ID: '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}' });
   const workers = await import('../scripts/release-worker-versions.mjs');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,6 +12,7 @@ import { SELECT_ALL, SUITES, SUITE_COMMANDS, expandArgv, readReport, executeSuit
 import * as selection from './ci-required-selection.mjs';
 import reporterStream from './ci-test-failures-reporter.mjs';
 import { ROOT, asQuarantine, candidateSelector, childEnv, fixtureBase, fixtureWrite, log, packedCommand, withListedFiles } from './ci-required-selection-fixtures.mjs';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 // --shard i/n (PLAN-hosted-windows-speed-20261123 block 3, V2). Every suite this file has runs through the real runSelected
 // and executeSuite with a recording spawn: the shards of each n together run the unsharded plan's units, each exactly once
@@ -52,7 +53,7 @@ async function shardRun(suites, shard, env, options = {}) {
 
 test('--shard: heavy files in different commands stay below the modeled shard limit', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-binpack-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
@@ -80,7 +81,7 @@ test('--shard: heavy files in different commands stay below the modeled shard li
 
 test('--shard: both clued-cloud shards build before their tests', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-cloud-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const index of [1, 2]) {
     const calls = await shardRun(['clued-cloud'], { index, total: 2 }, env, { check: 'clued-cloud-tests', platform: 'linux' });
@@ -95,7 +96,7 @@ test('--shard: both clued-cloud shards build before their tests', async (t) => {
 // apps/clued-cloud/.vinext/ 就这么过了构建、卡在门里）。构建前后各看一次工作树，只把新冒出来的路径判红。
 test('构建新留下未忽略路径即判构建失败并列出路径，构建前已有的改动不算', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
@@ -124,7 +125,7 @@ test('构建新留下未忽略路径即判构建失败并列出路径，构建�
 // 构建前已有的改动当成新残留误红。两种情况都只记一行“读不到工作树，这一次不判构建残留”，不判红、也不报残留。
 test('构建前或构建后读不到工作树时，这一次不判构建残留', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-unreadable-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
@@ -156,7 +157,7 @@ test('构建前或构建后读不到工作树时，这一次不判构建残留',
 // 半成品路径不另报残留那一句（构建都已经失败了，归因必须是构建）。
 test('构建非零退出时日志带原退出码，不报残留', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-failed-build-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
@@ -199,7 +200,7 @@ async function assertShardsRunPlanOnce(suites, totals, env, options = {}) {
 
 test('--shard i/n: the shards together run every unit of the plan once, in its order; 1/1 is the plan as it runs today', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const all = Object.keys(SUITE_COMMANDS);
   // Any selection: every suite, one suite, and orders that put the listing suites at other places.
@@ -212,7 +213,7 @@ const hostedPlans = [['migration-verify', 'linux', 4], ['ci-suites', 'linux', 4]
 
 test('--shard: the hosted plans at their matrix counts run every partitioned unit once', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const [check, platform, total] of hostedPlans) {
     const { suites } = selectSuites(check, null, platform);
@@ -222,7 +223,7 @@ test('--shard: the hosted plans at their matrix counts run every partitioned uni
   }
 });
 
-test('--shard: a listing command runs its shard\'s files with its own switches; its known failures are those files\'', () => {
+test('--shard: a listing command runs its shard\'s files with its own switches; its known failures are those files\'', (t) => {
   const command = { cwd: 'apps/clued-cloud', known: 'clued-cloud', argv: [] };
   const argv = ['node', 'scripts/run-tests.mjs', '--test', '--test-concurrency=2', 'tests/a.test.mjs', 'tests/b.test.mjs', 'tests/c.test.mjs'];
   const only = (file) => ['node', 'scripts/run-tests.mjs', '--test', '--test-concurrency=2', file];
@@ -245,6 +246,7 @@ test('--shard: a listing command runs its shard\'s files with its own switches; 
   // Its own table, not the repository's: the first file the heaviest and the second the next, so by the packing rule (heaviest first
   // into the lightest shard) they are in different shards whatever seconds the real table has.
   const tableDir = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
+  t.after(() => removeTestDirectory(tableDir));
   const shardSecondsFile = path.join(tableDir, 'ci-shard-seconds.json');
   writeFileSync(shardSecondsFile, JSON.stringify({ [first]: 1000, [second]: 999 }));
   const summary = { type: 'summary', counts: {}, success: false };
@@ -266,7 +268,6 @@ test('--shard: a listing command runs its shard\'s files with its own switches; 
   assert.ok(two.ran.includes(second) && !two.ran.includes(first));
   assert.match(two.lines, new RegExp(`known failure::${second} :: b`));
   assert.doesNotMatch(two.lines, new RegExp(`${first} :: a`), 'the other shard\'s known failure is not this shard\'s');
-  rmSync(tableDir, { recursive: true, force: true });
 });
 
 test('--shard takes i/n with 1 <= i <= n, splits --run-selected only and runs only in a CI job', async () => {
@@ -322,7 +323,7 @@ const unitsOf = (calls) => shardUnits(calls.map(({ cwd, argv }) => ({ cwd, argv 
 
 test('--shard: shards that select differently (one runs every suite) still run each unit of the real selection once', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const [check, platform, total] of hostedPlans.filter(([name]) => name !== 'migration-verify')) {
     const all = selectSuites(check, null, platform).suites;
@@ -361,7 +362,7 @@ test('--shard: a python -m unittest command with an operand that is not a file r
 
 test('--shard: the summary tells a suite this shard ran no unit of from one it ran and passed', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const texts = [];
   for (let index = 1; index <= 2; index += 1) {
@@ -431,7 +432,7 @@ test('--shard: the changed files are those of the event\'s head; any doubt runs 
 // L5: a shard that stops early, and a command the pull request adds.
 test('--shard: a shard that stops at a failure stops only that suite there; every other assignment is unchanged', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const suites = ['components', 'retrigger-counter', 'selection'];
   const total = 3;
@@ -609,7 +610,7 @@ test('ci-shard-seconds.json is the writer\'s output: repository path -> whole se
 
 test('--shard by seconds: a missing or broken table is an empty one, with a notice; the shard still runs', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const write = (name, text) => { const file = path.join(temp, name); writeFileSync(file, text); return file; };
   const bad = [path.join(temp, 'missing.json'), write('corrupt.json', '{"a":'), write('array.json', '[1]'), write('null.json', 'null'),
     write('negative.json', '{"t/a.test.mjs":-3}'), write('fraction.json', '{"t/a.test.mjs":3.5}'), write('text.json', '{"t/a.test.mjs":"9"}'),
@@ -635,7 +636,7 @@ test('--shard by seconds: a missing or broken table is an empty one, with a noti
 
 test('--shard by seconds: a listing command says how much of the table it hit and logs each of its files\' seconds', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const files = SUITE_COMMANDS['admission-self-tests'][0].argv.slice(2);
   const table = path.join(temp, 'table.json');
   writeFileSync(table, `${JSON.stringify({ [files[0]]: 40, [files[1]]: 7, 'elsewhere/x.test.mjs': 5 })}\n`);
@@ -653,14 +654,16 @@ test('--shard by seconds: a listing command says how much of the table it hit an
   assert.match(text, new RegExp(`admission-self-tests: 按秒数分片，表里命中 2 / 本命令 ${files.length} 个文件`));
   const logged = lines.filter((line) => line.startsWith('admission-self-tests: file-seconds '));
   assert.equal(logged.length, 1);
-  assert.equal(logged[0], `admission-self-tests: file-seconds ${JSON.stringify({ [files[0]]: 1.8, [files[1]]: 2 })} metronome null`);
+  // Whimwren 改名 B4（PR-2）：日志按文件名排序；评估器测试改名后排到了 merge-admission-policy 后面。
+  const expectedSeconds = Object.fromEntries([[files[0], 1.8], [files[1], 2]].sort(([a], [b]) => (a < b ? -1 : 1)));
+  assert.equal(logged[0], `admission-self-tests: file-seconds ${JSON.stringify(expectedSeconds)} metronome null`);
   // The suite's first line names the table it read, so the shards' logs show they read the same one.
   assert.match(lines[0], /^admission-self-tests: shard 1\/1; 按秒数分片，表 3 条（[0-9a-f]{12}）$/);
 });
 
 test('--write-shard-seconds: the median of each file\'s samples in the shard logs, at least 1 second, keys sorted', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const one = path.join(temp, 'shard-1.log');
   const two = path.join(temp, 'shard-2.log');
   writeFileSync(one, ['2026-11-24T02:00:00.0000000Z resident-node: shard 1/4, units numbered from 3; 按秒数分片，表 0 条（e3b0c44298fc）',
@@ -725,7 +728,7 @@ test('the reporter uses the file wall clock ahead of the sum of its tests', asyn
 
 test('--write-shard-seconds takes the median of three whole-command samples', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-whole-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   // The key spells the interpreter python on every host; the step below declares python3 (the Linux spelling).
   const key = 'runner-budget-policy (.) python scripts/ci/validate_runner_budget_policy.py';
   const logs = [8, 40, 12].map((seconds, index) => {
@@ -868,9 +871,9 @@ test('monoSeconds：锁片全满兜底——第三超长单元及其余单元照
   }
 });
 
-// 任务 33670baf 块 A（修前必红用例 1）：上车门的整跑项 --run <suite> --shard i/n 按 CLUED_SHARD_SECONDS_JSON 分片，
+// 任务 33670baf 块 A（修前必红用例 1）：上车门的整跑项 --run <suite> --shard i/n 按 WHIMWREN_SHARD_SECONDS_JSON 分片，
 // 与 affected-plan 装份用的是同一张表；修前 --run 不读它，按仓库表分，跑的文件集不同。
-test('--run --shard packs by CLUED_SHARD_SECONDS_JSON, the table the plan packed by', async (t) => {
+test('--run --shard packs by WHIMWREN_SHARD_SECONDS_JSON, the table the plan packed by', async (t) => {
   const { root, dir, change } = candidateSelector(t);
   const names = ['a', 'b', 'c', 'd', 'e', 'f'];
   const files = names.map((name) => `scripts/ci/shard-env-${name}.test.mjs`);
@@ -879,7 +882,7 @@ test('--run --shard packs by CLUED_SHARD_SECONDS_JSON, the table the plan packed
   change('retrigger-counter', [{ cwd: '.', argv: ['node', '--test', ...files] }]);
   const table = Object.fromEntries(files.map((file, at) => [file, [100, 90, 10, 10, 10, 10][at]]));
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-env-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const tableFile = path.join(temp, 'ci-shard-seconds.json');
   writeFileSync(tableFile, JSON.stringify(table));
   // The plan's side: the same selector's shard plan with that table.
@@ -895,7 +898,7 @@ test('--run --shard packs by CLUED_SHARD_SECONDS_JSON, the table the plan packed
   const expected = planned(tableFile);
   assert.notDeepEqual(expected, planned(null), 'the fixture table must pack differently from the checked-in one');
   const run = spawnSync(process.execPath, [path.join(dir, 'ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', root, '--shard', '1/2'],
-    { env: { ...childEnv(), GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp, CLUED_SHARD_SECONDS_JSON: JSON.stringify(table) },
+    { env: { ...childEnv(), GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp, WHIMWREN_SHARD_SECONDS_JSON: JSON.stringify(table) },
       encoding: 'utf8', cwd: root });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const ran = [...run.stdout.matchAll(/^ran (shard-env-[a-f]\.test\.mjs)\r?$/gm)].map((match) => match[1]).sort();
@@ -944,11 +947,90 @@ test('每个 soloShard 套件的文件键都在仓库秒数表中（任务 493d9
   assert.ok(Object.values(SUITE_COMMANDS).flat().some((command) => command.soloShard), 'fleet-publish-chain 声明了 soloShard');
 });
 
-test('shardSecondsFileFromEnv：CLUED_SHARD_SECONDS_JSON 为空时也打印来源与键数一行（任务 493d9237）', () => {
+test('shardSecondsFileFromEnv：WHIMWREN_SHARD_SECONDS_JSON 为空时也打印来源与键数一行（任务 493d9237）', () => {
   for (const value of [undefined, '', '  ']) {
     const lines = [];
-    assert.equal(selection.shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: value }, os.tmpdir(), (line) => lines.push(line)), selection.SHARD_SECONDS_PATH);
+    assert.equal(selection.shardSecondsFileFromEnv({ WHIMWREN_SHARD_SECONDS_JSON: value }, os.tmpdir(), (line) => lines.push(line)), selection.SHARD_SECONDS_PATH);
     assert.equal(lines.length, 1, String(value));
     assert.match(lines[0], /^shard seconds: 来源=仓库表, 键数=\d+$/);
+  }
+});
+
+// Plan §6 item 4: a candidate entry's shard (--run <suite> --shard i/n --shard-plan <check>) gets only shard.check, no plan. The
+// shards of the real ci-suites on win32 (hosted, so the solo shard applies) run the full plan's units once each, and the file
+// the solo rule gives a shard of its own (prereq cache) shares it with no other unit.
+test('--shard-plan 的候选路径（只给 shard.check）：8 片合起来是整份计划各一次，prereq-cache 独占一片（win32，托管）', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-check-'));
+  t.after(() => removeTestDirectory(temp));
+  const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, RUNNER_ENVIRONMENT: 'github-hosted' };
+  const suites = selectSuites('ci-suites', null, 'win32').suites;
+  const unitsOf = (id, shard) => {
+    const calls = [];
+    const status = executeSuite(id, { root: ROOT, env, log, platform: 'win32', known: {}, ...(shard ? { shard } : {}),
+      spawn: (command, args, opts) => {
+        calls.push({ cwd: path.relative(ROOT, opts.cwd).replaceAll('\\', '/'), argv: [command, ...args].filter((arg) => !arg.startsWith('--test-reporter')) });
+        return { status: 0 };
+      },
+      readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }) });
+    assert.equal(status, 0, `${id} ${shard ? `shard ${shard.index}/${shard.total}` : 'whole'}`);
+    return shardUnits(calls).map((unit) => `${id} ${unit}`);
+  };
+  const whole = suites.flatMap((id) => unitsOf(id, null));
+  const total = 8;
+  const shards = Array.from({ length: total }, (unused, at) => suites.flatMap((id) => unitsOf(id, { index: at + 1, total, check: 'ci-suites' })));
+  assert.deepEqual(shards.flat().sort(), [...whole].sort(), 'the 8 shards run the full plan\'s units, each once');
+  const home = shards.findIndex((units) => units.some((unit) => unit.includes('fleet-publish-prereq-cache')));
+  assert.notEqual(home, -1, 'the prereq cache file is in some shard');
+  assert.deepEqual(shards[home].filter((unit) => !unit.includes('fleet-publish-prereq-cache')), [],
+    `shard ${home + 1} runs the prereq cache file alone`);
+});
+
+// Plan §6 item 8: without --shard-plan (affected-plan's --run --shard) a shard packs the suite on its own, and each shard's load
+// is what suiteShardSeconds says it is.
+test('--run --shard 不带 --shard-plan：每片负载与 suiteShardSeconds 一致', async (t) => {
+  const { root, dir, change } = candidateSelector(t);
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const files = names.map((name) => `scripts/ci/shard-plain-${name}.test.mjs`);
+  for (const file of files) writeFileSync(path.join(root, file), `console.log('ran ${path.posix.basename(file)}');\n`);
+  change('retrigger-counter', [{ cwd: '.', argv: ['node', '--test', ...files] }]);
+  const table = Object.fromEntries(files.map((file, at) => [file, [100, 90, 40, 30, 20, 10][at]]));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-plain-'));
+  t.after(() => removeTestDirectory(temp));
+  const tableFile = path.join(temp, 'ci-shard-seconds.json');
+  writeFileSync(tableFile, JSON.stringify(table));
+  const entry = await import(`${pathToFileURL(path.join(dir, 'ci-required-selection.mjs')).href}?t=${randomUUID()}`);
+  const env = { RUNNER_TEMP: temp, CI_BASE_SHA: 'f'.repeat(40) };
+  const total = 3;
+  const { loads } = entry.suiteShardSeconds('retrigger-counter', { root, env, total, seconds: new Map(Object.entries(table)), untimed: 1 });
+  for (let index = 1; index <= total; index += 1) {
+    const ran = [];
+    const status = entry.executeSuite('retrigger-counter', { root, env, log, known: {}, platform: 'linux', shard: { index, total }, shardSecondsFile: tableFile,
+      spawn: (command, args) => { ran.push(...args.map((arg) => arg.replaceAll(path.sep, '/')).filter((arg) => files.includes(arg))); return { status: 0 }; },
+      readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }) });
+    assert.equal(status, 0, `shard ${index}`);
+    assert.equal(ran.reduce((sum, file) => sum + table[file], 0), loads[index - 1], `shard ${index} of ${total}: its load`);
+  }
+});
+
+// Plan §6 item 9: --shard-plan is taken only as --run <suite> --shard i/n --shard-plan <check>; otherwise it exits 2, never ignored.
+test('--shard-plan：缺值、以旗标作值、重复、写成 --shard-plan=、不与 --run 加 --shard 同用，都退出 2', (t) => {
+  const empty = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-plan-'));
+  t.after(() => removeTestDirectory(empty));
+  const cli = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), ...args],
+    { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), GITHUB_EVENT_NAME: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' } });
+  const run = ['--run', 'retrigger-counter', '--root', empty];
+  const bad = [
+    [...run, '--shard', '1/2', '--shard-plan'],
+    [...run, '--shard', '1/2', '--shard-plan', '--only-named'],
+    [...run, '--shard', '1/2', '--shard-plan', 'ci-suites', '--shard-plan', 'ci-suites'],
+    [...run, '--shard', '1/2', '--shard-plan=ci-suites'],
+    ['--run-selected', 'ci-suites', '--root', empty, '--shard', '1/2', '--shard-plan', 'ci-suites'],
+    [...run, '--shard-plan', 'ci-suites'],
+    ['--run', '--shard-plan', 'ci-suites', '--root', empty, '--shard', '1/2'],
+  ];
+  for (const args of bad) {
+    const result = cli(args);
+    assert.equal(result.status, 2, `${args.join(' ')}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout + result.stderr, /--shard-plan/, args.join(' '));
   }
 });

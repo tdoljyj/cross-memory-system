@@ -8,10 +8,11 @@ import { spawnSync } from "node:child_process";
 import { installDailyHost } from "../scripts/install-resource-center-daily-runner.mjs";
 import { loadDailyHostConfig } from "../scripts/resource-center-daily-runner.mjs";
 import { assertResourceCenterNotStopped } from "../../../kernel/host/resource-center-renewal.mjs";
+import { removeTestDirectory } from './cluster-cleanup.mjs';
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 async function fixture(t) {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "clued-install-test-"));
-  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(base));
   const artifacts = {};
   for (const key of ["bundle", "consumer", "probe", "bwrap"]) {
     const p = path.join(base, key);await fs.writeFile(p, key);artifacts[key] = {path:p,sha256:hash(key)};
@@ -24,6 +25,9 @@ async function fixture(t) {
 test("installer stages pinned launchers and independently reopened journals without enabling", async t => {
   const request=await fixture(t),result=await installDailyHost(request);
   assert.equal(result.state,"staged-not-enabled");
+  // Whimwren rename B8: the files the installer writes name only whimwren.* ids.
+  assert.equal(result.contract,"whimwren.resource-center-daily-install/1");
+  assert.equal(JSON.parse(await fs.readFile(path.join(request.destination,"activation.pending.json"),"utf8")).contract,"whimwren.resource-center-daily-activation/1");
   await assert.rejects(fs.stat(path.join(request.destination,"Invoke-CluedResourceCenter.ps1")),/ENOENT/);
   await assert.rejects(loadDailyHostConfig(path.join(request.destination,"host.json"),result.config_sha256),/ENOENT/);
   await fs.rename(path.join(request.destination,"activation.pending.json"),path.join(request.destination,"activation.json"));

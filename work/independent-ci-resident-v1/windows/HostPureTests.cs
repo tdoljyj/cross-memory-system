@@ -116,7 +116,7 @@ public static class HostPureTests
             Yes(Directory.GetFiles(locks, "stop-*").Length == 1, "scm-stop-acknowledged-once");
             // The acknowledged request names this boot (F2): milliseconds since boot, no later than now.
             string asked = File.ReadAllText(Directory.GetFiles(locks, "stop-*")[0]);
-            Yes(asked.StartsWith("{\"contract\":\"clued.independent-ci.stop-request/1\",\"uptimeMs\":") && UptimeIn(asked) <= ResidentStopGate.GetTickCount64(), "scm-stop-request-names-this-boot:" + asked.Trim());
+            Yes(asked.StartsWith("{\"contract\":\"whimwren.independent-ci.stop-request/1\",\"uptimeMs\":") && UptimeIn(asked) <= ResidentStopGate.GetTickCount64(), "scm-stop-request-names-this-boot:" + asked.Trim());
             Yes(host.ExitCode == 0 && State(host) == 1, "scm-stop-exit-0-stopped");
             host.Stop(); Shutdown(host);
             Yes(!File.Exists(Path.Combine(state, "STOP-REQUESTED")) && Directory.GetFiles(locks).Length == 1, "scm-stop-later-stop-and-shutdown-write-nothing");
@@ -242,7 +242,7 @@ public static class HostPureTests
             Yes(!File.Exists(stopFile) && gate.Request() && File.Exists(stopFile), "gate-request-creates");
             ulong written = UptimeIn(File.ReadAllText(stopFile));
             Yes(written >= before && written <= ResidentStopGate.GetTickCount64() && File.ReadAllText(stopFile) == ResidentStopGate.RequestText(written), "gate-request-uptime:" + written);
-            Yes(ResidentStopGate.RequestText(123) == "{\"contract\":\"clued.independent-ci.stop-request/1\",\"uptimeMs\":123}\n", "gate-request-text");
+            Yes(ResidentStopGate.RequestText(123) == "{\"contract\":\"whimwren.independent-ci.stop-request/1\",\"uptimeMs\":123}\n", "gate-request-text");
             File.Delete(stopFile);
             // A stop still pending for an earlier executor is never truncated, renamed or rewritten.
             File.WriteAllText(stopFile, "earlier");

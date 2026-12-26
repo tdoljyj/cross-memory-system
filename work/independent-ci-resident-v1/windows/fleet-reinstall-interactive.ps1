@@ -17,7 +17,7 @@ function Get-NodeBrand([string]$path) {
 }
 # The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
 $Brand = Get-NodeBrand $PSCommandPath
-$FleetDeliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
+$FleetDeliveryRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
 $FleetResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $FleetReinstallTask = NodeName 'WhimwrenCIFleetReinstall' $Brand
 $FleetReinstallFolder = NodeName 'Whimwren' $Brand
@@ -114,7 +114,7 @@ function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256, 
 }
 
 function Install-FleetReinstallEntry([string]$operator, [string]$scriptPath) {
-  if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT -or $operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
+  if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT -or $operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
     throw 'FLEET_REINSTALL_INSTALL_REFUSED'
   }
   $claims = Join-Path $FleetDeliveryRoot 'claims'
@@ -296,7 +296,7 @@ function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) 
   $c = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\current.json')
   $now = [DateTimeOffset]::UtcNow
   $problems = New-Object Collections.Generic.List[string]
-  foreach ($t in @(@('contract', { $p.contract -ceq 'clued.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
+  foreach ($t in @(@('contract', { $p.contract -ceq 'whimwren.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
       @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
       @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }),
       @('version', { $p.targetFingerprint.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
@@ -438,7 +438,7 @@ function Request-FleetReinstallLaunchPermit($delivery) {
 
 function Assert-FleetReinstallLaunchPermit($delivery, $request, [DateTimeOffset]$now = [DateTimeOffset]::UtcNow) {
   $permit = Read-FleetDeliveryJson $request.path 4096
-  if ($permit.contract -cne 'clued.independent-ci.fleet-reinstall-launch/1' -or $permit.nonce -cne $request.nonce -or
+  if ($permit.contract -cne 'whimwren.independent-ci.fleet-reinstall-launch/1' -or $permit.nonce -cne $request.nonce -or
       $permit.operationId -cne $delivery.operationId -or $permit.requestSha256 -cne $delivery.requestSha256 -or
       $permit.bindingId -cne $delivery.bindingId -or $permit.bindingGeneration -ne $delivery.bindingGeneration -or
       $permit.installReceiptSha256 -cne $delivery.installReceiptSha256 -or $permit.hasPeer -ne $delivery.hasPeer) {
@@ -448,7 +448,7 @@ function Assert-FleetReinstallLaunchPermit($delivery, $request, [DateTimeOffset]
 }
 
 function Invoke-FleetInteractiveReinstall {
-  if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { return }
+  if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { return }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   if ((New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { return }
   if (-not [IO.File]::Exists((Join-Path $FleetDeliveryRoot 'pending.json'))) { return }

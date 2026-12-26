@@ -18,7 +18,7 @@ import { nodeProfile, recordInputs as fixtureInputs, roles, sourceFiles } from '
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RES = path.resolve(HERE, '..', '..', '..');
 const ORACLE = path.join(HERE, 'oracle.py');
-const TOOL = path.join(RES, 'linux', 'bin', 'clued-ci-upgrade-linux');
+const TOOL = path.join(RES, 'linux', 'bin', 'whimwren-ci-upgrade-linux');
 const sha = b => createHash('sha256').update(b).digest('hex');
 const PY = (() => { for (const c of ['python', 'python3']) { const r = spawnSync(c, ['-I', '-c', 'import sys; print(sys.version_info[0])']); if (r.status === 0 && String(r.stdout).trim() === '3') return c; } return null; })();
 const skip = PY ? false : 'no Python 3 on this machine: the differential tests need the Python originals';
@@ -60,7 +60,7 @@ async function basePackage(dir, { node = nodeProfile(), extraRoleValue = true } 
 }
 
 function rconfigDoc(d, { node, base, policyInput = 'C:\\p.json', companionInput = 'C:\\c.json', signer = null, nodeRecord = {} }) {
-  return { contract: 'clued.independent-ci.reinstall-config/1', workDir: d, repo: 'C:\\repo',
+  return { contract: 'whimwren.independent-ci.reinstall-config/1', workDir: d, repo: 'C:\\repo',
     basePackage: base, nodeRecord, nodeExe: 'C:\\node.exe', policyInput, companionInput, upgradeTokenFile: 'C:\\t\\resident-upgrade.token',
     runner: { binary: '"C:\\r\\RunnerService.exe"', sddl: 'D:(A;;;;;SY)' }, launcher: { pauseReason: 'p', rearmReason: 'r', w1PauseReason: 'w' },
     linux: { distribution: node.wslDistribution, installedManifest: 'C:\\i\\m.json', installedRoles: 'C:\\i\\roles-v3', host: { toolchainNodeSha256: 'b'.repeat(64), resultPublicKeySha256: 'c'.repeat(64) } },
@@ -140,7 +140,7 @@ test('roles-derived.py == rolesDerived end to end (the companion copy, fresh fac
   git(repo, 'init', '-q'); git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'B');
   const commit = git(repo, 'rev-parse', 'HEAD');
   const tool = await fs.readFile(TOOL);
-  await put(path.join(tree, 'work', 'independent-ci-resident-v1', 'linux', 'bin', 'clued-ci-upgrade-linux'), tool);
+  await put(path.join(tree, 'work', 'independent-ci-resident-v1', 'linux', 'bin', 'whimwren-ci-upgrade-linux'), tool);
   const ok = o.cases.filter(c => c.name === 'floats-and-unicode');
   const copy = {}, factsRoles = {};
   for (const c of ok) {
@@ -152,9 +152,9 @@ test('roles-derived.py == rolesDerived end to end (the companion copy, fresh fac
   }
   const resp = path.join(d, 'responses');
   const now = new Date().toISOString();
-  const facts = { contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal: 3, roles: factsRoles, upgradeToolSha256: sha(tool), observedAt: now };
+  const facts = { contract: 'whimwren.independent-ci.linux-version-facts/2', upgradeOrdinal: 3, roles: factsRoles, upgradeToolSha256: sha(tool), observedAt: now };
   await put(path.join(resp, 'version-facts.json'), JSON.stringify(facts));
-  await put(path.join(resp, 'roles-public.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-roles-public/2', upgradeOrdinal: 3, factsObservedAt: now, observedAt: now, files: copy }));
+  await put(path.join(resp, 'roles-public.json'), JSON.stringify({ contract: 'whimwren.independent-ci.linux-roles-public/2', upgradeOrdinal: 3, factsObservedAt: now, observedAt: now, files: copy }));
   const manifest = Buffer.from(o.manifest, 'base64');
   await put(path.join(d, 'source-manifest.json'), manifest);
   const runPy = () => {

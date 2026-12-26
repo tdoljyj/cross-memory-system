@@ -13,13 +13,14 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as U from '../rollout/fleet/universal.mjs';
 import { CLOSURE, RESIDENT } from '../rollout/fleet/facts.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHECKOUT = path.resolve(RES, '..', '..');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const windows = process.platform === 'win32';
 
-const closure = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.source-closure/2', paths: [] }));
+const closure = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.source-closure/2', paths: [] }));
 const base = () => new Map(U.TREE_FILES.map(p => [p, { mode: '100644', oid: null }]));
 function fixture(extra) {   // extra: path -> Buffer (a file the package would select)
   const listing = base();
@@ -131,7 +132,7 @@ test('E1 target: the real launcher reader takes verify-resident.ps1\'s helpers (
     assert.ok((await U.selectTree(listing, read)).includes(verify));
     const bytes = (await read([verify])).get(verify);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ps1ascii-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(dir));
     const stage = path.join(dir, 'stage'); fs.mkdirSync(stage);
     fs.writeFileSync(path.join(stage, 'verify-resident.ps1'), bytes);
     fs.writeFileSync(path.join(dir, 'driver.ps1'), DRIVER);
@@ -177,7 +178,7 @@ for (const [label, parts, start, refusesBom] of SEGMENTS) {
       assert.ok((await U.selectTree(listing, read)).includes(headless));
       const bytes = (await read([headless])).get(headless);
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ps1ascii-'));
-      t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+      t.after(() => removeTestDirectory(dir));
       fs.writeFileSync(path.join(dir, 'driver.ps1'), SEGMENT_DRIVER);
       const run = (name, data) => {
         const file = path.join(dir, name); fs.writeFileSync(file, data);

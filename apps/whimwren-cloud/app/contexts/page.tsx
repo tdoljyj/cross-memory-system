@@ -36,7 +36,7 @@ async function request(who: Session, signal: AbortSignal, input: Json): Promise<
     : response.status === 403 ? "当前账户无权管理此上下文。" : "请求未完成，请重新读取后重试。", response.status >= 500);
   return value;
 }
-const pendingKey = (subject: string) => "clued.pending-development-context:" + subject;
+const pendingKey = (subject: string) => "whimwren.pending-development-context:" + subject;
 function restoreCreation(subject: string): Creation | null {
   try {
     const raw = window.sessionStorage.getItem(pendingKey(subject));

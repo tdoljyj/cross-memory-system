@@ -16,7 +16,7 @@ using Microsoft.Win32.SafeHandles;
 // outside the job is looked at or touched, and no process tree is walked.
 // The child inherits exactly three handles: NUL as stdin and the host's own stdout and stderr, so the companion reads the
 // child's output unchanged. The host's report is the last line it writes on stderr:
-//   clued-job-host <nonce> {"contract":"clued.independent-ci.companion-job-host-report/1",...}
+//   clued-job-host <nonce> {"contract":"whimwren.independent-ci.companion-job-host-report/1",...}
 // The host exits with the child's exit code when the child ended on its own, 121 when it outlived the limit, 120 when no
 // child ran and 122 otherwise; the companion reads the report, not the code. The job closes with the host
 // (KILL_ON_JOB_CLOSE), so a host that is itself ended takes every process of its job with it.
@@ -28,7 +28,7 @@ public static class WhimwrenCompanionJobHost {
       if (brand == "whimwren") return name;
       return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
     }
- public const string Contract="clued.independent-ci.companion-job-host-report/1";
+ public const string Contract="whimwren.independent-ci.companion-job-host-report/1";
  public const uint MinTimeout=1000,MaxTimeout=3600000,DrainWait=30000;
  [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] internal struct Startup {public uint Size;public string Reserved,Desktop,Title;public uint X,Y,XSize,YSize,XChars,YChars,Fill,Flags;public ushort Show,Reserved2;public IntPtr ReservedBytes,Input,Output,Error;}
  [StructLayout(LayoutKind.Sequential)] internal struct StartupEx {public Startup Basic;public IntPtr Attributes;}

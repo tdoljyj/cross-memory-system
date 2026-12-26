@@ -2,12 +2,14 @@
 // first-install-chain.test.mjs (taken out of first-install-r5-defects.test.mjs:60-95, plan D:/w/tmp/PLAN-drill-loop-root-20261123.md
 // section 3, row "bing"). Real files only: functions, statements and top-level assignments are taken by AST from the package's own
 // PowerShell and run in Windows PowerShell 5.1, not elevated, on a CI root under TEMP. Not a test file itself (no node:test here).
+import { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 export const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const CHECKOUT = path.resolve(RES, '..', '..');
@@ -24,16 +26,19 @@ export const HELPER_CS = ['FormalPublicBoundaryV2.cs', 'FormalSession0V2.cs', 'S
 export const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 export const skip = process.platform === 'win32' ? false : 'Windows PowerShell 5.1 runs on Windows only';
 export const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
-export const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+export const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; };
 
 export const SID = 'S-1-5-21-111111111-2222222222-3333333333-';
 export const OPERATOR = `${SID}1000`, CONTROLLER = `${SID}1007`, COMPANION = `${SID}1008`, STRANGER = `${SID}1099`;
 export const RESIDENT = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';
 
 // One Windows PowerShell 5.1 run of `command` (the parent's process scope: `policy`); its last stdout line is JSON. A command too long for
-// one command line (32767 characters) runs from a script file (UTF-8 with BOM) under TEMP instead, removed afterwards. `spawn` is
+// one command line (32767 characters) runs from a script file (UTF-8 with BOM) under TEMP instead, removed after the file's tests. `spawn` is
 // injectable for the no-wall-clock tests of first-install-chain.test.mjs only. No wall-clock limit (task 11092b8b): a hang is the job's
 // timeout-minutes; a failed spawn reports the last 20 lines PowerShell wrote to stderr (a scan writes one per file).
+// ps() stays synchronous (its callers are), so its script directories are removed by the importing file's after hook.
+const scriptDirectories = [];
+after(async () => { for (const dir of scriptDirectories) await removeTestDirectory(dir); });
 export function ps(command, { policy = 'Bypass', raw = false, spawn = spawnSync } = {}) {
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; delete env.PSExecutionPolicyPreference;
   const encoded = Buffer.from(command, 'utf16le').toString('base64');
@@ -43,7 +48,7 @@ export function ps(command, { policy = 'Bypass', raw = false, spawn = spawnSync 
   try {
     r = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', policy, ...(dir ? ['-File', path.join(dir, 'run.ps1')] : ['-EncodedCommand', encoded])],
       { cwd: RES, env, encoding: raw ? 'buffer' : 'utf8', windowsHide: true, maxBuffer: 1 << 26 });
-  } finally { if (dir) fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { if (dir) scriptDirectories.push(dir); }
   if (r.error) assert.fail(`${r.error.message}\n--- last stderr lines ---\n${String(r.stderr ?? '').replace(/\r?\n$/, '').split(/\r?\n/).slice(-20).join('\n')}`);
   if (raw) return r;
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
@@ -128,7 +133,7 @@ export const invokeMigrate = `function Invoke-Migrate([switch]$Apply) {
 // the two folders above the CI root cannot be made by a test). Sets $checked (real paths) and $refused.
 export const formalBoundary = `Add-Type -Path @(${HELPER_CS.map(psLiteral).join(', ')}) -ReferencedAssemblies @($webExt.Location, 'System.Core')
 $node = New-Object 'Collections.Generic.Dictionary[string,object]'
-foreach ($kv in @(@('contract', 'clued.independent-ci.node-profile/1'), @('nodeName', 'state-parent-fixture'), @('hostname', 'FIXTURE01'), @('ownerSid', ${psLiteral(COMPANION)}),
+foreach ($kv in @(@('contract', 'whimwren.independent-ci.node-profile/1'), @('nodeName', 'state-parent-fixture'), @('hostname', 'FIXTURE01'), @('ownerSid', ${psLiteral(COMPANION)}),
     @('ownerProfileDirectory', 'C:\\Users\\fixture'), @('controllerSid', ${psLiteral(CONTROLLER)}), @('runnerService', 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture'),
     @('mutationMutex', 'Global\\CluedControlControllerMutationV1-FIXTURE01-1007'), @('wslDistribution', 'Ubuntu'))) { $node[$kv[0]] = $kv[1] }
 $bind = [NodeProfileV2].GetMethod('BindForProcess', [Reflection.BindingFlags]'NonPublic, Static')

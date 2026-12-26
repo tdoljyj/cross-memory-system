@@ -10,7 +10,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { Tiktoken } from 'js-tiktoken/lite';
 import o200kBase from 'js-tiktoken/ranks/o200k_base';
-import { serialize } from '../../../archive/scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
+import { serialize } from './minimum-context-serialize-fixture.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
@@ -57,7 +57,7 @@ const item = (local, itemType) => ({
 });
 const documentOf = (segmentId, items) => ({ schema_version: 'candidate_information.v1', segment_id: segmentId, items });
 const policyDoc = (taskClass, scopes, overrides = {}) => ({
-  schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
+  schema: 'whimwren.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
   allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: false,
   fields: { required: ['title'], optional: ['content', 'rationale'] }, max_items: 50, token_budget: 32768,
   tokenizer: TOKENIZER, freshness: { mode: 'current' }, ...overrides,
@@ -315,7 +315,8 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     };
     const project = async (name) => {
       const id = uuid();
-      const created = await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+      const created = await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: id,
         project_schema_version: 2, base_version: null, idempotency_key: key('proj'), mutation: { name: `S4 ${name}`,
           progress_status: 'active', aliases: [] } });
       assert.equal(created.status, 'committed', JSON.stringify(created));
@@ -432,7 +433,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         base_policy_version: 0 });
       assert.equal(normA.status, 'issued', JSON.stringify(normA));
       assert.equal(normA.policy_digest, normB.policy_digest, 'the digest is independent of key order');
-      assert.deepEqual(normA.confirmation_view.policy, { schema: 'clued.context-policy.v1', task_class: 'tc.validate',
+      assert.deepEqual(normA.confirmation_view.policy, { schema: 'whimwren.context-policy.v1', task_class: 'tc.validate',
         allowed_scopes: ['global'], allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'],
         allowed_tiers: ['authority_information', 'authority_knowledge'], allow_agent_authored: false,
         require_evidence: false, fields: { required: ['title'], optional: ['content', 'rationale'] },
@@ -549,7 +550,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         decision.lifecycle_status, decision.receipt_id],
       ['decision', '1', 'user_explicit', 'global', 'active', guardOut.decision_receipt_id]);
       assert.deepEqual(decision.type_fields, { rationale: 'Owner accepts this policy', context_policy: {
-        schema: 'clued.context-policy.v1', task_class: 'tc.guard', policy_version: 1, policy_digest: guardOut.policy_digest } });
+        schema: 'whimwren.context-policy.v1', task_class: 'tc.guard', policy_version: 1, policy_digest: guardOut.policy_digest } });
       assert.equal(decision.content, serialize(guardIssued.confirmation_view.policy), 'the Decision carries the policy text');
       const decisionReceipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1',
         [decision.receipt_id])).rows[0];
@@ -586,7 +587,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         record_schema_version: 1, lifecycle_status: 'active', scope: 'global', idempotency_key: key('forge'),
         authority: 'user_explicit', user_confirmed: true, confidence: 1, confidence_reason: 'S4 forged',
         source_refs: [], source_unavailable_reason: 'Synthetic fixture', mutation: { title: 'Forged policy',
-          content: 'x', type_fields: { rationale: 'x', context_policy: { schema: 'clued.context-policy.v1',
+          content: 'x', type_fields: { rationale: 'x', context_policy: { schema: 'whimwren.context-policy.v1',
             task_class: 'tc.forged', policy_version: 1, policy_digest: 'd'.repeat(64) } }, relations: {} } });
       assert.equal(forgedDecision.status, 'committed', JSON.stringify(forgedDecision));
       assert.equal(await count('whimwren_private.context_policies'), 1);
@@ -630,7 +631,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         'token_budget', 'tokenizer']);
       assert.deepEqual([e01Pack.pack.schema, e01Pack.pack.authoritative, e01Pack.pack.execution_authorization,
         e01Pack.pack.model_extraction, e01Pack.authoritative, e01Pack.execution_authorization],
-      ['clued.context-pack.v1', true, 'NOT_GRANTED', 'NOT_EVALUATED', true, 'NOT_GRANTED']);
+      ['whimwren.context-pack.v1', true, 'NOT_GRANTED', 'NOT_EVALUATED', true, 'NOT_GRANTED']);
       assert.deepEqual(e01Pack.pack.policy, { id: e01Policy.policyId, task_class: 'e2e.01', version: 1,
         digest: e01Policy.issued.policy_digest, decision: { id: e01Policy.accepted.supplemental.decision_record_id,
           version: 1, receipt_id: e01Policy.accepted.supplemental.decision_receipt_id } });
@@ -1221,7 +1222,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         { observed_at: '2020-01-01T00:00:00Z', mutation: { title: 'Agent edit', closure_summary: 'AGENT-INJECTED summary',
           closed_reason: 'AGENT-INJECTED reason', type_fields: { rationale: 'x', constraint: true,
             agent_injected: 'AGENT-INJECTED key', context_policy: {
-            schema: 'clued.context-policy.v1', task_class: 'dos.check', policy_version: 99,
+            schema: 'whimwren.context-policy.v1', task_class: 'dos.check', policy_version: 99,
             policy_digest: 'e'.repeat(64) } }, relations: { agent_injected: ['AGENT-INJECTED relation'] } } }));
       assert.equal(bindingEdit.status, 'committed', JSON.stringify(bindingEdit));
       await refusedWith('policy_decision_changed');

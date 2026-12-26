@@ -64,8 +64,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
           [[ "$MINUTES" =~ ^[1-5]$ ]] || { echo "minutes must be 1-5"; exit 1; }
@@ -81,8 +81,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
           printf 'true' | npx --yes "$WRANGLER" secret put "$SECRET_NAME" --name "$WORKER_NAME"
@@ -93,8 +93,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: sleep "$((MINUTES * 60))"
       - name: Close gate
         if: always()
@@ -105,8 +105,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
@@ -146,8 +146,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
           [[ "$DECISION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "decision_id must be a lowercase UUID"; exit 1; }
@@ -183,8 +183,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         run: |
           set -euo pipefail
           [[ "$DECISION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "decision_id must be a lowercase UUID"; exit 1; }

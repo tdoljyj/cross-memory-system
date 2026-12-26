@@ -212,7 +212,7 @@ jobs:
     # stalled migration must not hold the concurrency group longer than before.
     # The fleet release preflight reads the previous-interfaces job's replay within the 45.
     timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 207 || inputs.mode == 'fleet-accept' && 10 || 45 }}
-    # OwnerCredential §6.1: CLUED_MIGRATION_DATABASE_URL lives in this
+    # OwnerCredential §6.1: WHIMWREN_MIGRATION_DATABASE_URL lives in this
     # environment (Owner setting: deployment branches main only). Its database
     # login is also the release identity: only it may call the release door.
     environment: whimwren-release
@@ -358,24 +358,24 @@ jobs:
         working-directory: .
         env:
           NODE_OPTIONS: ''
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           FLEET_INTERFACE_RESULT: ${{ needs.previous-interfaces.outputs.evidence }}
         run: |
           set -euo pipefail
-          database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs record-interfaces
       - name: Read the fleet migration prerequisites
         if: ${{ !cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs read
       - name: Verify the missing fleet migration list
         if: ${{ inputs.mode == 'migrate' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
           MIGRATIONS: ${{ inputs.migrations }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs before-migrate
@@ -383,33 +383,33 @@ jobs:
         if: ${{ inputs.mode != 'source-capture' && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}
         timeout-minutes: 1
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: |
-          test -n "$CLUED_ATTESTATION_DATABASE_URL"
+          test -n "$WHIMWREN_ATTESTATION_DATABASE_URL"
       - name: Check least-privilege source credentials
         if: ${{ inputs.mode == 'source-capture' }}
         env:
           # b9f75f0e: no dependency or earlier step may preload code into the token check.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_STORAGE_SOURCE_DATABASE_URL }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_STORAGE_SOURCE_DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          test -n "$CLUED_ATTESTATION_DATABASE_URL"
+          test -n "$WHIMWREN_ATTESTATION_DATABASE_URL"
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
       - name: Check production backup encryption credential
         if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
         env:
-          CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
-        run: test -n "$CLUED_PRODUCTION_BACKUP_KEY"
+          WHIMWREN_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
+        run: test -n "$WHIMWREN_PRODUCTION_BACKUP_KEY"
       - name: Verify backup and migration database identity
         if: ${{ inputs.mode == 'migrate' }}
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
         run: |
-          node -e 'const fs=require("node:fs"),ref="ccxsikzwxlolxqlosril"; function identity(raw){let u;try{u=new URL(raw);}catch{throw new Error("Invalid production database URL");} if(!["postgres:","postgresql:"].includes(u.protocol)||u.pathname!=="/postgres"||[...u.searchParams.keys()].some(k=>["host","hostaddr","port","dbname","database","user","service","servicefile"].includes(k.toLowerCase()))) throw new Error("Unsupported production database routing"); const direct=u.hostname==="db."+ref+".supabase.co"&&(!u.port||u.port==="5432"),pool=/^[a-z0-9-]+\.pooler\.supabase\.com$/.test(u.hostname)&&["5432","6543"].includes(u.port)&&decodeURIComponent(u.username).split(".").at(-1)===ref; if(!direct&&!pool) throw new Error("Production backup and migration target mismatch");return "supabase:"+ref+":postgres";} const a=identity(process.env.CLUED_ATTESTATION_DATABASE_URL),b=identity(process.env.CLUED_MIGRATION_DATABASE_URL); if(a!==b) throw new Error("Production backup and migration target mismatch");fs.appendFileSync(process.env.GITHUB_ENV,"CLUED_PRODUCTION_DATABASE_IDENTITY="+a+"\n");'
+          node -e 'const fs=require("node:fs"),ref="ccxsikzwxlolxqlosril"; function identity(raw){let u;try{u=new URL(raw);}catch{throw new Error("Invalid production database URL");} if(!["postgres:","postgresql:"].includes(u.protocol)||u.pathname!=="/postgres"||[...u.searchParams.keys()].some(k=>["host","hostaddr","port","dbname","database","user","service","servicefile"].includes(k.toLowerCase()))) throw new Error("Unsupported production database routing"); const direct=u.hostname==="db."+ref+".supabase.co"&&(!u.port||u.port==="5432"),pool=/^[a-z0-9-]+\.pooler\.supabase\.com$/.test(u.hostname)&&["5432","6543"].includes(u.port)&&decodeURIComponent(u.username).split(".").at(-1)===ref; if(!direct&&!pool) throw new Error("Production backup and migration target mismatch");return "supabase:"+ref+":postgres";} const a=identity(process.env.WHIMWREN_ATTESTATION_DATABASE_URL),b=identity(process.env.WHIMWREN_MIGRATION_DATABASE_URL); if(a!==b) throw new Error("Production backup and migration target mismatch");fs.appendFileSync(process.env.GITHUB_ENV,"CLUED_PRODUCTION_DATABASE_IDENTITY="+a+"\n");'
       # Capacity gate (FABLE-prod-db-shrink-v2-20261124 §8): at or above 85% of
       # the 500 MB database limit, a migration that adds a table, an index or a
       # column is refused here, before the full backup. The size is read with the
@@ -420,18 +420,18 @@ jobs:
         if: ${{ inputs.mode == 'migrate' }}
         timeout-minutes: 5
         env:
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           MIGRATIONS: ${{ inputs.migrations }}
         run: |
           set -euo pipefail
-          database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL; URL-encode special characters in the password"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL; URL-encode special characters in the password"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           psql_read() { docker run --rm -i --user "$(id -u):$(id -g)" postgres:17-alpine \
             psql "$database_url" -v ON_ERROR_STOP=1 -X -tA -c "$1"; }
           size_bytes=$(psql_read 'select pg_database_size(current_database())') \
             || { echo "::error::容量门：读不到生产库大小；没有备份、没有迁移，生产没有变化"; exit 1; }
-          sweep=$(psql_read "select case when not exists (select 1 from cron.job where jobname = 'clued-retention-sweep') then 'absent' else (select count(*) from cron.job_run_details d join cron.job j on j.jobid = d.jobid where j.jobname = 'clued-retention-sweep' and d.status = 'succeeded' and d.end_time > now() - interval '48 hours')::text end" 2>/dev/null) || sweep=''
+          sweep=$(psql_read "select case when not exists (select 1 from cron.job where jobname in ('whimwren-retention-sweep', 'clued-retention-sweep')) then 'absent' else (select count(*) from cron.job_run_details d join cron.job j on j.jobid = d.jobid where j.jobname in ('whimwren-retention-sweep', 'clued-retention-sweep') and d.status = 'succeeded' and d.end_time > now() - interval '48 hours')::text end" 2>/dev/null) || sweep=''
           if [ "$sweep" = 0 ]; then
-            echo "::warning::每日清理 clued-retention-sweep 最近 48 小时没有一次成功（cron.job_run_details）；不影响本次迁移"
+            echo "::warning::每日清理 whimwren-retention-sweep 最近 48 小时没有一次成功（cron.job_run_details）；不影响本次迁移"
           fi
           files=''
           for name in $(printf '%s' "$MIGRATIONS" | tr ',' ' '); do
@@ -446,8 +446,8 @@ jobs:
         id: pre_migration_backup
         if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
-          CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
         run: |
           set -euo pipefail
           evidence_dir=.sites-runtime/release-evidence
@@ -491,7 +491,7 @@ jobs:
           trap cleanup_plaintext EXIT
           trap 'exit 130' INT
           trap 'exit 143' TERM
-          database_url=$(node -e 'const url = new URL(process.env.CLUED_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           docker run --rm -d --name "$backup_container" \
             --label "clued.backup-scratch=$backup_tmp" \
             --user "$(id -u):$(id -g)" \
@@ -508,10 +508,10 @@ jobs:
           dump_bytes=$(wc -c < "$dump_path" | tr -d ' ')
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
             -in "$dump_path" -out "$encrypted_path" \
-            -pass env:CLUED_PRODUCTION_BACKUP_KEY
+            -pass env:WHIMWREN_PRODUCTION_BACKUP_KEY
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
             -in "$encrypted_path" -out "$verified_path" \
-            -pass env:CLUED_PRODUCTION_BACKUP_KEY
+            -pass env:WHIMWREN_PRODUCTION_BACKUP_KEY
           test "$(sha256sum "$verified_path" | cut -d' ' -f1)" = "$dump_sha256"
           encrypted_sha256=$(sha256sum "$encrypted_path" | cut -d' ' -f1)
           node -e 'const fs=require("node:fs"); const proof=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(proof.verified!==true) throw new Error("Unverified backup scope"); process.stdout.write(JSON.stringify({contract:"clued.production-pre-migration-backup.v1",source_commit:process.env.GITHUB_SHA,database_project:"clued-prod",database_identity:process.env.CLUED_PRODUCTION_DATABASE_IDENTITY,scope:proof.scope,scope_verification:proof,dump_sha256:process.argv[2],dump_bytes:Number(process.argv[3]),encrypted_sha256:process.argv[4],created_at:new Date().toISOString()},null,2)+"\n")' \
@@ -529,16 +529,16 @@ jobs:
       - name: Record migration database login role
         if: ${{ inputs.mode == 'migrate' }}
         env:
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
-          test -n "$CLUED_MIGRATION_DATABASE_URL"
+          test -n "$WHIMWREN_MIGRATION_DATABASE_URL"
           # A malformed URL (for example an unencoded @ or # in the password)
           # is reported without echoing the value.
-          database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL; URL-encode special characters in the password"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL; URL-encode special characters in the password"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           role=$(docker run --rm -i --user "$(id -u):$(id -g)" postgres:17-alpine \
             psql "$database_url" -v ON_ERROR_STOP=1 -X -tA -c 'select current_user') \
-            || { echo "::error::Cannot connect with CLUED_MIGRATION_DATABASE_URL; nothing changed"; exit 1; }
+            || { echo "::error::Cannot connect with WHIMWREN_MIGRATION_DATABASE_URL; nothing changed"; exit 1; }
           [ -n "$role" ] || { echo "::error::Unexpected answer from the migration database; nothing changed"; exit 1; }
           echo "Migration database login role: $role"
       - name: Recheck the fleet release commit before applying migrations
@@ -580,14 +580,14 @@ jobs:
         id: apply_migrations
         if: ${{ inputs.mode == 'migrate' }}
         env:
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           MIGRATIONS: ${{ inputs.migrations }}
-          CLUED_CONFIRM_ORIGIN: https://whimwren.com
+          WHIMWREN_CONFIRM_ORIGIN: https://whimwren.com
         run: |
           set -euo pipefail
           evidence_dir=.sites-runtime/release-evidence
           mkdir -p "$evidence_dir"
-          database_url=$(node -e 'const url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           psql() { docker run --rm -i --user "$(id -u):$(id -g)" -e DATABASE_URL="$database_url" \
             -v "$PWD:/work:ro" -w /work postgres:17-alpine psql "$database_url" -v ON_ERROR_STOP=1 -X "$@"; }
           grant() { node ../../scripts/ci/clued-release-door.mjs "$@"; }
@@ -633,7 +633,7 @@ jobs:
             if [ "$first" = no ]; then order=probe
             elif [ "$door" = t ]; then order=consume
             else
-              echo "::error title=发布门::发布门 clued_private.release_door_v1 不在生产库里（CLUED_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"
+              echo "::error title=发布门::发布门 clued_private.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"
               exit 1
             fi
             version=$(date -u +%Y%m%d%H%M%S)
@@ -721,7 +721,7 @@ jobs:
         if: ${{ !cancelled() && inputs.mode == 'migrate' && inputs.fleet_release_run != '' && (steps.apply_migrations.outcome == 'success' || steps.apply_migrations.outcome == 'failure') }}
         timeout-minutes: 3
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs after-migrate
       # The first step checks the public Release assets and prepares the request
@@ -752,11 +752,11 @@ jobs:
         working-directory: .
         env:
           NODE_OPTIONS: ''
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
-          CLUED_CONFIRM_ORIGIN: https://whimwren.com
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_CONFIRM_ORIGIN: https://whimwren.com
         run: |
           set -euo pipefail
-          database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           delivery=$(node -e 'const input = JSON.parse(require("node:fs").readFileSync(process.argv[1])); process.stdout.write(input.delivery ? "yes" : "no")' "$RUNNER_TEMP/clued-fleet-accept-input.json")
           # 25282558: the delivery branch walks each node's facts through the candidate's package-lifecycle.ps1 under pwsh
           # (the hosted ubuntu image has it); without pwsh it refuses here, named, instead of failing inside the walk.
@@ -786,7 +786,7 @@ jobs:
           printf '%s\n' "$answer" | node scripts/ci/clued-fleet-accept.mjs report --error-file "$err"
       # b9f75f0e: before any dependency code runs, resolve node through the clean
       # PATH and write it to a step output (later steps cannot rewrite outputs;
-      # a GITHUB_ENV variable they can). The token steps call "$CLUED_NODE_BIN".
+      # a GITHUB_ENV variable they can). The token steps call "$WHIMWREN_NODE_BIN".
       - name: Capture the node binary for the token steps
         id: capture-node
         if: ${{ inputs.mode != 'fleet-accept' }}
@@ -802,16 +802,16 @@ jobs:
           # Task 57445713: past the dependency install, no step holding a secret lets a GITHUB_ENV BASH_ENV run first.
           BASH_ENV: ''
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_STORAGE_SOURCE_DATABASE_URL }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_STORAGE_SOURCE_DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
           REQUEST_ID: ${{ inputs.source_request_id }}
           REQUEST_DIGEST: ${{ inputs.source_request_digest }}
         run: |
           mkdir -p .sites-runtime/storage-client-source
-          "$CLUED_NODE_BIN" scripts/storage-client-registration-source.mjs \
+          "$WHIMWREN_NODE_BIN" scripts/storage-client-registration-source.mjs \
             --request-id "$REQUEST_ID" \
             --expected-request-digest "$REQUEST_DIGEST" \
             --expected-release-sha "$GITHUB_SHA" \
@@ -860,7 +860,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           mkdir -p .sites-runtime/release-evidence
           node scripts/production-release-gate.mjs --pre-deploy \
@@ -890,12 +890,12 @@ jobs:
         env:
           BASH_ENV: ''
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
+        run: '"$WHIMWREN_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
       # Before the grant and the first change to the Workers: the version each one
       # serves and the commit the public edge serves (main /healthz, Connect
       # smoke), so a failed deploy or verification below rolls back to exactly
@@ -912,11 +912,11 @@ jobs:
           RELEASE_MODE: ${{ inputs.mode }}
           BASH_ENV: ''
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json'
+        run: '"$WHIMWREN_NODE_BIN" scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json'
       # Task 6794b63f: the record leaves the runner before the grant and every deploy, under one fixed name, so a run
       # cut off later (runner lost, force-cancelled) is recovered without it: whimwren-cloud-release-recover.yml and the
       # next release's opening recovery read it. No record off the runner, no change to any Worker.
@@ -925,7 +925,7 @@ jobs:
         timeout-minutes: 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-cloud-worker-versions
+          name: whimwren-cloud-worker-versions
           path: apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
           overwrite: true
           if-no-files-found: error
@@ -948,11 +948,11 @@ jobs:
           # Steps before this one ran dependency code (npm ci, tests, build);
           # none of it may preload code into the grant check.
           NODE_OPTIONS: ''
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
-          CLUED_CONFIRM_ORIGIN: https://whimwren.com
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_CONFIRM_ORIGIN: https://whimwren.com
         run: |
           set -euo pipefail
-          database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           psql() { docker run --rm -i --user "$(id -u):$(id -g)" postgres:17-alpine psql "$database_url" -v ON_ERROR_STOP=1 -X "$@"; }
           err=$(mktemp "$RUNNER_TEMP/clued-release-door-XXXXXX")
           trap 'rm -f -- "$err"' EXIT
@@ -970,20 +970,20 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           # The Worker's producer and consumer bindings need the queue before deploy.
-          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues info whimwren-storage-jobs >/dev/null; then
+          if ! "$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues info whimwren-storage-jobs >/dev/null; then
             # A Worker rollback would not remove a queue: release only reads.
             if [ "$RELEASE_MODE" = "release" ]; then
               echo "::error::whimwren-storage-jobs is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
               exit 1
             fi
-            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create whimwren-storage-jobs
+            "$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create whimwren-storage-jobs
           fi
       # Task 489152fa (B5 cleanup): the Worker's r2_buckets binding names whimwren-storage-staging, so the bucket
       # must exist before deploy; the one-off bootstrap workflow that created it is deleted, and this step replaces
@@ -996,22 +996,22 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           # Read first: the bucket list decides, exactly like the queue step's queues info.
-          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging; then
+          if ! "$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging; then
             # A Worker rollback would not remove a bucket: release only reads.
             if [ "$RELEASE_MODE" = "release" ]; then
               echo "::error::whimwren-storage-staging is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
               exit 1
             fi
-            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket create whimwren-storage-staging
+            "$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket create whimwren-storage-staging
             # Read back at once: the bucket must be present right after the create.
-            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging \
+            "$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging \
               || { echo "::error::whimwren-storage-staging missing after create" >&2; exit 1; }
           fi
       # Framework revision 43 (issuer step): wrangler.production.jsonc declares OAuth issuers (KV namespace, Worker secret,
@@ -1028,17 +1028,17 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
-          CLUED_WRANGLER_CLI: ${{ github.workspace }}/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_WRANGLER_CLI: ${{ github.workspace }}/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
-          # The script spawns the lockfile-installed CLI named in CLUED_WRANGLER_CLI and points it at the production Worker itself.
-          "$CLUED_NODE_BIN" scripts/issuer-provision.mjs ensure --mode "$RELEASE_MODE"
-      - name: Deploy Clued PDF extractor Worker
+          # The script spawns the lockfile-installed CLI named in WHIMWREN_WRANGLER_CLI and points it at the production Worker itself.
+          "$WHIMWREN_NODE_BIN" scripts/issuer-provision.mjs ensure --mode "$RELEASE_MODE"
+      - name: Deploy Whimwren PDF extractor Worker
         id: first_deploy
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
@@ -1046,7 +1046,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
@@ -1054,16 +1054,16 @@ jobs:
         # PDFs in its own isolate. It has no bindings, vars or secrets and no public
         # route, and is deployed first because the main Worker's PDF_EXTRACTOR
         # service binding names it.
-        run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.pdf-extractor.jsonc'
-      - name: Deploy Clued production Worker
+        run: '"$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.pdf-extractor.jsonc'
+      - name: Deploy Whimwren production Worker
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 8
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           BASH_ENV: ''
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
@@ -1071,8 +1071,8 @@ jobs:
         # held by another script by itself, but two Workers running the same cron would run it twice.
         run: |
           set -euo pipefail
-          "$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record .sites-runtime/release-evidence/worker-versions.json
-          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars
+          "$WHIMWREN_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record .sites-runtime/release-evidence/worker-versions.json
+          "$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars
       - name: Wait until production serves this commit
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
@@ -1097,7 +1097,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
@@ -1105,8 +1105,8 @@ jobs:
         # routes move to whimwren-connect first; the deploy then publishes the new code on them.
         run: |
           set -euo pipefail
-          "$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record .sites-runtime/release-evidence/worker-versions.json
-          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/whimwren-connect-build/worker.mjs" --config ../whimwren-connect/wrangler.production.jsonc --no-bundle --keep-vars
+          "$WHIMWREN_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record .sites-runtime/release-evidence/worker-versions.json
+          "$WHIMWREN_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/whimwren-connect-build/worker.mjs" --config ../whimwren-connect/wrangler.production.jsonc --no-bundle --keep-vars
       - name: Verify Whimwren Connect production release
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
@@ -1123,7 +1123,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: >-
           node scripts/projection-postflight.mjs
           --evidence-out .sites-runtime/release-evidence/production-postflight.json
@@ -1172,7 +1172,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: node scripts/verify-currentness-transport.mjs --production --evidence-out .sites-runtime/release-evidence/currentness-attestation.json
       - name: Report an unconfirmed G6 attestation
         if: ${{ failure() && steps.g6.outcome == 'failure' }}
@@ -1189,7 +1189,7 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-cloud-production-release-${{ github.run_id }}
+          name: whimwren-cloud-production-release-${{ github.run_id }}
           path: |
             apps/whimwren-cloud/.sites-runtime/release-evidence/production-preflight.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/currentness-attestation.json
@@ -1222,7 +1222,7 @@ jobs:
         timeout-minutes: 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-migrate-halt
+          name: whimwren-migrate-halt
           path: apps/whimwren-cloud/.sites-runtime/release-evidence/migrate-halt.json
           if-no-files-found: ignore
           retention-days: 30
@@ -1236,11 +1236,11 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           set -euo pipefail
-          test -n "$CLUED_ATTESTATION_DATABASE_URL"
-          database_url=$(node -e 'const url = new URL(process.env.CLUED_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          test -n "$WHIMWREN_ATTESTATION_DATABASE_URL"
+          database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           out=.sites-runtime/production-applied
           mkdir -p "$out"
           docker run --rm -i --user "$(id -u):$(id -g)" \
@@ -1258,7 +1258,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-production-applied-${{ github.run_id }}
+          name: whimwren-production-applied-${{ github.run_id }}
           path: apps/whimwren-cloud/.sites-runtime/production-applied/production-applied.json
           if-no-files-found: ignore
           retention-days: 30
@@ -1319,17 +1319,17 @@ jobs:
         env:
           BASH_ENV: ''
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs rollback --from .sites-runtime/release-evidence/worker-versions.json --out .sites-runtime/release-evidence/worker-rollback.json'
+        run: '"$WHIMWREN_NODE_BIN" scripts/release-worker-versions.mjs rollback --from .sites-runtime/release-evidence/worker-versions.json --out .sites-runtime/release-evidence/worker-rollback.json'
       - name: Preserve rollback evidence
         if: ${{ always() }}
         timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-cloud-production-rollback-${{ github.run_id }}
+          name: whimwren-cloud-production-rollback-${{ github.run_id }}
           path: |
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json

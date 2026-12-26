@@ -63,8 +63,8 @@ export function checkApplicationWorkflows(directory) {
 
 export const PLATFORM_TEMP_ENVIRONMENT = Object.freeze({
   TMPDIR: "${{ runner.temp }}", TMP: "${{ runner.temp }}", TEMP: "${{ runner.temp }}",
-  PYTHONPYCACHEPREFIX: "${{ runner.temp }}/clued-pycache",
-  WRANGLER_LOG_PATH: "${{ runner.temp }}/clued-wrangler-logs",
+  PYTHONPYCACHEPREFIX: "${{ runner.temp }}/whimwren-pycache",
+  WRANGLER_LOG_PATH: "${{ runner.temp }}/whimwren-wrangler-logs",
 });
 const ACTION = /^(?:\.\/(?:[a-zA-Z0-9_-]+\/)?\.github\/actions\/ci-temporary-storage)$/;
 const VENDOR_ACTION = /^actions\/(?:checkout|setup-node|setup-python|cache|upload-artifact)@/;
@@ -123,64 +123,23 @@ function trustedArchiveIndex(name, id, steps) {
 // Whole YAML, parsed definition, guard and builtin-only producer closure pins
 // prevent coverage metadata alone from registering an exception. Later runtime
 // still requires the ordinary bootstrap. Source acceptance is a separate gate.
+// Whimwren 改名 B4：三个工作流的准入闸门改设 WHIMWREN_ADMISSION_GATE_* 新名，contract-placement 的守卫步骤先设
+// WHIMWREN_AUTOMATION_SELF_HOSTED、旧名并存。workflow/definition 重钉：contract-placement 4898299b/2b0a7742 ->
+// 8b105a25/ff180672（guard step e82d657e -> 1e00da4d），gitleaks 8f26f681/3fe6c6fc -> 59cd67f7/5e502267，
+// trivy 56ae1b34/14669a55 -> 980dcc44/f0c3f60d；两者 guard step 与 closure 不变。
+// Whimwren 改名 B4（PR-2）：三个工作流换成 PR-1 预登记的终版字节，按终版重钉：contract-placement 8b105a25/ff180672 ->
+// eaad3547/5ea912dd（guard step 1e00da4d -> 759ae9ba），gitleaks 59cd67f7/5e502267 -> 4f841a85/9a0664ed，
+// trivy 980dcc44/f0c3f60d -> d1b1c8db/6f986241（两者 guard step b0077e02 -> 86e68b19）；closure 不变。
 const REGISTERED_PRE_BOOTSTRAP = [
-  {
-    "file": "whimwren-handover-disposable-idle.yml",
-    "job": "disposable-idle",
-    "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "d89bf7c250eb92a86d1816f952b26f1f375a1fdc6e03e80dc2bb2af7dc215ebe",
-    "definition_sha256": "1aff24171342f3537c21544cf17c19cc98006747c770562ecfe614a10a115e17",
-    "guardIndex": 1,
-    "bootstrapIndex": 3,
-    "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
-    "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
-      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
-    },
-    "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
-    "conditional_checkout_implied_by_guard": false
-  },
-  {
-    "file": "whimwren-handover-external-qualification.yml",
-    "job": "qualify",
-    "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "48ac3f0a459268ecf6a95001ebd3a860bd866bccbfc0dbb985b5680ef1c16308",
-    "definition_sha256": "bfe3ba48b4c0d1a5fa14804f94f85f58cb15352cbf0c33b5c3f59620d33ad241",
-    "guardIndex": 1,
-    "bootstrapIndex": 3,
-    "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
-    "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
-      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
-    },
-    "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
-    "conditional_checkout_implied_by_guard": false
-  },
-  {
-    "file": "whimwren-native617-admission-dispatch.yml",
-    "job": "admit",
-    "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "55c86845ec1260feefdf82eaae869f99fafd72b1917e5099fe9bf6c58a8e7b9b",
-    "definition_sha256": "9e3c85d980460f5f9e23ba894eed37f9e9b6eeb4214823d1b45e445225f8aa54",
-    "guardIndex": 1,
-    "bootstrapIndex": 3,
-    "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
-    "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
-      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
-    },
-    "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
-    "conditional_checkout_implied_by_guard": false
-  },
   {
     "file": "contract-placement.yml",
     "job": "contract-placement",
     "lifecycle": "ordinary-qualified-subject-guard-v1",
-    "workflow_sha256": "4898299bee3e804a19acfef51d15b582e5a52526a655a290cf09bb56c39de84b",
-    "definition_sha256": "2b0a7742e800d3bdc444997cedb350974eccd9be12c10a8c5cd882b35191ed0d",
+    "workflow_sha256": "eaad3547e32139de79803d376faa10989fe20030dd212874f779f346fb2e88af",
+    "definition_sha256": "5ea912dd7786d8ec9271fab49230f4bc8df7278b6cd15b4aedd322353a2b36e7",
     "guardIndex": 2,
     "bootstrapIndex": 3,
-    "guard_step_sha256": "e82d657ea857f6d873fcc2e8b706312d6998c9c5c7ca39e702115e41b7e504ad",
+    "guard_step_sha256": "759ae9bac6b602ab0a23ef85baf62f8f3e623fe5215541f0c10a69f05afee9f5",
     "closure": {},
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
     "conditional_checkout_implied_by_guard": true
@@ -189,13 +148,13 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "gitleaks.yml",
     "job": "gitleaks-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "8f26f68167abfc8310180d63ce5e50dab1a373550ca91b60ccd7b5d00813e740",
-    "definition_sha256": "3fe6c6fc2147f36b7abb327c0aebeaa3f9539a59ce90476306e8f7787d63259d",
+    "workflow_sha256": "4f841a850f1b3845c46dfe1662ea4e2c01d8b9a5b597be2d043ae2c5a79b1b35",
+    "definition_sha256": "9a0664ed74a7d669e2a70e3b740792d423ca777f956b7ab096712006032fbf5d",
     "guardIndex": 1,
     "bootstrapIndex": 2,
-    "guard_step_sha256": "b0077e02ed3891f020e69c880d2dcfdc1f593ee354ec4303350ca23157f4aa95",
+    "guard_step_sha256": "86e68b19acd26d93293fd38b51ee97d7e355be50ffa7909848d2f84125fdbe68",
     "closure": {
-      "scripts/ci/clued-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
+      "scripts/ci/whimwren-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
     "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false
@@ -204,13 +163,13 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "trivy.yml",
     "job": "trivy-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "56ae1b34169c34bad38eb8014fdc040cc73f6614c19c66ffa91de7399eda011c",
-    "definition_sha256": "14669a552d28a47dee3bdc6da8bed8092bc28af843576393d142c7eed63a60fb",
+    "workflow_sha256": "d1b1c8db5ccb65fcb7fafbcf07e1cfcb01f8198d797cf55f152766f4cf4340a1",
+    "definition_sha256": "6f986241509ef65b8165bcdf8e11829fbf6a0eadda97a517ff7e319296e04487",
     "guardIndex": 1,
     "bootstrapIndex": 2,
-    "guard_step_sha256": "b0077e02ed3891f020e69c880d2dcfdc1f593ee354ec4303350ca23157f4aa95",
+    "guard_step_sha256": "86e68b19acd26d93293fd38b51ee97d7e355be50ffa7909848d2f84125fdbe68",
     "closure": {
-      "scripts/ci/clued-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
+      "scripts/ci/whimwren-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
     "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false
@@ -368,7 +327,7 @@ export function repositoryTemporaryStorageFindings(document, name, audit, contex
 }
 
 export function checkRepositoryWorkflows(directory, catalog = JSON.parse(readFileSync(new URL("coverage.json", import.meta.url), "utf8"))) {
-  if (catalog.schema !== "clued.ci-temporary-storage-coverage/1") return ["temporary-data audit schema is invalid"];
+  if (catalog.schema !== "whimwren.ci-temporary-storage-coverage/1") return ["temporary-data audit schema is invalid"];
   const files = readdirSync(directory).filter(name => /\.ya?ml$/.test(name));
   const findings = [];
   const root = path.resolve(directory, "../..");

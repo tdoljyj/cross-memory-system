@@ -47,7 +47,7 @@ public sealed class SwapBroker : ServiceBase
     const string ResponseContract = "clued.independent-ci.swap-broker-response/2";
     // C1 config /3 pins the full public node profile and original acceptance bytes.
     // Node identity never adds a mutex or runner-DACL manager (SYSTEM/Administrators only).
-    const string ConfigContract = "clued.independent-ci.swap-broker-config/3";
+    const string ConfigContract = "whimwren.independent-ci.swap-broker-config/3";
     const int MaxRequestBytes = 4096;
     // Review MAJOR-1: LocalSystem cannot be made unprivileged by DACLs (its SID keeps every SY grant), but its
     // token privileges can be cut to these (`sc privs CluedCISwapBroker SeChangeNotifyPrivilege/SeCreateGlobalPrivilege`):
@@ -374,7 +374,7 @@ public sealed class SwapBroker : ServiceBase
       try {
         var readback=Renewal.Object(output);
         if (Renewal.Str(readback,"status")!="OBSERVED" ||
-            Renewal.Str(readback,"contract")!="clued.independent-ci.rehearsal-file-locks/1" ||
+            Renewal.Str(readback,"contract")!="whimwren.independent-ci.rehearsal-file-locks/1" ||
             Renewal.Str(readback,"coverage")!="installed-public-binaries-only" ||
             !object.Equals(readback["secretsEnumerated"],false) || Renewal.Number(readback,"fileCount")<1) return null;
         var external=Renewal.List(readback,"external");
@@ -516,7 +516,7 @@ public sealed class SwapBroker : ServiceBase
         } catch { Interlocked.CompareExchange(ref fleetPullRequestId,null,id); throw; }
         #pragma warning restore 420
     }
-    const string RenewResponse="clued.independent-ci.connection-renew-response/1";
+    const string RenewResponse="whimwren.independent-ci.connection-renew-response/1";
     void StartRenewal(string id,string kind,string outFile) {
         // Slow HTTPS or a TPM failure cannot occupy the SCM swap worker. Only one journal writer at a time.
         if(Interlocked.CompareExchange(ref renewalBusy,1,0)!=0) {
@@ -720,8 +720,8 @@ public sealed class SwapBroker : ServiceBase
 internal static class FleetPull {
     const string Kind = "fleet-pull";
     const string ReinstallKind = "fleet-reinstall";
-    const string DeliveryRoot = @"C:\ProgramData\CluedFleetDelivery";
-    const string RequestContract = "clued.independent-ci.resident-upgrade-request/1";
+    const string DeliveryRoot = @"C:\ProgramData\WhimwrenFleetDelivery";
+    const string RequestContract = "whimwren.independent-ci.resident-upgrade-request/1";
     const string Prepared = "FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED";
     const string NeedsReinstall = "FLEET_NODE_UPGRADE_NEEDS_REINSTALL";
     const string AlreadyCurrent = "FLEET_NODE_ALREADY_AT_THIS_PACKAGE";
@@ -805,7 +805,8 @@ internal static class FleetPull {
         env["WINDIR"] = windows;
         env["PATH"] = Environment.SystemDirectory;
         env["TEMP"] = env["TMP"] = testTemp ?? run;
-        if (testTemp!=null) env["CLUED_UNDER_TEST"] = "1";
+        // Whimwren 改名 B4：测试标记两个名字都设，改名前的子进程脚本只认旧名 CLUED_UNDER_TEST。
+        if (testTemp!=null) { env["WHIMWREN_UNDER_TEST"] = "1"; env["CLUED_UNDER_TEST"] = "1"; }
         // d81efffe: the Release override exists only in fixture runs. Production clears every variable here.
         if (testTemp!=null && releaseBase!=null) env["FLEET_RELEASE_BASE"] = releaseBase;
         env["FLEET_UPGRADE_DEADLINE_MS"] = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + timeoutMs - 30000)
@@ -1037,7 +1038,7 @@ internal static class FleetPull {
     static string ReinstallOperator(string root,string ownerSid,bool fixture) {
         var account=ReadReinstallInstallRecord(Path.Combine(root,"install","companion-account.json"),4096,fixture,optional:true);
         string sid=account==null ? ownerSid : Renewal.Str(account,"operatorSid");
-        Renewal.Require((account==null || Renewal.Str(account,"contract")=="clued.independent-ci.companion-account/1") &&
+        Renewal.Require((account==null || Renewal.Str(account,"contract")=="whimwren.independent-ci.companion-account/1") &&
             Regex.IsMatch(sid ?? "",@"\AS-1-5-21-(?:[0-9]+-){3}[0-9]+\z"),"FLEET_REINSTALL_OPERATOR_REFUSED");
         return sid;
     }
@@ -1126,10 +1127,10 @@ internal static class FleetPull {
         Directory.SetAccessControl(dir,security);
     }
 
-    const string ReinstallContract="clued.independent-ci.fleet-reinstall/1";
-    const string ResultContract="clued.independent-ci.fleet-reinstall-result/1";
-    const string LaunchContract="clued.independent-ci.fleet-reinstall-launch/1";
-    internal const string LifecycleJournal=@"C:\ProgramData\CluedFleetLifecycle\operation.json";
+    const string ReinstallContract="whimwren.independent-ci.fleet-reinstall/1";
+    const string ResultContract="whimwren.independent-ci.fleet-reinstall-result/1";
+    const string LaunchContract="whimwren.independent-ci.fleet-reinstall-launch/1";
+    internal const string LifecycleJournal=@"C:\ProgramData\WhimwrenFleetLifecycle\operation.json";
 
     static Dictionary<string,object> Child(Dictionary<string,object> value,string key) {
         object item;
@@ -1872,7 +1873,7 @@ internal static class Renewal
     internal static string Stamp(DateTime t) { return t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture); }
     static string NewToken() {
         var bytes = new byte[32];
-        try { using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes); return "clued_bnd_" + Base64Url(bytes); }
+        try { using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes); return "whimwren_bnd_" + Base64Url(bytes); }
         finally { Array.Clear(bytes,0,bytes.Length); }
     }
     internal static string MatchKind(byte[] raw) {
@@ -1890,7 +1891,7 @@ internal static class Renewal
     }
     internal static string Token(string raw) {
         string t = raw == null ? "" : raw.Trim(' ','\t','\n','\r','\v','\f');
-        Require(Regex.IsMatch(t,@"\Aclued_bnd_[a-zA-Z0-9_-]{8,480}\z"),"RENEW_CURRENT_TOKEN_REFUSED");
+        Require(Regex.IsMatch(t,@"\A(?:clued|whimwren)_bnd_[a-zA-Z0-9_-]{8,480}\z"),"RENEW_CURRENT_TOKEN_REFUSED");
         return t;
     }
     internal static string Json(object value) { return new JavaScriptSerializer().Serialize(value); }
@@ -1943,7 +1944,7 @@ internal static class Renewal
             Require(previous.Count==8 && previous.ContainsKey("previousSha256") && Json(sorted)==record &&
                 (previous["previousSha256"]==null || NodeProfileV2.Hash(Str(previous,"previousSha256"))) &&
                 Id(Str(previous,"rebindReceiptId")) && Stamp(Expires(Str(previous,"activatedAt")))==Str(previous,"activatedAt") &&
-                Str(previous,"contract")=="clued.independent-ci.ci-connection/1" && Str(previous,"baseNodeIdentitySha256")==ctx.Identity &&
+                Str(previous,"contract")=="whimwren.independent-ci.ci-connection/1" && Str(previous,"baseNodeIdentitySha256")==ctx.Identity &&
                 Str(previous,"bindingId")==old.Binding && Number(previous,"bindingGeneration")==old.Generation && Str(previous,"tokenPinSha256")==Pin(actual),
                 "RENEW_CURRENT_TOKEN_REFUSED");
         } else if(ctx.BaselineBinding!=null) {
@@ -2027,13 +2028,13 @@ internal static class Renewal
         string nextRecord=null;
         if(ctx.Kind=="ci") {
             nextRecord=Json(new SortedDictionary<string,object>(StringComparer.Ordinal) {
-                {"contract","clued.independent-ci.ci-connection/1"},{"activatedAt",intent.At},{"baseNodeIdentitySha256",ctx.Identity},
+                {"contract","whimwren.independent-ci.ci-connection/1"},{"activatedAt",intent.At},{"baseNodeIdentitySha256",ctx.Identity},
                 {"bindingGeneration",next.Generation},{"bindingId",next.Binding},{"previousSha256",intent.Previous},
                 {"rebindReceiptId",next.Receipt},{"tokenPinSha256",Pin(intent.Token)}
             });
         } else {
             nextRecord=Json(new SortedDictionary<string,object>(StringComparer.Ordinal) {
-                {"contract","clued.independent-ci.upgrade-connection/1"},{"baseNodeIdentitySha256",ctx.Identity},
+                {"contract","whimwren.independent-ci.upgrade-connection/1"},{"baseNodeIdentitySha256",ctx.Identity},
                 {"bindingGeneration",next.Generation},{"bindingId",next.Binding},{"receiptId",next.Receipt},{"tokenPinSha256",Pin(intent.Token)}
             });
         }
@@ -2188,10 +2189,10 @@ internal sealed class RenewalKey : IDisposable
 // cbe653ca step 3 (PLAN-cbe653ca §2.1 interface 1, §2.2 Windows): one JIT runner config per job for this node's runner slot.
 // The node key signs the request exactly as it signs the connection renewal (canonical JSON without "signature", raw r||s
 // base64url); only LocalSystem opens that key, so the slot supervisor CluedRunnerSlots (LocalSystem) asks through the verb
-//   SwapBroker.exe --runner-jit    stdin {"contract":"clued.independent-ci.runner-jit-request/1","slot":"<slot>"}
+//   SwapBroker.exe --runner-jit    stdin {"contract":"whimwren.independent-ci.runner-jit-request/1","slot":"<slot>"}
 // which answers one JSON line {ok,codes,encoded_jit_config,runner_id} on stdout: the config goes nowhere else.
 internal static class RunnerJit {
-    internal const string Contract="clued.ci-runner-jit/1", RequestContract="clued.independent-ci.runner-jit-request/1";
+    internal const string Contract="clued.ci-runner-jit/1", RequestContract="whimwren.independent-ci.runner-jit-request/1";
     // The issuing Worker (scripts/ci/runner-jit, POST /v1/runner/jit). A slot the Worker has not enabled answers 404 SLOT_DISABLED,
     // which the slot supervisor reads as "slot off" (the old runner service stays).
     internal static readonly string Issuer="https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";
@@ -2527,14 +2528,14 @@ internal sealed class RenewalGateway
         catch(FileNotFoundException) {code="RENEW_INSTALL_RECORD_ABSENT";}
         catch(DirectoryNotFoundException) {code="RENEW_INSTALL_RECORD_ABSENT";}
         catch(Exception) {code="RENEW_UNAVAILABLE";}
-        Console.Out.WriteLine(Renewal.Json(new {contract="clued.independent-ci.reinstall-renew/1",code=code,
+        Console.Out.WriteLine(Renewal.Json(new {contract="whimwren.independent-ci.reinstall-renew/1",code=code,
             grantRequestId=refusal==null?null:refusal.GrantRequestId,retryAfterSeconds=refusal==null?null:refusal.RetryAfterSeconds,
             bindingId=result==null?null:result.Binding,bindingGeneration=result==null?(long?)null:result.Generation}));
         return code==null?0:1;
     }
     const string SelfContract="clued.ci.connection-self/1";
     Dictionary<string,object> Self(string hash) {
-        var reply=post(rpc+"/rest/v1/rpc/clued_ci_connection_self_v1",publicKey,
+        var reply=post(rpc+"/rest/v1/rpc/whimwren_ci_connection_self_v1",publicKey,
             Renewal.Json(new { p_token_hash=hash, p_input=new {scope=scope} }));
         Renewal.Require(Renewal.Str(reply,"status")=="ok" && Renewal.Str(reply,"contract")==SelfContract &&
             reply.ContainsKey("node") && Renewal.Id(Renewal.Str(reply,"binding_id")),"RENEW_CONNECTION_MISMATCH");
@@ -2659,7 +2660,7 @@ internal sealed class RenewalGateway
             bool poll=delisted && Renewal.Str(target,"operation_id")==operation;
             Dictionary<string,object> answer;
             try {
-                answer=post(rpc+"/rest/v1/rpc/clued_work_verify_v1",publicKey,Renewal.Json(new {
+                answer=post(rpc+"/rest/v1/rpc/whimwren_work_verify_v1",publicKey,Renewal.Json(new {
                     p_token_hash=hash,p_input=new {action="fleet_maintenance",command=poll?"status":"delist",scope=scope,node_id=live.Node,
                         binding_generation=live.Generation,grant_id=grant,operation_id=operation,method="in_place"}
                 }));
@@ -2759,8 +2760,8 @@ sealed class BrokerRefusal : Exception {
 // stages that publish no check); the resident's own copy of the rule is classify.mjs#ABORTABLE_IN_FLIGHT.
 public static class StopRequest
 {
-    public const string Contract = "clued.independent-ci.swap-broker-stop/1";
-    public const string ReceiptContract = "clued.independent-ci.swap-broker-stop-receipt/1";
+    public const string Contract = "whimwren.independent-ci.swap-broker-stop/1";
+    public const string ReceiptContract = "whimwren.independent-ci.swap-broker-stop-receipt/1";
     public static readonly int[] AbortableStages = { 2, 4, 6 };
     public const double GraceSeconds = 5;
     // Pure: what to do with a valid stop request this second, from the runner's status (state, pid) and the PID this
@@ -2864,6 +2865,6 @@ public static class BrokerTokenPrivileges
     {
         var parts = new string[privileges.Length];
         for (int i = 0; i < privileges.Length; i++) parts[i] = "\"" + privileges[i] + "\"";
-        return "{\"contract\":\"clued.independent-ci.service-token-privileges/1\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
+        return "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
     }
 }

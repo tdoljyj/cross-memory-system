@@ -5,7 +5,7 @@
 #     D:/w/tmp/leak/toke-count.ps1 made without elevation; only the tag with the most paged pool bytes in use is printed;
 #   - K32GetPerformanceInfo (kernel32): the paged pool in total, the commit charge and the commit limit.
 # Prints one line of JSON:
-#   {"contract":"clued.independent-ci.pool-reading/1","top":{"tag":"Toke","pagedBytes":5619316736,"pagedCount":2582116},
+#   {"contract":"whimwren.independent-ci.pool-reading/1","top":{"tag":"Toke","pagedBytes":5619316736,"pagedCount":2582116},
 #    "pagedPoolBytes":6012345678,"commitBytes":40000000000,"commitLimitBytes":80000000000}
 # pagedBytes: the tag's PagedUsed; pagedCount: its allocations not yet freed. The companion never looks at a tag's name to decide.
 # Any failure: exit 1 and nothing on stdout. No Add-Type (it compiles through csc.exe and needs a writable TEMP): the native calls
@@ -80,7 +80,7 @@ try {
   $marshal::FreeHGlobal($perf)
   if ($page -le 0 -or $limit -le 0 -or $paged -le 0) { exit 1 }
 
-  $out = '{"contract":"clued.independent-ci.pool-reading/1","top":{"tag":"' + $tag.ToString() + '","pagedBytes":' + $bestUsed.ToString($inv) +
+  $out = '{"contract":"whimwren.independent-ci.pool-reading/1","top":{"tag":"' + $tag.ToString() + '","pagedBytes":' + $bestUsed.ToString($inv) +
     ',"pagedCount":' + $live.ToString($inv) + '},"pagedPoolBytes":' + $paged.ToString($inv) + ',"commitBytes":' + $commit.ToString($inv) +
     ',"commitLimitBytes":' + $limit.ToString($inv) + '}'
   [Console]::Out.Write($out)

@@ -1,4 +1,4 @@
-// The real-clock guard and the debt list (Clued Task 11092b8b; FABLE-no-real-clock-20261122 §5, FABLE-defect-remediation-plan
+// The real-clock guard and the debt list (Whimwren Task 11092b8b; FABLE-no-real-clock-20261122 §5, FABLE-defect-remediation-plan
 // -20261124 §3.4). Each guard case writes a small checkout (a test file, maybe code under test and a debt list) and runs it
 // with node --test and the guard preloaded the way the entry will (clockGuardEnv), as a real child process.
 // This file is test code under the guard itself: it reads no clock and waits on no timer, and the fixture texts that name
@@ -32,9 +32,9 @@ function checkout(files) {
   return root;
 }
 // node --test on one file of the checkout, the guard preloaded as the entry preloads it.
-function runGuarded(root, file) {
+function runGuarded(root, file, names = (env) => env) {
   const record = path.join(root, 'clock-record.jsonl');
-  const env = { ...process.env, ...clockGuardEnv({ root, record }) };
+  const env = names({ ...process.env, ...clockGuardEnv({ root, record }) });
   delete env.NODE_TEST_CONTEXT; // the fixture's run is a run of its own, not a child of this one
   const result = spawnSync(process.execPath, ['--test', '--test-reporter=spec', file], { cwd: root, env, encoding: 'utf8' });
   const text = existsSync(record) ? readFileSync(record, 'utf8') : '';
@@ -51,6 +51,28 @@ test('a new test that reads Date.now() fails through the guard, at its line, wit
   assert.match(run.output, /a real event {2}-> until\(probe/);
   assert.deepEqual(run.record.refused.map(({ api, file, line }) => ({ api, file, line })), [{ api: 'Date.now()', file: 'test/now.test.mjs', line: 4 }]);
   assert.match(run.record.lines.join('\n'), /^fixture: 1 real-clock use in test code\n {2}test\/now\.test\.mjs:4 Date\.now\(\)$/);
+});
+
+// Whimwren 改名 B4: the guard reads WHIMWREN_CLOCK_ROOT / WHIMWREN_CLOCK_RECORD first; the old CLUED_ names alone (a scan that
+// predates the rename) still work, and a non-empty new name wins over the old one.
+test('the guard reads the new clock names first and the old ones alone still work', () => {
+  const files = { 'test/now.test.mjs': `${header}test('reads the clock', () => {\n  assert.ok(Date.now() > 0);\n});\n` };
+  const only = (prefix) => (env) => {
+    for (const name of ['CLOCK_ROOT', 'CLOCK_RECORD']) delete env[`${prefix}_${name}`];
+    return env;
+  };
+  for (const [label, names] of [['new names alone', only('CLUED')], ['old names alone', only('WHIMWREN')]]) {
+    const run = runGuarded(checkout(files), 'test/now.test.mjs', names);
+    assert.notEqual(run.status, 0, `${label}: ${run.output}`);
+    assert.deepEqual(run.record.refused.map(({ api, file }) => ({ api, file })), [{ api: 'Date.now()', file: 'test/now.test.mjs' }], label);
+  }
+  const elsewhere = mkdtempSync(path.join(os.tmpdir(), 'clock-guard-other-'));
+  made.push(elsewhere);
+  const run = runGuarded(checkout(files), 'test/now.test.mjs', (env) => ({ ...env, CLUED_CLOCK_ROOT: elsewhere,
+    CLUED_CLOCK_RECORD: path.join(elsewhere, 'r.jsonl') }));
+  assert.notEqual(run.status, 0, run.output);
+  assert.equal(run.record.refused.length, 1, 'the new root and record win');
+  assert.equal(existsSync(path.join(elsewhere, 'r.jsonl')), false, 'nothing written to the old record');
 });
 
 // The checkout given through a junction (Windows) or a link: node names a module by its real path, the entry may name the
@@ -501,7 +523,10 @@ test('the check run as the entry runs it, with the guard preloaded, still checks
 test('the guard environment and what counts as test code', () => {
   const env = clockGuardEnv({ root: REPO, record: path.join(REPO, 'r.jsonl') });
   assert.equal(env.NODE_OPTIONS, `--import=${GUARD_URL}`);
-  assert.equal(env.CLUED_CLOCK_ROOT, REPO);
+  assert.equal(env.WHIMWREN_CLOCK_ROOT, REPO);
+  assert.equal(env.CLUED_CLOCK_ROOT, REPO, 'both names while a guard that predates the rename reads only the old one');
+  assert.equal(env.WHIMWREN_CLOCK_RECORD, path.join(REPO, 'r.jsonl'));
+  assert.equal(env.CLUED_CLOCK_RECORD, path.join(REPO, 'r.jsonl'));
   assert.equal(testFileKind('apps/x/tests/a.mjs'), 'js');
   assert.equal(testFileKind('scripts/ci/x.test.mjs'), 'js');
   assert.equal(testFileKind('apps/x/src/a.mjs'), null);

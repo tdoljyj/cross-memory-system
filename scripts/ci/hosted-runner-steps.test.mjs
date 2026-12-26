@@ -37,9 +37,9 @@ test('托管工作流不拿 github.event.before 当基线（staging 强制改指
   assert.doesNotMatch(text, /github\.event\.before/);
 });
 
-// 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 CLUED_CI_HOST_LACKS，
+// 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 WHIMWREN_CI_HOST_LACKS（旧名 CLUED_ 兜底），
 // 不跑带 [needs:<能力>] 的用例。节点工作流若也设了它，节点上这些用例会悄悄不跑，所以 .github 下别处出现即红。
-test('只有重套件 Windows 工作流与定向测试的托管 job 声明 CLUED_CI_HOST_LACKS，.github 下别处出现即红', () => {
+test('只有重套件 Windows 工作流与定向测试的托管 job 声明 WHIMWREN_CI_HOST_LACKS / CLUED_CI_HOST_LACKS，.github 下别处出现即红', () => {
   const root = fileURLToPath(new URL('../../.github/', import.meta.url));
   const elsewhere = readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
     .map(e => path.join(e.parentPath ?? e.path, e.name))
@@ -49,7 +49,7 @@ test('只有重套件 Windows 工作流与定向测试的托管 job 声明 CLUED
     .filter(file => !['workflows/whimwren-targeted-tests.yml', 'workflows/whimwren-required-tests-windows.yml',
       'workflows/whimwren-boarding.yml']
       .includes(path.relative(root, file).replaceAll('\\', '/')))
-    .filter(file => readFileSync(file, 'utf8').includes('CLUED_CI_HOST_LACKS'))
+    .filter(file => /(?:WHIMWREN|CLUED)_CI_HOST_LACKS/.test(readFileSync(file, 'utf8')))
     .map(file => path.relative(root, file).replaceAll('\\', '/'));
   assert.deepEqual(elsewhere, [], '只有托管工作流可以声明主机缺的能力');
 });
@@ -246,7 +246,7 @@ test('上车门 gitleaks 在旧 base 下 PR 带假密钥则红', { skip: noBash 
 // 两份重套件工作流却没有“按声明装 Git”，选择器入口核主次版本不符拒跑（运行 46533609046、46533608992）。托管机上
 // 先装声明的 Git，步骤与本工作流逐字相同（只多托管条件，节点跳过、入口核对兜底）；Windows 托管作业进程是提权管理员，
 // 声明 non-elevated。作业上限不在此调：准入门不许无门控工作流调高节点可达作业的 timeout-minutes
-// （clued-work-admission.mjs self_hosted_timeout_raised_ungated）。
+// （whimwren-work-admission.mjs self_hosted_timeout_raised_ungated）。
 const HOSTED_ONLY = "        if: runner.environment == 'github-hosted'";
 const RUNS_SUITES = /(?:ci-required-selection\.mjs|"\$SELECTOR") --run/;
 // 作业的各步（以 name: 或 uses: 等键开头），YAML 别名换成锚点那一步的原文，锚点标记去掉。
@@ -305,11 +305,12 @@ test('任务 5f2ab233 T1：重套件工作流每个跑套件的作业在托管�
     'whimwren-required-tests.yml/clued-cloud-tests', 'whimwren-required-tests.yml/migration-verify']);
 });
 
-test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_HOST_LACKS，托管机上为 non-elevated、节点上为空', () => {
+test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 WHIMWREN_CI_HOST_LACKS（过渡期旧名同值），托管机上为 non-elevated、节点上为空', () => {
   const steps = resolvedSteps(REQUIRED_WINDOWS, jobs(REQUIRED_WINDOWS).get('ci-suites-windows') ?? '');
   const step = steps[named(steps, 'Select and run the suites declared for Windows')] ?? '';
-  const value = /\n {10}CLUED_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1];
-  assert.ok(value, 'Windows 套件那一步的 env 没有按 runner.environment 声明 CLUED_CI_HOST_LACKS');
+  const value = /\n {10}WHIMWREN_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1];
+  assert.ok(value, 'Windows 套件那一步的 env 没有按 runner.environment 声明 WHIMWREN_CI_HOST_LACKS');
+  assert.equal(/\n {10}CLUED_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1], value, '旧名过渡期同值');
   const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
   assert.equal(lacks('github-hosted'), 'non-elevated');
   assert.equal(lacks('self-hosted'), '');
@@ -383,7 +384,8 @@ test('affected-plan 作业分平台传入实测秒数，取实测只读、不挡
     assert.ok(start >= 0, `缺 seconds-${flavor} 步骤`);
     const step = block.slice(start, block.indexOf('\n      - ', start));
     assert.match(step, /continue-on-error: true/);
-    assert.ok(step.includes(`CLUED_SHARD_WORKFLOW: ${workflow}`), `seconds-${flavor} 读 ${workflow} 的实测`);
+    assert.ok(step.includes(`WHIMWREN_SHARD_WORKFLOW: ${workflow}`), `seconds-${flavor} 读 ${workflow} 的实测`);
+    assert.ok(step.includes(`CLUED_SHARD_WORKFLOW: ${workflow}`), `seconds-${flavor} 过渡期旧名同值（可信基线上的旧脚本只认旧名）`);
     assert.match(step, /node trusted\/scripts\/ci\/shard-seconds-latest\.mjs/);
     assert.match(step, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
   }

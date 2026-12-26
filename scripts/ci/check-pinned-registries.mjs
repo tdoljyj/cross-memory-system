@@ -11,7 +11,7 @@
 // Registries covered (id: registry -> regeneration):
 //   reconcile  scripts/ci/clued-merge-reconcile-source.json   fixed workflow and Role (manual review)
 //   control-source-pins  pure component-version changes in the initial control Source; all other historical pins stay fixed
-//   components config/clued-components.json                   scripts/clued_components.py (bump; no stored digest)
+//   components config/whimwren-components.json                   scripts/whimwren_components.py (bump; no stored digest)
 //   agent-contract worker/generated/{agent-contract,components}.ts  generate-agent-contract.mjs
 //   plugin     integrations/claude-code/whimwren/ (copies of skills/hooks)  build_claude_code_plugin.py
 //   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/clued-cloud)
@@ -66,7 +66,7 @@ export function resolveBase(root, explicit, env = process.env, knownMainRefs = (
 // The generator may be checking its uncommitted outputs. Only the controller
 // authenticates a complete checkout against HEAD before loading credentials.
 async function checkReconcile(root) {
-  const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/clued-merge-reconcile-source.mjs')).href);
+  const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/whimwren-merge-reconcile-source.mjs')).href);
   try {
     mod.verifyReconcileRegistration(root);
     return { id: 'reconcile', status: 'ok' };
@@ -79,11 +79,11 @@ async function checkReconcile(root) {
 function checkComponents(root, base) {
   if (!base) return { id: 'components', status: 'unchecked', reason: 'no base: pass --base <main commit>', fix: COMPONENTS_FIX };
   if (!gitOk(root, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])) return { id: 'components', status: 'unchecked', reason: `base ${base} is not a commit here; fetch main first`, fix: COMPONENTS_FIX };
-  const result = spawnSync(PYTHON, ['scripts/clued_components.py', 'check', '--base', base], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(PYTHON, ['scripts/whimwren_components.py', 'check', '--base', base], { cwd: root, encoding: 'utf8' });
   if (result.error) return { id: 'components', status: 'unchecked', reason: `${PYTHON} did not run: ${result.error.message}`, fix: COMPONENTS_FIX };
   if (result.status === 0) return { id: 'components', status: 'ok' };
   const lines = (result.stderr + result.stdout).split('\n').map((l) => l.trim()).filter(Boolean);
-  return { id: 'components', status: 'stale', registry: 'config/clued-components.json', details: lines, fix: COMPONENTS_FIX };
+  return { id: 'components', status: 'stale', registry: 'config/whimwren-components.json', details: lines, fix: COMPONENTS_FIX };
 }
 
 const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/clued-cloud && npm ci)';
@@ -100,7 +100,7 @@ export const GENERATED = [
 ];
 
 // A missing dependency is a failure when the job provided the application dependencies (the selection's marker), and
-// otherwise not checked here, saying why (appDependencyGap; Clued Task 10399304).
+// otherwise not checked here, saying why (appDependencyGap; Whimwren Task 10399304).
 function checkGenerated(root, entry, env = process.env) {
   // Whimwren 改名 B5-T1 过渡：生成器脚本、依赖文件和修复命令按本检出里实际存在的云端应用目录（apps/whimwren-cloud 或
   // apps/clued-cloud）给出；GENERATED 仍按旧前缀写。
@@ -122,10 +122,10 @@ function checkMechanicalPolicy(root) {
   }
 }
 
-const CONTROL_SOURCE_FIX = 'node scripts/ci/clued-control-source-pins.mjs --base <main commit> --write';
+const CONTROL_SOURCE_FIX = 'node scripts/ci/whimwren-control-source-pins.mjs --base <main commit> --write';
 async function checkControlPins(root, base) {
   try {
-    const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/clued-control-source-pins.mjs')).href);
+    const mod = await import(pathToFileURL(path.join(root, 'scripts/ci/whimwren-control-source-pins.mjs')).href);
     const result = await mod.checkControlSourcePins(root, { base });
     // Once merged, this commit is the trusted base of every later candidate.
     // A committed checkout (as in CI) must therefore also pass as its own base;

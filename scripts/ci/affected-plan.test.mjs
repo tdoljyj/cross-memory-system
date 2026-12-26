@@ -206,8 +206,8 @@ const PR_1499_FILES = [
   'apps/clued-cloud/tests/production-publisher-source.test.mjs',
   'apps/clued-cloud/tests/stage6-contract.test.mjs',
   'apps/clued-cloud/worker/generated/components.ts',
-  'config/clued-components.json',
-  'config/clued-mechanical-files.json',
+  'config/whimwren-components.json',
+  'config/whimwren-mechanical-files.json',
   'docs/maintenance/production-publisher-admission.md',
   'scripts/ci/activity-conflict-caller.test.mjs',
   'scripts/ci/check-pinned-registries.mjs',
@@ -218,15 +218,15 @@ const PR_1499_FILES = [
   'scripts/ci/ci-required-selection.test.mjs',
   'scripts/ci/ci-usage-report.mjs',
   'scripts/ci/ci-usage-report.test.mjs',
-  'scripts/ci/clued-control-workflow-reconcile-source.test.mjs',
-  'scripts/ci/clued-control-workflow-source.mjs',
-  'scripts/ci/clued-control-workflow-source.test.mjs',
+  'scripts/ci/whimwren-control-workflow-reconcile-source.test.mjs',
+  'scripts/ci/whimwren-control-workflow-source.mjs',
+  'scripts/ci/whimwren-control-workflow-source.test.mjs',
   'scripts/ci/clued-handover-external-source-check.mjs',
   'scripts/ci/clued-handover-external-source-check.test.mjs',
-  'scripts/ci/clued-merge-executor.test.mjs',
-  'scripts/ci/clued-merge-slot-ci.test.mjs',
-  'scripts/ci/clued-source-only-workflow.test.mjs',
-  'scripts/ci/clued-work-admission.test.mjs',
+  'scripts/ci/whimwren-merge-executor.test.mjs',
+  'scripts/ci/whimwren-merge-slot-ci.test.mjs',
+  'scripts/ci/whimwren-source-only-workflow.test.mjs',
+  'scripts/ci/whimwren-work-admission.test.mjs',
   'scripts/ci/component-version-integration.py',
   'scripts/ci/main-entry-legacy.json',
   'scripts/ci/merge-admission-clock-bootstrap.mjs',
@@ -524,7 +524,7 @@ test('cebb0699 parseArgs 认 --seconds-json', () => {
 // ---- 任务 33670baf（PLAN-33670baf-shard-critical-path-20261211）修前必红用例 2–4 ----
 // 新导出经命名空间取（partWallSeconds 修前不存在），修前只红这几例。
 
-// 用例 2（块 A）：计划端把它装份用的实测表交出去，两种分份作业的 Run 步用同一张表（CLUED_SHARD_SECONDS_JSON）分片。
+// 用例 2（块 A）：计划端把它装份用的实测表交出去，两种分份作业的 Run 步用同一张表（WHIMWREN_SHARD_SECONDS_JSON）分片。
 test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数表，计划 JSON 交出所用的实测表', () => {
   const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-boarding.yml'), 'utf8');
   const jobs = new Map();
@@ -538,8 +538,11 @@ test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数
   for (const [job, name] of [['affected-part', 'linux'], ['affected-part-windows', 'windows']]) {
     const run = jobs.get(job).split(/\n {6}- name: /).find((step) => step.startsWith('Run the affected files'));
     assert.ok(run, `${job} 没有 Run the affected files 步`);
-    assert.match(run, new RegExp(`\\n {10}CLUED_SHARD_SECONDS_JSON: \\$\\{\\{ needs\\.affected-plan\\.outputs\\.${name}_seconds \\}\\}\\r?\\n`),
-      `${job} 的 Run 步没从 affected-plan 的输出设 CLUED_SHARD_SECONDS_JSON`);
+    // Whimwren 改名 B4：新名先设，旧名过渡期同值。
+    for (const variable of ['WHIMWREN_SHARD_SECONDS_JSON', 'CLUED_SHARD_SECONDS_JSON']) {
+      assert.match(run, new RegExp(`\\n {10}${variable}: \\$\\{\\{ needs\\.affected-plan\\.outputs\\.${name}_seconds \\}\\}\\r?\\n`),
+        `${job} 的 Run 步没从 affected-plan 的输出设 ${variable}`);
+    }
   }
   // 计划 JSON 的 seconds：用了实测表就是那张表，用仓库表就是 null（执行端拿到空值，同样退回仓库表）。
   const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-seconds-out-'));
@@ -635,7 +638,7 @@ const SECONDS_1660_WIN = {
     'local-verify': 11, 'merge-admission-policy-file': 1, 'merge-admission-policy': 11, 'targeted-remote': 7,
   }),
   ...under('scripts/runner/', {
-    'clued-runner-hook-loader': 1, 'clued-runner-job-started': 22, 'install-hook-loader': 1, 'qualify-work-handover': 4,
+    'whimwren-runner-hook-loader': 1, 'whimwren-runner-job-started': 22, 'install-hook-loader': 1, 'qualify-work-handover': 4,
   }),
   'offline-drill (work/independent-ci-resident-v1) node drill/offline-drill.mjs': 1,
   'powershell-count (.) node scripts/ci/check-powershell-count.mjs': 1,

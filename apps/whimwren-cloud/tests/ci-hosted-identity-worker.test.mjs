@@ -53,7 +53,7 @@ async function call(w, bearer, { rpc = 'whimwren_work_verify_v1', method = 'POST
 }
 
 test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍以旧名为准、新名另给', async () => {
-  // 489152fa B8-C: 旧名照发（读侧 scripts/ci/clued-work-admission.mjs 仍按旧名读），新名同时发。
+  // 489152fa B8-C: 旧名照发（读侧 scripts/ci/whimwren-work-admission.mjs 仍按旧名读），新名同时发。
   assert.equal(m.CI_HOSTED_DOOR_HEADER, 'x-clued-hosted-identity');
   assert.equal(m.CI_HOSTED_DOOR_HEADER_CURRENT, 'x-whimwren-hosted-identity');
   assert.deepEqual([...m.CI_HOSTED_DOOR_HEADERS], ['x-whimwren-hosted-identity', 'x-clued-hosted-identity']);
@@ -97,6 +97,8 @@ test('路由：契约里的入口前缀归托管身份门，continuity 把它交
   assert.equal(m.isCiHostedRpcPath('/v1/ci/node'), false);
   assert.deepEqual(contract.rpcs, [...contract.rpcs].sort());
   assert.ok(contract.rpcs.includes('whimwren_work_verify_v1'));
+  // 契约的 environment 只给测试用（门不看它，环境由数据库判）：作业在 whimwren-admission 里跑（20261225005000）。
+  assert.equal(contract.environment, 'whimwren-admission');
   const continuity = await readFile(path.join(cloud, 'worker/continuity.ts'), 'utf8');
   assert.ok(continuity.includes('  if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);\n'));
 });

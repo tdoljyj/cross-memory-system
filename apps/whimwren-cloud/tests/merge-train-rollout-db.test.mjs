@@ -6,8 +6,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { createIndependentPublicationRuntime } from '../../../scripts/ci/clued-independent-publication-runtime.mjs';
-import { makeIndependentPublicationIdentity } from '../../../scripts/ci/clued-independent-publication-identity.mjs';
+import { createIndependentPublicationRuntime } from '../../../scripts/ci/whimwren-independent-publication-runtime.mjs';
+import { makeIndependentPublicationIdentity } from '../../../scripts/ci/whimwren-independent-publication-identity.mjs';
 import { makeJobV2, REPO_V2 as repository } from '../../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import * as landing from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
 import { EffectJournal } from '../../../work/actions-hosted-migration/independent-ci-v1/src/effect-journal.mjs';
@@ -123,7 +123,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
   }
   async function command(node, action, fields = {}) {
     if (node.hosted) {
-      // 与托管入口（scripts/ci/clued-train-hosted.mjs）发的同形：外层不带 scope，批命令原样放在 command 里。
+      // 与托管入口（scripts/ci/whimwren-train-hosted.mjs）发的同形：外层不带 scope，批命令原样放在 command 里。
       return legacy(node, { scope: undefined, action: 'hosted_train_command', repository_id: repositoryId, repository,
         command: { protocol_version: TRAIN_PROTOCOL_VERSION, action, scope, repository, repository_id: repositoryId,
           target_branch: 'main', source_manifest_sha256: node.source, ...fields } });

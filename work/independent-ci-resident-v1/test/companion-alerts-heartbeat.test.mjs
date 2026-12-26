@@ -81,7 +81,7 @@ async function node(t, { answers = [], reject = null, profile = null, namedAlert
   const pool = new PoolAlert({ config: POOL_ALERT_DEFAULTS, a: argv(CFG), clock: () => w.now, uptimeMs: () => 3 * 60 * MIN, node: 'node-b',
     dir: poolAlertDir(profile),
     run: async a => (a.includes(POOL_TAGS_TOOL)
-      ? { code: 0, stdout: `${JSON.stringify({ contract: 'clued.independent-ci.pool-reading/1', top: { tag: 'Toke', pagedBytes: w.pool, pagedCount: 1000 },
+      ? { code: 0, stdout: `${JSON.stringify({ contract: 'whimwren.independent-ci.pool-reading/1', top: { tag: 'Toke', pagedBytes: w.pool, pagedCount: 1000 },
         pagedPoolBytes: w.pool + GIB, commitBytes: 60 * GIB, commitLimitBytes: 96 * GIB })}\n` }
       : { code: null, stdout: '', refused: 'TEST_UNKNOWN_ARGV' }) });
   // companion-main.mjs 的接线：各写者的 active() 是心跳的告警源。

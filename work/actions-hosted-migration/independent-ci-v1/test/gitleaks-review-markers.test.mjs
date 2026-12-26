@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { makeJobV2 } from '../src/job-v2.mjs';
 import * as gitleaksV4 from '../worker/formal-gitleaks-v4/required-history/prepare.mjs';
 import { GITLEAKS, sha256, GITLEAKS_SUCCESSOR, successorWorkflowBytes } from './fixtures/trusted-workflows.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../../..');
@@ -112,7 +113,7 @@ test('gitleaks v4 prepare: either accepted config version passes its pin checks;
   t.after(async () => {
     const open = async p => { const s = await fsp.lstat(p); await fsp.chmod(p, s.isDirectory() ? 0o700 : 0o600);
       if (s.isDirectory()) for (const name of await fsp.readdir(p)) await open(path.join(p, name)); };
-    await open(directory).catch(() => {}); await fsp.rm(directory, { recursive: true, force: true });
+    await open(directory).catch(() => {}); await removeTestDirectory(directory);
   });
   const store = path.join(directory, 'store.git'); git(['init', '--bare', '--quiet', '--template=', store]);
   const tree = git(['--git-dir=' + store, 'mktree'], '');

@@ -295,6 +295,8 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
             "whimwren-currentness-post-deploy-attestation.yml",
             # Whimwren 改名 B7 第 3 步：trivy 的 scan-start 钉住值换新版（owner 后继，前驱是 Owner 表原字节）。
             "trivy.yml",
+            # Whimwren 改名 B4：contract-placement 改作业变量名（owner 后继，前驱是 Owner 表原字节）。
+            "contract-placement.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
@@ -316,7 +318,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
 
     def test_release_workflow_pins_come_from_the_publisher_registry(self):
         # 方案甲（PLAN-9ed84866-release-pins-20261214）：本工作流的三组硬编码钉值全部删除，校验器运行时读发布源
-        # 注册表末位 source（字节一致门 + 由 source_yaml 派生的控制/作业哈希），重钉只经 clued-publisher-source-pins.mjs。
+        # 注册表末位 source（字节一致门 + 由 source_yaml 派生的控制/作业哈希），重钉只经 whimwren-publisher-source-pins.mjs。
         filename = "whimwren-cloud-production-release.yml"
         self.assertNotIn(filename, policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS)
         self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
@@ -334,7 +336,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         changed = text + "# registry-pin drift\n"
         report = policy.evaluate_workflows({filename: changed})
         self.assertEqual(report["status"], "FAIL")
-        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+        self.assertTrue(any("node scripts/ci/whimwren-publisher-source-pins.mjs --write" in row["reason"]
                             for row in report["violations"]), report["violations"])
 
     def test_hosted_executors_never_carry_a_required_check_name(self):
@@ -409,8 +411,10 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                         self.assertEqual(names, {"admission-gate"})
                         self.assertNotIn("id-token", block)
                         # The hosted gate admits on App 5368905's own admission check, bounded wait.
-                        self.assertIn("          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
-                        self.assertIn('          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
+                        # Whimwren 改名 B4：门只设新名 WHIMWREN_ADMISSION_GATE_*，旧名 CLUED_ADMISSION_GATE_* 不再设。
+                        self.assertIn("          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
+                        self.assertIn('          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
+                        self.assertNotIn("CLUED_ADMISSION_GATE_", block)
                         self.assertIn("    timeout-minutes: 15\n", block)
                         self.assertIn("      checks: read\n", block)
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
@@ -745,30 +749,13 @@ class LongTermHostedTests(unittest.TestCase):
             self.assertTrue(any("never both" in row["reason"] for row in report["violations"]), report)
 
 
-class Native617MigrationTests(unittest.TestCase):
-    def test_three_primary_routes_leave_no_hosted_debt_permit(self):
-        workflows = {
-            "whimwren-native617-admission-dispatch.yml": "admit",
-            "whimwren-handover-external-qualification.yml": "qualify",
-            "whimwren-handover-disposable-idle.yml": "disposable-idle",
-        }
-        for filename, primary in workflows.items():
+class Native617RetirementTests(unittest.TestCase):
+    # External2 退役：三个 native617 工作流已删除，不在磁盘上，也不留 hosted 债务许可。
+    def test_retired_routes_are_gone_and_hold_no_hosted_debt_permit(self):
+        for filename in ("whimwren-native617-admission-dispatch.yml", "whimwren-handover-external-qualification.yml",
+                         "whimwren-handover-disposable-idle.yml"):
             self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
-            text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
-            report = policy.evaluate_workflows({filename: text}, baseline={}, owner_hosted={}, scaffold={},
-                                                shared_groups={}, long_term={}, local_calls={})
-            self.assertEqual(report["status"], "PASS", report)
-            self.assertIn("handover-native-", text)
-            self.assertIn("node scripts/ci/clued-handover-native-entry.mjs --check", text)
-            # Restoring the original hosted primary is prohibited after migration.
-            route = ("[self-hosted, Linux, X64, whimwren, trust-internal, "
-                     + ("handover-native-control-once" if primary == "admit"
-                        else "handover-native-task617-once") + "]")
-            restored = text.replace("runs-on: " + route, "runs-on: ubuntu-24.04")
-            self.assertNotEqual(restored, text)
-            self.assertEqual(policy.evaluate_workflows({filename: restored}, baseline={},
-                                                      owner_hosted={}, scaffold={}, shared_groups={}, long_term={},
-                                                      local_calls={})["status"], "FAIL")
+            self.assertFalse((policy.WORKFLOW_DIR / filename).exists(), filename)
 
 
 class SharedConcurrencyGroupTests(unittest.TestCase):
@@ -1042,7 +1029,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
 
 class PublisherRegistryPinTests(unittest.TestCase):
     """方案甲 (PLAN-9ed84866-release-pins-20261214): the release workflow's hash pins live only in the publisher source
-    registry (re-pinned by scripts/ci/clued-publisher-source-pins.mjs); the validator reads the registry's final source
+    registry (re-pinned by scripts/ci/whimwren-publisher-source-pins.mjs); the validator reads the registry's final source
     at runtime: a byte-identity gate, then control/job hashes derived from the registered source_yaml."""
 
     FILE = "whimwren-cloud-production-release.yml"
@@ -1052,7 +1039,7 @@ class PublisherRegistryPinTests(unittest.TestCase):
         self.registry = json.loads(policy.PUBLISHER_SOURCE_REGISTRY.read_text(encoding="utf-8"))
 
     def repin(self, text):
-        """A registry fixture exactly as `node scripts/ci/clued-publisher-source-pins.mjs --write` would leave it."""
+        """A registry fixture exactly as `node scripts/ci/whimwren-publisher-source-pins.mjs --write` would leave it."""
         source = self.registry["workflows"][".github/workflows/" + self.FILE]["sources"][-1]
         content = text.encode("utf-8")
         source["workflow_blob"] = hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
@@ -1064,7 +1051,7 @@ class PublisherRegistryPinTests(unittest.TestCase):
         # The regression: the workflow's bytes change and only the registry is re-pinned; the validator must pass.
         changed = self.text + "# registry-pin regression fixture\n"
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "clued-production-publisher-sources.json"
+            path = Path(directory) / "whimwren-production-publisher-sources.json"
             path.write_text(json.dumps(self.repin(changed)), encoding="utf-8")
             with patch.object(policy, "PUBLISHER_SOURCE_REGISTRY", path):
                 report = policy.evaluate_workflows({self.FILE: changed}, {}, {}, {}, {}, {}, {})
@@ -1077,18 +1064,18 @@ class PublisherRegistryPinTests(unittest.TestCase):
         with patch.object(policy, "PUBLISHER_SOURCE_REGISTRY", path):
             report = policy.evaluate_workflows({self.FILE: self.text}, {}, {}, {}, {}, {}, {})
         self.assertEqual(report["status"], "FAIL")
-        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+        self.assertTrue(any("node scripts/ci/whimwren-publisher-source-pins.mjs --write" in row["reason"]
                             for row in report["violations"]), report["violations"])
 
     def test_malformed_registry_fails_closed_with_the_repin_command(self):
         # Same for a registry whose bytes are not valid JSON / not the expected shape.
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "clued-production-publisher-sources.json"
+            path = Path(directory) / "whimwren-production-publisher-sources.json"
             path.write_text('{"workflows": ', encoding="utf-8")
             with patch.object(policy, "PUBLISHER_SOURCE_REGISTRY", path):
                 report = policy.evaluate_workflows({self.FILE: self.text}, {}, {}, {}, {}, {}, {})
         self.assertEqual(report["status"], "FAIL")
-        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+        self.assertTrue(any("node scripts/ci/whimwren-publisher-source-pins.mjs --write" in row["reason"]
                             for row in report["violations"]), report["violations"])
 
     def test_changed_workflow_with_a_stale_registry_fails_closed(self):
@@ -1096,7 +1083,7 @@ class PublisherRegistryPinTests(unittest.TestCase):
         changed = self.text + "# registry-pin drift fixture\n"
         report = policy.evaluate_workflows({self.FILE: changed}, {}, {}, {}, {}, {}, {})
         self.assertEqual(report["status"], "FAIL")
-        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+        self.assertTrue(any("node scripts/ci/whimwren-publisher-source-pins.mjs --write" in row["reason"]
                             for row in report["violations"]), report["violations"])
 
 

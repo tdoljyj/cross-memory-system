@@ -206,7 +206,7 @@ test('selfcheck: status /8 carries it through the board and the reader; a status
   assert.deepEqual(parsed.versions.selfcheck.failures, ['EARLIER_ARCHIVES_VISIBLE']);
   board.setVersions({ ...view, selfcheck: { result: 'PASS' } });
   assert.equal(parseStatus(Buffer.from(JSON.stringify(board.snapshot()))).versions.selfcheck, null);
-  assert.equal(STATUS_CONTRACT, 'clued.independent-ci.resident-status/8');
+  assert.equal(STATUS_CONTRACT, 'whimwren.independent-ci.resident-status/8');
 });
 
 async function statusBytes(state) {

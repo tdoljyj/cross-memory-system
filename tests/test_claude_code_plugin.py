@@ -73,6 +73,18 @@ class PluginLayoutTest(unittest.TestCase):
         self.assertIn(f"/plugin marketplace update {market}", readme)
         self.assertIn(f"/{name}:{name}", readme)
 
+    def test_old_hook_names_only_delegate(self) -> None:
+        # B7 dual name: scripts/hooks/clued_*.py stay as tiny shims (a session started before the rename, the
+        # installed plugin's existence check); each runs its whimwren_*.py and holds nothing else. Removed in B8.
+        hooks = ROOT / "scripts" / "hooks"
+        for name in ("capture_guard", "version_check", "work_claim_guard"):
+            old, new = hooks / f"clued_{name}.py", hooks / f"whimwren_{name}.py"
+            self.assertTrue(new.is_file(), new)
+            text = old.read_text(encoding="utf-8")
+            self.assertIn(f'runpy.run_path(str(Path(__file__).with_name("whimwren_{name}.py")), run_name="__main__")', text)
+            self.assertLess(len(text.splitlines()), 15, old)
+        self.assertFalse((hooks / "clued_work_write_set.py").exists())
+
     def test_old_directory_gone(self) -> None:
         self.assertFalse((ROOT / "integrations" / "claude-code" / "clued").exists())
 
@@ -80,11 +92,9 @@ class PluginLayoutTest(unittest.TestCase):
         # Mechanical copies follow their sources (not renamed in this batch): skills/** and the
         # two script copies under hooks/. B8 tightens this once the sources are renamed.
         old = re.compile(r"clued|kooyumi|kooyomi|beamingface", re.I)
-        # README keeps the old install command once (migration note) and the guard switch
-        # CLUED_CAPTURE_GUARD, which follows the source script. hooks.json names the source
-        # guard file clued_capture_guard.py, renamed together with its source.
-        allowed = ("clued@clued-private", "CLUED_CAPTURE_GUARD", "clued_capture_guard.py", "test_clued_components.py")
-        copies = {PLUGIN / "hooks" / "clued_capture_guard.py", PLUGIN / "hooks" / "run_python.sh"}
+        # README keeps the old install command once (migration note: clued@clued-private is uninstalled once).
+        allowed = ("clued@clued-private",)
+        copies = {PLUGIN / "hooks" / "whimwren_capture_guard.py", PLUGIN / "hooks" / "run_python.sh"}
         files = [MARKETPLACE] + [p for p in PLUGIN.rglob("*") if p.is_file()
                                  and (PLUGIN / "skills") not in p.parents and p not in copies]
         for path in files:
@@ -109,7 +119,7 @@ class PluginStopHookTest(unittest.TestCase):
         # A committed Whimwren write with no checkpoint after it: the capture guard blocks the stop.
         entries = [
             {"type": "assistant", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "w1", "name": "mcp__Clued__clued_record_mutate",
+                {"type": "tool_use", "id": "w1", "name": "mcp__Whimwren__whimwren_record_mutate",
                  "input": {"scope": "global"}}]}},
             {"type": "user", "message": {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": "w1",
@@ -121,6 +131,7 @@ class PluginStopHookTest(unittest.TestCase):
                    "hook_event_name": "Stop", "stop_hook_active": False}
         env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                "CLAUDE_PROJECT_DIR": str(project_dir)}
+        env.pop("WHIMWREN_CAPTURE_GUARD", None)
         env.pop("CLUED_CAPTURE_GUARD", None)
         return subprocess.run(["sh", "-c", stop_command()], input=json.dumps(payload), text=True,
                               capture_output=True, env=env, timeout=30)

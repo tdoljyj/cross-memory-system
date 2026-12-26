@@ -1,5 +1,5 @@
 import { createHash, createSign } from 'node:crypto';
-import { collectPRPaths } from '../../../../scripts/ci/clued-pr-write-set.mjs';
+import { collectPRPaths } from '../../../../scripts/ci/whimwren-pr-write-set.mjs';
 // Shared with the optional modern controller's retry wrapper without adding a
 // module dependency to the legacy v1 Source's frozen closure.
 const READ_REQUEST_DEADLINE = Symbol.for('clued-read-request-deadline');
@@ -7,8 +7,12 @@ const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
+// Whimwren 改名（B4）：准入状态变量和准入环境先认新名，旧名兜底；旧名在 B4 收尾 PR 删。
+export const ADMISSION_STATE_VARIABLE = 'WHIMWREN_MERGE_ADMISSION_STATE';
+export const ADMISSION_STATE_VARIABLES = Object.freeze([ADMISSION_STATE_VARIABLE, 'CLUED_MERGE_ADMISSION_STATE']);
+export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission', 'clued-admission']);
 // B4 批三 PR-α（双认）：工作流文件不存在时 GitHub 答 404。两种端口报法都认：App 端口抛 code github_http_404，
-// 托管 Actions 端口（clued-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
+// 托管 Actions 端口（whimwren-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
 const missingWorkflow = error => error?.status === 404
   || /^(?:github_http|actions_github)_404$/.test(String(error?.code ?? error?.message ?? ''));
 // Whimwren 改名 B4 批三 PR-β（双认不变）：列车两条暂存工作流新旧文件名都认，唯一出处在 TRAIN_STAGING_WORKFLOW_ALIASES（按平台，规范路径翻到新名，
@@ -103,7 +107,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
   stagedScanJournal = null, batchRoute = null, hostedExecutor = false, actionsRequest = null, actionsPost = null,
   trainActorLogin = NODE_TRAIN_ACTOR_LOGINS } = {}) {
-  // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
+  // The hosted train entry (scripts/ci/whimwren-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
   const hosted = hostedExecutor === true;
   if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
     || (hosted ? appId !== HOSTED_EXECUTOR_APP_ID : [5365273, 5164952].includes(appId)) || !Array.isArray(forbiddenAppIds)
@@ -351,21 +355,25 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
   const safePath = value => typeof value === 'string' && value.length > 0 && value.length <= 4096
     && !/[\x00-\x1f\\]/.test(value) && !value.startsWith('/')
     && !value.split('/').some(part => part === '' || part === '.' || part === '..');
-  async function modeScope(route) {
-    const seen = new Set(); let expected = null, found = null;
+  // Whimwren 改名（B4）：状态变量先认新名，旧名兜底；准入环境先读新的，404（没有这个环境）只在 allowMissing 时当作缺。
+  async function modeScope(route, { allowMissing = false } = {}) {
+    const seen = new Set(); let expected = null; const named = new Map();
     for (let page = 1; page <= maxPages; page++) {
-      const body = await scoped(`${route}?per_page=100&page=${page}`);
+      let body;
+      try { body = await scoped(`${route}?per_page=100&page=${page}`); }
+      catch (error) { if (allowMissing && page === 1 && error?.code === 'github_http_404') return null; throw error; }
       if (!Number.isSafeInteger(body?.total_count) || body.total_count < 0 || !Array.isArray(body.variables)
         || body.variables.length > 100 || (expected !== null && expected !== body.total_count)) fail('mode_inventory_unconfirmed');
       expected = body.total_count;
       for (const variable of body.variables) {
         if (typeof variable?.name !== 'string' || seen.has(variable.name)) fail('mode_inventory_unconfirmed');
         seen.add(variable.name);
-        if (variable.name === 'CLUED_MERGE_ADMISSION_STATE') {
+        if (ADMISSION_STATE_VARIABLES.includes(variable.name)) {
           if (typeof variable.value !== 'string') fail('mode_value_unconfirmed');
-          found = { value: variable.value, updatedAt: variable.updated_at ?? null };
+          named.set(variable.name, { value: variable.value, updatedAt: variable.updated_at ?? null, name: variable.name });
         }
       }
+      const found = ADMISSION_STATE_VARIABLES.map(name => named.get(name)).find(Boolean) ?? null;
       if (seen.size === expected) return { exists: found !== null, ...(found ?? {}), totalCount: expected };
       if (seen.size > expected || body.variables.length < 100) fail('mode_inventory_incomplete');
     }
@@ -485,14 +493,20 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       if (!includeModeRead) fail('mode_read_not_configured');
       // bf57ff10 P2 E1 (2026-11-07): the two scopes are read side by side (they were one after the other); the result is
       // built only after both are complete, and a failure is reported in the old order (the repository scope's first).
-      const [repoRead, environmentRead] = await Promise.allSettled([modeScope('/actions/variables'), modeScope('/environments/clued-admission/variables')]);
+      // B4: the new admission environment, then the old one; either may be missing (404), not both. Failures are still
+      // reported repository scope first, then the environments in that order.
+      const [repoRead, ...environmentReads] = await Promise.allSettled([modeScope('/actions/variables'),
+        ...ADMISSION_ENVIRONMENTS.map(name => modeScope(`/environments/${name}/variables`, { allowMissing: true }))]);
       if (repoRead.status === 'rejected') throw repoRead.reason;
-      if (environmentRead.status === 'rejected') throw environmentRead.reason;
-      const repoMode = repoRead.value, environmentMode = environmentRead.value;
+      for (const read of environmentReads) if (read.status === 'rejected') throw read.reason;
+      const environments = Object.fromEntries(ADMISSION_ENVIRONMENTS.map((name, i) => [name, environmentReads[i].value]));
+      const present = ADMISSION_ENVIRONMENTS.map(name => environments[name]).filter(Boolean);
+      if (present.length === 0) fail('mode_environment_missing');
+      const repoMode = repoRead.value, environmentMode = present.find(mode => mode.exists) ?? present[0];
       const effective = environmentMode.exists ? environmentMode : repoMode;
-      const observations = { repository: repoMode, environment: environmentMode };
+      const observations = { repository: repoMode, environment: environmentMode, environments };
       const observedAt = new Date(clock()).toISOString();
-      const proof = { repository, variable: 'CLUED_MERGE_ADMISSION_STATE', observations, observedAt };
+      const proof = { repository, variable: ADMISSION_STATE_VARIABLE, observations, observedAt };
       return { complete: true, repository, variable: proof.variable, exists: effective.exists,
         ...(effective.exists ? { value: effective.value } : {}), observedAt,
         source: 'github-repository-variables', scopeObservations: observations,

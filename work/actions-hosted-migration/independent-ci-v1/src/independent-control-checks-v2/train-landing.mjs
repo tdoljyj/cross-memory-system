@@ -36,17 +36,24 @@ export const STAGE_TRAIN_LANDING_FILE = 'train-landing.json';
 export const TRAIN_LANDING_STAGES = Object.freeze([8, 10]);
 // The train's own refs (ADR 0018 §2 L1): main only ever fast-forward; these two may be moved by force (CI trigger, cumulative merge).
 export const MAIN_REF = 'heads/main';
+// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删（下面四个 clued-train/ 常量只剩读侧和旧意图在用；写侧见 WHIMWREN_*）
 export const STAGING_REF = 'heads/clued-train/staging';
 // 托管兜底（PLAN-train-hosted-fallback-20261205 2.2）：私有且没有合格节点 runner 时这一批的 S 推这一条；一批定一次，记在暂存意图的 stagingRef。
 export const STAGING_HOSTED_REF = 'heads/clued-train/staging-hosted';
 export const STAGING_TMP_REF = 'heads/clued-train/staging.tmp';
 export const STAGING_TMP_BRANCH = 'clued-train/staging.tmp';
-export const GENERATION_REF = 'heads/clued-train/generation';
+// B7-2（列车分支前缀改 whimwren-train/）：代次引用写新名；旧名只在它还存在时接着用（端口 readTrainRefs 先新后旧，
+// 两条都不在时在新名下建）。主会话在列车空时删旧名 clued-train/generation，链就落到新名上。
+export const GENERATION_REF = 'heads/whimwren-train/generation';
+// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
+export const LEGACY_GENERATION_REF = 'heads/clued-train/generation';
+// 每批的临时引用（组批累积合并，协议 2）写在新前缀下；旧前缀下的临时引用只是遗留物，不再被读。
+export const BATCH_TMP_PREFIX = 'heads/whimwren-train/tmp/';
 // Whimwren rename B7-1d (config/whimwren-rename-map.json b4-train-branch): the renamed staging refs. The read side knows
 // both names by explicit enumeration (no prefix match: staging.tmp and other suffixes are never a staging ref). An intent
 // without stagingRef always means the old refs/heads/clued-train/staging, on every path (the DB's coalesce default,
-// 20261205100000:47; train-maintenance.mjs readStagingRuns; the landing port's stageIntent). The generation fence
-// (GENERATION_REF) and the per-batch tmp refs keep their names: the map row does not cover them.
+// 20261205100000:47; train-maintenance.mjs readStagingRuns; the landing port's stageIntent). B7-2 moves the generation fence
+// (GENERATION_REF) and the per-batch tmp refs to whimwren-train/ as well (see above).
 export const WHIMWREN_STAGING_REF = 'heads/whimwren-train/staging';
 export const WHIMWREN_STAGING_HOSTED_REF = 'heads/whimwren-train/staging-hosted';
 export const WHIMWREN_STAGING_TMP_REF = 'heads/whimwren-train/staging.tmp';

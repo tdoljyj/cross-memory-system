@@ -1,4 +1,4 @@
-// What the test entry needs around the real-clock guard (test-clock-guard.mjs; Clued Task 11092b8b,
+// What the test entry needs around the real-clock guard (test-clock-guard.mjs; Whimwren Task 11092b8b,
 // FABLE-no-real-clock-20261122 §2, FABLE-defect-remediation-plan-20261124 §3.4). This module never installs the guard:
 // the entry imports it, the suite children get the guard (clockGuardEnv).
 //   clockGuardEnv   the three variables that preload the guard into a suite command and every node it starts.
@@ -373,9 +373,12 @@ export function debtListOf(root, { git = spawnSync } = {}) {
   return [...hit, ...borrowers].sort();
 }
 
-// The variables that preload the guard: into a suite command, and from there into every node it starts.
+// The variables that preload the guard: into a suite command, and from there into every node it starts. Whimwren 改名 B4:
+// both names; a guard that predates the rename reads only the CLUED_ ones.
 export function clockGuardEnv({ root, record, guard = GUARD_PATH }) {
-  return { NODE_OPTIONS: `--import=${pathToFileURL(guard).href}`, CLUED_CLOCK_ROOT: path.resolve(root), CLUED_CLOCK_RECORD: record };
+  const rootPath = path.resolve(root);
+  return { NODE_OPTIONS: `--import=${pathToFileURL(guard).href}`, WHIMWREN_CLOCK_ROOT: rootPath, CLUED_CLOCK_ROOT: rootPath,
+    WHIMWREN_CLOCK_RECORD: record, CLUED_CLOCK_RECORD: record };
 }
 
 // A command's record, read once the command has ended: { refused, debt, lines } where refused are the entries outside the

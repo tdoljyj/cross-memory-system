@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Compute panel for the Clued self-hosted pool (Task 679a0c2b, Decision 183ee67c).
+"""Compute panel for the Whimwren self-hosted pool (Task 679a0c2b, Decision 183ee67c).
 
-Runs every five minutes on a pool-general runner with the workflow's own
-GITHUB_TOKEN and no other credential. It reads:
+Runs about every half hour (every five minutes while a resident dispatches it)
+on a pool-general runner with the workflow's own GITHUB_TOKEN and no other
+credential. It reads:
 
 - the route probes of whimwren-compute-panel.yml (one job per pool runner) for
   online/offline, the disk/memory line each probe prints and the node
   governance level it reads from the node's governance status file;
 - the in-progress jobs of every workflow for busy/idle and the current job;
+- the merge train's push runs on its staging branch for the batch table, and
+  its newest tick's log for the state of the dedicated runner;
+- the newest finished check job of the runner isolation probe (run by hand) on
+  the dedicated runner, for the disk/memory/governance lines it printed itself;
 - the resident executors' info-only PR statuses (resident-queue/<node>) for
   their latest state, HALT and the batch metrics Task 7f205c71 triggers on.
 
@@ -34,19 +39,31 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 
-SCHEMA = "clued.compute-panel/v1"
+SCHEMA = "whimwren.compute-panel/v1"
 WORKFLOW = "whimwren-compute-panel.yml"
 PROBE_PREFIX = "compute-probe / "
+# This workflow's token cannot list the repository's runners (Administration: read); every tick of the merge train does and
+# logs what it saw in one line (scripts/ci/whimwren-train-hosted.mjs, runners_seen).
+TRAIN_WORKFLOW = "whimwren-train-hosted.yml"
+# The panel schedules no job on a dedicated runner. Its disk, memory and governance come from the job it does run: the
+# check job of the runner isolation probe (run by hand only) ends by printing the probe's lines (dedicated_health).
+ISOLATION_WORKFLOW = "whimwren-runner-isolation-probe.yml"
+ISOLATION_CHECK_PREFIX = "check / "
+ISOLATION_RUNS = 10  # newest runs looked through for the dedicated runner's check job
+RUNNERS_LINE = re.compile(r'^(?:\S+Z )?(\{"runners_seen":\{.*\}\})\r?$', re.MULTILINE)
 PROBE_LINE = re.compile(r"COMPUTE_PANEL_PROBE (\{.*\})")
 GOVERNANCE_LINE = re.compile(r"COMPUTE_PANEL_GOVERNANCE ([^\r\n]{1,512})")
 GOVERNANCE_LEVELS = ("green", "yellow", "red")
 GOVERNANCE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})")
 GOVERNANCE_TEXT = {"green": "绿", "yellow": "黄", "red": "红", "unknown": "未知"}
-MARKER = "<!-- clued-compute-panel:v1 -->"
-STATE_RE = re.compile(r"<!-- clued-compute-panel-state:([A-Za-z0-9+/=]+) -->")
+MARKER = "<!-- whimwren-compute-panel:v1 -->"
+# Read under any product prefix: the panel issue and its saved state outlive a rename of the prefix written above.
+MARKER_RE = re.compile(r"<!-- [a-z]+-compute-panel:v1 -->")
+STATE_RE = re.compile(r"<!-- [a-z]+-compute-panel-state:([A-Za-z0-9+/=]+) -->")
+RUNNER_ALERTS = frozenset({"offline", "disk", "memory", "governance", "runner-eol"})  # alert keys "<kind>:<runner>"
 ISSUE_TITLE = "算力面板（自动更新）"
 RESIDENT_CONTEXT = re.compile(r"^resident-queue/([A-Za-z0-9._-]{1,40}) \(info only\)$")
 # The code in a resident's error row (pr-status.mjs#describe: 执行器已停机（码）; node-duty.mjs#stalledText: 停摆（码）).
@@ -57,6 +74,7 @@ GATE_JOB = "admission-gate"
 RUNNER_EOL = re.compile(r"Runner Version (\S+) will no longer be able to run jobs on ([A-Z][a-z]+ \d{1,2}, \d{4})")
 
 ONLINE_WINDOW = timedelta(minutes=12)
+RUNNERS_SEEN_WINDOW = timedelta(minutes=45)  # an older runner list says nothing about now (GitHub delays the ticks)
 UNPICKED_AFTER = timedelta(minutes=4)
 UNPICKED_RUNS = 2
 LOOKBACK_RUNS = 4
@@ -67,6 +85,10 @@ HEALTH_EVERY = timedelta(minutes=30)
 LOW_BUDGET = 300
 METRICS_EVERY = timedelta(minutes=55)
 METRICS_PULLS = 50
+# The panel job starts together with its own run's probes: wait for those, or every runner is judged by the probes of
+# the run before (half an hour old on the fallback cron, past ONLINE_WINDOW) and shows as unknown.
+PROBE_WAIT = 90.0  # seconds, at most: a busy runner takes its probe only after its job
+PROBE_POLL = 10.0
 UTILIZATION_HOURS = 24
 LOW_DISK_GB = 20.0
 LOW_MEMORY_GB = 1.0
@@ -74,9 +96,24 @@ LOW_MEMORY_GB = 1.0
 # swings far more than free disk between probes, so it gets the larger share.
 DISK_CLEAR_GB = LOW_DISK_GB + 5.0
 MEMORY_CLEAR_GB = LOW_MEMORY_GB + 0.5
-# The per-PR hint the resident writes on a behind head (pr-status.mjs describe): pending while the robot
-# (clued-front-main-merge) has yet to take main in, failure in older packages; never a batch result nor a stall.
+# The per-PR hint the resident writes on a behind head (pr-status.mjs describe): pending while the robot has
+# yet to take main in, failure in older packages; never a batch result nor a stall.
 BEHIND_HINT = "落后 main"
+
+# Merge train batches: the hosted train pushes each composed batch to its staging branch, and that push starts the two
+# required suites on the batch commit. The names are matched without their product prefix, so runs from before a rename
+# still count.
+TRAIN_BRANCH = re.compile(r"^[a-z]+-train/staging(-hosted)?$")
+TRAIN_SUITE = re.compile(r"/[a-z]+-required-tests(-windows)?\.yml$")
+TRAIN_SUITES = 2
+TRAIN_MEMBER = re.compile(r"^Merge train batch: #\d+ \(([0-9a-f]{12})\)")
+TRAIN_ADMITTED = "whimwren-admission-verified"  # the check whose success makes a PR head eligible to board
+TRAIN_CHAIN = timedelta(minutes=10)  # the merges of one batch are made within seconds; an older one is main's
+TRAIN_WAITS = 40                     # batches whose queue wait is looked up per read (2 to 5 requests each, then kept)
+TRAIN_SECONDS = 90.0                   # the lookups stop after this long: the job has 10 minutes, and alerts are sent after them
+TRAIN_PAGES = 30                     # pages of push runs per read, a bound (a week is about 8)
+TRAIN_FAILED_WAIT = timedelta(minutes=15)  # after a failed read, wait this long before reading again
+TRAIN_FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 
 # Duplicate-run alert (Task e435e658, rule 41ab823a: one commit's one check really runs once).
 DUP_LOOKBACK = timedelta(days=3)       # PRs updated, and runs started, within this window
@@ -115,8 +152,6 @@ HOSTED_SUFFIX = re.compile(r"(-hosted-executor| \(hosted\))$")
 GATE_JOB_NAMES = frozenset({GATE_JOB})
 
 POOL = [
-    {"name": "whimwren-ci-company-linux-01", "os": "Linux", "site": "company",
-     "can_run": ["Linux 作业", "Docker", "WSL2"]},
     {"name": "whimwren-ci-company-linux-02", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
     {"name": "whimwren-ci-company-linux-03", "os": "Linux", "site": "company",
@@ -128,13 +163,17 @@ POOL = [
     {"name": "whimwren-ci-home-win-01", "os": "Windows", "site": "home",
      "can_run": ["Windows 作业", "Python 3.12", "Node 24"]},
 ]
-# Current machines outside the general pool; retired machines stay in historical records.
-OTHERS = [
-    {"name": "clued-ci-company-win-02", "status": "controller",
-     "role": "DESK 独立 CI 控制 runner，按阶段启停，不计入通用算力池"},
-    {"name": "clued-ci-home-win-02", "status": "controller",
-     "role": "TURING 独立 CI 控制 runner，按阶段启停，不计入通用算力池"},
+# Registered runners outside the general pool. node-profiles.json gives linux-01 the profile linux-docker-wsl2-probe-v1:
+# registered without pool-general, it takes no general job and no probe of this panel, so its state comes from the
+# runner list the merge train reads (runners_seen), its disk/memory/governance from what its own isolation-probe check
+# job printed (dedicated_health), and its utilization from those list readings, kept apart from the pool's samples.
+# Never counted in the pool's numbers, never alerted on.
+DEDICATED = [
+    {"name": "whimwren-ci-company-linux-01", "can_run": ["一次性 runner 隔离验收"]},
 ]
+# Current machines that are not runners of this repository; retired machines stay in historical records. The two
+# control runners (company-win-02, home-win-02) were never installed and are no longer listed (Whimwren rename B7).
+OTHERS: list[dict[str, str]] = []
 STATUS_TEXT = {
     "online": "在线", "offline": "离线", "unknown": "未知",
     "retired": "已退役", "controller": "控制机",
@@ -197,7 +236,7 @@ class GitHub:
         request = urllib.request.Request(url, data=data, method=method, headers={
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {self.token}",
-            "User-Agent": "clued-compute-panel/1",
+            "User-Agent": "whimwren-compute-panel/1",
             "X-GitHub-Api-Version": "2022-11-28",
         })
         # Never follow a redirect with the token attached; callers that expect one handle it.
@@ -315,6 +354,108 @@ def classify_node(name: str, probe_jobs: list[dict], active: dict[str, dict], no
     }
 
 
+def runners_seen(client: GitHub) -> dict:
+    """The runner list as the newest successful merge-train tick saw it: {"at": time, "runners": {slot: {status, busy}}}."""
+    runs = (client.get(f"/actions/workflows/{TRAIN_WORKFLOW}/runs", {"status": "success", "branch": "main", "per_page": 1}) or {}).get("workflow_runs", [])
+    if not runs:
+        return {}
+    jobs = (client.get(f"/actions/runs/{runs[0]['id']}/jobs", {"filter": "latest", "per_page": 100}) or {}).get("jobs", [])
+    try:
+        lines = [line for job in jobs for line in RUNNERS_LINE.findall(client.job_log(job["id"]))]
+    except (ValueError, http.client.HTTPException) as error:  # a cut-off log must not stop the panel: attempt() catches RuntimeError
+        raise RuntimeError(f"列车日志没有读完：{type(error).__name__}") from error
+    if not lines:
+        raise RuntimeError("列车日志里没有 runner 列表")
+    try:
+        seen = json.loads(lines[-1])["runners_seen"]
+        if parse_time(seen["at"]).tzinfo is None:
+            raise ValueError("no time zone")
+        found: dict[str, dict] = {}
+        for row in seen["runners"]:
+            slot = slot_of(row["name"])
+            if row["status"] not in ("online", "offline"):
+                continue
+            # Several one-job runners may share a slot while one replaces the other: the online one speaks for it.
+            kept = found.setdefault(slot, {"status": row["status"], "busy": False})
+            if row["status"] == "online":
+                kept.update(status="online", busy=kept["busy"] or row["busy"] is True)
+        return {"at": seen["at"], "runners": found}
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise RuntimeError(f"列车日志里的 runner 列表读不懂：{type(error).__name__}") from error
+
+
+def classify_dedicated(node: dict, seen: dict, active: dict[str, dict], now: datetime) -> dict:
+    """One dedicated runner: a job it runs now proves it online; else the runner list, while recent; else unknown."""
+    at = parse_time(seen.get("at"))
+    fresh = at is not None and now - at <= RUNNERS_SEEN_WINDOW
+    listed = (seen.get("runners") or {}).get(node["name"]) if fresh else None
+    current = active.get(node["name"])
+    return {"status": "online" if current else (listed or {}).get("status", "unknown"),
+            "busy": bool(current or (listed or {}).get("busy")), "current_job": current,
+            "seen_at": seen["at"] if fresh else None, "listed": listed is not None,
+            "can_run": node["can_run"]}
+
+
+def newest_isolation_checks(client: GitHub, names: set[str]) -> dict[str, dict]:
+    """runner -> the newest finished (success or failure) isolation-probe check job that ran on that runner itself."""
+    try:
+        runs = (client.get(f"/actions/workflows/{ISOLATION_WORKFLOW}/runs", {"per_page": ISOLATION_RUNS}) or {}).get("workflow_runs", [])
+    except RuntimeError as error:
+        if "(404)" not in str(error):
+            raise
+        runs = []  # the workflow is not on the default branch
+    found: dict[str, dict] = {}
+    for run in runs[:ISOLATION_RUNS]:  # newest first
+        if names <= found.keys():
+            break
+        jobs = (client.get(f"/actions/runs/{run['id']}/jobs", {"filter": "latest", "per_page": 100}) or {}).get("jobs", [])
+        for job in jobs:
+            for name in names - found.keys():
+                # A skipped job (another slot's run) has no runner; only a job routed to this runner itself counts.
+                if (job.get("name") == ISOLATION_CHECK_PREFIX + name and job.get("conclusion") in ("success", "failure")
+                        and job.get("completed_at") and slot_of(str(job.get("runner_name") or "")) == name):
+                    found[name] = job
+    return found
+
+
+def dedicated_health(client: GitHub, cache: dict, now: datetime) -> dict[str, dict]:
+    """Disk, memory and governance of each dedicated runner as it saw them itself, from the lines the newest finished
+    isolation-probe check job on it printed (whimwren-runner-isolation-probe.yml, run by hand: the values are as old as
+    that job, which "最近探测" shows). Read at most every HEALTH_EVERY, a log only when a newer job finished; a line that
+    names another runner is ignored, so no other runner's numbers are ever shown here. The verdict of that job (green
+    on a one-job runner, red on a resident one) does not make what it saw less real, so both count."""
+    names = {node["name"] for node in DEDICATED}
+    for name in [name for name in cache if name not in names]:
+        del cache[name]
+    due = {name for name in names if not ((fetched := parse_time((cache.get(name) or {}).get("fetched_at")))
+                                          and now - fetched < HEALTH_EVERY)}
+    if due and not client.low():
+        for name in due:  # first, so a failed read is tried again after HEALTH_EVERY, not every round
+            cache.setdefault(name, {})["fetched_at"] = iso(now)
+        for name, job in newest_isolation_checks(client, due).items():
+            if job["id"] == cache[name].get("job_id"):
+                continue
+            try:
+                log = client.job_log(job["id"])
+            except (ValueError, http.client.HTTPException) as error:  # a cut-off log: attempt() catches RuntimeError
+                raise RuntimeError(f"隔离探针日志没有读完：{type(error).__name__}") from error
+            values = parse_probe(log) or {}
+            row: dict = {"fetched_at": iso(now), "job_id": job["id"]}
+            if slot_of(str(values.get("runner") or "")) == name:
+                row.update({key: values[key] for key in ("disk_free_gb", "mem_available_gb")
+                            if isinstance(values.get(key), (int, float)) and not isinstance(values.get(key), bool)})
+                row["governance"] = parse_governance(log)
+                row["probed_at"] = job["completed_at"]
+            cache[name] = row
+    return cached_dedicated_health(cache)
+
+
+def cached_dedicated_health(cache: dict) -> dict[str, dict]:
+    """What dedicated_health last saw, as the report shows it; a failed read keeps it."""
+    return {node["name"]: {key: value for key, value in (cache.get(node["name"]) or {}).items()
+                           if key not in ("fetched_at", "job_id")} for node in DEDICATED}
+
+
 JIT_SUFFIX = re.compile(r"^(?P<slot>.+)-j\d+$")
 
 
@@ -325,7 +466,7 @@ def slot_of(runner_name: str) -> str:
     name before "-j<digits>" counts, so "<slot>0-j1" or "<slot>-0" never fall into the slot. Any other name is returned as is.
     """
     match = JIT_SUFFIX.match(runner_name)
-    if match and match.group("slot") in {node["name"] for node in POOL + OTHERS}:
+    if match and match.group("slot") in {node["name"] for node in POOL + DEDICATED + OTHERS}:
         return match.group("slot")
     return runner_name
 
@@ -367,6 +508,20 @@ def probe_jobs(client: GitHub) -> list[dict]:
         jobs.extend({**job, "run_id": run["id"], "gate_done": gate_done}
                     for job in found if str(job.get("name", "")).startswith(PROBE_PREFIX))
     return jobs
+
+
+def wait_for_probes(client: GitHub, run_id: str, own_runner: str) -> None:
+    """Give this run's own probes up to PROBE_WAIT seconds to finish. The runner this job holds is not waited for: its
+    probe can only start after this job, and the job itself proves it online."""
+    wanted = {PROBE_PREFIX + node["name"] for node in POOL if node["name"] != own_runner}
+    for _ in range(int(PROBE_WAIT // PROBE_POLL)):
+        try:
+            jobs = (client.get(f"/actions/runs/{run_id}/jobs", {"filter": "latest", "per_page": 100}) or {}).get("jobs", [])
+        except (RuntimeError, OSError, ValueError, http.client.HTTPException):
+            return  # build() reads the probes again and reports what fails
+        if all(job.get("status") == "completed" for job in jobs if job.get("name") in wanted):
+            return
+        SLEEP(PROBE_POLL)
 
 
 def latest_health(client: GitHub, jobs: list[dict], cache: dict, now: datetime) -> dict[str, dict]:
@@ -550,6 +705,148 @@ def collect_batches(client: GitHub, now: datetime) -> list[dict]:
     return batches
 
 
+def read_push_runs(client: GitHub, floor: datetime) -> list[dict]:
+    """Every push run created since `floor`. One query returns at most 1000 runs, so past ten pages the next query
+    ends where the last one stopped."""
+    runs: dict[Any, dict] = {}
+    until, page = "", 1
+    for _ in range(TRAIN_PAGES):
+        created = f"{iso(floor)}..{until}" if until else f">={iso(floor)}"
+        reply = retrying(lambda: client.get("/actions/runs", {"event": "push", "created": created,
+                                                              "per_page": 100, "page": page})) or {}
+        rows = reply.get("workflow_runs") or []
+        runs.update((run["id"], run) for run in rows)
+        if len(rows) < 100:
+            return list(runs.values())
+        page += 1
+        if page > 10:
+            until, page = rows[-1]["created_at"], 1
+    raise RuntimeError(f"more than {TRAIN_PAGES * 100} push runs in the window")
+
+
+def train_batches(runs: list[dict]) -> list[dict]:
+    """One batch per commit the train pushed to its staging branch, oldest first.
+
+    Passed: both required suites succeeded. Failed: one of them failed or timed out. Anything else (still running, one
+    suite missing, cancelled) has no result yet and is not counted. Landed: main was later pushed to the same commit.
+    """
+    landed = {run.get("head_sha") for run in runs if run.get("head_branch") == "main"}
+    suites: dict[str, dict[str, dict]] = {}
+    for run in runs:
+        match = TRAIN_SUITE.search(str(run.get("path", "")).split("@")[0])
+        if match and TRAIN_BRANCH.match(str(run.get("head_branch"))):
+            found, suite = suites.setdefault(run["head_sha"], {}), match.group(1) or "-linux"
+            if suite not in found or run["created_at"] > found[suite]["created_at"]:  # pushed again: the newest run counts
+                found[suite] = run
+    batches = []
+    for sha, found in suites.items():
+        rows = list(found.values())
+        results = [run.get("conclusion") if run.get("status") == "completed" else None for run in rows]
+        outcome = "running"
+        if len(rows) == TRAIN_SUITES and None not in results:
+            outcome = ("failed" if TRAIN_FAILED & set(results) else
+                       "passed" if set(results) == {"success"} else "running")
+        batches.append({
+            "sha": sha, "landed": sha in landed, "outcome": outcome,
+            "queued_at": None, "started_at": min(run["created_at"] for run in rows),
+            "ended_at": max(run["updated_at"] for run in rows) if outcome != "running" else None,
+            "left_at": max(run["updated_at"] for run in rows) if None not in results else None,  # cancelled ones too
+            "retries": sum(int(run.get("run_attempt") or 1) - 1 for run in rows), "burned": 0,
+        })
+    return sorted(batches, key=lambda batch: batch["started_at"])
+
+
+def train_members(client: GitHub, batch: dict, known: set[str]) -> list[str]:
+    """The PR heads one batch carries (12 characters each): the train merges them one after another onto main."""
+    rows = retrying(lambda: client.get("/commits", {"sha": batch["sha"], "per_page": 30})) or []
+    commits = {row["sha"]: row for row in rows}
+    heads, sha = [], batch["sha"]
+    while sha in commits and (sha == batch["sha"] or sha not in known):  # a known commit is the main this batch is on
+        commit = commits[sha]["commit"]
+        member = TRAIN_MEMBER.match(commit["message"])
+        if not member or parse_time(batch["started_at"]) - parse_time(commit["committer"]["date"]) > TRAIN_CHAIN:
+            break
+        heads.append(member.group(1))
+        sha = commits[sha]["parents"][0]["sha"]
+    return heads
+
+
+def train_wait(client: GitHub, batch: dict, batches: list[dict], members: Callable[[dict], list[str]]) -> float | None:
+    """Minutes the batch's longest-waiting PR head waited to board: from its admission, or from when it left the batch
+    before that carried it, to the push of this batch. None when no admission can be read.
+
+    The train may split a batch whose other suite still runs: its heads then left it when they boarded this one."""
+    started = parse_time(batch["started_at"])
+    earlier = [other for other in batches if parse_time(other["started_at"]) < started]
+    waits = []
+    for head in members(batch):
+        reply = retrying(lambda: client.get(f"/commits/{head}/check-runs", {"check_name": TRAIN_ADMITTED, "filter": "all",
+                                                                            "per_page": 100})) or {}
+        ready = [parse_time(run.get("completed_at")) for run in reply.get("check_runs") or [] if run.get("conclusion") == "success"]
+        ready = [time for time in ready if time and time <= started]
+        if not ready:
+            continue
+        since = max(ready)
+        left = [min(parse_time(other["left_at"]) or started, started) for other in earlier]
+        for index in reversed(range(len(earlier))):  # newest first: the last batch that carried the head decides
+            if max(left[:index + 1]) <= since:
+                break  # no batch from here on can matter
+            if head in members(earlier[index]):
+                since = max(since, left[index])
+                break
+        waits.append(since)
+    return round((started - min(waits)).total_seconds() / 60, 1) if waits else None
+
+
+def collect_train(client: GitHub, now: datetime, waits: dict[str, float | None]) -> dict:
+    """The merge train table for one and seven days. `waits` (kept in the state) holds the queue wait of each batch
+    already looked up, so a batch costs its requests once; the newest batches are looked up first."""
+    runs = read_push_runs(client, now - timedelta(days=8))  # a day more than the table: a batch counts by its end
+    batches = train_batches(runs)
+    known = {batch["sha"] for batch in batches} | {run.get("head_sha") for run in runs if run.get("head_branch") == "main"}
+    floor = now - timedelta(days=7)
+    done = [batch for batch in batches if batch["ended_at"] and parse_time(batch["ended_at"]) >= floor]
+    keep = {batch["sha"][:12] for batch in done}
+    for key in [key for key in waits if key not in keep]:
+        del waits[key]
+    missing = [batch for batch in reversed(done) if batch["sha"][:12] not in waits]
+    carried: dict[str, list[str]] = {}
+
+    def members(batch: dict) -> list[str]:
+        if batch["sha"] not in carried:
+            try:
+                carried[batch["sha"]] = train_members(client, batch, known)
+            except RequestError as error:
+                if error.code not in DUP_SKIP_CODES:
+                    raise
+                carried[batch["sha"]] = []  # GitHub no longer has the commit
+        return carried[batch["sha"]]
+
+    until = time.monotonic() + TRAIN_SECONDS
+    for batch in missing[:TRAIN_WAITS]:
+        if client.low() or time.monotonic() > until:
+            break  # the rest is looked up on a later read
+        try:
+            waits[batch["sha"][:12]] = train_wait(client, batch, batches, members)
+        except RequestError as error:
+            if error.code not in DUP_SKIP_CODES:
+                raise
+            waits[batch["sha"][:12]] = None  # GitHub no longer has a head
+    for batch in done:
+        minutes = waits.get(batch["sha"][:12])
+        if minutes is not None:
+            batch["queued_at"] = iso(parse_time(batch["started_at"]) - timedelta(minutes=minutes))
+
+    def window(days: int) -> dict:
+        inside = [batch for batch in done if parse_time(batch["ended_at"]) >= now - timedelta(days=days)]
+        row = summarize_batches(inside, now, days)
+        del row["burned_heads"]  # a resident notion
+        return {**row, "landed": sum(batch["landed"] for batch in inside),
+                "queue_known": sum(batch["queued_at"] is not None for batch in inside)}
+
+    return {"as_of": iso(now), "day": window(1), "week": window(7)}
+
+
 def resident_latest(combined: list[tuple[int, dict]]) -> dict[str, dict]:
     """Executor state per resident node over the open PRs' combined statuses.
 
@@ -629,7 +926,7 @@ def real_run(check: dict, workflows: dict[int, dict], now: datetime | None = Non
     Counts: a completed success/failure/timed_out run, or one still in progress that has run for DUP_RUNNING
     (with `now`; a run that was just cancelled by its successor must not be announced).
     Never counts: skipped or cancelled copies, a queued run, the resident's control checks and stage 8
-    rechecks, and the admission gate of a workflow (a wait on Clued, not CI work).
+    rechecks, and the admission gate of a workflow (a wait on Whimwren, not CI work).
 
     The identity ("key") is what must run once per head: the resident's check name, and the same name for a
     hosted executor job ("<check>-hosted-executor"); any other hosted job is told apart by its workflow, so
@@ -1072,6 +1369,18 @@ def alerts_for(pool: dict[str, dict], residents: dict[str, dict]) -> dict[str, s
     return alerts
 
 
+def drop_unlisted(state: dict) -> None:
+    """Forget runners that left POOL (renamed, retired, dedicated): nothing reads them again, so their saved alert could
+    only end as a false "recovered"."""
+    names = {node["name"] for node in POOL}
+    for key in ("samples", "health"):
+        for name in [name for name in state.get(key) or {} if name not in names]:
+            del state[key][name]
+    alerts = state.get("alerts") or {}
+    for key in [key for key in alerts if key.partition(":")[0] in RUNNER_ALERTS and key.partition(":")[2] not in names]:
+        del alerts[key]
+
+
 def read_state(body: str | None) -> dict:
     # The panel writes its state last; read the last match so text earlier in the body cannot shadow it.
     matches = STATE_RE.findall(body or "")
@@ -1086,7 +1395,7 @@ def read_state(body: str | None) -> dict:
 
 def write_state(state: dict) -> str:
     encoded = base64.b64encode(json.dumps(state, separators=(",", ":")).encode("utf-8")).decode("ascii")
-    return f"<!-- clued-compute-panel-state:{encoded} -->"
+    return f"<!-- whimwren-compute-panel-state:{encoded} -->"
 
 
 def render(report: dict, state: dict) -> str:
@@ -1103,7 +1412,7 @@ def render(report: dict, state: dict) -> str:
         "",
         "以下按执行实例列出；同机实例共享磁盘与内存，资源数值不能累加。",
         "",
-        "| 通用 runner | 状态 | 忙/闲 | 当前作业 | 能接的活 | 磁盘空闲 | 可用内存 | 治理等级 | 24 小时利用率 | 最近探测 |",
+        "| runner | 状态 | 忙/闲 | 当前作业 | 能接的活 | 磁盘空闲 | 可用内存 | 治理等级 | 24 小时利用率 | 最近探测 |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, node in pool.items():
@@ -1121,10 +1430,29 @@ def render(report: dict, state: dict) -> str:
             f"{util}%" if util is not None else "—",
             node["last_probe"] or "—",
         ))
-    lines += ["", "控制器 company-win-02、home-win-02 均在正常使用，按阶段启停；"
-              "GitHub 显示离线或长期离线后自动移除注册，不代表控制器故障或退役。"
-              "实际状态以本机服务和阶段执行结果为准。", "",
-              "| 常驻与控制组件 | 状态或用途 | 说明 |", "|---|---|---|"]
+    dedicated = report.get("dedicated") or {}
+    for name, node in dedicated.items():
+        job = node.get("current_job")
+        health = node.get("health") or {}  # an older report has none of these: its row keeps its dashes
+        util = node.get("utilization")
+        lines.append("| {}（专用） | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
+            name, STATUS_TEXT[node["status"]],
+            ("忙" if node["busy"] else "闲") if node["status"] == "online" else "—",
+            cell(f"{job['workflow']} / {job['job']}") if job else "—",
+            "、".join(node["can_run"]),
+            f"{health['disk_free_gb']} GB" if "disk_free_gb" in health else "—",
+            f"{health['mem_available_gb']} GB" if "mem_available_gb" in health else "—",
+            GOVERNANCE_TEXT.get((health.get("governance") or {}).get("level"), "—"),
+            f"{util}%" if util is not None else "—",
+            cell(node.get("last_probe")) if node.get("last_probe") else "—"))
+    if dedicated:
+        read_at = max((parse_time(node["seen_at"]) for node in dedicated.values() if node.get("seen_at")), default=None)
+        lines += ["", "标“专用”的不接通用作业，不计入上面的数量、告警和利用率。在线和忙闲取自 GitHub 的 runner 列表（"
+                  + (f"{read_at.astimezone(timezone(timedelta(hours=8))):%Y-%m-%d %H:%M} 北京时间读取" if read_at else "本轮没有读到近期的列表")
+                  + ("；列表里没有的机器写未知" if read_at and not all(node.get("listed") for node in dedicated.values()) else "")
+                  + "），24 小时利用率按每轮读到的列表算。本面板不在它上面排作业：磁盘、内存、治理等级是它自己在最近一次"
+                  "隔离探针（手动运行）的检查作业里报的，不随每轮刷新，时间见“最近探测”；还没有这样的运行时写“—”。"]
+    lines += ["", "| 常驻组件 | 状态或用途 | 说明 |", "|---|---|---|"]
     for name, row in report["residents"].items():
         activity = {"halted": "停机", "running": "运行中", "idle": "空闲（无运行中批次）"}[row["activity"]]
         # The code the resident's own row names (执行器已停机（码）, 停摆（码）): the Owner sees which HALT without opening the PR.
@@ -1136,16 +1464,33 @@ def render(report: dict, state: dict) -> str:
         lines.append("| 常驻执行器 | 未知 | 没有开放 PR 带常驻状态 |")
     for other in OTHERS:
         lines.append(f"| {other['name']} | {STATUS_TEXT[other['status']]} | {other['role']} |")
-    metrics = report.get("metrics") or {}
-    lines += ["", f"### 常驻批次指标（来自 PR 上的常驻状态，{metrics.get('as_of') or '尚未采集'}）", "",
-              "| 窗口 | 批次 | 通过 | 失败 | 失败率 | 排队中位/P90（分） | 批次时长中位（分） | 重试 | 烧头 |",
-              "|---|---|---|---|---|---|---|---|---|"]
     def shown(value: Any) -> str:
         return "—" if value is None else str(value)
 
-    for key in ("day", "week"):
-        m = metrics.get(key)
-        if m:
+    train = report.get("train") or {}
+    if not train.get("as_of"):
+        lines += ["", "### 合并列车批次", "", "尚未采集（读取失败见页末说明）。"]
+    else:
+        read_at = parse_time(train["as_of"]).astimezone(timezone(timedelta(hours=8)))
+        lines += ["", f"### 合并列车批次（托管，{read_at:%Y-%m-%d %H:%M} 北京时间采集，约每小时一次）", "",
+                  "| 窗口 | 批次 | 通过 | 失败 | 失败率 | 合入 main | 排队中位/P90（分） | 批次时长中位（分） | 重试 |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for m in (train["day"], train["week"]):
+            rate = "—" if m["failure_rate"] is None else f"{m['failure_rate'] * 100:.1f}%"
+            lines.append(f"| {m['window_days']} 天 | {m['batches']} | {m['passed']} | {m['failed']} | {rate} | {m['landed']} | "
+                         f"{shown(m['queue_wait_minutes_median'])}/{shown(m['queue_wait_minutes_p90'])} | "
+                         f"{shown(m['batch_minutes_median'])} | {m['retries']} |")
+        lines += ["", "一批是列车推到暂存分支的一个提交，Linux、Windows 两组必过测试都绿才算通过，正在跑的不算。"
+                  "排队从准入通过（或同一提交离开上一批）算到上车，一批取等得最久的 PR。"]
+        if train["week"]["queue_known"] < train["week"]["batches"]:
+            lines.append(f"7 天里有 {train['week']['queue_known']} 批查到了排队时长，其余未计入排队。")
+    metrics = report.get("metrics") or {}
+    windows = [m for m in (metrics.get("day"), metrics.get("week")) if m]
+    if any(m["batches"] for m in windows):  # nothing to show while no resident runs batches
+        lines += ["", f"### 常驻批次指标（来自 PR 上的常驻状态，{metrics.get('as_of')}）", "",
+                  "| 窗口 | 批次 | 通过 | 失败 | 失败率 | 排队中位/P90（分） | 批次时长中位（分） | 重试 | 烧头 |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for m in windows:
             lines.append(f"| {m['window_days']} 天 | {m['batches']} | {m['passed']} | {m['failed']} | "
                          f"{shown(m['failure_rate'])} | "
                          f"{shown(m['queue_wait_minutes_median'])}/{shown(m['queue_wait_minutes_p90'])} | "
@@ -1184,9 +1529,9 @@ def render(report: dict, state: dict) -> str:
         lines.append(f"有 {duplicates['skipped']} 个提交 GitHub 不返回（404、410 或 422），本次跳过，沿用以前的结果。")
     if report["alerts"]:
         lines += ["", "### 当前告警", ""] + [f"- {text}" for text in report["alerts"].values()]
-    lines += ["", "<details><summary>机器可读数据（clued.compute-panel/v1）</summary>", "", "```json",
+    lines += ["", "<details><summary>机器可读数据（" + SCHEMA + "）</summary>", "", "```json",
               json.dumps(report, ensure_ascii=False, indent=1).replace("`", "\\u0060"), "```", "</details>",
-              "", "由 `.github/workflows/whimwren-compute-panel.yml` 每 5 分钟更新；离线判定需要连续两轮探测在门禁通过 4 分钟后仍无人接。"
+              "", "由 `.github/workflows/whimwren-compute-panel.yml` 更新（GitHub 定时约每半小时一轮，常驻派发时每 5 分钟）；离线判定需要连续两轮探测在门禁通过 4 分钟后仍无人接。"
               + (f" 本轮未完成：{cell('；'.join(report['errors']))}" if report.get("errors") else ""),
               write_state(state)]
     return "\n".join(lines) + "\n"
@@ -1195,13 +1540,17 @@ def render(report: dict, state: dict) -> str:
 def find_issue(client: GitHub) -> dict | None:
     issues = client.get("/issues", {"state": "open", "creator": "github-actions[bot]", "per_page": 100}) or []
     for issue in issues:
-        if "pull_request" not in issue and MARKER in (issue.get("body") or ""):
+        if "pull_request" not in issue and MARKER_RE.search(issue.get("body") or ""):
             return issue
     return None
 
 
-def build(client: GitHub, now: datetime, state: dict) -> dict:
-    """Each read degrades on its own: a failed section is reported, and the panel and alerts still publish."""
+def build(client: GitHub, now: datetime, state: dict, own_runner: str = "") -> dict:
+    """Each read degrades on its own: a failed section is reported, and the panel and alerts still publish.
+
+    own_runner is the runner this job holds. It is online whatever the reads say: GitHub calls a run with a probe still
+    waiting "queued", so active_jobs, which reads runs in progress, can miss this very run.
+    """
     errors: list[str] = []
 
     def attempt(label: str, call, fallback):
@@ -1213,8 +1562,11 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
 
     jobs = attempt("probes", lambda: probe_jobs(client), [])
     state.pop("probe_cache", None)  # replaced by "health"
+    drop_unlisted(state)
     # Below LOW_BUDGET the shared token is nearly spent: read fewer runs and reuse the resident state.
     active = attempt("active jobs", lambda: active_jobs(client, LOW_ACTIVE_RUNS if client.low() else ACTIVE_RUNS), {})
+    if own_runner:
+        active.setdefault(own_runner, {"workflow": WORKFLOW, "job": "compute-panel", "since": iso(now), "own": True})
     health = attempt("health", lambda: latest_health(client, jobs, state.setdefault("health", {}), now), {})
     pool: dict[str, dict] = {}
     for node in POOL:
@@ -1224,6 +1576,21 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
         held = {flag for flag in ("disk", "memory") if f"{flag}:{node['name']}" in (state.get("alerts") or {})}
         row["flags"] = health_flags(row["health"], held) if row["status"] == "online" else []
         pool[node["name"]] = row
+    seen = {} if client.low() else attempt("runner list", lambda: runners_seen(client), {})
+    dedicated = {node["name"]: classify_dedicated(node, seen, active, now) for node in DEDICATED}
+    own_health = attempt("dedicated health", lambda: dedicated_health(client, state.setdefault("dedicated_health", {}), now), None)
+    if own_health is None:
+        own_health = cached_dedicated_health(state["dedicated_health"])
+    # Its own samples (online/busy from the runner list), apart from the pool's "samples": never in the pool's utilization.
+    dedicated_samples = state.setdefault("dedicated_samples", {})
+    for name in [name for name in dedicated_samples if name not in dedicated]:
+        del dedicated_samples[name]
+    dedicated_utilization = record_utilization(dedicated_samples, dedicated, now)
+    for name, row in dedicated.items():
+        found = dict(own_health.get(name) or {})
+        row["last_probe"] = found.pop("probed_at", None)
+        row["health"] = found
+        row["utilization"] = dedicated_utilization.get(name)
     eol = runner_eol(client, jobs, state.setdefault("runner_eol", {}), now, errors)
     utilization = record_utilization(state.setdefault("samples", {}), pool, now)
     metrics = state.get("metrics") or {}
@@ -1302,14 +1669,28 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
     if residents is None:  # keep the last known resident state (and its HALT alerts) rather than clearing it
         residents = state.get("residents") or {}
     state["residents"] = residents
+    # Last: the first reads look up many batches, and the alerts above must not go short of budget for a table.
+    train = state.get("train") or {}
+    train_failed = parse_time(state.get("train_failed_at"))
+    if (not client.low() and (not train.get("as_of") or now - parse_time(train["as_of"]) >= METRICS_EVERY)
+            and not (train_failed and now - train_failed < TRAIN_FAILED_WAIT)):
+        waits = state.setdefault("train_waits", {})  # filled in place: what was looked up survives a failed read
+        collected_train = attempt("merge train", lambda: collect_train(client, now, waits), None)
+        if collected_train is None:
+            state["train_failed_at"] = iso(now)
+        else:
+            state.pop("train_failed_at", None)
+            state["train"] = train = collected_train
     return {
         "schema": SCHEMA,
         "generated_at": iso(now),
         "pool": pool,
+        "dedicated": dedicated,
         "utilization": utilization,
         "residents": residents,
         "others": OTHERS,
         "metrics": metrics,
+        "train": train,
         "duplicates": {**{key: duplicates[key] for key in ("as_of", "window_days", "heads_read", "skipped", "total", "totals", "omitted") if key in duplicates},
                        "found": (duplicates.get("found") or [])[:DUP_ROWS]},
         "alerts": {**alerts_for(pool, residents), **eol},
@@ -1378,12 +1759,16 @@ def main() -> int:
     if not token:
         raise RuntimeError("GITHUB_TOKEN is required")
     client = GitHub(token, args.repository, os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    own_runner = slot_of(os.environ.get("RUNNER_NAME", "")) if run_id else ""
+    if run_id and not args.dry_run:
+        wait_for_probes(client, run_id, own_runner)
     now = datetime.now(timezone.utc)
     issue = find_issue(client)
     state = read_state(issue.get("body") if issue else None)
     previous = state.get("alerts") or {}
     first_events = "events_at" not in state  # the first run records what is there and announces nothing
-    report = build(client, now, state)
+    report = build(client, now, state, own_runner)
     state["alerts"] = report["alerts"]
     body = render(report, state)
     if args.dry_run:

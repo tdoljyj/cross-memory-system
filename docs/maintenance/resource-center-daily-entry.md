@@ -77,7 +77,7 @@ manually discovered directories or treat selecting the root as subtree consent.
 The installed fixed launcher reads one UTF-8 JSON object from stdin:
 
 ```json
-{"job_id":"11111111-1111-4111-8111-111111111111","tool":"clued_resource_center_mutate","arguments":{"operation":"create","target_kind":"file","destination_path":"<registered-root>/<track>/<topic>/new.md","content":"Owner-requested content"}}
+{"job_id":"11111111-1111-4111-8111-111111111111","tool":"whimwren_resource_center_mutate","arguments":{"operation":"create","target_kind":"file","destination_path":"<registered-root>/<track>/<topic>/new.md","content":"Owner-requested content"}}
 ```
 
 Reuse the same job ID for a retry of the same request. A successful replay returns

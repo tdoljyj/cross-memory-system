@@ -18,7 +18,7 @@ const source = stripTypeScriptTypes(readFileSync(dispatchUrl, 'utf8')).replace(
 const { dispatchModelDomainTool } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const selectors = { permission_record_id: id(1), producer_registration_id: id(2), recognition_record_id: id(3) };
-const bootstrapInput = {"producer_record_id":"36f0b1f1-3352-4a0a-abab-011b39164143","permission_record_id":"adfb0f98-c415-42a5-944c-c5fc91af0fc6","recognition_record_id":"1f443b83-e612-4bec-84ea-b5f2e0e22eb5","idempotency_key":"model-bootstrap-1b397478-b792-4d73-864b-cee9af714052","immutable_plan_resource":"repo:tdoljyj/cross-memory-system/8a975c42ddba3ee7a80fe54a4223b7f590014b67/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json"};
+const bootstrapInput = {"producer_record_id":"36f0b1f1-3352-4a0a-abab-011b39164143","permission_record_id":"adfb0f98-c415-42a5-944c-c5fc91af0fc6","recognition_record_id":"1f443b83-e612-4bec-84ea-b5f2e0e22eb5","idempotency_key":"model-bootstrap-1b397478-b792-4d73-864b-cee9af714052","immutable_plan_resource":"repo:tdoljyj/cross-memory-system/4fc97b2668e41192d747546dfd66e8029faefcaa/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json"};
 const anchorOutput = () => ({
   owner_adoption_server_ref: { id: P.domain.owner_adoption.canonical_record_id, version: 1, content_hash: P.domain.owner_adoption.record_content_sha256 },
   final_recognizer_server_ref: { id: P.server.owner_final_recognizer.record_ref.id, version: 1, content_hash: P.server.owner_final_recognizer.record_ref.content_hash },
@@ -61,11 +61,11 @@ test('bootstrap uses fixed protected anchor RPC then existing Owner entry and re
   const out = await dispatchModelDomainTool({ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'true' },
     MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, bootstrapInput, {
       rpc: async (name, input) => { calls.push(name);
-        if(name==='clued_model_dataset_split_owner_anchor_refs_candidate'){assert.deepEqual(input,{schema:'clued.model-owner-anchor-refs/1'});return anchorOutput();}
-        assert.equal(name,'clued_model_dataset_split_bootstrap_readiness_candidate');assert.deepEqual(input,{});
+        if(name==='whimwren_model_dataset_split_owner_anchor_refs_candidate'){assert.deepEqual(input,{schema:'clued.model-owner-anchor-refs/1'});return anchorOutput();}
+        assert.equal(name,'whimwren_model_dataset_split_bootstrap_readiness_candidate');assert.deepEqual(input,{});
         const anchors=anchorOutput();return {status:'FIXED_OWNER_CHAIN_AND_PLAN_READINESS_ONLY',
           owner_adoption_server_ref:anchors.owner_adoption_server_ref,final_recognizer_server_ref:anchors.final_recognizer_server_ref,
-          immutable_plan_resource:bootstrapInput.immutable_plan_resource,plan_sha256:'fc83a4a1f69de07d6de9dea5e879f1498b1b8f288ba3f9b8fba11d979de110ea',
+          immutable_plan_resource:bootstrapInput.immutable_plan_resource,plan_sha256:'db8c60635625ffaec8a5ce2d4ba3a036d0338348e52288e50c7319efc82c924f',
           max_uses:1,max_window_seconds:3600,evaluated_at:new Date().toISOString(),bootstrap_write_authorized:false,
           domain_permission:'NOT_GRANTED',m2_verdict:'NOT_ISSUED',private_actor_fields_exposed:false};
       },
@@ -77,7 +77,7 @@ test('bootstrap uses fixed protected anchor RPC then existing Owner entry and re
         return existingRequestResult;
       },
     });
-  assert.deepEqual(calls, ['clued_model_dataset_split_owner_anchor_refs_candidate', 'clued_model_dataset_split_bootstrap_readiness_candidate', 'EXISTING_OWNER_REQUEST_ENTRY']);
+  assert.deepEqual(calls, ['whimwren_model_dataset_split_owner_anchor_refs_candidate', 'whimwren_model_dataset_split_bootstrap_readiness_candidate', 'EXISTING_OWNER_REQUEST_ENTRY']);
   assert.equal(out, existingRequestResult); assert(!JSON.stringify(out).includes('actual_execution'));
 });
 test('private actor or raw Owner row in anchor response fails before Native request effect', async () => {

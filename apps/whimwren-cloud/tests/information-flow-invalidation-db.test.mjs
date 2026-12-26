@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
-import { serialize } from '../../../archive/scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
+import { serialize } from './minimum-context-serialize-fixture.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
@@ -21,6 +21,7 @@ import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration,
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const S5_MIGRATION = '20260924220000_information_flow_invalidation.sql';
+const B8_PACK_RENAME_MIGRATION = '20261224236000_whimwren_b8_fn14_contract_ids_v1.sql';
 const S5_PREDECESSOR = '20260924210000_bug_20260924_001_capture_unknown.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -54,6 +55,7 @@ const item = (local, itemType) => ({
 });
 const documentOf = (segmentId, items) => ({ schema_version: 'candidate_information.v1', segment_id: segmentId, items });
 const policyDoc = (taskClass, scopes, overrides = {}) => ({
+  // The old schema spelling is still accepted on input (B8 slice B); this fixture keeps it on purpose.
   schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
   allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: false,
   fields: { required: ['title'], optional: ['content', 'rationale'] }, max_items: 50, token_budget: 32768,
@@ -193,7 +195,11 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       'pre-S5: K0b is already excluded by the S4 exact-version recheck');
 
     await apply(S5_MIGRATION);
-    for (const name of migrations.slice(s5Index + 1)) await apply(name);
+    // B8 (20261224236000) renames the context-pack schema, which is part of the
+    // pack digest, so the byte-identical check below runs before it is applied.
+    const b8Index = migrations.indexOf(B8_PACK_RENAME_MIGRATION);
+    assert.ok(b8Index > s5Index, 'the B8 pack rename follows S5');
+    for (const name of migrations.slice(s5Index + 1, b8Index)) await apply(name);
     workerCaller = server.getPgClient();
     clients.push(workerCaller);
     await workerCaller.connect();
@@ -211,6 +217,11 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     const m0Valid = await nativeOne('whimwren_user_context_pack', { manifest_id: m0.manifest.id });
     assert.deepEqual([m0Valid.status, m0Valid.revalidation, m0Valid.pack_digest], ['ok', 'VALID', m0.pack_digest],
       JSON.stringify(m0Valid));
+    for (const name of migrations.slice(b8Index)) await apply(name);
+    // After the rename the same manifest recompiles to a different digest and is reported stale.
+    const m0Renamed = await nativeOne('whimwren_user_context_pack', { manifest_id: m0.manifest.id });
+    assert.deepEqual([m0Renamed.status, m0Renamed.revalidation, m0Renamed.reason], ['stale', 'STALE', 'pack_changed'],
+      JSON.stringify(m0Renamed));
 
     // ---- M0D-B01 for the S5 tables and functions.
     for (const table of ['knowledge_lineage', 'record_evidence_status', 'evidence_withdrawals']) {
@@ -371,7 +382,8 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     };
     const project = async (name) => {
       const id = uuid();
-      const created = await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+      const created = await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: id,
         project_schema_version: 2, base_version: null, idempotency_key: key('proj'), mutation: { name: `S5 ${name}`,
           progress_status: 'active', aliases: [] } });
       assert.equal(created.status, 'committed', JSON.stringify(created));
@@ -540,7 +552,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       const directKnowledge = uuid();
       assert.equal((await post('/v1/records', { ...noteInput(directKnowledge, 'Direct knowledge-shaped note', { scope: p3 }),
         mutation: { title: 'Direct knowledge-shaped note', content: 'x', type_fields: { note_kind: 'knowledge',
-          knowledge: { schema: 'clued.knowledge-lineage.v1', rule_id: 'knowledge.dedup.v1',
+          knowledge: { schema: 'whimwren.knowledge-lineage.v1', rule_id: 'knowledge.dedup.v1',
             sources: [{ id: noteB, version: 1 }], evidence_ids: [], candidate_id: uuid() } }, relations: {} } }))
         .body.status, 'committed');
       await insufficient('e03.know', p3, 'no_eligible_sources');

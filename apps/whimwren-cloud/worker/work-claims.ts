@@ -14,14 +14,15 @@ export function workClaimsEnabled(env: WorkClaimFeatureEnv) {
 }
 
 export const WORK_CLAIMS_ACTIVE_RPC = "whimwren_work_claims_active_v1";
+// Not an MCP tool: the p_tool whimwren_oauth_call dispatches on (a database name, changed with that function).
 export const WORK_CLAIMS_ACTIVE_OAUTH_TOOL = "clued_work_claims_active";
 
 export const workClaimRpcByTool = {
-  clued_work_claim: "whimwren_work_claim_v1",
-  clued_work_renew: "whimwren_work_renew_v1",
-  clued_work_release: "whimwren_work_release_v1",
-  clued_work_verify: "whimwren_work_verify_v1",
-  clued_work_takeover: "whimwren_work_takeover_v1",
+  whimwren_work_claim: "whimwren_work_claim_v1",
+  whimwren_work_renew: "whimwren_work_renew_v1",
+  whimwren_work_release: "whimwren_work_release_v1",
+  whimwren_work_verify: "whimwren_work_verify_v1",
+  whimwren_work_takeover: "whimwren_work_takeover_v1",
 } as const;
 
 const scope = {
@@ -75,7 +76,7 @@ const renewProperties = {
   scope, claim_id: uuid, fence: { type: "integer", minimum: 1 }, lease_version: { type: "integer", minimum: 1 },
   progress_ref: { type: "string", minLength: 1, maxLength: 200 }, write_set: writeSet, trigger_refs: triggerRefs,
   lease_key: leaseKey, holder_session_ref: { ...holderSessionRef, description: "Host session id, audit only; recorded when lease_key moves the claim to your Binding." },
-  holder_label: { ...holderLabel, description: "Replaces the claim's label (see clued_work_claim); omit to keep it." },
+  holder_label: { ...holderLabel, description: "Replaces the claim's label (see whimwren_work_claim); omit to keep it." },
   holder_client: holderClient, holder_session_title: holderSessionTitle,
   ...headAuthorization,
 } as const;
@@ -105,7 +106,7 @@ const verifyNormalProperties = {
   },
   mechanical_policy: {
     type: "object", additionalProperties: false, required: ["text", "sha256", "base_sha", "base_committed_at"],
-    description: "CI-admission Binding only: the exact bytes of config/clued-mechanical-files.json at the trusted main commit the gate runs from. Native keeps the newest commit's list and reads only it; other callers cannot publish.",
+    description: "CI-admission Binding only: the exact bytes of config/whimwren-mechanical-files.json at the trusted main commit the gate runs from. Native keeps the newest commit's list and reads only it; other callers cannot publish.",
     properties: {
       text: { type: "string", maxLength: 65536 }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
       base_sha: { type: "string", pattern: "^[0-9a-f]{40}$" }, base_committed_at: { type: "string", minLength: 20, maxLength: 40, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T" },
@@ -148,7 +149,7 @@ const verifyAlternativeProperties = (allowed: Readonly<Record<string, unknown>>)
 
 export const workClaimTools = [
   {
-    name: "clued_work_claim",
+    name: "whimwren_work_claim",
     description:
       "Claim one existing active Task for execution before spending anything on it: before model calls, installs, builds, tests, CI or subtasks. Declares the write set (paths or globs) and trigger refs. Rejected with work_claim_conflict when another live claim names the same task, intersects the write set, or shares a trigger ref (a merge slot ref merge:<owner>/<name>:<branch> never conflicts; in a repository the resident CI serves sending it does not join the queue, the CI joins once it has tested the pull request through); the conflict names the holder so you stop, not retry under another title. One session (holder_session_ref) holds at most 3 claims in hand (a claim whose Task has an open pull request, confirmed by the CI or named by your own authorize_head with its PR number, does not count) and one Binding at most 10 live claims across its sessions. Each new claim or takeover takes a token from the Task's bucket (8, one back per hour) and the Binding's bucket (30, one back per 15 minutes); claiming per step or keeping one claim are both fine. A continuation takes none: claiming a Task again within 15 minutes after your Binding released its latest claim as completed with a new evidence_ref, unless someone else waited for that claim (the answer names continued_from). work_claim_budget_exhausted names the limit hit, with retry_after for a rate bucket and continuation.reason when the claim did not continue. The claim carries a fence and a lease (profile: 2 h, hard deadline 24 h). The answer's lease_key is the claim's private key: keep it in this session only, never in a file, commit, pull request, record or log; it lets this work continue after a reconnect gives you a new Binding. Idempotent by idempotency_key; a replay returns a new lease_key and the earlier one stops working.",
     inputSchema: {
@@ -163,7 +164,7 @@ export const workClaimTools = [
     },
   },
   {
-    name: "clued_work_renew",
+    name: "whimwren_work_renew",
     description:
       "Extend a claim's lease. Requires a new progress_ref (a head SHA or Receipt id you did not send before): a heartbeat without progress is refused with work_claim_no_progress. Bumps lease_version, never the fence. Bounded by the profile's renewal count and hard deadline. A changed write_set or trigger_refs re-runs conflict detection before it is accepted. A merge slot ref (merge:<owner>/<name>:<branch>) never conflicts. In a repository the resident CI serves you do not join the merge queue yourself: the CI joins once it has tested the pull request's current head through, and a merge ref you send never puts you into the queue and is not an error; once the CI has put you in, a trigger_refs list without that ref leaves the queue and omitting trigger_refs keeps your place. merge_queue shows your state (head, waiting, lapsed, out), position and who is ahead. Only the head holds the slot (merge_slot_until, merge_slot_ci); you need not renew to keep a waiting place. The head's slot starts when it becomes head and lapses 45 minutes after that or its last renewal, later while CI reports on its pull request, and never after the hard cap; then the next entry becomes head, and a renewal that keeps the ref joins again at the back. The resident CI (the Owner's CI admission Binding) may also, for a live claim bound to a pull request whose current head it admitted, put the claim into that repository's merge:<owner>/<name>:main queue at the back (adding the ref, or joining again after a lapse, as such a renewal would) and extend its lease while CI runs, never past the hard deadline. It joins only a head that the resident's stage 8 has evaluated again and that passed the Owner review where one is required; joining is not merging, which still needs the required checks, and those require the Owner Grant where one is needed. Neither changes your fence, lease_version, progress_ref or renewal count, so your renewals stay valid. An explicit trigger_refs list replaces the whole list, including CI-added merge refs: leaving the ref out leaves the queue and keeps the work claim active. Omitting trigger_refs preserves the current refs and queue place. A confirmed latest required-check failure prevents the resident joining or extending and returns an already queued PR's slot. A renewal sets the later of the current expiry and the 2 h lease from now, within the hard deadline, so it never shortens a longer lease the CI gave; when a CI extension or a pull-request authorize_head already reached the hard deadline, a renewal is still accepted and the expiry stays at the deadline. When your Binding is not the holder (a reconnect gave you a new one), pass the claim's lease_key with a new progress_ref (for example reconnect:<session id>): the renewal then moves the claim to your Binding (transferred: true; fence unchanged), holder_session_ref names your session, and the answer carries a new lease_key that replaces the one you sent; keep it private. Without the right key it is work_claim_not_holder; a wrong key from the holder is work_claim_lease_key_invalid. After the Owner hands a claim over on the Whimwren page (new fence, new key), every renew and release must carry the current key, even from the holder Binding; without it they are refused with work_claim_lease_key_required." + " Page-free voluntary handover uses action prepare_handover at the receiver, offer_handover at the current private-key holder, then accept_handover at the receiver. Only request_id is shared; receiver_key stays private. After execution protection is active, a reconnect or handover may return pending without a new key until all old executions are revoked; use the original receiving proof to finish or recover, and do not spend while pending. authorize_head approves one exact target with the current key; it is not a renewal and grants no CI/production permission, but for a pull-request target (not a workflow) it pins the lease to the claim's unchanged hard deadline, so the claim does not lapse while the PR waits; when the Task's last active PR is merged or closed the lease returns to 2 h from then. An authorized claim can hold its resources until the 24 h hard deadline. If you are dropping an open pull request this claim served, close it so the service can release the claim under the PR-end rules. See work_claim_release_pr_open before releasing it yourself. The Owner setting defaults On; Off blocks new exchanges, and staged rollout returns work_claim_handover_not_ready. Read Agent Contract Appendix A.2 before these commands. Claim views, including the one returned by authorize_head, list the Task's open pull requests in open_prs with pr_ref, status, covered and served. covered describes current head authorization coverage. served means this claim authorized with that pull request or was admitted for it.",
     inputSchema: {
@@ -183,7 +184,7 @@ export const workClaimTools = [
     },
   },
   {
-    name: "clued_work_release",
+    name: "whimwren_work_release",
     description:
       "Release a claim you hold. completed or abandoned ends it; draining keeps it blocking conflicts while an already-dispatched, uncancellable action settles, and accepts no further renewal. When your Binding is not the holder, pass the claim's lease_key. Refused with work_claim_release_pr_open when there is an open pull request of the Task that this claim served (authorized with that pull request or admitted for it), unless another active claim of the Task is live or less than two hours remain before the hard deadline. Read open_prs for the list and served flags. Close a pull request if you are dropping it.",
     inputSchema: {
@@ -199,7 +200,7 @@ export const workClaimTools = [
     },
   },
   {
-    name: "clued_work_verify",
+    name: "whimwren_work_verify",
     description:
       "Check a CI gate, read the single Native PR-to-Task projection, or verify actual holder editing authority. Normal verify requires claim_id and preserves the live Task/fence, write-set, head authorization and CI-role checks; it never binds from PR prose. action=resolve_pr_claim takes an exact pr_ref/head_sha/base_sha/target_branch and derives the Task's current claim/scope/fence/epoch. Scope is optional only for this action: omission means unknown, never global; actual context permission is checked after deriving the Task. Ordinary Agents read existing bindings only. The existing explicit CI-admission Binding may discover an unbound PR from one unique current holder-key-authorized exact repo/head/target; read_only=true prohibits that write even for CI. read_only=false gives no extra authority. Resolution is not execution admission, never consumes the CI head meter and returns no private key. One PR belongs to one Task; a Task may have multiple PRs. action=verify_edit instead requires explicit scope, claim_id, fence, execution_epoch, lease_version, changed_paths and the current private lease_key. The server additionally checks context:write, the actual current holder, live Task and exact CAS/key/coverage; only success returns holder_edit_authorized:true. It creates no PR binding, execution admission, head-meter use or renewal; normal/resolve never accept a lease key or prove editing authority. Normal admitting verify still meters distinct heads per Task and requires the original CI identity and protected gates.",
     inputSchema: {
@@ -215,9 +216,9 @@ export const workClaimTools = [
     },
   },
   {
-    name: "clued_work_takeover",
+    name: "whimwren_work_takeover",
     description:
-      "Take over an expired claim (lease lapsed, holder gone). Issues a new claim on the same task with fence + 1 and marks the old one SUPERSEDED, so the old holder's fence is refused at verify and renew. A live, unexpired claim is refused with work_claim_still_active: priority never preempts. Inherits the old write set and trigger refs unless you pass new ones (re-checked for conflicts). Returns a new lease_key for the new claim (keep it private, as for clued_work_claim); the old claim's key stops working. Idempotent by idempotency_key.",
+      "Take over an expired claim (lease lapsed, holder gone). Issues a new claim on the same task with fence + 1 and marks the old one SUPERSEDED, so the old holder's fence is refused at verify and renew. A live, unexpired claim is refused with work_claim_still_active: priority never preempts. Inherits the old write set and trigger refs unless you pass new ones (re-checked for conflicts). Returns a new lease_key for the new claim (keep it private, as for whimwren_work_claim); the old claim's key stops working. Idempotent by idempotency_key.",
     inputSchema: {
       type: "object",
       required: ["claim_id", "idempotency_key", "holder_label"],
@@ -232,20 +233,20 @@ export const workClaimTools = [
 ] as const;
 
 export const workClaimToolPolicies = {
-  clued_work_claim: {
+  whimwren_work_claim: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_work_renew: {
+  whimwren_work_renew: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true,
   },
-  clued_work_release: {
+  whimwren_work_release: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true,
   },
-  clued_work_verify: {
+  whimwren_work_verify: {
     // Qualified CI resolve may bind or reactivate a relation; ordinary Agents remain read-only.
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_work_takeover: {
+  whimwren_work_takeover: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
 } as const;

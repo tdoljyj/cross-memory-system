@@ -1,5 +1,6 @@
 // Hosted CI identity door (Task 73ec65dd; PLAN-train-executor-credential-20261205; framework revision 23).
-// A GitHub-hosted job in the clued-admission environment proves who it is with a GitHub Actions OIDC token;
+// A GitHub-hosted job in the whimwren-admission environment (clued-admission is still accepted until the
+// old name is dropped; the database decides) proves who it is with a GitHub Actions OIDC token;
 // no Clued token is sent. The token's RS256 signature, issuer, audience and lifetime are verified here with
 // WebCrypto against GitHub's published keys (PostgreSQL cannot), and exactly one database call then decides
 // and runs the named RPC (public.whimwren_ci_hosted_rpc_v1, Worker gateway login only). Every answer of this
@@ -9,7 +10,7 @@ import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } 
 
 export const CI_HOSTED_RPC_PREFIX = new URL(contract.endpoint).pathname + '/';
 // 489152fa B8-C: every answer carries the door header under both names. The Whimwren name is current;
-// the Clued name stays exported (CI_HOSTED_DOOR_HEADER, read by scripts/ci/clued-work-admission.mjs) and
+// the Clued name stays exported (CI_HOSTED_DOOR_HEADER, read by scripts/ci/whimwren-work-admission.mjs) and
 // is still sent until B8 removes the legacy entry from this table only.
 export const CI_HOSTED_DOOR_HEADER_CURRENT = 'x-whimwren-hosted-identity';
 export const CI_HOSTED_DOOR_HEADER = 'x-clued-hosted-identity';

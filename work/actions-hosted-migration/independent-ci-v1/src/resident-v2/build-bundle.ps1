@@ -30,7 +30,7 @@ full fetch, gets up to two more complete attempts, each in its own new bare repo
 else changes: the later FETCHED_REFS_DIFFER_FROM_LS_REMOTE checks, main == base and every other refusal are final.
 
 Train front batch (quota phase 2 step 3c-2, design v0.5 §5.2): the descriptor's tested commit S is GitHub's test merge of
-[T, H] (S != H). Build-Store fetches it by SHA under refs/clued-test/<S> (no other name, at most one), checks that it is a
+[T, H] (S != H). Build-Store fetches it by SHA under refs/whimwren-test/<S> (no other name, at most one), checks that it is a
 commit whose parents are exactly [T, H], and the bundle carries that one ref; the receipt counts it (testRefCount 0 when
 S = H). Old test merges can disappear when GitHub recomputes: the fetch then fails like any network step, before the batch.
 
@@ -76,9 +76,9 @@ $Git='C:\Program Files\Git\cmd\git.exe'
 $Url='https://github.com/tdoljyj/cross-memory-system.git'
 $FetchDir=Join-Path $Root 'fetch.git';$FetchDir2=Join-Path $Root 'fetch-2.git';$FetchDir3=Join-Path $Root 'fetch-3.git';$Bundle=Join-Path $Root 'all-refs.bundle';$ReceiptPath=Join-Path $Root 'all-refs.receipt.json'
 $Gen2Name='gen-2';$Gen2FailedMax=3;$Gen1Root=$Root;$Gen1Receipt=$ReceiptPath;$Gen2Root=Join-Path $Root $Gen2Name;$Gen2Receipt=Join-Path $Gen2Root 'all-refs.receipt.json'
-$ReviewedPrefix='refs/reviewed/';$TestPrefix='refs/clued-test/'
+$ReviewedPrefix='refs/reviewed/';$TestPrefix='refs/whimwren-test/'
 # ADR 0019: the descriptor of a batch of several PRs (the resident engine-windows.mjs#batchChainSupported looks for this literal).
-$ChainContract='clued.independent-ci.resident-batch-descriptor/4';$ChainMembersMax=4
+$ChainContract='whimwren.independent-ci.resident-batch-descriptor/4';$ChainMembersMax=4
 $Common=@('-c','core.hooksPath=C:/nonexistent-clued-hooks','-c','core.fsmonitor=false','-c','gc.auto=0','-c','maintenance.auto=false',
   '-c','fetch.writeCommitGraph=false','-c','protocol.allow=never','-c','protocol.https.allow=always','-c','init.templateDir=','-c','advice.defaultBranchName=false',
   '-c','http.lowSpeedLimit=1000','-c','http.lowSpeedTime=300')
@@ -271,7 +271,7 @@ function Bundle-Header([string]$Path){
 function Read-Descriptor{
  $i=Get-Item -LiteralPath $Descriptor -Force;if($i.PSIsContainer -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $i.Length -lt 1 -or $i.Length -gt 65536){throw 'DESCRIPTOR_REFUSED'}
  $raw=[IO.File]::ReadAllBytes($Descriptor);$d=(New-Object Text.UTF8Encoding($false,$true)).GetString($raw)|ConvertFrom-Json
- if(($d.contract -cne 'clued.independent-ci.resident-batch-descriptor/3' -and $d.contract -cne $ChainContract) -or $d.testSha -cnotmatch '\A[0-9a-f]{40}\z' -or $d.batchId -cne $BatchId -or $d.repo -cne 'tdoljyj/cross-memory-system' -or $d.headSha -cnotmatch '\A[0-9a-f]{40}\z' -or $d.baseSha -cnotmatch '\A[0-9a-f]{40}\z' -or $d.sourceCommit -cnotmatch '\A[0-9a-f]{40}\z' -or $d.gitleaksTomlSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'DESCRIPTOR_REFUSED'}
+ if(($d.contract -cne 'whimwren.independent-ci.resident-batch-descriptor/3' -and $d.contract -cne $ChainContract) -or $d.testSha -cnotmatch '\A[0-9a-f]{40}\z' -or $d.batchId -cne $BatchId -or $d.repo -cne 'tdoljyj/cross-memory-system' -or $d.headSha -cnotmatch '\A[0-9a-f]{40}\z' -or $d.baseSha -cnotmatch '\A[0-9a-f]{40}\z' -or $d.sourceCommit -cnotmatch '\A[0-9a-f]{40}\z' -or $d.gitleaksTomlSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'DESCRIPTOR_REFUSED'}
  # Step 3c-2: S != H only for a train front batch (GitHub's test merge of [T, H]); Build-Store fetches and checks it.
  # ADR 0019: /4 names the members and S's tree (Chain-Of); /3 never does.
  $chain=$null
@@ -752,7 +752,7 @@ try{
  # The second generation is still this batch's: some branch is still at the head (main == base is Build-Store's own check).
  if($Rebundle -and @($store.branchesAtHead).Count -eq 0){throw 'REMOTE_HEAD_MOVED'}
  $stage='bundle-create'
- $null=Invoke-Git 'bundle-create' ($Common+@($gd,'bundle','create','--quiet','--version=2',$Bundle,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'));$created+=$Bundle;$bundleCreatedAt=Utc
+ $null=Invoke-Git 'bundle-create' ($Common+@($gd,'bundle','create','--quiet','--version=2',$Bundle,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'));$created+=$Bundle;$bundleCreatedAt=Utc
  $stage='bundle-verify'
  $null=Invoke-Git 'bundle-verify' ($Common+@($gd,'bundle','verify','--quiet',$Bundle))
  $header=Bundle-Header $Bundle

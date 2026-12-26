@@ -67,7 +67,7 @@ python -I -B TOOL/maintenance.py --registry POLICY --registry-sha256 ACCEPTED_DI
 ```
 
 Use `pip` for pip, `job-temp` for a process tree's temporary directory and `generic`
-for a producer using `CLUED_CACHE_DIR`. No command or environment contents are
+for a producer using `WHIMWREN_CACHE_DIR` (also set as the old `CLUED_CACHE_DIR` while producers move to the new name). No command or environment contents are
 written to receipts. npm's cache/log overrides and pip's cache-dir override are
 rejected. On Windows, invoke npm's installed `npm-cli.js` through `node.exe`;
 `.cmd`/`.bat` shell launchers are deliberately refused by the containment entry.
@@ -101,7 +101,8 @@ actual successful removals and failure, rather than claiming the whole plan succ
 Operator review of an unsettled writer/retirement is an exception workflow, not a
 normal per-machine manual cache cleanup.
 
-Set the runner account's `CLUED_CACHE_NODE_BINDING` to its binding path when deploying.
+Set the runner account's `WHIMWREN_CACHE_NODE_BINDING` to its binding path when deploying (the probe still reads the old
+`CLUED_CACHE_NODE_BINDING` when the new name is not set).
 The existing compute-panel probe calls `probe.py`, which validates that registered
 state and emits only a bounded public summary: node, time, state, bytes and deferred
 count. No binding means `not-registered`; no report means `never-ran`; invalid or
@@ -125,7 +126,7 @@ replace its own trusted selector. Existing required checks remain enforced.
 
 Fixture roots use checked `/tmp` on Linux or the current account's profile on
 Windows, independent of a runner's inherited shared `TMPDIR`. An explicit
-`CLUED_CACHE_TEST_BASE` selects another absolute base with safe ancestry. Existing
+`WHIMWREN_CACHE_TEST_BASE` (old name `CLUED_CACHE_TEST_BASE`) selects another absolute base with safe ancestry. Existing
 directory permissions are never changed to make a test pass. The first main run
 after #985 exposed the shared-job-TMPDIR setup refusal; this harness fix preserves
 the product boundary check and runs the same tests.

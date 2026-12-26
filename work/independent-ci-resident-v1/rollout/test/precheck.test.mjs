@@ -70,7 +70,7 @@ async function world(t, nextOptions = {}) {
 }
 
 async function writeFacts(root, over) {
-  const facts = { contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal: 1, ciSourceManifestSha256: 'a'.repeat(64), sourceCommit: null, manifestSha256: 'b'.repeat(64),
+  const facts = { contract: 'whimwren.independent-ci.linux-version-facts/2', upgradeOrdinal: 1, ciSourceManifestSha256: 'a'.repeat(64), sourceCommit: null, manifestSha256: 'b'.repeat(64),
     roles: {}, pinsOk: true, staged: null, upgradeToolSha256: sha256(Buffer.from(FROZEN_LINUX[TOOL])), observedAt: new Date(T).toISOString(), ...over };
   await fs.mkdir(path.join(root, 'upgrade', 'mailbox', 'responses'), { recursive: true });
   await fs.writeFile(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'), JSON.stringify(facts));
@@ -179,7 +179,7 @@ test('precheck: Linux facts that say the live tree is not the current upgrade or
 
 test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实可直接通过正式包预检', { skip: process.platform !== 'win32' }, async t => {
   const dir = await tempDir(t, 'clued-handoff-');
-  const linux = { [TOOL]: await fs.readFile(path.join(RESIDENT, 'linux', 'bin', 'clued-ci-upgrade-linux')) };
+  const linux = { [TOOL]: await fs.readFile(path.join(RESIDENT, 'linux', 'bin', 'whimwren-ci-upgrade-linux')) };
   const base = await pkgWithCopy(path.join(dir, 'n1'), 'n1', { linux });
   const next = await pkgWithCopy(path.join(dir, 'n2'), 'n2', { linux });
   const root = await node(t, base);
@@ -322,7 +322,7 @@ test('M5-b relay parents: the SDDL rule is install-resident.ps1 Get-RelayParentA
 });
 
 // A node whose resident root is <tmp>\ci\resident, so its relay parents are <tmp>\ci and <tmp>\ci\formal-spool (never the OS temp dir).
-const RECORD = { contract: 'clued.independent-ci.companion-account/1', companionSid: COMPANION, operatorSid: 'S-1-5-21-10-11-12-1000' };
+const RECORD = { contract: 'whimwren.independent-ci.companion-account/1', companionSid: COMPANION, operatorSid: 'S-1-5-21-10-11-12-1000' };
 // ensures: the target package's verify-resident.ps1 defines Invoke-CompanionRelayParentsEnsure (true), only something else (false),
 // or the package has no verify-resident.ps1 at all (null).
 async function relayWorld(t, { record = RECORD, spool = true, ensures = false } = {}) {

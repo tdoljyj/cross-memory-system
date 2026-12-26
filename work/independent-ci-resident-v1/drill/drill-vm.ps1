@@ -201,7 +201,7 @@ $script:Drill = [ordered]@{
   PrereqDir = 'D:\clued-drill\prereq'
   PrereqContract = 'clued.drill.prereq/1'
   PrereqTimeoutMinutes = 40
-  ReceiptContract = 'clued.independent-ci.drill-receipt/1'
+  ReceiptContract = 'whimwren.independent-ci.drill-receipt/1'
   ReadbackContract = 'clued.drill.production-readback/1'
   # The read-only guest probe (4.3 of Fable ruling 0e418483): the distribution the first install makes (windows/first-install-host.ps1 $Distribution,
   # checked by test/drill-guest-probe.test.mjs) and the one file inventory it reads.
@@ -637,7 +637,7 @@ function Test-DrillPackageDir([string]$Dir, [string]$Version, $KitInfo = $null) 
   if ($null -ne $server -and $null -eq $candidate) {
     if (-not (Test-Path -LiteralPath $acc -PathType Leaf)) { throw (New-DrillError 'DRILL_PACKAGE_FILE_MISSING' ([IO.Path]::GetFileName($acc))) }
     $owners = Read-DrillJson $acc
-    if ([string](Get-Prop $owners 'contract') -cne 'clued.independent-ci.fleet-node-acceptance/1' -or [string](Get-Prop $owners 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
+    if ([string](Get-Prop $owners 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1', 'clued.independent-ci.fleet-node-acceptance/1') -or [string](Get-Prop $owners 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
     if ([string](Get-Prop $owners 'archive_sha256') -cne (Get-Sha256Hex $tar)) { throw (New-DrillError 'DRILL_TAR_NOT_THE_ACCEPTED_ONE') }
     $ownersKitSha = [string](Get-Prop $owners 'firstInstallKitSha256'); $ownersSource = [string](Get-Prop $owners 'ciSourceManifestSha256')
     if ($ownersKitSha -cne [string]$server.releaseFirstInstallKitSha256) { throw (New-DrillError 'DRILL_KIT_SERVER_NOT_THIS_RELEASE' 'acceptance') }
@@ -646,7 +646,7 @@ function Test-DrillPackageDir([string]$Dir, [string]$Version, $KitInfo = $null) 
   foreach ($f in @($tar, $acc, $sums)) { if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw (New-DrillError 'DRILL_PACKAGE_FILE_MISSING' ([IO.Path]::GetFileName($f))) } }
   $sha = Get-Sha256Hex $tar
   $acceptance = Read-DrillJson $acc
-  if ([string](Get-Prop $acceptance 'contract') -cne 'clued.independent-ci.fleet-node-acceptance/1' -or [string](Get-Prop $acceptance 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
+  if ([string](Get-Prop $acceptance 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1', 'clued.independent-ci.fleet-node-acceptance/1') -or [string](Get-Prop $acceptance 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
   if ([string](Get-Prop $acceptance 'archive_sha256') -cne $sha) { throw (New-DrillError 'DRILL_TAR_NOT_THE_ACCEPTED_ONE' @{ actual = $sha }) }
   $line = @(Get-Content -LiteralPath $sums | Where-Object { $_ -match "^[0-9a-f]{64}\s+\*?$([regex]::Escape("$tag.tar"))$" })
   if ($line.Count -ne 1 -or $line[0].Substring(0, 64) -cne $sha) { throw (New-DrillError 'DRILL_TAR_NOT_IN_SHA256SUMS') }
@@ -1229,7 +1229,7 @@ function Wait-DrillInteractive([string]$RunDir, $Paths, [pscredential]$Cred) {
   $observed = Invoke-DrillGuest $Cred {
     param($assets, $version)
     . (Join-Path $assets "fleet-node-$version.bootstrap.ps1") -From $assets
-    $files = @(Get-ChildItem -Path 'C:\ProgramData\CluedBootstrap\*\elevated-launcher-*.txt' -File)
+    $files = @(Get-ChildItem -Path 'C:\ProgramData\WhimwrenBootstrap\*\elevated-launcher-*.txt' -File)
     $treePath = ''; $nodePath = ''; $terminal = $null; $qualified = $false; $source = ''; $text = ''
     if ($files.Count -eq 1) {
       $source = $files[0].FullName; $text = [IO.File]::ReadAllText($source); $terminal = Get-LastJsonLine $text
@@ -1457,12 +1457,12 @@ function Get-DrillReadbackSql([string]$StartedAt) {
   if ($StartedAt -notmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$') { throw (New-DrillError 'DRILL_STARTED_AT_REFUSED') }
   @"
 select
- (select count(*) from clued_private.ci_nodes_v1 where created_at >= '$StartedAt' or updated_at >= '$StartedAt') as nodes_changed,
- (select count(*) from clued_private.ci_failover_members_v1 where marked_at >= '$StartedAt') as failover_marked,
- (select count(*) from clued_private.binding_roles_v1 where granted_at >= '$StartedAt' or revoked_at >= '$StartedAt') as roles_changed,
- (select count(*) from public.clued_agent_bindings where created_at >= '$StartedAt') as bindings_created,
- (select count(*) from clued_private.ci_node_liveness_v1 l join clued_private.ci_nodes_v1 n using (node_id) where n.name ilike '%drill%') as drill_liveness,
- (select coalesce(jsonb_agg(distinct l.reported_source_sha256), '[]'::jsonb) from clued_private.ci_node_liveness_v1 l where l.last_heartbeat_at >= now() - interval '24 hours') as live_sources;
+ (select count(*) from whimwren_private.ci_nodes_v1 where created_at >= '$StartedAt' or updated_at >= '$StartedAt') as nodes_changed,
+ (select count(*) from whimwren_private.ci_failover_members_v1 where marked_at >= '$StartedAt') as failover_marked,
+ (select count(*) from whimwren_private.binding_roles_v1 where granted_at >= '$StartedAt' or revoked_at >= '$StartedAt') as roles_changed,
+ (select count(*) from public.whimwren_agent_bindings where created_at >= '$StartedAt') as bindings_created,
+ (select count(*) from whimwren_private.ci_node_liveness_v1 l join whimwren_private.ci_nodes_v1 n using (node_id) where n.name ilike '%drill%') as drill_liveness,
+ (select coalesce(jsonb_agg(distinct l.reported_source_sha256), '[]'::jsonb) from whimwren_private.ci_node_liveness_v1 l where l.last_heartbeat_at >= now() - interval '24 hours') as live_sources;
 "@
 }
 
@@ -1498,7 +1498,7 @@ function Get-DrillProductionVerdict($Receipt, $Readback) {
 # after the receipt is final (seal reads it). The Owner accepts by approving the
 # fleet.accept Grant at the confirm link it answers; nothing else here is the Owner's. Auxiliary (the board's rule: an auxiliary step that
 # fails only does not happen): whatever it answers, the drill's conclusion and receipt stay as the read-back made them, and the answer
-# says why the request is not open (accept.mjs run opens it as well). Under a test marker (NODE_TEST_CONTEXT or CLUED_UNDER_TEST, as
+# says why the request is not open (accept.mjs run opens it as well). Under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST, as
 # Request-DrillIntake) the real opener never runs -- it reaches the door and GitHub -- and only an injected one
 # ($script:DrillAcceptanceOpener: { param($Node, $Arguments) ... returns @{ exit; stdout } }) is used; without a marker an injected one
 # is refused.
@@ -1509,7 +1509,7 @@ function Open-DrillAcceptance([string]$Request, [string]$Receipt) {
   $notOpened = { param($code) [ordered]@{ status = 'NOT_OPENED'; code = $code; confirmUrl = $null
     next = "node $accept run --request <the candidate's acceptance-request.json> --drill-receipt $Receipt --work <a new directory> (it opens the request too)" } }
   if (-not $Request) { return (& $notOpened 'DRILL_FINALIZE_NO_REQUEST') }
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillAcceptanceOpener) { return (& $notOpened 'DRILL_HOST_ACCESS_UNDER_TEST') }
   if (-not $marked -and $null -ne $script:DrillAcceptanceOpener) { return (& $notOpened 'DRILL_ACCEPTANCE_OPENER_WITHOUT_TEST_MARKER') }
   $run = $null; $opened = $null
@@ -1554,7 +1554,7 @@ function New-DrillFakeCredentials {
   $b64url = { param([byte[]]$b) [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
   $sha = { param([byte[]]$b) $h = [System.Security.Cryptography.SHA256]::Create(); try { $h.ComputeHash($b) } finally { $h.Dispose() } }
   $hex = { param([byte[]]$b) -join ($b | ForEach-Object { $_.ToString('x2') }) }
-  $token = { $r = New-Object byte[] 32; $rng.GetBytes($r); 'clued_bnd_' + (& $b64url $r) }
+  $token = { $r = New-Object byte[] 32; $rng.GetBytes($r); 'whimwren_bnd_' + (& $b64url $r) }
   $pin = { param([string]$t) & $hex (& $sha ([Text.Encoding]::UTF8.GetBytes("clued.independent-ci.ci-binding-pin/1`0" + $t))) }
   $derLen = { param([int]$n) if ($n -lt 128) { ,([byte[]]@($n)) } else { $l = New-Object System.Collections.Generic.List[byte]; while ($n -gt 0) { $l.Insert(0, [byte]($n -band 0xff)); $n = $n -shr 8 }; $l.Insert(0, [byte](0x80 + $l.Count)); ,($l.ToArray()) } }
   $tlv = { param([byte]$tag, [byte[]]$v) $o = New-Object System.Collections.Generic.List[byte]; $o.Add($tag); $o.AddRange([byte[]](& $derLen $v.Length)); $o.AddRange($v); ,($o.ToArray()) }
@@ -1790,12 +1790,12 @@ function Get-DrillRunnerDistributions([string]$HostName = $env:COMPUTERNAME) {
 }
 
 # The one way the drill reaches WSL: wsl.exe with fixed literals and a validated distribution name, bounded (on a time out only the client
-# this call started is ended, by its handle). Like the intake request: under a test marker (NODE_TEST_CONTEXT or CLUED_UNDER_TEST) wsl.exe
+# this call started is ended, by its handle). Like the intake request: under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST) wsl.exe
 # is never executed, only an injected runner ($script:DrillWslRunner: { param($Arguments, $TimeoutSeconds) ... returns @{ exit; stdout;
 # stderr } }); without a marker an injected runner is refused.
 $script:DrillWslRunner = $null
 function Invoke-DrillWsl([string[]]$Arguments, [int]$TimeoutSeconds = $script:Drill.WslTimeoutSeconds) {
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillWslRunner) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' "wsl $($Arguments -join ' ')") }
   if (-not $marked -and $null -ne $script:DrillWslRunner) { throw (New-DrillError 'DRILL_WSL_RUNNER_WITHOUT_TEST_MARKER') }
   if ($marked) { return & $script:DrillWslRunner $Arguments $TimeoutSeconds }
@@ -1806,7 +1806,7 @@ function Invoke-DrillWsl([string[]]$Arguments, [int]$TimeoutSeconds = $script:Dr
 # The distributions registered for this (the operator's) account: the DistributionName of each key under HKCU\...\Lxss, read only.
 # Host state: under a test marker it is not read (tests define this function), as wsl.exe is not run.
 function Get-DrillWslRegisteredNames {
-  if ($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' 'HKCU Lxss') }
+  if ($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' 'HKCU Lxss') }
   @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction Stop |
     ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath -Name DistributionName -ErrorAction Stop).DistributionName })
 }
@@ -1931,7 +1931,7 @@ function Get-DrillWslMemory([string]$HostName = $env:COMPUTERNAME, [int]$WithinS
 # <number>MB (the unit in any case), once, in bytes rounded up. No file, no such key, the key twice, or anything else in the value: $null
 # (not read) -- WSL's own default is never guessed. Never the Owner's real file under test.
 function Read-DrillWslConfigMemory([string]$Path = $script:Drill.WslConfig) {
-  if (($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST) -and [string]::Equals([IO.Path]::GetFullPath($Path),
+  if (($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST) -and [string]::Equals([IO.Path]::GetFullPath($Path),
       [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.wslconfig')), [StringComparison]::OrdinalIgnoreCase)) {
     throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' '.wslconfig')
   }
@@ -2122,7 +2122,7 @@ function Invoke-DrillProcess([string]$File, [string[]]$Arguments, [int]$TimeoutS
 
 # Clued Task fe8a2cbf (Fable renew-key ruling, supplements "test touching production" and "the test guard criterion"): the one act of
 # the drill that changes the host is executing the installed intake tool (it writes a request the service on duty acts on). Under a test
-# marker -- NODE_TEST_CONTEXT, which the node test runner gives every test process and its children inherit, or CLUED_UNDER_TEST,
+# marker -- NODE_TEST_CONTEXT, which the node test runner gives every test process and its children inherit, or WHIMWREN_UNDER_TEST (old name CLUED_UNDER_TEST),
 # honoured here as well (the one test entry is to set it for every suite: PR-丁, not yet) -- no tool is executed, whatever its paths:
 # nothing about a path is judged, so no spelling of a root can slip through. A test that needs the hold logic injects the sender
 # ($script:DrillIntakeSender: { param($Tool, $Verb, $Minutes, $Arguments) ... returns @{ exit; stdout } }), used only under a marker (without one an injected sender is refused, DRILL_INTAKE_SENDER_WITHOUT_TEST_MARKER). Reading the host status and
@@ -2138,7 +2138,7 @@ function Get-DrillIntakeArguments($Tool, [ValidateSet('pause', 'resume')][string
 function Request-DrillIntake($Tool, [ValidateSet('pause', 'resume')][string]$Verb, [int]$Minutes = 0) {
   # first, before the tool record is read: under a marker only an injected sender is used; without one an injected sender is refused
   # (production never takes a request from a stand-in: Codex review r5), so neither it nor the real tool runs
-  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:CLUED_UNDER_TEST)
+  $marked = [bool]($env:NODE_TEST_CONTEXT -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST)
   if ($marked -and $null -eq $script:DrillIntakeSender) { throw (New-DrillError 'DRILL_HOST_ACCESS_UNDER_TEST' "request-intake-$Verb") }
   if (-not $marked -and $null -ne $script:DrillIntakeSender) { throw (New-DrillError 'DRILL_INTAKE_SENDER_WITHOUT_TEST_MARKER' "request-intake-$Verb") }
   $argsForTool = Get-DrillIntakeArguments $Tool $Verb $Minutes
@@ -2505,13 +2505,13 @@ function Assert-DrillHost([DateTimeOffset]$HoldUntil = [DateTimeOffset]::MinValu
 
 # The drill's two credentials, one place (D:\clued-drill, DPAPI, this Windows user only) and one reader: the guest's administrator (made
 # by the baseline) and, with -Binding, the Owner's drill binding in the drill's server (handed over once: Save-DrillBindingCredential).
-# The binding: user name = the connection id, password = the clued_bnd_ token (the shape first-install-host.ps1 takes). Missing or of
+# The binding: user name = the connection id, password = the whimwren_bnd_ (or older clued_bnd_) token (the shape first-install-host.ps1 takes). Missing or of
 # another shape, the drill refuses before any boot; nothing is made in its place.
 function Test-DrillBindingCredential($Credential) {
   if ($Credential -isnot [System.Management.Automation.PSCredential]) { return $false }
   $g = [guid]::Empty
   if ([string]$Credential.UserName -cnotmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or -not [guid]::TryParse([string]$Credential.UserName, [ref]$g) -or $g -eq [guid]::Empty) { return $false }
-  return ($Credential.GetNetworkCredential().Password -cmatch '^clued_bnd_[A-Za-z0-9_-]{8,480}\z')
+  return ($Credential.GetNetworkCredential().Password -cmatch '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z')
 }
 # The test project's database password (-ServerDatabaseCredential; the ruling on the PR-A report, section 1: the sync runs on this host
 # and its password is kept where the binding is). User name: postgres.<the project's ref>, the one the session pooler routes by, from
@@ -2537,7 +2537,7 @@ function Get-DrillCredential([switch]$Binding, [switch]$ServerDatabase) {
   if ($Binding) {
     if (-not (Test-Path -LiteralPath $script:Drill.BindingCredential -PathType Leaf)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_MISSING' 'hand the drill binding over once: drill-vm.ps1 -BindingCredential') }
     $b = try { Import-Clixml -LiteralPath $script:Drill.BindingCredential } catch { $null }
-    if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a clued_bnd_ token, or not readable by this Windows user') }
+    if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a whimwren_bnd_ or clued_bnd_ token, or not readable by this Windows user') }
     return $b
   }
   if (-not (Test-Path -LiteralPath $script:Drill.Credential)) { throw (New-DrillError 'DRILL_GUEST_CREDENTIAL_MISSING') }
@@ -2549,7 +2549,7 @@ function Get-DrillCredential([switch]$Binding, [switch]$ServerDatabase) {
 # never the console's prompt. User name: the connection id; password: the token. Held to its shape, then written where the guest
 # credential is (DPAPI, this Windows user only). The token is never printed, logged or passed on a command line.
 function Read-DrillBindingFromDialog {
-  Read-DrillCredentialFromDialog 'Clued drill binding' 'Clued drill binding (clued-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its clued_bnd_ token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
+  Read-DrillCredentialFromDialog 'Clued drill binding' 'Clued drill binding (clued-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its whimwren_bnd_ (or older clued_bnd_) token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
 }
 # The test project's database password, the same dialog: the user name is filled in (an emptied box falls back to it),
 # the Owner pastes the password reset in the Supabase dashboard (clued-auth-test, Database, reset password).
@@ -2604,7 +2604,7 @@ public static class CluedDrillCredUiV2 {
 # $Read: where the credential comes from (the dialog; a test gives its own).
 function Save-DrillBindingCredential([scriptblock]$Read = { Read-DrillBindingFromDialog }) {
   $b = & $Read
-  if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a clued_bnd_ token; nothing was stored') }
+  if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a whimwren_bnd_ or clued_bnd_ token; nothing was stored') }
   $dir = Split-Path -Parent $script:Drill.BindingCredential
   if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw (New-DrillError 'DRILL_BINDING_DIRECTORY_MISSING' $dir) }
   $b | Export-Clixml -LiteralPath $script:Drill.BindingCredential -Force

@@ -16,7 +16,7 @@ const hex = c => c.repeat(64);
 
 // A plan for the given nodes without package files (nextStep only reads the plan).
 function plan(nodes) {
-  return validateRolloutPlan({ contract: 'clued.independent-ci.rollout-plan/1', decisionRef: DECISION, createdAt: ago(120), ciSourceManifestSha256: hex('c'), sourceManifestSha256: hex('d'),
+  return validateRolloutPlan({ contract: 'whimwren.independent-ci.rollout-plan/1', decisionRef: DECISION, createdAt: ago(120), ciSourceManifestSha256: hex('c'), sourceManifestSha256: hex('d'),
     nodes: nodes.map((node, i) => ({ node, packageManifestSha256: hex(String(i + 1)), residentManifestSha256: hex('e'), grantResource: `ci-resident:${node}/${hex(String(i + 1))}` })) });
 }
 const target = (p, node) => p.nodes.find(n => n.node === node).packageManifestSha256;

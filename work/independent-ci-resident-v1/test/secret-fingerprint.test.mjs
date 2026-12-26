@@ -44,6 +44,9 @@ test('the token fingerprint is the runtime pin formula, over the trimmed token',
   assert.equal(CI_TOKEN_DOMAIN, 'clued.independent-ci.ci-binding-pin/1\0');
   assert.equal(fingerprintCiToken(token), pin);
   for (const wrapped of [token + '\n', token + '\r\n', '﻿' + token, '  ' + token + ' \t\n']) assert.equal(fingerprintCiToken(wrapped), pin);
+  // both Binding prefixes are CI tokens (20261224231000 issues whimwren_bnd_)
+  const renamed = token.replace('clued_bnd_', 'whimwren_bnd_');
+  assert.equal(fingerprintCiToken(renamed), digest(CI_TOKEN_DOMAIN + renamed));
 });
 
 test('anything that is not a private RSA key or a ci-admission token is refused with one code', () => {
@@ -85,6 +88,16 @@ test('heartbeat-token: only clued_hbt_ tokens, under their own domain; a CI toke
   assert.doesNotMatch(out.stdout, /clued_hbt_/);
   const refused = await run('heartbeat-token', token);
   assert.deepEqual([refused.code, refused.stdout, refused.stderr], [2, '', 'SECRET_FINGERPRINT_REFUSED\n']);
+});
+
+// B7: heartbeat tokens may also carry the new whimwren_hbt_ prefix; the same domain, and a CI token is still never one.
+test('heartbeat-token: whimwren_hbt_ tokens are accepted under the same domain', async () => {
+  const { HEARTBEAT_TOKEN_DOMAIN, fingerprintHeartbeatToken } = await import('../tools/secret-fingerprint.mjs');
+  const hbt = 'whimwren_hbt_' + 'HeartbeatFixtureValue0123456789abcdefghijkl';
+  assert.equal(fingerprintHeartbeatToken(hbt + '\n'), createHash('sha256').update(HEARTBEAT_TOKEN_DOMAIN + hbt).digest('hex'));
+  assert.throws(() => fingerprintCiToken(hbt), { code: 'SECRET_FINGERPRINT_REFUSED' });
+  assert.throws(() => fingerprintHeartbeatToken('whimwren_bnd_' + 'HeartbeatFixtureValue0123456789abcdefghijkl'), { code: 'SECRET_FINGERPRINT_REFUSED' });
+  assert.throws(() => fingerprintHeartbeatToken('whimwren_hbt_' + 'short'), { code: 'SECRET_FINGERPRINT_REFUSED' });
 });
 
 test('the private RPC pipe returns the authentication digest of the trimmed installed carrier', async () => {

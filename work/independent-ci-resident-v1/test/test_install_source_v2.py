@@ -14,7 +14,7 @@ import unittest
 from contextlib import redirect_stdout
 
 HERE = pathlib.Path(__file__).resolve().parent
-loader = importlib.machinery.SourceFileLoader('install_source_v2', str(HERE.parent / 'linux' / 'bin' / 'clued-ci-install-source-v2'))
+loader = importlib.machinery.SourceFileLoader('install_source_v2', str(HERE.parent / 'linux' / 'bin' / 'whimwren-ci-install-source-v2'))
 spec = importlib.util.spec_from_loader('install_source_v2', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
@@ -35,7 +35,7 @@ class Package(unittest.TestCase):
                'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
         self.src = os.path.join(self.tmp, 'checkout')
         os.makedirs(os.path.join(self.src, *tool.CI.rstrip('/').split('/'), 'worker'))
-        files = {f'{tool.CI}worker/qualification-v2.mjs': b'export const x = 1;\n', 'scripts/ci/clued-work-admission.mjs': b'// evaluator\n'}
+        files = {f'{tool.CI}worker/qualification-v2.mjs': b'export const x = 1;\n', 'scripts/ci/whimwren-work-admission.mjs': b'// evaluator\n'}
         for rel, data in files.items():
             os.makedirs(os.path.dirname(os.path.join(self.src, *rel.split('/'))), exist_ok=True)
             with open(os.path.join(self.src, *rel.split('/')), 'wb') as f:

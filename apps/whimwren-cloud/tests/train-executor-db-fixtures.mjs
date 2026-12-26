@@ -114,7 +114,7 @@ export async function production(t, { projects = 1, bound = true, sealed = true 
   if (bound) await bind();
   if (sealed) await seal();
   const anon = await db.connect('anon');
-  // 与托管入口（scripts/ci/clued-train-hosted.mjs）发的同形：外层不带 scope；探测之后的命令由受保护端口钉上 scope。
+  // 与托管入口（scripts/ci/whimwren-train-hosted.mjs）发的同形：外层不带 scope；探测之后的命令由受保护端口钉上 scope。
   const command = async (action, { repository = LIVE_REPOSITORY, repositoryId = LIVE_REPOSITORY_ID, fields = {} } = {}) =>
     (await anon.query('select public.whimwren_work_verify_v1($1,$2) value', [db.token, { action: 'hosted_train_command',
       repository_id: repositoryId, repository, command: { protocol_version: 2, action, repository, repository_id: repositoryId,

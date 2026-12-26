@@ -39,7 +39,7 @@ export const documentOf = (segmentId, items) => ({ schema_version: 'candidate_in
   items });
 
 export const policyDoc = (taskClass, scopes, overrides = {}) => ({
-  schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
+  schema: 'whimwren.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
   allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: false,
   fields: { required: ['title'], optional: ['content', 'rationale'] }, max_items: 50, token_budget: 32768,
   tokenizer: TOKENIZER, freshness: { mode: 'current' }, ...overrides,
@@ -165,10 +165,10 @@ export const ids = (pack) => (pack?.pack?.items ?? []).map((row) => row.canonica
 
 // Canonical/MTPE/projection/currentness/carrier snapshot (read-only observer).
 export const canonicalSnapshotSql = `select
-  (select count(*)::int from public.clued_memories where user_id=$1) memories,
-  (select coalesce(sum(version),0)::int from public.clued_memories where user_id=$1) record_versions,
-  (select count(*)::int from clued_private.mtpe_intake_projection where user_id=$1) mtpe,
-  (select md5(coalesce(string_agg(to_jsonb(h)::text,',' order by to_jsonb(h)::text),'')) from clued_private.mtpe_intake_projection h where h.user_id=$1) mtpe_digest,
-  (select coalesce(sum(invalidation_revision),0)::int from clued_private.projection_invalidation_heads where user_id=$1) projection_inv,
-  (select coalesce(sum(snapshot_revision),0)::int from clued_private.scope_currentness_heads where user_id=$1) currentness,
-  (select count(*)::int from clued_private.event_truth_carriers where user_id=$1) carriers`;
+  (select count(*)::int from public.whimwren_memories where user_id=$1) memories,
+  (select coalesce(sum(version),0)::int from public.whimwren_memories where user_id=$1) record_versions,
+  (select count(*)::int from whimwren_private.mtpe_intake_projection where user_id=$1) mtpe,
+  (select md5(coalesce(string_agg(to_jsonb(h)::text,',' order by to_jsonb(h)::text),'')) from whimwren_private.mtpe_intake_projection h where h.user_id=$1) mtpe_digest,
+  (select coalesce(sum(invalidation_revision),0)::int from whimwren_private.projection_invalidation_heads where user_id=$1) projection_inv,
+  (select coalesce(sum(snapshot_revision),0)::int from whimwren_private.scope_currentness_heads where user_id=$1) currentness,
+  (select count(*)::int from whimwren_private.event_truth_carriers where user_id=$1) carriers`;

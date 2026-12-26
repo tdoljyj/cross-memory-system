@@ -39,8 +39,8 @@ const CI_CRED = 'C:\\ProgramData\\CluedIndependentCI\\first-install\\credentials
 function freshFacts({ toolchainNodeSha256, host = HOST }) {
   const nodeName = host.toLowerCase(), controllerRid = 1015;
   const pem = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
-  return { contract: 'clued.independent-ci.first-install-facts/1', observedAt: '2026-11-16T00:00:00Z',
-    node: { contract: 'clued.independent-ci.node-profile/1', nodeName, hostname: host, ownerSid: 'S-1-5-21-7-8-9-1016', ownerProfileDirectory: 'C:\\Users\\clued-companion',
+  return { contract: 'whimwren.independent-ci.first-install-facts/1', observedAt: '2026-11-16T00:00:00Z',
+    node: { contract: 'whimwren.independent-ci.node-profile/1', nodeName, hostname: host, ownerSid: 'S-1-5-21-7-8-9-1016', ownerProfileDirectory: 'C:\\Users\\clued-companion',
       controllerSid: `S-1-5-21-7-8-9-${controllerRid}`, runnerService: `actions.runner.tdoljyj-cross-memory-system.clued-ci-${nodeName}`,
       mutationMutex: `Global\\CluedControlControllerMutationV1-${host}-${controllerRid}`, wslDistribution: 'CluedResident-Linux' },
     operatorSid: 'S-1-5-21-7-8-9-1001', companionWsl: { distribution: 'CluedResident-Linux', vhdxDirectory: FIRST_INSTALL_VHDX_DIRECTORY },
@@ -50,6 +50,23 @@ function freshFacts({ toolchainNodeSha256, host = HOST }) {
     signer: { keyId: `${nodeName}-first-run-20261116`, runtimeId: `${host}-cluedresident-independent-ci-v1`, publicKeyPem: pem },
     linuxHost: { toolchainNodeSha256, resultPublicKeySha256: sha(Buffer.from(pem, 'ascii')) } };
 }
+
+// B7 control rename, step 1: the carrier runner named after the node may carry either brand's prefix (node-profile.mjs CONTROL_NAMES);
+// the host preparation still derives the Clued name (first-install-host.ps1), which is read exactly as before. Any other prefix, or the
+// node's name under the Whimwren prefix spelled otherwise, is not derived.
+test('first-install facts: the carrier runner under the Clued or the Whimwren prefix, nothing else', () => {
+  const f = freshFacts({ toolchainNodeSha256: 'd'.repeat(64) });
+  const read = node => readFirstInstallFacts(Buffer.from(JSON.stringify({ ...f, node: { ...f.node, ...node } })), { hostname: HOST });
+  assert.equal(read({}).node.runnerService, 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-f');
+  // B7 rename: facts written before the rename carry the node profile's clued name; it is still read
+  assert.equal(read({ contract: 'clued.independent-ci.node-profile/1' }).node.contract, 'clued.independent-ci.node-profile/1');
+  assert.throws(() => read({ contract: 'whimwren.independent-ci.node-profile/2' }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
+  const renamed = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-f', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-F-1015' };
+  assert.deepEqual(read(renamed).node, { ...f.node, ...renamed });
+  for (const runnerService of ['actions.runner.tdoljyj-cross-memory-system.kooyumi-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-other',
+    'actions.runner.tdoljyj-cross-memory-system.Whimwren-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-FIXTURE-F'])
+    assert.throws(() => read({ runnerService }), { code: 'FIRST_INSTALL_PROFILE_NOT_DERIVED' }, runnerService);
+});
 
 // first-install.py stub (its real run is the second test) and generate.py stubs; every call recorded with the plan generate.py read
 function pythonTools({ real = [] } = {}) {
@@ -93,7 +110,7 @@ async function getWorld() {
   await fs.writeFile(path.join(from, `fleet-node-${VERSION}.first-install-kit.json`), kitBytes);
   for (const l of kit.images.local) await fs.writeFile(path.join(from, l.asset), `docker save of ${l.id}\n`);
   const decision = randomUUID(), receipt = randomUUID();
-  const draft = { contract: 'clued.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: release.source.archive_sha256, commit,
+  const draft = { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: release.source.archive_sha256, commit,
     repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z',
     fleetRefs: { sourceAcceptanceRef: decision, hostQualificationRef: randomUUID(), ownerAuthorizationRef: decision, publisherQualificationRef: decision,
       ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt, formalRoles: roles() },
@@ -122,7 +139,7 @@ test('debug prepare consumes the committed archive and produces the real install
   const site = await freshSite(t, w, f => ({ companionWsl: { ...f.companionWsl, vhdxDirectory: directory } }));
   const factsFile = path.join(site.ciRoot, 'first-install', 'facts.json');
   const preserved = path.join(site.d, 'preserved-connection.json');
-  const wslRecord = { contract: 'clued.independent-ci.companion-wsl/1', stage: 'qualified',
+  const wslRecord = { contract: 'whimwren.independent-ci.companion-wsl/1', stage: 'qualified',
     companionSid: site.facts.node.ownerSid, distro: site.facts.node.wslDistribution, target: directory + '\\ext4.vhdx' };
   const check = ['first-install-facts-check', '--facts', factsFile];
   await assert.rejects(main(check, { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
@@ -414,7 +431,7 @@ test('readKit reads a kit whose template facts are linux-version-facts/1: the fa
   assert.equal(old.contract, LEGACY_FACTS);
   assert.ok(Object.hasOwn(old, LEGACY_KEY) && !Object.hasOwn(old, 'upgradeOrdinal'), 'the fixture is the old shape');
   const kit = readKit(oldBytes);
-  assert.equal(kit.facts.contract, 'clued.independent-ci.linux-version-facts/2');
+  assert.equal(kit.facts.contract, 'whimwren.independent-ci.linux-version-facts/2');
   assert.equal(kit.facts.upgradeOrdinal, old.generation);
   assert.ok(!Object.hasOwn(kit.facts, LEGACY_KEY));
   assert.equal(kit.factsBytes.toString('utf8'), pyDumps(kit.facts), 'the bytes handed on are the /2 document, written as readNode writes a node\'s own');
@@ -422,6 +439,12 @@ test('readKit reads a kit whose template facts are linux-version-facts/1: the fa
   // everything else of the kit reads as before
   const same = readKit(w.kitBytes);
   assert.deepEqual([kit.record, kit.configCi, kit.images, kit.keyId, kit.toolchainNodeSha256], [same.record, same.configCi, same.images, same.keyId, same.toolchainNodeSha256]);
+  // B7 rename: a kit sealed before the rename carries the clued contract name; it reads the same
+  const k = JSON.parse(w.kitBytes.toString('utf8'));
+  assert.equal(k.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
+  const cluedKit = readKit(Buffer.from(JSON.stringify({ ...k, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' })));
+  assert.deepEqual([cluedKit.record, cluedKit.configCi, cluedKit.images], [same.record, same.configCi, same.images]);
+  assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'whimwren.independent-ci.fleet-node-first-install-kit/2' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
 });
 
 test('readKit: only the old FORMAT is let through, never an unsettled template or another format', async () => {
@@ -432,8 +455,8 @@ test('readKit: only the old FORMAT is let through, never an unsettled template o
   assert.throws(() => readKit(legacyKitBytes(w, { pinsOk: undefined })), REFUSED, '/1 without pinsOk');
   assert.throws(() => readKit(legacyKitBytes(w, { generation: undefined })), REFUSED, '/1 without a generation');
   assert.throws(() => readKit(legacyKitBytes(w, { generation: 0 })), REFUSED, '/1 with an ordinal that is not one');
-  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'clued.independent-ci.linux-version-facts/3' })), REFUSED, 'a format that is neither');
-  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'clued.independent-ci.linux-version-facts/0' })), REFUSED, 'a format that is neither');
+  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'whimwren.independent-ci.linux-version-facts/3' })), REFUSED, 'a format that is neither');
+  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'whimwren.independent-ci.linux-version-facts/0' })), REFUSED, 'a format that is neither');
   // the later checks still hold on the converted facts
   assert.throws(() => readKit(legacyKitBytes(w, { ciSourceManifestSha256: 'b'.repeat(64) })), { code: 'FIRST_INSTALL_KIT_MANIFEST_NOT_THE_FACTS' });
   const rolesOf = factsOfKit(w.kitBytes).roles;
@@ -472,7 +495,7 @@ test('first install from a kit with /1 template facts: the template facts the ne
   assert.equal(r.status, 'FLEET_NODE_FIRST_INSTALL_PREPARED');
   const fiArgs = py.calls[0].args;
   const given = readJson(fiArgs[fiArgs.indexOf('--template-facts') + 1]);
-  assert.equal(given.contract, 'clued.independent-ci.linux-version-facts/2');
+  assert.equal(given.contract, 'whimwren.independent-ci.linux-version-facts/2');
   assert.equal(given.upgradeOrdinal, factsOfKit(oldBytes).generation);
   assert.ok(!Object.hasOwn(given, LEGACY_KEY));
   assert.equal(given.staged, null);
@@ -611,7 +634,7 @@ test('prepare is not run on a node that already runs this version (the template\
 // changed on one side alone turns one of the two suites red.
 test('companion WSL record: every case of the shared table gives the same mismatch items here and in the PowerShell judgement', async () => {
   const table = readJson(fileURLToPath(new URL('./companion-wsl-record-cases.json', import.meta.url)));
-  assert.equal(table.contract, 'clued.independent-ci.companion-wsl-record-cases/1');
+  assert.equal(table.contract, 'whimwren.independent-ci.companion-wsl-record-cases/1');
   assert.ok(table.cases.length > 0, 'the table names no case');
   for (const c of table.cases) {
     const record = { ...table.base, ...(c.set ?? {}) };

@@ -38,19 +38,19 @@ class History(unittest.TestCase):
         self.write(self.opt / 'archive/old-evidence', b'kept evidence')
         self.write(self.state / 'install-plan.json', b'{}')
         self.write(self.state / ('upgrade-v1-install-plan.json' if L else 'upgrade-v2-install-plan.json'), b'{}')
-        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/' + ('1' if L else '2'), self.key: 1, 'staged': None,
+        self.facts = {'contract': ('clued.independent-ci.linux-version-facts/1' if L else 'whimwren.independent-ci.linux-version-facts/2'), self.key: 1, 'staged': None,
                       'pinsOk': True, 'sourceCommit': 'a' * 40, 'ciSourceManifestSha256': 'b' * 64, 'manifestSha256': 'c' * 64}
-        self.cur = {'contract': 'clued.independent-ci.linux-upgrade-current/' + ('1' if L else '2'), self.key: 1,
+        self.cur = {'contract': 'whimwren.independent-ci.linux-upgrade-current/' + ('1' if L else '2'), self.key: 1,
                     'opId': 'historical-completed-op', 'sourceCommit': 'a' * 40,
                     'ciSourceManifestSha256': 'b' * 64, 'linuxManifestSha256': 'c' * 64, 'packageManifestSha256': 'd' * 64}
-        self.record_contract = 'clued.independent-ci.linux-upgrade-' + ('generation/1' if L else 'ordinal/1')
+        self.record_contract = 'whimwren.independent-ci.linux-upgrade-' + ('generation/1' if L else 'ordinal/1')
         self.rec1, self.rec2 = ('g1.json', 'g2.json') if L else ('o1.json', 'o2.json')
         self.doc(self.state / 'upgrade/current.json', self.cur)
         self.doc(self.state / 'upgrade' / self.rec1, {**self.cur, 'contract': self.record_contract})
         self.doc(self.state / 'upgrade' / self.rec2, {self.key: 2, 'outcome': 'rolled-back'})
-        self.doc(self.windows / 'status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/' + ('1' if L else '2'), 'op': None,
+        self.doc(self.windows / 'status.json', {'contract': 'whimwren.independent-ci.resident-upgrade-status/' + ('1' if L else '2'), 'op': None,
                                               'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat()})
-        self.doc(self.windows / 'current.json', {'contract': 'clued.independent-ci.resident-generation/1' if L else 'clued.independent-ci.resident-upgrade-ordinal/1',
+        self.doc(self.windows / 'current.json', {'contract': 'whimwren.independent-ci.resident-generation/1' if L else 'whimwren.independent-ci.resident-upgrade-ordinal/1',
                                                'linux': {self.key: 1, 'manifestSha256': 'c' * 64, 'ciSourceManifestSha256': 'b' * 64}})
         self.ords = '' if L else 'o1 o2 '
         self.gens = 'g1 g2 ' if L else ''
@@ -84,13 +84,13 @@ class History(unittest.TestCase):
         # DESIGN section 73, desk-w-591 on 2026-11-13 (package 45d41ebf, phase A): Linux is upgrade ordinal 1 of the package whose launch
         # stopped past phase B, its own current.json and o1.json (g1.json before the rename) say so, and the Windows record still names the Linux ordinal of
         # the install before it. Phase A refused HISTORY_WINDOWS_GENERATION_MISMATCH / UPGRADE_HISTORY_NOT_SETTLED with nothing written.
-        self.doc(self.windows / 'current.json', {'contract': 'clued.independent-ci.resident-generation/1' if self.LEGACY else 'clued.independent-ci.resident-upgrade-ordinal/1', 'ciSourceManifestSha256': '1' * 64,
+        self.doc(self.windows / 'current.json', {'contract': 'whimwren.independent-ci.resident-generation/1' if self.LEGACY else 'whimwren.independent-ci.resident-upgrade-ordinal/1', 'ciSourceManifestSha256': '1' * 64,
                                                'linux': {self.key: 1, 'manifestSha256': 'c' * 64, 'ciSourceManifestSha256': '1' * 64}})
         snap = self.capture()                       # phase A
         h.verify(snap, windows=str(self.windows))   # phase B, before anything is moved
         self.assertEqual((snap['upgradeOrdinal'], snap['facts']['ciSourceManifestSha256']), (1, 'b' * 64))
         # what the Windows side must still say is only that no upgrade operation is under way
-        self.doc(self.windows / 'status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/' + ('1' if self.LEGACY else '2'), 'op': {'opId': 'x'},
+        self.doc(self.windows / 'status.json', {'contract': 'whimwren.independent-ci.resident-upgrade-status/' + ('1' if self.LEGACY else '2'), 'op': {'opId': 'x'},
                                               'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat()})
         with self.assertRaisesRegex(ValueError, 'WINDOWS_UPGRADE_OPERATION_PRESENT_OR_UNKNOWN'):
             self.capture()

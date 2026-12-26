@@ -26,7 +26,7 @@ const READ_MODEL_TOOLS = [MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL, MODEL_DOMAIN
   MODEL_DOMAIN_REFS_TOOL, MODEL_DOMAIN_VERIFY_TOOL, MODEL_DOMAIN_PLAN_PREPARATION_TOOL,
   MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL, MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL];
 const modelOutputSchema = { type: "object",
-  description: "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+  description: "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
   additionalProperties: true };
 assert.equal(flags.full_matrix.length, 2 ** FLAGS.length,
   `tool-versions.json: full_matrix must contain exactly ${2 ** FLAGS.length} flag combinations`);
@@ -80,7 +80,7 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
     item.expected_tool_count,
     `runtime tool count disagrees with tool-versions.json for ${JSON.stringify(env)}`,
   );
-  const independentCount = 18 + (item.PROJECT_VIEWS_V2 ? 11 : 0) + (item.P5_TENANT_WRITES ? 5 : 0)
+  const independentCount = 19 + (item.PROJECT_VIEWS_V2 ? 11 : 0) + (item.P5_TENANT_WRITES ? 5 : 0)
     + (item.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0)
     + (item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? 7 : 0);
   assert.equal(tools.length, independentCount, "five-flag count differs from independent legacy plus seven-readonly counts");
@@ -110,7 +110,7 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
     assert.deepEqual(meta["clued/requiredScopes"], ["context:read"]);
     assert.ok("clued/scopeEnforcement" in meta, `${tool.name}: scope enforcement metadata is missing`);
     assert.equal(meta["clued/scopeEnforcement"], "server-side");
-    assert.match(tool.description, /Required Clued scope: context:read/);
+    assert.match(tool.description, /Required Whimwren scope: context:read/);
   }
   if (key(item) === productionKey) {
     assert.deepEqual(tools, baseline.tools, "production-equivalent flag case differs from frozen baseline");
@@ -124,7 +124,7 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
 const productionOff = publicMcpTools({ PROJECT_VIEWS_V2: "true", P5_TENANT_WRITES: "false",
   WHIMWREN_INTEGRATION_RUNTIME_V1: "true", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: "false",
   WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: "false" });
-assert.equal(productionOff.length, 36, "the ordinary source-OFF baseline remains 36 tools");
+assert.equal(productionOff.length, 37, "the ordinary source-OFF baseline remains 37 tools");
 assert.equal(JSON.stringify(productionOff), JSON.stringify(baseline.tools.filter((tool: { name: string }) => !isModelDomainTool(canonicalToolName(tool.name) as string))),
   "filtering the seven production readonly additions must preserve every ordinary tool byte and order");
 

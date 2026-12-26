@@ -26,13 +26,13 @@ def load(name, path):
     return module
 
 
-tool = load('resident_linux_priv', R / 'linux' / 'bin' / 'clued-ci-resident-linux')
+tool = load('resident_linux_priv', R / 'linux' / 'bin' / 'whimwren-ci-resident-linux')
 wsprep = load('prepare_workspaces_priv', CI / 'src' / 'resident-v2' / 'prepare-workspaces.py')
 BATCH = '0123456789abcdef-0123456789ab'
 
 
 def descriptor(**over):
-    d = {'contract': 'clued.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'a' * 48,
+    d = {'contract': 'whimwren.independent-ci.resident-batch-descriptor/3', 'batchId': BATCH, 'batchKey': BATCH[:16] + 'a' * 48,
          'repo': 'tdoljyj/cross-memory-system', 'pr': 884, 'headSha': '1' * 40, 'baseSha': '2' * 40, 'testSha': '1' * 40, 'attempt': 1,
          'ciSourceManifestSha256': 'e' * 64, 'sourceCommit': 'c' * 40, 'gitleaksTomlSha256': '9' * 64, 'createdAt': '2026-10-21T08:00:00.000Z'}
     d['linuxJobIds'] = [tool.job_id_v2(d, r) for r in tool.LINUX_ROLES]
@@ -54,20 +54,36 @@ class ArchiveDescriptor(unittest.TestCase):
         other['linuxJobIds'] = [tool.job_id_v2(other, r) for r in tool.LINUX_ROLES]
         self.assertNotEqual(other['linuxJobIds'], d['linuxJobIds'])
         self.assertEqual([tool.job_id_v2(other, r) for r in tool.LINUX_ROLES], [wsprep.job_id_v2(other, r) for r in tool.LINUX_ROLES])
-        for bad in ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/2'}, {k: v for k, v in d.items() if k != 'testSha'}):
+        for bad in ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/2'}, {k: v for k, v in d.items() if k != 'testSha'}):
             with self.assertRaises(tool.Refused):
                 tool.descriptor_job_ids(json.dumps(bad).encode(), BATCH)
+
+    def test_rename_transition_accepts_job_ids_under_either_job_contract_name(self):
+        # Whimwren rename (B4, database contract names): a descriptor names no job contract; its ids are taken when all three are the
+        # formula's under the old or under the new name. The default (what ws-prep hashes today) stays the old name.
+        self.assertEqual(tool.JOB_CONTRACTS, ('clued.independent-ci.job/3', 'whimwren.independent-ci.job/3'))
+        d = descriptor()
+        self.assertEqual(d['linuxJobIds'], [tool.job_id_v2(d, r, 'clued.independent-ci.job/3') for r in tool.LINUX_ROLES])
+        new = [tool.job_id_v2(d, r, 'whimwren.independent-ci.job/3') for r in tool.LINUX_ROLES]
+        self.assertTrue(set(new).isdisjoint(d['linuxJobIds']))
+        self.assertEqual(tool.descriptor_job_ids(json.dumps({**d, 'linuxJobIds': new}).encode(), BATCH), new)
+        mixed = [new[0]] + d['linuxJobIds'][1:]
+        with self.assertRaises(tool.Refused) as e:
+            tool.descriptor_job_ids(json.dumps({**d, 'linuxJobIds': mixed}).encode(), BATCH)
+        self.assertEqual(e.exception.code, 'EXACT_CONTENT_JOB_ID_REQUIRED')
+        with self.assertRaises(tool.Refused):
+            tool.job_id_v2(d, 'trivy', 'other.independent-ci.job/3')
 
     def test_chain_descriptor_4_is_archived_like_3(self):
         # ADR 0019: a batch of several PRs comes with descriptor /4; its job ids are /3's formula (S names the chain), and the archive
         # re-derives them from content exactly as for /3; the workspace preparation of the same Source takes it too.
         members = [{'pr': 884, 'headSha': '1' * 40}, {'pr': 885, 'headSha': '3' * 40}]
-        d = descriptor(contract='clued.independent-ci.resident-batch-descriptor/4', testSha='4' * 40, testTree='5' * 40, members=members)
+        d = descriptor(contract='whimwren.independent-ci.resident-batch-descriptor/4', testSha='4' * 40, testTree='5' * 40, members=members)
         d['linuxJobIds'] = [tool.job_id_v2(d, r) for r in tool.LINUX_ROLES]
         self.assertEqual(tool.DESCRIPTOR_CHAIN_CONTRACT, wsprep.DESCRIPTOR_CHAIN_CONTRACT)
         self.assertEqual(tool.descriptor_job_ids(json.dumps(d).encode(), BATCH), d['linuxJobIds'])
         self.assertEqual(list(wsprep.validate_descriptor(d, BATCH).values()), d['linuxJobIds'])
-        for bad in ({**d, 'contract': 'clued.independent-ci.resident-batch-descriptor/5'}, {**d, 'linuxJobIds': d['linuxJobIds'][::-1]}):
+        for bad in ({**d, 'contract': 'whimwren.independent-ci.resident-batch-descriptor/5'}, {**d, 'linuxJobIds': d['linuxJobIds'][::-1]}):
             with self.assertRaises(tool.Refused):
                 tool.descriptor_job_ids(json.dumps(bad).encode(), BATCH)
 
@@ -82,7 +98,7 @@ class ArchiveDescriptor(unittest.TestCase):
                                 layout.as_uri()], capture_output=True, text=True, check=True).stdout
         self.assertEqual(value, tool.DESCRIPTORS)
         d = descriptor()
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
             os.makedirs(os.path.join(root, BATCH))
             with open(os.path.join(root, BATCH, 'descriptor.json'), 'wb') as f:
                 f.write(json.dumps(d).encode())
@@ -104,12 +120,12 @@ class ArchiveDescriptor(unittest.TestCase):
         with self.assertRaises(tool.Refused):
             tool.descriptor_job_ids(json.dumps(moved).encode(), BATCH)
         for raw in [b'', b'not json', json.dumps(descriptor(batchId='f' * 16 + '-' + 'f' * 12)).encode(), json.dumps(descriptor(attempt=3)).encode(),
-                    json.dumps(descriptor(contract='clued.independent-ci.resident-batch-descriptor/1')).encode()]:
+                    json.dumps(descriptor(contract='whimwren.independent-ci.resident-batch-descriptor/1')).encode()]:
             with self.assertRaises(tool.Refused):
                 tool.descriptor_job_ids(raw, BATCH)
 
     def test_the_descriptor_is_read_through_one_no_follow_handle(self):
-        text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
+        text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')
         body = text[text.index('def read_descriptor_bytes'):text.index('def stat_regular')]
         self.assertIn("O_NOFOLLOW", body)
         self.assertIn('os.fstat(fd)', body)
@@ -118,7 +134,7 @@ class ArchiveDescriptor(unittest.TestCase):
 
 class Units(unittest.TestCase):
     def test_wsprep_and_archive_units_bound_capabilities_syscalls_and_namespaces(self):
-        for name in ('clued-ci-wsprep@.service', 'clued-ci-archive@.service'):
+        for name in ('whimwren-ci-wsprep@.service', 'whimwren-ci-archive@.service'):
             unit = (R / 'linux' / 'systemd' / name).read_text(encoding='utf8')
             caps = re.search(r'^CapabilityBoundingSet=(.+)$', unit, re.M).group(1).split()
             self.assertEqual(sorted(caps), ['CAP_CHOWN', 'CAP_DAC_OVERRIDE', 'CAP_DAC_READ_SEARCH', 'CAP_FOWNER'], name)
@@ -129,7 +145,7 @@ class Units(unittest.TestCase):
 
     def test_wsprep_reallows_exactly_chown_after_the_privileged_deny(self):
         # prepare-workspaces.py new_dir() chowns to root:root; @privileged contains @chown (host EPERM, 2026-10-21).
-        unit = (R / 'linux' / 'systemd' / 'clued-ci-wsprep@.service').read_text(encoding='utf8')
+        unit = (R / 'linux' / 'systemd' / 'whimwren-ci-wsprep@.service').read_text(encoding='utf8')
         filters = re.findall(r'(?m)^SystemCallFilter=(.+)$', unit)
         self.assertEqual(filters, ['@system-service', '~@privileged @resources @mount @debug @module @reboot @swap @clock @cpu-emulation @obsolete @raw-io', '@chown'])
 
@@ -139,9 +155,9 @@ class Units(unittest.TestCase):
         # first resident trivy job ended EROFS before any container (2026-10-21, batch ed9dc331). The worker unit creates
         # that root itself (StateDirectory=, root:root 0700; test_trivy_cache_root.py), so it is never optional and no other
         # unit names it.
-        for name, paths, state in (('clued-ci-worker@.service', ['/var/lib/clued-independent-ci'], ['clued-independent-ci-trivy-cache']),
-                                   ('clued-ci-wsprep@.service', ['/var/lib/clued-independent-ci'], []),
-                                   ('clued-ci-archive@.service', ['/var/lib/clued-independent-ci'], [])):
+        for name, paths, state in (('whimwren-ci-worker@.service', ['/var/lib/clued-independent-ci'], ['clued-independent-ci-trivy-cache']),
+                                   ('whimwren-ci-wsprep@.service', ['/var/lib/clued-independent-ci'], []),
+                                   ('whimwren-ci-archive@.service', ['/var/lib/clued-independent-ci'], [])):
             unit = (R / 'linux' / 'systemd' / name).read_text(encoding='utf8')
             self.assertRegex(unit, r'(?m)^ProtectSystem=strict$', name)
             self.assertEqual(re.findall(r'(?m)^ReadWritePaths=(.+)$', unit), [' '.join(paths)], name)
@@ -198,7 +214,7 @@ class LinuxInstaller(unittest.TestCase):
     FILES = ['bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-worker@.service', 'systemd/clued-ci-wsprep@.service', 'systemd/clued-ci-archive@.service']
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.pkg = pathlib.Path(self.tmp.name) / 'pkg'
         for f in self.FILES:
             p = self.pkg / f

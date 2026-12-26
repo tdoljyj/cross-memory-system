@@ -15,8 +15,8 @@ import { contractFixture } from './fleet-node-contract-fixture.mjs';
 import { ACCEPT_NOTICE_RPC, VERSION_PREFIX_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
-import { OWNER_REVIEW_ACTION, cluedRpc, ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
-import { createMergeTrainNativeWriter } from '../../../scripts/ci/clued-merge-train-native.mjs';
+import { OWNER_REVIEW_ACTION, cluedRpc, ownerReviewDoor } from '../../../scripts/ci/whimwren-work-admission.mjs';
+import { createMergeTrainNativeWriter } from '../../../scripts/ci/whimwren-merge-train-native.mjs';
 import { createMergeSlotNative } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/merge-slot-native.mjs';
 
 const fleet = fileURLToPath(new URL('../../../work/independent-ci-resident-v1/rollout/fleet/', import.meta.url));
@@ -129,7 +129,7 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.deepEqual(await writer.lifecycleReport({ prs: [] }), { onDuty: true, deployed: true, tracked: [] });
   });
 
-  // The package still names these three old RPCs: scripts/ci/clued-control-workflow-sources.json is pinned byte-for-byte
+  // The package still names these three old RPCs: scripts/ci/whimwren-control-workflow-sources.json is pinned byte-for-byte
   // by config/whimwren-rename-map.json (keep-ci-pinned-histories) and still spells them, so the coverage gate requires
   // this file to call them. The old-name shims stand (20261217000000, 20261218000000): the same writes the merge train
   // writer sends above, sent to the old names with the node's own token and the writer's own body shape
@@ -149,6 +149,30 @@ test('fleet node contract: the package clients against the migrations', async t 
       assert.equal(shim.status, 200, `${oldName}: ${JSON.stringify(shim.body)}`);
       assert.deepEqual(shim.body, current.body);
     }
+  });
+
+  // B7 (task 3d4589fe): the node clients now call the new names (whimwren_work_verify_v1, whimwren_work_merge_slot_holders_v1,
+  // whimwren_fleet_accept_notice_v1). The package still spells the three old names: the pinned history
+  // scripts/ci/whimwren-control-workflow-sources.json, the merge train inventory (merge-train-v2-contract.mjs) and the release
+  // probe text (release-migrations.mjs), so the coverage gate requires this file to call them. The old-name shims stand
+  // (20261217000000): the same read sent to the old and the new name answers the same.
+  await t.test('node read old-name shims (clued_work_verify_v1, holders, accept notice still answer)', async () => {
+    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
+    const calls = [
+      ['clued_work_verify_v1', 'whimwren_work_verify_v1',
+        { action: 'execution_current', repository: f.repository, head_sha: hex('c', 40), target_branch: 'main' }],
+      ['clued_work_merge_slot_holders_v1', 'whimwren_work_merge_slot_holders_v1', { scope: f.scope, repository: f.repository }],
+    ];
+    for (const [oldName, newName, input] of calls) {
+      const current = await cluedRpc(f.seams.fetch, env, null, newName, input);
+      const shim = await cluedRpc(f.seams.fetch, env, null, oldName, input);
+      assert.equal(shim.status, current.status, `${oldName}: ${JSON.stringify(shim.body)}`);
+      assert.deepEqual(shim.body, current.body);
+    }
+    const resource = acceptResourceOf({ repository: f.repository, version: 'g99', archiveSha256: hex('a', 64), requestSha256: hex('f', 64) });
+    const readNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: ACCEPT_NOTICE_RPC });
+    const readOldNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: 'clued_fleet_accept_notice_v1' });
+    assert.deepEqual(await readOldNotice(resource), await readNotice(resource));
   });
 
   await t.test('merge slot holders (merge-slot-native holders)', async () => {

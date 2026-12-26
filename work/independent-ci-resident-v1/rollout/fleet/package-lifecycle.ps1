@@ -7,7 +7,7 @@
 $FleetProductionRoots = [ordered]@{
   ciRoot = 'C:\ProgramData\CluedIndependentCI'
   controlRoot = 'C:\ProgramData\CluedControl'
-  journalRoot = 'C:\ProgramData\CluedFleetLifecycle'
+  journalRoot = 'C:\ProgramData\WhimwrenFleetLifecycle'
   evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
 }
 $FleetProductionCiRoot = $FleetProductionRoots.ciRoot
@@ -25,7 +25,7 @@ function NodeName([string]$Name, [string]$Brand) {
   if ($Brand -eq 'whimwren') { return $Name }
   return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
 }
-if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
   $FleetRootDefaults = [ordered]@{}
   @($FleetProductionRoots.Keys) | ForEach-Object {
     $FleetRootDefaults[$_] = Join-Path ([IO.Path]::GetTempPath()) ('clued-fleet-roots-' + $PID + '\' + $_)
@@ -523,7 +523,7 @@ function Assert-FleetMaintenanceCarrierAcl($acl, [string]$controller) {
 # One self read. A connection the server no longer accepts (revoked or expired: 42501 over HTTP 401 or 403) is named
 # FLEET_MAINTENANCE_CONNECTION_DEAD and keeps its original code; every other failure passes through unchanged.
 function Invoke-FleetMaintenanceSelf($connection) {
-  try { Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope} }
+  try { Invoke-FleetNodeRpc $connection 'whimwren_ci_connection_self_v1' @{scope=$connection.scope} }
   catch {
     $code = [string]$_.Exception.Message
     if ($code -cnotmatch '\AFLEET_MAINTENANCE_REQUEST_FAILED_HTTP_40[13]_POSTGREST_42501\z') { throw }
@@ -615,7 +615,7 @@ function Wait-FleetConnectionExchange([scriptblock]$Ask, [string]$site) {
       $code = 'FLEET_CONNECTION_EXCHANGE_UNREADABLE'; $grant = ''; $seconds = 0
       try {
         $answer = [string]$run.stdout | ConvertFrom-Json -ErrorAction Stop
-        if ([string]$answer.contract -ceq 'clued.independent-ci.reinstall-renew/1') {
+        if ([string]$answer.contract -ceq 'whimwren.independent-ci.reinstall-renew/1') {
           $code = $answer.code; $grant = [string]$answer.grantRequestId; $seconds = [int]$answer.retryAfterSeconds
         }
       } catch { $code = 'FLEET_CONNECTION_EXCHANGE_UNREADABLE' }
@@ -677,13 +677,13 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
 # maintenance status for the binding it names. Nothing is taken from the Broker's cached projection; a status without
 # the target is refused, not filled in.
 function Read-FleetLiveProbe($connection) {
-  $self = Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope}
+  $self = Invoke-FleetNodeRpc $connection 'whimwren_ci_connection_self_v1' @{scope=$connection.scope}
   $registered = Get-Key $self 'node'
   if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'clued.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   $read = @{ action='fleet_maintenance'; command='status'; scope=$connection.scope
     node_id=(Get-Key $registered 'node_id'); binding_generation=(Get-Key $registered 'binding_generation') }
-  $reply = Invoke-FleetNodeRpc $connection 'clued_work_verify_v1' $read
+  $reply = Invoke-FleetNodeRpc $connection 'whimwren_work_verify_v1' $read
   # The reply is the serializer's Dictionary[string,object] (Hashtable in tests): its keys are asked with ContainsKey.
   $refused = Get-FleetMaintenanceReplyChecks $reply $read
   if ($refused.Count) { Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' $refused }
@@ -703,7 +703,7 @@ function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe
   $ciPin = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-token' (Join-Path $root $FleetResources.admissionAssets[0])
   $sidecar = Read-FleetConnectionJson (Join-Path $root $FleetResources.admissionAssets[1])
   if ($sidecar) {
-    if ($sidecar['contract'] -cne 'clued.independent-ci.ci-connection/1' -or
+    if ($sidecar['contract'] -cne 'whimwren.independent-ci.ci-connection/1' -or
         $sidecar['bindingId'] -cne $Context.bindingId -or $sidecar['bindingGeneration'] -ne $Context.bindingGeneration -or
         $sidecar['tokenPinSha256'] -cne $ciPin) { throw 'FLEET_PRESERVED_BINDING_REFUSED' }
   } elseif ((Get-Key $record 'ciPrincipalBindingId') -cne $Context.bindingId -or (Get-Key $record 'ciTokenPinSha256') -cne $ciPin) {
@@ -812,14 +812,14 @@ function Write-FleetSelfcheckDue {
   } catch { return $false }
 }
 
-function Invoke-FleetNodeRpc($Connection, [ValidateSet('clued_ci_connection_self_v1','clued_work_verify_v1')][string]$Rpc, $InputData) {
+function Invoke-FleetNodeRpc($Connection, [ValidateSet('whimwren_ci_connection_self_v1','whimwren_work_verify_v1')][string]$Rpc, $InputData) {
   if ($Connection['supabaseUrl'] -cnotmatch '^https://[a-z0-9]+\.supabase\.co$' -or
       $Connection['publishableKey'] -cnotmatch '^sb_publishable_[A-Za-z0-9_-]+$' -or
       $Connection['authHash'] -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   # The maintenance status can reconcile a pause whose receipt guards replays under the server lock.
   # verify_started uses operation_id to replay its receipt. delist can start a new drain with that same ID.
   $operationId = [Guid]::Empty
-  $mayRetry = $Rpc -ceq 'clued_ci_connection_self_v1' -or ($InputData['action'] -ceq 'fleet_maintenance' -and
+  $mayRetry = $Rpc -ceq 'whimwren_ci_connection_self_v1' -or ($InputData['action'] -ceq 'fleet_maintenance' -and
     ($InputData['command'] -ceq 'status' -or ($InputData['command'] -ceq 'verify_started' -and
       [Guid]::TryParseExact($InputData['operation_id'], 'D', [ref]$operationId) -and $operationId -ne [Guid]::Empty)))
   $public = $Connection['publishableKey']
@@ -855,7 +855,7 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
         $node['generation'] -lt 1 -or $Context['grantId'] -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
     if (($Context['bindingId'] -and $Context['bindingId'] -cne $node['bindingId']) -or
         ($Context['bindingGeneration'] -and $Context['bindingGeneration'] -ne $node['generation'])) { throw 'FLEET_MAINTENANCE_BINDING_REFUSED' }
-    if ($null -eq $Send) { $Send = { param($inputData) Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $inputData } }
+    if ($null -eq $Send) { $Send = { param($inputData) Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $inputData } }
     $read = @{ action='fleet_maintenance'; command='status'; scope=$node['scope']; node_id=$node['nodeId']; binding_generation=$node['generation'] }
     $requested = & $Now
     $status = & $Send $read
@@ -1083,8 +1083,8 @@ function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) 
   $js = New-Object Web.Script.Serialization.JavaScriptSerializer -Property @{ MaxJsonLength = [int]::MaxValue }
   $inputData = $js.DeserializeObject([IO.File]::ReadAllText($inputFile))
   $base = $js.DeserializeObject([IO.File]::ReadAllText($baseFile))
-  if ((Get-Key $inputData 'contract') -cne 'clued.independent-ci.fleet-debug-input/1' -or
-      (Get-Key $base 'contract') -cne 'clued.independent-ci.fleet-node-acceptance/1' -or
+  if ((Get-Key $inputData 'contract') -cne 'whimwren.independent-ci.fleet-debug-input/1' -or
+      (Get-Key $base 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1', 'clued.independent-ci.fleet-node-acceptance/1') -or
       (Get-Key $base 'version') -cnotmatch '^(?:v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))$' -or (Get-Key $base 'archive_sha256') -cnotmatch '^[a-f0-9]{64}$' -or
       (Get-Key $base 'cluedDecision') -cne $context.grantId -or (Get-Key $base 'repository') -cne $context.repository -or
       (Get-Key $base 'firstInstallKitSha256') -cne (Get-Key $inputData 'firstInstallKitSha256') -or
@@ -1110,7 +1110,7 @@ function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) 
 function Read-FleetDebugDrain($context) {
   $node = $context.nodeConnection
   $read = @{ action='fleet_maintenance'; command='status'; scope=$node.scope; node_id=$node.nodeId; binding_generation=$node.generation }
-  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  $status = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $read
   Assert-FleetMaintenanceStatus $status $read $context.debugGrantId
   if ((Get-Key $status 'operation_id') -cne (Get-FleetProgressMaintenanceId $context.drainProgress) -or
       (Get-Key $status 'receipt_id') -cne (Get-Key $context.drainProgress 'drainReceiptId') -or
@@ -1128,7 +1128,7 @@ function Assert-FleetRecoveryInstallDrain($context) {
       $receipt -ceq (Get-Key $progress 'previousDrainReceiptId')) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
   $node = $context.nodeConnection
   $read = @{ action='fleet_maintenance'; command='status'; scope=$node.scope; node_id=$node.nodeId; binding_generation=$node.generation }
-  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  $status = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $read
   Assert-FleetMaintenanceStatus $status $read $context.grantId
   if ($status.operation_id -cne $operation -or $status.receipt_id -cne $receipt -or
       $status.state -cne 'delisted' -or -not $status.install_ready) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
@@ -1325,7 +1325,7 @@ function Get-FleetLongPathAttributes([string]$longPath) {
 # Under a test marker a production root, or anything below one, is refused before it is read or written (16bedf5a):
 # a cooperative marker, as in src/production-root-guard.mjs; it stops a mistake, not code that clears its environment.
 function Assert-FleetNotProductionUnderTest([string]$path) {
-  if (-not ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
+  if (-not ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
   # Compared as Windows resolves it: '/' for '\', no \\?\ prefix, repeated '\' and '..' folded.
   $p = $path
   if ($path) {
@@ -1756,7 +1756,7 @@ $FleetCompanionWslStages = @('new', 'exported', 'archive-ready', 'copied', 'move
 function Get-FleetCompanionWslRecordMismatch($record, [string]$sid, [string]$distribution) {
   $items = [Collections.Generic.List[string]]::new()
   $value = Get-Key $record 'contract'
-  if ($value -isnot [string] -or $value -cne 'clued.independent-ci.companion-wsl/1') { $items.Add('contract') }
+  if ($value -isnot [string] -or $value -cne 'whimwren.independent-ci.companion-wsl/1') { $items.Add('contract') }
   $value = Get-Key $record 'stage'
   if ($value -isnot [string] -or $FleetCompanionWslStages -cnotcontains $value) { $items.Add('stage') }
   $value = Get-Key $record 'companionSid'
@@ -2528,7 +2528,7 @@ function Save-FleetConnectionCarriers($context) {
 # before the WSL and product steps): evidence copy, companion-gh carried, the registrar's rebuild-profile verb through
 # the context seam, companion-gh placed back and checked offline, the carried copy removed. The carried record makes
 # every step resumable: a run cut anywhere finds the record and goes on from it.
-$FleetCompanionProfileRebuildContract = 'clued.independent-ci.companion-profile-rebuild/1'
+$FleetCompanionProfileRebuildContract = 'whimwren.independent-ci.companion-profile-rebuild/1'
 
 function Get-FleetCompanionGhDirectory([string]$profile) {
   # companionLogin is <companion-gh>\gh\hosts.yml: the carried folder is two levels up (one source for the path).
@@ -2827,7 +2827,7 @@ function Save-FleetCompanionHiveEvidence($context, [string]$sid, [string]$profil
     $copied = Copy-FleetFileVerified $source (Join-Path $directory $name)
     $files += @{ name = $name; present = $true; sha256 = $copied.sha256; length = $copied.length }
   }
-  $evidence = [ordered]@{ contract = 'clued.independent-ci.companion-hive-evidence/1'; sid = $sid; profileDirectory = $profile
+  $evidence = [ordered]@{ contract = 'whimwren.independent-ci.companion-hive-evidence/1'; sid = $sid; profileDirectory = $profile
     files = $files; regf = (Get-FleetHiveRegfEvidence (Join-Path $directory 'NTUSER.DAT')); fact = $factEvidence
     staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }) }
   [IO.File]::WriteAllText($done, (ConvertTo-Json -InputObject $evidence -Compress -Depth 8))
@@ -3410,7 +3410,7 @@ function Get-FleetNodeFacts([string]$OperatorSid) {
 # profile swap.vhdx's state and whether vmmemWSL runs, K5 the switch's standing, K6 the resident rules on the CI root and the kept roots,
 # K8 whether the companion's gh files exist. No token, key or file content beyond those two keys. Never throws.
 function Get-FleetElevatedFacts($context) {
-  $out = [ordered]@{ contract = 'clued.independent-ci.elevated-facts/1'; at = [DateTimeOffset]::UtcNow.ToString('o') }
+  $out = [ordered]@{ contract = 'whimwren.independent-ci.elevated-facts/1'; at = [DateTimeOffset]::UtcNow.ToString('o') }
   try { $node = Get-FleetNodeFacts } catch { $node = [ordered]@{ ok = $false; code = (Get-FleetFactsCode $_) } }
   $out.node = $node
   $sid = [string](Get-Key (Get-Key $node 'hive') 'sid')
@@ -3462,7 +3462,7 @@ function Get-FleetElevatedFacts($context) {
 
 function Get-FleetElevatedFactsLine($context) {
   try { ConvertTo-Json -InputObject (Get-FleetElevatedFacts $context) -Compress -Depth 8 }
-  catch { '{"contract":"clued.independent-ci.elevated-facts/1","code":"ELEVATED_FACTS_UNWRITABLE"}' }
+  catch { '{"contract":"whimwren.independent-ci.elevated-facts/1","code":"ELEVATED_FACTS_UNWRITABLE"}' }
 }
 
 function Get-FleetStepState([string]$step, $context) {
@@ -3942,7 +3942,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   $previousDrain = if ($previousOperation -and (Get-Key $maintenance 'state') -ceq 'delisted' -and
     (Get-Key $maintenance 'operationId') -ceq $previousOperation) { Get-Key $maintenance 'receiptId' } else { $null }
   $journalId = Get-Key $journal 'operationId'
-  $approval = [ordered]@{ contract = 'clued.independent-ci.stale-reinstall-approval/1'; operatorSid = $operator
+  $approval = [ordered]@{ contract = 'whimwren.independent-ci.stale-reinstall-approval/1'; operatorSid = $operator
     journalId = $journalId; maintenanceOperationId = $null; zeroNodeConsent = $zeroNodeConsent
     nodeId = Get-Key $probe 'nodeId'; bindingId = Get-Key $probe 'bindingId'; bindingGeneration = Get-Key $probe 'bindingGeneration'
     previousOperationId = $previousOperation; previousDrainReceiptId = $previousDrain

@@ -40,12 +40,12 @@ function Get-NodeBrand([string]$path) {
   if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
   return 'clued'
 }
-$RequestContract = 'clued.independent-ci.resident-upgrade-request/1'
-$CancelContract = 'clued.independent-ci.resident-upgrade-cancel/1'
+$RequestContract = 'whimwren.independent-ci.resident-upgrade-request/1'
+$CancelContract = 'whimwren.independent-ci.resident-upgrade-cancel/1'
 $MaxRequestBytes = 2048
 # Clued Task fe8a2cbf (ruling 11-19, layer B): the root above is always the production root, so a process that carries a test marker
 # (the names are production-root-guard.mjs TEST_MARKERS; a test keeps the two lists equal) is refused before any file is read or written.
-$TestMarkers = @('NODE_TEST_CONTEXT', 'CLUED_UNDER_TEST')
+$TestMarkers = @('NODE_TEST_CONTEXT', 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST')
 
 function Assert-NotUnderTest { foreach ($m in $TestMarkers) { if (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($m))) { throw 'REFUSED_UNDER_TEST' } } }
 function Sha256Bytes([byte[]]$b) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash($b))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
@@ -106,7 +106,7 @@ function Get-OperatorSid($node) {
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return [string](Get-Field $node 'ownerSid') }
   $a = (New-Object Text.UTF8Encoding($false, $true)).GetString([IO.File]::ReadAllBytes($f)) | ConvertFrom-Json
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z'
-  if ([string](Get-Field $a 'contract') -cne 'clued.independent-ci.companion-account/1' -or [string](Get-Field $a 'companionSid') -cne [string](Get-Field $node 'ownerSid') -or
+  if ([string](Get-Field $a 'contract') -cne 'whimwren.independent-ci.companion-account/1' -or [string](Get-Field $a 'companionSid') -cne [string](Get-Field $node 'ownerSid') -or
     [string](Get-Field $a 'operatorSid') -cnotmatch $sid -or [string](Get-Field $a 'operatorSid') -ceq [string](Get-Field $a 'companionSid')) { throw 'COMPANION_ACCOUNT_RECORD_REFUSED' }
   [string](Get-Field $a 'operatorSid')
 }
@@ -131,7 +131,7 @@ if (-not (Test-PackageDirectory $dir) -or -not (Test-Path -LiteralPath $dir -Pat
 $manifestBytes = Read-Once (Join-Path $dir 'package-manifest.json') 16MB   # read ONCE: hashed and parsed from the same bytes
 if ((Sha256Bytes $manifestBytes) -cne $ExpectedPackageManifestSha256) { throw 'PACKAGE_CHANGED' }
 $pkg = (New-Object Text.UTF8Encoding($false, $true)).GetString($manifestBytes) | ConvertFrom-Json
-if ((Get-Field $pkg 'contract') -cne 'clued.independent-ci.resident-package/4') { throw 'PACKAGE_CONTRACT_REFUSED' }
+if ((Get-Field $pkg 'contract') -cne 'whimwren.independent-ci.resident-package/4') { throw 'PACKAGE_CONTRACT_REFUSED' }
 # Every listed file again, here: a package that does not hash is never requested.
 $count = 0; $total = [long]0; $acceptanceBytes = $null
 foreach ($f in @(Get-Field $pkg 'files')) {

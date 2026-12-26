@@ -131,7 +131,7 @@ export function createGoogleDriveNativeCreateEffect({
     const metadata = { id, name, parents: [before.destination_parent_id],
       mimeType: directory ? "application/vnd.google-apps.folder" : ref ? ref.mime_type : textMime,
       appProperties: { clued_intent_id: started.intent_id, clued_request_sha256: requestHash } };
-    const attempt = Object.freeze({ contract: "clued.resource-center-provider-attempt/1", intent_id: started.intent_id,
+    const attempt = Object.freeze({ contract: "whimwren.resource-center-provider-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, provider_file_id: id,
       destination_path: bound.destination_path, parent_id: before.destination_parent_id,
       target_kind: directory ? "directory" : "file", binding: structuredClone(binding),
@@ -161,14 +161,14 @@ export function createGoogleDriveNativeCreateEffect({
       result = await request(location.href, { method: "PUT", headers: { "content-type": ref.mime_type },
         ...uploadBody(new Uint8Array(0), contentSource, new Uint8Array(0), ref.size) }, admission.expires_at_ms, { timeoutMs: 120000 });
     } else if (ref) {
-      const boundary = `clued_${randomUUID()}`;
+      const boundary = `whimwren_${randomUUID()}`;
       const prefix = encoder.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
         `--${boundary}\r\nContent-Type: ${ref.mime_type}\r\n\r\n`), suffix = encoder.encode(`\r\n--${boundary}--\r\n`);
       result = await request(`${UPLOAD}?uploadType=multipart&fields=${FIELDS}`, { method: "POST",
         headers: { "content-type": `multipart/related; boundary=${boundary}` },
         ...uploadBody(prefix, contentSource, suffix, prefix.byteLength + ref.size + suffix.byteLength) }, admission.expires_at_ms, { timeoutMs: 60000 });
     } else {
-      const boundary = `clued_${randomUUID()}`;
+      const boundary = `whimwren_${randomUUID()}`;
       const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
         `--${boundary}\r\nContent-Type: ${textMime}; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--\r\n`;
       result = await request(`${UPLOAD}?uploadType=multipart&fields=${FIELDS}`, { method: "POST",

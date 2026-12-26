@@ -117,7 +117,7 @@ export function pdfOffsetPastText(pages: PdfExtraction, textLength: number, offs
  * extractor deployed without the matching main Worker), and never falls back
  * to parsing in its own isolate. Bump PDF_EXTRACTOR_VERSION whenever the
  * request, result or guard semantics change. */
-export const PDF_EXTRACTOR_CONTRACT = "clued.storage-pdf-extractor/1";
+export const PDF_EXTRACTOR_CONTRACT = "whimwren.storage-pdf-extractor/1";
 export const PDF_EXTRACTOR_VERSION = 1;
 /** The Worker the PDF_EXTRACTOR binding names (wrangler.pdf-extractor.jsonc). */
 export const PDF_EXTRACTOR_SERVICE = "whimwren-storage-pdf";
@@ -154,11 +154,11 @@ export const PDF_EXTRACTOR_SLOT_WAIT_MS = 2000;
 /** What the extractor's check() returns: its own marker and the extraction of
  * the fixed check PDF, which it runs outside the user PDF slot. */
 export type PdfExtractorCheckResult = { marker: unknown; result: PdfExtractResult };
-/** A one-page PDF reading "Clued PDF extractor check" (Helvetica, no
+/** A one-page PDF reading "Whimwren PDF extractor check" (Helvetica, no
  * compression, a few hundred bytes), built inside the extractor by check():
  * nothing is taken from the caller. */
 export function pdfExtractorCheckPdf(): Uint8Array {
-  const content = "BT /F1 12 Tf 72 720 Td (Clued PDF extractor check) Tj ET";
+  const content = "BT /F1 12 Tf 72 720 Td (Whimwren PDF extractor check) Tj ET";
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>", `<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
@@ -169,5 +169,8 @@ export function pdfExtractorCheckPdf(): Uint8Array {
     `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new TextEncoder().encode(out);
 }
-export const PDF_EXTRACTOR_CHECK_TEXT = "# Page 1\nClued PDF extractor check";
+export const PDF_EXTRACTOR_CHECK_TEXT = "# Page 1\nWhimwren PDF extractor check";
+/** The text an extractor deployed before the Whimwren rename returns. The main Worker and the extractor
+ * deploy separately, so the main Worker's check also accepts it until both run this release; then drop it. */
+export const PDF_EXTRACTOR_PREVIOUS_CHECK_TEXT = "# Page 1\nClued PDF extractor check";
 export const PDF_EXTRACTOR_CHECK_OPTIONS: Readonly<PdfExtractOptions> = Object.freeze({ page_start: 1, page_count: 1, max_text_bytes: 4096, time_ms: 5000 });

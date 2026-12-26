@@ -49,7 +49,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
   assert.equal(connected.status, "committed");
   const connection = connected.target_refs.find(ref => ref.role === "primary").id, receipt = connected.receipt_id;
 
-  const envelope = tag => ({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "N".repeat(16),
+  const envelope = tag => ({ contract: "whimwren.storage-credential/1", key_id: "fixture", nonce: "N".repeat(16),
     ciphertext: tag + randomBytes(48).toString("base64url") });
   const oauth = async (input, database = native) => (await database.query("select public.whimwren_storage_oauth_v1($1,$2::jsonb) value", [issuer, JSON.stringify(input)])).rows[0].value;
   const row = async () => (await admin.query("select * from whimwren_private.storage_connections_v1 where id=$1", [connection])).rows[0];
@@ -301,7 +301,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
       const current = await access({ action: "status", connection_id: connection });
       assert.equal(current.content_profile, "normal/1"); assert.equal(current.provider_scope_profile, "normal");
       await assert.rejects(access({ action: "set_classes", connection_id: connection, classes: ["read", "read_content"], base_generation: current.read_generation,
-        disclosure_version: "clued.storage-read-content-disclosure/1", idempotency_key: randomUUID() }), /storage_normal_use_managed/);
+        disclosure_version: "whimwren.storage-read-content-disclosure/1", idempotency_key: randomUUID() }), /storage_normal_use_managed/);
       assert.equal((await activeRead()).content_profile, "normal/1");
     });
 
@@ -401,7 +401,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
       const blocked = await status();
       assert.equal(blocked.refresh_token_count, 90); assert.equal(blocked.refresh_token_blocked, true);
       await assert.rejects(prepare({ requested_scope_profile: "normal", normal_use: { disclosure_version: NORMAL_DISCLOSURE } }), /storage_refresh_token_limit/);
-      await assert.rejects(prepare({ requested_scope_profile: "full", full_scope: { disclosure_version: "clued.storage-full-scope-disclosure/1" } }),
+      await assert.rejects(prepare({ requested_scope_profile: "full", full_scope: { disclosure_version: "whimwren.storage-full-scope-disclosure/1" } }),
         /storage_refresh_token_limit/, "a full-scope upgrade is refused like a normal-use upgrade");
       // Until "withdraw all file read access" exists, only the normal-use upgrade
       // is refused; a plain reconnect (either profile) is counted, not refused.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {admissionObservation,observationAt,collectAttribution,attributionMetrics,admissionAppId,ADMISSION_APP_SLUGS} from './ci-usage-attribution.mjs';
 import {computeMetrics,createBudget,isSelfHosted,durationMinutes,round} from './ci-usage-report.mjs';
-import {ADMISSION_APP_ID as APP} from './clued-work-admission.mjs';
+import {ADMISSION_APP_ID as APP} from './whimwren-work-admission.mjs';
 const sha=n=>String(n).padStart(40,'0');
 const check=(extra={})=>({id:1,name:'whimwren-admission-verified',app:{id:APP},head_sha:sha(1),status:'completed',
   external_id:'pr:1:run:123',
@@ -144,7 +144,7 @@ test('partition runtime with an explicit unknown bucket and noncausal cancellati
   assert.deepEqual(metric.self_hosted_minutes.by_state,{normal:9,unknown:4});
   assert.equal(metric.cancellation_observations.later_different_head_seen,1);assert.equal(metric.cancellation_observations.cause_counts,null);
 });
-test('report integration exposes attribution without fabricating unavailable Clued metrics',async()=>{
+test('report integration exposes attribution without fabricating unavailable Whimwren metrics',async()=>{
   const attribution=await collect(github());
   const metrics=computeMetrics({runs:own(),pulls:[],jobsByRun:new Map(),coverage:{run_list_complete:true,pull_list_complete:true,runs_with_jobs:0,runs_completed:0},
     window:{start:'2026-10-01'},budget:createBudget(),attribution});

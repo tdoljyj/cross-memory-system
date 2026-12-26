@@ -43,7 +43,7 @@ import { seedRefreshUpgrade, verifyRefreshUpgrade } from "./resource-center-refr
 import { allowRawTestBindings } from "./raw-binding-grants-fixture.mjs";
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
-import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_MIGRATIONS, TEXT_FIRST_MIGRATION, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, setWorkerGatewayCaller, workerGatewayRpc,
+import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_MIGRATIONS, SEARCH_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, setWorkerGatewayCaller, workerGatewayRpc,
   snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const DATABASE_SETUP_LIMIT_MS = 60000;
@@ -93,7 +93,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
     // install ('clued_apc_' -> 'whimwren_apc_'), so it runs only here, after them, and once (on the new names).
     await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", CREDENTIAL_PREFIX_ISSUE_MIGRATION), "utf8"));
     for (const name of SCOPE_MIGRATIONS) await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", name), "utf8"));
-    await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", TEXT_FIRST_MIGRATION), "utf8"));
+    for (const name of SEARCH_MIGRATIONS) await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", name), "utf8"));
   });
   const gateway = client(), native = client(), ci = client();
   await gateway.connect(); await native.connect(); await ci.connect();
@@ -113,7 +113,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
   assert.equal((await register({ action: "binding_issue", profile_id: profileId, token_hash: proof,
     expires_at: new Date(Date.now() + 3600000).toISOString() })).status, "committed");
   const request = { contract: "clued.resource-center-authority/1", nonce: crypto.randomUUID(),
-    policy_version: "clued.resource-center-mutation-policy/1", profile_id: profileId, profile_version: "g6/1",
+    policy_version: "whimwren.resource-center-mutation-policy/1", profile_id: profileId, profile_version: "g6/1",
     provider_identity: { root_folder_id: rootId, root_parent_id: parentId, root_folder_version: "1",
       source_file_id: null, source_file_version: null, destination_parent_id: trackId, destination_parent_version: "1",
       destination_file_id: null, destination_file_version: null, provider_version: "a".repeat(64) },
@@ -247,7 +247,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         const closeout = await findGatewayCloseoutMigration(process.cwd());
         const closeoutSql = await fs.readFile(path.join(migrationDir, closeout), "utf8");
         let refreshUpgrade;
-        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && !SCOPE_MIGRATIONS.includes(name) && name !== TEXT_FIRST_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && !SCOPE_MIGRATIONS.includes(name) && !SEARCH_MIGRATIONS.includes(name) && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
           signal.throwIfAborted();
           try {
             if (!legacyExpiry && name === "20260927145426_resource_center_default_refresh_consent_v1.sql") {
@@ -442,7 +442,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     const resolve = async (overrides = {}) => {
       const request = {
         contract: "clued.resource-center-authority/1", nonce: crypto.randomUUID(),
-        policy_version: "clued.resource-center-mutation-policy/1",
+        policy_version: "whimwren.resource-center-mutation-policy/1",
         profile_id: profileId, profile_version: "test/1",
         provider_identity: providerIdentity, mutation, ...overrides,
       };
@@ -462,7 +462,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     });
     const exactRequest = (digest) => ({ mutation, binding: {
       ...mutation, profile_id: profileId, profile_version: "test/1",
-      policy_version: "clued.resource-center-mutation-policy/1", request_sha256: digest,
+      policy_version: "whimwren.resource-center-mutation-policy/1", request_sha256: digest,
       artifact_authority_version: allowed.authority.authority_version,
       currentness_identity: allowed.authority.currentness_identity,
       governance_class: allowed.authority.governance_class,
@@ -631,7 +631,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         exact_request: exactRequest("b".repeat(64)), authority_token_hash: tokenHash,
         authority_request: {
           profile_id: profileId, profile_version: "test/1",
-          policy_version: "clued.resource-center-mutation-policy/1",
+          policy_version: "whimwren.resource-center-mutation-policy/1",
           provider_identity: providerIdentity, mutation,
         },
       };
@@ -694,7 +694,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const prepared = await journal({ action: "prepare", request_key: "expired-create",
         request_sha256: "c".repeat(64), exact_request: exactRequest("c".repeat(64)), authority_token_hash: tokenHash,
         authority_request: { profile_id: profileId, profile_version: "test/1",
-          policy_version: "clued.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } });
+          policy_version: "whimwren.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } });
       assert.equal(prepared.state, "prepared");
       await admin.query("update whimwren_private.resource_center_mutations_v1 set expires_at=now()-interval '1 second' where id=$1", [prepared.intent_id]);
       const bound = { intent_id: prepared.intent_id, request_sha256: "c".repeat(64), base_version: 1 };
@@ -720,7 +720,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const request = { action: "prepare", request_key: "revoke-race", request_sha256: digest,
         idempotency_key: crypto.randomUUID(), exact_request: exactRequest(digest),
         authority_request: { profile_id: profileId, profile_version: "test/1",
-          policy_version: "clued.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } };
+          policy_version: "whimwren.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } };
       const call = async (input, client = anon) => (await client.query(
         "select public.whimwren_resource_center_write_v1($1,$2::jsonb) value",
         [writerHash, JSON.stringify(input)])).rows[0].value;
@@ -815,7 +815,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const prepared = await journal({ action: "prepare", request_key: "revoked-prepared",
         request_sha256: "e".repeat(64), exact_request: exactRequest("e".repeat(64)), authority_token_hash: tokenHash,
         authority_request: { profile_id: profileId, profile_version: "test/1",
-          policy_version: "clued.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } });
+          policy_version: "whimwren.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } });
       assert.equal(prepared.state, "prepared");
       await admin.query("update whimwren_private.resource_center_profiles_v1 set state='revoked' where id=$1", [profileId]);
       await admin.query("update public.whimwren_memories set lifecycle_status='revoked' where id=$1", [DECISION]);

@@ -40,7 +40,7 @@ export async function createStorageRecoveryReview(config: {
         !object(d.attempt) || !id.test(String(d.attempt.provider_file_id)) ||
         (!directory && d.mutation.target_kind !== "file") || (directory && !automatic)) fail();
     if (automatic && directory && (!["delete", "restore"].includes(String(d.mutation.operation)) ||
-        !contractIs(d.attempt.contract, "clued.storage-destructive-attempt/1") || d.attempt.operation !== d.mutation.operation ||
+        !contractIs(d.attempt.contract, "whimwren.storage-destructive-attempt/1") || d.attempt.operation !== d.mutation.operation ||
         d.attempt.target_kind !== "directory" || d.attempt.content !== null ||
         d.mutation.destination_path !== undefined || d.attempt.destination_path !== null ||
         d.attempt.provider_file_id !== d.provider_before.source_file_id ||
@@ -48,7 +48,7 @@ export async function createStorageRecoveryReview(config: {
         d.attempt.source_file_version !== d.provider_before.source_file_version ||
         !object(d.conflict_reconcile) || Object.keys(d.conflict_reconcile).sort().join(",") !== "closed_version,source_receipt_id" ||
         d.conflict_reconcile.closed_version !== d.version || d.conflict_reconcile.source_receipt_id !== config.source_receipt_id)) fail();
-    if (automatic && !directory && (d.mutation.operation !== "replace" || !contractIs(d.attempt.contract, "clued.storage-replace-attempt/1") ||
+    if (automatic && !directory && (d.mutation.operation !== "replace" || !contractIs(d.attempt.contract, "whimwren.storage-replace-attempt/1") ||
         d.attempt.operation !== "replace" || !object(d.conflict_reconcile) ||
         Object.keys(d.conflict_reconcile).sort().join(",") !== "closed_version,source_receipt_id" ||
         d.conflict_reconcile.closed_version !== d.version || d.conflict_reconcile.source_receipt_id !== config.source_receipt_id ||
@@ -58,7 +58,7 @@ export async function createStorageRecoveryReview(config: {
     if (revalidate && (!uuid.test(revalidate.observation_id) || revalidate.base_version !== d.version ||
         revalidate.source_receipt_id !== config.source_receipt_id)) fail();
     const reader = d.recovery_reader;
-    if (reader !== undefined && (!object(reader) || !contractIs(reader.contract, "clued.storage-recovery-reader/1") ||
+    if (reader !== undefined && (!object(reader) || !contractIs(reader.contract, "whimwren.storage-recovery-reader/1") ||
         !uuid.test(String(reader.connection_id)) || reader.credential_version !== d.credential_version ||
         Object.keys(reader).sort().join(",") !== "auth_generation,connection_id,connection_version,contract,credential_version,policy_generation,policy_id,profile_version,scope_digest" ||
         !uuid.test(String(reader.policy_id)) || !/^[0-9a-f]{64}$/.test(String(reader.scope_digest)) ||

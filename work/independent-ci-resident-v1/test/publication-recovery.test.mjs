@@ -63,7 +63,7 @@ async function world(t, options = {}) {
   const nativeAdmission = { fixture: true, async evaluatePr(job, packet, opts) {
     ports.push('evaluate'); evaluations.push(job.role);
     if (state.admissionError) fail(state.admissionError);
-    if (state.admissionDeny) return { contract: 'clued.independent-ci.full-admission/2', status: 'BLOCKED' };
+    if (state.admissionDeny) return { contract: 'whimwren.independent-ci.full-admission/2', status: 'BLOCKED' };
     return admittedFacts(job, claim, packet, { domain: 'fixture', batchClaim: opts.batchClaim, observedAt: time.now, slotUntil: t0 + 3_600_000 });
   } };
   const verifyBody = () => ({ status: 'ok', verdict: state.deny ? 'REFUSED' : 'ADMITTED', execution_policy: 'staged', current_fence: claim.fence,
@@ -321,7 +321,7 @@ test('G10: the actual hash-only production observation log cannot replace durabl
     assert.ok(rows.length > 0);
     for (const row of rows) {
       assert.deepEqual(Object.keys(row).sort(), ['contract', 'dataSha256', 'id', 'jobId', 'kind', 'observedAt']);
-      assert.equal(row.contract, 'clued.independent-ci.source-observation/1');
+      assert.equal(row.contract, 'whimwren.independent-ci.source-observation/1');
       assert.equal(Object.hasOwn(row, 'data'), false); assert.equal(Object.hasOwn(row, 'nonce'), false);
     }
   }
@@ -393,7 +393,7 @@ test('G10: real intent and result files bind invocation, full negative proof and
   const intent = JSON.parse(rawIntent), final = JSON.parse(rawResult), rawSha = b => createHash('sha256').update(b).digest('hex');
   const fields = ['schema', 'domain', 'kind', 'auditOnly', 'grantsExecution', 'context', 'job', 'identity', 'clock', 'counters', 'firstExhaustion', 'negativeProof', 'intentSha256', 'publisherResult'].sort();
   for (const record of [intent, final]) {
-    assert.deepEqual(Object.keys(record).sort(), fields); assert.equal(record.schema, 'clued.independent-ci.publication-recovery-audit/1');
+    assert.deepEqual(Object.keys(record).sort(), fields); assert.equal(record.schema, 'whimwren.independent-ci.publication-recovery-audit/1');
     assert.equal(record.domain, 'fixture'); assert.equal(record.auditOnly, true); assert.equal(record.grantsExecution, false);
     assert.deepEqual(record.context, w.recoveryContext); assert.deepEqual(record.job, w.jobs.trivy);
     assert.deepEqual(record.identity, { effectKey: w.key('trivy'), roleMutexKey: rolePublicationKey(w.mutex('trivy')),

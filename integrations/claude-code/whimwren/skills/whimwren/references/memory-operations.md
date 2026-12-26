@@ -12,9 +12,17 @@ When only a development resource ID is known, resume `global` to obtain the auth
 
 In this mode, retain and verify the development-operation receipts instead of a checkpoint; do not claim a checkpoint was saved or expand permissions to create one.
 
+## Where personal content goes
+
+Pick the first scope that fits, and split an item that mixes several:
+
+1. It concerns one project only, including a preference or rule for that project: `project:<id>`.
+2. It describes the Owner, or is a preference or requirement for every AI: `profile`, as a `profile_fact`. The profile scope accepts no other new record type, and a new `profile_fact` goes nowhere else.
+3. Everything else: `global` (shown to the Owner as Everyday). When you cannot tell, use this and say in the reply where it was saved.
+
 ## Projects
 
-The deployed v1 API may still expose legacy `certainty_status`; treat it as compatibility metadata, not as product organization semantics, and do not build workflows around "confirming" a Project. Creation follows an actual Project-recognition decision or explicit user creation.
+The deployed v1 API may still expose legacy `certainty_status`; treat it as compatibility metadata, not as product organization semantics, and do not build workflows around "confirming" a Project. Create a Project only on the Owner's explicit instruction, as the contract's §6.4 says; when you only think one is needed, ask first. Rename, complete, archive, restore or delete a Project only when the Owner named the Project and the operation, sending `owner_instruction` and `user_confirmed: true` (`expected_name` too for delete); merge only through the Owner's confirm link (`owner_request` with `project.merge`), as §6.4 says.
 
 ## Standard work projections (Context v2)
 

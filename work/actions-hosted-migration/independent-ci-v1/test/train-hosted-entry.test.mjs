@@ -1,4 +1,4 @@
-// H7 (PLAN-public-train-parallel-20261130 §8): the hosted train entry (scripts/ci/clued-train-hosted.mjs, one tick on a GitHub-hosted
+// H7 (PLAN-public-train-parallel-20261130 §8): the hosted train entry (scripts/ci/whimwren-train-hosted.mjs, one tick on a GitHub-hosted
 // machine) and the node entry (stage 10: runTrain over sharedTrainRuntime, as train-maintenance.mjs#main assembles it; stage 8: the
 // production control publisher over createSharedTrainPorts, as startup.mjs assembles it) run the same K/ batch, compose and landing
 // code against one offline world: a server that answers the batch protocol, a GitHub with commits, refs, check runs and Actions
@@ -16,7 +16,7 @@
 //     fast-forwards main (before: K/ read the rules as the node App, the main ruleset was not identified, nobody composed);
 //   ② two ticks at once: one acts; the other, finding the batch held with a write intent not yet settled, only reads and exits;
 //   ③ the tick on the current main throws twice: the third tick runs the train code of main as it was at the last landing
-//     (scripts/ci/clued-train-rescue.mjs; before: no such step).
+//     (scripts/ci/whimwren-train-rescue.mjs; before: no such step).
 // Review fixes (REVIEW-s6v3-ji-yi-20261201), each red before its fix:
 //   B2 the rescue tick lands an unrelated PR first: the next rescue still runs the newest code whose tick passed (the head of the
 //     last successful run), so the PR that repairs the train lands (before: the executor's newest push to main, its own landing);
@@ -56,11 +56,12 @@ import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
-import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
+import * as hostedEntry from '../../../../scripts/ci/whimwren-train-hosted.mjs';
 import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedBoardMember,
-  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
+  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/whimwren-train-hosted.mjs';
 
 import { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat } from './train-world.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 test('PR-D ① probe 答 ok 但 execution_start_error 非空：openHostedTransport 拒绝且点名该原因', async () => {
   const rpc = async (name, input) => {
@@ -371,7 +372,7 @@ function runsApi(history) {
 
 test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍用上次落地时 main 提交上的列车代码跑通', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const { rescueRef, RESCUE_AFTER_FAILURES } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  const { rescueRef, RESCUE_AFTER_FAILURES } = await import('../../../../scripts/ci/whimwren-train-rescue.mjs');
   assert.equal(RESCUE_AFTER_FAILURES, 2);
   const w = world({ app: EXECUTOR });
   const LANDED = sha('main when the train last ran'), BROKEN = sha('main with a broken train');
@@ -407,7 +408,7 @@ test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍�
 });
 
 test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑绿的代码，修复列车的 PR F 随后落地', async () => {
-  const { rescueRef } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  const { rescueRef } = await import('../../../../scripts/ci/whimwren-train-rescue.mjs');
   const GOOD = sha('main G: the train runs');
   // main's commits and whether the train code on each runs; the executor lands each PR by pushing main (Activity API: a push).
   const runs = new Map([[GOOD, true]]);
@@ -454,7 +455,7 @@ test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑�
 
 test('返修 M1 K/ 内部端口抛 TypeError：这一拍判失败（运行红、入口非零），自救选出最近跑绿的代码并跑通', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const { rescueRef } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  const { rescueRef } = await import('../../../../scripts/ci/whimwren-train-rescue.mjs');
   assert.equal(typeof hostedEntry.hostedTickFailure, 'function', 'the entry judges a tick by its conclusion');
   const failure = hostedEntry.hostedTickFailure;
   // Conclusions of a working train: nothing to do, a batch running, a batch landed, the landing waiting for S's checks.
@@ -697,21 +698,24 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   assert.deepEqual(steps.slice(3), ['name: Run one tick of the hosted train', 'name: Find the train code of the last landing',
     'name: Check out the train code of the last landing', 'name: Run one tick with the train code of the last landing', 'name: The tick on main failed']);
   assert.match(tick, /- name: Run one tick of the hosted train\n {8}id: tick\n {8}continue-on-error: true\n/);
-  assert.match(tick, /^ {8}run: node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  assert.match(tick, /^ {8}run: node scripts\/ci\/whimwren-train-hosted\.mjs$/m);
   assert.match(tick, /- name: Find the train code of the last landing\n {8}id: rescue\n {8}if: steps\.tick\.outcome == 'failure'\n/);
-  assert.match(tick, /^ {8}run: node scripts\/ci\/clued-train-rescue\.mjs$/m);
+  assert.match(tick, /^ {8}run: node scripts\/ci\/whimwren-train-rescue\.mjs$/m);
   assert.match(tick, /- name: Check out the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n/);
   assert.match(tick, /- name: Run one tick with the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n {8}working-directory: train-rescue\n/);
-  assert.match(tick, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  // Whimwren 改名 B4（PR-2）：救援检出的上一次落地可能早于改名，入口先找新名、没有再用旧名。
+  assert.ok(tick.includes('        run: GITHUB_WORKSPACE="$PWD" node "$(if [ -f scripts/ci/whimwren-train-hosted.mjs ]; then echo scripts/ci/whimwren-train-hosted.mjs; else echo scripts/ci/clued-train-hosted.mjs; fi)"\n'));
   assert.match(tick, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
-  // Both ticks hold the same three secrets; no other step does.
-  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 2);
+  // Both ticks hold the same three secrets; no other step does. Whimwren 改名 B4 过渡：每拍把私钥设在新名
+  // WHIMWREN_ADMISSION_APP_PRIVATE_KEY 和旧名 CLUED_ADMISSION_APP_PRIVATE_KEY 下各一次，所以是 2 拍 × 2 个名字。
+  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 4);
+  assert.equal((tick.match(/^ {10}WHIMWREN_ADMISSION_APP_PRIVATE_KEY: \$\{\{ secrets\.WHIMWREN_ADMISSION_APP_KEY \}\}$/gm) ?? []).length, 2);
 });
 
 // 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2、§5 G1、G2）：main() 在打开托管通道之前给 S 上跑完的运行记账；记账出任何错只多一行
 // {flaky:'skipped'} 日志，一拍的结论不变。一个离线世界：执行者 App 的安装令牌、S 上一个已结束的运行（无工件）、一个答复
 // ci_flaky_pending／ci_flaky_record 并对探测答 ci_train_v2_not_configured（现场一拍全红的原因）的服务端。
-function tickWorld({ fault = null, hosted = false } = {}) {
+function tickWorld({ fault = null, hosted = false, newAppNames = false } = {}) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const order = [];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -750,6 +754,11 @@ function tickWorld({ fault = null, hosted = false } = {}) {
     CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
     CLUED_CONTEXT_READ_TOKEN: 'context-token', CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
   // 托管身份（任务 73ec65dd）：没有 Clued 令牌，只有 GitHub 给作业的身份变量；服务端答复与令牌路相同，走令牌路会记一笔。
+  // Whimwren 改名 B4：执行者 App 只设新名 WHIMWREN_ADMISSION_APP_*（旧名为空）时入口照样认。
+  if (newAppNames) {
+    env.WHIMWREN_ADMISSION_APP_ID = env.CLUED_ADMISSION_APP_ID; env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
+    env.CLUED_ADMISSION_APP_ID = ''; env.CLUED_ADMISSION_APP_PRIVATE_KEY = '';
+  }
   if (hosted) {
     delete env.CLUED_CONTEXT_READ_TOKEN;
     env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://run.actions.githubusercontent.com/token?v=1';
@@ -776,15 +785,22 @@ test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前
   const logs = logLines(t), w = tickWorld();
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：被拒的一拍末尾也报一次 beat_report（本世界的服务端答 500，只记日志）。
-  // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行。
-  assert.deepEqual(w.order, ['list runs', 'list runs', 'list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行；B7-2 起新旧两条暂存分支各查一遍，共 8 次。
+  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
+});
+
+test('Whimwren 改名 B4 一拍入口：执行者 App 只在新名 WHIMWREN_ADMISSION_APP_* 下时照样走完一拍', async t => {
+  const logs = logLines(t), w = tickWorld({ newAppNames: true });
+  await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
+  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
 test('托管身份 一拍入口：没有 CLUED_CONTEXT_READ_TOKEN、有 GitHub 身份变量时照样走完一拍，全程不走令牌路', async t => {
   const logs = logLines(t), w = tickWorld({ hosted: true });
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
-  assert.deepEqual(w.order, ['list runs', 'list runs', 'list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
@@ -831,7 +847,7 @@ test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentifi
   assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] });
   assert.equal(failure(standby), null, '脚手架规则集下的待命被判成失败，每一拍都红');
   // The entry's closing block says so in one line (the same structure check the workflow test above uses: the file's text).
-  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/whimwren-train-hosted.mjs'), 'utf8');
   assert.match(entry.slice(entry.indexOf('if (import.meta.main)')), /console\.log\(['`]clued-train-hosted: train_standby:main_ruleset_unidentified['`]\)/);
 
   // The final rules, the executor App not bypassing the main ruleset: parked for another reason, a failure before and after.
@@ -931,6 +947,7 @@ test('PR-A ② 待命时试铸落地令牌：铸不出则这一拍失败且原�
 // 合格节点 runner 用 allocation.mjs 的同一判定（runner 在线、标签合格、所在主机是在班节点），落点由 placement 算；私有时读托管兜底
 // 引用上的作业判兜底被拒。报告失败只记日志，这一拍的结论不变。夹具的主机取真实节点登记里第一台在役主机（不在源码里写名字）。
 test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格节点 runner 与落点同一判定、兜底被拒照实报', async t => {
+  const logs = logLines(t);
   const profiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
   const host = profiles.hosts.find(each => each.state === 'active' && each.windows_runner && each.linux_runner);
   const allocation = await import('../../../../scripts/ci/allocation.mjs');
@@ -941,7 +958,7 @@ test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格
     { id: 3, name: 'not-registered', status: 'online', busy: false, labels: labels('windows') },
   ];
   const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? process.env.TMPDIR ?? '/tmp', 'beat-event-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const event = path.join(dir, 'event.json');
   fs.writeFileSync(event, JSON.stringify({ repository: { full_name: REPO, visibility: 'private' } }));
   const w = hostedMainWorld({ fleet: [{ name: host.hostname.toUpperCase(), in_shift: true }, { name: 'elsewhere', in_shift: false }], runners,
@@ -968,6 +985,10 @@ test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格
   assert.equal(report.hosted_refused, false);
   assert.equal(report.runners_reason, null);
   assert.ok(w.minted.some(permissions => permissions?.administration === 'read'), 'runner 列表用执行者 App 只读 administration 的令牌读');
+  // 算力面板从日志读这一行（compute_panel.py#runners_seen）：只有名字、状态、忙闲。
+  assert.deepEqual(logs().filter(line => line?.runners_seen).map(line => line.runners_seen),
+    [{ at: iso(NOW), runners: runners.map(({ name, status, busy }) => ({ name, status, busy })) }]);
+  assert.equal(w.minted.filter(permissions => permissions?.administration === 'read').length, 1, 'runner 列表一拍只读一次');
 });
 
 test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；公开时不读兜底引用', async t => {
@@ -982,6 +1003,7 @@ test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；�
   assert.match(report.runners_reason, /administration/);
   assert.equal(report.hosted_refused, null);
   assert.deepEqual(report.placement, (await import('../../../../scripts/ci/allocation.mjs')).placement({ visibility: null, nodeRunnersOnline: false }));
+  assert.equal(logs().some(line => line?.runners_seen), false, '读不到 runner 列表就不写那一行');
   const skipped = logs().filter(line => line?.beat_report);
   assert.equal(skipped.length, 1, JSON.stringify(skipped));
   assert.equal(skipped[0].beat_report, 'skipped');
@@ -1013,7 +1035,7 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
   const first = await hostedTick(w, []);
   assert.deepEqual(first, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
-  // 第一拍后：暂存 = S；代次 = stage 标记，其父 = T（标记沿用 marker() 规则：消息 clued-train/2 stage <effectId>、日期 1970-01-01）。
+  // 第一拍后：暂存 = S；代次 = stage 标记，其父 = T（标记沿用 marker() 规则：消息 whimwren-train/2 stage <effectId>、日期 1970-01-01）。
   const S = w.refs.staging;
   assert.notEqual(S, ABSENT_OID, '第一拍后暂存引用应已建立');
   assert.deepEqual(w.effects.staging, [S]);
@@ -1021,14 +1043,14 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   assert.notEqual(stageMarker, ABSENT_OID, '第一拍后代次引用应已建立');
   const stageCommit = w.commits.get(stageMarker);
   assert.deepEqual(stageCommit.parents, [T]);
-  assert.match(stageCommit.message, /^clued-train\/2 stage [0-9a-f]{64}$/);
+  assert.match(stageCommit.message, /^whimwren-train\/2 stage [0-9a-f]{64}$/);
   assert.equal(stageCommit.author.date, '1970-01-01T00:00:00Z');
   // updateRefs 恰好一次、恰两条、原值都是全零（= 两条引用都必须不存在）。
   assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
   assert.equal(w.refUpdates[0].length, 2);
   assert.ok(w.refUpdates[0].every(u => u.beforeOid === ABSENT_OID), JSON.stringify(w.refUpdates[0]));
   assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(),
-    ['refs/heads/clued-train/generation', 'refs/heads/whimwren-train/staging'], 'B7-1e：暂存写新名，代次栅栏名不变');
+    ['refs/heads/whimwren-train/generation', 'refs/heads/whimwren-train/staging'], 'B7-1e：暂存写新名；B7-2：代次栅栏也写新名');
   // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
   w.finish(S, 'green');
   const second = await hostedTick(w, []);
@@ -1038,7 +1060,7 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   const landMarker = w.refs.generation;
   assert.notEqual(landMarker, stageMarker);
   assert.deepEqual(w.commits.get(landMarker).parents, [stageMarker]);
-  assert.match(w.commits.get(landMarker).message, /^clued-train\/2 land [0-9a-f]{64}$/);
+  assert.match(w.commits.get(landMarker).message, /^whimwren-train\/2 land [0-9a-f]{64}$/);
 });
 
 // 辛④ (PLAN-train-generation-ref-20261202 §3 F、§5)：updateRefs 被 GitHub 拒绝（发出后读回未生效）不再无声：这一拍抛
@@ -1087,7 +1109,7 @@ test('辛⑤ 推过 S 后被清理、同一头重新成批：只推进代次，�
   assert.equal(w.refs.staging, S, '暂存不动');
   assert.equal(w.batch?.state, 'waiting_checks', '新批进入 waiting_checks');
   assert.equal(w.refUpdates.length, 2, JSON.stringify(w.refUpdates));
-  assert.deepEqual(w.refUpdates[1].map(u => u.name), ['refs/heads/clued-train/generation'], 'updateRefs 只含代次一条');
+  assert.deepEqual(w.refUpdates[1].map(u => u.name), ['refs/heads/whimwren-train/generation'], 'updateRefs 只含代次一条');
 });
 
 // 辛⑥ (PLAN-train-generation-ref-20261202 §2.2、§4)：落地准备时读到代次引用不存在：在向服务端写任何东西之前抛
@@ -1234,7 +1256,7 @@ test('K4 补入队跳过 skipped 的准入运行：最新一条 skipped、前一
 });
 
 test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判断（修前：只在 schedule 的定时拍上调用）', () => {
-  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/whimwren-train-hosted.mjs'), 'utf8');
   assert.doesNotMatch(entry, /GITHUB_EVENT_NAME === 'schedule'[^;]*hostedRequeue/);
   assert.match(entry, /await hostedRequeue\(\{ actions, rpc, repository, log \}\)/);
 });
@@ -2739,7 +2761,7 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
 
 // 块 A（任务 3f4ec419，D:/w/tmp/PLAN-train-drift-automerge-20261203.md §2；框架修订 17）：受保护文件漂移退回（FRONT_NEEDS_MAIN_MERGE）
 // 后，列车在同一拍用执行者 App 对该 PR 调 update-branch，核对合并提交，发 whimwren-main-merge 证明；之后准入、授权沿用、入队走
-// 现有链路，全程没有 agent 的动作。带起模块是真实的（scripts/ci/clued-train-bring-up.mjs），跑在 train-world 的假 GitHub 上。
+// 现有链路，全程没有 agent 的动作。带起模块是真实的（scripts/ci/whimwren-train-bring-up.mjs），跑在 train-world 的假 GitHub 上。
 //   A① 漂移退回后同一拍发 update-branch（expected_head_sha = 旧 head），新 head 上发证明（external_id main-merge:1:<pr>:<旧 head>:<main>）；
 //   A② 新 head 的父不是 [旧 head, main]，或不是 GitHub 签名：不发证明，写明原因；
 //   A③ update-branch 返回 422 或 403：拍不红，成员仍是 released，写明原因，不重试；
@@ -3181,7 +3203,7 @@ async function fallbackRunners({ windows = true, linux = true } = {}) {
 // 一拍入口的只读读取：事件文件给可见性，假 GitHub 给 runner 列表（执行者 App 铸只读 administration 的令牌再读）。requests 记下它发的请求。
 function fallbackReader(t, { visibility = 'private', runners = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? process.env.TMPDIR ?? '/tmp', 'beat-route-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const event = path.join(dir, 'event.json');
   fs.writeFileSync(event, JSON.stringify({ repository: { full_name: REPO, visibility } }));
   const requests = [];
@@ -3228,7 +3250,7 @@ test('托管兜底②a 私有、只有 Linux 组合格 runner：本拍 updateRef
   const result = await hostedTick(w, [], { reader, full: true });
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result.reason ?? null));
   assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
-  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', HOSTED_REF], '推的是托管兜底引用');
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/whimwren-train/generation', HOSTED_REF], '推的是托管兜底引用');
   assert.equal(w.refs.staging, ABSENT_OID, 'clued-train/staging 不动');
   assert.notEqual(w.refs.stagingHosted, ABSENT_OID);
   const [prepare] = sent('staging_prepare');
@@ -3242,7 +3264,7 @@ test('托管兜底②b 守卫：三组合格 runner 齐，推 clued-train/stagin
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
   const sent = recordCommands(w);
   await hostedTick(w, [], { reader });
-  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', STAGING_FULL_REF]);
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/whimwren-train/generation', STAGING_FULL_REF]);
   const plain = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
   const plainSent = recordCommands(plain);
   await hostedTick(plain, []);
@@ -3256,7 +3278,7 @@ test('托管兜底②c 守卫：公开仓库、runner 列表为空，推 clued-t
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
   const sent = recordCommands(w);
   await hostedTick(w, [], { reader });
-  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', STAGING_FULL_REF]);
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/whimwren-train/generation', STAGING_FULL_REF]);
   assert.equal(sent('staging_prepare')[0].stagingRef, STAGING_FULL_REF, 'B7-1e：新名不是缺省，staging_prepare 一律带 stagingRef');
   assert.deepEqual(requests, [], '公开时不铸 runner 令牌、不读 runner 列表');
 });

@@ -34,7 +34,7 @@
 //   - after this baseline collection, the independent measurement App may
 //     read admission-check history and merged-PR commit ancestry within the
 //     same remaining budget. Unknown state/layer stays unknown, ancestry is
-//     only a candidate proxy, and Clued historical queue/claim metrics and
+//     only a candidate proxy, and Whimwren historical queue/claim metrics and
 //     causal cancellation reasons remain unmeasured.
 //
 // GitHub requests per run: the run list of the window (one per 100 runs), the
@@ -58,7 +58,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { appJwt } from "./clued-work-admission.mjs";
+import { appJwt } from "./whimwren-work-admission.mjs";
 import { collectAttribution, attributionMetrics } from "./ci-usage-attribution.mjs";
 
 export const REQUEST_CAP = 200;
@@ -93,7 +93,7 @@ export const NOT_MEASURED = Object.freeze({
   admission_failures_by_reason: "needs complete authoritative admission reason evidence per head; an App verdict title does not identify failure causes",
   update_main_rounds: "needs actual branch-update evidence and the main ref at the historical update; partial commit ancestry and later main membership do not prove update-main rounds",
   wasted_final_rounds: "needs complete run/head lineage and causal replacement evidence with the historical main ref; ancestry candidates or a later head alone do not prove wasted work",
-  queue_depth_p95: "needs complete historical Clued FIFO queue observations; GitHub job queue time and recent claim snapshots are not a merge queue depth series",
+  queue_depth_p95: "needs complete historical Whimwren FIFO queue observations; GitHub job queue time and recent claim snapshots are not a merge queue depth series",
   unclaimed_admitted: "needs authoritative claim status and admission policy at the actual admission time; a missing current claim or an App verdict alone does not prove unclaimed admission",
 });
 
@@ -288,10 +288,11 @@ export function budgetedFetch(fetchImpl, env, budget, token = env.GITHUB_TOKEN) 
 // App requests are outside the budget: they are signed with the App's JWT and
 // spend no token pool.
 export async function measureToken({ env, fetchImpl, now = () => Date.now() }) {
-  const appId = (env.CLUED_MEASURE_APP_ID ?? "").trim();
-  const key = (env.CLUED_MEASURE_APP_KEY ?? "").trim();
+  // Whimwren rename: the new names first, the old CLUED_* ones while callers still set them.
+  const appId = ((env.WHIMWREN_MEASURE_APP_ID || env.CLUED_MEASURE_APP_ID) ?? "").trim();
+  const key = ((env.WHIMWREN_MEASURE_APP_KEY || env.CLUED_MEASURE_APP_KEY) ?? "").trim();
   const fallback = (reason) => ({ token: env.GITHUB_TOKEN || null, source: "github_token", reason });
-  if (!appId || !key) return fallback("the measurement App is not configured (CLUED_MEASURE_APP_ID / CLUED_MEASURE_APP_KEY)");
+  if (!appId || !key) return fallback("the measurement App is not configured (WHIMWREN_MEASURE_APP_ID / WHIMWREN_MEASURE_APP_KEY)");
   try {
     return await mintMeasureToken({ env, fetchImpl, now, appId, key, fallback });
   } catch (error) {
@@ -662,7 +663,7 @@ export function renderSummary(report) {
   for (const [name, reason] of Object.entries(NOT_MEASURED)) if (metrics[name].status === "not_measured") lines.push(`- \`${name}\`: ${reason}`);
   if (metrics.attribution) lines.push("", "Merged-PR attribution coverage:", "",
     `\`\`\`json\n${JSON.stringify(metrics.attribution, null, 2)}\n\`\`\``,
-    "Cancellation observations and failure verdicts are not causal reasons. Unobserved layer/state remain unknown; no Clued historical queue depth or unclaimed-admission count is inferred.");
+    "Cancellation observations and failure verdicts are not causal reasons. Unobserved layer/state remain unknown; no Whimwren historical queue depth or unclaimed-admission count is inferred.");
   return `${lines.join("\n")}\n`;
 }
 

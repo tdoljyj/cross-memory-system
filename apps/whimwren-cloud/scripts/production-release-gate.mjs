@@ -187,7 +187,7 @@ async function main() {
   }
   if (Boolean(args['pre-deploy']) === Boolean(args['post-deploy'])) throw new Error('one_deploy_mode_required');
   const mode = args['post-deploy'] ? 'post-deploy' : 'pre-deploy';
-  const dbUrl = process.env.CLUED_ATTESTATION_DATABASE_URL;
+  const dbUrl = process.env.WHIMWREN_ATTESTATION_DATABASE_URL;
   if (!dbUrl) throw new Error('attestation_database_url_missing');
   const commit = git(['rev-parse', 'HEAD']);
   requireCleanWorktree(repositoryDirectory);

@@ -1,10 +1,10 @@
 // Task 1b: the evidence rules that call a failed required-tests job an environment failure. The gate's classifier lives inside the pinned
-// scripts/ci/clued-work-admission.mjs; the resident keeps a copy of it, and the first test keeps the two identical.
+// scripts/ci/whimwren-work-admission.mjs; the resident keeps a copy of it, and the first test keeps the two identical.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { MAX_LOG_CHARS, diedInSetup, jobFailureKind } from '../src/env-failure.mjs';
-import { jobFailureKind as gateFailureKind } from '../../../scripts/ci/clued-work-admission.mjs';
+import { jobFailureKind as gateFailureKind } from '../../../scripts/ci/whimwren-work-admission.mjs';
 
 const step = (name, conclusion) => ({ name, status: 'completed', conclusion });
 const job = (conclusion, steps, extra = {}) => ({ id: 1, name: 'ci-suites', status: 'completed', conclusion, ...(steps ? { steps } : {}), ...extra });
@@ -15,8 +15,8 @@ const RUN = [step('Set up job', 'success'), step('Run tests', 'failure')];
 // loader runs as one file from main, keeps a copy equal to it byte for byte.
 test('the failure classifier is one protected module: the gate re-exports it, the companion and the runner hook copy it byte for byte', async () => {
   const classifier = text => text.replaceAll('\r\n', '\n').match(/^export const SETUP_STEPS[\s\S]*?^export function jobFailureKind[\s\S]*?^}/m)?.[0];
-  const [gate, copy, hook] = await Promise.all(['../../../scripts/ci/clued-work-admission.mjs', '../src/env-failure.mjs',
-    '../../../scripts/runner/clued-runner-job-started.mjs'].map(async file => classifier(await fs.readFile(new URL(file, import.meta.url), 'utf8'))));
+  const [gate, copy, hook] = await Promise.all(['../../../scripts/ci/whimwren-work-admission.mjs', '../src/env-failure.mjs',
+    '../../../scripts/runner/whimwren-runner-job-started.mjs'].map(async file => classifier(await fs.readFile(new URL(file, import.meta.url), 'utf8'))));
   assert.equal(gate, undefined, 'the gate keeps no copy');
   assert.ok(copy.includes('export function jobFailureKind') && copy.length > 1500);
   assert.equal(hook, copy);

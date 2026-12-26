@@ -24,8 +24,7 @@ After an update on `main`, run `/plugin marketplace update whimwren-private` and
 `/plugin update whimwren@whimwren-private`.
 
 In this repository the hook stays quiet: `.claude/settings.json` already runs the
-same guard. Set `CLUED_CAPTURE_GUARD=off` to turn it off anywhere (the switch keeps the name of the
-source script and changes with it).
+same guard. Set `WHIMWREN_CAPTURE_GUARD=off` to turn it off anywhere.
 
 ## Moving from the old plugin
 
@@ -37,7 +36,7 @@ new one: `/plugin uninstall clued@clued-private`, then the install command above
 `skills/whimwren` and the two hook scripts are copies of the tracked sources
 (`skills/whimwren`, `scripts/hooks/`). After changing a source, run
 `python3 scripts/build_claude_code_plugin.py` and commit the copies; `--check` fails
-when a copy is stale, and `tests/test_clued_components.py` runs it on every pull request.
+when a copy is stale, and `tests/test_whimwren_components.py` runs it on every pull request.
 `plugin.json` has no `version` on purpose: Claude Code versions the install by commit,
 so `/plugin marketplace update whimwren-private` followed by `/plugin update whimwren@whimwren-private`
 picks up every merged change.

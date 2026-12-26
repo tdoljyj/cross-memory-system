@@ -1,6 +1,6 @@
 // Merge Admission v0.1 (development/contracts/execution-admission/
 // MergeAdmission.v0.1.md, accepted in Owner Decision d130195e), §3, §4 and §6:
-// the merge admission policy that clued-work-admission.mjs reads instead of
+// the merge admission policy that whimwren-work-admission.mjs reads instead of
 // holding its own branch constants.
 //
 // Every pull request into the default branch falls into one of three layers
@@ -8,7 +8,7 @@
 // file itself and whatever the policy adds), `docs` (narrative text no job
 // executes) and `code` (everything else). A pull request takes the strictest
 // layer of all its paths. One global state (§4), the Owner's repository
-// variable CLUED_MERGE_ADMISSION_STATE, picks the row of the table:
+// variable WHIMWREN_MERGE_ADMISSION_STATE (or the old CLUED_MERGE_ADMISSION_STATE), picks the row of the table:
 //
 //   normal      the policy file's `rules.normal` rows (unset means normal)
 //   efficiency  the policy file's `rules.efficiency` rows
@@ -35,7 +35,12 @@ import path from "node:path";
 
 export const POLICY_PATH = "config/merge-admission-policy.json";
 export const POLICY_SCHEMA = "clued.merge-admission-policy/1";
-export const STATE_VARIABLE = "CLUED_MERGE_ADMISSION_STATE";
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；config/merge-admission-policy.json 被钉住，换写新名另一个 PR。
+export const POLICY_SCHEMAS = Object.freeze(["whimwren.merge-admission-policy/1", POLICY_SCHEMA]);
+// Whimwren 改名（B4）：状态变量先认新名，旧名兜底（映射表 b4-admission-variables），旧名在 B4 收尾 PR 删。
+export const STATE_VARIABLE = "WHIMWREN_MERGE_ADMISSION_STATE";
+export const OLD_STATE_VARIABLE = "CLUED_MERGE_ADMISSION_STATE";
+export const STATE_VARIABLES = Object.freeze([STATE_VARIABLE, OLD_STATE_VARIABLE]);
 export const STATES = Object.freeze(["normal", "frozen", "efficiency"]);
 // Strictest first: a pull request takes the first layer any of its paths has.
 export const LAYERS = Object.freeze(["protected", "code", "docs"]);
@@ -259,10 +264,10 @@ export function loadPolicy(text) {
   if (!isObject(doc)) return { policy: null, errors: [`${POLICY_PATH} is not a JSON object`] };
   unknownKeys(doc, ["schema", "version", "about", "state_variable", "merge_slot_hard_cap_minutes", "boarding", "layers", "rules"], "policy", errors);
   const boarding = Object.hasOwn(doc, "boarding") ? checkBoarding(doc.boarding, errors) : BOARDING_DEFAULT;
-  if (doc.schema !== POLICY_SCHEMA) errors.push(`policy.schema: must be ${POLICY_SCHEMA}`);
+  if (!POLICY_SCHEMAS.includes(doc.schema)) errors.push(`policy.schema: must be ${POLICY_SCHEMA}`);
   if (!Number.isInteger(doc.version) || doc.version < 1) errors.push("policy.version: must be a positive integer");
   if (Object.hasOwn(doc, "about") && typeof doc.about !== "string") errors.push("policy.about: must be a string");
-  if (doc.state_variable !== STATE_VARIABLE) errors.push(`policy.state_variable: must be ${STATE_VARIABLE}`);
+  if (!STATE_VARIABLES.includes(doc.state_variable)) errors.push(`policy.state_variable: must be ${STATE_VARIABLES.join(" or ")}`);
   let hardCap = HARD_CAP_DEFAULT_MINUTES;
   if (Object.hasOwn(doc, "merge_slot_hard_cap_minutes")) {
     const [min, max] = HARD_CAP_RANGE_MINUTES;
@@ -334,11 +339,13 @@ export function readPolicy(workspace, readFile = fs.readFileSync) {
 
 // The Owner's state variable (§4). Unset or empty is normal; anything that is
 // not exactly one of the three states (surrounding blanks aside) is frozen.
+// The new name first: the first of the two with a value other than blanks is the state.
 export function resolveState(env) {
-  const value = String((env && env[STATE_VARIABLE]) ?? "").trim();
+  const source = STATE_VARIABLES.find((name) => String((env && env[name]) ?? "").trim());
+  const value = source ? String(env[source]).trim() : "";
   if (!value) return { state: "normal", source: "default" };
-  if (STATES.includes(value)) return { state: value, source: STATE_VARIABLE };
-  return { state: "frozen", source: STATE_VARIABLE, error: `${STATE_VARIABLE}=${plain(value)} is not one of ${STATES.join(", ")}` };
+  if (STATES.includes(value)) return { state: value, source };
+  return { state: "frozen", source, error: `${source}=${plain(value)} is not one of ${STATES.join(", ")}` };
 }
 
 // State and policy together. Any error in either judges as frozen (I3).

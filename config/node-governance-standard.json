@@ -1,8 +1,8 @@
 {
-  "schema": "clued.node-governance-standard/1",
+  "schema": "whimwren.node-governance-standard/1",
   "version": "1.0.0",
-  "comment": "Machine-readable Node Resource Governance Standard v1 (Owner decision: v1 one mechanism, six decisions as recommended). Disk levels are fixed GiB (Owner-approved disk gate: red below 10, recover at 15, yellow below 30); nodes override numbers only (node-profiles.json hosts[].governance.overrides, per drive under overrides.drives), never rules. Read by scripts/ci/self-hosted/node-governance/render.ps1; the resident's archive rule (work/independent-ci-resident-v1/src/retention.mjs, linux/bin/clued-ci-resident-linux) is held equal to archive_* by its tests.",
-  "status_file": "C:\\ProgramData\\Clued\\node-governance\\status.json",
+  "comment": "Machine-readable Node Resource Governance Standard v1 (Owner decision: v1 one mechanism, six decisions as recommended). Disk levels are fixed GiB (Owner-approved disk gate: red below 10, recover at 15, yellow below 30); nodes override numbers only (node-profiles.json hosts[].governance.overrides, per drive under overrides.drives), never rules. Read by scripts/ci/self-hosted/node-governance/render.ps1; the resident's archive rule (work/independent-ci-resident-v1/src/retention.mjs, linux/bin/whimwren-ci-resident-linux) is held equal to archive_* by its tests.",
+  "status_file": "C:\\ProgramData\\Whimwren\\node-governance\\status.json",
   "status_max_age_seconds": 600,
   "disk": { "yellow_gb": 30, "red_gb": 10, "recover_gb": 15 },
   "budget": { "max_objects": 16, "max_gb": 20, "max_seconds": 60, "debt_alert_rounds": 3 },

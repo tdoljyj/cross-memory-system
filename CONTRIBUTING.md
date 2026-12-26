@@ -46,9 +46,9 @@ The protected layer is `CORE_PROTECTED_PATHS` in [scripts/ci/merge-admission-pol
 From `apps/whimwren-cloud` (Node 22.22 or newer, see `engines` in [package.json](./apps/whimwren-cloud/package.json)): `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit` (`tests/rendered-html.test.mjs` reads the built server bundle, so build first). The database suites (`npm run test:db`, or a named suite such as `npm run test:work:claims`) start an embedded PostgreSQL, which needs a non-root OS user and libicu. Python checks run from the repository root as the workflows do:
 
 ```sh
-python3 -m unittest tests.test_clued_components tests.test_whimwren_version_check -v
+python3 -m unittest tests.test_whimwren_components tests.test_whimwren_version_check -v
 python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard -v
-python3 -m unittest scripts/ci/test_clued_release_tags.py -v
+python3 -m unittest scripts/ci/test_whimwren_release_tags.py -v
 python3 scripts/ci/check_design_refs.py
 python3 scripts/ci/check_active_doc_links.py
 ```
@@ -58,7 +58,7 @@ Finish with `git diff --check`.
 ## CI overview
 
 - `clued-cloud-tests` ([whimwren-required-tests.yml](./.github/workflows/whimwren-required-tests.yml)) runs lint, the migration ledger, typecheck, build and the unit tests on every pull request and every push to `main`, plus App 5368905 bot pushes to `clued-train/staging`, with no path filter; `ci-suites` in the same workflow runs the repository suites the changed paths select. Staging uses the verified first parent T as its trusted checkout and CI base.
-- Path-filtered heavy gates run only when their paths change, for example `Clued G4 Database Gate` ([whimwren-g4-database.yml](./.github/workflows/whimwren-g4-database.yml)); `design-refs` and `active-doc-links` guard the contracts and the entry documents.
+- Path-filtered heavy gates run only when their paths change, for example `whimwren-g4-database` ([whimwren-g4-database.yml](./.github/workflows/whimwren-g4-database.yml)); `design-refs` and `active-doc-links` guard the contracts and the entry documents.
 - 六项独立 CI 必需检查 `gitleaks`、`trivy`、`contract-placement`、`kooyumi-work-admission`、`kooyumi-admission-verified`、`kooyumi-merge-slot` 均钉 App `5368905`；三项仓库/应用必需检查 `ci-suites`、`clued-cloud-tests`、`migration-verify` 钉 GitHub Actions `15368`。启用 push 落地时，主规则集再加永不发布的 `kooyumi-train-landed@5368905`，与 App bypass 同一次保存，另设无 bypass 的“main 只许快进”规则集（ADR 0018 §8）。带路径过滤的检查不能设为必需检查。
 - A gated workflow runs its heavy jobs only after its `admission-gate` job has read the `kooyumi-work-admission` result. Jobs run on self-hosted runners when the actor is the repository owner and the head is in this repository, otherwise on GitHub-hosted runners, under one check name.
 

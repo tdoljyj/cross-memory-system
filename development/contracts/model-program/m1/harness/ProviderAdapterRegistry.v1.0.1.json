@@ -1,6 +1,6 @@
 {
-  "schema_version": "clued.model-m1-provider-adapter-registry/1",
-  "record_id": "CLUED-MODEL-M1-PROVIDER-ADAPTER-REGISTRY-v1-20260918",
+  "schema_version": "whimwren.model-m1-provider-adapter-registry/1",
+  "record_id": "WHIMWREN-MODEL-M1-PROVIDER-ADAPTER-REGISTRY-v1-20260918",
   "status": "STATIC_BINDING_ONLY / EXECUTION_DISABLED",
   "binding_ref": "M1InvocationHarnessBinding.v1.0.1.json",
   "static_qualification_identity": {

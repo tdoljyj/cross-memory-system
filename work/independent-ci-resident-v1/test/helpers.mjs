@@ -5,9 +5,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 import { PR_ERA_REQUIRED_TESTS, prEraRequiredTestsEntry } from '../../../scripts/ci/fixtures/retired-gated-proof-catalogue.mjs';
 // The shape of a trigger file only: the reader that validated it (trigger.mjs) is gone, and a file in inbox\ is read by nothing now.
-export const TRIGGER_CONTRACT = 'clued.independent-ci.resident-trigger/1';
+export const TRIGGER_CONTRACT = 'whimwren.independent-ci.resident-trigger/1';
 
 // 丁′ (Decision 3ba39ac0; PLAN-s6v3-ding-followup-20261130 第 1 条): the two required-test workflows now run on main and train pushes
 // only, with no PR run, no admission-gate and no dispatch; the repair lane (admission-rerun.mjs) retires with them and is deleted in
@@ -18,7 +19,7 @@ export async function prEraWorkflow(file) {
   return prEraRequiredTestsEntry(file).source_yaml;
 }
 
-export const TEST_NODE = Object.freeze({ contract: 'clued.independent-ci.node-profile/1', nodeName: 'fixture-node', hostname: 'NODE-B',
+export const TEST_NODE = Object.freeze({ contract: 'whimwren.independent-ci.node-profile/1', nodeName: 'fixture-node', hostname: 'NODE-B',
   ownerSid: 'S-1-5-21-1-2-3-1001', ownerProfileDirectory: 'C:\\Users\\fixture-owner', controllerSid: 'S-1-5-21-1-2-3-1015',
   runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b', mutationMutex: 'Global\\CluedControlControllerMutationV1-NODE-B-1015', wslDistribution: 'Ubuntu-24.04' });
 export const TEST_NODE_SHA = nodeProfileSha256(TEST_NODE);
@@ -34,7 +35,7 @@ export const RELAY_OFF = Object.freeze({ enabled: false, roles: Object.freeze(['
 
 export function rawPolicy(overrides = {}) {
   return {
-    contract: 'clued.independent-ci.resident-policy/7',
+    contract: 'whimwren.independent-ci.resident-policy/7',
     node: TEST_NODE, nodeProfileSha256: TEST_NODE_SHA,
     repo: 'tdoljyj/cross-memory-system',
     baseBranch: 'main',
@@ -59,7 +60,7 @@ export function rawPolicy(overrides = {}) {
 
 export async function tempRoot(t, prefix = 'clued-resident-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   return dir;
 }
 
@@ -88,7 +89,7 @@ export function fakeEngine(script = {}) {
     async runStage(batch, stage, o) { calls.push(['stage', stage.number]); opts.push([stage.number, o ?? null]); return script.stages?.[stage.number] ?? { ok: true, factsSha256: 'd'.repeat(64) }; },
     // Stage 10 (quota phase 2 step 3c-1): script.train(mode) -> fact-like result; by default shadow facts with no front.
     async runTrainStage(mode) { calls.push(['stage', 10, mode]); return script.train ? script.train(mode) : { ok: true, runId: `${'7'.repeat(16)}-${'0'.repeat(12)}`, proof: { windowsTreeZero: true, serviceOriginalStopped: true },
-      train: { contract: 'clued.independent-ci.train-facts/1', mode, at: '2026-10-23T05:00:00.000Z', onDuty: true, mainSha: null, rules: null, front: null, wouldDo: 'NO_FRONT', wouldRevoke: [], wouldRevokeCount: 0 } }; },
+      train: { contract: 'whimwren.independent-ci.train-facts/1', mode, at: '2026-10-23T05:00:00.000Z', onDuty: true, mainSha: null, rules: null, front: null, wouldDo: 'NO_FRONT', wouldRevoke: [], wouldRevokeCount: 0 } }; },
     async closeBatch(batch, opts) { calls.push(['close', opts?.linux ?? null]); return script.close ?? { verified: true, archived: 3 }; },
     async archiveFailure(batch, reason) { calls.push(['archive-windows', reason]); return script.archiveWindows ?? { verified: true, directory: `failed-x-${reason}-000000000000` }; },
     async windowsQuiescence() { return script.windows ?? WINDOWS_CLEAN; },

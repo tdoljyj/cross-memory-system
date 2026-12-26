@@ -35,6 +35,7 @@
   第五轮复核 **PASS**（没有剩余的 BLOCKER 或 MAJOR）。五轮对照见 §13.3–§13.7。
 - 依据（只读）：
   - PR884 head 041eaadf 的 `work/actions-hosted-migration/independent-ci-v1/`。下文 `CI/` 指这个目录，`CID/` 指 `CI/src/control-install-delta-v2/`。
+  - 2026-12-25 起 `CID/` 已从仓库删除：两台机器上都没有装控制机，这个冻结的安装增量没人再用。下文提到它的地方是历史说明；要看原文件，用 git 历史里 bee59ad76628 及之前的版本。
   - b24 的实际脚本：`%TEMP%\ccs-f14-b24\`、`b24\`、`ws-prep-b24\`、`lis-f11\`、`ar-b19\`。
   - 同组设计笔记：`ci-claim-decoupling-design.md`（claim 解耦）、`parallel-linux-roles-design.md`（并行）。
 - 没碰的东西：`C:\ProgramData`、`/opt`、`/etc`、`/var/lib/clued-independent-ci`、`Temp\ci884-retry`、claim 842cf499 及其 write_set、任何服务，也没运行 WSL。草稿只在 `work/independent-ci-resident-v1/` 下新建文件。
@@ -295,7 +296,7 @@ companion 轮询（每 60 秒，条件请求，§39；用 Owner 的 gh 登录）
   - pid 还在但存活记录过期（pid 复用或挂起）：拒绝启动，交给 Owner 查看；
   - 服务停止从不杀进程：宿主只写 `STOP-REQUESTED`，执行器在批次之间退出。
   - 每个宿主进程最多请求一次停止（`ResidentStopGate`，Task `fe6cd7bc`）。SCM 停止、关机、执行器自己退出，三者谁先到谁算。只有 SCM 停止、并且执行器还在运行时，才写 `STOP-REQUESTED`（只能新建）。执行器自己退出时，宿主直接停服务，什么都不写。修复前，Exited 处理器调用的 `ServiceBase.Stop()` 会重入 `OnStop`：执行器已经把 `STOP-REQUESTED` 改名进 `state\locks` 之后，宿主又建一个，下一次启动随即停止（2026-10-21 15:51Z 实测，Note `fdf7e62a`）。
-  - 停止请求的内容是 `{"contract":"clued.independent-ci.stop-request/1","uptimeMs":<GetTickCount64>}`，记下发出时本次开机已过的毫秒数，执行器据此判断它是不是上一次开机发出的（Task `d80fd886`）。只有"文件已经在了"（`ERROR_FILE_EXISTS`、`ERROR_ALREADY_EXISTS`）才算已经请求过；其他错误都让这次停止明确失败，并交还停止权，下一次停止会重新请求。文件建好就算请求成立，即使内容没写进去：空文件可能是内容还没写进去的一瞬间，也可能是写入失败留下的，执行器都照样停下。
+  - 停止请求的内容是 `{"contract":"whimwren.independent-ci.stop-request/1","uptimeMs":<GetTickCount64>}`，记下发出时本次开机已过的毫秒数，执行器据此判断它是不是上一次开机发出的（Task `d80fd886`）。只有"文件已经在了"（`ERROR_FILE_EXISTS`、`ERROR_ALREADY_EXISTS`）才算已经请求过；其他错误都让这次停止明确失败，并交还停止权，下一次停止会重新请求。文件建好就算请求成立，即使内容没写进去：空文件可能是内容还没写进去的一瞬间，也可能是写入失败留下的，执行器都照样停下。
   - 关机时不写 `STOP-REQUESTED`。Windows 只给服务几秒（TURING 上 `WaitToKillServiceTimeout` 是 5 秒），空闲的执行器每 15 秒才看一次，来不及确认。留下的文件会让重启后的第一次启动以 0 退出，不触发失败重启，常驻服务就一直停着。不写的话，执行器随系统结束，下次启动按崩溃恢复处理：空闲时没有未结束的批次，什么都不用做；批次中途被结束的，由崩溃恢复照常处理（执行器若恰好在这几秒里醒来并开始新批次，也是这样）。
   - 宿主启动时不清理残留的 `STOP-REQUESTED`。它可能仍是给一个没有宿主的旧执行器的：批次超过了宿主的 20 秒等待，宿主已报 STOPPED，执行器还在跑。宿主不重做单实例锁的存活判断，就分不清这种情况和已死执行器的残留；改名会让那个执行器收不到停止。
   - 执行器在每个 tick 之前（包括第一个）读请求内容（`src/stop-request.mjs`，最多读 4097 字节），每次都现取本机的 `uptimeMs`。只有能解析的 `stop-request/1`、而且 `uptimeMs` 比现在大、差值超过 60 秒，才算上一次开机的请求：它是重启前发出、没等到确认的，不是给这个执行器的。执行器先写 `service-stop-prior-boot` 回执，记下两边的 uptime，再把它改名为 `state\locks\prior-boot-stop-<ms>-<pid>`（`<ms>` 是墙钟毫秒），然后继续运行。这条回执写不进去时不改名；改名失败时尽力补一条 `service-stop-prior-boot-failed` 回执。两种情况都以错误退出（exit 4，宿主报 1064，按 §8.1 每天最多重启一次）。修复前，重启后的第一次启动会随即以 0 退出，不触发失败重启，常驻服务就一直停着。
@@ -391,7 +392,7 @@ v0.9 起，释放还是烧号由机器可读的失败对照表 `src/failure-tabl
 #### Owner 中止当前批次（v0.8，Task `56cd9edc`）
 
 - **为什么**：某一段卡住时，今天只能等这一段的截止时间（第 2 段、第 8 段最长 45 分钟）。2026-10-21 的实例：companion 的 bridge 转发被拒（`RELAY_REFUSED_NO_RETRY`），Windows 扫描签发段一直等 Linux 的回应，直到自己的截止时间。
-- **请求** `clued.independent-ci.resident-owner-abort/1`，字段恰好是 `contract`、`batchKey`、`ledgerEntrySha256`、`reason`、`by`、`requestedAt`、`nonce`：
+- **请求** `whimwren.independent-ci.resident-owner-abort/1`，字段恰好是 `contract`、`batchKey`、`ledgerEntrySha256`、`reason`、`by`、`requestedAt`、`nonce`：
   - 由已安装的 `rearm-resident.ps1 -Request Abort -BatchKey <键> -ExpectedLedgerEntrySha256 <摘要> -Reason …` 提权写进 `owner\`。纯 PowerShell，只新建一个文件，不启动其他程序；两个摘要参数只收小写十六进制。授权和复位、恢复相同（目录 ACL），已处理的请求同样按文件名和字节摘要记下；
   - `ledgerEntrySha256` 是该批次账本**最新一条记录**原始字节的 SHA-256，取 `00-reserved`、`10-started`、`15-relay-wait`、`20-plan-intent`、`25-plan` 中最后存在的一个。各段只写回执、不写账本，所以本地段卡住期间这个值不变；
   - 不提权的查看（`rearm-resident.ps1` 不带参数）对每个未终结批次列出键、记录名和摘要（`abortTargets`）。
@@ -602,7 +603,7 @@ v0.6 时没有做的（不在 S1–S14 内，或需要中继步骤一起定）�
 
 - 轮询器对它提交过的每个 PR head，在首次提交后的 2 小时内，每次轮询都观察一次托管运行（`R/src/poller.mjs`）。
 - 观察用已安装 Source 的 `HR/observe.mjs` 和 `HR/stage.mjs#hostedHint`（提示模式，不验签），走 Owner 自己的 gh 登录。gh 端口只读（`R/src/gh-read-port.mjs`）：固定 argv `gh api --method GET`，回复按检查端口同样的规则规范化。
-- 结果写成 `clued.independent-ci.hosted-hint/1` 记录（`R/src/hosted-hints.mjs`）：每角色一个状态，≤ 2 KB，只是数据。只在状态变化时写一个新文件 `mailbox\responses\hosted-hint-<pr>-<head12>-<序号>.json`（CreateNew）。
+- 结果写成 `whimwren.independent-ci.hosted-hint/1` 记录（`R/src/hosted-hints.mjs`）：每角色一个状态，≤ 2 KB，只是数据。只在状态变化时写一个新文件 `mailbox\responses\hosted-hint-<pr>-<head12>-<序号>.json`（CreateNew）。
 - 服务只读该 head 最新的那一个（`Mailbox#latestHint`），用 `parseHint` 解析。损坏的、别的 head 的、含不可转发角色的提示，都当作“没有提示”。
 - 提示只能让批次多等或少转发，不能让任何东西发布。
 - 提示模式默认关闭：`companion.json` 的 `hints.enabled` 由打包工具按策略的转发开关设定。
@@ -615,7 +616,7 @@ v0.6 时没有做的（不在 S1–S14 内，或需要中继步骤一起定）�
 ### 7.6 v0.6 缺口的补齐（v0.7）
 
 - **v2 发布者并入转发改动**（`CI/src/staged-check-publisher-v2.mjs`，按 diff 对照 v1 提交 `b5a7db45`）：
-  - 证明分两种：`signed`（Linux 签名结果）和 `hosted`（`clued.independent-ci.hosted-attestation/1`，写之前由已安装的验证器用新鲜事实重新核验）；
+  - 证明分两种：`signed`（Linux 签名结果）和 `hosted`（`whimwren.independent-ci.hosted-attestation/1`，写之前由已安装的验证器用新鲜事实重新核验）；
   - `publishHosted` 用 v2 作业（内容 id，`createdAt` 不进 id），主体里的 claim 围栏号必须等于批次 claim，否则 `hosted_claim_changed`，角色回本地；
   - 本地发布和转发发布在 begin 自己的键之前都先 begin K(head, role)。
 - **合并闸门的 v2 消费者**：
@@ -1725,8 +1726,8 @@ node tools\rearm-tool.mjs request-intake-resume --root <root> --reason <text> [-
 ```
 
 - 写进 `requests\`（和暂停一样，任何 Owner 会话进程都能写，不需要 UAC）。合同：
-  - `clued.independent-ci.resident-intake-pause/1`：`holder`、`minutes`（1–120 的整数）、`reason`、`requestedAt`、`nonce`；
-  - `clued.independent-ci.resident-intake-resume/1`：`holder`、`reason`、`requestedAt`、`nonce`；
+  - `whimwren.independent-ci.resident-intake-pause/1`：`holder`、`minutes`（1–120 的整数）、`reason`、`requestedAt`、`nonce`；
+  - `whimwren.independent-ci.resident-intake-resume/1`：`holder`、`reason`、`requestedAt`、`nonce`；
   - 字段严格，多一个少一个都拒绝。
 - **时限**：结束时间 = min(`requestedAt` + 分钟数, 执行器当前时间 + 2 小时)。
   - 读到时已过结束时间（例如 HALT 期间写的请求，复位后才读到），拒绝 `INTAKE_PAUSE_REQUEST_EXPIRED`；
@@ -1893,7 +1894,7 @@ Owner Decision `2eea28a1` 把 3c 拆成两步。3c-1 只做影子模式（设计
 
 - 第 10 段是批次之外的一个正式段，照旧由通用助手以 clued-control 运行，经 SwapBroker 和 C# 边界，上限 5 分钟。
 - 一次运行叫一次“列车维护”（train run）。它的阶段包和批次的阶段包同一套格式（计划、作业列表、工作清单、密封），区别只在作业：
-  - 作业合同 `clued.independent-ci.train-run/1`，字段 `contract, id, repo, runId, mode, sourceManifestSha256, createdAt`；id = sha256(JSON([合同, repo, runId, mode, sourceManifestSha256]))。
+  - 作业合同 `whimwren.independent-ci.train-run/1`，字段 `contract, id, repo, runId, mode, sourceManifestSha256, createdAt`；id = sha256(JSON([合同, repo, runId, mode, sourceManifestSha256]))。
   - `runId` 是常驻层生成的 16+12 位十六进制（和批次 id 同形），`batchKey` 由它推出；`mode` 只能是 `shadow`（3c-2 才放开 `on`）。
   - 作业角色 `train-run`，入口角色 `train-maintenance`，阶段号 10，种类 `train`，不属于任何批次的八段。
 - `derive-batch.mjs --train-run <runId> --train-key <key> --mode shadow --out <新目录>` 推出这个包，放在 `resident\work\train\<runId>`。常驻层 `engine-windows.mjs` 的 `runTrainStage` 照第 R 段的做法推导、调用、解析；run key 和 run id 是新的随机值，推导只核对形状。
@@ -1978,7 +1979,7 @@ C5 的代码已由 PR #918 合入。本节说明 `src/node-duty.mjs`、`src/pr-s
 
 ### 23.1 节点身份与状态快照
 
-- C5 在状态合同 `/4` 加入 `node`；当时的合同是 `/5`（§22 的 `train` 与 `node` 并存）；C3 起是 `clued.independent-ci.resident-status/6`，`node` 多一个 `source`，由执行器从启动时就写（§29.4）。`node` 包含 `name`、`mode`（`ACTIVE`、`STANDBY`、`UNCERTAIN`）及 `probe`（时间、`held` / `not-held` / `uncertain`、连续失败数与失败起点）。它是执行器写出的视图，不是角色授权。
+- C5 在状态合同 `/4` 加入 `node`；当时的合同是 `/5`（§22 的 `train` 与 `node` 并存）；C3 起是 `whimwren.independent-ci.resident-status/6`，`node` 多一个 `source`，由执行器从启动时就写（§29.4）。`node` 包含 `name`、`mode`（`ACTIVE`、`STANDBY`、`UNCERTAIN`）及 `probe`（时间、`held` / `not-held` / `uncertain`、连续失败数与失败起点）。它是执行器写出的视图，不是角色授权。
 - `node=null` 保留单节点兼容行为：按 ACTIVE 显示，名字用 companion 的 `status.node`，默认 `turing`；没有已知节点的角色探测，就不做接班核对。节点名为 1–32 位小写字母、数字或中划线，首尾不能是中划线。
 - `status.json` 每 15 秒整份重写；超过 5 分钟未更新按停滞处理。companion 只读执行器状态，在 Owner 自己的 LocalStore 保存页面写入、提醒与双活锁；暂停和恢复通过 `requests\` 传递。
 
@@ -2061,7 +2062,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
      - 宿主终止这个作业（`TerminateJobObject`），然后等到内核计的作业存活进程数为 0（`ActiveProcesses = 0`），并且子进程的退出码已知；
      - 等待期间如果还有进程，每 500 毫秒再终止一次作业；
      - 最多等 30 秒。
-  5. 报告是宿主在 stderr 上写的最后一行：`clued-job-host <nonce> {...}`，合同 `clued.independent-ci.companion-job-host-report/1`。
+  5. 报告是宿主在 stderr 上写的最后一行：`clued-job-host <nonce> {...}`，合同 `whimwren.independent-ci.companion-job-host-report/1`。
      - 字段恰好是 `started`、`failure`、`childPid`、`timedOut`、`exitCode`、`leftover`（等待结束时作业里还活着的进程数）、`activeProcesses`、`totalProcesses`、`treeZero`；
      - 退出码：子进程自己结束时取它的退出码，超时 121，没起子进程 120，其他 122。
 - **原则和 §6.5 的通用助手相同**：只终止并排空自己建的作业对象。作业外的进程一个都不看、不碰，也不按父进程号遍历进程树（父进程号可能被复用，这正是原规则要防的“来历不明的进程树”）。宿主一结束，作业随之关闭，内核结束作业里剩下的每个进程（`KILL_ON_JOB_CLOSE`），这仍然只涉及这一棵树。
@@ -2098,7 +2099,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
 - 子进程超时后，宿主在时限之后最多 30 秒排空作业，Runner 随即空闲，`lane` 接着处理下一个请求。`linux-quiescence` 等证明用 root 工具的新鲜事实回答；泵在 relay 超时之后，它的 blocked 转交也能真正发出去。
 - `lane` 仍会 busy 的情况只剩一种：宿主进程本身还活着，或者作业里有一个结束不了、又还握着输出管道的进程。这是原规则用在宿主上。这时心跳停，执行器不开新批次（`COMPANION_NOT_READY`）。
 - 两条 lane 都用宿主，所以 gh 卡住也不会让 PR 页面状态一直停着。
-- **答复 `/2`**：`clued.independent-ci.resident-companion-response/2` 多一个字段 `jobTree`：
+- **答复 `/2`**：`whimwren.independent-ci.resident-companion-response/2` 多一个字段 `jobTree`：
   - `null`：每个子进程都自己结束并已排空，或者根本没起子进程；
   - `'zero'`：某个子进程的作业不得不由宿主结束（超过时限，或子进程起来之后宿主报了失败），并且作业里没有剩下的进程；
   - `'unconfirmed'`：宿主没能证明这一点，包括剩下的进程没排空、宿主没给报告。
@@ -2204,7 +2205,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
 | EXISTING | Receive* 的 `EXISTING_RECORD_PRESERVED_NO_RETRY` | 只有完整的同名记录才算已到，其他一律永久失败 |
 | PERMANENT | 其余一切：身份、位置、清单类；`FORMAL_SPOOL_ACL_REFUSED`；`PUBLIC_PARENT_*`、`PUBLIC_INPUT_*`、`PUBLIC_READY_CHANGED`、`PUBLIC_RECORD_*`、`PUBLIC_IMPORT_UNCONFIRMED_NO_RETRY`；`childError` 的其他 reason，或 stage 为 BINDING、RECORD、COMPLETE；`tree unconfirmed`；runner 的其他拒绝；回执无法解析 | `RELAY_REFUSED_NO_RETRY`（码和失败表行都不变） |
 
-- OK 与 NOT_YET 按字段读取，和改动前一样；可能导致重试的类别（NO_CHILD 的回执形状、CHILD_FAILED、AMBIGUOUS、EXISTING）还要求回执的 `contract` 是 `clued.independent-ci.formal-public-relay-receipt/2`，因为它们的安全论证依赖 /2 的语义。
+- OK 与 NOT_YET 按字段读取，和改动前一样；可能导致重试的类别（NO_CHILD 的回执形状、CHILD_FAILED、AMBIGUOUS、EXISTING）还要求回执的 `contract` 是 `whimwren.independent-ci.formal-public-relay-receipt/2`，因为它们的安全论证依赖 /2 的语义。
 - 作业宿主报 `tree unconfirmed` 时，即使回执写着已转移，也判 PERMANENT（设计 r3 §1.6：不在没证明结束的进程上叠新调用）。这比改动前严：改动前这种回执算成功。
 
 ### 25.3 到达核对与残留进程检查
@@ -2300,7 +2301,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
 
 - `CANCEL_REASONS` = `owner-abort`、`stage-ended`、`heartbeat-lost`，写取消和读取消两侧都校验。伴侣对所有原因一样处理（停止中继，回 `COMPANION_PUMP_CANCELLED`）；只有账本里的 `80-owner-abort` 才走 Owner 中止。取消文件的合同 `/1` 不变。
 - `mailbox.beat()` 改为同一时刻只写一次（定时器和 `step()` 都会调用，不再共用同一个临时文件）。
-- **一个请求只开一个泵**（实现审核 MINOR 1）：伴侣开泵时先在 `responses\` 下只新建 `<requestId>.pump.json`（合同 `clued.independent-ci.resident-companion-pump-mark/1`）。伴侣在泵运行中（取消写下之前）重启，看到这个标记就回 `COMPANION_PUMP_UNCONFIRMED`，不再搬 issue、不再启动 worker；服务把它当泵死（信号 A）。标记写不出来也不开泵。`pending()` 和提示读取都不会把它当答复。
+- **一个请求只开一个泵**（实现审核 MINOR 1）：伴侣开泵时先在 `responses\` 下只新建 `<requestId>.pump.json`（合同 `whimwren.independent-ci.resident-companion-pump-mark/1`）。伴侣在泵运行中（取消写下之前）重启，看到这个标记就回 `COMPANION_PUMP_UNCONFIRMED`，不再搬 issue、不再启动 worker；服务把它当泵死（信号 A）。标记写不出来也不开泵。`pending()` 和提示读取都不会把它当答复。
 - **心跳定时器的位置**（实现审核 MAJOR 2）：在伴侣全部初始化（作业宿主探针、提示配置、状态配置与节点名、本地存储、keepalive）完成之后、两条通道开跑之前才启动，通道结束时清掉。入口出错直接 `process.exit(4)`，不会留下一个只发心跳、不干活的伴侣。
 - 执行器在第 2/4/6 段的中止轮询里，从 `engine.bridgeState()` 读观察者看到的东西，各写一次回执 `bridge-pump-lost`、`bridge-stop-requested`；轮询没赶上的，阶段结束后按结果里的桥事实补写。
 - 新码：`LINUX_WORKER_ENDED_WITHOUT_RECORD`、`LINUX_WORKER_NOT_STARTED`、`COMPANION_HEARTBEAT_LOST`（加入 `PUMP_CODES`），`BRIDGE_STAGE_STOPPED_PUMP_LOST`（阶段码）。失败表四行都是 `unknown/halt/owner-rearm/counts`；不进 `classify.mjs` 里与 Source 镜像的四个数组（交叉测试强制）。烧头、熔断计入、日额度不变、不进 attempt 2。
@@ -3008,11 +3009,11 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 
 ### 34.1 常驻层给升级代理留的观察面（规格 A11，冻结）
 
-以后的常驻版本必须保留：`state\PAUSED.json` 的原字节与 `source.requestSha256`；ledger 里没有 `90-terminal.json` 的条目数；`state\status.json` 的 `executor.state`、`current`、`writtenAt`；回执文件名，以及 `service-start`、`train-run-intent`、`train-run` 三种回执的 body；`requests\` 里暂停与 intake 的合同；`owner\` 里的 `clued.independent-ci.resident-upgrade-resume/1`。
+以后的常驻版本必须保留：`state\PAUSED.json` 的原字节与 `source.requestSha256`；ledger 里没有 `90-terminal.json` 的条目数；`state\status.json` 的 `executor.state`、`current`、`writtenAt`；回执文件名，以及 `service-start`、`train-run-intent`、`train-run` 三种回执的 body；`requests\` 里暂停与 intake 的合同；`owner\` 里的 `whimwren.independent-ci.resident-upgrade-resume/1`。
 
 ### 34.2 升级代理的恢复请求（`src/executor.mjs`）
 
-- 合同 `clued.independent-ci.resident-upgrade-resume/1`：`{pausedSha256, opId, upgradeOrdinal, requestedAt, nonce}`，校验用 `src/upgrade-mailbox.mjs#validateUpgradeResume`（与升级代理写请求用同一个函数）。
+- 合同 `whimwren.independent-ci.resident-upgrade-resume/1`：`{pausedSha256, opId, upgradeOrdinal, requestedAt, nonce}`，校验用 `src/upgrade-mailbox.mjs#validateUpgradeResume`（与升级代理写请求用同一个函数）。
 - **只从 `owner\` 读**（只有管理员和 SYSTEM 能在里面建文件，升级代理以 LocalSystem 运行）。同样的字节放进用户可写的 `requests\`，那里只认暂停与 intake 合同，按“格式不对”拒收，不会恢复。
 - 和 Owner 的恢复一样按 `pausedSha256` 做比较交换（`Ledger.resume`）：`PAUSED.json` 变过就 `PAUSE_CHANGED_SINCE_REVIEW`，回执 `owner-request-refused`，仍然暂停。成功时 `PAUSED.json` 照旧改名进 `halts\`，旁边的 `.resume.json` 记 `by: "CluedCIUpgrader"`；回执是 `upgrade-resumed`：`{requestSha256, pausedSha256, opId, upgradeOrdinal}`（不再另写 `owner-request`）。同一份字节再来是 `owner-request-duplicate`。
 
@@ -3051,10 +3052,10 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 
 ### 34.8 包 `/4`（`tools/build-package.mjs`）
 
-- 合同 `clued.independent-ci.resident-package/4`，在 `/3` 上加：`nodeProfileSha256`、`windowsLayout`（`clued.independent-ci.resident-layout/1`）、`stateCompat`（`--state-compat`，默认 `{schema:1, readableBySchemas:[1]}`，用 `validateStateCompat` 校验）、`acceptance:{decisionRef}`（等于 policy 的 `ownerAcceptance.decisionRef`，必须是 UUID）。
-- `linux`：`manifestSha256`（`linux/manifest.json` 的哈希，仍是 `/2`）；`sourceV2`（`--source-v2` 给出 `{commit, bundle, rolesDerivedSha256}`；bundle 复制到 `linux/source-v2/source.bundle`，单独点名，不列入 `files`；三个 role 的派生哈希是输入，由 Linux 升级工具的 stage 重新派生核对）；`files` 列出 `linux/` 下其余每个文件及其字节数。冻结的升级工具和签名器复制到 `linux/upgrade-v1/bin/`，并生成 `linux/upgrade-v1/manifest.json`（`clued.independent-ci.linux-upgrade-tool-manifest/1`，按安装路径钉住两个文件），供 `install-resident-linux.sh --apply-upgrade-v1` 使用。
-- `upgrader`：`{manifestSha256, files}`，升级代理冻结副本 `upgrader\<manifestSha256>\` 的清单（`clued.independent-ci.resident-upgrader-manifest/1`）。副本保持本仓库的相对布局，使 `upgrader/src/*.mjs` 里的 `../../src/…` 导入能解析：`upgrader\src\*`、它们按相对导入（传递闭包）用到的 `src\*`（只这些，导入跑出 `src/` 或 `upgrader/src/` 就拒）、`windows\upgrade-apply.ps1`。**总是**计算，所以升级包名出构建它的升级代理，升级代理遇到不同的就 `UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL`；被冻结的常驻模块（`canonical`、`store`、`inbox`、`intake-pause`、`upgrade-mailbox` 等）一改，就需要全量重装。
-- `upgrader\` 下的安装目标只在 `--fresh-install` 时写进 `files`（升级包里出现就是 `CHANNEL_CHANGE_NEEDS_REINSTALL`）：副本、`upgrader\bin\UpgraderServiceHost.cs`、`upgrader\runtime\node.exe`（同一个 node.exe）、`upgrader\config\upgrader.json`（`--upgrader-config`，合同 `clued.independent-ci.resident-upgrader-config/1`，`nodeProfileSha256` 必须是本包的）。不加 `--fresh-install` 时所有目标仍落在 `/3` 的白名单里。
+- 合同 `whimwren.independent-ci.resident-package/4`，在 `/3` 上加：`nodeProfileSha256`、`windowsLayout`（`whimwren.independent-ci.resident-layout/1`）、`stateCompat`（`--state-compat`，默认 `{schema:1, readableBySchemas:[1]}`，用 `validateStateCompat` 校验）、`acceptance:{decisionRef}`（等于 policy 的 `ownerAcceptance.decisionRef`，必须是 UUID）。
+- `linux`：`manifestSha256`（`linux/manifest.json` 的哈希，仍是 `/2`）；`sourceV2`（`--source-v2` 给出 `{commit, bundle, rolesDerivedSha256}`；bundle 复制到 `linux/source-v2/source.bundle`，单独点名，不列入 `files`；三个 role 的派生哈希是输入，由 Linux 升级工具的 stage 重新派生核对）；`files` 列出 `linux/` 下其余每个文件及其字节数。冻结的升级工具和签名器复制到 `linux/upgrade-v1/bin/`，并生成 `linux/upgrade-v1/manifest.json`（`whimwren.independent-ci.linux-upgrade-tool-manifest/1`，按安装路径钉住两个文件），供 `install-resident-linux.sh --apply-upgrade-v1` 使用。
+- `upgrader`：`{manifestSha256, files}`，升级代理冻结副本 `upgrader\<manifestSha256>\` 的清单（`whimwren.independent-ci.resident-upgrader-manifest/1`）。副本保持本仓库的相对布局，使 `upgrader/src/*.mjs` 里的 `../../src/…` 导入能解析：`upgrader\src\*`、它们按相对导入（传递闭包）用到的 `src\*`（只这些，导入跑出 `src/` 或 `upgrader/src/` 就拒）、`windows\upgrade-apply.ps1`。**总是**计算，所以升级包名出构建它的升级代理，升级代理遇到不同的就 `UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL`；被冻结的常驻模块（`canonical`、`store`、`inbox`、`intake-pause`、`upgrade-mailbox` 等）一改，就需要全量重装。
+- `upgrader\` 下的安装目标只在 `--fresh-install` 时写进 `files`（升级包里出现就是 `CHANNEL_CHANGE_NEEDS_REINSTALL`）：副本、`upgrader\bin\UpgraderServiceHost.cs`、`upgrader\runtime\node.exe`（同一个 node.exe）、`upgrader\config\upgrader.json`（`--upgrader-config`，合同 `whimwren.independent-ci.resident-upgrader-config/1`，`nodeProfileSha256` 必须是本包的）。不加 `--fresh-install` 时所有目标仍落在 `/3` 的白名单里。
 - 升级代理入口因此是 `upgrader\<manifestSha256>\upgrader\src\upgrader-main.mjs`（相对导入决定，见上）。
 - 升级代理运行 `upgrade-apply.ps1` 时，环境变量只有 `upgrader/src/windows-port.mjs#APPLY_ENV` 这两项：`SystemRoot` 和固定的 `PATHEXT=.COM;.EXE;.BAT;.CMD`，不继承别的变量。少了 `PATHEXT`，Windows PowerShell 5.1 会不执行任何原生 .exe（不报错、没有输出、`$LASTEXITCODE` 为空），于是 csc、sc.exe 等每个动作都失败。原地升级 op `8c5efb1a` 就是因此被拒的（Note `ee73b1a0`）。回归测试 `upgrader/test/units.test.mjs`（windows port (live)）在 Windows 上用真实的 `WindowsPort` 和 powershell.exe 按全路径跑一次 `cmd.exe`。`upgrade-apply.ps1` 调用每个程序都用全路径，所以不需要 PATH。环境里也没有 TEMP，csc 的临时文件会落在 `GetTempPath()` 的回退目录 `C:\Windows\`（LocalSystem 可写）。这一点还没在真机上验证，第一次真实的 Compile 就是验证。不改成 `C:\Windows\Temp`，因为普通用户能在那个目录里创建文件。升级代理是冻结副本，这项修复只能随整套重装生效（Decision `0b8cab03`）。
 
@@ -3113,7 +3114,7 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 
 ### 35.2 例外：Owner 的保留清单
 
-常驻侧没有可靠办法查询 Whimwren 里哪些 Task、Bug、Evidence 还没关闭、引用了哪个归档，所以改用**显式保留清单**：`C:\ProgramData\CluedIndependentCI\resident\owner\retention-keep.json`（`owner\` 只有提权的 Owner 能写，服务只读；名字不是 Owner 请求的名字形状，`OwnerInbox` 不会读它）。合同 `clued.independent-ci.archive-retention-keep/1`：`{ contract, keep: [{ name, spool: windows|linux|any, ref }] }`，`ref` 写引用它的 Task/Bug/Evidence id 或 `owner`，只记录不解释；最多 2000 条、256 KB。Linux 工具经 `/mnt/c/...` 读同一个文件。被列出的归档不删，单独计量（回执 `protected`：目录数、字节数、是否量全；Windows 回执另列名字，最多 64 个）。Owner 关闭相关 Task 后自己从清单里删掉那一行。
+常驻侧没有可靠办法查询 Whimwren 里哪些 Task、Bug、Evidence 还没关闭、引用了哪个归档，所以改用**显式保留清单**：`C:\ProgramData\CluedIndependentCI\resident\owner\retention-keep.json`（`owner\` 只有提权的 Owner 能写，服务只读；名字不是 Owner 请求的名字形状，`OwnerInbox` 不会读它）。合同 `whimwren.independent-ci.archive-retention-keep/1`：`{ contract, keep: [{ name, spool: windows|linux|any, ref }] }`，`ref` 写引用它的 Task/Bug/Evidence id 或 `owner`，只记录不解释；最多 2000 条、256 KB。Linux 工具经 `/mnt/c/...` 读同一个文件。被列出的归档不删，单独计量（回执 `protected`：目录数、字节数、是否量全；Windows 回执另列名字，最多 64 个）。Owner 关闭相关 Task 后自己从清单里删掉那一行。
 
 **清单不存在等于空清单**（节点资源治理 v1，Owner 决定）：空清单＝没有额外保护，仍按天数＋上限＋最少 10 个删，绝不等于“全部可删”。清单存在但读不出、不是普通文件或不合合同则整轮不删（`RETENTION_KEEP_LIST_UNREADABLE` / `_INVALID`）。Linux 工具只把 `FileNotFoundError` 当作“不存在”，其他读错误一律是读不到（复核 m3）。
 
@@ -3320,7 +3321,7 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 **原状**：整套重装（打包、提权启动器、Linux 第 A/B 步 root 脚本）原先在仓库外的 `s34-reinstall\r4-work` 里，每一版都从上一版打补丁派生。r7 打第 3 批时连续三次被拒，原因都是照搬了上一版的假设：Linux 常驻 manifest 沿用了已装的外部钉值；角色派生不允许 Source 钉值变化；启动器只认卸载计划 /2。
 
 **现在**：
-- 所有工具都按一份构建配置生成（`clued.independent-ci.reinstall-config/1`：节点档案、提交、Owner 的 Decision 和回执、base 包、节点公开指纹、已装状态副本）。节点相关的值不再写在代码里。
+- 所有工具都按一份构建配置生成（`whimwren.independent-ci.reinstall-config/1`：节点档案、提交、Owner 的 Decision 和回执、base 包、节点公开指纹、已装状态副本）。节点相关的值不再写在代码里。
 - 启动器模板就是 r7 f4 实际跑过的文本，sha 钉住，不再打补丁；主机名改为钉值 `$NodeHostname`。
 - Linux 脚本期望的"已装状态"取自节点自己的 Linux version facts 和升级序号 1 的记录。
 - 角色派生与冻结工具的 `derive_role` 一样，重钉 5 个 Source 文件。
@@ -3405,7 +3406,7 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
 - **撤谁**：
   - 不在 main、又不是车头当前 head 的绿；
   - 车头自己的绿，当 main 在列车之外移动了（main 尖端不等于这条绿的 T，台账的 `baseSha`；v0.2 R-b 第 3 条）。车头不出队，下一次第 10 段按新的 main 重开车头批次，计入这个 head 的两次上限（41.4），用完要推新提交；
-  - Owner 的“撤车头”请求（v0.2 §4.3 第 2 步）：`requests\` 新合同 `clued.independent-ci.resident-revoke-head-request/1`，与 PAUSE 请求写在同一处；下一次第 10 段或只撤运行撤掉车头当前 head 的绿并两次读回确认，结果写进状态；超过 1 小时的请求拒绝。
+  - Owner 的“撤车头”请求（v0.2 §4.3 第 2 步）：`requests\` 新合同 `whimwren.independent-ci.resident-revoke-head-request/1`，与 PAUSE 请求写在同一处；下一次第 10 段或只撤运行撤掉车头当前 head 的绿并两次读回确认，结果写进状态；超过 1 小时的请求拒绝。
 - **增量清扫**（每次第 10 段）：
   - 本节点台账里最后阶段是 posted、settled 或 merged 的 head；
   - Whimwren 独立发布流水里 `kooyumi-merge-slot` 的发布（`work_claim_publications_v1` 有 `head_sha` 与 `check_run_id`，迁移 `20261011131755`；身份里有检查名，迁移 `20261029050000`）：每个常驻节点发的都在里面，所以它是撤销的来源，不只是对照。别的节点的台账没有直接通道，由流水代替：本节点的台账加上流水，就覆盖了所有节点的台账（41.10）；
@@ -3527,7 +3528,7 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
   - 列车模式（`strict` 关）：不再更新任何分支；只合车头：当前 head 带 App 5368905 的 `kooyumi-merge-slot` 成功、六项加项目 CI 全绿的那个 PR，钉住 head，`merge_method` 只用 merge。符合条件的 PR 多于一个（违反 R-b）就什么都不合、通知 Owner。只测车头时项目 CI 是否都会在车头上跑：未核实。
   - 验收：两种模式各自的合并与更新分支；`strict` 关时绝不更新分支、绝不 squash 或 rebase；两个候选时不合；规则集停用、读不到或 `frozen` 时两种模式都不动。
 - **每次发布的 binding（Decision `b30b1b79` 第 3 项）**：第 8 段 `publisher.mjs:106-112` 和第 1 段 `formal-work-admission-check-v2/publisher.mjs:84-87` 的 binding 都含整个 `mergeSlot`（含 `until`）和 `claimExpiresAt`。持有者在批次中途续期、保活或 touch 改了位子时钟，写前写后两次 binding 就不同，批次作废；`scripts/hooks/clued_work_claim_guard.py:918-921` 因此要求推送之前先入队、续够租约。两处都改为与 `sourceBinding`（`publisher.mjs:115-119`）一样只比 `state`、`ref`、`tip`、`queueHead`，去掉 `claimExpiresAt`。新鲜度仍要求租约没过（第 8 段 `publisher.mjs:86`，第 1 段同文件 :83）。之后钩子里 90 分钟租约的要求可以放宽（文档跟进）。
-- **“立即探测”请求**：`requests\` 新合同 `clued.independent-ci.resident-probe-request/1`，只调 `roleProbe.markUrgent()`（`role-probe.mjs:28`），不直接改模式；超过 1 小时的请求拒绝；读后改名归档。
+- **“立即探测”请求**：`requests\` 新合同 `whimwren.independent-ci.resident-probe-request/1`，只调 `roleProbe.markUrgent()`（`role-probe.mjs:28`），不直接改模式；超过 1 小时的请求拒绝；读后改名归档。
 - 这几项与打包 Node 的改动 #949（main 上已合入，`a5345586`）同一轮安装（全部常驻节点）。#949 截至 2026-10-31 还没有装在任何节点（今天的 TURING 与 DESK 都还跑旧包）。
 - **验收**：第 1、8 段各有一例批次中途续期、保活或 touch 不再作废发布；`tip` 或 `queueHead` 变了照旧作废；请求只置 urgent；过期请求拒绝。
 
@@ -3632,7 +3633,7 @@ node rollout/precheck.mjs --root C:\ProgramData\CluedIndependentCI\resident --pa
 - 节点状态：`upgrade\current.json`、`install\install-receipt.json`、各槽的现值哈希和内容寻址目录。升级代理配置是管理员专用的，不读；它要的 `node`、`nodeProfileSha256`、`ownerSid` 从已装的 `config\policy.json` 取，两者由同一份节点档案写出（残余：两者若不一致，节点的答案可能不同）。
 - 非提权读不到的槽（例如 `helpers\controller-formal-generic-v2.exe`）列在 `unreadableSlots` 里，用占位哈希继续算下去；结论是 `PRECHECK_PASS_EXCEPT_UNREADABLE_SLOTS`。升级代理以 LocalSystem 运行，读得到。
 - 另外核对 version facts 的 `upgradeToolSha256` 等于包里的工具。只记 `warnings`、不拒绝的：进行中的 op、HALT、`versions.consistent` 为 false、Linux 有暂存代、pins 不成立、Linux 升级序号不是当前代、本节点当班（要先移交）。这些会变，ACCEPT 之后由状态机处理（延后或拒绝）。
-- 不写任何东西；输出 `clued.independent-ci.upgrade-precheck/1`。
+- 不写任何东西；输出 `whimwren.independent-ci.upgrade-precheck/1`。
 
 #### 42.3.3 滚动升级：`rollout/rollout.mjs`
 
@@ -3644,8 +3645,8 @@ node rollout/rollout.mjs observe --root <ROOT> --out <observation.json>         
 node rollout/rollout.mjs next    --plan <rollout.json> --observation <file> [...] [--now <ISO>] [--allow-active-upgrade] [--handover-issued-at <ISO>]
 ```
 
-- `plan`：用升级代理的 `readPackageOnce` 读每个包一次并核对：节点名唯一；包的节点（record 的 `node.nodeName`）就是 `<node>`；全部包的 `ciSourceManifestSha256`、`sourceManifestSha256` 相同，`acceptance.decisionRef` 等于 `--decision`。写出 `clued.independent-ci.rollout-plan/1`：`{contract, decisionRef, createdAt, ciSourceManifestSha256, sourceManifestSha256, nodes: [{node, packageManifestSha256, residentManifestSha256, grantResource}]}`（节点按名字排序），以及它的规范哈希 `rolloutSha256`。
-- `observe`：每个节点的 Agent 在本机非提权运行，记下本节点的 `state\status.json`（`node.name`、`node.mode`、`halt`、`paused`、`versions.consistent`、`writtenAt`）、`upgrade\current.json`（升级序号、包 sha）、`upgrade\status.json`（进行中的 op、最近的结局及其时刻）。只读，读不到的文件列在 `unreadable` 里，从不猜。输出 `clued.independent-ci.rollout-observation/1`，经共享笔记或 Whimwren 交给协调者。
+- `plan`：用升级代理的 `readPackageOnce` 读每个包一次并核对：节点名唯一；包的节点（record 的 `node.nodeName`）就是 `<node>`；全部包的 `ciSourceManifestSha256`、`sourceManifestSha256` 相同，`acceptance.decisionRef` 等于 `--decision`。写出 `whimwren.independent-ci.rollout-plan/1`：`{contract, decisionRef, createdAt, ciSourceManifestSha256, sourceManifestSha256, nodes: [{node, packageManifestSha256, residentManifestSha256, grantResource}]}`（节点按名字排序），以及它的规范哈希 `rolloutSha256`。
+- `observe`：每个节点的 Agent 在本机非提权运行，记下本节点的 `state\status.json`（`node.name`、`node.mode`、`halt`、`paused`、`versions.consistent`、`writtenAt`）、`upgrade\current.json`（升级序号、包 sha）、`upgrade\status.json`（进行中的 op、最近的结局及其时刻）。只读，读不到的文件列在 `unreadable` 里，从不猜。输出 `whimwren.independent-ci.rollout-observation/1`，经共享笔记或 Whimwren 交给协调者。
 - `next`：**纯函数**，输入 plan、各节点最近的 observation 和时钟，按下面的顺序给出唯一的下一步：
 
 | 结果 | 条件 |
@@ -4093,7 +4094,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
 - **网络原因**（`breaker.mjs`）：打开熔断的那组失败全部带 `network`（执行器把 `networkFailure` 的结论随批次结局交给熔断器）时 `cause = 'network'`，试跑等 `trialDelayMs`（10 分钟）。混有任何别的失败就是 null，用原来的 30/60/120。旧编号版本 9 带过来的状态（条目没有这个标志）不会被当成网络原因。
 - **同一根因不叠加**：网络原因的熔断，试跑又以网络失败结束时按同一级重开，还是 10 分钟，一次断流不会把冷却叠到 60、120（所以网络只需要一个延迟值，不再是一组）；它的代价由每 head 的网络上限兜住。试跑以别的失败结束则按原规则升一级，原因变为 null，之后照原阶梯。
 - **只读探测提前试跑**：熔断器 open 且原因为网络时，角色探测得到**确定答复**（`held` / `not-held`；`uncertain` 也是探测自身读不到时的结果，算失败）、第 10 段的摘要带回 main 的提交（真的读到了 GitHub；不当班的运行什么也不读，`mainSha` 为 null，算失败）各算一次成功，失败的探测把计数清零；连续 `earlyTrialProbes` 次成功、**且其中至少一次是读到 GitHub 的第 10 段**（角色探测只读 Native；11-05 断的正是到 GitHub 的线路，Native 能答复不说明 GitHub 能到）时试跑立即到期（已经到期就保持），只解除**网络上限**造成的停止（`queue.mjs#liftNetworkStops`；其他环境停止，例如在普通 cap 停下的确定性打包拒绝，仍等熔断器关闭）、把网络退避中的行设为立即到期（`queue.mjs#wakeNetworkRows`），回执 `breaker-early-trial`（含 `lifted`、`woke`），持久化到队列文件。half-open、closed 或非网络原因的熔断器不听探测。
-- **Owner 提前放行**：`windows/rearm-resident.ps1 -Request ReleaseBreaker -Reason <文字>`（提权，同 Rearm）在 `owner\` 写 `clued.independent-ci.resident-owner-breaker-release/1`（`by`、`reason`、`requestedAt`、`nonce`；`tools/rearm-tool.mjs request-release-breaker` 写同一形状，`inspect` 输出新增 `breaker`）。服务让 open 的熔断器的试跑立即到期，并像熔断器关闭时那样解除**所有**环境停止、唤醒网络退避的行（Owner 已判断故障消失），回执 `owner-request`（kind `breaker-release`，含理由、原试跑时间、级别、原因、`lifted`、`woke`）；**不关闭**熔断器，试跑仍要越过失败的位置。熔断器不是 open 时拒绝（`BREAKER_NOT_OPEN`），拒绝回执 `owner-request-refused` 里也记下理由和请求人（`kind`、`by`、`reason`），迟到或重复的请求什么也不改。
+- **Owner 提前放行**：`windows/rearm-resident.ps1 -Request ReleaseBreaker -Reason <文字>`（提权，同 Rearm）在 `owner\` 写 `whimwren.independent-ci.resident-owner-breaker-release/1`（`by`、`reason`、`requestedAt`、`nonce`；`tools/rearm-tool.mjs request-release-breaker` 写同一形状，`inspect` 输出新增 `breaker`）。服务让 open 的熔断器的试跑立即到期，并像熔断器关闭时那样解除**所有**环境停止、唤醒网络退避的行（Owner 已判断故障消失），回执 `owner-request`（kind `breaker-release`，含理由、原试跑时间、级别、原因、`lifted`、`woke`）；**不关闭**熔断器，试跑仍要越过失败的位置。熔断器不是 open 时拒绝（`BREAKER_NOT_OPEN`），拒绝回执 `owner-request-refused` 里也记下理由和请求人（`kind`、`by`、`reason`），迟到或重复的请求什么也不改。
 
 ### 53.5 状态显示与实际一致
 
@@ -4154,7 +4155,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
 1. **干净失败。** DB 或 checks 容器结局不明（超时、断线、退出读不到），但**移除已确认**时，它只能写过自己新建的 staging 目录（唯一的可写挂载 `/cache`），而 staging 只在成功并核对后才会被提升，所以这是一次干净的失败尝试：DB 继续下一次尝试（4 次：两个仓库各 2 次，规则不变），四次都失败时走已有的“72 小时内旧 DB 回退”（`databaseDecision`）；checks 是干净的 `BLOCKED`（`PINNED_CHECKS_DOWNLOAD_FAILED`），锁释放。只有移除**没有**确认的，才照旧 `UNCERTAIN` 并保留锁。
 2. **时间预留。** 只在作业还剩 `DB_ATTEMPT_MS`（310 秒，一次下载的上限）+ `SCAN_RESERVE_MS`（420 秒，扫描 300 秒加核对与清理）时才开始一次 DB 下载；没时间的尝试记为 `skipped: NO_TIME_LEFT` 的失败，由同一条回退规则决定。以前四次下载可能吃光 25 分钟，扫描没有时间，或以 `CACHE_AUTHORITY_EXPIRED` 结束。
 3. **新鲜的 DB 直接用。** 不变：当前 DB 可用且 `NextUpdate` 未到时不下载（`databaseDecision` 的第一条）。
-4. **旧锁回收。** 拿锁遇到 `EEXIST` 时读旧锁（`readLockState`：不跟随链接；只有 `lock()` 写出的 `{pid, nonce}` 形状才有 pid）。同时满足：锁里的 pid 已不存在（`process.kill(pid, 0)` 得 `ESRCH`；锁由 worker 进程自己写，pid 不存在即该角色的 worker 进程已结束）、没有任何带 `clued.verify.nonce` 标签的容器（`docker container ls --all`）、`staging/` 下每一项都是 `db-`/`checks-` 形状的真实目录（`stagingLeftovers`）——才回收（`reclaimStaleLock`）：先把锁用一次原子 rename 认领到缓存根的 `reclaimed/claim-<随机>`（同一把锁只有一个回收者能成功），核对认领到的仍是判断时那一份字节与 inode（不是就放回并拒绝）；再写一条持久、只创建的回执（`clued.independent-ci.trivy-cache-lock-reclaimed/1`：时间、锁的摘要与 pid、认领文件名、将要删除的残留 `stagingToRemove`、三条证明）；再删残留（不跟随链接）；最后写完成记录（`…-done/1`，实际删掉的 `stagingRemoved`），然后正常拿锁继续。拿锁遇到 `EEXIST` 而再读时锁已消失，立即重试拿锁，不等一个轮询周期。任何一条不满足（pid 还在、有容器、残留不可验证、锁形状不对）都不回收：每 15 秒再看一次，最多 5 分钟（且不越过下载与扫描的预留），之后干净地 `BLOCKED`（`CACHE_PREPARATION_LOCK_BUSY`），绝不 `UNCERTAIN`、绝不保留锁。
+4. **旧锁回收。** 拿锁遇到 `EEXIST` 时读旧锁（`readLockState`：不跟随链接；只有 `lock()` 写出的 `{pid, nonce}` 形状才有 pid）。同时满足：锁里的 pid 已不存在（`process.kill(pid, 0)` 得 `ESRCH`；锁由 worker 进程自己写，pid 不存在即该角色的 worker 进程已结束）、没有任何带 `clued.verify.nonce` 标签的容器（`docker container ls --all`）、`staging/` 下每一项都是 `db-`/`checks-` 形状的真实目录（`stagingLeftovers`）——才回收（`reclaimStaleLock`）：先把锁用一次原子 rename 认领到缓存根的 `reclaimed/claim-<随机>`（同一把锁只有一个回收者能成功），核对认领到的仍是判断时那一份字节与 inode（不是就放回并拒绝）；再写一条持久、只创建的回执（`whimwren.independent-ci.trivy-cache-lock-reclaimed/1`：时间、锁的摘要与 pid、认领文件名、将要删除的残留 `stagingToRemove`、三条证明）；再删残留（不跟随链接）；最后写完成记录（`…-done/1`，实际删掉的 `stagingRemoved`），然后正常拿锁继续。拿锁遇到 `EEXIST` 而再读时锁已消失，立即重试拿锁，不等一个轮询周期。任何一条不满足（pid 还在、有容器、残留不可验证、锁形状不对）都不回收：每 15 秒再看一次，最多 5 分钟（且不越过下载与扫描的预留），之后干净地 `BLOCKED`（`CACHE_PREPARATION_LOCK_BUSY`），绝不 `UNCERTAIN`、绝不保留锁。
 5. 测试钩子只经 `fixtureCachePort`；`actualCachePort` 先拒绝带钩子的选项（`ACTUAL_CACHE_HOOKS_REFUSED`），并在构造时把四个输入复制成冻结副本，之后调用方再改选项对象（加钩子、换存储或 docker 客户端）都影响不到准备过程。真实存储对象本身在打品牌之前冻结，方法不能被替换。回收竞争中输掉的一方（认领那一次 rename 得到 ENOENT，或 rename 报告成功但随后认领文件并不存在——并发 rename 时某些系统会这样，实测 Windows 上出现过——即对方已认领：`CACHE_LOCK_CLAIM_LOST`）不算错误，回到拿锁；认领之后的任何错误照常抛出、干净拒绝。
 
 ### 53.12 第 4、6 段失败为什么不能有第 2 次尝试，以及不用新提交的恢复路径（安全说明）
@@ -4489,7 +4490,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
   5. 点之前再读一次：PR 仍开着，head 和 base 均未移动，运行仍是 completed、仍是同一个尝试。
   - 从不点“Re-run failed jobs”或单个 job。新尝试里的 gate 会再判一次，这一侧从来不是放行重型 job 的依据。
 - **按运行和目标尝试号去重。**
-  - 重跑回执以运行 ID 和下一个尝试号为键（`clued.independent-ci.admission-rerun/1`）。记录 PR、head、目标尝试号、请求次数、结果、时间和环境类作业及原因。先持久化 `intent`，再发送请求，最后写入结果。旧的按 head 保存的重跑回执按其中的运行 ID 和尝试号归位。补发回执以 head 与工作流 ID 为键，历史上缺少工作流 ID 的补发回执仍阻止同一 head 再补发。
+  - 重跑回执以运行 ID 和下一个尝试号为键（`whimwren.independent-ci.admission-rerun/1`）。记录 PR、head、目标尝试号、请求次数、结果、时间和环境类作业及原因。先持久化 `intent`，再发送请求，最后写入结果。旧的按 head 保存的重跑回执按其中的运行 ID 和尝试号归位。补发回执以 head 与工作流 ID 为键，历史上缺少工作流 ID 的补发回执仍阻止同一 head 再补发。
   - 伴随进程看到遗留的 `intent` 时，把它持久化为 `unknown` 再通知。首次请求为 `unsent` 或 `unknown` 时，至少等十分钟，通过同样的证据核对，并重读确认该运行仍处于相同的已完成尝试，再发一次。同一键最多两次，`sent` 或 `refused` 关闭该键。
   - 第二次写（记下结果）失败时，这一步结束时或之后的某一步再写，直到写进去；在那之前盘上的 `intent` 照样挡住再点。`intent` 本身写不进时不发请求，这一步别的改动（新 head 的窗口起点、最终结论）也留到下一步写。把只剩 `intent` 的回执改记成 `unknown` 时写不进，就保持 `intent`、先不通知，下一步再改。
   - 回执写不进去就不发请求。记忆文件存在却读不出来、不是 JSON、或形状不完全对，这个 lane 什么也不做（忘掉回执可能导致点两次）；之后每一步重读一次，仍读不出时给 Owner 弹一次通知。回执保留 14 天。
@@ -5015,7 +5016,7 @@ Task `98bddf93-f1ed-4983-b39e-bcbe10be1672`，基于main `08e2efd5`。Owner决�
 
 旧编号版本 16 的旧图反例只证明strict不能保证只剩一个绿，不能单凭它推出strict持续开启时会合入未经测试的树。严格检查、required检查来源、既定合并规范与Runbook持续成立时，当前front可采用独立的strict当前subject路径。它仍运行现有试合并提交S的本地角色；每次发布保持实时T/H/S/tree、当前Source、duty、holder、真实Native claim 围栏号、Owner准入、ticket/current/settlement和补偿检查。
 
-`sweep.strictFrontReadiness` 是合同 `clued.independent-ci.train-strict-front-readiness/1` 的调度观察，显式 `historyCoverage=false`，绑定repo/T/Source/settings/onSince/front PR/H/claim/since及有界时效。只有自身耐久enqueue记录绑定的S可用，不能让其它行绕过等待。它不表示旧绿已全部枚举或撤销，不改 `sweep.complete`、旧v1 `proofWritten`、`fullSweep.sinceOn` 或 `trainTakeoverDone` 的原义。重启、Source/duty/身份/期限变化后，先由Source刷新；磁盘上的轻量观察不恢复发布授权。
+`sweep.strictFrontReadiness` 是合同 `whimwren.independent-ci.train-strict-front-readiness/1` 的调度观察，显式 `historyCoverage=false`，绑定repo/T/Source/settings/onSince/front PR/H/claim/since及有界时效。只有自身耐久enqueue记录绑定的S可用，不能让其它行绕过等待。它不表示旧绿已全部枚举或撤销，不改 `sweep.complete`、旧v1 `proofWritten`、`fullSweep.sinceOn` 或 `trainTakeoverDone` 的原义。重启、Source/duty/身份/期限变化后，先由Source刷新；磁盘上的轻量观察不恢复发布授权。
 
 ### 62.2 快路径必须单独拒绝的状态
 
@@ -5121,7 +5122,7 @@ strict关闭、不可读或App pin不符时不得使用本路径。Native既有A
 
 ### 63.2 修法：companion 顺手写一份公开副本
 
-version facts 本来就是 companion（Owner 会话、非提权的计划任务）用冻结 root 工具 `clued-ci-upgrade-linux version-facts` 读出、整份写进 `upgrade\mailbox\responses\version-facts.json` 的，约每 5 分钟一次，切代/回滚后立即一次。现在 companion 每次写完 facts，紧接着检查同目录的 `roles-public.json`（`src/roles-public.mjs`，合同 `clued.independent-ci.linux-roles-public/1`）：
+version facts 本来就是 companion（Owner 会话、非提权的计划任务）用冻结 root 工具 `clued-ci-upgrade-linux version-facts` 读出、整份写进 `upgrade\mailbox\responses\version-facts.json` 的，约每 5 分钟一次，切代/回滚后立即一次。现在 companion 每次写完 facts，紧接着检查同目录的 `roles-public.json`（`src/roles-public.mjs`，合同 `whimwren.independent-ci.linux-roles-public/1`）：
 
 - 已经是这份 facts 的（同升级序号、六个文件的 sha256 都等于 facts）：什么都不读；平时就是这样，不多开 wsl.exe。
 - 不是（实际上每代一次：切代后的第一份 facts，或新 companion 的第一份 facts）：用固定 argv `wsl --user root --exec /usr/bin/env -i ... /usr/bin/base64 -w 0 -- /etc/clued-independent-ci/roles-v3/<六个固定文件名之一>` 逐个读（`companion.mjs#argv().rolePublic`，文件名只能是六个之一，路径里没有任何可变部分），每个文件的字节必须哈希等于刚读的 facts，否则整份放弃、旧副本原样保留，下次 facts 再试；六个都对才“临时文件 + rename”整份替换（同 `writeVersionFacts`）。
@@ -5176,7 +5177,7 @@ version facts 本来就是 companion（Owner 会话、非提权的计划任务�
 - 现在上一个扫描器的“后”准入直接当下一个扫描器的“前”准入，最后一个的“后”准入当最终准入（`carriedAdmission`）：5 轮。角色开头的那次准入仍单独一轮（它和第一个扫描器之间有扫描许可的取得与记录）。
 - **复用规则与 §64.2 相同**：从请求那次准入起不超过 30 秒单调时钟（`CARRIED_ADMISSION_MAX_AGE_MS` = `FRESH_MS`），并且此刻仍通过完整的 v2 检查（同一批次 claim 围栏号）；否则重新发挑战。“每个扫描器前后都有新鲜准入”这一性质不变。
 - **观察里每个扫描器记录两项**：`scans[i].preAdmissionSha256`、`scans[i].postAdmissionSha256`；复用时 `scans[i+1].preAdmissionSha256 = scans[i].postAdmissionSha256`，观察的 `postAdmissionSha256` 等于 `scans[2].postAdmissionSha256`。超出窗口重发时两者不同。扫描未完整提前结束时，该项只有 `preAdmissionSha256`（那是 uncertain 记录，不是观察）。
-- **trivy 观察合同升到 `/3`**（Owner 决定，Whimwren decision 已记）：生产方 `formal-trivy-v4/adapter.mjs` 写 `clued.independent-ci.formal-scanner-observation/3`（`TRIVY_OBSERVATION_CONTRACT`）。校验方一起改，trivy **只接受 `/3`**：
+- **trivy 观察合同升到 `/3`**（Owner 决定，Whimwren decision 已记）：生产方 `formal-trivy-v4/adapter.mjs` 写 `whimwren.independent-ci.formal-scanner-observation/3`（`TRIVY_OBSERVATION_CONTRACT`）。校验方一起改，trivy **只接受 `/3`**：
   1. Linux 签名器与 Windows 签发方收结果的校验共用 `protected-job-bridge-v4/signed-result.mjs#observationFacts`（签名前由 `signActualBridgeResult` 调用；Windows 侧 `windows-issuer.mjs` 经 `verifySignedBridgeResult` 调用）：trivy 要求 `/3`，并要求观察的 `preAdmissionSha256`、`postAdmissionSha256` 和每个扫描器的 `preAdmissionSha256`、`postAdmissionSha256` 都是 64 位小写十六进制（否则 `ACTUAL_TRIVY_SCAN_ADMISSIONS_REQUIRED`）；不要求 `scans[i+1].pre = scans[i].post`，因为超出窗口重发时两者本来就不同。gitleaks 仍是 scanner-observation `/2`，contract-placement 仍是 check-observation `/2`，trivy 的 `/2` 和 gitleaks 的 `/3` 都以 `ACTUAL_FORMAL_PROFILE_REQUIRED` 拒绝。
   2. 角色串行槽 `formal-fixed-role-policy-v3/policy.mjs#validateCleanupObservation`（`session.finish`）：trivy 观察必须是 `/3`，否则 `ACTUAL_ROLE_CLEANUP_UNCONFIRMED`。
   3. 再往后没有按观察合同号分派的地方：发布段（`resident-v2/invoke-stage.mjs#readSpoolResult`）只取签名信封，`proof-v2.mjs` 核对的是载荷（`profile`、`executionObservationSha256` 等），载荷里没有观察合同号；merge-admission、Native 侧（`scripts/ci`）不读观察。所以信封与结果合同（`protected-job-result/2`、信封 `/2`）不变。
@@ -5288,7 +5289,7 @@ GitHub 的 `mergeStateStatus` 为 `BEHIND` 时，strict 不会合入车头；需
 
 ## 66. 状态里的分段耗时（优化方案 P1，Whimwren bf57ff10；状态合同 `/8`）
 
-- `status.json` 新增顶层键 `timing`（合同升到 `clued.independent-ci.resident-status/8`；读端接受 `/5`~`/8`，`/7` 及更早的文件没有 `timing`，读作 null；现有字段语义不变）。仍是视图，不是证据：没有任何决定读它。
+- `status.json` 新增顶层键 `timing`（合同升到 `whimwren.independent-ci.resident-status/8`；读端接受 `/5`~`/8`，`/7` 及更早的文件没有 `timing`，读作 null；现有字段语义不变）。仍是视图，不是证据：没有任何决定读它。
 - 记录器是 `src/stage-timing.mjs`，由状态板（`status.mjs`）喂数据，执行器只加了四处打点：`receipt('stage-terminal')` 结束该段的计时、`runStageWatched` 把扫描段的 relay 记录交给状态板、`reportOutcome` 带上队列首次看到该提交的时间、第 10 段运行前后各记一次时间。每个阶段/相位的起止来自已有的 `setCurrent`（`atStage`），所以重试、第 8 段多次尝试、停靠 A/B 后再恢复都落在同一条批次记录里；停靠休息的时间不计入 `activeMs`，计入 `spanMs`。
 - 每个批次一条记录：`prepMs`（预约到打包完成）与 `prep`（derive / bundle / workspace / rebundle），`stages[n]`（`ms` 为各次运行之和、`runs`、重试等待 `waitMs`、有 Linux 角色的段另有 `relay`：`handoffs { n, ms, maxMs }`（companion 的 relay 调用：发 issue、收 challenge、发 response、收 result）与 `rounds`（每轮准入挑战从取到 challenge 到发出 response 的毫秒数，最多 16 轮），`activeMs`、`spanMs`、`pushToGreenMs`。
 - relay 记录由 companion 的 pump 在结束前写入 `responses\<requestId>.timing.json`（create-only、尽力而为、不改任何已冻结的应答合同），服务在读到应答后宽松读取（`mailbox.mjs#timing`）；写不出或读不出就是没有，不影响阶段结果。
@@ -5406,7 +5407,7 @@ GitHub 的 `mergeStateStatus` 为 `BEHIND` 时，strict 不会合入车头；需
 命中发生在“第一个扫描器本该启动”的位置，前面的步骤一步不省：角色开头的完整准入、扫描许可的取得与落盘、启动前的燃烧许可复核都照做，所以 **head 照样被记为已执行**，executed-heads 台账、“失败的 head 永远烧掉”、“同一提交的同一检查只真跑一次”都不变。之后不启动容器，做一次新的“后”准入，生成一份**本次 job 的新观察**：
 
 - 观察自己的字段只描述本次：主体、nonce、请求摘要、本次的前后准入、快照与清理；**没有 `scans`**。原来的三个扫描器记录及其逐扫描器准入哈希不再冒充本次的准入（审查意见 MINOR 2），只在 `cacheHit.originalObservation` 里；
-- `cacheHit = {contract: clued.independent-ci.scan-result-cache-hit/2, keySha256, recordSha256, originalObservationSha256, originalObservation, originalEnvelope, storedAt, servedAt}`；
+- `cacheHit = {contract: whimwren.independent-ci.scan-result-cache-hit/2, keySha256, recordSha256, originalObservationSha256, originalObservation, originalEnvelope, storedAt, servedAt}`；
 - 签名窗口是本次的：起点 `cacheHit.servedAt`，终点本次清理时刻；退出码与日志摘要取自原始扫描器。
 
 校验：
@@ -6066,7 +6067,7 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
 ## 83. 批次路由戳：落后 main 的 head 按合并基跑，只由批次出生时的一个事实决定（C3 返修方案“戊”，FABLE-c3-batch-rule-channel-20261122 §3，分支 `claude/push-mode-merge-base`）
 
 1. **来源只有一处。** 执行器入队时（`intake` 的 `queue.offer`、`enqueueFront` 的 `queue.offerFront`、`readmit`）调 `executor.mjs#batchRoute()`：列车开着、第 10 段自己现读的生效路由 `trainLast.landing.route` 为 push、且读到的 `trainLast.appScans` 是空数组（三项扫描都已不由本 App 出，§82），才返回 `'push'`，否则 null。结果写进队列行 `current.batchRoute`（只存 `'push'`，没有就是没有），之后不再改；`candidates`、`begin`、批次 subject、`attempt2Subject` 都从行上带出。安装值 `train.landing`、触发器内容都决定不了它。状态板 `train.batchRoute` 只在 `batchRoute()` 为 push 时写，轮询器（`companion-main.mjs` → `status.mjs#pollerLandingOf`）只认这个键；读不到状态即 github-merge。
-2. **读戳的地方。** 引擎 `derive`：subject 带戳且 S = H 才写描述符 `baseRule: 'on-main'`，并把 `batchRoute` 带到返回的批次上；`stageArgs(1|8, batch)` 对带戳批次加 `--batch-route push`，调用器写只建不改的 `batch-route.json`（契约 `clued.independent-ci.stage-batch-route/1`，`batch-route.mjs`），第 1、8 段 `startup.mjs` 读它传给端口：第 1 段 S = H 不要求 `pr.base.sha === job.baseSha` 而必须过 `baseOnMain`，`frontSlot` 只在带戳时转换，`readChangedPaths` 带戳 S = H 接受任意 base；第 8 段带戳且非车头时 main 前进不报 `RESIDENT_BASE_MOVED`。第 2–7 段不读。文件缺失、超长、值不认识、不是精确字节都读成 null，即 origin/main 的尖端规则。
+2. **读戳的地方。** 引擎 `derive`：subject 带戳且 S = H 才写描述符 `baseRule: 'on-main'`，并把 `batchRoute` 带到返回的批次上；`stageArgs(1|8, batch)` 对带戳批次加 `--batch-route push`，调用器写只建不改的 `batch-route.json`（契约 `whimwren.independent-ci.stage-batch-route/1`，`batch-route.mjs`），第 1、8 段 `startup.mjs` 读它传给端口：第 1 段 S = H 不要求 `pr.base.sha === job.baseSha` 而必须过 `baseOnMain`，`frontSlot` 只在带戳时转换，`readChangedPaths` 带戳 S = H 接受任意 base；第 8 段带戳且非车头时 main 前进不报 `RESIDENT_BASE_MOVED`。第 2–7 段不读。文件缺失、超长、值不认识、不是精确字节都读成 null，即 origin/main 的尖端规则。
 3. **stopBase。** 执行器恢复无条件调用；`queue.mjs#stopBase` 只跳过“带戳且 S = H”的行，同一旧尖端上的车头行和不带戳的行照旧停（L1）。
 4. **失败去向（B1/B2 返修，FABLE-c3-b1b2-20261122 §2、§3、§5）。** 原则：批次怎么走只由戳决定；出生时不确定就不盖戳、按尖端规则跑；尖端规则下零副作用的停不是终局。
    - 出生时没盖上戳（重启后本进程还没有第 10 段读数：trainLast 只在内存；某次第 10 段读不到规则；状态板旧了；路由由 github-merge 切到 push 的那一天）：行按尖端规则走，打包阶段或 `stopBase` 以 `RESIDENT_BASE_MOVED` 零副作用停下（stopKind `burned`、stopClass `superseded`）。轮询器（`pr:head:base` 去重）与队列（`row.seen`）都不会再送同一个 head，两道去重不动；改由执行器每轮 `intake()` 之后、路由为 push 时调 `restampStopped`：只挑 S = H、无戳、零副作用停下的行，补盖 `batchRoute: 'push'`、清停止字段、排到队尾 `QUEUED`，队列满就留到下一轮；落盘，每行一条回执 `batch-route-restamped`（pr、headSha、baseSha）。复活后的行带戳，不再满足条件，所以每个 head 至多一次；账本把打包停下的 head 记为未执行释放（SUPERSEDED），照常可跑。升级暂停分支不调。

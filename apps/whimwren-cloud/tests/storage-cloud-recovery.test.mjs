@@ -30,7 +30,7 @@ async function fixture(options = {}) {
     mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5", content: "test", artifact_role: "clued_resource" },
     provider_before: { root_folder_id: "root", root_parent_id: "drive", root_folder_version: "1", destination_parent_id: "track", destination_parent_version: "1",
       destination_file_id: "file", destination_file_version: "5", provider_version: "c".repeat(64) },
-    attempt: { contract: "clued.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track", destination_path: "/root/track/a.txt",
+    attempt: { contract: "whimwren.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track", destination_path: "/root/track/a.txt",
       destination_file_version: "5", pinned_revision_id: "rev1", content_before: { size: "3", sha256: oldHash, head_revision_id: "rev1", md5: "a".repeat(32) },
       content_after: { size: "4", sha256: newHash }, previously_kept: false, release_revision_ids: [], restore_job_id: null },
     conflict_reconcile: { source_receipt_id: source, closed_version: 3 },
@@ -70,7 +70,7 @@ async function fixture(options = {}) {
     }, verified: { descriptor, rpc: async input => {
       calls.push(structuredClone(input));
       if (input.action === "verified_record") {
-        assert.equal(input.proof.contract, "clued.storage-replace-verified/1");
+        assert.equal(input.proof.contract, "whimwren.storage-replace-verified/1");
         return { status: "verified", intent_id: descriptor.intent_id, version: 3, verified_receipt_id: randomUUID(), verified_digest: "f".repeat(64), execution_permitted: false };
       }
       assert.equal(input.action, "settle_verified");

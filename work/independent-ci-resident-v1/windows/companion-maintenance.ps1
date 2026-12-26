@@ -370,13 +370,13 @@ function Get-CompanionMaintenanceProcesses([string]$Root,$TrackedProcesses=@()) 
 }
 function Assert-CompanionMaintenanceQuietValue($Status,$Upgrade,$Runner,[string]$PausedHash,[string]$ExpectedPausedHash,[switch]$Stopped) {
   if($PausedHash -cnotmatch '^[0-9a-f]{64}\z' -or $PausedHash -cne $ExpectedPausedHash){throw 'MAINTENANCE_PAUSED_CHANGED'}
-  if((Get-CompanionMaintenanceField $Status 'contract') -cnotmatch '^clued\.independent-ci\.resident-status/[5-8]\z'){throw 'MAINTENANCE_STATUS_UNKNOWN'}
+  if((Get-CompanionMaintenanceField $Status 'contract') -cnotmatch '^whimwren\.independent-ci\.resident-status/[5-8]\z'){throw 'MAINTENANCE_STATUS_UNKNOWN'}
   Assert-CompanionMaintenanceFields $Status @{current=$null;halt=$null;paused=$true} 'MAINTENANCE_CURRENT_OR_HALT_ACTIVE'
   $executor=Get-CompanionMaintenanceField $Status 'executor';$state=Get-CompanionMaintenanceField $executor 'state'
   if(@('PAUSED','IDLE','STOPPED') -cnotcontains $state){throw 'MAINTENANCE_EXECUTOR_NOT_IDLE'}
   $train=Get-CompanionMaintenanceField $Status 'train';if((Get-CompanionMaintenanceField $train 'enabled') -cnotin @('off','shadow','on')){throw 'MAINTENANCE_TRAIN_UNKNOWN'}
   if(@($train.Keys) -ccontains 'running' -and $train.running -ne $false){throw 'MAINTENANCE_TRAIN_ACTIVE'}
-  Assert-CompanionMaintenanceFields $Upgrade @{contract='clued.independent-ci.resident-upgrade-status/2';op=$null} 'MAINTENANCE_UPGRADE_ACTIVE_OR_UNKNOWN'
+  Assert-CompanionMaintenanceFields $Upgrade @{contract='whimwren.independent-ci.resident-upgrade-status/2';op=$null} 'MAINTENANCE_UPGRADE_ACTIVE_OR_UNKNOWN'
   if($Runner.state -cne 'Stopped' -or $Runner.pid -ne 0){throw 'MAINTENANCE_RUNNER_NOT_STOPPED'}
 }
 function Assert-CompanionMaintenanceSource([string]$Root,$Subject) {
@@ -386,15 +386,15 @@ function Assert-CompanionMaintenanceSource([string]$Root,$Subject) {
   $receipt=ConvertFrom-CompanionMaintenanceJson $receiptBytes
   Assert-CompanionMaintenanceFields $receipt @{packageManifestSha256=$Subject.packageManifestSha256;residentManifestSha256=$Subject.residentManifestSha256} 'MAINTENANCE_INSTALLED_SUBJECT_CHANGED'
   $current=Read-CompanionMaintenanceJson ($Root+'\upgrade\current.json') -Live
-  Assert-CompanionMaintenanceFields $current @{contract='clued.independent-ci.resident-upgrade-ordinal/1';packageManifestSha256=$Subject.packageManifestSha256;residentManifestSha256=$Subject.residentManifestSha256;ciSourceManifestSha256=$Subject.ciSourceManifestSha256;installReceiptSha256=$Subject.installReceiptSha256} 'MAINTENANCE_CURRENT_GENERATION_CHANGED'
+  Assert-CompanionMaintenanceFields $current @{contract='whimwren.independent-ci.resident-upgrade-ordinal/1';packageManifestSha256=$Subject.packageManifestSha256;residentManifestSha256=$Subject.residentManifestSha256;ciSourceManifestSha256=$Subject.ciSourceManifestSha256;installReceiptSha256=$Subject.installReceiptSha256} 'MAINTENANCE_CURRENT_GENERATION_CHANGED'
   $source=Read-CompanionMaintenancePublishedSlot $Root 'record\source-manifest.json' $Subject.ciSourceManifestSha256
   $installedSourceBytes=Read-CompanionMaintenancePublishedSlot $Root 'config\source-installed-manifest.json' (Get-CompanionMaintenanceField $receipt 'sourceManifestSha256')
   $installedSource=ConvertFrom-CompanionMaintenanceJson $installedSourceBytes
-  Assert-CompanionMaintenanceFields $installedSource @{contract='clued.independent-ci.resident-installed-manifest/1';root='source'} 'MAINTENANCE_SOURCE_MANIFEST_UNKNOWN'
+  Assert-CompanionMaintenanceFields $installedSource @{contract='whimwren.independent-ci.resident-installed-manifest/1';root='source'} 'MAINTENANCE_SOURCE_MANIFEST_UNKNOWN'
   Assert-CompanionMaintenanceManifestFiles ($Root+'\source\'+$Subject.ciSourceManifestSha256) $installedSource
   Assert-CompanionMaintenanceRegisteredConfigs $Root $receipt
   $acceptance=ConvertFrom-CompanionMaintenanceJson (Read-CompanionMaintenancePublishedSlot $Root 'record\acceptance.json' (Get-CompanionMaintenanceField $receipt 'acceptanceSha256'));if($acceptance.node.nodeName -cne $Subject.node -or $acceptance.node.wslDistribution -cne $Subject.wslDistribution -or $acceptance.node.runnerService -cne $Subject.runnerService -or $acceptance.node.ownerSid -cne $Subject.companionSid -or [Environment]::MachineName -cne $acceptance.node.hostname){throw 'MAINTENANCE_NODE_CHANGED'}
-  Assert-CompanionMaintenanceFields (Read-CompanionMaintenanceJson ($Root+'\install\companion-account.json')) @{contract='clued.independent-ci.companion-account/1';operatorSid=$Subject.operatorSid;companionSid=$Subject.companionSid} 'MAINTENANCE_INSTALLED_OPERATOR_CHANGED'
+  Assert-CompanionMaintenanceFields (Read-CompanionMaintenanceJson ($Root+'\install\companion-account.json')) @{contract='whimwren.independent-ci.companion-account/1';operatorSid=$Subject.operatorSid;companionSid=$Subject.companionSid} 'MAINTENANCE_INSTALLED_OPERATOR_CHANGED'
   $manifestBytes=Read-CompanionMaintenancePublishedSlot $Root 'config\resident-installed-manifest.json' $Subject.residentManifestSha256
   $manifest=ConvertFrom-CompanionMaintenanceJson $manifestBytes;$seen=@{}
   foreach($entry in (Get-CompanionMaintenanceField $manifest 'files')){
@@ -491,7 +491,7 @@ function Get-CompanionMaintenanceLocal([string]$Root,$Subject,[string]$PausedHas
       if($directory.outcomes -cnotcontains $outcome -and -not ($directory.terminal -ceq '900-terminal.json' -and $outcome -ceq 'ROLLBACK_FAILED' -and (Test-CompanionMaintenanceSuperseded $entry.FullName $directory.path))){throw 'MAINTENANCE_JOURNAL_NONTERMINAL_OR_UNKNOWN'}
       if($directory.terminal -ceq '90-terminal.json'){
         if($entry.Name -cnotmatch '^[0-9a-f]{64}\z' -or (Get-CompanionMaintenanceField $terminal 'key') -cne $entry.Name){throw 'MAINTENANCE_LEDGER_SUBJECT_UNKNOWN'}
-      }else{Assert-CompanionMaintenanceFields $terminal @{contract='clued.independent-ci.resident-upgrade-journal/1';opId=$entry.Name;seq=900;step='terminal';kind='terminal'} 'MAINTENANCE_UPGRADE_JOURNAL_UNKNOWN'}
+      }else{Assert-CompanionMaintenanceFields $terminal @{contract='whimwren.independent-ci.resident-upgrade-journal/1';opId=$entry.Name;seq=900;step='terminal';kind='terminal'} 'MAINTENANCE_UPGRADE_JOURNAL_UNKNOWN'}
     }}finally{$held.Dispose()}
   }
   # Requests are retained by this broker. Each one must have its own completed
@@ -783,7 +783,7 @@ function Complete-CompanionMaintenanceShutdown([string]$ContextFile,[string]$Exp
   return $completion
 }
 function Assert-CompanionMaintenanceQualifiedRecord($Record,$Context,[DateTimeOffset]$Since) {
-  Assert-CompanionMaintenanceFields $Record @{contract='clued.independent-ci.companion-wsl/1';distro=$Context.subject.wslDistribution;source=$Context.subject.vhdxPath;target=$Context.subject.targetVhdxPath;companionSid=$Context.subject.companionSid;stage='qualified';imported=$true} 'MAINTENANCE_NEW_WSL_NOT_QUALIFIED'
+  Assert-CompanionMaintenanceFields $Record @{contract='whimwren.independent-ci.companion-wsl/1';distro=$Context.subject.wslDistribution;source=$Context.subject.vhdxPath;target=$Context.subject.targetVhdxPath;companionSid=$Context.subject.companionSid;stage='qualified';imported=$true} 'MAINTENANCE_NEW_WSL_NOT_QUALIFIED'
   $at=[DateTimeOffset]::Parse((Get-CompanionMaintenanceField $Record 'qualifiedAt'),[Globalization.CultureInfo]::InvariantCulture)
   if($at -lt $Since -or $at -gt [DateTimeOffset]::UtcNow){throw 'MAINTENANCE_QUALIFICATION_NOT_THIS_ACTION'}
 }
@@ -802,7 +802,7 @@ function Complete-CompanionMaintenanceQualification([string]$ContextFile,[string
   $at=Get-CompanionMaintenanceField $heartbeat 'at';if(($at -isnot [int] -and $at -isnot [long]) -or $at -lt $QualifiedSince.ToUnixTimeMilliseconds()){throw 'MAINTENANCE_NEW_HEARTBEAT_UNCONFIRMED'}
   $factsBytes=Read-CompanionMaintenanceBytes ($context.root+'\upgrade\mailbox\responses\version-facts.json') -Live
   $facts=ConvertFrom-CompanionMaintenanceJson $factsBytes
-  Assert-CompanionMaintenanceFields $facts @{contract='clued.independent-ci.linux-version-facts/2';ciSourceManifestSha256=$context.subject.ciSourceManifestSha256;pinsOk=$true} 'MAINTENANCE_NEW_LINUX_FACTS_UNCONFIRMED'
+  Assert-CompanionMaintenanceFields $facts @{contract='whimwren.independent-ci.linux-version-facts/2';ciSourceManifestSha256=$context.subject.ciSourceManifestSha256;pinsOk=$true} 'MAINTENANCE_NEW_LINUX_FACTS_UNCONFIRMED'
   if([DateTimeOffset]::Parse($facts.observedAt,[Globalization.CultureInfo]::InvariantCulture) -lt $QualifiedSince){throw 'MAINTENANCE_NEW_LINUX_FACTS_UNCONFIRMED'}
   $target=Open-CompanionMaintenanceEntry $context.subject.targetVhdxPath $false -MetadataOnly;$target.Dispose()
   $qualifiedProcesses=Get-CompanionMaintenanceVerifiedCompanionTree $context.root $context.subject $QualifiedSince

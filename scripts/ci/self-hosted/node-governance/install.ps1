@@ -1,12 +1,12 @@
 #requires -Version 5.1
 
-# Install the node's one governance task (Node Resource Governance v1) and retire what it replaces, in ONE elevation:
+# Install the node's one governance task (Node Resource Governance v1), in ONE elevation:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted\node-governance\install.ps1 -HostId home-primary
 #
 # Run it as the node's Owner from a checkout. It asks for one UAC prompt, waits for the elevated part and prints its
 # result (also written to -ResultPath). The elevated part:
-#   1. renders the task's script into C:\ProgramData\Clued\node-governance (render.ps1; ACL: SYSTEM and Administrators
+#   1. renders the task's script into C:\ProgramData\Whimwren\node-governance (render.ps1; ACL: SYSTEM and Administrators
 #      full, the Owner modify, Users read: the resident service and the runners read the status file);
 #   2. registers Whimwren-Node-Governance for the Owner (at logon and daily at 04:00, Limited: it never needs elevation,
 #      so nothing it runs is ever elevated; single instance; restarted on failure), disabled for now;
@@ -15,16 +15,18 @@
 #      installed resident's own maintenance tool: archive\ is writable by SYSTEM/Administrators only, the upgrade service
 #      that could do it on its own lives in the frozen channel (upgrader/src) and the governance task never elevates, so
 #      this elevation is where it happens (each install or re-install; the companion notifies when more are due);
-#   5. only when that round wrote a status: retires the old mechanisms (the host watchdog's tasks, processes, startup
-#      launchers and files; the cache maintenance worker's task, processes and folder), carries the watchdog's suspend
-#      intent over, enables and starts Whimwren-Node-Governance (a Clued-Node-Governance from before the rename is retired
-#      with the old mechanisms). A failed round changes nothing of the old ones.
-# -WhatIf prints the plan (what it would register and retire on this machine) without elevating or changing anything.
+#   5. only when that round wrote a status: stops any instance still running the earlier script (the task and every
+#      powershell running its script, by process id), enables and starts Whimwren-Node-Governance and waits up to two
+#      minutes for the new instance's status. A failed round leaves the task registered but disabled, and its result says so.
+# The mechanisms node governance v1 replaced (the host watchdog, the cache maintenance worker) and the governance task as it
+# was installed before the Whimwren rename are gone from every node (checked on both nodes 2026-12-25), so this install no
+# longer looks for them.
+# -WhatIf prints the plan (what it would register on this machine) without elevating or changing anything.
 param(
     [Parameter(Mandatory = $true)]
     [string]$HostId,
     [string]$TaskUser = ('{0}\{1}' -f $env:USERDOMAIN, $env:USERNAME),
-    [string]$ResultPath = (Join-Path $env:TEMP 'clued-node-governance-install.json'),
+    [string]$ResultPath = (Join-Path $env:TEMP 'whimwren-node-governance-install.json'),
     [switch]$WhatIf,
     [switch]$Elevated
 )
@@ -33,45 +35,17 @@ Set-StrictMode -Version Latest
 
 $TaskName = 'Whimwren-Node-Governance'
 $DryTaskName = 'Whimwren-Node-Governance-FirstRound'
-$Root = 'C:\ProgramData\Clued\node-governance'
+$Root = 'C:\ProgramData\Whimwren\node-governance'
 $Script = Join-Path $Root 'node-governance.ps1'
 $Powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $Renderer = Join-Path $PSScriptRoot 'render.ps1'
-$UserHome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$((New-Object Security.Principal.NTAccount($TaskUser)).Translate([Security.Principal.SecurityIdentifier]).Value)").ProfileImagePath
-# What node governance v1 replaces (plan section 4, items 1 and 4), found by name or by what the task or process runs.
-# These are the old mechanisms' own names (they only ever existed under them), plus the governance task as it was named
-# before the Whimwren rename: re-running this install on such a node retires Clued-Node-Governance for the new task.
-$Legacy = @{
-    TaskNames = @("Clued-CI-Watchdog-$HostId", 'CluedCache-desk-w-591-owner-builds', 'Clued-Node-Governance', 'Clued-Node-Governance-FirstRound')
-    Runs = @('watchdog-clued-ci.ps1', 'watchdog-home-runner.ps1', 'launch-host-watchdog.py', 'start-watchdog-', 'resource-maintenance\maintenance.py', '.clued-cache-maintenance')
-    Files = @('C:\clued-ci\watchdog-clued-ci.ps1', 'C:\clued-ci\watchdog-home-runner.ps1', "C:\clued-ci\start-watchdog-$HostId.cmd",
-        (Join-Path $UserHome "AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Clued-CI-Watchdog-$HostId.cmd"))
-    Folders = @((Join-Path $UserHome "AppData\Local\CluedCIWatchdog\$HostId"), (Join-Path $UserHome '.clued-cache-maintenance'))
-    RunValue = "CluedCIWatchdog-$HostId"
-    State = @("C:\clued-ci\state\watchdog-$HostId.state.json", 'C:\clued-ci\state\watchdog.state.json')
-}
-function Find-LegacyTasks {
-    @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
-        $t = $_
-        if ($t.TaskName -in @($TaskName, $DryTaskName)) { return $false }
-        if ($Legacy.TaskNames -contains $t.TaskName) { return $true }
-        $runs = (@($t.Actions) | ForEach-Object { $a = $_; @('Execute', 'Arguments') | ForEach-Object { $p = $a.PSObject.Properties[$_]; if ($p) { [string]$p.Value } } }) -join ' '
-        @($Legacy.Runs | Where-Object { $runs -like "*$_*" }).Count -gt 0
-    })
-}
-function Find-LegacyProcesses {
-    @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        $c = [string]$_.CommandLine
-        $_.ProcessId -ne $PID -and $c -and $c -notlike '*node-governance*' -and @($Legacy.Runs | Where-Object { $c -like "*$_*" }).Count -gt 0
-    })
-}
 # No console window: conhost --headless (as the resident's notifier), never only -WindowStyle Hidden (runbook section 5).
 $Conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
-$ResidentRoot = 'C:\ProgramData\CluedIndependentCI\resident'
+$ResidentRoot = 'C:\ProgramData\WhimwrenIndependentCI\resident'
 # The installed resident's node.exe and maintenance tool, read from its service's command line and only below its admin-only
 # root (never a checkout or another user-writable place: this runs elevated).
 function Get-GenerationTool {
-    $svc = Get-CimInstance Win32_Service -Filter "Name='CluedCIResident'" -ErrorAction SilentlyContinue
+    $svc = Get-CimInstance Win32_Service -Filter "Name='WhimwrenCIResident'" -ErrorAction SilentlyContinue
     if (-not $svc) { return $null }
     $m = [regex]::Match([string]$svc.PathName, '"(?<node>[^"]+\\runtime\\node\.exe)" [0-9a-f]{64} "(?<entry>[^"]+\\resident\\[0-9a-f]{64}\\src\\service-main\.mjs)"')
     if (-not $m.Success) { return $null }
@@ -94,11 +68,6 @@ if ($WhatIf) {
     $plan = [ordered]@{
         host = $HostId; taskUser = $TaskUser; task = $TaskName; script = $Script; runLevel = 'Limited'; triggers = @('AtLogOn, repeated every minute', 'Daily 04:00')
         firstRound = "$Powershell -File $Script -DryRun -MaxIterations 1 (as $TaskUser, through $DryTaskName)"
-        retireTasks = @(Find-LegacyTasks | ForEach-Object { $_.TaskPath + $_.TaskName })
-        retireProcesses = @(Find-LegacyProcesses | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.Name })
-        retireFiles = @($Legacy.Files | Where-Object { Test-Path -LiteralPath $_ })
-        retireFolders = @($Legacy.Folders | Where-Object { Test-Path -LiteralPath $_ })
-        runValue = $Legacy.RunValue
         generations = "<resident>\runtime\node.exe <resident>\resident\<sha>\tools\retention-upgrade-ordinals.mjs --root $ResidentRoot --apply (elevated, once)"
     }
     $plan | ConvertTo-Json -Depth 4
@@ -151,31 +120,10 @@ try {
             $deadline = (Get-Date).AddMinutes(20)
             do { Start-Sleep -Seconds 5 } while ((Get-ScheduledTask -TaskName $DryTaskName).State -eq 'Running' -and (Get-Date) -lt $deadline)
         } finally { Unregister-ScheduledTask -TaskName $DryTaskName -Confirm:$false }
-        if (-not (Test-Path -LiteralPath $dryStatus)) { throw 'the read-only round wrote no status: nothing old was retired; see logs\governance-*.dryrun.log' }
+        if (-not (Test-Path -LiteralPath $dryStatus)) { throw 'the read-only round wrote no status: the task stays disabled; see logs\governance-*.dryrun.log' }
         $s = Get-Content -LiteralPath $dryStatus -Raw | ConvertFrom-Json
         $result.firstRound = $s
         'level {0}, intake {1}: {2}' -f $s.level, $s.intake.drive, $s.intake.level
-    }
-    Step 'retire the old mechanisms' {
-        $done = @()
-        foreach ($t in Find-LegacyTasks) {
-            try { Stop-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -ErrorAction SilentlyContinue } catch {}
-            Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -Confirm:$false; $done += "task $($t.TaskPath)$($t.TaskName)"
-        }
-        # Only the processes of the old mechanisms, by what they run (never by an image name).
-        foreach ($p in Find-LegacyProcesses) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; $done += "process $($p.ProcessId)" }
-        $run = 'Registry::HKEY_USERS\' + (New-Object Security.Principal.NTAccount($TaskUser)).Translate([Security.Principal.SecurityIdentifier]).Value + '\Software\Microsoft\Windows\CurrentVersion\Run'
-        if ((Test-Path $run) -and (Get-ItemProperty -Path $run -Name $Legacy.RunValue -ErrorAction SilentlyContinue)) { Remove-ItemProperty -Path $run -Name $Legacy.RunValue; $done += "run value $($Legacy.RunValue)" }
-        foreach ($state in $Legacy.State) {
-            if (Test-Path -LiteralPath $state) { Copy-Item -LiteralPath $state -Destination (Join-Path $Root "state\governance-$HostId.state.json") -Force; $done += "suspend intent from $state"; break }
-        }
-        foreach ($f in $Legacy.Files) { if (Test-Path -LiteralPath $f -PathType Leaf) { Remove-Item -LiteralPath $f -Force; $done += "file $f" } }
-        foreach ($d in $Legacy.Folders) {
-            if (-not (Test-Path -LiteralPath $d -PathType Container)) { continue }
-            if ((Get-Item -LiteralPath $d -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { $done += "kept $d (a link)"; continue }
-            Remove-Item -LiteralPath $d -Recurse -Force; $done += "folder $d"
-        }
-        $done -join '; '
     }
     Step 'archived generations: three newest and the current one stay' {
         $g = Get-GenerationTool
@@ -183,7 +131,32 @@ try {
         $out = @(& $g.Node $g.Tool --root $ResidentRoot --apply 2>&1 | ForEach-Object { [string]$_ })
         'exit {0}: {1}' -f $LASTEXITCODE, (($out | Select-Object -Last 2) -join ' ')
     }
-    Step 'enable and start' { Enable-ScheduledTask -TaskName $TaskName | Out-Null; Start-ScheduledTask -TaskName $TaskName; (Get-ScheduledTask -TaskName $TaskName).State }
+    Step 'enable and start' {
+        # An instance still running the previous script ends here, so the new one starts. Stop-ScheduledTask ends only the
+        # task's conhost; the powershell under it keeps running and keeps the single-instance mutex, so the new instance
+        # exits at once and the status file stays the old one's (seen on DESK-W-591 2026-12-25). So every powershell whose
+        # command line runs this task's script is stopped too, by process id, and the new instance must write the status.
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        $scriptArg = '-File "' + $Script + '"'
+        $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { ([string]$_.CommandLine).IndexOf($scriptArg, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        $deadline = (Get-Date).AddSeconds(30)
+        while (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { ([string]$_.CommandLine).IndexOf($scriptArg, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0) {
+            if ((Get-Date) -gt $deadline) { throw "an instance of $Script did not end within 30 s" }
+            Start-Sleep -Seconds 1
+        }
+        $status = Join-Path $Root 'status.json'
+        $startedAt = (Get-Date).ToUniversalTime()
+        Enable-ScheduledTask -TaskName $TaskName | Out-Null; Start-ScheduledTask -TaskName $TaskName
+        $deadline = (Get-Date).AddMinutes(2); $fresh = $null
+        do {
+            Start-Sleep -Seconds 5
+            if ((Test-Path -LiteralPath $status) -and (Get-Item -LiteralPath $status).LastWriteTimeUtc -gt $startedAt) {
+                try { $fresh = Get-Content -LiteralPath $status -Raw | ConvertFrom-Json } catch { $fresh = $null }
+            }
+        } while (-not ($fresh -and $fresh.contract -eq 'whimwren.node-governance-status/1') -and (Get-Date) -lt $deadline)
+        if (-not ($fresh -and $fresh.contract -eq 'whimwren.node-governance-status/1')) { throw "the new instance wrote no status within 2 minutes (task $((Get-ScheduledTask -TaskName $TaskName).State))" }
+        '{0}; stopped {1} earlier instance(s); status written {2}' -f (Get-ScheduledTask -TaskName $TaskName).State, $left.Count, $fresh.writtenAt }
     $result.ok = $true
 } catch {
     $result.error = $_.Exception.Message

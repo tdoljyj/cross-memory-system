@@ -29,7 +29,7 @@ const jwk = { kty: exported.kty, crv: exported.crv, x: exported.x, y: exported.y
 const thumbprint = createHash('sha256').update(canon(jwk)).digest('hex');
 const input = { scope: 'global', claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, lease_version: 3, progress_ref: 'p' };
 async function signed(changes = {}, key = pair.privateKey) {
-  const body = { v: 1, anchor_binding_id: ANCHOR, thumbprint, rpc: 'clued_work_renew_v1', input,
+  const body = { v: 1, anchor_binding_id: ANCHOR, thumbprint, rpc: 'whimwren_work_renew_v1', input,
     issued_at: new Date(NOW).toISOString(), ...changes };
   const signature = await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, Buffer.from(canon(body), 'utf8'));
   return { ...body, signature: Buffer.from(signature).toString('base64url') };
@@ -49,14 +49,14 @@ async function call(w, body, { method = 'POST', environment = env } = {}) {
   const response = await m.handleScriptIdentityV1(new Request('https://clued.test' + m.SCRIPT_IDENTITY_PATH, { method,
     headers: { 'content-type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body) : undefined }),
   environment, { fetchImpl: w.fetchImpl, now: () => NOW });
-  return { status: response.status, door: response.headers.get('x-clued-script-identity'),
+  return { status: response.status, door: response.headers.get('x-whimwren-script-identity'),
     store: response.headers.get('cache-control'), body: await response.json() };
 }
 
-test('B8-C 双认：脚本身份门的回执头新旧两个名字都发且值相同；导出名仍以旧名为准、新名另给', async () => {
-  assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER, 'x-clued-script-identity');
-  assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER_CURRENT, 'x-whimwren-script-identity');
-  assert.deepEqual([...m.SCRIPT_IDENTITY_DOOR_HEADERS], ['x-whimwren-script-identity', 'x-clued-script-identity']);
+test('B8：脚本身份门的回执头只发新名，旧名不再发', async () => {
+  assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER, 'x-whimwren-script-identity');
+  assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER_CURRENT, undefined);
+  assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADERS, undefined);
   const send = async (body, w) => m.handleScriptIdentityV1(new Request('https://clued.test' + m.SCRIPT_IDENTITY_PATH, { method: 'POST',
     headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env, { fetchImpl: w.fetchImpl, now: () => NOW });
   const body = await signed();
@@ -66,9 +66,8 @@ test('B8-C 双认：脚本身份门的回执头新旧两个名字都发且值相
     ['拒绝', await send({ ...body, v: 2 }, world())],
     ['内层报错透传', await send(body, world({ reply: { code: 'P0001', message: 'work_claim_fence_stale' }, replyStatus: 400 }))],
   ]) {
-    assert.equal(response.headers.get('x-clued-script-identity'), '1', label + '：旧名回执头');
     assert.equal(response.headers.get('x-whimwren-script-identity'), '1', label + '：新名回执头');
-    assert.equal(response.headers.get('x-whimwren-script-identity'), response.headers.get('x-clued-script-identity'), label + '：两个头值相同');
+    assert.equal(response.headers.get('x-clued-script-identity'), null, label + '：旧名回执头不再发');
   }
 });
 
@@ -87,7 +86,7 @@ test('W1 签名合法：先取公钥、再转发，原样返回结果', async ()
   assert.deepEqual(r.body, { status: 'committed', claim: { claim_id: input.claim_id } });
   assert.deepEqual(w.rpcs(), ['whimwren_script_identity_trust_v1', 'whimwren_script_identity_rpc_v1']);
   assert.deepEqual(w.calls[0].body, { p_anchor: ANCHOR, p_thumbprint: thumbprint });
-  assert.deepEqual(w.calls[1].body, { p_anchor: ANCHOR, p_thumbprint: thumbprint, p_rpc: 'clued_work_renew_v1', p_input: input });
+  assert.deepEqual(w.calls[1].body, { p_anchor: ANCHOR, p_thumbprint: thumbprint, p_rpc: 'whimwren_work_renew_v1', p_input: input });
   for (const c of w.calls) assert.deepEqual([c.authorization, c.apikey], ['Bearer gw', 'pk']);
   // 库拒绝（原因一次列全）：403 原样带回信封。
   const refused = { script_identity: 'refused', error_code: 'SCRIPT_IDENTITY_REFUSED', reasons: ['rpc_not_listed', 'scope_not_registered'] };
@@ -101,7 +100,7 @@ test('W1 签名合法：先取公钥、再转发，原样返回结果', async ()
 test('W2 改动 input 任一字段、换钥签名、换 rpc：验签失败 401，不调 rpc', async () => {
   const body = await signed();
   for (const tampered of [{ ...body, input: { ...input, fence: 2 } }, { ...body, input: { ...input, extra: 'x' } },
-    { ...body, rpc: 'clued_work_release_v1' }, await signed({}, other.privateKey), { ...body, signature: 'A'.repeat(86) }]) {
+    { ...body, rpc: 'whimwren_work_release_v1' }, await signed({}, other.privateKey), { ...body, signature: 'A'.repeat(86) }]) {
     const w = world();
     const r = await call(w, tampered);
     assert.deepEqual([r.status, r.body.error_code, r.door], [401, 'SCRIPT_IDENTITY_SIGNATURE', '1'], JSON.stringify(tampered));
@@ -195,7 +194,7 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
     const oauth = (await (await worker.fetch(rpcRequest('account-or-legacy-oauth-token', 'tools/call',
       { name: 'whimwren_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
     assert.equal(oauth.isError, false, JSON.stringify(oauth));
-    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['clued_oauth_call', 'clued_script_identity_register']);
+    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['whimwren_oauth_call', 'clued_script_identity_register']);
     const before = calls.length;
     const hidden = await worker.fetch(rpcRequest(bindingToken, 'tools/call',
       { name: 'whimwren_script_identity_register', arguments: args }), disabled, ctx);

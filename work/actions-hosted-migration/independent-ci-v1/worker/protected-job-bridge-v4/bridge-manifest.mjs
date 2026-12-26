@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { canonical } from '../../src/proof.mjs';
 import { LOCAL_FILES } from './boundary.mjs';
 
-export const BRIDGE_MANIFEST_CONTRACT = 'clued.independent-ci.protected-job-bridge-source/4';
+export const BRIDGE_MANIFEST_CONTRACT = 'whimwren.independent-ci.protected-job-bridge-source/4';
 const sha = b => createHash('sha256').update(b).digest('hex');
 export function bridgeManifest(dir) {
   const runtimeFiles = {};

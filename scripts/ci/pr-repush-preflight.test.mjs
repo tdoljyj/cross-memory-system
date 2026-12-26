@@ -49,7 +49,7 @@ test('write-set mode derives the complete real PR union with only read calls', a
   f.ports.readPrFilesPage=async (repo,number,page)=>{
     f.calls.push({kind:'github-files',repo,number,page});
     return [{filename:'src/new.py',previous_filename:'src/old.py',status:'renamed'},
-      {filename:'config/clued-components.json',status:'modified'}];
+      {filename:'config/whimwren-components.json',status:'modified'}];
   };
   const fetch=f.ports.fetchImpl;
   f.ports.fetchImpl=async (url,init)=>{
@@ -61,8 +61,8 @@ test('write-set mode derives the complete real PR union with only read calls', a
   const code=await main([...ARGV,'--write-set'],f.ports,out,err);
   assert.equal(code,0,err.text);
   const plan=JSON.parse(out.text.split('\n').find(line=>line.startsWith('WRITE_SET_PLAN: ')).slice('WRITE_SET_PLAN: '.length));
-  assert.deepEqual(plan.write_set,['config/clued-components.json','execution/active.py','other/pr.py','src/**']);
-  assert.deepEqual(plan.changed_paths,['config/clued-components.json','src/new.py','src/old.py']);
+  assert.deepEqual(plan.write_set,['config/whimwren-components.json','execution/active.py','other/pr.py','src/**']);
+  assert.deepEqual(plan.changed_paths,['config/whimwren-components.json','src/new.py','src/old.py']);
   assert.equal(plan.head_sha,REMOTE_HEAD);assert.equal(plan.planned_head_sha,HEAD);
   assert.equal(plan.read_only,true);assert.equal(plan.requires_renewal,true);
   assert.equal(Object.hasOwn(plan,'lease_key'),false);
@@ -142,6 +142,22 @@ test('head authorization and handover waits are exit 3; current Task/claim confl
     binding({ binding_status: 'no_live_claim', reason: 'task_not_current', claim: null, head_authorization_id: null }),
     binding({ binding_status: 'no_live_claim', reason: 'claim_not_current', claim: null, head_authorization_id: null }),
   ]) assert.equal((await run(ARGV, { reply })).code, 1);
+});
+
+// Whimwren 改名 B4：只设新名 WHIMWREN_CONTEXT_READ_TOKEN 也能读；两个名字都设时新名优先（带去 Native 的是新名的令牌）。
+test('the read token is WHIMWREN_CONTEXT_READ_TOKEN first, the old CLUED_CONTEXT_READ_TOKEN as fallback', async () => {
+  const { CLUED_CONTEXT_READ_TOKEN: _old, ...rest } = env;
+  const onlyNew = await run(ARGV, { transportEnv: { ...rest, WHIMWREN_CONTEXT_READ_TOKEN: 'synthetic-new-name-token' } });
+  assert.equal(onlyNew.code, 0, onlyNew.err); assert.equal(onlyNew.calls.length, 2);
+  const seen = [];
+  const f = fixture({ transportEnv: { ...env, WHIMWREN_CONTEXT_READ_TOKEN: 'synthetic-new-name-token' } });
+  const fetchImpl = f.ports.fetchImpl;
+  f.ports.fetchImpl = async (url, init) => { seen.push(init.body); return fetchImpl(url, init); };
+  assert.equal(await main(ARGV, f.ports, capture(), capture()), 0);
+  const { createHash } = await import('node:crypto');
+  const hash = (v) => createHash('sha256').update(v).digest('hex');
+  assert.ok(seen.length === 1 && seen[0].includes(hash('synthetic-new-name-token')) && !seen[0].includes(hash(env.CLUED_CONTEXT_READ_TOKEN)));
+  assert.equal((await run(ARGV, { transportEnv: { ...rest, WHIMWREN_CONTEXT_READ_TOKEN: '' } })).code, 2);
 });
 
 test('missing authorized transport is unconfirmed exit 2, with no GitHub or Native read', async () => {

@@ -28,7 +28,7 @@ function protectedGrants(state,now,actions,resources,bootstrap=false){
   for(const action of actions){
     assertContract(state.issuer_catalog.some(a=>a.action===action&&Array.isArray(a.doors)&&a.doors.includes(bootstrap?P.bootstrap_door:'model-domain')),'REAL_ACTION_DOOR_NOT_REGISTERED');
     const matches=state.native_grants.filter(g=>g.action===action);assertContract(matches.length===1,'EXACT_NATIVE_GRANT_REQUIRED');const g=matches[0];
-    assertContract(g.storage_source==='clued_private.owner_grants_v1'&&uuid.test(g.id)&&uuid.test(g.token_id)&&uuid.test(g.receipt_id)&&g.native_confirmation_receipt_verified===true,'NATIVE_CONFIRMATION_PROVENANCE_REQUIRED');
+    assertContract(g.storage_source==='whimwren_private.owner_grants_v1'&&uuid.test(g.id)&&uuid.test(g.token_id)&&uuid.test(g.receipt_id)&&g.native_confirmation_receipt_verified===true,'NATIVE_CONFIRMATION_PROVENANCE_REQUIRED');
     assertContract(g.user_id===principal.subject_id&&g.grantee_binding_id===principal.binding_id&&g.task_id===POLICY.task&&g.revoked_at===null,'NATIVE_TASK_BINDING_OR_REVOKED');
     const granted=parseSourceUTC(g.granted_at),expires=parseSourceUTC(g.expires_at);assertContract(granted<=now&&now<expires&&expires>granted&&expires-granted<=POLICY.maxWindowMs,'NATIVE_TIME_WINDOW');
     assertContract(Number.isSafeInteger(g.uses)&&g.uses>=0&&(bootstrap?g.max_uses===1&&g.uses===0:g.max_uses===null),'NATIVE_WRITE_SINGLE_USE_OR_READ_WINDOW');
@@ -48,7 +48,7 @@ function readAuthority(state,now){
 function current(row,reference,type,authority,now){
   ref(reference);fresh(row,now);
   assertContract(row.id===reference.id&&row.version===reference.version&&row.content_hash===reference.content_hash,'SERVER_RECORD_REFERENCE');
-  assertContract(row.canonical_hash_algorithm==='clued_private.m1_record_content_hash'&&hex.test(row.recomputed_server_content_hash)&&row.content_hash===row.recomputed_server_content_hash,'REAL_SERVER_FULL_RECORD_HASH_REQUIRED');
+  assertContract(row.canonical_hash_algorithm==='whimwren_private.m1_record_content_hash'&&hex.test(row.recomputed_server_content_hash)&&row.content_hash===row.recomputed_server_content_hash,'REAL_SERVER_FULL_RECORD_HASH_REQUIRED');
   assertContract(row.canonical_scope===POLICY.scope&&row.record_currentness==='CURRENT'&&row.lifecycle_status==='active'&&row.record_type===type&&row.authority===authority,'CURRENT_RECORD_SCOPE_TYPE_AUTHORITY');return row;
 }
 function legacyOwner(row,identity,legacyHash,receiptId,now){
@@ -59,11 +59,19 @@ function legacyOwner(row,identity,legacyHash,receiptId,now){
   // not proven; a mismatch is NOT resolved by reinterpreting it as body SHA.
   return {id:row.id,version:row.version,content_hash:row.content_hash};
 }
+// Owner anchor 46b0ff1c is history and keeps subject.definition_id clued.model-program.DatasetSplit. Compare its
+// value under the new name, as the database's whimwren_private.storage_contract_id_v1 does; the anchor is never edited.
+const LEGACY_MODEL_ID=/^clued\.(?:model-program\.|model-dataset-split-|model-domain-)/;
+function currentDesignation(value){
+  if(!object(value)||!object(value.subject)||typeof value.subject.definition_id!=='string')return value;
+  const id=value.subject.definition_id;
+  return LEGACY_MODEL_ID.test(id)?{...value,subject:{...value.subject,definition_id:'whimwren.'+id.slice('clued.'.length)}}:value;
+}
 function verifyOwnerBundle(rows,now){
   assertContract(object(rows),'PRIVATE_FOUNDATION_BUNDLE');const adoption=P.domain.owner_adoption,recognizer=P.server.owner_final_recognizer;
   const adoptionRef=legacyOwner(rows.adoption,{id:adoption.canonical_record_id,version:adoption.record_version},adoption.record_content_sha256,adoption.canonical_receipt_id,now);
   const recognizerRef=legacyOwner(rows.recognizer,recognizer.record_ref,recognizer.record_ref.content_hash,recognizer.receipt_id,now);
-  assertContract(equal(rows.recognizer.type_fields?.model_final_recognizer,recognizer.expected_fields),'COMPLETE_FINAL_RECOGNIZER_DESIGNATION');
+  assertContract(equal(currentDesignation(rows.recognizer.type_fields?.model_final_recognizer),recognizer.expected_fields),'COMPLETE_FINAL_RECOGNIZER_DESIGNATION');
   assertContract(recognizer.expected_fields.domain_permission_granted===false,'DESIGNATION_IS_NOT_DOMAIN_GRANT');
   return {owner_adoption_server_ref:adoptionRef,final_recognizer_server_ref:recognizerRef};
 }
