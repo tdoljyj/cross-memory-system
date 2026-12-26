@@ -17,6 +17,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261226015000_whimwren_b8_credential_verifier_write_v2_v1.sql';
+const DROP_SHELLS = '20261227020000_whimwren_b8_drop_old_shells_v1.sql';
 const hex = () => crypto.randomBytes(32).toString('hex');
 const sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 const cv1 = (proof) => `cv1:${sha256(`clued.credential-verifier.v1:${proof}`)}`;
@@ -67,15 +68,23 @@ test('B8 credential verifier v2 step 2: new credentials written as cv2, agent Bi
       'whimwren_private.ci_renew_binding_v1(public.whimwren_agent_bindings,whimwren_private.authorizations_v12,text,timestamp with time zone)'])].sort());
     const bodies = async () => Object.fromEntries((await admin.query(`select s, pg_get_functiondef(to_regprocedure(s)) body
       from unnest($1::text[]) s where to_regprocedure(s) is not null`, [signatures])).rows.map((r) => [r.s, r.body]));
-    let before;
-    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql')).sort()) {
-      if (name === MIGRATION) before = await bodies();
+    // B8's later drop of the old-name shells renames two settings inside these function bodies, so running this file
+    // again after it would put the old names back. The replay cases run on the chain as it stood before that drop;
+    // the rest of the chain is applied afterwards and every other case runs on the full chain.
+    const names = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql')).sort();
+    const cut = names.indexOf(DROP_SHELLS);
+    assert.ok(names.includes(MIGRATION), `${MIGRATION} must be in the migration folder`);
+    assert.ok(cut > names.indexOf(MIGRATION), `${DROP_SHELLS} sorts after ${MIGRATION}`);
+    const apply = async (name) => {
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    };
+    let before;
+    for (const name of names.slice(0, cut)) {
+      if (name === MIGRATION) before = await bodies();
+      await apply(name);
     }
-    assert.ok(before, `${MIGRATION} must be in the migration folder`);
     await allowRawTestBindings(admin);
-    const after = await bodies();
     const one = async (text, args = []) => (await admin.query(text, args)).rows[0];
     const userId = crypto.randomUUID();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'cv2-write@example.invalid',now())`, [userId]);
@@ -87,6 +96,48 @@ test('B8 credential verifier v2 step 2: new credentials written as cv2, agent Bi
     const queued = async () => (await one('select count(*)::int n from whimwren_private.credential_upgrades_v2')).n;
     const resolve = (value, client = admin) =>
       client.query(`select (whimwren_private.resolve_binding($1,'context:read','global')).id`, [value]);
+
+    await t.test('the old definitions are saved before the change, and a second run changes nothing', async () => {
+      const saved = (await admin.query(`select row_key, old_value->>'definition' definition
+        from whimwren_private.b8_fn14_backup_v1 where kind='b8cv3_function'`)).rows;
+      assert.equal(saved.length, signatures.length);
+      for (const { row_key, definition } of saved) {
+        const sig = (await one(`select s from unnest($1::text[]) s where to_regprocedure(s)=to_regprocedure($2)`, [signatures, row_key]))?.s;
+        assert.ok(sig, `${row_key} is one of the patched functions`);
+        assert.equal(definition, before[sig], `${sig} backup is the definition from before the migration`);
+      }
+      const snapshot = async () => ({ bodies: await bodies(),
+        added: (await admin.query(`select s, pg_get_functiondef(to_regprocedure('whimwren_private.'||s)) d from unnest($1::text[]) s`,
+          [NEW_FUNCTIONS])).rows,
+        triggers: (await admin.query(`select tgname from pg_trigger where tgrelid='whimwren_private.credential_upgrades_v2'::regclass
+          and not tgisinternal`)).rows,
+        backups: (await one(`select count(*)::int n from whimwren_private.b8_fn14_backup_v1 where kind='b8cv3_function'`)).n });
+      const first = await snapshot();
+      await admin.query(sql);
+      assert.deepEqual(await snapshot(), first, 'running the file again leaves every body and backup as it was');
+    });
+
+    await t.test('the rollback file restores the old bodies, keeps cv2 rows working, and the migration applies again', async () => {
+      const proof = hex();
+      const { id } = await bind(proof);
+      assert.equal(await stored(id), cv2(proof));
+      const applied = await bodies();
+      await admin.query(rollbackSql);
+      assert.deepEqual(await bodies(), before, 'every patched function is back to its definition from before');
+      assert.equal((await one(`select to_regclass('whimwren_private.credential_upgrades_v2') is null gone`)).gone, true);
+      for (const sig of NEW_FUNCTIONS) {
+        assert.equal((await one(`select to_regprocedure($1) is null gone`, [`whimwren_private.${sig}`])).gone, true, `${sig} dropped`);
+      }
+      assert.equal((await resolve(proof)).rows[0].id, id, 'a cv2 Binding still resolves');
+      const raw = hex();
+      assert.equal((await bind(raw)).token_hash, cv1(raw), 'new ones are cv1 again');
+      await admin.query(sql);
+      assert.deepEqual(await bodies(), applied, 'the migration applies again to the same result');
+    });
+
+    for (const name of names.slice(cut)) await apply(name);
+    await allowRawTestBindings(admin);
+    const after = await bodies();
 
     await t.test('every anchor was there before and is replaced; nothing but credential_verifier_v1 computes cv1 for a write', async () => {
       for (const p of patches) {
@@ -216,44 +267,6 @@ test('B8 credential verifier v2 step 2: new credentials written as cv2, agent Bi
       } finally { await admin.query('reset lock_timeout'); await other.query('commit'); }
       assert.equal((await resolve(proof)).rows[0].id, id);
       assert.equal(await stored(id), cv2(proof), 'converted on the next use');
-    });
-
-    await t.test('the old definitions are saved before the change, and a second run changes nothing', async () => {
-      const saved = (await admin.query(`select row_key, old_value->>'definition' definition
-        from whimwren_private.b8_fn14_backup_v1 where kind='b8cv3_function'`)).rows;
-      assert.equal(saved.length, signatures.length);
-      for (const { row_key, definition } of saved) {
-        const sig = (await one(`select s from unnest($1::text[]) s where to_regprocedure(s)=to_regprocedure($2)`, [signatures, row_key]))?.s;
-        assert.ok(sig, `${row_key} is one of the patched functions`);
-        assert.equal(definition, before[sig], `${sig} backup is the definition from before the migration`);
-      }
-      const snapshot = async () => ({ bodies: await bodies(),
-        added: (await admin.query(`select s, pg_get_functiondef(to_regprocedure('whimwren_private.'||s)) d from unnest($1::text[]) s`,
-          [NEW_FUNCTIONS])).rows,
-        triggers: (await admin.query(`select tgname from pg_trigger where tgrelid='whimwren_private.credential_upgrades_v2'::regclass
-          and not tgisinternal`)).rows,
-        backups: (await one(`select count(*)::int n from whimwren_private.b8_fn14_backup_v1 where kind='b8cv3_function'`)).n });
-      const first = await snapshot();
-      await admin.query(sql);
-      assert.deepEqual(await snapshot(), first, 'running the file again leaves every body and backup as it was');
-    });
-
-    await t.test('the rollback file restores the old bodies, keeps cv2 rows working, and the migration applies again', async () => {
-      const proof = hex();
-      const { id } = await bind(proof);
-      assert.equal(await stored(id), cv2(proof));
-      const applied = await bodies();
-      await admin.query(rollbackSql);
-      assert.deepEqual(await bodies(), before, 'every patched function is back to its definition from before');
-      assert.equal((await one(`select to_regclass('whimwren_private.credential_upgrades_v2') is null gone`)).gone, true);
-      for (const sig of NEW_FUNCTIONS) {
-        assert.equal((await one(`select to_regprocedure($1) is null gone`, [`whimwren_private.${sig}`])).gone, true, `${sig} dropped`);
-      }
-      assert.equal((await resolve(proof)).rows[0].id, id, 'a cv2 Binding still resolves');
-      const raw = hex();
-      assert.equal((await bind(raw)).token_hash, cv1(raw), 'new ones are cv1 again');
-      await admin.query(sql);
-      assert.deepEqual(await bodies(), applied, 'the migration applies again to the same result');
     });
   } finally {
     await other?.end().catch(() => {});

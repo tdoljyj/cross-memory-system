@@ -19,7 +19,7 @@ begin
     insert into whimwren_private.raw_binding_grants_v1(binding_id,context_key,actions,reason)
       values(whimwren_binding_id,'global',array['read','write'],'canonical search regression fixture');
     session_data:=public.whimwren_mcp_restore(binding_hash,'{"context_key":"global"}');
-    result:=public.clued_record_mutate(binding_hash,jsonb_build_object(
+    result:=public.whimwren_record_mutate(binding_hash,jsonb_build_object(
       'operation','create','record_type','note','record_schema_version',1,'scope','global',
       'lifecycle_status','active','authority','user_explicit','user_confirmed',true,
       'confidence_reason','isolated regression fixture','idempotency_key',gen_random_uuid()::text,

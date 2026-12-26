@@ -61,14 +61,14 @@ SET LOCAL statement_timeout = '15s';
 export function buildStateSql(resource) {
   const row = rowOf(resource);
   return `BEGIN READ ONLY;
-WITH a AS (SELECT token_hash, revoked_at FROM clued_private.authorization_issuers_v12 WHERE resource='${row.resource}')
+WITH a AS (SELECT token_hash, revoked_at FROM whimwren_private.authorization_issuers_v12 WHERE resource='${row.resource}')
 SELECT json_build_object(
   'registrations', (SELECT count(*) FROM a),
   'identity_key', (SELECT min(token_hash) FROM a),
   'revoked', (SELECT coalesce(bool_or(revoked_at IS NOT NULL),false) FROM a),
   'active', (SELECT count(*) FROM a
-      JOIN clued_private.issuer_identities_v1 i ON i.kind='authorization' AND i.legacy_key=a.token_hash
-      JOIN clued_private.issuer_credentials_v1 c ON c.issuer_id=i.id
+      JOIN whimwren_private.issuer_identities_v1 i ON i.kind='authorization' AND i.legacy_key=a.token_hash
+      JOIN whimwren_private.issuer_credentials_v1 c ON c.issuer_id=i.id
       WHERE c.state='active' AND (c.valid_until IS NULL OR c.valid_until>clock_timestamp())))::text;
 COMMIT;
 `;
@@ -85,50 +85,50 @@ DECLARE
   target_resource constant text := '${row.resource}';
   v_issuer_id uuid;
   stale bigint;
-  registered clued_private.authorization_issuers_v12;
+  registered whimwren_private.authorization_issuers_v12;
 BEGIN
 ${PREFLIGHT}
-  LOCK TABLE clued_private.authorization_issuers_v12 IN SHARE ROW EXCLUSIVE MODE;
-  IF EXISTS (SELECT 1 FROM clued_private.authorization_issuers_v12
+  LOCK TABLE whimwren_private.authorization_issuers_v12 IN SHARE ROW EXCLUSIVE MODE;
+  IF EXISTS (SELECT 1 FROM whimwren_private.authorization_issuers_v12
       WHERE resource=target_resource AND token_hash<>identity_key) THEN
     RAISE EXCEPTION 'issuer_step_resource_already_registered' USING ERRCODE='40001';
   END IF;
-  SELECT * INTO registered FROM clued_private.authorization_issuers_v12
+  SELECT * INTO registered FROM whimwren_private.authorization_issuers_v12
     WHERE token_hash=identity_key FOR UPDATE;
   IF FOUND THEN
     IF registered.resource<>target_resource OR registered.name<>'${row.name}'
       OR registered.revoked_at IS NOT NULL THEN
       RAISE EXCEPTION 'issuer_step_existing_identity_conflict' USING ERRCODE='40001';
     END IF;
-    SELECT id INTO STRICT v_issuer_id FROM clued_private.issuer_identities_v1
+    SELECT id INTO STRICT v_issuer_id FROM whimwren_private.issuer_identities_v1
       WHERE kind='authorization' AND legacy_key=identity_key;
-    IF EXISTS (SELECT 1 FROM clued_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id
+    IF EXISTS (SELECT 1 FROM whimwren_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id
         AND c.state='active' AND (c.valid_until IS NULL OR c.valid_until>clock_timestamp())) THEN
       RAISE EXCEPTION 'issuer_step_active_credential_exists' USING ERRCODE='40001';
     END IF;
     -- A staged generation left by a run that stopped before its secret was written can never be activated.
-    FOR stale IN SELECT c.generation FROM clued_private.issuer_credentials_v1 c
+    FOR stale IN SELECT c.generation FROM whimwren_private.issuer_credentials_v1 c
         WHERE c.issuer_id=v_issuer_id AND c.state='staged' LOOP
-      PERFORM clued_private.issuer_credential_retire_v1(v_issuer_id,stale);
+      PERFORM whimwren_private.issuer_credential_retire_v1(v_issuer_id,stale);
     END LOOP;
   ELSE
-    IF EXISTS (SELECT 1 FROM clued_private.issuer_identities_v1
+    IF EXISTS (SELECT 1 FROM whimwren_private.issuer_identities_v1
         WHERE kind='authorization' AND legacy_key=identity_key) THEN
       RAISE EXCEPTION 'issuer_step_orphan_identity_conflict' USING ERRCODE='40001';
     END IF;
-    INSERT INTO clued_private.authorization_issuers_v12(token_hash,resource,name)
+    INSERT INTO whimwren_private.authorization_issuers_v12(token_hash,resource,name)
       VALUES(identity_key,target_resource,'${row.name}');
-    SELECT id INTO STRICT v_issuer_id FROM clued_private.issuer_identities_v1
+    SELECT id INTO STRICT v_issuer_id FROM whimwren_private.issuer_identities_v1
       WHERE kind='authorization' AND legacy_key=identity_key;
-    IF EXISTS (SELECT 1 FROM clued_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id) THEN
+    IF EXISTS (SELECT 1 FROM whimwren_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id) THEN
       RAISE EXCEPTION 'issuer_step_implicit_credential_forbidden' USING ERRCODE='55000';
     END IF;
   END IF;
-  PERFORM clued_private.issuer_credential_stage_v1(v_issuer_id,expected_verifier);
+  PERFORM whimwren_private.issuer_credential_stage_v1(v_issuer_id,expected_verifier);
 END
 $issuer_stage$;
-SELECT c.generation FROM clued_private.issuer_credentials_v1 c
-  JOIN clued_private.issuer_identities_v1 i ON i.id=c.issuer_id
+SELECT c.generation FROM whimwren_private.issuer_credentials_v1 c
+  JOIN whimwren_private.issuer_identities_v1 i ON i.id=c.issuer_id
   WHERE i.kind='authorization' AND i.legacy_key='${identityKey}' AND c.verifier='${verifier}' AND c.state='staged';
 COMMIT;
 `;
@@ -142,19 +142,19 @@ export function buildActivateSql({ resource, identityKey, verifier, generation }
   return `${HEAD}DO $issuer_activate$
 DECLARE v_issuer_id uuid;
 BEGIN
-  SELECT i.id INTO STRICT v_issuer_id FROM clued_private.issuer_identities_v1 i
-    JOIN clued_private.authorization_issuers_v12 a ON a.token_hash=i.legacy_key
+  SELECT i.id INTO STRICT v_issuer_id FROM whimwren_private.issuer_identities_v1 i
+    JOIN whimwren_private.authorization_issuers_v12 a ON a.token_hash=i.legacy_key
     WHERE i.kind='authorization' AND i.legacy_key='${identityKey}'
       AND a.resource='${row.resource}' AND a.revoked_at IS NULL;
-  IF EXISTS (SELECT 1 FROM clued_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id
+  IF EXISTS (SELECT 1 FROM whimwren_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id
       AND c.generation=${generation} AND c.verifier='${verifier}' AND c.state='active') THEN
     RETURN;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM clued_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id
+  IF NOT EXISTS (SELECT 1 FROM whimwren_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id
       AND c.generation=${generation} AND c.verifier='${verifier}' AND c.state='staged') THEN
     RAISE EXCEPTION 'issuer_step_stage_missing' USING ERRCODE='40001';
   END IF;
-  PERFORM clued_private.issuer_credential_activate_v1(v_issuer_id,${generation});
+  PERFORM whimwren_private.issuer_credential_activate_v1(v_issuer_id,${generation});
 END
 $issuer_activate$;
 COMMIT;
