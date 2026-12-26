@@ -258,7 +258,8 @@ class SuspectedSecretTest(Harness):
                 (f"密码 {value}.", value), (f"密码 {value}-", value), (f"密码 {value}:记住", value),
                 (f"密码 {symbols}", symbols), (f"密码 {dotted}", dotted), (f"密码改成{value}/", value),
                 (f"密码就是 {value}", value), (f"密码用 {value}", value), (f"password {value}", value),
-                (f"API key {plain}", plain), (f"密钥如下\n{value}", value), (f"密码就是 {digits}", digits))):
+                (f"API key {plain}", plain), (f"密钥如下\n{value}", value), (f"密码就是 {digits}", digits),
+                (f"密码改成了/就是/用 {value}", value), (f"密码改成新的 {value}", value))):
             with self.subTest(case=index):
                 self.assert_masked(f"s{index}", f"记住，{text}", secret)
 

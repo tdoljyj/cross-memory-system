@@ -93,7 +93,8 @@ MASK_NOTE = "原话里像密码的内容已隐去，写进 Whimwren 或本机记
 KEY_WORD = re.compile(r"(?i)密码|口令|密钥|钥匙|令牌"
                       r"|(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|token|api[ _-]?key)s?(?![A-Za-z0-9])")
 # "says" marks a link that announces a value: then any run of 6 counts, digits or letters alone too.
-LINK = re.compile(r"(?i)(?:(?P<says>就是|是|为|如下|[:：=]|is(?![A-Za-z]))|改成了?|改为了?|换成了?|换为了?|设为了?|设成了?|用|从"
+LINK = re.compile(r"(?i)(?:(?P<says>就是|是|为|如下|[:：=]|is(?![A-Za-z]))|改成了?|改为了?|换成了?|换为了?|设为了?|设成了?|用|从|新的"
+                  r"|(?<=[^\x00-\x7f])/(?=[^\x00-\x7f])"
                   r"|[\s,，'\"“”‘’`「」『』【】（）()\[\]<>《》]|-+>?(?=\s)|—|→)*")
 # Between two values of one key word: "从 X 改成 Y", "X 或 Y".
 NEXT = re.compile(r"(?i)(?:[\s,，、]|或者|或|和|改成了?|改为了?|换成了?|变成|(?:and|or|to)(?![A-Za-z]))*")
