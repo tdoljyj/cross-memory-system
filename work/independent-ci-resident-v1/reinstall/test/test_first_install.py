@@ -12,6 +12,8 @@ rconfig = importlib.util.module_from_spec(spec); spec.loader.exec_module(rconfig
 sha = lambda b: hashlib.sha256(b).hexdigest()
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 NODE = '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node'
+# the pinned node's path before the rename: a template sampled then is signed over it
+OLD_NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
 FACTS = ('prCannotReadSignerKey', 'noControllerMounts', 'noCredentials', 'networkDisabled', 'cleanupQualified')
 
 DRIVER = r"""
@@ -105,6 +107,37 @@ class SignFirst(unittest.TestCase):
         def entry(role, pol, pay):
             pol['entryFile'] = '/opt/whimwren-independent-ci/source-v2/other.mjs'
         self.assertEqual(self.node('first', self.build(entry))['code'], 'POLICY_DIFFERS_FROM_THE_TEMPLATE_OUTSIDE_NODE_AND_RECORD_VALUES')
+
+    # A template sampled before the rename: publish renamed its nodeExecutable and kept the signature over the old path.
+    def renamed_template(self, mutate=None, after=None):
+        args = self.build(mutate)
+        for role in ROLES:
+            path = os.path.join(args['templateDir'], role + '.qualification.json')
+            payload = json.load(open(path, encoding='utf-8'))['payload']
+            q = self.node('sign', {'priv': self.tkey['priv'], 'payload': {**payload, 'nodeExecutable': OLD_NODE}})
+            q['payload']['nodeExecutable'] = NODE
+            if after:
+                after(role, q)
+            open(path, 'w', encoding='utf-8').write(json.dumps(q))
+        return args
+
+    def test_a_template_signed_over_the_old_node_path_and_renamed_is_accepted(self):
+        r = self.node('first', self.renamed_template())
+        self.assertEqual(r['status'], 'FIRST_QUALIFICATIONS_V2_SIGNED', r)
+
+    def test_a_renamed_template_with_another_value_changed_is_refused(self):
+        def image(role, q):
+            q['payload']['image'] = 'img@sha256:' + '9' * 64
+        self.assertEqual(self.node('first', self.renamed_template(after=image))['code'], 'TEMPLATE_QUALIFICATION_REFUSED')
+
+    def test_a_third_node_path_is_refused(self):
+        other = '/usr/bin/node'
+        def policy(role, pol, pay):
+            pol['nodeExecutable'] = pay['nodeExecutable'] = other
+        self.assertEqual(self.node('first', self.build(policy))['code'], 'ROLE_POLICY_V3_REFUSED')
+        def template(role, q):
+            q['payload']['nodeExecutable'] = other
+        self.assertEqual(self.node('first', self.renamed_template(after=template))['code'], 'TEMPLATE_QUALIFICATION_REFUSED')
 
     def test_another_signer_than_the_configured_one_is_refused(self):
         a = self.build(); a['keyId'] = 'other-node-result-key'

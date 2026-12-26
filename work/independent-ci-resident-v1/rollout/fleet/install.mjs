@@ -128,7 +128,7 @@ function requireOrdinals(current) {
 // ---- LEGACY, permanent (naming PR-G; a sealed kit's bytes never change): the sealed kit of an earlier Release carries its template node's ----
 // Linux version facts as that node wrote them (linux-version-facts/1, `generation`, `staged.generation`). readKit reads them here, once, and the
 // facts and the bytes handed on to the new node are the /2 document. Only the kit reads this; a node's own facts are /2 only.
-const LEGACY_FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/1';
+const LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1';
 // facts: the parsed version-facts.json of the sealed kit's template -> the same facts with the new names (a /2 document comes back as it is)
 export function readLegacyLinuxFacts(facts) {
   if (facts?.contract !== LEGACY_FACTS_CONTRACT) return facts;
