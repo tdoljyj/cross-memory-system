@@ -28,6 +28,12 @@ test('a component published by the merge is fixed by its own command, not by the
   assert.match(sequence('another problem'), /1\. .*component-version-integration/);
   assert.match(sequence('another problem', own), /1\. git merge[^]*2\. .*component-version-integration/);
   assert.doesNotMatch(sequence('another problem', own).split('2. ')[1], /<main commit>|<candidate commit>/, 'main moved in step 1');
+  const pins = { id: 'control-source-pins', status: 'stale', details: [], fix: '' };
+  const both = render({ base: 'a'.repeat(40), results: [{ id: 'components', status: 'stale', details: ['another problem', own], fix: '' }, pins] }).split('fix sequence:')[1];
+  assert.match(both, /1\. git merge[^]*2\. .*control-source-pins[^]*3\. .*component-version-integration[^]*4\. .*check-pinned-registries/);
+  assert.doesNotMatch(both, /a{40}/, 'every later step measures against the merged main');
+  const pinsOnly = render({ base: null, results: [pins] }).split('fix sequence:')[1];
+  assert.doesNotMatch(pinsOnly, /component-version-integration/, 'components are fine, so no step for them');
 });
 
 test('the command the Python check prints for the plugin is the one the fix sequence shows', () => {

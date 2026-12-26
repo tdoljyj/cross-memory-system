@@ -183,12 +183,17 @@ export function render({ base, results }) {
   if (stale.length > 0) {
     out.push('fix sequence:');
     let n = 1;
-    if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', base ?? '<main commit>')}`);
-    const components = stale.find((r) => r.id === 'components');
-    for (const fix of components ? componentsFixes(components.details) : []) out.push(`  ${n++}. ${fix.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
+    const components = stale.find((r) => r.id === 'components'), details = components?.details ?? [];
+    const merging = details.filter((line) => OWN_COMMAND.test(line)).map((line) => OWN_COMMAND.exec(line)[1]);
+    // A command that merges main goes first: every later step then measures against the main it brought in.
+    const main = merging.length ? MERGED_MAIN : base ?? '<main commit>';
+    const step = (fix) => out.push(`  ${n++}. ${fix.replace('<main commit>', main)}   (commit generated outputs before testing the final candidate)`);
+    const fixes = components ? componentsFixes(details) : [];
+    fixes.filter((fix) => merging.includes(fix)).forEach(step);
+    if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', main)}`);
+    fixes.filter((fix) => !merging.includes(fix)).forEach(step);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);
-    const merged = components?.details?.some((line) => OWN_COMMAND.test(line));
-    out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${merged ? MERGED_MAIN : base ?? '<main commit>'}`);
+    out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${main}`);
   }
   if (stale.length) out.push(`${stale.length} registr${stale.length === 1 ? 'y is' : 'ies are'} stale; review the findings before committing.`);
   const missing = results.filter((r) => r.status === 'missing');
