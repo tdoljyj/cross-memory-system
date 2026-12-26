@@ -60,7 +60,14 @@ const B4_SAFE_RENAME_ROWS=JSON.parse(fs.readFileSync(new URL('./fixtures/whimwre
 // Whimwren 改名 B4（第三轮预登记）：四个门控工作流的下一版已登记（fixtures/whimwren-b4-relay-audience-prereg.json）。
 // installed=false 时盘上仍是 before；装上后（true）先按逐字替换倒回 before（PR-2 装上的那一版），再走下面的还原链。
 const B4_R3=JSON.parse(fs.readFileSync(new URL('./fixtures/whimwren-b4-relay-audience-prereg.json',import.meta.url),'utf8'));
-const readR3Unwound=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8'),row=B4_R3.rows.find(r=>r.file===file);
+// Whimwren 改名 B8（PR-A 预登记）：G4 下一版只把 db lint 的 clued_private 改成 whimwren_private（两处）。盘上仍是 before
+// （4a150bb9）；B8 装上后盘上是 after，这里换回 before，往前投历史的各段不用改。
+const G4_B8={before:'4a150bb96cee7ee14038c91d7daeb4a9d2cef23b',after:'ddf6397a6259068fd01ffee4ca49af6924363253',
+  now:'--schema public,whimwren_private ',old:'--schema public,clued_private '};
+const readInstalled=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+  if(file!==G4_FILE||workflowBlob(text)!==G4_B8.after)return text;
+  const before=text.replaceAll(G4_B8.now,G4_B8.old);assert.equal(workflowBlob(before),G4_B8.before,file);return before;};
+const readR3Unwound=file=>{const text=readInstalled(file),row=B4_R3.rows.find(r=>r.file===file);
   if(!row)return text;
   assert.equal(workflowBlob(text),B4_R3.installed?row.after:row.before,`${file}: disk generation`);
   if(!B4_R3.installed)return text;
@@ -143,10 +150,25 @@ test('all original sources and complete successors roundtrip without losing byte
   // whimwren-*，再加文件内安全改名），先预登记十个，改名 PR 再装上（下面先剥掉，还是 82 个）。
   // Whimwren 改名 B4（第三轮预登记）：四个门控工作流的下一版（中继受众、gitleaks 标记两种名、__WHIMWREN_BUILD_SHA__），
   // 先预登记四个，工作流 PR 再装上（下面先剥掉，还是 92 个）。
-  assert.equal(sources(decoded).length,96);
+  // Whimwren 改名 B8（PR-A 预登记）：G4 的 db lint 改查 whimwren_private 的下一版（下面先剥掉，还是 96 个）。
+  assert.equal(sources(decoded).length,97);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren 改名 B8（PR-A 预登记）：G4 下一版恰好是已装版换掉两处 lint 模式名，门与角色按锁定解析器可复算；先剥掉。
+  {
+    const installed=readInstalled(G4_FILE);assert.equal(workflowBlob(installed),G4_B8.before,G4_FILE);
+    assert.equal(installed.split(G4_B8.old).length,3,G4_FILE);
+    const next=installed.replaceAll(G4_B8.old,G4_B8.now);assert.equal(workflowBlob(next),G4_B8.after,G4_FILE);
+    const picked=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_B8.after);
+    assert.equal(picked.length,1,G4_FILE);assert.equal(picked[0].source_yaml,next,G4_FILE);
+    original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_B8.after);
+    const roles=oldRoles.workflows[G4_FILE].sources[G4_B8.after],jobs=yaml.parse(next).jobs;
+    assert.equal(roles.length,2,G4_FILE);
+    for(const role of roles)assert.equal(roleDefinitionDigest(jobs[role.job_id]),role.definition_sha256,role.job_id);
+    delete oldRoles.workflows[G4_FILE].sources[G4_B8.after];
+  }
+  assert.equal(sources(original).length,96);
   for(const row of B4_R3.rows){
     assert.equal(workflowBlob(readR3Unwound(row.file)),row.before,row.file);
     assert.equal(original.workflows[row.file].accepted_sources.filter(source=>source.workflow_blob===row.after).length,1,row.file);
