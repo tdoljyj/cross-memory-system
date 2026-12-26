@@ -555,6 +555,14 @@ const PLACEMENT_SUCCESSORS = Object.freeze([
     role: "1178fe95ff6c72a1725cfd31cdb7bed020c6fcc072b6723692ac687a0aa1f795",
     gate: "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
     bases: Object.freeze(["0f00c642b813551f15a7617a5af50397b66f4528", "08754d49dec6ba5534ed5e6a80a489d6c3c92433"]) }),
+  // Whimwren 改名 B4（第三轮预登记）：再下一版只改 contract-placement 作业里两处：中继 OIDC 受众与通知标题
+  // clued-hosted-relay-v1 换成 whimwren-hosted-relay-v1，esbuild 在旧的 __CLUED_BUILD_SHA__ 之外再定义 __WHIMWREN_BUILD_SHA__
+  // （同一个值）。门不变（5b602122…）。它的前一版只能是已装的 08754d49… 或它自己；跳代和回滚都不认。
+  Object.freeze({ blob: "1360f654a972420766ff05008a7d93b3e30d4758",
+    sha256: "9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296",
+    role: "71a285f47416a19f5324fab2ae4f37bd6cbd079de004ab69dd782f7e6e294433",
+    gate: "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    bases: Object.freeze(["08754d49dec6ba5534ed5e6a80a489d6c3c92433", "1360f654a972420766ff05008a7d93b3e30d4758"]) }),
 ]);
 
 // Only this independently reviewed Source/FullRole can cross the old ungated
@@ -1171,6 +1179,49 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "trivy-trusted-self-hosted",
         "definition_sha256": "68b54540dbb7329009536bbf35574b6c0d9d77f1f6b4dc1bdd176398558fea68"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "d7c2c7c5572d26b3feed2a6162ac3ae2bd5c1462",
+    "candidate_blob": "4e1e50c8583a9ef5c970f058f216ee7e37260775",
+    "candidate_sha256": "8a0d579e5951f672beb9ac1517eff5951c05a7649f3fb9d55f84f7dd3153f3c5",
+    "gate_sha256": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "d90fe91008cffa0596d57d531bc45d1ec1212a69c7416ddde6955a90a03c86b4"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "fb62f541786553e235a64976834b3c0fa3df0d42",
+    "candidate_blob": "95a1cab52361f9d26254158120ee80e0818c2393",
+    "candidate_sha256": "701f833275bd57b42cdbd8b2e3e94540a2a520f5f69320a6aa7d5c6db69cfb96",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "bb84823dc877ac70a92fb2e5d72f4272bb979a4cd795da31d3089511f556a102"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "e97ed49bbaecb50a48694a538670a4abade975d860885e3b6be14152bfa384c3"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "4b78f10ff2704ebd1dc9f9c740768fe68cc03866",
+    "candidate_blob": "57b2dca597dcef3278653e4d54ba4b317f0244ef",
+    "candidate_sha256": "b40a5e73c7e5a6277b398a198aed847cbc0fb440699ae828055c64d6c37786dd",
+    "gate_sha256": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "a23e793de9465283c47f6486e6427ec719bf166e23be8ae8e184e76e6d43e367"
       }
     ]
   }
