@@ -9,7 +9,7 @@ test("prepare's third provider traversal cannot replace the admitted intermediat
   const profile = { registration_status: "registered", profile_id: "10000000-0000-4000-8000-000000000001",
     profile_version: "1", managed_root: root, allowed_root_children: ["track"] };
   const intent = "20000000-0000-4000-8000-000000000001";
-  const authority = { artifact_id: null, artifact_role: "clued_resource", governance_class: "ordinary",
+  const authority = { artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary",
     delete_authority: false, authority_version: "authority/1", currentness_identity: "decision/1",
     workspace_version: "canonical-workspace/1" };
   const info = (id, name, parent, version = "1") => ({ id, name, parents: [parent], version,

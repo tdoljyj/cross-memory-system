@@ -14,7 +14,7 @@ import { cloudDispatchOutcome } from "../../../kernel/host/resource-center-cloud
 import { fileURLToPath } from "node:url";
 import { build, stop } from "esbuild";
 
-const authority = { artifact_id: null, artifact_role: "clued_resource", governance_class: "ordinary", delete_authority: false,
+const authority = { artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary", delete_authority: false,
   authority_version: "test/1", currentness_identity: "test/1", workspace_version: "test/1" };
 const secret = "private provider reply clued_rcw_secret /private/owner/path";
 
