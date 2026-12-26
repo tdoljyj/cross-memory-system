@@ -88,7 +88,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
   assert.equal(inspections.length, 1, "settlement cannot prepare or start a provider operation");
   assert.equal(JSON.parse(inspections[0].options.body).request.action, "inspect");
   assert.equal(providerWrites, 0, "settlement never gains a provider effect callback");
-  assert.throws(() => createDailySettlementInspector("clued_bnd_" + "a".repeat(40)), /dedicated writer Binding/);
+  assert.throws(() => createDailySettlementInspector("whimwren_bnd_" + "a".repeat(40)), /dedicated writer Binding/);
   const failed = [];
   await assert.rejects(createDailySettlementInspector(writer, async url => { failed.push(url);throw Error("offline"); }).inspect_recovery(ticket), /offline/);
   assert.deepEqual(failed, ["https://whimwren.com/v1/resource-center/write"], "no legacy fallback after a failure");

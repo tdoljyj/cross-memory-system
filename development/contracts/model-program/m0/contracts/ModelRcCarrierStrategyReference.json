@@ -5,7 +5,7 @@
   "authority_owner": "KERNEL_ONLY",
   "upstream_candidate": {
     "path": "../upstream/ModelRcCarrierDecisionCandidate_product_runtime_package_rc_20260918.json",
-    "sha256": "7ded2172a8a69b4c930d10574c6da56dde62bf6f01d10998bf708bffe113d9a8"
+    "sha256": "b9a00e0e2006662634e7ee4146eb305f15715e4c8c6db6fc53206359d44b2374"
   },
   "registered_rc_types": [
     "kernel_core",

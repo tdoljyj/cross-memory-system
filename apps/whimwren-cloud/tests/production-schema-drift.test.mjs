@@ -17,7 +17,7 @@ import {
 } from '../scripts/production-schema-drift.mjs';
 import { md5 } from '../scripts/migration-ledger.mjs';
 import { pendingBreakingFindings, stripSql } from '../scripts/release-migration-compat.mjs';
-import { readbackSql, releaseRequirements } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
+import { readbackSql, releaseRequirements, renamed } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 
 // Release-list coverage (task 0daac5e7): which unregistered migrations touch what the fleet release reads.
 const migrationFile = /^(\d{14})_(.+)\.sql$/;
@@ -44,14 +44,18 @@ function releaseCoverage({ plan, migrations, exempt }) {
   const covered = new Set(Array.from(interfaces.matchAll(/\bto_reg(?:procedure|class)\('([\w.]+)(?:\([^']*\))?'\)/g),
     ([, name]) => name));
   const unqualified = new Set(Array.from(covered, name => name.split('.').at(-1)));
+  // The probes name whimwren_private only (B7); a migration written before the rename names the same object clued_private,
+  // so a name is compared in its renamed form (release-migrations.mjs renamed, the expand migration's rewrite).
   const coveredName = name => {
-    const normalized = name.replace(/[\s"]/g, '').toLowerCase();
+    const normalized = renamed(name.replace(/[\s"]/g, '').toLowerCase());
     return (normalized.includes('.') ? covered.has(normalized) : unqualified.has(normalized)) ? normalized : null;
   };
   const files = [...migrations.keys()].filter(file => migrationFile.test(file)).sort();
   const versionOf = file => file.slice(0, 14);
   const candidates = files.filter(file => versionOf(file) > first && !registered.has(file));
   const text = file => migrations.get(file);
+  const renamedTexts = new Map();
+  const renamedText = file => renamedTexts.get(file) ?? renamedTexts.set(file, renamed(text(file))).get(file);
   const created = file => new Set(Array.from(withoutComments(text(file)).matchAll(createRule), ([, name]) => name.toLowerCase())
     .filter(name => !name.startsWith('pg_temp.')));
   const uses = (sql, name) => new RegExp(String.raw`(?<![\w$.])${name.replace('.', String.raw`\s*\.\s*`)}(?![\w$])`, 'i').test(sql);
@@ -90,7 +94,7 @@ function releaseCoverage({ plan, migrations, exempt }) {
       }
     }
     for (const [, probe] of readbackSql([row]).matchAll(probeRule)) {
-      const origin = files.find(file => text(file).includes(probe));
+      const origin = files.find(file => text(file).includes(probe) || renamedText(file).includes(probe));
       if (findings.has(origin)) hit(origin, 'needed', 'probe', row.probe);
     }
   });

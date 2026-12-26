@@ -225,7 +225,9 @@ export async function runReviewedSelfTest(plan) {
   check(await fileHash(plan.prepared.reviewedIgnore) === report.ignore_sha256, 'EXACT_REVIEWED_IGNORE_CHANGED');
   const ignore = await fsp.readFile(plan.prepared.reviewedIgnore, 'utf8');
   const config = await fsp.readFile(path.join(plan.prepared.repository, '.gitleaks.toml'), 'utf8');
-  const expected = config.split(/\r?\n/).filter(line => line.startsWith('# clued-reviewed-finding: ')).map(line => JSON.parse(line.slice('# clued-reviewed-finding: '.length)).fingerprint).join('\n') + '\n';
+  // Whimwren rename: the reviewed-finding marker is read under the old and the new prefix (the writer is unchanged).
+  const markers = ['# clued-reviewed-finding: ', '# whimwren-reviewed-finding: '];
+  const expected = config.split(/\r?\n/).flatMap(line => { const m = markers.find(p => line.startsWith(p)); return m === undefined ? [] : [JSON.parse(line.slice(m.length)).fingerprint]; }).join('\n') + '\n';
   check(ignore === expected, 'EXACT_REVIEWED_IGNORE_MISMATCH'); await fsp.chmod(plan.prepared.reviewedIgnore, 0o444);
   await writeOnce(path.join(plan.prepared.control, 'self-test-report.json'), canonical(report));
   completedSelfTests.set(report, digest(plan.prepared)); return Object.freeze(report);

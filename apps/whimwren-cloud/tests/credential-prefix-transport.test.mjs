@@ -1,7 +1,7 @@
-// 489152fa B6 PR-3a (task 738ae4ea): credential prefixes, acceptance only.
-// Every Worker-side credential check reads both the old `clued_` prefix and
-// the new `whimwren_` prefix from worker/credential-prefix.ts; issuance is
-// untouched (PR-3b). Synthetic RPC only: no database.
+// 489152fa B6 PR-3a / B8-J: credential prefixes the Worker accepts.
+// Lease keys and P5 sessions are read under both the old `clued_` and the new
+// `whimwren_` prefix; Binding tokens only as `whimwren_bnd_` since B8-J, and a
+// retired `clued_bnd_` Bearer counts as no credential. Synthetic RPC only.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import os from "node:os";
@@ -20,7 +20,7 @@ const prefix = await import(pathToFileURL(path.join(directory, "credential-prefi
 const storage = await import(pathToFileURL(path.join(directory, "storage-agent-tools.mjs")).href);
 
 const UUID = "40000000-0000-4000-8000-0000000000d1";
-const legacyToken = `clued_bnd_${"s".repeat(43)}`;
+const retiredToken = `clued_bnd_${"s".repeat(43)}`;
 const publicToken = `whimwren_bnd_${"s".repeat(43)}`;
 const gateway = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
 const allFlags = { ...gateway, PROJECT_VIEWS_V2: "true", WHIMWREN_INTEGRATION_RUNTIME_V1: "true", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: "true",
@@ -45,31 +45,36 @@ function schemaPatterns(value, found = []) {
   return found;
 }
 
-// N3: the delegated OAuth grant check and the Worker Binding rules accept both
-// prefixes; a wrong length or wrong alphabet is still refused. From PR-3b the
-// Worker issues the new prefix (see N9).
-test("N3 Binding credential rules accept both prefixes and keep issuance", async () => {
-  assert.deepEqual([...prefix.BINDING_TOKEN_PREFIXES], ["whimwren_bnd_", "clued_bnd_"]);
+// N3: the delegated OAuth grant check and the Worker Binding rules accept the
+// issued prefix only; the retired one, a wrong length and a wrong alphabet are
+// refused.
+test("N3 Binding credential rules accept whimwren_bnd_ only", async () => {
+  assert.deepEqual([...prefix.BINDING_TOKEN_PREFIXES], ["whimwren_bnd_"]);
   assert.equal(prefix.ISSUED_BINDING_TOKEN_PREFIX, "whimwren_bnd_");
-  for (const token of [`clued_bnd_${"a".repeat(64)}`, `whimwren_bnd_${"a".repeat(64)}`]) {
-    assert.equal(prefix.BND_HEX_RE.test(token), true, `${token.slice(0, 12)}: grant props check must accept it`);
-    assert.equal(prefix.BND_TOKEN_RE.test(token), true, `${token.slice(0, 12)}: Bearer check must accept it`);
-    assert.equal(prefix.isBindingToken(token), true);
-  }
+  const issued = `whimwren_bnd_${"a".repeat(64)}`, retired = `clued_bnd_${"a".repeat(64)}`;
+  assert.equal(prefix.BND_HEX_RE.test(issued), true, "grant props check must accept the issued prefix");
+  assert.equal(prefix.isBindingToken(issued), true, "Bearer check must accept the issued prefix");
+  assert.equal(prefix.hasBindingTokenPrefix(issued), true);
+  assert.equal(prefix.BND_HEX_RE.test(retired), false, "a retired grant must be invalid_grant");
+  assert.equal(prefix.isBindingToken(retired), false, "a retired Bearer must be refused");
+  assert.equal(prefix.hasBindingTokenPrefix(retired), false);
+  // both are still recognised as Binding tokens, so neither is read as an account JWT
+  for (const token of [issued, retired, "clued_bnd_short"]) assert.equal(prefix.looksLikeBindingToken(token), true);
+  for (const token of ["", "eyJhbGciOi.payload.sig", `clued_lk_${"a".repeat(64)}`, null]) assert.equal(prefix.looksLikeBindingToken(token), false);
   for (const bad of [`clued_bnd_${"a".repeat(63)}`, `whimwren_bnd_${"a".repeat(63)}`, `clued_bnd_${"A".repeat(64)}`,
     `whimwren_bnd_${"z".repeat(64)}`, `other_bnd_${"a".repeat(64)}`, "clued_bnd_", ""]) {
     assert.equal(prefix.BND_HEX_RE.test(bad), false, `${bad.slice(0, 14)}: must still be invalid_grant material`);
   }
-  // the Bearer rule accepts any 32+ url-safe characters after either prefix,
+  // the Bearer rule accepts any 32+ url-safe characters after the prefix,
   // so a 43- or 64-character token is valid and a shorter one is not
-  for (const bearer of [`clued_bnd_${"a".repeat(43)}`, `whimwren_bnd_${"a".repeat(43)}`, `whimwren_bnd_${"a".repeat(64)}`])
+  for (const bearer of [`whimwren_bnd_${"a".repeat(43)}`, `whimwren_bnd_${"a".repeat(64)}`])
     assert.equal(prefix.isBindingToken(bearer), true);
-  for (const bearer of [`clued_bnd_${"a".repeat(31)}`, `whimwren_bnd_${"a".repeat(31)}`, `whimwren_bnd_${"a".repeat(20)}!`,
+  for (const bearer of [`clued_bnd_${"a".repeat(43)}`, `whimwren_bnd_${"a".repeat(31)}`, `whimwren_bnd_${"a".repeat(20)}!`,
     `other_bnd_${"a".repeat(43)}`, "whimwren_bnd_", ""]) assert.equal(prefix.isBindingToken(bearer), false);
 
   // delegated-oauth.ts reads the shared rule instead of a bare old-prefix regex
   const oauth = await readFile(path.join(root, "worker/delegated-oauth.ts"), "utf8");
-  assert.match(oauth, /BND_HEX_RE\.test\(props\.bindingToken\)/, "checkBinding must use the dual-prefix rule");
+  assert.match(oauth, /BND_HEX_RE\.test\(props\.bindingToken\)/, "checkBinding must use the shared rule");
   assert.doesNotMatch(oauth, /\^clued_bnd_/, "no bare single-prefix check may remain in delegated-oauth.ts");
   assert.match(oauth, /const bindingToken = `\$\{ISSUED_BINDING_TOKEN_PREFIX\}\$\{randomHex\(\)\}`;/,
     "issuance must read the shared issued prefix (whimwren_bnd_ from PR-3b)");
@@ -80,10 +85,8 @@ test("N3 Binding credential rules accept both prefixes and keep issuance", async
 // still refuse 63 hex digits; the storage work_claim code check does the same.
 test("N4 lk and p5s schemas and the storage work_claim check accept both prefixes", async () => {
   const worker = await loadContinuityWorker();
-  // tools/list is read with the old-prefix Bearer only: accepting the new
-  // prefix as an Authorization bearer is continuity.ts work (N1/N2 below).
   {
-    const tools = await listTools(worker, allFlags, legacyToken);
+    const tools = await listTools(worker, allFlags, publicToken);
     const patterns = schemaPatterns(tools);
     const lk = patterns.filter(pattern => pattern.includes("_lk_"));
     const p5 = patterns.filter(pattern => pattern.includes("_p5s_"));
@@ -129,7 +132,8 @@ test("N5 every database-issued credential prefix is classified", async () => {
     for (const match of sql.matchAll(/'clued_([a-z0-9]+)_'\s*\|\|/g)) found.add(match[1]);
   }
   const classes = prefix.CREDENTIAL_PREFIX_CLASSES;
-  assert.deepEqual([...classes.dualAccepted].sort(), ["bnd", "lk", "p5s", "ses"]);
+  assert.deepEqual([...classes.dualAccepted].sort(), ["lk", "p5s", "ses"]);
+  assert.deepEqual([...classes.publicOnly], ["bnd"]);
   assert.deepEqual([...classes.nodeSidePendingB7].sort(), ["brh", "brl", "ci", "hbc", "hbt", "rfo"]);
   // PR-3c switched these one-time prefixes in the same migration as PR-3b
   assert.deepEqual([...classes.oneTimeRenamed].sort(), ["apc", "ogr", "wch"]);
@@ -144,15 +148,15 @@ test("N5 every database-issued credential prefix is classified", async () => {
 });
 
 // N9 (PR-3b): the published discovery metadata names the new prefix as the one
-// issued from now on and keeps the old prefix in the accepted list.
+// issued and as the only accepted one (B8-J).
 test("N9 discovery metadata publishes whimwren_bnd_ as the issued prefix", async () => {
   const worker = await loadContinuityWorker();
   const response = await worker.fetch(new Request("https://clued.example.invalid/v1/continuity/bootstrap", { method: "GET" }), allFlags, {});
   assert.equal(response.status, 200, "the bootstrap discovery document must be served");
   const auth = (await response.json()).authentication;
   assert.equal(auth.binding_token_prefix, "whimwren_bnd_", "binding_token_prefix must be the issued prefix");
-  assert.deepEqual([...auth.binding_token_prefixes_accepted], ["whimwren_bnd_", "clued_bnd_"],
-    "both prefixes stay accepted until B8");
+  assert.deepEqual([...auth.binding_token_prefixes_accepted], ["whimwren_bnd_"],
+    "the retired prefix must not be published as accepted");
 });
 
 // N1 and N2 drive the continuity.ts prefix branches themselves. The upstream
@@ -171,32 +175,28 @@ async function withStubUpstream(run) {
   try { return await run(calls); } finally { globalThis.fetch = previous; }
 }
 
-test("N1 a whimwren_bnd_ Bearer is served like clued_bnd_ on a Binding-only entry", async () => {
+test("N1 a whimwren_bnd_ Bearer is served on a Binding-only entry and a retired clued_bnd_ Bearer is 401", async () => {
   const worker = await loadContinuityWorker();
   const call = bearer => new Request("https://clued.example.invalid/mcp", { method: "POST",
-    headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` },
+    headers: { "content-type": "application/json", origin: "https://clued.example.invalid", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
-      params: { name: "clued_p5_session_open", arguments: {} } }) });
-  const [legacy, modern] = await withStubUpstream(async () => [
-    await worker.fetch(call(legacyToken), allFlags, {}),
-    await worker.fetch(call(publicToken), allFlags, {}),
-  ]);
-  const legacyBody = await legacy.text(), modernBody = await modern.text();
-  // The old-prefix Bearer clears the Binding gate (what the RPC answers after
-  // that, here 503 from the unset P5 gateway, is irrelevant to the prefix).
-  assert.doesNotMatch(legacyBody, /revocable Agent Binding/,
-    `the clued_bnd_ Bearer must clear the Binding gate (got ${legacy.status}: ${legacyBody})`);
-  assert.equal(modern.status, legacy.status, `a new-prefix Binding token must be gated the same way (got ${modern.status}: ${modernBody})`);
-  assert.equal(modernBody, legacyBody, "a whimwren_bnd_ Bearer must not be refused where clued_bnd_ is served");
-  // tools/list must keep answering for both prefixes as well
-  const served = {
-    legacy: (await listTools(worker, allFlags, legacyToken)).map(tool => tool.name),
-    modern: (await listTools(worker, allFlags, publicToken)).map(tool => tool.name),
-  };
-  assert.deepEqual(served.modern, served.legacy, "tools/list must be served for both prefixes");
+      params: { name: "whimwren_p5_session_open", arguments: {} } }) });
+  const [modern] = await withStubUpstream(async () => [await worker.fetch(call(publicToken), allFlags, {})]);
+  const modernBody = await modern.text();
+  // The issued-prefix Bearer clears the Binding gate; what the RPC answers
+  // after that is irrelevant to the prefix.
+  assert.notEqual(modern.status, 401, `the issued prefix must be accepted (got ${modern.status}: ${modernBody})`);
+  assert.doesNotMatch(modernBody, /revocable Agent Binding/);
+  const [retired, anonymous, calls] = await withStubUpstream(async calls => [
+    await worker.fetch(call(retiredToken), allFlags, {}), await worker.fetch(call(null), allFlags, {}), calls]);
+  assert.equal(retired.status, 401, "a retired clued_bnd_ Bearer must be refused");
+  assert.equal(retired.status, anonymous.status);
+  assert.equal(await retired.text(), await anonymous.text(), "a retired Bearer must be answered like no credential at all");
+  assert.deepEqual(calls, [], "a retired Bearer must be refused before any upstream call");
+  assert.ok((await listTools(worker, allFlags, publicToken)).length > 0, "tools/list must be served for the issued prefix");
 });
 
-test("N2 requireSupabaseUser and requireNativeBearer refuse a whimwren_bnd_ Bearer as a Binding (401)", async () => {
+test("N2 account-only routes refuse Binding Bearers of either prefix (401) without forwarding them", async () => {
   const worker = await loadContinuityWorker();
   // GET /api/bindings: requireSupabaseUser -> 401 for a Binding token, no upstream call
   const bindings = bearer => new Request("https://clued.example.invalid/api/bindings", { method: "GET",
@@ -205,13 +205,8 @@ test("N2 requireSupabaseUser and requireNativeBearer refuse a whimwren_bnd_ Bear
   const native = bearer => new Request("https://clued.example.invalid/v1/context/policies/confirmation", { method: "POST",
     headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` },
     body: JSON.stringify({}) });
-  const [[legacyBindings, modernBindings, legacyNative, modernNative], calls] = await withStubUpstream(async calls => [
-    await Promise.all([worker.fetch(bindings(legacyToken), allFlags, {}), worker.fetch(bindings(publicToken), allFlags, {}),
-      worker.fetch(native(legacyToken), allFlags, {}), worker.fetch(native(publicToken), allFlags, {})]), calls]);
-  assert.equal(legacyBindings.status, 401, "a clued_bnd_ Bearer is refused as a Binding, never read as an account JWT");
-  assert.equal(modernBindings.status, 401, "a whimwren_bnd_ Bearer must be refused as a Binding, not read as an account JWT");
-  assert.equal(legacyNative.status, 401, "a clued_bnd_ Bearer is refused on a Native-only route");
-  assert.equal(modernNative.status, 401, "a whimwren_bnd_ Bearer must be refused on a Native-only route");
-  assert.deepEqual(calls.filter(url => url.includes("/auth/v1/user")), [],
-    "no Binding token of either prefix may be forwarded to /auth/v1/user");
+  const [responses, calls] = await withStubUpstream(async calls => [
+    await Promise.all([retiredToken, publicToken].flatMap(token => [worker.fetch(bindings(token), allFlags, {}), worker.fetch(native(token), allFlags, {})])), calls]);
+  assert.deepEqual(responses.map(response => response.status), [401, 401, 401, 401], "no Binding token may be read as an account JWT");
+  assert.deepEqual(calls.filter(url => url.includes("/auth/v1/")), [], "no Binding token of either prefix may be forwarded to the auth API");
 });
