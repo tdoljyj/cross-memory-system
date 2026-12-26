@@ -21,8 +21,10 @@ begin
         and exists(select 1 from jsonb_array_elements_text(case when jsonb_typeof(s.relations->'supersedes')='array'
           then s.relations->'supersedes' else '[]'::jsonb end) e(id) where lower(e.id)=c.id::text)
   )
-  select m.* into result from chain c join public.whimwren_memories m on m.user_id=p_user_id and m.id=c.id
-    where m.lifecycle_status is distinct from 'superseded' order by m.id limit 1;
+  -- "= any(array)" keeps this a primary key lookup; a join against the chain walks every record.
+  select m.* into result from public.whimwren_memories m
+    where m.user_id=p_user_id and m.id=any(array(select c.id from chain c))
+      and m.lifecycle_status is distinct from 'superseded' order by m.id limit 1;
   return result;
 end $$;
 revoke all on function whimwren_private.execution_intent_source_v1(uuid,text)
@@ -63,7 +65,7 @@ create function whimwren_private.execution_intent_rejection_v1(
   p_user_id uuid,p_binding_id uuid,p_input jsonb,p_result jsonb
 ) returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare v_ids uuid[]; v_active_only boolean; v_names jsonb; v_hidden boolean;
-  b public.whimwren_agent_bindings%rowtype; v_itemized boolean;
+  v_scopes text[];
 begin
   if p_result->>'error_code' is distinct from 'execution_intent_source_in_use' then return p_result; end if;
   if p_input ? 'source_decisions' then
@@ -73,9 +75,9 @@ begin
     v_ids:=array[(p_input->>'id')::uuid];
     v_active_only:=p_input->>'operation'='close' and not coalesce((p_input->'mutation') ? 'type_fields',false);
   end if;
+  -- Null means everything is readable: the owner's own session, or a Binding without any restriction.
   if p_binding_id is not null then
-    select * into b from public.whimwren_agent_bindings where user_id=p_user_id and id=p_binding_id;
-    v_itemized:=exists(select 1 from whimwren_private.authorizations_v12 where binding_id=p_binding_id);
+    v_scopes:=whimwren_private.binding_read_scopes_v2(p_user_id,p_binding_id);
   end if;
   with dependents as (
     select distinct t.id,t.title,t.canonical_scope,t.lifecycle_status
@@ -89,9 +91,7 @@ begin
        and (whimwren_private.execution_intent_source_v1(p_user_id,
          t.type_fields->'execution_intent'->>'source_id')).id=s.id
   ), judged as (
-    select d.*,p_binding_id is null or coalesce(('*'=any(b.context_keys) or d.canonical_scope=any(b.context_keys))
-      and (not v_itemized or 'read'=any(whimwren_private.authorization_effective_actions_v13(
-        p_binding_id,'scope',d.canonical_scope,'canonical'))),false) readable
+    select d.*,coalesce(v_scopes is null or d.canonical_scope=any(v_scopes),false) readable
       from dependents d
   )
   select coalesce(jsonb_agg(jsonb_build_object('record_type','task','record_id',id,'title',title,
@@ -105,14 +105,17 @@ revoke all on function whimwren_private.execution_intent_rejection_v1(uuid,uuid,
   from public,anon,authenticated,service_role;
 
 -- Why a context is not eligible. Only records of that context are named; it follows the conditions of
--- currentness_vector and takes the flags and projection heads from the vector itself.
+-- currentness_vector and takes the flags and projection heads from the vector itself. A dependency outside the
+-- Binding's read scopes is also reported as unavailable.
 create function whimwren_private.currentness_reasons_v1(
   p_user_id uuid,p_context_key text,p_binding_id uuid,p_vector jsonb
 ) returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare v_reasons jsonb; v_count bigint; b public.whimwren_agent_bindings%rowtype; v_itemized boolean;
+  v_scopes text[];
 begin
   select * into b from public.whimwren_agent_bindings where user_id=p_user_id and id=p_binding_id;
   v_itemized:=exists(select 1 from whimwren_private.authorizations_v12 where binding_id=p_binding_id);
+  v_scopes:=whimwren_private.binding_read_scopes_v2(p_user_id,p_binding_id);
   with tasks as (
     select t.* from public.whimwren_memories t where t.user_id=p_user_id and t.canonical_scope=p_context_key
       and t.record_type='task' and t.lifecycle_status='active'
@@ -133,6 +136,7 @@ begin
           then d.target_id::uuid end
       where p_context_key like 'project:%' and (x.id is null or (x.canonical_scope<>p_context_key and (
         not coalesce('*'=any(b.context_keys) or x.canonical_scope=any(b.context_keys),false)
+        or not coalesce(v_scopes is null or x.canonical_scope=any(v_scopes),false)
         or (v_itemized and not 'read'=any(whimwren_private.authorization_effective_actions_v13(
           p_binding_id,'scope',x.canonical_scope,'canonical')))
         or not exists(select 1 from whimwren_private.visible_scope_currentness_heads h
@@ -221,7 +225,10 @@ begin
           select 1 from public.whimwren_memories o cross join lateral jsonb_array_elements(
               case when jsonb_typeof(o.type_fields->'execution_intents')='array'
                 then o.type_fields->'execution_intents' else '[]'::jsonb end) r
-            where o.user_id=p_user_id and o.id::text=intent->>'source_id' and r->>'id'=i->>'id'
+            where o.user_id=p_user_id and o.id=case
+                when intent->>'source_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                then (intent->>'source_id')::uuid end
+              and r->>'id'=i->>'id'
               and r->>'completion_criteria'=i->>'completion_criteria')))
     then return 'execution_intent_not_registered'; end if;
   if exists(select 1 from public.whimwren_memories where user_id=p_user_id and id<>p_record_id

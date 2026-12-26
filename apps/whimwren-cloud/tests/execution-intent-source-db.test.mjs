@@ -322,6 +322,84 @@ test('execution intent survives source edits and refuses writes that change it',
       for (const secret of [s.sourceId, hidden.id]) assert.ok(!JSON.stringify(value).includes(secret));
     });
 
+    const narrowGrant = async (agent, contextKey, actions) => {
+      const made = await binding(agent, ['*']);
+      assert.equal((await admin.query(`update whimwren_private.raw_binding_grants_v1
+        set context_key=$2,actions=$3 where binding_id=$1`, [made.id, contextKey, actions])).rowCount, 1);
+      return made;
+    };
+
+    for (const [name, contextKey, actions] of [
+      ['a raw grant narrowed to global', 'global', ['read', 'write', 'close']],
+      ['a raw grant without read', null, ['write', 'close']],
+    ]) {
+      await t.test(`${name} learns nothing about a dependent it cannot read`, async () => {
+        const s = await scenario();
+        const reader = await narrowGrant(name, contextKey, actions);
+        const before = await row(s.sourceId);
+        const result = rejected(await close(s.sourceId, reader.token), inUse);
+        named(result);
+        assert.equal(result.other_dependents_not_readable, true, JSON.stringify(result));
+        const text = JSON.stringify(result);
+        for (const secret of [s.taskId, s.p.id, 'task fixture']) assert.ok(!text.includes(secret), text);
+        assert.deepEqual(await row(s.sourceId), before);
+        // Control: a connection that reads everything still gets the names.
+        const full = rejected(await close(s.sourceId), inUse);
+        named(full, s.taskId);
+        assert.equal(full.other_dependents_not_readable, undefined);
+      });
+    }
+
+    await t.test('reasons treat a dependency outside the raw grant as unavailable', async () => {
+      const s = await scenario();
+      const elsewhere = await project();
+      const target = await create(elsewhere.scope, 'task', { execution_bucket: 'next' });
+      const dependent = await create(s.p.scope, 'task', { execution_bucket: 'next' });
+      await admin.query(`update public.whimwren_memories set relations=jsonb_build_object('depends_on',jsonb_build_array($2::text))
+        where id=$1`, [dependent, target]);
+      // Something else makes the context STALE, so the reasons are worked out.
+      await plantPointer(s.taskId, { source_id: uuid() });
+      const reader = await narrowGrant('One project raw grant', s.p.scope, ['read', 'write']);
+      const { value } = await reconcile(s.p.scope, reader.token);
+      assert.equal(value.status, 'reconciliation_required', JSON.stringify(value));
+      assert.deepEqual(value.stale_reasons, [
+        { code: 'dependency_unavailable', record_type: 'task', record_id: dependent },
+        { code: 'execution_intent_source_unavailable', record_type: 'task', record_id: s.taskId },
+      ]);
+      for (const secret of [target, elsewhere.id]) assert.ok(!JSON.stringify(value).includes(secret));
+    });
+
+    await t.test('the fence refuses a withdrawn, non user_explicit, unregistered or foreign source', async () => {
+      const otherUser = uuid();
+      await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'other@example.invalid',now())",
+        [otherUser]);
+      const otherToken = hash();
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','Other owner',$2,array['context:read','context:write'],array['*'])`, [otherUser, otherToken]);
+      const intentError = async (taskId) => (await admin.query(`select whimwren_private.execution_intent_error_v2(
+        $1,null,id,type_fields) value from public.whimwren_memories where id=$2`, [userId, taskId])).rows[0].value;
+      const sourceSet = (assignment) => (s) => admin.query(
+        `update public.whimwren_memories set ${assignment} where id=$1`, [s.sourceId]);
+      const foreign = async (s) => {
+        const input = createInput('global', 'decision', decisionFields(s.i));
+        committed(await rpc('whimwren_record_mutate', input, otherToken));
+        const made = await row(input.id);
+        await plantPointer(s.taskId, { source_id: input.id, source_version: made.version, source_scope: made.canonical_scope });
+      };
+      for (const [state, damage, code] of [
+        ['withdrawn', sourceSet("lifecycle_status='revoked'"), 'execution_intent_source_unavailable'],
+        ['not user_explicit', sourceSet("authority='observed'"), 'execution_intent_not_registered'],
+        ['unregistered', sourceSet("type_fields=type_fields-'execution_intents'"), 'execution_intent_not_registered'],
+        ['foreign', foreign, 'execution_intent_source_unavailable'],
+      ]) {
+        const s = await scenario();
+        assert.equal(await fence(s.taskId), 'CURRENT', state);
+        await damage(s);
+        assert.notEqual(await fence(s.taskId), 'CURRENT', state);
+        assert.equal(await intentError(s.taskId), code, state);
+      }
+    });
+
     await t.test('a new or changed pointer must still name the current version and scope', async () => {
       const i = intent();
       const sourceId = await source('global', i);
