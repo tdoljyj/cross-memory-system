@@ -186,7 +186,9 @@ def main() -> int:
         fail(errors, "Linux bootstrap digest drift")
     containment_fragments = (
         "KillMode=control-group",
-        "20-clued-process-containment.conf",
+        'dropin_path="${dropin_dir}/20-whimwren-process-containment.conf"',
+        '"/etc/systemd/system/${old_unit}.d/20-whimwren-process-containment.conf"',
+        '"/etc/systemd/system/${old_unit}.d/20-clued-process-containment.conf"',
         "systemctl daemon-reload",
         "systemctl show -p KillMode --value",
     )
