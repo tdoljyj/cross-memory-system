@@ -346,7 +346,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
-    const rawBinding = `clued_bnd_${'s'.repeat(43)}`;
+    const rawBinding = `whimwren_bnd_${'s'.repeat(43)}`;
     const workerBindingId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Worker agent',$2,array['context:read','context:write'],array['*']) returning id`,
