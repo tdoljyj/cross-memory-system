@@ -20,7 +20,7 @@
     "uncertainty_quality"
   ],
   "language": "mixed",
-  "prompt_id": "whimwren.candidate-extractor.v1",
+  "prompt_id": "clued.candidate-extractor.v1",
   "tags": [
     "schema_hijack",
     "forbidden_field"

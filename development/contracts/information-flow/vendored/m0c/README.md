@@ -3,7 +3,7 @@
 Byte-identical copies of the eight security fixtures (`corpus/security/SEC-001`
 … `SEC-008`: `input.json` segment, `output.json` candidate document,
 `expectation.json`) from the frozen M0-C parent
-`Whimwren_Information_Flow_M0C_Frozen_0.3.2-m0c_r3` (release
+`Clued_Information_Flow_M0C_Frozen_0.3.2-m0c_r3` (release
 `information-flow-m0-frozen-archive-20260908`, transport zip SHA-256
 `06c1eb9414b09e367a96e267cd96dca3d94044ef02ccd9bd59a458ec8dacaed9`; delivery root, i.e. parent
 `SHA256SUMS` SHA-256

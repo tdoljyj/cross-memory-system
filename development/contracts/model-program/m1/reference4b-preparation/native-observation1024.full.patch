@@ -8,17 +8,17 @@
 --- a/common/arg.cpp
 +++ b/common/arg.cpp
 @@ -1481,0 +1482,15 @@
-+        {"--whimwren-observation-handle"}, "UINTPTR",
++        {"--clued-observation-handle"}, "UINTPTR",
 +        "Candidate: Host-precreated dedicated inherited Windows disk handle",
 +        [](common_params & p, const std::string & v) { p.completion_observation_handle = v; }
 +    ).set_examples({LLAMA_EXAMPLE_COMPLETION}));
 +    add_opt(common_arg(
-+        {"--whimwren-input-token-limit"}, "N",
++        {"--clued-input-token-limit"}, "N",
 +        "Candidate: approved normalized input ceiling, 1..4096",
 +        [](common_params & p, int v) { p.completion_observation_input_limit = v; }
 +    ).set_examples({LLAMA_EXAMPLE_COMPLETION}));
 +    add_opt(common_arg(
-+        {"--whimwren-total-token-limit"}, "N",
++        {"--clued-total-token-limit"}, "N",
 +        "Candidate: approved input plus sampled-token ceiling, 1..4608",
 +        [](common_params & p, int v) { p.completion_observation_total_limit = v; }
 +    ).set_examples({LLAMA_EXAMPLE_COMPLETION}));

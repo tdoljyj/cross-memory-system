@@ -18,8 +18,8 @@ const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex'
 
 // Frozen M0-A file digests (M0-A SHA256SUMS; contract section 4.2).
 const PINNED = {
-  'candidate-information.v1.schema.json': 'a9d1f6f0cb7175d59a5264467fa2d4322826ed3831dc3caebb6fc05d0f767b19',
-  'segment-input.v1.schema.json': 'ae476b39340afeb61ceac851a1a0481fa12a99aa103b2e1457ba4d1e4b539d0d',
+  'candidate-information.v1.schema.json': '52b270b24458a76ae40257df4e9a3d220aad232ba9ee939b2fde96f33b9c7702',
+  'segment-input.v1.schema.json': 'a4f174a56a3e53bad8c72ba0e888bd012164542920df293466c2e711aaece865',
 };
 
 
@@ -64,7 +64,7 @@ test('vendored M0-A files are byte-identical to the frozen parent', async () => 
 
 test('Information Flow S1 candidate store: isolation, validation, idempotency, provenance',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-if-s1-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s1-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

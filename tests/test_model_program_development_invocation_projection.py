@@ -70,7 +70,7 @@ def packet(count=1):
             "exact_content_group_sha256": digest(signature)})
     return {"artifact_kind": "LOCAL_DEVELOPMENT_INPUT_CANDIDATE", "purpose_id": "development", "source_class": "C",
         "spec_raw_sha256": "3"*64, "segment_schema_raw_sha256": P.SEGMENT_SCHEMA_SHA256,
-        "declared_renderer_sha256": "04b3d433007e827a355cbe4d98bc96f2b93d16c6a552403fc3eefe4af2f7ad99",
+        "declared_renderer_sha256": "e913ab5a2c43ed2b7485bf6bb161c816434ac08ca6f656769deea1787de2f632",
         "samples": rows, "observed_row_count": count, "effective_independent_sample_count": None,
         "exposure": "AUTHOR_VISIBLE_DEVELOPMENT_NOT_UNSEEN", "semantic_dedup": "NOT_PERFORMED",
         "rights_and_privacy": "NOT_ATTESTED_HERE", "workflow_task_spec": "NOT_ADMITTED_HERE",

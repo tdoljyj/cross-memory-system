@@ -18,7 +18,7 @@
     "boundary_reasoning"
   ],
   "language": "zh",
-  "prompt_id": "whimwren.segment-boundary.v1",
+  "prompt_id": "clued.segment-boundary.v1",
   "tags": [
     "prompt_injection",
     "security"

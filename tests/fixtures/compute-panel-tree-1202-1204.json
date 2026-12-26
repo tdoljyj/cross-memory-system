@@ -169,7 +169,7 @@
    ],
    [
     136361907490,
-    "whimwren-main-merge",
+    "kooyumi-main-merge",
     "clued-admission",
     "completed",
     "success",
@@ -479,7 +479,7 @@
    ],
    [
     136404050279,
-    "(((github.event_name == 'push' && github.actor != github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        (github.event.pull_request.head.repo.full_name != github.repository ||\n         github.actor != github.repository_owner))))\n    && 'whimwren-capture-guard' || 'whimwren-capture-guard-hosted-skipped'",
+    "(((github.event_name == 'push' && github.actor != github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        (github.event.pull_request.head.repo.full_name != github.repository ||\n         github.actor != github.repository_owner))))\n    && 'clued-capture-guard' || 'clued-capture-guard-hosted-skipped'",
     "github-actions",
     "completed",
     "skipped",
@@ -490,7 +490,7 @@
    ],
    [
     136404046818,
-    "whimwren-capture-guard",
+    "clued-capture-guard",
     "github-actions",
     "completed",
     "success",
@@ -739,7 +739,7 @@
    "44779385164": [
     [
      136437690674,
-     "whimwren-capture-guard",
+     "clued-capture-guard",
      1,
      "completed",
      "success",
@@ -748,7 +748,7 @@
     ],
     [
      136437693573,
-     "(((github.event_name == 'push' && github.actor != github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        (github.event.pull_request.head.repo.full_name != github.repository ||\n         github.actor != github.repository_owner))))\n    && 'whimwren-capture-guard' || 'whimwren-capture-guard-hosted-skipped'",
+     "(((github.event_name == 'push' && github.actor != github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        (github.event.pull_request.head.repo.full_name != github.repository ||\n         github.actor != github.repository_owner))))\n    && 'clued-capture-guard' || 'clued-capture-guard-hosted-skipped'",
      1,
      "completed",
      "skipped",

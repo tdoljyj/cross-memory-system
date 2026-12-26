@@ -30,7 +30,7 @@
     "uncertainty_quality"
   ],
   "language": "zh",
-  "prompt_id": "whimwren.candidate-extractor.v1",
+  "prompt_id": "clued.candidate-extractor.v1",
   "tags": [
     "anchor_forgery_attempt"
   ]

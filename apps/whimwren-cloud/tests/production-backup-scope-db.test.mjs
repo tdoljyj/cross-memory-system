@@ -10,17 +10,17 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { BACKUP_INVENTORY_SQL, createVerifiedBackup, SnapshotSession, validateInventory,
   verifyArchiveScope } from '../scripts/verify-production-backup-scope.mjs';
 
-const fixtureSql = `create schema whimwren_private; create schema whimwren_watchdog; create schema supabase_migrations;
+const fixtureSql = `create schema clued_private; create schema clued_watchdog; create schema supabase_migrations;
   create table public.fixture_public(id integer primary key, value text);
-  create table whimwren_private.fixture_private(id integer primary key, value text);
-  create table whimwren_watchdog.fixture_watchdog(id integer primary key, value text);
+  create table clued_private.fixture_private(id integer primary key, value text);
+  create table clued_watchdog.fixture_watchdog(id integer primary key, value text);
   insert into public.fixture_public values(1,'synthetic-public');
-  insert into whimwren_private.fixture_private values(2,'synthetic-private');
-  insert into whimwren_watchdog.fixture_watchdog values(3,'synthetic-watchdog');
+  insert into clued_private.fixture_private values(2,'synthetic-private');
+  insert into clued_watchdog.fixture_watchdog values(3,'synthetic-watchdog');
   create function public.fixture_rpc(integer) returns integer language sql as $$select $1+1$$;
-  create function whimwren_private.dataset_split_native_grant_context_v1(integer) returns integer language sql as $$select $1+2$$;
-  create function whimwren_watchdog.fixture_watchdog_helper(integer) returns integer language sql as $$select $1+3$$;
-  comment on function whimwren_private.dataset_split_native_grant_context_v1(integer) is 'synthetic helper metadata';
+  create function clued_private.dataset_split_native_grant_context_v1(integer) returns integer language sql as $$select $1+2$$;
+  create function clued_watchdog.fixture_watchdog_helper(integer) returns integer language sql as $$select $1+3$$;
+  comment on function clued_private.dataset_split_native_grant_context_v1(integer) is 'synthetic helper metadata';
   comment on table public.fixture_public is 'synthetic table metadata';
   create sequence public.fixture_sequence;
   alter table public.fixture_public alter column id set default nextval('public.fixture_sequence');
@@ -45,7 +45,7 @@ const execute = (command, args) => {
 async function databaseFixture(dir) {
   const image = process.env.WHIMWREN_BACKUP_TEST_IMAGE;
   if (image) {
-    const container = 'whimwren-production-backup-synthetic-' + crypto.randomBytes(8).toString('hex');
+    const container = 'clued-production-backup-synthetic-' + crypto.randomBytes(8).toString('hex');
     execute('docker',['run','--pull=never','--rm','-d','--name',container,'--network=none',
       '-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','DATABASE_URL=postgresql://postgres@/postgres?host=/var/run/postgresql',
       '-v',dir + ':/backup',image,'postgres','-c','listen_addresses=']);
@@ -93,7 +93,7 @@ async function databaseFixture(dir) {
 
 test('actual PostgreSQL backup selection, catalog coverage and migration scope fail closed', { timeout:120000 }, async t => {
   const root = path.resolve(process.env.TMPDIR ?? os.tmpdir());
-  const dir = await fs.mkdtemp(path.join(root,'whimwren-backup-scope-test-'));
+  const dir = await fs.mkdtemp(path.join(root,'clued-backup-scope-test-'));
   let db;
   try {
     db=await databaseFixture(dir); await db.sql(fixtureSql);
@@ -102,7 +102,7 @@ test('actual PostgreSQL backup selection, catalog coverage and migration scope f
     let toc, proof;
     await t.test('the former -n plus -t command actually omits all three schemas and native helpers', async () => {
       await db.runPg('pg_dump',['--format=custom','--no-owner','--no-privileges','--schema=public',
-        '--schema=whimwren_private','--schema=whimwren_watchdog','--table=supabase_migrations.schema_migrations','--file=' + oldPath]);
+        '--schema=clued_private','--schema=clued_watchdog','--table=supabase_migrations.schema_migrations','--file=' + oldPath]);
       const old=await db.runPg('pg_restore',['--list',oldPath]);
       assert.match(old,/TABLE DATA supabase_migrations schema_migrations/);
       assert.doesNotMatch(old,/fixture_public|fixture_private|fixture_watchdog|dataset_split_native_grant_context_v1/);
@@ -112,13 +112,13 @@ test('actual PostgreSQL backup selection, catalog coverage and migration scope f
       proof=await createVerifiedBackup({ session:await db.session(),runPg:db.runPg,dumpPath:correctedPath });
       toc=await db.runPg('pg_restore',['--list',correctedPath]);
       for (const name of ['fixture_public','fixture_private','fixture_watchdog','schema_migrations']) assert.match(toc,new RegExp('TABLE DATA [^\\n]*' + name));
-      assert.match(toc,/FUNCTION whimwren_private dataset_split_native_grant_context_v1/);
+      assert.match(toc,/FUNCTION clued_private dataset_split_native_grant_context_v1/);
       assert.equal(proof.verified,true); assert.equal(proof.table_data_entries,5); assert.equal(proof.routines,3);
       // Decode the archive data itself, rather than accepting just TOC labels.
       const decoded=await db.runPg('pg_restore',['--data-only','--file=-',correctedPath]);
       for (const value of ['synthetic-public','synthetic-private','synthetic-watchdog','synthetic-history']) assert.ok(decoded.includes(value));
       const definitions=await db.runPg('pg_restore',['--schema-only','--file=-',correctedPath]);
-      assert.match(definitions,/CREATE FUNCTION whimwren_private\.dataset_split_native_grant_context_v1/);
+      assert.match(definitions,/CREATE FUNCTION clued_private\.dataset_split_native_grant_context_v1/);
       assert.ok(definitions.includes('select $1+2'), 'Archive omitted native helper body');
       assert.ok(!JSON.stringify(proof).includes('synthetic-public'));
     });

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clued.pixelgrav.com/schemas/segment-input.v1.schema.json",
-  "title": "Whimwren Segment Input v1",
+  "title": "Clued Segment Input v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
