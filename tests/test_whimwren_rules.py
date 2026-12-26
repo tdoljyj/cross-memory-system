@@ -283,6 +283,56 @@ class SuspectedSecretTest(Harness):
                 (new,) = set(self.kept()) - before
                 self.assertTrue(new.read_text(encoding="utf-8").endswith("\n\n" + text))
 
+    def test_weak_old_values_do_not_end_the_chain(self):
+        value, digits = self.VALUE, "1234" + "56"
+        word, other = "old" + "pass", "new" + "pass"
+        for index, (text, secrets) in enumerate((
+                (f"密码从 {digits} 改成 {value}", (digits, value)), (f"密码由 {word} 改为 {value}", (word, value)),
+                (f"密码 {digits} 改成 {value}", (value,)), (f"密码从 {word} 换成 {other}", (word, other)),
+                (f"password from {word} to {other}", (word, other)))):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", *secrets)
+
+    def test_the_second_value_takes_every_change_word(self):
+        old, value = "Xyz98765" + "abc", self.VALUE
+        for index, link in enumerate(("改成新的", "换为", "->", "设为", "设成", "到", "变成", "→", "为")):
+            with self.subTest(link=link):
+                self.assert_masked(f"s{index}", f"记住，密码从 {old} {link} {value}", old, value)
+
+    def test_common_ways_of_writing_it_are_masked(self):
+        value = self.VALUE
+        texts = [f"**密码**：{value}", f"**password**: {value}", f"| 密码 | {value} |", f"密码；{value}",
+                 f"密钥如下\n```bash\n{value}\n```", f"密钥如下\n1. {value}", f"passcode {value}",
+                 f"secretKey {value}", f"secret_key {value}", f"accessKey {value}"]
+        texts += [f"密码{link} {value}" for link in ("统一用", "一律用", "就用", "改用", "还是", "默认", "固定为")]
+        for index, text in enumerate(texts):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", value)
+
+    def test_times_ids_and_algorithm_versions_stay_as_typed(self):
+        for index, text in enumerate((
+                "以后 token 从 2026-12-30 起失效", "以后 token 从 2026-12-30T00:00 起失效",
+                f"以后 token 用 {RECORD}", "以后密钥用 ML-KEM-768", "以后密钥用 ssh-ed25519",
+                "以后 token v2.10.3-rc1 不再支持")):
+            with self.subTest(text=text):
+                before = set(self.kept())
+                self.assertNotIn("已隐去", self.prompt(f"s{index}", text))
+                (new,) = set(self.kept()) - before
+                self.assertTrue(new.read_text(encoding="utf-8").endswith("\n\n" + text))
+
+    def finishes(self, body: str) -> None:
+        """Run `body` against the module; linear work takes under a second, the limit is wide."""
+        code = f"import sys; sys.path.insert(0, {str(RULES.parent)!r}); import whimwren_rules as r; {body}"
+        proc = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, encoding="utf-8",
+                              env=self.env, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_the_key_screen_stays_fast_on_long_input(self):
+        self.finishes("[r.SECRETS.search(t) for t in ('密码' + ' ' * 200000, 'a_' * 100000, 'a.' * 100000)]")
+
+    def test_masking_stays_fast_on_long_input(self):
+        self.finishes("[r.mask(t) for t in ('pwd=' * 50000, 'token/' * 33000)]")
+
     def test_the_masked_quote_still_matches_the_transcript(self):
         text = f"记住，password {self.VALUE} 只给部署用"
         rid = self.keep("origin", text)
