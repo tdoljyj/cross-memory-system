@@ -766,7 +766,7 @@ class LongSessionTest(Harness):
         rid = self.keep("s")
         self.pad("s")
         self.log("s", [human(f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">", "p1")])
-        self.prompt("s", "继续", "p2")
+        self.stop("s")
         self.assertEqual([path.stem for path in self.kept()], [rid])
 
     def test_pasted_text_that_was_read_is_still_dropped(self):
@@ -775,14 +775,14 @@ class LongSessionTest(Harness):
         self.assertEqual(len(self.kept()), 1)
         self.log("s", [human("上一条", "p1"), said("好"), human(
             f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">", "p2"), said("好")])
-        self.prompt("s", "继续", "p3")
+        self.stop("s")
         self.assertEqual(self.kept(), [])
 
     def test_receipt_in_a_long_subagent_transcript_settles(self):
         rid = self.keep("s")
         self.pad("s", "a1")
         self.log("s", write_rule(rid), "a1")
-        self.prompt("s", "继续", "p2")
+        self.stop("s")
         self.assertEqual(self.kept(), [])
 
 

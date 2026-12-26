@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.0.5"
+__version__ = "1.0.6"
 
 WRITE_TOOLS = (
     "whimwren_record_mutate",
@@ -268,20 +268,72 @@ def checkpoint_context(tool_input: dict, body: str) -> str:
     return write_context(tool_input) or "global"
 
 
-def load_entries(path: Path) -> list[dict]:
+# A long session's transcript reaches gigabytes, and a hook that times out checks nothing:
+# read only the end of it, and as much again of its subagents' transcripts together.
+TAIL_BYTES = 64 * 1024 * 1024
+
+
+class Entries(list):
+    """Transcript entries; `partial` when the start of the session's own file was not read."""
+
+    partial = False
+
+
+def tail_limit() -> int:
+    value = os.environ.get("WHIMWREN_TRANSCRIPT_TAIL_BYTES", "")
+    return int(value) if value.isdecimal() and int(value) > 0 else TAIL_BYTES
+
+
+def tail_text(path: Path, limit: int | None = None) -> tuple[str, bool]:
+    """The last whole lines of a transcript within `limit` bytes, and whether anything was left out."""
+    limit = tail_limit() if limit is None else limit
+    with path.open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        start = max(0, size - limit)
+        # One byte earlier, so a line that begins exactly at `start` is kept.
+        handle.seek(max(0, start - 1))
+        data = handle.read(size - max(0, start - 1))
+    if start:
+        data = data.partition(b"\n")[2]
+    return data.decode("utf-8", "replace"), start > 0
+
+
+def subagent_texts(path: Path, since: float | None = None) -> list[str]:
+    """The subagents' transcripts, the latest first up to the limit, in file name order.
+    A file last written before `since` has nothing later than it and is not read."""
+    files = []
+    for file in path.with_suffix("").joinpath("subagents").glob("agent-*.jsonl"):
+        try:
+            info = file.stat()
+        except OSError:
+            continue
+        if since is None or info.st_mtime >= since:
+            files.append((info.st_mtime, info.st_size, file))
+    left, texts = tail_limit(), {}
+    for _, size, file in sorted(files, key=lambda item: item[0], reverse=True):
+        if left <= 0:
+            break
+        try:
+            texts[file] = tail_text(file, left)[0]
+        except OSError:
+            continue
+        left -= size
+    return [texts[file] for file in sorted(texts)]
+
+
+def parse_entries(text: str) -> list[dict]:
     entries = []
-    with path.open(encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue  # the line being written right now may be incomplete
-            if isinstance(entry, dict):
-                entries.append(entry)
+    for line in text.split("\n"):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue  # the line being written right now may be incomplete
+        if isinstance(entry, dict):
+            entries.append(entry)
     return entries
 
 
-def load_session(path: Path) -> list[dict]:
+def load_session(path: Path) -> Entries:
     """The session transcript with its subagents' transcripts merged in.
 
     Claude Code keeps each subagent's transcript in <session>/subagents/; its
@@ -292,20 +344,23 @@ def load_session(path: Path) -> list[dict]:
     last, so its outcomes need a write that is surely later. On equal times
     the session comes first. An entry repeated across files (same uuid) counts
     once. An unreadable subagent file is skipped, not fatal.
+
+    Only the end of a long session is read (TAIL_BYTES). Subagent entries from before
+    that part are left out: the write that settled them may be in what was not read.
     """
-    main = load_entries(path)
+    text, partial = tail_text(path)
+    main = Entries(parse_entries(text))
+    main.partial = partial
+    since = None
+    if partial:
+        since = next((t for t in (parse_time(entry.get("timestamp")) for entry in main) if t is not None), None)
     try:
-        subagent_files = sorted(path.with_suffix("").joinpath("subagents").glob("agent-*.jsonl"))
+        subagents = subagent_texts(path, since)
     except OSError:
-        subagent_files = []
-    if not subagent_files:
+        subagents = []
+    if not subagents:
         return main
-    files = [main]
-    for file in subagent_files:
-        try:
-            files.append(load_entries(file))
-        except OSError:
-            continue
+    files = [main] + [parse_entries(text) for text in subagents]
     keyed, seen = [], set()
     for rank, entries in enumerate(files):
         times = [parse_time(entry.get("timestamp")) for entry in entries]
@@ -313,13 +368,17 @@ def load_session(path: Path) -> list[dict]:
         fill = known[0] if known else (float("-inf") if rank == 0 else float("inf"))
         for index, (entry, moment) in enumerate(zip(entries, times)):
             fill = moment if moment is not None else fill
+            if rank and since is not None and fill < since:
+                continue
             uuid = entry.get("uuid")
             if isinstance(uuid, str):
                 if uuid in seen:
                     continue
                 seen.add(uuid)
             keyed.append(((fill, rank, index), entry))
-    return [entry for _, entry in sorted(keyed, key=lambda item: item[0])]
+    merged = Entries(entry for _, entry in sorted(keyed, key=lambda item: item[0]))
+    merged.partial = partial
+    return merged
 
 
 def parse_time(value) -> float | None:
