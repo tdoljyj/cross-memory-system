@@ -87,6 +87,10 @@ new one: `/plugin uninstall clued@clued-private`, then the install command above
 (`skills/whimwren`, `scripts/hooks/`). After changing a source, run
 `python3 scripts/build_claude_code_plugin.py` and commit the copies; `--check` fails
 when a copy is stale, and `tests/test_whimwren_components.py` runs it on every pull request.
-`plugin.json` has no `version` on purpose: Claude Code versions the install by commit,
-so `/plugin marketplace update whimwren-private` followed by `/plugin update whimwren@whimwren-private`
-picks up every merged change.
+
+To publish, run `python3 scripts/build_claude_code_plugin.py --release`: it rebuilds the copies and
+raises `version` in `plugin.json` when anything changed since that version was released. Regenerate
+the version module as it says, commit and merge. Before uploading the plugin to a claude.ai account,
+run `--release-check` on the merged commit; it refuses changed files under an old version.
+An installed plugin is updated only when the version changes: `/plugin marketplace update whimwren-private`,
+then `/plugin update whimwren@whimwren-private`.

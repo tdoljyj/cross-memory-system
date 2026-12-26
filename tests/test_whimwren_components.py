@@ -527,14 +527,13 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
         self.write("skills/whimwren/SKILL.md", "skill\n")
         for name in ("run_python.sh", "whimwren_capture_guard.py", "whimwren_rules.py", "whimwren_rules_words.json"):
             self.write(f"scripts/hooks/{name}", "hook\n")
-        self.write(f"{self.PLUGIN}/.claude-plugin/plugin.json", '{\n  "name": "whimwren",\n  "version": "1.0.0"\n}\n')
+        self.write(f"{self.PLUGIN}/.claude-plugin/plugin.json", '{\n  "version": "1.0.0",\n  "name": "whimwren"\n}\n')
         entry = next(c for c in json.loads((ROOT / "config/whimwren-components.json").read_text(encoding="utf-8"))["components"]
                      if c["id"] == "plugin.claude-code")
-        entry["version_marker"]["pattern"] = '"version": "{version}"'
-        self.write("config/whimwren-components.json", json.dumps({"schema": 1, "components": [{**entry, "version": "1.0.0"}]}))
         self.git("init", "-q")
         self.commit()  # the sources are tracked before the copies are made
         self.assertEqual(self.run_build().returncode, 0)
+        self.write("config/whimwren-components.json", json.dumps({"schema": 1, "components": [{**entry, "version": "1.0.0"}]}))
         self.commit()
 
     def write(self, name: str, text: str) -> None:

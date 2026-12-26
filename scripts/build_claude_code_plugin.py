@@ -18,11 +18,18 @@ Only files git tracks are copied, so an untracked draft or a .DS_Store in the
 source never reaches the plugin; on the plugin side __pycache__ and .DS_Store
 are ignored, as scripts/whimwren_components.py does. The plugin's own files
 (.claude-plugin/plugin.json, hooks/hooks.json, README.md) are written by hand
-and not touched here. plugin.json carries no version on purpose: Claude Code
-then versions an installed plugin by commit, so every change reaches existing
-installs without anyone having to raise a number. Task 67c97003.
+and not copied here. Task 67c97003.
 
-Usage: python3 scripts/build_claude_code_plugin.py [--check]
+plugin.json carries the version of component plugin.claude-code, and an
+installed plugin is updated only when that version changes, so files that
+changed must never be published under the old number (Decision 46e6cb3f).
+`--release` rebuilds the copies and raises the patch version when the files
+differ from what the current version stood for; `--release-check` is run on the
+commit being published and refuses it otherwise. A plain build and `--check`
+never raise or demand a version: pull requests that only rebuild copies would
+then conflict with each other (ComponentVersioning v0.4).
+
+Usage: python3 scripts/build_claude_code_plugin.py [--check | --release | --release-check]
 """
 from __future__ import annotations
 
@@ -33,6 +40,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import whimwren_components  # noqa: E402
+
+COMPONENT = "plugin.claude-code"
 PLUGIN = ROOT / "integrations" / "claude-code" / "whimwren"
 
 # (source relative to ROOT, copy relative to PLUGIN); a directory is copied whole.
@@ -107,16 +118,57 @@ def build() -> None:
             shutil.copymode(ROOT / source / name if name else ROOT / source, target)
 
 
+def release_blocker() -> str | None:
+    """Why these files may not be published under the plugin's version, or None."""
+    try:
+        return whimwren_components.unreleased_change(COMPONENT, ROOT)
+    except whimwren_components.BaseRefError as error:
+        return f"cannot tell which commit released the plugin: {error}"
+
+
+def release() -> int:
+    """Rebuild the copies and raise the patch version if the files changed since the version was released."""
+    build()
+    version = whimwren_components.by_id(whimwren_components.load_manifest(ROOT))[COMPONENT]["version"]
+    try:
+        # No commit carries the version yet: it is already raised and waits for its commit.
+        pending = whimwren_components.released_at(COMPONENT, ROOT) is None
+    except whimwren_components.BaseRefError as error:
+        print(f"claude-code plugin: {error}", file=sys.stderr)
+        return 1
+    if pending or release_blocker() is None:
+        print(f"claude-code plugin: version {version} stands")
+        return 0
+    parts = list(whimwren_components.parse_version(version))
+    parts[-1] += 1
+    raised = ".".join(map(str, parts))
+    whimwren_components.bump(COMPONENT, raised, ROOT)
+    print(f"claude-code plugin: version {version} -> {raised}")
+    print("Then run: node apps/whimwren-cloud/scripts/generate-agent-contract.mjs, and commit")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--check", action="store_true", help="fail if a copy differs from its source")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="fail if a copy differs from its source")
+    mode.add_argument("--release", action="store_true", help="rebuild and raise the version if the files changed")
+    mode.add_argument("--release-check", action="store_true",
+                      help="fail unless this commit may be published under its version")
     args = parser.parse_args(argv)
-    if args.check:
+    if args.release:
+        return release()
+    if args.check or args.release_check:
         found = differences()
         for line in found:
             print(f"claude-code plugin: {line}", file=sys.stderr)
         if found:
             print("Run: python3 scripts/build_claude_code_plugin.py", file=sys.stderr)
+            return 1
+        blocker = release_blocker() if args.release_check else None
+        if blocker:
+            print(f"claude-code plugin: {blocker}", file=sys.stderr)
+            print("Run: python3 scripts/build_claude_code_plugin.py --release", file=sys.stderr)
             return 1
         print("claude-code plugin: copies match their sources")
         return 0

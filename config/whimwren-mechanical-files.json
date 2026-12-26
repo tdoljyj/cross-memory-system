@@ -18,6 +18,7 @@
     "apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs",
     "apps/whimwren-cloud/scripts/storage-google-redirect-cutover.mjs",
     "config/whimwren-components.json",
+    "integrations/claude-code/whimwren/.claude-plugin/plugin.json",
     "plugins/whimwren/build_bundle.py",
     "protocol/agent/agent-contract.md",
     "scripts/ci/whimwren-control-workflow-source.mjs",

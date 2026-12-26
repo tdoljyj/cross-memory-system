@@ -250,6 +250,20 @@
       }
     },
     {
+      "id": "plugin.claude-code",
+      "kind": "plugin",
+      "version": "1.0.0",
+      "description": "The Whimwren plugin for Claude Code: connection, Skill and hooks in one install. Published only after build_claude_code_plugin.py --release-check.",
+      "root": "integrations/claude-code/whimwren",
+      "files": [
+        "**/*"
+      ],
+      "version_marker": {
+        "file": ".claude-plugin/plugin.json",
+        "pattern": "  \"version\": \"{version}\","
+      }
+    },
+    {
       "id": "script.whimwren-plugin-bundle",
       "kind": "script",
       "version": "1.0.12",
