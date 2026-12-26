@@ -21,7 +21,7 @@ const serviceTail = `
 ---
 
 Kernel: 0.8.1
-Canonical store: whimwren-cloud/supabase
+Canonical store: clued-cloud/supabase
 MCP endpoint: ${ORIGIN}/mcp
 HTTP bootstrap: ${ORIGIN}/v1/continuity/bootstrap
 Binding portal: ${ORIGIN}/
@@ -124,8 +124,8 @@ test('production verification refuses wrong code, old issuers, failed upstream c
     [value => { value.bootstrap.status = 503; }, 'connect_bootstrap_http_503'],
     [value => { value.resource.body.authorization_servers = [LEGACY_ORIGIN]; }, 'connect_resource_mismatch'],
     [value => { value.issuer.body.token_endpoint = LEGACY_ORIGIN + '/oauth/token'; }, 'connect_issuer_mismatch'],
-    [value => { value.page.body = '<b>Whimwren Connect</b>'; }, 'connect_brand_mismatch'],
-    [value => { value.page.body = '<b>Whimwren Connect</b>'; }, 'connect_brand_mismatch'],
+    [value => { value.page.body = '<b>Clued Connect</b>'; }, 'connect_brand_mismatch'],
+    [value => { value.page.body = '<b>KooYomi Connect</b>'; }, 'connect_brand_mismatch'],
     [value => { value.page.status = 302; }, 'connect_page_http_302'],
   ];
   for (const [mutate, expected] of cases) await t.test(expected, () => {
@@ -267,7 +267,7 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.equal(job.concurrency['cancel-in-progress'], false);
   // The retired connect directory name is assembled from two pieces: written whole here, this guard file would
   // itself trip the done-row check of scripts/whimwren-rename-coverage.mjs that forbids the old literal.
-  assert.equal(workflowSource.includes(['whimwren', 'connect'].join('-')), false, 'no source reference may name the old connect directory');
+  assert.equal(workflowSource.includes(['kooyumi', 'connect'].join('-')), false, 'no source reference may name the old connect directory');
   const ordered = ['Verify and build Whimwren Connect release source', 'Verify database prerequisites and record projection state',
     'Consume the Owner Grant for this commit', 'Deploy Whimwren PDF extractor Worker', 'Deploy Whimwren production Worker',
     'Wait until production serves this commit', 'Verify production serves the repository Agent contract',

@@ -1494,7 +1494,7 @@ class RecordedDataTests(unittest.TestCase):
                     skipped += 1
                 elif row[0] == "admission-gate":
                     gates += 1
-                elif row[0].startswith("whimwren-"):
+                elif row[0].startswith("kooyumi-"):
                     controls += 1
         self.assertEqual(real, {"resident": 137, "hosted": 93})
         self.assertEqual((skipped, gates, controls), (208, 191, 133))
@@ -1801,7 +1801,7 @@ class TreeDuplicateTests(unittest.TestCase):
 # R5 (FABLE-tree-reuse-close-out §5): violations and allowed retries are counted apart. GitHub REST replies recorded
 # read-only on 2026-11-21 (Beijing) in the TREE_RECORDED shape: #1202, whose two main push runs ran the head's tree
 # again (the reuse refused the executor bot's head run), and #1204, whose ci-suites-windows died in "Set up job" on
-# attempt 1 and passed on attempt 2 (a retry) and whose merge push ran whimwren-capture-guard again.
+# attempt 1 and passed on attempt 2 (a retry) and whose merge push ran clued-capture-guard again.
 TREE_1202_1204 = {
     int(number): {**case, **{key: [tuple(row) for row in case[key]] for key in ("checks", "runs", "push_runs")},
                   "jobs": {int(run): [tuple(row) for row in rows] for run, rows in case["jobs"].items()}}

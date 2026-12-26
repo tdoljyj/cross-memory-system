@@ -50,7 +50,7 @@ select is((select count(*) from public.whimwren_memories where id in (
   '10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000004'
 )),4::bigint,'Canonical UUIDs are preserved');
 select is((select count(*) from public.clued_audit_receipts where operation_family='legacy_record_mapping' and status='committed'),4::bigint,'Every mapping has one committed Receipt');
-select is((select count(*) from public.whimwren_events_m1 where event_type='extension:whimwren:migrate_legacy_record'),4::bigint,'Every mapping has one canonical Event');
+select is((select count(*) from public.whimwren_events_m1 where event_type='extension:clued:migrate_legacy_record'),4::bigint,'Every mapping has one canonical Event');
 select is((select count(*) from public.clued_audit_receipts where operation_family='legacy_record_mapping' and cardinality(event_ids)=1),4::bigint,'Every mapping Receipt references exactly one Event');
 select is((select count(*) from public.whimwren_memories where record_key like 'map:%' and record_key<>'map:archive' and content_hash ~ '^[0-9a-f]{64}$'),4::bigint,'Mapped Records have canonical content hashes');
 select is((select count(*) from public.clued_memories where record_key like 'map:%' and record_key<>'map:archive' and cardinality(source_refs)=0 and source_unavailable_reason like 'legacy_source_ref:%'),4::bigint,'Legacy source references remain explicit without invented Evidence');
@@ -70,7 +70,7 @@ select is((select count(*) from public.whimwren_memories where
   (record_key='map:task' and status='backlog')
 ),4::bigint,'Legacy compatibility statuses are preserved');
 select is((select count(*) from public.clued_audit_receipts where operation_family='legacy_record_mapping' and metadata->>'migration_batch'='m1-test-legacy-map-v1'),4::bigint,'Receipt metadata carries the rollback batch');
-select is((select count(*) from public.whimwren_events_m1 where event_type='extension:whimwren:migrate_legacy_record' and committed_canonical_version is not null),4::bigint,'Mapping Events carry committed canonical versions');
+select is((select count(*) from public.whimwren_events_m1 where event_type='extension:clued:migrate_legacy_record' and committed_canonical_version is not null),4::bigint,'Mapping Events carry committed canonical versions');
 
 select * from finish();
 rollback;

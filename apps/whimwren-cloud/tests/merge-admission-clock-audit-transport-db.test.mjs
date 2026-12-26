@@ -173,7 +173,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Owner-requested project operations (96b52978) only change the refusal text of the project tool.
   // Prior pin (before them): d351434cd482f8dafb720ec54a176d816efd4dce01d9e29d806f545869282d7b.
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'fc449ec366fff8e0124bfb496cb6eabfbab750c884fbd6fbdf1c687572e2faef');
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'75760e14d35778bf077985b9a3300155a47080198516b7117035214ad8883bb2');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');
   await build({stdin:{contents:workerContents,sourcefile:path.join(cloud,'worker/continuity.ts'),resolveDir:path.join(cloud,'worker'),loader:'ts'},

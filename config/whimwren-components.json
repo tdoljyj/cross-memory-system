@@ -19,7 +19,7 @@
     {
       "id": "skill.whimwren",
       "kind": "skill",
-      "version": "1.0.34",
+      "version": "1.0.35",
       "description": "The Whimwren Skill package (SKILL.md, agents/ and references/), installed on Claude, Codex and other hosts.",
       "root": "skills/whimwren",
       "files": [
