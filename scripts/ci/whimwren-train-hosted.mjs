@@ -21,7 +21,8 @@
 //     reads the member's paths for its layer; the server re-checks every member at batch_reserve and landing_prepare;
 //   - the boarding gate (戊′, v3 §2.2): a member boards a new batch only when its head carries the hosted admission's success, every
 //     light check of the policy's boarding list (by workflow, job and App) is green on it, and the PR is open and not a draft; the
-//     unmet conditions, all of them, go into the head's whimwren-train-status (boarding_wait; 块 C: no comment on the PR).
+//     unmet conditions, all of them, go into the head's whimwren-train-status (boarding_wait). That check is the only source of the
+//     member's state; the three results (landed, released, boarding_failed) also send one PR comment as a notification (框架修订 44).
 // No installation record, stage file or local state directory: everything a node keeps there is either fixed below
 // (HOSTED_TRAIN_LANDING) or kept by the server (the batch, its intents, the queue).
 import { createHash } from 'node:crypto';
@@ -30,12 +31,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './whimwren-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/whimwren-runner-job-started.mjs';
-import { trainBringUp } from './whimwren-train-bring-up.mjs';
+import { postTrainResults, trainBringUp } from './whimwren-train-bring-up.mjs';
 import { renamedSetting } from './whimwren-managed-auto-merge.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './whimwren-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
-import { sameTrainStatus, trainStatusPlan } from './whimwren-train-status.mjs';
+import { refreshTrainStatus, sameTrainStatus, trainStatusPlan, trainStatusStale } from './whimwren-train-status.mjs';
 import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
@@ -493,7 +494,7 @@ export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'bat
 // reader（托管兜底）：一拍只读一次的可见性、runner 列表、节点登记（beatFacts），推 S 前判落点用，拍末报告共用；缺省不判落点。
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, clock = Date.now, live = () => {},
-  event = null, status = null, runUrl = null, bringUp = null, reader = null, env = process.env }) {
+  event = null, status = null, bringUp = null, reader = null, env = process.env }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
@@ -596,13 +597,14 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       if (!advanced || hostedTickFailure(result) !== null) break;
     }
     // 块 V1：拍末对账写列车状态检查。它是显示不是门：写失败不改本拍结论，只记进 statusFailures，下一拍对账自然补上。
-    const reconciled = status ? await reconcileTrainStatus({ transport: t, github, status, repository, runUrl, clock,
+    const reconciled = status ? await reconcileTrainStatus({ transport: t, github, status, repository, clock,
       reason: typeof result?.reason === 'string' ? result.reason : null, observed }) : { failures: [], members: null };
     const statusFailures = reconciled.failures;
     // 返回最后一步的 result（走到哪、在等什么），steps 记本拍每一步做了什么。
     // 块 A：本拍各步的带起结论跨步合并（最后一步带了 bringUps 时合并后的必非空，同名覆盖它）。
     // 任务 5fb01d08：本拍计划里每个成员的 {pr,state,title}（拍末报告 members 的来源）；对账没跑或读不出服务端状态时为 null。
     return { ...result, steps, statusMembers: reconciled.members, ...(statusFailures.length ? { statusFailures } : {}), ...(bringUps.length ? { bringUps } : {}),
+      ...(reconciled.notices?.length ? { statusNotices: reconciled.notices } : {}),
       ...(hostedJudged ? { hostedRefused: hostedVerdict } : {}) };
   } catch (e) {
     // 块 A 独审返修 2：某一步抛错时，前面各步已做的带起也挂到错误上（入口拒绝分支打印），这一拍照旧抛出。
@@ -715,9 +717,9 @@ async function trainEvidence({ github, repository, batch }) {
 // 当拍的结清事件算出同一条内容补写。已是该终态的只读不写。
 // 任务 5fb01d08：返回 { failures, members }。members 是每个成员 PR 上那条检查现在该有的 {pr, state, title}：取 trainStatusPlan 的同一产物
 // （不另算）；计划没改写的（在队、本拍没判门、上一条是 boarding_*）取它检查上现有的那条。整拍读不出服务端状态时 members 为 null。
-export async function reconcileTrainStatus({ transport, github, status, repository, runUrl = null, clock = Date.now, reason = null,
+export async function reconcileTrainStatus({ transport, github, status, repository, clock = Date.now, reason = null,
   observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] } }) {
-  const failures = [];
+  const failures = [], notices = [];
   let members = null;
   const failed = (pr, e) => failures.push({ pr, reason: String(e?.code ?? e?.message ?? e) });
   try {
@@ -800,10 +802,10 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
       catch { evidence[batch.testSha] = null; }
     }
     const at = new Date(clock()).toISOString();
-    const plan = trainStatusPlan({ repository, at, runUrl, queue, held, gates, batches, events, evidence, previous, reason });
+    const plan = trainStatusPlan({ repository, at, queue, held, gates, batches, events, evidence, previous, reason });
     // 补写的成员单独算一遍（只取它们自己那一条：重放的退回事件不改同批其他成员的状态）。
     const healKeys = new Set(healing.map(keyOf));
-    if (healKeys.size) plan.push(...trainStatusPlan({ repository, at, runUrl, events: healEvents, evidence, previous })
+    if (healKeys.size) plan.push(...trainStatusPlan({ repository, at, events: healEvents, evidence, previous })
       .filter(entry => healKeys.has(keyOf(entry))));
     const reported = new Map(plan.map(entry => [entry.pr, { pr: entry.pr, state: entry.state, title: entry.title }]));
     for (const [key, { pr }] of candidates) {
@@ -815,14 +817,28 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     for (const entry of plan) {
       const key = `${entry.pr}@${entry.headSha}`;
       if (!Object.hasOwn(current, key) || current[key] === undefined) continue;
-      if (sameTrainStatus(current[key], entry)) continue;
+      // 内容没变也要在心跳到点时重写一次（任务 86ff3f0b §2.3）。
+      if (sameTrainStatus(current[key], entry) && !trainStatusStale(current[key], at)) continue;
       try {
         await status.upsertTrainStatus({ pr: entry.pr, headSha: entry.headSha, status: entry.status, conclusion: entry.conclusion,
           title: entry.title, summary: entry.summary, text: entry.text, detailsUrl: entry.detailsUrl, current: current[key] });
+        // 结果（已合入、已退队、上车门红）的检查写成了才通知；没变的不重写，也就不再通知。
+        if (entry.status === 'completed') notices.push({ pr: entry.pr, headSha: entry.headSha, state: entry.state,
+          batchId: entry.json.batchId, headline: entry.headline, next: entry.json.next, detailsUrl: entry.detailsUrl });
       } catch (e) { failed(entry.pr, e); }
     }
+    // 还在队里或批里、本拍没给出内容的成员（门没判、上一条是 boarding_wait）：心跳到点只换时间。
+    const planned = new Set(plan.map(keyOf));
+    for (const row of [...queue, ...batches.flatMap(b => b.members)]) {
+      const key = keyOf(row ?? {});
+      if (planned.has(key) || !trainStatusStale(current[key], at)) continue;
+      planned.add(key);
+      try {
+        await status.upsertTrainStatus({ pr: row.pr, headSha: row.headSha, ...refreshTrainStatus(current[key], at), current: current[key] });
+      } catch (e) { failed(row.pr, e); }
+    }
   } catch (e) { failed(null, e); members = null; }
-  return { failures, members };
+  return { failures, members, notices };
 }
 
 // 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 main-merge 证明成功（只认新名 whimwren-main-merge，改名 B7 第 3 步起旧名不认）（whimwren-train-bring-up.mjs 的证明）。
@@ -1237,9 +1253,8 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
       event: env.GITHUB_EVENT_NAME ?? null,
       // 块 A：漂移退回后由同一个执行者 App 带起（update-branch＋证明）；令牌由带起模块自己按需铸（contents、pull_requests、checks 写）。
       bringUp: ({ pr, headSha }) => trainBringUp({ env, fetchImpl, pr, head: headSha, now: clock }),
-      // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）；不在批时 details_url 指向本拍这次运行。
-      status: github, runUrl: /^[0-9]{1,20}$/.test(env.GITHUB_RUN_ID ?? '')
-        ? `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT ?? 1}` : null });
+      // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）。
+      status: github });
   } catch (e) { beatError = e; }
   // PR-B：拍末报一次，送不出只记日志；之后照旧抛出本拍的错误或输出本拍结论。
   try {
@@ -1256,6 +1271,8 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     const { runners } = await reader.runners();
     if (runners) console.log(JSON.stringify({ runners_seen: { at: iso(now), runners: runners.map(({ name, status, busy }) => ({ name, status, busy })) } }));
   } catch { /* 只影响面板显示，不影响这一拍 */ }
+  // 结果通知（任务 86ff3f0b §2.6）：拍末报告之后发，任何失败只记日志、从不抛，不改本拍结论。
+  if (result?.statusNotices) await postTrainResults({ env, fetchImpl, notices: result.statusNotices, now: clock });
   if (beatError) throw beatError;
   // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,
