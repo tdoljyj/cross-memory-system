@@ -331,7 +331,7 @@ class SuspectedSecretTest(Harness):
         self.finishes("[r.SECRETS.search(t) for t in ('密码' + ' ' * 200000, 'a_' * 100000, 'a.' * 100000)]")
 
     def test_masking_stays_fast_on_long_input(self):
-        self.finishes("[r.mask(t) for t in ('pwd=' * 50000, 'token/' * 33000)]")
+        self.finishes("[r.mask(t) for t in ('pwd=' * 50000, 'token/' * 33000, '密码' + '`' * 200000, '密码' + '-' * 200000 + ' ')]")
 
     def test_the_masked_quote_still_matches_the_transcript(self):
         text = f"记住，password {self.VALUE} 只给部署用"

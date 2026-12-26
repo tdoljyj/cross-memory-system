@@ -64,7 +64,7 @@ SECRET_VALUE = r"A-Za-z0-9_\-+/=.!@#$%^&*"
 BARE_VALUE = r"A-Za-z0-9_+=!@#$%^&*"
 # Algorithm and protocol names (AES256GCM, PBKDF2-SHA256, ed25519-sk): never a value.
 ALGORITHM = (r"(?:sha-?(?:1|224|256|384|512)|sha3-?(?:256|512)|md5|aes(?:-?(?:128|192|256))?|rsa(?:-?(?:2048|3072|4096))?"
-             r"|pbkdf2|bcrypt|scrypt|argon2(?:id|i|d)?|hmac|ed25519|x25519|ecdsa|(?:es|rs|hs|ps)(?:256|384|512)"
+             r"|pbkdf2|bcrypt|scrypt|argon2(?:id|i|d)?|hmac|(?:ssh-)?ed25519|ml-(?:kem|dsa)-?\d{2,4}|x25519|ecdsa|(?:es|rs|hs|ps)(?:256|384|512)"
              r"|oauth2(?:\.[01])?|tlsv?1(?:\.[0-3])?|p-?(?:256|384|521)|secp256[kr]1|chacha20|poly1305|fido2|sm[234])")
 ALGORITHMS = rf"(?i:{ALGORITHM}(?:[-_/+]?(?:{ALGORITHM}|gcm|cbc|ctr|ecb|sk))*)"
 SECRETS = re.compile(
@@ -73,16 +73,18 @@ SECRETS = re.compile(
     r"|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}"
     r"|sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}|sbp_[A-Za-z0-9]{20,}"
     r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,})"
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    # Both this and the last branch start only where their run of characters starts: linear on long input.
+    r"|(?<![a-z0-9+.-])[0-9+.-]*[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"
     r"|(?i:password|passwd|pwd|secret|token|api[ _-]?key|密码|口令|密钥|钥匙|令牌)\s*(?:是|为|=|:|：|is)\s*"
     rf"['\"]?[{SECRET_VALUE}]{{6,}}"
     # In Chinese the value often follows the word directly; then it needs 8 characters with both a
     # letter and a digit. Dates, algorithm names, file names and 8-digit record ids are not values.
-    r"|(?:密码|口令|密钥|钥匙|令牌)\s*(?:(?:改成|改为|换成|换为|设为|设成)了?)?\s*['\"]?"
+    r"|(?:密码|口令|密钥|钥匙|令牌)\s*(?:(?:改成|改为|换成|换为|设为|设成)了?\s*)?['\"]?"
     r"(?![0-9a-f]{8}(?![0-9A-Za-z]))"
     rf"(?!{ALGORITHMS}(?![{BARE_VALUE}]))"
     rf"(?=[{BARE_VALUE}]*[0-9])(?=[{BARE_VALUE}]*[A-Za-z])[{BARE_VALUE}]{{8,}}(?![A-Za-z0-9_\-./\\:])"
-    r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9+_]*[a-z])(?=[A-Za-z0-9+_]*[A-Z])(?=[A-Za-z0-9+_]*[0-9])[A-Za-z0-9+_]{32,}"
+    r"|(?<![A-Za-z0-9+_])(?=[A-Za-z0-9+_]*[a-z])(?=[A-Za-z0-9+_]*[A-Z])(?=[A-Za-z0-9+_]*[0-9])[A-Za-z0-9+_]{32,}"
 )
 
 
@@ -91,51 +93,78 @@ SECRETS = re.compile(
 MASK = "[已隐去]"
 MASK_NOTE = "原话里像密码的内容已隐去，写进 Whimwren 或本机记忆时都不要写值。"
 KEY_WORD = re.compile(r"(?i)密码|口令|密钥|钥匙|令牌"
-                      r"|(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|token|api[ _-]?key)s?(?![A-Za-z0-9])")
-# "says" marks a link that announces a value: then any run of 6 counts, digits or letters alone too.
-LINK = re.compile(r"(?i)(?:(?P<says>就是|是|为|如下|[:：=]|is(?![A-Za-z]))|改成了?|改为了?|换成了?|换为了?|设为了?|设成了?|用|从|新的"
-                  r"|(?<=[^\x00-\x7f])/(?=[^\x00-\x7f])"
-                  r"|[\s,，'\"“”‘’`「」『』【】（）()\[\]<>《》]|-+>?(?=\s)|—|→)*")
-# Between two values of one key word: "从 X 改成 Y", "X 或 Y".
-NEXT = re.compile(r"(?i)(?:[\s,，、]|或者|或|和|改成了?|改为了?|换成了?|变成|(?:and|or|to)(?![A-Za-z]))*")
+                      r"|(?<![A-Za-z0-9])(?:password|passwd|passcode|pwd|(?:secret|access|api)[ _-]?key|secret|token)s?"
+                      r"(?![A-Za-z0-9])")
+# Words that turn one value into the next: "改成", "换为", "->", "to".
+CHANGE = r"改成了?|改为了?|换成了?|换为了?|设为了?|设成了?|变成了?|变为了?|改用|为|新的|到|(?<!-)-+>|=>|→|(?<![A-Za-z])to(?![A-Za-z])"
+CHANGE_WORD = re.compile(rf"(?i){CHANGE}")
+# What may stand between a key word and its value, and between two values of it. "says" marks a
+# link that announces a value: then any run of 6 counts, digits or letters alone too.
+LINK = re.compile(
+    r"(?i)(?:(?:(?<!`)`{3,}|(?<!~)~{3,})[A-Za-z]{0,12}(?=\r?\n)"  # the opening of a code block
+    r"|(?<=\s)\d{1,2}[.)、](?=\s)"  # the number of a list item
+    r"|(?P<says>就是|是|为|如下|[:：=]|is(?![A-Za-z]))"
+    rf"|{CHANGE}"
+    r"|(?P<from>从|由|from(?![A-Za-z]))|旧的|原来的|改|用|统一|一律|默认|固定|还是|就|都|变更|更换|更新|修改|或者|或|和"
+    r"|(?:and|or)(?![A-Za-z])|(?<=[^\x00-\x7f])/(?=[^\x00-\x7f])"
+    r"|[\s,，、;；'\"“”‘’`「」『』【】（）()\[\]<>《》]|—|-+(?=\s)|\|(?=\s)"
+    r"|(?:\*{1,3}|_{1,2})(?![!-9<>-{}~]))*")  # Markdown emphasis, not the start of a value
 VALUE = re.compile(r"[!-~]+")
-# Dates, file names, paths, algorithm names (and the product name 1Password).
+# Dates and times, version numbers, file names, paths, algorithm names (and the product 1Password).
 NOT_VALUE = re.compile(
     r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}"
+    r"|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"
+    r"|v?\d+(?:\.\d+)+(?:-?(?:rc|alpha|beta)\.?\d*)?"
     r"|[\w./\\~:-]*\.(?i:txt|md|json|ya?ml|toml|ini|cfg|conf|ps1|sh|py|js|mjs|ts|sql|csv|log|env|pem|key|pub)"
     r"|(?:~|\.{1,2}|[A-Za-z]:)?[/\\](?:[\w.-]+[/\\])+[\w.-]*"
     rf"|{ALGORITHMS}|1Password(?:-[a-z]+)*")
-RECORD_PREFIX = re.compile(r"[0-9a-f]{8}")
+RECORD_ID = re.compile(r"[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?")
+LONG_RUN = 256  # a longer run is masked unexamined, so no run is examined over and over
 
 
-def is_value(run: str, said: bool) -> bool:
+def is_value(run: str, said: bool, changing: bool) -> bool:
+    """`changing`: the sentence says "从 A 改成 B", so A and B are values however weak."""
+    if len(run) > LONG_RUN:
+        return True
     core = run.rstrip(".,;:?-/'\"`)]}>")
-    if NOT_VALUE.fullmatch(core):
+    if not core or NOT_VALUE.fullmatch(core):
         return False
+    if changing:
+        return True
     if said:
         return len(core) >= 6
-    return (len(core) >= 8 and not RECORD_PREFIX.fullmatch(core)
+    return (len(core) >= 8 and not RECORD_ID.fullmatch(core)
             and re.search(r"[A-Za-z]", core) is not None and re.search(r"[0-9]", core) is not None)
 
 
 def mask(text: str) -> str:
     """The text with everything that looks like a password replaced by MASK."""
-    spans = []
+    spans, seen, done = [], set(), 0
     for word in KEY_WORD.finditer(text):
-        pos, link = word.end(), LINK
+        if word.start() < done:  # part of a value already masked
+            continue
+        joint, changing = LINK.match(text, word.end()), False
+        source = bool(joint["from"])
         while True:
-            joint = link.match(text, pos)
             value = VALUE.match(text, joint.end())
-            if not value or not is_value(value[0], bool(joint.groupdict().get("says"))):
+            if not value or value.start() in seen:  # an earlier key word went on from here
                 break
-            spans.append(value.span())
-            pos, link = value.end(), NEXT
-    parts, done = [], 0
+            seen.add(value.start())
+            after = LINK.match(text, value.end())
+            changed = CHANGE_WORD.search(after[0]) is not None
+            changing = changing or (source and changed)
+            if is_value(value[0], bool(joint["says"]), changing):
+                spans.append(value.span())
+                done = value.end()
+            elif not changed:  # a weak old value does not end "改成 the new one"
+                break
+            joint = after
+    parts, end_of_last = [], 0
     for start, end in sorted(spans):
-        if start >= done:
-            parts += [text[done:start], MASK]
-        done = max(done, end)
-    return "".join(parts) + text[done:]
+        if start >= end_of_last:
+            parts += [text[end_of_last:start], MASK]
+        end_of_last = max(end_of_last, end)
+    return "".join(parts) + text[end_of_last:]
 
 
 def owner_text(message: str) -> str:
