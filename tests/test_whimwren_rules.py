@@ -334,6 +334,23 @@ class SuspectedSecretTest(Harness):
             with self.subTest(case=index):
                 self.assertEqual(rules.mask(text), text if expected is None else expected)
 
+    def test_a_code_block_after_another_line_still_masks_its_value(self):
+        value = self.VALUE
+        for index, text in enumerate((
+                f"- 把密码改成：\n- 说明项\n```text\n{value}\n```",
+                f"密码是：\n说明行\n```text\n{value}\n```",
+                f"密码在下面\n```text\n{value}\n```")):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", value)
+
+    def test_a_change_whose_new_value_starts_with_a_key_word_still_masks_the_old(self):
+        rules, old, mask = load_rules(), "Xyz98765" + "abc", self.MASK
+        for index, (text, expected) in enumerate((
+                (f"把密码从 {old} 改成 password", f"把密码从 {mask} 改成 {mask}"),
+                (f"记住，密码从 {old} 改成 password2026", f"记住，密码从 {mask} 改成 {mask}"))):
+            with self.subTest(case=index):
+                self.assertEqual(rules.mask(text), expected)
+
     def test_a_strong_value_is_masked_however_the_sentence_is_worded(self):
         rules, value = load_rules(), self.VALUE
         links = ("设置为", "设置成", "修改成", "更换成", "更新成", "替换成", "重置为", "定为", "现在是", "现在改成",
