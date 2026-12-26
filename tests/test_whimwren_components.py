@@ -512,5 +512,85 @@ class AutomaticIntegrationTest(unittest.TestCase):
             cc.integration_plan(self.base, self.repo.dir)
 
 
+class ClaudeCodePluginReleaseTest(unittest.TestCase):
+    """An upgraded plugin carries a higher version (Decision 46e6cb3f): --release raises it, --release-check refuses
+    to publish files that differ from what the number stood for."""
+
+    PLUGIN = "integrations/claude-code/whimwren"
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name in ("scripts/build_claude_code_plugin.py", "scripts/whimwren_components.py"):
+            self.write(name, (ROOT / name).read_text(encoding="utf-8"))
+        self.write("skills/whimwren/SKILL.md", "skill\n")
+        for name in ("run_python.sh", "whimwren_capture_guard.py", "whimwren_rules.py", "whimwren_rules_words.json"):
+            self.write(f"scripts/hooks/{name}", "hook\n")
+        self.write(f"{self.PLUGIN}/.claude-plugin/plugin.json", '{\n  "name": "whimwren",\n  "version": "1.0.0"\n}\n')
+        entry = next(c for c in json.loads((ROOT / "config/whimwren-components.json").read_text(encoding="utf-8"))["components"]
+                     if c["id"] == "plugin.claude-code")
+        entry["version_marker"]["pattern"] = '"version": "{version}"'
+        self.write("config/whimwren-components.json", json.dumps({"schema": 1, "components": [{**entry, "version": "1.0.0"}]}))
+        self.git("init", "-q")
+        self.commit()  # the sources are tracked before the copies are made
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+
+    def write(self, name: str, text: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "core.autocrlf=false", *args],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "x")
+
+    def run_build(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(self.root / "scripts/build_claude_code_plugin.py"), *args],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def versions(self) -> tuple[str, str]:
+        manifest = json.loads((self.root / self.PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+        listed = json.loads((self.root / "config/whimwren-components.json").read_text(encoding="utf-8"))
+        return manifest["version"], listed["components"][0]["version"]
+
+    def test_unchanged_plugin_keeps_its_version(self) -> None:
+        run = self.run_build("--release")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+        self.assertEqual(self.run_build("--release-check").returncode, 0)
+
+    def test_changed_plugin_is_refused_until_its_version_is_raised(self) -> None:
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+        refused = self.run_build("--release-check")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("--release", refused.stderr)
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+        # Raised once per release: running it again before the commit adds nothing.
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+        self.commit()
+        self.assertEqual(self.run_build("--release-check").returncode, 0)
+
+    def test_a_hand_written_file_counts_as_a_change(self) -> None:
+        self.write(f"{self.PLUGIN}/hooks/hooks.json", "{}\n")
+        self.assertEqual(self.run_build("--release-check").returncode, 1)
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+
+    def test_a_stale_copy_is_not_publishable(self) -> None:
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build("--release-check").returncode, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
