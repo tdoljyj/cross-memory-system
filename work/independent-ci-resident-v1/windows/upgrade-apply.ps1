@@ -3,8 +3,8 @@
   The Windows execution face of the in-place upgrade channel (018da927 B2; DRAFT). FROZEN with the channel.
 
 .DESCRIPTION
-  Installed by install-resident.ps1 at C:\ProgramData\CluedIndependentCI\resident\upgrader\<upgrader manifest SHA-256>\windows\ and run
-  only from there, by the CluedCIUpgrader service (LocalSystem; upgrader/src/windows-port.mjs). It changes only with a full reinstall: a
+  Installed by install-resident.ps1 at C:\ProgramData\WhimwrenIndependentCI\resident\upgrader\<upgrader manifest SHA-256>\windows\ and run
+  only from there, by the WhimwrenCIUpgrader service (LocalSystem; upgrader/src/windows-port.mjs). It changes only with a full reinstall: a
   package that changes it, the compile recipe, the layout, an ACL or the protocol is refused by the upgrader
   (UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL), and a rollback is always executed by this same frozen copy.
 
@@ -63,20 +63,11 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
-function Get-NodeBrand([string]$path) {
-  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
-  return 'clued'
-}
-# The brand of this frozen copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
+function Get-NodeBrand([string]$path) { return 'whimwren' }
+# The brand of this frozen copy: the root it was installed under (always whimwren: the old root exists on no node, round C).
 $Brand = Get-NodeBrand $PSCommandPath
 $Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $InstalledCopy = '^' + [regex]::Escape($Root) + '\\upgrader\\[0-9a-f]{64}\\windows\\upgrade-apply\.ps1\z'
@@ -88,7 +79,7 @@ $BrokerName = NodeName 'WhimwrenCISwapBroker' $Brand
 $UpgraderName = NodeName 'WhimwrenCIUpgrader' $Brand
 $TaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
-$OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'
+$OriginalBinary = '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"'
 $Sc = 'C:\Windows\System32\sc.exe'
 $Csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $Fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
@@ -126,14 +117,14 @@ $NodeProfileKeys = @('contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfi
 function Assert-NodeProfile($n) {
   $names = @(if ($n -is [pscustomobject]) { $n.PSObject.Properties.Name })
   if ($names.Count -ne $NodeProfileKeys.Count -or @($NodeProfileKeys | Where-Object { $names -cnotcontains $_ -or $n.$_ -isnot [string] }).Count -ne 0 -or
-    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
+    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z'
   $rid = if ($n.controllerSid -cmatch $sid) { $Matches[1] } else { $null }
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or
     $n.hostname -cnotmatch '^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?\z' -or $n.ownerSid -cnotmatch $sid -or $null -eq $rid -or [long]$rid -lt 1000 -or $n.ownerSid -ceq $n.controllerSid -or
     $n.ownerProfileDirectory -cnotmatch '^C:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z' -or
-    $n.runnerService -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.clued-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -or
-    $n.mutationMutex -cne ('Global\CluedControlControllerMutationV1-' + $n.hostname + '-' + $rid) -or
+    $n.runnerService -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.whimwren-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -or
+    $n.mutationMutex -cne ('Global\WhimwrenControlControllerMutationV1-' + $n.hostname + '-' + $rid) -or
     $n.wslDistribution -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z') { throw 'NODE_PROFILE_INVALID' }
 }
 function ConvertTo-NodeProfileCanonical($n) {
@@ -168,7 +159,7 @@ function Invoke-CompileRecipe([string]$compiler, [string]$fw, [string]$binOut, [
       $hashes[($pair[0] + 'Sha256')] = Sha256File $exe
     }
     $helper = Join-Path $helpersOut $GenericHelper
-    & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ /main:CluedWindowsFormalEntryV2 "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $helper) (Join-Path $v2 'FormalPublicBoundaryV2.cs') (Join-Path $v2 'FormalSession0V2.cs') (Join-Path $v2 'ScmPidHandshakeV2.cs') (Join-Path $v2 'NodeProfileV2.cs') | Out-Null
+    & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ /main:WhimwrenWindowsFormalEntryV2 "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $helper) (Join-Path $v2 'FormalPublicBoundaryV2.cs') (Join-Path $v2 'FormalSession0V2.cs') (Join-Path $v2 'ScmPidHandshakeV2.cs') (Join-Path $v2 'NodeProfileV2.cs') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'GENERIC_HELPER_COMPILE_FAILED' }
     $hashes.genericHelperSha256 = Sha256File $helper
     # The companion's job host (DESIGN section 24), with the generic helper's flags (winexe: never a console window of its own).
@@ -189,7 +180,7 @@ function Get-CompanionTaskSddl([string]$ownerSid) { "D:P(A;;FA;;;SY)(A;;FA;;;BA)
 function Get-CompanionLaunchArguments([string]$root, [string]$residentSha, [string]$configSha) {
   '"' + (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs')) + '" --root "' + $root + '" --config-sha256 ' + $configSha
 }
-# The companion's own gh login (Owner decision): <profile>\AppData\Local\CluedIndependentCI\companion-gh\{gh,home}.
+# The companion's own gh login (Owner decision): <profile>\AppData\Local\WhimwrenIndependentCI\companion-gh\{gh,home}.
 function Get-CompanionGhDirs([string]$profileDir) {
   $base = Join-Path $profileDir ('AppData\Local\' + (NodeName 'WhimwrenIndependentCI' $Brand) + '\companion-gh')
   [ordered]@{ base = $base; gh = (Join-Path $base 'gh'); home = (Join-Path $base 'home') }
@@ -506,7 +497,7 @@ function Read-CurrentRecord([string]$root) {
 
 # ---- The content-addressed directories' ACLs (PR-1 review M2) ----
 # resident\<sha> and source\<sha> are moved in from upgrade\staged\ by one rename each (upgrade-ordinals.mjs placeDirs), and a rename keeps the
-# security descriptor: the tree would keep what it inherited under upgrade\ and miss, for one, .\clued-control's read on source\. Every item
+# security descriptor: the tree would keep what it inherited under upgrade\ and miss, for one, .\whimwren-control's read on source\. Every item
 # of such a tree must hold exactly what its live parent passes down: not protected, no explicit ACE, the parent's inheritable ACEs (SID and
 # mask) and nothing else. Test-ContentAcl is shared with verify-resident.ps1 (one text, held identical by test-upgrade-windows.ps1).
 function Get-InheritableAceKeys([string]$parentSddl, [int]$flag) {
@@ -669,7 +660,7 @@ function Invoke-Compile($plan) {
   }
   $script:Touched = $true
   [void][IO.Directory]::CreateDirectory($out)
-  # Each output directory is created with the DACL of the live directory its files will go to (helpers\ grants .\clued-control).
+  # Each output directory is created with the DACL of the live directory its files will go to (helpers\ grants .\whimwren-control).
   foreach ($sub in @('bin', 'helpers', 'config')) {
     $sec = New-Object Security.AccessControl.DirectorySecurity
     $sec.SetSecurityDescriptorSddlForm((Get-Acl -LiteralPath (Join-Path $Root $sub)).Sddl)

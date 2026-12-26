@@ -42,7 +42,7 @@ test('terminal admission removed: front, landing and landing-state records with 
   const landing = { writtenAt:iso(NOW),runId:RUN,frontPr:910,frontHeadSha:H,baseSha:T,testSha:S,testTree:TREE,attempt:1 };
   await assert.rejects(e.store.appendLandingBatch({ ...landing, members:[{pr:910,headSha:H,claimId:CLAIM,terminalAdmission}] }),
     /invalid_train_landing_batch/);
-  const record = { contract:'clued.independent-ci.train-landing-state/1', writtenAt:iso(NOW), runId:RUN, bad:[], suspect:null, adopted:[], handled:[] };
+  const record = { contract:'whimwren.independent-ci.train-landing-state/1', writtenAt:iso(NOW), runId:RUN, bad:[], suspect:null, adopted:[], handled:[] };
   assert.equal(validateLandingState(record), record);
   assert.throws(() => validateLandingState({ ...record, terminalScan: { nextKind:'front', front:null, landing:null } }), /invalid_train_landing_state/);
   assert.equal(typeof e.store.terminalRecords, 'undefined');
@@ -148,7 +148,7 @@ async function setup(t, o = {}) {
   e.gh = fakeGithub(e, o.world);
   e.gh.pull(910, { head: H, mergeCommitSha: S, updated: iso(NOW - 7_200_000), ...(o.front ?? {}) });
   e.native = fakeNative(e, o.native);
-  const root = await tempDir(t, 'clued-sweep-');
+  const root = await tempDir(t, 'whimwren-sweep-');
   e.ledger = new GreenLedger((await GreenLedger.open(path.join(root, 'ledger'))).directory, () => e.now);
   e.store = await TrainSweepStore.open(path.join(root, 'sweep'));
   e.publications = { async heads() { if (e.streamDown) throw new Error('down'); return { complete: true, heads: e.stream }; } };
@@ -1098,7 +1098,7 @@ test('adopt when merged as [T, H] with S\'s tree; a different tree pauses the tr
 });
 
 // ---- shadow ----
-test('shadow: the sweeps compute what they would revoke, write nothing to GitHub or KooYomi, and never count for on', async t => {
+test('shadow: the sweeps compute what they would revoke, write nothing to GitHub or Whimwren, and never count for on', async t => {
   const e = await setup(t, { fullDone: false, stream: [sha(0xc9)], job: { mode: 'shadow', onSince: null } });
   e.gh.green(91, sha(0xc9)); e.gh.green(92, sha(0x8000 + 3));
   e.gh.pull(3, {});
@@ -1266,7 +1266,7 @@ test('github.mjs force pushes: a changed remaining matching count across pages i
   await assert.rejects(port.readForcePushes(1), e => e.code === 'force_push_events_unconfirmed');
 });
 
-test('shadow over the real GitHub and KooYomi ports: every GitHub call a read (GraphQL is a read), the one KooYomi call the holders read', async t => {
+test('shadow over the real GitHub and Whimwren ports: every GitHub call a read (GraphQL is a read), the one Whimwren call the holders read', async t => {
   const { createMergeSlotNative, HOLDERS_RPC } = await import('../src/independent-control-checks-v2/merge-slot-native.mjs');
   const base = `/repos/${REPO}`, OLDH = sha(0x50001);
   const { port, seen, fetchImpl } = await realPort(async (u, method, body) => {

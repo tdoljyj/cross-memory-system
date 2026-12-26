@@ -98,7 +98,7 @@ class GitHubReadOnlyProvider:
         identity = {
             "repository": self.repository,
             "ref": self.ref,
-            "clued_adopted_exact_commit": adopted_exact_commit,
+            "whimwren_adopted_exact_commit": adopted_exact_commit,
             "provider_exact_commit": head,
             "ancestry": status,
         }
@@ -116,5 +116,5 @@ class GitHubReadOnlyProvider:
             "observation_digest": digest,
             "observed_at": datetime.now(timezone.utc).isoformat(),
             "persistence": "NOT_REGISTERED_CANDIDATE_ONLY",
-            "clued_current_changed": False,
+            "whimwren_current_changed": False,
         }

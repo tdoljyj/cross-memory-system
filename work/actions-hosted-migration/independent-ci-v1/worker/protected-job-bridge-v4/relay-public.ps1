@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $env:PSModulePath='C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 # BEGIN fixed machine WSL validator (identical to resident/windows/wsl-client.ps1).
-function Get-CluedMachineWslClient {
+function Get-WhimwrenMachineWslClient {
   try { foreach ($m in @('Management', 'Security', 'Utility')) { Import-Module ('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.' + $m + '\Microsoft.PowerShell.' + $m + '.psd1') -ErrorAction Stop } } catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   $p = 'C:\Program Files\WSL\wsl.exe'
   foreach ($v in @('C:\', 'C:\Program Files', 'C:\Program Files\WSL', $p)) {
@@ -36,14 +36,12 @@ function Get-CluedMachineWslClient {
 # copy resident\source\<sha>\...\protected-job-bridge-v4 (the directory name is the accepted CI Source
 # manifest hash; the bundle pin below binds the exact bytes); the Linux half runs under the pinned toolchain
 # node, the same Node the role-v3 policies and the worker unit require.
-# B7 delta 1s (FABLE revision 41): both install roots are accepted as the accepted Source root; every path below is
-# derived from the root this Source copy sits in (the legacy root when it sits under neither, e.g. a development tree).
-$FixedSourcePattern='^C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI\\resident\\source\\[0-9a-f]{64}\\work\\actions-hosted-migration\\independent-ci-v1\\worker\\protected-job-bridge-v4$'
+# Whimwren rename, round C: one install root; every path below is under it.
+$FixedSourcePattern='^C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\[0-9a-f]{64}\\work\\actions-hosted-migration\\independent-ci-v1\\worker\\protected-job-bridge-v4$'
 $FixedSource=[IO.Path]::GetFullPath($PSScriptRoot)
-$NewRoot=$PSScriptRoot -match '(?i)WhimwrenIndependentCI'
-$CiRoot=if($NewRoot){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
-$LinuxRoot=if($NewRoot){'/opt/whimwren-independent-ci'}else{'/opt/clued-independent-ci'}
-$LinuxState=if($NewRoot){'/var/lib/whimwren-independent-ci'}else{'/var/lib/clued-independent-ci'}
+$CiRoot='C:\ProgramData\WhimwrenIndependentCI'
+$LinuxRoot='/opt/whimwren-independent-ci'
+$LinuxState='/var/lib/whimwren-independent-ci'
 $LinuxEntry=$LinuxRoot+'/source-v2/work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4/relay-record.mjs'
 $LinuxNode=$LinuxState+'/toolchain-build-legacy-v1/node'
 $Spool=Join-Path $CiRoot 'formal-spool'
@@ -53,7 +51,7 @@ $result=[ordered]@{contract='whimwren.independent-ci.formal-public-relay-receipt
 Add-Type -TypeDefinition @'
 using System; using System.IO; using System.Text; using System.Threading.Tasks;
 using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
-public static class CluedFormalRelayIO {
+public static class WhimwrenFormalRelayIO {
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
  static extern SafeFileHandle CreateFileW(string p,uint a,uint s,IntPtr x,uint c,uint f,IntPtr t);
  public static SafeFileHandle Hold(string p) {
@@ -71,7 +69,7 @@ function Hash-Bytes([byte[]]$b){$h=[Security.Cryptography.SHA256]::Create();try{
 function Hold-Parents([string]$Path){
   $paths=New-Object 'System.Collections.Generic.List[string]';$p=[IO.Path]::GetFullPath($Path)
   while($p){$paths.Insert(0,$p);$p=[IO.Path]::GetDirectoryName($p.TrimEnd('\'))}
-  foreach($p in $paths){$h=[CluedFormalRelayIO]::Hold($p);$Held.Add($h);$i=Get-Item -LiteralPath $p -Force;if(-not $i.PSIsContainer -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'PUBLIC_PARENT_BOUNDARY_REQUIRED'}}
+  foreach($p in $paths){$h=[WhimwrenFormalRelayIO]::Hold($p);$Held.Add($h);$i=Get-Item -LiteralPath $p -Force;if(-not $i.PSIsContainer -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'PUBLIC_PARENT_BOUNDARY_REQUIRED'}}
 }
 function Read-Public([string]$Path,[int]$Limit){
   $f=New-Object IO.FileStream($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$Held.Add($f)
@@ -142,14 +140,14 @@ try{
   $inputText='';$raw=$null
   if($send){
     $raw=Read-Public $file $Max;$r=Json-Public (Read-Public $ready 4096)
-    if((@($r.PSObject.Properties.Name|Sort-Object)-join '|') -cne 'bytes|contract|sha256' -or $r.contract -cne 'clued.independent-ci.complete-public-file/1' -or $r.bytes -ne $raw.Length -or $r.sha256 -cne (Hash-Bytes $raw)){throw 'PUBLIC_READY_CHANGED'}
+    if((@($r.PSObject.Properties.Name|Sort-Object)-join '|') -cne 'bytes|contract|sha256' -or $r.contract -cne 'whimwren.independent-ci.complete-public-file/1' -or $r.bytes -ne $raw.Length -or $r.sha256 -cne (Hash-Bytes $raw)){throw 'PUBLIC_READY_CHANGED'}
     $inputText=@{bytes=$raw.Length;sha256=(Hash-Bytes $raw);base64=[Convert]::ToBase64String($raw)}|ConvertTo-Json -Compress
   }else{foreach($leaf in @($name+'.json',$name+'.ready.json')){if(Test-Path -LiteralPath (Join-Path (Join-Path $Spool 'incoming') $leaf)){throw 'EXISTING_RECORD_PRESERVED_NO_RETRY'}}}
   $utf8=New-Object Text.UTF8Encoding($false,$true);$ib=$utf8.GetBytes($inputText);if($ib.Length -gt 1399000){throw 'PUBLIC_STDIN_BOUND'}
   # Standalone relay execution has the same trust gate as companion startup.
   # The validator is part of this accepted, self-pinned Source file, with no path parameter.
   $phase='CLIENT'
-  $WslClient=Get-CluedMachineWslClient
+  $WslClient=Get-WhimwrenMachineWslClient
   $psi=New-Object Diagnostics.ProcessStartInfo;$psi.FileName=[string]$WslClient.path
   $psi.Arguments='--distribution '+$Node.WslDistribution+' --user root --exec /usr/bin/env -i PATH=/usr/bin:/bin HOME=/root LANG=C LC_ALL=C '+$LinuxNode+' '+$LinuxEntry+' '+$operation
   $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true;$psi.EnvironmentVariables.Clear()
@@ -158,7 +156,7 @@ try{
   $proc=New-Object Diagnostics.Process;$proc.StartInfo=$psi;$previous=[Console]::InputEncoding
   try{[Console]::InputEncoding=$utf8;if(-not $proc.Start()){throw 'PUBLIC_START_UNCONFIRMED'};$started=$true;$result.processId=$proc.Id}finally{[Console]::InputEncoding=$previous}
   $phase='TRANSFER'
-  $ot=[CluedFormalRelayIO]::Read($proc.StandardOutput,1399000);$et=[CluedFormalRelayIO]::Read($proc.StandardError,4096)
+  $ot=[WhimwrenFormalRelayIO]::Read($proc.StandardOutput,1399000);$et=[WhimwrenFormalRelayIO]::Read($proc.StandardError,4096)
   $stdin=$proc.StandardInput.BaseStream;$wt=$stdin.WriteAsync($ib,0,$ib.Length);if(-not $wt.Wait(5000)){throw 'PUBLIC_STDIN_UNCERTAIN_NO_RETRY'};[void]($wt.GetAwaiter().GetResult());$stdin.Dispose()
   # The finally block waits for the child in any case; this bound only decides whether a slow child that did finish
   # counts. 90 s of the companion's 120 s per relay call (RELAY_TIMEOUT_MS; Task 576231fa: a relay call sometimes takes 25-45 s).
@@ -177,7 +175,7 @@ try{
     # Complete data is fsynced first. Only a create-new ready marker publishes
     # it to the controller. An incomplete attempt is preserved, never retried.
     $dir=Join-Path $Spool 'incoming';New-Public (Join-Path $dir ($name+'.json')) $raw
-    $marker='{"bytes":'+$raw.Length+',"contract":"clued.independent-ci.complete-public-file/1","sha256":"'+(Hash-Bytes $raw)+'"}'
+    $marker='{"bytes":'+$raw.Length+',"contract":"whimwren.independent-ci.complete-public-file/1","sha256":"'+(Hash-Bytes $raw)+'"}'
     New-Public (Join-Path $dir ($name+'.ready.json')) ($utf8.GetBytes($marker))
   }
   $result.record=[ordered]@{name=$name;bytes=$raw.Length;sha256=(Hash-Bytes $raw)};$result.status='PUBLIC_RECORD_TRANSFERRED';$code=0

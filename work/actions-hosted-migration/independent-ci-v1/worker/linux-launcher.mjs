@@ -36,7 +36,7 @@ export function dockerCreateArguments(config, request, paths, name) {
   if (!scanner) mounts.push([paths.request, '/request/job.json'], [config.entryFile, '/control/container-entry.mjs']);
   return ['create', '--name', name, '--pull=never', '--network=none', '--ipc=private', '--user=65532:65532', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges:true', `--pids-limit=${config.pids}`, `--cpus=${config.cpus}`, `--memory=${config.memoryBytes}`, `--memory-swap=${config.memoryBytes}`, '--restart=no', '--log-driver=none', '--ulimit=nofile=1024:1024', '--env=NODE_OPTIONS=', '--env=NODE_PATH=', '--env=HOME=/scratch', '--tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532', ...[
     ...mounts
-  ].flatMap(([src, dst]) => ['--mount', `type=bind,src=${src},dst=${dst},readonly,bind-propagation=rprivate`]), `--workdir=${scanner ? '/input' : '/scratch'}`, `--entrypoint=${scanner ? request.containerCommand.executable : config.containerNodeExecutable}`, '--label', `clued.independent.job=${request.identity.jobId}`, '--label', `clued.independent.nonce=${request.nonce}`, config.image, ...(scanner ? request.containerCommand.args : ['/control/container-entry.mjs'])];
+  ].flatMap(([src, dst]) => ['--mount', `type=bind,src=${src},dst=${dst},readonly,bind-propagation=rprivate`]), `--workdir=${scanner ? '/input' : '/scratch'}`, `--entrypoint=${scanner ? request.containerCommand.executable : config.containerNodeExecutable}`, '--label', `whimwren.independent.job=${request.identity.jobId}`, '--label', `whimwren.independent.nonce=${request.nonce}`, config.image, ...(scanner ? request.containerCommand.args : ['/control/container-entry.mjs'])];
 }
 function verifyContainer(c, config, name, imageId, paths, request) {
   const scanner = config.executionMode === 'scanner';
@@ -109,7 +109,7 @@ async function sealCopy(source, destination, { sourceFiles = null } = {}) {
   await readableSnapshot(destination);
 }
 async function execute(config, request, docker, { fixture = false, signingKey = null, paths, job, authorityExpiresAt = Infinity, signal }) {
-  const name = `clued-ci-${request.nonce}`, startedAt = new Date().toISOString();
+  const name = `whimwren-ci-${request.nonce}`, startedAt = new Date().toISOString();
   let created = false, containerTouched = false, attached = null, state = null, cleanupConfirmed = false, timedOut = false, containerId = null, imageId = null, cleanupReadbackSha256 = null;
   try {
     check(!signal?.aborted, 'EXECUTION_CANCELLED');
@@ -136,7 +136,7 @@ async function execute(config, request, docker, { fixture = false, signingKey = 
     if (containerTouched) {
       try {
         const removal = await docker(['rm', '--force', containerId ?? name]);
-        const remaining = await docker(['container', 'ls', '--all', '--no-trunc', '--filter', `label=clued.independent.nonce=${request.nonce}`, '--format', '{{json .}}']);
+        const remaining = await docker(['container', 'ls', '--all', '--no-trunc', '--filter', `label=whimwren.independent.nonce=${request.nonce}`, '--format', '{{json .}}']);
         cleanupConfirmed = removal.code === 0 && !removal.timedOut && !removal.error && !removal.overflow
           && remaining.code === 0 && !remaining.timedOut && !remaining.error && !remaining.overflow && remaining.stdout.trim() === '';
         cleanupReadbackSha256 = digest({ containerId, removal: { code: removal.code, logs: removal.logs }, inventory: { code: remaining.code, logs: remaining.logs } });

@@ -1,5 +1,5 @@
 {
-  "contract": "clued.endpoint-trust.v1",
+  "contract": "whimwren.endpoint-trust.v1",
   "endpoint": "codex-read-only-snapshot",
   "snapshot_trust": {
     "expected_bundle_scope": "user",

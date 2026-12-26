@@ -50,7 +50,7 @@ export async function protectedPath(filename, { directory = false, privateFile =
   requireCondition(await realpath(filename) === filename, 'PATH_ALIAS');
   return stat;
 }
-export async function loadQualifiedPolicy(configPath = '/etc/clued-independent-ci/launcher.json') {
+export async function loadQualifiedPolicy(configPath = '/etc/whimwren-independent-ci/launcher.json') {
   await protectedPath(configPath, { privateFile: true });
   const config = JSON.parse(await readFile(configPath, 'utf8'));
   validatePolicyShape(config);

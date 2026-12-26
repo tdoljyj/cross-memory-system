@@ -63,7 +63,7 @@ function world({ trailer, claimId = randomUUID(), fence = 3, epoch = 1, nativeOv
         owner_review: null, workflow_gate_findings: [], ...outcomeOverrides };
     } };
   const port = createFullAdmissionPortV2({ protectedConfig: config,
-    tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
+    tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['whimwren', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
     modeProvider: async () => ({ complete: true, repository: REPO, variable: 'CLUED_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(Date.now()), proofRef: 'mode-proof' }),
     recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(Date.now()), observationRef: 'obs', recorder: { newId: randomUUID, record() {} } }),
     fetchImpl, fixtureHooks: hooks, ...(monotonic ? { monotonic } : {}) });
@@ -119,7 +119,7 @@ test('full admission v2: missing and contradictory trailers are advisory, a hand
   const viaCommit = world({ trailer: `Clued-Work-Claim: ${randomUUID()}\nClued-Work-Scope: global`, claimId: id,
     commitTrailer: `x\n\nClued-Work-Claim: ${randomUUID()}\nClued-Work-Scope: global` });
   assert.equal((await viaCommit.port.evaluatePr(viaCommit.job, viaCommit.packet)).status, 'ADMITTED');
-  // Field 2026-11-13 (PR #1086): a claim handed over on the BeamingFace page keeps lease_key_required, and Native's execution policy is
+  // Field 2026-11-13 (PR #1086): a claim handed over on the Whimwren page keeps lease_key_required, and Native's execution policy is
   // still 'staged' (not activated): Native admits it without any key or head authorization, so the resident runs it like any staged
   // claim (guarded false: no execution guard is in force). It refused it as NATIVE_POLICY_UNSUPPORTED and burned the head.
   const guarded = world({ claimOverrides: { lease_key_required: true } });
@@ -135,7 +135,7 @@ test('full admission v2: missing and contradictory trailers are advisory, a hand
   const blocked = await torn.port.evaluatePr(torn.job, torn.packet);
   assert.equal(fullAdmissionFailureV2(blocked).reason, 'full_admission_native_changed');
   // a v1 job is refused outright
-  assert.equal((await torn.port.evaluatePr({ ...torn.job, contract: 'clued.independent-ci.job/1' }, torn.packet)).reason, 'full_admission_unavailable');
+  assert.equal((await torn.port.evaluatePr({ ...torn.job, contract: 'whimwren.independent-ci.job/1' }, torn.packet)).reason, 'full_admission_unavailable');
 });
 
 test('full admission v2: Native projection never falls back to advisory trailers', async () => {
@@ -280,7 +280,7 @@ test('full admission v2 (step 3c-2a): a train front batch is admitted on whateve
 
 // Decision 1100a0ed: Native's verified_at is never compared with this host's clock; its age is the monotonic time since
 // the evaluation began (no verify send is seen in the fixture), and its lease is expires_at against verified_at.
-test('full admission v2: KooYomi 10 s ahead or behind is admitted; an answer older than 30 s or a short lease is refused', async () => {
+test('full admission v2: Whimwren 10 s ahead or behind is admitted; an answer older than 30 s or a short lease is refused', async () => {
   for (const shift of [-10_000, -2000, 2000, 10_000]) {
     const w = world({ nativeOverrides: { verified_at: iso(Date.now() + shift) } });
     w.state.expiresAt = iso(Date.now() + shift + 3600_000);

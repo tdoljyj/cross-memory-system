@@ -1,4 +1,4 @@
-// CluedCIUpgrader service host (018da927 B2; DRAFT). Compiled once by install-resident.ps1 (step upgrader-host) with the in-box
+// WhimwrenCIUpgrader service host (018da927 B2; DRAFT). Compiled once by install-resident.ps1 (step upgrader-host) with the in-box
 // .NET Framework csc.exe from upgrader\bin\UpgraderServiceHost.cs; its SHA-256 is pinned in the install receipt (/6, upgrader.hostSha256).
 // FROZEN with the upgrade channel: it changes only with a full reinstall (a package that changes it is refused by the upgrader with
 // UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL).
@@ -21,12 +21,9 @@ using System.Threading;
 
 public sealed class UpgraderServiceHost : ServiceBase
 {
-    // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
-    // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+    // Machine names are written once, as the Whimwren name (Whimwren rename, round C: NodeName is the identity).
     static string NodeName(string name, string brand = null) {
-      if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
-      if (brand == "whimwren") return name;
-      return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+      return name;   // one spelling only (Whimwren rename, round C: the old install root exists on no node)
     }
     public static readonly string Name = NodeName("WhimwrenCIUpgrader");
     public static readonly string[] AllowedPrivileges = { "SeChangeNotifyPrivilege" };

@@ -50,7 +50,7 @@ def tens(n):
 
 
 def bash_path():
-    found = os.environ.get('CLUED_TEST_BASH')
+    found = os.environ.get('WHIMWREN_TEST_BASH')
     if not found:
         found = r'C:\Program Files\Git\bin\bash.exe' if os.name == 'nt' else shutil.which('bash')
     if not found or not pathlib.Path(found).is_file():

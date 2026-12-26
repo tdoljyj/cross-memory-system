@@ -287,7 +287,7 @@
       "reason": "从没在必需检查里跑过，红绿未知；C4：活的进套件，死的删"
     },
     {
-      "path": "tests/test_model_development_clued_currentness.cjs",
+      "path": "tests/test_model_development_whimwren_currentness.cjs",
       "kind": "unsorted",
       "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
       "reason": "Node 测试却用 Python 式 test_*.cjs 命名，没有套件跑它；文件名被 config/clued-handover-external-acceptance.json（Owner 签名）钉住，不能单独改名；C4 处理"

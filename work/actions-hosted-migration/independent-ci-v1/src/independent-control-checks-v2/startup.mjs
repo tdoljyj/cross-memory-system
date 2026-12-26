@@ -1,4 +1,4 @@
-// Stage 8 entry of Source v2 (run by the generic helper as clued-control):
+// Stage 8 entry of Source v2 (run by the generic helper as whimwren-control):
 //   node startup.mjs --run --stage <nonce> --config-sha256 <sha>
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

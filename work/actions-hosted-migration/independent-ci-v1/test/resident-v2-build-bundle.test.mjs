@@ -103,7 +103,7 @@ test('build-bundle: a seeded attempt is a fresh bare repository primed by a loca
   // fresh store first, then the seed, then GitHub, then the seed's refs are gone, then the (unchanged) ref/ls-remote checks
   const order = ["init','--bare'", 'Seed-Prime $gd', "Invoke-Git 'fetch'", 'Seed-Drop-Refs $Dir $gd', "Invoke-Git 'ls-remote'", 'Same-Map $local $remote'].map(k => store.indexOf(k));
   assert.ok(order.every(i => i >= 0) && order.every((v, i) => i === 0 || v > order[i - 1]), String(order));
-  assert.ok(text.includes("'+refs/heads/*:'+$SeedNs+'heads/*'") && text.includes("$SeedNs='refs/clued-seed/'"));
+  assert.ok(text.includes("'+refs/heads/*:'+$SeedNs+'heads/*'") && text.includes("$SeedNs='refs/whimwren-seed/'"));
   // the seed is fetched as a local path with the local protocol allowed for that one call only, never added to $Common
   const common = text.match(/^\$Common=@\(([\s\S]*?)\)\r?$/m)[1];
   assert.doesNotMatch(common, /protocol\.file/);
@@ -195,7 +195,7 @@ test('build-bundle (bc982192): baseRule on-main checks ancestry of head and main
 test('build-bundle (bc982192): Base-On-Main over real git', { skip: process.platform !== 'win32' }, async () => {
   const { spawnSync } = await import('node:child_process');
   const os = await import('node:os'), path = await import('node:path');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-bundle-base-')), dir = path.join(root, 'repo'), config = path.join(root, 'gitconfig');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-bundle-base-')), dir = path.join(root, 'repo'), config = path.join(root, 'gitconfig');
   fs.mkdirSync(dir); fs.writeFileSync(config, ''); // an empty global config: git does not take os.devNull on Windows
   try {
     const env = { ...process.env, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'f', GIT_AUTHOR_EMAIL: 'f@f', GIT_COMMITTER_NAME: 'f', GIT_COMMITTER_EMAIL: 'f@f' };

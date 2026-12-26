@@ -20,7 +20,7 @@ param([Parameter(Mandatory)][string]$Config,
       [ValidatePattern('^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')][string]$DecisionRef = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
       [ValidatePattern('^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')][string]$ReceiptRef = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
       [string]$StateCompat = '',
-      [string]$Root = 'C:\ProgramData\CluedIndependentCI\resident')
+      [string]$Root = 'C:\ProgramData\WhimwrenIndependentCI\resident')
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $PSCommandPath

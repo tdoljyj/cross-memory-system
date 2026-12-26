@@ -15,7 +15,7 @@ import { Inbox } from '../../src/inbox.mjs';
 import { intakePauseRequest, intakeResumeRequest } from '../../src/intake-pause.mjs';
 import { upgradeResumeRequest } from '../../src/upgrade-mailbox.mjs';
 
-export const PAUSE_CONTRACT = 'clued.independent-ci.resident-pause/1'; // executor.mjs PAUSE_CONTRACT (frozen, A11)
+export const PAUSE_CONTRACT = 'whimwren.independent-ci.resident-pause/1'; // executor.mjs PAUSE_CONTRACT (frozen, A11)
 export const HOLDER_UPGRADE = 'resident-upgrade';
 export const HOLD_MINUTES = 120;
 export const HOLD_RENEW_AFTER_MS = 30 * 60_000; // renewed when less than 90 of its 120 minutes are left (node-duty.mjs)

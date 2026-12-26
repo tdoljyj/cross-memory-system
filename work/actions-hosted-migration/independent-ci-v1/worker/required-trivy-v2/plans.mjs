@@ -105,8 +105,8 @@ export function validateChecksBundle(actual, pin, now = Date.now()) {
 export function databasePreparationPlan({ stagingDirectory, current, now = Date.now() }) {
   check(safe(stagingDirectory), 'FIXED_STAGING_PATH_REQUIRED');
   const decision = databaseDecision({ current, now });
-  if (decision.status === 'READY') return { contract: 'clued.independent-ci.trivy-db-preparation/1', decision, attempts: [], currentUntouched: true, sourceCandidateOnly: true };
-  return { contract: 'clued.independent-ci.trivy-db-preparation/1', decision, image: IMAGE, executable: '/usr/local/bin/trivy',
+  if (decision.status === 'READY') return { contract: 'whimwren.independent-ci.trivy-db-preparation/1', decision, attempts: [], currentUntouched: true, sourceCandidateOnly: true };
+  return { contract: 'whimwren.independent-ci.trivy-db-preparation/1', decision, image: IMAGE, executable: '/usr/local/bin/trivy',
     attempts: DB_REPOSITORIES.flatMap(repository => [1, 2].map(attempt => ({ repository, attempt,
       argv: ['fs', '--download-db-only', '--timeout', '5m', '--cache-dir', '/cache', '--db-repository', repository],
       network: 'host', mounts: [{ source: stagingDirectory, target: '/cache', readOnly: false }],
@@ -120,8 +120,8 @@ export function cachePromotionPlan({ decision, generationDirectory, currentPoint
   check(decision?.status === 'READY' && decision.source === 'staging' && decision.promote === true && usableDb(decision.db, now), 'REAL_COMPLETE_STAGING_SUCCESS_REQUIRED');
   check(safe(generationDirectory) && safe(currentPointerFile) && (expectedCurrentPointerSha256 === null || HASH.test(expectedCurrentPointerSha256 ?? ''))
     && (currentPointer === null ? null : digest(currentPointer)) === expectedCurrentPointerSha256, 'CACHE_POINTER_CAS_CHANGED');
-  return { contract: 'clued.independent-ci.trivy-cache-promotion-plan/1', generationDirectory, currentPointerFile, expectedCurrentPointerSha256,
-    nextPointer: { contract: 'clued.independent-ci.trivy-cache-generation/1', directory: generationDirectory, dbSha256: decision.db.sha256,
+  return { contract: 'whimwren.independent-ci.trivy-cache-promotion-plan/1', generationDirectory, currentPointerFile, expectedCurrentPointerSha256,
+    nextPointer: { contract: 'whimwren.independent-ci.trivy-cache-generation/1', directory: generationDirectory, dbSha256: decision.db.sha256,
       dbMetadataSha256: decision.db.metadataSha256, activatedAt: new Date(now).toISOString() },
     operations: ['seal-and-fsync-new-generation', 'create-exclusive-next-pointer', 'recheck-current-pointer-cas', 'atomic-rename-next-pointer', 'fsync-parent-directory'],
     preserveOldGeneration: true, actualPromotionPerformed: false, formalEligible: false };
@@ -133,7 +133,7 @@ export function checksPreparationPlan({ stagingDirectory, emptyDirectory, checks
   if (checksPin?.repository !== CHECKS_REPOSITORY || !OCI.test(checksPin.digest ?? '') || checksPin.majorVersion !== 2 || !HASH.test(checksPin.contentSha256 ?? '')) {
     return { status: 'BLOCKED', missing: ['actual_checks_bundle_oci_digest_major_version_and_content_hash'], formalEligible: false };
   }
-  return { contract: 'clued.independent-ci.trivy-checks-preparation/1', image: IMAGE, executable: '/usr/local/bin/trivy',
+  return { contract: 'whimwren.independent-ci.trivy-checks-preparation/1', image: IMAGE, executable: '/usr/local/bin/trivy',
     args: ['fs', '--cache-dir', '/cache', '--checks-bundle-repository', CHECKS_REPOSITORY.replace(/:2$/, '') + '@' + checksPin.digest,
       '--scanners', 'misconfig', '--severity', 'HIGH,CRITICAL', '--exit-code', '1', '/empty'],
     network: 'host', user: '65532:65532', rootfsReadOnly: true, capDrop: ['ALL'], noNewPrivileges: true,
@@ -170,7 +170,7 @@ export function requiredTrivyPlans({ job, preparedRequest, snapshotDirectory, da
   check(dbDecision.fallback === true ? now - time(database.metadata.UpdatedAt) <= 72 * 3600000 : time(database.metadata.NextUpdate) > now, 'OFFLINE_DB_FRESHNESS_CHANGED');
   validateChecksBundle(checksBundle, checksPin, now);
   const mounts = [[snapshotDirectory, '/repo'], [database.directory, '/scratch/db'], [checksBundle.directory, '/scratch/policy']];
-  return Object.freeze({ contract: 'clued.independent-ci.required-trivy-plans/1', subject: subjectOf(job), image: IMAGE,
+  return Object.freeze({ contract: 'whimwren.independent-ci.required-trivy-plans/1', subject: subjectOf(job), image: IMAGE,
     sourceManifestSha256, workflowSha256, candidateTreeSha: preparedRequest.candidateTreeSha,
     cache: { dbSha256: database.sha256, metadataSha256: database.metadataSha256, fallback: dbDecision.fallback === true,
       checksDigest: checksPin.digest, checksMajorVersion: checksPin.majorVersion, checksContentSha256: checksPin.contentSha256 },

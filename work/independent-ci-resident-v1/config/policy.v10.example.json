@@ -66,9 +66,9 @@
   ],
   "linux": {
     "distribution": "Ubuntu-24.04",
-    "workerUnit": "clued-ci-worker@.service",
-    "wsprepUnit": "clued-ci-wsprep@.service",
-    "archiveUnit": "clued-ci-archive@.service"
+    "workerUnit": "whimwren-ci-worker@.service",
+    "wsprepUnit": "whimwren-ci-wsprep@.service",
+    "archiveUnit": "whimwren-ci-archive@.service"
   },
   "automaticAttempt2": {
     "enabled": true,
@@ -79,17 +79,17 @@
     "checkEveryMs": 3600000
   },
   "node": {
-    "contract": "clued.independent-ci.node-profile/1",
+    "contract": "whimwren.independent-ci.node-profile/1",
     "controllerSid": "S-1-5-21-20-21-22-1015",
     "hostname": "NODE-B",
-    "mutationMutex": "Global\\CluedControlControllerMutationV1-NODE-B-1015",
+    "mutationMutex": "Global\\WhimwrenControlControllerMutationV1-NODE-B-1015",
     "nodeName": "node-b",
     "ownerProfileDirectory": "C:\\Users\\owner-b",
     "ownerSid": "S-1-5-21-20-21-22-1001",
-    "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b",
+    "runnerService": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-b",
     "wslDistribution": "Ubuntu-24.04"
   },
-  "nodeProfileSha256": "b47a313e05f471de6d70de84cefc7e275f0fb79a65a8252db941bcc5f8ab54ce",
+  "nodeProfileSha256": "a657b8ad38739f3b1a81a50613f6ce91e5afec467501820c827731f6dce4e4ac",
   "roleProbe": {
     "interruptedMax": 3
   }

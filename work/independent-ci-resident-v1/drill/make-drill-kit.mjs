@@ -159,14 +159,14 @@ const standInSteps = credentials => [...Object.values(credentials?.required ?? {
 // CI token against production can only be answered "unauthorized" (the 17th candidate's drill), and a real one must not be there at all.
 // drill-server.json is the one place the drill's server is named: the project, its address, the hosts the guest cuts off or lets
 // through, and the session pooler the host's sync connects through (poolerHost: the host only, never in the kit; its shape is the sync
-// script's to hold, apps/clued-cloud/scripts/drill-test-sync.mjs, null until DESK fills it in). The publishable key is the host's copy
+// script's to hold, apps/whimwren-cloud/scripts/drill-test-sync.mjs, null until DESK fills it in). The publishable key is the host's copy
 // (below). No key yet: no kit (DRILL_SERVER_PUBLISHABLE_KEY_NOT_SET); nothing falls back to the Release's address.
 // The first-install kit carries the server in two public fields of its record (prepare-record.mjs); the drill kit carries a copy of that
 // file with those two replaced and nothing else, and with it the three files that pin its bytes in the guest: the first-install sums
 // (bootstrap.ps1 kitListed), the acceptance (install.mjs firstInstallKitSha256) and the drill's own release-pins.json. The Release
 // directory is never changed; the archive and its Source are the package's (the record's address is not in the Source hash).
 export const SERVER_CONTRACT = 'clued.drill.server/1';
-export const SERVER_STAND_IN_CONTRACT = 'clued.drill.server-stand-in/1';
+export const SERVER_STAND_IN_CONTRACT = 'whimwren.drill.server-stand-in/1';
 export const SERVER_FIELDS = Object.freeze(['record.publishableKey', 'record.supabaseUrl']);
 const SERVER_URL = /^https:\/\/[a-z0-9]+\.supabase\.co$/;
 export const SERVER_KEY = /^sb_publishable_[A-Za-z0-9_-]+$/;
@@ -192,7 +192,7 @@ export function hostsOfTar(tarBytes) {
   for (const e of readTar(tarBytes)) for (const m of e.data.toString('latin1').matchAll(/https:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)/gi)) hosts.add(m[1].toLowerCase());
   return [...hosts].sort();
 }
-// Each of them is cut off in the guest (blackholeHosts) or registered as not Clued's (allowedHosts; the drill's own server is the
+// Each of them is cut off in the guest (blackholeHosts) or registered as not Whimwren's (allowedHosts; the drill's own server is the
 // drill's), or there is no kit and no boot: a host nobody decided on is taken for production.
 function assertTarHostsDecided(tarBytes, { blackholeHosts, allowedHosts, supabaseUrl }) {
   const undecided = hostsOfTar(tarBytes).filter(h => !blackholeHosts.includes(h) && !allowedHosts.includes(h) && h !== hostOf(supabaseUrl));
@@ -201,8 +201,8 @@ function assertTarHostsDecided(tarBytes, { blackholeHosts, allowedHosts, supabas
 // The drill server's public key is not in the repository (FABLE-drill-test-project-sync-20261124.md section 3): its one source is the
 // test project, and this host keeps the copy drill-vm.ps1 -ServerKey stored once the project answered it (drill-server-check.mjs
 // storeServerKey). The copy names the project it is for: one stored for another project is not this server's key.
-export const HOST_KEY_FILE = 'D:\\clued-drill\\drill-server.local.json';
-export const SERVER_KEY_CONTRACT = 'clued.drill.server-key/1';
+export const HOST_KEY_FILE = 'D:\\whimwren-drill\\drill-server.local.json';
+export const SERVER_KEY_CONTRACT = 'whimwren.drill.server-key/1';
 export const serverKeyRecord = (server, key) => ({ contract: SERVER_KEY_CONTRACT, project: server.project, supabaseUrl: server.supabaseUrl, publishableKey: key });
 function hostKey(keyFile, server) {
   if (!fs.existsSync(keyFile)) return null;
@@ -312,10 +312,10 @@ export const SERVER_STAND_IN_STEP = '服务端与 CI 令牌替身（kit 的两�
 export function drillKitManifest({ payloads, prereqBytes, timeoutMinutes = 240, candidate = null, credentials = null, credentialFilesSha256 = null, server = null }) {
   check(Number.isInteger(timeoutMinutes) && timeoutMinutes >= 5 && timeoutMinutes <= 240, 'DRILL_KIT_TIMEOUT_REFUSED');
   const prereq = JSON.parse(prereqBytes.toString('utf8'));
-  check(prereq.contract === 'clued.drill.prereq/1', 'DRILL_PREREQ_CONTRACT_REFUSED');
+  check(prereq.contract === 'whimwren.drill.prereq/1', 'DRILL_PREREQ_CONTRACT_REFUSED');
   const names = Object.keys(payloads).sort();
   check(names.includes('first-install-entry.ps1') && names.every(nameOK), 'DRILL_KIT_PAYLOAD_REFUSED');
-  return { contract: 'clued.drill.first-install-kit/1',
+  return { contract: 'whimwren.drill.first-install-kit/1',
     files: names.map(name => ({ path: name, sha256: sha256(payloads[name]) })),
     entry: { file: 'first-install-entry.ps1', arguments: ['-From', '{from}', '-Kit', '{kit}', '-Fake', '{fake}', '-Work', '{work}', '-Version', '{version}'] },
     // a stand-in step for every name the package names and the drill makes and hands over (the decision table), required or optional

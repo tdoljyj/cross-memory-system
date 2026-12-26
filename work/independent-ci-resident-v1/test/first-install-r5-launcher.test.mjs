@@ -30,7 +30,7 @@ const HEX = c => c.repeat(64);
 // B7-4b: template.ps1 names the services, the tasks and the firewall rule with top-level variables derived from the node brand
 // (lines 83-91: $NodeBrand = Get-NodeBrand $TargetRoot, then NodeName <Whimwren name> $NodeBrand). The functions taken by AST
 // read them from the script scope, so the brand functions and those assignments come along, after $TargetRoot is set. The
-// tests' roots are temp paths with no Whimwren root in them: the brand is clued and the names are the old Clued ones.
+// tests' roots are temp paths with no Whimwren root in them: the brand is whimwren (round C: the only one).
 const BRAND_FNS = ['Get-NodeBrand', 'NodeName'];
 const BRAND_VARS = ['NodeBrand', 'SvcResident', 'SvcBroker', 'SvcUpgrader', 'FirewallRule', 'TaskFolder', 'TaskCompanion', 'TaskCompanionStart', 'TaskCompanionFallback'];
 
@@ -150,7 +150,7 @@ test('X1: right before Linux B a first install stops when the resident root or o
   assert.equal(made.stopped, 'FIRST_INSTALL_ROOT_PRESENT_BEFORE_LINUX_B');
   assert.deepEqual(made.codes, ['FIRST_INSTALL_ROOT_PRESENT_BEFORE_LINUX_B'], 'linux-report.json names it');
   assert.deepEqual(made.done, ['linux-A']);
-  const service = ps(LINUX_ROOT(path.join(dir, 'b'), { services: ['CluedCIUpgrader'] }));
+  const service = ps(LINUX_ROOT(path.join(dir, 'b'), { services: ['WhimwrenCIUpgrader'] }));
   assert.equal(service.stopped, 'FIRST_INSTALL_ROOT_PRESENT_BEFORE_LINUX_B', JSON.stringify(service));
   assert.deepEqual(service.calls.filter(c => c.startsWith('run:')), ['run:A']);
   // nothing there: B runs (and the stand-in's missing output stops it later, by its own code)
@@ -221,7 +221,7 @@ if ($Missing -notcontains 'Get-NodeIdentityKeyCheck') {
   $FirstInstallRegistrationScriptSha256 = ('0' * 64)
   $changed = Get-NodeIdentityKeyCheck
   # the first install's preflight with the reading stood in: keys missing (what a host whose preparation made none has)
-  function Get-NodeIdentityKeyCheck { [ordered]@{ keys = [ordered]@{ identity = $null; encryption = $null }; missing = @('Clued-CI-Node-Identity-v1', 'Clued-CI-Node-Encryption-v1'); code = 'NODE_IDENTITY_KEY_MISSING' } }
+  function Get-NodeIdentityKeyCheck { [ordered]@{ keys = [ordered]@{ identity = $null; encryption = $null }; missing = @('Whimwren-CI-Node-Identity-v1', 'Whimwren-CI-Node-Encryption-v1'); code = 'NODE_IDENTITY_KEY_MISSING' } }
 }
 function Get-Service { param([string[]]$Name, $ErrorAction) }
 try { Step-FirstInstallPreflight } catch { if (-not $script:stopped) { throw } }

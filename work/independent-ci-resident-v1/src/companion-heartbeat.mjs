@@ -20,10 +20,10 @@
 // a missing or unknown optional part never makes a beat count as failed; node_binding_id is the node's CI connection the beat was
 // recorded on, via_link whether it came through the linked heartbeat connection) or { status:'rejected', error_code:
 // 'ci_node_not_registered' } (the heartbeat connection is not linked to a node; the link is made when the token is issued
-// on KooYomi's /oauth/connections, where the Owner picks the node) or 'heartbeat_connection_only' (the server took the token for a heartbeat connection and refused the action:
+// on Whimwren's /oauth/connections, where the Owner picks the node) or 'heartbeat_connection_only' (the server took the token for a heartbeat connection and refused the action:
 // should not happen for ci_node_heartbeat; a misconfiguration, never "token refused"). The server lists only automatic take-overs TO this node's connection (the last 24 hours), by connection id, never by
 // node name (so there is no name to compare: R3 MINOR 9 is moot on the real wire): the companion comments once per receipt on the
-// compute panel's issue with the Owner's gh login, @-mentioning the Owner, marked <!-- clued-auto-handover:<receipt id> --> (the
+// compute panel's issue with the Owner's gh login, @-mentioning the Owner, marked <!-- whimwren-auto-handover:<receipt id> --> (the
 // panel recognises the marker and does not mention the Owner again). The watchdog: stale (the server's own five minutes, or
 // older than WATCHDOG_STALE_MS) is kept as watchdogStale. None of the channel's own troubles (not registered, connection only,
 // failing beats or a refused token, a stale watchdog, an undelivered take-over comment) raises a notification on the node (Owner
@@ -66,8 +66,8 @@ const SECRET_WORD = '(?:密码|口令|凭据|凭证|password|passwd|passphrase|p
 const ASK_WORD = '(?:输入|填写|填入|键入|提供|告诉|发送|粘贴|确认|验证|enter|type|provide|paste|submit|confirm|verify|re-?enter)';
 const SUSPICIOUS = new RegExp(`${ASK_WORD}[^。.!！?？\\n]{0,24}${SECRET_WORD}|${SECRET_WORD}[^。.!！?？\\n]{0,24}${ASK_WORD}`, 'i');
 export function suspiciousText(...texts) { return texts.some(t => SUSPICIOUS.test(String(t ?? ''))); }
-export const SUSPICIOUS_TITLE = 'Clued：拦下一条可疑通知';
-export const SUSPICIOUS_BODY = '这条通知的内容提到了密码或凭据，已丢弃。Clued 从不在通知里要求输入密码；只在你自己启动的提权命令里、安全桌面上的 Windows 凭据框中输入（运维手册 M5 第 0 节）。';
+export const SUSPICIOUS_TITLE = 'Whimwren：拦下一条可疑通知';
+export const SUSPICIOUS_BODY = '这条通知的内容提到了密码或凭据，已丢弃。Whimwren 从不在通知里要求输入密码；只在你自己启动的提权命令里、安全桌面上的 Windows 凭据框中输入（运维手册 M5 第 0 节）。';
 // One notification as one text (title, line break, body) under the same filter and limit: what the heartbeat
 // carries up in its alerts (companion-heartbeat.mjs#alert).
 export function notifyText(title, body) {
@@ -103,7 +103,7 @@ export const HEARTBEAT_RETRY_MS = 30_000;
 const LOCAL_SAMPLE_MS = 5_000;
 const SCM_SAMPLE_MS = 15_000;
 const TOKEN_CACHE_MS = 10 * 60_000;
-export const HANDOVER_MARKER = id => `<!-- clued-auto-handover:${id} -->`;
+export const HANDOVER_MARKER = id => `<!-- whimwren-auto-handover:${id} -->`;
 const HANDOVER_MAX_ATTEMPTS = 3;
 const HANDOVER_RETRY_MS = 30_000;
 const HANDOVER_RETRY_WINDOW_MS = 5 * 60_000;
@@ -303,7 +303,7 @@ export async function readHeartbeatToken(root, fsImpl = fs, { throwOnReadError =
 
 // SCM: whether the resident service runs (sc.exe query; null when the answer cannot be read). B7-4b: the service name
 // follows the node's brand, read off the install root; until the root switch the caller's root is the old one.
-export const scQueryArgv = (scExe, root = 'C:\\ProgramData\\CluedIndependentCI\\resident') => [scExe, 'query', nodeName('WhimwrenCIResident', brandOfRoot(root))];
+export const scQueryArgv = (scExe, root = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident') => [scExe, 'query', nodeName('WhimwrenCIResident', brandOfRoot(root))];
 export function serviceRunningFrom(r) {
   const out = String(r?.stdout ?? '');
   if (/STATE\s*:\s*4\s+RUNNING/.test(out)) return true;

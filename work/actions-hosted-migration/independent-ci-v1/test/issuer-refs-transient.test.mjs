@@ -36,7 +36,7 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const coded = code => Object.assign(new Error(code), { code });
 const claim = (o = {}) => ({ claimId: randomUUID(), fence: 3, epoch: 1, expiresAt: iso(Date.now() + 3600_000), ...o });
 const PACKET = { complete: true, paths: ['a.txt'] };
-const refsSnapshot = (now = Date.now()) => ({ contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(now), refs: [{ name: 'refs/heads/main', objectSha: BASE }] });
+const refsSnapshot = (now = Date.now()) => ({ contract: 'whimwren.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(now), refs: [{ name: 'refs/heads/main', objectSha: BASE }] });
 
 function setup() {
   const fx = fixtureRecord({}, { paths: REQUIRED_SOURCE_PATHS });
@@ -120,10 +120,10 @@ function issuerFixture(t, role = 'gitleaks') {
 const backoffSleep = (waits, onWait = () => {}) => ms => { if (ms >= 1000) { waits.push(ms); onWait(ms); } return new Promise(r => setTimeout(r, ms >= 1000 ? 20 : ms)); };
 // plan[i]: the i-th collection's answer, a code (thrown) or 'ok' (a complete snapshot observed now); default 'ok'.
 const scripted = plan => { const calls = []; const collect = async () => { const step = plan[calls.length] ?? 'ok'; const v = step === 'ok' ? refsSnapshot() : null; calls.push(v ?? step); if (!v) throw coded(step); return v; }; return { calls, collect }; };
-async function spool(t) { const root = await tempDir(t, 'clued-v2-spool-'); for (const d of ['incoming', 'outgoing']) await fs.mkdir(path.join(root, d)); return root; }
+async function spool(t) { const root = await tempDir(t, 'whimwren-v2-spool-'); for (const d of ['incoming', 'outgoing']) await fs.mkdir(path.join(root, d)); return root; }
 async function put(root, name, bytes) {
   await fs.writeFile(path.join(root, 'incoming', `${name}.json`), bytes, { flag: 'wx' });
-  await fs.writeFile(path.join(root, 'incoming', `${name}.ready.json`), canonical({ bytes: bytes.length, contract: 'clued.independent-ci.complete-public-file/1', sha256: sha(bytes) }), { flag: 'wx' });
+  await fs.writeFile(path.join(root, 'incoming', `${name}.ready.json`), canonical({ bytes: bytes.length, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: sha(bytes) }), { flag: 'wx' });
 }
 // The fixture's own waits, measured on the monotonic clock: a test that moves Date.now (the slow refs collection) must
 // not end them early. SPOOL_WAIT_MS bounds waiting for the issuer's spool files; NO_ANSWER_WAIT_MS bounds how long the
@@ -220,7 +220,7 @@ test('issuer (gitleaks): a ready marker is still empty while its writer holds th
       const issue = decode(await fs.readFile(path.join(root, 'outgoing', 'issue.json')));
       const bytes = encode(makeBlocked(issue, 'REMOTE_REFS_CHANGED_SINCE_BUNDLE'));
       await fs.writeFile(path.join(root, 'incoming', 'blocked.json'), bytes, { flag: 'wx' });
-      marker = Buffer.from(canonical({ bytes: bytes.length, contract: 'clued.independent-ci.complete-public-file/1', sha256: sha(bytes) }));
+      marker = Buffer.from(canonical({ bytes: bytes.length, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: sha(bytes) }));
       handle = await fs.open(path.join(root, 'incoming', 'blocked.ready.json'), 'wx');
     }
     try { return await actual.read(name); }
@@ -246,13 +246,13 @@ test('mailbox: an empty ready marker is pending, but empty data, links and malfo
   const writer = await fs.open(ready, 'wx');
   t.after(async () => { await writer.close().catch(() => {}); });
   await assert.rejects(box.read('blocked'), { code: 'ENOENT' });
-  await writer.writeFile(canonical({ bytes: bytes.length, contract: 'clued.independent-ci.complete-public-file/1', sha256: sha(bytes) }));
+  await writer.writeFile(canonical({ bytes: bytes.length, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: sha(bytes) }));
   await writer.sync(); await writer.close();
   assert.deepEqual(await box.read('blocked'), bytes);
 
   const empty = await spool(t), emptyBox = await createFixtureMailbox(empty, 'windows');
   await fs.writeFile(path.join(empty, 'incoming', 'blocked.json'), Buffer.alloc(0), { flag: 'wx' });
-  await fs.writeFile(path.join(empty, 'incoming', 'blocked.ready.json'), canonical({ bytes: bytes.length, contract: 'clued.independent-ci.complete-public-file/1', sha256: sha(bytes) }), { flag: 'wx' });
+  await fs.writeFile(path.join(empty, 'incoming', 'blocked.ready.json'), canonical({ bytes: bytes.length, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: sha(bytes) }), { flag: 'wx' });
   await assert.rejects(emptyBox.read('blocked'), { code: 'FORMAL_MAILBOX_FILE_BOUNDARY' });
 
   const linked = await spool(t), linkedBox = await createFixtureMailbox(linked, 'windows');
@@ -458,7 +458,7 @@ const GIT = [String.raw`C:\Program Files\Git\mingw64\libexec\git-core\git.exe`, 
   .find(file => { try { const s = fsSync.lstatSync(file); return s.isFile() && s.nlink === 1; } catch { return false; } }) ?? null;
 
 test('gitleaks v4: a snapshot 35 s old on arrival but fresh at the response\'s issuance passes all three checks; one stale at issuance is refused before the run directory', { skip: !GIT && 'no single-link git executable' }, async t => {
-  const dir = await tempDir(t, 'clued-v2-refsat-'), repo = path.join(dir, 'repo');
+  const dir = await tempDir(t, 'whimwren-v2-refsat-'), repo = path.join(dir, 'repo');
   await fs.mkdir(repo);
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_AUTHOR_NAME: 'ci', GIT_AUTHOR_EMAIL: 'ci@example.invalid', GIT_COMMITTER_NAME: 'ci', GIT_COMMITTER_EMAIL: 'ci@example.invalid' };
   const git = (...a) => { const r = spawnSync(GIT, a, { cwd: repo, env }); if (r.status !== 0) throw new Error(String(r.stderr)); return String(r.stdout).trim(); };
@@ -472,7 +472,7 @@ test('gitleaks v4: a snapshot 35 s old on arrival but fresh at the response\'s i
   const gl = batchJobsV2({ repo: REPO, pr: 888, headSha: head, baseSha: base, testSha: head, sourceManifestSha256: sha(manifest), createdAt: iso(Date.now() - 60_000), attempt: 1 }).gitleaks;
   const c = claim(), source = path.join(dir, 'source'), runs = path.join(dir, 'runs');
   await fs.mkdir(source); await fs.mkdir(runs);
-  const snapshot = at => ({ contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(at), refs: [{ name: 'refs/heads/main', objectSha: base }, { name: 'refs/heads/pr', objectSha: head }] });
+  const snapshot = at => ({ contract: 'whimwren.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(at), refs: [{ name: 'refs/heads/main', objectSha: base }, { name: 'refs/heads/pr', objectSha: head }] });
   const issue = makeIssue(gl, admittedFacts(gl, c, PACKET, { batchClaim: c }), snapshot(Date.now()), { sourceAcceptanceRef: randomUUID(), hostQualificationRef: randomUUID(), expiresAt: iso(Date.now() + 600_000) });
   const t0 = Date.now(), ch = makeChallenge(issue, 'remote-refs', 1, { now: t0 });
   const response = makeResponse(issue, ch, null, snapshot(t0 + 10_000), { now: t0 + 10_500 });

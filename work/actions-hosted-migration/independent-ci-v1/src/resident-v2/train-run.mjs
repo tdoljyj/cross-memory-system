@@ -24,8 +24,8 @@ import { createHash } from 'node:crypto';
 import { digest } from '../proof.mjs';
 import { TRAIN_CONTROL_TIMING, TRAIN_PROTOCOL_VERSION } from '../merge-train-v2-contract.mjs';
 
-export const TRAIN_RUN_CONTRACT = 'clued.independent-ci.train-run/4';
-export const TRAIN_RUN_KEY_CONTRACT = 'clued.independent-ci.train-run-key/1';
+export const TRAIN_RUN_CONTRACT = 'whimwren.independent-ci.train-run/4';
+export const TRAIN_RUN_KEY_CONTRACT = 'whimwren.independent-ci.train-run-key/1';
 export const TRAIN_RUN_ROLE = 'train-run';
 export const TRAIN_RUN_FIELDS = Object.freeze(['contract', 'id', 'repo', 'runId', 'mode', 'sourceManifestSha256', 'createdAt', 'slotHardCapMinutes', 'frontBatchBudgetMs',
   'sweepFreshMs', 'fullSweepMaxMs', 'onSince', 'frontPr', 'frontHeadSha', 'frontTestSha', 'frontAttempt', 'frontCode', 'frontFailed', 'revokeHeadRequestId', 'sweep']);

@@ -7,7 +7,7 @@ $command = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
 if ($command.protocol -cne 'clued.ci-node-command/1' -or $command.operation -cne 'merge_train_v2') {
   throw 'CI_TRAIN_SIGN_INPUT_REFUSED'
 }
-$keyName = 'Clued-CI-Node-Identity-v1'
+$keyName = 'Whimwren-CI-Node-Identity-v1'
 $options = [Security.Cryptography.CngKeyOpenOptions]::MachineKey -bor [Security.Cryptography.CngKeyOpenOptions]::Silent
 $key = $null
 foreach ($name in @('Microsoft Platform Crypto Provider', 'Microsoft Software Key Storage Provider')) {

@@ -62,7 +62,7 @@ try { $null = Read-LoginToken $true; 'read' } catch { $_.Exception.Message }`, {
 test('the isolated configuration offline: in place only with every part as the companion holds it', { skip, timeout: 300_000 }, (t) => {
   const prof = tempDir(t, 'gh-offline-');
   const run = (setup) => ps(`$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 2\n${functionsOf(GL, ['Get-CompanionGhDirs', 'Get-CompanionGitConfig', 'Get-CompanionGhSddl', 'Get-CompanionGhOfflineState'])}
-$profileDir = 'C:\\Users\\clued-companion'; $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$profileDir = 'C:\\Users\\whimwren-companion'; $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $dirs = Get-CompanionGhDirs ${psLiteral(prof)}
 if (Test-Path -LiteralPath $dirs.base) { Remove-Item -LiteralPath $dirs.base -Recurse -Force }
 [void][IO.Directory]::CreateDirectory((Split-Path -Parent $dirs.base))
@@ -90,13 +90,13 @@ const STANDIN = `param([switch]$Login, [switch]$Check, [switch]$CopyFromOwner, [
 $ErrorActionPreference = 'Stop'
 $mode = if ($CopyFromOwner) { 'CopyFromOwner' } elseif ($Login) { 'Login' } else { 'Check' }
 $flags = @(); if ($Offline) { $flags += 'Offline' }; if ($TokenFromStdin) { $flags += 'TokenFromStdin' }; if ($GhExe -cne 'C:\\Program Files\\GitHub CLI\\gh.exe') { $flags += 'NO-GH-EXE' }
-Add-Content -LiteralPath (Join-Path $env:CLUED_TEST_DIR 'calls.txt') -Value ((@($mode) + $flags) -join ':')
-Add-Content -LiteralPath (Join-Path $env:CLUED_TEST_DIR 'command-lines.txt') -Value ([Environment]::CommandLine)
-if ($TokenFromStdin) { $in = [Console]::OpenStandardInput(); $ms = New-Object IO.MemoryStream; $in.CopyTo($ms); [IO.File]::WriteAllBytes((Join-Path $env:CLUED_TEST_DIR 'stdin.bin'), $ms.ToArray()) }
-$state = Join-Path $env:CLUED_TEST_DIR 'in-place'
+Add-Content -LiteralPath (Join-Path $env:WHIMWREN_TEST_DIR 'calls.txt') -Value ((@($mode) + $flags) -join ':')
+Add-Content -LiteralPath (Join-Path $env:WHIMWREN_TEST_DIR 'command-lines.txt') -Value ([Environment]::CommandLine)
+if ($TokenFromStdin) { $in = [Console]::OpenStandardInput(); $ms = New-Object IO.MemoryStream; $in.CopyTo($ms); [IO.File]::WriteAllBytes((Join-Path $env:WHIMWREN_TEST_DIR 'stdin.bin'), $ms.ToArray()) }
+$state = Join-Path $env:WHIMWREN_TEST_DIR 'in-place'
 $answer = switch ($mode) {
   'Check' { if (Test-Path -LiteralPath $state) { @('COMPANION_GH_LOGIN_READY', 0) } else { @('COMPANION_GH_LOGIN_NOT_READY:token', 1) } }
-  'CopyFromOwner' { $o = [string]$env:CLUED_TEST_OWNER; if ($o -ceq 'COPIED') { New-Item -ItemType File -Path $state | Out-Null; @('COMPANION_GH_LOGIN_COPIED', 0) } else { @(('COMPANION_GH_' + $o), 1) } }
+  'CopyFromOwner' { $o = [string]$env:WHIMWREN_TEST_OWNER; if ($o -ceq 'COPIED') { New-Item -ItemType File -Path $state | Out-Null; @('COMPANION_GH_LOGIN_COPIED', 0) } else { @(('COMPANION_GH_' + $o), 1) } }
   'Login' { New-Item -ItemType File -Path $state | Out-Null; @('COMPANION_GH_LOGIN_STORED', 0) }
 }
 '{"status":"' + $answer[0] + '"}'
@@ -109,8 +109,8 @@ function hostRun(t, { inPlace = false, owner = 'OWNER_TOKEN_MISSING', tokenFile 
   if (tokenFile !== null) fs.writeFileSync(path.join(cred, 'companion-github.token'), tokenFile);
   const r = ps(`$ErrorActionPreference = 'Stop'\n. ${psLiteral(HOST)}
 $script:CredentialList = Read-CredentialFiles (Join-Path ${psLiteral(path.dirname(HOST))} 'credential-files.json')
-$gl = ${psLiteral(gl)}; $prof = 'C:\\Users\\clued-companion'; $sid = 'S-1-5-21-1-2-3-1008'; $GhExe = ${psLiteral(GH)}; $cred = ${psLiteral(cred)}
-${body}`, { env: { CLUED_TEST_DIR: dir, CLUED_TEST_OWNER: owner } });
+$gl = ${psLiteral(gl)}; $prof = 'C:\\Users\\whimwren-companion'; $sid = 'S-1-5-21-1-2-3-1008'; $GhExe = ${psLiteral(GH)}; $cred = ${psLiteral(cred)}
+${body}`, { env: { WHIMWREN_TEST_DIR: dir, WHIMWREN_TEST_OWNER: owner } });
   const read = n => { const f = path.join(dir, n); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; };
   return { ...r, lines: r.stdout.split(/\r?\n/).filter(Boolean), calls: (read('calls.txt') ?? '').split(/\r?\n/).filter(Boolean), commandLines: read('command-lines.txt') ?? '',
     stdin: fs.existsSync(path.join(dir, 'stdin.bin')) ? fs.readFileSync(path.join(dir, 'stdin.bin')) : null, written: fs.existsSync(path.join(dir, 'in-place')) };

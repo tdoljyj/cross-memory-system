@@ -7,7 +7,7 @@ import {validateRemoteSnapshot} from '../formal-gitleaks-v4/required-history/pre
 const REPO='tdoljyj/cross-memory-system',SHA=/^[a-f0-9]{40}$/;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const check=(v,c)=>{if(!v)fail(c);};
-export const REFS_QUERY='query CluedCompleteRefs($prefix:String!,$after:String){repository(owner:"tdoljyj",name:"cross-memory-system"){databaseId nameWithOwner refs(refPrefix:$prefix,first:100,after:$after){totalCount edges{cursor node{name prefix target{oid __typename}}} pageInfo{hasNextPage endCursor}}}}';
+export const REFS_QUERY='query WhimwrenCompleteRefs($prefix:String!,$after:String){repository(owner:"tdoljyj",name:"cross-memory-system"){databaseId nameWithOwner refs(refPrefix:$prefix,first:100,after:$after){totalCount edges{cursor node{name prefix target{oid __typename}}} pageInfo{hasNextPage endCursor}}}}';
 // base.sha: the batch base for a batch that tests the head; a train front batch (S != H) records GitHub's (job-v2.mjs).
 const samePr=(p,j)=>p?.number===j.pr&&p.state==='open'&&p.head?.sha===j.headSha&&prBaseAcceptedV2(j,p.base?.sha)&&p.base?.ref==='main'&&p.head.repo?.full_name===REPO&&p.base.repo?.full_name===REPO;
 // Failure codes that may pass on their own (Task 576231fa): GitHub answered 5xx or 429 (REFS_HTTP_<status>, or the PR
@@ -46,7 +46,7 @@ export async function collectCompleteRemoteRefs({job,token,readPullRequest,fetch
         // caller's abort is not, and a refusal of the caller's own fetchImpl (a lost lease, for example) keeps its code.
         let response;
         try{response=await fetchImpl('https://api.github.com/graphql',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout,
-          headers:{accept:'application/vnd.github+json',authorization:`Bearer ${token}`,'content-type':'application/json','x-github-api-version':'2022-11-28','user-agent':'clued-independent-ci'},body:JSON.stringify({query:REFS_QUERY,variables:{prefix,after}})});}
+          headers:{accept:'application/vnd.github+json',authorization:`Bearer ${token}`,'content-type':'application/json','x-github-api-version':'2022-11-28','user-agent':'whimwren-independent-ci'},body:JSON.stringify({query:REFS_QUERY,variables:{prefix,after}})});}
         catch(e){if(signal?.aborted)fail('REFS_ABORTED');if(e instanceof TypeError&&e.message==='fetch failed'||timeout.aborted)fail('REFS_TRANSPORT_UNCONFIRMED');throw e;}
         const body=await boundedJson(response);guard();
         check(body&&(!Object.hasOwn(body,'errors')||Array.isArray(body.errors)&&body.errors.length===0),'REFS_GRAPHQL_ERRORS');
@@ -71,7 +71,7 @@ export async function collectCompleteRemoteRefs({job,token,readPullRequest,fetch
   check(canonical(first)===canonical(second),'REFS_SNAPSHOT_CHANGED');
   const again=await readPullRequest(job.pr);check(samePr(again,job)&&again.base.sha===pr.base.sha,'REFS_PR_SUBJECT_CHANGED');guard();
   check(second.find(r=>r.name==='refs/heads/main')?.objectSha===job.baseSha,'REFS_MAIN_BASE_CHANGED');
-  const facts={contract:'clued.independent-ci.remote-heads-tags/1',repository:REPO,complete:true,observedAt:new Date(clock()).toISOString(),refs:second};
+  const facts={contract:'whimwren.independent-ci.remote-heads-tags/1',repository:REPO,complete:true,observedAt:new Date(clock()).toISOString(),refs:second};
   validateRemoteSnapshot(facts,job,clock());
   return Object.freeze({...facts,refs:Object.freeze(second.map(v=>Object.freeze(v))),observationSha256:digest(facts)});
 }

@@ -1,27 +1,27 @@
 #!/usr/bin/python3.12 -I
 """Linux execution side of the resident in-place upgrade (DESIGN, task 018da927, spec B3). FROZEN: installed by
-root as /opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux and changed only by a full reinstall;
+root as /opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-upgrade-linux and changed only by a full reinstall;
 every rollback is executed by this same frozen code.
 
-  clued-ci-upgrade-linux version-facts
-  clued-ci-upgrade-linux stage    --op UUID --package SHA256 --upgrade-ordinal N --linux-manifest SHA256
-  clued-ci-upgrade-linux switch   --op UUID --from N --to M --linux-manifest SHA256
-  clued-ci-upgrade-linux rollback --op UUID --from M --to N        (M = the upgrade ordinal given up, N = the one restored)
-  clued-ci-upgrade-linux verify   --upgrade-ordinal N
-  clued-ci-upgrade-linux retain   --op UUID --keep K [--upgrade-ordinal N]   (mailbox kind linux-upgrade-retain {keep}; K 2..10)
-  clued-ci-upgrade-linux adopt    --upgrade-ordinal 1 --package SHA256  (root, from install-resident-linux.sh: first install and
+  whimwren-ci-upgrade-linux version-facts
+  whimwren-ci-upgrade-linux stage    --op UUID --package SHA256 --upgrade-ordinal N --linux-manifest SHA256
+  whimwren-ci-upgrade-linux switch   --op UUID --from N --to M --linux-manifest SHA256
+  whimwren-ci-upgrade-linux rollback --op UUID --from M --to N        (M = the upgrade ordinal given up, N = the one restored)
+  whimwren-ci-upgrade-linux verify   --upgrade-ordinal N
+  whimwren-ci-upgrade-linux retain   --op UUID --keep K [--upgrade-ordinal N]   (mailbox kind linux-upgrade-retain {keep}; K 2..10)
+  whimwren-ci-upgrade-linux adopt    --upgrade-ordinal 1 --package SHA256  (root, from install-resident-linux.sh: first install and
                                                                     every full reinstall, after the uninstall archived the old state)
 
 One JSON object on one stdout line; exit 0 only on success. Root on Linux only.
 
 Layout (spec A6): the active paths never change (loadQualifiedPolicyV2 refuses links):
-  /opt/clued-independent-ci/{source-v2,resident-v1}, /etc/clued-independent-ci/{roles-v3,formal-source-manifest-v2.json},
-  /etc/systemd/system/clued-ci-{worker,wsprep,archive}@.service
-  staging   /opt/clued-independent-ci/.next-<opId>/{package/, source-v2, resident-v1, roles-work/, roles-v3,
+  /opt/whimwren-independent-ci/{source-v2,resident-v1}, /etc/whimwren-independent-ci/{roles-v3,formal-source-manifest-v2.json},
+  /etc/systemd/system/whimwren-ci-{worker,wsprep,archive}@.service
+  staging   /opt/whimwren-independent-ci/.next-<opId>/{package/, source-v2, resident-v1, roles-work/, roles-v3,
             formal-source-manifest-v2.json, units/}
-  parked    /opt/clued-independent-ci/upgrade-ordinals/o<N>/<item>     (what upgrade ordinal N had live before it was replaced)
-  archive   /opt/clued-independent-ci/archive/                     (retention and leftovers: renamed; plain o<N> beyond the newest three removed)
-  state     /var/lib/clued-independent-ci/resident/upgrade/{current.json, o<N>.json}
+  parked    /opt/whimwren-independent-ci/upgrade-ordinals/o<N>/<item>     (what upgrade ordinal N had live before it was replaced)
+  archive   /opt/whimwren-independent-ci/archive/                     (retention and leftovers: renamed; plain o<N> beyond the newest three removed)
+  state     /var/lib/whimwren-independent-ci/resident/upgrade/{current.json, o<N>.json}
 
 Every item is identified by (kind, st_ino) on its file system, which a rename keeps, so a re-run re-observes where each item is:
 "the old one still live / parked under upgrade-ordinals / the new one live" (spec A4). o<N>.json is the commit point of
@@ -53,17 +53,13 @@ import sys
 
 
 def node_brand():
-    """B7-4b: the node's brand, read from the object itself (where this frozen tool is installed), never from a switch:
-    under /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
-    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+    """The node's brand. Whimwren rename, round C: the old install root exists on no node, so it is always whimwren."""
+    return 'whimwren'
 
 
 def node_name(name, brand):
-    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
-    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    """The installed name: one spelling only (Whimwren rename, round C)."""
+    return name
 
 
 PACKAGE_CONTRACT = 'whimwren.independent-ci.resident-package/4'
@@ -75,7 +71,7 @@ ORDINAL_CONTRACT = 'whimwren.independent-ci.linux-upgrade-ordinal/1'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 # B7-4b: the installed unit names follow the node's brand; the package's own unit file names never change (C class).
 UNITS = tuple(node_name(f'whimwren-ci-{u}@.service', node_brand()) for u in ('worker', 'wsprep', 'archive'))
-PACKAGE_UNITS = tuple(node_name(u, 'clued') for u in UNITS)
+PACKAGE_UNITS = tuple(node_name(u, 'whimwren') for u in UNITS)
 CI = 'work/actions-hosted-migration/independent-ci-v1/'
 # qualification-v2.mjs:46-56: the qualification fields that bind the Source (everything else is a host fact).
 SOURCE_KEYS = ('sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'proofSha256', 'jobSha256', 'sourceAcceptanceRef')
@@ -86,7 +82,7 @@ BIND = ('runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256', 'qual
 HOST_PINS = (('dockerExecutable', 'dockerExecutableSha256'), ('nodeExecutable', 'nodeExecutableSha256'), ('gitExecutable', 'gitExecutableSha256'))
 
 # B7-4b: every production path is derived from the brand this frozen tool was installed under (read from its own file
-# location): a tool under /opt/whimwren-independent-ci/ serves the Whimwren roots and units, an old clued one the clued ones.
+# location): a tool under /opt/whimwren-independent-ci/ serves the Whimwren roots and units (round C: the only roots).
 ROOT_NAME = node_name('whimwren-independent-ci', node_brand())
 PRODUCTION = {
     'opt': f'/opt/{ROOT_NAME}',
@@ -103,18 +99,18 @@ PRODUCTION = {
     'packages': '/mnt/c/ProgramData/' + node_name('WhimwrenIndependentCI', node_brand()) + '/resident/upgrade/staged',
     'node': f'/var/lib/{ROOT_NAME}/toolchain-build-legacy-v1/node',
 }
-TOOL_NAME = 'clued-ci-upgrade-linux'
-SIGNER_NAME = 'clued-ci-sign-qualification-v2.mjs'
+TOOL_NAME = 'whimwren-ci-upgrade-linux'
+SIGNER_NAME = 'whimwren-ci-sign-qualification-v2.mjs'
 # (item, key in PRODUCTION or None for a unit, kind); the order of every switch and rollback.
 ITEMS = (('source-v2', 'source', 'dir'), ('formal-source-manifest-v2.json', 'manifest', 'file'), ('roles-v3', 'roles', 'dir'),
          ('resident-v1', 'resident', 'dir')) + tuple((f'units/{u}', None, 'file') for u in UNITS)
 SOURCE_ITEMS = ('source-v2', 'formal-source-manifest-v2.json', 'roles-v3')
-RESIDENT_FILES = {'linux/bin/clued-ci-resident-linux': ('resident-v1/bin/clued-ci-resident-linux', 0o755),
+RESIDENT_FILES = {'linux/bin/whimwren-ci-resident-linux': ('resident-v1/bin/whimwren-ci-resident-linux', 0o755),
                   'linux/manifest.json': ('resident-v1/manifest.json', 0o644),
                   **{f'linux/systemd/{p}': (f'units/{u}', 0o644) for p, u in zip(PACKAGE_UNITS, UNITS)}}
 UPGRADE_FILES = {'linux/upgrade-v2/bin/' + TOOL_NAME: 'bin/' + TOOL_NAME, 'linux/upgrade-v2/bin/' + SIGNER_NAME: 'bin/' + SIGNER_NAME,
                  'linux/upgrade-v2/manifest.json': 'manifest.json'}
-IGNORED_FILES = ('linux/bin/clued-ci-install-source-v2',)  # run once by root from the package, never installed
+IGNORED_FILES = ('linux/bin/whimwren-ci-install-source-v2',)  # run once by root from the package, never installed
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
@@ -458,10 +454,10 @@ def write_current(P, host, ordinal_record, op, rolled_back_from=None):
     return body
 
 
-# ---------- host facts (Linux, root): quiescence copied from clued-ci-resident-linux:362-371 ----------
+# ---------- host facts (Linux, root): quiescence copied from whimwren-ci-resident-linux:362-371 ----------
 
-# F5 (B7-4b): a unit of either installed name counts, the clued one on an old node and the whimwren one on a reinstalled node.
-UNIT = re.compile(r'^((?:whimwren|%s)-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)' % node_name('whimwren', 'clued'))
+# F5 (B7-4b): a whimwren-ci-* unit counts (round C: the only installed name).
+UNIT = re.compile(r'^(whimwren-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)')
 SYSTEMCTL = '/usr/bin/systemctl'
 DOCKER = '/usr/bin/docker'
 
@@ -494,7 +490,7 @@ def containers_quiet(ps_lines):
 
 def list_units():
     # F5: both unit names are listed, so an active unit of either name blocks the switch.
-    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', node_name('whimwren-ci-*@*.service', 'clued'), 'whimwren-ci-*@*.service'])
+    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', 'whimwren-ci-*@*.service'])
     need(code == 0, 'SYSTEMCTL_LIST_UNCONFIRMED')
     return out
 
@@ -514,9 +510,9 @@ def cgroup_events(unit):
 
 
 # B7-4/B7-5: new containers carry whimwren.verify.nonce only, containers written before the rename carry
-# clued.verify.nonce. Either name counts as a labelled container, so both are read (docker ANDs several label
+# whimwren.verify.nonce. Either name counts as a labelled container, so both are read (docker ANDs several label
 # filters of one ps call, hence one read per label) and the lines are merged without repeating one.
-NONCE_LABELS = ('clued.verify.nonce', 'whimwren.verify.nonce')
+NONCE_LABELS = ('whimwren.verify.nonce',)
 
 
 def nonce_containers():
@@ -535,7 +531,7 @@ def worker_processes():
             cmd = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ')
         except OSError:
             continue
-        if b'linux-worker.mjs' in cmd or b'/var/lib/clued-independent-ci/runs/' in cmd:
+        if b'linux-worker.mjs' in cmd or b'/var/lib/whimwren-independent-ci/runs/' in cmd:
             hits.append(int(pid))
     return hits
 
@@ -585,7 +581,7 @@ class RealHost:
         """loadQualifiedPolicyV2 for every role, run by the pinned toolchain node with an empty environment."""
         module = f"file://{self.P['source']}/{CI}worker/qualification-v2.mjs"
         script = (f"const m=await import({json.dumps(module)});const out={{}};for(const r of {json.dumps(list(ROLES))})"
-                  "{try{await m.loadQualifiedPolicyV2('/etc/clued-independent-ci/roles-v3/'+r+'.json');out[r]=true;}catch(e){out[r]=String(e.code||'REFUSED');}}"
+                  "{try{await m.loadQualifiedPolicyV2('/etc/whimwren-independent-ci/roles-v3/'+r+'.json');out[r]=true;}catch(e){out[r]=String(e.code||'REFUSED');}}"
                   "process.stdout.write(JSON.stringify(out));")
         p = subprocess.run([self.P['node'], '--input-type=module', '-e', script], env={}, capture_output=True, timeout=180, check=False)
         try:

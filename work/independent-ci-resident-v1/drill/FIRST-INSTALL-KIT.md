@@ -1,6 +1,6 @@
 # 首装演练 kit
 
-入口已实现，尚未在 VM 实测。A 档仅用于 CLUED-DRILL/drill 已提权的 PowerShell Direct 会话：
+入口已实现，尚未在 VM 实测。A 档仅用于 WHIMWREN-DRILL/drill 已提权的 PowerShell Direct 会话：
 加载接受版 bootstrap 的函数，依原顺序验证资产、前置、first-install-check，直接运行接受版 first-install-host，
 再运行 prepare 和接受版 bootstrap -Stage launcher。接受资产不改写。host 使用验过哈希的管理员专用临时树。
 
@@ -24,7 +24,7 @@
 | 替身 | 替的是什么 | 为什么 | 因此没验到 | 何时可删 |
 |---|---|---|---|---|
 | 服务端与 CI 令牌（`kit.json` 的 `server`；kit 里的 `fleet-node-<v>.first-install-kit.json`、`fleet-node-<v>.first-install.SHA256SUMS`、`fleet-node-<v>.acceptance.json` 三份；`C:\drill\fake\ci-admission.token` = Owner 的演练绑定） | 生产服务端（Release 的首装 kit 里 `record.supabaseUrl`、`record.publishableKey` 两个公开字段）与真节点的 CI 绑定 | 演练不得接触生产；现造的令牌打生产只会被答“未授权”（旧编号版本 17 候选版本的演练），真令牌又不该出现在演练里 | 生产服务端对本包的应答；带 ci-admission 角色节点的首班车 | 不可删；没验到的部分由真机首装承担 |
-| `C:\drill\fake\companion-github.token`（`ghp_CLUEDDRILLFAKE…`，来宾里生成、来宾里读；仅当被演练的包在必需组或可选组列出它时生成并交付，kit 同时登记这一步） | Owner 在凭据窗口给的陪伴 GitHub 经典令牌 | 演练不得使用真凭据 | 令牌被 GitHub 接受；陪伴访问 GitHub 的各个通道 | 不可删；没验到的部分由真机首装后的运行状态承担 |
+| `C:\drill\fake\companion-github.token`（`ghp_WHIMWRENDRILLFAKE…`，来宾里生成、来宾里读；仅当被演练的包在必需组或可选组列出它时生成并交付，kit 同时登记这一步） | Owner 在凭据窗口给的陪伴 GitHub 经典令牌 | 演练不得使用真凭据 | 令牌被 GitHub 接受；陪伴访问 GitHub 的各个通道 | 不可删；没验到的部分由真机首装后的运行状态承担 |
 | 来宾里的前置下载（包的 `prereq-manifest.json` 每一项：WSL、rootfs、gh、Git for Windows 之外还有 node、python、MinGit、actions-runner、linux-node；kit 的单节点步骤登记“前置由宿主注入替身”） | 来宾按包的前置清单从上游下载每一项前置 | 演练每轮从同样的字节开始；来宾里下载每轮 5.5–7.7 分钟且走外网（Fable 裁定 0e418483 第 3 条） | 来宾从上游下载前置；地址与哈希在建 kit 时由宿主按包的清单验过 | 不可删；没验到的部分由真机首装承担 |
 
 按设计不给的可选凭据：
@@ -33,7 +33,7 @@
 |---|---|---|---|
 | `ci-node-heartbeat.token` | 按设计不给（不造假心跳令牌） | 假令牌会让来宾的常驻向生产心跳端点发请求，既改变来宾行为，也会让演练对生产的回读不再是零 | 心跳这条路；它的证据是真机运行后的心跳 |
 
-包的前置清单（`prereq-manifest.json` 的 `items`）每一项都由宿主注入来宾，来宾一个都不下载：缺一项不建 kit（`DRILL_PREREQ_TOOLS_INCOMPLETE:<名字>`），入口遇到没注入的一项即停（`DRILL_PREREQ_NOT_INJECTED:<名字>`）。prereq.json 不带的项（node、python、MinGit、actions-runner、linux-node）取自宿主缓存 `D:\clued-drill\prereq\cache\<清单里的文件名>`；缓存没有时，建 kit 那一步按清单里的地址下一次（试 3 次），核清单的 sha256 与字节数，只许新建，清单不变就不再下；缓存里的文件与清单不符即拒（`DRILL_PREREQ_CHANGED:<文件名>`），不覆盖。地址、哈希、字节数只从包的清单读。gh 与 Git for Windows 另须在包的清单里各声明一次（`DRILL_PREREQ_TOOL_NOT_DECLARED`），开机前再核一遍（`DRILL_KIT_TOOL_NOT_INJECTED`），本身不做替身，在来宾里真装。
+包的前置清单（`prereq-manifest.json` 的 `items`）每一项都由宿主注入来宾，来宾一个都不下载：缺一项不建 kit（`DRILL_PREREQ_TOOLS_INCOMPLETE:<名字>`），入口遇到没注入的一项即停（`DRILL_PREREQ_NOT_INJECTED:<名字>`）。prereq.json 不带的项（node、python、MinGit、actions-runner、linux-node）取自宿主缓存 `D:\whimwren-drill\prereq\cache\<清单里的文件名>`；缓存没有时，建 kit 那一步按清单里的地址下一次（试 3 次），核清单的 sha256 与字节数，只许新建，清单不变就不再下；缓存里的文件与清单不符即拒（`DRILL_PREREQ_CHANGED:<文件名>`），不覆盖。地址、哈希、字节数只从包的清单读。gh 与 Git for Windows 另须在包的清单里各声明一次（`DRILL_PREREQ_TOOL_NOT_DECLARED`），开机前再核一遍（`DRILL_KIT_TOOL_NOT_INJECTED`），本身不做替身，在来宾里真装。
 kit 的接受文件给角色钉的每个主机工具（`fleetRefs.formalRoles.<角色>.hostTools.<名>`，如 gitleaks 的 `/usr/bin/python3.12`），建 kit 时从暂存的 .deb 里取出该路径核 sha256：凡带这个路径的 .deb 都须是钉住的普通文件，且至少有一个带；否则不建 kit（`DRILL_KIT_HOST_TOOL_NOT_THE_FLEET_PIN:<路径>`、`DRILL_KIT_HOST_TOOL_NOT_IN_THE_DEBS:<路径>`；Fable 裁定 0e418483 §4.1 第 3 步）。核过的结果在 make-drill-kit.mjs 输出的 `hostTools`。
 清空 perNodeSteps 也不能得到 PASS_A_FULL。即使 A1–A9 全通过，仍不能勾掉“新节点首装实测一次”或证明服务端接纳。
 
@@ -43,7 +43,7 @@ kit 的接受文件给角色钉的每个主机工具（`fleetRefs.formalRoles.<�
 
 - **唯一来源** `drill/drill-server.json`：项目名、地址、要断开的主机、放行的主机、宿主同步用的 session pooler 主机 `poolerHost`（公开值，DESK 读一次项目区域后填；`null` 时同步以 `DRILL_SERVER_POOLER_HOST_NOT_SET` 拒跑；不进 kit，来宾用不到）。
   **公开 key 不在仓库里**（文件里出现 `publishableKey` 即拒，`DRILL_SERVER_REFUSED`）：它的来源是测试项目本身，DESK 读出后交给 `pwsh -NoProfile -File drill-vm.ps1 -ServerKey <key>`，
-  该入口核形状、拿它和一个随机令牌哈希调一次角色探测：项目自己答 `binding_not_authorized` 才算 key 被接受，写进宿主的 `D:\clued-drill\drill-server.local.json`
+  该入口核形状、拿它和一个随机令牌哈希调一次角色探测：项目自己答 `binding_not_authorized` 才算 key 被接受，写进宿主的 `D:\whimwren-drill\drill-server.local.json`
   （记着它属于哪个项目，换了项目即 `DRILL_SERVER_KEY_REFUSED`）；网关拒 key 即 `DRILL_SERVER_KEY_REFUSED`，探测函数不在即 `DRILL_SERVER_PROBE_FUNCTION_MISSING`（先同步），都不写。
   宿主没有这份时不出 kit（`DRILL_SERVER_PUBLISHABLE_KEY_NOT_SET`），任何一步都不回落到 Release 里的生产地址。key 轮换后演练以 `DRILL_SERVER_KEY_REFUSED` 停，重交一次并重做 kit。
 - **kit 里换什么**：构建器把 Release 的首装 kit 复制一份，只换 `record.supabaseUrl`、`record.publishableKey` 两个字段，逐叶比较多差一个即不出 kit
@@ -52,9 +52,9 @@ kit 的接受文件给角色钉的每个主机工具（`fleetRefs.formalRoles.<�
   `-From` 目录不改；tar 与 Source 是包自己的（服务端地址不进 Source 哈希）。回执的 `firstInstallKitSha256` 仍是 Release 的（seal 拿它对 Owner 的接受文件），演练版哈希记在回执 `server` 里。
 - **开机前**（`Assert-DrillServerReady`，宿主闸门、占用与开机之前）：kit 没有 `server` 即拒（`DRILL_KIT_SERVER_STAND_IN_MISSING`，旧 kit 重做）；演练绑定不在即拒（`DRILL_BINDING_CREDENTIAL_MISSING`），
   形状不对即拒（`DRILL_BINDING_CREDENTIAL_REFUSED`）；然后两步：
-  1. **同步**（`Sync-DrillServer`）：测试库密码不在即拒，什么都不问（`DRILL_SERVER_DATABASE_CREDENTIAL_MISSING`）；同步脚本 `apps/clued-cloud/scripts/drill-test-sync.mjs` 不在即拒；
-     `drill-server-check.mjs --production-list` 用 `gh` 取 main 上最近一次成功的发布运行（`whimwren-cloud-production-release.yml`）导出的制品 `clued-production-applied-<run>`，每次 gh 调用试 3 次，
-     同一运行号直接用宿主缓存 `D:\clued-drill\production-applied\<run>\`；再调同步脚本：清单、Release 的首装 kit（它的 `record.scope` 决定夹具的项目）、`drill-server.json` 走参数，
+  1. **同步**（`Sync-DrillServer`）：测试库密码不在即拒，什么都不问（`DRILL_SERVER_DATABASE_CREDENTIAL_MISSING`）；同步脚本 `apps/whimwren-cloud/scripts/drill-test-sync.mjs` 不在即拒；
+     `drill-server-check.mjs --production-list` 用 `gh` 取 main 上最近一次成功的发布运行（`whimwren-cloud-production-release.yml`）导出的制品 `whimwren-production-applied-<run>`，每次 gh 调用试 3 次，
+     同一运行号直接用宿主缓存 `D:\whimwren-drill\production-applied\<run>\`；再调同步脚本：清单、Release 的首装 kit（它的 `record.scope` 决定夹具的项目）、`drill-server.json` 走参数，
      **密码只走标准输入**（不进命令行、环境变量、文件；脚本输出里出现密码也会被替换后才显示）。已一致时只是一次清单比对。
   2. **角色探测**：`drill-server-check.mjs --ready`（令牌经标准输入交给它）先离线核 kit 与 `-From`（`DRILL_KIT_SERVER_NOT_THIS_RELEASE` 等），再发来宾将要发的那一个请求，无应答试 3 次。
 
@@ -68,12 +68,12 @@ kit 的接受文件给角色钉的每个主机工具（`fleetRefs.formalRoles.<�
 - **测试项目靠什么与生产一致**：上面的同步，每次开机前一次；它也给每个账户种一条 ci-admission 的 parking 角色，并把 kit `scope` 指的项目种给注册最早的那个账号。没有 parking 时服务端对任何绑定都放行，
   探测会答 held，所以它是这套替身的前提；重建后由同步自动恢复，但演练绑定要重签（重建会删掉它）。
 - **测试库密码**：Owner 在 Supabase 后台重置 `clued-auth-test` 的数据库密码，贴进 `pwsh -NoProfile -File drill-vm.ps1 -ServerDatabaseCredential` 弹出的 Windows 凭据窗口（用户名已填好且不能改：
-  `postgres.<项目 ref>`，从 `drill-server.json` 的地址得出）；存到 `D:\clued-drill\drill-server-database.clixml`（DPAPI，仅本 Windows 用户），同一个读取函数（`Get-DrillCredential -ServerDatabase`）。
+  `postgres.<项目 ref>`，从 `drill-server.json` 的地址得出）；存到 `D:\whimwren-drill\drill-server-database.clixml`（DPAPI，仅本 Windows 用户），同一个读取函数（`Get-DrillCredential -ServerDatabase`）。
   只收单行可打印 ASCII（标准输入在任何代码页下原样送到）；别的用户名（别的项目、生产）不收。代理不看、不传、不存。
 - **单独同步**：`pwsh -NoProfile -File drill-vm.ps1 -SyncServer [-Rebuild] -From <Release 目录> -Version <v>`，与开机前同一个函数，不开虚拟机、不占宿主；输出 `DRILL_SERVER_SYNCED` 与上面 `server.sync` 的字段。
   `-Rebuild`（清空测试库的应用对象后从空重放，`auth` 不动）只在首次和 `DRILL_SERVER_DIVERGED` 之后由 DESK 拉起；开机前的同步从不重建。
 - **演练绑定**：Owner 在测试项目建一条不带 ci-admission 角色的绑定，交一次：`pwsh -NoProfile -File drill-vm.ps1 -BindingCredential` 弹出 Windows 凭据窗口，
-  用户名填连接 id，密码贴 `whimwren_bnd_` 令牌（12-24 前签的是 `clued_bnd_`，也认）（无头令牌最长 90 天，签发时选 90 天、只读、范围选 kit `record.scope` 那一项；到期后演练在开机前以 `DRILL_BINDING_REFUSED_BY_SERVER` 停，重签重交）；存到 `D:\clued-drill\drill-binding.clixml`（DPAPI，仅本 Windows 用户），与来宾管理员凭据同一处、同一个读取函数（`Get-DrillCredential`）。
+  用户名填连接 id，密码贴 `whimwren_bnd_` 令牌（12-24 前签的是 `clued_bnd_`，也认）（无头令牌最长 90 天，签发时选 90 天、只读、范围选 kit `record.scope` 那一项；到期后演练在开机前以 `DRILL_BINDING_REFUSED_BY_SERVER` 停，重签重交）；存到 `D:\whimwren-drill\drill-binding.clixml`（DPAPI，仅本 Windows 用户），与来宾管理员凭据同一处、同一个读取函数（`Get-DrillCredential`）。
   每轮经 PowerShell Direct 会话交给来宾写成 `ci-admission.token`，随检查点恢复消失；`public.json` 的绑定 id 与令牌指纹就是这条绑定的。升级令牌与 App 私钥仍在来宾里现造。
 - **来宾里断开生产**：包自己的代码里写死着生产地址（`windows/SwapBroker.cs` 的 `Route`：服务每次启动都向生产网关发续期探测，不读 record），换 record 管不到。
   所以建 kit 时把 tar 里出现的每个 `https://` 主机逐个判定：在 `drill-server.json` 的 `blackholeHosts`（加上 Release record 的数据库主机）里就断开，在 `allowedHosts`（不是 Whimwren 的主机）里就放行，
@@ -85,7 +85,7 @@ kit 的接受文件给角色钉的每个主机工具（`fleetRefs.formalRoles.<�
 ## 两种 kit
 
 - `fleet-node-<v>.first-install-kit.json`：正式 Release 资产，Owner 的 acceptance 以 `firstInstallKitSha256` 接受它。
-- `kit/kit.json`：本目录构建器生成的演练封装，合同 `clued.drill.first-install-kit/1`；不能替代前者或产生接受。
+- `kit/kit.json`：本目录构建器生成的演练封装，合同 `whimwren.drill.first-install-kit/1`；不能替代前者或产生接受。
 
 ## `-From` 布局
 
@@ -120,7 +120,7 @@ $from = Join-Path $env:TEMP 'drill-from-20261117-review'
 $kit = Join-Path $env:TEMP 'drill-kit-20261117-review'
 node $builder --version $v --build D:/w/tmp/fleet-node-2026.11.17-bdf52173/build --final D:/w/tmp/fleet-node-2026.11.17-bdf52173/final --images D:/w/tmp/role-image-export-20261117b --out $from
 if ($LASTEXITCODE) { throw 'Release 目录组装失败' }
-node $builder --version $v --from $from --prereq D:/clued-drill/prereq/prereq.json --out $kit
+node $builder --version $v --from $from --prereq D:/whimwren-drill/prereq/prereq.json --out $kit
 if ($LASTEXITCODE) { throw '演练 kit 构建失败' }
 ```
 
@@ -137,7 +137,7 @@ $candKit = Join-Path $env:TEMP 'drill-kit-20261120-candidate'    # 新目录，�
 $request = Join-Path $prepared "fleet-node-$v.acceptance-request.json"
 node $builder --version $v --build $build --final $prepared --images $images --out $candFrom
 if ($LASTEXITCODE) { throw '候选 Release 目录组装失败' }
-node $builder --version $v --from $candFrom --prereq D:/clued-drill/prereq/prereq.json --request $request --out $candKit
+node $builder --version $v --from $candFrom --prereq D:/whimwren-drill/prereq/prereq.json --request $request --out $candKit
 if ($LASTEXITCODE) { throw '候选演练 kit 构建失败' }
 pwsh -NoProfile -File work/independent-ci-resident-v1/drill/drill-vm.ps1 -Version $v -From $candFrom -Kit $candKit -Ladder
 ```
@@ -162,7 +162,7 @@ Owner 批准后，DESK 在可用 Hyper-V 与 pwsh 的宿主机运行 A 档：
 pwsh -NoProfile -File work/independent-ci-resident-v1/drill/drill-vm.ps1 -Version $v -From $from -Kit $kit -Ladder
 ```
 
-**梯度模式是演练的默认跑法**（`-Ladder`，协调方 Owner 11-23：“先把每段结论传回来，再慢慢梯度测试，把黑盒逐步切成明盒”）。整轮限时由代码推出，不靠人记：脚本在 `D:\clued-drill\runs` 下按目录名（`<UTC 开始>-<version>-<id>`）只看本 version 的运行目录，取同一 kit sha256 最近一次的回执，读它的 `evidence.stageTimeline` 定本轮限时（`Get-DrillLadderStep`）。没有 `receipt.json` 的目录跳过；本 version 的 `receipt.json` 读不出或缺 `version`/`kitSha256` 时拒绝开跑（`DRILL_LADDER_PREVIOUS_RECEIPT_UNREADABLE`，带路径），不越过它去用更早的回执：
+**梯度模式是演练的默认跑法**（`-Ladder`，协调方 Owner 11-23：“先把每段结论传回来，再慢慢梯度测试，把黑盒逐步切成明盒”）。整轮限时由代码推出，不靠人记：脚本在 `D:\whimwren-drill\runs` 下按目录名（`<UTC 开始>-<version>-<id>`）只看本 version 的运行目录，取同一 kit sha256 最近一次的回执，读它的 `evidence.stageTimeline` 定本轮限时（`Get-DrillLadderStep`）。没有 `receipt.json` 的目录跳过；本 version 的 `receipt.json` 读不出或缺 `version`/`kitSha256` 时拒绝开跑（`DRILL_LADDER_PREVIOUS_RECEIPT_UNREADABLE`，带路径），不越过它去用更早的回执：
 
 | 上一轮 | 本轮 |
 | --- | --- |
@@ -224,7 +224,7 @@ Fable 11-19 裁定 §2.3：候选 → 演练 PASS → Owner 接受一次。`-Fro
 和 `host-result.json`、`launcher-result.json`、`wsl-cold-start.json`、`stage-timings.json`。阶段文件在来宾里逐个以读写共享方式读取（写端仍开着也能读），逐个存回运行目录，
 每个文件的结局记在 `stage-files.json`；不取任何凭据文件。
 `wsl-cold-start.json`：入口在 launcher 段之前对来宾 `wsl --shutdown`（失败即以 `DRILL_WSL_SHUTDOWN_FAILED` 停），再读 `wsl --list --running`，两次的原始应答（exit、stdout、stderr）原样记下、不判；与两份阶段结果一起存进 `stage-evidence.json`（Fable 裁定 0e418483 §4.2：每轮固定走冷启动）。取证失败只记录（`guest-evidence.json`、`stage-files.json`），不挡还原，也不替换本轮自己的失败码。
-只读来宾探针（Fable 裁定 0e418483 §4.3）：所有必需证据（阶段文件、首装日志的来宾副本、启动器结果回读）取完并写下 `guest-evidence.json` 之后、还原检查点之前，在来宾里（外层超时 5 分钟）对 `CluedResident-Linux` 以 root 逐条跑只读命令一次；取必需证据时来宾不可达，就不再跑探针（记 `DRILL_PROBE_SKIPPED_COLLECTION_FAILED`）。单条命令最长 30 秒，有两条命令超时后不再起新命令（记 `PROBE_STOPPED_AFTER_TIMEOUTS`，来宾内不读时钟）；docker 命令排最后，docker 卡在 activating 也不拖走文件与 systemd 读数；每条结果完成即追加到来宾 `C:\drill\work\guest-probe-<main|late>.jsonl`，外层超时切断时宿主把已落盘的部分读回（`partial: true`，`probe.code` 记 `DRILL_GUEST_STEP_TIMEOUT`）。读数——`docker info` 的 `Driver` 与 `DriverStatus`、`docker image ls --no-trunc --digests`、kit 里每个本地镜像（`images.local[].id`，按 `sha256:<id>` 引用）的 `docker image inspect` 的 `.Id` 与 `RepoDigests`、清单里每个文件的 `sha256sum` 与所属包版本（`dpkg-query`）、`systemctl --failed`；原始应答（exit、stdout、stderr，或无法作答的原因）原样存进 `stage-evidence.json` 的 `guest-probe`（没有任何阶段结果时不凭空建该文件，单独存为 `guest-probe.json`，`probe.state` 为 `saved-apart`），不判。文件清单只有一处：`drill/guest-probe-files.json`（`/usr/bin/python3.12` 必在；其余照离线清点里记为“要来宾读数”的文件逐行加）。探针失败、清单读不出、来宾无应答，都只记入 `stage-files.json` 的 `probe`（`state: not-run` 与 `code`），不挡取证、不挡还原、不替换本轮自己的失败码。
+只读来宾探针（Fable 裁定 0e418483 §4.3）：所有必需证据（阶段文件、首装日志的来宾副本、启动器结果回读）取完并写下 `guest-evidence.json` 之后、还原检查点之前，在来宾里（外层超时 5 分钟）对 `WhimwrenResident-Linux` 以 root 逐条跑只读命令一次；取必需证据时来宾不可达，就不再跑探针（记 `DRILL_PROBE_SKIPPED_COLLECTION_FAILED`）。单条命令最长 30 秒，有两条命令超时后不再起新命令（记 `PROBE_STOPPED_AFTER_TIMEOUTS`，来宾内不读时钟）；docker 命令排最后，docker 卡在 activating 也不拖走文件与 systemd 读数；每条结果完成即追加到来宾 `C:\drill\work\guest-probe-<main|late>.jsonl`，外层超时切断时宿主把已落盘的部分读回（`partial: true`，`probe.code` 记 `DRILL_GUEST_STEP_TIMEOUT`）。读数——`docker info` 的 `Driver` 与 `DriverStatus`、`docker image ls --no-trunc --digests`、kit 里每个本地镜像（`images.local[].id`，按 `sha256:<id>` 引用）的 `docker image inspect` 的 `.Id` 与 `RepoDigests`、清单里每个文件的 `sha256sum` 与所属包版本（`dpkg-query`）、`systemctl --failed`；原始应答（exit、stdout、stderr，或无法作答的原因）原样存进 `stage-evidence.json` 的 `guest-probe`（没有任何阶段结果时不凭空建该文件，单独存为 `guest-probe.json`，`probe.state` 为 `saved-apart`），不判。文件清单只有一处：`drill/guest-probe-files.json`（`/usr/bin/python3.12` 必在；其余照离线清点里记为“要来宾读数”的文件逐行加）。探针失败、清单读不出、来宾无应答，都只记入 `stage-files.json` 的 `probe`（`state: not-run` 与 `code`），不挡取证、不挡还原、不替换本轮自己的失败码。
 回执 A1 下的 `firstInstallSteps` 只从完整日志解析（阶段结果文件只取判决行）：各阶段的逐步结果行、最后完成的一步、首个被拒的一步、判决行；
 阶段已运行却缺日志、空日志、只有判决行、被截断、或后续阶段已抵达而它毫无证据，记 `incomplete`；一行也解析不到记 `missing`。A1 要求两者都不是。
 本轮在首装之后中断时，A1 由首装自己的结果（`entry-result.json`）单独形成。本轮没有判决就结束时（无 A1），记录在 `evidence.firstInstallSteps`。

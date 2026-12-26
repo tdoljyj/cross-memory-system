@@ -1,7 +1,7 @@
 // Request-level maintenance telemetry. No credential, URL or response body is retained.
 // This is an admission hint for EXTRA idle slices, never publication authority or a
 // guarantee about other processes sharing the installation's quota.
-export const PROVIDER_BUDGET_CONTRACT = 'clued.independent-ci.train-provider-budget/1';
+export const PROVIDER_BUDGET_CONTRACT = 'whimwren.independent-ci.train-provider-budget/1';
 const FRESH_MS = 60_000;
 const MAX_ISO_MS = 253402300799999; // ISO year <=9999, also accepted by the facts reader.
 const natural = v => Number.isSafeInteger(v) && v >= 0;

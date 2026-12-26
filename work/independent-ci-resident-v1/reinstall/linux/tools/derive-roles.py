@@ -1,6 +1,6 @@
 #!/usr/bin/python3.12 -I
 """r7 (Task a3701d3d, patch-r7-linux.py r3): derive-roles-r4.py with the five pinned Source files (entry, qualification-v2.mjs,
-worker-v2.mjs, proof.mjs, job-v2.mjs) REPINNED to the new commit's blobs, as clued-ci-upgrade-linux derive_role does (SOURCE_KEYS),
+worker-v2.mjs, proof.mjs, job-v2.mjs) REPINNED to the new commit's blobs, as whimwren-ci-upgrade-linux derive_role does (SOURCE_KEYS),
 instead of refusing a changed one; each repin is listed in the report. Everything else below is unchanged.
 
 r4 (Owner Decision f6aafe6e), root on Linux, NO key: derive the three role policies v3 and the three UNSIGNED
@@ -17,7 +17,7 @@ linux-worker.mjs:40, signed-result.mjs:55 compare them with the issue) and must 
 Before writing: the installed policies/payloads name the OLD manifest; each installed payload binds its policy; every pinned
 source file of the policy (entry, qualification-v2.mjs, worker-v2.mjs, proof.mjs, job-v2.mjs) has, in the NEW commit, exactly
 the pinned sha256 (git cat-file with GIT_NO_REPLACE_OBJECTS=1, review B-2). Every refusal is explicit (review minor 6).
-Writes create-only into --out (0400). Reads /etc/clued-independent-ci/roles-v3 (root 0600), the installed manifest, the new
+Writes create-only into --out (0400). Reads /etc/whimwren-independent-ci/roles-v3 (root 0600), the installed manifest, the new
 record's source-manifest.json and the bare repo.
 
   python3.12 -I derive-roles-r4.py --installed <roles-v3 dir> --old-manifest-file <file> --new-manifest-file <file>
@@ -42,7 +42,7 @@ def opt(n):
 INST, OLDF, NEWF, SRC, COMMIT, REF, HREF, OUT = (opt('--installed'), opt('--old-manifest-file'), opt('--new-manifest-file'), opt('--src'), opt('--commit'),
                                                  opt('--source-acceptance-ref'), opt('--host-acceptance-ref'), opt('--out'))
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
-TRUSTED = '/opt/clued-independent-ci/source-v2/'
+TRUSTED = '/opt/whimwren-independent-ci/source-v2/'
 CI = 'work/actions-hosted-migration/independent-ci-v1/'
 UUID = re.compile(r'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
 if not re.fullmatch(r'[0-9a-f]{40}', COMMIT) or not UUID.match(REF) or not UUID.match(HREF):

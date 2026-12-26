@@ -34,7 +34,10 @@ CONTEXT_MODES = frozenset({
 })
 VALIDATOR_CONTRACT_VERSION = "whimwren-request-verifier-v1"
 DOCTOR_VERSION = "whimwren-v1.6"
-ENDPOINT_TRUST_CONTRACT = "clued.endpoint-trust.v1"
+ENDPOINT_TRUST_CONTRACT = "whimwren.endpoint-trust.v1"
+# Whimwren rename B7: a trust policy written before the rename (an older checkout or snapshot capsule) keeps the old contract.
+LEGACY_ENDPOINT_TRUST_CONTRACT = "clued.endpoint-trust.v1"
+ENDPOINT_TRUST_CONTRACTS = frozenset({ENDPOINT_TRUST_CONTRACT, LEGACY_ENDPOINT_TRUST_CONTRACT})
 SOURCE_FRESHNESS = frozenset({"current", "degraded", "historical"})
 SHA256_CHUNK_SIZE = 1024 * 1024
 MIRROR_GENERATION_CONTRACT = "whimwren.local-mirror-generation.v1"
@@ -136,7 +139,7 @@ class EndpointTrust:
         if not isinstance(payload, dict):
             raise VerificationContextError("trusted endpoint configuration invalid")
         trust = payload.get("snapshot_trust")
-        if payload.get("contract") != ENDPOINT_TRUST_CONTRACT or not isinstance(trust, dict):
+        if payload.get("contract") not in ENDPOINT_TRUST_CONTRACTS or not isinstance(trust, dict):
             raise VerificationContextError("trusted endpoint configuration invalid")
         owner = trust.get("expected_owner_ref")
         scope = trust.get("expected_bundle_scope")

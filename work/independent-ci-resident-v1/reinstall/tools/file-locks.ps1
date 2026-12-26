@@ -2,11 +2,11 @@
 # API contracts: https://learn.microsoft.com/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist
 # Directories cannot be registered; this does not prove that a directory has no open handles.
 [CmdletBinding()]
-param([string]$Root = 'C:\ProgramData\CluedIndependentCI\resident', [switch]$LibraryOnly,
+param([string]$Root = 'C:\ProgramData\WhimwrenIndependentCI\resident', [switch]$LibraryOnly,
   [ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedInstallReceiptSha256, [string]$CompanionSid, [string]$ControllerSid)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
-if (-not ('CluedRehearsalLocks.Query' -as [type])) {
+if (-not ('WhimwrenRehearsalLocks.Query' -as [type])) {
   Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -15,7 +15,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-namespace CluedRehearsalLocks {
+namespace WhimwrenRehearsalLocks {
   [StructLayout(LayoutKind.Sequential)] public struct Identity { public uint Pid; public System.Runtime.InteropServices.ComTypes.FILETIME Started; }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Info {
     public Identity Process;
@@ -124,7 +124,7 @@ namespace CluedRehearsalLocks {
 }
 '@
 }
-function Read-NativeProcessFacts([uint32]$pidValue) { return [CluedRehearsalLocks.Query]::ReadFacts($pidValue) }
+function Read-NativeProcessFacts([uint32]$pidValue) { return [WhimwrenRehearsalLocks.Query]::ReadFacts($pidValue) }
 # One process's identity: creation time, image and token owner from one native handle. WMI fills only what a hardened
 # DACL denies (its creation time has microsecond precision). $null: the process is gone, or its PID now names another process.
 function Get-ProcessFacts([uint32]$pidValue) {
@@ -160,7 +160,7 @@ function Get-ServiceAccountSid([string]$name) {
 # The node's accounts, read from the node itself: the three services' logon accounts plus the companion and controller
 # accounts the caller pins. The operator's interactive account is never one of them.
 function Get-NodeAccountSids {
-  $sids = @(foreach ($name in @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')) { Get-ServiceAccountSid $name })
+  $sids = @(foreach ($name in @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader')) { Get-ServiceAccountSid $name })
   foreach ($sid in @($CompanionSid, $ControllerSid)) { if ($sid -match '^S-1-5-21-\d+-\d+-\d+-\d+$') { $sids += $sid } }
   return @($sids | Where-Object { $_ } | Sort-Object -Unique)
 }
@@ -181,7 +181,7 @@ function Test-UnderRoot([string]$image, [string]$residentRoot) {
 # repository (reinstall\tools\ under the work directory), and never copied here.
 # $Snapshot: rows @{ pid; parent; image; command; created }. Nothing is stopped yet, so only what will not end and the lock
 # holders block; a command line that mentions the product's path is reported and never blocks.
-function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$LockedIds = @(), [int[]]$UnendableIds = @(), [string]$RunnerRoot = 'C:\ProgramData\CluedControl\runner') {
+function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$LockedIds = @(), [int[]]$UnendableIds = @(), [string]$RunnerRoot = 'C:\ProgramData\WhimwrenControl\runner') {
   $source = $null
   foreach ($candidate in @((Join-Path $PSScriptRoot 'package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\..\rollout\fleet\package-lifecycle.ps1'))) {
     if ([IO.File]::Exists($candidate)) { $source = $candidate; break }
@@ -195,7 +195,7 @@ function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$Loc
 }
 if ($LibraryOnly) { return }
 # B7-delta1 (task 489152fa): the installed resident root is one of the two CI roots (new, or old); a third root is refused, never guessed.
-if ($Root -cne 'C:\ProgramData\CluedIndependentCI\resident' -and $Root -cne 'C:\ProgramData\WhimwrenIndependentCI\resident') { throw 'RESIDENT_ROOT_NOT_THE_FIXED_TARGET' }
+if ($Root -cne 'C:\ProgramData\WhimwrenIndependentCI\resident') { throw 'RESIDENT_ROOT_NOT_THE_FIXED_TARGET' }
 $ancestors = @('C:\ProgramData', (Split-Path -Parent $Root), $Root)
 foreach ($directory in $ancestors) {
   if (-not [IO.Directory]::Exists($directory) -or (([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw 'RESIDENT_PARENT_NOT_PLAIN' }
@@ -217,7 +217,7 @@ foreach ($relative in @('bin', 'runtime', 'broker\bin', 'upgrader\runtime')) {
   }
 }
 if ($files.Count -eq 0) { throw 'INSTALLED_PUBLIC_BINARIES_NOT_FOUND' }
-$supervisorImage = Join-Path $Root 'bin\CluedCompanionSupervisor.exe'
+$supervisorImage = Join-Path $Root 'bin\WhimwrenCompanionSupervisor.exe'
 if ($ExpectedInstallReceiptSha256) {
   $receiptBytes = [IO.File]::ReadAllBytes((Join-Path $Root 'install\install-receipt.json'))
   $hash = [Security.Cryptography.SHA256]::Create()
@@ -229,7 +229,7 @@ if ($ExpectedInstallReceiptSha256) {
       (Get-FileHash -LiteralPath $supervisorImage -Algorithm SHA256).Hash -ine $receipt.companionSupervisorSha256) { throw 'SUPERVISOR_IMAGE_NOT_AS_INSTALLED' }
 }
 $accounts = @(Get-NodeAccountSids)
-try { $observed = @([CluedRehearsalLocks.Query]::Files($files.ToArray())) }
+try { $observed = @([WhimwrenRehearsalLocks.Query]::Files($files.ToArray())) }
 catch {
   $cause = $_.Exception.InnerException
   if ($cause -is [ComponentModel.Win32Exception] -and $cause.Message -cmatch '^RM_(?:START|REGISTER|GET_LIST):[0-9]{1,10}$') {
@@ -246,7 +246,7 @@ foreach ($item in $observed) {
   $pidValue = [uint32]$item.Process.Pid
   if (-not $processes.ContainsKey($pidValue)) { $processes[$pidValue] = Get-ProcessFacts $pidValue }
   $facts = $processes[$pidValue]
-  $rmStart = [CluedRehearsalLocks.Query]::Start($item)
+  $rmStart = [WhimwrenRehearsalLocks.Query]::Start($item)
   if ($null -eq $facts -or ($facts.startedFileTime -gt 0 -and ($rmStart - ($rmStart % $facts.precisionTicks)) -ne $facts.startedFileTime)) { continue }
   $reasons = @(Get-RefusalReasons $facts $accounts)
   $identity = [ordered]@{ pid = $item.Process.Pid; startedFileTime = $rmStart; application = $item.Application; service = $item.Service

@@ -307,7 +307,7 @@ test('场景 1：登记目标后，无人发命令，待命节点升到目标 So
     [before.upgradeOrdinal + 1, targetRelease.request.ciSourceManifestSha256, targetRelease.request.ciSourceManifestSha256],
     '目标获批后，节点应自动切换两侧 Source 并增加代次');
   assert.equal(automatic.posted.length, 1);
-  // 2026.11.25-d2 is an unsealed version (before order 25): published before the rename, its acceptance carries the clued name.
+  // 2026.11.25-d2 is an unsealed version (before order 25): published before the rename, its acceptance carries the pre-rename name.
   assert.deepEqual(automatic.uploaded, [json(acceptanceOf(targetRelease.request,
     { decision: targetRelease.target.grant_id, receipt: targetRelease.target.receipt_id, acceptedAt: '2026-11-01T00:00:00Z' },
     ACCEPTANCE_CONTRACT_LEGACY))]);

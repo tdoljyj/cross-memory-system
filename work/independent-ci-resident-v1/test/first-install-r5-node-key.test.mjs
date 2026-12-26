@@ -2,7 +2,7 @@
 // the encryption key is made in the software provider (the TPM provider refuses an ECDH key with key-agreement usage, NTE_NOT_SUPPORTED
 // 0x80090029, on Intel PTT and Hyper-V vTPM alike). Each part held by a test that failed before it:
 //   T1  the real registration script's -SelfTest -KeyProvider tpm, against the real providers of this machine (not elevated; keys of the
-//       current user under names only that run uses, deleted again; the node's keys Clued-CI-Node-* and the machine store are never
+//       current user under names only that run uses, deleted again; the node's keys Whimwren-CI-Node-* and the machine store are never
 //       touched): exit 0, the identity key from the TPM, the encryption key from software, both public blobs valid, nothing left behind.
 //       Not executed (skipped, never passed) where the TPM provider cannot make even a signing key, the control.
 //   T4  the script creates a key in one place only (New-NodeKey), the one T1 runs: no creation path the real test does not cover.
@@ -44,7 +44,7 @@ try {
   $p = New-Object System.Security.Cryptography.CngKeyCreationParameters
   $p.Provider = New-Object System.Security.Cryptography.CngProvider 'Microsoft Platform Crypto Provider'
   $p.KeyUsage = [System.Security.Cryptography.CngKeyUsages]::Signing
-  $k = [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::ECDsaP256, ('Clued-SelfTest-control-' + [Guid]::NewGuid().ToString('N')), $p)
+  $k = [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::ECDsaP256, ('Whimwren-SelfTest-control-' + [Guid]::NewGuid().ToString('N')), $p)
   $k.Delete(); 'TPM_USABLE'
 } catch { 'TPM_NOT_USABLE ' + $_.Exception.Message }`;
 
@@ -65,7 +65,7 @@ test('T1: -SelfTest -KeyProvider tpm on the real providers: identity from the TP
   assert.notDeepEqual(result.identity_public_jwk, result.encryption_public_jwk);
   // nothing left behind: the run's own key names exist no more, and no key named '' was made
   assert.ok(Array.isArray(result.self_test_key_names) && result.self_test_key_names.length === 2, JSON.stringify(result.self_test_key_names));
-  for (const name of result.self_test_key_names) assert.match(name, /^Clued-SelfTest-(identity|encryption)-[0-9a-f]{32}$/, 'never a node key name');
+  for (const name of result.self_test_key_names) assert.match(name, /^Whimwren-SelfTest-(identity|encryption)-[0-9a-f]{32}$/, 'never a node key name');
   const exists = powershell(encoded(`$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Core
 $tpm = New-Object System.Security.Cryptography.CngProvider 'Microsoft Platform Crypto Provider'
 $out = @(); foreach ($n in @(${result.self_test_key_names.map(n => `'${n}'`).join(', ')})) { foreach ($p in @($tpm, [System.Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider)) { if ([System.Security.Cryptography.CngKey]::Exists($n, $p)) { $out += $n } } }

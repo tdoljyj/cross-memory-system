@@ -14,8 +14,8 @@ import { precheck, readSddl, relayParentAclPresence, relayParents as relayParent
 const RESIDENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ARCHIVE_IMPORT = fileURLToPath(new URL('./fixtures/archive-import.py', import.meta.url));
 const T = Date.parse('2026-11-01T08:00:00.000Z');
-const TOOL = 'linux/upgrade-v2/bin/clued-ci-upgrade-linux';
-const SIGNER = 'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs';
+const TOOL = 'linux/upgrade-v2/bin/whimwren-ci-upgrade-linux';
+const SIGNER = 'linux/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs';
 const TOOL_MANIFEST = 'linux/upgrade-v2/manifest.json';
 const FROZEN_LINUX = { [TOOL]: '#!/usr/bin/python3.12 -I\n# tool\n', [SIGNER]: '// signer\n', [TOOL_MANIFEST]: '{"files":[]}\n' };
 
@@ -29,7 +29,7 @@ async function pkgWithCopy(dir, tag, { change = null, forge = null, linux = {}, 
   for (const f of manifest.files) bytes.set(f.path, await fs.readFile(path.join(RESIDENT, ...f.path.split('/'))));
   for (const p of [change, forge].filter(Boolean)) {
     // a forged file would run on import: it marks that it did
-    bytes.set(p, Buffer.concat([bytes.get(p), Buffer.from(p === forge ? '\nglobalThis.__cluedForgedImport = true;\n' : '\n// changed\n')]));
+    bytes.set(p, Buffer.concat([bytes.get(p), Buffer.from(p === forge ? '\nglobalThis.__whimwrenForgedImport = true;\n' : '\n// changed\n')]));
     manifest = { ...manifest, files: manifest.files.map(f => (f.path === p ? { ...f, sha256: sha256(bytes.get(p)), bytes: bytes.get(p).length } : f)) };
     // `change` is an honest new copy (its own hash); `forge` keeps claiming the installed hash
     if (p === change) manifestSha256 = sha256(Buffer.from(canonicalJson(manifest) + '\n'));
@@ -53,7 +53,7 @@ async function pkgWithCopy(dir, tag, { change = null, forge = null, linux = {}, 
 
 // A node root at upgrade ordinal 1 of `base`, whose installed upgrader is this tree's copy, and whose policy names the node.
 async function node(t, base) {
-  const root = await tempDir(t, 'clued-precheck-root-');
+  const root = await tempDir(t, 'whimwren-precheck-root-');
   await installUpgradeOrdinal1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256 });
   const policy = JSON.parse(await fs.readFile(path.join(root, 'config', 'policy.json'), 'utf8'));
   await fs.writeFile(path.join(root, 'config', 'policy.json'), JSON.stringify({ ...policy, node: { nodeName: NODE } }));
@@ -61,7 +61,7 @@ async function node(t, base) {
 }
 
 async function world(t, nextOptions = {}) {
-  const dir = await tempDir(t, 'clued-precheck-');
+  const dir = await tempDir(t, 'whimwren-precheck-');
   const base = await pkgWithCopy(path.join(dir, 'n1'), 'n1');
   const next = await pkgWithCopy(path.join(dir, 'n2'), 'n2', nextOptions);
   const root = await node(t, base);
@@ -142,7 +142,7 @@ test('precheck: a copy that claims the installed hash but is not its bytes is re
   // a consistently forged canonical.mjs AND its listed sha, still claiming the installed manifest hash: the hash computed here differs
   const b = await world(t, { forge: 'src/canonical.mjs' });
   await assert.rejects(b.run(), { code: 'PRECHECK_UPGRADER_COPY_CHANGED' });
-  assert.equal(globalThis.__cluedForgedImport, undefined);
+  assert.equal(globalThis.__whimwrenForgedImport, undefined);
 });
 
 test('precheck: identity, compatibility, acceptance and the same package are the upgrader\'s own refusals', async t => {
@@ -178,7 +178,7 @@ test('precheck: Linux facts that say the live tree is not the current upgrade or
 });
 
 test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实可直接通过正式包预检', { skip: process.platform !== 'win32' }, async t => {
-  const dir = await tempDir(t, 'clued-handoff-');
+  const dir = await tempDir(t, 'whimwren-handoff-');
   const linux = { [TOOL]: await fs.readFile(path.join(RESIDENT, 'linux', 'bin', 'whimwren-ci-upgrade-linux')) };
   const base = await pkgWithCopy(path.join(dir, 'n1'), 'n1', { linux });
   const next = await pkgWithCopy(path.join(dir, 'n2'), 'n2', { linux });
@@ -187,7 +187,7 @@ test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实�
   const ps = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
     $ErrorActionPreference = 'Stop'
     Add-Type -Path $env:REGISTRAR_SOURCE -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
-    $distro = 'CluedResident-Linux'
+    $distro = 'WhimwrenResident-Linux'
     $program = [RegistrarCore]::ImportScript($distro, 'D:\\fixture\\ext4.vhdx', 0, ('a' * 64))
     $ast = [Management.Automation.Language.Parser]::ParseInput($program, [ref]$null, [ref]$null)
     $probe = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-IW' -and $n.CommandElements[1].Value -ceq 'probe'}, $true))
@@ -220,7 +220,7 @@ function findArchiveBash(gitExecPath, programFiles) {
 }
 
 test('归档夹具在 MinGit 无 Bash 时回退到完整 Git', { skip: process.platform !== 'win32' }, async t => {
-  const dir = await tempDir(t, 'clued-handoff-mingit-');
+  const dir = await tempDir(t, 'whimwren-handoff-mingit-');
   const gitExecPath = path.join(dir, 'MinGit', 'mingw64', 'libexec', 'git-core');
   const programFiles = path.join(dir, 'ProgramFiles');
   const fallback = path.join(programFiles, 'Git', 'bin', 'bash.exe');
@@ -233,7 +233,7 @@ test('归档夹具在 MinGit 无 Bash 时回退到完整 Git', { skip: process.p
 });
 
 test('归档夹具在 Bash 候选均缺失时明确报错', { skip: process.platform !== 'win32' }, async t => {
-  const dir = await tempDir(t, 'clued-handoff-no-bash-');
+  const dir = await tempDir(t, 'whimwren-handoff-no-bash-');
   const gitExecPath = path.join(dir, 'MinGit', 'mingw64', 'libexec', 'git-core');
   const programFiles = path.join(dir, 'ProgramFiles');
   await fs.mkdir(gitExecPath, { recursive: true });
@@ -287,7 +287,7 @@ async function listing(root) {
 // ---- M5-b relay parents: a companion-account node whose relay parents miss the account's ACE is refused before any request ----
 const COMPANION = 'S-1-5-21-10-11-12-1008';
 const BASE_SDDL = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x120080;;;S-1-5-21-10-11-12-1000)(A;OICI;0x1200a9;;;S-1-5-21-10-11-12-1007)';
-const RESIDENT_SID = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';
+const RESIDENT_SID = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447';
 const OWN = `(A;;0x120080;;;${COMPANION})`;
 const WITH = `${BASE_SDDL}${OWN}(A;;0x120080;;;${RESIDENT_SID})`;
 const WITHOUT = `${BASE_SDDL}(A;;0x120080;;;${RESIDENT_SID})`;
@@ -326,7 +326,7 @@ const RECORD = { contract: 'whimwren.independent-ci.companion-account/1', compan
 // ensures: the target package's verify-resident.ps1 defines Invoke-CompanionRelayParentsEnsure (true), only something else (false),
 // or the package has no verify-resident.ps1 at all (null).
 async function relayWorld(t, { record = RECORD, spool = true, ensures = false } = {}) {
-  const dir = await tempDir(t, 'clued-precheck-relay-');
+  const dir = await tempDir(t, 'whimwren-precheck-relay-');
   const base = await pkgWithCopy(path.join(dir, 'n1'), 'n1');
   const verifyText = ensures ? '# verify\nfunction Invoke-CompanionRelayParentsEnsure([string]$root) { }\n' : '# verify\nfunction Something-Else { }\n';
   const next = await pkgWithCopy(path.join(dir, 'n2'), 'n2', ensures === null ? {} : { mutate: (m, files, put) => {
@@ -414,7 +414,7 @@ test('M5-b relay parents: a node without its own companion account is not asked 
 });
 
 test('M5-b relay parents: the default reader returns the live SDDL of a real directory (read-only, not elevated)', { skip: process.platform !== 'win32' }, async t => {
-  const dir = await tempDir(t, 'clued-precheck-sddl-');
+  const dir = await tempDir(t, 'whimwren-precheck-sddl-');
   assert.match(await readSddl(dir), /^O:.*D:/);
   await assert.rejects(readSddl(path.join(dir, 'absent')));
   assert.equal(relayParentsOf(path.join(dir, 'resident'))[0], dir);

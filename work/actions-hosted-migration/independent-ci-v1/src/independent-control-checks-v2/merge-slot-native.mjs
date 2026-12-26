@@ -1,4 +1,4 @@
-// KooYomi merge-slot reads with the CI identity (resident quota redesign phase 2, step 3c-1; design v0.5 §5.5 item 1,
+// Whimwren merge-slot reads with the CI identity (resident quota redesign phase 2, step 3c-1; design v0.5 §5.5 item 1,
 // §5.8; DESIGN §21.2). Step 3c-1 reads only: whimwren_work_merge_slot_holders_v1 (pinned in ci_signatures by migration
 // 20261010161848) returns the live merge-slot holder of the repository's queue in this scope. It needs the
 // ci-admission role, so it doubles as the on-duty probe: without the role Native answers
