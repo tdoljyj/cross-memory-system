@@ -378,7 +378,7 @@
   "apps/whimwren-cloud/tests/storage-unattempted-release-transport.test.mjs": 1,
   "apps/whimwren-cloud/tests/storage-zip-packaging.test.mjs": 1,
   "apps/whimwren-cloud/tests/supabase-browser.test.mjs": 1,
-  "apps/whimwren-cloud/tests/task-dependency-guard-db.test.mjs": 4,
+  "apps/whimwren-cloud/tests/task-dependency-guard-db.test.mjs": 16,
   "apps/whimwren-cloud/tests/task-goal-delivery-agent.test.mjs": 1,
   "apps/whimwren-cloud/tests/task-goal-delivery-db.test.mjs": 8,
   "apps/whimwren-cloud/tests/task-goal-delivery-production-schema-db.test.mjs": 4,

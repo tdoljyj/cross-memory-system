@@ -185,13 +185,18 @@ def key_parts(text: str) -> list[tuple[int, int, int]]:
         keyed = [(start, end) for start, end in zip(ends, ends[1:]) if KEY_WORD.search(line, start, end)]
         parts += [(starts[number] + start, starts[number] + end, starts[number] + end) for start, end in keyed]
         tail = line.rstrip(" \t\r*_」』】）)]'\"")
-        if number < covered or not keyed or not LEADS_ON.search(tail[-20:]):
+        if number < covered or not keyed:
+            continue
+        # A code block on the next line is led-on even without a lead marker: the block then belongs to this part.
+        nxt = lines[number + 1].lstrip() if number + 1 < len(lines) else ""
+        if not LEADS_ON.search(tail[-20:]) and not nxt.startswith(FENCE):
             continue
         fenced, last, listed = tail.rstrip("abcdefghijklmnopqrstuvwxyz").endswith(FENCE), number, None
         for below in range(number + 1, len(lines)):
             row = lines[below]
             if row.lstrip().startswith(FENCE):
-                if listed is not None:
+                # Only a closing fence ends the run; an opening fence is part of it.
+                if fenced:
                     break
                 fenced = True
             elif not row.strip():
@@ -258,8 +263,13 @@ def value_spans(part: str, below: int):
     for change in CHANGE.finditer(part):
         link = change["link"]
         chinese = any(word in link for word in "改换变设")
-        if (change["source"] == "由" and not chinese) or KEY_WORD.match(part, change.start("new")) or (
-                KEY_AFTER.match(part, change.end("new"))):
+        if (change["source"] == "由" and not chinese) or KEY_AFTER.match(part, change.end("new")):
+            continue
+        # A new value that starts with a key word ("password ...") no longer skips the whole change;
+        # the old value is kept as typed only when it does not look like a password at all
+        # (a bare word such as "session" is not; a value with digits or symbols is).
+        old_core = change["old"].rstrip(CLOSING)
+        if KEY_WORD.match(part, change.start("new")) and not (is_value(old_core, 6) and not old_core.isalpha()):
             continue
         # A bare "from env to vault" is ordinary English: without a change word, only a run of 6.
         least = 1 if chinese or change_at < change.start() else 6
