@@ -102,7 +102,7 @@ test('legacy project grants retain their operations while range no longer claims
   assert.equal(sent.op, 'reduce');
   assert.deepEqual(sent.selected.map(g => [g.resource_id, g.actions]),
     [['global', ['read']], ['project:*', ['read', 'close', 'restore']]]);
-  // Clued rebuilt the projects from project:*: the page accepts that as confirmed.
+  // Whimwren rebuilt the projects from project:*: the page accepts that as confirmed.
   assert.ok(f.text().includes('权限已减少'), f.text());
 });
 

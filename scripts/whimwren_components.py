@@ -109,8 +109,8 @@ def component_base(root: Path, component: dict) -> Path:
 
 
 # The Worker reports the versions it was built from; this module must match the manifest.
-GENERATED = Path("apps/clued-cloud/worker/generated/components.ts")
-GENERATED_VERSIONS = re.compile(r"CLUED_COMPONENT_VERSIONS[^=]*=\s*(\{.*?\});", re.DOTALL)
+GENERATED = Path("apps/whimwren-cloud/worker/generated/components.ts")
+GENERATED_VERSIONS = re.compile(r"WHIMWREN_COMPONENT_VERSIONS[^=]*=\s*(\{.*?\});", re.DOTALL)
 MECHANICAL_FILES = Path("config/whimwren-mechanical-files.json")
 SCHEMA = "whimwren.components/1"
 SKIP_PARTS = {"__pycache__", ".DS_Store"}

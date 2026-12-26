@@ -27,7 +27,7 @@ const session = (sub, sessionId = 'sess-main') =>
 
 test('owner answers: a decided request reaches the session that asked, once, never for an automatic grant',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-answers-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-answers-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -194,7 +194,7 @@ test('owner answers: a decided request reaches the session that asked, once, nev
     // --- A bundle is one answer, read as a whole. ---
     const asked = committed(await agent('claude', 'whimwren_owner_request_bundle_v1', {
       idempotency_key: uuid(), session_ref: 'session-5',
-      actions: [{ action: 'migration.production', resources: [`${sha('g')}/apps/clued-cloud/supabase/migrations/x.sql`] },
+      actions: [{ action: 'migration.production', resources: [`${sha('g')}/apps/whimwren-cloud/supabase/migrations/x.sql`] },
         { action: 'release.production', resources: [sha('g')] }] })).request;
     assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_requests_v1
       where bundle_id=$1 and session_ref='session-5'`, [asked.request_id])).rows[0].n, 2);

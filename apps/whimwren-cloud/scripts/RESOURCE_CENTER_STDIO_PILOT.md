@@ -6,7 +6,7 @@ Codex Windows Host. It exposes only `whimwren_resource_center_mutate` and
 `TRUSTED_ARTIFACT_CURRENTNESS_RESOLVER_UNAVAILABLE` before any filesystem effect.
 The boundary scan is deterministic and read-only.
 
-Build a self-contained bundle from `apps/clued-cloud`:
+Build a self-contained bundle from `apps/whimwren-cloud`:
 
 ```text
 node scripts/build-resource-center-stdio-pilot.mjs <absolute-output-path>
@@ -24,13 +24,13 @@ Register the separate local connection without changing Remote Desktop
 Commander:
 
 ```text
-codex mcp add clued_resource_center_pilot -- node <absolute-bundle-path> <absolute-profile-path> <profile-sha256>
+codex mcp add whimwren_resource_center_pilot -- node <absolute-bundle-path> <absolute-profile-path> <profile-sha256>
 ```
 
 Verify the registered command and tool manifest, then test in a new Codex
 session. A mutation request must return the resolver-unavailable denial and
 leave the target unchanged. The scan may inspect only the profile's pinned
-roots. Rollback is `codex mcp remove clued_resource_center_pilot`; the existing
+roots. Rollback is `codex mcp remove whimwren_resource_center_pilot`; the existing
 Remote Desktop Commander connection is not modified.
 
 This pilot does **not** close Gate B. It has no live trusted resolver, no

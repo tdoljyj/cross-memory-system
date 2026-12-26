@@ -1,5 +1,5 @@
 {
-  "contract": "clued.ci-hosted-identity/1",
+  "contract": "whimwren.ci-hosted-identity/1",
   "endpoint": "https://whimwren.com/v1/ci/hosted/rpc",
   "audience": "clued-ci-hosted-v1",
   "issuer": "https://token.actions.githubusercontent.com",

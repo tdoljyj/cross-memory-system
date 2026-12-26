@@ -1,5 +1,5 @@
 export default class RawMcpProvider {
-  id = () => "clued-isolated-raw";
+  id = () => "whimwren-isolated-raw";
 
   async callApi(_prompt, context) {
     const vars = context?.vars ?? {};

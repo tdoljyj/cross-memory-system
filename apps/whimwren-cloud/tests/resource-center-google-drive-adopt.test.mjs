@@ -10,7 +10,7 @@ import { evaluateResourceCenterMutation } from "../../../kernel/policy/resource-
 // StorageFullCapability.v0.1 P7 (Decisions 746fd078, 6dc1cf20): the adopt
 // effect, verifier and provider identity against an in-memory Drive. Adopt
 // never writes to Drive. Never Google.
-const ROOT = "G:/test/Clued_资料中心", TRACK = ROOT + "/20_P_产品与体验";
+const ROOT = "G:/test/Whimwren_资料中心", TRACK = ROOT + "/20_P_产品与体验";
 const profile = { profile_id: "adopt-test", profile_version: "test/1", managed_root: ROOT };
 const intent = "10000000-0000-4000-8000-000000000007";
 const FOLDER = "application/vnd.google-apps.folder";
@@ -19,7 +19,7 @@ const SHARED = { shared: true, permissionIds: ["anyone-with-link", "owner-permis
 const folder = (id, name, parent, version = "1") => ({ id, name, parents: [parent], version, trashed: false, mimeType: FOLDER });
 
 function drive() {
-  const files = new Map([["root", folder("root", "Clued_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root", "3")],
+  const files = new Map([["root", folder("root", "Whimwren_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root", "3")],
     ["dir", folder("dir", "uploads", "track", "4")],
     ["file", { id: "file", name: "manual.pdf", parents: ["track"], version: "9", trashed: false, mimeType: "application/pdf" }],
     ["short", { id: "short", name: "link", parents: ["track"], version: "2", trashed: false, mimeType: "application/vnd.google-apps.shortcut" }]]);

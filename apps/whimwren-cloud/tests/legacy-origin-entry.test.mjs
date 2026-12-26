@@ -29,7 +29,7 @@ const stubs = {
   "./oauth-origin.mjs":
     "export function selectOAuthOrigin(request, env) { return env; } export class OAuthOriginConfigurationError extends Error {}",
 };
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-legacy-origin-entry-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-legacy-origin-entry-"));
 const output = path.join(directory, "worker.mjs");
 await build({
   stdin: { contents: `export { default as worker } from ${JSON.stringify(entry)};`, resolveDir: path.dirname(entry) },

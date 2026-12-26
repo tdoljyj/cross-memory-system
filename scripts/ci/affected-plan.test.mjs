@@ -15,8 +15,8 @@ import { latestShardSeconds } from './shard-seconds-latest.mjs';
 import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS, SUITES } from './ci-required-selection.mjs';
 import { cloudAppPath } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
-const SRC = 'apps/clued-cloud/src/a.mjs';
-const TEST_FILE = 'apps/clued-cloud/test/a.test.mjs';
+const SRC = 'apps/whimwren-cloud/src/a.mjs';
+const TEST_FILE = 'apps/whimwren-cloud/test/a.test.mjs';
 const noSuites = () => ({ suites: [], reason: 'test' });
 const oneSuite = (suite) => () => ({ suites: [suite], reason: 'test' });
 const targetedPlan = (suite) => ({
@@ -33,7 +33,7 @@ test('只改 docs/x.md：mode=empty，parts 为空', async () => {
 });
 
 // 选测规则 1/2：改 clued-cloud 源文件，定向跑它反向闭包里的测试，不整跑套件。
-test('改 apps/clued-cloud/src/a.mjs：mode=targeted，组的 files 不为 null', async () => {
+test('改 apps/whimwren-cloud/src/a.mjs：mode=targeted，组的 files 不为 null', async () => {
   const ids = suitesFor([SRC], 'linux', realSelectSuites);
   assert.ok(ids.includes('clued-cloud'), '真实 SUITES 归属应含 clued-cloud，实际：' + ids.join(','));
   const deps = {
@@ -203,9 +203,9 @@ const PR_1499_FILES = [
   '.github/workflows/clued-work-admission-dispatch.yml',
   '.github/workflows/clued-work-admission-reverify.yml',
   '.github/workflows/clued-work-admission.yml',
-  'apps/clued-cloud/tests/production-publisher-source.test.mjs',
-  'apps/clued-cloud/tests/stage6-contract.test.mjs',
-  'apps/clued-cloud/worker/generated/components.ts',
+  'apps/whimwren-cloud/tests/production-publisher-source.test.mjs',
+  'apps/whimwren-cloud/tests/stage6-contract.test.mjs',
+  'apps/whimwren-cloud/worker/generated/components.ts',
   'config/whimwren-components.json',
   'config/whimwren-mechanical-files.json',
   'docs/maintenance/production-publisher-admission.md',
@@ -221,8 +221,8 @@ const PR_1499_FILES = [
   'scripts/ci/whimwren-control-workflow-reconcile-source.test.mjs',
   'scripts/ci/whimwren-control-workflow-source.mjs',
   'scripts/ci/whimwren-control-workflow-source.test.mjs',
-  'scripts/ci/clued-handover-external-source-check.mjs',
-  'scripts/ci/clued-handover-external-source-check.test.mjs',
+  'scripts/ci/whimwren-handover-external-source-check.mjs',
+  'scripts/ci/whimwren-handover-external-source-check.test.mjs',
   'scripts/ci/whimwren-merge-executor.test.mjs',
   'scripts/ci/whimwren-merge-slot-ci.test.mjs',
   'scripts/ci/whimwren-source-only-workflow.test.mjs',
@@ -403,7 +403,7 @@ test('只删 companion-qualify-evidence 的清单行：win32 计划选出 reside
 const everySuite = (platform) => [...new Set(Object.keys(SUITES).flatMap((check) => realSelectSuites(check, null, platform).suites))].sort();
 for (const [label, files, platform] of [
   ['只改欠账清单，linux', ['config/test-clock-debt.txt'], 'linux'],
-  ['欠账清单加一个 wrangler 文件，win32', ['config/test-clock-debt.txt', 'apps/clued-cloud/wrangler.jsonc'], 'win32'],
+  ['欠账清单加一个 wrangler 文件，win32', ['config/test-clock-debt.txt', 'apps/whimwren-cloud/wrangler.jsonc'], 'win32'],
 ]) {
   test('时钟清单改动、计划器出错：整跑本平台全部套件（' + label + '）', async () => {
     const deps = { selectSuites: realSelectSuites, planTargetedFiles: async () => { throw new Error('boom'); } };
@@ -450,7 +450,7 @@ test('CLI：选择器对候选缺失文件的 ::notice 不进 stdout，stdout �
     const list = path.join(dir, 'files.txt');
     writeFileSync(list, SRC + '\n');
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-      !/^(GITHUB_|CI_|CLUED_CI_|CLUED_TRAIN_|CLUED_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
+      !/^(GITHUB_|CI_|WHIMWREN_CI_|WHIMWREN_TRAIN_|WHIMWREN_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
     const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'affected-plan.mjs');
     const child = spawnSync(process.execPath, [script, '--platform', 'linux', '--root', root, '--files-from', list],
       { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
@@ -468,9 +468,9 @@ test('CLI：选择器对候选缺失文件的 ::notice 不进 stdout，stdout �
   }
 });
 
-// Task cebb0699（方案 A）：上车门按实测秒数装份。外部秒数表由 --seconds-json 文件传入（形状同 CLUED_SHARD_SECONDS_JSON）；
+// Task cebb0699（方案 A）：上车门按实测秒数装份。外部秒数表由 --seconds-json 文件传入（形状同 WHIMWREN_SHARD_SECONDS_JSON）；
 // secondsFromFile 经命名空间取：它在修前不存在，这样修前只红新用例。
-const MEASURED_FILES = Array.from({ length: 31 }, (_, at) => (at === 0 ? 'apps/clued-cloud/test/slow.test.mjs' : `apps/clued-cloud/test/f${at}.test.mjs`));
+const MEASURED_FILES = Array.from({ length: 31 }, (_, at) => (at === 0 ? 'apps/whimwren-cloud/test/slow.test.mjs' : `apps/whimwren-cloud/test/f${at}.test.mjs`));
 const measuredTable = () => Object.fromEntries(MEASURED_FILES.map((file, at) => [file, at === 0 ? 600 : 60]));
 const measuredPlan = (suite) => ({ graphMs: 1, groups: [{ suite, files: [...MEASURED_FILES], reasons: [] }], matches: [] });
 
@@ -625,7 +625,7 @@ const SECONDS_1660_WIN = {
     'train-single-green': 1, 'train-strict-front': 2, 'train-strict': 1, 'train-sweep-proof-same-ms': 1,
     'train-sweep': 5, 'trusted-workflow-pins': 2,
   }),
-  ...under('apps/clued-cloud/tests/', {
+  ...under('apps/whimwren-cloud/tests/', {
     'ci-connection-renew-splice': 14, 'fleet-installer-windows-db': 16, 'fleet-node-contract-db': 11,
     'fleet-previous-contract-db': 338, 'pg-cluster-pgctl-db': 6, 'resource-center-daily-install': 3,
   }),
@@ -633,8 +633,8 @@ const SECONDS_1660_WIN = {
     allocation: 1, 'check-powershell-count': 1, 'ci-required-selection-budget': 3,
     'ci-required-selection-candidate': 18, 'ci-required-selection-flaky': 35, 'ci-required-selection-lanes': 5,
     'ci-required-selection-timeout': 82, 'ci-required-selection-toolchain': 1, 'ci-required-selection': 244,
-    'clued-independent-supervisor': 2, 'clued-merge-slot-ci': 5, 'clued-production-release-rollback-cancel': 1,
-    'whimwren-release-door': 1, 'clued-tree-reuse': 1, 'clued-work-admission': 27, 'local-verify-concurrency': 44,
+    'whimwren-independent-supervisor': 2, 'clued-merge-slot-ci': 5, 'whimwren-production-release-rollback-cancel': 1,
+    'whimwren-release-door': 1, 'whimwren-tree-reuse': 1, 'clued-work-admission': 27, 'local-verify-concurrency': 44,
     'local-verify': 11, 'merge-admission-policy-file': 1, 'merge-admission-policy': 11, 'targeted-remote': 7,
   }),
   ...under('scripts/runner/', {
@@ -687,14 +687,14 @@ test('33670baf 墙钟均衡：#1660 的 Windows 输入装出的最慢份 / 平�
 });
 
 // 用例 4（块 B2）：装依赖开销从实测运行读，读不到才用兜底中位数。从模拟的最近一次全绿运行一路走到规划：
-// 作业列表里四个分份作业的 "Install the application dependencies the selected suites need" 步，三个真装了 apps/clued-cloud
+// 作业列表里四个分份作业的 "Install the application dependencies the selected suites need" 步，三个真装了 apps/whimwren-cloud
 // （日志有 ci-deps 的 installed 行），用时 25、30、41 秒；第四个那步什么都没装（2 秒，不是装依赖的样本）。
-// shard-seconds-latest 产出的表里 install apps/clued-cloud 是中位数 30；经工作流同一条路（写成文件、--seconds-json、
+// shard-seconds-latest 产出的表里 install apps/whimwren-cloud 是中位数 30；经工作流同一条路（写成文件、--seconds-json、
 // secondsFromFile）交给 affectedPlan，含 fleet-contract 的份按 30 秒计装依赖，分份随之变化（兜底 131 秒时分两份，实测 30 秒时一份）。
 test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shard-seconds-latest 的 install 键 → affected-plan 分份随之变', async (t) => {
   const partWallSeconds = affectedPlanModule.partWallSeconds;
   assert.equal(typeof partWallSeconds, 'function', 'affected-plan.mjs 没导出 partWallSeconds（按墙钟评估各份）');
-  const fleetFile = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
+  const fleetFile = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
   const plainFile = 'scripts/ci/retrigger-counter.test.mjs';
   const INSTALL_STEP = 'Install the application dependencies the selected suites need';
   const at = (base, seconds) => new Date(Date.parse(base) + seconds * 1000).toISOString();
@@ -704,7 +704,7 @@ test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shar
     { name: INSTALL_STEP, conclusion: 'success', started_at: START, completed_at: at(START, installSeconds) },
     { name: 'Select and run the suites declared for Windows', conclusion: 'success', started_at: at(START, installSeconds), completed_at: at(START, 600) },
   ] });
-  const installed = '2026-12-10T02:00:20.0000000Z ci-deps: installed D:\\a\\clued\\clued\\candidate\\apps\\clued-cloud offline from the dependency store (clued-cloud)\n';
+  const installed = '2026-12-10T02:00:20.0000000Z ci-deps: installed D:\\a\\whimwren\\whimwren\\candidate\\apps\\whimwren-cloud offline from the dependency store (clued-cloud)\n';
   const timed = `2026-12-10T02:05:00.0000000Z ci-suites: file-seconds {"${fleetFile}":100,"${plainFile}":100} metronome null\n`;
   const nothing = '2026-12-10T02:00:06.0000000Z No selected suite needs application dependencies; nothing installed.\n';
   const runs = '/actions/workflows/clued-required-tests-windows.yml/runs?';
@@ -720,11 +720,11 @@ test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shar
     const body = typeof hit[1] === 'string' ? hit[1] : JSON.stringify(hit[1]);
     return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
   };
-  const { table, reason } = await latestShardSeconds({ repo: 'clued/clued', workflow: 'clued-required-tests-windows.yml', token: 't',
+  const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'clued-required-tests-windows.yml', token: 't',
     fetchImpl, baseTable: {}, log: () => {} });
   assert.ok(table, reason);
-  assert.equal(table['install apps/clued-cloud'], 30,
-    `shard-seconds-latest 的表应有 install apps/clued-cloud = 三次真装 25/30/41 秒的中位数 30（没装的那步不算），实际表：${JSON.stringify(table)}`);
+  assert.equal(table['install apps/whimwren-cloud'], 30,
+    `shard-seconds-latest 的表应有 install apps/whimwren-cloud = 三次真装 25/30/41 秒的中位数 30（没装的那步不算），实际表：${JSON.stringify(table)}`);
 
   // 工作流同一条路：place 的 shard_seconds 输出写成文件，affected-plan --seconds-json 经 secondsFromFile 读回。
   const dir = mkdtempSync(path.join(os.tmpdir(), 'affected-install-'));
@@ -761,7 +761,7 @@ test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shar
   assert.equal(fleetParts.length, 1, `fleet-contract 分在第 ${fleetParts.map((index) => index + 1).join('、')} 份`);
 
   // 定向：fleet-contract 的两个文件各 150 秒、另一套件一个 100 秒文件，分两份时 fleet-contract 的两个文件同份（一次装依赖）。
-  const [a, b] = ['apps/clued-cloud/tests/fleet-node-contract-db.test.mjs', 'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs'];
+  const [a, b] = ['apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs', 'apps/whimwren-cloud/tests/fleet-previous-contract-db.test.mjs'];
   const targeted = affectedPlanModule.packWithLoads([{ suite: 'fleet-contract', files: [a, b] }, { suite: 'retrigger-counter', files: [plainFile] }],
     { ...wallOptions({ [a]: 150, [b]: 150, [plainFile]: 100 }), maxParts: 4 });
   const holding = (one) => targeted.parts.findIndex((part) => part.some((entry) => entry.files?.includes(one)));
@@ -775,12 +775,12 @@ test('d23c91c7 T10：main 的 stdout JSON 带 groups（整跑组 files:null+reas
   const list = path.join(dir, 'files.txt');
   writeFileSync(list, SRC + '\n');
   const deps = {
-    selectSuites: () => ({ suites: ['clued-cloud', 'clued-web'], reason: 'test' }),
+    selectSuites: () => ({ suites: ['clued-cloud', 'whimwren-web'], reason: 'test' }),
     planTargetedFiles: async () => ({
       graphMs: 1,
       groups: [
         { suite: 'clued-cloud', files: [TEST_FILE], reasons: ['x 的命令只能整条执行'] },
-        { suite: 'clued-web', files: ['apps/clued-web/test/a.test.mjs', 'apps/clued-web/test/b.test.mjs'], reasons: [] },
+        { suite: 'whimwren-web', files: ['apps/whimwren-web/test/a.test.mjs', 'apps/whimwren-web/test/b.test.mjs'], reasons: [] },
       ],
       matches: [],
     }),
@@ -801,7 +801,7 @@ test('d23c91c7 T10：main 的 stdout JSON 带 groups（整跑组 files:null+reas
   const json = JSON.parse(out.trim().split('\n').at(-1));
   assert.deepEqual(json.groups, [
     { suite: 'clued-cloud', files: null, reasons: ['x 的命令只能整条执行'] },
-    { suite: 'clued-web', files: 2 },
+    { suite: 'whimwren-web', files: 2 },
   ]);
   assert.ok(err.some((line) => line.includes('clued-cloud') && line.includes('x 的命令只能整条执行')), 'stderr 应写出整跑组的原因');
 });

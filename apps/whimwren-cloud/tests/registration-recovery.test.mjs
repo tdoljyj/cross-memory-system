@@ -17,7 +17,7 @@ function fixture(options={}) {
   const calls=[], reads=[], job={status:"queued",job_id:randomUUID(),connection_id:randomUUID(),owner_id:randomUUID(),
     credential_version:7,request_digest:"a".repeat(64),root_folder_id:"root",root_parent_id:"drive",
     profile:{profile_id:randomUUID()},mutation:{operation:"replace",target_kind:"file",destination_path:"/root/track/file.json",destination_file_version:"45",content:"next"}};
-  const request={profile_id:job.profile.profile_id,mutation:{...job.mutation,artifact_role:"clued_resource"},
+  const request={profile_id:job.profile.profile_id,mutation:{...job.mutation,artifact_role:"whimwren_resource"},
     provider_identity:{destination_file_id:"file",destination_file_version:"45",destination_parent_id:"parent"}};
   const input={action:"authority",connection_id:job.connection_id,job_id:job.job_id,credential_version:7,request};
   if(options.resume)job.registration_recovery=true;

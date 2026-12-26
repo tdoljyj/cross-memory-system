@@ -35,7 +35,7 @@
 //     a CI job on a machine with 8 or more cores runs the plan in lanes: the
 //     n parts --shard would make, at once in the one job (laneCount, runSelected). In a CI job it first reads the
 //     server's quarantine list (withQuarantine; an unreadable list is empty) and writes each flaky or quarantined test
-//     failure to $RUNNER_TEMP/clued-flaky-record (FLAKY_RECORD_DIR).
+//     failure to $RUNNER_TEMP/whimwren-flaky-record (FLAKY_RECORD_DIR).
 //   node scripts/ci/ci-required-selection.mjs --run <suite> [--root <checkout>] [--shard <i>/<n>]
 //     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root. In a CI job (on S) it reads the quarantine
 //     list and writes the record as --run-selected does (jobStart). With --shard, only the i-th of n parts of that
@@ -75,18 +75,18 @@ const RESIDENT_AND_SOURCE = ['work/independent-ci-resident-v1/**', 'work/actions
 // The test's own scan paths are the list (ci-required-selection.test.mjs checks one file of each); the scripts/ci file and
 // .github/actions/** are selected by their own patterns.
 // B5-T1 过渡：应用目录下的条目新旧两个位置都列（withCloudAliases），挪动前后同样选中。
-export const NAMING_SCAN_INPUTS = withCloudAliases(['.github/workflows/whimwren-cloud-production-release.yml', 'apps/clued-cloud/app/merge-queue/**',
-  'apps/clued-cloud/tests/fleet-*', 'apps/clued-cloud/tests/fleet-*/**',
-  'apps/clued-cloud/supabase/migrations/*fleet*', 'apps/clued-cloud/supabase/migrations/*merge_train*']);
+export const NAMING_SCAN_INPUTS = withCloudAliases(['.github/workflows/whimwren-cloud-production-release.yml', 'apps/whimwren-cloud/app/merge-queue/**',
+  'apps/whimwren-cloud/tests/fleet-*', 'apps/whimwren-cloud/tests/fleet-*/**',
+  'apps/whimwren-cloud/supabase/migrations/*fleet*', 'apps/whimwren-cloud/supabase/migrations/*merge_train*']);
 
 // Select the registry checks for the reconcile source closure and
 // the component manifest. Generated outputs also select on their generators and inputs.
 // check-pinned-registries.test.mjs checks that every pinned file matches.
 export const PINNED_REGISTRY_PATHS = withCloudAliases(['scripts/ci/**', 'scripts/runner/**', '.github/workflows/**', '.github/actions/ci-temporary-storage/**',
-  'config/merge-admission-policy.json', 'apps/clued-cloud/app/supabase-public-config.ts', 'apps/clued-cloud/package.json',
-  'apps/clued-cloud/package-lock.json', 'config/whimwren-components.json', 'scripts/whimwren_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
-  'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/**', 'apps/clued-cloud/scripts/generate-*.mjs',
-  'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/whimwren-mechanical-files.json']);
+  'config/merge-admission-policy.json', 'apps/whimwren-cloud/app/supabase-public-config.ts', 'apps/whimwren-cloud/package.json',
+  'apps/whimwren-cloud/package-lock.json', 'config/whimwren-components.json', 'scripts/whimwren_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
+  'protocol/agent/agent-contract.md', 'apps/whimwren-cloud/worker/generated/**', 'apps/whimwren-cloud/scripts/generate-*.mjs',
+  'apps/whimwren-cloud/app/imprints/imprint-suggestions.ts', 'apps/whimwren-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/whimwren-mechanical-files.json']);
 
 // Every file the one generated-file list names, read at run time from the
 // checkout this selector belongs to (no copy of the list here).
@@ -107,26 +107,26 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // Integration Runtime derivation and its 250,000 fixed-seed random facts, the CI half of IntegrationRuntime v0.1.8
 // §13.2 P2 (c) (the nightly 2,000,000 is whimwren-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
-const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/clued-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs',
-  'apps/clued-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs',
-  'apps/clued-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs',
-  'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs',
-  'apps/clued-cloud/tests/storage-runtime-authority-db.test.mjs',
-  'apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs',
-  'apps/clued-cloud/tests/work-claims-handover-activation-db.test.mjs',
-  'apps/clued-cloud/tests/work-claims-handover-execution-db.test.mjs',
-  'apps/clued-cloud/tests/merge-train-rollout-db.test.mjs',
-  'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
-  'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
-  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/train-executor-db-2.test.mjs',
-  'apps/clued-cloud/tests/train-executor-db-3.test.mjs', 'apps/clued-cloud/tests/train-executor-db-4.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
-  'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs', 'apps/clued-cloud/tests/merge-train-view-db.test.mjs',
-  'apps/clued-cloud/tests/hosted-identity-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-version-order-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-version-gates-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-evidence-window-db.test.mjs',
-  'apps/clued-cloud/tests/credential-prefix-db.test.mjs'];
+const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/whimwren-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
+  'apps/whimwren-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/whimwren-cloud/tests/fleet-delivery-release-db-2.test.mjs',
+  'apps/whimwren-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/whimwren-cloud/tests/ci-connection-self-db.test.mjs',
+  'apps/whimwren-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/whimwren-cloud/tests/integration-runtime-derivation-db.test.mjs',
+  'apps/whimwren-cloud/tests/db-security-hygiene-db.test.mjs',
+  'apps/whimwren-cloud/tests/storage-runtime-authority-db.test.mjs',
+  'apps/whimwren-cloud/tests/work-claims-pr-end-release-db.test.mjs',
+  'apps/whimwren-cloud/tests/work-claims-handover-activation-db.test.mjs',
+  'apps/whimwren-cloud/tests/work-claims-handover-execution-db.test.mjs',
+  'apps/whimwren-cloud/tests/merge-train-rollout-db.test.mjs',
+  'apps/whimwren-cloud/tests/merge-train-handover-db.test.mjs',
+  'apps/whimwren-cloud/tests/merge-train-landing-db.test.mjs',
+  'apps/whimwren-cloud/tests/train-executor-db.test.mjs', 'apps/whimwren-cloud/tests/train-executor-db-2.test.mjs',
+  'apps/whimwren-cloud/tests/train-executor-db-3.test.mjs', 'apps/whimwren-cloud/tests/train-executor-db-4.test.mjs', 'apps/whimwren-cloud/tests/ci-flaky-quarantine-db.test.mjs',
+  'apps/whimwren-cloud/tests/train-parallel-bisect-db.test.mjs', 'apps/whimwren-cloud/tests/merge-train-view-db.test.mjs',
+  'apps/whimwren-cloud/tests/hosted-identity-db.test.mjs',
+  'apps/whimwren-cloud/tests/fleet-version-order-db.test.mjs',
+  'apps/whimwren-cloud/tests/fleet-version-gates-db.test.mjs',
+  'apps/whimwren-cloud/tests/fleet-evidence-window-db.test.mjs',
+  'apps/whimwren-cloud/tests/credential-prefix-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -213,25 +213,25 @@ const AUTHORIZATION_DB_TESTS = [
   'work-verify-shared-observation-db',
   // Owner 明确要求时的项目操作与一次确认的合并（96b52978）。
   'project-owner-ops-db',
-].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
+].map((name) => `apps/whimwren-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit
 // inputs (ci-required-selection.test.mjs checks that every file a database test imports is listed here). The worker's
 // own files only (worker/*): worker/generated is rewritten by every component bump, and those version strings are
 // not what these tests check.
 const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/legacy-name-tokens.json', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs', 'apps/clued-cloud/tests/fixtures/integration-runtime/**',
-  'apps/clued-cloud/tests/ci-connection-renew-db.test.mjs',
-  'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json',
-  'apps/clued-cloud/tests/*fixture*.mjs', 'apps/clued-cloud/tests/*.case.mjs', 'apps/clued-cloud/tests/worker/**',
-  'apps/clued-cloud/tests/worker-continuity-loader.mjs', 'apps/clued-cloud/tests/independent-review-db.test.mjs',
+  'apps/whimwren-cloud/tests/ci-connection-renew-db.test.mjs',
+  'apps/whimwren-cloud/tests/fixtures/ci-connection-self-v1.json',
+  'apps/whimwren-cloud/tests/*fixture*.mjs', 'apps/whimwren-cloud/tests/*.case.mjs', 'apps/whimwren-cloud/tests/worker/**',
+  'apps/whimwren-cloud/tests/worker-continuity-loader.mjs', 'apps/whimwren-cloud/tests/independent-review-db.test.mjs',
   'work/actions-hosted-migration/independent-ci-v1/src/**', 'work/independent-ci-resident-v1/src/**',
-  'work/independent-ci-resident-v1/test/multi-duty-fixture.mjs', 'scripts/ci/clued-independent-publication-*.mjs',
-  'apps/clued-cloud/worker/*', 'apps/clued-cloud/build/pdfjs-decode-guard.mjs', 'kernel/host/resource-center-*.mjs',
+  'work/independent-ci-resident-v1/test/multi-duty-fixture.mjs', 'scripts/ci/whimwren-independent-publication-*.mjs',
+  'apps/whimwren-cloud/worker/*', 'apps/whimwren-cloud/build/pdfjs-decode-guard.mjs', 'kernel/host/resource-center-*.mjs',
   'kernel/policy/resource-center-*.mjs',
   // raw-binding-fallback-db executes the rollback SQL written in this document.
   'docs/maintenance/database-security.md',
   // p6-shadow-canary imports the canary script it tests and that script's snapshot module.
-  'apps/clued-cloud/scripts/p6-shadow-canary.mjs', 'apps/clued-cloud/scripts/two-level-snapshot.mjs',
+  'apps/whimwren-cloud/scripts/p6-shadow-canary.mjs', 'apps/whimwren-cloud/scripts/two-level-snapshot.mjs',
   // B8-A1 已归档：minimum-context-compiler/** 只在 archive/ 位置，选中 production-schema。
   'archive/scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',
@@ -239,10 +239,10 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'apps/clued-cloud/scripts/kooyumi-issuer-provision.mjs', 'apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs',
   // B6 PR-6b: issuer-credentials-db.test.mjs runs the release issuer step's SQL builders, so the step script and what it
   // imports (projection-postflight.mjs) select production-schema too.
-  'apps/clued-cloud/scripts/issuer-provision.mjs', 'apps/clued-cloud/scripts/projection-postflight.mjs',
-  'apps/clued-cloud/scripts/release-migration-compat.mjs',
+  'apps/whimwren-cloud/scripts/issuer-provision.mjs', 'apps/whimwren-cloud/scripts/projection-postflight.mjs',
+  'apps/whimwren-cloud/scripts/release-migration-compat.mjs',
   // storage-compact-db.test.mjs runs the capacity gate, which reads SQL through sql-tokens.mjs.
-  'apps/clued-cloud/scripts/migration-size-gate.mjs', 'scripts/ci/sql-tokens.mjs',
+  'apps/whimwren-cloud/scripts/migration-size-gate.mjs', 'scripts/ci/sql-tokens.mjs',
   'scripts/ci/whimwren-independent-publication-identity.mjs', 'scripts/ci/merge-admission-clock-source.mjs',
   'scripts/ci/merge-admission-measurement-history.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs',
   'work/actions-hosted-migration/independent-ci-v1/src/proof.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/queue.mjs',
@@ -254,11 +254,11 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
 
 // The landing suite points to a test also registered in the migration suite.
 const TRAIN_DB_INPUTS = [
-  'apps/clued-cloud/tests/merge-train-v2-db.fixture.mjs', 'apps/clued-cloud/tests/ci-scheduling-stage1-fixture.mjs',
-  'apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/pg-cluster-fixture.mjs',
-  'apps/clued-cloud/tests/raw-binding-grants-fixture.mjs', 'apps/clued-cloud/tests/worker-gateway-caller-fixture.mjs',
-  'apps/clued-cloud/worker/ci-node-gateway-v1.ts', 'apps/clued-cloud/worker/ci-scheduling-v1.ts',
-  'apps/clued-cloud/supabase/migrations/**', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs',
+  'apps/whimwren-cloud/tests/merge-train-v2-db.fixture.mjs', 'apps/whimwren-cloud/tests/ci-scheduling-stage1-fixture.mjs',
+  'apps/whimwren-cloud/tests/cluster-cleanup.mjs', 'apps/whimwren-cloud/tests/pg-cluster-fixture.mjs',
+  'apps/whimwren-cloud/tests/raw-binding-grants-fixture.mjs', 'apps/whimwren-cloud/tests/worker-gateway-caller-fixture.mjs',
+  'apps/whimwren-cloud/worker/ci-node-gateway-v1.ts', 'apps/whimwren-cloud/worker/ci-scheduling-v1.ts',
+  'apps/whimwren-cloud/supabase/migrations/**', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs',
 ];
 // suite id -> path patterns ("**" any depth, "*" within a segment).
 export const SUITES = {
@@ -272,44 +272,44 @@ export const SUITES = {
       'config/node-governance-standard.json'],
     // The renewal contract is the server's file; the resident package carries it (build-package.mjs RESIDENT_EXTERNAL) and these
     // tests verify the fixed signature vector against it, so a server-side change runs them (D2c ruling B1; package.test.mjs checks it).
-    'resident-node': [...RESIDENT_AND_SOURCE, 'config/node-governance-standard.json', 'apps/clued-cloud/worker/ci-connection-renew.contract.json', ...NAMING_SCAN_INPUTS],
+    'resident-node': [...RESIDENT_AND_SOURCE, 'config/node-governance-standard.json', 'apps/whimwren-cloud/worker/ci-connection-renew.contract.json', ...NAMING_SCAN_INPUTS],
     'resident-python': [...RESIDENT_AND_SOURCE, 'config/node-governance-standard.json'],
     // The reinstall tools' own tests (work/independent-ci-resident-v1/reinstall/test) pin the launcher template, read the resident's
     // windows/linux/rollout files and the Source v2 resident-v2 record code, so they run on the same paths as the resident suites.
     'reinstall-python': RESIDENT_AND_SOURCE,
     'offline-drill': RESIDENT_AND_SOURCE,
     'source-v2-node': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS,
-      'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs'],
+      'apps/whimwren-cloud/tests/fixtures/ci-connection-self-v1.json', 'apps/whimwren-cloud/tests/ci-connection-self-db.test.mjs'],
     'source-v2-python': RESIDENT_AND_SOURCE,
     // The fleet node contract (task 976a131c): the package's node clients against the migrations, through the contract fixture,
     // and the replay of the latest sealed generation's contract against this tree (the release preflight's check, in a PR).
-    'fleet-contract': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS, 'apps/clued-cloud/package-lock.json',
-      'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
-      'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs', 'apps/clued-cloud/tests/pg-cluster-pgctl-db.test.mjs',
+    'fleet-contract': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS, 'apps/whimwren-cloud/package-lock.json',
+      'apps/whimwren-cloud/tests/fleet-node-contract-fixture.mjs', 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs',
+      'apps/whimwren-cloud/tests/fleet-previous-contract-db.test.mjs', 'apps/whimwren-cloud/tests/pg-cluster-pgctl-db.test.mjs',
       // The Windows installer against the real maintenance RPC (2f404059): only a win32 suite runs it.
-      'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs',
+      'apps/whimwren-cloud/tests/fleet-installer-windows-db.test.mjs', 'apps/whimwren-cloud/tests/fleet-delivery-db-fixture.mjs',
       // The Windows-only cases of two files that also run on Linux (6174c09e, 7b868409): they run here as whole files, skipping nothing on win32.
       'scripts/ci/whimwren-independent-supervisor.test.mjs', 'scripts/runner/qualify-work-handover.test.mjs',
       // The daily launcher's UTF-8 stdin case (7b868409): the test runs the launcher template under pwsh, so only a win32 suite runs it; the template is its input.
-      'apps/clued-cloud/tests/resource-center-daily-install.test.mjs', 'apps/clued-cloud/scripts/install-resource-center-daily-runner.mjs',
+      'apps/whimwren-cloud/tests/resource-center-daily-install.test.mjs', 'apps/whimwren-cloud/scripts/install-resource-center-daily-runner.mjs',
       // The connection renewal spliced end to end (5639a11b): migrations, the Worker's renewal branch, the compiled SwapBroker and the
       // install's real wait under Windows PowerShell 5.1, so only a win32 suite runs it.
-      'apps/clued-cloud/tests/ci-connection-renew-splice.test.mjs',
+      'apps/whimwren-cloud/tests/ci-connection-renew-splice.test.mjs',
       // The splice test loads these at run time (the renewal contract, the loader that bundles the Worker and the Worker's
       // database gateway it swaps): a change to one of them alone must select this suite (e6d3a6e6).
-      'apps/clued-cloud/worker/ci-connection-renew.contract.json', 'apps/clued-cloud/tests/worker-continuity-loader.mjs',
-      'apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/worker/database-gateway.ts',
+      'apps/whimwren-cloud/worker/ci-connection-renew.contract.json', 'apps/whimwren-cloud/tests/worker-continuity-loader.mjs',
+      'apps/whimwren-cloud/worker/continuity.ts', 'apps/whimwren-cloud/worker/database-gateway.ts',
       // 068fad9e: the loader bundles continuity.ts (bundle:true, no externals), so the entry's whole import
       // closure is a run-time input: every Worker file (the Worker tree, the generated outputs and the contract
       // JSONs it imports), the Supabase public config the database gateway reads, the Resource Center host and
       // policy modules the Worker's storage code bundles, and the storage demand contract it imports. The kernel
       // patterns follow MIGRATION_DB_TEST_INPUTS's convention (line above); ci-required-selection.test.mjs walks
       // the closure from the entry and fails on any file these patterns do not cover.
-      'apps/clued-cloud/worker/**', 'apps/clued-cloud/app/supabase-public-config.ts',
+      'apps/whimwren-cloud/worker/**', 'apps/whimwren-cloud/app/supabase-public-config.ts',
       'kernel/host/resource-center-*.mjs', 'kernel/policy/resource-center-*.mjs',
       'development/contracts/storage/StorageDemandRenewal.v0.1.json',
       // The same loader's second bundle entry, the extractor Worker's own code.
-      'apps/clued-cloud/worker/storage-pdf-extractor-core.ts', 'apps/clued-cloud/build/pdfjs-decode-guard.mjs',
+      'apps/whimwren-cloud/worker/storage-pdf-extractor-core.ts', 'apps/whimwren-cloud/build/pdfjs-decode-guard.mjs',
       'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1'],
     // The fleet publish chain rehearsed before merge (task e4117208): the workflow's own command line against a real bare origin, a real
     // PostgreSQL with every migration and real child processes; only gh is a shim. It runs on what the chain is made of: the package
@@ -317,9 +317,9 @@ export const SUITES = {
     // script) and the migrations. ci-required-selection.test.mjs holds that every TOOLS entry and every selectTree file selects it.
     'fleet-publish-chain': [...RESIDENT_AND_SOURCE, '.github/workflows/whimwren-fleet-publish.yml', '.github/workflows/whimwren-migrate-on-main.yml',
       '.github/workflows/contract-placement.yml', '.github/workflows/gitleaks.yml', '.github/workflows/trivy.yml',
-      'apps/clued-cloud/worker/ci-connection-renew.contract.json', 'config/whimwren-mechanical-files.json',
-      'apps/clued-cloud/supabase/migrations/**', 'apps/clued-cloud/package-lock.json', 'apps/clued-cloud/app/supabase-public-config.ts',
-      'apps/clued-cloud/tests/pg-cluster-fixture.mjs', 'apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs'],
+      'apps/whimwren-cloud/worker/ci-connection-renew.contract.json', 'config/whimwren-mechanical-files.json',
+      'apps/whimwren-cloud/supabase/migrations/**', 'apps/whimwren-cloud/package-lock.json', 'apps/whimwren-cloud/app/supabase-public-config.ts',
+      'apps/whimwren-cloud/tests/pg-cluster-fixture.mjs', 'apps/whimwren-cloud/tests/cluster-cleanup.mjs', 'apps/whimwren-cloud/tests/fleet-delivery-db-fixture.mjs'],
     'components': ['scripts/whimwren_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/whimwren-components.json', 'tests/test_whimwren_components.py', 'tests/test_whimwren_version_check.py',
       'tests/test_whimwren_capture_guard.py', 'tests/test_whimwren_rules.py', 'tests/fixtures/whimwren_rules/**',
@@ -338,7 +338,7 @@ export const SUITES = {
       'scripts/ci/cron-budget-allowlist.json'],
     // Every CI dependency install goes through scripts/ci/ci-deps.mjs (offline; preparing its store is the one networked step).
     'ci-deps-entry': ['.github/workflows/**', '.github/actions/**', 'scripts/ci/**', 'scripts/runner/**'],
-    // Its tests read the database tests of apps/clued-cloud/tests and what they import, so a new or changed test there, or
+    // Its tests read the database tests of apps/whimwren-cloud/tests and what they import, so a new or changed test there, or
     // the classifier, selects it.
     'selection': ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/test-env.mjs', 'scripts/ci/test-clock-scan.mjs', 'scripts/ci/test-clock-guard.mjs',
       'scripts/ci/test-clock-imports.mjs', 'scripts/ci/ci-required-selection.test.mjs', 'scripts/ci/ci-required-selection-candidate.test.mjs',
@@ -352,9 +352,9 @@ export const SUITES = {
       'scripts/ci/local-verify.mjs', 'scripts/ci/local-verify.test.mjs', 'scripts/ci/local-verify-concurrency.test.mjs',
       'scripts/ci/local-suite-slots-windows.test.mjs',
       'scripts/ci/check-tests-covered.mjs', 'scripts/ci/ci-shard-seconds.json',
-      '.github/workflows/whimwren-required-tests-windows.yml', 'apps/clued-cloud/tests/**',
+      '.github/workflows/whimwren-required-tests-windows.yml', 'apps/whimwren-cloud/tests/**',
       'scripts/ci/targeted-remote.mjs', 'scripts/ci/targeted-remote.test.mjs', 'scripts/ci/allocation.mjs', 'scripts/ci/whimwren-place.mjs', 'scripts/ci/allocation.test.mjs', 'scripts/ci/push-preflight.mjs', '.github/workflows/whimwren-targeted-tests.yml',
-      'apps/clued-cloud/scripts/select-tests.mjs', 'apps/clued-cloud/scripts/run-tests.mjs'],
+      'apps/whimwren-cloud/scripts/select-tests.mjs', 'apps/whimwren-cloud/scripts/run-tests.mjs'],
   },
   // The application suite reads files from across the repository (workflow,
   // contract and CI-script tests), so every change runs it. It runs
@@ -364,21 +364,21 @@ export const SUITES = {
     'clued-cloud': ['**'],
   },
   'migration-verify': {
-    'production-schema': ['apps/clued-cloud/supabase/**', 'apps/clued-cloud/scripts/production-schema-*.mjs',
-      'apps/clued-cloud/scripts/migration-ledger.mjs', 'apps/clued-cloud/scripts/production-release-baseline.json',
+    'production-schema': ['apps/whimwren-cloud/supabase/**', 'apps/whimwren-cloud/scripts/production-schema-*.mjs',
+      'apps/whimwren-cloud/scripts/migration-ledger.mjs', 'apps/whimwren-cloud/scripts/production-release-baseline.json',
       // The drill test project sync and what its database test reaches (the drift module imports the compatibility check; the
       // sync script imports its generated client, scripts/generated/drill-pg.mjs).
-      'apps/clued-cloud/scripts/drill-test-sync.mjs', 'apps/clued-cloud/scripts/generated/drill-pg.mjs', 'apps/clued-cloud/scripts/release-migration-compat.mjs',
+      'apps/whimwren-cloud/scripts/drill-test-sync.mjs', 'apps/whimwren-cloud/scripts/generated/drill-pg.mjs', 'apps/whimwren-cloud/scripts/release-migration-compat.mjs',
       // The release door flow test runs the release workflow steps and the grant script (FABLE-release-identity-autonomous §3.1).
       '.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/whimwren-release-door.mjs',
       'work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs',
-      'apps/clued-cloud/tests/production-schema-drift.test.mjs', ...MIGRATION_DB_TESTS, ...AUTHORIZATION_DB_TESTS, ...MIGRATION_DB_TEST_INPUTS, 'apps/clued-cloud/package.json',
-      'apps/clued-cloud/package-lock.json',
+      'apps/whimwren-cloud/tests/production-schema-drift.test.mjs', ...MIGRATION_DB_TESTS, ...AUTHORIZATION_DB_TESTS, ...MIGRATION_DB_TEST_INPUTS, 'apps/whimwren-cloud/package.json',
+      'apps/whimwren-cloud/package-lock.json',
       // The real database command (Task 4432ee9b): its script and test, the database start it reuses, the local migration
       // executor, and the backup coverage test with the script it tests.
       'scripts/ci/whimwren-real-database.mjs', 'scripts/ci/whimwren-real-database.test.mjs', 'scripts/ci/whimwren-g4-fresh-start.mjs',
-      'scripts/ci/whimwren-local-migrate.mjs', 'apps/clued-cloud/scripts/verify-production-backup-scope.mjs',
-      'apps/clued-cloud/tests/production-backup-scope-db.test.mjs'],
+      'scripts/ci/whimwren-local-migrate.mjs', 'apps/whimwren-cloud/scripts/verify-production-backup-scope.mjs',
+      'apps/whimwren-cloud/tests/production-backup-scope-db.test.mjs'],
   },
 };
 // Whimwren 改名 B5-T1 过渡：apps/clued-cloud 将整体挪到 apps/whimwren-cloud（纯挪 PR）。每个套件的路径表里，应用目录下的条目
@@ -429,15 +429,15 @@ export const SUITE_PLATFORMS = {
 export const hostPlatform = (platform = process.platform) => (platform === 'win32' ? 'win32' : 'linux');
 export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORMS;
 
-// The suites whose commands need an application's npm dependencies in the checkout, and that application (Clued Task
+// The suites whose commands need an application's npm dependencies in the checkout, and that application (Whimwren Task
 // 10399304). This is the only place that says so. --check writes app_deps=<json> for the suites it selected; the job that
 // runs them installs those applications (scripts/ci/ci-deps.mjs install, offline) and then sets APP_DEPS_MARKER=1 for the
 // suites' processes (Whimwren 改名 B4: WHIMWREN_CI_APP_DEPS, read first; the old CLUED_CI_APP_DEPS still counts, and the
 // workflows set both while a trusted entry that predates the rename reads only the old one). The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
-  'pinned-registries': 'apps/clued-cloud',
-  'fleet-contract': 'apps/clued-cloud',
-  'fleet-publish-chain': 'apps/clued-cloud',
+  'pinned-registries': 'apps/whimwren-cloud',
+  'fleet-contract': 'apps/whimwren-cloud',
+  'fleet-publish-chain': 'apps/whimwren-cloud',
 };
 export const APP_DEPS_MARKER = 'WHIMWREN_CI_APP_DEPS';
 export const LEGACY_APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
@@ -546,16 +546,16 @@ export const SUITE_COMMANDS = {
     'scripts/ci/targeted-remote.test.mjs',
     'scripts/ci/allocation.test.mjs'] }],
   'clued-cloud': [
-    { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'lint'] },
-    { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'ledger:verify'] },
-    { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'typecheck'] },
-    { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'], every: true },
-    { cwd: 'apps/clued-cloud', argv: ['node', '--test', '{tests:../whimwren-connect/tests}'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'lint'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'ledger:verify'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'typecheck'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'build'], every: true },
+    { cwd: 'apps/whimwren-cloud', argv: ['node', '--test', '{tests:../whimwren-connect/tests}'] },
     // The CI tools' Python tests (FABLE-tests-outside-required-suites-20261121, C2). scripts/ci is listed file by file:
     // test_check_design_refs.py is red on its first run (ci-uncovered-tests.json), and the components and runner budget
     // suites run their own two.
     { cwd: '.', argv: [PYTHON, '-B', '-m', 'unittest', 'scripts/ci/test_check_contract_placement.py', 'scripts/ci/test_whimwren_docs_only.py'] },
-    { cwd: 'apps/clued-cloud', known: 'clued-cloud', argv: ['node', 'scripts/run-tests.mjs', '--test', '{unit-concurrency}', '{unit-tests}', '{ci-script-tests}'] },
+    { cwd: 'apps/whimwren-cloud', known: 'clued-cloud', argv: ['node', 'scripts/run-tests.mjs', '--test', '{unit-concurrency}', '{unit-tests}', '{ci-script-tests}'] },
     // Every test file runs in a required suite or is listed, and both lists only shrink against the base: a check, so it takes
     // the job's base from here (Task 700f2b68; PLAN-main-red-real-repo-20261124 §4.3). Last, so the units before it keep their
     // shard numbers; one command, run whole, so one shard runs it.
@@ -565,28 +565,28 @@ export const SUITE_COMMANDS = {
   ],
   // One command: the contract's own run, the replay of the latest sealed generation's contract, the fixture's
   // Windows start path (pg_ctl) they both stand on (PR-1), and the Windows installer's maintenance RPC cases (2f404059).
-  'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
+  'fleet-contract': [{ cwd: 'apps/whimwren-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
     'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
     '../../scripts/ci/whimwren-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs',
     'tests/resource-center-daily-install.test.mjs', 'tests/ci-connection-renew-splice.test.mjs'] }],
   // The publish chain rehearsal: two files, each its own world (a real bare origin, PostgreSQL with every migration, the workflow's
   // own command line), and each alone in a shard (soloShard): the chain file runs ~8 minutes, the prereq cache file ~15.
   // perFile: a file is ended only one limit after its last progress, not for its length.
-  'fleet-publish-chain': [{ cwd: 'apps/clued-cloud', perFile: true, soloShard: true, argv: ['node', '--test',
+  'fleet-publish-chain': [{ cwd: 'apps/whimwren-cloud', perFile: true, soloShard: true, argv: ['node', '--test',
     '../../work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs',
     '../../work/independent-ci-resident-v1/rollout/test/fleet-publish-prereq-cache.e2e.test.mjs'] }],
   'production-schema': [
-    { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
-    { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
-    { cwd: 'apps/clued-cloud', argv: ['node', 'scripts/production-schema-drift.mjs', 'check', '--base', '{base}', '--report', '{report}'] },
-    { cwd: 'apps/clued-cloud', argv: ['node', '--test', '{db-concurrency}',
-      ...MIGRATION_DB_TESTS.map((file) => file.slice('apps/clued-cloud/'.length))] },
-    { cwd: 'apps/clued-cloud', argv: ['node', 'scripts/run-tests.mjs', '--test', '{db-concurrency}', '--test-force-exit',
-      ...AUTHORIZATION_DB_TESTS.map((file) => file.slice('apps/clued-cloud/'.length))] },
+    { cwd: 'apps/whimwren-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['node', 'scripts/production-schema-drift.mjs', 'check', '--base', '{base}', '--report', '{report}'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['node', '--test', '{db-concurrency}',
+      ...MIGRATION_DB_TESTS.map((file) => file.slice('apps/whimwren-cloud/'.length))] },
+    { cwd: 'apps/whimwren-cloud', argv: ['node', 'scripts/run-tests.mjs', '--test', '{db-concurrency}', '--test-force-exit',
+      ...AUTHORIZATION_DB_TESTS.map((file) => file.slice('apps/whimwren-cloud/'.length))] },
     // The checks only whimwren-g4-database.yml ran, on a real Supabase database: plpgsql_check lint, pgTAP and the PostgreSQL
     // 17 backup coverage test named here (PLAN-g4-red-merged-20261125 §2.2, Task 4432ee9b). Observed first: a failure is a
     // warning until --observe is removed.
-    { cwd: 'apps/clued-cloud', argv: ['node', '../../scripts/ci/whimwren-real-database.mjs', '--observe', 'tests/production-backup-scope-db.test.mjs'] },
+    { cwd: 'apps/whimwren-cloud', argv: ['node', '../../scripts/ci/whimwren-real-database.mjs', '--observe', 'tests/production-backup-scope-db.test.mjs'] },
   ],
 };
 
@@ -612,7 +612,7 @@ export const NOT_REPO_GUARD = {
   'work/independent-ci-resident-v1/test/node-version-vocabulary.test.mjs': 'its pending-count check needs CI_BASE_SHA: it is VOCABULARY_COMMAND in PREPUSH_COMMANDS, which sets it from --base (and does not run without one)',
   'work/independent-ci-resident-v1/test/first-install-chain.test.mjs': 'most of it runs Windows PowerShell 5.1 (skipped elsewhere): no single answer on every platform',
   'work/independent-ci-resident-v1/test/first-install-r5-host-prep.test.mjs': 'most of it runs Windows PowerShell 5.1 (skipped elsewhere): no single answer on every platform',
-  'apps/clued-cloud/tests/resource-center-google-scopes.test.mjs': 'imports esbuild, an npm dependency; --run-prepush links none',
+  'apps/whimwren-cloud/tests/resource-center-google-scopes.test.mjs': 'imports esbuild, an npm dependency; --run-prepush links none',
   'work/independent-ci-resident-v1/test/package-ps1-ascii.test.mjs': 'runs Windows PowerShell 5.1 on the package scripts: no single answer on every platform',
 };
 export const REPO_GUARD_COMMANDS = REPO_GUARD_TESTS.map((file) => ({ cwd: '.', argv: ['node', '--test', file] }));
@@ -656,7 +656,7 @@ export const knownKey = ({ file, path: names, fingerprint }) => `${file} :: ${na
 // Flaky record and quarantine (S6 v3 庚′, Task 53bab9eb; PLAN-cicd-endstate-v3-20261130 §2.2, limits §3). A test that failed
 // and passed when its command ran again in full (passesAgain) and a quarantined test that failed are each written, with
 // knownKey's fingerprint and the warning the job showed, as one JSON line to FLAKY_RECORD_DIR under RUNNER_TEMP: the artifact
-// the train reads after a run on S and records on the server (clued_private.ci_flaky_record_v1). The quarantine list is the
+// the train reads after a run on S and records on the server (whimwren_private.ci_flaky_record_v1). The quarantine list is the
 // server's (20261130160000_ci_flaky_quarantine_v1.sql): a test on it still runs and is recorded, and its failure (the same
 // suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
 // anonymous read QUARANTINE_RPC (withQuarantine, from jobStart: both CI entries, --run and --run-selected) and hands it to
@@ -729,7 +729,7 @@ export async function withQuarantine(env, { read = readQuarantine, log = console
     const answer = await read();
     entries = answer.entries;
     log(answer.problem ? `隔离名单取不到，按空名单跑：${answer.problem}` : `隔离名单 ${entries.length} 条`);
-    const file = path.join(env.RUNNER_TEMP || os.tmpdir(), `clued-quarantine-${randomUUID()}.json`);
+    const file = path.join(env.RUNNER_TEMP || os.tmpdir(), `whimwren-quarantine-${randomUUID()}.json`);
     writeFileSync(file, JSON.stringify(entries));
     return { ...env, [QUARANTINE_FILE_VARIABLE]: file, [LEGACY_QUARANTINE_FILE_VARIABLE]: file };
   } catch (error) {
@@ -977,7 +977,7 @@ export function expandArgv(argv, { cwd, root, base, report, listUnit = () => uni
 // print GitHub annotations; with both, the tests they import. Other suite-listed tests, such as the selection test,
 // check the whole repository but run only when a few files change: they stay.
 export const CI_SCRIPT_TEST_DIRS = ['scripts', 'scripts/ci', 'scripts/ci/runner-jit', 'scripts/ci/self-hosted', 'scripts/runner'];
-// The module specifiers a file names, read as apps/clued-cloud/scripts/select-tests.mjs reads them (its SPECIFIER_PATTERNS;
+// The module specifiers a file names, read as apps/whimwren-cloud/scripts/select-tests.mjs reads them (its SPECIFIER_PATTERNS;
 // check-tests-covered.test.mjs holds the two equal). Kept here because this file is loaded alone (local-verify copies it).
 export const IMPORT_PATTERNS = [
   /\b(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/g,
@@ -1123,7 +1123,7 @@ export const TEST_IDENTITY_EXIT = 71;
 // A command that cannot take a named file is skipped (lint, build, validators,
 // drills); a named file no command takes is refused before anything starts.
 const posixPath = (file) => file.replaceAll('\\', '/');
-// B5-T1 过渡：命令表的 cwd 按旧位置写（apps/clued-cloud）；对着一个检出跑时换成那里实际的应用目录（cloud-app.mjs，先新后旧），
+// B5-T1 过渡：命令表的 cwd 按旧位置写（apps/whimwren-cloud）；对着一个检出跑时换成那里实际的应用目录（cloud-app.mjs，先新后旧），
 // 之后的路径（展开、--run-files、分片、缺文件判断）都是这个检出里的真实路径。不在应用目录下的命令原样。
 export function commandIn(root, command) {
   if (!root || typeof command?.cwd !== 'string') return command;
@@ -1131,7 +1131,7 @@ export function commandIn(root, command) {
   return cwd === posixPath(command.cwd) ? command : { ...command, cwd };
 }
 // B5-T1 过渡：秒数表的键按旧位置写；挪动后的文件键和命令键（其中的 cwd）按规范形（旧位置）查表。
-const canonicalShardKey = (key) => key.replace(/(^|\()apps\/whimwren-cloud(?=[/)]|$)/g, '$1apps/clued-cloud');
+const canonicalShardKey = (key) => key.replace(/(^|\()apps\/whimwren-cloud(?=[/)]|$)/g, '$1apps/whimwren-cloud');
 const tableKey = (table, key) => (table.has(key) ? key : canonicalShardKey(key));
 const operandsAfter = (argv, index) => argv.slice(index + 1).filter((arg) => !arg.startsWith('-'));
 const optionValue = (argv, flag) => argv[argv.indexOf(flag) + 1];
@@ -1281,7 +1281,7 @@ export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(),
   if (!entries.every(([key, value]) => validShardKey(key) && Number.isSafeInteger(value) && value > 0)) {
     return fallback(`${name} 不是 {"<file or command key>": whole seconds}`);
   }
-  const file = path.join(mkdtempSync(path.join(tmpdir, 'clued-shard-seconds-env-')), 'ci-shard-seconds.json');
+  const file = path.join(mkdtempSync(path.join(tmpdir, 'whimwren-shard-seconds-env-')), 'ci-shard-seconds.json');
   writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
   log(`shard seconds: 来源=环境表, 键数=${entries.length}; ${name} 的 ${entries.length} 个键写入 ${path.basename(file)}`);
   return file;
@@ -2165,8 +2165,8 @@ export function findUnregisteredRepoScans(root) {
   const listed = spawnSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
   // B5-T1 过渡：两张表按旧前缀写，apps/whimwren-cloud 下的同一文件按规范形查。
-  return listed.stdout.split('\0').filter(Boolean).filter((file) => !REPO_GUARD_TESTS.includes(canonicalCloudPath(file))
-    && !Object.hasOwn(NOT_REPO_GUARD, canonicalCloudPath(file))
+  return listed.stdout.split('\0').filter(Boolean).filter((file) => !REPO_GUARD_TESTS.some((entry) => canonicalCloudPath(entry) === canonicalCloudPath(file))
+    && !Object.keys(NOT_REPO_GUARD).some((entry) => canonicalCloudPath(entry) === canonicalCloudPath(file))
     && existsSync(path.join(root, file)) && scansWholeRepository(readFileSync(path.join(root, file), 'utf8'))).sort();
 }
 // The guards themselves must run in --run-prepush's environment: each exists and imports only node: modules or relative paths.
@@ -2213,7 +2213,7 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
     log(`${id}: 候选入口分第 ${candidateAt.index}/${candidateAt.total} 片（可信第 ${shard.index}/${shard.total} 片），按 ${shard.check} 整份计划分片`);
   }
   // The candidate's shard packs by the table this run packs by (task 33670baf). Both names: a candidate entry that predates
-  // the rename reads only the CLUED_ ones.
+  // the rename reads only the WHIMWREN_ ones.
   const hostLacksValue = renamedSetting(env, 'CI_HOST_LACKS');
   const shardSeconds = renamedSetting(env, 'SHARD_SECONDS_JSON');
   const quarantineFile = renamedSetting(env, 'CI_QUARANTINE_FILE');
@@ -2963,7 +2963,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
   files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
   commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null, worktree = worktreeStatusPaths } = {}) {
-  // B5-T1 过渡：服务器的隔离名单按旧位置记文件（apps/clued-cloud/tests/...）；对着这个检出跑时换成实际位置再比，报告里的文件
+  // B5-T1 过渡：服务器的隔离名单按旧位置记文件（apps/whimwren-cloud/tests/...）；对着这个检出跑时换成实际位置再比，报告里的文件
   // 是检出里的真实路径。
   const heldEntries = (quarantine ?? readQuarantineFile(env)).map((entry) => (root && typeof entry?.file === 'string'
     ? { ...entry, file: cloudPathIn(root, entry.file) } : entry));
@@ -3467,7 +3467,7 @@ const ROOT = path.resolve(HERE, '..', '..');
 // The known-failure entries of one run: every failure in the report, keeping
 // the reason of an entry already listed for the same file and path. A new
 // entry gets no reason: a person writes one before it is entered in the
-// server's quarantine list (clued_private.ci_flaky_quarantine_v1).
+// server's quarantine list (whimwren_private.ci_flaky_quarantine_v1).
 // A reason carries over only to the same failure (same fingerprint): a known
 // test now failing for another reason needs its reason written again. With
 // keep, the previous entries stay as well, so a pull request can list the

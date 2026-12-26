@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 
-const dir=await mkdtemp(join(tmpdir(),'clued-native-recovery-'));
+const dir=await mkdtemp(join(tmpdir(),'whimwren-native-recovery-'));
 await build({entryPoints:[fileURLToPath(new URL('../worker/storage-cloud-recovery.ts',import.meta.url))],
   outfile:join(dir,'recovery.mjs'),bundle:true,platform:'node',format:'esm'});
 const {createStorageCloudRecovery}=await import(pathToFileURL(join(dir,'recovery.mjs')));

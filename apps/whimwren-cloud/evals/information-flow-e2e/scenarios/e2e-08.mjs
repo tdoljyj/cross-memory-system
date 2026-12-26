@@ -39,7 +39,7 @@ export async function phaseA(ctx, r) {
   r.check('08.phaseA.native_pending', 'phase A: the owner sees three pending candidates', 3, nativePending.length);
   r.check('08.phaseA.agent_pending', 'phase A: the Binding sees its own pending candidate', 1, agentPending.length);
   const publicState = {
-    schema: 'clued.information-flow.m0d.continuity-phase-a/1', scope, task_class: 'e2e.08',
+    schema: 'whimwren.information-flow.m0d.continuity-phase-a/1', scope, task_class: 'e2e.08',
     native_pending: nativePending, agent_pending: agentPending,
     manifest_id: compiled?.manifest?.id ?? null, pack_digest: compiled?.pack_digest ?? null,
     p1_pid: process.pid, w1_pid: ctx.h.worker.child.pid, gotrue_session_label: U.session.claimsSummary.session_label,

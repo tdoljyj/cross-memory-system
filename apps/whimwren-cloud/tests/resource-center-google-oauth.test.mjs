@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
-const output = path.join(await mkdtemp(path.join(os.tmpdir(), "clued-google-oauth-")), "oauth.mjs");
+const output = path.join(await mkdtemp(path.join(os.tmpdir(), "whimwren-google-oauth-")), "oauth.mjs");
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-google-oauth.ts", import.meta.url))], outfile: output, bundle: true, platform: "node", format: "esm" });
 const { createStorageGoogleOAuth } = await import(pathToFileURL(output));
 const vaultOutput = path.join(path.dirname(output), "vault.mjs");
@@ -14,7 +14,7 @@ await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-credential-
 const { createStorageCredentialVault } = await import(pathToFileURL(vaultOutput));
 const scope = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const d = { owner_id: randomUUID(), connection_id: randomUUID(), connection_version: 1, credential_version: 1,
-  provider_subject: null, oauth_client_id: "fixture.apps.googleusercontent.com", redirect_uri: "https://clued.example.invalid/storage/google/callback", root_folder_id: "root-id", root_parent_id: "root-parent" };
+  provider_subject: null, oauth_client_id: "fixture.apps.googleusercontent.com", redirect_uri: "https://whimwren.example.invalid/storage/google/callback", root_folder_id: "root-id", root_parent_id: "root-parent" };
 async function fixture(changes = {}) {
   let pending, complete, claims = 0; const calls = [];
   const vaultConfig = { current_key_id: "k1", keys: { k1: randomBytes(32).toString("base64url") } };

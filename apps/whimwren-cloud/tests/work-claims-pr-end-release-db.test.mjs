@@ -19,7 +19,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 const repo = 'fixture/pr-task';
 
 test('a PR end releases its claim; terminal admission is gone', { timeout: 300000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-pr-end-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-pr-end-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];

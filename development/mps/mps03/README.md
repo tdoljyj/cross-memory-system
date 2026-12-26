@@ -1,6 +1,6 @@
 # MPS-03 Native + Third-party Agent entry (non-production)
 
-Scope: `CLUED-UCR-UVC-MPS-03-START-AUTH-v1-20260920` (Events 837/838/839).
+Scope: `WHIMWREN-UCR-UVC-MPS-03-START-AUTH-v1-20260920` (Events 837/838/839).
 
 This directory contains the two bounded MPS-03 entry implementations and the thin PostgreSQL bridge. It does **not** start MPS-04/MPS-05/Legacy, change the 69 formal scenarios, deploy, release, or grant production authority.
 

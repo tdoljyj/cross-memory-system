@@ -9,7 +9,7 @@ import ts from 'typescript';
 const source = ts.transpileModule(readFileSync(new URL('../app/storage/admin/page.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText;
-const connection = { id: '79cc0000-1111-4111-8111-111111111111', provider: 'google-drive', state: 'active', version: 305, root_name: 'Clued_资料中心' };
+const connection = { id: '79cc0000-1111-4111-8111-111111111111', provider: 'google-drive', state: 'active', version: 305, root_name: 'Whimwren_资料中心' };
 const status = (extra = {}) => ({ enabled: false, version: 0, connection_version: 305, failures: 0, pending: false, next_refresh_at: null, ...extra });
 function fixture() {
   const hooks = [], effects = [], requests = [], confirmations = []; let cursor = 0, root, listener, refreshOnSession = false;

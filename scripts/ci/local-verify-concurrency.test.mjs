@@ -269,7 +269,7 @@ test('a run has a worktree of its own, removed afterwards; a dead run\'s is prun
 });
 
 // A file starts embedded PostgreSQL when it imports the fixture that alone loads the package
-// (apps/clued-cloud/tests/pg-cluster-fixture.mjs, task 11092b8b), read as the application's own test selection reads
+// (apps/whimwren-cloud/tests/pg-cluster-fixture.mjs, task 11092b8b), read as the application's own test selection reads
 // imports (scripts/select-tests.mjs then puts the file in the database suite). The port is the fixture's: newCluster
 // refuses one and startCluster picks it at start, so only the data directory is checked here. Naming the class in a
 // string or comment, as a checker's samples do, starts nothing (#1220: ephemeral-postgres-flags-source.test.mjs was

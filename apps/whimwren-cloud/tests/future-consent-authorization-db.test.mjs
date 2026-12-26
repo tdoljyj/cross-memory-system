@@ -24,7 +24,7 @@ const claims = sub => ({ sub, role: 'authenticated', session_id: 'future-consent
 
 test('future-only owned consent policies: real full-chain PostgreSQL and concurrent Native boundaries', { timeout: 420000 }, async t => {
   const started = performance.now();
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-future-consent-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-future-consent-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: proof(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {},
     onError(message) { process.stderr.write(`${message}\n`); } });
@@ -347,7 +347,7 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
     for (const client of clients.reverse()) await client.end().catch(() => {});
     const target = path.resolve(directory);
     assert.equal(path.dirname(target), path.resolve(os.tmpdir()));
-    assert.ok(path.basename(target).startsWith('clued-future-consent-'));
+    assert.ok(path.basename(target).startsWith('whimwren-future-consent-'));
     await stopCluster(server);
     await removeTestDirectory(target);
   }

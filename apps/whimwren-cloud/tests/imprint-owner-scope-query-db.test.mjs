@@ -18,7 +18,7 @@ const claims = sub => ({ sub, role: 'authenticated', session_id: 'isolated-impri
 
 test('Native imprint query scope preserves lawful Owner source scope and all isolation gates', { timeout: 300000 }, async t => {
   const started = performance.now();
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-imprint-query-owner-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-imprint-query-owner-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uid(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });
   const clients = [];

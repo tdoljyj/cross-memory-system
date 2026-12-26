@@ -69,7 +69,7 @@ const noteInput = (id, title, { scope = 'global', content = title, sources = [],
 });
 
 test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out', { timeout: 900000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s5-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-if-s5-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -309,7 +309,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     await gateway.connect();
     await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
     await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
-    const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
+    const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.whimwren.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `whimwren_bnd_${'s'.repeat(43)}`;
@@ -336,7 +336,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     console.warn = (line) => { warnings.push(String(line)); };
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
-      assert.equal(url.host, 'storage.clued.test', 'no external call');
+      assert.equal(url.host, 'storage.whimwren.test', 'no external call');
       const token = new Headers(init.headers).get('authorization')?.replace(/^Bearer /, '');
       const claims = sessions.get(token)?.();
       if (url.pathname === '/auth/v1/user') {
@@ -366,14 +366,14 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     };
     const ctx = { waitUntil() {}, passThroughOnException() {} };
     const request = async (method, pathname, body, token = 'account-jwt') => {
-      const response = await worker.fetch(new Request(`https://clued.test${pathname}`, {
+      const response = await worker.fetch(new Request(`https://whimwren.test${pathname}`, {
         method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), workerEnv, ctx);
       return { status: response.status, headers: response.headers, body: await response.json() };
     };
     const post = async (pathname, body, token = 'account-jwt') => request('POST', pathname, body, token);
     const call = async (name, args, token = rawBinding) => {
-      const response = await worker.fetch(new Request('https://clued.test/mcp', {
+      const response = await worker.fetch(new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
       }), workerEnv, ctx);

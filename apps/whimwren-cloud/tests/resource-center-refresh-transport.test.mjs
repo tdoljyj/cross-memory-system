@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid", connection = randomUUID(), issuer = randomBytes(32).toString("base64url");
+const origin = "https://whimwren.example.invalid", connection = randomUUID(), issuer = randomBytes(32).toString("base64url");
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_REFRESH_V1: "true",
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
   WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com", WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: "fixture-private-client-secret",

@@ -17,7 +17,7 @@ const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 
 test('Development Imprint: exact Owner namespace, shared Canonical tasks, immutable candidates and actual history',
   { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-development-imprint-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-development-imprint-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

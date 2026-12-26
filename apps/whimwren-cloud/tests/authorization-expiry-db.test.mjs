@@ -19,7 +19,7 @@ const DAY = 86400000;
 
 
 test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-consent-expiry-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-consent-expiry-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

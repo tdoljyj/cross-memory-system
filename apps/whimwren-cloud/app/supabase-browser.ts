@@ -14,9 +14,9 @@ const { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } = resolveSupabasePubl
 });
 type RestoredSession = { session: Session | null; error: Error | null; authType: string | null };
 type AuthWindow = Window & {
-  __cluedBrowserSupabase?: SupabaseClient;
-  __cluedBrowserAuthConfig?: { url: string; key: string };
-  __cluedAuthRestorePromise?: Promise<RestoredSession>;
+  __whimwrenBrowserSupabase?: SupabaseClient;
+  __whimwrenBrowserAuthConfig?: { url: string; key: string };
+  __whimwrenAuthRestorePromise?: Promise<RestoredSession>;
 };
 
 function sharedClient(): SupabaseClient {
@@ -27,17 +27,17 @@ function sharedClient(): SupabaseClient {
     });
   }
   const browser = window as AuthWindow;
-  if (browser.__cluedBrowserSupabase && (browser.__cluedBrowserAuthConfig?.url !== SUPABASE_URL
-    || browser.__cluedBrowserAuthConfig?.key !== SUPABASE_PUBLISHABLE_KEY)) {
+  if (browser.__whimwrenBrowserSupabase && (browser.__whimwrenBrowserAuthConfig?.url !== SUPABASE_URL
+    || browser.__whimwrenBrowserAuthConfig?.key !== SUPABASE_PUBLISHABLE_KEY)) {
     throw new Error("Whimwren 登录服务配置已变化，请重新加载页面后继续。");
   }
-  if (!browser.__cluedBrowserSupabase) {
-    browser.__cluedBrowserSupabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  if (!browser.__whimwrenBrowserSupabase) {
+    browser.__whimwrenBrowserSupabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });
   }
-  browser.__cluedBrowserAuthConfig = { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY };
-  return browser.__cluedBrowserSupabase;
+  browser.__whimwrenBrowserAuthConfig = { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY };
+  return browser.__whimwrenBrowserSupabase;
 }
 
 // The browser instance survives module replacement and route chunks. Callback
@@ -53,9 +53,9 @@ export async function restoreBrowserSession(): Promise<RestoredSession> {
   const code = url.searchParams.get("code");
   const authType = fragment.get("type") ?? url.searchParams.get("type");
   const hasCallback = Boolean(accessToken || refreshToken || code || fragment.get("error") || url.searchParams.get("error"));
-  if (browser.__cluedAuthRestorePromise) {
+  if (browser.__whimwrenAuthRestorePromise) {
     if (hasCallback) return { session: null, error: new Error("另一条登录链接仍在处理中，请稍后重新打开此链接。"), authType };
-    return browser.__cluedAuthRestorePromise;
+    return browser.__whimwrenAuthRestorePromise;
   }
   if (!hasCallback) {
     const { data, error } = await supabase.auth.getSession();
@@ -83,7 +83,7 @@ export async function restoreBrowserSession(): Promise<RestoredSession> {
       return { session: null, error: new Error("登录链接尚未验证完成，请重新打开原链接后重试。"), authType };
     }
   })();
-  browser.__cluedAuthRestorePromise = pending;
+  browser.__whimwrenAuthRestorePromise = pending;
   try { return await pending; }
-  finally { if (browser.__cluedAuthRestorePromise === pending) delete browser.__cluedAuthRestorePromise; }
+  finally { if (browser.__whimwrenAuthRestorePromise === pending) delete browser.__whimwrenAuthRestorePromise; }
 }

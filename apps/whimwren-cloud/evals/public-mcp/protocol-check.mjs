@@ -41,7 +41,7 @@ assert.match(anonymousInitialize.headers.get("www-authenticate") ?? "", /^Bearer
 const initialize = await rpc(1, "initialize", {
   protocolVersion: "2025-06-18",
   capabilities: {},
-  clientInfo: { name: "clued-public-mcp-acceptance", version: "1.0" },
+  clientInfo: { name: "whimwren-public-mcp-acceptance", version: "1.0" },
 });
 assert.equal(initialize.status, 200);
 const initialized = await initialize.json();

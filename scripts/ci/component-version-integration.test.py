@@ -159,7 +159,7 @@ fs.writeFileSync('control-source-observed.json',JSON.stringify({
         self.addCleanup(shutil.rmtree, store, True)
         (store / "yaml").mkdir()
         (store / "yaml" / "package.json").write_text("{}")
-        app = self.repo.dir / "apps/clued-cloud"
+        app = self.repo.dir / "apps/whimwren-cloud"
         write(app / "package-lock.json", "{}\n")
         write(self.repo.dir / ".gitignore", "node_modules/\nnode_modules\n")
         self.commit("application lockfile")

@@ -20,7 +20,7 @@ export const id=()=>randomUUID(),sha=v=>createHash("sha256").update(v).digest("h
 const cloudRoot=fileURLToPath(new URL("..",import.meta.url));
 
 export async function withRegistrationDatabase(run){
- const temp=await fs.realpath(os.tmpdir()),dir=await fs.mkdtemp(path.join(temp,"kooyumi-registration-db-"));
+ const temp=await fs.realpath(os.tmpdir()),dir=await fs.mkdtemp(path.join(temp,"whimwren-registration-db-"));
  const server=newCluster({databaseDir:dir,user:"postgres",password:sha(id()),persistent:true,
   initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, "-c", "listen_addresses=127.0.0.1"],onLog(){},onError(){}}),clients=[];let started=false;
  try{
@@ -61,7 +61,7 @@ export async function withRegistrationDatabase(run){
   await db.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://registration-fixture.invalid/storage/google/callback',true)",[issuer,client]);
   const register=async input=>{const value=(await db.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v",[owner,JSON.stringify({source_decision_id:decision,idempotency_key:id(),...input})])).rows[0].v;
    assert.equal(value.status,"committed",JSON.stringify(value));return value;};
-  const suffix=id(),root="/registration-"+suffix+"/Clued_资料中心",rootId="root-"+suffix,parentId="parent-"+suffix,trackId="track-"+suffix,track="20_P_产品与体验";
+  const suffix=id(),root="/registration-"+suffix+"/Whimwren_资料中心",rootId="root-"+suffix,parentId="parent-"+suffix,trackId="track-"+suffix,track="20_P_产品与体验";
   const registered=await register({action:"profile_register",project_id:project,profile_version:"registration/"+suffix,managed_root:root,root_folder_id:rootId,root_parent_id:parentId,root_folder_version:"1"});
   const profile=registered.target_refs.find(r=>r.role==="primary").id;
   await register({action:"artifact_register",profile_id:profile,path:root+"/"+track,provider_file_id:trackId,provider_file_version:"1",target_kind:"directory",governance_class:"ordinary",delete_authority:false});
@@ -87,7 +87,7 @@ export async function withRegistrationDatabase(run){
   const status=(await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:"status",connection_id:connection})])).rows[0].v;
   assert.equal((await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:"set_classes",connection_id:connection,classes:[...status.classes,"overwrite"].sort(),base_generation:status.policy_generation,disclosure_version:status.overwrite_disclosure_version,idempotency_key:id()})])).rows[0].v.status,"committed");
   const folder=(id,name,parent)=>({id,name,parents:parent?[parent]:[],version:"1",trashed:false,mimeType:"application/vnd.google-apps.folder",isAppAuthorized:true});
-  const files=new Map([[parentId,folder(parentId,"registration-"+suffix,null)],[rootId,folder(rootId,"Clued_资料中心",parentId)],[trackId,folder(trackId,track,rootId)]]),revisions=new Map();let writes=0;
+  const files=new Map([[parentId,folder(parentId,"registration-"+suffix,null)],[rootId,folder(rootId,"Whimwren_资料中心",parentId)],[trackId,folder(trackId,track,rootId)]]),revisions=new Map();let writes=0;
   const newRevision=(file,bytes)=>{const revision="revision-"+id(),all=revisions.get(file.id)??new Map();revisions.set(file.id,all);
    all.set(revision,{id:revision,keepForever:false,bytes:Buffer.from(bytes)});Object.assign(file,{headRevisionId:revision,size:String(bytes.length),sha256Checksum:sha(bytes),md5Checksum:createHash("md5").update(bytes).digest("hex")});};
   const drive=async(url,init={})=>{const u=new URL(url),parts=u.pathname.split("/"),revisionIndex=parts.indexOf("revisions");
@@ -125,7 +125,7 @@ export async function withRegistrationDatabase(run){
   const metadata=createGoogleDriveMetadataApi({get_credential:credential,fetch:drive});
   const requestFor=async ref=>{const loaded=await cloud({action:"load",...ref});assert.equal(loaded.status,"queued",JSON.stringify(loaded));
    const resolve=createGoogleDriveProviderIdentityResolver({managed_root:root,root_folder_id:rootId,root_parent_id:parentId,get_file:metadata.getFile,list_children:metadata.listChildren,get_sharing:metadata.getSharing,get_access:metadata.getAccess,ancestor_match:loaded.ancestor_match});
-   return {action:"authority",...ref,credential_version:loaded.credential_version,request:{contract:"clued.resource-center-authority/1",policy_version:RESOURCE_CENTER_POLICY_VERSION,profile_id:profile,profile_version:loaded.profile.profile_version,mutation:bindResourceCenterMutation({...loaded.mutation,artifact_role:"clued_resource"}),provider_identity:await resolve({profile:loaded.profile,mutation:loaded.mutation})}};
+   return {action:"authority",...ref,credential_version:loaded.credential_version,request:{contract:"clued.resource-center-authority/1",policy_version:RESOURCE_CENTER_POLICY_VERSION,profile_id:profile,profile_version:loaded.profile.profile_version,mutation:bindResourceCenterMutation({...loaded.mutation,artifact_role:"whimwren_resource"}),provider_identity:await resolve({profile:loaded.profile,mutation:loaded.mutation})}};
   };
   const createOriginal=async()=>{const mutation={operation:"create",target_kind:"file",destination_path:root+"/"+track+"/delivered-"+id()+".txt",content:"original delivered bytes"},ref=await submit(mutation);let loaded;
    const result=await createResourceCenterCloudExecutor({verified_result_mode:true,load_job:async input=>{loaded=await cloud({action:"load",...input});const d={...loaded};delete d.credential_envelope;delete d.oauth_client_id;return d;},get_credential:credential,drive_fetch:drive,rpc:async input=>cloud({...input,...(input.action==="settle_verified"?{}:{credential_version:loaded.credential_version})})}).run(ref);

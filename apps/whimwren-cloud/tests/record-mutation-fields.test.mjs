@@ -22,7 +22,7 @@ async function send(input, answer = { status: 'committed' }) {
   const sent = [];
   globalThis.fetch = async (_url, init) => { sent.push(JSON.parse(init.body).p_input); return Response.json(answer); };
   try {
-    const response = await handle(new Request('https://clued.example/mcp', {
+    const response = await handle(new Request('https://whimwren.example/mcp', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer whimwren_bnd_${'f'.repeat(43)}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: input } }),
     }), env);
@@ -166,7 +166,7 @@ test('an upstream 422 cannot put its own text or codes into the answer', async (
     received: { secret: 'PRIVATE', code: 'OVERRIDE', message: 'PRIVATE', missing_fields: ['PRIVATE'],
       received_fields: ['id', 'PRIVATE'], empty_fields: 'PRIVATE', undeclared_field_count: 'PRIVATE' } }, { status: 422 });
   try {
-    const response = await handle(new Request('https://clued.example/mcp', { method: 'POST',
+    const response = await handle(new Request('https://whimwren.example/mcp', { method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer whimwren_bnd_${'f'.repeat(43)}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: close } }) }), env);
     const text = await response.text();
@@ -191,7 +191,7 @@ test('undeclared field names are counted, never repeated', async () => {
 });
 
 test('the published tool shows what a close needs, as frozen in the baseline', async () => {
-  const response = await handle(new Request('https://clued.example/mcp', { method: 'POST', headers: { 'content-type': 'application/json' },
+  const response = await handle(new Request('https://whimwren.example/mcp', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env);
   const tool = (await response.json()).result.tools.find(({ name }) => name === 'whimwren_record_mutate');
   const example = JSON.parse(/Close example: (\{.*?\}\})/.exec(tool.description)?.[1] ?? 'null');

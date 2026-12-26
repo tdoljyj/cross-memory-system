@@ -7,7 +7,7 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 import test from "node:test";
 import {build} from "esbuild";
 import {batchRequests,batchReply} from "./google-batch-fixture.mjs";
-const dir=await mkdtemp(path.join(os.tmpdir(),"clued-directory-probe-"));
+const dir=await mkdtemp(path.join(os.tmpdir(),"whimwren-directory-probe-"));
 async function load(name) {
   const outfile=path.join(dir,name+".mjs");
   await build({entryPoints:[fileURLToPath(new URL("../worker/"+name+".ts",import.meta.url))],outfile,bundle:true,platform:"node",format:"esm"});
@@ -18,7 +18,7 @@ const {createStorageCredentialVault}=await load("storage-credential-vault");
 const scope="https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const fullScope=scope+" https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive";
 async function fixture(options={}) {
-  const root="/drive/Clued_资料中心", connection=randomUUID(), attempt=randomUUID(), receipt=randomUUID();
+  const root="/drive/Whimwren_资料中心", connection=randomUUID(), attempt=randomUUID(), receipt=randomUUID();
   const vaultConfig={current_key_id:"k1",keys:{k1:randomBytes(32).toString("base64url")}};
   const vault=await createStorageCredentialVault(vaultConfig);
   const context={owner_id:randomUUID(),connection_id:connection,provider:"google-drive",provider_subject:"probe-user",oauth_client_id:"probe.apps.googleusercontent.com",credential_version:1};
@@ -26,7 +26,7 @@ async function fixture(options={}) {
     directories:[{path:root,provider_file_id:"root"},{path:root+"/10_E",provider_file_id:"track"},{path:root+"/10_E/topic",provider_file_id:"topic"}]},...options.descriptor};
   const envelope=await vault.seal(JSON.stringify({access_token:"synthetic-private-access",refresh_token:"synthetic-private-refresh",token_type:"Bearer",scope,expires_at_ms:Date.now()+3600000,...options.secret}),context);
   const item=(id,name,parent)=>({id,name,parents:parent?[parent]:[],mimeType:"application/vnd.google-apps.folder",version:"1",trashed:false,isAppAuthorized:true,capabilities:{canAddChildren:true}});
-  const files=[item("parent","drive"),item("root","Clued_资料中心","parent"),item("track","10_E","root"),item("topic","topic","track")];
+  const files=[item("parent","drive"),item("root","Whimwren_资料中心","parent"),item("track","10_E","root"),item("topic","topic","track")];
   if(options.fullSize) {
     descriptor.layout.allowed_root_children=Array.from({length:5},(_,i)=>`track${i}`);
     descriptor.layout.directories=[{path:root,provider_file_id:"root"}];
@@ -43,8 +43,8 @@ async function fixture(options={}) {
   if(options.parentlessBoundary)delete files[0].parents;
   if(options.existingDirectories)for(const file of files.slice(1))file.isAppAuthorized=false;
   if(options.sibling)files.push({...item('sibling',options.sibling,'parent'),mimeType:'text/plain'});
-  if(options.siblingRoot)files.push(item('n0','Clued_N0验收_新建','parent'),item('n0track','资料','n0'));
-  if(options.nestedIsland)files.push(item('external','ordinary','parent'),{...item('island','Clued_notes.md','external'),mimeType:'text/plain'});
+  if(options.siblingRoot)files.push(item('n0','Whimwren_N0验收_新建','parent'),item('n0track','资料','n0'));
+  if(options.nestedIsland)files.push(item('external','ordinary','parent'),{...item('island','Whimwren_notes.md','external'),mimeType:'text/plain'});
   const calls=[], rpcs=[];
   const fetcher=async(url,init)=>{
     calls.push({url:String(url),method:init.method});
@@ -173,7 +173,7 @@ test("time spent checking identity is part of the shared observation deadline",a
 
 test("native HTTP probe route preserves JWT plus fixed issuer and never accepts a report",async()=>{
   const {loadContinuityWorker}=await import("./worker-continuity-loader.mjs"), worker=await loadContinuityWorker();
-  const f=await fixture(), origin="https://clued.example.invalid", issuer=randomBytes(32).toString("base64url");
+  const f=await fixture(), origin="https://whimwren.example.invalid", issuer=randomBytes(32).toString("base64url");
   const env={ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",WHIMWREN_STORAGE_ACCOUNT_V1:"true",WHIMWREN_STORAGE_GOOGLE_V1:"true",SUPABASE_URL:"https://db.example.invalid",SUPABASE_PUBLISHABLE_KEY:"fixture-key",
     WHIMWREN_STORAGE_GOOGLE_CLIENT_ID:f.client,WHIMWREN_STORAGE_CONNECTOR_ISSUER:issuer,WHIMWREN_STORAGE_VAULT_KEYS:JSON.stringify(f.vaultConfig)};
   const request=(body,token="native-fixture")=>new Request(origin+"/v1/storage/google/probe",{method:"POST",headers:{origin,"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body)});
@@ -232,13 +232,13 @@ test("Owner diagnostics collect multiple exact-layout issues without a complete 
   assert.equal(d.stage,"directories");assert.equal(d.reason,"DIRECTORY_NOT_APP_AUTHORIZED");
   assert.equal(d.directories.checked_directories,3);assert.equal(d.directories.failed_directories,2);
   assert.deepEqual(d.directories.failures,[
-    {path:"/drive/Clued_资料中心/10_E",provider_file_id:"track",reasons:["DIRECTORY_NOT_APP_AUTHORIZED"]},
-    {path:"/drive/Clued_资料中心/10_E/topic",provider_file_id:"topic",reasons:["DIRECTORY_APP_AUTHORIZATION_UNCONFIRMED","DIRECTORY_NOT_WRITABLE"]}
+    {path:"/drive/Whimwren_资料中心/10_E",provider_file_id:"track",reasons:["DIRECTORY_NOT_APP_AUTHORIZED"]},
+    {path:"/drive/Whimwren_资料中心/10_E/topic",provider_file_id:"topic",reasons:["DIRECTORY_APP_AUTHORIZATION_UNCONFIRMED","DIRECTORY_NOT_WRITABLE"]}
   ]);
   assert.deepEqual(f.rpcs.map(x=>x.action),["prepare"]);assert.equal(f.calls.length,2);
   assert.equal(JSON.stringify(d).includes("synthetic-private"),false);
   d.directories.failures[0].path="/outside";
-  assert.equal(storageProbeDiagnostic(caught).directories.failures[0].path,"/drive/Clued_资料中心/10_E");
+  assert.equal(storageProbeDiagnostic(caught).directories.failures[0].path,"/drive/Whimwren_资料中心/10_E");
   assert.deepEqual(storageProbeDiagnostic(Object.assign(Error("forged"),d)),{stage:"request",reason:"UNCONFIRMED"});
 });
 
@@ -296,11 +296,11 @@ test("31 registered directories preserve directory batches plus a complete indep
 });
 
 test('sibling/root drop and nested island deny before directory receipt without revealing names',async()=>{
-  for(const options of [{sibling:'Clued_drop.md'},{nestedIsland:true}]) {
+  for(const options of [{sibling:'Whimwren_drop.md'},{nestedIsland:true}]) {
     const f=await fixture(options);let error;
     try{await f.probe.run({connection_id:f.connection});}catch(e){error=e;}
     assert.deepEqual(storageProbeDiagnostic(error),{stage:'boundary',reason:'UNAUTHORIZED_WORKSPACE_MUTATION'});
-    assert.equal(f.rpcs.length,1);assert.ok(!JSON.stringify(storageProbeDiagnostic(error)).includes('Clued_drop'));
+    assert.equal(f.rpcs.length,1);assert.ok(!JSON.stringify(storageProbeDiagnostic(error)).includes('Whimwren_drop'));
   }
   const normal=await fixture({sibling:'ordinary.txt'});
   assert.equal((await normal.probe.run({connection_id:normal.connection})).boundary_observation.status,'clean');
@@ -338,7 +338,7 @@ test('manual evidence digests are reproducible and descriptor changes never reus
   const hash=value=>createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
   const f=await fixture(),first=(await f.probe.run({connection_id:f.connection})).boundary_observation;
   assert.equal(first.descriptor_sha256,hash(f.descriptor));
-  assert.equal(first.scan_config_sha256,hash({managed_root:'/drive/Clued_资料中心',root_folder_id:'root',root_parent_id:'parent',
+  assert.equal(first.scan_config_sha256,hash({managed_root:'/drive/Whimwren_资料中心',root_folder_id:'root',root_parent_id:'parent',
     scan_roots:[{folder_id:'parent',path:'/drive'}],registered_sibling_roots:[],max_depth:8,max_entries:10000}));
   f.descriptor.connection_version++;
   const second=(await f.probe.run({connection_id:f.connection})).boundary_observation;

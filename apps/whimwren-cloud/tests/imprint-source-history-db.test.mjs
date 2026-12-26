@@ -16,7 +16,7 @@ const jwt = sub => ({ sub, role: 'authenticated', session_id: 'isolated-source-h
 
 test('Native source/history search: real revisions, exact qualifications, full match before pagination',
   { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-imprint-source-history-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-imprint-source-history-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

@@ -14,7 +14,7 @@ export async function testAccountJobs(t, admin, server, { user, decision, profil
     'whimwren_storage_jobs_v1',bindings[index].token,{ action:"submit", connection_id:conn, job_id:job, mutation });
   const inspect = async job => workerGatewayRpc(caller,'whimwren_storage_jobs_v1',bindings[1].token,
     { action:"inspect", connection_id:connection, job_id:job });
-  const mutation = { operation:"create", destination_path:"/account/Clued_资料中心/20_P_产品与体验/example.txt", target_kind:"file", content:"one exact payload" };
+  const mutation = { operation:"create", destination_path:"/account/Whimwren_资料中心/20_P_产品与体验/example.txt", target_kind:"file", content:"one exact payload" };
   const job = randomUUID(); let queued;
   const pendingJob = randomUUID();
   try {
@@ -53,8 +53,8 @@ export async function testAccountJobs(t, admin, server, { user, decision, profil
       const cases = [
         { operation:"write", target_kind:"file", destination_path:source, content:"changed bytes" },
         { operation:"replace", target_kind:"file", destination_path:source, content:"replacement bytes" },
-        { operation:"move", target_kind:"file", source_path:source, destination_path:"/account/Clued_资料中心/20_P_产品与体验/topic/example.txt" },
-        { operation:"rename", target_kind:"file", source_path:source, destination_path:"/account/Clued_资料中心/20_P_产品与体验/renamed.txt" },
+        { operation:"move", target_kind:"file", source_path:source, destination_path:"/account/Whimwren_资料中心/20_P_产品与体验/topic/example.txt" },
+        { operation:"rename", target_kind:"file", source_path:source, destination_path:"/account/Whimwren_资料中心/20_P_产品与体验/renamed.txt" },
         { operation:"delete", target_kind:"file", source_path:source },
       ];
       const beforeCount = (await admin.query("select count(*)::int n from whimwren_private.storage_jobs_v1 where owner_id=$1",[user])).rows[0].n;
@@ -66,7 +66,7 @@ export async function testAccountJobs(t, admin, server, { user, decision, profil
       }
     });
     const adminCall = async input => (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value",[user,JSON.stringify({idempotency_key:randomUUID(),source_decision_id:decision,...input})])).rows[0].value;
-    assert.equal((await adminCall({action:"artifact_register",profile_id:profile,path:"/account/Clued_资料中心/20_P_产品与体验",
+    assert.equal((await adminCall({action:"artifact_register",profile_id:profile,path:"/account/Whimwren_资料中心/20_P_产品与体验",
       provider_file_id:"account-track",provider_file_version:"2",target_kind:"directory",governance_class:"ordinary",delete_authority:false})).status,"committed");
     const authorityHash=hash("account-job-authority"), writerHash=hash("account-job-writer");
     const authority=await adminCall({action:"binding_issue",profile_id:profile,token_hash:authorityHash,expires_at:new Date(Date.now()+600000).toISOString()});
@@ -209,7 +209,7 @@ export async function testAccountJobs(t, admin, server, { user, decision, profil
     });
     await t.test("connection replacement cannot evade account-wide job identity",async()=>{
       const project=(await admin.query("select project_id from whimwren_private.resource_center_profiles_v1 where id=$1",[profile])).rows[0].project_id;
-      const registered=await adminCall({action:"profile_register",project_id:project,profile_version:"account-replacement/1",managed_root:"/account-replacement/Clued_资料中心",
+      const registered=await adminCall({action:"profile_register",project_id:project,profile_version:"account-replacement/1",managed_root:"/account-replacement/Whimwren_资料中心",
         root_folder_id:"job-replacement-root",root_parent_id:"account-parent",root_folder_version:"1"});
       assert.equal(registered.status,"committed");
       const replacement=randomUUID();

@@ -46,7 +46,7 @@ function world({ trust = { script_identity: 'ok', public_jwk: jwk }, trustStatus
   return { calls, rpcs: () => calls.map(c => c.rpc), fetchImpl };
 }
 async function call(w, body, { method = 'POST', environment = env } = {}) {
-  const response = await m.handleScriptIdentityV1(new Request('https://clued.test' + m.SCRIPT_IDENTITY_PATH, { method,
+  const response = await m.handleScriptIdentityV1(new Request('https://whimwren.test' + m.SCRIPT_IDENTITY_PATH, { method,
     headers: { 'content-type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body) : undefined }),
   environment, { fetchImpl: w.fetchImpl, now: () => NOW });
   return { status: response.status, door: response.headers.get('x-whimwren-script-identity'),
@@ -57,7 +57,7 @@ test('B8：脚本身份门的回执头只发新名，旧名不再发', async () 
   assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER, 'x-whimwren-script-identity');
   assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER_CURRENT, undefined);
   assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADERS, undefined);
-  const send = async (body, w) => m.handleScriptIdentityV1(new Request('https://clued.test' + m.SCRIPT_IDENTITY_PATH, { method: 'POST',
+  const send = async (body, w) => m.handleScriptIdentityV1(new Request('https://whimwren.test' + m.SCRIPT_IDENTITY_PATH, { method: 'POST',
     headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env, { fetchImpl: w.fetchImpl, now: () => NOW });
   const body = await signed();
   // 三个出口：成功答复、拒绝答复、内层报错原样透传。
@@ -154,7 +154,7 @@ const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `whimwren_bnd_${'w'.repeat(43)}`;
-const rpcRequest = (token, method, params) => new Request('https://clued.test/mcp', { method: 'POST',
+const rpcRequest = (token, method, params) => new Request('https://whimwren.test/mcp', { method: 'POST',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }) });
 

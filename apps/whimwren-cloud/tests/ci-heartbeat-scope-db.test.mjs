@@ -28,7 +28,7 @@ const EXISTING_SCOPES = ['context:read', 'context:write', 'audit:read', 'canonic
 
 
 test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing interface, one resolver', { timeout: 600000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-ci-heartbeat-scope-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-ci-heartbeat-scope-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

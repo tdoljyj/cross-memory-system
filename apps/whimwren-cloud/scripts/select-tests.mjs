@@ -1,6 +1,6 @@
-// Content-driven test selection for apps/clued-cloud.
+// Content-driven test selection for apps/whimwren-cloud.
 //
-// Audit 2026-10-06 P1-6 (Clued Task 5077b641): package.json ran hand-maintained
+// Audit 2026-10-06 P1-6 (Whimwren Task 5077b641): package.json ran hand-maintained
 // test lists and many tests were referenced by no script or workflow. This
 // script classifies every top-level tests/*.test.mjs by content instead: a test
 // is "db" when it, or any file it imports transitively inside the tests

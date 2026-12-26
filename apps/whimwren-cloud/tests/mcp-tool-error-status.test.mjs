@@ -7,14 +7,14 @@ import { pathToFileURL } from 'node:url';
 import { build, stop } from 'esbuild';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // BUG-20261007-001: a write the database rejected or failed comes back as an M1
 // envelope ({status, error_code}, HTTP 200, no `error` field). Over MCP it must be
 // a tool error, as it already is on REST (m1HttpStatus) and on the storage,
 // integration and owner_request tools.
-const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-tool-error-status-'));
+const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-tool-error-status-'));
 await build({ entryPoints: ['worker/continuity.ts'], outdir: directory, bundle: true,
   platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
@@ -39,7 +39,7 @@ async function callTool(name, args, rpcBody) {
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async () => Response.json(rpcBody);
-    const response = await handle(new Request('https://clued.example/mcp', {
+    const response = await handle(new Request('https://whimwren.example/mcp', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
     }), env);
@@ -162,7 +162,7 @@ async function forwarded(name, args, bearer = token) {
       if (String(url).includes('/rest/v1/rpc/')) sent.push(JSON.parse(init.body).p_input);
       return Response.json(envelope('committed'));
     };
-    await handle(new Request('https://clued.example/mcp', {
+    await handle(new Request('https://whimwren.example/mcp', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
     }), env);

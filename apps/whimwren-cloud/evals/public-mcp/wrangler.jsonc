@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "clued-public-mcp-acceptance",
+  "name": "whimwren-public-mcp-acceptance",
   "main": "./worker.ts",
   "compatibility_date": "2026-08-23",
   "compatibility_flags": ["nodejs_compat"],

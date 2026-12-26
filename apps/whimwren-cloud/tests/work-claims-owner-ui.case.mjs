@@ -65,7 +65,7 @@ const row = (extra = {}) => ({ claim_id: CLAIM, task_id: TASK, task_title: 'C-3 
   status: 'ACTIVE', state: 'ACTIVE', ended_at: null, fence: 7, lease_version: 2, expires_at: new Date(Date.now() + 90 * 60000).toISOString(),
   issued_at: '2026-10-05T19:15:10Z', hard_deadline_at: '2026-10-06T19:15:10Z', renewals: 1, max_renewals: 12,
   progress_ref: 'deploy:37361482034', trigger_refs: ['record:a109eb63-8683-4312-93b9-57bf795573ba'],
-  write_set: ['apps/clued-cloud/evals/public-mcp/**'], holder_client: 'Claude Code', holder_session_title: 'S2c C-3',
+  write_set: ['apps/whimwren-cloud/evals/public-mcp/**'], holder_client: 'Claude Code', holder_session_title: 'S2c C-3',
   bound_pr: 'tdoljyj/cross-memory-system#571', holder_label: 'C-3 · Claude Code · 笔记本',
   holder_session_ref: 'session_01CmqMMByJcMoDqW3PyWd9Ta', holder_session_url: 'https://claude.ai/code/session_01CmqMMByJcMoDqW3PyWd9Ta',
   holder_name: 'Claude connector', holder_vendor: 'anthropic', holder_connection_live: true,
@@ -92,7 +92,7 @@ test('work claims page: each live claim shows who holds it, its label as self-re
     'Claude Code （Agent 自报） · 连接 Claude connector（anthropic）', 'S2c C-3 （Agent 自报）', '打开会话 session_01CmqMMByJcMoDqW3PyWd9Ta',
     'Runner hardening', '（Agent 没有填标签）', '连接 Codex desktop（openai）', '标题未报', 'codex resume 0199a1b2-c3d4',
     CLAIM, 'fence 7', '有效', '2026/10/06 03:15（北京时间）', '2026/10/07 03:15（北京时间）', '1 / 12 次', 'deploy:37361482034',
-    'record:a109eb63-8683-4312-93b9-57bf795573ba', 'apps/clued-cloud/evals/public-mcp/**']) {
+    'record:a109eb63-8683-4312-93b9-57bf795573ba', 'apps/whimwren-cloud/evals/public-mcp/**']) {
     assert.ok(page.includes(expected), expected);
   }
   const hrefs = f.nodes('a').map(n => n.props.href);

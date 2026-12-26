@@ -48,7 +48,7 @@ async function start(config) {
     unsafeDevRegistryPath: path.join(config.persistDir, 'registry'),
     workers: [{
       config: {
-        name: 'clued-information-flow-e2e',
+        name: 'whimwren-information-flow-e2e',
         compatibilityDate: config.compatibilityDate,
         compatibilityFlags: config.compatibilityFlags,
         manifest: {
@@ -71,7 +71,7 @@ async function start(config) {
   send({ type: 'ready', url: url.href, pid: process.pid, pgid: process.pid,
     startup_ms: Math.round(performance.now() - started), persist_dir_new: persistDirNew,
     persist_empty_at_start: persistEmptyAtStart,
-    binding_names: Object.keys(await mf.getBindings('clued-information-flow-e2e')).sort() });
+    binding_names: Object.keys(await mf.getBindings('whimwren-information-flow-e2e')).sort() });
 }
 
 process.on('message', async (message) => {

@@ -218,7 +218,7 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
       const reg = await register({ public_jwk: key4, scopes: ['global'] }, narrowToken);
       assert.deepEqual([reg.status, reg.anchor_binding_id, reg.scopes], ['registered', narrow, ['global']], JSON.stringify(reg));
       const taskX = await newTask('script identity scope X');
-      const repo = 'clued/script-identity-scope', pr = 4242;
+      const repo = 'whimwren/script-identity-scope', pr = 4242;
       await admin.query(`insert into whimwren_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
         values($1,$2,$3,$4,'active')`, [user, repo, pr, taskX]);
       const input = { action: 'resolve_pr_claim', pr_ref: `${repo}#${pr}`, head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40),
@@ -250,7 +250,7 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
     await t.test('S13 旧名仍认：旧名认领经门通过、旧名 verify 走 context:read、白名单外新旧名都拒', async () => {
       // ① 旧名 clued_work_claim_v1 经门认领能通过（任务 3759e4ec）
       const t13 = await newTask('script identity old name claim');
-      const opened = await door(thumbprint(key3), 'clued_work_claim_v1',
+      const opened = await door(thumbprint(key3), 'whimwren_work_claim_v1',
         { scope, idempotency_key: uuid(), task_id: t13, write_set: ['work/script-identity-old-name/**'], holder_session_ref: 'script' });
       assert.equal(opened.anchor_binding_id, binding, JSON.stringify(opened));
       const claimed = committed(ok(opened)).claim;
@@ -263,7 +263,7 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
         values($1,$2,$3,$4,'active')`, [user, repo, pr, taskX]);
       const input = { action: 'resolve_pr_claim', pr_ref: `${repo}#${pr}`, head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40),
         target_branch: 'main', read_only: true };
-      const reply = await door(thumbprint(key4), 'clued_work_verify_v1', input, narrow);
+      const reply = await door(thumbprint(key4), 'whimwren_work_verify_v1', input, narrow);
       const result = ok(reply);
       assert.deepEqual([result.scope, result.task_id, result.binding_status, result.reason],
         ['global', null, 'conflict', 'scope_not_served'], JSON.stringify(result));
@@ -307,7 +307,7 @@ test('20261212000000 在发布门开请求的同一事务里也能应用（生�
       const req = await one(
         `select (whimwren_private.owner_grant_door_request_v1(b,'migration.production',$2::text[])).id
            from public.whimwren_agent_bindings b where b.id=$1`,
-        [f.binding, [`repo:tdoljyj/cross-memory-system/${'0'.repeat(40)}/apps/clued-cloud/supabase/migrations/20261212000000_script_identity_v1.sql`]]);
+        [f.binding, [`repo:tdoljyj/cross-memory-system/${'0'.repeat(40)}/apps/whimwren-cloud/supabase/migrations/20261212000000_script_identity_v1.sql`]]);
       assert.ok(req.id, '发布门开出了待批请求');
       // 修前：此处抛生产同句 ERROR: cannot ALTER TABLE "owner_requests_v1" because it has pending trigger events
       await f.admin.query(text);

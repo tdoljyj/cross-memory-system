@@ -148,7 +148,7 @@ try {
 }
 
 const passed = !failed && checks.every((row) => row.pass);
-const evidence = { schema: 'clued.information-flow.prod-e2e/1', run_id: runId, base_url: base,
+const evidence = { schema: 'whimwren.information-flow.prod-e2e/1', run_id: runId, base_url: base,
   ci_run: process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null,
   source_commit: process.env.GITHUB_SHA ?? null, finished_at: new Date().toISOString(),
   verdict: passed ? 'PASS' : 'FAIL', checks, steps };

@@ -19,7 +19,7 @@ type EnvelopePosition = 'root' | 'search_row' | 'work_claim' | 'nested';
  * Canonical export snapshots contain service rows and must still be traversed.
  * A checkpoint snapshot belongs to the user only at its known result location.
  */
-export function sanitizeCluedResult(value: unknown, toolName?: string): unknown {
+export function sanitizeWhimwrenResult(value: unknown, toolName?: string): unknown {
   function envelope(current: unknown, position: EnvelopePosition): unknown {
     if (Array.isArray(current)) return current.map(child => envelope(child, 'nested'));
     if (!current || typeof current !== 'object') return current;
@@ -29,7 +29,7 @@ export function sanitizeCluedResult(value: unknown, toolName?: string): unknown 
       if (authenticationKeys.has(key)) return [];
 
       // These values are user-provided JSON; their field names cannot establish
-      // that an identity belongs to Clued's authentication envelope.
+      // that an identity belongs to Whimwren's authentication envelope.
       if (key === 'type_fields' || key === 'relations' || key === 'payload') return [[key, child]];
 
       // A claim's budget stores the caller's open JSON declaration plus a

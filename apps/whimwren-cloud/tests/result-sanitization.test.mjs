@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
-import { sanitizeCluedResult } from '../worker/result-sanitization.ts';
+import { sanitizeWhimwrenResult } from '../worker/result-sanitization.ts';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Task 0c0367c7: exercise the real transport boundary, rather than a copy of
@@ -46,14 +46,14 @@ function userContent(label) {
 
 function request(spec, transport) {
   if (transport === 'MCP') {
-    return new Request('https://clued.test/mcp', {
+    return new Request('https://whimwren.test/mcp', {
       method: 'POST',
       headers: { authorization: `Bearer ${bindingToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
         params: { name: publicName(spec.tool), arguments: spec.args } }),
     });
   }
-  return new Request(`https://clued.test${spec.path}`, {
+  return new Request(`https://whimwren.test${spec.path}`, {
     method: spec.method ?? 'POST',
     headers: { authorization: `Bearer ${spec.native ? 'account-jwt' : bindingToken}`, 'content-type': 'application/json' },
     ...(spec.method === 'GET' ? {} : { body: JSON.stringify(spec.args) }),
@@ -332,7 +332,7 @@ for (const transport of ['REST', 'MCP']) {
 test('module: Canonical relations remain opaque inside a service export snapshot', () => {
   const relations = Object.freeze(userContent('record relations'));
   const input = { snapshot: { records: [{ id: RECORD, relations }], events: [{ event_id: '17', actor_binding_id: BINDING }] } };
-  const output = sanitizeCluedResult(input, 'clued_canonical_export');
+  const output = sanitizeWhimwrenResult(input, 'clued_canonical_export');
   assert.deepEqual(output.snapshot.records[0], { id: RECORD, relations });
   assert.equal(output.snapshot.records[0].relations, relations);
   assert.deepEqual(output.snapshot.events, [{ event_id: '17' }]);
@@ -344,16 +344,16 @@ test('module: budget is opaque at each known work-claim result location', () => 
   const claim = Object.freeze({ claim_id: CLAIM, task_id: TASK, holder_binding_id: FROM, budget });
   for (const tool of ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover']) {
     const input = Object.freeze({ status: 'committed', receipt_id: RECEIPT, claim });
-    const output = sanitizeCluedResult(input, tool);
+    const output = sanitizeWhimwrenResult(input, tool);
     assert.deepEqual(output, input, tool);
     assert.equal(output.claim.budget, budget, `${tool}: preserve the user JSON branch`);
   }
   const resume = { status: 'restored', active_work_claims: [claim] };
   const active = { status: 'ok', active_work_claims: [claim] };
-  assert.deepEqual(sanitizeCluedResult(resume, 'clued_session_resume'), resume);
-  assert.equal(sanitizeCluedResult(resume, 'clued_session_resume').active_work_claims[0].budget, budget);
-  assert.deepEqual(sanitizeCluedResult(active, 'clued_work_claims_active'), active);
-  assert.equal(sanitizeCluedResult(active, 'clued_work_claims_active').active_work_claims[0].budget, budget);
+  assert.deepEqual(sanitizeWhimwrenResult(resume, 'clued_session_resume'), resume);
+  assert.equal(sanitizeWhimwrenResult(resume, 'clued_session_resume').active_work_claims[0].budget, budget);
+  assert.deepEqual(sanitizeWhimwrenResult(active, 'clued_work_claims_active'), active);
+  assert.equal(sanitizeWhimwrenResult(active, 'clued_work_claims_active').active_work_claims[0].budget, budget);
 });
 
 test('module: unknown service budget and metadata still hide authentication identities', () => {
@@ -363,12 +363,12 @@ test('module: unknown service budget and metadata still hide authentication iden
   const publicBudget = { retained: 17, nested: { retained: false } };
   const input = Object.freeze({ budget: serviceBudget, metadata: Object.freeze({ actor_user_id: USER, budget: serviceBudget }) });
   const expected = { budget: publicBudget, metadata: { budget: publicBudget } };
-  for (const tool of [undefined, 'clued_unknown_tool', 'clued_work_claim', 'clued_session_resume', 'clued_canonical_export']) {
-    assert.deepEqual(sanitizeCluedResult(input, tool), expected, `${tool}: unrelated service metadata is not opaque`);
+  for (const tool of [undefined, 'whimwren_unknown_tool', 'clued_work_claim', 'clued_session_resume', 'clued_canonical_export']) {
+    assert.deepEqual(sanitizeWhimwrenResult(input, tool), expected, `${tool}: unrelated service metadata is not opaque`);
   }
-  assert.deepEqual(sanitizeCluedResult({ claim: { budget: serviceBudget } }, 'clued_work_unknown'),
+  assert.deepEqual(sanitizeWhimwrenResult({ claim: { budget: serviceBudget } }, 'whimwren_work_unknown'),
     { claim: { budget: publicBudget } }, 'an unknown work-prefixed tool does not create a claim boundary');
-  assert.deepEqual(sanitizeCluedResult({ claims: [{ claim_id: CLAIM, budget: serviceBudget }] }, 'clued_work_claims_active'),
+  assert.deepEqual(sanitizeWhimwrenResult({ claims: [{ claim_id: CLAIM, budget: serviceBudget }] }, 'clued_work_claims_active'),
     { claims: [{ claim_id: CLAIM, budget: publicBudget }] }, 'the incorrect claims field does not create an opaque budget boundary');
   assert.equal(serviceBudget.user_id, USER, 'the input remains unchanged');
 });

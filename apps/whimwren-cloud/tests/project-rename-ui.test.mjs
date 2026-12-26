@@ -12,9 +12,9 @@ const compile = file => ts.transpileModule(readFileSync(new URL(`../app/projects
 const plain = value => JSON.parse(JSON.stringify(value));
 const ID = '00000001-0000-4000-8000-000000000000';
 const OTHER = '00000002-0000-4000-8000-000000000000';
-const overviewProject = (extra = {}) => ({ id: ID, name: 'clued', progress_status: 'active', listing: 'normal',
+const overviewProject = (extra = {}) => ({ id: ID, name: 'whimwren', progress_status: 'active', listing: 'normal',
   updated_at: '2026-12-22T19:15:10Z', counts: { in_progress: 0, blocked: 0, owner_waiting: 0 }, ...extra });
-const listedProject = (extra = {}) => ({ id: ID, name: 'clued', version: 4, aliases: ['earlier name'], ...extra });
+const listedProject = (extra = {}) => ({ id: ID, name: 'whimwren', version: 4, aliases: ['earlier name'], ...extra });
 const taken = { id: OTHER, name: 'Occupant', version: 1, aliases: ['Whimwren'] };
 
 function fixture() {
@@ -109,12 +109,12 @@ test('only unfinished projects offer rename', async () => {
 test('rename reads the version, submits it and reloads the overview', async () => {
   const f = fixture();
   await f.start();
-  assert.equal(f.button('重命名').props['aria-label'], '重命名项目“clued”');
+  assert.equal(f.button('重命名').props['aria-label'], '重命名项目“whimwren”');
   await f.click('重命名');
   f.requests[0].reply({ status: 'ok', projects: [listedProject(), taken] }); await f.settle();
   assert.equal(f.requests[0].url, '/v1/projects?limit=200&include_dismissed=true');
   assert.equal(f.requests[0].headers.authorization, 'Bearer fixture-token');
-  assert.equal(f.nodes('input')[0].props.value, 'clued');
+  assert.equal(f.nodes('input')[0].props.value, 'whimwren');
   assert.equal(f.nodes('input')[0].props.maxLength, 120);
   assert.match(f.text(), /earlier name/);
   assert.equal(f.button('保存').props.disabled, true);

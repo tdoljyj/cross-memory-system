@@ -1,7 +1,7 @@
 -- UNINSTALLED engineering candidate. No SQL execution or runtime EXECUTE.
 -- Native write action is separate from every read-only source grant. No new
 -- authorization table, local Receipt or direct Canonical row INSERT is used.
-create or replace function public.clued_model_dataset_split_bootstrap_atomic_candidate(
+create or replace function public.whimwren_model_dataset_split_bootstrap_atomic_candidate(
  p_token_hash text,p_input jsonb
 ) returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
@@ -10,12 +10,12 @@ declare
  v_action constant text:='model.dataset_split.bootstrap';
  contract_hash constant text:='d8599ca8148f63a7893133ad3b13426edab25f3f48bc5291b1fb7c038a04754f';
  registry_hash constant text:='b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc';
- subject constant jsonb:='{"definition_id":"clued.model-program.DatasetSplit","version":"v0.1","definition_sha256":"f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77","instance_schema_sha256":"062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f"}';
+ subject constant jsonb:='{"definition_id":"whimwren.model-program.DatasetSplit","version":"v0.1","definition_sha256":"f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77","instance_schema_sha256":"062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f"}';
  identity constant jsonb:='{"source":"NATIVE_GRANTEE_AND_M1_RECEIPT_EVENT_ACTOR","identity_not_persisted":true}';
- b public.clued_agent_bindings; final_b public.clued_agent_bindings;
- g clued_private.owner_grants_v1; t clued_private.native_confirmation_tokens; nr public.clued_audit_receipts;
- m public.clued_memories; own public.clued_memories; designation public.clued_memories;
- rr public.clued_audit_receipts; ev public.clued_context_events;
+ b public.whimwren_agent_bindings; final_b public.whimwren_agent_bindings;
+ g whimwren_private.owner_grants_v1; t whimwren_private.native_confirmation_tokens; nr public.clued_audit_receipts;
+ m public.whimwren_memories; own public.whimwren_memories; designation public.whimwren_memories;
+ rr public.clued_audit_receipts; ev public.whimwren_context_events;
  expected_resources text[]; candidate_resources text[]; ids uuid[]; anchor jsonb; k text; n integer;
  approved_native boolean:=false; consumed jsonb; result jsonb; input jsonb; fields jsonb;
  producer_ref jsonb; permission_ref jsonb; recognition_ref jsonb; source_binding jsonb;
@@ -51,27 +51,27 @@ begin
     (p_input->'owner_adoption_server_ref'->>'id')::uuid=any(ids) or
     (p_input->'final_recognizer_server_ref'->>'id')::uuid=any(ids)
  then raise exception 'BOOTSTRAP_DISTINCT_CREATE_TARGETS_REQUIRED' using errcode='22023'; end if;
- b:=clued_private.resolve_binding_action_v12(p_token_hash,'context:write',s,'write');
+ b:=whimwren_private.resolve_binding_action_v12(p_token_hash,'context:write',s,'write');
  -- Lock ordering follows the existing M1 + Owner stores. Both locks last for
  -- this one transaction; Native revocation/use cannot race the three writes.
- perform clued_private.currentness_user_lock(b.user_id);
- perform clued_private.owner_grant_lock_v1(b.user_id);
+ perform whimwren_private.currentness_user_lock(b.user_id);
+ perform whimwren_private.owner_grant_lock_v1(b.user_id);
  expected_resources:=array[
    'record:'||(p_input->'owner_adoption_server_ref'->>'id')||'@1#'||(p_input->'owner_adoption_server_ref'->>'content_hash'),
    'record:'||(p_input->'final_recognizer_server_ref'->>'id')||'@1#'||(p_input->'final_recognizer_server_ref'->>'content_hash'),
    'record:'||ids[1]::text,'record:'||ids[2]::text,'record:'||ids[3]::text,p_input->>'immutable_plan_resource'];
  select array_agg(x order by x) into expected_resources from unnest(expected_resources) x;
- if not exists(select 1 from clued_private.owner_grant_actions a where a.action=v_action and 'model-domain-bootstrap'=any(a.doors))
+ if not exists(select 1 from whimwren_private.owner_grant_actions a where a.action=v_action and 'model-domain-bootstrap'=any(a.doors))
  then raise exception 'REAL_NATIVE_BOOTSTRAP_ACTION_NOT_REGISTERED' using errcode='42501'; end if;
  now_at:=clock_timestamp();
- select count(*) into n from clued_private.owner_grants_v1 x where x.user_id=b.user_id and x.grantee_binding_id=b.id and x.task_id=task and x.action=v_action
+ select count(*) into n from whimwren_private.owner_grants_v1 x where x.user_id=b.user_id and x.grantee_binding_id=b.id and x.task_id=task and x.action=v_action
    and x.revoked_at is null and x.granted_at<=now_at and now_at<x.expires_at and x.expires_at-x.granted_at<=interval '1 hour'
    and x.max_uses=1 and x.uses=0 and (select array_agg(v order by v) from unnest(x.resources) v)=expected_resources;
  if n<>1 then raise exception 'EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED' using errcode='42501'; end if;
- select * into strict g from clued_private.owner_grants_v1 x where x.user_id=b.user_id and x.grantee_binding_id=b.id and x.task_id=task and x.action=v_action
+ select * into strict g from whimwren_private.owner_grants_v1 x where x.user_id=b.user_id and x.grantee_binding_id=b.id and x.task_id=task and x.action=v_action
    and x.revoked_at is null and x.granted_at<=now_at and now_at<x.expires_at and x.expires_at-x.granted_at<=interval '1 hour'
    and x.max_uses=1 and x.uses=0 and (select array_agg(v order by v) from unnest(x.resources) v)=expected_resources for update;
- select * into t from clued_private.native_confirmation_tokens x where x.id=g.token_id and x.user_id=b.user_id;
+ select * into t from whimwren_private.native_confirmation_tokens x where x.id=g.token_id and x.user_id=b.user_id;
  if not found then raise exception 'REAL_NATIVE_CONFIRMATION_SOURCE_REQUIRED' using errcode='42501'; end if;
  select * into nr from public.clued_audit_receipts x where x.id=g.receipt_id and x.user_id=b.user_id;
  if not found then raise exception 'REAL_NATIVE_CONFIRMATION_RECEIPT_REQUIRED' using errcode='42501'; end if;
@@ -83,7 +83,7 @@ begin
    and t.consumed_receipt_id=g.receipt_id and t.session_id is not null and t.session_id=g.granted_session_id
    and t.consumed_at<=t.expires_at and t.native_choices->>'action'=v_action
    and t.native_choices->>'task_id'=task::text and t.native_choices->>'grantee_binding_id'=b.id::text
-   and t.native_choices->>'max_uses'='1' and clued_private.m1_sha256(t.confirmation_view)=t.view_digest
+   and t.native_choices->>'max_uses'='1' and whimwren_private.m1_sha256(t.confirmation_view)=t.view_digest
    and extract(epoch from (g.expires_at-g.granted_at))=(t.native_choices->>'expires_seconds')::numeric
    and candidate_resources=expected_resources and nr.operation='owner_grant' and nr.binding_id is null
    and nr.metadata->>'receipt_kind'='OWNER_GRANT_GIVEN' and nr.metadata->>'principal'='native_account_session'
@@ -92,7 +92,7 @@ begin
  if approved_native is distinct from true then raise exception 'NATIVE_APPROVAL_NOT_CURRENT_EXACT_OWNER_INTENT' using errcode='42501'; end if;
  -- Exact plan identity/content is trusted deployment code, never a caller
  -- claim. Current candidate constant is NULL/UNBOUND, so cannot reach writes.
- installed_plan:=clued_private.model_domain_bootstrap_exact_plan_candidate();
+ installed_plan:=whimwren_private.model_domain_bootstrap_exact_plan_candidate();
  if jsonb_typeof(installed_plan->'raw_utf8') is distinct from 'string' or
     jsonb_typeof(installed_plan->'source_resource') is distinct from 'string' or
     jsonb_typeof(installed_plan->'source_sha256') is distinct from 'string'
@@ -117,10 +117,10 @@ begin
  then raise exception 'MODEL_DOMAIN_EXACT_PLAN_INPUT_ROLE_WINDOW_MISMATCH' using errcode='42501'; end if;
  -- Only now are any Canonical target rows read. Owner adoption/designation
  -- still do NOT grant domain permission; the independent Native write does.
- select * into own from public.clued_memories x where x.user_id=b.user_id and x.id='b8c1d482-9eb4-4bc5-8dd1-372b0d55174e';
- select * into designation from public.clued_memories x where x.user_id=b.user_id and x.id='46b0ff1c-f608-4ff9-89b9-dc90a61ce70f';
- adoption:=clued_private.model_domain_bootstrap_adoption_constant_candidate();
- recognizer_fields:=clued_private.model_domain_bootstrap_recognizer_constant_candidate();
+ select * into own from public.whimwren_memories x where x.user_id=b.user_id and x.id='b8c1d482-9eb4-4bc5-8dd1-372b0d55174e';
+ select * into designation from public.whimwren_memories x where x.user_id=b.user_id and x.id='46b0ff1c-f608-4ff9-89b9-dc90a61ce70f';
+ adoption:=whimwren_private.model_domain_bootstrap_adoption_constant_candidate();
+ recognizer_fields:=whimwren_private.model_domain_bootstrap_recognizer_constant_candidate();
  -- Those generated constants are exact copied contract objects, not caller
  -- metadata. Their installation is part of this candidate source closure.
  if own.id is null or designation.id is null or own.version is distinct from 1 or designation.version is distinct from 1 or
@@ -135,26 +135,26 @@ begin
     own.content_hash is distinct from adoption->>'record_content_sha256' or
     designation.content_hash is distinct from '74fb324321a23eaa4dbc7194b9ec9964a9e1d59d1ef12e6c6f3c7dfce6b91329' or
     designation.type_fields->'model_final_recognizer' is distinct from recognizer_fields or
-    clued_private.record_currentness_fence(b.user_id,own.id,array[s]) is distinct from 'CURRENT' or
-    clued_private.record_currentness_fence(b.user_id,designation.id,array[s]) is distinct from 'CURRENT'
+    whimwren_private.record_currentness_fence(b.user_id,own.id,array[s]) is distinct from 'CURRENT' or
+    whimwren_private.record_currentness_fence(b.user_id,designation.id,array[s]) is distinct from 'CURRENT'
  then raise exception 'OWNER_FULL_CONTRACT_OR_LEGACY_SERVER_REF_UNRESOLVED' using errcode='42501'; end if;
  -- Validate full hashes with the genuine server algorithm. No body-SHA alias.
- perform clued_private.model_domain_normalize_row_candidate(b,own);
- perform clued_private.model_domain_normalize_row_candidate(b,designation);
+ perform whimwren_private.model_domain_normalize_row_candidate(b,own);
+ perform whimwren_private.model_domain_normalize_row_candidate(b,designation);
  source_fingerprint:=jsonb_build_object('adoption',to_jsonb(own),'designation',to_jsonb(designation));
- if exists(select 1 from public.clued_memories x where x.id=any(ids)) then
+ if exists(select 1 from public.whimwren_memories x where x.id=any(ids)) then
    raise exception 'BOOTSTRAP_CREATE_TARGET_ALREADY_EXISTS_NO_REPLAY' using errcode='42501'; end if;
- consumed:=clued_private.owner_grant_consume_v1(b.user_id,b.id,v_action,expected_resources,task);
+ consumed:=whimwren_private.owner_grant_consume_v1(b.user_id,b.id,v_action,expected_resources,task);
  if consumed->>'grant_id' is distinct from g.id::text or consumed->>'use' is distinct from '1'
  then raise exception 'EXACT_NATIVE_BOOTSTRAP_USE_NOT_CONSUMED' using errcode='42501'; end if;
  for n in 1..3 loop
-  final_b:=clued_private.resolve_binding_action_v12(p_token_hash,'context:write',s,'write');
+  final_b:=whimwren_private.resolve_binding_action_v12(p_token_hash,'context:write',s,'write');
   now_at:=clock_timestamp();
   if final_b.id is distinct from b.id or final_b.user_id is distinct from b.user_id or now_at<g.granted_at or now_at>=g.expires_at
   then raise exception 'BOOTSTRAP_BINDING_OR_NATIVE_WINDOW_CHANGED' using errcode='42501'; end if;
   if n=1 then
    fields:=jsonb_build_object('state_kind','model_dataset_split_domain_producer','identity_binding',identity,
-    'domain_producer',jsonb_build_object('service','clued-cloud/supabase','role','EXISTING_MODEL_DOMAIN_AUTHORITY_DELEGATE','domain_owner','MODEL PROGRAM','environment','NON_PRODUCTION','authority_registry_sha256',registry_hash));
+    'domain_producer',jsonb_build_object('service','whimwren-cloud/supabase','role','EXISTING_MODEL_DOMAIN_AUTHORITY_DELEGATE','domain_owner','MODEL PROGRAM','environment','NON_PRODUCTION','authority_registry_sha256',registry_hash));
   elsif n=2 then
    fields:=jsonb_build_object('rationale','Exact independent Native bootstrap write approval; prior adoption/designation do not grant domain permission.','identity_binding',identity,
     'domain_permission',jsonb_build_object('status','active','revoked_at',null,'not_before',to_char(g.granted_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -162,9 +162,9 @@ begin
       'environment','NON_PRODUCTION','canonical_scope',s,'subject',subject,'producer_registration_ref',producer_ref));
   else
    fields:=jsonb_build_object('state_kind','model_dataset_split_domain_recognition','identity_binding',identity,
-    'domain_recognition',jsonb_build_object('contract_id','clued.model-program.DatasetSplitDomainRecognition','contract_version','v0.1-candidate','contract_sha256',contract_hash,
+    'domain_recognition',jsonb_build_object('contract_id','whimwren.model-program.DatasetSplitDomainRecognition','contract_version','v0.1-candidate','contract_sha256',contract_hash,
       'subject',subject,'owner_adoption',adoption,'permission_record_ref',permission_ref,'producer_registration_ref',producer_ref,
-      'producer',jsonb_build_object('service','clued-cloud/supabase'),'effect','NON_PRODUCTION_DEFINITION_RECOGNITION_ONLY'),
+      'producer',jsonb_build_object('service','whimwren-cloud/supabase'),'effect','NON_PRODUCTION_DEFINITION_RECOGNITION_ONLY'),
     'owner_source_bindings',jsonb_build_object('owner_adoption_server_ref',p_input->'owner_adoption_server_ref','final_recognizer_server_ref',p_input->'final_recognizer_server_ref','hash_binding','ORIGINAL_EXACT_SERVER_HASH_GUARD_NO_BODY_HASH_FALLBACK'));
   end if;
   new_record_id:=ids[n];key:=(p_input->>'idempotency_key')||':'||n::text;
@@ -179,32 +179,32 @@ begin
   result:=public.clued_record_mutate(p_token_hash,input);
   if result->>'status' is distinct from 'committed' or coalesce((result->>'replayed')::boolean,false) then
    raise exception 'M1_BOOTSTRAP_REJECTED_FAILED_OR_UNEXPECTED_REPLAY' using errcode='42501'; end if;
-  select * into m from public.clued_memories x where x.user_id=b.user_id and x.id=new_record_id;
+  select * into m from public.whimwren_memories x where x.user_id=b.user_id and x.id=new_record_id;
   select * into rr from public.clued_audit_receipts x where x.user_id=b.user_id and x.id=(result->>'receipt_id')::uuid;
   expected_targets:=jsonb_build_array(jsonb_build_object('id',new_record_id,'kind','record','role','primary'));
   if m.id is null or m.version is distinct from 1 or m.receipt_id is distinct from rr.id or rr.status is distinct from 'committed' or
      rr.operation_family is distinct from 'record_mutation' or rr.binding_id is distinct from b.id or rr.target_refs is distinct from expected_targets or
      rr.committed_versions is distinct from jsonb_build_object(new_record_id::text,1) or cardinality(rr.event_ids) is distinct from 1
   then raise exception 'BOOTSTRAP_M1_RECEIPT_TARGET_VERSION_INVALID' using errcode='42501'; end if;
-  select * into ev from public.clued_context_events x where x.user_id=b.user_id and x.id::text=rr.event_ids[1];
+  select * into ev from public.whimwren_context_events x where x.user_id=b.user_id and x.id::text=rr.event_ids[1];
   if ev.id is null or ev.receipt_id is distinct from rr.id or ev.event_scope is distinct from s or ev.target_refs is distinct from expected_targets or
      ev.result is distinct from 'success' or ev.canonical_event_type is distinct from 'record_created' or
      ev.actor_user_id is distinct from b.user_id or ev.actor_binding_ref is distinct from b.id::text or
      rr.canonical_version is null or rr.canonical_version<=0 or ev.committed_canonical_version is distinct from rr.canonical_version
   then raise exception 'BOOTSTRAP_M1_EVENT_ACTOR_TRANSACTION_INVALID' using errcode='42501'; end if;
-  perform clued_private.model_domain_normalize_row_candidate(b,m);
+  perform whimwren_private.model_domain_normalize_row_candidate(b,m);
   anchor:=jsonb_build_object('id',m.id,'version',m.version,'content_hash',m.content_hash);
   if n=1 then producer_ref:=anchor;elsif n=2 then permission_ref:=anchor;else recognition_ref:=anchor;end if;
   refs:=refs||jsonb_build_array(anchor);receipt_ids:=receipt_ids||jsonb_build_array(rr.id);event_ids:=event_ids||jsonb_build_array(rr.event_ids[1]);
  end loop;
- select * into own from public.clued_memories x where x.user_id=b.user_id and x.id='b8c1d482-9eb4-4bc5-8dd1-372b0d55174e';
- select * into designation from public.clued_memories x where x.user_id=b.user_id and x.id='46b0ff1c-f608-4ff9-89b9-dc90a61ce70f';
+ select * into own from public.whimwren_memories x where x.user_id=b.user_id and x.id='b8c1d482-9eb4-4bc5-8dd1-372b0d55174e';
+ select * into designation from public.whimwren_memories x where x.user_id=b.user_id and x.id='46b0ff1c-f608-4ff9-89b9-dc90a61ce70f';
  if jsonb_build_object('adoption',to_jsonb(own),'designation',to_jsonb(designation)) is distinct from source_fingerprint
  then raise exception 'OWNER_SOURCES_CHANGED_DURING_ATOMIC_WRITE' using errcode='42501'; end if;
- final_b:=clued_private.resolve_binding_action_v12(p_token_hash,'context:write',s,'write');now_at:=clock_timestamp();
+ final_b:=whimwren_private.resolve_binding_action_v12(p_token_hash,'context:write',s,'write');now_at:=clock_timestamp();
  if final_b.id is distinct from b.id or final_b.user_id is distinct from b.user_id or now_at>=g.expires_at or
-    clued_private.record_currentness_fence(b.user_id,own.id,array[s]) is distinct from 'CURRENT' or
-    clued_private.record_currentness_fence(b.user_id,designation.id,array[s]) is distinct from 'CURRENT'
+    whimwren_private.record_currentness_fence(b.user_id,own.id,array[s]) is distinct from 'CURRENT' or
+    whimwren_private.record_currentness_fence(b.user_id,designation.id,array[s]) is distinct from 'CURRENT'
  then raise exception 'FINAL_BOOTSTRAP_AUTHORITY_OR_CURRENTNESS_INVALID' using errcode='42501'; end if;
  -- No exception catcher: any failed postcondition rolls back the Native use,
  -- all three M1 Records, Events and Receipts in the same outer transaction.
@@ -215,5 +215,5 @@ begin
   'canonical_receipt_ids',receipt_ids,'canonical_event_ids',event_ids,'evaluated_at',to_char(now_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
   'domain_authority_receipt','NOT_KERNEL_RECEIPT','data_gate','NOT_ISSUED','m2_verdict','NOT_ISSUED','training_or_data_use_authorized',false,'private_actor_fields_exposed',false);
 end $$;
-revoke all on function public.clued_model_dataset_split_bootstrap_atomic_candidate(text,jsonb)
+revoke all on function public.whimwren_model_dataset_split_bootstrap_atomic_candidate(text,jsonb)
  from public,anon,authenticated,service_role;

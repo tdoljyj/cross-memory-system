@@ -8,4 +8,4 @@ means a new M0-A version, not an edit here.
 
 They bind the Information Flow candidate store to the frozen contract (see
 `../../M0DCloseout.v0.1.md` §4.2) and are checked by
-`apps/clued-cloud/tests/information-flow-candidate-store-db.test.mjs`.
+`apps/whimwren-cloud/tests/information-flow-candidate-store-db.test.mjs`.

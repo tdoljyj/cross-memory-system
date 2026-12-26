@@ -143,9 +143,9 @@
       "id": "L12",
       "title": "Delegated OAuth and Native write surfaces",
       "source": "S3 D7 (premise corrected); B09 round 2; migrations 20260907173031, 20260924190000, 20260924230000 (PR #322); Owner Decision 9feed8c3-7720-4501-8f4f-e5604b9a3793 / Receipt 817cd530-7511-456e-ab14-fcb410471365",
-      "statement": "public.clued_user_decision_supersede has been guarded by authorization_owner_v12 (direct human session; a delegated-OAuth JWT with client_id is refused) since 20260907173031. S3 (20260924190000) regressed it by redefining the entry with auth.uid(), so a delegated-OAuth JWT could supersede Decisions through PostgREST and /v1/decisions/supersede; 20260924230000_decision_supersede_v12_guard.sql (PR #322, merged to main as 982bcb3a008be00d2aaead18aae0185d816ac848; Owner Decision 9feed8c3-7720-4501-8f4f-e5604b9a3793, Receipt 817cd530-7511-456e-ab14-fcb410471365) restores the guard. Every other Native account-session RPC keeps the v12 guard, so a delegated-OAuth JWT on Native REST passes the Worker and is refused by the database.",
+      "statement": "public.whimwren_user_decision_supersede has been guarded by authorization_owner_v12 (direct human session; a delegated-OAuth JWT with client_id is refused) since 20260907173031. S3 (20260924190000) regressed it by redefining the entry with auth.uid(), so a delegated-OAuth JWT could supersede Decisions through PostgREST and /v1/decisions/supersede; 20260924230000_decision_supersede_v12_guard.sql (PR #322, merged to main as 982bcb3a008be00d2aaead18aae0185d816ac848; Owner Decision 9feed8c3-7720-4501-8f4f-e5604b9a3793, Receipt 817cd530-7511-456e-ab14-fcb410471365) restores the guard. Every other Native account-session RPC keeps the v12 guard, so a delegated-OAuth JWT on Native REST passes the Worker and is refused by the database.",
       "consequence": "Delegated OAuth never yields a committed Native write or human_confirmed=true once 20260924230000 is applied; any environment with S3 applied but not 20260924230000 carries the regression.",
-      "successor": "Apply 20260924230000 wherever S3 is applied (clued-prod has S1 only per L26); a regression test pins the guard (information-flow-promotion-db.test.mjs, E2E-14 delegated block).",
+      "successor": "Apply 20260924230000 wherever S3 is applied (whimwren-prod has S1 only per L26); a regression test pins the guard (information-flow-promotion-db.test.mjs, E2E-14 delegated block).",
       "status": "OPEN",
       "evidence_refs": [
         "e2e/E2E-14.json",
@@ -182,7 +182,7 @@
       ],
       "history": [
         {
-          "change": "On 2026-09-24 the production Worker was released at main 51a4fa9c on the Cloudflare Workers Free plan (Note 2d6540a4-4df8-4d2f-9717-538fabe3fd4d). A local Node measurement of js-tiktoken 1.0.21 o200k_base took 800-1556 ms CPU to construct the encoder on first use and 5-11 ms to count about 6k characters once cached, against a Free-plan limit of about 10 ms CPU per request, so the Worker measurement step of whimwren_context_pack is expected to exceed the limit on the Free plan. clued-prod held 0 Context Policies and 0 pack manifests, so no caller can reach the step. Owner Decision f220294c-0693-4583-a5eb-7d9eeca6d34f: upgrade to the Workers Paid plan before the first Context Policy is accepted, then observe first-pack CPU in production. No production CPU observation exists yet, so the entry stays OPEN.",
+          "change": "On 2026-09-24 the production Worker was released at main 51a4fa9c on the Cloudflare Workers Free plan (Note 2d6540a4-4df8-4d2f-9717-538fabe3fd4d). A local Node measurement of js-tiktoken 1.0.21 o200k_base took 800-1556 ms CPU to construct the encoder on first use and 5-11 ms to count about 6k characters once cached, against a Free-plan limit of about 10 ms CPU per request, so the Worker measurement step of whimwren_context_pack is expected to exceed the limit on the Free plan. whimwren-prod held 0 Context Policies and 0 pack manifests, so no caller can reach the step. Owner Decision f220294c-0693-4583-a5eb-7d9eeca6d34f: upgrade to the Workers Paid plan before the first Context Policy is accepted, then observe first-pack CPU in production. No production CPU observation exists yet, so the entry stays OPEN.",
           "previous_status": "OPEN"
         }
       ]
@@ -316,7 +316,7 @@
       "id": "L26",
       "title": "Production state",
       "source": "PR #307; contract OD-4",
-      "statement": "S1 was applied to clued-prod per PR #307. The Owner authorized that apply retroactively in Canonical Decision 7040b127-2a42-4ff6-ba46-060a594a9c1d (Receipt cef0f0dd-c89e-4eac-b805-18c0816b4449), Agent-written and disclosed under OPEN_BY_OD-5, quoting the Owner: “补记授权，结论保持“本地验证” (推荐)”. S2-S5 were not applied; the production release gate blocks releases. No full apply has been read back.",
+      "statement": "S1 was applied to whimwren-prod per PR #307. The Owner authorized that apply retroactively in Canonical Decision 7040b127-2a42-4ff6-ba46-060a594a9c1d (Receipt cef0f0dd-c89e-4eac-b805-18c0816b4449), Agent-written and disclosed under OPEN_BY_OD-5, quoting the Owner: “补记授权，结论保持“本地验证” (推荐)”. S2-S5 were not applied; the production release gate blocks releases. No full apply has been read back.",
       "consequence": "Every verdict keeps _LOCAL_QUALIFIED; B08 is scoped to the S6 qualification runs as the Decision states; the Task criterion 'truly connected to the Canonical Store' is not met.",
       "successor": "A separately authorized production apply with backup and read-back.",
       "status": "CLOSED",
@@ -331,7 +331,7 @@
       },
       "history": [
         {
-          "change": "S2 was applied to clued-prod earlier; on 2026-09-24 S3, 20260924230000, S4, S5 and 20260925000000 were applied under Owner Decision 6ebcfb73 with statement and function read-back (Note bd11736c). No separate backup was taken before the apply, and the Worker that exposes the S3-S5 Native routes is not released, so the entry stays OPEN; verdicts keep _LOCAL_QUALIFIED.",
+          "change": "S2 was applied to whimwren-prod earlier; on 2026-09-24 S3, 20260924230000, S4, S5 and 20260925000000 were applied under Owner Decision 6ebcfb73 with statement and function read-back (Note bd11736c). No separate backup was taken before the apply, and the Worker that exposes the S3-S5 Native routes is not released, so the entry stays OPEN; verdicts keep _LOCAL_QUALIFIED.",
           "previous_status": "OPEN"
         },
         {
@@ -383,9 +383,9 @@
       "id": "L28",
       "title": "S1 production apply has no pre-apply backup or read-back record",
       "source": "B09 round 1 F01; contract 3 OD-4; Decision 7040b127-2a42-4ff6-ba46-060a594a9c1d",
-      "statement": "OD-4 requires every clued-prod apply to have its own pre-apply backup and read-back. For the S1 apply (PR #307) neither a pre-apply backup nor a read-back record exists; the authorization was recorded retroactively.",
+      "statement": "OD-4 requires every whimwren-prod apply to have its own pre-apply backup and read-back. For the S1 apply (PR #307) neither a pre-apply backup nor a read-back record exists; the authorization was recorded retroactively.",
       "consequence": "The S1 production state is unverified; verdicts keep _LOCAL_QUALIFIED and B08 excludes the S1 apply as a referenced exception.",
-      "successor": "A separately authorized read-back of the S1 objects in clued-prod (and a backup before any further apply).",
+      "successor": "A separately authorized read-back of the S1 objects in whimwren-prod (and a backup before any further apply).",
       "status": "OPEN",
       "authorization": {
         "decision_id": "7040b127-2a42-4ff6-ba46-060a594a9c1d",
@@ -417,14 +417,14 @@
         "commit_note": "Introduced in 0d4e0db9; the consume check was revised (same helper normalizes issue and consume) in the follow-up review-minors commit on the same branch, which records this migration_sha256.",
         "fix": "The S3, S4 and S5 confirmation-issue cores reject a JWT without a non-empty string session_id claim with confirmation_token_session_id_required (no token row is written); every consume requires a non-null token session_id equal to the JWT's (both normalized by clued_private.native_session_id_v1), otherwise confirmation_token_binding_mismatch. A NULL-session token issued before the migration can no longer be consumed.",
         "tests": "apps/whimwren-cloud/tests/information-flow-token-hardening-db.test.mjs (npm run test:information-flow:hardening; reproduces the defect on the chain before the migration, asserts the fix after it); also covers cross-user presentation and anchor drift (no helper, no partial patch)",
-        "scope": "Effective wherever 20260925000000 is applied after S3-S5, including clued-prod (applied 2026-09-24, production_apply below). The fix is database-side; it does not depend on a Worker release.",
-        "review": "Independent review of the hotfix branch: PASS_WITH_MINORS (0 BLOCKER, 0 MAJOR); the entry stays OPEN until the change is merged, applied where S3-S5 are applied (clued-prod has S1 only, L26) and closed by a reviewed successor change or a Receipt-backed Owner Decision.",
+        "scope": "Effective wherever 20260925000000 is applied after S3-S5, including whimwren-prod (applied 2026-09-24, production_apply below). The fix is database-side; it does not depend on a Worker release.",
+        "review": "Independent review of the hotfix branch: PASS_WITH_MINORS (0 BLOCKER, 0 MAJOR); the entry stays OPEN until the change is merged, applied where S3-S5 are applied (whimwren-prod has S1 only, L26) and closed by a reviewed successor change or a Receipt-backed Owner Decision.",
         "merged": {
           "pr": "https://github.com/tdoljyj/cross-memory-system/pull/327",
           "merge_commit": "137685eee96b5812740ee42c7aa3cb748403a6c5"
         },
         "production_apply": {
-          "project": "clued-prod",
+          "project": "whimwren-prod",
           "applied_at": "2026-09-24",
           "authorization": {
             "decision_id": "6ebcfb73-28b0-41a2-a287-9aa57aa8fa7d",
@@ -470,7 +470,7 @@
           "previous_status": "OPEN"
         },
         {
-          "change": "Merged to main (PR #327, 137685ee), applied to clued-prod after S3-S5 with read-back (Decision 6ebcfb73, Note bd11736c) and closed by Owner Decision 5180d68e",
+          "change": "Merged to main (PR #327, 137685ee), applied to whimwren-prod after S3-S5 with read-back (Decision 6ebcfb73, Note bd11736c) and closed by Owner Decision 5180d68e",
           "previous_status": "OPEN"
         }
       ]
@@ -491,16 +491,16 @@
         "migration_sha256": "2217537e0073fb4cdcb49ceaea131857cc40dcddaed7181935bdd0c761a3c9f6",
         "commit": "0d4e0db9676c723228162da09b5f03cc702e8e87",
         "commit_note": "Introduced in 0d4e0db9; the consume check was revised (same helper normalizes issue and consume) in the follow-up review-minors commit on the same branch, which records this migration_sha256.",
-        "fix": "The locking token lookups in clued_private.context_policy_accept_core_v1 and clued_private.evidence_withdraw_core_v1 filter by action (context_policy_accept, evidence_withdraw), matching their pre-shape-check lookups; a token for one action reads confirmation_token_invalid at the other action's RPC and is not burned. The subject key is deliberately not added: a same-action token presented for another subject is still burned as confirmation_token_binding_mismatch, the single-use rule S3 applies to a token for another candidate (E2E-15).",
+        "fix": "The locking token lookups in whimwren_private.context_policy_accept_core_v1 and whimwren_private.evidence_withdraw_core_v1 filter by action (context_policy_accept, evidence_withdraw), matching their pre-shape-check lookups; a token for one action reads confirmation_token_invalid at the other action's RPC and is not burned. The subject key is deliberately not added: a same-action token presented for another subject is still burned as confirmation_token_binding_mismatch, the single-use rule S3 applies to a token for another candidate (E2E-15).",
         "tests": "apps/whimwren-cloud/tests/information-flow-token-hardening-db.test.mjs (npm run test:information-flow:hardening; reproduces the defect on the chain before the migration, asserts the fix after it); also covers cross-user presentation and anchor drift (no helper, no partial patch)",
-        "scope": "Effective wherever 20260925000000 is applied after S3-S5, including clued-prod (applied 2026-09-24, production_apply below). The fix is database-side; it does not depend on a Worker release.",
-        "review": "Independent review of the hotfix branch: PASS_WITH_MINORS (0 BLOCKER, 0 MAJOR); the entry stays OPEN until the change is merged, applied where S3-S5 are applied (clued-prod has S1 only, L26) and closed by a reviewed successor change or a Receipt-backed Owner Decision.",
+        "scope": "Effective wherever 20260925000000 is applied after S3-S5, including whimwren-prod (applied 2026-09-24, production_apply below). The fix is database-side; it does not depend on a Worker release.",
+        "review": "Independent review of the hotfix branch: PASS_WITH_MINORS (0 BLOCKER, 0 MAJOR); the entry stays OPEN until the change is merged, applied where S3-S5 are applied (whimwren-prod has S1 only, L26) and closed by a reviewed successor change or a Receipt-backed Owner Decision.",
         "merged": {
           "pr": "https://github.com/tdoljyj/cross-memory-system/pull/327",
           "merge_commit": "137685eee96b5812740ee42c7aa3cb748403a6c5"
         },
         "production_apply": {
-          "project": "clued-prod",
+          "project": "whimwren-prod",
           "applied_at": "2026-09-24",
           "authorization": {
             "decision_id": "6ebcfb73-28b0-41a2-a287-9aa57aa8fa7d",
@@ -546,7 +546,7 @@
           "previous_status": "OPEN"
         },
         {
-          "change": "Merged to main (PR #327, 137685ee), applied to clued-prod after S3-S5 with read-back (Decision 6ebcfb73, Note bd11736c) and closed by Owner Decision 5180d68e",
+          "change": "Merged to main (PR #327, 137685ee), applied to whimwren-prod after S3-S5 with read-back (Decision 6ebcfb73, Note bd11736c) and closed by Owner Decision 5180d68e",
           "previous_status": "OPEN"
         }
       ]
@@ -599,7 +599,7 @@
       "writer": "Agent-written, disclosed under OPEN_BY_OD-5",
       "quoted_owner_confirmation": "补记授权，结论保持“本地验证” (推荐)",
       "items": {
-        "S1_production_apply": "retroactive authorization of the S1 clued-prod apply (PR #307); verdicts keep _LOCAL_QUALIFIED; B08 scoped to the S6 qualification runs",
+        "S1_production_apply": "retroactive authorization of the S1 whimwren-prod apply (PR #307); verdicts keep _LOCAL_QUALIFIED; B08 scoped to the S6 qualification runs",
         "7": "db:test:v2 accepted as a disclosed pre-existing stale-test baseline failure with the identical-failure proof"
       }
     },
@@ -616,7 +616,7 @@
       "receipt_id": "7d9bab16-66f3-4d0f-a0dd-376344b42dec",
       "kind": "Canonical Decision",
       "items": {
-        "production_apply": "apply S3, S4, S5, 20260924230000 and 20260925000000 to clued-prod with per-step verification, database only; a Worker release is decided separately"
+        "production_apply": "apply S3, S4, S5, 20260924230000 and 20260925000000 to whimwren-prod with per-step verification, database only; a Worker release is decided separately"
       }
     },
     {
@@ -624,8 +624,8 @@
       "receipt_id": "eff0b097-7a87-4843-b8df-0152cb0b1131",
       "kind": "Canonical Decision",
       "items": {
-        "L29": "closed: fix applied to clued-prod",
-        "L30": "closed: fix applied to clued-prod"
+        "L29": "closed: fix applied to whimwren-prod",
+        "L30": "closed: fix applied to whimwren-prod"
       }
     },
     {

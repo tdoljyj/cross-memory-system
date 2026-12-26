@@ -24,7 +24,7 @@ test('formal target clock: current full chain, complete atomic publisher install
   assert.match(sql,/^do \$measurement_clock\$ begin/m);assert.match(sql,/end \$measurement_clock\$;\n$/);
   assert.doesNotMatch(sql,/^begin;|^commit;/m);
   const publisher=await fs.readFile(path.join(repo,'.github/workflows/whimwren-cloud-production-release.yml'),'utf8');assert.match(publisher,/execute s;/);
-  const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'clued-clock-target-'));
+  const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'whimwren-clock-target-'));
   const server=newCluster({databaseDir:directory,user:'postgres',password:crypto.randomBytes(32).toString('hex'),
     persistent:true,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(){}}),clients=[];
   let db;
@@ -153,5 +153,5 @@ test('formal target clock: current full chain, complete atomic publisher install
       sql_sha256:hash(sql),node:process.versions.node,pg:(await db.query("select current_setting('server_version') v")).rows[0].v,
       full_new_atomic_install:true,source_authenticated:false,official_metric:false,t0:null,production:false}));
   }finally{for(const c of clients)await c.end().catch(()=>{});await stopCluster(server);const actual=await fs.realpath(directory);assert.equal(actual,directory);
-    assert.equal(path.dirname(actual),parent);assert.ok(path.basename(actual).startsWith('clued-clock-target-'));await removeTestDirectory(actual);}
+    assert.equal(path.dirname(actual),parent);assert.ok(path.basename(actual).startsWith('whimwren-clock-target-'));await removeTestDirectory(actual);}
 });

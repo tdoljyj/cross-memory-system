@@ -9,7 +9,7 @@ import { build } from "esbuild";
 import { googleDriveAccessDigest, googleDriveSharingDigest } from "../../../kernel/host/resource-center-google-drive-sharing.mjs";
 
 // Storage step 2 (Task e2eb07d1): the scheduled access digest backfill.
-const dir = await mkdtemp(path.join(os.tmpdir(), "clued-access-digest-backfill-"));
+const dir = await mkdtemp(path.join(os.tmpdir(), "whimwren-access-digest-backfill-"));
 async function load(name) {
   const outfile = path.join(dir, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL("../worker/" + name + ".ts", import.meta.url))], outfile, bundle: true,

@@ -42,7 +42,7 @@ async function migrate(client, text) {
 }
 
 test('context archive structure: deleting an old checkpoint takes nothing else with it', { timeout: 600000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-context-archive-structure-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-context-archive-structure-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

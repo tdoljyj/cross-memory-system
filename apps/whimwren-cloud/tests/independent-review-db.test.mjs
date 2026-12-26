@@ -20,7 +20,7 @@ const human = (sub, extra = {}) => ({ sub, role: 'authenticated', session_id: 's
   aal: 'aal1', amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }], ...extra });
 for (const profile of ['complete-repository', 'production-installed-shape']) test(profile + ': independent review is default on and Owner-only; resume and renewal read live policy',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-independent-review-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-independent-review-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

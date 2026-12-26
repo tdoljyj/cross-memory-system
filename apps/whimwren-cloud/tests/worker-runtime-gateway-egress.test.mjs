@@ -17,7 +17,7 @@ import { Miniflare } from 'miniflare';
 // The outbound service receives every subrequest; nothing leaves the machine.
 const root = fileURLToPath(new URL('../', import.meta.url));
 const production = JSON.parse(readFileSync(path.join(root, 'wrangler.production.jsonc'), 'utf8'));
-const work = mkdtempSync(path.join(os.tmpdir(), 'clued-gateway-egress-'));
+const work = mkdtempSync(path.join(os.tmpdir(), 'whimwren-gateway-egress-'));
 const outdir = path.join(work, 'bundle');
 const wrangler = spawnSync(process.execPath, [path.join(root, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--dry-run',
   '--outdir', outdir, '--config', 'evals/information-flow-e2e/wrangler.jsonc'], { cwd: root, encoding: 'utf8',
