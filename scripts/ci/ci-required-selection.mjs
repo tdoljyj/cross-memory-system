@@ -623,6 +623,7 @@ export const VOCABULARY_COMMAND = { cwd: RESIDENT, needsBase: true, argv: ['node
 export const PREPUSH_COMMANDS = [
   ...REPO_GUARD_COMMANDS,
   ...SUITE_COMMANDS['runner-budget-policy'],
+  ...SUITE_COMMANDS['cron-budget'],
   // Red a whole CI round (#1742, a migration without a final newline; task bdf94f6c): node scripts/migration-ledger.mjs verify reads
   // tracked files and Node's standard library only, seconds, no database. The clued-cloud suite's own object. (production-schema-drift.test.mjs
   // stays out: one test imports async-exit-hook, an npm dependency, and --run-prepush links none.)
