@@ -20,20 +20,26 @@ export const HEAD_READ_EVERY_MS = 3_000;
 export const HEAD_READS = 20;
 const SHA = /^[0-9a-f]{40}$/;
 
-async function bringUpToken({ env, fetchImpl, now }) {
+// 读 App 安装、铸一枚只限本仓库的安装令牌；permissionsOf 从安装已有的权限得出本次申请的权限。
+async function installationToken({ env, fetchImpl, now }, permissionsOf) {
   // Whimwren 改名 B4：先认 WHIMWREN_ADMISSION_APP_*（非空就用），没有再认旧的 CLUED_ADMISSION_APP_*。
   const appId = String(renamedSetting(env, 'ADMISSION_APP_ID') ?? '').trim(), key = String(renamedSetting(env, 'ADMISSION_APP_PRIVATE_KEY') ?? '').trim();
   if (!appId || !key) return { token: null, reason: '执行者 App 未配置（WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY）' };
   const jwt = appJwt(appId, key, Math.floor(now() / 1000));
   const installation = await appRequest(fetchImpl, env, 'GET', `/repos/${env.GITHUB_REPOSITORY}/installation`, jwt);
   if (installation.status !== 200 || !installation.body?.id) return { token: null, reason: `读 App 安装返回 HTTP ${installation.status}` };
-  const workflows = installation.body.permissions?.workflows === 'write';
-  const permissions = workflows ? { ...BRING_UP_PERMISSIONS, ...WORKFLOWS_PERMISSION } : BRING_UP_PERMISSIONS;
+  const permissions = permissionsOf(installation.body.permissions ?? {});
   const minted = await appRequest(fetchImpl, env, 'POST', `/app/installations/${installation.body.id}/access_tokens`, jwt,
     { repositories: [env.GITHUB_REPOSITORY.split('/')[1]], permissions });
-  if (minted.status === 201 && minted.body?.token) return { token: minted.body.token, reason: null, workflows };
-  return { token: null, workflows,
+  if (minted.status === 201 && minted.body?.token) return { token: minted.body.token, reason: null, permissions };
+  return { token: null, permissions,
     reason: `执行者 App 取不到带 ${Object.entries(permissions).map(([k, v]) => `${k}: ${v}`).join('、')} 的令牌（HTTP ${minted.status}）` };
+}
+
+async function bringUpToken(args) {
+  const { token, reason, permissions } = await installationToken(args,
+    granted => granted.workflows === 'write' ? { ...BRING_UP_PERMISSIONS, ...WORKFLOWS_PERMISSION } : BRING_UP_PERMISSIONS);
+  return { token, reason, workflows: permissions?.workflows === 'write' };
 }
 
 // -> { result, reason, pr, head_sha, merged_head_sha?, main_sha? }。result：merged（已合入并发了证明）；refused（update-branch 被拒：
@@ -91,5 +97,42 @@ export async function trainBringUp({ env, fetchImpl, pr, head, now = () => Date.
       { merged_head_sha: merged, main_sha: parents[1] });
   } catch (error) {
     return done('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+// 结果通知（任务 86ff3f0b，D:/w/tmp/PLAN-86ff3f0b-train-card-20261226.md §2.6；框架修订 44）：已合入、已退队、上车门红的状态检查写成之后，
+// 用执行者 App 在 PR 上发一条评论。检查是唯一依据，评论只是通知：读不出、发不出只记一行日志，从不抛、不重试。
+export const COMMENT_PERMISSIONS = Object.freeze({ pull_requests: 'write' });
+const COMMENT_TIMEOUT_MS = 10_000;
+const COMMENT_PAGE = 100;
+// 首行标记：同一 head 同一结果只发一次；退队按批分开（重新入队后再次退队要再通知）。
+const resultMarker = ({ headSha, state, batchId }) =>
+  `<!-- whimwren-train-result:v1 head=${headSha} state=${state} batch=${(state === 'released' && batchId) || 'none'} -->`;
+
+export async function postTrainResults({ env, fetchImpl, notices, now = () => Date.now(), log = console.log }) {
+  const skip = (notice, reason) => {
+    try { log(JSON.stringify({ train_comment: 'skipped', pr: notice?.pr ?? null, reason: String(reason).slice(0, 300) })); }
+    catch { /* 只是日志 */ }
+  };
+  const why = error => error instanceof Error ? error.message : String(error);
+  const timed = (url, init) => fetchImpl(url, { ...init, signal: AbortSignal.timeout(COMMENT_TIMEOUT_MS) });
+  let token = null, reason = null;
+  try {
+    ({ token, reason } = await installationToken({ env, fetchImpl: timed, now }, () => COMMENT_PERMISSIONS));
+  } catch (error) { reason = why(error); }
+  for (const notice of Array.isArray(notices) ? notices : []) {
+    try {
+      if (!token) { skip(notice, reason); continue; }
+      const route = `/repos/${env.GITHUB_REPOSITORY}/issues/${notice.pr}/comments`, marker = resultMarker(notice);
+      const listed = await appRequest(timed, env, 'GET', `${route}?per_page=${COMMENT_PAGE}`, token);
+      // 读不出、或首页已满（看不全就认不准发没发过）都不发。
+      if (listed.status !== 200 || !Array.isArray(listed.body)) { skip(notice, `读评论返回 HTTP ${listed.status}`); continue; }
+      if (listed.body.length >= COMMENT_PAGE) { skip(notice, `评论已满 ${COMMENT_PAGE} 条`); continue; }
+      if (listed.body.some(comment => comment?.performed_via_github_app?.id === ADMISSION_APP_ID
+        && String(comment.body ?? '').split(/\r?\n/)[0] === marker)) continue;
+      const posted = await appRequest(timed, env, 'POST', route, token,
+        { body: `${marker}\n${notice.headline}\n\n**下一步**：${notice.next}\n\n详情：${notice.detailsUrl}` });
+      if (posted.status !== 201) skip(notice, `发评论返回 HTTP ${posted.status}`);
+    } catch (error) { skip(notice, why(error)); }
   }
 }
