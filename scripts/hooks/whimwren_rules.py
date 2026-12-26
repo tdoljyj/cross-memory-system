@@ -34,6 +34,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -524,20 +525,36 @@ def read_text(path: str) -> str:
         return ""
 
 
+# One hook run looks at the same session several times.
+@lru_cache(maxsize=2)
 def session_entries(transcript: str) -> list:
     if not transcript or not Path(transcript).is_file():
         return []
     return guard.load_session(Path(transcript))
 
 
+@lru_cache(maxsize=2)
+def tail_text(transcript: str) -> tuple:
+    """(the end of the session's own transcript, whether its start was left out)"""
+    try:
+        return guard.tail_text(Path(transcript)) if transcript else ("", False)
+    except OSError:
+        return "", False
+
+
+@lru_cache(maxsize=2)
+def subagent_texts(transcript: str) -> list:
+    try:
+        return guard.subagent_texts(Path(transcript))
+    except OSError:
+        return []
+
+
 def mentions(transcript: str, needle: str) -> bool:
     """A cheap look before parsing: does the session or a subagent of it hold `needle`?"""
     if not transcript:
         return False
-    if needle in read_text(transcript):
-        return True
-    folder = Path(transcript).with_suffix("") / "subagents"
-    return any(needle in read_text(str(path)) for path in folder.glob("agent-*.jsonl"))
+    return needle in tail_text(transcript)[0] or any(needle in text for text in subagent_texts(transcript))
 
 
 def blocks(entry: dict) -> list:
@@ -574,7 +591,7 @@ def committed_writes(entries: list):
 def candidates(transcript: str, prompt_id: str):
     """(raw text, verdict) of every entry that could be the message: verdict is
     "human", "not_human" or "unknown"."""
-    for line in read_text(transcript).split("\n"):
+    for line in tail_text(transcript)[0].split("\n"):
         if prompt_id and prompt_id not in line and "queued_command" not in line:
             continue
         try:
@@ -623,6 +640,10 @@ def check_source(transcript: str, prompt_id: str, quote: str) -> str:
         if verdict == "human" and not typed:
             verdict = "not_human"
         seen.add(verdict)
+    text, partial = tail_text(transcript)
+    if partial and '"promptId"' not in text[:max(0, text.find(prompt_id))]:
+        # The message may begin in the part that was not read: do not call it someone else's.
+        seen = {"unknown" if verdict == "not_human" else verdict for verdict in seen}
     for verdict in ("human", "unknown", "not_human"):
         if verdict in seen:
             return verdict
@@ -707,13 +728,19 @@ def rule_returns(entries: list):
 
 
 def missing_rules(entries: list) -> str | None:
-    """None when the latest rules are in context; otherwise a key naming this absence."""
+    """None when the latest rules are in context, or when the part of a long session that was
+    read cannot show it; otherwise a key naming this absence."""
     boundaries = [pos for pos, entry in enumerate(entries) if not entry.get("isSidechain")
                   and entry.get("type") == "system" and entry.get("subtype") == "compact_boundary"]
     if not boundaries:
         boundaries = [pos for pos, entry in enumerate(entries)
                       if not entry.get("isSidechain") and entry.get("isCompactSummary")]
     boundary = boundaries[-1] if boundaries else -1
+    # What SessionStart fetches for a compaction is logged just before its boundary.
+    start = boundary
+    while start > 0 and (entries[start - 1].get("isSidechain")
+                         or entries[start - 1].get("type") not in ("user", "assistant")):
+        start -= 1
     latest, full = None, []
     for pos, text in sorted(rule_returns(entries), key=lambda item: item[0]):
         found = FINGERPRINT.findall(text)
@@ -721,9 +748,15 @@ def missing_rules(entries: list) -> str | None:
             latest, unchanged = found[-1]
             if not unchanged:
                 full.append((pos, latest))
-    if latest and any(pos > boundary and fingerprint == latest for pos, fingerprint in full):
+    if latest and any(fingerprint == latest and (pos > boundary or pos >= start and (
+            entries[pos].get("attachment") or {}).get("hookEvent") == "SessionStart") for pos, fingerprint in full):
         return None
-    return f"{boundary}:{latest or 'none'}"
+    if boundary < 0 and getattr(entries, "partial", False):
+        return None
+    # Named by the entry, not its position, which moves as the session grows.
+    entry = entries[boundary] if boundaries else {}
+    where = entry.get("uuid") or entry.get("timestamp") or boundary
+    return f"{where}:{latest or 'none'}"
 
 
 def connected(entries: list) -> bool:

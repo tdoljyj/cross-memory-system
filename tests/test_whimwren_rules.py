@@ -687,6 +687,16 @@ class DeliveryTest(Harness):
         self.log("s", [entry("compact_boundary"), said("又压缩了")])
         self.assertIn(self.MISSING, self.prompt("s", "继续"))
 
+    def test_11_text_fetched_during_compaction_is_logged_before_its_boundary(self):
+        self.log("s", [full("aaaa1111"), human("开始"), said("好")])
+        self.log("s", [full("aaaa1111"), entry("compact_boundary"), entry("compact_summary", text="摘要"), said("接着做")])
+        self.assertNotIn(self.MISSING, self.prompt("s", "继续"))
+        # The same text added for a message, not by SessionStart, was compacted away with it.
+        lost = full("aaaa1111")
+        lost["attachment"].update(hookName="UserPromptSubmit", hookEvent="UserPromptSubmit")
+        self.log("s", [human("再来"), lost, entry("compact_boundary"), said("接着做")])
+        self.assertIn(self.MISSING, self.prompt("s", "继续"))
+
     def test_11_cleared_session_without_the_text_is_asked(self):
         self.log("cleared", [human("开始"), said("好")])
         self.assertIn(self.MISSING, self.prompt("cleared", "继续"))
@@ -719,6 +729,61 @@ class DeliveryTest(Harness):
     def test_stop_does_not_check_delivery_where_the_prompt_hook_is_not_wired(self):
         self.log("s", [human("开始"), said("好")])
         self.assertEqual(self.stop("s").returncode, 0)
+
+
+class LongSessionTest(Harness):
+    """Only the end of a long transcript is read; what was not read is not guessed."""
+    LIMIT = 20000
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.env["WHIMWREN_TRANSCRIPT_TAIL_BYTES"] = str(self.LIMIT)
+
+    def pad(self, session: str, subagent: str = "") -> None:
+        self.log(session, [said("x" * 1000) for _ in range(self.LIMIT // 1000 + 2)], subagent)
+
+    def test_20_local_memory_only_is_blocked(self):
+        self.pad("s")
+        self.log("s", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+        self.assertGreater(self.transcript("s").stat().st_size, self.LIMIT)
+        self.assertEqual(self.write_tool("s", self.memory_file(), RULE).get("permissionDecision"), "deny")
+
+    def test_delivery_is_judged_only_from_what_was_read(self):
+        del self.env["WHIMWREN_RULES_DELIVERY"]
+        missing = DeliveryTest.MISSING
+        self.log("early", [full("aaaa1111"), human("开始")])
+        self.pad("early")
+        self.assertNotIn(missing, self.prompt("early", "继续"), "the text may be in the part not read")
+        self.pad("s")
+        self.log("s", [entry("compact_boundary"), said("接着做")])
+        self.assertIn(missing, self.prompt("s", "继续"))
+        self.log("s", [said("又做了一步")])
+        self.assertNotIn(missing, self.prompt("s", "再继续"), "the same absence is reported once as the session grows")
+        self.log("s", [full("aaaa1111")])
+        self.assertNotIn(missing, self.prompt("s", "继续"))
+
+    def test_kept_rule_is_not_dropped_when_its_message_was_not_read(self):
+        rid = self.keep("s")
+        self.pad("s")
+        self.log("s", [human(f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">", "p1")])
+        self.prompt("s", "继续", "p2")
+        self.assertEqual([path.stem for path in self.kept()], [rid])
+
+    def test_pasted_text_that_was_read_is_still_dropped(self):
+        self.pad("s")
+        self.prompt("s", RULE, "p2")
+        self.assertEqual(len(self.kept()), 1)
+        self.log("s", [human("上一条", "p1"), said("好"), human(
+            f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">", "p2"), said("好")])
+        self.prompt("s", "继续", "p3")
+        self.assertEqual(self.kept(), [])
+
+    def test_receipt_in_a_long_subagent_transcript_settles(self):
+        rid = self.keep("s")
+        self.pad("s", "a1")
+        self.log("s", write_rule(rid), "a1")
+        self.prompt("s", "继续", "p2")
+        self.assertEqual(self.kept(), [])
 
 
 class LocalMemoryTest(Harness):
