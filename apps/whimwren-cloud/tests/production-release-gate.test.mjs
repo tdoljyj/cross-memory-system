@@ -631,10 +631,10 @@ test('fleet-accept only checks the published request and opens the Owner request
   assert.match(open.text, /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
   assert.match(open.text, /if \[ "\$delivery" = yes \]; then\n +CLUED_FLEET_DATABASE_URL="\$database_url" node scripts\/ci\/whimwren-fleet-accept\.mjs delivery < "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"\n +exit\n +fi\n +psql\(\)/);
   assert.match(open.text, /-c "copy door_input\(line\) from stdin with \(format csv, delimiter e'\\x01', quote e'\\x02'\)"/);
-  assert.match(open.text, /-c "select clued_private\.fleet_accept_door_v1\(line::jsonb\)::text from door_input"/);
+  assert.match(open.text, /-c "select whimwren_private\.fleet_accept_door_v1\(line::jsonb\)::text from door_input"/);
   assert.match(open.text, /< "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"/);
   assert.match(open.text, /whimwren-fleet-accept\.mjs report --error-file "\$err"/);
-  assert.match(open.text, /to_regprocedure\('clued_private\.fleet_accept_door_v1\(jsonb\)'\)/);
+  assert.match(open.text, /to_regprocedure\('whimwren_private\.fleet_accept_door_v1\(jsonb\)'\)/);
   for (const step of [check, open]) {
     assert.match(step.text, /NODE_OPTIONS: ''/);
     assert.doesNotMatch(step.text.slice(step.text.indexOf('run: |')), /\$\{\{|FLEET_VERSION|FLEET_REQUEST_SHA256|release_door_v1|owner_auto_approve/, step.name);
@@ -1013,7 +1013,7 @@ test('the fleet-accept script lets only a checked request of this repository on 
   assert.equal(accepted.ok, true);
   assert.equal(accepted.confirm_url, null);
   for (const [errorText, words] of [
-    ['ERROR:  function clued_private.fleet_accept_door_v1(jsonb) does not exist', /mode=migrate.*20261125100000_fleet_accept_door_v1\.sql/],
+    ['ERROR:  function whimwren_private.fleet_accept_door_v1(jsonb) does not exist', /mode=migrate.*20261125100000_fleet_accept_door_v1\.sql/],
     ['ERROR:  fleet_accept_version_already_accepted', /已经以另一份请求或另一个包被接受过/],
     ['ERROR:  release_door_identity_missing', /发布身份/],
     ['ERROR:  permission denied for function fleet_accept_door_v1', /登录角色无权/],
@@ -1059,7 +1059,7 @@ test('a release with migrations stops before any production credential is read',
 
 test('deploy and migrate consume an Owner Grant before they change production', () => {
   // Release door v1 (FABLE-release-identity-autonomous-20261119 §1.2): the door
-  // is clued_private.release_door_v1, called with the migration database login
+  // is whimwren_private.release_door_v1, called with the migration database login
   // of the clued-release environment (no token). migrate consumes inside the
   // transaction of its first file; deploy consumes in its own step first.
   const steps = productionWorkflow.split(/\n      - /).slice(1);
@@ -1085,7 +1085,7 @@ test('deploy and migrate consume an Owner Grant before they change production', 
     assert.match(steps[grant], /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
     assert.match(steps[grant], /whimwren-release-door\.mjs/);
     assert.match(steps[grant], /input --mode (deploy|migrate)/);
-    assert.match(steps[grant], /clued_private\.release_door_v1\(/);
+    assert.match(steps[grant], /whimwren_private\.release_door_v1\(/);
   }
   assert.match(steps[migrateGrant], /MIGRATIONS: \$\{\{ inputs\.migrations \}\}/);
   // Steps that change production come after their grant. deploy also runs the
@@ -1116,10 +1116,10 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   // present), execute, activation readiness, probe, ledger. There is no install
   // branch. A file that breaks the door, or a missing grant, rolls back.
   const order = ["if md5(s) is distinct from '$expected' then raise exception",
-    "if '$order' = 'consume' then", 'answer := clued_private.release_door_v1(door_input);', 'execute s;',
+    "if '$order' = 'consume' then", 'answer := whimwren_private.release_door_v1(door_input);', 'execute s;',
     "raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;",
-    "to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()')",
-    "perform clued_private.storage_conflict_require_scheduler_v1();", "raise exception 'release_door_probe_failed'",
+    "to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()')",
+    "perform whimwren_private.storage_conflict_require_scheduler_v1();", "raise exception 'release_door_probe_failed'",
     "raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;",
     'insert into supabase_migrations.schema_migrations', 'commit;'];
   const at = order.map((text) => apply.indexOf(text));
@@ -2789,7 +2789,7 @@ test('the release-path guard fails every use of a configuration path but readWra
 
 // Release door v1 (FABLE-release-identity-autonomous-20261119 §3, PR-C): the
 // one-time bootstrap is done (migrate 44480053587, 2026-11-19), so the apply
-// step has no install branch any more: without clued_private.release_door_v1
+// step has no install branch any more: without whimwren_private.release_door_v1
 // no migration runs, whatever its md5.
 test('the release workflow has no release door install branch', () => {
   const applyStep = productionWorkflow.split(/\n      - /).find((step) => step.startsWith('name: Apply the named migrations\n'));

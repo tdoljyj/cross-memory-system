@@ -193,9 +193,26 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 // Whimwren 改名 B4（PR-2）：十个门控工作流已换成 PR-1 预登记的终版字节（fixtures/whimwren-b4-gated-safe-rename.json 的 after）。
 // 下面凡是“盘上已装的前一版”的核对，先换回预登记时已装的那一版（before，从 Git 对象取）。
 const B4_SAFE_RENAME_ROWS = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/whimwren-b4-gated-safe-rename.json"), "utf8")).rows;
+// Whimwren 改名 B4（第三轮预登记）：四个门控工作流的下一版已登记（fixtures/whimwren-b4-relay-audience-prereg.json）。
+// installed=false 时盘上仍是 before；装上后（true）先按逐字替换倒回 before（PR-2 装上的那一版），再走下面的还原。
+const B4_R3 = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/whimwren-b4-relay-audience-prereg.json"), "utf8"));
+const b4R3Swap = (text, row, back = false) => row.swaps.reduce((t, [from, to, count]) => {
+  const [a, b] = back ? [to, from] : [from, to];
+  assert.equal(t.split(a).length, count + 1, `${row.file}: ${a}`);
+  return t.split(a).join(b);
+}, text);
+const readR3Unwound = (rel) => {
+  const text = fs.readFileSync(path.join(ROOT, rel), "utf8"), row = B4_R3.rows.find((r) => r.file === rel);
+  if (!row) return text;
+  assert.equal(workflowBlob(text), B4_R3.installed ? row.after : row.before, `${rel}: disk generation`);
+  if (!B4_R3.installed) return text;
+  const before = b4R3Swap(text, row, true);
+  assert.equal(workflowBlob(before), row.before, rel);
+  return before;
+};
 const readRepoWorkflow = (file) => {
   const rel = file.includes("/") ? file : `.github/workflows/${file}`;
-  const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const text = readR3Unwound(rel);
   const row = B4_SAFE_RENAME_ROWS.find((r) => r.file === rel);
   // 不在那十个里的门控工作流（算力面板、隔离探针）在 PR-2 只把门命令换成新评估器路径（登记的门 92841947…）；前一版就是换回旧路径。
   if (!row) return text.replaceAll("run: node scripts/ci/whimwren-work-admission.mjs --mode gate", "run: node scripts/ci/clued-work-admission.mjs --mode gate");
@@ -6950,4 +6967,43 @@ test("B4 rename: a staged ordinary registration is read under the new schema nam
     assert.throws(view(`${prefix}.bootstrap-ordinary-source-stage/1`, `${prefix}.bootstrap-ordinary-role-stage/1`), /Source\/Role identity/);
   assert.throws(view("other.bootstrap-ordinary-source-stage/1", "clued.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
   assert.throws(view("clued.bootstrap-ordinary-source-stage/1", "other.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
+});
+
+// Whimwren 改名 B4（第三轮预登记）：contract-placement、gitleaks、trivy 的中继 OIDC 受众与通知标题改 whimwren-hosted-relay-v1，
+// gitleaks 的 reviewed-finding 标记抽取两种名都认并重钉 trusted base 上的五个值，contract-placement 与 public-mcp-protocol
+// 在旧的 __CLUED_BUILD_SHA__ 之外再定义 __WHIMWREN_BUILD_SHA__。每个新字节都是登记簿里的 Source，唯一前驱是 PR-2 装上的那一版，
+// 门作业字节不变。候选文本取自登记簿，不读仓库工作流：工作流改前改后都成立。没有这次登记，工作流 PR 被拒。
+for (const row of B4_R3.rows) test(`whimwren B4 round 3 ${row.file}: the installed ${row.before.slice(0, 8)} to ${row.after.slice(0, 8)} passes the gate; every other transition stays refused`, async () => {
+  const kind = row.placement ? "placement" : "bootstrap_ordinary", code = `workflow_gate:${row.file}:${kind}_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/whimwren-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/whimwren-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, row.file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  const next = registered(row.after), predecessor = registered(row.before);
+  assert.equal(next, b4R3Swap(predecessor, row), "only the fixture's exact swaps differ");
+  assert.equal(admissionModule.sha256Hex(next), row.sha256);
+  assert.deepEqual(rolesForSource(roleSpecs, row.file, row.after).map((role) => [role.job_id, role.definition_sha256]), row.roles);
+  assert.ok(rolesForSource(roleSpecs, row.file, row.after).every((role) => roleDefinitionDigest(role.definition) === role.definition_sha256));
+  for (const text of [predecessor, next]) assert.equal(sha256Hex(workflowJobs(text).find((job) => job.name === "admission-gate").lines.join("\n")), row.gate);
+  assert.equal(GATE_JOB_SHA256.has(row.gate), true);
+  assert.equal(admissionModule.bootstrapOrdinaryKnownFile(row.file), row.ordinary);
+  if (row.file !== ".github/workflows/public-mcp-protocol.yml") {
+    assert.doesNotMatch(next, /clued-hosted-relay-v1/); assert.match(next, /audience=whimwren-hosted-relay-v1/);
+  }
+  const judge = async (base, head, entry = { filename: row.file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === row.file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.deepEqual(await judge(next, predecessor), [code]);
+  assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: row.file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+  // A skipped generation stays refused: the PR-1 predecessor of the installed bytes cannot jump straight to these.
+  const older = [profiles.workflows[row.file], ...profiles.workflows[row.file].accepted_sources]
+    .filter((source) => ![row.before, row.after].includes(source.workflow_blob) && workflowIsGated(source.source_yaml));
+  assert.ok(older.length > 0);
+  for (const source of older) assert.ok((await judge(source.source_yaml, next)).includes(code), source.workflow_blob);
 });

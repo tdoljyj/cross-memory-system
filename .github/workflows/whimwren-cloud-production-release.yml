@@ -564,7 +564,7 @@ jobs:
       #
       # Release door v1 (FABLE-release-identity-autonomous-20261119 §1.2, §2):
       # the Owner Grant for every named file (with the deploy of this commit) is
-      # consumed by clued_private.release_door_v1 inside the first file's
+      # consumed by whimwren_private.release_door_v1 inside the first file's
       # transaction, before the file runs; its input is the first COPY line, not
       # SQL text. No grant: the transaction rolls back, a request_only call
       # leaves the pending request and its link, and the run fails. Every file's
@@ -594,9 +594,9 @@ jobs:
           door_call() { psql -q -tA -v VERBOSITY=terse \
             -c "create temp table door_input(line text)" \
             -c "copy door_input(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')" \
-            -c "select clued_private.release_door_v1(line::jsonb)::text from door_input"; }
+            -c "select whimwren_private.release_door_v1(line::jsonb)::text from door_input"; }
           door_input=$(grant input --mode migrate)
-          door=$(psql -tA -c "select to_regprocedure('clued_private.release_door_v1(jsonb)') is not null")
+          door=$(psql -tA -c "select to_regprocedure('whimwren_private.release_door_v1(jsonb)') is not null")
           err=$(mktemp "$RUNNER_TEMP/whimwren-release-door-XXXXXX")
           trap 'rm -- "$err"' EXIT
           applied='[]'
@@ -633,7 +633,7 @@ jobs:
             if [ "$first" = no ]; then order=probe
             elif [ "$door" = t ]; then order=consume
             else
-              echo "::error title=发布门::发布门 clued_private.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"
+              echo "::error title=发布门::发布门 whimwren_private.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"
               exit 1
             fi
             version=$(date -u +%Y%m%d%H%M%S)
@@ -650,7 +650,7 @@ jobs:
           begin
             if md5(s) is distinct from '$expected' then raise exception 'migration text differs from the file'; end if;
             if '$order' = 'consume' then
-              answer := clued_private.release_door_v1(door_input);
+              answer := whimwren_private.release_door_v1(door_input);
               insert into door_answer values (answer);
               if answer->>'consumed' is distinct from 'true' then raise exception 'release_grant_not_consumed'; end if;
             end if;
@@ -668,14 +668,14 @@ jobs:
             -- Scheduler readiness is an activation dependency of storage I9.
             -- Check inside this same transaction, before the migration ledger
             -- can record success. Earlier schemas have no such dependency.
-            if to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is not null then
-              perform clued_private.storage_conflict_require_scheduler_v1();
+            if to_regprocedure('whimwren_private.storage_conflict_require_scheduler_v1()') is not null then
+              perform whimwren_private.storage_conflict_require_scheduler_v1();
             end if;
             -- The door must still work before this file can commit. It answered before this file ran, so whatever
             -- it says now, in its own words too, is the doing of this file: all of it carries release_door_probe_failed.
             begin
-              if to_regprocedure('clued_private.release_door_v1(jsonb)') is null then raise exception 'release_door_probe_failed'; end if;
-              if clued_private.release_door_v1(jsonb_build_object('probe', true))->>'status' is distinct from 'ok' then
+              if to_regprocedure('whimwren_private.release_door_v1(jsonb)') is null then raise exception 'release_door_probe_failed'; end if;
+              if whimwren_private.release_door_v1(jsonb_build_object('probe', true))->>'status' is distinct from 'ok' then
                 raise exception 'release_door_probe_failed';
               end if;
             exception when others or assert_failure then
@@ -772,7 +772,7 @@ jobs:
           err=$(mktemp "$RUNNER_TEMP/whimwren-fleet-accept-XXXXXX")
           trap 'rm -f -- "$err"' EXIT
           # The door comes with a migration; say so plainly when it is not there yet.
-          door=$(psql -q -tA -c "select to_regprocedure('clued_private.fleet_accept_door_v1(jsonb)') is not null" 2>"$err") || true
+          door=$(psql -q -tA -c "select to_regprocedure('whimwren_private.fleet_accept_door_v1(jsonb)') is not null" 2>"$err") || true
           if [ "$door" = "f" ]; then
             echo "::error title=接受节点版本::接受门不在这个数据库里。先触发一次 mode=migrate，migrations 填 20261125100000_fleet_accept_door_v1.sql，再重跑本次。" >&2
             exit 1
@@ -780,7 +780,7 @@ jobs:
           answer=$(psql -q -tA -v VERBOSITY=terse \
             -c "create temp table door_input(line text)" \
             -c "copy door_input(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')" \
-            -c "select clued_private.fleet_accept_door_v1(line::jsonb)::text from door_input" \
+            -c "select whimwren_private.fleet_accept_door_v1(line::jsonb)::text from door_input" \
             < "$RUNNER_TEMP/whimwren-fleet-accept-input.json" 2>"$err") || true
           cat -- "$err" >&2
           printf '%s\n' "$answer" | node scripts/ci/whimwren-fleet-accept.mjs report --error-file "$err"
@@ -932,7 +932,7 @@ jobs:
           retention-days: 30
       # OwnerCredential §6.1, release door v1: consume one use of the Owner's
       # grant for this commit before anything changes production, through
-      # clued_private.release_door_v1 with the migration database login (the
+      # whimwren_private.release_door_v1 with the migration database login (the
       # release identity; no token). The input is COPY data, not SQL text. It
       # runs after the release gate and the credential checks, so a deploy the
       # gate stops uses no grant (run 37329072487 used its grant and then
@@ -959,7 +959,7 @@ jobs:
           answer=$(node scripts/ci/whimwren-release-door.mjs input --mode deploy | psql -q -tA -v VERBOSITY=terse \
             -c "create temp table door_input(line text)" \
             -c "copy door_input(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')" \
-            -c "select clued_private.release_door_v1(line::jsonb)::text from door_input" 2>"$err") || true
+            -c "select whimwren_private.release_door_v1(line::jsonb)::text from door_input" 2>"$err") || true
           cat -- "$err" >&2
           printf '%s\n' "$answer" | node scripts/ci/whimwren-release-door.mjs report --mode deploy --error-file "$err"
       - name: Ensure Storage job queue exists

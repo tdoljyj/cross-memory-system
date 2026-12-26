@@ -6,7 +6,7 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "skill.whimwren": "1.0.34",
   "agent-contract": "74",
   "mcp.server": "0.9.23",
-  "hook.runner-job-started": "1.0.14",
+  "hook.runner-job-started": "1.0.15",
   "hook.runner-loader": "1.3.0",
   "hook.capture-guard": "1.0.5",
   "hook.work-claim-guard": "1.1.15",

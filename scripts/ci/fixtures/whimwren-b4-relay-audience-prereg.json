@@ -1,0 +1,153 @@
+{
+  "schema": "whimwren.b4-gated-prereg-fixture/1",
+  "note": "Whimwren 改名 B4（第三轮预登记）：四个门控工作流下一版的逐字替换（from, to, 出现次数）。installed=false：盘上仍是 before；工作流 PR 装上后改成 true。",
+  "installed": false,
+  "rows": [
+    {
+      "file": ".github/workflows/contract-placement.yml",
+      "before": "08754d49dec6ba5534ed5e6a80a489d6c3c92433",
+      "after": "1360f654a972420766ff05008a7d93b3e30d4758",
+      "sha256": "9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296",
+      "gate": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+      "roles": [
+        [
+          "contract-placement",
+          "71a285f47416a19f5324fab2ae4f37bd6cbd079de004ab69dd782f7e6e294433"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": false,
+      "placement": true,
+      "swaps": [
+        [
+          "audience=clued-hosted-relay-v1",
+          "audience=whimwren-hosted-relay-v1",
+          1
+        ],
+        [
+          "::notice title=clued-hosted-relay-v1::",
+          "::notice title=whimwren-hosted-relay-v1::",
+          1
+        ],
+        [
+          "--define:__CLUED_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --outfile=",
+          "--define:__CLUED_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --define:__WHIMWREN_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --outfile=",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/gitleaks.yml",
+      "before": "d7c2c7c5572d26b3feed2a6162ac3ae2bd5c1462",
+      "after": "4e1e50c8583a9ef5c970f058f216ee7e37260775",
+      "sha256": "8a0d579e5951f672beb9ac1517eff5951c05a7649f3fb9d55f84f7dd3153f3c5",
+      "gate": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+      "roles": [
+        [
+          "gitleaks-trusted-self-hosted",
+          "d90fe91008cffa0596d57d531bc45d1ec1212a69c7416ddde6955a90a03c86b4"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "sed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml",
+          "sed -n -E 's/^# (clued|whimwren)-reviewed-finding: \\{\"fingerprint\":\"([0-9a-f]{40}):.*$/\\2/p' .gitleaks.toml",
+          1
+        ],
+        [
+          "f21a46cb2a0c2a61a63e0ebaf9115759cd244abcd99682c1d83da36d3b78061b  .gitleaks.toml",
+          "7848f42cfb1520c2258a6188bf88f002ad322e0c969c6e9b6962127ec2fce108  .gitleaks.toml",
+          1
+        ],
+        [
+          "4441bbee3b022be40a0e6533ee6f56241621babc961b0389c25d4484a298d67f  scripts/ci/reviewed_gitleaks.py",
+          "d7224d3b289a3fef9c54a2d2acee1ec9d21e69a8e3a841bd48f4380a8fb30dd8  scripts/ci/reviewed_gitleaks.py",
+          1
+        ],
+        [
+          "d395d46b18aa0dd642ecd5417d846750647152e1a97a20597b2bd295fd630870  scripts/ci/reviewed_gitleaks_historical.py",
+          "7656040557f4dbc7f04c1439eb99ef45021610ca7698fe2f6eb186a625141595  scripts/ci/reviewed_gitleaks_historical.py",
+          1
+        ],
+        [
+          "576a86a6061e6c4331ec952b4bc498570fe614b46131d1387c871c59d2cf80cb  $control/reviewed-commits",
+          "3c632792af82ed938c2b99302ef1ed422433a8fc413fbe9c96e1fec17f1dd23f  $control/reviewed-commits",
+          1
+        ],
+        [
+          "61b4af25bf5aea6dbc40591245d736f6ff26f7103f7c1d9bd16b878614a935fd  $scan/control/reviewed.ignore",
+          "feaee7014fbfcfc42d58470751720dd641d4b0ab8208228f62abf71b9e081d60  $scan/control/reviewed.ignore",
+          1
+        ],
+        [
+          "audience=clued-hosted-relay-v1",
+          "audience=whimwren-hosted-relay-v1",
+          1
+        ],
+        [
+          "::notice title=clued-hosted-relay-v1::",
+          "::notice title=whimwren-hosted-relay-v1::",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/public-mcp-protocol.yml",
+      "before": "fb62f541786553e235a64976834b3c0fa3df0d42",
+      "after": "95a1cab52361f9d26254158120ee80e0818c2393",
+      "sha256": "701f833275bd57b42cdbd8b2e3e94540a2a520f5f69320a6aa7d5c6db69cfb96",
+      "gate": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+      "roles": [
+        [
+          "trusted-self-hosted",
+          "bb84823dc877ac70a92fb2e5d72f4272bb979a4cd795da31d3089511f556a102"
+        ],
+        [
+          "untrusted-hosted",
+          "e97ed49bbaecb50a48694a538670a4abade975d860885e3b6be14152bfa384c3"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "--define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\"",
+          "--define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --define \"__WHIMWREN_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\"",
+          2
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/trivy.yml",
+      "before": "4b78f10ff2704ebd1dc9f9c740768fe68cc03866",
+      "after": "57b2dca597dcef3278653e4d54ba4b317f0244ef",
+      "sha256": "b40a5e73c7e5a6277b398a198aed847cbc0fb440699ae828055c64d6c37786dd",
+      "gate": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+      "roles": [
+        [
+          "trivy-trusted-self-hosted",
+          "a23e793de9465283c47f6486e6427ec719bf166e23be8ae8e184e76e6d43e367"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "audience=clued-hosted-relay-v1",
+          "audience=whimwren-hosted-relay-v1",
+          1
+        ],
+        [
+          "::notice title=clued-hosted-relay-v1::",
+          "::notice title=whimwren-hosted-relay-v1::",
+          1
+        ]
+      ]
+    }
+  ]
+}
