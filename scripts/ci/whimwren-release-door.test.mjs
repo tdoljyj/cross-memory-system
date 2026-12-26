@@ -30,7 +30,9 @@ test("release door v1: no release token, no PostgREST door, no advisory mode", (
       assert.doesNotMatch(text, gone, `${name} still names ${gone}`);
     }
   }
-  assert.equal(DOOR_FUNCTION, "clued_private.release_door_v1(jsonb)");
+  // The door is called through the renamed schema (migration 20261217000000 moved it to whimwren_private).
+  assert.equal(DOOR_FUNCTION, "whimwren_private.release_door_v1(jsonb)");
+  for (const [name, text] of [["workflow", WORKFLOW], ["script", SCRIPT]]) assert.doesNotMatch(text, /clued_private/, `${name} still calls the old schema`);
   // The old token-and-PostgREST script clued-release-grant.mjs is deleted with
   // the Host publisher package (Task 57445713); the workflow must not name it.
   assert.doesNotMatch(WORKFLOW, /clued-release-grant\.mjs/);
@@ -42,10 +44,14 @@ test("release door v1: no release token, no PostgREST door, no advisory mode", (
 
 // Task 57445713: the install branch is gone, so a missing door is never fixed by a migrate run.
 // The script's reason and the apply step's ::error say the same thing, word for word.
-const DOOR_MISSING = /发布门 clued_private\.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。/;
+const DOOR_MISSING = /发布门 whimwren_private\.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。/;
 test("release door v1: a missing door says why it is missing and not to rerun, as the workflow does", () => {
-  const { reason } = explain({ mode: "deploy", answerText: "", errorText: "ERROR:  function clued_private.release_door_v1(jsonb) does not exist", env: env() });
+  const { reason } = explain({ mode: "deploy", answerText: "", errorText: "ERROR:  function whimwren_private.release_door_v1(jsonb) does not exist", env: env() });
   assert.match(reason, DOOR_MISSING);
+  // psql names the schema the call used; a call through the old compatibility schema reads the same way.
+  for (const errorText of ["ERROR:  function clued_private.release_door_v1(jsonb) does not exist", 'ERROR:  schema "whimwren_private" does not exist', 'ERROR:  schema "clued_private" does not exist']) {
+    assert.match(explain({ mode: "deploy", answerText: "", errorText, env: env() }).reason, DOOR_MISSING, errorText);
+  }
   assert.doesNotMatch(reason, /自举|安装迁移/);
   const workflowError = WORKFLOW.match(/echo "::error title=发布门::([^"]*)"/);
   assert.ok(workflowError, "the apply step's missing-door ::error");
@@ -99,7 +105,7 @@ test("release door v1: a consumed grant admits, a pending request prints its lin
   assert.match(r.reason, /已有可用授权.*重跑/);
 
   for (const [errorText, expected] of [
-    ["ERROR:  function clued_private.release_door_v1(jsonb) does not exist", DOOR_MISSING],
+    ["ERROR:  function whimwren_private.release_door_v1(jsonb) does not exist", DOOR_MISSING],
     ["ERROR:  permission denied for function release_door_v1", /登录角色无权调用发布门/],
     ["ERROR:  release_door_probe_failed", /探门失败.*回滚/],
     ["psql: error: connection to server failed: password authentication failed", /连不上生产库/],
@@ -134,7 +140,7 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
     assert.match(fs.readFileSync(summary, "utf8"), /已消费授权 `g-1`/);
     assert.equal(await main(["report", "--mode", "migrate"], base, io(JSON.stringify(pending))), 1);
     assert.match(fs.readFileSync(summary, "utf8"), new RegExp(`请 Owner 打开 https://whimwren.com/confirm/${REQUEST}`));
-    fs.writeFileSync(errorFile, "ERROR:  function clued_private.release_door_v1(jsonb) does not exist\n");
+    fs.writeFileSync(errorFile, "ERROR:  function whimwren_private.release_door_v1(jsonb) does not exist\n");
     assert.equal(await main(["report", "--mode", "deploy", "--error-file", errorFile], base, io("")), 1);
     assert.match(fs.readFileSync(summary, "utf8"), DOOR_MISSING);
   } finally {
