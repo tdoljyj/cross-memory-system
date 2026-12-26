@@ -89,7 +89,7 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
             ($1,'synthetic','Write only',$4,array['context:write'],array['global']),
             ($1,'synthetic','Revoked',$5,array['context:read'],array['global'])`,
       [userId, allToken, projectAToken, writeOnlyToken, revokedToken, scopeA]);
-    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where token_hash=whimwren_private.credential_verifier_v1($1)', [revokedToken]);
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where token_hash=any(whimwren_private.credential_verifiers_v2($1))', [revokedToken]);
     const gateway = server.getPgClient();
     clients.push(gateway);
     await gateway.connect();

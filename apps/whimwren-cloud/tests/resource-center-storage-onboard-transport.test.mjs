@@ -40,7 +40,7 @@ test("onboarding is off by default: config answers a fixed reason, other routes 
     assert.equal(calls.length, 0);
   });
   await withFetch(() => { throw new Error("must not fetch"); }, async calls => {
-    assert.equal((await worker.fetch(post("/v1/storage/onboard/config", {}, "clued_bnd_" + "a".repeat(64)), base)).status, 401, "Binding tokens are refused");
+    assert.equal((await worker.fetch(post("/v1/storage/onboard/config", {}, "whimwren_bnd_" + "a".repeat(64)), base)).status, 401, "Binding tokens are refused");
     assert.equal(calls.length, 0);
   });
 });

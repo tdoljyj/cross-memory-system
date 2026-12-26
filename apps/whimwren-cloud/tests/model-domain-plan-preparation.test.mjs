@@ -116,7 +116,7 @@ test('new plan route is independent of the historical non-executable M1 placehol
 test('actual Worker call captures one current Binding, exposes a proposal and never submits a Native request', async () => {
   const worker = await loadContinuityWorker();
   const previousFetch = globalThis.fetch;
-  const token = 'clued_bnd_' + 'a'.repeat(64);
+  const token = 'whimwren_bnd_' + 'a'.repeat(64);
   const tokenHash = createHash('sha256').update(token).digest('hex');
   const calls = [];
   globalThis.fetch = async (url, options) => {

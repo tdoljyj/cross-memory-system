@@ -17,7 +17,7 @@ test("OAuth routes default disabled and cannot accept Binding or browser-selecte
   globalThis.fetch = async url => { calls++; assert.equal(String(url), env.SUPABASE_URL + "/auth/v1/user"); return Response.json({ id: "fixture-owner" }); };
   try {
     assert.equal((await worker.fetch(request("start", { connection_id: connection }), {})).status, 404);
-    assert.equal((await worker.fetch(request("start", { connection_id: connection }, "clued_bnd_" + "a".repeat(64)), env)).status, 401);
+    assert.equal((await worker.fetch(request("start", { connection_id: connection }, "whimwren_bnd_" + "a".repeat(64)), env)).status, 401);
     assert.equal(calls, 0);
     for (const key of ["managed_root", "profile", "client_id", "issuer", "vault"]) {
       assert.equal((await worker.fetch(request("start", { connection_id: connection, [key]: "caller-selected" }), env)).status, 403);
@@ -118,7 +118,7 @@ test('recovery start pins one job and describe fingerprint, without new executio
       assert.equal((await worker.fetch(request('recovery/start',{connection_id:connection,job_id:job,...bad}),env)).status,403);
     }
     assert.equal(calls.length,2);
-    assert.equal((await worker.fetch(request('recovery/start',{connection_id:connection,job_id:job},'clued_bnd_'+'a'.repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(request('recovery/start',{connection_id:connection,job_id:job},'whimwren_bnd_'+'a'.repeat(64)),env)).status,401);
   }finally{globalThis.fetch=original;}
 });
 test('automatic recovery is explicitly marked for one original job before returning Google consent URL',async()=>{

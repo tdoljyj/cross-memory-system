@@ -76,7 +76,7 @@ test("normal Clued Bindings, changed request digests and denied registration hav
     return Response.json({ status: "denied" });
   };
   try {
-    assert.equal((await worker.fetch(authorityRequest("clued_bnd_" + "b".repeat(40)), env, ctx)).status, 403);
+    assert.equal((await worker.fetch(authorityRequest("whimwren_bnd_" + "b".repeat(40)), env, ctx)).status, 403);
     assert.equal((await worker.fetch(authorityRequest(token, {
       ...envelope, request_sha256: "0".repeat(64),
     }), env, ctx)).status, 403);
@@ -107,7 +107,7 @@ test("writer route separates credentials, binds responses and fails closed on tr
   };
   try {
     assert.equal((await call(token)).status, 403);
-    assert.equal((await call("clued_bnd_" + "b".repeat(40))).status, 403);
+    assert.equal((await call("whimwren_bnd_" + "b".repeat(40))).status, 403);
     assert.equal((await call(writerToken, { ...body, request_sha256: "0".repeat(64) })).status, 403);
     assert.equal(calls.length, 0);
     const response = await call(writerToken);

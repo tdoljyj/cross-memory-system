@@ -4,7 +4,7 @@ import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid";
-const token = "clued_bnd_" + "a".repeat(40);
+const token = "whimwren_bnd_" + "a".repeat(40);
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
 const request = (body, bearer = token) => new Request(origin + "/v1/storage/jobs", {
   method: "POST", headers: { "content-type": "application/json", origin, authorization: "Bearer " + bearer }, body: JSON.stringify(body),
@@ -15,7 +15,7 @@ test("account job transport is off by default and requires a Binding, not a nati
   try {
     assert.equal((await worker.fetch(request({}), {})).status, 404);
     assert.equal((await worker.fetch(request({}, "native-jwt"), env)).status, 403);
-    assert.equal((await worker.fetch(request({}, "clued_bnd_short"), env)).status, 403);
+    assert.equal((await worker.fetch(request({}, "whimwren_bnd_short"), env)).status, 403);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = before; }
 });

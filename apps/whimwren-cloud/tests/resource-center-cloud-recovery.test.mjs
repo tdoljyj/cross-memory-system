@@ -170,7 +170,7 @@ test('native recovery HTTP accepts only original IDs, preserves native JWT plus 
   try {
     const input={...ref,action:'settle'};
     assert.equal((await worker.fetch(request(input),{})).status,404);
-    assert.equal((await worker.fetch(request(input,'clued_bnd_'+'a'.repeat(40)),env)).status,401);
+    assert.equal((await worker.fetch(request(input,'whimwren_bnd_'+'a'.repeat(40)),env)).status,401);
     assert.equal((await worker.fetch(request(input,'native-fixture','GET'),env)).status,405);
     assert.equal((await worker.fetch(request(input,'native-fixture','POST','https://untrusted.invalid'),env)).status,403);
     for(const extra of [{action:'submit'},{action:'recovery_load'},{action:['inspect']},{action:['settle']},{action:{}},{action:null},

@@ -26,7 +26,7 @@ const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fet
 const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true' };
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${'w'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'w'.repeat(43)}`;
 // 489152fa B6 PR-3a/3b: worker/credential-prefix.ts LEASE_KEY_PATTERN, old and new prefix
 const LEASE_KEY_PATTERN = '^(?:whimwren_lk_[0-9a-f]{64}|clued_lk_[0-9a-f]{64})$';
 const oauthToken = 'account-or-legacy-oauth-token';

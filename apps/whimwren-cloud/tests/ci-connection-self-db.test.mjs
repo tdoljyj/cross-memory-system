@@ -380,7 +380,7 @@ test('被轮换替换的节点 CI 连接：宽限到点清扫后经节点续期�
     const probe = await send(first);
     assert.equal(probe.status, 'ok', JSON.stringify(probe));
     assert.equal(probe.binding_id, first.binding.binding_id);
-    const token = 'clued_bnd_' + uuid();
+    const token = 'whimwren_bnd_' + uuid();
     const pending = await send(first, token);
     assert.equal(pending.status, 'pending_approval', JSON.stringify(pending));
     const note = (await sql('select agent_note from whimwren_private.owner_requests_v1 where id=$1', [pending.request_id])).agent_note;
@@ -411,13 +411,13 @@ test('被轮换替换的节点 CI 连接：宽限到点清扫后经节点续期�
     const plain = await node('expired-node');
     await sql("update whimwren_private.authorizations_v12 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [plain.binding.binding_id]);
     await sql('select whimwren_private.binding_expiry_sweep_v1()');
-    const automatic = await send(plain, 'clued_bnd_' + uuid());
+    const automatic = await send(plain, 'whimwren_bnd_' + uuid());
     assert.equal(automatic.status, 'committed', JSON.stringify(automatic));
     assert.equal((await sql('select automatic from whimwren_private.ci_connection_renewals_v1 where receipt_id=$1', [automatic.receipt_id])).automatic, true);
     const rotated = await node('rotated-with-decision');
     await rotate(rotated, 'rotated-with-decision-heir');
     await retire(rotated);
-    const pending = await send(rotated, 'clued_bnd_' + uuid());
+    const pending = await send(rotated, 'whimwren_bnd_' + uuid());
     assert.equal(pending.status, 'pending_approval', JSON.stringify(pending));
   });
 
