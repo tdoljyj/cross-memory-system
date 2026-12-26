@@ -585,7 +585,7 @@ const edgeScripts = (edge, files) => edge.scripts ?? [...files].filter((file) =>
 // a subprocess call. Each edge points from an input to its actual reader.
 const RUNTIME_READERS = new Map([
   ['config/node-governance-standard.json', [GOVERNANCE_TEST, RESIDENT + '/test/test_linux_tool.py']],
-  [FLEET + '/test/fixtures/clued-decision-mutate-3bc571a6.json', [FLEET + '/test/publish-fixtures.mjs']],
+  [FLEET + '/test/fixtures/whimwren-decision-mutate-3bc571a6.json', [FLEET + '/test/publish-fixtures.mjs']],
   ['scripts/ci/ci-shard-seconds.json', ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/local-verify.mjs']],
   ['scripts/ci/ci-required-selection.mjs', ['scripts/ci/local-suite-slot-guard.mjs', 'scripts/ci/local-verify.mjs']],
   [FLEET + '/bootstrap.ps1', [FLEET + '/test/test-bootstrap.ps1']],

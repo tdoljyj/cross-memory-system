@@ -273,7 +273,7 @@ test('attach-acceptance refuses an acceptance whose kit is not on the Release: n
 // rework: FABLE-renew-key-algorithm-ruling-20261119.md section 4; seal through the acceptance door: PLAN-accept-auto-seal-20261125 part B)
 // prepare and seal with the node-side parts stood in for (the real ones are the first-install test): the node's kit, its record material, the archive's Source.
 // kitOf gives new bytes on every read, as a real node does (template.versionFacts carries observedAt); kitReads counts them.
-// The ids and time the fake door answers by default are those of one real Decision return (fixtures/clued-decision-mutate-3bc571a6.json:
+// The ids and time the fake door answers by default are those of one real Decision return (fixtures/whimwren-decision-mutate-3bc571a6.json:
 // c556370f, receipt 7ccaefca, created 2026-11-19T12:22:39.628169+00:00); the fixture itself only gives the shape of a hand-written Decision
 // record, which has no way into seal any more (the generation-18 test below).
 const noRequest = async w => { await assert.rejects(fs.access(w.requestFile)); };

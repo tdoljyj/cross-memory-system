@@ -250,7 +250,7 @@
       "reason": "从没在必需检查里跑过，红绿未知；C4：活的进套件，死的删"
     },
     {
-      "path": "tests/test_clued_work_claim_guard.py",
+      "path": "tests/test_whimwren_work_claim_guard.py",
       "kind": "other-workflow",
       "workflow": "whimwren-capture-guard.yml",
       "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
