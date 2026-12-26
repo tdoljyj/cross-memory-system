@@ -9,7 +9,7 @@ import { build, stop } from "esbuild";
 
 // StorageFullCapability.v0.1 P5: the Worker recovery path re-verifies a
 // trash or untrash by GET only and settles through the verified record.
-const dir = await mkdtemp(path.join(os.tmpdir(), "clued-destructive-recovery-"));
+const dir = await mkdtemp(path.join(os.tmpdir(), "whimwren-destructive-recovery-"));
 async function load(name) {
   const outfile = path.join(dir, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL("../worker/" + name + ".ts", import.meta.url))], outfile, bundle: true, platform: "node", format: "esm" });
@@ -19,7 +19,7 @@ const { createStorageCloudRecovery } = await load("storage-cloud-recovery");
 const { createStorageCredentialVault } = await load("storage-credential-vault");
 stop();
 
-const ROOT = "G:/test/Clued_资料中心", TRACK = ROOT + "/20_P_产品与体验";
+const ROOT = "G:/test/Whimwren_资料中心", TRACK = ROOT + "/20_P_产品与体验";
 const ids = { owner: "10000000-0000-4000-8000-000000000001", connection: "20000000-0000-4000-8000-000000000002",
   job: "30000000-0000-4000-8000-000000000003", intent: "40000000-0000-4000-8000-000000000004", receipt: "50000000-0000-4000-8000-000000000005" };
 const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
@@ -27,7 +27,7 @@ const CONTENT = { size: "12", sha256: "c".repeat(64), md5: "d".repeat(32), head_
 const folder = (id, name, parent) => ({ id, name, parents: [parent], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" });
 
 async function setup(operation, { trashed = operation === "delete", parent = "track" } = {}) {
-  const files = new Map([["root", folder("root", "Clued_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
+  const files = new Map([["root", folder("root", "Whimwren_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
     ["file", { id: "file", name: "a.txt", parents: [parent], version: "9", trashed, mimeType: "text/plain",
       size: "12", sha256Checksum: "c".repeat(64), md5Checksum: "d".repeat(32), headRevisionId: "rev-1" }]]);
   const vaultConfig = { current_key_id: "test", keys: { test: randomBytes(32).toString("base64url") } };

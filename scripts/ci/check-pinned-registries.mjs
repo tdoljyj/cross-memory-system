@@ -9,17 +9,17 @@
 //   node scripts/ci/check-pinned-registries.mjs [--base <main commit>] [--root <checkout>] [--only <id>]...
 //
 // Registries covered (id: registry -> regeneration):
-//   reconcile  scripts/ci/clued-merge-reconcile-source.json   fixed workflow and Role (manual review)
+//   reconcile  scripts/ci/whimwren-merge-reconcile-source.json   fixed workflow and Role (manual review)
 //   control-source-pins  pure component-version changes in the initial control Source; all other historical pins stay fixed
 //   components config/whimwren-components.json                   scripts/whimwren_components.py (bump; no stored digest)
 //   agent-contract worker/generated/{agent-contract,components}.ts  generate-agent-contract.mjs
 //   plugin     integrations/claude-code/whimwren/ (copies of skills/hooks)  build_claude_code_plugin.py
-//   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/clued-cloud)
+//   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/whimwren-cloud)
 //   imprint-rules the imprint-rules block of a supabase migration   generate-imprint-domain-rules.mjs (needs npm ci)
 // The last four are generated files, not pinned hashes: each generator has a --check mode and a test in CI that fails
 // when the committed output is out of date, so they fail the same way and are listed here for the same reason.
 // Looked at and deliberately not covered (no regeneration command, or not changed by editing a file): the
-// clued-*-sources.json / source-pins / gated-proof registries (hand-reviewed pins of historical blobs, except the narrowly
+// whimwren-*-sources.json / source-pins / gated-proof registries (hand-reviewed pins of historical blobs, except the narrowly
 // checked component-version derivation above), the
 // handover-external acceptance (Owner-signed),
 // .github/actions/ci-temporary-storage/check-workflows.mjs (hashes written by hand after review).
@@ -99,17 +99,17 @@ function checkComponents(root, base) {
   return { id: 'components', status: 'stale', registry: 'config/whimwren-components.json', details: lines, fix: componentsFixes(lines).join('\n                  ') };
 }
 
-const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/clued-cloud && npm ci)';
+const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/whimwren-cloud && npm ci)';
 // Generated files: the generator's own --check says whether the committed output is current.
 export const GENERATED = [
-  { id: 'agent-contract', registry: 'apps/clued-cloud/worker/generated/agent-contract.ts, components.ts', needs: [],
-    cmd: ['node', 'apps/clued-cloud/scripts/generate-agent-contract.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-agent-contract.mjs' },
+  { id: 'agent-contract', registry: 'apps/whimwren-cloud/worker/generated/agent-contract.ts, components.ts', needs: [],
+    cmd: ['node', 'apps/whimwren-cloud/scripts/generate-agent-contract.mjs', '--check'], fix: 'node apps/whimwren-cloud/scripts/generate-agent-contract.mjs' },
   { id: 'plugin', registry: 'integrations/claude-code/whimwren/', needs: [],
     cmd: [PYTHON, 'scripts/build_claude_code_plugin.py', '--check'], fix: `${PYTHON} scripts/build_claude_code_plugin.py` },
-  { id: 'pdf-cmaps', registry: 'apps/clued-cloud/worker/generated/pdf-cmaps.ts', needs: ['apps/clued-cloud/node_modules/pdfjs-dist/package.json'],
-    cmd: ['node', 'apps/clued-cloud/scripts/generate-pdf-cmaps.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-pdf-cmaps.mjs' + CLOUD_DEPS_HINT },
-  { id: 'imprint-rules', registry: 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', needs: ['apps/clued-cloud/node_modules/typescript/package.json'],
-    cmd: ['node', 'apps/clued-cloud/scripts/generate-imprint-domain-rules.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-imprint-domain-rules.mjs' + CLOUD_DEPS_HINT },
+  { id: 'pdf-cmaps', registry: 'apps/whimwren-cloud/worker/generated/pdf-cmaps.ts', needs: ['apps/whimwren-cloud/node_modules/pdfjs-dist/package.json'],
+    cmd: ['node', 'apps/whimwren-cloud/scripts/generate-pdf-cmaps.mjs', '--check'], fix: 'node apps/whimwren-cloud/scripts/generate-pdf-cmaps.mjs' + CLOUD_DEPS_HINT },
+  { id: 'imprint-rules', registry: 'apps/whimwren-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', needs: ['apps/whimwren-cloud/node_modules/typescript/package.json'],
+    cmd: ['node', 'apps/whimwren-cloud/scripts/generate-imprint-domain-rules.mjs', '--check'], fix: 'node apps/whimwren-cloud/scripts/generate-imprint-domain-rules.mjs' + CLOUD_DEPS_HINT },
 ];
 
 // A missing dependency is a failure when the job provided the application dependencies (the selection's marker), and
@@ -120,7 +120,7 @@ function checkGenerated(root, entry, env = process.env) {
   const inCheckout = (text) => text.split(' ').map((word) => cloudPathIn(root, word)).join(' ');
   const g = { ...entry, cmd: entry.cmd.map((arg) => cloudPathIn(root, arg)), fix: inCheckout(entry.fix), registry: inCheckout(entry.registry) };
   const gap = appDependencyGap(root, g.needs, env);
-  if (gap) return { id: g.id, status: gap.fail ? 'missing' : 'unchecked', reason: gap.fail ? gap.reason : `${gap.reason}; run npm ci in ${cloudPathIn(root, 'apps/clued-cloud')}`, fix: g.fix };
+  if (gap) return { id: g.id, status: gap.fail ? 'missing' : 'unchecked', reason: gap.fail ? gap.reason : `${gap.reason}; run npm ci in ${cloudPathIn(root, 'apps/whimwren-cloud')}`, fix: g.fix };
   const result = spawnSync(g.cmd[0], g.cmd.slice(1), { cwd: root, encoding: 'utf8' });
   if (result.error) return { id: g.id, status: 'unchecked', reason: `${g.cmd[0]} did not run: ${result.error.message}`, fix: g.fix };
   if (result.status === 0) return { id: g.id, status: 'ok' };

@@ -100,7 +100,7 @@ class SupplementTests(unittest.TestCase):
         self.assertEqual(resolved['NSI-GAP-SITES']['status'], 'REMOVED')
         subject = resolved['NSI-GAP-SITES']['subject']
         self.assertEqual(subject['project_id'], 'appgprj_6a8a7bff59548191b5250e5c28b8c80c')
-        self.assertEqual(subject['hostname'], 'clued-cloud.tdoljyj.chatgpt.site')
+        self.assertEqual(subject['hostname'], 'whimwren-cloud.tdoljyj.chatgpt.site')
         sites = [r for r in records if r['object_type'].startswith('historical_sites_')]
         self.assertEqual(len(sites), 2)
         self.assertTrue(all(r['still_writable'] is False and r['read_only_history'] is True

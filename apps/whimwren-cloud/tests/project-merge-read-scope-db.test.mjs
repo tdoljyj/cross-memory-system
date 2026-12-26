@@ -86,7 +86,7 @@ const loneSearches = async () => {
 };
 
 before(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merge-read-'));
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-merge-read-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C', '--encoding=UTF8'], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

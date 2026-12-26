@@ -23,7 +23,7 @@ import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 // Every database runs as a non-root OS user (embedded-postgres refuses root).
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const origin = 'https://clued.example';
+const origin = 'https://whimwren.example';
 const resource = `${origin}/mcp`;
 const OWNER = '10000000-0000-4000-8000-0000000000a1';
 const FULL = ['audit.read', 'context.read', 'context.write', 'development_history.read', 'evidence.write',
@@ -62,7 +62,7 @@ class MemoryKV {
 
 
 test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and Worker', { timeout: 600_000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-transport-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-integration-transport-'));
   await build({ entryPoints: [path.join(root, 'worker/delegated-oauth.ts')], outdir: directory, bundle: true, platform: 'node',
     format: 'esm', outExtension: { '.js': '.mjs' }, logLevel: 'silent', plugins: [{ name: 'worker-runtime-only', setup(b) {
       b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'worker-runtime', namespace: 'fixture' }));
@@ -128,7 +128,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       values ('test.complete', 'NOT_APPLICABLE', 'NOT_APPLICABLE', '{}', '{}', true, 1, 'test')`);
     await admin.query(`insert into whimwren_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
       values ('test.complete', 'default', $1::text[], '{"mcp_tools":true,"oauth":true,"hooks":false}', 1)`, [FULL]);
-    await admin.query("insert into auth.users(id, email, email_confirmed_at) values ($1, 'owner@clued.test', now())", [OWNER]);
+    await admin.query("insert into auth.users(id, email, email_confirmed_at) values ($1, 'owner@whimwren.test', now())", [OWNER]);
     const issuer = crypto.randomBytes(32).toString('hex');
     await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash, resource, name)
       values ($1, $2, 'Integration transport fixture')`, [sha(issuer), resource]);
@@ -154,7 +154,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       assert.equal(url.origin, 'https://db.invalid', url.href);
       const isHuman = new Headers(init.headers).get('authorization') === 'Bearer fixture-human';
       if (url.pathname === '/auth/v1/user') {
-        return isHuman ? Response.json({ id: OWNER, email: 'owner@clued.test', email_confirmed_at: '2026-10-01T00:00:00Z' })
+        return isHuman ? Response.json({ id: OWNER, email: 'owner@whimwren.test', email_confirmed_at: '2026-10-01T00:00:00Z' })
           : Response.json({ message: 'invalid JWT' }, { status: 401 });
       }
       const name = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url.pathname)?.[1];
@@ -313,7 +313,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       }
       assert.equal((await evaluate(id)).integration_state, 'ACTIVE');
 
-      // the Clued authorization expires: the provider refuses the token and the refresh, nothing is revoked
+      // the Whimwren authorization expires: the provider refuses the token and the refresh, nothing is revoked
       await admin.query(`update whimwren_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
         where binding_id = $1`, [tokens.bindingId]);
       const expiredCall = await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id });

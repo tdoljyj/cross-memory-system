@@ -3,6 +3,6 @@
 // marker that build/pdfjs-decode-guard.mjs adds to the patched module.
 declare module "pdfjs-dist/legacy/build/pdf.worker.mjs" {
   export const WorkerMessageHandler: unknown;
-  export const CLUED_PDF_DECODE_GUARD: true | undefined;
-  export const CLUED_PDF_FONT_PROGRAMS: "skipped" | undefined;
+  export const WHIMWREN_PDF_DECODE_GUARD: true | undefined;
+  export const WHIMWREN_PDF_FONT_PROGRAMS: "skipped" | undefined;
 }

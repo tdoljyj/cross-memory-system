@@ -50,14 +50,14 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
   const testRoot=await fs.realpath(resolvedRoot);
   assert.equal(testRoot.toLowerCase(),resolvedRoot.toLowerCase(),'Symlink/reparse redirected roots are refused');
   const runId=uuid();
-  const directory = await fs.mkdtemp(path.join(testRoot, 'clued-model-domain-db-'));
+  const directory = await fs.mkdtemp(path.join(testRoot, 'whimwren-model-domain-db-'));
   const databaseDir=path.join(directory,'database');
   const ownership={run_id:runId,root:testRoot,directory,database_dir:databaseDir};
   await fs.writeFile(path.join(directory,'Ownership.json'),JSON.stringify(ownership)+'\n',{flag:'wx'});
   async function ownedBoundary() {
     assert.equal((await fs.realpath(resolvedRoot)).toLowerCase(),testRoot.toLowerCase());
     const actual=await fs.realpath(directory);
-    assert.ok(actual.startsWith(testRoot+path.sep)&&path.basename(actual).startsWith('clued-model-domain-db-'));
+    assert.ok(actual.startsWith(testRoot+path.sep)&&path.basename(actual).startsWith('whimwren-model-domain-db-'));
     assert.equal((await fs.lstat(directory)).isSymbolicLink(),false);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(actual,'Ownership.json'),'utf8')),ownership);
     return actual;

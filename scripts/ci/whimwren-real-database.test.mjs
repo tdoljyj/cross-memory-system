@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { BACKUP_IMAGES, CHECKS, CHECK_STEPS, INFRASTRUCTURE, LINT, PGTAP, START, realDatabase } from './whimwren-real-database.mjs';
 
-const CONFIG = 'apps/clued-cloud/supabase/config.toml';
+const CONFIG = 'apps/whimwren-cloud/supabase/config.toml';
 const SOURCE = 'project_id = "clued-cloud"\n';
 const BACKUP_TEST = 'tests/production-backup-scope-db.test.mjs';
 
@@ -63,7 +63,7 @@ async function run(t, { argv = [BACKUP_TEST], fail = {}, images = [true, false],
       return { status: fail[name] ?? 0 };
     },
   };
-  const code = await realDatabase({ argv, env: { PATH: '/usr/bin', HOME: '/home/runner', ...env }, cwd: path.join(root, 'apps/clued-cloud'),
+  const code = await realDatabase({ argv, env: { PATH: '/usr/bin', HOME: '/home/runner', ...env }, cwd: path.join(root, 'apps/whimwren-cloud'),
     runtime, ...(steps ? { steps } : {}) });
   const order = calls.map(({ step: name }) => name);
   const annotations = (kind) => lines.filter((line) => line.startsWith(`::${kind} `));
@@ -108,7 +108,7 @@ test('the commands are the Supabase CLI 2.115.0 ones of clued-g4-database.yml, t
   assert.deepEqual(lint.slice(0, 2), ['npx', '--yes']);
   assert.ok(lint.includes('--package=supabase@2.115.0') && lint.includes('--package=@supabase/cli-linux-x64@2.115.0'));
   assert.equal(START, 'supabase db start');
-  assert.equal(LINT, 'supabase db lint --local --schema public,clued_private --level error --fail-on error');
+  assert.equal(LINT, 'supabase db lint --local --schema public,whimwren_private --level error --fail-on error');
   assert.equal(PGTAP, 'supabase test db supabase/tests/m1_runtime_contracts.test.sql supabase/tests/m1_legacy_mapping.test.sql --local');
 });
 

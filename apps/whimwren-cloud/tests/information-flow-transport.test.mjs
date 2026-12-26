@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
@@ -19,14 +19,14 @@ const informationFlowTools = ['clued_intake_submit', 'clued_intake_list', 'clued
 const informationFlowPublicTools = informationFlowTools.map((name) => 'whimwren_' + name.slice('clued_'.length));
 
 function mcp(token, name, args = {}) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
   });
 }
 
 function rest(pathname, { method = 'POST', token = 'account-jwt', body } = {}) {
-  return new Request(`https://clued.test${pathname}`, {
+  return new Request(`https://whimwren.test${pathname}`, {
     method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -52,7 +52,7 @@ async function withStorage(handler, run) {
 
 test('the five Information Flow MCP tools are advertised with scopes, and no promotion tool exists', async () => {
   const worker = await loadContinuityWorker();
-  const list = async (flags) => (await (await worker.fetch(new Request('https://clued.test/mcp', {
+  const list = async (flags) => (await (await worker.fetch(new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), flags, {})).json()).result.tools;
@@ -211,7 +211,7 @@ test('E2E-02 (i)/(ii): Binding or missing tokens are refused before any RPC on c
             // (i) user_explicit + user_confirmed; (ii) note as observed.
             for (const body of [{ idempotency_key: 'bnd-promote-0001', authority: 'user_explicit', user_confirmed: true },
               { idempotency_key: 'bnd-promote-0002', record_type: 'note', authority: 'observed' }]) {
-              const request = new Request(`https://clued.test${base}/${action}`, {
+              const request = new Request(`https://whimwren.test${base}/${action}`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
                 body: JSON.stringify(body),
@@ -347,7 +347,7 @@ test('MCP exposes no confirmation, promotion or reject tool', async () => {
   const worker = await loadContinuityWorker();
   await withStorage(() => ({ status: 'committed' }), async (calls) => {
     for (const name of ['whimwren_candidate_promote_v1', 'whimwren_candidate_confirmation_issue_v1', 'whimwren_candidate_reject_v1',
-      'clued_intake_promote', 'clued_intake_confirm']) {
+      'whimwren_intake_promote', 'whimwren_intake_confirm']) {
       const response = await worker.fetch(mcp(bindingToken, name, { idempotency_key: 'mcp-promote-0001' }), env, {});
       const envelope = await response.json();
       assert.ok(!envelope.result?.structuredContent || envelope.result.isError, name);
@@ -369,7 +369,7 @@ test('S5: Evidence withdrawal routes refuse Binding or missing tokens before any
   await withStorage(() => ({ status: 'committed' }), async (calls) => captureWarnings(async (lines) => {
     for (const [pathname, route] of withdrawalPaths) {
       for (const token of [bindingToken, null]) {
-        const response = await worker.fetch(new Request(`https://clued.test${pathname}`, {
+        const response = await worker.fetch(new Request(`https://whimwren.test${pathname}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify({ idempotency_key: 'bnd-wd-0001', base_version: 0, reason: 'r' }),

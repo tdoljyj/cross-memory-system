@@ -22,10 +22,10 @@
 | 唯一索引 `resource_center_mutations_v1_single_writer` | `20260926160610_resource_center_mutation_journal_v1.sql:29-31` | 每个 profile 至多一个 prepared/started/uncertain 的 journal |
 | journal `prepare` 的 `resource_center_provider_root_fenced` | 同文件 `:114-120` | 同一 `root_folder_id` 任一 profile 有未结 journal 就拒绝 |
 | advisory lock `owner:root_folder_id` | journal、job begin/attempt/finalize、恢复、刷新、OAuth、级别切换、目录检查 | 短事务串行化 |
-| `storage_root_quiet_v1` | cloud `load`（`20260928072813…:261`）；旧版 `clued_storage_cloud_worker_v1`（`20260927104436…:206`）；`clued_storage_refresh_worker_v1`（`20260927104436…:297`、`20260928051543…:339`）；`clued_storage_cloud_qualify_v1`（`20260927104436…:34`）；OAuth `complete` 与 `clued_private.storage_oauth_recovery_v1`（含 `20260930160000…:238`）；`clued_storage_write_access_v1`（最终定义 `20260930120000…:297` 起）；policy transition；目录检查（`20260929200000…:770`） | 根目录有未结 journal 时拒绝 |
+| `storage_root_quiet_v1` | cloud `load`（`20260928072813…:261`）；旧版 `whimwren_storage_cloud_worker_v1`（`20260927104436…:206`）；`whimwren_storage_refresh_worker_v1`（`20260927104436…:297`、`20260928051543…:339`）；`whimwren_storage_cloud_qualify_v1`（`20260927104436…:34`）；OAuth `complete` 与 `whimwren_private.storage_oauth_recovery_v1`（含 `20260930160000…:238`）；`whimwren_storage_write_access_v1`（最终定义 `20260930120000…:297` 起）；policy transition；目录检查（`20260929200000…:770`） | 根目录有未结 journal 时拒绝 |
 | 触发器 `storage_refresh_mutation_fence_v1` | `20260927083521_resource_center_account_refresh_v1.sql:191-207` | 有刷新处于 `claimed` 时拒绝整个根目录上的 journal prepare/start |
 | refresh `due` 跳过忙碌根目录 | `20261007200000…:146-152` 一带 | 根目录有未结 journal 时不刷新 |
-| 续签登记与续签的内联 fence | `20260927053041_resource_center_renewal_v1.sql:103-106`；`clued_resource_center_renew_v1`（`:194-198`） | 同上 |
+| 续签登记与续签的内联 fence | `20260927053041_resource_center_renewal_v1.sql:103-106`；`whimwren_resource_center_renew_v1`（`:194-198`） | 同上 |
 | `storage_root_stuck_v1`；queued sweep `root_busy` | `20261008000000` | 提交当场拒绝、排队不派发 |
 
 A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交处的门），只拿掉与写入无关的门：凭证刷新与 OAuth 重连（§4.6）、级别切换（§4.7）。
@@ -33,11 +33,11 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 ### 1.2 根目录锁之外、让作业「结不了账」或「误失败」的钉住
 
 1. **凭证版本相等**：除 `load`、`report` 外的 cloud RPC（含执行器的 `begin`、`provider_attempt`、`finalize`）与 `verified_record` 要求 `credential_version` 等于 `load` 时的值（`20260928072813…:256-257`）。
-2. **策略与授权代次相等**：五个加载点都要求快照策略即当前策略：`storage_cloud_job_current_v2`（`20260928072813…:7-30`，比较整个快照 JSON，含 `consent_receipt_id`、`actions`、`grant_receipt_id`/`policy_receipt_id`）、`clued_storage_scheduled_recovery_v2`、`clued_storage_native_recovery_load_v2:49-51`、`storage_verified_result_v2:216-218`、`storage_account_recovery_refresh_v1`（`20261007200000…:77-78`）。级别切换（最终 `clued_storage_write_access_v1`，每次只切换一个能力类）撤销旧策略、写入新策略（`consent_source='native_level_change'`、`scope_contract` /3）、递增 `auth_generation`、重发读取授权，并把排队作业按 `denied` 取消。接入时的策略为 `native_connection`、`scope_contract` /2（`20260930080000…:23`）。
+2. **策略与授权代次相等**：五个加载点都要求快照策略即当前策略：`storage_cloud_job_current_v2`（`20260928072813…:7-30`，比较整个快照 JSON，含 `consent_receipt_id`、`actions`、`grant_receipt_id`/`policy_receipt_id`）、`whimwren_storage_scheduled_recovery_v2`、`whimwren_storage_native_recovery_load_v2:49-51`、`storage_verified_result_v2:216-218`、`storage_account_recovery_refresh_v1`（`20261007200000…:77-78`）。级别切换（最终 `whimwren_storage_write_access_v1`，每次只切换一个能力类）撤销旧策略、写入新策略（`consent_source='native_level_change'`、`scope_contract` /3）、递增 `auth_generation`、重发读取授权，并把排队作业按 `denied` 取消。接入时的策略为 `native_connection`、`scope_contract` /2（`20260930080000…:23`）。
 3. **登记表祖先行逐字相等**：`verified_record` 保存目标父目录全部已登记祖先的完整行（`to_jsonb`），`settle_verified` 逐行比对（`20260929200000…:503-507、:628`）。
 4. **Drive 祖先版本进入准入凭据与 authority**：
    - 客户端：identity 解析把链上每个节点的 Drive `version` 写入 `provider_version`，并给出 `root_folder_version`、`destination_parent_version`（`resource-center-google-drive-identity.mjs:70-83、:173-183`）；执行器把整个 identity 哈希进 `workspace_version`（`resource-center-cloud-executor.mjs:332`）；它进入准入绑定（`resource-center-mutation-host.mjs:286-290`）；每个效果在持久化 attempt 之后重新解析并逐字比较（`resource-center-google-drive-create-effect.mjs:140-142` 等）。
-   - 服务端：`clued_resource_center_authority_v1` 要求 64 位十六进制的 `provider_version`，并经 `resource_center_directory_match_v1`（`20260929200000…:33-41`）对没有分享摘要的根目录、父目录与源父目录按 Drive 版本匹配。
+   - 服务端：`whimwren_resource_center_authority_v1` 要求 64 位十六进制的 `provider_version`，并经 `resource_center_directory_match_v1`（`20260929200000…:33-41`）对没有分享摘要的根目录、父目录与源父目录按 Drive 版本匹配。
    - Drive 在子项变化时递增文件夹版本（SFC `:406`），所以同一目录里任何别的变化都会让在途作业失败，且多在 attempt 已记录之后。
 5. **新建核验钉住祖先 Drive 版本**（`resource-center-google-drive-postcondition.mjs:70-88`）。
 6. **目录分享状态只靠版本兜底**：接入时登记根目录与分区（track）不写分享摘要（`20261001040000_storage_onboard_n0.sql:350-368`），摘要只由 P6.2 新建/移动目录与 P7 认领写入（`20261002130000` 文件头）。没有摘要的目录，分享被改动只能靠 Drive 版本变化发现。现有摘要 `googleDriveSharingDigest` 只含 `shared` 与权限 ID，不含角色；`googleDriveAccessDigest`（`resource-center-google-drive-sharing.mjs:31`）含类型、角色、域、可发现性与到期。
@@ -49,7 +49,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 | 新建（文本、目录、二进制） | 不在：准入过期 10 分钟且 attempt 满 10 分钟后取消（`PROVIDER_EFFECT_ABSENT`）；在且可核验：登记 | 在但核验不过；连接被撤销、策略或代次变化后恢复加载被拒 |
 | 改名、文件移动、替换、移入/移出回收站 | 只有「已生效且可核验」 | 改动没落地、被外部同时改动；同上的撤销与变化 |
 | 目录移动 | 从不自动 | 只能 Owner 原生恢复（A 部分不改变） |
-| storage job 中没记录 attempt 的操作；认领（有无 attempt 均可，认领从不写 Drive） | 准入过期 60 秒后由未尝试释放结清（`clued_storage_release_unattempted_v1`，最终定义为 `20261002170000…:28-50` 加 `20261002200000_storage_adopt_p7.sql:410-424` 的补丁） | 只覆盖 cloud 写入者的 storage job journal（`authority_snapshot_v2` 非空），由该 OAuth client 的 Worker 调用；连接断开后不覆盖 |
+| storage job 中没记录 attempt 的操作；认领（有无 attempt 均可，认领从不写 Drive） | 准入过期 60 秒后由未尝试释放结清（`whimwren_storage_release_unattempted_v1`，最终定义为 `20261002170000…:28-50` 加 `20261002200000_storage_adopt_p7.sql:410-424` 的补丁） | 只覆盖 cloud 写入者的 storage job journal（`authority_snapshot_v2` 非空），由该 OAuth client 的 Worker 调用；连接断开后不覆盖 |
 | 写入者绑定路径（`clued_resource_center_write_v1`：本地原生写入者、文件系统适配器；不经 storage job 的 legacy 写入也归此类） | 无 | attempt 只记在本地恢复存储（`resource-center-recovery-store.mjs:89-92`）或不记录；写入者可显式置 `uncertain`（`20260926160610…:202-207`）；数据库看不到是否已写 Drive |
 
 **cloud storage job 路径**的写入效果在第一次 Drive 写入前把 provider attempt 持久化到数据库（`storage_job_provider_attempt_v*`，只有它们写这一列），执行器代码从不置 `uncertain`（cloud 写入者令牌仍可经写入者 API 置 `uncertain`，这类 journal 归 I9 (b)）；写入者绑定路径没有这个保证（上表）：`start` 之后它写 Drive 时不再查数据库、也不查准入是否过期（`resource-center-write-client.mjs:66-99`），文件系统适配器写本地盘，可能数小时后才经同步到达 Drive。今天对这类 journal 唯一的「无效果」释放 `fenced_no_effect`（`20260926160610…:180-200`）要求写入者绑定已撤销、Owner 证明执行器已终止、并证明终止后 Drive 上不存在。续传会话地址不保存。第 1 步已把恢复退避上限降到 10 分钟加抖动。
@@ -86,7 +86,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 - **I7**：（移入 B 部分，Task `e58aca14`。）
 - **I8 每步至多一次**：每个效果步骤至多发送一次；每个结论都有 Receipt 与 Event。
 - **I9 结案只依赖数据库**：一个定时任务（不经任何 OAuth client 的 Worker，不读 Drive）扫描所有 `auth_mode` 的 journal，无论连接、策略、授权纪元、凭证处于什么状态：
-  - (a) **只对数据库强制先记 attempt 的 journal**——cloud 写入者的 storage job journal（沿用 `clued_storage_release_unattempted_v1` 的谓词：`authority_snapshot_v2` 非空、写入者为 cloud 写入者绑定；但**去掉** `c0.auth_mode='account_policy'` 与 `oauth_client_id` 两个条件（`20261002170000…:45`），以覆盖已撤销、已断开的连接。这样放宽是安全的，理由只依赖一点：记录 attempt 的两个函数（v2 `20260928072813…:123-125`；v1 最终定义 `20260928051543…:220-221`）都在 `for update` 锁住 journal 后要求 `state='started'`（相同 attempt 的重放只返回 `execution_permitted:false`，v1 `:235-238`、v2 `:139-141`），而释放在作业锁与根目录锁下复查 `provider_attempt is null`（`20261002170000…:61-63`）；所以 journal 一旦被释放就不可能再记 attempt、再写 Drive。第 4 步加回归测试，断言所有记录 attempt 的函数（含后续迁移打的补丁）都在 `for update` 下要求 `state='started'`，且重放从不允许执行）——没记录 attempt 的 started/uncertain 在 `expires_at + 60 秒` 之后释放，结论与该函数相同（Drive 从未被写）；认领沿用其补丁规则（有无 attempt 都按 `released_no_effect` / `ADOPT_NOT_SETTLED` 释放，因为认领从不写 Drive）。任何路径的 prepared（未 `start`）journal 在 `expires_at + 60 秒` 之后过期释放：两条路径都只在 `start` 成功后才写 Drive。
+  - (a) **只对数据库强制先记 attempt 的 journal**——cloud 写入者的 storage job journal（沿用 `whimwren_storage_release_unattempted_v1` 的谓词：`authority_snapshot_v2` 非空、写入者为 cloud 写入者绑定；但**去掉** `c0.auth_mode='account_policy'` 与 `oauth_client_id` 两个条件（`20261002170000…:45`），以覆盖已撤销、已断开的连接。这样放宽是安全的，理由只依赖一点：记录 attempt 的两个函数（v2 `20260928072813…:123-125`；v1 最终定义 `20260928051543…:220-221`）都在 `for update` 锁住 journal 后要求 `state='started'`（相同 attempt 的重放只返回 `execution_permitted:false`，v1 `:235-238`、v2 `:139-141`），而释放在作业锁与根目录锁下复查 `provider_attempt is null`（`20261002170000…:61-63`）；所以 journal 一旦被释放就不可能再记 attempt、再写 Drive。第 4 步加回归测试，断言所有记录 attempt 的函数（含后续迁移打的补丁）都在 `for update` 下要求 `state='started'`，且重放从不允许执行）——没记录 attempt 的 started/uncertain 在 `expires_at + 60 秒` 之后释放，结论与该函数相同（Drive 从未被写）；认领沿用其补丁规则（有无 attempt 都按 `released_no_effect` / `ADOPT_NOT_SETTLED` 释放，因为认领从不写 Drive）。任何路径的 prepared（未 `start`）journal 在 `expires_at + 60 秒` 之后过期释放：两条路径都只在 `start` 成功后才写 Drive。
   - (b) **兜底**：(a) 未释放的其余全部 started/uncertain journal（**目录移动、认领除外**）——cloud 路径已记录 attempt 的、legacy 模式 cloud job（`authority_snapshot_v2` 为空，`20260928072813…:321`）中未记录 attempt 的、以及写入者绑定路径的全部——cloud 路径已记录 attempt 的在 `I2 时间门 + 2 小时` 之后，其余在 `expires_at + 10 分钟 + 2 小时` 之后；写入者绑定路径的 `expires_at` 为 prepare 后 30 秒（`20260926160610…:158`），这一时限只是策略上限，不是 fence（写入者不查准入是否过期；可以接受，因为结论是冲突而非未生效）。到时：若已有 `verified_result_v2`，先按 `settle_verified` 结清（失败则继续）；否则结案为 `conflict`（观察状态记为「未知」），并按 §4.4 写复核标记与隔离记录（写入者绑定路径按 journal 中的目标、源与名称写）。
   - 每个结论有 Receipt 与 Event。目录移动维持 Owner 原生恢复（SFC §6.2），不在 I9 范围内；它占用根目录写锁的时长不受本方案约束（§6、§7 照此限定）。
 - **I10 空摘要不算匹配**：已登记目录的访问摘要为空时，永远不按「访问一致」处理。
@@ -127,8 +127,8 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
     - 瞬时失败不写入、不计次，只按退避推后。
   - 连接页不再出现“运行目录检查”。
     - 仍在自动核对的目录只显示一行状态；读到关注列表后，才加上“无需操作”。
-    - 经单独的只读函数 `clued_storage_access_digest_attention_v1`，以业务语言列出需要 Owner 关注的目录（“为防止资料被意外共享，暂不向这些目录写入”）：真实共享差异立即列出；Drive 找不到、读不出、或没有可比基线（例如早于摘要登记、已分享给他人的资料根及其子树）的，同一原因连续 3 次后列出。
-    - 程序无法判断时，由 Owner 在页面上一键“确认当前共享设置”（`clued_storage_access_digest_accept_v1`）：只接受最近一次核对（24 小时内）看到的那份共享状态，精确比对（CAS）后写入基线，单独记 Receipt `storage_access_digest_owner_accept`；不要求 Owner 做任何技术检查。
+    - 经单独的只读函数 `whimwren_storage_access_digest_attention_v1`，以业务语言列出需要 Owner 关注的目录（“为防止资料被意外共享，暂不向这些目录写入”）：真实共享差异立即列出；Drive 找不到、读不出、或没有可比基线（例如早于摘要登记、已分享给他人的资料根及其子树）的，同一原因连续 3 次后列出。
+    - 程序无法判断时，由 Owner 在页面上一键“确认当前共享设置”（`whimwren_storage_access_digest_accept_v1`）：只接受最近一次核对（24 小时内）看到的那份共享状态，精确比对（CAS）后写入基线，单独记 Receipt `storage_access_digest_owner_accept`；不要求 Owner 做任何技术检查。
     - Owner 生命周期函数的源码有哈希钉住，所以关注列表另走只读函数，生命周期函数保持不变。
 - **写入前边界扫描**（Decision `24422a98`，作业 `3f6c2a1e` 的 `DRIVE_BOUNDARY_DEPTH_LIMIT`）：扫描只看资料根以外（根本身不进入），参照 Drive“按对象和祖先链判断访问”的做法，无关内容不再让写入整体失败。
   - 逐层扫描，父级与同级命名空间总是最先扫完。
@@ -147,7 +147,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 - **祖先链核对**（新建、改名/移动、替换、回收站的 postcondition）：按登记的 Drive ID 从根走到目标父目录，核对每个节点的 `id`、`name`、`parents[0]`、`trashed=false` 与登记身份一致，根目录的 `parents[0]` 等于登记的 `root_parent_id`；开始与结束各核对一次。目标名称的唯一性检查保留；祖先层的同名检查（`PARENT_AMBIGUOUS`）因按 ID 行走而不再需要。
 - **认领与目录移动**在 A 部分保持现有的版本检查与摘要记录（`adopt-effect.mjs:41-44、:66-67`；`20261002130000` 的 `source_parent_version` / `destination_parent_version`）。
 
-**版本消费者清单**（第 3 步逐一修改并测试）：`resource-center-google-drive-identity.mjs`；`resource-center-cloud-executor.mjs:296-310、:332`；`resource-center-authority-client.mjs:128-129`；`resource-center-mutation-host.mjs:286-290`；全部 `*-effect.mjs` 的 attempt 后复核；全部 postcondition；`clued_resource_center_authority_v1`；`resource_center_directory_match_v1`；`storage_verified_result_v2` 与 `settle_verified` 的祖先比对；认领与目录移动（保持不变，列入回归测试）。
+**版本消费者清单**（第 3 步逐一修改并测试）：`resource-center-google-drive-identity.mjs`；`resource-center-cloud-executor.mjs:296-310、:332`；`resource-center-authority-client.mjs:128-129`；`resource-center-mutation-host.mjs:286-290`；全部 `*-effect.mjs` 的 attempt 后复核；全部 postcondition；`whimwren_resource_center_authority_v1`；`resource_center_directory_match_v1`；`storage_verified_result_v2` 与 `settle_verified` 的祖先比对；认领与目录移动（保持不变，列入回归测试）。
 
 ### 4.3 三分法结算（新建、改名、文件移动、替换、回收站）
 
@@ -434,7 +434,7 @@ Google 请求只查询状态与元数据，不盲重试未知非幂等写入；�
 
 ### 18.1 原子记录与一次效果
 
-- 原 provider attempt 及其 Receipt 不变。首次 `provider_attempt` 成功时，同一数据库事务另存不可变的 `clued.storage-semantic-attempt/1`、原 attempt Receipt/digest、完整 before、服务端重新计算的 after 谓词和实际 client。任一验证失败，两份记录一起回滚；重放不补录历史证据，也不允许再执行效果。
+- 原 provider attempt 及其 Receipt 不变。首次 `provider_attempt` 成功时，同一数据库事务另存不可变的 `whimwren.storage-semantic-attempt/1`、原 attempt Receipt/digest、完整 before、服务端重新计算的 after 谓词和实际 client。任一验证失败，两份记录一起回滚；重放不补录历史证据，也不允许再执行效果。
 - 新建沿用预生成 ID 与原 private marker；其余操作在原本的一次 PATCH 或替换 multipart 请求内设置 `appProperties.clued_intent_id`。不增加一次事后标记请求，不重派回复未知的原效果。
 - 普通成功与后台恢复都先取得 fresh 同 client 的两次稳定目标观察、前后完整祖先身份及名称槽观察。目录目标的 before 同时保存同一元数据响应中的完整权限摘要；权限缺失不能作为相等。
 - 观察不续签、不授权、不调用模型或 Drive 写入。每个读取有超时，整个观察有截止；权限、限流、网络和格式失败保持真实原因并由原调度退避继续。

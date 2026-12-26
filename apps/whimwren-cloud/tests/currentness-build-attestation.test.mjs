@@ -61,14 +61,14 @@ test('post-deploy wait retries only a commit mismatch and fails closed otherwise
 });
 
 test('compiled Worker healthz reports only a valid injected source SHA', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-build-sha-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-build-sha-'));
   try {
     const outfile = path.join(directory, 'continuity.mjs');
     await build({ entryPoints: [fileURLToPath(new URL('../worker/continuity.ts', import.meta.url))],
       outfile, bundle: true, platform: 'node', format: 'esm',
       define: { __WHIMWREN_BUILD_SHA__: JSON.stringify(sha) } });
     const { handleContinuityRequest } = await import(pathToFileURL(outfile).href);
-    const health = await handleContinuityRequest(new Request('https://clued.test/healthz'), {});
+    const health = await handleContinuityRequest(new Request('https://whimwren.test/healthz'), {});
     assert.equal((await health.json()).source_commit, sha);
   } finally {
     await rm(directory, { recursive: true, force: true });

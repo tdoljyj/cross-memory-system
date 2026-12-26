@@ -131,7 +131,7 @@ before(async () => {
   stop();
   door = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-board-sections-'));
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-board-sections-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
@@ -204,8 +204,8 @@ test('权限：函数和表只给该给的角色，旧名同权', async () => {
   }
   await assert.rejects(() => run(project, 'read', {}, {}, me), /permission denied/);
   // The old names are the same doors.
-  assert.equal((await call(me, 'clued_project_board_sections_v1', { project_id: project.id })).status, 'ok');
-  assert.equal((await call(gateway, 'clued_project_board_key_trust_v1',
+  assert.equal((await call(me, 'whimwren_project_board_sections_v1', { project_id: project.id })).status, 'ok');
+  assert.equal((await call(gateway, 'whimwren_project_board_key_trust_v1',
     { project_id: project.id, thumbprint: project.key.thumbprint })).status, 'ok');
 });
 

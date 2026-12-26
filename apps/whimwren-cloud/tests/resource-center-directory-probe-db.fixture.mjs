@@ -15,10 +15,10 @@ export async function testDirectoryProbe(t, admin, server, user, decision) {
     const result=(await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v",[user,JSON.stringify({source_decision_id:decision,idempotency_key:randomUUID(),...input})])).rows[0].v;
     assert.equal(result.status,"committed",JSON.stringify(result)); return result;
   };
-  const profile = (await register({action:"profile_register",project_id:project,profile_version:"directory-probe/1",managed_root:"/probe/Clued_资料中心",
+  const profile = (await register({action:"profile_register",project_id:project,profile_version:"directory-probe/1",managed_root:"/probe/Whimwren_资料中心",
     root_folder_id:"probe-root",root_parent_id:"probe-parent",root_folder_version:"1"})).target_refs.find(r=>r.role==="primary").id;
   for (const [path,id] of [["20_P_产品与体验","probe-track"],["20_P_产品与体验/主题","probe-topic"],["00_从这里开始","probe-start"]]) {
-    await register({action:"artifact_register",profile_id:profile,path:"/probe/Clued_资料中心/"+path,provider_file_id:id,
+    await register({action:"artifact_register",profile_id:profile,path:"/probe/Whimwren_资料中心/"+path,provider_file_id:id,
       provider_file_version:"1",target_kind:"directory",governance_class:"ordinary",delete_authority:false});
   }
   const connection = (await native.query("select public.whimwren_storage_account_v1($1::jsonb) v",[JSON.stringify({action:"register",profile_id:profile,source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].v.target_refs[0].id;
@@ -98,7 +98,7 @@ export async function testDirectoryProbe(t, admin, server, user, decision) {
       await assert.rejects(finish(p),/probe_stale/);
       p=await prepare(); await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=jsonb_set(credential_envelope,'{ciphertext}',to_jsonb(repeat('z',24))) where id=$1",[connection]);
       await assert.rejects(finish(p),/probe_stale/);
-      p=await prepare(); await register({action:"artifact_register",profile_id:profile,path:"/probe/Clued_资料中心/20_P_产品与体验/第二主题",provider_file_id:"probe-topic-2",provider_file_version:"1",target_kind:"directory",governance_class:"ordinary",delete_authority:false});
+      p=await prepare(); await register({action:"artifact_register",profile_id:profile,path:"/probe/Whimwren_资料中心/20_P_产品与体验/第二主题",provider_file_id:"probe-topic-2",provider_file_version:"1",target_kind:"directory",governance_class:"ordinary",delete_authority:false});
       await assert.rejects(finish(p),/probe_stale/);
       p=await prepare(); await admin.query("update public.whimwren_memories set version=version+1 where id=$1",[decision]);
       try {await assert.rejects(finish(p),/storage_connection_unavailable/);} finally {await admin.query("update public.whimwren_memories set version=version-1 where id=$1",[decision]);}

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Agent Messaging v0.1 (Owner Decision 24077bba, Task 3f6fb219): the two
@@ -23,14 +23,14 @@ const MESSAGE_PUBLIC_TOOLS = MESSAGE_TOOLS.map((name) => 'whimwren_' + name.slic
 const CLAIM = '33333333-3333-4333-8333-333333333333';
 
 function mcp(token, name, args = {}, id = 1) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
   });
 }
 function list(token) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
@@ -348,7 +348,7 @@ test('a storage write refused by a live claim names who to write to, for submit 
   const storage = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_JOBS_V1: 'true',
     SUPABASE_URL: 'https://db.example.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
   const connection = '20000000-0000-4000-8000-000000000001';
-  const rejection = { status: 'rejected', error_code: 'work_claim_conflict', door: 'clued-storage',
+  const rejection = { status: 'rejected', error_code: 'work_claim_conflict', door: 'whimwren-storage',
     resources: [`storage:${connection}/track/topic/example.md`],
     conflicts: [{ claim_id: CLAIM, task_id: '11111111-1111-4111-8111-111111111111', holder_binding_id: 'b-2',
       holder_session_ref: 'session-b', status: 'ACTIVE', fence: 1, expires_at: '2026-10-06T08:00:00+00:00',

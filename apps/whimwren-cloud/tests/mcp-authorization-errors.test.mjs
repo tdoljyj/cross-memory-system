@@ -6,13 +6,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, stop } from 'esbuild';
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-auth-errors-'));
+const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-auth-errors-'));
 await build({ entryPoints: ['worker/continuity.ts'], outdir: directory, bundle: true,
   platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
 const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join(directory, 'continuity.mjs')));
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: 'https://storage.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
-const request = token => new Request('https://clued.example/mcp', {
+const request = token => new Request('https://whimwren.example/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_project_list', arguments: { limit: 10 } } }),
 });
@@ -23,7 +23,7 @@ const existingRecordWrite = { operation: 'update', scope: 'global', id: '0000000
   authority: 'observed', confidence_reason: 'fixture', mutation: {} };
 
 function mutateRequest(token = 'whimwren_bnd_isolated-fixture') {
-  return new Request('https://clued.example/mcp', {
+  return new Request('https://whimwren.example/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 19, method: 'tools/call', params: {
@@ -236,7 +236,7 @@ test('a missing context or action is a tool error that says what to request (Per
   const original = globalThis.fetch;
   const project = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const recordsEnv = { ...env, PROJECT_VIEWS_V2: 'true' };
-  const mutate = args => new Request('https://clued.example/mcp', {
+  const mutate = args => new Request('https://whimwren.example/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: args } }),
   });
@@ -275,7 +275,7 @@ test('a refused Project mutation says what the Agent can do next', async () => {
   const original = globalThis.fetch;
   const declared = { operation: 'create', user_confirmed: true,
     recognition: { confidence: 1, reason: 'Please create a project for the sample', source: 'v2_explicit_create' } };
-  const mutate = args => new Request('https://clued.example/mcp', {
+  const mutate = args => new Request('https://whimwren.example/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 23, method: 'tools/call', params: { name: 'whimwren_project_mutate', arguments: args } }),
   });
@@ -307,7 +307,7 @@ test('a create the Owner did not ask for reaches the Agent as a tool error that 
     message: 'Only the Owner asking for a Project creates one.' };
   globalThis.fetch = async () => Response.json(refusal);
   try {
-    const response = await handle(new Request('https://clued.example/mcp', {
+    const response = await handle(new Request('https://whimwren.example/mcp', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 24, method: 'tools/call',
         params: { name: 'whimwren_project_mutate', arguments: { operation: 'create' } } }),
@@ -321,7 +321,7 @@ test('a create the Owner did not ask for reaches the Agent as a tool error that 
 
 test('the published Project mutation tool is the frozen one, with the Owner declaration', async () => {
   const baseline = JSON.parse(await readFile(new URL('../evals/public-mcp/tools-list.baseline.json', import.meta.url), 'utf8'));
-  const response = await handle(new Request('https://clued.example/mcp', {
+  const response = await handle(new Request('https://whimwren.example/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   }), env);
@@ -401,7 +401,7 @@ test('a checkpoint covering another context\'s events is a tool error, not a fir
       assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_mcp_commit_checkpoint');
       return Response.json({ code: '42501', message: 'checkpoint_event_not_authorized' }, { status: 401 });
     };
-    const response = await handle(new Request('https://clued.example/mcp', {
+    const response = await handle(new Request('https://whimwren.example/mcp', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
@@ -428,7 +428,7 @@ test('a malformed resume context_key is a tool error naming the key format', asy
       assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_mcp_restore');
       return Response.json({ code: '42501', message: 'requested_context_not_authorized' }, { status: 401 });
     };
-    const response = await handle(new Request('https://clued.example/mcp', {
+    const response = await handle(new Request('https://whimwren.example/mcp', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
@@ -467,7 +467,7 @@ const recordInput = {
   mutation: { title: 'PRIVATE-TITLE-DO-NOT-ECHO', content: 'PRIVATE-CONTENT-DO-NOT-ECHO',
     type_fields: { execution_bucket: 'later' } }, idempotency_key: 'bug-20261001-001-fixture',
 };
-const recordRequest = (input, token = 'whimwren_bnd_isolated-fixture') => new Request('https://clued.example/mcp', {
+const recordRequest = (input, token = 'whimwren_bnd_isolated-fixture') => new Request('https://whimwren.example/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
   body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: {
     name: 'whimwren_record_mutate', arguments: input } }),
@@ -599,7 +599,7 @@ test('explicitly confirmed record create still commits through the canonical RPC
 });
 
 test('record tool discovery explains exact confirmation and the actual database value constraints', async () => {
-  const response = await handle(new Request('https://clued.example/mcp', {
+  const response = await handle(new Request('https://whimwren.example/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), recordEnv);

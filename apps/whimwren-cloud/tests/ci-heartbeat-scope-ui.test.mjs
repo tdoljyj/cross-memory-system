@@ -48,7 +48,7 @@ function fixture() {
     if (name.endsWith('/supabase-browser')) return { supabase };
     throw Error(name);
   }, Error, Date, Number, String, Math, Array, JSON, Object,
-  window: { location: { origin: 'https://clued.test' }, confirm: () => true },
+  window: { location: { origin: 'https://whimwren.test' }, confirm: () => true },
   navigator: { clipboard: { writeText: async value => { copied.push(value); } } },
   fetch() { return new Promise(() => {}); } });
   function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }

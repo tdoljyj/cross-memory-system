@@ -8,9 +8,9 @@ import {Miniflare} from 'miniflare';
 import {batchRequests,batchReply} from './google-batch-fixture.mjs';
 
 // Match the existing bounded natural-exit workerd fixture on Windows.
-if(process.env.CLUED_QUALIFICATION_RUNTIME_CHILD!=='1') {
+if(process.env.WHIMWREN_QUALIFICATION_RUNTIME_CHILD!=='1') {
   test('directory observation uses real workerd with natural cleanup',{timeout:40000},async()=>{
-    const env={...process.env,CLUED_QUALIFICATION_RUNTIME_CHILD:'1'};delete env.NODE_TEST_CONTEXT;
+    const env={...process.env,WHIMWREN_QUALIFICATION_RUNTIME_CHILD:'1'};delete env.NODE_TEST_CONTEXT;
     const {stdout}=await promisify(execFile)(process.execPath,['--test','--test-reporter=tap',fileURLToPath(import.meta.url)],{env,timeout:30000});
     assert.match(stdout,/ok 1 - workerd directory/);assert.match(stdout,/# pass 1/);assert.match(stdout,/# fail 0/);
   });
@@ -22,9 +22,9 @@ if(process.env.CLUED_QUALIFICATION_RUNTIME_CHILD!=='1') {
     import {createStorageGoogleProbe} from './worker/storage-google-probe.ts';
     import {createStorageCredentialVault} from './worker/storage-credential-vault.ts';
     export default {async fetch(){
-      const root='/drive/Clued_资料中心',folder='application/vnd.google-apps.folder';
+      const root='/drive/Whimwren_资料中心',folder='application/vnd.google-apps.folder';
       const item=(id,name,parent)=>({id,name,parents:parent?[parent]:[],mimeType:folder,version:'1',trashed:false,isAppAuthorized:true,capabilities:{canAddChildren:true}});
-      const files=[item('parent','drive'),item('root','Clued_资料中心','parent'),item('track','10_E','root')];
+      const files=[item('parent','drive'),item('root','Whimwren_资料中心','parent'),item('track','10_E','root')];
       const layout={contract:'whimwren.storage-directory-layout/1',managed_root:root,root_folder_id:'root',root_parent_id:'parent',allowed_root_children:['10_E'],
         directories:[{path:root,provider_file_id:'root'},{path:root+'/10_E',provider_file_id:'track'}]};
       let calls=0,writes=0,aborted=false;
@@ -79,7 +79,7 @@ if(process.env.CLUED_QUALIFICATION_RUNTIME_CHILD!=='1') {
       }
       assert.equal(request.url,'https://www.googleapis.com/batch/drive/v3');assert.equal(request.method,'POST');
       const item=(id,name,parent)=>({id,name,parents:parent?[parent]:[],mimeType:'application/vnd.google-apps.folder',version:'1',trashed:false,isAppAuthorized:true,capabilities:{canAddChildren:true}});
-      const files=[item('parent','drive'),item('root','Clued_资料中心','parent'),item('track','10_E','root')];
+      const files=[item('parent','drive'),item('root','Whimwren_资料中心','parent'),item('track','10_E','root')];
       return batchReply(batchRequests(await request.text()).map(part=>{
         const u=new URL(part.path,'https://www.googleapis.com'),id=u.pathname.split('/').at(-1);
         return {...part,value:id==='files'?{files:files.filter(f=>f.parents.includes(u.searchParams.get('q').split("'")[1])),incompleteSearch:false}:files.find(f=>f.id===id)};

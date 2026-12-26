@@ -1,4 +1,4 @@
-// authorize_head: the server decides a pull request's target branch (Clued Task 0ca0479d; Fable 2026-11-20 §2.1, §3 T1).
+// authorize_head: the server decides a pull request's target branch (Whimwren Task 0ca0479d; Fable 2026-11-20 §2.1, §3 T1).
 // Production 2026-11-20 (Beijing): claim 4d3fe9eb authorized head b228cedc5f for PR #1200 with target_branch
 // claude/train-required-rerun (the PR's own head branch) at 18:45:58. The call answered committed with a
 // WORK_CLAIM_HEAD_AUTHORIZED Receipt, but CI resolves a PR with its real base (main), so that row never matched: the
@@ -24,7 +24,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 const repo = 'fixture/served-target';
 
 test('a committed pull-request head authorization always resolves bound against main', { timeout: 300000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-served-target-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-served-target-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];

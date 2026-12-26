@@ -68,7 +68,7 @@ try:
     conflicting=store.create_object(native,'Review object',{'value':99},'review-create-001')
     if conflicting.get('error')!='IDEMPOTENCY_CONFLICT': raise AssertionError('different create payload replayed')
     oid=created['object_id']
-    sql("""update clued_private.mps_authorization_states
+    sql("""update whimwren_private.mps_authorization_states
 set authorization_generation = case
  when stable_request_principal_id='agent-review' and action='read' then 2
  when stable_request_principal_id='agent-review' and action='propose' then 3
@@ -106,9 +106,9 @@ where object_id='"""+oid+"' and action in ('read','propose','update');")
             raise AssertionError('other user accessed first user object')
         except ProtocolError as error:
             if error.code!='OBJECT_NOT_FOUND' or error.status!=404: raise
-    foreign_change=json.loads(sql("select clued_private.mps_register_change_set('"+oid+"','foreign-change-1','{\"mode\":\"REPLACE_JSON_V1\",\"content\":{\"value\":99}}'::jsonb)::text;"))
+    foreign_change=json.loads(sql("select whimwren_private.mps_register_change_set('"+oid+"','foreign-change-1','{\"mode\":\"REPLACE_JSON_V1\",\"content\":{\"value\":99}}'::jsonb)::text;"))
     foreign_pack=store._read_for(store.native_principal,oid,'update')
-    foreign_intent=json.loads(sql("select clued_private.mps_issue_mutation_intent(jsonb_build_object("+
+    foreign_intent=json.loads(sql("select whimwren_private.mps_issue_mutation_intent(jsonb_build_object("+
         "'context_pack_digest','"+foreign_pack['context_pack_digest']+"','object_id','"+oid+"','operation','update',"+
         "'proposal_or_change_id','foreign-change-1','proposal_or_change_digest','"+foreign_change['change_digest']+"',"+
         "'target_revision',jsonb_build_object('mode','DERIVE_FROM_EXACT_CHANGE','change_id','foreign-change-1','change_digest','"+foreign_change['change_digest']+"'),"+
@@ -128,7 +128,7 @@ where object_id='"""+oid+"' and action in ('read','propose','update');")
             raise AssertionError('changed confirmation target was accepted')
         except ProtocolError as error:
             if error.code!='CONFIRMATION_SCOPE_IMMUTABLE' or error.status!=400: raise
-        if int(sql("select count(*) from clued_private.mps_request_outcomes where request_id='"+request_key+"';")):
+        if int(sql("select count(*) from whimwren_private.mps_request_outcomes where request_id='"+request_key+"';")):
             raise AssertionError('changed confirmation target created a durable outcome')
     if store.read_object(native,oid)['revision_id']!=native_observed['revision_id']:
         raise AssertionError('changed confirmation target advanced Current')
@@ -178,14 +178,14 @@ where object_id='"""+oid+"' and action in ('read','propose','update');")
     repeated_native=store.read_object(native,oid)
     repeated_commit=store.confirm_proposal(native,oid,repeated['proposal_id'],repeated_native['state_stamp'],'review-confirm-004')
     if not repeated_commit.get('ok') or store.read_object(agent,oid)['body']!={'value':2}: raise AssertionError('previously proposed content could not be re-adopted')
-    before=int(sql('select count(*) from clued_private.mps_objects;'))
-    sql("create or replace function clued_private.mps_commit_mutation(p_authority_domain_id text,p_stable_request_principal_id text,p_request_id text,p_input jsonb) returns jsonb language sql as $$ select '{\"status\":\"conflict\",\"error\":\"INJECTED_CONFLICT\"}'::jsonb $$;")
+    before=int(sql('select count(*) from whimwren_private.mps_objects;'))
+    sql("create or replace function whimwren_private.mps_commit_mutation(p_authority_domain_id text,p_stable_request_principal_id text,p_request_id text,p_input jsonb) returns jsonb language sql as $$ select '{\"status\":\"conflict\",\"error\":\"INJECTED_CONFLICT\"}'::jsonb $$;")
     try:
         store.create_object(native,'Rollback check',{'value':4},'review-rollback-001')
         raise AssertionError('noncommitted create returned normally')
     except RuntimeError as error:
         if 'MPS03_CREATE_NOT_COMMITTED' not in str(error): raise
-    if int(sql('select count(*) from clued_private.mps_objects;'))!=before: raise AssertionError('noncommitted create left a bootstrap object')
+    if int(sql('select count(*) from whimwren_private.mps_objects;'))!=before: raise AssertionError('noncommitted create left a bootstrap object')
     print(json.dumps({'qualification':'ISOLATED_LOCAL_POSTGRES_WITH_MPS02B_COMPAT_SHIM' if args.compat_shim else 'ISOLATED_LOCAL_POSTGRES_UNMODIFIED_SOURCES','source_sha256':source_hashes,'all_pass':True,'normalized_create_key_replays_exact_receipt':True,'changed_confirmation_target_rejected_without_outcome':True,'same_create_outcome_after_later_current':True,'same_confirm_outcome_after_later_current':True,'different_payload_conflict':True,'agent_sees_new_current':True,'stale_agent_proposal_rejected':True,'altered_agent_stamp_rejected':True,'distinct_allowed_action_generations':True,'cross_user_object_operations_rejected':True,'interleaved_read_keeps_stamp_and_body_together':True,'identical_pending_suggestion_reuses_change_set':True,'previously_proposed_body_can_be_readopted':True,'foreign_intent_excluded_from_list_and_confirm':True,'noncommitted_create_rolled_back':True,'container_removed_on_exit':True},indent=2))
 finally:
     docker('rm','-f',container)

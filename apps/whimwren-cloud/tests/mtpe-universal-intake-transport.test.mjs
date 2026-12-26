@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
@@ -14,7 +14,7 @@ const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `whimwren_bnd_${'m'.repeat(43)}`;
 
 function request(token, name, args = {}) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: publicName(name), arguments: args } }),
@@ -23,7 +23,7 @@ function request(token, name, args = {}) {
 
 test('MTPE inspection tools are read-only and route Binding/OAuth calls to the same contract', async () => {
   const worker = await loadContinuityWorker();
-  const listed = await worker.fetch(new Request('https://clued.test/mcp', {
+  const listed = await worker.fetch(new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), env, ctx);

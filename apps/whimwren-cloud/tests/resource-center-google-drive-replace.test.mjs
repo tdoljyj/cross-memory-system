@@ -6,7 +6,7 @@ import { createGoogleDriveReplacePostconditionVerifier } from "../../../kernel/h
 
 // StorageFullCapability.v0.1 P4: the Drive replace effect and verifier,
 // against an in-memory Drive with revisions. Never Google.
-const ROOT = "G:/test/Clued_资料中心", TRACK = ROOT + "/20_P_产品与体验";
+const ROOT = "G:/test/Whimwren_资料中心", TRACK = ROOT + "/20_P_产品与体验";
 const profile = { profile_id: "replace-test", profile_version: "test/1", managed_root: ROOT };
 const intent = "10000000-0000-4000-8000-000000000001", restoreJob = "10000000-0000-4000-8000-000000000002";
 const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
@@ -15,7 +15,7 @@ const folder = (id, name, parent) => ({ id, name, parents: [parent], version: "1
 const CONTENT_BEFORE = Object.freeze({ size: String(OLD.byteLength), sha256: sha256Hex(OLD), md5: md5Hex(OLD), head_revision_id: "rev-1" });
 
 function drive() {
-  const files = new Map([["root", folder("root", "Clued_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
+  const files = new Map([["root", folder("root", "Whimwren_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
     ["file", { id: "file", name: "a.txt", parents: ["track"], version: "5", trashed: false, mimeType: "text/plain",
       size: String(OLD.byteLength), sha256Checksum: sha256Hex(OLD), md5Checksum: md5Hex(OLD), headRevisionId: "rev-1" }]]);
   const revisions = new Map([["rev-0", { id: "rev-0", keepForever: true, size: "3", md5Checksum: "0".repeat(32) }],
@@ -28,9 +28,9 @@ const before = () => ({ root_folder_id: "root", root_parent_id: "container", roo
   source_file_id: null, source_file_version: null, destination_parent_id: "track", destination_parent_version: "1",
   destination_file_id: "file", destination_file_version: "5", provider_version: "a".repeat(64) });
 const contentMutation = { operation: "replace", target_kind: "file", destination_path: TRACK + "/a.txt", destination_file_version: "5",
-  content: NEW.toString("utf8"), artifact_role: "clued_resource" };
+  content: NEW.toString("utf8"), artifact_role: "whimwren_resource" };
 const restoreMutation = { operation: "replace", target_kind: "file", destination_path: TRACK + "/a.txt", destination_file_version: "5",
-  restore_job_id: restoreJob, artifact_role: "clued_resource" };
+  restore_job_id: restoreJob, artifact_role: "whimwren_resource" };
 
 function upload(d, bytes) {
   const file = d.files.get("file"), head = `rev-${Number(file.headRevisionId.slice(4)) + 1}`;
@@ -139,10 +139,10 @@ test("a text/plain file whose extension names a text type takes that type with t
     if (sent === stored) {
       assert.equal(seen.type, "media", label); assert.equal(seen.header, stored, label); assert.deepEqual(seen.body, NEW, label);
     } else {
-      assert.equal(seen.type, "multipart", label); assert.match(seen.header, /^multipart\/related; boundary=clued_/, label);
+      assert.equal(seen.type, "multipart", label); assert.match(seen.header, /^multipart\/related; boundary=whimwren_/, label);
       const text = seen.body.toString("utf8");
       assert.deepEqual(JSON.parse(text.split("\r\n")[3]), { mimeType: sent }, label);
-      assert.ok(text.includes(`\r\nContent-Type: ${sent}\r\n\r\n${NEW.toString("utf8")}\r\n--clued_`), label);
+      assert.ok(text.includes(`\r\nContent-Type: ${sent}\r\n\r\n${NEW.toString("utf8")}\r\n--whimwren_`), label);
     }
     assert.equal(d.files.get("file").mimeType, sent, label);
   }
@@ -312,7 +312,7 @@ const binaryDrive = () => {
 const contentRef = (bytes = BIN_NEW, mime = XLSX) => ({ staging_id: "10000000-0000-4000-8000-000000000003",
   sha256: sha256Hex(bytes), size: bytes.byteLength, mime_type: mime });
 const binaryMutation = (ref = contentRef()) => ({ operation: "replace", target_kind: "file", destination_path: TRACK + "/a.xlsx",
-  destination_file_version: "5", content_ref: ref, artifact_role: "clued_resource" });
+  destination_file_version: "5", content_ref: ref, artifact_role: "whimwren_resource" });
 const binaryFetch = (d, seen) => async (url, options) => {
   const u = new URL(url), parts = u.pathname.split("/");
   if (parts.at(-2) === "revisions") {

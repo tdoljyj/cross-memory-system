@@ -1,7 +1,7 @@
 import { StorageFormatError } from "./storage-read-formats";
 
 /** StorageNormalUse.v0.1 §4.5: what the main Worker and the PDF extractor
- * Worker share. Nothing here imports pdf.js: the main Worker (clued-cloud)
+ * Worker share. Nothing here imports pdf.js: the main Worker (whimwren-cloud)
  * never parses a PDF itself. It downloads the file and hands it to the
  * extractor Worker (whimwren-storage-pdf) through the PDF_EXTRACTOR service
  * binding (storage-read-pdf-client.ts); the extractor runs pdf.js
@@ -172,5 +172,5 @@ export function pdfExtractorCheckPdf(): Uint8Array {
 export const PDF_EXTRACTOR_CHECK_TEXT = "# Page 1\nWhimwren PDF extractor check";
 /** The text an extractor deployed before the Whimwren rename returns. The main Worker and the extractor
  * deploy separately, so the main Worker's check also accepts it until both run this release; then drop it. */
-export const PDF_EXTRACTOR_PREVIOUS_CHECK_TEXT = "# Page 1\nClued PDF extractor check";
+export const PDF_EXTRACTOR_PREVIOUS_CHECK_TEXT = "# Page 1\nWhimwren PDF extractor check";
 export const PDF_EXTRACTOR_CHECK_OPTIONS: Readonly<PdfExtractOptions> = Object.freeze({ page_start: 1, page_count: 1, max_text_bytes: 4096, time_ms: 5000 });

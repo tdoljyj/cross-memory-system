@@ -30,7 +30,7 @@ merged commit, migration file, current production target and the existing
 release workflow's migration ledger admission. Do not apply production SQL
 through a direct administrator connection as a substitute for that workflow.
 
-The Worker needs `CLUED_DB_GATEWAY_TOKEN` before publishing code that requires
+The Worker needs `WHIMWREN_DB_GATEWAY_TOKEN` before publishing code that requires
 it. Missing or blank gateway credentials reject gateway calls; there is no
 fallback to the publishable key. `apikey` remains the publishable key.
 Explicit human-session and P5 JWTs remain separate from the gateway JWT.

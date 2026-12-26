@@ -28,7 +28,7 @@ Historical migrations are unchanged.
 
 ## Deterministic legacy disposition
 
-Every existing `clued_projects` row receives exactly one immutable private disposition. Precedence is deterministic and identical in the read-only preflight and migration test:
+Every existing `whimwren_projects` row receives exactly one immutable private disposition. Precedence is deterministic and identical in the read-only preflight and migration test:
 
 1. legacy `confirmed` or `confirmed_at` → `recognized_project`;
 2. canonical Project mutation Event → `recognized_project`;

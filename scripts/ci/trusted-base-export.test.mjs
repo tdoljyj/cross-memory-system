@@ -23,7 +23,7 @@ const bash = process.platform === 'win32'
   ? path.resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe') : 'bash';
 
 function scratch(t) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-trusted-export-test-'));
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-trusted-export-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

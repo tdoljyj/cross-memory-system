@@ -45,7 +45,7 @@ function fixture(options={}){
   respond(i,data,status=200){requests[i].resolve({ok:status<400,status,json:async()=>data})}};
 }
 const connection={id:"11111111-1111-4111-8111-111111111111",version:1,provider:"google-drive",state:"active",
- auth_mode:"account_policy",root_name:"Clued_資料中心",policy_active:true,actions:["inspect"],
+ auth_mode:"account_policy",root_name:"Whimwren_資料中心",policy_active:true,actions:["inspect"],
  refresh_enabled:true,database_execution_enabled:true,profile_current:true,
  profile_version:1,root_folder_id:"synthetic-root",managed_root:"/whimwren-cloud/google-drive/synthetic-root",
  created_by_clued:true,root_stopped:false,root_stop_generation:1,normal_use_enabled:true,
@@ -95,7 +95,7 @@ test("same-owner token refresh preserves all pending settings reads; relogin inv
 test("an account switch clears old range and class settings and discards every late read",async()=>{
  const f=fixture();await f.settle();f.respond(0,listing([connection]));await f.settle();
  f.event("SIGNED_IN","b");await f.settle();f.respond(5,listing([]));await f.settle();
- replySettings(f);await f.settle();assert.ok(!f.text().includes("Clued_資料中心"));
+ replySettings(f);await f.settle();assert.ok(!f.text().includes("Whimwren_資料中心"));
  assert.ok(!f.text().includes("已允许读取目录内全部文件"));assert.ok(!f.text().includes("写入权限"));assert.equal(f.requests.length,6);
 });
 test("revoked connections have no reads while a stopped active connection reports the closed master gate",async()=>{

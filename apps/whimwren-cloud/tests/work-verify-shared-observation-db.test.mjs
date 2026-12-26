@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('ordinary work verification shares observations without weakening writer, row or CI barriers',
   { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-verify-shared-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-verify-shared-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
@@ -265,7 +265,7 @@ test('ordinary work verification shares observations without weakening writer, r
     await stopCluster(server);
     const resolved = path.resolve(directory);
     assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
-    assert.ok(path.basename(resolved).startsWith('clued-verify-shared-'));
+    assert.ok(path.basename(resolved).startsWith('whimwren-verify-shared-'));
     await removeTestDirectory(resolved);
   }
 });

@@ -15,7 +15,7 @@ import { contractIs } from "./contract-id";
  *   stage the sealed credential, run the idempotent Drive directory effects
  *   (root: create or check the picked folder; tracks), check overlap, then one
  *   activation transaction in the database. Any failure records it (fail) with
- *   the created objects as orphans; Clued never deletes or trashes them.
+ *   the created objects as orphans; Whimwren never deletes or trashes them.
  * resume: retry the effects and activation of a failed attempt within its 30
  *   minutes with the staged credential (no second consent, no duplicate folder).
  *
@@ -105,7 +105,7 @@ function staged(raw: RecordValue): Staged {
 export async function createStorageGoogleOnboard(configuration: {
   client_id: string; client_secret: string; redirect_uri: string;
   vault: Parameters<typeof createStorageCredentialVault>[0];
-  /** public.clued_storage_onboard_v1 as the native user with the connector issuer secret. */
+  /** public.whimwren_storage_onboard_v1 as the native user with the connector issuer secret. */
   rpc: (input: RecordValue) => Promise<RecordValue>;
   /** Server feature switches; absent Picker configuration refuses "picked". */
   picker_configured: boolean; refresh_available: boolean;

@@ -252,7 +252,7 @@ export async function testStorageClientCapability(t, admin, server, user, decisi
     });
     const legacyProfile = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user, JSON.stringify({
       action: "profile_register", project_id: project, source_decision_id: decision, idempotency_key: randomUUID(),
-      profile_version: `capability-fixture/${randomUUID()}`, managed_root: `/capability-${randomUUID()}/Clued_资料中心`,
+      profile_version: `capability-fixture/${randomUUID()}`, managed_root: `/capability-${randomUUID()}/Whimwren_资料中心`,
       root_folder_id: `capability-root-${randomUUID()}`, root_parent_id: "capability-parent", root_folder_version: "1" })])).rows[0].value;
     assert.equal(legacyProfile.status, "committed", JSON.stringify(legacyProfile));
     const legacy = (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value", [JSON.stringify({

@@ -25,7 +25,7 @@ export async function testStorageAccount(t, admin, server, user, decision) {
   };
   const input = (action, rest = {}) => ({ action, idempotency_key: randomUUID(), ...rest });
   const profileResult = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user, JSON.stringify({ action: "profile_register", project_id: project,
-    profile_version: "account/1", managed_root: "/account/Clued_资料中心", root_folder_id: "account-root", root_parent_id: "account-parent", root_folder_version: "1", source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value;
+    profile_version: "account/1", managed_root: "/account/Whimwren_资料中心", root_folder_id: "account-root", root_parent_id: "account-parent", root_folder_version: "1", source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value;
   const profile = profileResult.target_refs.find(r => r.role === "primary").id;
   let connection, version;
   const created = input("register", { profile_id: profile, source_decision_id: decision });

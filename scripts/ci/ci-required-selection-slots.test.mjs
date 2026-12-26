@@ -19,7 +19,7 @@ import { removeTestDirectory } from './test-temp-cleanup.mjs';
 // 661670e1 等用例随 slotFixture 移回 ci-required-selection.test.mjs（返修 09841669 第 2 点：留债，时钟读取留在已登记文件）。
 
 function pregrantFixture(t, { jobStatus } = {}) {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-pregrant-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-suite-pregrant-'));
   const started = path.join(directory, 'started');
   const worker = path.join(directory, 'worker.mjs');
   writeFileSync(worker, `import { writeFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ function pregrantFixture(t, { jobStatus } = {}) {
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const command = { root: directory, env: { ...process.env, NODE_OPTIONS: '' }, timeoutExit: 75,
     work: { selectorUrl: pathToFileURL(worker).href } };
-  const tickets = () => readdirSync(directory).filter((name) => name.startsWith('clued-local-suite-v1-'));
+  const tickets = () => readdirSync(directory).filter((name) => name.startsWith('whimwren-local-suite-v1-'));
   return { directory, command, started, tickets };
 }
 
@@ -91,12 +91,12 @@ test('Windows suite need is the last measured Job peak of the same suite and mod
   // DESK-W-591 (11-30 15:48): 19.4 GB available, 35 GB commit headroom, 17.8 idle cores after the host keep.
   const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
   {
-    const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-suite-peaks-'));
     t.after(() => removeTestDirectory(directory));
     const gib = 1024 ** 3;
     const keep = 10 * gib;
     const sample = { physical: 19.4e9 - keep, commit: 35e9 - keep, cpu: 17.8 };
-    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    const peaks = path.join(directory, 'whimwren-local-suite-peak-v1');
     mkdirSync(peaks);
     writeFileSync(path.join(peaks, 'targeted-production-schema'), '1000000000');
     const small = suiteNeeds('production-schema', 'targeted', directory).memory;
@@ -119,10 +119,10 @@ test('Windows suite that never ran takes the largest recorded peak, and 8 GiB on
   // At rollout every suite lacks its own history. One recorded peak of another suite (0.5 GB) is enough to let a new
   // suite in next to a first-round holder that still reserves 8 GiB: 13.8 GB usable, the holder has used 0.4 GB.
   const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-suite-peaks-'));
   t.after(() => removeTestDirectory(directory));
   const gib = 1024 ** 3;
-  const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+  const peaks = path.join(directory, 'whimwren-local-suite-peak-v1');
   mkdirSync(peaks);
   assert.equal(suiteNeeds('never-ran', 'targeted', directory).memory, 8 * gib, 'an empty peak directory keeps 8 GiB');
   writeFileSync(path.join(peaks, 'targeted-other-suite'), '500000000');
@@ -144,7 +144,7 @@ test('Windows suite records its Job peak after a red run too', { skip: process.p
   const capacity = { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
     sample: () => ({ physical: 1, commit: 1, cpu: 1 }) };
   assert.equal(await withLocalSuiteSlot('red-run', command, { directory, capacity }), 1);
-  const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-red-run'), 'utf8'));
+  const peak = Number(readFileSync(path.join(directory, 'whimwren-local-suite-peak-v1', 'full-red-run'), 'utf8'));
   assert.ok(peak >= 64 * 1024 ** 2, `recorded peak ${peak}`);
 });
 
@@ -192,7 +192,7 @@ test('Windows memory sample reads real host figures while the WMI performance pr
   t.after(() => { childProcess.execFile = original; syncBuiltinESMExports(); });
   // A fresh instance binds the stalled execFile.
   const { windowsSuiteCapacity } = await import(`./local-suite-capacity.mjs?cold-perf-provider=${randomUUID()}`);
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-cold-perf-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-cold-perf-'));
   t.after(() => removeTestDirectory(directory));
   const { hosts, capacity_profiles: profiles } = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
   const host = hosts.find(({ hostname, state }) => hostname.toLowerCase() === os.hostname().toLowerCase() && state !== 'retired');
@@ -214,7 +214,7 @@ for (const scenario of ['measured', 'unreadable']) {
   test(`Windows queue admits next to a live holder only by its measured Job usage (${scenario})`,
     { skip: process.platform !== 'win32' }, async (t) => {
       const { directory, command, started } = pregrantFixture(t);
-      const holder = `clued-local-suite-v1-${process.pid}-123456789-${randomUUID()}`;
+      const holder = `whimwren-local-suite-v1-${process.pid}-123456789-${randomUUID()}`;
       mkdirSync(path.join(directory, holder));
       for (const marker of ['ticket-1-holder', 'need-8', 'holding', 'granted']) writeFileSync(path.join(directory, holder, marker), '');
       const stop = new AbortController();
@@ -278,7 +278,7 @@ test('Windows suite capacity reads the committed bytes of a live holder Job and 
       await until(() => worker.starts() === 1 || settled, 'the worker starts or the suite ends');
       assert.equal(settled, false, 'the suite ended before its worker started');
       const [holder] = tickets();
-      const unknown = `clued-local-suite-v1-1-1-${randomUUID()}`;
+      const unknown = `whimwren-local-suite-v1-1-1-${randomUUID()}`;
       const usage = await until(capacity.usage([holder, unknown], new AbortController().signal), 'the holder Job usage probe');
       assert.ok(usage.get(holder) >= 256 * 1024 ** 2, `holder Job committed ${usage.get(holder)} bytes`);
       assert.equal(usage.has(unknown), false);
@@ -288,7 +288,7 @@ test('Windows suite capacity reads the committed bytes of a live holder Job and 
       await result.catch(() => {});
     }
     assert.equal(await result, 0);
-    const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-job-usage'), 'utf8'));
+    const peak = Number(readFileSync(path.join(directory, 'whimwren-local-suite-peak-v1', 'full-job-usage'), 'utf8'));
     assert.ok(peak >= 256 * 1024 ** 2, `recorded peak ${peak}`);
   });
 
@@ -296,7 +296,7 @@ test('Windows queue holds three targeted requests at once when their measured pe
   { skip: process.platform !== 'win32' }, async (t) => {
     const { directory, command } = pregrantFixture(t);
     const worker = holdingWorker(directory, 16 * 1024 ** 2);
-    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    const peaks = path.join(directory, 'whimwren-local-suite-peak-v1');
     mkdirSync(peaks);
     writeFileSync(path.join(peaks, 'targeted-production-schema'), '1000000000');
     const keep = 10 * 1024 ** 3;
@@ -344,7 +344,7 @@ test('Windows suite whose recorded peak exceeds the host still runs alone, so th
   { skip: process.platform !== 'win32' }, async (t) => {
     // A leak once recorded 1e15 bytes. Turing compact-v1: 16 GB less the 2.5 GiB resume line, no holder.
     const { directory, command, started } = pregrantFixture(t);
-    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    const peaks = path.join(directory, 'whimwren-local-suite-peak-v1');
     mkdirSync(peaks);
     writeFileSync(path.join(peaks, 'full-huge-peak'), '1000000000000000');
     const { suiteNeeds } = await import('./local-suite-capacity.mjs');
@@ -403,7 +403,7 @@ test('Windows suite stopped below the suspend line keeps its larger complete pea
   { skip: process.platform !== 'win32' }, async (t) => {
     const { directory, command } = pregrantFixture(t);
     const worker = holdingWorker(directory, 16 * 1024 ** 2);
-    const peakPath = path.join(directory, 'clued-local-suite-peak-v1', 'full-memline-keep');
+    const peakPath = path.join(directory, 'whimwren-local-suite-peak-v1', 'full-memline-keep');
     mkdirSync(path.dirname(peakPath));
     writeFileSync(peakPath, String(1024 ** 3));
     const lines = [];

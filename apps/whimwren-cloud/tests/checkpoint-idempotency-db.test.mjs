@@ -15,7 +15,7 @@ const migration='20260908094000_clued_checkpoint_idempotency_binding.sql';
 const uuid=()=>crypto.randomUUID(), hash=()=>crypto.randomBytes(32).toString('hex');
 
 test('checkpoint replay binds effective payload and context inside the existing binding namespace',{timeout:180000},async t=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-checkpoint-idempotency-'));
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-checkpoint-idempotency-'));
  const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(m){process.stderr.write(m+'\n');}});
  const clients=[];let admin;
  try {
@@ -107,7 +107,7 @@ test('checkpoint replay binds effective payload and context inside the existing 
   });
  } finally {
   for(const db of clients.reverse())await db.end().catch(()=>{});await stopCluster(server);
-  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('clued-checkpoint-idempotency-'))throw Error('Unsafe test cleanup');
+  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('whimwren-checkpoint-idempotency-'))throw Error('Unsafe test cleanup');
   await removeTestDirectory(target);
  }
 });

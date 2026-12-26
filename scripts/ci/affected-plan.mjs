@@ -290,7 +290,7 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
   return { mode, groups, parts, partSeconds: loads, reasons, graphMs };
 }
 
-// 外部实测秒数表（任务 cebb0699）：shard-seconds-latest.mjs 取到的最近一次全绿运行的实测，形状同 CLUED_SHARD_SECONDS_JSON
+// 外部实测秒数表（任务 cebb0699）：shard-seconds-latest.mjs 取到的最近一次全绿运行的实测，形状同 WHIMWREN_SHARD_SECONDS_JSON
 // （{"<文件或命令键>": 整数秒}）。文件读不到、是空的或不合形状就是 { table: null, reason }，调用方退回仓库表：辅助功能出错只"不做"。
 export function secondsFromFile(file) {
   let text;
@@ -353,7 +353,7 @@ export async function main(argv, deps = {}) {
       include.push({ part: at + 1, suite: entry.suite, files: entry.files ?? '*', ...(entry.shard ? { shard: entry.shard } : {}), seconds: plan.partSeconds[at] });
     }
   });
-  // seconds：装份用的实测表（任务 33670baf 块 A），工作流交给分份作业的 CLUED_SHARD_SECONDS_JSON，执行端按同一张表分片；
+  // seconds：装份用的实测表（任务 33670baf 块 A），工作流交给分份作业的 WHIMWREN_SHARD_SECONDS_JSON，执行端按同一张表分片；
   // 用的是仓库表时为 null，执行端拿到空值也用仓库表（两端都是候选树那份）。
   // groups（任务 d23c91c7 块 C）：组级可观测。files 为文件数，null 表示整跑；整跑组的原因同时写 stderr，工作流 summary 据此列“整跑组”。
   const groups = plan.groups.map((group) => (group.files === null

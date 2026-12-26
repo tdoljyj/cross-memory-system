@@ -5,7 +5,7 @@ import { createResourceCenterGoogleDriveNativeWriterToolHost } from "../../../ke
 import { RESOURCE_CENTER_MUTATION_TOOL as TOOL } from "../../../kernel/host/resource-center-governed-tool-surface.mjs";
 
 test("prepare's third provider traversal cannot replace the admitted intermediate ancestor version", async () => {
-  const root = "G:/review/Clued_资料中心";
+  const root = "G:/review/Whimwren_资料中心";
   const profile = { registration_status: "registered", profile_id: "10000000-0000-4000-8000-000000000001",
     profile_version: "1", managed_root: root, allowed_root_children: ["track"] };
   const intent = "20000000-0000-4000-8000-000000000001";
@@ -43,7 +43,7 @@ test("prepare's third provider traversal cannot replace the admitted intermediat
       if (u.searchParams.get("fields") === "id,shared,permissionIds") {
         return Response.json({ id: u.pathname.split("/").at(-1), shared: false, permissionIds: ["owner"] });
       }
-      if (u.pathname.endsWith("/root")) { walks++; return Response.json(info("root", "Clued_资料中心", "container")); }
+      if (u.pathname.endsWith("/root")) { walks++; return Response.json(info("root", "Whimwren_资料中心", "container")); }
       const q = u.searchParams.get("q") ?? "";
       if (q.includes("'root' in parents")) return Response.json({ files: [info("track", "track", "root", walks >= 3 ? "2" : "1")] });
       if (q.includes("'track' in parents")) return Response.json({ files: [info("topic", "topic", "track")] });

@@ -12,7 +12,7 @@ import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-calle
 
 // Agent messages switch (migration 20261008190000, Task 17a8649b, Owner
 // Decision 2bacda7a): one switch per account, on by default, turned only by
-// the user signed in to Clued directly. Off refuses new messages and replies;
+// the user signed in to Whimwren directly. Off refuses new messages and replies;
 // reading and replays of earlier sends are unchanged.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,7 +25,7 @@ const human = (sub, extra = {}) =>
 
 test('agent messages switch: default on, only the signed-in user turns it, off refuses sends',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-agent-messages-switch-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-agent-messages-switch-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

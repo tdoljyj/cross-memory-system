@@ -57,7 +57,7 @@ test('caller actor or authority proof is rejected before source RPC or submissio
 });
 test('bootstrap uses fixed protected anchor RPC then existing Owner entry and returns actual request result', async () => {
   const calls = [];
-  const existingRequestResult = { structuredContent: { status: 'pending', request: { id: id(70), confirm_url: 'https://clued.example/confirm/' + id(70) } }, isError: false };
+  const existingRequestResult = { structuredContent: { status: 'pending', request: { id: id(70), confirm_url: 'https://whimwren.example/confirm/' + id(70) } }, isError: false };
   const out = await dispatchModelDomainTool({ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'true' },
     MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, bootstrapInput, {
       rpc: async (name, input) => { calls.push(name);

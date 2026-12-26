@@ -7,7 +7,7 @@ import { createResourceCenterHostAdapter } from "../../../kernel/host/resource-c
 import { scopeString } from "../../../kernel/host/resource-center-google-scopes.mjs";
 
 const NAV = "00_从这里开始";
-const NAME = "Clued_资料中心使用前必读.md";
+const NAME = "Whimwren_资料中心使用前必读.md";
 const ENTRY = `${root}/${NAV}/${NAME}`;
 const FOLDER = "application/vnd.google-apps.folder";
 const OLD = "# Navigation\n\nPrevious naming standard.\n";
@@ -225,8 +225,8 @@ test("navigation namespace: only the exact file's adopt/replace can reach an eff
       effect: async () => { effects++; return { done: true }; } });
     const requests = [];
     for (const path of [`${root}/${NAV}`, `${root}/${NAV}/other.md`, `${ENTRY}.bak`,
-      `${root}/${NAV}/Clued_资料中心使用前必读_v2.md`, `${root}/${NAV}/nested/${NAME}`,
-      `${root}/${NAV}/current/${NAME}`, `${root}/${NAV}/clued_资料中心使用前必读.md`]) {
+      `${root}/${NAV}/Whimwren_资料中心使用前必读_v2.md`, `${root}/${NAV}/nested/${NAME}`,
+      `${root}/${NAV}/current/${NAME}`, `${root}/${NAV}/whimwren_资料中心使用前必读.md`]) {
       requests.push(adopt(path), replace(path));
     }
     requests.push({ ...adopt(), target_kind: "directory" }, { ...replace(), target_kind: "directory", directory_semantics: "topic" });

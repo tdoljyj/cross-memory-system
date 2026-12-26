@@ -26,4 +26,4 @@
 
 验收：无尾注首次准入、同 Task 多 PR、表内错误 Task 拒绝、全部上述变化、旧代际／越权／漏事件与乱序重查、全链路无尾注硬门；每提交每检查仍只执行一次。**DESK df5bb575 已审通过并要求以上自动发现修订；Owner 已授权审过直接实施。8ba 流程收拢另待审，不改变本项限定的实现授权。当前先实施不相交 Native 后端；整体尚未完成或部署。**
 
-代码依据：`worker/work-claims.ts:141`；迁移 `20261011131755_work_claim_handover_execution_v1.sql:183,231,444,904`、`20261105120000_work_claim_ci_queue_assist_v1.sql:139`；`poller.mjs:149`、`full-admission-v2.mjs:187`、`train-maintenance.mjs:646`、`clued-merge-executor.mjs:184`、`clued_work_claim_guard.py:1177`、`resident-v2/entry-runtime.mjs:238`。
+代码依据：`worker/work-claims.ts:141`；迁移 `20261011131755_work_claim_handover_execution_v1.sql:183,231,444,904`、`20261105120000_work_claim_ci_queue_assist_v1.sql:139`；`poller.mjs:149`、`full-admission-v2.mjs:187`、`train-maintenance.mjs:646`、`whimwren-merge-executor.mjs:184`、`whimwren_work_claim_guard.py:1177`、`resident-v2/entry-runtime.mjs:238`。

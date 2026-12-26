@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { createGoogleDriveProviderIdentityResolver } from "../../../kernel/host/resource-center-google-drive-identity.mjs";
 
-const root = "G:/我的云端硬盘/Clued_资料中心";
+const root = "G:/我的云端硬盘/Whimwren_资料中心";
 const folderMime = "application/vnd.google-apps.folder";
 const file = (id, name, parent, version, folder = false) => ({
   id, name, parents: [parent], version, trashed: false,
@@ -12,7 +12,7 @@ const file = (id, name, parent, version, folder = false) => ({
 
 function fixture(overrides = {}) {
   const files = [
-    file("root-id", "Clued_资料中心", "drive-root", "1", true),
+    file("root-id", "Whimwren_资料中心", "drive-root", "1", true),
     file("inbox", "90_待归类", "root-id", "2", true),
     file("track", "20_P_产品与体验", "root-id", "3", true),
     file("topic", "品牌与视觉", "track", "4", true),
@@ -69,7 +69,7 @@ test("Drive identity refuses root moves, fake root metadata, collisions and sibl
   const create = { operation: "create", target_kind: "file", destination_path: `${root}/90_待归类/a.md` };
   await assert.rejects(resolve({ profile: { managed_root: root }, mutation: create }), /PROVIDER_DESTINATION_EXISTS/);
   await assert.rejects(resolve({ profile: { managed_root: root }, mutation: {
-    ...create, destination_path: "G:/我的云端硬盘/Clued_孤岛/a.md",
+    ...create, destination_path: "G:/我的云端硬盘/Whimwren_孤岛/a.md",
   } }), /PROVIDER_PATH_OUTSIDE_REGISTERED_ROOT/);
   files[0].parents = ["other-root"];
   await assert.rejects(resolve({ profile: { managed_root: root }, mutation: create }), /PROVIDER_METADATA_MISMATCH/);
@@ -90,7 +90,7 @@ test("Drive identity carries root and parent sharing digests that change with pe
   const sharingState = new Map([["root-id", { shared: false, permissionIds: ["owner"] }],
     ["topic", { shared: false, permissionIds: ["owner"] }]]);
   const files = [
-    file("root-id", "Clued_资料中心", "drive-root", "1", true),
+    file("root-id", "Whimwren_资料中心", "drive-root", "1", true),
     file("track", "20_P_产品与体验", "root-id", "3", true),
     file("topic", "品牌与视觉", "track", "4", true),
   ];
@@ -146,7 +146,7 @@ test("step 3: with ancestor_match the identity names each walked folder by its d
   const { googleDriveAccessDigest, googleDriveSharingDigest } = await import("../../../kernel/host/resource-center-google-drive-sharing.mjs");
   const { EMPTY_PROVIDER_VERSION, ancestorMatchShape } = await import("../../../kernel/host/resource-center-google-drive-identity.mjs");
   const files = [
-    file("root-id", "Clued_资料中心", "drive-root", "1", true),
+    file("root-id", "Whimwren_资料中心", "drive-root", "1", true),
     file("inbox", "90_待归类", "root-id", "2", true),
     file("track", "20_P_产品与体验", "root-id", "3", true),
     file("topic", "品牌与视觉", "track", "4", true),

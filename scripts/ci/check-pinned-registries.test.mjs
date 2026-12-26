@@ -234,8 +234,8 @@ test('a changed agent contract makes the generated worker modules stale; the pri
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /STALE\s+agent-contract/); assert.match(r.stdout, /agent-contract\.ts is out of date/);
     // B5-T1 过渡：打印的修复命令写本检出里实际的应用目录。
-    assert.match(r.stdout, new RegExp(`regenerate: node ${cloudPathIn(dir, 'apps/clued-cloud')}/scripts/generate-agent-contract\\.mjs\n`));
-    const fix = spawnSync(process.execPath, [cloudPathIn(dir, 'apps/clued-cloud/scripts/generate-agent-contract.mjs')], { cwd: dir, encoding: 'utf8' });
+    assert.match(r.stdout, new RegExp(`regenerate: node ${cloudPathIn(dir, 'apps/whimwren-cloud')}/scripts/generate-agent-contract\\.mjs\n`));
+    const fix = spawnSync(process.execPath, [cloudPathIn(dir, 'apps/whimwren-cloud/scripts/generate-agent-contract.mjs')], { cwd: dir, encoding: 'utf8' });
     assert.equal(fix.status, 0, fix.stdout + fix.stderr);
     r = cli(dir, '--base', 'HEAD', '--only', 'agent-contract'); assert.equal(r.status, 0, r.stdout + r.stderr);
   } finally { /* the shared copy is reset by the next test */ }

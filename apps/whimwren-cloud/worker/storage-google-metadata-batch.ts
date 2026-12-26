@@ -160,8 +160,8 @@ export function createStorageGoogleMetadataBatch(config: {
   }
   async function attempt(paths: string[], parentSignal?: AbortSignal): Promise<unknown[]> {
     const signal = AbortSignal.any([config.signal, AbortSignal.timeout(timeoutMs), ...(parentSignal ? [parentSignal] : [])]);
-    const nonce = crypto.randomUUID(), boundary = "clued_" + nonce;
-    const requestIds = paths.map((_, index) => `clued-${nonce}-${index}`);
+    const nonce = crypto.randomUUID(), boundary = "whimwren_" + nonce;
+    const requestIds = paths.map((_, index) => `whimwren-${nonce}-${index}`);
     const payload = paths.map((path, index) => `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <${requestIds[index]}>\r\n\r\nGET ${path} HTTP/1.1\r\nAccept: application/json\r\n\r\n`).join("") + `--${boundary}--\r\n`;
     let onAbort: () => void = () => undefined;
     const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason); });

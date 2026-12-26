@@ -25,7 +25,7 @@ const record = (extra = {}) => ({ id: TASK, record_type: 'task', title: 'Owner t
 const row = (extra = {}) => ({ claim_id: CLAIM, task_id: TASK, task_title: 'Owner task', context_key: SCOPE,
   status: 'ACTIVE', state: 'ACTIVE', fence: 7, lease_version: 2, expires_at: '2026-10-06T19:15:10Z',
   issued_at: '2026-10-05T19:15:10Z', hard_deadline_at: '2026-10-07T19:15:10Z', renewals: 1, max_renewals: 12,
-  progress_ref: 'pr:573', write_set: ['apps/clued-cloud/app/tasks/**'], holder_client: 'Codex',
+  progress_ref: 'pr:573', write_set: ['apps/whimwren-cloud/app/tasks/**'], holder_client: 'Codex',
   holder_session_title: 'Task detail', holder_session_ref: '0199a1b2-c3d4', holder_session_url: null,
   holder_name: 'Codex desktop', holder_vendor: 'openai', holder_connection_live: true, holder_label: '详情页 · 台式机',
   bound_pr: 'tdoljyj/cross-memory-system#573', handover_available: true, lease_key: SECRET, lease_key_hash: 'private-hash', ...extra });

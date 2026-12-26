@@ -25,7 +25,7 @@ export function boundedTestArgs(args) {
 
 export async function runNodeTests(args, { cwd = process.cwd(), env = process.env, stdio = "inherit" } = {}) {
   const parent = await realpath(os.tmpdir());
-  const directory = await mkdtemp(path.join(parent, "clued-test-run-"));
+  const directory = await mkdtemp(path.join(parent, "whimwren-test-run-"));
   let child;
   let timer;
   let receivedSignal;

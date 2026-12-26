@@ -22,7 +22,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('work claims: typed resources, registered kinds and per-kind overlap',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-kinds-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-kinds-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -69,7 +69,7 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
     }
     // A colon later in a bare path is not a kind, and a single letter is a drive.
     assert.deepEqual(await normalize(['docs/a:b.md']), ['docs/a:b.md']);
-    assert.deepEqual(await normalize(['C:/Clued/M2Isolation/**', 'c:foo']), ['C:/Clued/M2Isolation/**', 'c:foo']);
+    assert.deepEqual(await normalize(['C:/Whimwren/M2Isolation/**', 'c:foo']), ['C:/Whimwren/M2Isolation/**', 'c:foo']);
 
     // --- Overlap per kind. ---
     const overlap = async (a, b) => (await admin.query(
@@ -94,7 +94,7 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
       [['repo:o/a/x'], ['repo:o/b/x'], []],
       [['repo:o/*/x'], ['repo:o/b/x'], ['repo:o/*/x', 'repo:o/b/x']],
       // Drive paths stay bare paths (bare-only sets: the v1 result lists the covered entry).
-      [['C:/Clued/**'], ['C:/Clued/M2Isolation/x'], ['C:/Clued/M2Isolation/x']],
+      [['C:/Whimwren/**'], ['C:/Whimwren/M2Isolation/x'], ['C:/Whimwren/M2Isolation/x']],
       [['c:/a/**'], ['storage:c/a/x'], []],
       // Mixed sets: only the intersecting entries are listed.
       [['apps/**', 'storage:c1/a'], ['storage:c1/**', 'docs/z'], ['storage:c1/**', 'storage:c1/a']],
@@ -132,15 +132,15 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
 
     // Bare-only sets: identical to the v1 result (covered entries win over intersecting ones).
     for (const [a, b] of [
-      [['apps/clued-cloud/**'], ['**/package-lock.json']],
+      [['apps/whimwren-cloud/**'], ['**/package-lock.json']],
       [['src/**', 'docs/a.md'], ['src/x.ts', 'docs/*.md', 'lib/**']],
       [['a/*/z'], ['a/z']],
     ]) {
       const v1 = (await admin.query('select whimwren_private.work_claim_bare_overlap($1,$2) v', [a, b])).rows[0].v;
       assert.deepEqual(await overlap(a, b), v1, `${a} ∩ ${b}`);
     }
-    assert.deepEqual(await overlap(['apps/clued-cloud/**'], ['**/package-lock.json']),
-      ['**/package-lock.json', 'apps/clued-cloud/**']);
+    assert.deepEqual(await overlap(['apps/whimwren-cloud/**'], ['**/package-lock.json']),
+      ['**/package-lock.json', 'apps/whimwren-cloud/**']);
 
     // --- Through the claim RPCs. ---
     const userId = uuid();

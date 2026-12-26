@@ -18,7 +18,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 // Incident 2026-10-03: an Owner decision written as a legacy decision Event
 // shadowed every Global Decision and stopped project work with no stated reason.
 test("Event carrier blocks: decision-class Events rejected, blocks named with resolutions", { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-carrier-block-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-carrier-block-"));
   const server = newCluster({
     databaseDir: directory, user: "postgres", password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -124,13 +124,13 @@ test("Event carrier blocks: decision-class Events rejected, blocks named with re
     const seedKey = uuid();
     const seeded = await legacyAppend({
       context_key: "global", session_token: globalSession.session_token, base_version: globalSession.version,
-      event_type: "decision", payload: { title: "Clued 核心卖点对账先行，暂不做优先级排序" }, idempotency_key: seedKey,
+      event_type: "decision", payload: { title: "Whimwren 核心卖点对账先行，暂不做优先级排序" }, idempotency_key: seedKey,
     });
     assert.equal(seeded.status, "appended");
     assert.deepEqual(await carrierOf(seeded.event_id), { carrier_state: "ACTIVE_UNSTRUCTURED", transition_version: "1" });
     const replay = await rpc("whimwren_mcp_append_event", {
       context_key: "global", session_token: globalSession.session_token, base_version: globalSession.version,
-      event_type: "decision", payload: { title: "Clued 核心卖点对账先行，暂不做优先级排序" }, idempotency_key: seedKey,
+      event_type: "decision", payload: { title: "Whimwren 核心卖点对账先行，暂不做优先级排序" }, idempotency_key: seedKey,
     });
     assert.equal(replay.status, "duplicate", "a retry of a pre-guard Event keeps its outcome");
     assert.equal(String(replay.event_id), String(seeded.event_id));
@@ -153,7 +153,7 @@ test("Event carrier blocks: decision-class Events rejected, blocks named with re
     assert.deepEqual(carrier.withholds, ["decision"]);
     assert.equal(String(carrier.event_version), String(seeded.version));
     assert.equal(Number(carrier.transition_version), 1);
-    assert.equal(carrier.summary, "Clued 核心卖点对账先行，暂不做优先级排序");
+    assert.equal(carrier.summary, "Whimwren 核心卖点对账先行，暂不做优先级排序");
     assert.deepEqual(carrier.resolutions.map((item) => item.action), ["materialize", "owner_continuity_resolution"]);
     const [materialize, resolve] = carrier.resolutions;
     assert.equal(materialize.tool, "whimwren_record_mutate");
@@ -187,9 +187,9 @@ test("Event carrier blocks: decision-class Events rejected, blocks named with re
     assert.equal(projectOnly.blocking_event_carriers, undefined, "a Binding that cannot read Global sees no Global carrier");
 
     // 4. Following the returned materialize resolution clears the block.
-    const materialized = await createDecision("Clued 核心卖点对账先行，暂不做优先级排序", {
+    const materialized = await createDecision("Whimwren 核心卖点对账先行，暂不做优先级排序", {
       ...materialize.arguments,
-      mutation: { ...materialize.arguments.mutation, title: "Clued 核心卖点对账先行，暂不做优先级排序",
+      mutation: { ...materialize.arguments.mutation, title: "Whimwren 核心卖点对账先行，暂不做优先级排序",
         content: "Owner 原话：「先对账，优先级先不用管。」", type_fields: { rationale: "Materialize Event" } },
     });
     assert.equal(materialized.status, "committed", JSON.stringify(materialized));

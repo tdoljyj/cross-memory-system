@@ -80,9 +80,9 @@ def _current(password: str) -> list[str]:
     rows = _query(password,
         "select o.user_id::text,h.current_revision_id,h.current_adoption_id,"
         "r.content->>'repository',r.content->>'adopted_exact_commit' "
-        "from clued_private.mps_objects o "
-        "join clued_private.mps_state_heads h on h.object_id=o.object_id "
-        "join clued_private.mps_revisions r on r.object_id=o.object_id "
+        "from whimwren_private.mps_objects o "
+        "join whimwren_private.mps_state_heads h on h.object_id=o.object_id "
+        "join whimwren_private.mps_revisions r on r.object_id=o.object_id "
         "and r.revision_id=h.current_revision_id "
         f"where o.object_id='{OBJECT}';")
     if len(rows) != 1:
@@ -230,7 +230,7 @@ def main() -> None:
             _http(base + f"/v1/objects/{adopted_id}", token=token),
         )
         mismatch_rows = _query(password,
-            "select observation_id,status from clued_private.mps_provider_observations "
+            "select observation_id,status from whimwren_private.mps_provider_observations "
             "where observation_id in ("
             f"'{ignored_observation['observation_id']}',"
             f"'{adopted_observation['observation_id']}') order by observation_id;")
@@ -288,7 +288,7 @@ def main() -> None:
 
         decision_rows = _query(password,
             "select observation_id,status,coalesce(adoption_receipt_id,'') "
-            "from clued_private.mps_provider_observations where observation_id in ("
+            "from whimwren_private.mps_provider_observations where observation_id in ("
             f"'{ignored_observation['observation_id']}',"
             f"'{adopted_observation['observation_id']}') order by status;")
         if (len(decision_rows) != 2

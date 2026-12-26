@@ -12,14 +12,14 @@ import "../owner.css";
 
 // Owner Credential v0.1 §4-§5: the Owner's confirmation page for one Agent
 // request, opened from the direct link /confirm/<request_id>. What is approved
-// is rendered by Clued from structured fields; the Agent's note is shown apart
+// is rendered by Whimwren from structured fields; the Agent's note is shown apart
 // and marked unverified. Approval is the Native two-step confirmation: the page
 // issues a single-use token over the exact view it shows (bound to this signed-in
 // session), and "批准" commits exactly that view. All RPCs run as this account
 // session; the database refuses Bindings and delegated OAuth tokens.
 // For "grant for a while" each requested resource is a row the Owner can untick
-// (narrow) or widen to a parent Clued offers (Decision c4e82dee); "" is unticked.
-// The page opens on the choice Clued sets by the action's risk (Decision b7053465).
+// (narrow) or widen to a parent Whimwren offers (Decision c4e82dee); "" is unticked.
+// The page opens on the choice Whimwren sets by the action's risk (Decision b7053465).
 // A connection.permission request (Decision 43ba00e2) is approved once, for the
 // requesting connection only: the page names each context and action and
 // what the connection already has, and approval adds them to that connection.
@@ -153,7 +153,7 @@ function issueInput(requestId: string, options: Options, rows: ScopeRow[]): Json
   const grantee = options.anyAgent ? "any_agent" : "requester";
   if (options.choice === "once") return { request_id: requestId, choice: "once", grantee };
   const input: Json = { request_id: requestId, choice: "grant", expires_seconds: options.seconds, grantee };
-  // Sent only when the Owner changed the scope; otherwise Clued keeps the request's.
+  // Sent only when the Owner changed the scope; otherwise Whimwren keeps the request's.
   if (options.scope.some((chosen, index) => chosen !== rows[index]?.resource)) input.resources = options.scope.filter(Boolean);
   return input;
 }
@@ -169,7 +169,7 @@ function durationText(seconds: number) {
 }
 const list = (value: unknown) => Array.isArray(value) ? value.map(String) : [];
 const projectLine = (side: Json) => String(side.name ?? side.id) + "（" + (PROJECT_STATUS[String(side.status)] ?? String(side.status)) + "，版本 " + String(side.version) + "）";
-// The other members of this request's bundle, as listed by Clued.
+// The other members of this request's bundle, as listed by Whimwren.
 function bundleOthers(request: Json, id: string): Json[] {
   return Array.isArray(request.bundle) ? request.bundle.filter(object)
     .filter(member => typeof member.request_id === "string" && REQUEST_ID.test(member.request_id) && member.request_id !== id) : [];
@@ -294,7 +294,7 @@ export default function OwnerConfirmPage() {
       if (!object(value.request)) throw new RequestFailure("请求内容不完整，请刷新页面。");
       setRequest(value.request);
       const view = object(value.view) ? value.view : {};
-      // Clued picks the default choice by the action's risk (Decision b7053465);
+      // Whimwren picks the default choice by the action's risk (Decision b7053465);
       // a server without default_choice keeps "grant" and the view's duration.
       const seconds = Number(value.suggested_expires_seconds ?? view.expires_seconds);
       const others = bundleOthers(value.request, id).filter(member => member.status === "pending");
@@ -385,7 +385,7 @@ export default function OwnerConfirmPage() {
   }
 
   // Step 2. A token about to expire is reissued for the same options first; it
-  // is used only if Clued renders the identical view, otherwise the new view is
+  // is used only if Whimwren renders the identical view, otherwise the new view is
   // shown for another look. Repeating with the same token is safe: a grant that
   // already committed is returned again, never granted twice.
   // One handler for every scope row: data-index names the row; a checkbox
@@ -450,7 +450,7 @@ export default function OwnerConfirmPage() {
 
   // The ticked members after the request on the page (`before` counts it when
   // it was approved), each over its own view. A member whose token is about to
-  // expire is reissued first and used only if Clued renders the identical view.
+  // expire is reissued first and used only if Whimwren renders the identical view.
   async function approveMembers(chosen: Member[], before: number, generation: number): Promise<{ count: number; grant?: Json } | null> {
     let count = 0;
     let grant: Json | undefined;

@@ -1,4 +1,4 @@
-// PR 阶段的 trivy 只判本 PR 新引入的漏洞（PLAN-pr-to-merge-latency-20261202 §2 E1，修订 13）：clued-boarding 的 trivy
+// PR 阶段的 trivy 只判本 PR 新引入的漏洞（PLAN-pr-to-merge-latency-20261202 §2 E1，修订 13）：whimwren-boarding 的 trivy
 // 作业对 PR 的 base 和 head 各扫一次（trivy --format json），scripts/ci/trivy-new-findings.mjs 按
 // （Target、VulnerabilityID、PkgName）比对，head 比 base 多出的 HIGH/CRITICAL 判红（退出码 1）并逐条列出；base 扫描
 // 失败（--base-failed、base 文件缺失或不可解析）时退回全树判定：head 有任何 HIGH/CRITICAL 即红。main 原有的漏洞由
@@ -28,7 +28,7 @@ const vuln = (id, pkg, severity) => ({ VulnerabilityID: id, PkgName: pkg, Severi
 const WS = vuln('CVE-2026-30001', 'ws', 'HIGH');
 
 function withFiles(t, files) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-trivy-findings-'));
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-trivy-findings-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const written = {};
   for (const [name, value] of Object.entries(files)) {
@@ -165,7 +165,7 @@ test('工作流形状：whimwren-vuln-scan.yml 每天扫 main 全树，HIGH/CRIT
   assert.match(text, /--format json/);
   assert.match(text, /test "\$RED" = false/);
   // 标题固定的 issue 登记。
-  assert.match(text, /main 依赖漏洞（clued-vuln-scan）/);
+  assert.match(text, /main 依赖漏洞（whimwren-vuln-scan）/);
   assert.match(text, /gh issue /);
   // runner、超时、并发的写法照 whimwren-boarding.yml。
   assert.match(text, /concurrency:\n  group: \$\{\{ github\.workflow \}\}-/);

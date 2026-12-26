@@ -49,7 +49,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/modify-exec-${suffix}/Clued_资料中心`, rootId = `mx-root-${suffix}`;
+    const suffix = randomUUID(), root = `/modify-exec-${suffix}/Whimwren_资料中心`, rootId = `mx-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `modify-exec/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `mx-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -133,9 +133,9 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
   const provider = target => {
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, explicitlyTrashed: false, permissions: [{ id: "fixture-owner", type: "user", role: "owner" }], mimeType: "application/vnd.google-apps.folder" });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
-      [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, "20_P_产品与体验", target.rootId)],
-      // The Owner's own Clued-named doc beside the root (StorageNormalUse §3.1): listed, not app-authorized.
-      ["owner-clued-doc", { id: "owner-clued-doc", name: "Clued_单一数据源方案", parents: [target.parentId], version: "1", trashed: false,
+      [target.rootId, directory(target.rootId, "Whimwren_资料中心", target.parentId)], [target.trackId, directory(target.trackId, "20_P_产品与体验", target.rootId)],
+      // The Owner's own Whimwren-named doc beside the root (StorageNormalUse §3.1): listed, not app-authorized.
+      ["owner-whimwren-doc", { id: "owner-whimwren-doc", name: "Whimwren_单一数据源方案", parents: [target.parentId], version: "1", trashed: false,
         mimeType: "application/vnd.google-apps.document", isAppAuthorized: false }]]);
     const state = { posts: 0, patches: 0, losePost: false, losePatch: false, files };
     state.fetch = async (url, init = {}) => {
@@ -240,7 +240,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       oauth_client_id: oauthClient, owner_id: user, provider_subject: "modify-exec-subject", access_token: "fixture-modify-exec-access",
     });
     if (options.only_extra) return;
-    await t.test("rename then move a Clued-created file; the registry follows by CAS and keeps the Artifact", async () => {
+    await t.test("rename then move a Whimwren-created file; the registry follows by CAS and keeps the Artifact", async () => {
       const { target, client, storage } = await setup();
       const created = await createFile(target, client, storage, "draft.txt");
       const topic = await directoryIn(target, storage, "topic-b");
@@ -361,7 +361,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       const fetch = storage.fetch;
       storage.fetch = async (url, init = {}) => {
         const reply = await fetch(url, init);
-        // Someone edits the file in Drive right after Clued's update.
+        // Someone edits the file in Drive right after Whimwren's update.
         if (init.method === "PATCH") storage.files.get(created.provider_file_id).headRevisionId = "rev-concurrent";
         return reply;
       };
@@ -369,7 +369,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       const result = await executor(target, storage).run(job.reference);
       assert.equal(result.status, "unreconciled", JSON.stringify(result));
       assert.equal((await journal(job)).state, "started", "left fenced for inspection");
-      assert.equal((await artifact(target, created.path)).provider_file_version, created.provider_file_version, "the registry keeps the version Clued saw");
+      assert.equal((await artifact(target, created.path)).provider_file_version, created.provider_file_version, "the registry keeps the version Whimwren saw");
     });
 
     await t.test("a stale source version or a name conflict is refused with zero provider updates; a status folder that exists takes a file", async () => {

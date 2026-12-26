@@ -7,7 +7,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import {createStorageCredentialVault} from '../worker/storage-credential-vault.ts';
 
 const worker = await loadContinuityWorker();
-const origin = 'https://clued.example.invalid', db = 'https://db.example.invalid';
+const origin = 'https://whimwren.example.invalid', db = 'https://db.example.invalid';
 const owner = randomUUID(), connection = randomUUID(), profile = randomUUID(), project = randomUUID(), receipt = randomUUID();
 const nativeToken = 'synthetic-native-owner-jwt', issuer = randomBytes(32).toString('base64url');
 const vault = { current_key_id: 'synthetic', keys: { synthetic: randomBytes(32).toString('base64url') } };
@@ -26,7 +26,7 @@ const row = () => ({ id: connection, version: 9, provider: 'google-drive', state
   scope_name: 'fixture-profile', provider_scope_profile: 'normal', profile_id: profile, profile_version: 1, project_id: project,
   policy_active: false, actions: [], database_execution_enabled: false, profile_current: true,
   managed_root: '/registered/synthetic-root', root_folder_id: 'synthetic-root', root_parent_id: 'synthetic-parent',
-  root_name: 'Clued fixture', tracks: ['资料'], created_by_clued: false, root_stop_generation: 2,
+  root_name: 'Whimwren fixture', tracks: ['资料'], created_by_clued: false, root_stop_generation: 2,
   root_stopped: true, normal_use_enabled: false, refresh_enabled: false,
   access_digest_missing: { count: 0, directories: [] } });
 function mock(t, handler = () => { throw Error('unexpected RPC'); }, auth = { id: owner }) {

@@ -8,7 +8,7 @@ import { createGoogleDriveCreatePostconditionVerifier } from "../../../kernel/ho
 import { bodyBytes, bytesContentSource, parseMultipart, pngBytes, pdfBytes, sha256Hex } from "./resource-center-storage-binary.fixture.mjs";
 
 const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
-const profile = { profile_id: "binary-test", profile_version: "test/1", managed_root: "G:/test/Clued_资料中心" };
+const profile = { profile_id: "binary-test", profile_version: "test/1", managed_root: "G:/test/Whimwren_资料中心" };
 const provider = { root_folder_id: "root", root_parent_id: "container", root_folder_version: "1",
   destination_parent_id: "track", destination_parent_version: "1", destination_file_id: null, destination_file_version: null };
 const intent = "10000000-0000-4000-8000-000000000002";
@@ -21,7 +21,7 @@ async function fixture(bytes, options = {}) {
   const content = "source" in options ? options.source : bytesContentSource(bytes);
   if (!("source" in options)) await content.verify();
   const mutation = { operation: "create", destination_path: profile.managed_root + "/20_P_产品与体验/" + name, target_kind: "file",
-    content_ref: ref(bytes, mime), artifact_role: "clued_resource" };
+    content_ref: ref(bytes, mime), artifact_role: "whimwren_resource" };
   const binding = { profile_id: profile.profile_id, operation: "create", destination_path: mutation.destination_path,
     request_sha256: createHash("sha256").update(JSON.stringify(mutation)).digest("hex") };
   const calls = [];
@@ -136,7 +136,7 @@ test("bytes that change after verification never complete an upload body (multip
 
 function verifierFixture(file, { bytes = pngBytes(2048), mime = "image/png" } = {}) {
   const destination = profile.managed_root + "/20_P_产品与体验/photo.png";
-  const nodes = { root: { id: "root", name: "Clued_资料中心", parents: ["container"], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" },
+  const nodes = { root: { id: "root", name: "Whimwren_资料中心", parents: ["container"], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" },
     track: { id: "track", name: "20_P_产品与体验", parents: ["root"], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" },
     "generated-id": { id: "generated-id", name: "photo.png", parents: ["track"], version: "3", trashed: false, mimeType: mime,
       size: String(bytes.length), sha256Checksum: sha256Hex(bytes), ...file } };
@@ -144,7 +144,7 @@ function verifierFixture(file, { bytes = pngBytes(2048), mime = "image/png" } = 
   const verify = createGoogleDriveCreatePostconditionVerifier({ managed_root: profile.managed_root, root_folder_id: "root", root_parent_id: "container",
     get_file: async id => nodes[id], list_children: async ({ parent_id, name }) => Object.values(nodes).filter(n => n.parents[0] === parent_id && n.name === name),
     require_effect_provider_id: true, include_verified_proof: true, timeout_ms: 20, poll_ms: 5, sleep: async () => {} });
-  const mutation = { operation: "create", destination_path: destination, target_kind: "file", content_ref: ref(bytes, mime), artifact_role: "clued_resource" };
+  const mutation = { operation: "create", destination_path: destination, target_kind: "file", content_ref: ref(bytes, mime), artifact_role: "whimwren_resource" };
   return () => verify({ profile, mutation, provider_before: { ...provider, provider_version: trackVersions },
     effect_result: { operation: "create", destination_path: destination, provider_file_id: "generated-id" } });
 }

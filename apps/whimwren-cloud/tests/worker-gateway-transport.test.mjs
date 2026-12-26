@@ -10,7 +10,7 @@ const binding = 'whimwren_bnd_' + 'a'.repeat(64);
 const env = { SUPABASE_URL: 'https://gateway-db.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-public-key',
   WHIMWREN_DB_GATEWAY_TOKEN: gateway, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const resume = token => new Request('https://clued.test/v1/continuity/resume', {
+const resume = token => new Request('https://whimwren.test/v1/continuity/resume', {
   method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   body: JSON.stringify({ context_key: 'global' }),
 });
@@ -88,7 +88,7 @@ test('explicit user and P5 JWT failures remain 401 and P5 keeps its separate cre
   try {
     const human = await worker.fetch(resume('test-human-jwt'), { ...env, WHIMWREN_DB_GATEWAY_TOKEN: undefined }, ctx);
     assert.equal(human.status, 401);
-    const request = new Request('https://clued.test/mcp', { method: 'POST',
+    const request = new Request('https://whimwren.test/mcp', { method: 'POST',
       headers: { authorization: `Bearer ${binding}`, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
         params: { name: 'whimwren_p5_session_open', arguments: {} } }) });
