@@ -375,6 +375,27 @@ class SuspectedSecretTest(Harness):
             with self.subTest(link=link):
                 self.assert_masked(f"s{index}", f"以后数据库密码{link} {self.VALUE} ，记住了", self.VALUE)
 
+    def test_a_weak_value_is_masked_in_the_other_everyday_forms(self):
+        rules, word = load_rules(), "hunter" + "xy"
+        for index, text in enumerate((
+                f"密码写 {word}", f"密码输入 {word}", f"password is still {word}", f"密码 {word}",
+                f"新密码 {word}，记住了", f"以后密码一律 {word}。", f"密钥都 {word}", f"{word} 是数据库密码",
+                f"{word} is the db password")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+
+    def test_names_and_past_participles_are_not_weak_values(self):
+        rules = load_rules()
+        for index, text in enumerate((
+                "以后令牌统一用 Bearer 方式传", "密码统一用 Bitwarden 保存", "tokens should be rotated monthly",
+                "令牌默认为 disabled", "the secret is stored in AWS Secrets Manager", "密钥 Jenkins。")):
+            with self.subTest(case=index):
+                self.assertEqual(rules.mask(text), text)
+        masked = rules.mask("记住，密码从 Monday 改成 Tuesday")
+        self.assertEqual(masked, f"记住，密码从 {self.MASK} 改成 {self.MASK}")
+
     # 200,000 characters take under a second when the work is linear. No time limit here: the test entry bounds
     # the whole command, which a quadratic pattern on this input runs past.
     def test_the_key_screen_stays_fast_on_long_input(self):
