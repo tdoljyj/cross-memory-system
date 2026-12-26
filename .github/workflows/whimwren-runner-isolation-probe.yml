@@ -314,7 +314,7 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -394,7 +394,7 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
       # The compute panel's row for this dedicated runner (scripts/ci/self-hosted/compute_panel.py, dedicated_health): the
@@ -473,7 +473,7 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -522,7 +522,7 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -567,7 +567,7 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -616,7 +616,7 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -661,7 +661,7 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -710,6 +710,6 @@ jobs:
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
           docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
