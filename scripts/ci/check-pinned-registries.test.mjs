@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CHECK_IDS, GENERATED, COMPONENTS_FIX, checkAll, exitCode, render, resolveBase } from './check-pinned-registries.mjs';
+import { CHECK_IDS, GENERATED, COMPONENTS_FIX, checkAll, componentsFixes, exitCode, render, resolveBase } from './check-pinned-registries.mjs';
 import { APP_DEPS_MARKER, LEGACY_APP_DEPS_MARKER, PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
 import { SOURCE_FILE, sourceClosure } from './whimwren-merge-reconcile-source.mjs';
 import { cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
@@ -17,6 +17,15 @@ test('component remediation uses the automatic clean-candidate integrator instea
   assert.match(COMPONENTS_FIX, /component-version-integration\.py/);
   assert.match(COMPONENTS_FIX, /--base.*--expect-head.*--write/);
   assert.doesNotMatch(COMPONENTS_FIX, /clued_components\.py bump/);
+});
+
+test('a component published by the merge is fixed by its own command, not by the integrator', () => {
+  const own = 'whimwren-components: plugin.claude-code: its files differ. Run this and commit: git merge origin/main && build --release';
+  const sequence = (...details) => render({ base: null, results: [{ id: 'components', status: 'stale', details, fix: componentsFixes(details).join() }] }).split('fix sequence:')[1];
+  assert.match(sequence(own), /1\. git merge origin\/main && build --release/);
+  assert.doesNotMatch(sequence(own), /component-version-integration/);
+  assert.match(sequence('another problem'), /1\. .*component-version-integration/);
+  assert.match(sequence(own, 'another problem'), /1\. git merge[^]*2\. .*component-version-integration/);
 });
 
 test('unobservable control Source version pins fail closed even in CI', () => {

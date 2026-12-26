@@ -19,11 +19,15 @@ queued pull requests that touch a component conflict, and every merge of main
 needs a builder to recompute it (defect C, 2026-11-15). For the same reason no
 pull request is required to raise a version: that per-PR counter made the next
 queued PR re-bump after every merge. Main still takes in exactly the tree that
-was tested (strict); `source_commit` identifies it.
+was tested (strict); `source_commit` identifies it. The exception is a component
+with `main_release_command`, whose users install it from main: there a merge is
+the release, so changed files need a higher version (ComponentVersioning v0.4
+section 2.6).
 
 `check` fails when a marker or the generated version module disagrees with the
 manifest, when a digest is stored again, and, with --base, when a version went
-down or a component was dropped while its files remain. A --base that does not
+down, a component was dropped while its files remain, or a component with
+`main_release_command` changed under the version main has. A --base that does not
 resolve to a commit (not fetched, misspelled, all zeros or empty) is an error
 and a non-zero exit, never a skipped comparison (Task 18af3b76).
 """
@@ -336,7 +340,7 @@ def unraised_on_main(component: dict, base: dict, commit: str, root: Path = ROOT
     if committed_digest(commit, component, root) == content_digest(component_base(root, component), component["files"]):
         return None
     return (f"{component['id']}: its files differ from version {component['version']} on main ({commit[:12]}); users install "
-            f"it from main and are updated only when the version changes. Run: {command}")
+            f"it from main and are updated only when the version changes. Run this and commit: {command}")
 
 
 def generated_versions(root: Path = ROOT) -> dict | None:

@@ -56,7 +56,8 @@ From 2026-11-08 to 2026-11-15, 61 of the 80 merges into `main` changed
    those users would silently keep the old one (Owner Decision `46e6cb3f`,
    2026-12-26). Today this is only `plugin.claude-code`. The cost is the one §1
    describes, for this component alone: when two queued pull requests change the
-   plugin, the later one takes main in and runs the command again.
+   plugin, the later one runs the command again. The command takes main in
+   first: a number raised without it may already be taken there.
 
 ## 3. Publishing the Skill
 

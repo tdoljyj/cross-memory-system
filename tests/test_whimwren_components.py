@@ -615,6 +615,16 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
         self.commit()
         self.assertEqual(cc.check(self.root, base_ref="landed"), [])
 
+    def command(self) -> str:
+        """The one command the refusals give; it must take main in before it raises."""
+        listed = json.loads((self.root / "config/whimwren-components.json").read_text(encoding="utf-8"))
+        command = listed["components"][0]["main_release_command"]
+        steps = ["git fetch origin main", "git merge origin/main", "build_claude_code_plugin.py --release", "generate-agent-contract.mjs"]
+        places = [command.find(step) for step in steps]
+        self.assertNotIn(-1, places, command)
+        self.assertEqual(places, sorted(places), command)
+        return command
+
     def land_another_change(self) -> None:
         """Branch `landed` gets another pull request's change, released as 1.0.1; back to the branch under test."""
         self.git("branch", "mine")
@@ -634,6 +644,32 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
         self.assertEqual(self.versions(), ("1.0.2", "1.0.2"))
         self.commit()
         self.assertEqual(cc.check(self.root, base_ref="landed"), [])
+
+    def test_raising_before_main_is_taken_in_is_refused(self) -> None:
+        self.land_another_change()
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        refused = self.run_build("--release", "--base", "landed")
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertIn(self.command(), refused.stderr)
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+        self.raise_after_taking_main_in()
+
+    def test_an_origin_main_that_moved_on_is_refused_by_default(self) -> None:
+        self.land_another_change()
+        self.git("update-ref", "refs/remotes/origin/main", "landed")
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        refused = self.run_build("--release")
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+
+    def test_a_checkout_without_origin_main_still_raises(self) -> None:
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        raised = self.run_build("--release")
+        self.assertEqual(raised.returncode, 0, raised.stderr)
+        self.assertIn("not compared with main", raised.stderr)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
 
     def test_two_pull_requests_with_the_same_number(self) -> None:
         self.land_another_change()

@@ -26,11 +26,13 @@ changed must never be published under the old number (Decision 46e6cb3f).
 Marketplace users install from main, so merging a change publishes it: a pull
 request that changes the plugin runs `--release`, which rebuilds the copies and
 raises the patch version when the files differ from what the number stood for,
-here or on main (`--base`, default origin/main: fetch it first).
+here or on main (`--base`, default origin/main). It refuses a branch that does
+not contain that main commit: the number it would pick may be taken there.
 `whimwren_components.py check --base` refuses the merge otherwise
-(ComponentVersioning v0.4 section 2.6). If another pull request took the same
-number first, take main in and run `--release` again. `--release-check` is run
-on the merged commit before uploading the plugin to a claude.ai account.
+(ComponentVersioning v0.4 section 2.6). Both print the whole command, which takes
+main in first (`main_release_command` in config/whimwren-components.json).
+`--release-check` is run on the merged commit before uploading the plugin to a
+claude.ai account.
 
 Usage: python3 scripts/build_claude_code_plugin.py [--check | --release [--base REF] | --release-check]
 """
@@ -134,26 +136,39 @@ def raise_pending() -> bool:
     return whimwren_components.released_at(COMPONENT, ROOT) is None
 
 
-def taken_on_main(base: str | None) -> bool:
-    """Whether main already has this version with other files. Without --base, a checkout with no origin/main is not compared."""
+def main_commit(base: str | None) -> str | None:
+    """The main commit to compare with, or None: without --base, a checkout with no origin/main is not compared."""
     try:
-        commit = whimwren_components.resolve_base(base or "origin/main", ROOT)
+        return whimwren_components.resolve_base(base or "origin/main", ROOT)
     except whimwren_components.BaseRefError as error:
         if base is not None:
             raise
         print(f"claude-code plugin: not compared with main: {error}", file=sys.stderr)
-        return False
+        return None
+
+
+def contains(commit: str) -> bool:
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=ROOT, capture_output=True).returncode == 0
+
+
+def taken_on_main(component: dict, commit: str) -> bool:
+    """Whether main already has this version with other files."""
     manifest = whimwren_components.base_manifest(commit, ROOT)
-    component = whimwren_components.by_id(whimwren_components.load_manifest(ROOT))[COMPONENT]
     return manifest is not None and whimwren_components.unraised_on_main(component, manifest, commit, ROOT) is not None
 
 
 def release(base: str | None = None) -> int:
     """Rebuild the copies and raise the patch version if the files changed under the current one."""
-    build()
-    version = whimwren_components.by_id(whimwren_components.load_manifest(ROOT))[COMPONENT]["version"]
+    component = whimwren_components.by_id(whimwren_components.load_manifest(ROOT))[COMPONENT]
+    version = component["version"]
     try:
-        stands = not taken_on_main(base) and (raise_pending() or release_blocker() is None)
+        main = main_commit(base)
+        if main and not contains(main):
+            print(f"claude-code plugin: this branch does not contain main ({main[:12]}), which may already use the next "
+                  f"version. Run this and commit: {component['main_release_command']}", file=sys.stderr)
+            return 1
+        build()
+        stands = not (main and taken_on_main(component, main)) and (raise_pending() or release_blocker() is None)
     except whimwren_components.BaseRefError as error:
         print(f"claude-code plugin: {error}", file=sys.stderr)
         return 1
