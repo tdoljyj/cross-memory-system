@@ -19,11 +19,15 @@ queued pull requests that touch a component conflict, and every merge of main
 needs a builder to recompute it (defect C, 2026-11-15). For the same reason no
 pull request is required to raise a version: that per-PR counter made the next
 queued PR re-bump after every merge. Main still takes in exactly the tree that
-was tested (strict); `source_commit` identifies it.
+was tested (strict); `source_commit` identifies it. The exception is a component
+with `main_release_command`, whose users install it from main: there a merge is
+the release, so changed files need a higher version (ComponentVersioning v0.4
+section 2.6).
 
 `check` fails when a marker or the generated version module disagrees with the
 manifest, when a digest is stored again, and, with --base, when a version went
-down or a component was dropped while its files remain. A --base that does not
+down, a component was dropped while its files remain, or a component with
+`main_release_command` changed under the version main has. A --base that does not
 resolve to a commit (not fetched, misspelled, all zeros or empty) is an error
 and a non-zero exit, never a skipped comparison (Task 18af3b76).
 """
@@ -38,7 +42,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path("config/whimwren-components.json")
@@ -319,6 +323,26 @@ def against_base(data: dict, base: dict, root: Path | None = None) -> list[str]:
     return problems
 
 
+def unraised_on_main(component: dict, base: dict, commit: str, root: Path = ROOT) -> str | None:
+    """Why this component may not merge onto `commit` under its version, or None (ComponentVersioning v0.4 section 2.6).
+
+    Only for a component with `main_release_command`: its users install it from main, so a merge publishes it, and an
+    installed copy is updated only when the version changes. Other components are never asked for a version here."""
+    command = component.get("main_release_command")
+    before = by_id(base).get(component["id"])
+    if not command or before is None:
+        return None
+    try:
+        if compare_versions(component["version"], before["version"]) != 0:
+            return None  # raised; a lower one is reported by against_base
+    except ValueError:
+        return None  # reported by component_status
+    if committed_digest(commit, component, root) == content_digest(component_base(root, component), component["files"]):
+        return None
+    return (f"{component['id']}: its files differ from version {component['version']} on main ({commit[:12]}); users install "
+            f"it from main and are updated only when the version changes. Run this and commit: {command}")
+
+
 def generated_versions(root: Path = ROOT) -> dict | None:
     try:
         match = GENERATED_VERSIONS.search((root / cloud_path_in(root, GENERATED.as_posix())).read_text(encoding="utf-8"))
@@ -350,6 +374,8 @@ def check(root: Path = ROOT, base_ref: str | None = None) -> list[str]:
                       "nothing was compared", file=sys.stderr)
             else:
                 problems += against_base(data, base, root)
+                commit = resolve_base(base_ref, root)
+                problems += filter(None, (unraised_on_main(c, base, commit, root) for c in data["components"]))
     return problems
 
 
