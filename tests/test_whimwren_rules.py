@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -68,6 +69,10 @@ def write_rule(rid: str, status: str = "committed") -> list:
 
 def full(fingerprint: str) -> dict:
     return entry("hook_context", text=f"whimwren-rules:{fingerprint}\n- 规矩全文（测试内容）")
+
+
+def at(moment: str, entries: list) -> list:
+    return [{**one, "timestamp": moment} for one in entries]
 
 
 class Harness(unittest.TestCase):
@@ -757,7 +762,8 @@ class LongSessionTest(Harness):
         self.pad("s")
         self.log("s", [entry("compact_boundary"), said("接着做")])
         self.assertIn(missing, self.prompt("s", "继续"))
-        self.log("s", [said("又做了一步")])
+        self.pad("s")  # everything read so far is now in the part left out
+        self.log("s", [entry("compact_boundary"), said("又做了一步")])
         self.assertNotIn(missing, self.prompt("s", "再继续"), "the same absence is reported once as the session grows")
         self.log("s", [full("aaaa1111")])
         self.assertNotIn(missing, self.prompt("s", "继续"))
@@ -784,6 +790,87 @@ class LongSessionTest(Harness):
         self.log("s", write_rule(rid), "a1")
         self.stop("s")
         self.assertEqual(self.kept(), [])
+
+    def test_kept_rule_without_a_message_id_is_not_dropped_when_its_message_was_not_read(self):
+        pasted = f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">"
+        rid = self.keep("s", prompt_id="")
+        self.pad("s")
+        self.log("s", [human(pasted, ""), said("好")])
+        self.stop("s")
+        self.assertEqual([path.stem for path in self.kept()], [rid])
+
+    def early_subagent(self, session: str, entries: list) -> None:
+        """A subagent that finished before the part of the session that is still read."""
+        self.log(session, at("2026-01-01T00:00:00Z", entries), "early")
+        self.log(session, at("2026-01-01T01:00:00Z", [said("x" * 1000) for _ in range(self.LIMIT // 1000 + 2)]))
+
+    def test_early_subagent_receipt_allows_the_local_write(self):
+        for session, receipt in (("with", write_rule("some-retention")), ("without", [said("没写")])):
+            self.early_subagent(session, receipt)
+            self.log(session, at("2026-01-01T02:00:00Z", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []})))
+        self.assertEqual(self.write_tool("with", self.memory_file(), RULE), {})
+        self.assertEqual(self.write_tool("without", self.memory_file(), RULE).get("permissionDecision"), "deny")
+
+    def test_early_subagent_receipt_settles_and_is_not_an_unsaved_write(self):
+        rid = self.keep("s")
+        self.early_subagent("s", write_rule(rid))
+        proc = self.stop("s")
+        self.assertEqual(self.kept(), [])
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "", ""), "its checkpoint may not have been read")
+
+    def test_receipt_beyond_the_total_of_the_subagents_settles(self):
+        rid = self.keep("s")
+        self.log("s", write_rule(rid), "a0")
+        self.pad("s", "a1")
+        self.date("a0", 60)
+        self.assertLess(self.transcript("s").stat().st_size, self.LIMIT)
+        self.stop("s")
+        self.assertEqual(self.kept(), [])
+
+    def date(self, subagent: str, later: float) -> None:
+        """Date a subagent's file `later` seconds after now, and a1's after that."""
+        folder = self.transcript("s").with_suffix("") / "subagents"
+        for name, seconds in ((subagent, later), ("a1", 120)):
+            moment = time.time() + seconds
+            os.utime(folder / f"agent-{name}.jsonl", (moment, moment))
+
+    def test_subagent_that_ended_before_the_rule_was_kept_is_not_searched(self):
+        rid = self.keep("s")
+        self.log("s", write_rule(rid), "a0")
+        self.pad("s", "a1")
+        self.date("a0", -3600)
+        self.stop("s")
+        self.assertEqual([path.stem for path in self.kept()], [rid])
+
+    def many_sessions(self) -> tuple:
+        """Two kept rules in each of three long sessions, listed so that the sessions alternate."""
+        rules, items = load_rules(), []
+        for index in range(6):
+            session = f"m{index % 3}"
+            items.append(rules.retain(self.data, "quote", session, str(self.transcript(session)), RULE + str(index),
+                                      prompt_id=f"p{index}"))
+        for index in range(3):
+            self.pad(f"m{index}")
+        return rules, items
+
+    def test_each_session_is_read_once_for_all_its_rules(self):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            rules, items = self.many_sessions()
+            read = []
+            load = rules.guard.load_session
+            with mock.patch.object(rules.guard, "load_session", lambda path: read.append(path.stem) or load(path)):
+                left = rules.settle(items)
+        self.assertEqual(len(left), 6)
+        self.assertEqual(sorted(read), ["m0", "m1", "m2"])
+
+    def test_rules_not_reached_in_time_are_neither_judged_nor_dropped(self):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            rules, items = self.many_sessions()
+            with mock.patch.object(rules, "READ_SECONDS", -1):
+                self.assertEqual({verdict for _, verdict in rules.settle(items)}, {"unread"})
+                context = rules.carry(self.data, "next", "", "", 9000)
+        self.assertEqual(len(self.kept()), 6)
+        self.assertIn("还有 6 条", context)
 
 
 class LocalMemoryTest(Harness):

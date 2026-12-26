@@ -284,7 +284,7 @@ def tail_limit() -> int:
     return int(value) if value.isdecimal() and int(value) > 0 else TAIL_BYTES
 
 
-def tail_text(path: Path, limit: int | None = None) -> tuple[str, bool]:
+def tail_bytes(path: Path, limit: int | None = None) -> tuple[bytes, bool]:
     """The last whole lines of a transcript within `limit` bytes, and whether anything was left out."""
     limit = tail_limit() if limit is None else limit
     with path.open("rb") as handle:
@@ -295,7 +295,12 @@ def tail_text(path: Path, limit: int | None = None) -> tuple[str, bool]:
         data = handle.read(size - max(0, start - 1))
     if start:
         data = data.partition(b"\n")[2]
-    return data.decode("utf-8", "replace"), start > 0
+    return data, start > 0
+
+
+def tail_text(path: Path, limit: int | None = None) -> tuple[str, bool]:
+    data, partial = tail_bytes(path, limit)
+    return data.decode("utf-8", "replace"), partial
 
 
 def subagent_texts(path: Path, since: float | None = None) -> list[str]:
