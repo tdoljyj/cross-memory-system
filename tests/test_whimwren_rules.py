@@ -25,9 +25,9 @@ TEMPLATES = json.loads((ROOT / "tests" / "fixtures" / "whimwren_rules" / "entrie
 
 RULE = "每次部署前都要先备份数据库"
 RECORD = "0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
-MUTATE = "mcp__plugin_whimwren_whimwren__whimwren_record_mutate"
+MUTATE = "mcp__plugin_whimwren-auto_whimwren__whimwren_record_mutate"
 SEARCH = "mcp__1f2e3d4c__whimwren_memory_search"
-BRIEF = "mcp__plugin_whimwren_whimwren__whimwren_rules_brief"
+BRIEF = "mcp__plugin_whimwren-auto_whimwren__whimwren_rules_brief"
 
 
 def fill(value, fields: dict):
@@ -933,7 +933,7 @@ def handlers(event: str) -> list:
 
 
 def rules_brief(event: str, **extra) -> dict:
-    return {"type": "mcp_tool", "server": "plugin:whimwren:whimwren", "tool": "whimwren_rules_brief",
+    return {"type": "mcp_tool", "server": "plugin:whimwren-auto:whimwren", "tool": "whimwren_rules_brief",
             "input": {"event": event, "client_session_id": "${session_id}", **extra}, "timeout": 30}
 
 
@@ -943,6 +943,18 @@ class PluginWiringTest(unittest.TestCase):
     def test_the_plugin_declares_one_connection_with_no_key(self) -> None:
         self.assertEqual(json.loads((PLUGIN / ".mcp.json").read_text(encoding="utf-8")), {"mcpServers": {
             "whimwren": {"type": "http", "url": "https://whimwren.com/mcp?via=plugin"}}})
+
+    def test_the_plugin_is_not_named_after_its_skill(self) -> None:
+        # A Skill uploaded to a claude.ai account reaches the desktop app as a plugin named after the Skill, and
+        # Claude Code drops an installed plugin of the same name whole: no hooks, no connection.
+        name = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
+        self.assertNotIn(name, [skill.name for skill in (PLUGIN / "skills").iterdir()])
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual([entry["name"] for entry in market["plugins"]], [name])
+        wired = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        servers = {handler["server"] for groups in wired.values() for group in groups
+                   for handler in group["hooks"] if handler["type"] == "mcp_tool"}
+        self.assertEqual(servers, {f"plugin:{name}:whimwren"})
 
     def test_rules_are_fetched_at_the_first_message_after_clear_or_compact_and_for_subagents(self) -> None:
         for event, matcher, wanted in (("UserPromptSubmit", None, rules_brief("UserPromptSubmit")),
