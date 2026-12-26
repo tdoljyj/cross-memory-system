@@ -71,7 +71,7 @@ test('actual Worker reports readiness rejection without an Owner request or priv
   const worker = await loadContinuityWorker();
   const originalFetch = globalThis.fetch;
   const calls = [];
-  const token = 'clued_bnd_' + 'fixture'.repeat(10);
+  const token = 'whimwren_bnd_' + 'fixture'.repeat(10);
   globalThis.fetch = async url => {
     const path = new URL(String(url)).pathname;
     calls.push(path);
@@ -98,7 +98,7 @@ test('actual Worker reports readiness rejection without an Owner request or priv
 test('actual read-only readiness Worker route preserves bounded failure reasons without writes', async () => {
   const worker = await loadContinuityWorker();
   const originalFetch = globalThis.fetch;
-  const token = 'clued_bnd_' + 'fixture'.repeat(10);
+  const token = 'whimwren_bnd_' + 'fixture'.repeat(10);
   try {
     for (const [reply, reason] of [
       [() => Response.json({ code: '42501', message: 'private SQL detail' }, { status: 403 }), 'RPC'],

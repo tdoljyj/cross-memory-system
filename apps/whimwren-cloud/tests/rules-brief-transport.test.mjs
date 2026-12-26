@@ -9,7 +9,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const binding = (letter) => `clued_bnd_${letter.repeat(43)}`;
+const binding = (letter) => `whimwren_bnd_${letter.repeat(43)}`;
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const LIMIT = 10_000;
 

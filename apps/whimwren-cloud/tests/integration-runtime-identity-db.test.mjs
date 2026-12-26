@@ -108,7 +108,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     };
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'], organization = null,
       workspace = null, createdAt = null } = {}) => {
-      const token = `clued_bnd_${crypto.randomBytes(24).toString('hex')}`;
+      const token = `whimwren_bnd_${crypto.randomBytes(24).toString('hex')}`;
       const { rows } = await admin.query(`insert into public.whimwren_agent_bindings(user_id, vendor, agent_name, token_hash,
           scopes, organization_id, workspace_id, active_context_key, role, purpose, policy_version, revocation_epoch,
           expires_at, actor_kind, created_at)
@@ -1720,7 +1720,7 @@ test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { tim
     const user = uid();
     await db.query('insert into auth.users(id, email) values ($1, $2)', [user, `${user}@clued.test`]);
     const binding = async (name) => {
-      const token = `clued_bnd_${crypto.randomBytes(24).toString('hex')}`;
+      const token = `whimwren_bnd_${crypto.randomBytes(24).toString('hex')}`;
       const { rows } = await db.query(`insert into public.whimwren_agent_bindings(user_id, vendor, agent_name, token_hash)
         values ($1, 'Test', $2, $3) returning id`, [user, name, sha(token)]);
       return { id: rows[0].id, hash: sha(token) };

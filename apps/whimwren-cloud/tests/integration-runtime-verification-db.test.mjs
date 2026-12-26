@@ -200,7 +200,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       return id;
     };
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'] } = {}) => {
-      const token = `clued_bnd_${crypto.randomBytes(24).toString('hex')}`;
+      const token = `whimwren_bnd_${crypto.randomBytes(24).toString('hex')}`;
       const { rows } = await admin.query(`insert into public.whimwren_agent_bindings(user_id, vendor, agent_name, token_hash, scopes)
         values ($1, 'Test', 'raw', $2, $3) returning id`, [user, sha(token), scopes]);
       return { id: rows[0].id, token, hash: sha(token), user };

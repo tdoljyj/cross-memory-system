@@ -6,7 +6,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 // C1 phase 1: synthetic HTTP only, no real gateway JWT or live database.
 const worker = await loadContinuityWorker();
 const gateway = 'test-worker-gateway';
-const binding = 'clued_bnd_' + 'a'.repeat(64);
+const binding = 'whimwren_bnd_' + 'a'.repeat(64);
 const env = { SUPABASE_URL: 'https://gateway-db.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-public-key',
   WHIMWREN_DB_GATEWAY_TOKEN: gateway, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };

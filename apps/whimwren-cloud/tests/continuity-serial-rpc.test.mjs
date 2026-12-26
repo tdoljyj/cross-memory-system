@@ -15,7 +15,7 @@ const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/,
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
   PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${'s'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'s'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';
 const CLAIM = '33333333-3333-4333-8333-333333333333';
 const SCOPE = 'project:55555555-5555-4555-8555-555555555555';
