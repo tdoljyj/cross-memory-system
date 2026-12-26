@@ -762,8 +762,8 @@ class LongSessionTest(Harness):
         self.pad("s")
         self.log("s", [entry("compact_boundary"), said("接着做")])
         self.assertIn(missing, self.prompt("s", "继续"))
-        self.pad("s")  # everything read so far is now in the part left out
-        self.log("s", [entry("compact_boundary"), said("又做了一步")])
+        # The part that is read moves on, and the same boundary is now nearer its start.
+        self.log("s", [said("x" * 1000) for _ in range(5)])
         self.assertNotIn(missing, self.prompt("s", "再继续"), "the same absence is reported once as the session grows")
         self.log("s", [full("aaaa1111")])
         self.assertNotIn(missing, self.prompt("s", "继续"))
@@ -795,7 +795,7 @@ class LongSessionTest(Harness):
         pasted = f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">"
         rid = self.keep("s", prompt_id="")
         self.pad("s")
-        self.log("s", [human(pasted, ""), said("好")])
+        self.log("s", [human("先看别的", "p8"), human(pasted, "p9"), said("好")])
         self.stop("s")
         self.assertEqual([path.stem for path in self.kept()], [rid])
 
@@ -857,8 +857,8 @@ class LongSessionTest(Harness):
         with mock.patch.dict(os.environ, self.env, clear=True):
             rules, items = self.many_sessions()
             read = []
-            load = rules.guard.load_session
-            with mock.patch.object(rules.guard, "load_session", lambda path: read.append(path.stem) or load(path)):
+            tail = rules.guard.tail_text
+            with mock.patch.object(rules.guard, "tail_text", lambda path: read.append(path.stem) or tail(path)):
                 left = rules.settle(items)
         self.assertEqual(len(left), 6)
         self.assertEqual(sorted(read), ["m0", "m1", "m2"])
