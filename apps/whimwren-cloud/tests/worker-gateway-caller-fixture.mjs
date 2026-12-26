@@ -41,6 +41,8 @@ SCOPE_MIGRATIONS.push('20261225235000_rules_brief_read_v1.sql');
 SCOPE_MIGRATIONS.push('20261226010000_project_owner_ops_v1.sql');
 // Task edef9c71 narrows the read scopes the authorization views above return, so it follows every one of them.
 SCOPE_MIGRATIONS.push('20261226020000_legacy_connection_read_scope_v1.sql');
+// Task 16fe183c patches the mutation core under its renamed schema, which exists only after the expand.
+SCOPE_MIGRATIONS.push('20261226030000_task_dependency_restore_guard_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
