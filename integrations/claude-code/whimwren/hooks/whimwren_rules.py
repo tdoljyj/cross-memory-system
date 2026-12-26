@@ -24,6 +24,7 @@ WHIMWREN_RULES_DELIVERY, WHIMWREN_RULES_MEMORY_GUARD, WHIMWREN_RULES_STOP.
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -88,27 +89,37 @@ SECRETS = re.compile(
 )
 
 
-# The wide screen, for what SECRETS lets pass: a key word, linking words, then a run of ASCII that
-# looks like a value. Only the value is replaced, so the rule around it can still be kept.
+# The wide screen, for what SECRETS lets pass. In a sentence with a key word, every run of ASCII that looks
+# like a strong password is masked, however the sentence is worded; a weak one only where the words before it
+# announce it, or as the old or new value of a change. Only the value is replaced, so the rule can be kept.
 MASK = "[已隐去]"
 MASK_NOTE = "原话里像密码的内容已隐去，写进 Whimwren 或本机记忆时都不要写值。"
 KEY_WORD = re.compile(r"(?i)密码|口令|密钥|钥匙|令牌"
                       r"|(?<![A-Za-z0-9])(?:password|passwd|passcode|pwd|(?:secret|access|api)[ _-]?key|secret|token)s?"
                       r"(?![A-Za-z0-9])")
-# Words that turn one value into the next: "改成", "换为", "->", "to".
-CHANGE = r"改成了?|改为了?|换成了?|换为了?|设为了?|设成了?|变成了?|变为了?|改用|为|新的|到|(?<!-)-+>|=>|→|(?<![A-Za-z])to(?![A-Za-z])"
-CHANGE_WORD = re.compile(rf"(?i){CHANGE}")
-# What may stand between a key word and its value, and between two values of it. "says" marks a
-# link that announces a value: then any run of 6 counts, digits or letters alone too.
-LINK = re.compile(
-    r"(?i)(?:(?:(?<!`)`{3,}|(?<!~)~{3,})[A-Za-z]{0,12}(?=\r?\n)"  # the opening of a code block
-    r"|(?<=\s)\d{1,2}[.)、](?=\s)"  # the number of a list item
-    r"|(?P<says>就是|是|为|如下|[:：=]|is(?![A-Za-z]))"
-    rf"|{CHANGE}"
-    r"|(?P<from>从|由|from(?![A-Za-z]))|旧的|原来的|改|用|统一|一律|默认|固定|还是|就|都|变更|更换|更新|修改|或者|或|和"
-    r"|(?:and|or)(?![A-Za-z])|(?<=[^\x00-\x7f])/(?=[^\x00-\x7f])"
-    r"|[\s,，、;；'\"“”‘’`「」『』【】（）()\[\]<>《》]|—|-+(?=\s)|\|(?=\s)"
-    r"|(?:\*{1,3}|_{1,2})(?![!-9<>-{}~]))*")  # Markdown emphasis, not the start of a value
+SENTENCE_END = re.compile(r"[。！？]|[.!?](?=\s)")
+# A key word's line that ends like this has its value on the lines below.
+LEADS_ON = re.compile(rf"(?i)(?:[:：=|]|如下|是|为|(?:```|~~~)\w{{0,12}}|{KEY_WORD.pattern[4:]})$")
+FENCE = ("```", "~~~")
+ITEM = re.compile(r"\s*(?:[-*+|]|\d{1,2}[.)、])")
+TABLE_RULE = re.compile(r"[\s|:-]*")
+# What opens a run and is not part of the value: quotes, brackets, emphasis, "->", a "password=" name.
+OPENING = re.compile(r"(?i)(?:\*{1,3}|__|->|=>|[:=|'\"`(\[{<])*"
+                     r"(?:-{0,2}[\w.-]{0,40}?(?:password|passwd|passcode|pwd|secret|token|key)s?[\w.-]{0,20}[:=]['\"]?)?")
+CLOSING = ".,;:?-/'\"`)]}>*_|"
+# The words right before a weak value that announce it.
+CUE = re.compile(r"(?i)(?:(?:是|为|成|用|叫|填)(?:了|这个|一个|新的){0,2}|如下|[:：=]|->|=>|→"
+                 r"|(?<![a-z])(?:is|be|now|(?:chang|set|reset|updat|rotat|switch)[a-z]{0,3} (?:it )?to))$")
+WRAPPING = " \t\r\n'\"“”‘’`「」『』（()[]【】<>《》*_|"
+CUE_REACH, CUE_CHINESE = 48, 12  # how far after its key word a value can still be announced
+# "从 A 改成 B": only the run right after 从／由／from, and the run right after the change word.
+QUOTE = r"['\"“”‘’`「」『』*_]{0,3}"
+CHANGE = re.compile(
+    rf"(?i)(?P<source>从|由|(?<![a-z])from(?![a-z]))\s{{0,8}}(?:之前的|原先的|原来的|旧的|(?:the )?old )?\s{{0,8}}{QUOTE}"
+    rf"(?P<old>(?:(?!->|=>)[!-~]){{1,{257}}}?){QUOTE}\s{{0,8}}[，,]?\s{{0,8}}"
+    r"(?P<link>[\u4e00-\u9fff]{0,4}?[改换变设][\u4e00-\u9fff]{0,3}?[成为到用](?:了)?(?:一个)?(?:新的)?|改用|换成?"
+    rf"|-{{1,8}}>|=>|→|(?<![a-z])to(?![a-z]))\s{{0,8}}[:：]?\s{{0,8}}{QUOTE}(?P<new>[!-~]{{1,257}})")
+CHANGE_VERB = re.compile(r"(?i)(?<![a-z])(?:chang|updat|reset|rotat|switch|set)")
 VALUE = re.compile(r"[!-~]+")
 # Dates and times, version numbers, file names, paths, algorithm names (and the product 1Password).
 NOT_VALUE = re.compile(
@@ -117,54 +128,89 @@ NOT_VALUE = re.compile(
     r"|v?\d+(?:\.\d+)+(?:-?(?:rc|alpha|beta)\.?\d*)?"
     r"|[\w./\\~:-]*\.(?i:txt|md|json|ya?ml|toml|ini|cfg|conf|ps1|sh|py|js|mjs|ts|sql|csv|log|env|pem|key|pub)"
     r"|(?:~|\.{1,2}|[A-Za-z]:)?[/\\](?:[\w.-]+[/\\])+[\w.-]*"
-    rf"|{ALGORITHMS}|1Password(?:-[a-z]+)*")
+    rf"|https?://[^\s@?=#]+|{ALGORITHMS}|1Password(?:-[a-z]+)*")
 ID_VALUE = re.compile(r"[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?")
 LONG_RUN = 256  # a longer run is masked unexamined, so no run is examined over and over
 
 
-def is_value(run: str, said: bool, changing: bool) -> bool:
-    """`changing`: the sentence says "从 A 改成 B", so A and B are values however weak."""
-    if len(run) > LONG_RUN:
-        return True
-    core = run.rstrip(".,;:?-/'\"`)]}>")
-    if not core or NOT_VALUE.fullmatch(core):
-        return False
-    if changing:
-        return True
-    if said:
-        return len(core) >= 6
-    return (len(core) >= 8 and not ID_VALUE.fullmatch(core)
-            and re.search(r"[A-Za-z]", core) is not None and re.search(r"[0-9]", core) is not None)
+def is_value(core: str, least: int) -> bool:
+    """A record id is no value; eight digits alone may be a password."""
+    return (len(core) >= least and not NOT_VALUE.fullmatch(core)
+            and (core.isdigit() or not ID_VALUE.fullmatch(core)))
+
+
+def key_parts(text: str) -> list[tuple[int, int]]:
+    """The sentences with a key word, each with the lines below that its line leads on to."""
+    lines = text.split("\n")
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+    parts, covered = [], 0
+    for number, line in enumerate(lines):
+        ends = [0] + [end.end() for end in SENTENCE_END.finditer(line)] + [len(line)]
+        keyed = [(start, end) for start, end in zip(ends, ends[1:]) if KEY_WORD.search(line, start, end)]
+        parts += [(starts[number] + start, starts[number] + end) for start, end in keyed]
+        tail = line.rstrip(" \t\r*_」』】）)]'\"")
+        if number < covered or not keyed or not LEADS_ON.search(tail[-20:]):
+            continue
+        fenced, last, listed = tail.rstrip("abcdefghijklmnopqrstuvwxyz").endswith(FENCE), number, False
+        for below in range(number + 1, len(lines)):
+            row = lines[below]
+            if row.lstrip().startswith(FENCE):
+                if fenced and listed:
+                    break
+                fenced = True
+            elif not fenced and listed and not ITEM.match(row):
+                break
+            elif row.strip() and not TABLE_RULE.fullmatch(row):
+                last, listed = below, True
+                if not fenced and not ITEM.match(row):
+                    break
+        covered = last
+        parts.append((starts[number] + keyed[-1][0], starts[last] + len(lines[last])))
+    return parts
+
+
+def value_spans(part: str):
+    """Where the values stand in one part of the text that has a key word."""
+    keys = [word.end() for word in KEY_WORD.finditer(part)]
+    for run in VALUE.finditer(part):
+        start = run.start() + OPENING.match(run[0]).end()
+        core = part[start:run.end()].rstrip(CLOSING)
+        if not core:
+            continue
+        if len(core) > LONG_RUN or (is_value(core, 8) and re.search(r"[A-Za-z]", core)
+                                    and re.search(r"[0-9]", core)):
+            yield start, run.end()
+            continue
+        before = bisect.bisect_right(keys, start)
+        if before and start - keys[before - 1] <= CUE_REACH and is_value(core, 6):
+            gap = part[keys[before - 1]:start].rstrip(WRAPPING)
+            if CUE.search(gap) and sum(ord(char) > 127 for char in gap) <= CUE_CHINESE:
+                yield start, run.end()
+    for change in CHANGE.finditer(part):
+        link = change["link"]
+        chinese = any(word in link for word in "改换变设")
+        if change["source"] == "由" and not chinese:
+            continue
+        # A bare "from env to vault" is ordinary English: without a change word, only a run of 6.
+        least = 1 if chinese or CHANGE_VERB.search(part, 0, change.start()) else 6
+        for name in ("old", "new"):
+            core = change[name].rstrip(CLOSING)
+            if core and is_value(core, least):
+                yield change.span(name)
 
 
 def mask(text: str) -> str:
     """The text with everything that looks like a password replaced by MASK."""
-    spans, seen, done = [], set(), 0
-    for word in KEY_WORD.finditer(text):
-        if word.start() < done:  # part of a value already masked
-            continue
-        joint, changing = LINK.match(text, word.end()), False
-        source = bool(joint["from"])
-        while True:
-            value = VALUE.match(text, joint.end())
-            if not value or value.start() in seen:  # an earlier key word went on from here
-                break
-            seen.add(value.start())
-            after = LINK.match(text, value.end())
-            changed = CHANGE_WORD.search(after[0]) is not None
-            changing = changing or (source and changed)
-            if is_value(value[0], bool(joint["says"]), changing):
-                spans.append(value.span())
-                done = value.end()
-            elif not changed:  # a weak old value does not end "改成 the new one"
-                break
-            joint = after
-    parts, end_of_last = [], 0
-    for start, end in sorted(spans):
+    spans = sorted((start + first, start + last) for start, end in key_parts(text)
+                   for first, last in value_spans(text[start:end]))
+    pieces, end_of_last = [], 0
+    for start, end in spans:
         if start >= end_of_last:
-            parts += [text[end_of_last:start], MASK]
+            pieces += [text[end_of_last:start], MASK]
         end_of_last = max(end_of_last, end)
-    return "".join(parts) + text[end_of_last:]
+    return "".join(pieces) + text[end_of_last:]
 
 
 def owner_text(message: str) -> str:
