@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.0.6"
+__version__ = "1.0.7"
 
 WRITE_TOOLS = (
     "whimwren_record_mutate",
