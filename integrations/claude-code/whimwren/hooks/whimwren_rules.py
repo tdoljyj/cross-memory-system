@@ -108,10 +108,17 @@ OPENING = re.compile(r"(?i)(?:\*{1,3}|__|->|=>|[:=|'\"`(\[{<])*"
                      r"(?:-{0,2}[\w.-]{0,40}?(?:password|passwd|passcode|pwd|secret|token|key)s?[\w.-]{0,20}[:=]['\"]?)?")
 CLOSING = ".,;:?-/'\"`)]}>*_|"
 # The words right before a weak value that announce it.
-CUE = re.compile(r"(?i)(?:(?:是|为|成|用|叫|填)(?:了|这个|一个|新的){0,2}|如下|[:：=]|->|=>|→"
-                 r"|(?<![a-z])(?:is|be|now|(?:chang|set|reset|updat|rotat|switch)[a-z]{0,3} (?:it )?to))$")
+CUE = re.compile(r"(?i)(?:(?:是|为|成|用|叫|填|写|输入)(?:了|这个|一个|新的){0,2}|如下|[:：=]|->|=>|→"
+                 r"|(?<![a-z])(?:is|be|now|(?:is|was) still|(?:chang|set|reset|updat|rotat|switch)[a-z]{0,3} (?:it )?to))$")
 WRAPPING = " \t\r\n'\"“”‘’`「」『』（()[]【】<>《》*_|"
 CUE_REACH, CUE_CHINESE = 48, 12  # how far after its key word a value can still be announced
+# A weak value also stands right after a Chinese key word and ends the clause ("密码 X。"), or opens a clause
+# that ends in the key word ("X 是数据库密码").
+DIRECT = re.compile(r"[\s*_'\"“”‘’`「」|:：]*(?:(?:一律|统一|都|就)[\s'\"“”`「」]*)?")
+CLAUSE_END = re.compile(r"[\s'\"”’`」』*_]*(?:[,.!?;，。！？；|]|$)")
+NAMED_AFTER = re.compile(rf"(?i)\s*(?:是|is(?![a-z]))[^,，。]{{0,24}}?(?:{KEY_WORD.pattern[4:]})[\s.。!！?？'\"」]*$")
+# A capitalized word or an English past participle (Bearer, disabled) is no weak value.
+PLAIN_WORD = re.compile(r"[A-Z][a-z]+|[a-z]+ed")
 # "从 A 改成 B": only the run right after 从／由／from, and the run right after the change word.
 QUOTE = r"['\"“”‘’`「」『』*_]{0,3}"
 CHANGE = re.compile(
@@ -171,6 +178,20 @@ def key_parts(text: str) -> list[tuple[int, int]]:
     return parts
 
 
+def announced(part: str, keys: list[int], start: int, end: int) -> bool:
+    """Whether the words around a weak value at part[start:end] say that it is one."""
+    before = bisect.bisect_right(keys, start)
+    if before and start - keys[before - 1] <= CUE_REACH:
+        key, gap = keys[before - 1], part[keys[before - 1]:start]
+        said = gap.rstrip(WRAPPING)
+        if CUE.search(said) and sum(ord(char) > 127 for char in said) <= CUE_CHINESE:
+            return True
+        if ord(part[key - 1]) > 127 and DIRECT.fullmatch(gap) and CLAUSE_END.match(part, end):
+            return True
+    opening = part[max(0, start - CUE_REACH):start].rstrip(WRAPPING)
+    return (not opening or opening[-1] in ",，:：") and NAMED_AFTER.match(part[end:end + CUE_REACH]) is not None
+
+
 def value_spans(part: str):
     """Where the values stand in one part of the text that has a key word."""
     keys = [word.end() for word in KEY_WORD.finditer(part)]
@@ -183,11 +204,8 @@ def value_spans(part: str):
                                     and re.search(r"[0-9]", core)):
             yield start, run.end()
             continue
-        before = bisect.bisect_right(keys, start)
-        if before and start - keys[before - 1] <= CUE_REACH and is_value(core, 6):
-            gap = part[keys[before - 1]:start].rstrip(WRAPPING)
-            if CUE.search(gap) and sum(ord(char) > 127 for char in gap) <= CUE_CHINESE:
-                yield start, run.end()
+        if is_value(core, 6) and not PLAIN_WORD.fullmatch(core) and announced(part, keys, start, start + len(core)):
+            yield start, run.end()
     for change in CHANGE.finditer(part):
         link = change["link"]
         chinese = any(word in link for word in "改换变设")
