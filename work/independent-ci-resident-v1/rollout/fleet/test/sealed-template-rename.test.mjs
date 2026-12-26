@@ -135,10 +135,10 @@ async function publishFrom(t, w, { version, prior, priorKit, priorFleetRefs, req
   const ghCommand = Object.assign([process.execPath, fake], { retry: { sleep: async () => {}, random: () => 1 } });
   const readStatus = async resource => ({ status: 'accepted', request_sha256: resource.split('/').pop(), resources: [resource], grant_id: ANSWER.grant,
     receipt_id: ANSWER.receipt, accepted_at: '2026-11-19T12:22:39.628169+00:00', sealed_acceptance_sha256: sha(acceptance) });
-  // the generation tags up to the version being published: the baseline, then every number without a gap
+  // the version tags up to the version being published: the baseline, then every number without a gap
   const tags = new Map([['fleet-node-2026.11.26-5444c2ac', null]]);
   for (let n = 23; n < Number(version.slice(1)); n += 1) tags.set(`fleet-node-g0000${n}`, null);
-  const claim = tag => ({ contract: 'clued.independent-ci.fleet-package-generation/1', version: tag.slice('fleet-node-'.length), release_tag: tag, commit: '9'.repeat(40), archive_sha256: '9'.repeat(64) });
+  const claim = tag => ({ contract: 'clued.independent-ci.fleet-node-version-claim/1', version: tag.slice('fleet-node-'.length), release_tag: tag, commit: '9'.repeat(40), archive_sha256: '9'.repeat(64) });
   const deps = { readStatus, isAncestor: () => false, versionPrefix: async () => ({ prefix: 'g', source: 'server', code: null }),
     versionTags: { list: async () => [...tags.keys()], read: async name => tags.get(name) ?? claim(name), create: async c => !tags.has(c.release_tag) && !!tags.set(c.release_tag, c) } };
   const out = path.join(d, 'accept'), index = path.join(d, 'index.md');
