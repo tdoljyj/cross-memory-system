@@ -11,7 +11,7 @@ import { encryptedPdf, identityPdf, latinPdf, paddedLatinPdf, predefinedCjkPdf, 
 // Synthetic RPC and an in-memory Drive only: no database, Google or disk.
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid";
-const token = "clued_bnd_" + "r".repeat(40), otherToken = "clued_bnd_" + "o".repeat(40);
+const token = "whimwren_bnd_" + "r".repeat(40), otherToken = "whimwren_bnd_" + "o".repeat(40);
 const BINDINGS = { [createHash("sha256").update(token).digest("hex")]: "30000000-0000-4000-8000-0000000000a1",
   [createHash("sha256").update(otherToken).digest("hex")]: "30000000-0000-4000-8000-0000000000b2" };
 const sha = value => createHash("sha256").update(value).digest("hex");
@@ -252,7 +252,7 @@ test("invalid input, caller authority and missing Binding fail before any RPC or
     assert.equal(isError, true, JSON.stringify(args)); assert.equal(value.error, "storage_read_input_invalid");
     assert.equal(h.calls.length, 0); assert.equal(h.googleRequests, 0);
   }
-  for (const bearer of ["", "native-jwt", "clued_bnd_short"]) {
+  for (const bearer of ["", "native-jwt", "whimwren_bnd_short"]) {
     const { h, isError, value } = await browse({ operation: "list" }, {}, env, bearer);
     assert.equal(isError, true); assert.equal(value.error, "storage_read_unavailable"); assert.equal(h.calls.length, 0);
   }

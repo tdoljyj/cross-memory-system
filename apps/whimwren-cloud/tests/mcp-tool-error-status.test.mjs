@@ -21,7 +21,7 @@ stop();
 const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join(directory, 'continuity.mjs')));
 const env = { SUPABASE_URL: 'https://storage.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
   PROJECT_VIEWS_V2: 'true', WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-worker-gateway' };
-const token = 'clued_bnd_isolated-fixture-0123456789abcdefghijklmnop';
+const token = 'whimwren_bnd_isolated-fixture-0123456789abcdefghijklmnop';
 
 const recordUpdate = {
   operation: 'update', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',

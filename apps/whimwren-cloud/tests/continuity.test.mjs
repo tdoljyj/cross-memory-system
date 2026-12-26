@@ -53,7 +53,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
     new Request("https://clued.test/mcp", {
       method: "POST",
       headers: {
-        authorization: `Bearer clued_bnd_${"a".repeat(43)}`,
+        authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
@@ -190,7 +190,7 @@ test("forwards canonical log imports to the production RPC contract", async () =
       new Request("https://clued.test/v1/continuity/log/import", {
         method: "POST",
         headers: {
-          authorization: `Bearer clued_bnd_${"b".repeat(43)}`,
+          authorization: `Bearer whimwren_bnd_${"b".repeat(43)}`,
           "content-type": "application/json",
         },
         body: JSON.stringify({
@@ -293,7 +293,7 @@ test("forwards MCP calls as token-hash RPCs", async () => {
       new Request("https://clued.test/mcp", {
         method: "POST",
         headers: {
-          authorization: `Bearer clued_bnd_${"a".repeat(43)}`,
+          authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`,
           "content-type": "application/json",
         },
         body: JSON.stringify({
@@ -335,7 +335,7 @@ test("reports authority capture separately from currentness on resume and reconc
       new Request("https://clued.test/mcp", {
         method: "POST",
         headers: {
-          authorization: `Bearer clued_bnd_${"a".repeat(43)}`,
+          authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`,
           "content-type": "application/json",
         },
         body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name, arguments: args } }),

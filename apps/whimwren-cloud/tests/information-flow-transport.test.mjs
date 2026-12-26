@@ -10,7 +10,7 @@ const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: 'true',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
 };
-const bindingToken = `clued_bnd_${'i'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'i'.repeat(43)}`;
 const candidateId = '33333333-3333-4333-8333-333333333333';
 const informationFlowTools = ['clued_intake_submit', 'clued_intake_list', 'clued_intake_withdraw',
   'clued_knowledge_propose', 'clued_context_pack'];
@@ -165,7 +165,7 @@ test('rejected Receipts map to HTTP status, and oversize bodies stop at the tran
 
 test('Information Flow writes schedule the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `whimwren_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' } : { status: 'committed' },
     async () => {
       const scheduled = [];
@@ -325,7 +325,7 @@ test('promotion results map to HTTP status, including the RFC 9470 step-up chall
 
 test('promotion routes schedule the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `whimwren_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' }
     : { status: 'committed', supplemental: { outcome: 'promoted' } }, async () => {
     const scheduled = [];
@@ -460,7 +460,7 @@ test('S5: withdrawal and invalidation results map to HTTP status', async () => {
 
 test('S5: the withdrawal route schedules the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `whimwren_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' }
     : { status: 'committed', supplemental: { outcome: 'withdrawn' } }, async () => {
     const scheduled = [];

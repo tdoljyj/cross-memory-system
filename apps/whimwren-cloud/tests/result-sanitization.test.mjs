@@ -21,7 +21,7 @@ const MESSAGE = '10000000-0000-4000-8000-000000000007';
 const FROM = '20000000-0000-4000-8000-000000000001';
 const TO = '20000000-0000-4000-8000-000000000002';
 const timestamp = '2026-10-11T00:00:00.000Z';
-const bindingToken = `clued_bnd_${'s'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'s'.repeat(43)}`;
 const env = {
   WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway',
   PROJECT_VIEWS_V2: 'true',
