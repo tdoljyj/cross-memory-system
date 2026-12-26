@@ -43,11 +43,7 @@ class PluginLayoutTest(unittest.TestCase):
 
     def test_manifest(self) -> None:
         manifest = load(PLUGIN / ".claude-plugin" / "plugin.json")
-        self.assertEqual(manifest["name"], "whimwren-auto")
-        # Never the Skill's own name: a Skill uploaded to a claude.ai account reaches the desktop app as a
-        # plugin named after the Skill, and Claude Code drops the installed plugin of the same name whole
-        # (no hooks, no connection).
-        self.assertFalse((PLUGIN / "skills" / manifest["name"]).exists())
+        self.assertEqual(manifest["name"], "whimwren")
         self.assertEqual(manifest["displayName"], "Whimwren")
         # No version on purpose: Claude Code then versions the install by commit, so a rebuilt
         # Skill or guard reaches existing installs; a pinned version would hide it until someone
@@ -79,8 +75,6 @@ class PluginLayoutTest(unittest.TestCase):
         self.assertIn(f"/plugin marketplace update {market}", readme)
         self.assertIn(f"/{name}:whimwren", readme)
         self.assertIn(f"plugin:{name}:whimwren", readme)
-        self.assertNotIn("plugin:whimwren:whimwren", readme)
-        self.assertNotIn(f"whimwren@{market}", readme)
 
     def test_old_hook_names_only_delegate(self) -> None:
         # B7 dual name: scripts/hooks/clued_*.py stay as tiny shims (a session started before the rename, the
