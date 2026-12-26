@@ -381,6 +381,8 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
         progress: ["not_started", "active", "paused", "completed", "archived"],
         low_confidence_mentions: "evidence_only_until_owner_requests",
         stable_project_identity: true,
+        lifecycle_operations: "owner_explicit_request_declared_with_project_write",
+        merge: "owner_confirmation_page_only",
       },
       project_views_v2: {
         enabled: env ? recordsV2Enabled(env) : false,

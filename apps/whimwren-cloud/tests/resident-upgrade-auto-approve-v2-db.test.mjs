@@ -198,7 +198,7 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
         .map((r) => r.action);
       // fleet.accept is automatic since 20261207010000_owner_confirm_auto_approve_v1.
       assert.deepEqual(manual, ['ci.hosted_identity', 'connection.permission', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
-        'model.dataset_split.recognize', 'model.dataset_split.verify']);
+        'model.dataset_split.recognize', 'model.dataset_split.verify', 'project.merge']);
       await assert.rejects(() => admin.query(`update whimwren_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
         /owner_grant_actions_auto_approvable_check/);
       // Every automatic grant of this action kept the high-risk rule.

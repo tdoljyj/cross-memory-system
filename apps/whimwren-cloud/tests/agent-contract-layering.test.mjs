@@ -27,6 +27,7 @@ const prEndReleaseServedOnly = JSON.parse(await readFile(new URL('./fixtures/age
 const releasePrOpen = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v66-v67-map.json', import.meta.url), 'utf8'));
 const whimwrenNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v67-v68-map.json', import.meta.url), 'utf8'));
 const projectOwnerCreate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v71-v72-map.json', import.meta.url), 'utf8'));
+const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
 const profileScope = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v69-v70-map.json', import.meta.url), 'utf8'));
 const brandName = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v70-v71-map.json', import.meta.url), 'utf8'));
@@ -62,14 +63,32 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // 0b47b996: v72 creates a Project only on the Owner's explicit instruction; only the version line and §6.4 move.
 // 277c6fd7: v73 lets a checked retained Owner message of another session count as the Owner's words; only
 // the version line, the §3.1 authority rule and the authority_escalation_forbidden row move.
+// 96b52978: v74 runs Project operations on the Owner's explicit instruction and merge through the confirm page.
+function v73Source() {
+  assert.equal(projectOwnerOps.schema, 'whimwren.agent-contract-project-owner-ops-successor/1');
+  assert.equal(projectOwnerOps.source_version, 73);
+  assert.equal(projectOwnerOps.target_version, 74);
+  assert.deepEqual(projectOwnerOps.edits[0], { id: 'version', before: 'Contract version: 73', after: 'Contract version: 74' });
+  assert.equal(projectOwnerOps.edits.length, 4);
+  assert.equal(sha256(source), projectOwnerOps.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...projectOwnerOps.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact Project owner-ops successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), projectOwnerOps.source_document_normalized_sha256);
+  return restored;
+}
+
 function v72Source() {
+  const served = v73Source();
   assert.equal(retainedWords.schema, 'whimwren.agent-contract-retained-words-successor/1');
   assert.equal(retainedWords.source_version, 72);
   assert.equal(retainedWords.target_version, 73);
   assert.deepEqual(retainedWords.edits[0], { id: 'version', before: 'Contract version: 72', after: 'Contract version: 73' });
   assert.equal(retainedWords.edits.length, 3);
-  assert.equal(sha256(source), retainedWords.target_document_normalized_sha256);
-  let restored = source;
+  assert.equal(sha256(served), retainedWords.target_document_normalized_sha256);
+  let restored = served;
   for (const { id, before, after } of [...retainedWords.edits].reverse()) {
     assert.equal(restored.split(after).length - 1, 1, `${id}: exact retained-words successor text`);
     restored = restored.replace(after, () => before);
