@@ -61,7 +61,7 @@ test('定向 #1362：选择器改动补跑预算测试的同套引用者', async
 
 test('定向规划边界', async (t) => {
   const { planTargetedFiles } = await import('./check-tests-covered.mjs');
-  const fleetJson = TARGET_FLEET + '/fixtures/clued-decision-mutate-3bc571a6.json';
+  const fleetJson = TARGET_FLEET + '/fixtures/whimwren-decision-mutate-3bc571a6.json';
   const publish = TARGET_FLEET + '/publish.test.mjs';
   const bootstrap = TARGET_RESIDENT + '/rollout/fleet/bootstrap.ps1';
   const bootstrapTest = TARGET_FLEET + '/test-bootstrap.ps1';

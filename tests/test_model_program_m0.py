@@ -47,6 +47,51 @@ class ModelProgramM0Tests(unittest.TestCase):
                 with self.subTest(change=change):
                     self.assertIsNotNone(m.rename_successor_reason(path,pred,pred_sha))
 
+    def test_in_place_rename_successors_restore_archived_originals(self):
+        import hashlib
+        record=m.load(m.M0_RENAME_SUCCESSOR)
+        readback=m.load(ROOT/'archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json')
+        archived={'development/contracts/model-program/m0/'+x['path']:x['expected_sha256'] for x in readback['verified_typed_inputs']}
+        self.assertEqual(len(record['successors']),7)
+        for e in record['successors']:
+            with self.subTest(path=e['path']):
+                self.assertIsNone(m.in_place_successor_reason(e,record))
+                data=(ROOT/e['path']).read_bytes()
+                orig=m.restore_original(data,e,record)
+                self.assertNotEqual(data,orig)
+                self.assertEqual(hashlib.sha256(orig).hexdigest(),archived[e['path']])
+                self.assertEqual(m.git_blob_sha1(orig),e['original_git_blob_sha1'])
+                again=orig
+                for old,new in record['forward_mapping']: again=again.replace(old.encode(),new.encode())
+                for new,old in e['digest_reverse_mapping']: again=again.replace(old.encode(),new.encode())
+                self.assertEqual(again,data)
+
+    def test_in_place_rename_successor_rejects_tampering(self):
+        import copy,hashlib,shutil,tempfile
+        record=m.load(m.M0_RENAME_SUCCESSOR)
+        entry=next(e for e in record['successors'] if e['path'].endswith('TierSetRevision_v1_20260918.json'))
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            for rel in [entry['path']]+[x['path'] for x in entry['pinned_by_snapshot']]:
+                (root/rel).parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(ROOT/rel,root/rel)
+            self.assertIsNone(m.in_place_successor_reason(entry,record,root))
+            data=(root/entry['path']).read_bytes()
+            i=data.index(b'OPEN_VERSIONED_REGISTRY')
+            bad=data[:i]+b'X'+data[i+1:]
+            (root/entry['path']).write_bytes(bad)
+            self.assertEqual(m.in_place_successor_reason(entry,record,root),'successor bytes drift')
+            relisted=copy.deepcopy(entry); relisted['successor_sha256']=hashlib.sha256(bad).hexdigest(); relisted['successor_git_blob_sha1']=m.git_blob_sha1(bad)
+            self.assertEqual(m.in_place_successor_reason(relisted,record,root),'successor does not map back to the original')
+            (root/entry['path']).write_bytes(data)
+            for change,reason in ((lambda e:e['digest_reverse_mapping'][0].__setitem__(1,'0'*64),'digest reverse pair is not a listed successor'),
+                                  (lambda e:e.update(original_sha256='0'*64),'successor does not map back to the original')):
+                e=copy.deepcopy(entry); change(e)
+                with self.subTest(reason=reason):
+                    self.assertEqual(m.in_place_successor_reason(e,record,root),reason)
+            snap=root/entry['pinned_by_snapshot'][0]['path']
+            snap.write_bytes(snap.read_bytes()+b' ')
+            self.assertTrue(m.in_place_successor_reason(entry,record,root).startswith('pinning snapshot drift'))
+
     def test_unknown_validator_fails_closed(self):
         good,code=m.run_case({'validator':'does_not_exist','input':{}})
         self.assertFalse(good)
