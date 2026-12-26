@@ -652,9 +652,44 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
         self.commit()
         refused = self.run_build("--release", "--base", "landed")
         self.assertEqual(refused.returncode, 1, refused.stdout)
-        self.assertIn(self.command(), refused.stderr)
+        self.assertIn(cc.host_command(self.command()), refused.stderr)
         self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
         self.raise_after_taking_main_in()
+
+    def test_following_only_the_printed_command_passes(self) -> None:
+        self.land_another_change()
+        self.git("remote", "add", "origin", str(self.root))
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@localhost")
+        self.git("branch", "-f", "main", "landed")
+        self.write("apps/whimwren-cloud/scripts/generate-agent-contract.mjs", "")
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        problems = cc.check(self.root, base_ref="mine~1")
+        self.assertEqual(len(problems), 1, problems)
+        printed = problems[0].split(cc.RUN_THIS)[1]
+        for step in printed.split(" && "):
+            done = subprocess.run(step.split(), cwd=self.root, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 0, f"{step}: {done.stdout}{done.stderr}")
+        self.commit()
+        self.assertEqual(self.versions(), ("1.0.2", "1.0.2"))
+        self.assertEqual(cc.check(self.root, base_ref="origin/main"), [])
+        self.assertEqual(self.run_build("--release-check").returncode, 0)
+
+    def test_the_command_fits_the_machine(self) -> None:
+        entry = {"main_release_command": "git fetch && python3 x.py --release"}
+        self.assertTrue(cc.release_step(entry, "linux").endswith("commit: git fetch && python3 x.py --release"))
+        windows = cc.release_step(entry, "win32")
+        self.assertTrue(windows.endswith("commit: git fetch && python x.py --release"), windows)
+        self.assertIn("Git Bash", windows)
+
+    def test_an_untracked_file_is_named(self) -> None:
+        self.git("branch", "landed")
+        self.write(f"{self.PLUGIN}/hooks/left-over.json", "{}\n")
+        self.assertIn("left-over.json", self.run_build("--release-check").stderr)
+        self.assertIn("left-over.json", cc.check(self.root, base_ref="landed")[0])
+        self.assertIn("left-over.json", self.run_build("--release", "--base", "landed").stderr)
 
     def test_an_origin_main_that_moved_on_is_refused_by_default(self) -> None:
         self.land_another_change()
