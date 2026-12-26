@@ -12,11 +12,9 @@ assert.ok(typeof mcpServerVersion === "string" && mcpServerVersion.length > 0
   && mcpServerVersion.trim() === mcpServerVersion, "mcp.server version must be a nonempty string");
 
 const url = process.env.MCP_ISOLATED_URL ?? "http://127.0.0.1:8787/mcp";
-// 489152fa B8-J: the checks run with the whimwren_bnd_ prefix. Until the old one
-// is retired it is still accepted, so the same 43-character token under it must
-// behave exactly like the new one.
+// 489152fa B8-J: whimwren_bnd_ is the only Binding prefix; clued_bnd_ is retired.
 const BINDING_TOKEN = `whimwren_bnd_${"a".repeat(43)}`;
-const LEGACY_BINDING_TOKEN = `clued_bnd_${"a".repeat(43)}`;
+const RETIRED_BINDING_TOKEN = `clued_bnd_${"a".repeat(43)}`;
 async function rpc(id, method, params = {}, authenticated = true, token = BINDING_TOKEN) {
   const headers = { "content-type": "application/json" };
   if (authenticated) headers.authorization = `Bearer ${token}`;
@@ -85,27 +83,16 @@ const retiredEnvelope = await retiredCall.json();
 assert.match(retiredEnvelope.error?.message ?? "", /Unknown Whimwren continuity tool/);
 assert.deepEqual(retiredEnvelope, await unknownCall.json(), "a retired name must get the same error as any unknown name");
 
-// 489152fa B6 PR-3a: a clued_bnd_ token must give the same answers as the
-// whimwren_bnd_ token above, until the old prefix is retired (B8-J).
-const legacyInitialize = await rpc(6, "initialize", {
-  protocolVersion: "2025-06-18",
-  capabilities: {},
-  clientInfo: { name: "clued-public-mcp-acceptance", version: "1.0" },
-}, true, LEGACY_BINDING_TOKEN);
-assert.equal(legacyInitialize.status, initialize.status, "clued_bnd_ must be accepted where whimwren_bnd_ is");
-assert.equal(legacyInitialize.status, 200);
-const legacyInitialized = await legacyInitialize.json();
-assert.equal(legacyInitialized.result.protocolVersion, initialized.result.protocolVersion);
-assert.deepEqual(legacyInitialized.result.serverInfo, initialized.result.serverInfo);
-
-const legacyPing = await rpc(7, "ping", {}, true, LEGACY_BINDING_TOKEN);
-assert.equal(legacyPing.status, ping.status, "clued_bnd_ ping must match whimwren_bnd_ ping");
-assert.deepEqual((await legacyPing.json()).result, {});
-
-const legacyListed = await rpc(8, "tools/list", {}, true, LEGACY_BINDING_TOKEN);
-assert.equal(legacyListed.status, listed.status);
-assert.deepEqual((await legacyListed.json()).result.tools.map(tool => tool.name),
-  listEnvelope.result.tools.map(tool => tool.name), "clued_bnd_ must list the same tools as whimwren_bnd_");
+// 489152fa B8-J: the clued_bnd_ prefix is retired. The same 43-character token
+// under it must be refused before any lookup, with the OAuth challenge.
+for (const [id, method, params] of [
+  [6, "initialize", { protocolVersion: "2025-06-18", capabilities: {} }],
+  [7, "tools/call", { name: "whimwren_session_resume", arguments: { context_key: "accept-pos-project" } }],
+]) {
+  const retired = await rpc(id, method, params, true, RETIRED_BINDING_TOKEN);
+  assert.equal(retired.status, 401, `a clued_bnd_ token must be refused on ${method}`);
+  assert.match(retired.headers.get("www-authenticate") ?? "", /^Bearer realm="Whimwren", resource_metadata=/);
+}
 
 console.log(JSON.stringify({
   status: "PASS",
@@ -116,5 +103,5 @@ console.log(JSON.stringify({
   retired_tool_name_status: retiredCall.status,
   initialization_challenge_status: anonymousInitialize.status,
   challenge_present: true,
-  binding_prefixes_checked: ["whimwren_bnd_", "clued_bnd_"],
+  binding_prefix_retired: "clued_bnd_",
 }));

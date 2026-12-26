@@ -174,7 +174,7 @@ async function seedRelease(w, { only = null, row = false } = {}) {
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: selected }));
   if (row) await fs.appendFile(w.index, `${rowOf(w)}\r\n`);
 }
-const RECORD_FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'clued-decision-mutate-3bc571a6.json');
+const RECORD_FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'whimwren-decision-mutate-3bc571a6.json');
 const FIX = JSON.parse(await fs.readFile(RECORD_FIXTURE, 'utf8'));
 const FIX_DECISION = FIX.target_refs[0].id, FIX_RECEIPT = FIX.receipt_id, FIX_ACCEPTED_AT = '2026-11-19T12:22:39Z';
 // the line DESK used to copy into a hand-written Decision (the generation-18 shape below names the request with it)

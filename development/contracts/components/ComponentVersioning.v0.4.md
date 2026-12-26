@@ -55,7 +55,7 @@ A host without a checkout (claude.ai, Codex outside the repository) can only
 compare version numbers. So the scripted Skill publishing entries refuse to
 publish Skill files that differ from what their version meant when it first
 reached the checkout's first-parent history
-(`clued_components.unreleased_change`): `scripts/update_clued_skills.py`
+(`clued_components.unreleased_change`): `scripts/update_whimwren_skills.py`
 (install, not `--check`) and `plugins/whimwren/build_bundle.py --out`. Same
 number, other content never ships from them; the publisher bumps first. A
 shallow checkout or an uncommitted bump is refused, not guessed. The Claude

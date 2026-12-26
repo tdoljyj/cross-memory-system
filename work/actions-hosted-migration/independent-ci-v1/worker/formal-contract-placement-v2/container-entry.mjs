@@ -34,7 +34,7 @@ export function fixedCommands(job,tools){
   return Object.freeze([
     {id:'python-placement-fixtures',executable:tools.python.path,args:['-m','unittest','scripts/ci/test_check_contract_placement.py','-v']},
     {id:'bootstrap-fixtures',executable:tools.node.path,args:['--test','apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs']},
-    {id:'actual-bootstrap-build',executable:tools.node.path,args:[tools.esbuildJs.path,'apps/whimwren-cloud/worker/continuity.ts','--bundle','--platform=node','--format=esm','--external:js-tiktoken/*',`--define:__CLUED_BUILD_SHA__=${JSON.stringify(job.testSha)}`,'--outfile=/scratch/contract-bootstrap.mjs']},
+    {id:'actual-bootstrap-build',executable:tools.node.path,args:[tools.esbuildJs.path,'apps/whimwren-cloud/worker/continuity.ts','--bundle','--platform=node','--format=esm','--external:js-tiktoken/*',`--define:__WHIMWREN_BUILD_SHA__=${JSON.stringify(job.testSha)}`,'--outfile=/scratch/contract-bootstrap.mjs']},
     {id:'actual-and-synthetic-renderer',executable:tools.node.path,args:['apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs','--worker-module','/scratch/contract-bootstrap.mjs','--output','/scratch/contract-responses.json']},
     {id:'placement-and-production-floor',executable:tools.python.path,args:['scripts/ci/check_contract_placement.py','--base',job.baseSha,'--head',job.testSha,'--minimum-service-version','0.4.5','--rendered-responses','/scratch/contract-responses.json']},
   ].map(v=>Object.freeze({...v,args:Object.freeze(v.args)})));
