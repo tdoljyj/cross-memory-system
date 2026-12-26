@@ -386,11 +386,23 @@ class SuspectedSecretTest(Harness):
                 self.assertIn(self.MASK, masked)
                 self.assertNotIn(word, masked)
 
+    def test_a_password_shaped_like_a_name_is_masked_unless_it_follows_use(self):
+        rules, word = load_rules(), "Sun" + "shine"
+        for index, text in enumerate((
+                f"密码是 {word}", f"密码：{word}", f"密码={word}", f"密码设置为 {word}", f"密码改成 {word}",
+                f"密码叫 {word}", f"密码填 {word}", f"密码写 {word}", f"密码输入 {word}", f"密码 → {word}",
+                f"密码 {word}。", f"新密码 {word}，记住了", f"{word} 是数据库密码", f"the password is {word}",
+                f"password was changed to {word}")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+
     def test_names_and_past_participles_are_not_weak_values(self):
         rules = load_rules()
         for index, text in enumerate((
                 "以后令牌统一用 Bearer 方式传", "密码统一用 Bitwarden 保存", "tokens should be rotated monthly",
-                "令牌默认为 disabled", "the secret is stored in AWS Secrets Manager", "密钥 Jenkins。")):
+                "令牌默认为 disabled", "the secret is stored in AWS Secrets Manager")):
             with self.subTest(case=index):
                 self.assertEqual(rules.mask(text), text)
         masked = rules.mask("记住，密码从 Monday 改成 Tuesday")
