@@ -118,7 +118,7 @@ NOT_VALUE = re.compile(
     r"|[\w./\\~:-]*\.(?i:txt|md|json|ya?ml|toml|ini|cfg|conf|ps1|sh|py|js|mjs|ts|sql|csv|log|env|pem|key|pub)"
     r"|(?:~|\.{1,2}|[A-Za-z]:)?[/\\](?:[\w.-]+[/\\])+[\w.-]*"
     rf"|{ALGORITHMS}|1Password(?:-[a-z]+)*")
-RECORD_ID = re.compile(r"[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?")
+ID_VALUE = re.compile(r"[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?")
 LONG_RUN = 256  # a longer run is masked unexamined, so no run is examined over and over
 
 
@@ -133,7 +133,7 @@ def is_value(run: str, said: bool, changing: bool) -> bool:
         return True
     if said:
         return len(core) >= 6
-    return (len(core) >= 8 and not RECORD_ID.fullmatch(core)
+    return (len(core) >= 8 and not ID_VALUE.fullmatch(core)
             and re.search(r"[A-Za-z]", core) is not None and re.search(r"[0-9]", core) is not None)
 
 
