@@ -12,7 +12,7 @@ import { cloudAppPath } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const script = fileURLToPath(new URL('./public-mcp-supabase-isolation.mjs', import.meta.url));
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-public-mcp-ports-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-public-mcp-ports-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(path.join(root, 'supabase'));
   await fs.mkdir(path.join(root, 'evals/public-mcp'), { recursive: true });
@@ -40,7 +40,7 @@ test('actual CLI creates matching fixture DB and Worker origins and verifies own
   const run = spawnSync(process.execPath, [script, 'prepare'], { cwd: root, env, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const result = JSON.parse(run.stdout);
-  assert.equal(result.project, 'clued-public-mcp-38213425486-2-trusted-self-hosted');
+  assert.equal(result.project, 'whimwren-public-mcp-38213425486-2-trusted-self-hosted');
   const config = await fs.readFile(path.join(root, 'supabase/config.toml'), 'utf8');
   assert.ok(config.includes(`project_id = "${result.project}"`));
   assert.equal((config.match(/^\s*(?:port|shadow_port)\s*=\s*5432[0-9]$/gm) ?? []).length, 0);

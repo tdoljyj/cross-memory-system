@@ -54,9 +54,9 @@ MACHINE_PATH_PREFIXES = (
     "apps/", "packages/", "adapters/", "plugins/",
 )
 
-URN_RE = re.compile(r"\burn:(?:clued|whimwren):[A-Za-z0-9._~:/#?=&%+\-]+")
-CLUED_TOKEN_RE = re.compile(
-    r"\bclued(?:[.@:/_-][A-Za-z0-9][A-Za-z0-9._@:/+\-]*)+", re.IGNORECASE
+URN_RE = re.compile(r"\burn:(?:whimwren|whimwren):[A-Za-z0-9._~:/#?=&%+\-]+")
+WHIMWREN_TOKEN_RE = re.compile(
+    r"\bwhimwren(?:[.@:/_-][A-Za-z0-9][A-Za-z0-9._@:/+\-]*)+", re.IGNORECASE
 )
 UPPER_TYPED_RE = re.compile(r"\b[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+){1,}\b")
 VERSION_RE = re.compile(
@@ -834,9 +834,9 @@ def scan_repository(repo: Path, max_text_bytes: int) -> dict[str, Any]:
                     machine_surface = is_machine_surface(path, suffix)
                     for line_no, line in enumerate(text.splitlines(), 1):
                         for token in URN_RE.findall(line):
-                            add_index(identifier_index, token, "urn_clued", path, line_no, machine_surface=machine_surface)
-                        for token in CLUED_TOKEN_RE.findall(line):
-                            add_index(identifier_index, token, "clued_token", path, line_no, machine_surface=machine_surface)
+                            add_index(identifier_index, token, "urn_whimwren", path, line_no, machine_surface=machine_surface)
+                        for token in WHIMWREN_TOKEN_RE.findall(line):
+                            add_index(identifier_index, token, "whimwren_token", path, line_no, machine_surface=machine_surface)
                         for token in UPPER_TYPED_RE.findall(line):
                             add_index(identifier_index, token, "upper_typed_token", path, line_no, machine_surface=machine_surface)
                         for token in VERSION_RE.findall(line):

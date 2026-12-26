@@ -71,7 +71,7 @@ def verify(repo: Path, correction: dict) -> dict:
     with zipfile.ZipFile(archive_path) as archive:
         members = archive.namelist()
         require(len(members) == len(set(members)), 'duplicate archive member')
-        prefix = 'Clued-Kernel-Next-V17-Local-RC-20260903/'
+        prefix = 'Whimwren-Kernel-Next-V17-Local-RC-20260903/'
         require(all(n.startswith(prefix) for n in members), 'unexpected archive root')
         payloads = {}
         for name in members:

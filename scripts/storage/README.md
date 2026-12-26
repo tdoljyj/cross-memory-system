@@ -7,7 +7,7 @@ python scripts/storage/package_zip.py create "C:\work\source-folder" --output "C
 python scripts/storage/package_zip.py check "C:\work\candidate.zip"
 ```
 
-Package locally, then upload the checked candidate through the governed Kooyumi
+Package locally, then upload the checked candidate through the governed Whimwren
 storage connector. Calculate `content_sha256` from the checked final ZIP bytes;
 storage preserves those bytes and does not repair entry names during upload.
 

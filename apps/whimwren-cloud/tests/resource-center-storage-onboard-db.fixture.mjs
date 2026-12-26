@@ -6,7 +6,7 @@ const sha = value => createHash("sha256").update(value).digest("hex");
 const ONBOARD_DISCLOSURE = "clued.storage-onboard-disclosure/1";
 let NORMAL_DISCLOSURE, READ_DISCLOSURE, WRITER_IDS;
 // Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224210000 is in the chain. Suites
-// that build only an older chain (for example issuer-credentials) still see clued.* ids.
+// that build only an older chain (for example issuer-credentials) still see whimwren.* ids.
 async function writerIdPrefix(admin) {
   return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
@@ -71,9 +71,9 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
 
   // The Worker renders the disclosure (storage-onboard-disclosure.ts); here any
   // text naming the root in 「」 with its SHA-256 stands in for it.
-  const begin = async ({ name = `Clued_资料中心_${randomUUID().slice(0, 8)}`, mode = "new", folder_id, tracks = ["资料", "项目", "归档"],
+  const begin = async ({ name = `Whimwren_资料中心_${randomUUID().slice(0, 8)}`, mode = "new", folder_id, tracks = ["资料", "项目", "归档"],
     normal = true, refresh = true, database = native, overrides = {} } = {}) => {
-    const text = `点击“确认并连接 Google Drive”即表示你确认：Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
+    const text = `点击“确认并连接 Google Drive”即表示你确认：Whimwren 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
     const input = { action: "begin", owner_id: user, onboard_attempt_id: randomUUID(), oauth_attempt_id: randomUUID(), connection_id: randomUUID(),
       state_hash: sha(randomUUID()), verifier_envelope: envelope("V"), root: mode === "new" ? { mode, name } : { mode, name, folder_id },
       tracks, normal_use_requested: normal, default_refresh_requested: refresh, disclosure_version: ONBOARD_DISCLOSURE,
@@ -136,7 +136,7 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
 
   const register = async input => (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user,
     JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
-  const suffix = randomUUID(), ownerRoot = `owner-root-${suffix}`, ownerManaged = `/onboard-owner-${suffix}/Clued_资料中心`;
+  const suffix = randomUUID(), ownerRoot = `owner-root-${suffix}`, ownerManaged = `/onboard-owner-${suffix}/Whimwren_资料中心`;
   const ownerProfile = (await register({ action: "profile_register", project_id: project, profile_version: `onboard-owner/${suffix}`,
     managed_root: ownerManaged, root_folder_id: ownerRoot, root_parent_id: `owner-parent-${suffix}`, root_folder_version: "1" }))
     .target_refs.find(ref => ref.role === "primary").id;
@@ -239,7 +239,7 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
     });
 
     await t.test("begin validates its input, disclosure and digest", async () => {
-      await assert.rejects(begin({ overrides: { disclosure_version: "clued.storage-onboard-disclosure/0" } }), /storage_onboard_disclosure_changed/);
+      await assert.rejects(begin({ overrides: { disclosure_version: "whimwren.storage-onboard-disclosure/0" } }), /storage_onboard_disclosure_changed/);
       await assert.rejects(begin({ overrides: { disclosure_sha256: sha("other") } }), /storage_onboard_input_invalid/);
       await assert.rejects(begin({ overrides: { owner_id: randomUUID() } }), /storage_onboard_input_invalid/);
       await assert.rejects(begin({ tracks: [] }), /storage_onboard_input_invalid/);

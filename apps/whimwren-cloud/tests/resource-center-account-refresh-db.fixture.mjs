@@ -6,7 +6,7 @@ export async function testAccountRefresh(t, admin, server, user, decision) {
   await allowTestIssuerCredentials(admin);
   const session = randomUUID(), issuer = hash(randomUUID());
   await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session,user]);
-  await admin.query("insert into whimwren_private.storage_oauth_apps_v1 values($1,'refresh-fixture-client','https://clued.invalid/storage/google/callback',null)", [issuer]);
+  await admin.query("insert into whimwren_private.storage_oauth_apps_v1 values($1,'refresh-fixture-client','https://whimwren.invalid/storage/google/callback',null)", [issuer]);
   const native=server.getPgClient(), background=server.getPgClient(); await native.connect(); await background.connect();
   await native.query("set role authenticated"); await background.query("set role anon");
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)", [user,JSON.stringify({sub:user,session_id:session})]);
@@ -29,7 +29,7 @@ export async function testAccountRefresh(t, admin, server, user, decision) {
   const setup = async (consent, activate=true) => {
     const suffix=randomUUID();
     const result=(await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value",[user,JSON.stringify({action:"profile_register",project_id:project,
-      profile_version:suffix,managed_root:"/refresh/"+suffix+"/Clued_资料中心",root_folder_id:"refresh-"+suffix,root_parent_id:"refresh-parent",root_folder_version:"1",source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].value;
+      profile_version:suffix,managed_root:"/refresh/"+suffix+"/Whimwren_资料中心",root_folder_id:"refresh-"+suffix,root_parent_id:"refresh-parent",root_folder_version:"1",source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].value;
     const profile=result.target_refs.find(r=>r.role==="primary").id;
     const registered=await account({action:"register",profile_id:profile,source_decision_id:decision,idempotency_key:randomUUID()});
     const connection=registered.target_refs[0].id; const activation=activate ? await authenticate(connection,consent) : undefined;
@@ -86,7 +86,7 @@ export async function testAccountRefresh(t, admin, server, user, decision) {
         assert.equal(retired.status,'committed',JSON.stringify(retired));
         const p=(await admin.query('select managed_root,root_folder_id,root_parent_id from whimwren_private.resource_center_profiles_v1 where id=$1',[f.profile])).rows[0];
         const profileResult=(await admin.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value',[user,JSON.stringify({action:'profile_register',project_id:project,profile_version:randomUUID(),...p,
-          managed_root:'/refresh/alias-'+randomUUID()+'/Clued_资料中心',root_folder_version:'1',source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].value;
+          managed_root:'/refresh/alias-'+randomUUID()+'/Whimwren_资料中心',root_folder_version:'1',source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].value;
         assert.equal(profileResult.status,'committed',JSON.stringify(profileResult));
         const otherProfile=profileResult.target_refs.find(r=>r.role==='primary').id;
         const next=(await account({action:'register',profile_id:otherProfile,source_decision_id:decision,idempotency_key:randomUUID()})).target_refs[0].id;

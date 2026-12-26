@@ -513,7 +513,7 @@ class F27NoopIdentity(TempFixture):
         try:
             current.chmod(stat.S_IREAD | stat.S_IWRITE)
             current.unlink()
-            legacy.write_text(json.dumps({**payload, "contract": "clued.local-mirror-generation.v1"}), encoding="utf-8")
+            legacy.write_text(json.dumps({**payload, "contract": "whimwren.local-mirror-generation.v1"}), encoding="utf-8")
             self.assertEqual(legacy, verification_context.mirror_generation_path(target))
             loaded = isolated_mirror._load_generation(target)
             self.assertEqual(payload["generation_id"], loaded["generation_id"])
@@ -1415,7 +1415,7 @@ class EndpointTrustRenameTests(unittest.TestCase):
         if trust_name != "config/whimwren-endpoint-trust.json":
             # A head made before the rename: the old file name and the old contract.
             payload = json.loads(current.read_text(encoding="utf-8"))
-            payload["contract"] = "clued.endpoint-trust.v1"
+            payload["contract"] = "whimwren.endpoint-trust.v1"
             (root / trust_name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             current.unlink()
         subprocess.run(["git", "init", "-q", str(root)], check=True)

@@ -8,7 +8,7 @@ const isProfile = (value: unknown): value is "legacy" | "normal" | "full" =>
   value === "legacy" || value === "normal" || value === "full";
 const isMasterState = (value: unknown): value is "on" | "off" | "partial" => value === "on" || value === "off" || value === "partial";
 // One in-memory delivery across React remounts. Never persist the Google code,
-// state or provider credentials in browser storage; never feed it to Clued auth.
+// state or provider credentials in browser storage; never feed it to Whimwren auth.
 type Delivery = { receipt: string; owner: string; refreshEnabled?: boolean; recovery?: boolean; originalReceipt?: string; originalUnconfirmed?: boolean;
   scopeProfile?: "legacy" | "normal" | "full"; requestedProfile?: "legacy" | "normal" | "full"; normalUse?: boolean; onboard?: boolean;
   masterState?: "on" | "off" | "partial" };

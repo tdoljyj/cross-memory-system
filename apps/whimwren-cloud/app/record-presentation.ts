@@ -1,4 +1,4 @@
-export type CluedRecord = {
+export type WhimwrenRecord = {
   id: string;
   title?: string;
   content?: string;
@@ -28,7 +28,7 @@ export type CluedRecord = {
   updated_at: string;
 };
 
-export type CluedRecordPresentation = {
+export type WhimwrenRecordPresentation = {
   id: string;
   title: string;
   conclusion: string;
@@ -37,7 +37,7 @@ export type CluedRecordPresentation = {
   updatedAt: string;
 };
 
-export type CluedRecordDisplay = CluedRecordPresentation & {
+export type WhimwrenRecordDisplay = WhimwrenRecordPresentation & {
   summary: string;
   rawDetails: string | null;
 };
@@ -128,10 +128,10 @@ const ACTION_LABELS: Record<PresentationLocale, Record<string, string>> = {
 
 const OUTCOME_LABELS: Record<PresentationLocale, Record<string, string>> = {
   en: {
-    CLUED_LOG_DISPLAY_FIXED_IN_PRODUCTION: "Readable log version deployed",
+    WHIMWREN_LOG_DISPLAY_FIXED_IN_PRODUCTION: "Readable log version deployed",
   },
   "zh-CN": {
-    CLUED_LOG_DISPLAY_FIXED_IN_PRODUCTION: "日志可读化版本已部署",
+    WHIMWREN_LOG_DISPLAY_FIXED_IN_PRODUCTION: "日志可读化版本已部署",
   },
 };
 
@@ -271,7 +271,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 /** Status comes only from explicit status fields. Missing status stays neutral. */
 function resolveExplicitStatus(
-  record: CluedRecord,
+  record: WhimwrenRecord,
   value: StructuredValue | null,
   locale: PresentationLocale,
 ): { token: string; tone: LogTone; label: string } | null {
@@ -430,7 +430,7 @@ function isTitlePlaceholder(value: string): boolean {
 }
 
 function eventTypeOf(
-  record: CluedRecord,
+  record: WhimwrenRecord,
   value: StructuredValue | null,
 ): string | null {
   const root = asRecord(value);
@@ -444,7 +444,7 @@ function eventTypeOf(
  * Placeholder titles listed in TITLE_PLACEHOLDERS are never accepted.
  */
 function resolveLogTitle(
-  record: CluedRecord,
+  record: WhimwrenRecord,
   value: StructuredValue | null,
   locale: PresentationLocale,
 ): string {
@@ -477,7 +477,7 @@ function resolveLogTitle(
 }
 
 function buildTags(
-  record: CluedRecord,
+  record: WhimwrenRecord,
   value: StructuredValue | null,
   status: { tone: LogTone; label: string } | null,
   locale: PresentationLocale,
@@ -581,7 +581,7 @@ function nestedFieldValue(value: unknown, key: string): unknown {
 }
 
 function buildMetadata(
-  record: CluedRecord,
+  record: WhimwrenRecord,
   status: { tone: LogTone; label: string } | null,
   locale: PresentationLocale,
 ): LogDetailLine[] {
@@ -611,7 +611,7 @@ function stringifyStructuredValue(value: unknown): string | null {
   }
 }
 
-function hasLogEnvelope(record: CluedRecord): boolean {
+function hasLogEnvelope(record: WhimwrenRecord): boolean {
   return [
     record.event_type,
     record.canonical_event_type,
@@ -627,7 +627,7 @@ function hasLogEnvelope(record: CluedRecord): boolean {
   ].some((value) => value !== null && value !== undefined);
 }
 
-function resolveLogSource(record: CluedRecord): {
+function resolveLogSource(record: WhimwrenRecord): {
   plainText: string | null;
   structuredValue: StructuredValue | null;
 } {
@@ -676,10 +676,10 @@ function resolveLogSource(record: CluedRecord): {
   return { plainText: String(source), structuredValue: null };
 }
 
-export function presentCluedRecord(
-  record: CluedRecord,
+export function presentWhimwrenRecord(
+  record: WhimwrenRecord,
   fallbackTitle: string,
-): CluedRecordPresentation {
+): WhimwrenRecordPresentation {
   const conclusion = record.record_type === "log"
     ? record.content ?? record.body ?? (record.payload ? JSON.stringify(record.payload) : record.summary ?? "")
     : record.body ?? record.content ?? (record.payload ? JSON.stringify(record.payload) : record.summary ?? "");
@@ -699,8 +699,8 @@ export function presentCluedRecord(
  * never drops or rewrites raw evidence: `rawDetails` always carries the complete
  * original JSON or the complete original text.
  */
-export function presentCluedLogCard(
-  record: CluedRecord,
+export function presentWhimwrenLogCard(
+  record: WhimwrenRecord,
   fallbackTitle: string,
   locale: PresentationLocale = "en",
 ): LogPresentation {
@@ -747,15 +747,15 @@ export function presentCluedLogCard(
   };
 }
 
-export function presentCluedRecordDisplay(
-  record: CluedRecord,
+export function presentWhimwrenRecordDisplay(
+  record: WhimwrenRecord,
   fallbackTitle: string,
   locale: PresentationLocale = "en",
-): CluedRecordDisplay {
-  const presentation = presentCluedRecord(record, fallbackTitle);
+): WhimwrenRecordDisplay {
+  const presentation = presentWhimwrenRecord(record, fallbackTitle);
 
   if (record.record_type === "log") {
-    const card = presentCluedLogCard(record, fallbackTitle, locale);
+    const card = presentWhimwrenLogCard(record, fallbackTitle, locale);
     return {
       ...presentation,
       title: card.title,
@@ -812,9 +812,9 @@ export function formatRecordTime(
 }
 
 export function formatCanonicalRecordReference(
-  record: CluedRecord,
+  record: WhimwrenRecord,
   fallbackTitle: string,
 ): string {
-  const item = presentCluedRecord(record, fallbackTitle);
+  const item = presentWhimwrenRecord(record, fallbackTitle);
   return `- \`${item.id}\` — ${item.title}: ${item.conclusion} [status=${item.status}; version=${item.version ?? "n/a"}]`;
 }

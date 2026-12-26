@@ -19,19 +19,19 @@ if(!standalone){
  await import('./storage-owner-lifecycle-db.fixture.mjs');
  const {selectSuites,SUITE_COMMANDS}=await import('../../../scripts/ci/ci-required-selection.mjs');
  test('required storage entry selects every delivery and renewal regression input',()=>{
-  for(const changed of ['apps/clued-cloud/tests/task-goal-delivery-db.test.mjs',
-   'apps/clued-cloud/tests/storage-owner-lifecycle-db.fixture.mjs',
-   'apps/clued-cloud/tests/storage-runtime-authority-db.test.mjs',
-   'apps/clued-cloud/supabase/migrations/20261117102000_task_goal_delivery_reconnect_v1.sql',
-   'apps/clued-cloud/supabase/migrations/20261117113000_storage_refresh_intent_v1.sql'])
+  for(const changed of ['apps/whimwren-cloud/tests/task-goal-delivery-db.test.mjs',
+   'apps/whimwren-cloud/tests/storage-owner-lifecycle-db.fixture.mjs',
+   'apps/whimwren-cloud/tests/storage-runtime-authority-db.test.mjs',
+   'apps/whimwren-cloud/supabase/migrations/20261117102000_task_goal_delivery_reconnect_v1.sql',
+   'apps/whimwren-cloud/supabase/migrations/20261117113000_storage_refresh_intent_v1.sql'])
     assert.deepEqual(selectSuites('migration-verify',[changed]).suites,['production-schema'],changed);
   for(const file of ['tests/storage-runtime-authority-db.test.mjs','tests/task-goal-delivery-db.test.mjs'])
-   assert.ok(SUITE_COMMANDS['production-schema'].some(command=>command.cwd==='apps/clued-cloud'
+   assert.ok(SUITE_COMMANDS['production-schema'].some(command=>command.cwd==='apps/whimwren-cloud'
     &&command.argv.includes(file)),`a required command runs ${file}`);
  });
 }
 const repo=process.env.D01D02_SOURCE_REPO;
-const cloud=standalone?path.join(repo,'apps/clued-cloud'):path.resolve(here,'..');
+const cloud=standalone?path.join(repo,'apps/whimwren-cloud'):path.resolve(here,'..');
 const id=()=>randomUUID(),sha=v=>createHash('sha256').update(v).digest('hex');
 const ref=process.env.D01D02_SOURCE_REF;
 const candidate='20261117050000_storage_runtime_authority_v1.sql';
@@ -41,7 +41,7 @@ const onNewIds=text=>fromLegacy(text).replaceAll("'clued.storage-cloud-runtime/1
 const sig='whimwren_private.storage_runtime_authority_repair_v1(uuid,uuid,text,uuid,bigint,text)';
 
 test('runtime reference repair preserves frozen layout and creates independently verifiable qualification',{timeout:300000},async t=>{
- const temp=await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'clued-runtime-authority-'));
+ const temp=await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'whimwren-runtime-authority-'));
  const server=newCluster({databaseDir:temp,user:'postgres',password:sha(id()),persistent:true,
   initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, '-c', 'listen_addresses=127.0.0.1'],onLog(){},onError(){}});
  let started=false;const clients=[];
@@ -56,7 +56,7 @@ test('runtime reference repair preserves frozen layout and creates independently
    create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
    grant usage on schema auth,extensions to anon,authenticated,service_role;
    grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
-  const names=standalone?execFileSync('git',['ls-tree','-r','--name-only',ref,'apps/clued-cloud/supabase/migrations'],{cwd:repo,encoding:'utf8'}).trim().split(/\r?\n/).filter(x=>x.endsWith('.sql')).sort()
+  const names=standalone?execFileSync('git',['ls-tree','-r','--name-only',ref,'apps/whimwren-cloud/supabase/migrations'],{cwd:repo,encoding:'utf8'}).trim().split(/\r?\n/).filter(x=>x.endsWith('.sql')).sort()
    :(await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(x=>x.endsWith('.sql')).sort();
   for(const name of names){
    const sql=standalone?execFileSync('git',['show',ref+':'+name],{cwd:repo,encoding:'utf8',maxBuffer:8*1024*1024})
@@ -177,7 +177,7 @@ test('runtime reference repair preserves frozen layout and creates independently
   for(const client of clients)await client.end().catch(()=>{});
   if(started)await server.stop();
   const resolved=await fs.realpath(temp);const parent=await fs.realpath(os.tmpdir());
-  assert.equal(path.dirname(resolved),parent);assert.ok(path.basename(resolved).startsWith('clued-runtime-authority-'));
+  assert.equal(path.dirname(resolved),parent);assert.ok(path.basename(resolved).startsWith('whimwren-runtime-authority-'));
   await fs.rm(resolved,{recursive:true,force:true});
  }
 });

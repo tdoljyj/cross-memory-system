@@ -41,7 +41,7 @@ const caller = parseYaml(callerText);
 const expressionOf = (value) => String(value).trim().replace(/^\$\{\{\s*/, '').replace(/\s*\}\}$/, '').replace(/\s+/g, ' ');
 const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
 const edges = (main, connect = main) => async () => ({ 'whimwren-cloud': { source_commit: main }, 'whimwren-connect': { source_commit: connect, revision: 'r' } });
-const MIGRATION_FILE = 'apps/clued-cloud/supabase/migrations/20261201000000_x.sql';
+const MIGRATION_FILE = 'apps/whimwren-cloud/supabase/migrations/20261201000000_x.sql';
 
 // A job `if` evaluated as GitHub does: && and || yield an operand; with no status function GitHub adds success() (every
 // needed job succeeded); compared strings are case-insensitive.
@@ -222,7 +222,7 @@ test('a commit that is not main\'s tip yields before reading the edge', async ()
 
 test('only documentation or tests changed since the served commit: nothing to release', async () => {
   const result = await planRelease({ head: A, tip: A, readEdges: edges(B),
-    changedFiles: () => ['apps/clued-cloud/docs/x.md', 'apps/clued-cloud/tests/a.test.mjs', '.github/workflows/x.yml'] });
+    changedFiles: () => ['apps/whimwren-cloud/docs/x.md', 'apps/whimwren-cloud/tests/a.test.mjs', '.github/workflows/x.yml'] });
   assert.deepEqual({ mode: result.mode, reason: result.reason }, { mode: '', reason: 'nothing' });
   const same = await planRelease({ head: A, tip: A, readEdges: edges(A), changedFiles: () => { throw new Error('no diff to self'); } });
   assert.equal(same.mode, '');
@@ -230,14 +230,14 @@ test('only documentation or tests changed since the served commit: nothing to re
 
 test('a changed wrangler production configuration takes the deploy steps, any other release input the release steps', async () => {
   for (const config of WRANGLER_CONFIGS) {
-    const result = await planRelease({ head: A, tip: A, readEdges: edges(B), changedFiles: () => ['apps/clued-cloud/worker/a.ts', config] });
+    const result = await planRelease({ head: A, tip: A, readEdges: edges(B), changedFiles: () => ['apps/whimwren-cloud/worker/a.ts', config] });
     assert.equal(result.mode, 'deploy', config);
   }
-  const code = await planRelease({ head: A, tip: A, readEdges: edges(B), changedFiles: () => ['apps/clued-cloud/worker/a.ts'] });
+  const code = await planRelease({ head: A, tip: A, readEdges: edges(B), changedFiles: () => ['apps/whimwren-cloud/worker/a.ts'] });
   assert.equal(code.mode, 'release');
   // Each edge is compared on its own: a configuration only one edge's commit lacks still takes deploy.
   const split = await planRelease({ head: A, tip: A, readEdges: edges(B, C),
-    changedFiles: (commit) => (commit === C ? [WRANGLER_CONFIGS[2]] : ['apps/clued-cloud/worker/a.ts']) });
+    changedFiles: (commit) => (commit === C ? [WRANGLER_CONFIGS[2]] : ['apps/whimwren-cloud/worker/a.ts']) });
   assert.equal(split.mode, 'deploy');
 });
 
@@ -249,16 +249,16 @@ test('an unreadable edge or an unknown served commit fails the plan; it never gu
 });
 
 test('only a change to a release input is something to release', () => {
-  for (const file of ['apps/clued-cloud/worker/storage-read-pdf-common.ts', 'apps/clued-cloud/app/confirm/[id]/page.tsx',
-    'apps/clued-cloud/package-lock.json', 'apps/clued-cloud/wrangler.production.jsonc', 'apps/clued-cloud/scripts/build-verified.sh',
-    'apps/clued-cloud/scripts/generate-agent-contract.mjs', 'apps/clued-cloud/worker/generated/agent-contract.ts',
+  for (const file of ['apps/whimwren-cloud/worker/storage-read-pdf-common.ts', 'apps/whimwren-cloud/app/confirm/[id]/page.tsx',
+    'apps/whimwren-cloud/package-lock.json', 'apps/whimwren-cloud/wrangler.production.jsonc', 'apps/whimwren-cloud/scripts/build-verified.sh',
+    'apps/whimwren-cloud/scripts/generate-agent-contract.mjs', 'apps/whimwren-cloud/worker/generated/agent-contract.ts',
     'apps/whimwren-connect/worker.mjs', 'kernel/host/resource-center-cloud-executor.mjs', 'protocol/agent/agent-contract.md',
     'development/contracts/storage/StorageDemandRenewal.v0.1.json']) {
     assert.equal(isReleaseInput(file), true, file);
   }
-  for (const file of ['apps/clued-cloud/tests/production-release-gate.test.mjs', 'apps/clued-cloud/docs/x.md', 'apps/clued-cloud/AGENTS.md',
-    'apps/clued-cloud/worker/generated/components.ts', 'config/whimwren-components.json', 'apps/clued-cloud/scripts/production-release-gate.mjs',
-    'apps/clued-cloud/scripts/release-plan.mjs', 'apps/clued-cloud/supabase/ledger/production-history.json', MIGRATION_FILE,
+  for (const file of ['apps/whimwren-cloud/tests/production-release-gate.test.mjs', 'apps/whimwren-cloud/docs/x.md', 'apps/whimwren-cloud/AGENTS.md',
+    'apps/whimwren-cloud/worker/generated/components.ts', 'config/whimwren-components.json', 'apps/whimwren-cloud/scripts/production-release-gate.mjs',
+    'apps/whimwren-cloud/scripts/release-plan.mjs', 'apps/whimwren-cloud/supabase/ledger/production-history.json', MIGRATION_FILE,
     'apps/whimwren-connect/tests/worker.test.mjs', 'apps/whimwren-connect/README.md', '.github/workflows/whimwren-cloud-production-release.yml',
     '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/affected-plan.mjs', 'development/contracts/storage/StorageNormalUse.v0.1.md']) {
     assert.equal(isReleaseInput(file), false, file);

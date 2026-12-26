@@ -4,15 +4,15 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 const worker = await loadContinuityWorker();
-const origin = 'https://clued.example.invalid';
+const origin = 'https://whimwren.example.invalid';
 const token = 'whimwren_bnd_' + 'a'.repeat(40);
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_JOBS_V1: 'true',
   SUPABASE_URL: 'https://db.example.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
 const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
-const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Clued_资料中心/track/topic/example.md', content: 'fixture' };
+const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Whimwren_资料中心/track/topic/example.md', content: 'fixture' };
 const status = (state = 'queued') => ({ ...ref, status: state, request_digest: 'a'.repeat(64), intent_id: null,
   receipt_id: '30000000-0000-4000-8000-000000000001', execution_permitted: false });
 const rpc = (method, params, bearer = token) => new Request(origin + '/mcp', { method: 'POST',
@@ -36,7 +36,7 @@ test('discovery and guessed calls require both existing account/jobs flags; no p
       assert.equal(tools[0].inputSchema.properties.mutation.oneOf.length, 9);
     }
   }
-  for (const name of ['clued_storage_begin', 'clued_storage_admission', 'clued_storage_grant', 'clued_storage_credential']) {
+  for (const name of ['whimwren_storage_begin', 'whimwren_storage_admission', 'whimwren_storage_grant', 'whimwren_storage_credential']) {
     assert.equal((await call(name, ref)).status, 404);
   }
 });
@@ -71,8 +71,8 @@ test('write, delete, replace without a file version or content, and rename/move 
     { operation: 'write', target_kind: 'file', destination_path: source, content: 'changed bytes' },
     { operation: 'replace', target_kind: 'file', destination_path: source, content: 'replacement bytes' },
     { operation: 'replace', target_kind: 'file', destination_path: source, destination_file_version: '3' },
-    { operation: 'move', target_kind: 'file', source_path: source, destination_path: 'G:/My Drive/Clued_资料中心/track/other-topic/example.md' },
-    { operation: 'rename', target_kind: 'file', source_path: source, destination_path: 'G:/My Drive/Clued_资料中心/track/topic/renamed.md' },
+    { operation: 'move', target_kind: 'file', source_path: source, destination_path: 'G:/My Drive/Whimwren_资料中心/track/other-topic/example.md' },
+    { operation: 'rename', target_kind: 'file', source_path: source, destination_path: 'G:/My Drive/Whimwren_资料中心/track/topic/renamed.md' },
     { operation: 'delete', target_kind: 'file', source_path: source },
   ];
   globalThis.fetch = async () => { count++; throw new Error('must not fetch'); };
@@ -126,10 +126,10 @@ test('inspect exposes only the fixed reason_code of a denied or attention_requir
   try {
     for (const state of ['denied', 'attention_required']) {
       reply = { ...status(state), reason_code: 'UNAUTHORIZED_WORKSPACE_MUTATION',
-        findings: [{ path: 'G:/My Drive/Clued_private.md', reason: 'unregistered_clued_resource_location' }] };
+        findings: [{ path: 'G:/My Drive/Whimwren_private.md', reason: 'unregistered_whimwren_resource_location' }] };
       const r = await inspect();
       assert.equal(r.isError, false); assert.equal(r.structuredContent.reason_code, 'UNAUTHORIZED_WORKSPACE_MUTATION');
-      assert.equal(JSON.stringify(r).includes('Clued_private'), false);
+      assert.equal(JSON.stringify(r).includes('Whimwren_private'), false);
     }
     for (const bad of [{ ...status('committed'), reason_code: 'UNAUTHORIZED_WORKSPACE_MUTATION' },
       { ...status('denied'), reason_code: 'not a code' }, { ...status('denied'), reason_code: 7 }]) {
@@ -193,7 +193,7 @@ test('only server-returned same-job references schedule fixed executor, inspect 
 test('rename and file move pass only in their exact shape and reach the same jobs RPC unchanged', async () => {
   const before = globalThis.fetch; const calls = [];
   globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
-  const root = 'G:/My Drive/Clued_资料中心/track';
+  const root = 'G:/My Drive/Whimwren_资料中心/track';
   const good = [
     { operation: 'rename', target_kind: 'file', source_path: root + '/topic/a.md', destination_path: root + '/topic/b.md', source_file_version: '7' },
     { operation: 'move', target_kind: 'file', source_path: root + '/topic/a.md', destination_path: root + '/other/a.md', source_file_version: '12' },
@@ -221,7 +221,7 @@ test('rename and file move pass only in their exact shape and reach the same job
 test('a directory move passes only in its exact shape (Drive ID, path, version, same name, another folder) and reaches the jobs RPC unchanged', async () => {
   const before = globalThis.fetch; const calls = [];
   globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
-  const root = 'G:/My Drive/Clued_资料中心/track';
+  const root = 'G:/My Drive/Whimwren_资料中心/track';
   const good = [
     { operation: 'move', target_kind: 'directory', source_path: root + '/topic/folder', destination_path: root + '/other/folder',
       source_file_version: '9', source_file_id: 'drive-folder' },
@@ -251,7 +251,7 @@ test('a directory move passes only in its exact shape (Drive ID, path, version, 
 test('replace passes with new content or a restore job in its exact shape and reaches the same jobs RPC unchanged', async () => {
   const before = globalThis.fetch; const calls = [];
   globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
-  const path = 'G:/My Drive/Clued_资料中心/track/topic/a.md';
+  const path = 'G:/My Drive/Whimwren_资料中心/track/topic/a.md';
   const good = [
     { operation: 'replace', target_kind: 'file', destination_path: path, destination_file_version: '7', content: 'new text' },
     { operation: 'replace', target_kind: 'file', destination_path: path, destination_file_version: '9', restore_job_id: ref.job_id },
@@ -279,7 +279,7 @@ test('a binary replace (staging_id with the observed version) passes in its exac
   const before = globalThis.fetch; const calls = [];
   globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
   const binaryEnv = { ...env, WHIMWREN_STORAGE_JOBS_V2: 'true', WHIMWREN_STORAGE_GOOGLE_V1: 'true', WHIMWREN_STORAGE_BINARY_V1: 'true' };
-  const path = 'G:/My Drive/Clued_资料中心/track/topic/assets.xlsx';
+  const path = 'G:/My Drive/Whimwren_资料中心/track/topic/assets.xlsx';
   const good = { operation: 'replace', target_kind: 'file', destination_path: path, destination_file_version: '7',
     mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content_sha256: 'b'.repeat(64), staging_id: ref.job_id };
   const bad = [
@@ -306,7 +306,7 @@ test('a binary replace (staging_id with the observed version) passes in its exac
 test('trash and untrash pass only in their exact shape (Drive ID, path, version) and reach the jobs RPC as delete and restore', async () => {
   const before = globalThis.fetch; const calls = [];
   globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
-  const path = 'G:/My Drive/Clued_资料中心/track/topic/a.md';
+  const path = 'G:/My Drive/Whimwren_资料中心/track/topic/a.md';
   const item = { target_kind: 'file', source_path: path, source_file_version: '7', source_file_id: 'drive-a' };
   const good = [
     [{ operation: 'trash', ...item }, { operation: 'delete', ...item }],
@@ -316,7 +316,7 @@ test('trash and untrash pass only in their exact shape (Drive ID, path, version)
     [{ operation: 'untrash', ...item, source_path: '90_待归类/a.md', restore_folder: '20_P/topic' },
       { operation: 'restore', ...item, source_path: '90_待归类/a.md', destination_path: '20_P/topic/a.md', restore_mode: 'folder' }],
     [{ operation: 'untrash', ...item, restore_name: 'a (2).md' },
-      { operation: 'restore', ...item, destination_path: 'G:/My Drive/Clued_资料中心/track/topic/a (2).md', restore_mode: 'suffix' }],
+      { operation: 'restore', ...item, destination_path: 'G:/My Drive/Whimwren_资料中心/track/topic/a (2).md', restore_mode: 'suffix' }],
   ];
   const bad = [
     { operation: 'trash', ...item, destination_path: path }, { operation: 'trash', ...item, source_file_version: '0' },
@@ -395,7 +395,7 @@ test('adopt passes only in its exact shape (path and Drive ID) and reaches the j
     const invalid = (await (await submit({ ...ref, mutation: { ...item, source_path: '20_P/../x.pdf' } })).json()).result;
     assert.equal(invalid.structuredContent.error, 'storage_path_invalid');
     assert.equal(calls.length, 0);
-    for (const input of [item, { ...item, target_kind: 'directory', source_path: 'G:/My Drive/Clued_资料中心/20_P/uploads' }]) {
+    for (const input of [item, { ...item, target_kind: 'directory', source_path: 'G:/My Drive/Whimwren_资料中心/20_P/uploads' }]) {
       const reply = (await (await submit({ ...ref, mutation: input })).json()).result;
       assert.equal(reply.isError, false, JSON.stringify(input));
       assert.deepEqual(calls.at(-1).p_input, { ...ref, mutation: input, action: 'submit' });
@@ -470,7 +470,7 @@ test('root-relative and full paths both reach the jobs RPC as given; malformed p
     calls.push(JSON.parse(init.body));
     return refusal ? Response.json({ message: refusal, code: '22023' }, { status: 400 }) : Response.json(status());
   };
-  const full = 'G:/My Drive/Clued_资料中心';
+  const full = 'G:/My Drive/Whimwren_资料中心';
   const good = [
     { operation: 'create', target_kind: 'file', destination_path: '90_待归类/笔记.md', content: 'x' },
     { operation: 'create', target_kind: 'directory', destination_path: '90_待归类/新主题', directory_semantics: 'topic' },
@@ -540,7 +540,7 @@ test('work_claim passes through to the storage RPCs; a Work Claim refusal is a s
     assert.deepEqual([schema.required, schema.additionalProperties], [['claim_id', 'fence'], false]);
     assert.match(tools.find(x => x.name === name).description, /work_claim_conflict/);
   }
-  const conflict = { status: 'rejected', error_code: 'work_claim_conflict', door: 'clued-storage',
+  const conflict = { status: 'rejected', error_code: 'work_claim_conflict', door: 'whimwren-storage',
     resources: ['storage:' + ref.connection_id + '/track/topic/example.md'], private_field: 'x',
     conflicts: [{ claim_id: claim.claim_id, task_id: '60000000-0000-4000-8000-000000000006', holder_binding_id: '70000000-0000-4000-8000-000000000007',
       holder_session_ref: 'session-a', status: 'ACTIVE', fence: 1, expires_at: '2026-10-03T08:00:00Z',

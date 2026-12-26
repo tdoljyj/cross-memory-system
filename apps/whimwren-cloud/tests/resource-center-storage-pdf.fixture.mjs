@@ -329,7 +329,7 @@ export function cffProgram({ glyphs = 65535, lines = 30 } = {}) {
   const charStrings = cffIndex([Buffer.from([139, 14]), ...Array(glyphs - 1).fill(charstring)]);
   const charset = Buffer.concat([Buffer.from([2]), u16(391), u16(glyphs - 2)]);
   const privateDict = Buffer.concat([cffInt(0), Buffer.from([20])]);
-  const name = cffIndex([Buffer.from("CluedHostile", "latin1")]), strings = cffIndex([]), gsubrs = cffIndex([]);
+  const name = cffIndex([Buffer.from("WhimwrenHostile", "latin1")]), strings = cffIndex([]), gsubrs = cffIndex([]);
   const top = o => Buffer.concat([cffInt(o.charset), Buffer.from([15]), cffInt(o.charStrings), Buffer.from([17]), cffInt(privateDict.length), cffInt(o.priv), Buffer.from([18])]);
   const fixed = 4 + name.length + cffIndex([top({ charset: 0, charStrings: 0, priv: 0 })]).length + strings.length + gsubrs.length;
   const offsets = { charset: fixed, charStrings: fixed + charset.length, priv: fixed + charset.length + charStrings.length };
@@ -346,11 +346,11 @@ export function embeddedFontPdf(lines, { font = "TrueType", codes = "subset", to
   const codeOf = c => codes === "ascii" ? c.charCodeAt(0) : chars.indexOf(c) + 1;
   const glyphName = c => /[A-Za-z]/.test(c) ? c : `uni${hex4(c.charCodeAt(0)).toUpperCase()}`;
   const hexCode = c => composite ? hex4(codeOf(c)) : codeOf(c).toString(16).padStart(2, "0");
-  const cmap = ["/CIDInit /ProcSet findresource begin 12 dict begin begincmap", "/CMapName /Clued-UCS def /CMapType 2 def",
+  const cmap = ["/CIDInit /ProcSet findresource begin 12 dict begin begincmap", "/CMapName /Whimwren-UCS def /CMapType 2 def",
     `1 begincodespacerange ${composite ? "<0000> <FFFF>" : "<00> <FF>"} endcodespacerange`, `${chars.length} beginbfchar`,
     ...chars.map(c => `<${hexCode(c)}> <${hex4(c.charCodeAt(0))}>`), "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"].join("\n");
   const truetype = font === "TrueType" || font === "CIDFontType2";
-  const bytes = program ?? (font === "Type1" ? Buffer.from("%!PS-AdobeFont-1.0: Clued\n11 dict begin\n/FontName /Clued def\n/Encoding 256 array\n" +
+  const bytes = program ?? (font === "Type1" ? Buffer.from("%!PS-AdobeFont-1.0: Whimwren\n11 dict begin\n/FontName /Whimwren def\n/Encoding 256 array\n" +
     "0 1 255 {1 index exch /.notdef put} for\n" + chars.map(c => `dup ${codeOf(c)} /${glyphName(c)} put\n`).join("") + "readonly def\ncurrentdict end\ncurrentfile eexec\n", "latin1")
     : truetype ? trueTypeProgram({ glyphs: 128, points: 8 }) : cffProgram({ glyphs: 128, lines: 4 }));
   const fileKey = font === "Type1" ? "FontFile" : truetype ? "FontFile2" : "FontFile3";
@@ -360,12 +360,12 @@ export function embeddedFontPdf(lines, { font = "TrueType", codes = "subset", to
   const enc = encoding === "differences" ? ` /Encoding << /Type /Encoding /Differences [${chars.map(c => `${codeOf(c)} /${glyphName(c)}`).join(" ")}] >>` : encoding ? ` /Encoding ${encoding}` : "";
   const first = Math.min(...chars.map(codeOf)), last = Math.max(...chars.map(codeOf));
   const fontDict = composite
-    ? `<< /Type /Font /Subtype /Type0 /BaseFont /AAAAAA+Clued /Encoding /Identity-H /DescendantFonts [5 0 R]${tu} >>`
-    : `<< /Type /Font /Subtype /${font === "TrueType" ? "TrueType" : "Type1"} /BaseFont /AAAAAA+Clued /FirstChar ${first} /LastChar ${last} /Widths [${Array(last - first + 1).fill(600).join(" ")}] /FontDescriptor 6 0 R${enc}${tu} >>`;
-  const descendant = composite ? `<< /Type /Font /Subtype /${font === "CIDFontType2" ? "CIDFontType2" : "CIDFontType0"} /BaseFont /AAAAAA+Clued /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R /DW 600${font === "CIDFontType2" ? " /CIDToGIDMap /Identity" : ""} >>` : "<< >>";
+    ? `<< /Type /Font /Subtype /Type0 /BaseFont /AAAAAA+Whimwren /Encoding /Identity-H /DescendantFonts [5 0 R]${tu} >>`
+    : `<< /Type /Font /Subtype /${font === "TrueType" ? "TrueType" : "Type1"} /BaseFont /AAAAAA+Whimwren /FirstChar ${first} /LastChar ${last} /Widths [${Array(last - first + 1).fill(600).join(" ")}] /FontDescriptor 6 0 R${enc}${tu} >>`;
+  const descendant = composite ? `<< /Type /Font /Subtype /${font === "CIDFontType2" ? "CIDFontType2" : "CIDFontType0"} /BaseFont /AAAAAA+Whimwren /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R /DW 600${font === "CIDFontType2" ? " /CIDToGIDMap /Identity" : ""} >>` : "<< >>";
   // Objects: 1 catalog, 2 pages, 3 font, 4 page, 5 descendant, 6 descriptor, 7 program, 8 ToUnicode, 9 content.
   return buildPdf([...catalog, fontDict, ...onePage("9 0 R"), descendant,
-    `<< /Type /FontDescriptor /FontName /AAAAAA+Clued /Flags ${encoding ? 32 : 4} /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /${fileKey} 7 0 R >>`,
+    `<< /Type /FontDescriptor /FontName /AAAAAA+Whimwren /Flags ${encoding ? 32 : 4} /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /${fileKey} 7 0 R >>`,
     `<< /Length ${data.length} /Filter /FlateDecode ${fileDict}>>\nstream\n${data}\nendstream`, stream(cmap),
     stream(lines.map((line, i) => `BT /F1 12 Tf 50 ${740 - i * 16} Td <${[...line].map(hexCode).join("")}> Tj ET`).join("\n"))]);
 }

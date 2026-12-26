@@ -19,7 +19,7 @@ test("retires the legacy Memory API with an explicit V2 replacement", async () =
     for (const pathname of ["/api/memories", "/api/memories/audit"]) {
       for (const method of ["GET", "POST", "PATCH", "DELETE"]) {
         const response = await worker.fetch(
-          new Request(`https://clued.test${pathname}`, { method }),
+          new Request(`https://whimwren.test${pathname}`, { method }),
           env,
           ctx,
         );
@@ -40,7 +40,7 @@ test("retires the legacy Memory API with an explicit V2 replacement", async () =
 test("keeps CORS preflight available on retired legacy paths", async () => {
   const worker = await loadWorker();
   const response = await worker.fetch(
-    new Request("https://clued.test/api/memories", { method: "OPTIONS" }),
+    new Request("https://whimwren.test/api/memories", { method: "OPTIONS" }),
     env,
     ctx,
   );

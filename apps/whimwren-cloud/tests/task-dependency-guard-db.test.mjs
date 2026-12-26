@@ -52,7 +52,7 @@ async function seedFillerTasks(admin, userId, from, to) {
 
 
 test("task depends_on accepts only readable tasks of the same user", { timeout: 300000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-task-dependency-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-task-dependency-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",
@@ -361,7 +361,7 @@ test("task depends_on accepts only readable tasks of the same user", { timeout: 
 // Task af85e3f7: a Task's execution intent is resolved through its source by id, and writes that would really
 // change the intent are refused at write time.
 test('execution intent survives source edits and refuses writes that change it', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-intent-source-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-intent-source-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

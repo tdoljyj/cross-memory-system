@@ -13,7 +13,7 @@ import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc, findGatewayClo
 // Work Claim multi-copy mode, a "race" (migration 20261003120000,
 // GenericWorkClaim §5.3): only the Owner turns a Task into N copies, in two
 // Native steps; copies never conflict with each other; the first copy written
-// back (Clued storage gate or merged pull request) is adopted and the others
+// back (Whimwren storage gate or merged pull request) is adopted and the others
 // are out with copy_not_adopted.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +26,7 @@ const fresh = (sub, session = 'sess-main') =>
 
 test('work claims: Owner-enabled races, copy slots, write-back adoption and copy_not_adopted',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-multi-copy-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-multi-copy-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -140,7 +140,7 @@ test('work claims: Owner-enabled races, copy slots, write-back adoption and copy
       return reverify(c, pr);
     };
     const gate = async (who, c, resources) => (await admin.query(
-      `select whimwren_private.work_claim_gate_v1($1,$2,'clued-storage','storage_submit','collision_only',$3,$4) v`,
+      `select whimwren_private.work_claim_gate_v1($1,$2,'whimwren-storage','storage_submit','collision_only',$3,$4) v`,
       [userId, bindingIds[who], resources, c ? { claim_id: c.claim_id, fence: c.fence } : null])).rows[0].v;
     const enable = async (input, claims) => {
       const issued = await native('whimwren_work_claim_multi_confirmation_issue_v1', input, claims);
@@ -249,7 +249,7 @@ test('work claims: Owner-enabled races, copy slots, write-back adoption and copy
     const adoptReceipt = (await admin.query('select metadata from public.whimwren_audit_receipts where id=$1',
       [race.adopted_receipt_id])).rows[0].metadata;
     assert.deepEqual([adoptReceipt.receipt_kind, adoptReceipt.door, adoptReceipt.not_adopted.length],
-      ['WORK_CLAIM_COPY_ADOPTED', 'clued-storage', 2]);
+      ['WORK_CLAIM_COPY_ADOPTED', 'whimwren-storage', 2]);
     // The other copies are out at every door.
     assert.equal((await gate('claude', c1.claim, ['storage:c1/_copies/1/b.md'])).error_code, 'copy_not_adopted');
     const late = await reverify(c1.claim, 'o/n#11');

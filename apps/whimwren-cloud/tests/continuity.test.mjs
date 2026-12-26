@@ -13,17 +13,17 @@ assert.equal(mcpComponents.length, 1, "the independent manifest must name one MC
 const EXPECTED_MCP_VERSION = mcpComponents[0].version;
 assert.equal(typeof EXPECTED_MCP_VERSION, "string");
 assert.match(EXPECTED_MCP_VERSION, /^\d+\.\d+\.\d+$/);
-const CLUED_COMPONENT_VERSIONS = Object.fromEntries(componentManifest.components.map((c) => [c.id, String(c.version)]));
+const WHIMWREN_COMPONENT_VERSIONS = Object.fromEntries(componentManifest.components.map((c) => [c.id, String(c.version)]));
 
 test("publishes a continuity health contract", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/healthz"), env, ctx);
+  const response = await worker.fetch(new Request("https://whimwren.test/healthz"), env, ctx);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     status: "ok",
     service: "clued-continuity",
     version: EXPECTED_MCP_VERSION,
-    components: CLUED_COMPONENT_VERSIONS,
+    components: WHIMWREN_COMPONENT_VERSIONS,
     canonicalStore: "supabase",
     mcp: "/mcp",
     api: "/v1/continuity",
@@ -35,7 +35,7 @@ test("publishes a continuity health contract", async () => {
 test("implements MCP initialization and continuity tool discovery", async () => {
   const worker = await loadWorker();
   const anonymousInitialize = await worker.fetch(
-    new Request("https://clued.test/mcp", {
+    new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }),
@@ -50,7 +50,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
   );
 
   const initialize = await worker.fetch(
-    new Request("https://clued.test/mcp", {
+    new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: {
         authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`,
@@ -66,11 +66,11 @@ test("implements MCP initialization and continuity tool discovery", async () => 
   assert.equal(initialized.result.serverInfo.name, "Whimwren Continuity");
   assert.equal(initialized.result.protocolVersion, "2026-07-28");
   assert.equal(initialized.result.serverInfo.version, EXPECTED_MCP_VERSION);
-  assert.match(initialized.result.instructions, /https:\/\/clued\.test\/whimwren-agent\.md/);
+  assert.match(initialized.result.instructions, /https:\/\/whimwren\.test\/whimwren-agent\.md/);
   assert.match(initialized.result.instructions, /in the same turn, before reporting it done/);
 
   const list = await worker.fetch(
-    new Request("https://clued.test/mcp", {
+    new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
@@ -108,14 +108,14 @@ test("implements MCP initialization and continuity tool discovery", async () => 
 test("publishes a public bootstrap without user context", async () => {
   const worker = await loadWorker();
   const response = await worker.fetch(
-    new Request("https://clued.test/v1/continuity/bootstrap"),
+    new Request("https://whimwren.test/v1/continuity/bootstrap"),
     env,
     ctx,
   );
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.kernel_version, EXPECTED_MCP_VERSION);
-  assert.equal(result.endpoints.mcp, "https://clued.test/mcp");
+  assert.equal(result.endpoints.mcp, "https://whimwren.test/mcp");
   assert.equal(result.lifecycle.required, true);
   assert.equal(result.capabilities.semantic_recall, false);
   assert.doesNotMatch(JSON.stringify(result), /session_token|markdown/i);
@@ -123,7 +123,7 @@ test("publishes a public bootstrap without user context", async () => {
 
 test("publishes vendor-neutral agent instructions", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/whimwren-agent.md"), env, ctx);
+  const response = await worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), env, ctx);
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/markdown/);
   const markdown = await response.text();
@@ -139,7 +139,7 @@ test("publishes vendor-neutral agent instructions", async () => {
 test("serves MCP bootstrap without a binding token", async () => {
   const worker = await loadWorker();
   const response = await worker.fetch(
-    new Request("https://clued.test/mcp", {
+    new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -160,18 +160,18 @@ test("serves MCP bootstrap without a binding token", async () => {
 test("publishes OAuth protected resource metadata for MCP clients", async () => {
   const worker = await loadWorker();
   const response = await worker.fetch(
-    new Request("https://clued.test/.well-known/oauth-protected-resource/mcp"),
+    new Request("https://whimwren.test/.well-known/oauth-protected-resource/mcp"),
     env,
     ctx,
   );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    resource: "https://clued.test/mcp",
+    resource: "https://whimwren.test/mcp",
     bearer_methods_supported: ["header"],
     authorization_servers: ["https://ccxsikzwxlolxqlosril.supabase.co/auth/v1"],
     scopes_supported: ["openid", "email", "profile"],
-    clued_binding_scopes: ["context:read", "context:write", "audit:read"],
-    clued_binding_portal: "https://clued.test/",
+    whimwren_binding_scopes: ["context:read", "context:write", "audit:read"],
+    whimwren_binding_portal: "https://whimwren.test/",
   });
 });
 
@@ -187,14 +187,14 @@ test("forwards canonical log imports to the production RPC contract", async () =
   };
   try {
     const response = await worker.fetch(
-      new Request("https://clued.test/v1/continuity/log/import", {
+      new Request("https://whimwren.test/v1/continuity/log/import", {
         method: "POST",
         headers: {
           authorization: `Bearer whimwren_bnd_${"b".repeat(43)}`,
           "content-type": "application/json",
         },
         body: JSON.stringify({
-          context_key: "project:clued",
+          context_key: "project:whimwren",
           session_token: `clued_ses_${"c".repeat(64)}`,
           base_version: 7,
           markdown: "# 日志\n\nImported baseline.",
@@ -214,7 +214,7 @@ test("forwards canonical log imports to the production RPC contract", async () =
 test("rejects cross-origin continuity calls by default", async () => {
   const worker = await loadWorker();
   const response = await worker.fetch(
-    new Request("https://clued.test/mcp", {
+    new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: { origin: "https://untrusted.example", "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 22, method: "ping" }),
@@ -228,7 +228,7 @@ test("rejects cross-origin continuity calls by default", async () => {
 test("rejects MCP memory access without a scoped binding token", async () => {
   const worker = await loadWorker();
   const response = await worker.fetch(
-    new Request("https://clued.test/mcp", {
+    new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -256,7 +256,7 @@ test("the retired binding issuance route issues nothing and points to /oauth/con
 
   try {
     const response = await worker.fetch(
-      new Request("https://clued.test/api/bindings", {
+      new Request("https://whimwren.test/api/bindings", {
         method: "POST",
         headers: {
           authorization: "Bearer user-session-jwt",
@@ -284,13 +284,13 @@ test("forwards MCP calls as token-hash RPCs", async () => {
     assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_mcp_restore$/);
     const body = JSON.parse(init.body);
     assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
-    assert.deepEqual(body.p_input, { context_key: "clued" });
-    return Response.json({ status: "restored", version: 7, snapshot: { project: "Clued" } });
+    assert.deepEqual(body.p_input, { context_key: "whimwren" });
+    return Response.json({ status: "restored", version: 7, snapshot: { project: "Whimwren" } });
   };
 
   try {
     const response = await worker.fetch(
-      new Request("https://clued.test/mcp", {
+      new Request("https://whimwren.test/mcp", {
         method: "POST",
         headers: {
           authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`,
@@ -302,7 +302,7 @@ test("forwards MCP calls as token-hash RPCs", async () => {
           method: "tools/call",
           params: {
             name: "whimwren_session_resume",
-            arguments: { context_key: "clued" },
+            arguments: { context_key: "whimwren" },
           },
         }),
       }),
@@ -332,7 +332,7 @@ test("reports authority capture separately from currentness on resume and reconc
   };
   const call = async (name, args) => {
     const response = await worker.fetch(
-      new Request("https://clued.test/mcp", {
+      new Request("https://whimwren.test/mcp", {
         method: "POST",
         headers: {
           authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`,
@@ -380,7 +380,7 @@ test("forwards Supabase OAuth MCP calls through the authenticated dispatcher", a
 
   try {
     const response = await worker.fetch(
-      new Request("https://clued.test/mcp", {
+      new Request("https://whimwren.test/mcp", {
         method: "POST",
         headers: {
           authorization: "Bearer oauth-access-jwt",

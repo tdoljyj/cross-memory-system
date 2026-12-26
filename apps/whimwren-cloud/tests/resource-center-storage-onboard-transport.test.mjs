@@ -7,7 +7,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 // configuration fails closed with a fixed reason, and begin reaches the exact
 // onboard RPC with the issuer secret (never the hash or a service role).
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid";
+const origin = "https://whimwren.example.invalid";
 const base = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_ONBOARD_V1: "true", WHIMWREN_STORAGE_REFRESH_V1: "true",
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key",
   WHIMWREN_STORAGE_CONNECTOR_ISSUER: "i".repeat(48), WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com",
@@ -66,7 +66,7 @@ test("configured Picker and begin: exact RPC with the issuer secret and the nati
   await withFetch(database, async calls => {
     const config = await (await worker.fetch(post("/v1/storage/onboard/config", {}), { ...base, ...picker })).json();
     assert.deepEqual(config.picker, { api_key: picker.WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY, app_id: "123456789012", client_id: base.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID });
-    const response = await worker.fetch(post("/v1/storage/onboard/begin", choice({ mode: "new", name: "Clued_资料中心" })), { ...base, ...picker });
+    const response = await worker.fetch(post("/v1/storage/onboard/begin", choice({ mode: "new", name: "Whimwren_资料中心" })), { ...base, ...picker });
     assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store");
     const result = await response.json();
     assert.equal(new URL(result.authorization_url).origin, "https://accounts.google.com");

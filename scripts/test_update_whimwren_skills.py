@@ -89,7 +89,7 @@ class UnifiedSkillInstallationTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'injected activation failure'):
                 updater.update(self.target)
         self.assertEqual(updater.hashes(self.target), before)
-        self.assertEqual(list((self.root / 'clued-skill-backups').iterdir()), [])
+        self.assertEqual(list((self.root / 'whimwren-skill-backups').iterdir()), [])
 
     def test_changed_source_during_copy_is_rejected_before_retirement(self):
         self.fixture('clued-user')
@@ -133,7 +133,7 @@ class ReleasedVersionTests(unittest.TestCase):
         (self.repository / 'config/whimwren-components.json').write_text(json.dumps(self.MANIFEST), encoding='utf-8')
         self.skill = self.repository / 'skills/whimwren'
         self.skill.mkdir(parents=True)
-        (self.skill / 'SKILL.md').write_text('---\nname: clued\nmetadata:\n  version: "1.0.0"\n---\nbody\n', encoding='utf-8')
+        (self.skill / 'SKILL.md').write_text('---\nname: whimwren\nmetadata:\n  version: "1.0.0"\n---\nbody\n', encoding='utf-8')
         self.git('init', '-q', '-b', 'main')
         self.commit('release 1.0.0')
         source = patch.object(updater, 'SOURCE', self.repository / 'skills')
@@ -152,7 +152,7 @@ class ReleasedVersionTests(unittest.TestCase):
     def test_same_version_with_other_files_is_not_installed(self):
         target = Path(self.temporary.name) / 'skills'
         self.assertEqual(updater.update(target)['whimwren']['status'], 'UPDATED')
-        (self.skill / 'SKILL.md').write_text('---\nname: clued\nmetadata:\n  version: "1.0.0"\n---\nchanged\n', encoding='utf-8')
+        (self.skill / 'SKILL.md').write_text('---\nname: whimwren\nmetadata:\n  version: "1.0.0"\n---\nchanged\n', encoding='utf-8')
         self.commit('edit the Skill without a version')
         other = Path(self.temporary.name) / 'other'
         with self.assertRaisesRegex(ValueError, r'skill\.whimwren 1\.0\.0: its files differ from version 1\.0\.0 as released'):

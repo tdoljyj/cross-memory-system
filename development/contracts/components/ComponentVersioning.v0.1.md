@@ -23,7 +23,7 @@ A component's files and its version change together. `scripts/clued_components.p
 3. `apps/whimwren-cloud/worker/generated/components.ts` differs from the manifest;
 4. against the base manifest, a component's digest changed while its version did not, its version went down, or it was removed.
 
-The `clued-components` workflow runs this on every pull request and every push to `main`. `bump <id> <version>` raises a version and rewrites its marker; `update` re-records digests; `node apps/whimwren-cloud/scripts/generate-agent-contract.mjs` regenerates the Worker module.
+The `whimwren-components` workflow runs this on every pull request and every push to `main`. `bump <id> <version>` raises a version and rewrites its marker; `update` re-records digests; `node apps/whimwren-cloud/scripts/generate-agent-contract.mjs` regenerates the Worker module.
 
 ## 3. What the service reports
 
@@ -46,14 +46,14 @@ The hook adds context and never blocks. `WHIMWREN_VERSION_CHECK=off` disables it
 
 ## 5. Git tags
 
-`scripts/ci/clued_release_tags.py` and the `whimwren-release-tags` workflow keep two kinds of annotated tag. Both are created once and never moved; a tag that already exists on another commit is an error.
+`scripts/ci/whimwren_release_tags.py` and the `whimwren-release-tags` workflow keep two kinds of annotated tag. Both are created once and never moved; a tag that already exists on another commit is an error.
 
 - **Product version tag.** Its name is exactly the root `VERSION` text, for example `Whimwren-v1.6`, and it points at the commit on `main` that set `VERSION` to that value. This is the convention of the older `vNext-1.3` and `vNext-2.0` tags. A push to `main` that changes `VERSION` creates it.
 - **Release tag.** `release/<YYYY-MM-DD>-r<run number>` points at the commit a successful production deploy put live: a `workflow_dispatch` run of `whimwren-cloud-production-release.yml` on `main` whose "Deploy Whimwren production Worker" step succeeded. Its message names the run, the deploy time, `VERSION` and every component version of `config/clued-components.json` at that commit. Runs that only preflight, back up, migrate or capture a source get no tag.
 
-`clued_release_tags.py check` runs in the `clued-components` workflow: `VERSION` must be a valid tag name, and if its tag exists it must be on the commit that set `VERSION`, so a new product version always needs a new `VERSION` value. A missing tag is backfilled with `workflow_dispatch` (`product`, or `release_run_id`).
+`whimwren_release_tags.py check` runs in the `whimwren-components` workflow: `VERSION` must be a valid tag name, and if its tag exists it must be on the commit that set `VERSION`, so a new product version always needs a new `VERSION` value. A missing tag is backfilled with `workflow_dispatch` (`product`, or `release_run_id`).
 
-Tags are pushed with the repository secret `CLUED_RELEASE_TAG_TOKEN`, a fine-grained token for this repository with Contents and Workflows read/write: GitHub treats a new tag on a commit whose workflow files differ from `main` as a workflow change, and `GITHUB_TOKEN` cannot hold the `workflows` permission. The workflow fails with that explanation when the secret is missing.
+Tags are pushed with the repository secret `WHIMWREN_RELEASE_TAG_TOKEN`, a fine-grained token for this repository with Contents and Workflows read/write: GitHub treats a new tag on a commit whose workflow files differ from `main` as a workflow change, and `GITHUB_TOKEN` cannot hold the `workflows` permission. The workflow fails with that explanation when the secret is missing.
 
 ## 6. Hosts without hooks
 

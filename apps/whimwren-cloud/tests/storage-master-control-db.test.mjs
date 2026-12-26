@@ -17,7 +17,7 @@ const envelope=()=>({contract:'whimwren.storage-credential/1',key_id:'synthetic'
 
 test('three-state master control: actual PostgreSQL migrations and Native authorization',{timeout:240000},async t=>{
   const tempParent=await fs.realpath(os.tmpdir());
-  const dir=await fs.mkdtemp(path.join(tempParent,'clued-master-control-'));
+  const dir=await fs.mkdtemp(path.join(tempParent,'whimwren-master-control-'));
   const server=newCluster({databaseDir:dir,user:'postgres',password:sha(id()),persistent:true,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, '-c', 'listen_addresses=127.0.0.1'],onLog(){},onError(){}});
   const clients=[];let started=false;
@@ -82,12 +82,12 @@ test('three-state master control: actual PostgreSQL migrations and Native author
       const attempt=id(),oa=id(),connection=id(),rootId='root-'+id(),name='Synthetic '+id().slice(0,8),state=sha(id());
       const input={action:'begin',owner_id:owner,onboard_attempt_id:attempt,oauth_attempt_id:oa,connection_id:connection,state_hash:state,
         verifier_envelope:envelope(),root:{mode:'new',name},tracks:['资料'],normal_use_requested:version==='2'&&masterRequested,default_refresh_requested:false,
-        disclosure_version:'clued.storage-onboard-disclosure/'+version};
+        disclosure_version:'whimwren.storage-onboard-disclosure/'+version};
       const text=version==='2'?renderOnboardDisclosure({root:input.root,tracks:input.tracks,normal_use:input.normal_use_requested,default_refresh:input.default_refresh_requested},input.disclosure_version)
-        :`Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
+        :`Whimwren 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
       if(version==='2'){
         assert.equal(text,(await db.query('select whimwren_private.storage_onboard_master_disclosure_v1($1::jsonb) v',[JSON.stringify(input)])).rows[0].v);
-        const narrower=`Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
+        const narrower=`Whimwren 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
         await assert.rejects(onboard({...input,disclosure_text:narrower,disclosure_sha256:sha(narrower)}),e=>e.code==='40001'&&e.message==='storage_onboard_disclosure_changed');
       }
       await onboard({...input,disclosure_text:text,disclosure_sha256:sha(text)});
@@ -246,7 +246,7 @@ test('three-state master control: actual PostgreSQL migrations and Native author
   }finally{
     await Promise.allSettled(clients.map(c=>c.end()));if(started)await stopCluster(server);
     const actual=await fs.realpath(dir);
-    if(actual!==dir||path.dirname(actual)!==tempParent||!path.basename(actual).startsWith('clued-master-control-'))
+    if(actual!==dir||path.dirname(actual)!==tempParent||!path.basename(actual).startsWith('whimwren-master-control-'))
       throw new Error('test database directory identity changed; refusing cleanup');
     await removeTestDirectory(actual);
   }

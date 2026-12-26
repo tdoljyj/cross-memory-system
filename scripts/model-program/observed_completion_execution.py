@@ -52,7 +52,7 @@ FOUR_B_RUNTIME_FILES = {
     'libunwind.dll': (183808, 'b0636a4281610124704adb2be2edf5642e830d86c68b7f27dbc9c8154705a780'),
     'llama-completion.exe': (62464, '9c6fcbc03ad0124b4ae42ad6290308ed131a841dd66692e38bb491a7e6a82cc8'),
 }
-FOUR_B_PATCH_SHA256 = 'e6db7fa673fef009afd6e8d76a08219d2a41f956b323a180f863f48d94597977'
+FOUR_B_PATCH_SHA256 = 'd94e5161ed741e12eaf3e0c1167f5a451de6200534c4ada25199147277310c37'
 _CLOCK_NOT_READ = object()
 
 
@@ -181,9 +181,9 @@ def validate_plan(plan, now):
 def command(plan, handle):
     require(type(handle) is int and handle > 0, "HANDLE")
     return legacy.command(plan) + [
-        "--clued-observation-handle", str(handle),
-        "--clued-input-token-limit", str(plan["budget"]["input_tokens"]),
-        "--clued-total-token-limit", str(plan["budget"]["total_tokens"])]
+        "--whimwren-observation-handle", str(handle),
+        "--whimwren-input-token-limit", str(plan["budget"]["input_tokens"]),
+        "--whimwren-total-token-limit", str(plan["budget"]["total_tokens"])]
 
 
 def _opened_identity(stream):

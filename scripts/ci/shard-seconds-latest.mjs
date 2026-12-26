@@ -1,5 +1,5 @@
 // Block G1 (task 1c677eab): pack the shards by the seconds the latest all-green staging run actually measured, not by the
-// hand-made scripts/ci/ci-shard-seconds.json. That table has no apps/clued-cloud/** key at all, so migration-verify and
+// hand-made scripts/ci/ci-shard-seconds.json. That table has no apps/whimwren-cloud/** key at all, so migration-verify and
 // clued-cloud-tests pack every unit at weight 1 and the batch waits for the one shard that got the slow files (12-02 #1468:
 // 15.4 minutes against 4.4, 4.7 and 10.2). Each shard job already prints what its units took (`<id>: file-seconds {...}` per
 // file, `<id>: whole-seconds {...}` for a command), and writeShardSeconds turns those lines into a table of medians. This
@@ -108,7 +108,7 @@ export async function latestShardSeconds({ repo, workflow, token, fetchImpl = fe
         continue;
       }
       // The logs land in one temporary directory and go away with it: the table is what comes back.
-      const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-seconds-'));
       try {
         const logs = [];
         const installs = [];

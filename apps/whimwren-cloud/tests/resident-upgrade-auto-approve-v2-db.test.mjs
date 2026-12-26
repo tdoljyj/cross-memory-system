@@ -37,7 +37,7 @@ const resource = (node, c) => `ci-resident:${node}/${pkg(c)}`;
 
 test('resident upgrade: six automatic approvals per node in 24 hours, held after a failed or repeated upgrade',
   { timeout: 300000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-resident-upgrade-auto-v2-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-resident-upgrade-auto-v2-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

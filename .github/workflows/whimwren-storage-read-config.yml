@@ -20,7 +20,7 @@ on:
           - disable
         default: provision_keys
       decision_id:
-        description: Clued Decision UUID that authorizes this run
+        description: Whimwren Decision UUID that authorizes this run
         type: string
         required: true
 

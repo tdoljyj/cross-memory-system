@@ -16,7 +16,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("T-CUR-35/67 successor: Event fence, materialization, hidden equivalence, and atomic recovery", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-currentness-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-currentness-"));
   const server = newCluster({
     databaseDir: directory, user: "postgres", password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -350,7 +350,7 @@ test("T-CUR-35/67 successor: Event fence, materialization, hidden equivalence, a
 // Task e712defa: a Project with more Tasks than one page holds is read whole through page.next_cursor, and
 // page.total_count says when the caller has all of it.
 test("record list pages by keyset after authorization and currentness, and reports the total", async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-record-page-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-record-page-"));
   const server = newCluster({
     databaseDir: directory, user: "postgres", password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

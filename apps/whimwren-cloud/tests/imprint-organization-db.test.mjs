@@ -16,7 +16,7 @@ const claims = sub => ({ sub, role: 'authenticated', session_id: 'synthetic-impr
 
 test('Native Imprint: one identity, terminal metadata, isolated CAS, source and currentness',
   { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-imprint-organization-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-imprint-organization-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

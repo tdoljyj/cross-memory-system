@@ -35,7 +35,7 @@ const resource = (node, c) => `ci-resident:${node}/${pkg(c)}`;
 
 test('owner grants: the resident-upgrader door uses an exact Owner Grant once per op (switch off: the Owner approves)',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-resident-upgrade-door-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-resident-upgrade-door-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

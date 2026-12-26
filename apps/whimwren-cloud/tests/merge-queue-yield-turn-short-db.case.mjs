@@ -24,7 +24,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 let repo = 'fixture/turn-short';
 
 test('merge_queue_yield turn_short: a head whose turn is too short joins again, alone or behind waiting claims', { timeout: 300000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-turn-short-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-turn-short-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];

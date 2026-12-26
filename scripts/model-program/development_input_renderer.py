@@ -18,7 +18,7 @@ from saved_report_runner import canonical_sha256
 from validate_m2_scoped_successor import strict_json
 
 
-SEGMENT_SCHEMA_SHA256 = "a4f174a56a3e53bad8c72ba0e888bd012164542920df293466c2e711aaece865"
+SEGMENT_SCHEMA_SHA256 = "ae476b39340afeb61ceac851a1a0481fa12a99aa103b2e1457ba4d1e4b539d0d"
 TRACKS = {"utterance_card", "card_chain", "imprint", "context",
           "decision.semantic_relation", "decision.context_relevance", "decision.processing_route"}
 MAX_SPEC_BYTES = 262144

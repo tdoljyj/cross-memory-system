@@ -10,7 +10,7 @@ import { ACTION_LABELS as ACTIONS, applyPreset, authorizationDisplayOrder, chang
 
 // Headless Binding issuance (Task 364212a1, Owner Decision 6e0371e3). A client
 // that cannot do OAuth (CI, a runner, a script) gets its own Binding token here.
-// Step 1 asks Clued to render exactly what will be issued and returns a
+// Step 1 asks Whimwren to render exactly what will be issued and returns a
 // single-use confirmation token over that view; "确认签发" commits that view
 // and returns the Binding token once. Only its hash is stored. Every RPC runs
 // as this signed-in account session; Bindings and delegated OAuth are refused.
@@ -218,7 +218,7 @@ export default function HeadlessBindings() {
     const initial = initialSelection(eligible); setChosen(initial.selected); setRange(initial.range); setPreset(initial.preset); setCustom(false); setSelectionNotice('');
   }
 
-  // Step 1: Clued renders what will be issued and returns a token for exactly that.
+  // Step 1: Whimwren renders what will be issued and returns a token for exactly that.
   async function preview() {
     if (!current.current || working) return;
     const generation = epoch.current;
@@ -302,7 +302,7 @@ export default function HeadlessBindings() {
   }
 
   // Headless tokens are revoked through their v12 authorization; legacy ones
-  // have none, so Clued revokes them through whimwren_headless_binding_revoke_v1.
+  // have none, so Whimwren revokes them through whimwren_headless_binding_revoke_v1.
   async function revoke(row: Row) {
     if (working || (row.kind === "headless" && row.version === null)) return;
     const roles = row.roles.length ? `它带有专用角色 ${row.roles.map(r => ROLES[r] ?? r).join("、")}，撤销后这些角色仍然锁定：在你到「专用 Binding」页（/bindings）给有效的连接标上或取消之前，任何连接都做不了这些事。` : "";

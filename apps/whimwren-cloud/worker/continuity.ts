@@ -103,11 +103,11 @@ import { canonicalToolName, legacyToolName, publicToolName, publicToolText, regi
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
-import { sanitizeCluedResult } from "./result-sanitization";
+import { sanitizeWhimwrenResult } from "./result-sanitization";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
-import { CLUED_COMPONENTS_SCHEMA, CLUED_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
+import { WHIMWREN_COMPONENTS_SCHEMA, WHIMWREN_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
 import { createStorageGoogleOAuth, StorageGoogleConnectionError } from "./storage-google-oauth";
 import { createStorageGoogleRecoveryOAuth } from "./storage-google-recovery-oauth";
 import { createStorageGoogleOnboard } from "./storage-google-onboard";
@@ -190,7 +190,7 @@ export interface ContinuityEnv extends DatabaseGatewayEnv, RecordFeatureEnv, P5F
   WHIMWREN_STORAGE_READ_V1?: string;
   WHIMWREN_STORAGE_READ_RECEIPT_KEYS?: string;
   WHIMWREN_STORAGE_READ_CURSOR_KEY?: string;
-  /** Service binding to the PDF extractor Worker clued-storage-pdf (StorageNormalUse §4.5, RPC). */
+  /** Service binding to the PDF extractor Worker whimwren-storage-pdf (StorageNormalUse §4.5, RPC). */
   PDF_EXTRACTOR?: unknown;
   // StorageNormalUse N3 binary upload: flag, R2 staging bucket, URL signing key, staging keyring.
   WHIMWREN_STORAGE_BINARY_V1?: string;
@@ -292,9 +292,9 @@ function buildSourceCommit(): string | null {
 }
 
 // The component versions this build was made from, so a client can tell
-// whether its Skill, hooks and scripts are current (scripts/hooks/clued_version_check.py).
-function cluedComponents() {
-  return { schema: CLUED_COMPONENTS_SCHEMA, versions: CLUED_COMPONENT_VERSIONS, source_commit: buildSourceCommit() };
+// whether its Skill, hooks and scripts are current (scripts/hooks/whimwren_version_check.py).
+function whimwrenComponents() {
+  return { schema: WHIMWREN_COMPONENTS_SCHEMA, versions: WHIMWREN_COMPONENT_VERSIONS, source_commit: buildSourceCommit() };
 }
 
 function bootstrapContract(origin: string, env?: ContinuityEnv) {
@@ -302,9 +302,9 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
     schema_version: "1.0",
     service: "clued-continuity",
     kernel_version: KERNEL_VERSION,
-    components: cluedComponents(),
+    components: whimwrenComponents(),
     agent_contract: { version: AGENT_CONTRACT_VERSION, sha256: AGENT_CONTRACT_SHA256 },
-    canonical_store: "clued-cloud/supabase",
+    canonical_store: "whimwren-cloud/supabase",
     context_model: "user_id + context_key",
     work_log: "日志.md",
     endpoints: {
@@ -415,7 +415,7 @@ function agentInstructions(origin: string) {
 ---
 
 Kernel: ${KERNEL_VERSION}
-Canonical store: clued-cloud/supabase
+Canonical store: whimwren-cloud/supabase
 MCP endpoint: ${origin}/mcp
 HTTP bootstrap: ${origin}/v1/continuity/bootstrap
 Binding portal: ${origin}/
@@ -641,7 +641,7 @@ async function supabaseRequest(
         : typeof details?.error_description === "string"
           ? details.error_description
           : "Whimwren storage request failed.";
-    // Binding RPCs use the Worker gateway role after Clued authenticates the
+    // Binding RPCs use the Worker gateway role after Whimwren authenticates the
     // connection. PostgREST maps that role's insufficient_privilege to 401;
     // forwarding it makes MCP clients restart OAuth for a resource denial.
     // A rejected Worker JWT is a server outage, not an expired client grant.
@@ -2445,7 +2445,7 @@ async function callOwnerRequest(request: Request, env: ContinuityEnv, args: unkn
     if (!rejection) throw error;
     return { content: [{ type: "text", text: JSON.stringify(rejection) }], structuredContent: rejection, isError: true };
   }
-  const body = withConfirmUrl(sanitizeCluedResult(result), new URL(request.url).origin);
+  const body = withConfirmUrl(sanitizeWhimwrenResult(result), new URL(request.url).origin);
   const status = (body as Record<string, unknown> | null)?.status;
   return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body,
     isError: status === "rejected" || status === "failed" };
@@ -2540,7 +2540,7 @@ async function callIntegrationTool(request: Request, env: ContinuityEnv, name: I
     if (!rejection) throw error;
     return { content: [{ type: "text", text: JSON.stringify(rejection) }], structuredContent: rejection, isError: true };
   }
-  const body = integrationRuleEnvelope(sanitizeCluedResult(result), REQUEST_RULE_REJECTIONS);
+  const body = integrationRuleEnvelope(sanitizeWhimwrenResult(result), REQUEST_RULE_REJECTIONS);
   const status = (body as Record<string, unknown> | null)?.status;
   return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body,
     isError: status === "rejected" || status === "failed" };
@@ -2585,7 +2585,7 @@ async function callTool(
     if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
     if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "A valid Whimwren Binding is required.");
     return await callRulesBrief({ args, token, origin: new URL(request.url).origin,
-      read: async (tokenHash) => sanitizeCluedResult(await supabaseRequest(env, `/rest/v1/rpc/${RULES_BRIEF_RPC}`, {
+      read: async (tokenHash) => sanitizeWhimwrenResult(await supabaseRequest(env, `/rest/v1/rpc/${RULES_BRIEF_RPC}`, {
         method: "POST", body: JSON.stringify({ p_token_hash: tokenHash }), signal: AbortSignal.timeout(10000), redirect: "manual",
       })),
       denied: (error) => permissionRejection(error, RULES_BRIEF_TOOL, {}, request, env) });
@@ -2809,7 +2809,7 @@ async function callTool(
     rawResult = measured.result;
     measurementRefused = measured.httpStatus !== undefined;
   }
-  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeCluedResult(rawResult, legacyToolName(name) as string);
+  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, legacyToolName(name) as string);
   const sourceCommit = buildSourceCommit();
   const gated = name === "whimwren_currentness_g6_gate" &&
     (sanitized as Record<string, unknown> | null)?.status === "transport_precheck_ready"
@@ -2851,7 +2851,7 @@ function writeRefused(name: string, result: unknown): boolean {
   return status === "rejected" || status === "failed";
 }
 
-// BUG-20260924-001 L1: Currentness only covers writes that reached Clued. The
+// BUG-20260924-001 L1: Currentness only covers writes that reached Whimwren. The
 // server never sees Host conversations, so it cannot claim that every
 // authoritative decision was captured; say so next to the currentness result.
 const authorityCaptureUnknown = {
@@ -2893,7 +2893,7 @@ function withComponentVersions(name: string, value: unknown): unknown {
   if ((value as Record<string, unknown>).error) return value;
   // Whimwren rename: whimwren_components is the field; clued_components repeats it until installed
   // version-check hooks read the new name.
-  const components = cluedComponents();
+  const components = whimwrenComponents();
   return { ...(value as Record<string, unknown>), whimwren_components: components, clued_components: components,
     contract_version: AGENT_CONTRACT_VERSION, agent_contract_sha256: AGENT_CONTRACT_SHA256 };
 }
@@ -2907,7 +2907,7 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
     ? (args as Record<string, string>).context_key : "global";
   let claims: unknown = null;
   try {
-    claims = sanitizeCluedResult(await callWorkClaimsActive(request, env, scope), WORK_CLAIMS_ACTIVE_OAUTH_TOOL);
+    claims = sanitizeWhimwrenResult(await callWorkClaimsActive(request, env, scope), WORK_CLAIMS_ACTIVE_OAUTH_TOOL);
   } catch {
     claims = null;
   }
@@ -2958,7 +2958,7 @@ function startAgentInboxSummary(request: Request, env: ContinuityEnv, name: stri
   }
   return (async () => {
     try {
-      return sanitizeCluedResult(await callAgentInboxSummary(request, env, input));
+      return sanitizeWhimwrenResult(await callAgentInboxSummary(request, env, input));
     } catch {
       return null;
     }
@@ -3051,7 +3051,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
       // name; a public clued_X name is retired and canonicalizes to no tool
       // before any branch, so it is refused as unknown.
       const name = canonicalToolName(rpc.params?.name) as string | undefined;
-      // 489152fa B8-G0 只计数观察：旧 clued_ 名用量（B8-G 后这些调用按未知工具被拒，仍只计数）。
+      // 489152fa B8-G0 只计数观察：旧 whimwren_ 名用量（B8-G 后这些调用按未知工具被拒，仍只计数）。
       countLegacyToolNameUse(rpc.params?.name, "mcp_tools_call");
       const args = rpc.params?.arguments;
       if (name === mcpProfileTool.name && ctx?.authenticatedMcpAccount) {
@@ -3125,7 +3125,7 @@ async function handleRestContinuity(request: Request, env: ContinuityEnv) {
     throw error;
   }
   const result = await withWorkClaims(request, env, tool, input,
-    withAuthorityCapture(tool, sanitizeCluedResult(rpcValue, legacyToolName(tool) as string)));
+    withAuthorityCapture(tool, sanitizeWhimwrenResult(rpcValue, legacyToolName(tool) as string)));
   return json(result, 200, corsHeaders(request));
 }
 
@@ -3280,7 +3280,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     }
     validateRecordListInput(input);
     return json(
-      sanitizeCluedResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), legacyToolName("whimwren_record_list")),
+      sanitizeWhimwrenResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), legacyToolName("whimwren_record_list")),
       200,
       corsHeaders(request),
     );
@@ -3288,7 +3288,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, "whimwren_user_record_mutate", input, receivedPayloadHash);
-    return json(sanitizeCluedResult(result, legacyToolName("whimwren_record_mutate")), m1HttpStatus(result), corsHeaders(request));
+    return json(sanitizeWhimwrenResult(result, legacyToolName("whimwren_record_mutate")), m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
     "/v1/decisions/supersede": "whimwren_user_decision_supersede",
@@ -3300,7 +3300,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (rpc && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, rpc, input, receivedPayloadHash);
-    return json(sanitizeCluedResult(result, url.pathname === "/v1/export" ? legacyToolName("whimwren_canonical_export") : undefined),
+    return json(sanitizeWhimwrenResult(result, url.pathname === "/v1/export" ? legacyToolName("whimwren_canonical_export") : undefined),
       m1HttpStatus(result), corsHeaders(request));
   }
   return json({ error: "Method not allowed." }, 405, {
@@ -3522,7 +3522,7 @@ async function handleContinuityRequestInner(
         status: "ok",
         service: "clued-continuity",
         version: KERNEL_VERSION,
-        components: CLUED_COMPONENT_VERSIONS,
+        components: WHIMWREN_COMPONENT_VERSIONS,
         canonicalStore: "supabase",
         mcp: "/mcp",
         api: "/v1/continuity",
@@ -3565,8 +3565,8 @@ async function handleContinuityRequestInner(
         bearer_methods_supported: ["header"],
         authorization_servers: [`${supabaseUrl}/auth/v1`],
         scopes_supported: OAUTH_SCOPES,
-        clued_binding_scopes: ALL_SCOPES,
-        clued_binding_portal: `${url.origin}/`,
+        whimwren_binding_scopes: ALL_SCOPES,
+        whimwren_binding_portal: `${url.origin}/`,
       });
     }
     if (url.pathname === "/mcp") return await handleMcp(request, env, ctx);

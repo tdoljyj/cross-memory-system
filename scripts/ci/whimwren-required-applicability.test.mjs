@@ -101,9 +101,9 @@ test('opaque context cannot be forged, serialized, replayed to another request o
 });
 
 test('the migration and select-all paths of the selector deny no-op qualification, including rename origins',async()=>{
-  const examples=['apps/clued-cloud/supabase/migrations/x.sql','apps/clued-cloud/scripts/production-schema-check.mjs',
-    'apps/clued-cloud/scripts/migration-ledger.mjs','apps/clued-cloud/scripts/production-release-baseline.json',
-    'apps/clued-cloud/tests/production-schema-drift.test.mjs','apps/clued-cloud/package.json','apps/clued-cloud/package-lock.json',
+  const examples=['apps/whimwren-cloud/supabase/migrations/x.sql','apps/whimwren-cloud/scripts/production-schema-check.mjs',
+    'apps/whimwren-cloud/scripts/migration-ledger.mjs','apps/whimwren-cloud/scripts/production-release-baseline.json',
+    'apps/whimwren-cloud/tests/production-schema-drift.test.mjs','apps/whimwren-cloud/package.json','apps/whimwren-cloud/package-lock.json',
     'scripts/ci/ci-required-selection.mjs','scripts/ci/ci-test-failures-reporter.mjs',
     'scripts/ci/safe-change.mjs','scripts/ci/whimwren-push-reuse.mjs',
     '.github/workflows/whimwren-required-tests.yml','.github/actions/something/action.yml'];
@@ -216,12 +216,12 @@ async function selectedAndRefused(files,label){
 }
 
 test('a database test the selector sends to migration-verify gets no not-applicable evidence',async()=>{
-  await selectedAndRefused([{filename:'apps/clued-cloud/tests/agent-messages-db.test.mjs',status:'modified'}],'database test');
+  await selectedAndRefused([{filename:'apps/whimwren-cloud/tests/agent-messages-db.test.mjs',status:'modified'}],'database test');
 });
 
 test('a database test helper and a rename out of the migration paths get no not-applicable evidence',async()=>{
-  await selectedAndRefused([{filename:'apps/clued-cloud/tests/cluster-cleanup.mjs',status:'modified'}],'helper');
-  await selectedAndRefused([{filename:'docs/agent-messages-db.test.mjs',previous_filename:'apps/clued-cloud/tests/agent-messages-db.test.mjs',
+  await selectedAndRefused([{filename:'apps/whimwren-cloud/tests/cluster-cleanup.mjs',status:'modified'}],'helper');
+  await selectedAndRefused([{filename:'docs/agent-messages-db.test.mjs',previous_filename:'apps/whimwren-cloud/tests/agent-messages-db.test.mjs',
     status:'renamed'}],'rename');
 });
 

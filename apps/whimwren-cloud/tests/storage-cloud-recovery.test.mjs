@@ -27,7 +27,7 @@ async function fixture(options = {}) {
     oauth_client_id: "fixture-client", credential_version: 4 };
   const descriptor = { ...context, ...reference, status: "recovery_only", intent_id: randomUUID(), version: 3, request_sha256: "d".repeat(64),
     root_folder_id: "root", root_parent_id: "drive", profile: { managed_root: "/root" },
-    mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5", content: "test", artifact_role: "clued_resource" },
+    mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5", content: "test", artifact_role: "whimwren_resource" },
     provider_before: { root_folder_id: "root", root_parent_id: "drive", root_folder_version: "1", destination_parent_id: "track", destination_parent_version: "1",
       destination_file_id: "file", destination_file_version: "5", provider_version: "c".repeat(64) },
     attempt: { contract: "whimwren.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track", destination_path: "/root/track/a.txt",

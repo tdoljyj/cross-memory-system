@@ -66,7 +66,7 @@ FOUR_B_SOURCE_PINS = {
     'completion_source_sha256': '0c617a78dccbfe9cbf499df1cbd06ef4fc3c98f443ba79489b4b4411f674e787',
     'log_header_sha256': 'd9a1b99a7767508548759a90b89dceb415f3af09af59931502663fe74f4d300e',
     'log_source_sha256': 'd4c198a52e06284f22070bb50776dbb0f0ca9dd09bc176aac81983e49a432a21',
-    'patch_sha256': 'e6db7fa673fef009afd6e8d76a08219d2a41f956b323a180f863f48d94597977',
+    'patch_sha256': 'd94e5161ed741e12eaf3e0c1167f5a451de6200534c4ada25199147277310c37',
     'runtime_id': 'llama.cpp',
     'sampling_source_sha256': 'a38a6624109ce01d317d6c89f5d1ff27c1427fd5934bddcf71c77d922fcf15b2',
     'source_commit': '8ed1a55efcd7424d2c592f6cbc9f97756db1d74d',

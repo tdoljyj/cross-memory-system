@@ -52,7 +52,7 @@ test('vendored M0-C security fixtures are byte-identical to the frozen parent', 
 
 test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OAuth dispatch, grants',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s2-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-if-s2-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -393,7 +393,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     await gateway.query('set session authorization authenticator');
     await setWorkerGatewayCaller(gateway);
     await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
-    const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
+    const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.whimwren.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `whimwren_bnd_${'w'.repeat(43)}`;
@@ -407,7 +407,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     const previousFetch = globalThis.fetch;
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
-      if (url.host !== 'storage.clued.test') { external.push(url.href); throw new Error('external call'); }
+      if (url.host !== 'storage.whimwren.test') { external.push(url.href); throw new Error('external call'); }
       const token = new Headers(init.headers).get('authorization')?.replace(/^Bearer /, '');
       const claims = sessions.get(token);
       if (url.pathname === '/auth/v1/user') {
@@ -443,13 +443,13 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     };
     const ctx = { waitUntil() {}, passThroughOnException() {} };
     const post = async (pathname, body, token = 'account-jwt') => {
-      const response = await worker.fetch(new Request(`https://clued.test${pathname}`, {
+      const response = await worker.fetch(new Request(`https://whimwren.test${pathname}`, {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify(body) }), workerEnv, ctx);
       return { status: response.status, body: await response.json() };
     };
     const call = async (name, args) => {
-      const response = await worker.fetch(new Request('https://clued.test/mcp', {
+      const response = await worker.fetch(new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${rawBinding}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
       }), workerEnv, ctx);

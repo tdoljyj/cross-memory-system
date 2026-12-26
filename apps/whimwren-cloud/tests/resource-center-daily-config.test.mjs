@@ -13,7 +13,7 @@ test("runtime path translation supports only local disks and the pinned WSL dist
   assert.throws(()=>toWsl("\\\\wsl.localhost\\OtherDistro\\probe.py"),/DAILY_WSL_PATH_UNSUPPORTED/);
 });
 async function config(t) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clued-daily-config-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-daily-config-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const c = { contract: "clued.resource-center-daily-host/1", enabled: true,
     profile: { registration_status: "registered", profile_id: randomUUID(), managed_root: dir, boundary_scan_roots: [dir] },

@@ -1,5 +1,5 @@
 // Task 53326f79 PR-C migration 3 (20261212050000): the merge queue page keeps only the train view
-// (whimwren_merge_train_view_v1); public.clued_merge_queue_v1 and public.clued_merge_queue_ordering_set_v1
+// (whimwren_merge_train_view_v1); public.whimwren_merge_queue_v1 and public.whimwren_merge_queue_ordering_set_v1
 // are dropped. merge_queue_ordering_v1 and the D3-D6 base stay.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -28,7 +28,7 @@ const connect = async () => {
 };
 
 before(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-pr-c-merge-queue-page-off-'));
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-pr-c-merge-queue-page-off-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: digest(uuid()), persistent: false,
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   await startCluster(server);
@@ -65,10 +65,10 @@ test('the merge queue page only reads the train view', () => {
 });
 
 test('the two page RPCs are dropped and the ordering base stays', async () => {
-  const gone = await admin.query(`select to_regprocedure('public.clued_merge_queue_v1(jsonb)')::text is null as queue_gone,
-    to_regprocedure('public.clued_merge_queue_ordering_set_v1(jsonb)')::text is null as ordering_set_gone`).then((r) => r.rows[0]);
-  assert.equal(gone.queue_gone, true, 'public.clued_merge_queue_v1 must be dropped');
-  assert.equal(gone.ordering_set_gone, true, 'public.clued_merge_queue_ordering_set_v1 must be dropped');
+  const gone = await admin.query(`select to_regprocedure('public.whimwren_merge_queue_v1(jsonb)')::text is null as queue_gone,
+    to_regprocedure('public.whimwren_merge_queue_ordering_set_v1(jsonb)')::text is null as ordering_set_gone`).then((r) => r.rows[0]);
+  assert.equal(gone.queue_gone, true, 'public.whimwren_merge_queue_v1 must be dropped');
+  assert.equal(gone.ordering_set_gone, true, 'public.whimwren_merge_queue_ordering_set_v1 must be dropped');
   const base = await admin.query(`select to_regprocedure('whimwren_private.merge_queue_ordering_v1(uuid)') is not null as ordering,
     (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='clued_private' and p.proname='merge_queue_setting_view_v1') > 0 as setting_view`).then((r) => r.rows[0]);

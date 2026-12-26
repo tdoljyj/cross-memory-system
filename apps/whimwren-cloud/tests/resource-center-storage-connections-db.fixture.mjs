@@ -40,7 +40,7 @@ export async function testStorageConnections(t, admin, server) {
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/storage-connections-${suffix}/Clued_资料中心`, rootId = `connections-root-${suffix}`;
+    const suffix = randomUUID(), root = `/storage-connections-${suffix}/Whimwren_资料中心`, rootId = `connections-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `storage-connections/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `connections-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -124,7 +124,7 @@ export async function testStorageConnections(t, admin, server) {
       assert.equal(result.contract, "whimwren.storage-connections/1");
       assert.equal(result.complete, true);
       assert.deepEqual(entry(result, target), {
-        connection_id: target.connection, name: "Clued_资料中心", managed_root: target.root, project_id: project,
+        connection_id: target.connection, name: "Whimwren_资料中心", managed_root: target.root, project_id: project,
         tracks: ["20_P_产品与体验"], inspect: true, write_levels: ["create_file", "create_topic"], read: [], normal_use: false });
       assert.equal(entry(result, pending), undefined, "a connection without an active policy is not listed");
       assert.deepEqual(result.connections.map(item => item.connection_id), [target.connection], "only this Owner's usable connections");

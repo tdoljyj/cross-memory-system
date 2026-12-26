@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 
 export const A03 = Object.freeze({
   inspectorVersion: "2.4.0",
-  serverName: "clued-a03-production-readonly",
+  serverName: "whimwren-a03-production-readonly",
   resource: "https://clued.pixelgrav.com/mcp",
   clientId: "87924be5-cec9-415f-b1a2-8a4d9ae9d1a8",
   callbackUrl: "http://localhost:6400/oauth/callback",

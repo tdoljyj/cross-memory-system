@@ -8,13 +8,13 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { build, stop } from 'esbuild';
 
-const dir = await mkdtemp(path.join(os.tmpdir(), 'clued-context-api-'));
+const dir = await mkdtemp(path.join(os.tmpdir(), 'whimwren-context-api-'));
 await build({ entryPoints: ['worker/continuity.ts', 'app/contexts/context-session.ts'], outdir: dir, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
 const { handleContinuityRequest: handle, publicMcpTools } = await import(pathToFileURL(path.join(dir, 'worker/continuity.mjs')));
 const { ContextSession, localDraft } = await import(pathToFileURL(path.join(dir, 'app/contexts/context-session.mjs')));
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://db.example', SUPABASE_PUBLISHABLE_KEY: 'test-public-key' };
-const request = (body = { op: 'context_list' }, token = 'whimwren_bnd_developer-test', route = '/v1/development', headers = {}) => new Request(`https://clued.example${route}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const request = (body = { op: 'context_list' }, token = 'whimwren_bnd_developer-test', route = '/v1/development', headers = {}) => new Request(`https://whimwren.example${route}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
 test('API: default-off rejects and does not contact storage; tool list unchanged', async () => {
   let called = false;
@@ -61,7 +61,7 @@ test('API: no token, wrong origin and binding on management fail before DB', asy
     assert.equal((await handle(empty, env)).status, 401);
     assert.equal((await handle(request({}, undefined, '/v1/development', { origin: 'https://attacker.example' }), env)).status, 403);
     assert.equal((await handle(request({}, undefined, '/v1/development/owner'), env)).status, 403);
-    assert.equal((await handle(new Request('https://clued.example/v1/development'), env)).status, 405);
+    assert.equal((await handle(new Request('https://whimwren.example/v1/development'), env)).status, 405);
   } finally { globalThis.fetch = old; }
 });
 

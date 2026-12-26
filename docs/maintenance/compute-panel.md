@@ -74,7 +74,7 @@ Issue 标记和状态标记按“任意产品前缀 + `-compute-panel`”读取�
 怎样算“真跑”：
 
 - 算：已完成且结论为 success、failure 或 timed_out 的运行；或已经开始、还在进行并且已跑满 10 分钟的运行（刚开始的可能是马上被后一次取代而取消的副本，不算）。常驻“native”发布按作业计：同一个作业发布两次是一次真跑。
-- 不算：skipped、cancelled（被取代的取消副本）、neutral、排队中未开始的；常驻自己的控制检查——以 `kooyumi-` 开头的检查（`kooyumi-work-admission` 每次尝试都会重发一次准入，`kooyumi-admission-verified`、`kooyumi-merge-slot` 在第 8 段每次复查都重发）和 kind 为 `native-work-admission`、`control` 的；转发托管结果的常驻检查（kind 含 relay）；各工作流里的 `admission-gate`（等 Whimwren 准入，不是 CI 工作）。
+- 不算：skipped、cancelled（被取代的取消副本）、neutral、排队中未开始的；常驻自己的控制检查——以 `whimwren-` 开头的检查（`kooyumi-work-admission` 每次尝试都会重发一次准入，`kooyumi-admission-verified`、`kooyumi-merge-slot` 在第 8 段每次复查都重发）和 kind 为 `native-work-admission`、`control` 的；转发托管结果的常驻检查（kind 含 relay）；各工作流里的 `admission-gate`（等 Whimwren 准入，不是 CI 工作）。
 - 常驻的检查靠 `external_id` 的 `independent-ci:<kind>:` 前缀认出（扫描类是 `staged`，第 N 次尝试写在 `:aN`）。
 
 怎样对上同一项检查：常驻的 `gitleaks`、`trivy`、`contract-placement` 与托管（自建池上的工作流）作业 `gitleaks-hosted-executor`、`trivy-hosted-executor`、`contract-placement-hosted-executor` 是同一项检查（去掉 `-hosted-executor` 或 ` (hosted)` 后缀）。其余托管作业按“工作流文件::作业名”区分，所以不同工作流里同名的作业是不同的检查。

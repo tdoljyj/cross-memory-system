@@ -11,14 +11,14 @@ import { build, stop } from 'esbuild';
 import ts from 'typescript';
 
 const app = fileURLToPath(new URL('../', import.meta.url));
-const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-ca01-ca03-'));
+const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-ca01-ca03-'));
 const bundled = path.join(directory, 'continuity.mjs');
 await build({ entryPoints: [path.join(app, 'worker/continuity.ts')], outfile: bundled,
   bundle: true, platform: 'node', format: 'esm' });
 stop();
 after(async () => { await unlink(bundled); await rmdir(directory); });
 const { handleContinuityRequest: handle, publicMcpTools } = await import(pathToFileURL(bundled));
-const origin = 'https://clued.example.test';
+const origin = 'https://whimwren.example.test';
 const env = { SUPABASE_URL: 'https://storage.example.test', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
 const bootstrap = () => new Request(origin + '/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json' },

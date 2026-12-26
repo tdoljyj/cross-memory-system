@@ -52,7 +52,7 @@ test("durable pending precedes remote rotation; one sealed generation activates 
   assert.equal(f.rows[0].phase, "pending");assert.equal(f.rows[1].attempts, 1);
   assert.equal(f.calls.length, 2);assert.equal(f.store.read().generation, 1);
   assert.equal(activeRenewalCredentials(f.store.read(), f.initial.profile_id).writer.startsWith("clued_rcw_"), true);
-  assert.equal(JSON.stringify(result).includes("clued_rc"), false);
+  assert.equal(JSON.stringify(result).includes("whimwren_rc"), false);
   assert.equal((await f.run()).status, "not_due");assert.equal(f.calls.length, 2);
 });
 test("lost response reuses exact pending request and cannot execute ordinary jobs", async () => {
@@ -94,7 +94,7 @@ test("revoked successor, wrong scope, expiry or generation keeps pending closed"
   assert.equal(r.status, "needs_attention");
 });
 test("whole lifecycle lock excludes credential loading; crash locks not auto-cleared", async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clued-renewal-lock-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-renewal-lock-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
   await withResourceCenterLifecycle(dir, async () => {
     let ran = false;await assert.rejects(withResourceCenterLifecycle(dir, async () => { ran = true; }));assert.equal(ran, false);
   });
@@ -103,7 +103,7 @@ test("whole lifecycle lock excludes credential loading; crash locks not auto-cle
   assert.equal(await fs.readFile(path.join(dir, "lifecycle.lock"), "utf8"), "crashed");
 });
 test("sealed journal verifies pre-existing identity and rejects truncated or replayed rows", async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clued-renewal-store-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-renewal-store-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const seal = async v => Buffer.from(JSON.stringify(v)).toString("base64"), unseal = async s => JSON.parse(Buffer.from(s, "base64").toString());
   const file = path.join(dir, "sealed.jsonl"), f = fixture();const first = await seal(f.initial);
   await fs.writeFile(file, first + "\n");const st = await fs.lstat(file), identity = { dev: st.dev, ino: st.ino };
@@ -114,7 +114,7 @@ test("sealed journal verifies pre-existing identity and rejects truncated or rep
   await assert.rejects(openRenewalStore(file, { ...identity, ino: -1 }, { seal, unseal }), /UNSAFE/);
 });
 test("emergency stop works with crash locks and incomplete later journal, never clears either", async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clued-renewal-stop-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-renewal-stop-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const f = fixture(), filename = path.join(dir, "renewal.dpapi.jsonl");
   const unseal = s => JSON.parse(Buffer.from(s, "base64").toString());
   await fs.writeFile(filename, Buffer.from(JSON.stringify(f.initial)).toString("base64") + "\ninterrupted");
@@ -128,7 +128,7 @@ test("emergency stop works with crash locks and incomplete later journal, never 
   assert.equal(await fs.readFile(path.join(dir, "lifecycle.lock"), "utf8"), "crashed");
 });
 test("stop during stdin or credential wait blocks later dispatch even when server is offline", async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clued-stop-race-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-stop-race-"));t.after(() => fs.rm(dir, { recursive: true, force: true }));
   let calls = 0;const guarded = guardedResourceCenterFetch(dir, async () => { calls++;return Response.json({}); });
   assertResourceCenterNotStopped(dir); // invocation has already started
   let release;const credential = new Promise(r => { release = r; });
@@ -149,7 +149,7 @@ test("dedicated renewal transport never echoes token hashes, rejects other crede
     calls++;assert.equal(JSON.parse(options.body).p_token_hash, hash("clued_rcr_" + "a".repeat(64)));
     return Response.json({ status: "rotated", grant_id: randomUUID(), generation: 1, reader_hash: "should-not-leak" });
   };
-  const call = token => worker.fetch(new Request("https://kooyumi.pixelgrav.com/v1/resource-center/renew", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ contract: "clued.resource-center-renewal/1", request: { action: "rotate", reader_hash: "private" } }) }), { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch() {} } }, { waitUntil() {} });
+  const call = token => worker.fetch(new Request("https://kooyumi.pixelgrav.com/v1/resource-center/renew", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ contract: "whimwren.resource-center-renewal/1", request: { action: "rotate", reader_hash: "private" } }) }), { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch() {} } }, { waitUntil() {} });
   try {
     for (const prefix of ["clued_rcw_", "clued_rcb_", "whimwren_bnd_"]) assert.equal((await call(prefix + "a".repeat(64))).status, 403);
     assert.equal(calls, 0);const response = await call("clued_rcr_" + "a".repeat(64));assert.equal(response.headers.get("cache-control"), "no-store");

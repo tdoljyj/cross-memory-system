@@ -18,7 +18,7 @@ const fresh = (sub) => ({ sub, role: 'authenticated', session_id: 'owner-detail-
 
 test('Owner record detail: Native tenancy, typed links, exact currentness and read-only claims',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-task-owner-detail-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-task-owner-detail-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

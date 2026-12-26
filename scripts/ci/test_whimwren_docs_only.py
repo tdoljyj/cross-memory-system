@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 MODULE = Path(__file__).with_name('whimwren-docs-only.py')
-spec = importlib.util.spec_from_file_location('clued_docs_only', MODULE)
+spec = importlib.util.spec_from_file_location('whimwren_docs_only', MODULE)
 scope = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scope)
 
@@ -17,7 +17,7 @@ spec.loader.exec_module(scope)
 class DocumentationQualification(unittest.TestCase):
     def setUp(self):
         self.parent = Path(tempfile.gettempdir()).resolve()
-        self.root = Path(tempfile.mkdtemp(prefix='clued-docs-test-', dir=self.parent)).resolve()
+        self.root = Path(tempfile.mkdtemp(prefix='whimwren-docs-test-', dir=self.parent)).resolve()
         self.old = Path.cwd()
         os.chdir(self.root)
         self.command('init', '-q')
@@ -25,7 +25,7 @@ class DocumentationQualification(unittest.TestCase):
         self.command('config', 'user.email', 'codex@DESK-W-591')
         self.command('config', 'core.autocrlf', 'false')
         self.put('README.md', 'initial\n')
-        self.put('apps/clued-cloud/package.json', '{}\n')
+        self.put('apps/whimwren-cloud/package.json', '{}\n')
         self.commit()
         self.base = self.command('rev-parse', 'HEAD').strip()
         self.merge_sha = None
@@ -34,7 +34,7 @@ class DocumentationQualification(unittest.TestCase):
     def tearDown(self):
         os.chdir(self.old)
         # Delete only the exact temporary child created by this test.
-        if self.root.resolve().parent != self.parent or not self.root.name.startswith('clued-docs-test-'):
+        if self.root.resolve().parent != self.parent or not self.root.name.startswith('whimwren-docs-test-'):
             raise AssertionError('temporary cleanup escaped its parent')
         def writable_retry(function, name, _error):
             target = Path(name).resolve()
@@ -83,13 +83,13 @@ class DocumentationQualification(unittest.TestCase):
             self.assertFalse(result['full_app_tests'])
 
     def test_code_dependencies_config_and_governance_always_require_full(self):
-        for name in ['apps/clued-cloud/README.md', 'scripts/check.mjs', 'config/trust.json',
+        for name in ['apps/whimwren-cloud/README.md', 'scripts/check.mjs', 'config/trust.json',
                      '.github/workflows/test.yml', 'development/contracts/spec.md',
                      'skills/whimwren/SKILL.md', 'docs/execution-plans/plan.md',
                      'docs/maintenance/database-security.md', 'docs/evidence.json']:
             self.assertFalse(scope.paper_path(name), name)
         self.put('docs/maintenance/README.md', 'docs\n')
-        self.put('apps/clued-cloud/package.json', '{"changed":true}\n')
+        self.put('apps/whimwren-cloud/package.json', '{"changed":true}\n')
         self.commit()
         self.assertTrue(scope.classify(*self.inputs('push'))['run_full'])
 
@@ -110,7 +110,7 @@ class DocumentationQualification(unittest.TestCase):
 
     def test_renamed_code_deleted_docs_and_nonregular_modes(self):
         (self.root / 'docs').mkdir()
-        self.command('mv', 'apps/clued-cloud/package.json', 'docs/moved.md')
+        self.command('mv', 'apps/whimwren-cloud/package.json', 'docs/moved.md')
         self.commit()
         self.assertTrue(scope.classify(*self.inputs())['run_full'])
         self.base = self.command('rev-parse', 'HEAD').strip()

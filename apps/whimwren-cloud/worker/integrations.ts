@@ -372,7 +372,7 @@ export function integrationBootstrap() {
   };
 }
 
-// §12.4 Native REST: every route forwards to clued_user_integration_v1 with the account JWT.
+// §12.4 Native REST: every route forwards to whimwren_user_integration_v1 with the account JWT.
 const integrationIdPart = "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})";
 const integrationActionPattern = new RegExp(
   `^/v1/integrations/${integrationIdPart}/(revoke|restore|reconcile|lifecycle|identity|capability-expansion)$`);

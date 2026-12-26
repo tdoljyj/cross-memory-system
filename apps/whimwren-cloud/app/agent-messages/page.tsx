@@ -9,8 +9,8 @@ import "../confirm/owner.css";
 
 // Agent messages switch (migration 20261008190000, Task 17a8649b, Owner
 // Decision 2bacda7a). One switch per account, on by default: on, the account's
-// Agents write to each other through Clued without asking the Owner each time;
-// off, Clued refuses new messages and replies. Both RPCs run as this signed-in
+// Agents write to each other through Whimwren without asking the Owner each time;
+// off, Whimwren refuses new messages and replies. Both RPCs run as this signed-in
 // account session; Bindings and delegated OAuth logins are refused, so no
 // Agent can turn it. The change carries the version the page showed, so a
 // stale page never flips a newer setting.

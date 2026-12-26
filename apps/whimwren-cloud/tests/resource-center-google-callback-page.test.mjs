@@ -10,8 +10,8 @@ async function fixture(result,ok=false,inspection,options={}) {
   let message, callback; const calls=[],effects=[],history=[];
   const exports={};
   vm.runInNewContext(compiled,{exports,URL,Error,AbortSignal:{timeout(ms){assert.ok(ms>0&&ms<=15000);return AbortSignal.timeout(options.fastTimeout?1:ms);}},
-    window:{location:{href:options.cancelled?"https://clued.invalid/storage/google/callback?state=fixture-state&error=access_denied":
-      "https://clued.invalid/storage/google/callback?state=fixture-state&code=fixture-secret-code"},
+    window:{location:{href:options.cancelled?"https://whimwren.invalid/storage/google/callback?state=fixture-state&error=access_denied":
+      "https://whimwren.invalid/storage/google/callback?state=fixture-state&code=fixture-secret-code"},
       history:{replaceState:(_a,_b,url)=>history.push(url)}},
     fetch:async(url,init)=>{calls.push({url,init});assert.ok(init.signal);
       if(url.endsWith('/inspect')&&options.hangInspect)return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason),{once:true}));

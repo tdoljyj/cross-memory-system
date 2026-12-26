@@ -59,7 +59,7 @@ function legacyOwner(row,identity,legacyHash,receiptId,now){
   // not proven; a mismatch is NOT resolved by reinterpreting it as body SHA.
   return {id:row.id,version:row.version,content_hash:row.content_hash};
 }
-// Owner anchor 46b0ff1c is history and keeps subject.definition_id clued.model-program.DatasetSplit. Compare its
+// Owner anchor 46b0ff1c is history and keeps subject.definition_id whimwren.model-program.DatasetSplit. Compare its
 // value under the new name, as the database's whimwren_private.storage_contract_id_v1 does; the anchor is never edited.
 const LEGACY_MODEL_ID=/^clued\.(?:model-program\.|model-dataset-split-|model-domain-)/;
 function currentDesignation(value){

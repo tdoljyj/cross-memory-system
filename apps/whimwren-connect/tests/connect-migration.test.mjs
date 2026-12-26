@@ -14,7 +14,7 @@ import worker from '../worker.mjs';
 const publicOrigin = 'https://whimwren.com';
 const canonical = 'https://whimwren.com';
 const devEntry = 'https://dev.whimwren.com';
-const kooyumi = 'https://kooyumi.pixelgrav.com';
+const whimwren = 'https://kooyumi.pixelgrav.com';
 const legacy = 'https://clued.pixelgrav.com';
 const retiredOrigins = [legacy, kooyumi];
 const originalFetch = globalThis.fetch;
@@ -97,7 +97,7 @@ test('both entry origins render Whimwren and generate only public installation l
       const html = await page.text();
       assert.match(html, /Whimwren Connect/);
       assert.match(html, /连接 Whimwren/);
-      assert.equal(html.includes('Clued Connect'), false);
+      assert.equal(html.includes('Whimwren Connect'), false);
       const request = await create(f, origin);
       assert.equal(new URL(request.install_url).origin, publicOrigin);
       assert.match(request.copy_text, /Whimwren/);
@@ -127,7 +127,7 @@ test('manifest and installation contract migrate public links while retaining pr
         assert.equal(manifest.host_profile.whimwren_skills.included, true);
       }
       if (host === 'ChatGPT') assert.equal(manifest.host_profile.authorization.user_consent, 'host_or_whimwren_oauth_ui');
-      assert.equal(/clued/i.test(JSON.stringify(manifest)), false, `${host}: no clued name in the manifest`);
+      assert.equal(/whimwren/i.test(JSON.stringify(manifest)), false, `${host}: no whimwren name in the manifest`);
       assert.equal(manifest.host_profile.host, host);
       assert.equal(new URL(manifest.host_profile.mcp.url).origin, publicOrigin);
       assert.equal(new URL(manifest.host_profile.mcp.url).pathname, '/connect/mcp/whimwren');
@@ -163,10 +163,10 @@ test('request-scoped ZIP keeps technical ids and issues the canonical MCP URL wi
     const files = unzipStored(bytes);
     assert.deepEqual([...files.keys()], ['.claude-plugin/plugin.json', 'skills/whimwren/SKILL.md', '.mcp.json', 'whimwren-carrier.json', 'README.md']);
     // 489152fa B8: the plugin identity carries the new name too (no client had downloaded the plugin in the 30 days
-    // before the change; the only stored request is from 2026-09-10). Nothing in the package names clued.
+    // before the change; the only stored request is from 2026-09-10). Nothing in the package names whimwren.
     const plugin = JSON.parse(files.get('.claude-plugin/plugin.json'));
     assert.equal(plugin.name, 'whimwren');
-    for (const [name, data] of files) assert.equal(/clued/i.test(name + String(data)), false, name + ': no clued name in the package');
+    for (const [name, data] of files) assert.equal(/whimwren/i.test(name + String(data)), false, name + ': no whimwren name in the package');
     assert.deepEqual(plugin.keywords, ['whimwren', 'continuity', 'context']);
     assert.equal(plugin.displayName, 'Whimwren');
     assert.equal(plugin.version, '0.1.7');
@@ -210,7 +210,7 @@ test('MCP proxy preserves authentication and upstream challenge without granting
     };
     const response = await f.run(`/connect/mcp?request_id=${id}&challenge=${challenge}&host=Codex`, { method: 'POST', headers: {
       Authorization: 'Bearer offline-fixture-credential', Origin: 'https://host.example', 'Content-Type': 'application/json',
-      'X-Clued-Host': 'Codex', 'X-Clued-Activation': id,
+      'X-Whimwren-Host': 'Codex', 'X-Whimwren-Activation': id,
     }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
     assert.equal(response.status, 401);
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -313,7 +313,7 @@ test('new request audience is server controlled and unknown or inconsistent stor
       { ...original, upstream_origin: 'https://untrusted.example', upstream_resource: 'https://untrusted.example/mcp' },
       { ...original, upstream_resource: legacy + '/mcp' },
       { ...original, upstream_origin: legacy, upstream_resource: legacy + '/mcp' },
-      { ...original, upstream_origin: kooyumi, upstream_resource: kooyumi + '/mcp' },
+      { ...original, upstream_origin: whimwren, upstream_resource: whimwren + '/mcp' },
       { ...original, upstream_origin: null },
       Object.fromEntries(Object.entries(original).filter(([key]) => key !== 'upstream_resource')),
       Object.fromEntries(Object.entries(original).filter(([key]) => key !== 'upstream_origin')),
@@ -739,7 +739,7 @@ test('connect reads the served paths of the Cloud Worker single source', async (
   // 489152fa B8: the retired issuers and their typed paths are gone from the source.
   assert.equal(source.includes('pixelgrav.com'), false);
   assert.equal(source.includes('/connect/mcp/legacy'), false);
-  assert.equal(source.includes('/connect/mcp/kooyumi'), false);
+  assert.equal(source.includes('/connect/mcp/whimwren'), false);
 });
 
 // 489152fa B8: /connect/mcp/whimwren is the only typed MCP endpoint. The retired typed
@@ -782,17 +782,17 @@ test('B8: the Connect page stores whimwren-* preferences and migrates an old clu
     const html = await (await f.run('/connect')).text();
     assert.match(html, /localStorage\.setItem\('whimwren-theme',v\)/);
     assert.match(html, /localStorage\.setItem\('whimwren-host',h\)/);
-    assert.equal(/setItem\('clued-/.test(html), false, 'nothing is written under an old key');
+    assert.equal(/setItem\('whimwren-/.test(html), false, 'nothing is written under an old key');
     const source = /function pref\(k\)\{.*?return v\}/.exec(html)?.[0];
     assert.ok(source, 'the page declares its preference reader');
-    const store = new Map([['clued-theme', 'dark'], ['clued-host', 'Codex'], ['whimwren-host', 'Cursor']]);
+    const store = new Map([['whimwren-theme', 'dark'], ['clued-host', 'Codex'], ['whimwren-host', 'Cursor']]);
     const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
     const pref = new Function('localStorage', source + '\nreturn pref;')(localStorage);
     assert.equal(pref('theme'), 'dark', 'an old value is read once as the fallback');
     assert.equal(store.get('whimwren-theme'), 'dark');
     assert.equal(store.has('clued-theme'), false, 'the old key is moved, not kept');
     assert.equal(pref('host'), 'Cursor', 'the new key wins over an old one');
-    assert.equal(store.get('clued-host'), 'Codex', 'an old key is left alone when the new key is set');
+    assert.equal(store.get('whimwren-host'), 'Codex', 'an old key is left alone when the new key is set');
     assert.equal(pref('missing'), null);
   } finally { globalThis.fetch = originalFetch; }
 });

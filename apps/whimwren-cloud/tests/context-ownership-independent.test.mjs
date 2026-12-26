@@ -12,12 +12,12 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 // raw-binding-grants: applies only migrations before 20261009050000, where raw Bindings still pass.
 
 // Independent boundary checks. Transport fixtures are not database authorization evidence.
-const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-context-independent-'));
+const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-context-independent-'));
 await build({ entryPoints: ['worker/continuity.ts'], outdir: directory, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
 const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join(directory, 'continuity.mjs')));
 const env = { WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://independent.invalid', SUPABASE_PUBLISHABLE_KEY: 'public-test-key', WHIMWREN_DB_GATEWAY_TOKEN: 'synthetic-gateway-token' };
-const make = (route, input) => new Request(`https://clued.example${route}`, { method: 'POST', headers: { authorization: 'Bearer whimwren_bnd_independent_fixture', 'content-type': 'application/json' }, body: JSON.stringify(input) });
+const make = (route, input) => new Request(`https://whimwren.example${route}`, { method: 'POST', headers: { authorization: 'Bearer whimwren_bnd_independent_fixture', 'content-type': 'application/json' }, body: JSON.stringify(input) });
 
 for (const route of ['/v1/development', '/mcp']) {
   test(`independent exact development Record body survives ${route}`, async () => {
@@ -63,7 +63,7 @@ test('independent revoked MCP call never returns a successful old package', asyn
 });
 
 test('independent real PostgreSQL negative access boundaries', { timeout: 120000 }, async t => {
-  const databaseDir = await mkdtemp(path.join(os.tmpdir(), 'clued-context-independent-pg-'));
+  const databaseDir = await mkdtemp(path.join(os.tmpdir(), 'whimwren-context-independent-pg-'));
   const server = newCluster({ databaseDir, user: 'postgres', password: crypto.randomUUID(), persistent: false, onLog() {}, onError() {} });
   const clients = [];
   try {
@@ -91,11 +91,11 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
     await owner.connect(); await anon.connect();
     await owner.query('set role authenticated'); await anon.query('set role anon');
     await owner.query(`select set_config('request.jwt.claim.sub',$1,false)`, [ownerId]);
-    const own = async input => (await owner.query('select public.clued_context_owner($1) result', [{ idempotency_key: crypto.randomUUID(), ...input }])).rows[0].result;
+    const own = async input => (await owner.query('select public.whimwren_context_owner($1) result', [{ idempotency_key: crypto.randomUUID(), ...input }])).rows[0].result;
     const cid = (await own({ op: 'context_create', name: 'INDEPENDENT-PRIVATE-NAME', project_id: projectId, environment: 'test' })).result.id;
     const grant = (await own({ op: 'grant_upsert', context_id: cid, binding_id: bindingId, actions: ['read'], history_policy: 'EXISTING_AND_FUTURE', version_policy: 'LATEST', expires_at: new Date(Date.now() + 3600000).toISOString() })).result;
     await own({ op: 'link_upsert', context_id: cid, project_id: projectId, grant_id: grant.id });
-    const call = async input => (await anon.query('select public.clued_context_call($1,$2) result', [tokenHash, input])).rows[0].result;
+    const call = async input => (await anon.query('select public.whimwren_context_call($1,$2) result', [tokenHash, input])).rows[0].result;
 
     await t.test('owner project inventory excludes another account projects', async () => {
       const otherOwner = crypto.randomUUID(), otherProject = crypto.randomUUID();
@@ -134,17 +134,17 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
       const readCurrent = async () => (await call({ context_id: cid, environment: 'test', op: 'publication_read' })).publication;
       assert.equal((await readCurrent()).id, first.id);
       const deliver = { op: 'publication_deliver', publication_id: next.id, base_version: next.version, expected_current: first.id, idempotency_key: crypto.randomUUID() };
-      await admin.query(`update clued_private.context_publications_v11 set payload='{"content":"tampered"}'::jsonb where id=$1`, [next.id]);
+      await admin.query(`update whimwren_private.context_publications_v11 set payload='{"content":"tampered"}'::jsonb where id=$1`, [next.id]);
       await assert.rejects(mutation(deliver), e => e.code === '42501');
       assert.equal((await readCurrent()).id, first.id);
-      await admin.query('update clued_private.context_publications_v11 set payload=$1 where id=$2', [payload, next.id]);
+      await admin.query('update whimwren_private.context_publications_v11 set payload=$1 where id=$2', [payload, next.id]);
       const delivered = await mutation(deliver);
       assert.equal(delivered.result.delivery_status, 'VERIFIED');
       assert.deepEqual((await readCurrent()).payload, payload);
       const replay = await mutation(deliver);
       assert.equal(replay.replayed, true);
       assert.equal(replay.operation_id, delivered.operation_id);
-      assert.equal(Number((await admin.query('select count(*) from clued_private.context_receipts_v11 where id=$1', [delivered.receipt_id])).rows[0].count), 1);
+      assert.equal(Number((await admin.query('select count(*) from whimwren_private.context_receipts_v11 where id=$1', [delivered.receipt_id])).rows[0].count), 1);
     });
     await t.test('expired Binding rejects a still-live Grant and token', async () => {
       await admin.query(`update public.whimwren_agent_bindings set expires_at=now()-interval '1 second' where id=$1`, [bindingId]);

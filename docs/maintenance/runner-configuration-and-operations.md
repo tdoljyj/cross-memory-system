@@ -39,13 +39,13 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 
 `home-linux-01` 随 2026-10-21 家里独立 CI 切到 Source v2 退役：家里的必需检查改由常驻独立 CI 执行器给出，它不是 GitHub runner，不在本清单内。清单保留该条目并标 `retired`；健康监控不再期望它，路由心跳不再探测它，注册保留但离线不算异常。不要重新启用它；按 Owner 的切换决定，恢复旧 runner 前必须先撤销独立 CI 正式资格并清除其签名能力。
 
-本次证据边界：公司四个 Linux unit 为 `User=runner`、`KillMode=control-group`、各自独立工作目录且 active；公司 `.wslconfig` 实际为 28 GB / 16 CPU / 8 GB swap。家里 `Ubuntu-24.04` 的 Linux 服务本轮只读复核为 active、`User=runner`、`KillMode=control-group`、根目录 `/opt/actions-runner`（该 runner 已于 2026-10-21 退役，此条只作历史证据）。两台原生 Windows 服务本轮经管理员只读复核均为 Running/Auto、`StartName=.\clued-runner`。这些定点读取不替代启动链、冷启动或登出无人值守验收；相应资格仍按历史精确证据及变更失效规则使用。
+本次证据边界：公司四个 Linux unit 为 `User=runner`、`KillMode=control-group`、各自独立工作目录且 active；公司 `.wslconfig` 实际为 28 GB / 16 CPU / 8 GB swap。家里 `Ubuntu-24.04` 的 Linux 服务本轮只读复核为 active、`User=runner`、`KillMode=control-group`、根目录 `/opt/actions-runner`（该 runner 已于 2026-10-21 退役，此条只作历史证据）。两台原生 Windows 服务本轮经管理员只读复核均为 Running/Auto、`StartName=.\whimwren-runner`。这些定点读取不替代启动链、冷启动或登出无人值守验收；相应资格仍按历史精确证据及变更失效规则使用。
 
 ### 2.1 身份、目录与路由
 
 - 名称唯一，遵循 `clued-ci-<site>-<win|linux>-NN`；服务名、根目录、工作区和诊断目录不可复用。旧编号已退役时，复用必须是明确的恢复操作，不能覆盖历史身份。
 - 每个 runner 只使用自己的 `_work`、`_diag`；同机新增槽位不得共享 checkout 根目录。
-- Windows 作业由专用标准账号 `clued-runner` 的自动启动服务运行；不得以日常登录账号、管理员或 SYSTEM 接活。看门狗只报告 Windows 服务状态，不拉起登录模式 runner。
+- Windows 作业由专用标准账号 `whimwren-runner` 的自动启动服务运行；不得以日常登录账号、管理员或 SYSTEM 接活。看门狗只报告 Windows 服务状态，不拉起登录模式 runner。
 - Linux 作业由无 sudo 权限的 `runner` 服务账号运行；安装管理员与作业账号分离。服务必须使用 GitHub 的 `runsvc.sh` 入口和 `KillMode=control-group`。
 - 通用 workflow 按能力路由；诊断、心跳和定点验收按唯一节点路由。默认 `self-hosted/Windows或Linux/X64` 标签与自定义 `whimwren,pool-general,trust-internal,site-*` 分开核对（改名 B7 起不再注册旧标签 `clued`）。
 - Windows 必须验证 Python 3.12；仅验证过 Node 24 才声明 `cap-node24`。Linux 必须验证原生 Linux Docker、systemd、`cap-docker-linux,runtime-wsl2`，不能用 Windows Docker Desktop 的 npipe 替代。
@@ -88,13 +88,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ci\self-hosted
 # gh 权限不足时用 Settings → Actions → Runners；不可借用别人的 token
 gh api repos/tdoljyj/cross-memory-system/actions/runners --paginate --jq '.runners[] | {name,status,busy,labels:[.labels[].name]}'
 # Windows 服务身份；Linux unit / distro 从清单读取
-Get-CimInstance Win32_Service -Filter "Name='actions.runner.tdoljyj-cross-memory-system.clued-ci-home-win-01'" |
+Get-CimInstance Win32_Service -Filter "Name='actions.runner.tdoljyj-cross-memory-system.whimwren-ci-home-win-01'" |
   Select-Object Name,State,StartMode,StartName
-Get-ScheduledTask -TaskName 'Clued-CI-Watchdog-home-primary' -ErrorAction SilentlyContinue
-Get-ScheduledTaskInfo -TaskName 'Clued-CI-Watchdog-home-primary' -ErrorAction SilentlyContinue
+Get-ScheduledTask -TaskName 'Whimwren-CI-Watchdog-home-primary' -ErrorAction SilentlyContinue
+Get-ScheduledTaskInfo -TaskName 'Whimwren-CI-Watchdog-home-primary' -ErrorAction SilentlyContinue
 Get-Content -LiteralPath 'C:\clued-ci\logs\watchdog-home-primary.log' -Tail 20
 # 家里 home-linux-01 已退役，不再核对其 unit；下面的 Linux unit 示例针对公司，在 DESK-W-591 上执行
-wsl.exe -d WhimwrenCI-Linux -u runner -e systemctl show actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-01.service -p ActiveState -p SubState -p User -p MainPID -p KillMode
+wsl.exe -d WhimwrenCI-Linux -u runner -e systemctl show actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-01.service -p ActiveState -p SubState -p User -p MainPID -p KillMode
 ```
 
 上例除最后一行外针对家里，最后一行针对公司；两台主机的服务名、计划任务、日志路径和 distro 不能互换。不输出凭据文件、服务完整 Environment、私有 SSH 或个人配置。Task=Running 只能证明调度进程存活，还要核对实际看门狗进程、采样/命令是否卡住。watchdog 日志只在事件变化时写，不是连续心跳；旧日志末行不能证明当前运行。
@@ -122,13 +122,13 @@ wsl.exe -d WhimwrenCI-Linux -u runner -e systemctl show actions.runner.tdoljyj-c
 
 本规范的临时目录治理范围为全仓工作流、控制入口、发布/资格验证及本地 composite；本轮核对基数为 43 个工作流、86 个静态 job，数量不作为未来白名单。全仓 [覆盖清单](../../.github/actions/ci-temporary-storage/coverage.json) 和 [检查器](../../.github/actions/ci-temporary-storage/check-workflows.mjs) 自动发现新文件、job 和 action；未知、过期分类、晚配置、失配条件、共享临时根、步骤覆盖和未复核的产物/缓存路径一律报错。原八应用覆盖保留为回归子集。只比较 runner 名称的无写入心跳有精确源码指纹，代码变化使这项只读分类失效。
 
-检出仓库的 job 在首个运行命令前使用 `ci-temporary-storage` 公共入口，把 `TMPDIR/TMP/TEMP` 指向该 runner 的 `RUNNER_TEMP`，并将 Python 字节码与 Wrangler 调试日志分别放到作业内 `clued-pycache`、`clued-wrangler-logs`。Node 不在 PATH 时使用标准库 Python 启动器；Windows 使用既有 PowerShell，无需为简单 Python 校验增装 Node 或 PowerShell 7。公共入口验证绝对单行路径、专用目录、符号链接/Windows junction、POSIX 账号归属和可写性，失败不回退共享 `/tmp`。仅依赖 Node 的可信控制 job 在现有 Node 准备后调用；官方 checkout/runtime/cache/artifact 动作按平台工作区、工具缓存及 job 临时传输生命周期管理，不当成无归属解压数据。
+检出仓库的 job 在首个运行命令前使用 `ci-temporary-storage` 公共入口，把 `TMPDIR/TMP/TEMP` 指向该 runner 的 `RUNNER_TEMP`，并将 Python 字节码与 Wrangler 调试日志分别放到作业内 `whimwren-pycache`、`whimwren-wrangler-logs`。Node 不在 PATH 时使用标准库 Python 启动器；Windows 使用既有 PowerShell，无需为简单 Python 校验增装 Node 或 PowerShell 7。公共入口验证绝对单行路径、专用目录、符号链接/Windows junction、POSIX 账号归属和可写性，失败不回退共享 `/tmp`。仅依赖 Node 的可信控制 job 在现有 Node 准备后调用；官方 checkout/runtime/cache/artifact 动作按平台工作区、工具缓存及 job 临时传输生命周期管理，不当成无归属解压数据。
 
 原本不检出仓库的生产开关和权限观察保持该边界：每个运行步骤使用精确 `${{ runner.temp }}` 环境绑定，不为临时治理引入候选仓库代码、缓存或生产凭据。可信多目录检出必须从原可信 checkout 加载公共入口，不能改为候选目录。发布标签的检出前凭据检查采用步骤绑定，检出后才加载入口。可重用工作流、job container 或未知第三方动作需要明确源和生命周期复核，不能默认计为已覆盖。生产流程源码检查不代替生产模式的实际资格，也不授予 dispatch/deploy/migrate 权限。
 
 固定内容的 `admission-gate` 要先按现行准入规则把精确新模板散列登记到可信主线，再更新各工作流；不得同时推两阶段或移除散列检查。候选清单绑定了工作流字节时，临时入口变更也必须准确刷新该源码项的散列与字节数，并运行原完整性检查；这不继承历史资格或产生模型、发布等业务接受权限。
 
-当前已合入的 PR #691：应用 package 的 Node 测试命令与内容选择器通过 `scripts/run-tests.mjs` 运行，每次 suite 拥有独立 `clued-test-run-*` 子目录，测试和原生依赖子进程继承它；成功、失败、正常强制退出、启动失败和可处理的取消均在外层回收。取消只作用于该调用创建的进程组。quality job 的依赖安装前已经配置 runner 临时目录。其它 CI 直接测试、安装入口应以工作流覆盖检查及实际 job 的入口日志为验收证据，不能由某一套 unit tests 通过推定全入口覆盖。
+当前已合入的 PR #691：应用 package 的 Node 测试命令与内容选择器通过 `scripts/run-tests.mjs` 运行，每次 suite 拥有独立 `whimwren-test-run-*` 子目录，测试和原生依赖子进程继承它；成功、失败、正常强制退出、启动失败和可处理的取消均在外层回收。取消只作用于该调用创建的进程组。quality job 的依赖安装前已经配置 runner 临时目录。其它 CI 直接测试、安装入口应以工作流覆盖检查及实际 job 的入口日志为验收证据，不能由某一套 unit tests 通过推定全入口覆盖。
 
 Runner 的 job 临时目录在 job 开始/结束时清理；这为安装中断、进程硬杀和机器故障留下的文件提供下一次作业的回收边界。硬杀本身不能执行 JavaScript `finally`，不能承诺取消瞬间零残留。作业账号无法删除的文件不保证由 runner 回收；出现清理失败必须留诊断并处理准确归属/权限，不能扩大 runner 权限或换成共享 `/tmp`。该目录不是安全沙箱，同机 runner 仍共享 WSL/用户/Docker。
 
@@ -136,7 +136,7 @@ Runner 的 job 临时目录在 job 开始/结束时清理；这为安装中断�
 
 退出官方收费产物存储或缓存时，先建立自建或经核实不增费的持久替代，验证上传、下载、内容散列、权限、可用性、保留期及恢复；必要的 Source/证据引用随后准确切换。替代验收前不能删除原证据、缩短保留期，或把唯一副本留在临时目录以换取账单下降。
 
-固定 ICU 下载包与命名盘点源/输出只在该 job 根内暂存，安装退出删除自己的包、命名证据按原字段和保留期上传。生产备份的明文 dump/校验副本位于私有 job 子目录：成功、失败和可处理取消都清掉明文，只有加密备份与清单沿原路径保留；硬杀仍依赖 runner/平台回收，不能承诺物理安全擦除。稳定的 `/tmp/clued-ci-NAME.lock` 是现有跨 runner `flock` 的小型协调 inode，必须保留，不能移动到各 job 根或在释放时删除，否则破坏互斥；holder/PID 记录仍属于各 job。
+固定 ICU 下载包与命名盘点源/输出只在该 job 根内暂存，安装退出删除自己的包、命名证据按原字段和保留期上传。生产备份的明文 dump/校验副本位于私有 job 子目录：成功、失败和可处理取消都清掉明文，只有加密备份与清单沿原路径保留；硬杀仍依赖 runner/平台回收，不能承诺物理安全擦除。稳定的 `/tmp/whimwren-ci-NAME.lock` 是现有跨 runner `flock` 的小型协调 inode，必须保留，不能移动到各 job 根或在释放时删除，否则破坏互斥；holder/PID 记录仍属于各 job。
 
 不得新增 `/tmp/*`、全部 ONNX/构建目录或全机 Docker prune 的定时清扫来代替归属治理。历史残留删除是独立操作：列明准确前缀/目录、保留条件和截止时间，确认没有在运行或已分配的作业使用目标，核对真实路径、目录身份、最新子项时间及文件系统边界；只删除明确批准的清单。不要根据目录名、字节相同或“看起来旧”推定删除授权。
 

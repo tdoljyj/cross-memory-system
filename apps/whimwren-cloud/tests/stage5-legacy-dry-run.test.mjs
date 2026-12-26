@@ -7,13 +7,13 @@ import test from "node:test";
 import { buildInventory } from "../scripts/stage5-legacy-dry-run.mjs";
 
 async function fixtureRepo() {
-  const root = await mkdtemp(path.join(os.tmpdir(), "clued-stage5-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "whimwren-stage5-"));
   const files = {
-    "memory/状态.md": "# 状态\n## Clued\n- 当前 Worker 正常\n- 已撤回的当前状态\n- 当前状态与历史结论冲突\n",
+    "memory/状态.md": "# 状态\n## Whimwren\n- 当前 Worker 正常\n- 已撤回的当前状态\n- 当前状态与历史结论冲突\n",
     "memory/待办.md": "# 待办\n- [ ] 等待授权，当前阻塞\n- [x] 已完成测试证据\n",
     "memory/决策.md": "# 决策\n- 因为单一数据源，确认不复制正文\n",
     "memory/归档.md": "# 归档\n- 故障已归因并关闭\n",
-    "memory/contexts/projects/clued/日志.md": "# 日志\n- 当前 Worker 正常\n- 临时日志证据\n",
+    "memory/contexts/projects/whimwren/日志.md": "# 日志\n- 当前 Worker 正常\n- 临时日志证据\n",
   };
   for (const [relativePath, content] of Object.entries(files)) {
     const absolutePath = path.join(root, relativePath);
@@ -61,7 +61,7 @@ test("duplicate candidates become references and project log never becomes curre
   assert.match(duplicate.duplicate_of, /^legacy-[a-f0-9]{24}$/);
 
   const logCandidates = inventory.candidates.filter((candidate) =>
-    candidate.source_ref.startsWith("memory/contexts/projects/clued/日志.md"),
+    candidate.source_ref.startsWith("memory/contexts/projects/whimwren/日志.md"),
   );
   assert.ok(logCandidates.length > 0);
   assert.ok(logCandidates.every((candidate) => candidate.record_type === "event"));

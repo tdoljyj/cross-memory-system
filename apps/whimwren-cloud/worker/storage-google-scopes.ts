@@ -1,13 +1,13 @@
-/** StorageNormalUse.v0.1 §2.2: the only Google Drive scope sets Clued accepts.
+/** StorageNormalUse.v0.1 §2.2: the only Google Drive scope sets Whimwren accepts.
  * This module and its kernel mirror (kernel/host/resource-center-google-scopes.mjs)
  * are the only non-test places that may spell a Google scope URL, besides the
  * local pilot credential. Their exported values must stay equal item by item
- * (checked by apps/clued-cloud/tests/resource-center-google-scopes.test.mjs).
+ * (checked by apps/whimwren-cloud/tests/resource-center-google-scopes.test.mjs).
  *
  * legacy: drive.file + drive.metadata.readonly (bodies of Clued-created files only).
  * normal: legacy + drive.readonly (any body under the registered root, enforced
  *         server-side; no read path uses it before N1).
- * full:   normal + drive (StorageFullCapability P7: modify existing files Clued
+ * full:   normal + drive (StorageFullCapability P7: modify existing files Whimwren
  *         adopted under the registered root, enforced server-side).
  * Any other set, including one with `drive.metadata`, has no profile. */
 export type StorageScopeProfile = "legacy" | "normal" | "full";

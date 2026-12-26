@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clued.pixelgrav.com/schemas/candidate-information.v1.json",
-  "title": "Clued Candidate Information Extraction v1",
+  "title": "Whimwren Candidate Information Extraction v1",
   "type": "object",
   "additionalProperties": false,
   "required": [

@@ -10,7 +10,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
-// Resident CI assist (migration 20261105120000; Clued Decision "第 12 代‘推送后
+// Resident CI assist (migration 20261105120000; Whimwren Decision "第 12 代‘推送后
 // 全自动’设计决定" and Owner Decision 207c0cd0 v3): two actions of the CI command
 // door, merge_queue_join and lease_extend, let the CI admission Binding put a
 // pull request's claim into merge:<owner>/<repo>:main and extend its lease,
@@ -32,7 +32,7 @@ const REFUSED = { status: 'rejected', error_code: 'admission_binding_required' }
 
 
 test('resident CI assist: merge_queue_join and lease_extend on the CI command door', { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-ci-queue-assist-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-ci-queue-assist-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -212,7 +212,7 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     for (const client of [anon, human, workerCaller]) {
       await assert.rejects(() => client.query('select * from whimwren_private.work_claim_ci_merge_refs_v1'), /permission denied/);
     }
-    for (const name of ['clued_work_merge_queue_join_v1', 'clued_work_lease_extend_v1']) {
+    for (const name of ['whimwren_work_merge_queue_join_v1', 'whimwren_work_lease_extend_v1']) {
       assert.equal((await admin.query('select count(*)::int n from pg_proc where proname=$1', [name])).rows[0].n, 0, name);
     }
     await assertGatewayCloseoutBoundary(admin);
@@ -610,7 +610,7 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     await mark(u2, 'knode', 'resident-node');
     const k1 = await claim('k1', 'K1');
     const k2 = await claim('k2', 'K2');
-    // Task 53326f79 PR-C: public.clued_merge_queue_ordering_set_v1 (the setting's only writer) is dropped; the kept ordering reader
+    // Task 53326f79 PR-C: public.whimwren_merge_queue_ordering_set_v1 (the setting's only writer) is dropped; the kept ordering reader
     // still honours the stored setting, so the same state is written as the dropped function wrote it (front started, then the row).
     await admin.query('select whimwren_private.work_claim_merge_front_start_v1($1)', [u2]);
     await admin.query(`insert into whimwren_private.merge_queue_settings_v1(user_id,ordering,version,updated_at,receipt_id)

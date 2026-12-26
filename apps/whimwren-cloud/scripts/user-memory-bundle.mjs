@@ -14,7 +14,7 @@ import {
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-export const BUNDLE_CONTRACT = "clued.user-memory-bundle";
+export const BUNDLE_CONTRACT = "whimwren.user-memory-bundle";
 export const BUNDLE_VERSION = "2.0.0";
 export const BUNDLE_SCHEMA_VERSION = 2;
 const READABLE_BUNDLE_VERSIONS = new Map([
@@ -30,7 +30,7 @@ const LEGACY_EVIDENCE = [
   "待办.md",
   "归档.md",
 ];
-const CONTEXT_EVIDENCE = ["contexts/projects/clued/日志.md"];
+const CONTEXT_EVIDENCE = ["contexts/projects/whimwren/日志.md"];
 const AUDIT_EVIDENCE = ["audit/audit.log"];
 const EXCLUDED_SYSTEM_PATHS = [
   "index.json",

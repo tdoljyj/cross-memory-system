@@ -29,7 +29,7 @@ const fresh = (sub, session = 'sess-main') =>
 
 test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 for 24 hours',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claim-exemption-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claim-exemption-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

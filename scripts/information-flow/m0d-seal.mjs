@@ -24,7 +24,7 @@ import { cloudAppDir, cloudAppDirAt, cloudPathIn } from '../ci/cloud-app.mjs';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Whimwren 改名 B5-T1 过渡：云端应用按检出（或提交）里实际存在的目录读；证据里的键仍按旧前缀 apps/clued-cloud 写。
 const cloudRoot = path.join(repoRoot, cloudAppDir(repoRoot));
-const cloudTreeAt = (commit) => git('rev-parse', `${commit}:${cloudAppDirAt(repoRoot, commit) ?? 'apps/clued-cloud'}`);
+const cloudTreeAt = (commit) => git('rev-parse', `${commit}:${cloudAppDirAt(repoRoot, commit) ?? 'apps/whimwren-cloud'}`);
 const CONTRACT = 'development/contracts/information-flow/M0DCloseout.v0.1.md';
 const REGISTER = 'development/contracts/information-flow/known-limitations.m0d.v0.1.json';
 const [command] = process.argv.slice(2);
@@ -74,10 +74,10 @@ if (command === 'closure') {
   const required = ['L01', 'L02', 'L03', 'L04', 'L05', 'L06'];
   const ids = register.entries.map((entry) => entry.id);
   const closure = {
-    schema: 'clued.information-flow.m0d.a03-closure/1',
+    schema: 'whimwren.information-flow.m0d.a03-closure/1',
     gate: 'M0D-A03',
     dependency_locks: {
-      'apps/clued-cloud/package-lock.json': fileSha('apps/clued-cloud/package-lock.json'),
+      'apps/whimwren-cloud/package-lock.json': fileSha('apps/whimwren-cloud/package-lock.json'),
       'package-lock.json (root)': fs.existsSync(path.join(repoRoot, 'package-lock.json')) ? fileSha('package-lock.json') : null,
       supabase_cli: '2.115.0',
       images: run?.environment?.images ?? null,
@@ -107,16 +107,16 @@ if (command === 'closure') {
 } else if (command === 'review-input') {
   const commit = git('rev-parse', 'HEAD');
   const scope = [
-    'apps/clued-cloud/supabase/migrations/20260924160000_information_flow_candidate_store.sql',
-    'apps/clued-cloud/supabase/migrations/20260924180000_information_flow_intake_transport.sql',
-    'apps/clued-cloud/supabase/migrations/20260924190000_information_flow_promotion.sql',
-    'apps/clued-cloud/supabase/migrations/20260924200000_information_flow_context_policy.sql',
-    'apps/clued-cloud/supabase/migrations/20260924220000_information_flow_invalidation.sql',
-    'apps/clued-cloud/supabase/migrations/20260924230000_decision_supersede_v12_guard.sql',
+    'apps/whimwren-cloud/supabase/migrations/20260924160000_information_flow_candidate_store.sql',
+    'apps/whimwren-cloud/supabase/migrations/20260924180000_information_flow_intake_transport.sql',
+    'apps/whimwren-cloud/supabase/migrations/20260924190000_information_flow_promotion.sql',
+    'apps/whimwren-cloud/supabase/migrations/20260924200000_information_flow_context_policy.sql',
+    'apps/whimwren-cloud/supabase/migrations/20260924220000_information_flow_invalidation.sql',
+    'apps/whimwren-cloud/supabase/migrations/20260924230000_decision_supersede_v12_guard.sql',
     'development/contracts/information-flow/NativeWriteSurfaces.v0.1.md',
-    'apps/clued-cloud/worker/information-flow.ts', 'apps/clued-cloud/worker/context-pack.ts',
-    'apps/clued-cloud/worker/continuity.ts', CONTRACT, REGISTER, 'AGENTS.md',
-    ...listFiles(path.join(cloudRoot, 'evals/information-flow-e2e')).map((f) => `apps/clued-cloud/evals/information-flow-e2e/${f}`),
+    'apps/whimwren-cloud/worker/information-flow.ts', 'apps/whimwren-cloud/worker/context-pack.ts',
+    'apps/whimwren-cloud/worker/continuity.ts', CONTRACT, REGISTER, 'AGENTS.md',
+    ...listFiles(path.join(cloudRoot, 'evals/information-flow-e2e')).map((f) => `apps/whimwren-cloud/evals/information-flow-e2e/${f}`),
     ...listFiles(path.join(repoRoot, 'scripts/information-flow')).map((f) => `scripts/information-flow/${f}`),
     '.github/workflows/information-flow-e2e.yml',
   ];
@@ -124,9 +124,9 @@ if (command === 'closure') {
     'b09-review-brief.md']));
   const rel = path.relative(repoRoot, dir).split(path.sep).join('/');
   write(path.join(dir, 'review-input.json'), {
-    schema: 'clued.information-flow.m0d.review-input/1', gate: 'M0D-B09',
+    schema: 'whimwren.information-flow.m0d.review-input/1', gate: 'M0D-B09',
     status: 'PREPARED_NOT_REVIEWED',
-    note: 'Input package for the Fresh-Context read-only review. The reviewer runs in a session distinct from the implementer, sees no earlier review rounds, re-runs npm run information-flow:e2e:verify and m0d-seal.mjs verify, and returns clued.information-flow.m0d.review/1 JSON (plan section 11).',
+    note: 'Input package for the Fresh-Context read-only review. The reviewer runs in a session distinct from the implementer, sees no earlier review rounds, re-runs npm run information-flow:e2e:verify and m0d-seal.mjs verify, and returns whimwren.information-flow.m0d.review/1 JSON (plan section 11).',
     code_parent_commit: commit,
     code_tree: cloudTreeAt(commit),
     scope_file_digests: Object.fromEntries(scope.filter((f) => fs.existsSync(path.join(repoRoot, cloudPathIn(repoRoot, f)))).map((f) => [f, fileSha(f)])),
@@ -159,7 +159,7 @@ if (command === 'closure') {
     'M0D-B07': { status: regression && regression.summary.unexplained_failures.length === 0 ? 'PASS_WITH_DISCLOSED_BASELINE'
       : 'FAIL', evidence: digests(['regression.json']) },
     'M0D-B08': { status: isolation?.result === 'PASS' ? 'PASS_WITH_REFERENCED_EXCEPTION' : (isolation?.result ?? 'MISSING'),
-      qualifier: 'Scoped to the S6 qualification runs. The S1 clued-prod apply (PR #307) is a referenced exception: '
+      qualifier: 'Scoped to the S6 qualification runs. The S1 whimwren-prod apply (PR #307) is a referenced exception: '
         + 'retroactive authorization by Agent-written Decision '
         + `${isolation?.points?.historical?.authorization?.decision_id ?? '?'} under OPEN_BY_OD-5, no backup or read-back (register L26, L28).`,
       e2e: rows(['E2E-09']), evidence: digests(['isolation.json', 'egress-summary.json']) },
@@ -188,7 +188,7 @@ if (command === 'closure') {
   const allB = Object.values(partB).every((gate) => /^PASS/.test(gate.status));  // B08 PASS_WITH_REFERENCED_EXCEPTION counts, qualified
   const commit = args['input-commit'] ?? review?.input_commit ?? null;
   const manifest = {
-    schema: 'clued.information-flow.m0d.closeout-manifest/1',
+    schema: 'whimwren.information-flow.m0d.closeout-manifest/1',
     not_mvp0_closure: true,
     input_commit: commit,
     code_tree: commit ? cloudTreeAt(commit) : null,
@@ -200,7 +200,7 @@ if (command === 'closure') {
     supporting_db_evidence: {
       'E2E-02 issue+consume in one transaction': (() => {
         const suite = regression?.suites?.find((s) => s.suite === 'test:information-flow:promotion');
-        return { suite: 'test:information-flow:promotion', file: 'apps/clued-cloud/tests/information-flow-promotion-db.test.mjs',
+        return { suite: 'test:information-flow:promotion', file: 'apps/whimwren-cloud/tests/information-flow-promotion-db.test.mjs',
           assertion: 'confirmation_token_same_request', result: suite?.result ?? 'MISSING',
           output_sha256: suite?.output_sha256 ?? null, role: 'supporting evidence only' };
       })(),
@@ -215,10 +215,10 @@ if (command === 'closure') {
     proposed_verdict_labels: {
       part_a: `A01 ${partA['M0D-A01']}, A02 UNMET (OD-1b), A03 ${partA['M0D-A03']}, A04 PASS; MVP-0 stays open`,
       part_b: !(allB && partA['M0D-A03'] === 'PASS' && /^(PASS|CONDITIONAL)/.test(partA['M0D-A01']))
-        ? 'BLOCKED / CLUED_INFORMATION_FLOW_M0D_GAPS_FOUND'
+        ? 'BLOCKED / WHIMWREN_INFORMATION_FLOW_M0D_GAPS_FOUND'
         : partA['M0D-A01'] === 'PASS'
-          ? 'PASS / CLUED_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED_MODEL_FREE_LOCAL_QUALIFIED (Agent authority confined only on the Information Flow path)'
-          : 'CONDITIONAL: PASS / CLUED_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED_MODEL_FREE_LOCAL_QUALIFIED (Agent authority confined only on the Information Flow path) only if the Owner accepts the disclosed A01 nondeterminism; otherwise BLOCKED / CLUED_INFORMATION_FLOW_M0D_GAPS_FOUND',
+          ? 'PASS / WHIMWREN_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED_MODEL_FREE_LOCAL_QUALIFIED (Agent authority confined only on the Information Flow path)'
+          : 'CONDITIONAL: PASS / WHIMWREN_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED_MODEL_FREE_LOCAL_QUALIFIED (Agent authority confined only on the Information Flow path) only if the Owner accepts the disclosed A01 nondeterminism; otherwise BLOCKED / WHIMWREN_INFORMATION_FLOW_M0D_GAPS_FOUND',
       never_combined: true,
       recorded_by: 'proposal only; a Canonical verdict Decision needs the Owner (contract header rule); Task 45fb2ae7 stays open',
     },

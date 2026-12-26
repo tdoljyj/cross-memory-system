@@ -93,7 +93,7 @@ test('bootstrap final expiry, clock regression and Owner currentness drift deny'
 });
 test('private normalization reuses real canonical hash and transaction Actor, never public storage writes',()=>{
   const sql=readFileSync(new URL('../../../development/contracts/model-program/stage-admission/repo-integration-candidate/unvalidated-full-domain/private-normalization.candidate.sql',import.meta.url),'utf8').replace(/--[^\n]*/g,'');
-  assert(sql.includes('clued_private.m1_record_content_hash('));assert(sql.includes("convert_to(p_record.content,'UTF8')"));
+  assert(sql.includes('whimwren_private.m1_record_content_hash('));assert(sql.includes("convert_to(p_record.content,'UTF8')"));
   assert(sql.includes('r.binding_id is distinct from p_binding.id'));assert(sql.includes('e.actor_binding_ref is distinct from p_binding.id::text'));
   assert(sql.includes("coalesce(e.canonical_event_type,'') not in"));assert(sql.includes('PRIVATE_IDENTITY_MUST_NOT_BE_PERSISTED'));
   assert(!/insert\s+into|update\s+|delete\s+from|grant\s+execute/i.test(sql));
@@ -109,11 +109,11 @@ test('Native request builder rejects caller proof and private identity leak befo
 });
 test('atomic SQL writer derives real Native confirmation before target reads and three public M1 writes',()=>{
   const sql=readFileSync(new URL('../../../development/contracts/model-program/stage-admission/repo-integration-candidate/unvalidated-full-domain/native-m1-atomic-writer.candidate.sql',import.meta.url),'utf8').replace(/--[^\n]*/g,'');
-  assert(sql.includes('clued_private.native_confirmation_tokens'));assert(sql.includes("t.consume_outcome='committed'"));
+  assert(sql.includes('whimwren_private.native_confirmation_tokens'));assert(sql.includes("t.consume_outcome='committed'"));
   assert(sql.includes("nr.metadata->>'principal'='native_account_session'"));assert(sql.includes('approved_native is distinct from true'));
-  assert(sql.indexOf('approved_native is distinct from true')<sql.indexOf('select * into own from public.clued_memories'));
+  assert(sql.indexOf('approved_native is distinct from true')<sql.indexOf('select * into own from public.whimwren_memories'));
   assert(sql.includes('for n in 1..3 loop'));assert(sql.includes('result:=public.clued_record_mutate(p_token_hash,input)'));
-  assert(!/insert\s+into\s+public\.clued_memories|m1_finish_receipt\(/i.test(sql));
+  assert(!/insert\s+into\s+public\.whimwren_memories|m1_finish_receipt\(/i.test(sql));
   assert(sql.includes("'user_confirmed',case when n=3 then false else approved_native end"));
   assert(sql.includes("'actual_execution','CANONICAL_RECORD_MUTATION'"));assert(!/exception\s+when\s+others/i.test(sql));
   assert(sql.includes('own.content_hash is distinct from adoption'));assert(!sql.includes('body_utf8_sha256'));
@@ -123,7 +123,7 @@ test('atomic writer requires trusted actual plan bytes/resource/hash and exact c
   assert(sql.includes('MODEL_DOMAIN_EXACT_PLAN_NOT_INSTALLED'));assert(sql.includes("convert_to(installed_plan->>'raw_utf8','UTF8')"));
   assert(sql.includes("installed_plan->>'source_resource' is distinct from p_input->>'immutable_plan_resource'"));
   assert(sql.includes("plan->'mutation_roles' is distinct from expected_role_policy"));assert(sql.includes("plan->'max_window_seconds' is distinct from '3600'::jsonb"));
-  assert(sql.indexOf('MODEL_DOMAIN_EXACT_PLAN_INPUT_ROLE_WINDOW_MISMATCH')<sql.indexOf('select * into own from public.clued_memories'));
+  assert(sql.indexOf('MODEL_DOMAIN_EXACT_PLAN_INPUT_ROLE_WINDOW_MISMATCH')<sql.indexOf('select * into own from public.whimwren_memories'));
   const binding=readFileSync(new URL('../../../development/contracts/model-program/stage-admission/repo-integration-candidate/unvalidated-full-domain/exact-plan-binding.candidate.sql',import.meta.url),'utf8');assert(binding.includes('"raw_utf8":null'));assert(!/grant\s+execute/i.test(binding.replace(/--[^\n]*/g,'')));
 });
 test('Owner anchor 46b0ff1c keeps its old subject name; the compare translates it and still rejects any other name',async()=>{
@@ -132,8 +132,8 @@ test('Owner anchor 46b0ff1c keeps its old subject name; the compare translates i
   const f=fixture();f.foundation.recognizer.type_fields.model_final_recognizer=old;
   assert.equal((await createFullDomainConsumer(f.source,()=>now).verify(f.request)).m2_verdict,'NOT_ISSUED');
   assert.equal(old.subject.definition_id,'clued.model-program.DatasetSplit');
-  for(const name of ['other.model-program.DatasetSplit','clued.model-program.OtherSplit',null]){
+  for(const name of ['other.model-program.DatasetSplit','whimwren.model-program.OtherSplit',null]){
     const g=fixture();g.foundation.recognizer.type_fields.model_final_recognizer={...old,subject:{...old.subject,definition_id:name}};await denied(g);
   }
-  const h=fixture();h.foundation.recognizer.type_fields.model_final_recognizer={...old,subject:'clued.model-program.DatasetSplit'};await denied(h);
+  const h=fixture();h.foundation.recognizer.type_fields.model_final_recognizer={...old,subject:'whimwren.model-program.DatasetSplit'};await denied(h);
 });

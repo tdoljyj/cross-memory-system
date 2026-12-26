@@ -16,14 +16,14 @@ const LEGACY_SOURCES = [
   { path: "memory/决策.md", recordType: "decision", authority: "current" },
   { path: "memory/归档.md", recordType: "archive_snapshot", authority: "history" },
   {
-    path: "memory/contexts/projects/clued/日志.md",
+    path: "memory/contexts/projects/whimwren/日志.md",
     recordType: "event",
     authority: "legacy_evidence_only",
-    projectId: "clued",
+    projectId: "whimwren",
   },
 ];
 
-const CLUED_PATTERN = /(?:\bclued\b|clued-cloud|project:clued|continuity kernel|memory crud|两级五视图|正式 worker)/i;
+const WHIMWREN_PATTERN = /(?:\bwhimwren\b|whimwren-cloud|project:whimwren|continuity kernel|memory crud|两级五视图|正式 worker)/i;
 const OTHER_PROJECT_PATTERN = /(?:游戏原型|\bUE\b|山川夜语|剧情|工作室|Atlas|Maya)/i;
 const RETRACTED_PATTERN = /(?:撤回|已否决|已推翻|superseded|回退|不再采用|错误操作)/i;
 const BLOCKER_PATTERN = /(?:阻塞|阻断|blocked|无法继续|等待授权|待用户确认)/i;
@@ -52,7 +52,7 @@ function extractDate(text) {
 function classifyScope(source, heading, text) {
   if (source.projectId) return { scope: "project", project_id: source.projectId };
   const combined = `${heading} ${text}`;
-  if (CLUED_PATTERN.test(combined)) return { scope: "project", project_id: "clued" };
+  if (WHIMWREN_PATTERN.test(combined)) return { scope: "project", project_id: "whimwren" };
   return { scope: "global", project_id: null };
 }
 
@@ -76,10 +76,10 @@ function candidateRisk(source, scope, projectId, heading, text, validity) {
   if (scope === "global" && OTHER_PROJECT_PATTERN.test(combined)) {
     risks.push("missing_project_id");
   }
-  if (CLUED_PATTERN.test(combined) && OTHER_PROJECT_PATTERN.test(combined)) {
+  if (WHIMWREN_PATTERN.test(combined) && OTHER_PROJECT_PATTERN.test(combined)) {
     risks.push("cross_project_semantics");
   }
-  if (/\b(?:Clued|clued-cloud)\s*(?:=|改名|更名|别名)/i.test(combined)) {
+  if (/\b(?:Whimwren|whimwren-cloud)\s*(?:=|改名|更名|别名)/i.test(combined)) {
     risks.push("project_alias_review");
   }
   if (
@@ -147,7 +147,7 @@ function parseSource(source, markdown) {
       source_heading: heading || null,
       source_line: index + 1,
       source_date: extractDate(`${heading} ${normalized}`),
-      confidence: source.projectId || scope.project_id === "clued" ? "high" : "medium",
+      confidence: source.projectId || scope.project_id === "whimwren" ? "high" : "medium",
       content_sha256: sha256(normalized),
       preview: normalized.slice(0, 160),
       indicators,

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Search re-review (Task f46591b2): clued_search_context's input refusals
@@ -16,7 +16,7 @@ const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `whimwren_bnd_${'s'.repeat(43)}`;
 
 function mcp(name, args, method = 'tools/call') {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { authorization: `Bearer ${bindingToken}`, 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: method === 'tools/call' ? { name: publicName(name), arguments: args } : {} }),
@@ -80,7 +80,7 @@ test('an Agent gets summaries by default and full text on request; the REST rout
   }
   const { calls, restore } = mockFetch(() => Response.json({ results: [] }));
   try {
-    await worker.fetch(new Request('https://clued.test/v1/continuity/search', { method: 'POST',
+    await worker.fetch(new Request('https://whimwren.test/v1/continuity/search', { method: 'POST',
       headers: { authorization: `Bearer ${bindingToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({ session_token: 'x', query: 'q' }) }), env, ctx);
     const call = calls.find((c) => /whimwren_mcp_search_context$/.test(c.url));

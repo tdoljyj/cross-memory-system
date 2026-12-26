@@ -36,7 +36,7 @@ type OwnerNotifyReport = {
 };
 
 // RFC 8292 needs a contact for the sender; the Worker's own address unless the deployment sets another.
-const DEFAULT_SUBJECT = "mailto:owner-notify@clued.invalid";
+const DEFAULT_SUBJECT = "mailto:owner-notify@whimwren.invalid";
 const RPC_TIMEOUT_MS = 10_000;
 const TTL_SECONDS = 300;
 const DUE_RPC = "whimwren_owner_notify_due_v1";

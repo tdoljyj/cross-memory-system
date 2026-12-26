@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { build, stop as stopEsbuild } from 'esbuild';
-import { presentCluedLogCard } from '../app/record-presentation.ts';
+import { presentWhimwrenLogCard } from '../app/record-presentation.ts';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -146,7 +146,7 @@ async function recordListFunctionIdentity(client) {
     has_function_privilege('anon',p.oid,'EXECUTE') as anon_execute,
     has_function_privilege('authenticated',p.oid,'EXECUTE') as authenticated_execute
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='clued_private' and p.proname='record_list_core'
+    where n.nspname='whimwren_private' and p.proname='record_list_core'
       and pg_get_function_identity_arguments(p.oid)='p_user_id uuid, p_input jsonb'`)).rows[0];
 }
 
@@ -217,13 +217,13 @@ async function seed(client) {
     .map((id, index) => `('${id}','u${index + 1}@p5.invalid')`).join(',');
   await client.query(`insert into auth.users(id,email) values ${userRows}`);
   await client.query(`
-    insert into public.clued_organizations(id,tenant_key,name) values
+    insert into public.whimwren_organizations(id,tenant_key,name) values
       ('${IDS.orgA}','tenant-a','Tenant A'),('${IDS.orgB}','tenant-b','Tenant B');
-    insert into public.clued_workspaces(id,organization_id,workspace_key,name) values
+    insert into public.whimwren_workspaces(id,organization_id,workspace_key,name) values
       ('${IDS.wsA}','${IDS.orgA}','workspace-a','Workspace A'),
       ('${IDS.wsA2}','${IDS.orgA}','workspace-a2','Workspace A2'),
       ('${IDS.wsB}','${IDS.orgB}','workspace-b','Workspace B');
-    insert into public.clued_workspace_memberships(
+    insert into public.whimwren_workspace_memberships(
       organization_id,workspace_id,user_id,role,scopes,purposes,expires_at
     ) values
       ('${IDS.orgA}','${IDS.wsA}','${IDS.userOwner}','owner',array['canonical:read','canonical:write','project:read','project:write','audit:read'],array['project_delivery'],now()+interval '1 day'),
@@ -332,9 +332,9 @@ async function row(client, id) {
 async function counts(client, idempotencyKey) {
   return (await client.query(`
     select
-      (select count(*)::int from public.clued_p5_idempotency where idempotency_key=$1) as idempotency,
-      (select count(*)::int from public.clued_p5_events e join public.clued_p5_idempotency i on i.id=e.idempotency_id where i.idempotency_key=$1) as events,
-      (select count(*)::int from public.clued_p5_receipts r join public.clued_p5_idempotency i on i.id=r.idempotency_id where i.idempotency_key=$1) as receipts
+      (select count(*)::int from public.whimwren_p5_idempotency where idempotency_key=$1) as idempotency,
+      (select count(*)::int from public.whimwren_p5_events e join public.whimwren_p5_idempotency i on i.id=e.idempotency_id where i.idempotency_key=$1) as events,
+      (select count(*)::int from public.whimwren_p5_receipts r join public.whimwren_p5_idempotency i on i.id=r.idempotency_id where i.idempotency_key=$1) as receipts
   `, [idempotencyKey])).rows[0];
 }
 
@@ -578,8 +578,8 @@ async function writeEvidence(summary) {
 }
 
 test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, and RLS', async () => {
-  const databaseDir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-p5-pg-'));
-  const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-p5-worker-'));
+  const databaseDir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-p5-pg-'));
+  const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-p5-worker-'));
   const localPassword = crypto.randomBytes(24).toString('hex');
   const server = newCluster({ databaseDir, user: 'postgres', password: localPassword,
     persistent: false, onLog: () => {}, onError: (message) => process.stderr.write(`${message}\n`) });
@@ -614,7 +614,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(logList[0].canonical_event_type, 'production_deployment_completed');
     equal(logList[0].change_summary[2].summary, 'healthz 200');
     equal(logList[0].committed_canonical_version, 580);
-    const logCard = presentCluedLogCard(logList[0], '日志', 'zh-CN');
+    const logCard = presentWhimwrenLogCard(logList[0], '日志', 'zh-CN');
     equal(logCard.title, '日志可读化版本已部署');
     equal(logCard.summary, '97/97 项验证通过；构建通过；健康检查返回 200。');
     equal(logCard.tone, 'success');
@@ -640,16 +640,16 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       has_function_privilege('service_role',p.oid,'EXECUTE') service_execute,
       has_function_privilege('clued_p5_gateway',p.oid,'EXECUTE') gateway_execute
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and p.proname like 'clued_p5_%' order by p.proname`)).rows;
+      where n.nspname='public' and p.proname like 'whimwren_p5_%' order by p.proname`)).rows;
     check(rpcPrivileges.length >= 8, 'all public P5 RPCs discovered');
     check(rpcPrivileges.every((item) => !item.anon_execute && !item.authenticated_execute
       && !item.service_execute && item.gateway_execute), 'P5 RPC EXECUTE belongs only to gateway');
     const gatewayDataPrivileges = (await admin.query(`select
-      has_table_privilege('clued_p5_gateway','public.clued_p5_gateway_attempts','SELECT')
-      or has_table_privilege('clued_p5_gateway','public.clued_p5_gateway_attempts','INSERT')
-      or has_table_privilege('clued_p5_gateway','public.clued_p5_gateway_attempts','UPDATE')
-      or has_table_privilege('clued_p5_gateway','public.clued_p5_gateway_attempts','DELETE') as any_table,
-      has_function_privilege('clued_p5_gateway','clued_private.p5_mutate_gateway_core(text,jsonb)','EXECUTE') as private_core`)).rows[0];
+      has_table_privilege('clued_p5_gateway','public.whimwren_p5_gateway_attempts','SELECT')
+      or has_table_privilege('clued_p5_gateway','public.whimwren_p5_gateway_attempts','INSERT')
+      or has_table_privilege('clued_p5_gateway','public.whimwren_p5_gateway_attempts','UPDATE')
+      or has_table_privilege('clued_p5_gateway','public.whimwren_p5_gateway_attempts','DELETE') as any_table,
+      has_function_privilege('clued_p5_gateway','whimwren_private.p5_mutate_gateway_core(text,jsonb)','EXECUTE') as private_core`)).rows[0];
     equal(gatewayDataPrivileges, { any_table: false, private_core: false });
 
     const directAnon = await clientFor(server, { role: 'anon' });
@@ -679,7 +679,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(await row(admin, IDS.recordAuth), { version: '1', content: 'recordAuth-v1' });
     const advisorOutput = runSupabaseSecurityAdvisors(server.options.port, localPassword);
     check(typeof advisorOutput === 'string', 'Supabase security advisors executed');
-    check(!/clued_p5_[^\n]*(anon|authenticated)[^\n]*(execute|security definer)/i.test(advisorOutput),
+    check(!/whimwren_p5_[^\n]*(anon|authenticated)[^\n]*(execute|security definer)/i.test(advisorOutput),
       'Supabase advisors report no P5 executable SECURITY DEFINER finding');
     record('supabase_advisors_evidence.jsonl', 'P5_GATEWAY_RPC_PRIVILEGE_AND_ADVISOR', {
       public_p5_rpc_count: rpcPrivileges.length,
@@ -724,8 +724,8 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(casLoser.error.actual_version, 2);
     equal((await row(admin, IDS.recordCas)).version, '2');
     const casAggregate = await admin.query(`select count(*)::int events,
-      (select count(*)::int from public.clued_p5_receipts where target_id=$1 and status='committed') receipts
-      from public.clued_p5_events where target_id=$1`, [IDS.recordCas]);
+      (select count(*)::int from public.whimwren_p5_receipts where target_id=$1 and status='committed') receipts
+      from public.whimwren_p5_events where target_id=$1`, [IDS.recordCas]);
     equal(casAggregate.rows[0], { events: 1, receipts: 1 });
     record('concurrent_cas_evidence.jsonl', 'F15_same_base_real_concurrency', {
       connections: ['owner-independent-pg-connection', 'editor-independent-pg-connection'], base_version: 1,
@@ -796,8 +796,8 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       equal(retry, failed, `${fault} retry must be deterministic`);
       equal(await row(admin, target), before, `${fault} must preserve canonical row`);
       const aggregate = await admin.query(`select
-        (select count(*)::int from public.clued_p5_events where target_id=$1) events,
-        (select count(*)::int from public.clued_p5_receipts where target_id=$1 and status='committed') committed_receipts`, [target]);
+        (select count(*)::int from public.whimwren_p5_events where target_id=$1) events,
+        (select count(*)::int from public.whimwren_p5_receipts where target_id=$1 and status='committed') committed_receipts`, [target]);
       equal(aggregate.rows[0], { events: 0, committed_receipts: 0 });
       record('transaction_rollback_evidence.jsonl', `F18_${fault}`, {
         old_version: before.version, final_version: (await row(admin, target)).version,
@@ -935,7 +935,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(await counts(admin, 'worker-concurrent-shared-attempt'),
       { idempotency: 1, events: 1, receipts: 1 });
     const completedAttemptRow = (await admin.query(`select status,canonical_result
-      from public.clued_p5_gateway_attempts where id=$1`,
+      from public.whimwren_p5_gateway_attempts where id=$1`,
     [committedBarrierState.attempt_id])).rows[0];
     equal(completedAttemptRow.status, 'completed');
     equal(completedAttemptRow.canonical_result, workerConcurrentA.result);
@@ -996,7 +996,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(await counts(admin, 'worker-concurrent-failed-attempt'),
       { idempotency: 1, events: 0, receipts: 1 });
     const failedAttemptRow = (await admin.query(`select status,canonical_result
-      from public.clued_p5_gateway_attempts where id=$1`,
+      from public.whimwren_p5_gateway_attempts where id=$1`,
     [failedBarrierState.attempt_id])).rows[0];
     equal(failedAttemptRow.status, 'failed');
     equal(failedAttemptRow.canonical_result, workerFailedA.result);
@@ -1169,7 +1169,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     // retry still replays the permanent Idempotency result. None of the three
     // old-ID entrypoints may release Attempt-local canonical_result.
     for (const [terminalStatus, attemptId, exactInput, canonicalResult] of terminalMismatchCases) {
-      await admin.query(`update public.clued_p5_gateway_attempts
+      await admin.query(`update public.whimwren_p5_gateway_attempts
         set expires_at=now()-interval '1 second' where id=$1`, [attemptId]);
       const expiredTerminalMutate = await rawRpc(owner, 'clued_p5_mutate',
         [TOKENS.worker, exactInput, attemptId]);
@@ -1185,7 +1185,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       equal(fullRetry.status, 'replayed');
       equal(fullRetry.canonical_result, canonicalResult,
         `${terminalStatus} full retry replays permanent Idempotency result`);
-      const terminalRow = (await admin.query(`select status from public.clued_p5_gateway_attempts
+      const terminalRow = (await admin.query(`select status from public.whimwren_p5_gateway_attempts
         where id=$1`, [attemptId])).rows[0];
       equal(terminalRow.status, terminalStatus,
         `${terminalStatus} audit lifecycle is not overwritten by TTL expiry`);
@@ -1206,13 +1206,13 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     const expiredInput = mutation(ownerCtx, IDS.recordAttemptExpired, 1,
       'attempt-expired-reissue', 'expired-reissued-v2');
     const expiredAttempt = await rawRpc(owner, 'clued_p5_attempt_begin', [TOKENS.owner, expiredInput]);
-    await admin.query(`update public.clued_p5_gateway_attempts set expires_at=now()-interval '1 second'
+    await admin.query(`update public.whimwren_p5_gateway_attempts set expires_at=now()-interval '1 second'
       where id=$1`, [expiredAttempt.attempt_id]);
     const reissuedAttempt = await rawRpc(owner, 'clued_p5_attempt_begin', [TOKENS.owner, expiredInput]);
     equal(reissuedAttempt.status, 'open');
     check(reissuedAttempt.attempt_id !== expiredAttempt.attempt_id,
       'expired open Attempt is replaced by a distinct open Attempt');
-    const expiredAttemptRow = (await admin.query(`select status from public.clued_p5_gateway_attempts
+    const expiredAttemptRow = (await admin.query(`select status from public.whimwren_p5_gateway_attempts
       where id=$1`, [expiredAttempt.attempt_id])).rows[0];
     equal(expiredAttemptRow.status, 'expired');
     const oldExpiredMutation = await rawRpc(owner, 'clued_p5_mutate',
@@ -1257,7 +1257,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       'worker-expired-attempt-reissue', 'expired-concurrent-v2');
     const oldConcurrentAttempt = await rawRpc(owner, 'clued_p5_attempt_begin',
       [TOKENS.worker, expiredConcurrentInput]);
-    await admin.query(`update public.clued_p5_gateway_attempts
+    await admin.query(`update public.whimwren_p5_gateway_attempts
       set expires_at=now()-interval '1 second' where id=$1`, [oldConcurrentAttempt.attempt_id]);
     const expiredRetryBarrier = concurrentAttemptBarrier();
     const expiredRetryCalls = [];
@@ -1288,7 +1288,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(await counts(admin, 'worker-expired-attempt-reissue'),
       { idempotency: 1, events: 1, receipts: 1 });
     const expiredRetryAttempts = (await admin.query(`select status,count(*)::int as count
-      from public.clued_p5_gateway_attempts where idempotency_key=$1 group by status order by status`,
+      from public.whimwren_p5_gateway_attempts where idempotency_key=$1 group by status order by status`,
     ['worker-expired-attempt-reissue'])).rows;
     equal(expiredRetryAttempts, [
       { status: 'completed', count: 1 },
@@ -1331,7 +1331,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       const workerBInput = mutation(workerCtxB, targetId, 1, key, body);
       const oldAttempt = await rawRpc(owner, 'clued_p5_attempt_begin', [TOKENS.worker, input]);
       equal(oldAttempt.status, 'open');
-      await admin.query(`update public.clued_p5_gateway_attempts
+      await admin.query(`update public.whimwren_p5_gateway_attempts
         set status='expired',expires_at=now()-interval '1 second' where id=$1`,
       [oldAttempt.attempt_id]);
 
@@ -1378,7 +1378,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
         count(*) filter (where status='open')::int as open,
         count(*) filter (where status in ('completed','failed'))::int as terminal,
         count(*) filter (where status<>'expired')::int as non_expired
-        from public.clued_p5_gateway_attempts
+        from public.whimwren_p5_gateway_attempts
         where binding_id=$1 and idempotency_key=$2`, [IDS.bindWorker, key])).rows[0];
       equal(attemptCounts, { expired: 1, open: 0, terminal: 1, non_expired: 1 });
       const sideEffects = await counts(admin, key);
@@ -1387,7 +1387,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
         : { idempotency: 1, events: 0, receipts: 1 });
       equal((await row(admin, targetId)).version, terminalStatus === 'committed' ? '2' : '1');
       const lineage = (await admin.query(`select id,status,issuance_parent
-        from public.clued_p5_gateway_attempts
+        from public.whimwren_p5_gateway_attempts
         where binding_id=$1 and idempotency_key=$2 order by created_at,id`,
       [IDS.bindWorker, key])).rows;
       equal(lineage.length, 2);
@@ -1442,7 +1442,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     let immutableParentError;
     await admin.query('begin');
     try {
-      await admin.query(`update public.clued_p5_gateway_attempts
+      await admin.query(`update public.whimwren_p5_gateway_attempts
         set issuance_parent='forged-parent' where id=$1`,
       [committedLinearization.lineage[1].id]);
     } catch (error) {
@@ -1470,7 +1470,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     globalThis.fetch = originalFetch;
     equal(differentBody.error.type, 'IDEMPOTENCY_PAYLOAD_CONFLICT');
     const committedAttemptTotal = (await admin.query(`select count(*)::int as count
-      from public.clued_p5_gateway_attempts where binding_id=$1 and idempotency_key=$2`,
+      from public.whimwren_p5_gateway_attempts where binding_id=$1 and idempotency_key=$2`,
     [IDS.bindWorker, 'attempt-reissue-linear-committed'])).rows[0].count;
     equal(committedAttemptTotal, 2, 'different body creates no additional Attempt');
 
@@ -1498,11 +1498,11 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       'attempt-reissue-linear-reexpired', 'reexpired-v2');
     const reexpiredRoot = await rawRpc(owner, 'clued_p5_attempt_begin',
       [TOKENS.worker, reexpiredInput]);
-    await admin.query(`update public.clued_p5_gateway_attempts
+    await admin.query(`update public.whimwren_p5_gateway_attempts
       set expires_at=now()-interval '1 second' where id=$1`, [reexpiredRoot.attempt_id]);
     const reexpiredSuccessor = await rawRpc(owner, 'clued_p5_attempt_begin',
       [TOKENS.worker, reexpiredInput]);
-    await admin.query(`update public.clued_p5_gateway_attempts
+    await admin.query(`update public.whimwren_p5_gateway_attempts
       set expires_at=now()-interval '1 second' where id=$1`, [reexpiredSuccessor.attempt_id]);
     const reexpiredGrandchild = await rawRpc(owner, 'clued_p5_attempt_begin',
       [TOKENS.worker, reexpiredInput]);
@@ -1513,7 +1513,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(reexpiredReplay.status, 'replayed');
     equal(reexpiredReplay.canonical_result, reexpiredResult);
     const reexpiredLineage = (await admin.query(`select id,status,issuance_parent
-      from public.clued_p5_gateway_attempts where binding_id=$1 and idempotency_key=$2
+      from public.whimwren_p5_gateway_attempts where binding_id=$1 and idempotency_key=$2
       order by created_at,id`, [IDS.bindWorker, 'attempt-reissue-linear-reexpired'])).rows;
     equal(reexpiredLineage, [
       { id: reexpiredRoot.attempt_id, status: 'expired', issuance_parent: 'root' },
@@ -1542,7 +1542,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       'attempt-expiry-row-lock-race', 'lock-race-v2');
     const lockRaceAttempt = await rawRpc(owner, 'clued_p5_attempt_begin',
       [TOKENS.owner, lockRaceInput]);
-    await admin.query(`update public.clued_p5_gateway_attempts
+    await admin.query(`update public.whimwren_p5_gateway_attempts
       set expires_at=now()+interval '200 milliseconds' where id=$1`, [lockRaceAttempt.attempt_id]);
     const lockingMutation = await clientFor(server, { faults: true });
     const lockRaceRetry = await clientFor(server, { faults: true });
@@ -1563,7 +1563,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     const lockRaceReplay = await waitingRetryPromise;
     equal(lockRaceReplay.status, 'replayed');
     equal(lockRaceReplay.canonical_result, uncommittedCanonicalResult);
-    const lockRaceAttemptRows = (await admin.query(`select id,status from public.clued_p5_gateway_attempts
+    const lockRaceAttemptRows = (await admin.query(`select id,status from public.whimwren_p5_gateway_attempts
       where idempotency_key=$1 order by created_at`, ['attempt-expiry-row-lock-race'])).rows;
     equal(lockRaceAttemptRows, [{ id: lockRaceAttempt.attempt_id, status: 'completed' }]);
     equal(await row(admin, IDS.recordAttemptExpiryLockRace),
@@ -1590,7 +1590,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       'attempt-missing-result-fail-closed', 'must-not-write');
     const missingResultAttempt = await rawRpc(owner, 'clued_p5_attempt_begin',
       [TOKENS.owner, missingResultInput]);
-    await admin.query(`update public.clued_p5_gateway_attempts
+    await admin.query(`update public.whimwren_p5_gateway_attempts
       set status='completed',canonical_result=null,completed_at=now() where id=$1`,
     [missingResultAttempt.attempt_id]);
     const missingResultMutation = await rawRpc(owner, 'clued_p5_mutate',
@@ -1662,16 +1662,16 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     const forgedProject = await rpc(owner, 'clued_p5_mutate', TOKENS.owner, forgedProjectInput);
     equal(forgedProject.error.type, 'P5_TARGET_SCOPE_DENIED');
     equal((await row(admin, IDS.recordTenantB)).content, 'tenant-b-v1');
-    const serviceDenialAudits = Number((await admin.query(`select count(*) from public.clued_p5_audit_events
+    const serviceDenialAudits = Number((await admin.query(`select count(*) from public.whimwren_p5_audit_events
       where result='rejected' and target_id=any($1::uuid[])`,
     [[IDS.recordTenantB, IDS.recordPrivate, IDS.projectB]])).rows[0].count);
     equal(serviceDenialAudits, 3, 'every service-layer forged target is audited');
 
     // Real RLS under the authenticated role. Claims only identify the binding; DB rows revalidate it.
     async function rlsRead(userId, bindingId, org, ws, ctxKey = 'project:p5', policy = 1, epoch = 1) {
-      const claims = { app_metadata: { clued_binding_id: bindingId, clued_organization_id: org,
-        clued_workspace_id: ws, clued_context_key: ctxKey, clued_purpose: 'project_delivery',
-        clued_policy_version: String(policy), clued_revocation_epoch: String(epoch) } };
+      const claims = { app_metadata: { whimwren_binding_id: bindingId, whimwren_organization_id: org,
+        whimwren_workspace_id: ws, whimwren_context_key: ctxKey, whimwren_purpose: 'project_delivery',
+        whimwren_policy_version: String(policy), whimwren_revocation_epoch: String(epoch) } };
       await admin.query('begin');
       try {
         await admin.query('set local role authenticated');
@@ -1695,9 +1695,9 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     await admin.query('begin');
     try {
       await admin.query('set local role authenticated');
-      const claims = { app_metadata: { clued_binding_id: IDS.bindOwner, clued_organization_id: IDS.orgA,
-        clued_workspace_id: IDS.wsA, clued_context_key: 'project:p5', clued_purpose: 'project_delivery',
-        clued_policy_version: '1', clued_revocation_epoch: '1' } };
+      const claims = { app_metadata: { whimwren_binding_id: IDS.bindOwner, whimwren_organization_id: IDS.orgA,
+        whimwren_workspace_id: IDS.wsA, whimwren_context_key: 'project:p5', whimwren_purpose: 'project_delivery',
+        whimwren_policy_version: '1', whimwren_revocation_epoch: '1' } };
       await admin.query(`select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)`,
         [IDS.userOwner, JSON.stringify(claims)]);
       rlsWriteRowCount = (await admin.query('update public.whimwren_memories set content=$1 where id=$2', ['rls-forbidden', IDS.recordTenantB])).rowCount;
@@ -1736,27 +1736,27 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       mutation(context({ role: 'denied', sessionToken: deniedOpen }), IDS.recordAuth, 1, 'f22-denied-write', 'forbidden'));
     equal(deniedWrite.error.type, 'P5_ROLE_WRITE_DENIED');
 
-    await admin.query(`update public.clued_workspace_memberships set role='reader',revocation_epoch=2
+    await admin.query(`update public.whimwren_workspace_memberships set role='reader',revocation_epoch=2
       where organization_id=$1 and workspace_id=$2 and user_id=$3`, [IDS.orgA, IDS.wsA, IDS.userEditor]);
     const roleDowngrade = await rpc(editor, 'clued_p5_mutate', TOKENS.editor,
       mutation(editorCtx, IDS.recordAuth, 1, 'f22-role-downgrade', 'forbidden'));
     equal(roleDowngrade.error.type, 'P5_ROLE_CHANGED');
-    await admin.query(`update public.clued_workspace_memberships set role='editor',revocation_epoch=1
+    await admin.query(`update public.whimwren_workspace_memberships set role='editor',revocation_epoch=1
       where organization_id=$1 and workspace_id=$2 and user_id=$3`, [IDS.orgA, IDS.wsA, IDS.userEditor]);
 
-    await admin.query(`update public.clued_workspace_memberships set scopes=array['canonical:read','project:read','audit:read']
+    await admin.query(`update public.whimwren_workspace_memberships set scopes=array['canonical:read','project:read','audit:read']
       where organization_id=$1 and workspace_id=$2 and user_id=$3`, [IDS.orgA, IDS.wsA, IDS.userEditor]);
     const scopeShrink = await rpc(editor, 'clued_p5_mutate', TOKENS.editor,
       mutation(editorCtx, IDS.recordAuth, 1, 'f22-scope-shrink', 'forbidden'));
     equal(scopeShrink.error.type, 'P5_SCOPE_DENIED');
-    await admin.query(`update public.clued_workspace_memberships set scopes=array['canonical:read','canonical:write','project:read','project:write','audit:read']
+    await admin.query(`update public.whimwren_workspace_memberships set scopes=array['canonical:read','canonical:write','project:read','project:write','audit:read']
       where organization_id=$1 and workspace_id=$2 and user_id=$3`, [IDS.orgA, IDS.wsA, IDS.userEditor]);
 
-    await admin.query('update public.clued_organizations set policy_version=2 where id=$1', [IDS.orgA]);
+    await admin.query('update public.whimwren_organizations set policy_version=2 where id=$1', [IDS.orgA]);
     const policyChanged = await rpc(owner, 'clued_p5_mutate', TOKENS.owner,
       mutation(ownerCtx, IDS.recordAuth, 1, 'f22-policy-change', 'forbidden'));
     equal(policyChanged.error.type, 'P5_POLICY_VERSION_CHANGED');
-    await admin.query('update public.clued_organizations set policy_version=1 where id=$1', [IDS.orgA]);
+    await admin.query('update public.whimwren_organizations set policy_version=1 where id=$1', [IDS.orgA]);
     record('binding_revocation_role_scope_evidence.jsonl', 'F22_fresh_authorization_matrix', {
       revoked_binding_old_session: revokedRetry.error.type, reader_write: readerWrite.error.type,
       denied_write: deniedWrite.error.type,
@@ -1776,12 +1776,12 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       const result = await rpc(actorClient, 'clued_p5_mutate', token,
         mutation(context({ sessionToken: session }), target, 1, `actor-${kind}-write`, `${kind}-v2`));
       equal(result.status, 'committed');
-      const audit = (await admin.query('select actor_kind,service_account_actor,automation_actor from public.clued_p5_audit_events where target_id=$1 and result=$2', [target, 'committed'])).rows[0];
+      const audit = (await admin.query('select actor_kind,service_account_actor,automation_actor from public.whimwren_p5_audit_events where target_id=$1 and result=$2', [target, 'committed'])).rows[0];
       equal(audit.actor_kind, kind);
       if (kind === 'service_account') check(audit.service_account_actor, 'service actor identifier recorded');
       if (kind === 'automation') check(audit.automation_actor, 'automation actor identifier recorded');
     }
-    const agentAuditKinds = (await admin.query(`select distinct actor_kind from public.clued_p5_audit_events order by actor_kind`)).rows.map((item) => item.actor_kind);
+    const agentAuditKinds = (await admin.query(`select distinct actor_kind from public.whimwren_p5_audit_events order by actor_kind`)).rows.map((item) => item.actor_kind);
     check(agentAuditKinds.includes('agent_binding') && agentAuditKinds.includes('user')
       && agentAuditKinds.includes('service_account') && agentAuditKinds.includes('automation'), 'all actor kinds audited');
     record('binding_revocation_role_scope_evidence.jsonl', 'P5_actor_identity_matrix', {
@@ -1865,7 +1865,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       new_context_authorized: true, new_workspace_mutation: newWorkspaceResult,
     });
 
-    const rejectedAudits = Number((await admin.query(`select count(*) from public.clued_p5_audit_events where result in ('rejected','failed')`)).rows[0].count);
+    const rejectedAudits = Number((await admin.query(`select count(*) from public.whimwren_p5_audit_events where result in ('rejected','failed')`)).rows[0].count);
     check(rejectedAudits >= 10, 'rejections and failures are audited');
     const summary = {
       postgres_version: pgVersion,
@@ -1879,16 +1879,16 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       sources_read: [
         'docs/clued-two-level-views/Clued_校验不变量与去重矩阵_v1.1.md',
         'docs/clued-two-level-views/Clued_单一数据源与两级五视图架构方案_v1.6.md',
-        'apps/clued-cloud/AGENTS.md',
-        'apps/clued-cloud/worker/continuity.ts',
-        'apps/clued-cloud/worker/records.ts',
-        'apps/clued-cloud/worker/projects.ts',
+        'apps/whimwren-cloud/AGENTS.md',
+        'apps/whimwren-cloud/worker/continuity.ts',
+        'apps/whimwren-cloud/worker/records.ts',
+        'apps/whimwren-cloud/worker/projects.ts',
         'apps/clued-cloud/supabase/migrations/20260825171129_clued_m1_runtime_contracts.sql',
         'apps/clued-cloud/supabase/migrations/20260827031728_clued_p5_tenant_isolation_concurrent_writes.sql',
-        'apps/clued-cloud/supabase/migrations/20260827050750_p5_gateway_attempt_commit_failure.sql',
-        'apps/clued-cloud/supabase/migrations/20260827062132_p5_concurrent_attempt_replay.sql',
-        'apps/clued-cloud/supabase/migrations/20260827072012_p5_expired_attempt_reissue.sql',
-        'apps/clued-cloud/supabase/migrations/20260827084500_p5_attempt_reissue_linearization.sql',
+        'apps/whimwren-cloud/supabase/migrations/20260827050750_p5_gateway_attempt_commit_failure.sql',
+        'apps/whimwren-cloud/supabase/migrations/20260827062132_p5_concurrent_attempt_replay.sql',
+        'apps/whimwren-cloud/supabase/migrations/20260827072012_p5_expired_attempt_reissue.sql',
+        'apps/whimwren-cloud/supabase/migrations/20260827084500_p5_attempt_reissue_linearization.sql',
         'apps/clued-cloud/supabase/migrations/20260828125643_clued_log_card_api_contract_v12.sql',
         'apps/clued-cloud/supabase/migrations/20260829091757_clued_log_isolation_forward_fix.sql',
         'archive/legacy/cloud-postgres-k2/README.md',
@@ -1912,13 +1912,13 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       // The package exit hook otherwise calls stop() after taskkill and can
       // attach an exit listener after the event has already fired.
       server.process = undefined;
-      if (path.dirname(databaseDir) === os.tmpdir() && path.basename(databaseDir).startsWith('clued-p5-pg-')) {
+      if (path.dirname(databaseDir) === os.tmpdir() && path.basename(databaseDir).startsWith('whimwren-p5-pg-')) {
         await removeTestDirectory(databaseDir);
       }
     } else {
       await stopCluster(server);
     }
-    if (path.dirname(bundleDir) === os.tmpdir() && path.basename(bundleDir).startsWith('clued-p5-worker-')) {
+    if (path.dirname(bundleDir) === os.tmpdir() && path.basename(bundleDir).startsWith('whimwren-p5-worker-')) {
       await removeTestDirectory(bundleDir);
     }
   }
