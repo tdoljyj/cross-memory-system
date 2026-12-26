@@ -1,0 +1,29 @@
+{
+  "schema": "whimwren.agent-contract-release-before-close-successor/1",
+  "source_version": 74,
+  "target_version": 75,
+  "source_document_normalized_sha256": "66ad3aba426359362c3506d1a0597d0ad3562f17c5387e8858680e6cdc8f52b1",
+  "target_document_normalized_sha256": "920f3726932e173f55d1378942ebc78f223706134f8dbb6ba9a328017fe668fc",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 74",
+      "after": "Contract version: 75"
+    },
+    {
+      "id": "line-66",
+      "before": "9. Before you close a Task that is a step of a design, read the design's remaining steps and deferred items and check that each has a Task, active or done; create any that is missing in the same turn. When a premise of a remaining step changes (an Owner decision, a dependency, a blocker), record the change on that step's Task.",
+      "after": "9. Release first, then close the Task; when the Owner cancels it, close it at once, then close its pull requests. Before you close a Task that is a step of a design, read the design's remaining steps and deferred items and check that each has a Task, active or done; create any that is missing in the same turn. When a premise of a remaining step changes (an Owner decision, a dependency, a blocker), record the change on that step's Task."
+    },
+    {
+      "id": "line-73",
+      "before": "4. On a rejection, fix the stated cause and retry once:",
+      "after": "4. On a rejection, first compare the answer with the request you actually sent, then fix the stated cause and retry once. When you report it, give the error code, the Receipt ID when there is one and the field names you sent, and label any cause you did not check as a guess:"
+    },
+    {
+      "id": "line-106",
+      "before": "| `INVALID_RECORD_FIELDS` | Missing or malformed fields; MCP returns an HTTP 200 `isError: true` rejected tool result | Read `error.missing_fields` and `error.invalid_fields`, fix the listed fields and retry once; field paths and error codes are returned without request values |",
+      "after": "| `INVALID_RECORD_FIELDS` | Missing or malformed fields; MCP returns an HTTP 200 `isError: true` rejected tool result | The answer lists every missing, malformed, misplaced and not allowed field at once, with the field names received and the expected request. Correct all of them in one retry; request values are not returned |"
+    }
+  ]
+}
