@@ -15,6 +15,8 @@ Design: docs/engineering/shared-rules-memory/README.md §4.1-§4.3.
 
 This script never writes to Whimwren and never uses the network. Every error
 lets the action through: it must not hold up the user's message or tool call.
+Hooks of parallel sessions and subagents share these files: read-change-write runs
+under a file lock, which is waited for briefly and then done without.
 
 Switches (any set to "off"): WHIMWREN_RULES (all), WHIMWREN_RULES_CAPTURE,
 WHIMWREN_RULES_DELIVERY, WHIMWREN_RULES_MEMORY_GUARD, WHIMWREN_RULES_STOP.
@@ -27,7 +29,9 @@ import os
 import re
 import sys
 import tempfile
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -39,6 +43,7 @@ import whimwren_capture_guard as guard  # noqa: E402  (the sibling copy in the p
 
 WORDS_FILE = HERE / "whimwren_rules_words.json"
 CONTEXT_LIMIT = 9500  # the Host caps a hook's additional context at 10,000 characters
+LOCK_WAIT = 2.0  # seconds; another hook holds a lock for milliseconds
 BEIJING = timezone(timedelta(hours=8))
 
 # --- screening ---------------------------------------------------------------
@@ -100,6 +105,66 @@ def norm(text: str) -> str:
 
 # --- storage -----------------------------------------------------------------
 
+def try_lock(handle) -> bool:
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+@contextmanager
+def locked(folder: Path, wait: float = LOCK_WAIT):
+    """One writer at a time in `folder`. Yields whether the lock was got; without it the
+    caller still goes on. Not reentrant. Closing the file releases it, also after a crash."""
+    handle = None
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        handle = open(folder / ".lock", "a+b")
+    except OSError:
+        pass
+    try:
+        held, deadline = False, time.monotonic() + wait
+        while handle is not None:
+            held = try_lock(handle)
+            if held or time.monotonic() >= deadline:
+                break
+            time.sleep(0.02)
+        yield held
+    finally:
+        if handle is not None:
+            handle.close()
+
+
+def patiently(action):
+    """Windows refuses, for a moment, to open or replace a file another process has open."""
+    for _ in range(20):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(0.02)
+    return action()
+
+
+def write_atomic(path: Path, content: bytes) -> None:
+    """Readers see the old file or the new one, never a part."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        draft.write_bytes(content)
+        patiently(lambda: os.replace(draft, path))
+    finally:
+        try:
+            draft.unlink()
+        except OSError:
+            pass
+
 def one_line(value) -> str:
     return " ".join(str(value or "").splitlines())
 
@@ -111,7 +176,8 @@ def state_path(session: str) -> Path:
 
 def load_state(session: str) -> dict:
     try:
-        data = json.loads(state_path(session).read_text(encoding="utf-8"))
+        path = state_path(session)
+        data = json.loads(patiently(lambda: path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -119,11 +185,18 @@ def load_state(session: str) -> dict:
 
 def save_state(session: str, state: dict) -> None:
     try:
-        path = state_path(session)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(state), encoding="utf-8")
+        write_atomic(state_path(session), json.dumps(state).encode("utf-8"))
     except OSError:
         pass
+
+
+def update_state(session: str, change):
+    """Apply `change` to the session's state as it is now; returns what `change` returns."""
+    with locked(state_path(session).parent):
+        state = load_state(session)
+        result = change(state)
+        save_state(session, state)
+    return result
 
 
 def data_dir(session: str) -> Path:
@@ -159,30 +232,40 @@ class Retention:
     def involves(self, session: str) -> bool:
         return any(sid == session for sid, _ in self.sessions())
 
+    def update(self, change) -> None:
+        """Apply `change` to the file as it is now, not to this possibly old copy of it;
+        a retention settled in the meantime stays deleted."""
+        with locked(self.path.parent):
+            fresh = read_retention(self.path)
+            if fresh:
+                change(fresh)
+                fresh.save()
+                self.head, self.handled = fresh.head, fresh.handled
+
     def hand_to(self, session: str, transcript: str) -> None:
+        def add(item: Retention) -> None:
+            if not item.involves(session):
+                item.handled.append({"session": session, "transcript": transcript})
+
         if not self.involves(session):
-            self.handled.append({"session": session, "transcript": transcript})
-            if self.path.exists():
-                self.save()
+            self.update(add)
 
     def save(self) -> None:
         lines = [f"{key}: {one_line(value)}" for key, value in self.head.items()]
         lines += ["handled: " + json.dumps(item, ensure_ascii=False) for item in self.handled]
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        draft = self.path.with_suffix(f".{os.getpid()}.tmp")
-        draft.write_bytes(("\n".join(lines) + "\n\n" + self.text).encode("utf-8"))
-        os.replace(draft, self.path)
+        write_atomic(self.path, ("\n".join(lines) + "\n\n" + self.text).encode("utf-8"))
 
     def delete(self) -> None:
-        try:
-            self.path.unlink()
-        except OSError:
-            pass
+        with locked(self.path.parent):
+            try:
+                patiently(self.path.unlink)
+            except OSError:
+                pass
 
 
 def read_retention(path: Path) -> Retention | None:
     try:
-        raw = path.read_bytes().decode("utf-8", "replace")
+        raw = patiently(path.read_bytes).decode("utf-8", "replace")
     except OSError:
         return None
     header, _, text = raw.partition("\n\n")
@@ -206,15 +289,16 @@ def retentions(data: Path) -> list:
 
 def retain(data: Path, kind: str, session: str, transcript: str, text: str,
            prompt_id: str = "", target: str = "") -> Retention:
-    for item in retentions(data):
-        if (item.kind, item.head.get("session"), item.head.get("prompt_id", ""), item.head.get("path", ""),
-                item.text) == (kind, session, prompt_id, target, text):
-            return item
-    head = {"kind": kind, "session": session, "prompt_id": prompt_id, "transcript": transcript,
-            "time": datetime.now(BEIJING).isoformat(timespec="seconds"), "path": target}
-    item = Retention(data / "rules" / f"{uuid.uuid4()}.txt", head, [], text)
-    item.save()
-    return item
+    with locked(data / "rules"):
+        for item in retentions(data):
+            if (item.kind, item.head.get("session"), item.head.get("prompt_id", ""), item.head.get("path", ""),
+                    item.text) == (kind, session, prompt_id, target, text):
+                return item
+        head = {"kind": kind, "session": session, "prompt_id": prompt_id, "transcript": transcript,
+                "time": datetime.now(BEIJING).isoformat(timespec="seconds"), "path": target}
+        item = Retention(data / "rules" / f"{uuid.uuid4()}.txt", head, [], text)
+        item.save()
+        return item
 
 
 # --- transcripts -------------------------------------------------------------
@@ -295,8 +379,10 @@ def candidates(transcript: str, prompt_id: str):
             human = (isinstance(origin, dict) and origin.get("kind") == "human" and not entry.get("isMeta")
                      and not entry.get("isCompactSummary"))
             if text is not None:
-                # No origin at all says neither way: keep it, do not write it unasked.
-                yield text, "human" if human else "unknown" if origin is None else "not_human"
+                # No origin at all says neither way: keep it, do not write it unasked. An entry
+                # the Host marks as its own is not the Owner's, with or without an origin.
+                hosted = entry.get("isMeta") or entry.get("isCompactSummary")
+                yield text, "human" if human else "unknown" if origin is None and not hosted else "not_human"
         elif isinstance(attachment, dict) and attachment.get("type") == "queued_command":
             # A message typed while the agent was working.
             if prompt_id and entry.get("promptId") not in (None, prompt_id):
@@ -467,6 +553,7 @@ HOW = (
     "2. Whimwren 里已经是要求的样子：先读到那条记录，再在回复里写 [whimwren-rule <留存号> 已有：<记录号>]。\n"
     "3. 只管这一次：在回复里写 [whimwren-rule <留存号> 一次性：<理由>]。"
     "要撤的规矩从没存过也按这条，理由写“没有可撤的记录”。\n"
+    "上面的方括号标记直接写在回复正文里，不要包反引号或代码块，包了不算。\n"
     "字段：个人偏好、对所有 agent 的用 profile_fact、scope: profile、fact_kind: preference；只管一个项目的用该项目的 "
     "decision，带 rationale。type_fields.constraint: true，type_fields.rule_ref: <留存号>；authority: user_explicit、"
     "user_confirmed: true、用户原话；source_refs: []，source_unavailable_reason 写原会话号和时间；"
@@ -506,9 +593,11 @@ def carry(data: Path, session: str, transcript: str, skip: str, room: int) -> st
             verdict = settle(item, (session, transcript))
             if verdict != "settled":
                 owed.append((item, verdict))
-    # What the Owner is verified to have typed goes first: unverifiable ones never settle by
-    # themselves and would otherwise fill the room for good. Oldest first within each group.
-    for item, verdict in sorted(owed, key=lambda pair: pair[1] != "human"):
+    # What the Owner is verified to have typed goes first, unverifiable quotes last: those
+    # never settle by themselves and would otherwise fill the room for good. Oldest first
+    # within each group.
+    rank = {"human": 0, "memory": 1}
+    for item, verdict in sorted(owed, key=lambda pair: rank.get(pair[1], 2)):
         text = carried_entry(data, item, verdict)
         if size + len(text) > room:
             left += 1
@@ -537,15 +626,26 @@ def switched_off(name: str) -> bool:
 
 # --- events ------------------------------------------------------------------
 
+def note_missing(state: dict, key: str) -> bool:
+    """Record that this absence of the rules was reported; False when it already was."""
+    if key in state.get("missing", []):
+        return False
+    state["missing"] = state.get("missing", []) + [key]
+    return True
+
+
 def on_prompt(payload: dict) -> dict | None:
     session = str(payload.get("session_id") or "")
     transcript = str(payload.get("transcript_path") or "")
     prompt = str(payload.get("prompt") or "")
     data = data_dir(session)
-    state = load_state(session)
-    first_seen = "carried" not in state
-    state["data"], state["carried"] = str(data), True
-    save_state(session, state)
+
+    def begin(state: dict) -> bool:
+        first = "carried" not in state
+        state["data"], state["carried"] = str(data), True
+        return first
+
+    first_seen = update_state(session, begin)
     parts, new_id = [], ""
     if not switched_off("CAPTURE"):
         try:
@@ -574,9 +674,7 @@ def on_prompt(payload: dict) -> dict | None:
             # On the first message the rules are being fetched right now: the Stop check covers it.
             if any(entry.get("type") == "assistant" for entry in entries):
                 key = missing_rules(entries)
-                if key and key not in state.get("missing", []):
-                    state["missing"] = state.get("missing", []) + [key]
-                    save_state(session, state)
+                if key and update_state(session, lambda state: note_missing(state, key)):
                     parts.append(MISSING)
         except Exception:
             pass
@@ -611,7 +709,7 @@ def stop_findings(payload: dict) -> list:
         found.append((f"rule:{rid}", (
             f"- {what}（留存号 {rid}，原会话号 {item.head.get('session')}）。{note}写进 Whimwren（type_fields.rule_ref: {rid}，"
             f"幂等键 {item.head.get('session')}:rule-{rid}:record），或在回复里写 [whimwren-rule {rid} 已有：<记录号>]、"
-            f"[whimwren-rule {rid} 一次性：<理由>]。")))
+            f"[whimwren-rule {rid} 一次性：<理由>]（标记不要包反引号或代码块）。")))
     state = load_state(session)
     # Only where the prompt hook runs, which is where the rules are fetched.
     if state.get("carried") and not switched_off("DELIVERY"):
@@ -627,16 +725,13 @@ def mark_reported(payload: dict, keys: list) -> None:
     """The Stop hook blocked for these: each retention blocks only once."""
     session = str(payload.get("session_id") or "")
     data = data_dir(session)
-    state = load_state(session)
     for key in keys:
         if key.startswith("rule:"):
             item = read_retention(data / "rules" / f"{key[5:]}.txt")
             if item:
-                item.head["blocked"] = session
-                item.save()
+                item.update(lambda fresh: fresh.head.update(blocked=session))
         elif key.startswith("rules-delivery:"):
-            state["missing"] = state.get("missing", []) + [key.split(":", 1)[1]]
-            save_state(session, state)
+            update_state(session, lambda state: note_missing(state, key.split(":", 1)[1]))
 
 
 # --- local memory ------------------------------------------------------------
@@ -707,15 +802,19 @@ def receipt_ids(value) -> set:
     return found
 
 
+def is_pointer(line: str) -> bool:
+    """One short line naming the record that holds the rule."""
+    return len(line) <= 300 and RECORD_ID.search(line) is not None
+
+
 def has_receipt(entries: list, lines: list) -> bool:
-    """A committed write this session (or a subagent) that these lines correspond to."""
+    """Committed writes of this session (or a subagent) that every one of these lines corresponds to."""
     ids, stored = set(), []
     for tool_input, body in committed_writes(entries):
         ids |= receipt_ids(guard.result_body(body)) | receipt_ids({"record_id": tool_input.get("record_id")})
         stored.append(norm(guard.input_text(tool_input)))
-    if any(record in line for record in ids for line in lines):
-        return True
-    return all(len(norm(line)) >= 8 and any(norm(line) in text for text in stored) for line in lines)
+    return all(any(record in line for record in ids)
+               or (len(norm(line)) >= 8 and any(norm(line) in text for text in stored)) for line in lines)
 
 
 def on_pretool(payload: dict) -> dict | None:
@@ -729,22 +828,29 @@ def on_pretool(payload: dict) -> dict | None:
     if not path or not is_local_memory(path):
         return None
     lines = added_lines(tool, tool_input, path)
-    if not lines:
-        return None
-    if len(lines) == 1 and len(lines[0]) <= 300 and RECORD_ID.search(lines[0]):
+    # Line by line: a pointer passes itself, not what is written beside it. Lines with no
+    # word in them (---) say nothing.
+    owed = [line for line in lines if re.search(r"\w", line) and not is_pointer(line)]
+    if not owed:
         return None
     if any(NOT_A_RULE.search(line) for line in lines):
         return None
     session = str(payload.get("session_id") or "")
     transcript = str(payload.get("transcript_path") or "")
     entries = session_entries(transcript)
-    if has_receipt(entries, lines):
+    if has_receipt(entries, owed):
         return None
     if not connected(entries):
         text = "\n".join(lines)
         if SECRETS.search(text):
             return None
-        item = retain(data_dir(session), "memory", session, transcript, text, target=path)
+        try:
+            item = retain(data_dir(session), "memory", session, transcript, text, target=path)
+        except Exception:  # let the write through, but say that nothing will remind anyone of it
+            note = ("Whimwren 没连上：这次本机记忆写入放行，但记待补失败（本机留存写不进去）。请告诉用户："
+                    "这次写的内容只在本机记忆里，连上后要补写进 Whimwren。")
+            return {"systemMessage": note,
+                    "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": (
             f"Whimwren 没连上：这次本机记忆写入放行，已记为待补（留存号 {item.rid}）。连上后写进 Whimwren。")}}
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
