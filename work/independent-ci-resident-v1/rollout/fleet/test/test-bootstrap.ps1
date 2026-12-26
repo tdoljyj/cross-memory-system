@@ -1323,6 +1323,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $answers = New-Object Collections.Generic.Queue[string]
     foreach ($answer in @(
         '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
+        '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
         '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":null,"grantRequestId":null,"retryAfterSeconds":0}')) { $answers.Enqueue($answer) }
     $ask = { @{ stdout = $answers.Dequeue() } }
     $result = Wait-FleetConnectionExchange $ask 'https://whimwren.com'
