@@ -227,12 +227,12 @@ export function detectResourceCenterBoundaryViolations(input) {
     if (registeredExternalRoots.some((root) => isWithin(path, root))) continue;
 
     const explicitRole = typeof entry === "object" && isResourceCenterArtifactRole(entry?.artifact_role);
-    // Island rule (Whimwren Decision fd94bd2f, StorageNormalUse §3.1): a Whimwren-named
+    // Island rule (Whimwren Decision fd94bd2f, StorageNormalUse §3.1): a Whimwren-named (or, from before the rename, Clued-named)
     // entry outside the managed root counts only when the Whimwren app created or
     // opened it. Only an explicit `is_app_authorized: false` (Drive's
     // isAppAuthorized) exempts it; a missing or other value still counts.
     const appAuthorized = !(typeof entry === "object" && entry?.is_app_authorized === false);
-    const whimwrenNamed = appAuthorized && path.split("/").some((segment) => /whimwren/i.test(segment));
+    const whimwrenNamed = appAuthorized && path.split("/").some((segment) => /clued|whimwren/i.test(segment));
     const inManagedParent = parent ? isWithin(path, parent) : false;
     if (!explicitRole && !whimwrenNamed) continue;
 

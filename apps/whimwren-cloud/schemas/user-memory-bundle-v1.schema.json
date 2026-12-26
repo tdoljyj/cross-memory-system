@@ -17,7 +17,7 @@
   ],
   "properties": {
     "schema_version": { "const": 1 },
-    "contract": { "const": "whimwren.user-memory-bundle" },
+    "contract": { "enum": ["whimwren.user-memory-bundle", "clued.user-memory-bundle"] },
     "contract_version": { "const": "1.0.0" },
     "bundle_id": { "type": "string", "pattern": "^umb_[a-f0-9]{24}$" },
     "bundle_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },

@@ -286,6 +286,17 @@ test("boundary watcher reports Whimwren-named islands under other scanned roots"
   assert.equal(violations[0].reason, "unregistered_whimwren_resource_location");
 });
 
+test("boundary watcher still reports Clued-named islands made before the rename", () => {
+  const violations = detectResourceCenterBoundaryViolations({
+    profile,
+    observed_entries: [
+      { path: "D:/Shared/CluedBrandArchive/release/a.zip" },
+    ],
+  });
+  assert.equal(violations.length, 1);
+  assert.equal(violations[0].reason, "unregistered_whimwren_resource_location");
+});
+
 test("boundary watcher ignores a registered external authority root", () => {
   const violations = detectResourceCenterBoundaryViolations({
     profile: {

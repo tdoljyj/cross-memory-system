@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 export const BUNDLE_CONTRACT = "whimwren.user-memory-bundle";
+// A bundle exported before the rename keeps its own contract name; its digest was computed over that name.
+const READABLE_BUNDLE_CONTRACTS = new Set([BUNDLE_CONTRACT, "clued.user-memory-bundle"]);
 export const BUNDLE_VERSION = "2.0.0";
 export const BUNDLE_SCHEMA_VERSION = 2;
 const READABLE_BUNDLE_VERSIONS = new Map([
@@ -30,7 +32,7 @@ const LEGACY_EVIDENCE = [
   "待办.md",
   "归档.md",
 ];
-const CONTEXT_EVIDENCE = ["contexts/projects/whimwren/日志.md"];
+const CONTEXT_EVIDENCE = ["contexts/projects/clued/日志.md"];
 const AUDIT_EVIDENCE = ["audit/audit.log"];
 const EXCLUDED_SYSTEM_PATHS = [
   "index.json",
@@ -361,7 +363,7 @@ async function parseJsonLines(filePath) {
 export async function validateUserMemoryBundle(bundleDirectory) {
   bundleDirectory = await realpath(bundleDirectory);
   const manifest = JSON.parse(await readFile(await containedPath(bundleDirectory, "manifest.json"), "utf8"));
-  if (manifest.contract !== BUNDLE_CONTRACT) throw new Error("Unsupported bundle contract.");
+  if (!READABLE_BUNDLE_CONTRACTS.has(manifest.contract)) throw new Error("Unsupported bundle contract.");
   const readableContractVersion = READABLE_BUNDLE_VERSIONS.get(manifest.schema_version);
   if (!readableContractVersion) throw new Error("Unsupported bundle schema_version.");
   if (manifest.contract_version !== readableContractVersion) throw new Error("Unsupported bundle contract_version.");
@@ -441,7 +443,7 @@ export async function validateUserMemoryBundle(bundleDirectory) {
   }
 
   const expectedDigest = sha256(
-    `${BUNDLE_CONTRACT}\n${manifest.contract_version}\n${projects.map(jsonLine).join("")}${records.map(jsonLine).join("")}`,
+    `${manifest.contract}\n${manifest.contract_version}\n${projects.map(jsonLine).join("")}${records.map(jsonLine).join("")}`,
   );
   if (manifest.bundle_digest !== expectedDigest || manifest.bundle_id !== `umb_${expectedDigest.slice(0, 24)}`) {
     throw new Error("Bundle digest or ID does not match canonical payloads.");

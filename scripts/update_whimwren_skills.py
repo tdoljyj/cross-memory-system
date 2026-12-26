@@ -13,7 +13,7 @@ __version__ = "1.0.2"
 
 SOURCE = Path(__file__).resolve().parents[1] / 'skills'
 NAME = 'whimwren'
-RETIRED_NAMES = ('whimwren', 'clued-developer', 'clued-user', 'clued-continuity')
+RETIRED_NAMES = ('clued', 'clued-developer', 'clued-user', 'clued-continuity')
 
 
 def is_link(path):

@@ -54,9 +54,9 @@ MACHINE_PATH_PREFIXES = (
     "apps/", "packages/", "adapters/", "plugins/",
 )
 
-URN_RE = re.compile(r"\burn:(?:whimwren|whimwren):[A-Za-z0-9._~:/#?=&%+\-]+")
+URN_RE = re.compile(r"\burn:(?:clued|whimwren):[A-Za-z0-9._~:/#?=&%+\-]+")
 WHIMWREN_TOKEN_RE = re.compile(
-    r"\bwhimwren(?:[.@:/_-][A-Za-z0-9][A-Za-z0-9._@:/+\-]*)+", re.IGNORECASE
+    r"\b(?:clued|whimwren)(?:[.@:/_-][A-Za-z0-9][A-Za-z0-9._@:/+\-]*)+", re.IGNORECASE
 )
 UPPER_TYPED_RE = re.compile(r"\b[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+){1,}\b")
 VERSION_RE = re.compile(

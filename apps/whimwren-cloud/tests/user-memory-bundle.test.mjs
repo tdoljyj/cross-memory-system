@@ -54,7 +54,7 @@ function memoryObject({ id, category, scope = "global", projectId = null, status
 async function fixtureMemory() {
   const root = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-memory-"));
   await mkdir(path.join(root, "objects"), { recursive: true });
-  await mkdir(path.join(root, "contexts", "projects", "whimwren"), { recursive: true });
+  await mkdir(path.join(root, "contexts", "projects", "clued"), { recursive: true });
   await mkdir(path.join(root, "audit"), { recursive: true });
   const objects = [
     memoryObject({ id: "mem_a1", category: "state", content: "Current global state body." }),
@@ -75,7 +75,7 @@ async function fixtureMemory() {
   for (const name of ["画像.md", "状态.md", "决策.md", "待办.md", "归档.md"]) {
     await writeFile(path.join(root, name), `# ${name}\nprivate legacy evidence\n`);
   }
-  await writeFile(path.join(root, "contexts", "projects", "whimwren", "日志.md"), "# log\nlegacy evidence\n");
+  await writeFile(path.join(root, "contexts", "projects", "clued", "日志.md"), "# log\nlegacy evidence\n");
   await writeFile(path.join(root, "contexts", "routes.json"), "{\"system\":true}\n");
   await writeFile(path.join(root, "object-index.json"), "{\"derived\":true}\n");
   await writeFile(path.join(root, "index.json"), "{\"system\":true}\n");
@@ -113,8 +113,10 @@ async function rewriteAsHistoricalV1Bundle(outputDirectory) {
   await writeFile(projectsPath, projectsJsonl, "utf8");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   manifest.schema_version = 1;
+  // Every v1 bundle was exported before the rename, under the old contract name.
+  manifest.contract = "clued.user-memory-bundle";
   manifest.contract_version = "1.0.0";
-  manifest.bundle_digest = sha256(`${BUNDLE_CONTRACT}\n1.0.0\n${projectsJsonl}${recordsJsonl}`);
+  manifest.bundle_digest = sha256(`${manifest.contract}\n1.0.0\n${projectsJsonl}${recordsJsonl}`);
   manifest.bundle_id = `umb_${manifest.bundle_digest.slice(0, 24)}`;
   const descriptor = manifest.files.find((file) => file.path === "projects.jsonl");
   descriptor.bytes = Buffer.byteLength(projectsJsonl);
@@ -152,7 +154,7 @@ test("User Memory Bundle v2 exports one canonical record payload plus read-only 
   assert.equal(result.manifest.boundaries.fixture_authority, false);
   assert.equal(result.manifest.boundaries.current_truth_authority, false);
   assert.ok(result.manifest.evidence_files.includes("evidence/状态.md"));
-  assert.ok(result.manifest.evidence_files.includes("evidence/contexts/projects/whimwren/日志.md"));
+  assert.ok(result.manifest.evidence_files.includes("evidence/contexts/projects/clued/日志.md"));
   assert.ok(result.manifest.excluded_system_paths.includes("object-index.json"));
   assert.ok(!result.manifest.files.some((file) => file.path.endsWith("object-index.json")));
   assert.ok(!result.manifest.files.some((file) => file.path.endsWith("routes.json")));

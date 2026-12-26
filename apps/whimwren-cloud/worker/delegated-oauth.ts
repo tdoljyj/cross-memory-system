@@ -325,7 +325,7 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
       // denial checks; whimwren_X is the canonical name. A public clued_X name is
       // retired: it canonicalizes to no tool and is refused like any unknown name.
       const name = canonicalToolName(params?.name);
-      // 489152fa B8-G0 只计数观察。B8-G 后旧 whimwren_ 名在此即按未知工具被拒、不再转给
+      // 489152fa B8-G0 只计数观察。B8-G 后旧 clued_ 名在此即按未知工具被拒、不再转给
       // handleContinuityRequest，所以委托入口的一次旧名调用只记这一条。
       countLegacyToolNameUse(params?.name, "delegated_scope_check");
       const required = requiredToolScopes(String(name), (params?.arguments || {}) as Json);

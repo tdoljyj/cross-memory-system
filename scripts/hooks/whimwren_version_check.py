@@ -101,7 +101,7 @@ def latest(*versions: str | None) -> str | None:
 def skill_copies() -> list[Path]:
     home = Path.home()
     candidates = []
-    # Copies installed before the Whimwren rename are still named whimwren until
+    # Copies installed before the Whimwren rename are still named clued until
     # they are reinstalled (batch B6); look for both names until B8.
     for name in ("whimwren", "clued"):
         candidates.append(home / ".claude" / "skills" / name)

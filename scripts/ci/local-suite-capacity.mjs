@@ -19,6 +19,8 @@ const PEAK_MARGIN = 0.15;
 const PEAK_DIRECTORY = 'whimwren-local-suite-peak-v1';
 export const CPU_SAMPLE_MS = 500;
 export const RESIDENT_STATUS_WINDOWS = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\state\\status.json';
+// A node installed before the rename keeps its old directory until it is reinstalled.
+export const RESIDENT_STATUS_WINDOWS_BEFORE_RENAME = 'C:\\ProgramData\\CluedIndependentCI\\resident\\state\\status.json';
 export const RESIDENT_STALE_MS = 5 * 60_000; // the service publishes every 15 seconds
 // How long local work gives way to production: the production Windows job's own limit
 // (clued-required-tests-windows.yml timeout-minutes). A Windows suite ticket waits at most this long for its slot, so one

@@ -129,9 +129,11 @@ const ACTION_LABELS: Record<PresentationLocale, Record<string, string>> = {
 const OUTCOME_LABELS: Record<PresentationLocale, Record<string, string>> = {
   en: {
     WHIMWREN_LOG_DISPLAY_FIXED_IN_PRODUCTION: "Readable log version deployed",
+    CLUED_LOG_DISPLAY_FIXED_IN_PRODUCTION: "Readable log version deployed",
   },
   "zh-CN": {
     WHIMWREN_LOG_DISPLAY_FIXED_IN_PRODUCTION: "日志可读化版本已部署",
+    CLUED_LOG_DISPLAY_FIXED_IN_PRODUCTION: "日志可读化版本已部署",
   },
 };
 

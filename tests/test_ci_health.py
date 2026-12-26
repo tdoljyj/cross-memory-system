@@ -575,7 +575,7 @@ class TransportRenameTests(unittest.TestCase):
         self.assertEqual(transport.LEGACY_TRANSPORT_TITLE, "[Clued CI Health] anomaly event transport")
         self.assertEqual(
             transport.LEGACY_LABEL_SPECS[transport.TRANSPORT_LABEL]["description"],
-            "Machine-owned Whimwren CI health anomaly transport",
+            "Machine-owned Clued CI health anomaly transport",
         )
         self.assertTrue(transport.LEGACY_PR_BODY.startswith("<!-- clued-ci-health-event:v1 -->\n"))
         self.assertIn("anomaly transport for Clued CI Health.", transport.LEGACY_PR_BODY)
@@ -627,7 +627,7 @@ class TransportRenameTests(unittest.TestCase):
 
     def test_reopened_legacy_pr_keeps_the_legacy_body(self):
         fake = FakeTransportGitHub({transport.LEGACY_TRANSPORT_BRANCH: [{"number": 295, "state": "closed"}]})
-        result = self.run_transport(fake, self.report("whimwren.ci-health-report/v1"))
+        result = self.run_transport(fake, self.report("clued.ci-health-report/v1"))
         patches = [call for call in fake.calls if call[0] == "PATCH" and call[1].endswith("/pulls/295")]
         self.assertEqual(patches[0][2], {"state": "open", "body": transport.LEGACY_PR_BODY})
         self.assertEqual(result["commit"].call_args.args[3], transport.LEGACY_TRANSPORT_BRANCH)
@@ -639,7 +639,7 @@ class TransportRenameTests(unittest.TestCase):
 
     def test_new_legacy_pr_is_created_with_the_legacy_title_and_body(self):
         fake = FakeTransportGitHub({})
-        self.run_transport(fake, self.report("whimwren.ci-health-report/v1"))
+        self.run_transport(fake, self.report("clued.ci-health-report/v1"))
         created = [call[2] for call in fake.calls if call[0] == "POST" and call[1].endswith("/pulls")]
         self.assertEqual(created[0]["head"], transport.LEGACY_TRANSPORT_BRANCH)
         self.assertEqual(created[0]["title"], transport.LEGACY_TRANSPORT_TITLE)

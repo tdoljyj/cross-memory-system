@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
 import { acquireLock, bundleFor, cacheHome, changedFiles, chooseSuites, compareCommand, compareSuite, dataRoot, dependencyKey, ensureAppDependencies, fixedDrives, githubRefs,
   killCommand, linkDependencies, linuxScript, loadSelector, mainResultsFile, mergedCandidate, newestMain, npmCommand, parseArgs, present,
-  readCached, readResults, realpathLoose, refUpdates, residentBusy, RESIDENT_STATUS, runCommands, runsLinux, selectAffected, snapshot, startLinux, systemDriveNotes, testEnvironment, testsRun,
+  readCached, readResults, realpathLoose, refUpdates, residentBusy, RESIDENT_STATUS, residentStatusPath, runCommands, runsLinux, selectAffected, snapshot, startLinux, systemDriveNotes, testEnvironment, testsRun,
   toWslPath, verifySuites, watchdogLevels, windowsPathOf, withFailureReport, worktree, worktreePath, writeCached, YIELD_TIMEOUT_MS, yieldToResident } from './local-verify.mjs';
 import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 
@@ -103,7 +103,10 @@ test('the resident is busy only while a fresh status page names a batch that is 
   let asked;
   residentBusy({ readText: (file) => { asked = file; return '{}'; } });
   assert.equal(asked, RESIDENT_STATUS);
-  assert.equal(RESIDENT_STATUS, process.platform === 'win32' ? 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\state\\status.json'
+  // A node not yet reinstalled since the rename still publishes under the old directory.
+  assert.match(residentStatusPath({ exists: (file) => file.includes('CluedIndependentCI') }), /CluedIndependentCI/);
+  assert.match(residentStatusPath({ exists: () => true }), /WhimwrenIndependentCI/);
+  assert.equal(residentStatusPath({ exists: () => false }), process.platform === 'win32' ? 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\state\\status.json'
     : '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/state/status.json');
 });
 

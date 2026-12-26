@@ -4,7 +4,7 @@
   "source": {
     "provider": "cloudflare-workers",
     "account_id": "a55e803685ebe14666dfca2635cd9403",
-    "script_name": "whimwren-connect",
+    "script_name": "clued-connect",
     "download_endpoint": "/accounts/{account_id}/workers/scripts/{script_name}",
     "version_id": "bfa41392-9890-45da-bb56-e49965edeb69",
     "version_number": 23,
@@ -20,7 +20,7 @@
   "bindings": [
     {
       "type": "service",
-      "name": "WHIMWREN_CLOUD_SERVICE",
+      "name": "CLUED_CLOUD_SERVICE",
       "service": "clued-cloud",
       "environment": "production"
     },

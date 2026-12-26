@@ -106,7 +106,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cacheRoot as depsLibrary, install as installDeps, npmCommand, runNpm } from './ci-deps.mjs';
-import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RUN_NEEDS, YIELD_TIMEOUT_MS,
+import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RESIDENT_STATUS_WINDOWS_BEFORE_RENAME, RUN_NEEDS, YIELD_TIMEOUT_MS,
   cpuTimeDeltas } from './local-suite-capacity.mjs';
 import { localVerifyEnv, TEST_ENV_VERSION, testEnv } from './test-env.mjs';
 import { CLOUD_APP_DIRS, cloudAppPath, cloudPathIn } from './cloud-app.mjs';
@@ -841,7 +841,11 @@ export function refreshUmbrella(home, handle, { alive = processAlive, now = Date
 }
 
 // The resident independent CI's status page (defect e0a5630d), as either side of a run sees it.
-export const RESIDENT_STATUS = process.platform === 'win32' ? RESIDENT_STATUS_WINDOWS : toWslPath(RESIDENT_STATUS_WINDOWS);
+export function residentStatusPath({ platform = process.platform, exists = fs.existsSync } = {}) {
+  const [current, before] = [RESIDENT_STATUS_WINDOWS, RESIDENT_STATUS_WINDOWS_BEFORE_RENAME].map((file) => (platform === 'win32' ? file : toWslPath(file)));
+  return !exists(current) && exists(before) ? before : current;
+}
+export const RESIDENT_STATUS = residentStatusPath();
 export { YIELD_TIMEOUT_MS }; // all the waits of one side of a run together; longer than a resident batch normally runs
 const YIELD_POLL_MS = 30_000;
 const YIELD_REPORT_MS = 5 * 60_000;
