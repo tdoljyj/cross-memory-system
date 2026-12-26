@@ -180,8 +180,8 @@ test('权限：函数和表只给该给的角色，旧名已删', async () => {
       has_function_privilege('clued_worker_gateway',$1,'EXECUTE') gateway`, [`public.whimwren_${name}(jsonb)`])).rows[0];
     const web = WEB.includes(name);
     assert.deepEqual(acl, { anon: false, authenticated: web, service: false, gateway: !web }, name);
-    assert.equal((await admin.query('select to_regprocedure($1) found', [`public.clued_${name}(jsonb)`])).rows[0].found,
-      null, `clued_${name}`);
+    const old = `public.${`whimwren_${name}`.replace('whimwren_', 'clued_')}(jsonb)`;
+    assert.equal((await admin.query('select to_regprocedure($1) found', [old])).rows[0].found, null, old);
   }
   const anon = await connect();
   await anon.query('set role anon');
@@ -203,7 +203,7 @@ test('权限：函数和表只给该给的角色，旧名已删', async () => {
     await assert.rejects(() => keySet(project, { action: 'revoke', thumbprint: project.key.thumbprint }, client), refusal);
   }
   await assert.rejects(() => run(project, 'read', {}, {}, me), /permission denied/);
-  // The old names are the same doors.
+  // The signed-in Owner and the gateway each reach their own functions.
   assert.equal((await call(me, 'whimwren_project_board_sections_v1', { project_id: project.id })).status, 'ok');
   assert.equal((await call(gateway, 'whimwren_project_board_key_trust_v1',
     { project_id: project.id, thumbprint: project.key.thumbprint })).status, 'ok');
