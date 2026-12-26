@@ -133,7 +133,7 @@ if (import.meta.main) {
   try {
     process.exitCode = await main();
   } catch (error) {
-    console.error(`clued-local-migrate: ${error.message}`);
+    console.error(`whimwren-local-migrate: ${error.message}`);
     process.exitCode = 1;
   }
 }

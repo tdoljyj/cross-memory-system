@@ -19,9 +19,9 @@
 // own step. This script does no I/O beyond its standard streams and the run
 // summary, and loads only Node's own modules (it runs after npm ci):
 //
-//   clued-release-door.mjs input --mode deploy|migrate [--request-only]
+//   whimwren-release-door.mjs input --mode deploy|migrate [--request-only]
 //     prints the door's input as one JSON line.
-//   clued-release-door.mjs report --mode deploy|migrate [--error-file <psql stderr>]
+//   whimwren-release-door.mjs report --mode deploy|migrate [--error-file <psql stderr>]
 //     reads the door's answer on standard input, writes the run summary,
 //     explains a refusal in Chinese and exits 0 only when a grant was consumed.
 //
@@ -169,8 +169,8 @@ export async function main(argv = process.argv.slice(2), env = process.env,
   const option = (name) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined; };
   const mode = option("--mode");
   if (!["input", "report"].includes(command) || !ACTIONS[mode]) {
-    io.error("usage: clued-release-door.mjs input --mode deploy|migrate [--request-only]\n" +
-      "       clued-release-door.mjs report --mode deploy|migrate [--error-file <file>]\n");
+    io.error("usage: whimwren-release-door.mjs input --mode deploy|migrate [--request-only]\n" +
+      "       whimwren-release-door.mjs report --mode deploy|migrate [--error-file <file>]\n");
     return 2;
   }
   if (command === "input") {

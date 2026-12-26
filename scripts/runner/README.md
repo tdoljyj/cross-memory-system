@@ -216,12 +216,11 @@ No per-version immutable copy of the hook is added any more; the earlier ones st
 ### B7 rename: loader 1.1.0 and the old hook name
 
 The hook is `scripts/runner/whimwren-runner-job-started.mjs`. Loaders 1.0.0, installed before the rename, read
-`scripts/runner/clued-runner-job-started.mjs` and import its bytes as a `data:` URL, which cannot import a thin shim, so main
-keeps that old name as a byte-for-byte copy (a test in `whimwren-runner-job-started.test.mjs` fails when the two differ: copy
-the new file over the old one in the same pull request). Loader 1.1.0 reads the new name first and the old name only after a
-404. The wrappers `whimwren-runner-job-started.{sh,ps1}` run `whimwren-runner-job-started.mjs` next to them, else
-`clued-runner-job-started.mjs`, so a host keeps its installed names, `.env` and services; installing loader 1.1.0 below is
-the whole rollout (no restart). Once every runner shows `[loader 1.1.0]` or later, B8 deletes the old copy.
+`scripts/runner/clued-runner-job-started.mjs`, so main kept that old name as a byte-for-byte copy until every runner had a
+newer loader. Loader 1.1.0 and later read the new name first and the old name only after a 404. On 2026-12-25 all six runners
+showed `[loader 1.3.0]`, so the B4 rename deleted the old copy. The wrappers `whimwren-runner-job-started.{sh,ps1}` run
+`whimwren-runner-job-started.mjs` next to them, else the installed `clued-runner-job-started.mjs`, so a host keeps its
+installed names, `.env` and services.
 
 ### B4 rename: loader 1.2.0 and the App's new variable names
 
