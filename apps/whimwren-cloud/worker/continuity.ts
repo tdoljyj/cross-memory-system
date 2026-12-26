@@ -104,7 +104,8 @@ import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./ser
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeCluedResult } from "./result-sanitization";
-import { expectedRecordRequest, isRecordFieldError, receivedRecordFields, recordFieldFaults, RECORD_MISSING_FIELDS } from "./record-mutation-fields";
+import { confirmationHint, expectedRecordRequest, isRecordFieldError, isTrue, projectReceivedFields, receivedRecordFields, recordFieldFaults,
+  RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
@@ -2084,7 +2085,7 @@ function validateRecordMutationInput(args: unknown) {
   if (required && fields && !(required.field in fields)) {
     invalid.push({ field: `mutation.type_fields.${required.field}`, error: required.error });
   }
-  if (input.authority === "user_explicit" && input.user_confirmed !== true) {
+  if (input.authority === "user_explicit" && !isTrue(input.user_confirmed)) {
     invalid.push({ field: "user_confirmed", error: "authority_escalation_forbidden" });
   }
   missing.push(...faults.missing);
@@ -2094,6 +2095,7 @@ function validateRecordMutationInput(args: unknown) {
       error_code: "INVALID_RECORD_FIELDS",
       missing_fields: missing,
       invalid_fields: invalid,
+      operation: "create",
       received: receivedRecordFields(input),
       create_contract: {
         required_envelope_fields: ["mutation", "source_refs", "source_unavailable_reason"],
@@ -2317,11 +2319,11 @@ function recordValidationRejection(error: unknown) {
       missing_fields: Array.isArray(details.missing_fields)
         ? details.missing_fields.filter((field): field is string => typeof field === "string" && missingFields.has(field)) : [],
       invalid_fields: invalid,
-      ...(details.received ? details.received as ReturnType<typeof receivedRecordFields> : {}),
+      ...projectReceivedFields(details.received),
       ...(expected ? { expected_request: expected } : {}),
       ...(details.create_contract ? { create_contract: { type_specific_fields: RECORD_TYPE_REQUIRED_FIELDS } } : {}),
       ...(invalid.some(item => item.error === "authority_escalation_forbidden") ? {
-        hint: "authority=user_explicit requires user_confirmed=true, which records that the main claim is the Owner's own words in this conversation; do not ask the Owner again. Otherwise use observed/inferred.",
+        hint: confirmationHint(details.operation),
       } : {}),
     },
   };

@@ -80,6 +80,9 @@ test('a valid request for each operation reaches the database unchanged', async 
     close,
     { ...close, ...owner },
     { ...close, mutation: undefined },
+    // The database takes these too: spaces in a reason, and tabs, which btrim() keeps.
+    { ...close, confidence_reason: ' ' }, { ...close, idempotency_key: '\t'.repeat(8) }, { ...close, base_version: '0x1' },
+    { ...close, authority: 'inferred', confidence: 0.4 }, { ...close, field_mode: 'merge' },
     { ...close, base_version: '1' },
     omit({ ...close, operation: 'update', mutation: { type_fields: { execution_bucket: 'next' } } }, 'lifecycle_status'),
     { ...close, operation: 'update', lifecycle_status: 'active', source_refs: [], authority: 'inferred', confidence: 0.4 },
@@ -124,7 +127,61 @@ test('create and an unknown operation also get the whole list', async () => {
   }
   assert.deepEqual(names(create), ['title:belongs_inside_mutation']);
   assert.ok((await refused(omit(close, 'operation'))).missing_fields.includes('operation'));
+  assert.equal(create.expected_request.operation, 'create');
   assert.equal((await refused({ ...close, operation: 'constructor' })).expected_request, undefined);
+  const wrong = await refused({ ...omit(close, 'id', 'mutation'), operation: 'create', authority: 'inferred', base_version: 3 });
+  assert.ok(wrong.missing_fields.includes('mutation') && wrong.missing_fields.includes('confidence'));
+  assert.deepEqual(names(wrong), ['base_version:must_be_omitted_for_create', 'lifecycle_status:create_needs_active']);
+});
+
+test('wrong formats are listed with the missing field, not one per retry', async () => {
+  const error = await refused({ ...omit(close, 'id'), scope: 'bogus', record_schema_version: 2, idempotency_key: 'x', field_mode: 'bogus',
+    source_refs: 'x', confidence: 'x' });
+  assert.deepEqual(error.missing_fields, ['id']);
+  assert.deepEqual([...new Set(error.invalid_fields.map(({ field }) => field))].sort(),
+    ['confidence', 'field_mode', 'idempotency_key', 'record_schema_version', 'scope', 'source_refs']);
+  const inferred = await refused({ ...omit(close, 'id'), authority: 'inferred', confidence: 0.9 });
+  assert.deepEqual(inferred.invalid_fields.map(({ field }) => field).sort(), ['authority', 'confidence']);
+  const restore = await refused({ ...close, operation: 'restore', authority: 'user_explicit', user_confirmed: true,
+    reopen_reason: 'r'.repeat(1001), terminal_receipt_id: '985c3c5e' });
+  assert.deepEqual(restore.invalid_fields.map(({ field }) => field).sort(), ['reopen_reason', 'terminal_receipt_id']);
+});
+
+test('a mutation that is not an object is refused, since the database would commit and drop its text', async () => {
+  for (const mutation of [[], 'x', JSON.stringify({ closure_summary }), 5, false]) {
+    assert.deepEqual(names(await refused({ ...close, mutation })), ['mutation:must_be_object']);
+  }
+});
+
+test('a restore without the Owner is never told how to confirm itself', async () => {
+  const observed = await refused({ ...close, operation: 'restore', mutation: {} });
+  assert.match(observed.expected_request.authority, /only when the Owner asked/);
+  assert.notEqual(observed.expected_request.user_confirmed, true);
+  assert.match((await refused({ ...close, operation: 'restore', authority: 'user_explicit' })).hint, /do not restore/);
+});
+
+test('an upstream 422 cannot put its own text or codes into the answer', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ error_code: 'INVALID_RECORD_FIELDS', missing_fields: ['id'], operation: 'close',
+    received: { secret: 'PRIVATE', code: 'OVERRIDE', message: 'PRIVATE', missing_fields: ['PRIVATE'],
+      received_fields: ['id', 'PRIVATE'], empty_fields: 'PRIVATE', undeclared_field_count: 'PRIVATE' } }, { status: 422 });
+  try {
+    const response = await handle(new Request('https://clued.example/mcp', { method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer whimwren_bnd_${'f'.repeat(43)}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: close } }) }), env);
+    const text = await response.text();
+    assert.equal(text.includes('PRIVATE') || text.includes('OVERRIDE'), false);
+    const { error } = JSON.parse(text).result.structuredContent;
+    assert.deepEqual([error.missing_fields, error.received_fields, error.empty_fields, error.undeclared_field_count], [['id'], ['id'], [], 0]);
+  } finally { globalThis.fetch = original; }
+});
+
+test('empty and host-added fields are not reported as sent by the Agent', async () => {
+  const error = await refused({ ...close, authority: '', base_version: null, _meta: { host: 1 } });
+  assert.deepEqual(error.missing_fields, ['authority', 'base_version']);
+  assert.deepEqual([...error.empty_fields].sort(), ['authority', 'base_version']);
+  assert.equal(error.received_fields.includes('authority'), false);
+  assert.equal(error.undeclared_field_count, 0);
 });
 
 test('undeclared field names are counted, never repeated', async () => {

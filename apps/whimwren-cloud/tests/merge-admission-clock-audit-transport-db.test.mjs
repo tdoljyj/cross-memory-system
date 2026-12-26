@@ -162,7 +162,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // record_mutate field checks for every operation (Task f0be28e2) change only validateRecordMutationInput and its
   // error projection; C1 audit tool, RPC mapping, audit error mapping and REST route are unchanged.
   // Prior pin (before those checks): 9826c4aff0d799e89456b06d505a43f244ead07a8c6d03a0a1d44df8334b1d08.
-  assert.equal(hash(workerSource),'fba724204475c663274713846132c1f0581b25b3ae3d7d3d12ebce8127f2d837');
+  assert.equal(hash(workerSource),'1764bc5128dfe74044351cae49a3f2989b74d89536b9cb8f139c12d70b01d8f5');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
