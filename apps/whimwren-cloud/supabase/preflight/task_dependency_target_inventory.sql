@@ -21,7 +21,7 @@ cross join lateral (
   from jsonb_array_elements(case when jsonb_typeof(m.relations->'depends_on')='array'
     then m.relations->'depends_on' else '[]'::jsonb end) with ordinality e(v,n)
   left join public.whimwren_memories t on t.user_id=m.user_id
-    and t.record_schema_version is not null and t.id::text=lower(e.v#>>'{}')
+    and t.id::text=lower(e.v#>>'{}')
   where jsonb_typeof(e.v)<>'string' or t.id is null or t.id=m.id or t.record_type<>'task'
 ) d
 where m.record_type='task' and m.record_schema_version is not null

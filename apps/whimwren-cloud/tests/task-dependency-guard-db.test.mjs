@@ -233,10 +233,15 @@ test("task depends_on accepts only readable tasks of the same user", { timeout: 
         [self]);
       const notTask = await plant([globalTask, decision]);
       const good = await plant([globalTask.toUpperCase()]);
+      // A task from before the record contract has no schema version; the write guard accepts it as a target.
+      const legacyTask = (await admin.query(`insert into public.whimwren_memories(user_id,title,content,scope,record_type,status)
+        values($1,'legacy','legacy','global','task','active') returning id`, [userId])).rows[0].id;
+      const legacyGood = await plant([legacyTask]);
+      committed(await move(account, legacyGood, projectScope));
       const closed = await plant([decision]);
       await close(closed);
       const rows = (await admin.query(sql)).rows;
-      const ids = [notArray, notString, missing, self, notTask, good, closed];
+      const ids = [notArray, notString, missing, self, notTask, good, legacyGood, closed];
       const found = Object.fromEntries(rows.filter((r) => ids.includes(r.task_id))
         .map((r) => [r.task_id, [r.entry, r.problem, r.proposed_fix]]));
       assert.equal(rows.filter((r) => ids.includes(r.task_id)).length, 5);
