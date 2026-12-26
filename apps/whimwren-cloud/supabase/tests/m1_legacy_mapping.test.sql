@@ -2,9 +2,8 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(24);
 
--- The rename expand (20261217000000) moved the function and its schema to the
--- whimwren_ names; the clued_ name is only a thin wrapper now, so the canonical
--- function and its grants are asserted under the new name.
+-- The function and its grants are asserted under the whimwren_ names; the old-name
+-- wrappers are gone (20261227020000).
 select has_function(
   'whimwren_private',
   'm1_migrate_current_legacy_records',
@@ -38,9 +37,9 @@ select whimwren_private.m1_migrate_current_legacy_records(4,'m1-test-legacy-map-
 
 select is((select mapped from mapping_result),4::bigint,'Four non-terminal legacy rows are mapped');
 select is((select count(*) from public.whimwren_records_m1 where user_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'),4::bigint,'Four M1 canonical Records exist');
-select is((select type_fields->>'rationale' from public.clued_memories where record_key='map:decision'),'legacy_import_preserved_content','Decision uses the deterministic import rationale marker');
-select is((select type_fields->>'note_kind' from public.clued_memories where record_key='map:note'),'legacy_import','Note uses the deterministic import kind');
-select is((select type_fields->>'state_kind' from public.clued_memories where record_key='map:state'),'legacy_import','State uses the deterministic import kind');
+select is((select type_fields->>'rationale' from public.whimwren_memories where record_key='map:decision'),'legacy_import_preserved_content','Decision uses the deterministic import rationale marker');
+select is((select type_fields->>'note_kind' from public.whimwren_memories where record_key='map:note'),'legacy_import','Note uses the deterministic import kind');
+select is((select type_fields->>'state_kind' from public.whimwren_memories where record_key='map:state'),'legacy_import','State uses the deterministic import kind');
 select is((select type_fields->>'execution_bucket' from public.whimwren_memories where record_key='map:task'),'later','Backlog Task maps deterministically to later');
 select is((select count(*) from public.whimwren_memories where record_key like 'map:%' and record_key<>'map:archive' and lifecycle_status='active'),4::bigint,'Mapped Records are active');
 select is((select count(*) from public.whimwren_memories where record_key like 'map:%' and record_key<>'map:archive' and authority='imported'),4::bigint,'Mapped Records retain imported authority');
@@ -49,12 +48,12 @@ select is((select count(*) from public.whimwren_memories where id in (
   '10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002',
   '10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000004'
 )),4::bigint,'Canonical UUIDs are preserved');
-select is((select count(*) from public.clued_audit_receipts where operation_family='legacy_record_mapping' and status='committed'),4::bigint,'Every mapping has one committed Receipt');
+select is((select count(*) from public.whimwren_audit_receipts where operation_family='legacy_record_mapping' and status='committed'),4::bigint,'Every mapping has one committed Receipt');
 select is((select count(*) from public.whimwren_events_m1 where event_type='extension:clued:migrate_legacy_record'),4::bigint,'Every mapping has one canonical Event');
-select is((select count(*) from public.clued_audit_receipts where operation_family='legacy_record_mapping' and cardinality(event_ids)=1),4::bigint,'Every mapping Receipt references exactly one Event');
+select is((select count(*) from public.whimwren_audit_receipts where operation_family='legacy_record_mapping' and cardinality(event_ids)=1),4::bigint,'Every mapping Receipt references exactly one Event');
 select is((select count(*) from public.whimwren_memories where record_key like 'map:%' and record_key<>'map:archive' and content_hash ~ '^[0-9a-f]{64}$'),4::bigint,'Mapped Records have canonical content hashes');
-select is((select count(*) from public.clued_memories where record_key like 'map:%' and record_key<>'map:archive' and cardinality(source_refs)=0 and source_unavailable_reason like 'legacy_source_ref:%'),4::bigint,'Legacy source references remain explicit without invented Evidence');
-select is((select count(*) from public.clued_memories where record_key='map:archive' and record_schema_version is null and status='archived'),1::bigint,'Archived legacy data remains untouched');
+select is((select count(*) from public.whimwren_memories where record_key like 'map:%' and record_key<>'map:archive' and cardinality(source_refs)=0 and source_unavailable_reason like 'legacy_source_ref:%'),4::bigint,'Legacy source references remain explicit without invented Evidence');
+select is((select count(*) from public.whimwren_memories where record_key='map:archive' and record_schema_version is null and status='archived'),1::bigint,'Archived legacy data remains untouched');
 select is(whimwren_private.m1_migrate_current_legacy_records(0,'m1-test-legacy-map-v1'),0::bigint,'A completed mapping rerun is a zero-side-effect no-op');
 select ok(not exists(
   select 1 from public.whimwren_memories
@@ -69,7 +68,7 @@ select is((select count(*) from public.whimwren_memories where
   (record_key='map:state' and status='current') or
   (record_key='map:task' and status='backlog')
 ),4::bigint,'Legacy compatibility statuses are preserved');
-select is((select count(*) from public.clued_audit_receipts where operation_family='legacy_record_mapping' and metadata->>'migration_batch'='m1-test-legacy-map-v1'),4::bigint,'Receipt metadata carries the rollback batch');
+select is((select count(*) from public.whimwren_audit_receipts where operation_family='legacy_record_mapping' and metadata->>'migration_batch'='m1-test-legacy-map-v1'),4::bigint,'Receipt metadata carries the rollback batch');
 select is((select count(*) from public.whimwren_events_m1 where event_type='extension:clued:migrate_legacy_record' and committed_canonical_version is not null),4::bigint,'Mapping Events carry committed canonical versions');
 
 select * from finish();

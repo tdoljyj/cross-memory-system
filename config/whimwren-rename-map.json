@@ -167,6 +167,263 @@
    "reason": "历史验证材料，含已签名的载荷和钉住字节的主机脚本，CI 不跑。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
   },
   {
+   "id": "keep-b8-ledger-history",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/supabase/ledger/**",
+    "apps/whimwren-cloud/supabase/history-only/**"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "生产账本的历史记录：当时应用的原文和名字，只读回放与核对用，字节不改"
+  },
+  {
+   "id": "keep-b8-production-snapshot",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/supabase/production-schema/catalog.{sql,json}"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "B8 上线前抓的生产结构快照；不手改，B8 发布后按现有流程重抓"
+  },
+  {
+   "id": "keep-b8-pinned-registries",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/ci/whimwren-gated-proof-profiles.json",
+    "scripts/ci/whimwren-control-workflow-sources.json",
+    "scripts/ci/whimwren-production-publisher-sources.json",
+    "scripts/ci/fixtures/**"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "按哈希钉住的历史登记和冻结快照：记的是当时的字节"
+  },
+  {
+   "id": "keep-b8-runner-history",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/runner/qualify-native-admission-candidate.mjs",
+    "scripts/runner/qualify-native-admission-retry-candidate.mjs",
+    "scripts/runner/qualify-work-handover.mjs",
+    "scripts/runner/standard-runner-actor181/**",
+    "scripts/runner/whimwren-runner-job-started.{native-admission-no-wait-v1,required-tests-late-admission-v1,work-handover-current-epoch-proxy-dispatch-v1,work-handover-native-admission-retry-v1,work-handover-native-admission-v1}.mjs"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "runner 钩子的版本化旧副本和资格候选脚本，仓库内判为历史；是否有机器仍装着未核实。现行钩子 whimwren-runner-job-started.mjs 不在此行"
+  },
+  {
+   "id": "keep-b8-node-records",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/independent-ci-resident-v1/test/fixtures/**",
+    "work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "节点侧历史回执夹具和“无需发布迁移”的历史登记：记的是当时的名字"
+  },
+  {
+   "id": "keep-b8-grant-door-shell",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs",
+    "work/independent-ci-resident-v1/upgrader/test/units.test.mjs"
+   ],
+   "token": "(?:.*/)?(?:rpc/)?clued_owner_grant_door_consume_v1",
+   "reason": "B8 唯一保留的旧名壳 public.clued_owner_grant_door_consume_v1 的节点调用方和它的单测：改 upgrader/src 一个字节就要全部节点重装。退役条件：下次本来就要重装的 upgrader 改动把 DOOR_RPC 换成新名，全部登记节点换装后用新迁移删壳，并删本行"
+  },
+  {
+   "id": "keep-b8-dual-release-gate",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/scripts/production-release-gate.mjs"
+   ],
+   "token": "clued_private\\.mtpe_snapshot",
+   "reason": "发布门定义检查新旧两种写法都放行（改名收缩前后都成立）"
+  },
+  {
+   "id": "keep-b8-dual-backup-scope",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/scripts/verify-production-backup-scope.mjs"
+   ],
+   "token": "clued_(?:private|watchdog)",
+   "reason": "备份范围按库里实际存在的模式在新旧名之间取一个，回滚后的旧名库仍能备份"
+  },
+  {
+   "id": "keep-b8-dual-release-migrations",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs",
+    "apps/whimwren-cloud/supabase/tests/whimwren_b7_dual_names_v1.test.sql"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "已应用判定和双名测试：新名优先、旧名兜底，旧名只在新名缺席时生效"
+  },
+  {
+   "id": "keep-b8-detector-patterns",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs",
+    "work/independent-ci-resident-v1/windows/test-resident-windows.ps1"
+   ],
+   "token": "clued_private|clued_work_verify_v1",
+   "reason": "查旧名用的匹配模式和禁用词清单：要认出旧名就得写出它"
+  },
+  {
+   "id": "keep-b8-history-generator",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/scripts/generate-imprint-domain-rules.mjs"
+   ],
+   "token": "clued_private\\.imprint_auto_rules_v1",
+   "reason": "只生成历史迁移里的那段片段，改名会让它和已应用迁移对不上"
+  },
+  {
+   "id": "keep-b8-comments",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    ".github/workflows/whimwren-work-admission.yml",
+    "apps/whimwren-cloud/worker/storage-access-digest-backfill.ts",
+    "apps/whimwren-cloud/worker/storage-queued-dispatch.ts",
+    "apps/whimwren-cloud/scripts/production-schema-chain.mjs",
+    "scripts/ci/whimwren-train-hosted.mjs",
+    "scripts/ci/whimwren-fleet-accept.mjs",
+    "work/independent-ci-resident-v1/src/companion-heartbeat.mjs",
+    "work/independent-ci-resident-v1/src/fleet-facts.mjs",
+    "work/independent-ci-resident-v1/registration/registration-core.mjs"
+   ],
+   "comment_only": true,
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "整行注释里提到旧名（多指历史迁移里的定义）；只放行注释行，代码行里出现照样失败"
+  },
+  {
+   "id": "keep-b8-tests-absence",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/ci/whimwren-release-door.test.mjs",
+    "scripts/ci/whimwren-fleet-accept.test.mjs",
+    "apps/whimwren-cloud/tests/pr-c-merge-queue-page-off.test.mjs",
+    "apps/whimwren-cloud/tests/resource-center-client-registration-source.test.mjs",
+    "apps/whimwren-cloud/tests/whimwren-b8-drop-old-shells-db.test.mjs",
+    "apps/whimwren-cloud/tests/whimwren-b8-old-name-callers-db.test.mjs",
+    "apps/whimwren-cloud/tests/retention-classes-db.test.mjs"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "断言旧名已删或不再被调用（含 B8 删壳测试的旧名夹具）"
+  },
+  {
+   "id": "keep-b8-tests-history-source",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/tests/{credential-verifier-later-migrations,currentness-legacy-inventory,migration-contract,m1-runtime-contracts,p5-cloud-contracts,k-cont-contract,kooyumi-issuer-provision,ci-node-registration-expiry,train-executor-db-4,imprint-bulk-backfill-db,context-v2-legacy-continuity-manifest,model-domain-consumer,ci-scan-start-batch-key-db}.test.mjs",
+    "apps/whimwren-cloud/tests/storage-owner-lifecycle-db.fixture.mjs",
+    "apps/whimwren-cloud/worker/model-domain-consumer.mjs"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "按原文读改名前的历史迁移或候选文件，名字要和原文一致"
+  },
+  {
+   "id": "keep-b8-tests-replay",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/tests/{authorization-migration-chain,ci-temporary-storage,credential-prefix-db,currentness-retained-all,db-security-hygiene-db,drill-test-sync-db,integration-runtime-derivation-db,p6-shadow-canary,production-backup-scope-db,production-release-gate,production-schema-drift,project-owner-create-db,projection-refresh-pipeline-db,rules-brief-db,storage-file-version-denial-db,whimwren-b8-credential-verifier-dual-db,whimwren-b8-credential-verifier-write-v2-db,worker-gateway-db,worker-gateway-request-context-db,legacy-usage-count,script-identity-db,hosted-identity-db,fleet-previous-contract-db}.test.mjs",
+    "apps/whimwren-cloud/tests/{worker-gateway-caller-fixture,resource-center-storage-source-reader-db.fixture}.mjs",
+    "apps/whimwren-cloud/tests/legacy-name-tokens.json"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "测试里回放改名前的库、核对上一代调用面或新旧名两认的旧值；不进任何发布路径"
+  },
+  {
+   "id": "keep-b8-tests-ci-history",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/ci/{fleet-accept,whimwren-train-gate-rerun,whimwren-work-admission,whimwren-scan-start-prereg,whimwren-workflow-profile-codec}.test.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/test/**",
+    "work/independent-ci-resident-v1/rollout/test/**",
+    "work/independent-ci-resident-v1/rollout/fleet/test/**",
+    "work/independent-ci-resident-v1/test/companion-heartbeat.test.mjs"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "CI 与节点侧测试里的旧调用方桩、历史夹具和上一代 G4 字节表"
+  },
+  {
+   "id": "keep-b8-sql-absence",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/supabase/tests/unified_record_v2.test.sql"
+   ],
+   "token": "clued_records_v2",
+   "reason": "pgTAP 断言旧名视图 clued_records_v2 已不存在；名字带版本后缀，和旧 RPC 名同形"
+  },
+  {
+   "id": "b8-db-old-schemas",
+   "action": "rename",
+   "batch": "B8",
+   "status": "done",
+   "files": [
+    "apps/**",
+    "cloud/**",
+    "config/**",
+    "scripts/**",
+    ".github/**",
+    "work/**",
+    "kernel/**",
+    "tests/**",
+    "evals/**",
+    "plugins/**",
+    "integrations/**"
+   ],
+   "files_exclude": [
+    "**/*.md"
+   ],
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)",
+   "switch": "需单独发布",
+   "cutover": "B8 删旧名壳：调用方已换成 whimwren 名，旧名不许回来；要放行只能在本行之前逐类、逐文件写保留行",
+   "reason": "旧模式名 clued_private、clued_watchdog、clued_storage_source 和 public.clued_* 对象（角色名、派发键名不在此列）"
+  },
+  {
+   "id": "b8-db-old-rpc",
+   "action": "rename",
+   "batch": "B8",
+   "status": "done",
+   "files": [
+    "apps/**",
+    "cloud/**",
+    "config/**",
+    "scripts/**",
+    ".github/**",
+    "work/**",
+    "kernel/**",
+    "tests/**",
+    "evals/**",
+    "plugins/**",
+    "integrations/**"
+   ],
+   "files_exclude": [
+    "**/*.md"
+   ],
+   "token": "(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "switch": "需单独发布",
+   "cutover": "B8 删旧名壳：调用方已换成 whimwren 名，旧名不许回来；要放行只能在本行之前逐类、逐文件写保留行",
+   "reason": "现行可执行代码里的旧 RPC 名"
+  },
+  {
    "id": "b4-check-names",
    "action": "rename",
    "batch": "B4",

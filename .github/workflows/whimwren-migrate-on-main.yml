@@ -138,6 +138,7 @@ jobs:
       WHIMWREN_ATTESTATION_DATABASE_URL_V2: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
       WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
       WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+      WHIMWREN_DB_GATEWAY_TOKEN_NEXT: ${{ secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT }}
 
   fleet:
     # Task 51776de0: the fleet package publish of this push (whimwren-fleet-publish.yml). No `name`: the Jobs API calls its publish job

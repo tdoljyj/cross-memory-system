@@ -2,18 +2,16 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(52);
 
--- The rename expand (20261217000000) moved every clued_ object to its whimwren_
--- name and left a security_invoker view under the old name. The canonical
--- objects are asserted under the new name; the compatibility view is asserted
--- separately so the old name keeps answering.
+-- Every object is asserted under its whimwren_ name; the old-name compatibility
+-- views are gone (20261227020000) and are asserted absent.
 select has_table('public','whimwren_evidence','Evidence has an independent canonical table');
 select has_view('public','whimwren_records_m1','M1 record projection exists');
 select has_view('public','whimwren_projects_m1','M1 project projection exists');
 select has_view('public','whimwren_events_m1','M1 event projection exists');
-select has_view('public','clued_evidence','Evidence keeps an old-name compatibility view');
-select has_view('public','clued_records_m1','M1 record projection keeps an old-name compatibility view');
-select has_view('public','clued_projects_m1','M1 project projection keeps an old-name compatibility view');
-select has_view('public','clued_events_m1','M1 event projection keeps an old-name compatibility view');
+select hasnt_view('public','clued_evidence','Evidence has no old-name view left');
+select hasnt_view('public','clued_records_m1','M1 record projection has no old-name view left');
+select hasnt_view('public','clued_projects_m1','M1 project projection has no old-name view left');
+select hasnt_view('public','clued_events_m1','M1 event projection has no old-name view left');
 select has_function('whimwren_private','record_mutation_core',array['uuid','uuid','jsonb','text'],'Record Mutation core exists');
 select has_function('whimwren_private','decision_supersede_core',array['uuid','uuid','jsonb','text'],'Decision Supersede core exists');
 select has_function('whimwren_private','project_mutation_core',array['uuid','uuid','jsonb','text'],'Project Mutation core exists');
@@ -57,7 +55,7 @@ insert into m1_results values ('record',public.whimwren_user_record_mutate(
 select is((select payload->>'status' from m1_results where name='record'),'committed','Record create commits');
 select is((select count(*) from public.whimwren_memories where id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'),1::bigint,'One canonical Record exists');
 select is((select count(*) from public.whimwren_context_events where record_id is null and canonical_event_type='record_created'),1::bigint,'Record create emits one M1 Event');
-select is((select count(*) from public.clued_audit_receipts where operation_family='record_mutation' and status='committed'),1::bigint,'Record create emits one committed Receipt');
+select is((select count(*) from public.whimwren_audit_receipts where operation_family='record_mutation' and status='committed'),1::bigint,'Record create emits one committed Receipt');
 
 insert into m1_results values ('replay',public.whimwren_user_record_mutate(
   '{"operation":"create","id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","record_type":"task","record_schema_version":1,"lifecycle_status":"active","scope":"project:cccccccc-cccc-4ccc-8ccc-cccccccccccc","base_version":null,"idempotency_key":"m1-record-create","source_refs":["dddddddd-dddd-4ddd-8ddd-dddddddddddd"],"source_unavailable_reason":null,"mutation":{"title":"Execute M1","content":"Close the runtime contract","type_fields":{"execution_bucket":"now","priority":90,"completion_criteria":"All gates pass"},"relations":{"depends_on":[],"supersedes":[],"related_records":[]},"closure_summary":null,"closed_reason":null},"authority":"user_explicit","observed_at":null,"confidence":1,"confidence_reason":"Explicit test input"}',repeat('3',64)));
@@ -67,7 +65,7 @@ select is((select count(*) from public.whimwren_memories where id='eeeeeeee-eeee
 insert into m1_results values ('conflict',public.whimwren_user_record_mutate(
   '{"operation":"create","record_type":"note","record_schema_version":1,"lifecycle_status":"active","scope":"global","base_version":null,"idempotency_key":"m1-record-create","source_refs":[],"source_unavailable_reason":null,"mutation":{"title":"Different","content":"Different","type_fields":{"note_kind":"test"},"relations":{"depends_on":[],"supersedes":[],"related_records":[]}},"authority":"user_explicit","observed_at":null,"confidence":1,"confidence_reason":"Explicit"}',repeat('4',64)));
 select is((select payload->>'status' from m1_results where name='conflict'),'rejected','Same key with different hash is rejected');
-select ok((select related_receipt_id is not null from public.clued_audit_receipts where error_code='IDEMPOTENCY_KEY_CONFLICT'),'Conflict Receipt links original Receipt');
+select ok((select related_receipt_id is not null from public.whimwren_audit_receipts where error_code='IDEMPOTENCY_KEY_CONFLICT'),'Conflict Receipt links original Receipt');
 
 insert into m1_results values ('stale',public.whimwren_user_record_mutate(
   '{"operation":"update","id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","record_type":"task","record_schema_version":1,"lifecycle_status":"active","scope":"project:cccccccc-cccc-4ccc-8ccc-cccccccccccc","base_version":99,"idempotency_key":"m1-record-stale","authority":"user_explicit","confidence_reason":"Explicit","mutation":{"content":"Must not win"}}',repeat('5',64)));
@@ -75,7 +73,7 @@ select is((select payload->>'status' from m1_results where name='stale'),'reject
 select is((select version from public.whimwren_memories where id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'),1::bigint,'Stale CAS does not increment Record version');
 select is((select count(*) from public.whimwren_events_m1 where event_type='operation_failed' and result='failure' and audit_visibility='audit_only'),1::bigint,'Safe stale CAS creates one audit-only failure Event');
 
-insert into m1_results values ('legacy_reject',public.clued_user_record_mutate(
+insert into m1_results values ('legacy_reject',public.whimwren_user_record_mutate(
   '{"operation":"create","record_type":"archive_snapshot","record_schema_version":1,"lifecycle_status":"active","scope":"global","base_version":null,"idempotency_key":"m1-archive-reject","source_refs":[],"source_unavailable_reason":null,"mutation":{"title":"Legacy","content":"No new archive snapshot","type_fields":{},"relations":{}},"authority":"user_explicit","confidence_reason":"Explicit"}',repeat('6',64)));
 select is((select payload->>'status' from m1_results where name='legacy_reject'),'rejected','archive_snapshot new write is rejected');
 

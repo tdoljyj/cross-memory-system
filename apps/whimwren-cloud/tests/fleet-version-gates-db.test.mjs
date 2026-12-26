@@ -42,11 +42,28 @@ async function insertSealed(admin, version, source) {
   return grant;
 }
 
+const DROP_SHELLS = '20261227020000_whimwren_b8_drop_old_shells_v1.sql';
+// 重放版本门槛迁移须以指定原因失败，且它会打补丁的这几个函数（任何模式里现存的同名者）定义不变。
+async function replayRejected(admin, reason) {
+  const definitions = () => dbValue(admin, `select jsonb_build_object('count',count(*),
+      'md5',md5(string_agg(pg_get_functiondef(p.oid),'' order by p.oid::regprocedure::text))) v
+    from pg_proc p where p.proname in ('fleet_delivery_registry_v1','fleet_accept_door_v1','fleet_seals_v1','fleet_node_target_v1')`);
+  const before = await definitions();
+  assert.ok(Number(before.count) >= 4, JSON.stringify(before));
+  await assert.rejects(admin.query(readFileSync(new URL(`../supabase/migrations/${MIGRATION}`, import.meta.url), 'utf8')), reason);
+  // 失败的整条脚本可能留下已中止的事务，先结束它再读。
+  await admin.query('rollback');
+  assert.deepEqual(await definitions(), before);
+}
+
 test('门槛按版本比较键：登记快照、接受门、previous_seal 收 v；g 与旧串行为不变；旧函数已删、无残留引用；迁移重放必拒', async t => {
   const db = await seedPreviousSchema(t);
   try {
-    await db.upgrade();
+    await db.upgrade({ before: DROP_SHELLS });
     const { admin } = db;
+    // 迁移已应用后再放一遍（旧名空壳尚在时）：锚点已不在，补丁助手整条迁移拒绝（不是悄悄不改），库里什么都不变。
+    await replayRejected(admin, /fleet_version_gates_anchor_mismatch/);
+    await db.upgrade({ from: DROP_SHELLS });
     await switchOffAutoApprove(admin);
     const registry = candidate => dbValue(admin, 'select whimwren_private.fleet_delivery_registry_v1($1) v', [candidate]);
     const door = input => dbValue(admin, 'select whimwren_private.fleet_accept_door_v1($1) v', [input]);
@@ -119,15 +136,11 @@ test('门槛按版本比较键：登记快照、接受门、previous_seal 收 v�
     assert.equal(await dbValue(admin, `select to_regprocedure('whimwren_private.fleet_package_generation_v1(text)') is null v`), true);
     assert.equal(await dbValue(admin, `select to_regprocedure('whimwren_private.fleet_package_version_v1(numeric)') is null v`), true);
 
-    // 10. 迁移已应用后再放一遍：锚点已不在，补丁助手整条迁移拒绝（不是悄悄不改），库里什么都不变。
-    const sql = readFileSync(new URL(`../supabase/migrations/${MIGRATION}`, import.meta.url), 'utf8');
-    const before = await dbValue(admin, `select md5(string_agg(pg_get_functiondef(p.oid),'' order by p.oid::regprocedure::text)) v
-      from pg_proc p where p.oid in ('whimwren_private.fleet_delivery_registry_v1(jsonb)'::regprocedure,'whimwren_private.fleet_accept_door_v1(jsonb)'::regprocedure,
-        'whimwren_private.fleet_seals_v1(uuid,uuid)'::regprocedure,'whimwren_private.fleet_node_target_v1(uuid,uuid)'::regprocedure)`);
-    await assert.rejects(admin.query(sql), /fleet_version_gates_anchor_mismatch/);
-    assert.equal(await dbValue(admin, `select md5(string_agg(pg_get_functiondef(p.oid),'' order by p.oid::regprocedure::text)) v
-      from pg_proc p where p.oid in ('whimwren_private.fleet_delivery_registry_v1(jsonb)'::regprocedure,'whimwren_private.fleet_accept_door_v1(jsonb)'::regprocedure,
-        'whimwren_private.fleet_seals_v1(uuid,uuid)'::regprocedure,'whimwren_private.fleet_node_target_v1(uuid,uuid)'::regprocedure)`), before);
+    // 10. 删旧壳之后的全链上再放一遍：旧迁移指向的旧模式已删，同样整条拒绝，库里什么都不变。
+    // 报缺的正是该迁移第一处补丁指向的签名（从迁移原文读）。
+    const [, firstTarget] = readFileSync(new URL(`../supabase/migrations/${MIGRATION}`, import.meta.url), 'utf8')
+      .match(/^select pg_temp\.fleet_gate_patch\('([^']+)'/m);
+    await replayRejected(admin, { message: `function "${firstTarget}" does not exist` });
     assert.equal(await dbValue(admin, `select to_regprocedure('pg_temp.fleet_gate_patch(regprocedure,text,text)') is null v`), true,
       '补丁助手不留在库里');
   } finally { await db.close(); }

@@ -120,6 +120,10 @@ on:
       # call does not, so it is optional here.
       WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2:
         required: false
+      # Whimwren rename B8: a staged gateway token for whimwren_worker_gateway; only the release call passes it, and only
+      # while the switch is under way (the step does nothing without it).
+      WHIMWREN_DB_GATEWAY_TOKEN_NEXT:
+        required: false
 
 permissions:
   contents: read
@@ -1038,6 +1042,26 @@ jobs:
           set -euo pipefail
           # The script spawns the lockfile-installed CLI named in WHIMWREN_WRANGLER_CLI and points it at the production Worker itself.
           "$WHIMWREN_NODE_BIN" scripts/issuer-provision.mjs ensure --mode "$RELEASE_MODE"
+      # Whimwren rename B8: when the environment holds WHIMWREN_DB_GATEWAY_TOKEN_NEXT (a gateway token for
+      # whimwren_worker_gateway, minted on the Owner's host and stored through stdin), check it against the Data API
+      # and put it into the Worker secret before the deploy. Without it, or on any failure, the Worker keeps its token.
+      - name: Rotate the database gateway token
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
+        timeout-minutes: 2
+        env:
+          RELEASE_MODE: ${{ inputs.mode }}
+          BASH_ENV: ''
+          # b9f75f0e: node and wrangler are pinned to the captured binary and the
+          # lockfile-installed CLI; nothing resolves through PATH or npx.
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_WRANGLER_CLI: ${{ github.workspace }}/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js
+          NODE_OPTIONS: ''
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+          WHIMWREN_DB_GATEWAY_TOKEN_NEXT: ${{ secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT }}
+        run: |
+          set -euo pipefail
+          "$WHIMWREN_NODE_BIN" scripts/gateway-token-rotate.mjs rotate --mode "$RELEASE_MODE"
       - name: Deploy Whimwren PDF extractor Worker
         id: first_deploy
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}

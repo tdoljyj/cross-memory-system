@@ -63,13 +63,21 @@ test('ordinary work verification shares observations without weakening writer, r
       try { await admin.query(source); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       // The equivalence below is between the two sides of this migration; later migrations redefine the function.
-      if (name === migrationName) targetDefinition = (await admin.query(`select pg_get_functiondef(
-        'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+      if (name === migrationName) {
+        targetDefinition = (await admin.query(`select pg_get_functiondef(
+          'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+        // Later migrations may grant the function to further roles.
+        assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
+        // Replayed here: the later removal of the old names takes away what its first statement resolves.
+        await assert.rejects(() => admin.query(migration), /predecessor_mismatch/);
+        assert.deepEqual(await catalog(), oldCatalog, 'a refused replay changes nothing');
+      }
     }
+    assert.deepEqual({ ...await catalog(), proacl: null }, { ...oldCatalog, proacl: null },
+      'OID, owner and function attributes survive every later migration');
     assert.ok(migration && oldDefinition && targetDefinition, 'the real migration and predecessor were executed');
     newDefinition = (await admin.query(`select pg_get_functiondef(
       'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
-    assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
     await assertGatewayCloseoutBoundary(admin);
     await allowRawTestBindings(admin);
     const owner = uuid();
@@ -243,9 +251,7 @@ test('ordinary work verification shares observations without weakening writer, r
       } finally { await reader1.query('rollback'); }
     });
 
-    await t.test('migration rejects replay; release wins after readers finish', async () => {
-      await assert.rejects(() => admin.query(migration), /predecessor_mismatch/);
-      assert.deepEqual(await catalog(), oldCatalog);
+    await t.test('release wins after readers finish', async () => {
       // 20261126085000_work_claim_release_pr_open_v1: the claim serves an open pull request, so manual release is
       // refused until its hard deadline is less than two hours away.
       const release = () => rpc('whimwren_work_release_v1', { scope: 'global', claim_id: claim.claim_id,

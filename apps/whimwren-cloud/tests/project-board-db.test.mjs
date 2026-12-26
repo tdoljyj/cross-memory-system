@@ -206,21 +206,11 @@ test('other user, anon and delegated OAuth are refused', async () => {
   }
 });
 
-test('old names answer like the new names, for the same roles only', async () => {
-  const inputs = [{}, { project_id: ids.main }, { project_id: ids.foreign, listing: 'test' }];
-  const anon = await connect();
-  await anon.query('set role anon');
-  for (const [index, name] of PUBLIC.entries()) {
-    const old = name.replace('whimwren_', 'clued_');
-    assert.deepEqual(await call(me, old, inputs[index]), await call(me, name, inputs[index]), old);
-    await assert.rejects(() => call(anon, old, inputs[index]), /permission denied/, old);
-    const acl = (await admin.query(`select has_function_privilege('anon',$1,'EXECUTE') anon,
-      has_function_privilege('service_role',$1,'EXECUTE') service,
-      has_function_privilege('clued_worker_gateway',$1,'EXECUTE') gateway,
-      has_function_privilege('authenticated',$1,'EXECUTE') authenticated`, [`public.${old}(jsonb)`])).rows[0];
-    assert.deepEqual(acl, { anon: false, service: false, gateway: false, authenticated: true }, old);
+test('the old names are gone and the overview keeps its default argument', async () => {
+  for (const name of PUBLIC) {
+    const old = `public.${name.replace('whimwren_', 'clued_')}(jsonb)`;
+    assert.equal((await admin.query('select to_regprocedure($1) found', [old])).rows[0].found, null, old);
   }
-  // The overview keeps its default argument under the old name.
   assert.equal((await me.query('select public.whimwren_project_overview_v1() result')).rows[0].result.status, 'ok');
 });
 

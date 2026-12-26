@@ -17,7 +17,7 @@
 //      one by one, each in one transaction with its schema_migrations row.
 //      Anything else is diverged: nothing is applied. --rebuild first drops
 //      the application objects (the snapshot's schemas, the roles the
-//      migrations create, the history rows) and starts from empty; auth stays;
+//      migrations create, each also under its renamed name, the history rows) and starts from empty; auth stays;
 //   4. fixtures: one ci-admission parking spot per account, and the project the
 //      first-install kit's scope names (the drill's token is issued for it).
 //
@@ -143,6 +143,11 @@ export const HOSTED_ONLY_SUBSTITUTIONS = Object.freeze([Object.freeze({
 const withoutComments = (text) => text.replace(/--[^\n]*/g, ' ');
 const ROLE_NAME = /^[a-z_][a-z0-9_]*$/;
 const PLATFORM_ROLE = /^(?:postgres|anon|authenticated|authenticator|service_role|dashboard_user|pgbouncer|pg_.*|supabase_.*)$/;
+// The rename (20261217000000 and the B8 files) made a whimwren_ successor of each clued_ schema and role. A rebuild
+// clears both names: the snapshot may predate the rename, and the role successors are created through format(), which
+// no reading of the migration text finds. A name the database does not hold is passed over.
+const withSuccessors = (names) => [...new Set(names.flatMap((name) => (name.startsWith('clued_')
+  ? [name, name.replace(/^clued_/, 'whimwren_')] : [name])))].sort();
 
 // Production's list as steps: `statements` is the text production stores for
 // the row (its md5 is the row's), `run` the text to execute (null for a
@@ -194,7 +199,7 @@ export function resolveSteps({ applied, repository, snapshot, platform = 'hosted
   if (!schemas.includes('public') || schemas.some((schema) => !ROLE_NAME.test(schema) || /^(?:auth|storage|extensions|cron|vault|realtime|pg_.*|supabase_.*|information_schema)$/.test(schema))) {
     throw new Error('snapshot_schemas_invalid');
   }
-  return { steps, prehistory, roles: [...roles].sort(), schemas: [...schemas].sort() };
+  return { steps, prehistory, roles: withSuccessors([...roles]), schemas: withSuccessors(schemas) };
 }
 
 const HISTORY_TABLE = `create schema if not exists supabase_migrations;
@@ -329,9 +334,9 @@ async function seedParking(client, userId) {
     return answer;
   });
   const proof = (answer) => ({ confirmation_token: answer.confirmation_token, view_digest: answer.view_digest });
-  const binding = await call('clued_headless_binding_issue_v1', proof(await call('clued_headless_binding_confirmation_issue_v1',
+  const binding = await call('whimwren_headless_binding_issue_v1', proof(await call('whimwren_headless_binding_confirmation_issue_v1',
     { label: PARKING_LABEL, days: 90, selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }] }, 'issued')), 'committed');
-  await call('clued_binding_role_set_v1', proof(await call('clued_binding_role_confirmation_issue_v1',
+  await call('whimwren_binding_role_set_v1', proof(await call('whimwren_binding_role_confirmation_issue_v1',
     { binding_id: binding.binding_id, role: 'ci-admission', enabled: true, purpose: 'parking' }, 'issued')), 'committed');
 }
 
@@ -346,7 +351,7 @@ const masked = (email) => (typeof email === 'string' && /^[^@]+@[^@]+$/.test(ema
 async function seedProject(client, scope, users) {
   if (!scope.startsWith('project:')) return { project: null, project_account: null };
   const id = scope.slice('project:'.length);
-  const holder = (await client.query('select user_id from public.clued_projects where id = $1', [id])).rows[0]?.user_id ?? null;
+  const holder = (await client.query('select user_id from public.whimwren_projects where id = $1', [id])).rows[0]?.user_id ?? null;
   if (holder !== null) {
     const owner = users.find((user) => user.id === holder);
     if (!owner) throw new Error('fixture_project_owner_unknown');
@@ -355,8 +360,8 @@ async function seedProject(client, scope, users) {
   const [owner] = users;
   if (!owner) return { project: null, project_account: null };
   await transaction(client, async () => {
-    await client.query('select clued_private.authorization_writer_guard_v2($1)', [owner.id]);
-    await client.query(`insert into public.clued_projects(id, user_id, name, normalized_name, context_key)
+    await client.query('select whimwren_private.authorization_writer_guard_v2($1)', [owner.id]);
+    await client.query(`insert into public.whimwren_projects(id, user_id, name, normalized_name, context_key)
       values ($1, $2, 'drill', 'drill', $3)`, [id, owner.id, scope]);
   });
   return { project: 'seeded', project_account: masked(owner.email) };
@@ -367,7 +372,7 @@ async function seedProject(client, scope, users) {
 // (binding_role_admits_v1) and the drill guest's probe reads "held".
 export async function seedFixtures(client, { scope }) {
   checkedScope(scope);
-  const users = (await client.query(`select u.id, u.email, exists (select 1 from clued_private.binding_roles_v1 r
+  const users = (await client.query(`select u.id, u.email, exists (select 1 from whimwren_private.binding_roles_v1 r
       where r.user_id = u.id and r.role = 'ci-admission' and r.purpose = 'parking' and r.revoked_at is null) as parked
     from auth.users u where u.deleted_at is null order by u.created_at, u.id`)).rows;
   let seeded = 0;
