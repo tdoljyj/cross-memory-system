@@ -117,8 +117,10 @@ CUE_REACH, CUE_CHINESE = 48, 12  # how far after its key word a value can still 
 DIRECT = re.compile(r"[\s*_'\"“”‘’`「」|:：]*(?:(?:一律|统一|都|就)[\s'\"“”`「」]*)?")
 CLAUSE_END = re.compile(r"[\s'\"”’`」』*_]*(?:[,.!?;，。！？；|]|$)")
 NAMED_AFTER = re.compile(rf"(?i)\s*(?:是|is(?![a-z]))[^,，。]{{0,24}}?(?:{KEY_WORD.pattern[4:]})[\s.。!！?？'\"」]*$")
-# A capitalized word or an English past participle (Bearer, disabled) is no weak value.
-PLAIN_WORD = re.compile(r"[A-Z][a-z]+|[a-z]+ed")
+# An English past participle (disabled) is no weak value, nor is a capitalized word after "use" (用 Bearer).
+PARTICIPLE = re.compile(r"[a-z]+ed")
+NAME = re.compile(r"[A-Z][a-z]+")
+USED = re.compile(r"用(?:了|这个|一个|新的){0,2}$")
 # "从 A 改成 B": only the run right after 从／由／from, and the run right after the change word.
 QUOTE = r"['\"“”‘’`「」『』*_]{0,3}"
 CHANGE = re.compile(
@@ -185,7 +187,7 @@ def announced(part: str, keys: list[int], start: int, end: int) -> bool:
         key, gap = keys[before - 1], part[keys[before - 1]:start]
         said = gap.rstrip(WRAPPING)
         if CUE.search(said) and sum(ord(char) > 127 for char in said) <= CUE_CHINESE:
-            return True
+            return not (USED.search(said) and NAME.fullmatch(part, start, end))
         if ord(part[key - 1]) > 127 and DIRECT.fullmatch(gap) and CLAUSE_END.match(part, end):
             return True
     opening = part[max(0, start - CUE_REACH):start].rstrip(WRAPPING)
@@ -204,7 +206,7 @@ def value_spans(part: str):
                                     and re.search(r"[0-9]", core)):
             yield start, run.end()
             continue
-        if is_value(core, 6) and not PLAIN_WORD.fullmatch(core) and announced(part, keys, start, start + len(core)):
+        if is_value(core, 6) and not PARTICIPLE.fullmatch(core) and announced(part, keys, start, start + len(core)):
             yield start, run.end()
     for change in CHANGE.finditer(part):
         link = change["link"]
