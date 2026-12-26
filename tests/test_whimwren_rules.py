@@ -12,7 +12,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import uuid
 from pathlib import Path
@@ -828,11 +827,11 @@ class LongSessionTest(Harness):
         self.assertEqual(self.kept(), [])
 
     def date(self, subagent: str, later: float) -> None:
-        """Date a subagent's file `later` seconds after now, and a1's after that."""
+        """Date a subagent's file `later` seconds after a1's was written, and a1's after that."""
         folder = self.transcript("s").with_suffix("") / "subagents"
+        written = (folder / "agent-a1.jsonl").stat().st_mtime
         for name, seconds in ((subagent, later), ("a1", 120)):
-            moment = time.time() + seconds
-            os.utime(folder / f"agent-{name}.jsonl", (moment, moment))
+            os.utime(folder / f"agent-{name}.jsonl", (written + seconds, written + seconds))
 
     def test_subagent_that_ended_before_the_rule_was_kept_is_not_searched(self):
         rid = self.keep("s")
