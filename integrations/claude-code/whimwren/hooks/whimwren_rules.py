@@ -641,7 +641,8 @@ def check_source(transcript: str, prompt_id: str, quote: str) -> str:
             verdict = "not_human"
         seen.add(verdict)
     text, partial = tail_text(transcript)
-    if partial and '"promptId"' not in text[:max(0, text.find(prompt_id))]:
+    first = re.search(r'"promptId"\s*:\s*"([^"]*)"', text)
+    if partial and (first is None or first[1] == prompt_id):
         # The message may begin in the part that was not read: do not call it someone else's.
         seen = {"unknown" if verdict == "not_human" else verdict for verdict in seen}
     for verdict in ("human", "unknown", "not_human"):
