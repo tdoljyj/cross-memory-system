@@ -14,6 +14,9 @@ import { buildPreflightSql, buildCutoverSql, GOOGLE_CLIENT_ID, OLD_CALLBACK, NEW
 import { grantClient, DOOR_RPC } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
 import { executionEpochCurrent } from '../../../scripts/ci/whimwren-work-admission.mjs';
 
+// raw-binding-grants: the one Binding inserted here comes after schedulingFixture(), which calls allowRawTestBindings.
+// issuer-credentials: the one storage app row has execution_enabled=false and only the redirect-cutover SQL reads and moves
+// it; no storage authorization is issued or used here.
 const URL_BASE = 'https://b8callers.supabase.co';
 // A multi-statement script answers one result per statement.
 const rowsOf = (answer) => (Array.isArray(answer) ? answer.flatMap((one) => one.rows) : answer.rows);
