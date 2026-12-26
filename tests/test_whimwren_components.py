@@ -533,7 +533,7 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
         self.git("init", "-q")
         self.commit()  # the sources are tracked before the copies are made
         self.assertEqual(self.run_build().returncode, 0)
-        self.write("config/whimwren-components.json", json.dumps({"schema": 1, "components": [{**entry, "version": "1.0.0"}]}))
+        self.write("config/whimwren-components.json", json.dumps({"schema": cc.SCHEMA, "components": [{**entry, "version": "1.0.0"}]}))
         self.commit()
 
     def write(self, name: str, text: str) -> None:
