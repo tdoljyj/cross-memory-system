@@ -20,7 +20,7 @@ const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.e
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-r9-followup-'));
 after(() => removeTestDirectory(tmp));
 const q = s => `'${String(s).replace(/'/g, "''")}'`;
-const ownMutexes = `$script:Drill.HostMutex = ${q(`Local\\CluedDrillTest-${path.basename(tmp)}-host`)}; $script:Drill.BootMutex = ${q(`Local\\CluedDrillTest-${path.basename(tmp)}-boot`)}`;
+const ownMutexes = `$script:Drill.HostMutex = ${q(`Local\\WhimwrenDrillTest-${path.basename(tmp)}-host`)}; $script:Drill.BootMutex = ${q(`Local\\WhimwrenDrillTest-${path.basename(tmp)}-boot`)}`;
 
 function ps(expr, exe = powershell) {
   const command = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ProgressPreference='SilentlyContinue'; . ${q(script)}; ${ownMutexes}; ConvertTo-Json -Depth 12 -Compress -InputObject $(${expr})`;
@@ -30,9 +30,9 @@ function ps(expr, exe = powershell) {
 }
 
 const HALT = '{"code":"ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED","facts":{"intentSeq":3,"failureCode":"ROLE_PROBE_OUTCOME_FAILED","engineError":"SOURCE_V2_REQUIRED","ok":null,"proof":null,"outcomeStatus":null,"outcomeReason":null,"roleProbeFact":false},"at":"2026-11-21T08:52:41.100Z","clearedOnlyBy":"owner-rearm"}\n';
-const snapshotText = JSON.stringify({ contract: 'clued.drill.resident-failure-snapshot/1', at: '2026-11-21T08:53:00.0000000+00:00', since: '2026-11-21T08:40:00.0000000+00:00',
+const snapshotText = JSON.stringify({ contract: 'whimwren.drill.resident-failure-snapshot/1', at: '2026-11-21T08:53:00.0000000+00:00', since: '2026-11-21T08:40:00.0000000+00:00',
   entry: { status: 'FIRST_INSTALL_STOPPED', stopCode: 'LAUNCHER_STOPPED:X' }, list: { state: 'read', code: null },
-  files: [{ root: 'ci', pattern: 'resident\\state\\HALT.json', path: 'C:\\ProgramData\\CluedIndependentCI\\resident\\state\\HALT.json', state: 'read', bytes: Buffer.byteLength(HALT), truncated: false, text: HALT },
+  files: [{ root: 'ci', pattern: 'resident\\state\\HALT.json', path: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\state\\HALT.json', state: 'read', bytes: Buffer.byteLength(HALT), truncated: false, text: HALT },
     { root: 'ci', pattern: 'resident\\state\\PAUSED.json', state: 'absent' }], events: { state: 'read', error: null, items: [] } }) + '\n';
 
 test('F1: the failure snapshot comes home with the stage files, word for word, and A1 names what halted the resident', opts, () => {
@@ -106,7 +106,7 @@ test('F5: an abort for memory records the ten largest processes; any other abort
   const twelve = gbs.map((gb, i) => ({ name: `p${gb}`, pid: 100 + i, gb, start: gb in starts ? starts[gb] : '2026-11-20T23:59:59.000Z' }));
   assert.deepEqual(top('f5-short', twelve), [...twelve].sort((x, y) => y.gb - x.gb).slice(0, 10)
     .map(p => [p.name, p.pid, p.gb, p.start === 'denied' ? null : p.start]));
-  // clued-ci-company-win-01 (#1229): the ten largest all protected. Every row is still recorded, and the abort record is whole.
+  // whimwren-ci-company-win-01 (#1229): the ten largest all protected. Every row is still recorded, and the abort record is whole.
   const shut = Array.from({ length: 11 }, (_, i) => ({ name: `svc${i}`, pid: 400 + i, gb: i + 1, start: 'denied' }));
   assert.deepEqual(top('f5-protected', shut), shut.slice(1).reverse().map(p => [p.name, p.pid, p.gb, null]));
   // the real process objects pass through the same function: shape only, true on any machine

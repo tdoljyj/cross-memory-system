@@ -8,8 +8,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {buildScanStartCutoverPlan,validateCutoverPolicyPlan,serializeCutoverPolicyPlan,REGISTRY_PATH,main} from './scan-start-cutover-plan.mjs';
+import {buildScanStartCutoverPlan,validateCutoverPolicyPlan,serializeCutoverPolicyPlan,REGISTRY_PATH,REGISTRY_V3_PATH,PLAN_CONTRACT,main} from './scan-start-cutover-plan.mjs';
 import {gitObjectReader} from './git-objects.mjs';
+import {deriveRegistryV3} from '../../actions-hosted-migration/independent-ci-v1/src/scan-start-v1/derive-registry-v3.mjs';
 import {canonicalJson} from '../src/canonical.mjs';
 const ROOT=fileURLToPath(new URL('../../../',import.meta.url));
 const env={...process.env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_TERMINAL_PROMPT:'0',
@@ -124,4 +125,24 @@ test('CLI emits only a create-only inactive JSON candidate and never activation 
   const p=JSON.parse(fs.readFileSync(out));assert.equal(p.accepted,false);assert.equal(p.policy.activated_at,null);
   assert.equal(main(args,{write:v=>messages.push(v)}),2,'existing candidate is never overwritten');
   assert.equal(fs.readFileSync(out,'utf8'),serializeCutoverPolicyPlan(p));
+});
+test('B7: a frozen commit holding registry-v3.json is read from the v3 path; the history path still reads /2',t=>{
+  // The v3 document derived from this frozen commit's /2 registry (its closure is the one this commit holds).
+  const f=fixture(t),v3=Buffer.from(deriveRegistryV3(reader2Bytes().toString('utf8')));
+  const withV3=f.commitFile(REGISTRY_V3_PATH,v3);
+  const p=buildScanStartCutoverPlan({...INPUT,repoDir:f.dir,frozenCommit:withV3});
+  assert.equal(p.contract,PLAN_CONTRACT);assert.equal(p.contract,'whimwren.ci-scan-start-cutover-policy-plan/1');
+  assert.equal(p.frozenSource.registryPath,REGISTRY_V3_PATH);assert.equal(p.policy.registry_sha256,sha(v3));
+  assert.notEqual(p.policy.registry_sha256,fresh().policy.registry_sha256,'v3 bytes give their own Native registry hash');
+  assert.deepEqual(p.policy.roles,{...fresh().policy.roles},'same pins, same roles');
+  assert.equal(fresh().frozenSource.registryPath,REGISTRY_PATH,'a commit without v3 reads the /2 history path');
+  // Each path holds only its own contract: /2 bytes at the v3 path are refused.
+  const v2AtV3=f.commitFile(REGISTRY_V3_PATH,reader2Bytes());
+  assert.throws(()=>buildScanStartCutoverPlan({...INPUT,repoDir:f.dir,frozenCommit:v2AtV3}),{code:'CUTOVER_REGISTRY_V2_REQUIRED'});
+  const q=structuredClone(p);q.frozenSource.registryPath='work/elsewhere/registry.json';assert.throws(()=>validateCutoverPolicyPlan(resign(q)));
+});
+function reader2Bytes(){const reader=gitObjectReader(ROOT);return reader.blob(reader.entry(COMMIT,REGISTRY_PATH).sha);}
+test('Whimwren rename, round C: only the plan contract name reads; the old name and any other are refused',()=>{
+  const p=fresh();p.contract='clued.ci-scan-start-cutover-policy-plan/1';assert.throws(()=>validateCutoverPolicyPlan(resign(p)),{code:'CUTOVER_DRAFT_ONLY'});
+  const q=fresh();q.contract='whimwren.ci-scan-start-cutover-policy-plan/2';assert.throws(()=>validateCutoverPolicyPlan(resign(q)),{code:'CUTOVER_DRAFT_ONLY'});
 });

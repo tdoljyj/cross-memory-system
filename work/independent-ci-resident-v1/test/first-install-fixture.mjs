@@ -30,7 +30,7 @@ export const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tm
 
 export const SID = 'S-1-5-21-111111111-2222222222-3333333333-';
 export const OPERATOR = `${SID}1000`, CONTROLLER = `${SID}1007`, COMPANION = `${SID}1008`, STRANGER = `${SID}1099`;
-export const RESIDENT = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';
+export const RESIDENT = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447';
 
 // One Windows PowerShell 5.1 run of `command` (the parent's process scope: `policy`); its last stdout line is JSON. A command too long for
 // one command line (32767 characters) runs from a script file (UTF-8 with BOM) under TEMP instead, removed after the file's tests. `spawn` is
@@ -134,8 +134,8 @@ export const invokeMigrate = `function Invoke-Migrate([switch]$Apply) {
 export const formalBoundary = `Add-Type -Path @(${HELPER_CS.map(psLiteral).join(', ')}) -ReferencedAssemblies @($webExt.Location, 'System.Core')
 $node = New-Object 'Collections.Generic.Dictionary[string,object]'
 foreach ($kv in @(@('contract', 'whimwren.independent-ci.node-profile/1'), @('nodeName', 'state-parent-fixture'), @('hostname', 'FIXTURE01'), @('ownerSid', ${psLiteral(COMPANION)}),
-    @('ownerProfileDirectory', 'C:\\Users\\fixture'), @('controllerSid', ${psLiteral(CONTROLLER)}), @('runnerService', 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture'),
-    @('mutationMutex', 'Global\\CluedControlControllerMutationV1-FIXTURE01-1007'), @('wslDistribution', 'Ubuntu'))) { $node[$kv[0]] = $kv[1] }
+    @('ownerProfileDirectory', 'C:\\Users\\fixture'), @('controllerSid', ${psLiteral(CONTROLLER)}), @('runnerService', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture'),
+    @('mutationMutex', 'Global\\WhimwrenControlControllerMutationV1-FIXTURE01-1007'), @('wslDistribution', 'Ubuntu'))) { $node[$kv[0]] = $kv[1] }
 $bind = [NodeProfileV2].GetMethod('BindForProcess', [Reflection.BindingFlags]'NonPublic, Static')
 [void]$bind.Invoke($null, @([NodeProfileV2]::FromDictionary($node), ('a' * 64)))
 if ([FormalPublicBoundaryV2]::Controller -cne ${psLiteral(CONTROLLER)} -or [FormalPublicBoundaryV2]::OwnerUser -cne ${psLiteral(COMPANION)}) { throw 'PROFILE_NOT_BOUND' }
@@ -159,7 +159,7 @@ foreach ($real in ($chain | Sort-Object)) {
 `;
 // The six chains of FormalPublicBoundaryV2.cs:270 inside the CI root, as $checked lists them when every folder is there.
 export const SIX_CHAINS = ['', '\\formal-spool', '\\formal-spool\\incoming', '\\formal-spool\\outgoing', '\\state', '\\state\\v2', '\\state\\v2\\receipts', '\\state\\v2\\temp']
-  .map(s => `C:\\ProgramData\\CluedIndependentCI${s}`).sort();
+  .map(s => `C:\\ProgramData\\WhimwrenIndependentCI${s}`).sort();
 
 // first-install-r5-defects.test.mjs's fixture: the host's ci-root step on $fx, the launcher's spool and migrate-acl functions, the
 // installer's companion spool rule, and Invoke-Migrate.

@@ -20,12 +20,12 @@ import { inspect, inspectUpgrade, resumeRequest, writeOwnerRequest } from '../to
 
 const SID = 'S-1-5-21-1-2-3-1001';
 // B7-4b: the upgrader service name of the node's own brand (the offline drill's root is under the old root).
-const UPGRADER = nodeName('WhimwrenCIUpgrader', brandOfRoot('C:\\ProgramData\\CluedIndependentCI\\resident'));
+const UPGRADER = nodeName('WhimwrenCIUpgrader', brandOfRoot('C:\\ProgramData\\WhimwrenIndependentCI\\resident'));
 const now = Date.parse('2026-12-06T00:00:00Z');
 const clock = () => now;
 const hex = c => c.repeat(64);
 
-const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-resident-drill-'));
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-resident-drill-'));
 const state = path.join(root, 'state');
 const owner = path.join(root, 'owner');
 await fs.mkdir(state, { recursive: true });

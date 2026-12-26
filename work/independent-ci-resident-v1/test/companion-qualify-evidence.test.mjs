@@ -87,7 +87,7 @@ function Get-CompanionDomainCredsDisabled { 0 }
 function Get-LockoutPolicy { $null }
 function Get-CompanionAccountPreflight { [ordered]@{ refusals = @() } }
 function Invoke-CompanionWslMove { [void]$script:log.Add('move'); [ordered]@{ stage = 'forgotten'; target = 'D:\\w\\ext4.vhdx'; ownerRegistration = $null } }
-$r = Invoke-CompanionAccountSwitch ${q(r)} ([pscustomobject]@{ ownerSid = '${SID}'; wslDistribution = 'CluedResident-Linux' }) 'D:\\w' 'account'`;
+$r = Invoke-CompanionAccountSwitch ${q(r)} ([pscustomobject]@{ ownerSid = '${SID}'; wslDistribution = 'WhimwrenResident-Linux' }) 'D:\\w' 'account'`;
 const ownerSwitch = r => `
 function Get-CompanionHeadlessPreflight { [ordered]@{ refusals = @() } }
 $r = Invoke-CompanionHeadless ${q(r)} ([pscustomobject]@{ ownerSid = '${SID}' }) 'headless'`;
@@ -159,7 +159,7 @@ $r = Wait-CompanionQualified 'C:\\none' '${SID}' ${qualifySince} 5
 test('Q2 Q4: the task\'s run facts as the Task Scheduler gives them; an unreadable task or memory is a code, never a throw', opts, () => {
   const got = ps(`
 $inst = @([pscustomobject]@{ InstanceGuid = '{AAAAAAAA-0000-0000-0000-000000000001}'; State = 2; EnginePID = 0; CurrentAction = '' },
-          [pscustomobject]@{ InstanceGuid = '{AAAAAAAA-0000-0000-0000-000000000002}'; State = 4; EnginePID = 812; CurrentAction = 'C:\\x\\CluedCompanionSupervisor.exe' })
+          [pscustomobject]@{ InstanceGuid = '{AAAAAAAA-0000-0000-0000-000000000002}'; State = 4; EnginePID = 812; CurrentAction = 'C:\\x\\WhimwrenCompanionSupervisor.exe' })
 $task = [pscustomobject]@{ State = 2; Enabled = $true; LastRunTime = [datetime]'1899-12-30T00:00:00'; NextRunTime = [datetime]::new(2026, 11, 24, 9, 45, 0, [DateTimeKind]::Utc); LastTaskResult = 267011; NumberOfMissedRuns = 3 }
 $task | Add-Member -MemberType ScriptMethod -Name GetInstances -Value { param($flags) $script:flags = $flags; $inst }
 $folder = [pscustomobject]@{}; $folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($name) $script:asked = $name; $task }
@@ -169,10 +169,10 @@ $broken = Get-CompanionTaskRunFacts { throw (New-Object Runtime.InteropServices.
 $mem = Get-CompanionMemoryFacts { [pscustomobject]@{ TotalVisibleMemorySize = 8388608; FreePhysicalMemory = 1024; TotalVirtualMemorySize = 9437184; FreeVirtualMemory = 2048 } }
 $noMem = Get-CompanionMemoryFacts { throw (New-Object UnauthorizedAccessException 'denied') }
 [ordered]@{ facts = $facts; broken = $broken; mem = $mem; noMem = $noMem; asked = @($script:askedFolder, $script:asked, $script:flags) } | ConvertTo-Json -Depth 6 -Compress`);
-  assert.deepEqual(got.asked, ['\\Clued', 'CluedCIResidentCompanion', 0], 'the companion task, every instance (flags 0)');
+  assert.deepEqual(got.asked, ['\\Whimwren', 'WhimwrenCIResidentCompanion', 0], 'the companion task, every instance (flags 0)');
   assert.deepEqual(got.facts, { state: 2, enabled: true, lastRunTime: null, nextRunTime: '2026-11-24T09:45:00.0000000+00:00', lastTaskResult: 267011, numberOfMissedRuns: 3,
     instances: [{ instanceGuid: '{AAAAAAAA-0000-0000-0000-000000000001}', state: 2, enginePid: 0, currentAction: '' },
-      { instanceGuid: '{AAAAAAAA-0000-0000-0000-000000000002}', state: 4, enginePid: 812, currentAction: 'C:\\x\\CluedCompanionSupervisor.exe' }] });
+      { instanceGuid: '{AAAAAAAA-0000-0000-0000-000000000002}', state: 4, enginePid: 812, currentAction: 'C:\\x\\WhimwrenCompanionSupervisor.exe' }] });
   assert.deepEqual(got.broken, { error: 'TASK_RUN_FACTS_UNREADABLE:COMException' });
   assert.deepEqual(got.mem, { totalVisibleKb: 8388608, freePhysicalKb: 1024, totalVirtualKb: 9437184, freeVirtualKb: 2048 });
   assert.deepEqual(got.noMem, { error: 'MEMORY_FACTS_UNREADABLE:UnauthorizedAccessException' });
@@ -192,7 +192,7 @@ $ok = Watch-CompanionTaskRun { Start-CompanionTask }
 $script:refuse = $true
 $refused = Watch-CompanionTaskRun { Start-CompanionTask }
 [ordered]@{ ok = $ok; refused = $refused; task = $script:runTask; runArgs = $script:runArgs } | ConvertTo-Json -Depth 6 -Compress`);
-  assert.equal(got.task, 'CluedCIResidentCompanion');
+  assert.equal(got.task, 'WhimwrenCIResidentCompanion');
   assert.deepEqual(got.runArgs, ['$null', 2, 0, '$null'], 'K3: RunEx, ignore constraints, no session, no user');
   assert.deepEqual(got.ok.returned, { instanceGuid: '{33333333-0000-0000-0000-000000000003}', state: 2, enginePid: 0 });
   assert.equal(got.ok.runError, null);
@@ -227,7 +227,7 @@ $e = Get-CompanionQualifyEvidence
 test('失败的每次采样保留候选匹配结果，并在回落前取本轮监管日志', opts, () => {
   const dir = root('q7');
   const profile = path.join(dir, 'profile');
-  const journalDir = path.join(profile, 'AppData', 'Local', 'CluedIndependentCI');
+  const journalDir = path.join(profile, 'AppData', 'Local', 'WhimwrenIndependentCI');
   fs.mkdirSync(journalDir, { recursive: true });
   const pin = 'c'.repeat(64);
   const entry = path.join(dir, 'resident', 'a'.repeat(64), 'src', 'companion-main.mjs');
@@ -285,7 +285,7 @@ ${accountSwitch(dir)}
 
 test('监管日志拒绝旧轮记录及指向另一文件的硬链接', opts, () => {
   const profile = root('q8');
-  const journal = path.join(profile, 'AppData', 'Local', 'CluedIndependentCI', 'supervisor.json');
+  const journal = path.join(profile, 'AppData', 'Local', 'WhimwrenIndependentCI', 'supervisor.json');
   const alias = path.join(profile, 'other.json');
   fs.mkdirSync(path.dirname(journal), { recursive: true });
   fs.writeFileSync(journal, JSON.stringify({

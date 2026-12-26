@@ -149,7 +149,7 @@ export async function reconcileFleetRelease(release) {
 }
 
 export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep, keyOf = randomUUID,
-  requirements = releaseRequirements, publisherStateDirectory = path.join(homedir(), '.clued-fleet-publisher', 'migration-attempts') }) {
+  requirements = releaseRequirements, publisherStateDirectory = path.join(homedir(), '.whimwren-fleet-publisher', 'migration-attempts') }) {
   const base = `repos/${repository}/actions`;
   const dispatchPath = `${base}/workflows/${workflow}/dispatches`;
   const subject = { repository, commit };

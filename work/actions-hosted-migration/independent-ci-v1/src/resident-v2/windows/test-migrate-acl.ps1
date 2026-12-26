@@ -4,8 +4,8 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
 $tool=Join-Path (Split-Path -Parent $PSScriptRoot) 'migrate-acl.ps1';$cases=0
 function Yes([bool]$v,[string]$what){if(-not $v){throw ('ACL_TEST_FAILED:'+$what)};$script:cases++}
 $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$res='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';$ctrl='S-1-5-21-1-2-3-1015';$owner='S-1-5-21-1-2-3-1001'
-$root=Join-Path ([IO.Path]::GetTempPath()) ('clued-acl-'+[Guid]::NewGuid().ToString('N').Substring(0,10))
+$res='S-1-5-80-642663610-3801659025-165086513-464666502-2648882447';$ctrl='S-1-5-21-1-2-3-1015';$owner='S-1-5-21-1-2-3-1001'
+$root=Join-Path ([IO.Path]::GetTempPath()) ('whimwren-acl-'+[Guid]::NewGuid().ToString('N').Substring(0,10))
 function Run([string[]]$extra){$o=& $Powershell -NoProfile -NonInteractive -File $tool -ResidentSid $res -OwnerSid $owner -ControllerSid $ctrl -OfflineFixtureRoot $root @extra;return ($o|Select-Object -Last 1)|ConvertFrom-Json}
 try{
  foreach($d in 'formal-spool','formal-spool\outgoing','formal-spool\incoming','state','resident\broker','resident\broker\requests','resident\broker\responses'){[void][IO.Directory]::CreateDirectory((Join-Path $root $d))}
@@ -48,13 +48,13 @@ try{
  Yes ((& $sids $nestedFile) -cnotcontains $ctrl) 'controller-public-read-does-not-propagate-to-nested-files'
  Yes ((& $sids (Join-Path $root 'state\v2\receipts')) -ccontains $res -and (& $sids (Join-Path $root 'state\v2\batch-claims')) -cnotcontains $res) 'state-v2-created'
  # stage 10's outcome month segments, their seals and its retention pass records (step 3c-2b, state-retention.mjs) inherit the
- # receipts ACL: clued-control modify (with DELETE, for link + unlink and pruning), the resident read, nothing more for it
+ # receipts ACL: whimwren-control modify (with DELETE, for link + unlink and pruning), the resident read, nothing more for it
  $masks={param($p,$sid)@((New-Object Security.AccessControl.RawSecurityDescriptor((Get-Acl -LiteralPath $p).Sddl)).DiscretionaryAcl|Where-Object{$_.SecurityIdentifier.Value -ceq $sid}|ForEach-Object{'0x{0:x}' -f $_.AccessMask})}
  foreach($d in 'state\v2\receipts\2026-10','state\v2\receipts\index','state\v2\receipts\retention'){
   $p=Join-Path $root $d;[void][IO.Directory]::CreateDirectory($p);$f=Join-Path $p 'outcome-0.json';[IO.File]::WriteAllText($f,'{}')
   foreach($x in @($p,$f)){Yes ((((& $masks $x $res)|Sort-Object -Unique) -join ';') -ceq '0x1200a9' -and (((& $masks $x $ctrl)|Sort-Object -Unique) -join ';') -ceq '0x1301bf') ($d+'-inherits-receipts-acl')}
  }
- # stage 8's green ledger (step 3a) and stage 10's shadow records (step 3c-1): clued-control only
+ # stage 8's green ledger (step 3a) and stage 10's shadow records (step 3c-1): whimwren-control only
  foreach($d in 'state\v2\green-ledger','state\v2\train-shadow','state\v2\train-sweep'){Yes ((& $sids (Join-Path $root $d)) -ccontains $ctrl -and (& $sids (Join-Path $root $d)) -cnotcontains $res) ($d+'-created')}
  $again=Run @('-Apply');Yes ($again.status -ceq 'SOURCE_V2_ACL_MIGRATED' -and @($again.steps|Where-Object{-not $_.skipped}).Count -eq 0) 'idempotent'
  # A controller write ACE on the new public-read boundary is refused during

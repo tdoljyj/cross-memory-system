@@ -134,7 +134,7 @@ foreach($r in @('REMOTE_MAIN_BASE_CHANGED','GIT_STEP_FAILED','EXACT_REVIEWED_REF
 # a real v2 bundle from a throwaway local repository
 $git=(Get-Command git -ErrorAction SilentlyContinue)
 if($git){
- $tmp=Join-Path ([IO.Path]::GetTempPath()) ('clued-bundle-'+[Guid]::NewGuid().ToString('N').Substring(0,8));[void][IO.Directory]::CreateDirectory($tmp)
+ $tmp=Join-Path ([IO.Path]::GetTempPath()) ('whimwren-bundle-'+[Guid]::NewGuid().ToString('N').Substring(0,8));[void][IO.Directory]::CreateDirectory($tmp)
  $listener=$null
  try{
   $env:GIT_CONFIG_GLOBAL='NUL';$env:GIT_CONFIG_NOSYSTEM='1'

@@ -1,4 +1,4 @@
-// Real ports for the CluedCIResident service: the companion over the mailbox, and installed-Source
+// Real ports for the WhimwrenCIResident service: the companion over the mailbox, and installed-Source
 // integrity. Both are deliberately thin; all decisions stay in executor.mjs.
 import fs from 'node:fs/promises';
 import path from 'node:path';

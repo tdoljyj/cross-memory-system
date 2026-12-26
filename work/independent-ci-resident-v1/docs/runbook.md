@@ -1,7 +1,7 @@
 # 常驻独立 CI · 运维手册
 
 - 基线：`c933238b5`。机制见 [architecture.md](architecture.md)，术语见 [glossary.md](glossary.md)。
-- 节点上的根目录记作 `<root>`，即 `C:\ProgramData\CluedIndependentCI\resident`。
+- 节点上的根目录记作 `<root>`，即 `C:\ProgramData\WhimwrenIndependentCI\resident`。
 - 已装常驻层目录记作 `<res>`，即 `<root>\resident\<residentManifestSha256>`，哈希可在 `<root>\install\install-receipt.json` 查到。
 - 合并列车的现行指引见 §0–7。v2 启用后，批次观测与故障处置按 §8。
 
@@ -63,7 +63,7 @@ powershell.exe -NoProfile -NonInteractive -File <res>\windows\rearm-resident.ps1
 
 - 一批的权威记录：`<root>\state\ledger\<key>\`。
 - 排队表：`<root>\state\queue\queue.json`。
-- companion 的中继和 bundle 原因：`%LOCALAPPDATA%\CluedIndependentCI\companion-log\relay-YYYYMMDD.jsonl`，只能在 Owner 会话里看。
+- companion 的中继和 bundle 原因：`%LOCALAPPDATA%\WhimwrenIndependentCI\companion-log\relay-YYYYMMDD.jsonl`，只能在 Owner 会话里看。
 
 ### 1.4 PR 页面
 
@@ -108,7 +108,7 @@ powershell -NoProfile -File rollout\build-upgrade.ps1 -Config reinstall\config\<
 ### 2.3 预检（不提权）
 
 ```powershell
-node rollout\precheck.mjs --root C:\ProgramData\CluedIndependentCI\resident --package <包目录> --package-sha <hex> --acceptance <uuid> --installed-package <现装包目录>
+node rollout\precheck.mjs --root C:\ProgramData\WhimwrenIndependentCI\resident --package <包目录> --package-sha <hex> --acceptance <uuid> --installed-package <现装包目录>
 ```
 
 | 结论 | 含义 |
@@ -142,7 +142,7 @@ node rollout\precheck.mjs --root C:\ProgramData\CluedIndependentCI\resident --pa
 
 ```powershell
 node rollout\rollout.mjs plan    --out rollout.json --decision <uuid> --package <node>=<dir> [--package <node>=<dir> ...]
-node rollout\rollout.mjs observe --root C:\ProgramData\CluedIndependentCI\resident --out observation.<node>.json   # 每个节点各跑一次
+node rollout\rollout.mjs observe --root C:\ProgramData\WhimwrenIndependentCI\resident --out observation.<node>.json   # 每个节点各跑一次
 node rollout\rollout.mjs next    --plan rollout.json --observation observation.<node>.json [...]
 ```
 
@@ -281,7 +281,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
 | 立即探测角色 | `& $node $tool request-probe --root <root> --reason <r>` | 否 | `requests\` |
 | 撤车头的绿 | `& $node $tool request-revoke-head --root <root> --reason <r>` | 否 | `requests\` |
 | 标记影子数据已复核 | `& $node $tool mark-train-shadow-reviewed --root <root> --ref <text>` | 否（`owner\train-review\` 与 `owner\` 不同，未提权的 Owner 可写，这是已接受的残余风险） | `owner\train-review\` |
-| 暂停（急停） | 任何进程往 `requests\` 写 `{"contract":"clued.independent-ci.resident-pause/1","reason":"…"}` | 否 | `requests\` |
+| 暂停（急停） | 任何进程往 `requests\` 写 `{"contract":"whimwren.independent-ci.resident-pause/1","reason":"…"}` | 否 | `requests\` |
 
 请求的时效：
 - 立即探测、撤车头、排空：超过 1 小时才被读到的请求会被拒绝；
@@ -377,7 +377,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
    - 归档类看 `windowsArchiveCode`。
 2. 确认现场确实静止：
    - Windows：runner 服务回到原始二进制、STOPPED；
-   - Linux：`systemctl list-units 'clued-ci-*'` 全部 inactive，没有带 nonce 标签的容器。
+   - Linux：`systemctl list-units 'whimwren-ci-*'` 全部 inactive，没有带 nonce 标签的容器。
 3. 按 §3.2 复位。
 4. 同一个码反复出现时，按"缺陷必须修"登记 Task。不要靠反复复位过日子。
 
@@ -420,7 +420,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
 | 现象 | 处理 |
 |---|---|
 | `writtenAt` 不动 | 服务没在跑。看服务状态和事件日志（服务失败后每天最多自动重启一次）；单实例锁拒绝启动时看 `state\locks\` |
-| 执行器 `DEFERRED COMPANION_NOT_READY` | companion 心跳过期。现装版本的 companion 只在 Owner 登录时运行（AtLogOn），先确认 Owner 已登录（锁屏也算），计划任务 `\Clued\CluedCIResidentCompanion` 在运行。装了 M5（旧编号版本 29）并切到密码登录之后不需要登录：看通知或 M5 手册第 5 节的排查表 |
+| 执行器 `DEFERRED COMPANION_NOT_READY` | companion 心跳过期。现装版本的 companion 只在 Owner 登录时运行（AtLogOn），先确认 Owner 已登录（锁屏也算），计划任务 `\Whimwren\WhimwrenCIResidentCompanion` 在运行。装了 M5（旧编号版本 29）并切到密码登录之后不需要登录：看通知或 M5 手册第 5 节的排查表 |
 | companion 起不来 | 看是否报 `COMPANION_JOB_HOST_UNAVAILABLE`、`COMPANION_SCRIPT_NOT_IN_SOURCE`。在 Owner 会话里跑一次已装的 `test-job-host.ps1 -Wsl` |
 
 无人登录时 companion 不可用，这是现装版本的已知限制。Owner 已选定 B2 方案（[ADR 0011](adr/0011-companion-without-logon.md)），旧编号版本 29已实施、未安装（[ADR 0022](adr/0022-companion-headless-implementation.md)）。上线、改密码、换令牌、排查和真机验收都在运维手册 [`../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md`](../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md)：
@@ -467,7 +467,7 @@ strict 开着，GitHub 不会合入落后的车头。目前由 PR 持有者自�
 2. **首绿**：
 
    ```bash
-   gh api "repos/tdoljyj/cross-memory-system/commits/<H>/check-runs?check_name=kooyumi-merge-slot" --jq '.check_runs[] | [.app.id,.conclusion,.completed_at] | @tsv'
+   gh api "repos/tdoljyj/cross-memory-system/commits/<H>/check-runs?check_name=whimwren-merge-slot" --jq '.check_runs[] | [.app.id,.conclusion,.completed_at] | @tsv'
    ```
 
    只认 App 5368905 的 success。

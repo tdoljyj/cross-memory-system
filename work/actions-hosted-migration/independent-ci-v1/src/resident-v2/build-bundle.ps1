@@ -45,8 +45,8 @@ prepare-workspaces.py takes a /4 bundle only with them. Descriptor /3 is checked
 Persistent seed (DESIGN §10.1, tier 2): behind a slow egress the full fetch of the repository is most of the build, so a verified
 copy of the last build's objects is kept in bundles\_seed\seed.git (same ACL as bundles\: the Owner's session writes, the
 resident and root only read; no new install step). A seeded attempt fetches the seed's refs into a fresh bare repository under
-refs/clued-seed/* (local fetch: every object is hashed again), fetches GitHub into the same repository (git then transfers only
-what the seed lacks), deletes refs/clued-seed/* and then runs every check of an unseeded attempt unchanged: the repository is
+refs/whimwren-seed/* (local fetch: every object is hashed again), fetches GitHub into the same repository (git then transfers only
+what the seed lacks), deletes refs/whimwren-seed/* and then runs every check of an unseeded attempt unchanged: the repository is
 still a new bare one without alternates or shallow, its refs are exactly ls-remote's, and only reachable objects go into the
 bundle. The seed is advisory: any doubt about it (shape, config, local fetch, connectivity) discards it and the next attempt is
 the unseeded one; a seed can add an attempt, never a refusal. It is updated only from a store that passed all checks and
@@ -67,8 +67,8 @@ directory, never a link), so it can run again; gen-2\ with its receipt is still 
 param([Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{16}-[0-9a-f]{12}$')][string]$BatchId,[switch]$CheckRefs,[switch]$Rebundle)
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
-# B7 delta 1s (FABLE revision 41): the install root this Source copy sits in (the legacy root under neither).
-$CiRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+# The install root (Whimwren rename, round C: one root).
+$CiRoot='C:\ProgramData\WhimwrenIndependentCI'
 $Resident=Join-Path $CiRoot 'resident'
 $Descriptor=Join-Path $Resident ('outbox\'+$BatchId+'\descriptor.json')
 $Root=Join-Path $Resident ('bundles\'+$BatchId)
@@ -95,7 +95,7 @@ $Clock=[Diagnostics.Stopwatch]::StartNew()
 $GitTimings=New-Object 'Collections.Generic.List[object]'
 # The persistent seed. Under bundles\ so that it inherits bundles\'s ACL (Owner modify, resident read): installing it needs no ACL change.
 $SeedRoot=Join-Path $Resident 'bundles\_seed';$SeedDir=Join-Path $SeedRoot 'seed.git';$SeedNew=Join-Path $SeedRoot 'seed-new.git';$SeedLock=Join-Path $SeedRoot 'seed.lock';$SeedMeta=Join-Path $SeedRoot 'seed-meta.json'
-$SeedNs='refs/clued-seed/';$SeedMetaContract='clued.independent-ci.bundle-seed-meta/1'
+$SeedNs='refs/whimwren-seed/';$SeedMetaContract='whimwren.independent-ci.bundle-seed-meta/1'
 # Used only while the last full (unseeded) fetch took at least this long; after a day it is measured again with one unseeded fetch.
 $SeedMinFullFetchSeconds=90;$SeedMetaMaxAgeSeconds=86400;$SeedLockStaleSeconds=1800;$SeedMaxPacks=12;$SeedMaxBytes=1073741824
 # Generation 10 (DESIGN 53.2): a GitHub step that failed on the network is noted in seed-meta.json; for this long after it every build
@@ -173,7 +173,7 @@ function Build-Timing([double]$ElapsedMs){
   }
   $s=$byLabel[$g.label];$s.calls++;$s.ms+=$g.ms;if($g.exitCode -ne 0){$s.failures++}
  }
- return [ordered]@{contract='clued.independent-ci.bundle-timing/1';elapsedMs=[long][Math]::Ceiling($ElapsedMs);budgetMs=90000;overBudget=($ElapsedMs -gt 90000);steps=@($steps.ToArray())}
+ return [ordered]@{contract='whimwren.independent-ci.bundle-timing/1';elapsedMs=[long][Math]::Ceiling($ElapsedMs);budgetMs=90000;overBudget=($ElapsedMs -gt 90000);steps=@($steps.ToArray())}
 }
 function Assert-FormalRefName([string]$Name){
  if($Name -cnotmatch '\Arefs/(heads|tags)/' -or $Name -match '[\\:\x00-\x20\x7f]' -or $Name.StartsWith('/') -or $Name -match '[~^?*\[\]@{]' -or
@@ -323,7 +323,7 @@ function Chain-Ok([scriptblock]$ParentsOf,$Chain,[string]$TestSha,[string]$BaseS
 function Read-BundleReceipt([string]$Path,[string]$DescriptorSha){
  $i=Get-Item -LiteralPath $Path -Force;if($i.PSIsContainer -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $i.Length -lt 1 -or $i.Length -gt 1048576){throw 'BUNDLE_RECEIPT_REFUSED'}
  $r=[IO.File]::ReadAllText($Path)|ConvertFrom-Json
- if($r.contract -cne 'clued.independent-ci.resident-bundle-receipt/1' -or $r.batchId -cne $BatchId -or $r.descriptorSha256 -cne $DescriptorSha -or $r.bundleSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $r.refListSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'BUNDLE_RECEIPT_REFUSED'}
+ if($r.contract -cne 'whimwren.independent-ci.resident-bundle-receipt/1' -or $r.batchId -cne $BatchId -or $r.descriptorSha256 -cne $DescriptorSha -or $r.bundleSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $r.refListSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'BUNDLE_RECEIPT_REFUSED'}
  return $r
 }
 # The receipt of the newest complete generation: gen-2\ when it exists (its receipt then must exist too), else the first.
@@ -483,7 +483,7 @@ function Seed-After-Network-Failure{
  if($script:seedUse -or -not $script:seedAvailable -or $script:seedBusy -or -not (Test-Path -LiteralPath $SeedDir)){return}
  $script:seedUse=$true;$script:seedReport.reason='SEEDED_AFTER_NETWORK_FAILURE'
 }
-# Inside a seeded attempt, right after init-bare: the seed's refs/heads, tags and reviewed refs under refs/clued-seed/ by a local fetch
+# Inside a seeded attempt, right after init-bare: the seed's refs/heads, tags and reviewed refs under refs/whimwren-seed/ by a local fetch
 # (every object is hashed again by index-pack; its own connectivity check runs). Any trouble is SEED_UNUSABLE.
 function Seed-Prime([string]$Gd){
  $script:stage='seed-prime';$sw=[Diagnostics.Stopwatch]::StartNew();$locked=$false
@@ -495,11 +495,11 @@ function Seed-Prime([string]$Gd){
  finally{if($locked){Seed-Unlock}}
  $script:seedReport.used=$true;$script:seedReport.primeSeconds=[int]$sw.Elapsed.TotalSeconds
 }
-# After the GitHub fetch of a seeded attempt: the seed's refs go (the loose ref files under refs\clued-seed, then a check through git
+# After the GitHub fetch of a seeded attempt: the seed's refs go (the loose ref files under refs\whimwren-seed, then a check through git
 # that no such ref is left, packed or not), and what the checks will compare is reachable from heads and tags in full.
 function Seed-Drop-Refs([string]$Dir,[string]$Gd){
  try{
-  $ns=Join-Path $Dir 'refs\clued-seed';if(Test-Path -LiteralPath $ns){Remove-Tree $ns}
+  $ns=Join-Path $Dir 'refs\whimwren-seed';if(Test-Path -LiteralPath $ns){Remove-Tree $ns}
   if(-not [string]::IsNullOrWhiteSpace((Invoke-Git 'seed-refs-left' ($Common+@($Gd,'for-each-ref','--format=%(refname)',$SeedNs))))){throw 'SEED_REFS_REMAIN'}
   $null=Invoke-Git 'seed-connectivity' ($Common+@($Gd,'rev-list','--objects','--quiet','--branches','--tags'))
  }catch{$script:seedReport.reason='SEED_DROP_FAILED';throw 'SEED_UNUSABLE'}
@@ -763,7 +763,7 @@ try{
  if(-not (Same-Map $heads.formal $header.formal) -or -not (Same-Map $heads.reviewed $header.reviewed) -or -not (Same-Map $heads.test $header.test)){throw 'BUNDLE_LIST_HEADS_CHANGED'}
  $bytes=(Get-Item -LiteralPath $Bundle -Force).Length;$sha=Hash-File $Bundle
  $stage='receipt'
- $receipt=[ordered]@{contract='clued.independent-ci.resident-bundle-receipt/1';status='EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED';batchId=$BatchId;descriptorSha256=$desc.sha256
+ $receipt=[ordered]@{contract='whimwren.independent-ci.resident-bundle-receipt/1';status='EXACT_ALL_REFS_AND_REVIEWED_BUNDLE_CREATED';batchId=$BatchId;descriptorSha256=$desc.sha256
   repository='tdoljyj/cross-memory-system';url=$Url;bundleSha256=$sha;bundleBytes=$bytes;bundleVersion=2;prerequisites=0
   refCount=$header.formal.Count;refListSha256=(Ref-List-Sha $header.formal);refListCanonical='ordinal-sorted "<sha> <refname>\n", non-peeled tag objects, refs/heads and refs/tags only'
   reviewedRefPrefix=$ReviewedPrefix;reviewedRefCount=$header.reviewed.Count;reviewedRefListSha256=(Ref-List-Sha $header.reviewed)

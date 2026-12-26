@@ -137,7 +137,7 @@ export function validateCleanupObservation(job,o){
 }
 export async function openFixedRoleSession(job,{preloaded=null}={}){
   const context=reusableRolePolicy(job,preloaded)??takeActualRolePolicy(await loadFixedRolePolicy(job));await protectedPath(path.dirname(SERIAL_LOCK),{directory:true});
-  const token=randomUUID(),intent=Buffer.from(canonical({contract:'clued.independent-ci.fixed-role-serial-intent/2',token,subject:subjectOf(job),role:job.role,policyFile:context.policyFile,automaticRetryAllowed:false}));
+  const token=randomUUID(),intent=Buffer.from(canonical({contract:'whimwren.independent-ci.fixed-role-serial-intent/2',token,subject:subjectOf(job),role:job.role,policyFile:context.policyFile,automaticRetryAllowed:false}));
   const h=await fsp.open(SERIAL_LOCK,'wx',0o600);try{await h.writeFile(intent);await h.sync();}finally{await h.close();}const parent=await fsp.open(path.dirname(SERIAL_LOCK),'r');try{await parent.sync();}finally{await parent.close();}
   let finished=false;const unlock=async()=>{await protectedPath(SERIAL_LOCK,{privateFile:true});check((await fsp.readFile(SERIAL_LOCK)).equals(intent),'SERIAL_ROLE_LOCK_CHANGED');await fsp.unlink(SERIAL_LOCK);const dir=await fsp.open(path.dirname(SERIAL_LOCK),'r');try{await dir.sync();}finally{await dir.close();}};
   const session=Object.freeze({context,async finish(observation){check(sessions.has(session)&&!finished,'ACTUAL_SERIAL_ROLE_SESSION_REQUIRED');

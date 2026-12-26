@@ -882,14 +882,14 @@ for (const scenario of ['old-marker', 'wrong-effect', 'wrong-run']) test(`返修
 // PostgreSQL 的认领结清竞态由迁移套件中的 work-claims-pr-end-release-db.test.mjs 覆盖。
 
 test('stage file: exact bytes, defaults, refusals; only push may carry a batch; one PR per batch unless the stage file says the chain is installed', async t => {
-  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 3 }), '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":3}');
+  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 3 }), '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":3}');
   assert.throws(() => L.stageTrainLandingText({ landing: 'github-merge', batchMax: 2 }), /TRAIN_LANDING_REFUSED/);
   // 丙′：封顶 5。
-  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 5 }), '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":5}');
+  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 5 }), '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":5}');
   assert.throws(() => L.stageTrainLandingText({ landing: 'push', batchMax: 6 }), /TRAIN_LANDING_REFUSED/);
   assert.deepEqual(L.parseStageTrainLanding(null), { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: false });
   assert.deepEqual(L.parseStageTrainLanding(Buffer.from(L.stageTrainLandingText({ landing: 'push', batchMax: 4 }))), { landing: 'push', batchMax: 4, batchChain: false, unreadable: false });
-  for (const bad of ['{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":4}\n', '{"landing":"push"}', 'x', '{"contract":"clued.independent-ci.stage-train-landing/1","batchMax":4,"landing":"push"}'])
+  for (const bad of ['{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":4}\n', '{"landing":"push"}', 'x', '{"contract":"whimwren.independent-ci.stage-train-landing/1","batchMax":4,"landing":"push"}'])
     assert.deepEqual(L.parseStageTrainLanding(Buffer.from(bad)), { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: true }, bad);
   const dir = await tempDir(t);
   assert.deepEqual(await L.readStageTrainLandingFact(dir), { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: false });
@@ -911,15 +911,15 @@ test('stage file: exact bytes, defaults, refusals; only push may carry a batch; 
 
 test('ADR 0019 stage file: batchChain (the resident found /4 installed) is written only when true, only in push mode, and is what lets stage 10 batch', async t => {
   const chain = L.stageTrainLandingText({ landing: 'push', batchMax: 3, batchChain: true });
-  assert.equal(chain, '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":true}');
+  assert.equal(chain, '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":true}');
   assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 3, batchChain: false }), L.stageTrainLandingText({ landing: 'push', batchMax: 3 }), 'no chain: the bytes of before ADR 0019');
   assert.deepEqual(L.parseStageTrainLanding(Buffer.from(chain)), { landing: 'push', batchMax: 3, batchChain: true, unreadable: false });
   assert.equal(L.effectiveBatchMax(L.parseStageTrainLanding(Buffer.from(chain))), 3);
   for (const bad of [{ landing: 'github-merge', batchMax: 1, batchChain: true }, { landing: 'push', batchMax: 3, batchChain: 'yes' }, { landing: 'push', batchMax: 3, batchChain: 1 }])
     assert.throws(() => L.stageTrainLandingText(bad), /TRAIN_LANDING_REFUSED/, JSON.stringify(bad));
-  for (const bad of ['{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":false}',
-    '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"github-merge","batchMax":1,"batchChain":true}',
-    '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchChain":true,"batchMax":3}']) {
+  for (const bad of ['{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":false}',
+    '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"github-merge","batchMax":1,"batchChain":true}',
+    '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchChain":true,"batchMax":3}']) {
     const r = L.parseStageTrainLanding(Buffer.from(bad));
     assert.deepEqual(r, { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: true }, bad);
     assert.equal(L.effectiveBatchMax(r), 1, 'a file that cannot be read: one PR per batch');
@@ -1656,14 +1656,14 @@ test('列车 v2：A 登记运行后 B 只接受精确尝试及终局红', async 
 });
 
 test('stage file: exact bytes, defaults, refusals; only push may carry a batch; one PR per batch unless the stage file says the chain is installed', async t => {
-  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 3 }), '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":3}');
+  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 3 }), '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":3}');
   assert.throws(() => L.stageTrainLandingText({ landing: 'github-merge', batchMax: 2 }), /TRAIN_LANDING_REFUSED/);
   // 丙′：封顶 5。
-  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 5 }), '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":5}');
+  assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 5 }), '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":5}');
   assert.throws(() => L.stageTrainLandingText({ landing: 'push', batchMax: 6 }), /TRAIN_LANDING_REFUSED/);
   assert.deepEqual(L.parseStageTrainLanding(null), { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: false });
   assert.deepEqual(L.parseStageTrainLanding(Buffer.from(L.stageTrainLandingText({ landing: 'push', batchMax: 4 }))), { landing: 'push', batchMax: 4, batchChain: false, unreadable: false });
-  for (const bad of ['{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":4}\n', '{"landing":"push"}', 'x', '{"contract":"clued.independent-ci.stage-train-landing/1","batchMax":4,"landing":"push"}'])
+  for (const bad of ['{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":4}\n', '{"landing":"push"}', 'x', '{"contract":"whimwren.independent-ci.stage-train-landing/1","batchMax":4,"landing":"push"}'])
     assert.deepEqual(L.parseStageTrainLanding(Buffer.from(bad)), { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: true }, bad);
   const dir = await tempDir(t);
   assert.deepEqual(await L.readStageTrainLandingFact(dir), { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: false });
@@ -1685,15 +1685,15 @@ test('stage file: exact bytes, defaults, refusals; only push may carry a batch; 
 
 test('ADR 0019 stage file: batchChain (the resident found /4 installed) is written only when true, only in push mode, and is what lets stage 10 batch', async t => {
   const chain = L.stageTrainLandingText({ landing: 'push', batchMax: 3, batchChain: true });
-  assert.equal(chain, '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":true}');
+  assert.equal(chain, '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":true}');
   assert.equal(L.stageTrainLandingText({ landing: 'push', batchMax: 3, batchChain: false }), L.stageTrainLandingText({ landing: 'push', batchMax: 3 }), 'no chain: the bytes of before ADR 0019');
   assert.deepEqual(L.parseStageTrainLanding(Buffer.from(chain)), { landing: 'push', batchMax: 3, batchChain: true, unreadable: false });
   assert.equal(L.effectiveBatchMax(L.parseStageTrainLanding(Buffer.from(chain))), 3);
   for (const bad of [{ landing: 'github-merge', batchMax: 1, batchChain: true }, { landing: 'push', batchMax: 3, batchChain: 'yes' }, { landing: 'push', batchMax: 3, batchChain: 1 }])
     assert.throws(() => L.stageTrainLandingText(bad), /TRAIN_LANDING_REFUSED/, JSON.stringify(bad));
-  for (const bad of ['{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":false}',
-    '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"github-merge","batchMax":1,"batchChain":true}',
-    '{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchChain":true,"batchMax":3}']) {
+  for (const bad of ['{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":false}',
+    '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"github-merge","batchMax":1,"batchChain":true}',
+    '{"contract":"whimwren.independent-ci.stage-train-landing/1","landing":"push","batchChain":true,"batchMax":3}']) {
     const r = L.parseStageTrainLanding(Buffer.from(bad));
     assert.deepEqual(r, { landing: 'github-merge', batchMax: 1, batchChain: false, unreadable: true }, bad);
     assert.equal(L.effectiveBatchMax(r), 1, 'a file that cannot be read: one PR per batch');

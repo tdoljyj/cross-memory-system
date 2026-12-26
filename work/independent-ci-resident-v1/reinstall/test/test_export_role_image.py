@@ -184,7 +184,7 @@ class ExportRoleImage(unittest.TestCase):
 
     def test_the_root_step_is_read_only_towards_docker_and_writes_only_into_its_out_directory(self):
         iid = 'a' * 64
-        t = self.ps('script', iid, '/mnt/c/ProgramData/CluedIndependentCI/reinstall-linux-out-' + 'b' * 32)['text']
+        t = self.ps('script', iid, '/mnt/c/ProgramData/WhimwrenIndependentCI/reinstall-linux-out-' + 'b' * 32)['text']
         self.assertIn('docker image inspect --format', t)
         self.assertIn('docker save "sha256:$ID" | gzip -n > "$F"', t)
         self.assertIn('F="$O/role-image-$ID.tar.gz"', t)

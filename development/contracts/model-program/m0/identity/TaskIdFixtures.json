@@ -4,7 +4,7 @@
     {
       "fixture_id": "TASK-ID-01",
       "schema_kind": "promotion",
-      "domain_separator": "clued:model:promotion-task:v1",
+      "domain_separator": "whimwren:model:promotion-task:v1",
       "parts": [
         "mobile",
         "publish",
@@ -12,12 +12,12 @@
         "candidate-001"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "faa43ae08972b427aa092d4508d7294751dc13f1844277212da57b4dfe548274"
+      "task_id": "1ddd4e499e7b5616c1505bacc1e35ca7b556a9aec044cbb15427f72b78bd494c"
     },
     {
       "fixture_id": "TASK-ID-02",
       "schema_kind": "promotion",
-      "domain_separator": "clued:model:promotion-task:v1",
+      "domain_separator": "whimwren:model:promotion-task:v1",
       "parts": [
         "standard",
         "activate",
@@ -25,12 +25,12 @@
         "candidate-001"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "970cfcd5b45e03359fe272ff8d52dc387441c70d9378ad986dff7aac519f7ca0"
+      "task_id": "717231502c93db0be9b60c5a363d6ecafb6ea6325d6e422df9c9e745aea922f1"
     },
     {
       "fixture_id": "TASK-ID-03",
       "schema_kind": "promotion",
-      "domain_separator": "clued:model:promotion-task:v1",
+      "domain_separator": "whimwren:model:promotion-task:v1",
       "parts": [
         "flagship",
         "rollback",
@@ -38,67 +38,67 @@
         "candidate-001"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "b454d4baaf154bcb30f5ef7c803a8b2537ea6761c2dcc5fd82b112079cdd634b"
+      "task_id": "7e70e6ee7338322c11fa7c9b972b2fb37ff9c90dd019a4086c2111b0400fb1b9"
     },
     {
       "fixture_id": "TASK-ID-04",
       "schema_kind": "verification",
-      "domain_separator": "clued:model:verification-task:v1",
+      "domain_separator": "whimwren:model:verification-task:v1",
       "parts": [
         "mobile",
         "GA",
         "action-001"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "eed7191e0eef6d18a16b5c8e9666e7127fb95cb8ff89be38aeaf5ff8645030a8"
+      "task_id": "bd8e6a1d53c1233a8dc5708094d5fdd0675b0c71cf4610eb96b1ccd2e6d870f4"
     },
     {
       "fixture_id": "TASK-ID-05",
       "schema_kind": "verification",
-      "domain_separator": "clued:model:verification-task:v1",
+      "domain_separator": "whimwren:model:verification-task:v1",
       "parts": [
         "standard",
         "GRR",
         "action-002"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "e37227b3d4eb76a8bebf34dab9cc82634ccf58404498b1e2c558c49223039224"
+      "task_id": "e27be970ecbd0aae79df401d04042cb079ee1f0af4fee558254da72bcdfc4add"
     },
     {
       "fixture_id": "TASK-ID-06",
       "schema_kind": "verification",
-      "domain_separator": "clued:model:verification-task:v1",
+      "domain_separator": "whimwren:model:verification-task:v1",
       "parts": [
         "flagship",
         "closeout",
         "action-003"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "48731496d0ee56116ac3159fee8a2b3f09d5916752764270c38af786feaaf2a7"
+      "task_id": "1eac7951586f5b5928f36d4fb4797115bb426fe67d65825e8d4a781f631eba04"
     },
     {
       "fixture_id": "TASK-ID-07",
       "schema_kind": "tier_unit",
-      "domain_separator": "clued:model:tier-unit:v1",
+      "domain_separator": "whimwren:model:tier-unit:v1",
       "parts": [
         "mobile",
         "release-unit",
         "rev-001"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "70207395c82c354d75f1686234814f245be771f42feff02a8dec7452b67c7b7e"
+      "task_id": "463f5daaff52382a8bf7d2506b8c91ae1c00d9b2ebd9d12301cb9e671e9368dd"
     },
     {
       "fixture_id": "TASK-ID-08",
       "schema_kind": "tier_unit",
-      "domain_separator": "clued:model:tier-unit:v1",
+      "domain_separator": "whimwren:model:tier-unit:v1",
       "parts": [
         "flagship",
         "release-unit",
         "rev-001"
       ],
       "canonicalization": "NFC_UTF8_JCS_SHA256",
-      "task_id": "529944046c6146153625a6a4083f8bfd3a655120a99ff608a76daec08d77cf38"
+      "task_id": "d072897f6365fe648bb94718594836b83b5176e3b37a76629f195fcb79f3785e"
     }
   ]
 }

@@ -1,4 +1,4 @@
-// Offline checks of the CluedCIUpgrader service host (018da927 B2), compiled with UpgraderServiceHost.cs into a scratch directory by
+// Offline checks of the WhimwrenCIUpgrader service host (018da927 B2), compiled with UpgraderServiceHost.cs into a scratch directory by
 // test-upgrade-windows.ps1 (/main:UpgraderHostPureTests) and run there: UpgraderHostPureTests.exe <scratch directory>.
 // The pure parts (argument shapes, command line, environment block, stop gate, stop file, token record) are checked directly; the
 // process parts run this same executable as a fake upgrader (--fake-child) through the host's real UpgraderChild: the fixed
@@ -80,7 +80,7 @@ public static class UpgraderHostPureTests
         try
         {
             // 1. Arguments: the six values, in fixed shapes only.
-            string root = @"C:\ProgramData\CluedIndependentCI\resident", h1 = new string('a', 64), h2 = new string('b', 64), h3 = new string('c', 64), m = new string('d', 64);
+            string root = @"C:\ProgramData\WhimwrenIndependentCI\resident", h1 = new string('a', 64), h2 = new string('b', 64), h3 = new string('c', 64), m = new string('d', 64);
             string node = root + @"\upgrader\runtime\node.exe", entry = root + @"\upgrader\" + m + @"\upgrader\src\upgrader-main.mjs";
             var ok = UpgraderArgs.Parse(new[] { root, h1, node, h2, entry, h3 });
             Yes(ok.ConfigSha == h1 && ok.NodeSha == h2 && ok.EntrySha == h3 && ok.Entry == entry, "args-parse");
@@ -139,7 +139,7 @@ public static class UpgraderHostPureTests
             var extra = UpgraderTokenPrivileges.Disallowed(new[] { "SeTcbPrivilege", "SeChangeNotifyPrivilege", "SeImpersonatePrivilege" }, UpgraderServiceHost.AllowedPrivileges);
             Yes(extra.Length == 2 && extra[0] == "SeImpersonatePrivilege" && extra[1] == "SeTcbPrivilege", "token-extra-listed-sorted");
             Yes(UpgraderServiceHost.AllowedPrivileges.Length == 1 && UpgraderServiceHost.AllowedPrivileges[0] == "SeChangeNotifyPrivilege", "allow-list-is-change-notify-only");
-            Yes(UpgraderTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"service\":\"CluedCIUpgrader\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
+            Yes(UpgraderTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"service\":\"WhimwrenCIUpgrader\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
             Yes(UpgraderTokenPrivileges.Current().Length > 0, "token-readable");
             string rec = Path.Combine(dir, "upgrader-token.json");
             UpgraderStopGate.WriteReplace(rec, "a\n"); UpgraderStopGate.WriteReplace(rec, "b\n");
@@ -202,8 +202,8 @@ public static class UpgraderHostPureTests
             Yes(!Alive(grand), "grandchild-ended-with-the-job");
 
             // B7-4b gamma-a (PLAN-489152fa-B7-4b section 3.1): one name rule per brand. The machine names are written once, as the
-            // Whimwren name; NodeName derives the old name for brand "clued" and leaves it for "whimwren"; the running program's
-            // brand is read from where it sits (this scratch directory: "clued").
+            // Whimwren name; NodeName leaves the name as written (round C: one spelling); the running program's
+            // brand is read from where it sits (this scratch directory: "whimwren").
             var brandRule = typeof(UpgraderServiceHost).GetMethod("NodeName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
             Yes(brandRule != null, "brand-name-rule-present");
             if (brandRule != null)
@@ -212,10 +212,10 @@ public static class UpgraderHostPureTests
                 foreach (string nm in new[] { "WhimwrenCIUpgrader", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" })
                 {
                     Yes(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+                    Yes(N(nm, null) == nm, "brand-unread-keeps:" + nm);
                 }
                 string running = N("WhimwrenCIUpgrader", null);
-                Yes(running == "WhimwrenCIUpgrader" || running == "CluedCIUpgrader", "running-brand-is-one-of-the-two:" + running);
+                Yes(running == "WhimwrenCIUpgrader", "running-brand-is-whimwren:" + running);
             }
             Console.WriteLine("{\"status\":\"UPGRADER_HOST_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;

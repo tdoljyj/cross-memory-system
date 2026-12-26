@@ -1,6 +1,6 @@
-# Clued WSL memory guard (Task 7c2e4386): one pass every 60 s, also inside a batch.
+# Whimwren WSL memory guard (Task 7c2e4386): one pass every 60 s, also inside a batch.
 [Unit]
-Description=Run the Clued WSL memory guard every 60 s
+Description=Run the Whimwren WSL memory guard every 60 s
 
 [Timer]
 OnBootSec=2min

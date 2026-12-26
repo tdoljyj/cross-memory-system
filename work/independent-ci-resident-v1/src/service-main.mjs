@@ -1,8 +1,8 @@
-// Entry point of the CluedCIResident service (started by ResidentServiceHost.exe as
-// NT SERVICE\CluedCIResident in Session 0). Every path and pin comes from the command line that the
+// Entry point of the WhimwrenCIResident service (started by ResidentServiceHost.exe as
+// NT SERVICE\WhimwrenCIResident in Session 0). Every path and pin comes from the command line that the
 // Owner's elevated install wrote into the service configuration; nothing is read from a user profile.
 //
-//   node service-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --policy-sha256 <sha>
+//   node service-main.mjs --root C:\ProgramData\WhimwrenIndependentCI\resident --policy-sha256 <sha>
 import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -30,7 +30,7 @@ import { ownInstallHold } from './install-hold.mjs';
 // old road. What the frozen upgrade channel still reads from this service is the pause door (pause-store.mjs), the status snapshot, the
 // intake pause and the two resumes of owner\.
 import { PauseStore, takePause } from './pause-store.mjs';
-import { PAUSE_CONTRACT, RESUME_CONTRACT, UPGRADE_RESUMED_BY } from './pause-kind.mjs';
+import { PAUSE_CONTRACTS, RESUME_CONTRACT, UPGRADE_RESUMED_BY } from './pause-kind.mjs';
 import { INTAKE_PAUSE_CONTRACT, INTAKE_RESUME_CONTRACT, IntakePause } from './intake-pause.mjs';
 import { UPGRADE_RESUME_CONTRACT, validateUpgradeResume } from './upgrade-mailbox.mjs';
 
@@ -180,7 +180,7 @@ export function slimTick({ pauseStore, intakePause, receipts, requests, owner, s
               await intakePause.save(data);
               await receipts.append(result.kind, { requestSha256, ...result });
               disposition = 'processed';
-            } else if (v?.contract === PAUSE_CONTRACT && typeof v.reason === 'string' && v.reason.length <= 200) {
+            } else if (PAUSE_CONTRACTS.includes(v?.contract) && typeof v.reason === 'string' && v.reason.length <= 200) {
               disposition = await takePause({ store: pauseStore, receipts, deferred: pauseStore.deferred },
                 { reason: v.reason, requestSha256 }, entry.name);
             } else {

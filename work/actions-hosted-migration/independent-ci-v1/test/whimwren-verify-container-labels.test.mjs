@@ -1,6 +1,5 @@
-// B7-5: verify worker / trivy cache container labels are renamed clued.verify.* -> whimwren.verify.*.
-// New writes use ONLY the new labels; every cleanup inventory must sweep BOTH the old and the new
-// label, otherwise containers left behind by the old label become permanent orphans.
+// Verify worker / trivy cache container labels: whimwren.verify.* only (Whimwren rename, round C: the old
+// clued.verify.* label is neither written nor looked for; a container carrying only it is not one of ours).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -66,11 +65,12 @@ function verifyDocker(leftover = {}) {
   return fn;
 }
 
-test('B7-5 sweep filters name the new label and the old label; new writes carry only the new labels', () => {
+test('sweep filters name only the new label; new writes carry only the new labels', () => {
   assert.equal(verify.VERIFY_NONCE_LABEL, NEW_NONCE_LABEL);
   assert.equal(verify.VERIFY_EXECUTION_LABEL, NEW_EXEC_LABEL);
-  assert.equal(verify.LEGACY_VERIFY_NONCE_LABEL, OLD_NONCE_LABEL);
-  assert.deepEqual([...verify.nonceLabelFilters(NONCE)].sort(), [`label=${OLD_NONCE_LABEL}=${NONCE}`, `label=${NEW_NONCE_LABEL}=${NONCE}`].sort());
+  assert.equal(verify.LEGACY_VERIFY_NONCE_LABEL, undefined);
+  assert.deepEqual([...verify.nonceLabelFilters(NONCE)], [`label=${NEW_NONCE_LABEL}=${NONCE}`]);
+  assert.deepEqual([...verify.NONCE_LABEL_FILTERS], [`label=${NEW_NONCE_LABEL}`]);
   const argv = verify.createArguments(config(), request(), plan(), 'whimwren-verify-' + NONCE);
   const labels = [];
   for (let i = 0; i < argv.length; i += 1) if (argv[i] === '--label') labels.push(argv[i + 1]);
@@ -85,9 +85,11 @@ test('inspectContainer accepts the new labels and refuses a container that only 
   assert.throws(() => verify.inspectContainer(old, config(), request(), plan(), 'whimwren-verify-' + NONCE, IMAGE_ID), /CONTAINER_COMMAND_ENV_DRIFT/);
 });
 
-test('observeUnsignedContainer sweeps a container left with the OLD label', async () => {
-  const observation = await verify.observeUnsignedContainer(config(), request(), plan(), verifyDocker({ old: CID }));
-  assert.equal(observation.cleanupConfirmed, false, 'an old-label orphan refuses cleanup confirmation');
+test('observeUnsignedContainer no longer looks for the OLD label', async () => {
+  const docker = verifyDocker({ old: CID });
+  const observation = await verify.observeUnsignedContainer(config(), request(), plan(), docker);
+  assert.equal(observation.cleanupConfirmed, true, JSON.stringify(observation));
+  assert.equal(docker.calls.some(args => args.some(a => String(a).includes(OLD_NONCE_LABEL))), false);
 });
 
 test('observeUnsignedContainer sweeps a container left with the NEW label', async () => {
@@ -95,7 +97,7 @@ test('observeUnsignedContainer sweeps a container left with the NEW label', asyn
   assert.equal(observation.cleanupConfirmed, false, 'a new-label orphan refuses cleanup confirmation');
 });
 
-test('observeUnsignedContainer confirms cleanup only when both label sweeps are empty', async () => {
+test('observeUnsignedContainer confirms cleanup only when the label sweep is empty', async () => {
   const observation = await verify.observeUnsignedContainer(config(), request(), plan(), verifyDocker({}));
   assert.equal(observation.cleanupConfirmed, true, JSON.stringify(observation));
 });
@@ -144,12 +146,12 @@ test('cache.mjs stale-lock reclaim sees a container that carries the NEW label (
   assert.deepEqual([result.status, result.reason, storage.reclaims.length], ['BLOCKED', 'CACHE_PREPARATION_LOCK_BUSY', 0], JSON.stringify(result));
 });
 
-test('cache.mjs stale-lock reclaim sees a container that carries the OLD label (no reclaim while it exists)', async () => {
+test('cache.mjs stale-lock reclaim no longer looks for the OLD label', async () => {
   const { result, storage } = await prepareWithStaleLock({ old: CID });
-  assert.deepEqual([result.status, result.reason, storage.reclaims.length], ['BLOCKED', 'CACHE_PREPARATION_LOCK_BUSY', 0], JSON.stringify(result));
+  assert.equal(storage.reclaims.length, 1, JSON.stringify(result));
 });
 
-test('cache.mjs reclaims the stale lock when both label sweeps are empty', async () => {
+test('cache.mjs reclaims the stale lock when the label sweep is empty', async () => {
   const { result, storage } = await prepareWithStaleLock({});
   assert.equal(storage.reclaims.length, 1, JSON.stringify(result));
 });
@@ -174,7 +176,7 @@ function cacheRunDocker(leftover = {}) {
 }
 async function runCacheWith(leftover) {
   // An invalid cache spec is refused before any container is created, so the run goes straight to the
-  // cleanup inventory (rm + both label sweeps).
+  // cleanup inventory (rm + the label sweep).
   return await runCacheContainer({ spec: { image: 'not-the-pinned-image' }, docker: cacheRunDocker(leftover), dockerRootDirectory: '/var/lib/docker', deadline: FAR_FUTURE });
 }
 
@@ -184,13 +186,12 @@ test('runCacheContainer sweeps a container left with the NEW label', async () =>
   assert.equal(run.outcome, 'unknown');
 });
 
-test('runCacheContainer sweeps a container left with the OLD label', async () => {
+test('runCacheContainer no longer looks for the OLD label', async () => {
   const run = await runCacheWith({ old: CID });
-  assert.equal(run.cleanupConfirmed, false, JSON.stringify(run));
-  assert.equal(run.outcome, 'unknown');
+  assert.equal(run.cleanupConfirmed, true, JSON.stringify(run));
 });
 
-test('runCacheContainer confirms cleanup only when both label sweeps are empty', async () => {
+test('runCacheContainer confirms cleanup only when the label sweep is empty', async () => {
   const run = await runCacheWith({});
   assert.equal(run.cleanupConfirmed, true, JSON.stringify(run));
 });

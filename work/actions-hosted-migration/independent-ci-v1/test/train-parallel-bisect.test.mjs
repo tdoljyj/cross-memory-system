@@ -95,7 +95,7 @@ const FIXED = { tenantId: '00000000-0000-4000-8000-0000000000a1', projectId: '00
   targetBranch: 'main', baseSha: 'a'.repeat(40),
   members: [{ pr: 7, headSha: 'b'.repeat(40), claimId: '00000007-2222-4333-8444-555555555555', fence: 3, epoch: 1 }],
   sourceSha256: 'c'.repeat(64), policyVersion: 'policy-1' };
-// 旧公式（无 round）算出的固定批号；apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs 的 S4 用同一组输入对照服务端。
+// 旧公式（无 round）算出的固定批号；apps/whimwren-cloud/tests/train-parallel-bisect-db.test.mjs 的 S4 用同一组输入对照服务端。
 const FIXED_BATCH_DIGEST = 'b59f64c400465712566dc4a78c39130270f302612706f2f3b091a02d339fa21d';
 const serverKey = ({ tenantId, projectId, repositoryId, targetBranch, baseSha, members: ms, sourceSha256, policyVersion }, round) =>
   digest(['clued.merge-train/2', 'batch', tenantId, projectId, repositoryId, targetBranch, baseSha,

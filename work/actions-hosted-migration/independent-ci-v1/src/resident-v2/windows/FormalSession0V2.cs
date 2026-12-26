@@ -12,7 +12,7 @@ using Microsoft.Win32.SafeHandles;
 
 // Source v2 generic stage helper (DESIGN S12): one SCM activation -> one fixed Node process. It is the
 // reviewed v1 FormalSession0.cs with these changes only:
-//   - the service is started with exactly TWO arguments (nonce, configSha256), by CluedCISwapBroker;
+//   - the service is started with exactly TWO arguments (nonce, configSha256), by WhimwrenCISwapBroker;
 //   - the boundary is FormalPublicBoundaryV2 (no compiled per-batch constant);
 //   - the child command passes --stage <nonce> --config-sha256 <sha> to the v2 entry;
 //   - the receipt (contract /2) also binds the entry's outcome record by its SHA-256 and grants the
@@ -21,7 +21,7 @@ using Microsoft.Win32.SafeHandles;
 //     event under the service name, best effort: the code, the path being opened, the stage (r13 PR-2).
 // No installer, dispatcher loop, credential API, network probe, worker launcher, output capture or
 // desktop API. The job object still drains the whole tree before any receipt claims cleanup.
-public static class CluedWindowsFormalEntryV2 {
+public static class WhimwrenWindowsFormalEntryV2 {
  public static string ServiceName {get{return NodeProfileV2.Current.RunnerService;}}
  [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate void MainDelegate(uint argc,IntPtr argv);
  [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate uint HandlerDelegate(uint control,uint type,IntPtr data,IntPtr context);
@@ -77,7 +77,7 @@ public static class CluedWindowsFormalEntryV2 {
  static void Check(){lock(Gate){if(cancelled)Fail("STOP_REQUESTED");}if(status.State==2)Report(2,0);}
  static uint Control(uint control,uint type,IntPtr data,IntPtr context){if(control==1){lock(Gate){if(status.State==1)return 0;cancelled=true;try{Report(3,0);}catch{}if(jobHandle!=IntPtr.Zero)TerminateJobObject(jobHandle,92);}return 0;}if(control==4)return 0;return 120;}
  static void AssertIdentity(IntPtr token,bool own){using(var i=token==IntPtr.Zero?WindowsIdentity.GetCurrent():new WindowsIdentity(token)){bool service=false;foreach(var g in i.Groups){if(g.Value=="S-1-5-32-544")Fail("ADMIN_GROUP_REFUSED");if(g.Value=="S-1-5-6")service=true;}if(i.User.Value!=FormalPublicBoundaryV2.Controller||!service||Environment.MachineName!=NodeProfileV2.Current.Hostname)Fail("FIXED_SERVICE_IDENTITY_REQUIRED");}if(own&&Process.GetCurrentProcess().SessionId!=0)Fail("SCM_SESSION_ZERO_REQUIRED");}
- public static string ChildEnvironment(){var t=FormalPublicBoundaryV2.Temp;var rows=new[]{"HOME="+t,"CLUED_EXECUTION_PROVIDER=independent-ci-resident-v2","PATH=C:\\Windows\\System32;C:\\Windows;"+FormalPublicBoundaryV2.Resident+"\\runtime","SystemRoot=C:\\Windows","TEMP="+t,"TMP="+t,"USERPROFILE="+t,"WINDIR=C:\\Windows"};Array.Sort(rows,StringComparer.OrdinalIgnoreCase);return String.Join("\0",rows)+"\0\0";}
+ public static string ChildEnvironment(){var t=FormalPublicBoundaryV2.Temp;var rows=new[]{"HOME="+t,"WHIMWREN_EXECUTION_PROVIDER=independent-ci-resident-v2","PATH=C:\\Windows\\System32;C:\\Windows;"+FormalPublicBoundaryV2.Resident+"\\runtime","SystemRoot=C:\\Windows","TEMP="+t,"TMP="+t,"USERPROFILE="+t,"WINDIR=C:\\Windows"};Array.Sort(rows,StringComparer.OrdinalIgnoreCase);return String.Join("\0",rows)+"\0\0";}
  static IntPtr NullHandle(uint access){var security=new SecurityAttributes{Size=(uint)Marshal.SizeOf(typeof(SecurityAttributes)),Inherit=true};var h=CreateFileW("NUL",access,3,ref security,3,0,IntPtr.Zero);if(h==new IntPtr(-1))Fail("NUL_HANDLE_UNCONFIRMED");return h;}
  static void Child(FormalPublicBoundaryV2 boundary,out uint pid,out bool timeout,out bool exitKnown,out uint actualExit,out bool cleanupConfirmed,out string cleanupFailure,out uint activeProcesses){
   IntPtr job=IntPtr.Zero,environment=IntPtr.Zero,token=IntPtr.Zero,input=IntPtr.Zero,output=IntPtr.Zero,attributes=IntPtr.Zero,handles=IntPtr.Zero;bool initialized=false,assigned=false;Exception primary=null;ProcessInfo p=new ProcessInfo();pid=0;timeout=false;exitKnown=false;actualExit=uint.MaxValue;cleanupConfirmed=false;cleanupFailure=null;activeProcesses=uint.MaxValue;
@@ -104,7 +104,7 @@ public static class CluedWindowsFormalEntryV2 {
   }
   if(primary!=null)throw primary;
  }
- // The entry's own outcome record (written by the child, as clued-control) bound by hash. Absent or
+ // The entry's own outcome record (written by the child, as whimwren-control) bound by hash. Absent or
  // not a plain single-link file = null (the resident then treats the ending as outcome-missing).
  public static string OutcomeSha256(string nonce){
   string path=FormalPublicBoundaryV2.Receipts+"\\outcome-"+nonce+".json";

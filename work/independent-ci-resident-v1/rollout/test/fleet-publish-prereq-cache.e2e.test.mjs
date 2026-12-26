@@ -9,7 +9,7 @@ import { rehearsalWorld } from './fleet-rehearsal-world.mjs';
 // Embedded PostgreSQL runs only on the Windows self-hosted nodes (Linux lacks libicuuc.so.60 for initdb); the selector is taken from main, so the file skips itself.
 const SKIP = process.platform !== 'win32' && '嵌入式 Postgres 仅在 Windows 自托管节点可跑';
 
-// T4 (task e4117208, plan C): a timestamp version's guarded prereq step takes its cache root from CLUED_FLEET_PREREQ_CACHE_ROOT, and
+// T4 (task e4117208, plan C): a timestamp version's guarded prereq step takes its cache root from WHIMWREN_FLEET_PREREQ_CACHE_ROOT, and
 // the production cache (PREREQ_CACHE_ROOT, bootstrap.ps1's) is not touched. The world holds no pinned prereq bytes, so the step ends
 // refusing (PREPARE_PREREQ_*); what T4 proves is that the refusal happened under the override root, not under production.
 // A top-level test of its own: its world is the one of one release, and its run is minutes long on its own.
@@ -25,7 +25,7 @@ test('T4 prereq cache root override: the guarded prereq step uses the env root, 
   world.git.seed('fleet-node-g20991231235959', world.git.head, world.git.claimMessage({}));
   const cacheRoot = path.join(world.root, 't4-prereq-cache');
   const before = await listing(production);
-  const run = await world.spawnNode([process.execPath, ...world.stepCommand().slice(1)], { CLUED_FLEET_PREREQ_CACHE_ROOT: cacheRoot });
+  const run = await world.spawnNode([process.execPath, ...world.stepCommand().slice(1)], { WHIMWREN_FLEET_PREREQ_CACHE_ROOT: cacheRoot });
   const after = await listing(production);
   assert.deepEqual((after ?? []).filter(name => before?.includes(name)), before ?? [], `${production}: entries present before the run must be unchanged`);
   const json = world.lastJson(run.stdout);

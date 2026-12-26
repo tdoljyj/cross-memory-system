@@ -31,20 +31,11 @@ param([ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')][string]$Distributio
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
-function Get-NodeBrand([string]$path) {
-  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
-  return 'clued'
-}
-# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
+function Get-NodeBrand([string]$path) { return 'whimwren' }
+# The brand of this copy: the root it was installed under (always whimwren: the old root exists on no node, round C).
 $Brand = Get-NodeBrand $PSCommandPath
 $CiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand
 $Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
@@ -87,7 +78,7 @@ try {
   if ($helperBytes.Length -ne $pins[0].bytes -or (Get-ProbeSha256 $helperBytes) -cne $pins[0].sha256) { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
 } catch { throw 'WSL_CLIENT_VALIDATOR_UNTRUSTED' }
 . $clientHelper
-$WslClient = Get-CluedMachineWslClient
+$WslClient = Get-WhimwrenMachineWslClient
 $Wsl = [string]$WslClient.path
 $GhExe = 'C:\Program Files\GitHub CLI\gh.exe'
 $Git = 'C:\Program Files\Git\cmd\git.exe'

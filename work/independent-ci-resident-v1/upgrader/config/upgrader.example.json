@@ -3,11 +3,11 @@
   "node": "node-b",
   "nodeProfileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "ownerSid": "S-1-5-21-1-2-3-1001",
-  "root": "C:\\ProgramData\\CluedIndependentCI\\resident",
+  "root": "C:\\ProgramData\\WhimwrenIndependentCI\\resident",
   "supabaseUrl": "https://example-project.supabase.co",
   "publishableKey": "sb_publishable_EXAMPLE_ONLY_NOT_A_KEY",
   "confirmOrigin": "https://whimwren.com",
-  "tokenFile": "C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token",
+  "tokenFile": "C:\\ProgramData\\WhimwrenIndependentCI\\resident\\secrets\\resident-upgrade.token",
   "timeouts": {
     "drainMaxMinutes": 120,
     "drainRetryMinutes": 60,

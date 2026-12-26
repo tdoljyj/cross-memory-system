@@ -14,7 +14,7 @@
 //   prepare ... --from <dir>               (a node without an install receipt: its first install, from the version's assets in <dir>)
 //   node .../install.mjs source-hash --artifact <tar> --artifact-sha <hex> --acceptance <draft>
 //                                           (read-only, any machine: the acceptance file's ciSourceManifestSha256, sourceHashOf)
-// The command is the same on every node (section 8): no node-specific argument; the root is always C:\ProgramData\CluedIndependentCI\resident.
+// The command is the same on every node (section 8): no node-specific argument; the root is always C:\ProgramData\WhimwrenIndependentCI\resident.
 //
 // prepare (BATCH1-INTERFACES.md sections 3, 7 and 8):
 //   1. the acceptance (contract whimwren.independent-ci.fleet-node-acceptance/1 or, published before the rename, clued.independent-ci.fleet-node-acceptance/1; fleetRefs: FLEET_REF_KEYS + formalRoles); the archive's
@@ -37,7 +37,7 @@
 //      reinstall/linux/tools/derive-roles.py derives them), stateCompat (the archive's, else the installed one).
 //   4. <work>\package\ (the archive's build-package.mjs --fresh-install, twice: the same sha; the universal values the archive's).
 //   5. <work>\linux-in\ (port of reinstall/linux/assemble.py: the package's record, Linux files and upgrade tool, the tree's Linux scripts
-//      and reviewed helper tools, src.git from the bundle); the scripts' output directory is a new C:\ProgramData\CluedIndependentCI\
+//      and reviewed helper tools, src.git from the bundle); the scripts' output directory is a new C:\ProgramData\WhimwrenIndependentCI\
 //      reinstall-linux-out-<32hex> that the elevated launcher makes (and gives the companion account its rights): prepare changes no ACL.
 //   6. <work>\inputs\reinstall-config.json: a whimwren.independent-ci.reinstall-config/1 synthesized from the node (reinstallConfigFor; no
 //      hand-written per-node file), the installed copies it names under <work>\inputs\installed\, <work>\rehearsal\src-<c8>.git from the
@@ -62,39 +62,30 @@ import { pyCanonical, pyDumps, pyEqual, pyLoads } from './pyjson.mjs';
 import { extractTar, readTar } from './tar.mjs';
 import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
 import { versionOrderOf } from '../../src/selfcheck.mjs';
-import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
 import { CONTROL_NAMES, NODE_PROFILE_CONTRACTS } from '../../src/node-profile.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
 
 export const ACCEPTANCE_CONTRACT = 'whimwren.independent-ci.fleet-node-acceptance/1';
-// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
+// B7 rename: Releases published before the rename carry the pre-rename name; new documents are written with whimwren, both are read.
 export const ACCEPTANCE_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-acceptance/1';
 export const ACCEPTANCE_CONTRACTS = Object.freeze([ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACT_LEGACY]);
 export const DEBUG_INPUT_CONTRACT = 'whimwren.independent-ci.fleet-debug-input/1';
 export const PLAN_CONTRACT = 'whimwren.independent-ci.fleet-node-install-plan/1';
 export const CONFIG_CONTRACT = 'whimwren.independent-ci.reinstall-config/1';
-export const DEFAULT_ROOT = 'C:\\ProgramData\\CluedIndependentCI\\resident';
-export const CI_ROOT = 'C:\\ProgramData\\CluedIndependentCI';   // where the launcher makes the Linux out directory (always the live one)
-// B7-delta1 (task 489152fa): the installed root and the target root are two answers. The target root is still the old root above; the
-// installed node is looked for under the new CI root first, the old one second, and nowhere else. Today only the old root has a
-// receipt, so resolveInstalledRoot answers DEFAULT_ROOT and nothing about a live node changes.
-export const NEW_ROOT = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident';
-export const CI_ROOT_NEW = 'C:\\ProgramData\\WhimwrenIndependentCI';
-export const INSTALLED_ROOT_CANDIDATES = Object.freeze([NEW_ROOT, DEFAULT_ROOT]);
-export const CI_ROOT_CANDIDATES = Object.freeze([CI_ROOT_NEW, CI_ROOT]);
+export const DEFAULT_ROOT = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident';
+export const CI_ROOT = 'C:\\ProgramData\\WhimwrenIndependentCI';   // where the launcher makes the Linux out directory (always the live one)
+// Whimwren rename, round C: one CI root. The installed node is the one with a receipt under DEFAULT_ROOT, else none (a first install).
 export function resolveInstalledRoot(exists = f => fsSync.existsSync(f)) {
-  for (const root of INSTALLED_ROOT_CANDIDATES) if (exists(path.join(root, 'install', 'install-receipt.json'))) return root;
-  return null;
+  return exists(path.join(DEFAULT_ROOT, 'install', 'install-receipt.json')) ? DEFAULT_ROOT : null;
 }
-// A plan names both roots. Neither may be a third CI root (a ProgramData\*IndependentCI that is not one of the two): nothing here guesses.
-const THIRD_CI_ROOT = /^[A-Za-z]:\\ProgramData\\[A-Za-z0-9._-]*IndependentCI(?:\\|$)/i;
-const thirdCiRoot = r => typeof r === 'string' && THIRD_CI_ROOT.test(r) && r !== DEFAULT_ROOT && r !== NEW_ROOT;
+// A plan names both roots. Neither may be another CI root (a ProgramData\*IndependentCI that is not DEFAULT_ROOT): nothing here guesses.
+const OTHER_CI_ROOT = /^[A-Za-z]:\\ProgramData\\[A-Za-z0-9._-]*IndependentCI(?:\\|$)/i;
+const otherCiRoot = r => typeof r === 'string' && OTHER_CI_ROOT.test(r) && r !== DEFAULT_ROOT;
 export function planRootsOf({ installedRoot = null, targetRoot = DEFAULT_ROOT } = {}) {
-  need(typeof targetRoot === 'string' && targetRoot !== NEW_ROOT && !thirdCiRoot(targetRoot), 'PLAN_TARGET_ROOT_REFUSED', targetRoot);
-  need(installedRoot === null || (typeof installedRoot === 'string' && !thirdCiRoot(installedRoot)
-    && (installedRoot === DEFAULT_ROOT || installedRoot === NEW_ROOT || !/IndependentCI/i.test(installedRoot))), 'PLAN_INSTALLED_ROOT_REFUSED', installedRoot);
+  need(typeof targetRoot === 'string' && !otherCiRoot(targetRoot), 'PLAN_TARGET_ROOT_REFUSED', targetRoot);
+  need(installedRoot === null || (typeof installedRoot === 'string' && !otherCiRoot(installedRoot)), 'PLAN_INSTALLED_ROOT_REFUSED', installedRoot);
   return { installedRoot, targetRoot };
 }
 // the Owner's confirm page: the upgrader's config (confirmOrigin) and the acceptance door's link (accept-door.mjs) are made from it
@@ -108,7 +99,7 @@ export const FORMAL_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placem
 export const OWN_MODULES = Object.freeze(['install.mjs', 'facts.mjs', 'fetch.mjs', 'ports.mjs', 'pyjson.mjs', 'tar.mjs', 'universal.mjs', 'wsl-capacity.mjs', 'delivery-preflight.mjs', 'companion-wsl-record.mjs']);
 export const LINUX_TIMEOUT_SECONDS = Object.freeze({ A: 1800, B: 7200 });
 export const LINUX_SCRIPTS = Object.freeze({ A: 'A.sh', B: 'B.sh', BResume: 'B-resume.sh' });
-const TOOLCHAIN_NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node';
+const TOOLCHAIN_NODE = '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node';
 const FACTS_MAX_AGE_MS = 3_600_000;
 const HEX64 = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -137,7 +128,7 @@ function requireOrdinals(current) {
 // ---- LEGACY, permanent (naming PR-G; a sealed kit's bytes never change): the sealed kit of an earlier Release carries its template node's ----
 // Linux version facts as that node wrote them (linux-version-facts/1, `generation`, `staged.generation`). readKit reads them here, once, and the
 // facts and the bytes handed on to the new node are the /2 document. Only the kit reads this; a node's own facts are /2 only.
-const LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1';
+const LEGACY_FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/1';
 // facts: the parsed version-facts.json of the sealed kit's template -> the same facts with the new names (a /2 document comes back as it is)
 export function readLegacyLinuxFacts(facts) {
   if (facts?.contract !== LEGACY_FACTS_CONTRACT) return facts;
@@ -445,22 +436,15 @@ export async function upgraderConfigFor({ recordDir, residentTree }) {
   const manifest = jsonOf(await fs.readFile(path.join(recordDir, 'record-manifest.json')));
   const node = jsonOf(await fs.readFile(path.join(recordDir, 'acceptance.json'))).node;
   const installer = (await fs.readFile(path.join(residentTree, 'windows', 'install-resident.ps1'))).toString('utf8');
-  // B7-4b: install-resident.ps1 writes the Whimwren spelling and derives the installed one from the brand of its root
-  // ($Root = NodeName 'C:\\ProgramData\\WhimwrenIndependentCI\\resident' $Brand); the old literal form still reads as it did.
-  // The configuration names the installed node's root, which for this module's root (DEFAULT_ROOT) is the old brand's.
-  const brand = brandOfRoot(DEFAULT_ROOT);
-  const installedName = name => {
-    const m = new RegExp(`^\\$${name} = (?:NodeName )?'([^']+)'`, 'm').exec(installer)?.[1];
-    return typeof m === 'string' ? nodeName(m, brand) : undefined;
-  };
+  const installedName = name => new RegExp(`^\\$${name} = (?:NodeName )?'([^']+)'`, 'm').exec(installer)?.[1];
   const target = installedName('UpgradeTokenTarget');
   const root = installedName('Root');
   const cfg = { contract: 'whimwren.independent-ci.resident-upgrader-config/1', node: node.nodeName, nodeProfileSha256: manifest.nodeProfileSha256,
     ownerSid: node.ownerSid, root, supabaseUrl: inst.supabaseUrl, publishableKey: inst.publishableKey, confirmOrigin: CONFIRM_ORIGIN, tokenFile: target,
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600000, verifyMaxMs: 2700000, grantPollMs: [30000, 120000] },
     keepUpgradeOrdinals: 3 };
-  // B7-delta1: the root in the configuration is the installed resident's (one of the two CI roots; a third is refused).
-  need(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(cfg.node ?? '') && INSTALLED_ROOT_CANDIDATES.includes(cfg.root) && typeof target === 'string', 'UPGRADER_CONFIG_INPUT_REFUSED');
+  // the root in the configuration is the one CI root's resident (any other is refused).
+  need(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(cfg.node ?? '') && cfg.root === DEFAULT_ROOT && typeof target === 'string', 'UPGRADER_CONFIG_INPUT_REFUSED');
   const { validateUpgraderConfig } = await import(pathToFileURL(path.join(residentTree, 'upgrader', 'src', 'config.mjs')).href);
   validateUpgraderConfig(cfg);
   return Buffer.from(pyDumps(cfg, { indent: 2 }) + '\n', 'utf8');
@@ -511,16 +495,10 @@ export function installedSecretsOf(receipt, renewed) {
 // The Linux resident manifest's external pins (section 8.2: the installed manifest's bytes are not on the Windows side): every entry point
 // the tree's units ExecStart (worker, wsprep, archive, in that order) under source-v2 (the commit's file) or the toolchain node (the
 // node's, from its role policies): the same paths and order on every node.
-// B7-4b: the unit file names of the Linux resident follow the node's brand, read off the node root (never a switch). The
-// Whimwren spelling is the literal; the old root gives the old names byte for byte until the root switch (PR-delta).
+// The unit file names of the Linux resident (Whimwren rename, round C: one name each, the tree's and the node's).
 const LINUX_UNIT_FILES = Object.freeze(['whimwren-ci-worker@.service', 'whimwren-ci-wsprep@.service', 'whimwren-ci-archive@.service']);
-export const linuxUnits = (root = DEFAULT_ROOT) => Object.freeze(LINUX_UNIT_FILES.map(u => nodeName(u, brandOfRoot(root))));
-// B7: the tree's unit files carry the repository's own (whimwren-*) names whatever the node's brand; a tree from before that rename
-// still has them under the installed names.
-const treeUnitFile = (residentTree, index, unit) => {
-  const renamed = path.join(residentTree, 'linux', 'systemd', LINUX_UNIT_FILES[index]);
-  return fsSync.existsSync(renamed) ? renamed : path.join(residentTree, 'linux', 'systemd', unit);
-};
+export const linuxUnits = (root = DEFAULT_ROOT) => LINUX_UNIT_FILES;
+const treeUnitFile = (residentTree, index, unit) => path.join(residentTree, 'linux', 'systemd', unit);
 export function linuxExternalPins({ residentTree, readTreeFile, toolchainNodeSha256, root = DEFAULT_ROOT }) {
   const pins = [];
   for (const [index, unit] of linuxUnits(root).entries()) {
@@ -530,7 +508,7 @@ export function linuxExternalPins({ residentTree, readTreeFile, toolchainNodeSha
         let pin = null;
         if (tok.startsWith(`${TRUSTED_SOURCE}/`)) pin = { installedPath: tok, sha256: sha(readTreeFile(safeRel(tok.slice(TRUSTED_SOURCE.length + 1)))) };
         else if (tok === TOOLCHAIN_NODE) pin = { installedPath: tok, sha256: toolchainNodeSha256 };
-        else need(!tok.startsWith('/var/lib/clued-independent-ci/') && !tok.startsWith('/opt/clued-independent-ci/source-'), 'LINUX_UNIT_ENTRY_NOT_PINNABLE', { unit, tok });
+        else need(!tok.startsWith('/var/lib/whimwren-independent-ci/') && !tok.startsWith('/opt/whimwren-independent-ci/source-'), 'LINUX_UNIT_ENTRY_NOT_PINNABLE', { unit, tok });
         if (pin && !pins.some(p => p.installedPath === pin.installedPath)) pins.push(pin);
       }
     }
@@ -626,15 +604,15 @@ export async function assembleLinuxIn({ pkg, residentTree, bundle, commit, out, 
   const copy = async (from, ...to) => { await fs.mkdir(path.dirname(path.join(out, ...to)), { recursive: true }); await fs.copyFile(from, path.join(out, ...to), fsSync.constants.COPYFILE_EXCL); };
   const P = (...p) => path.join(pkg, ...p);
   for (const f of ['acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json']) await copy(P('record', f), 'record', f);
-  await copy(P('linux', 'bin', 'clued-ci-install-source-v2'), 'tools', 'clued-ci-install-source-v2');
-  for (const f of ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']) await copy(P('linux', ...f.split('/')), 'linux-pkg', ...f.split('/'));
+  await copy(P('linux', 'bin', 'whimwren-ci-install-source-v2'), 'tools', 'whimwren-ci-install-source-v2');
+  for (const f of ['upgrade-v2/bin/whimwren-ci-upgrade-linux', 'upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']) await copy(P('linux', ...f.split('/')), 'linux-pkg', ...f.split('/'));
   const m = jsonOf(await fs.readFile(P('package-manifest.json')));
   const sv2 = m.linux?.sourceV2;
   need(sv2 && sv2.commit === commit && sv2.bundlePath === 'linux/source-v2/source.bundle' && sha(await fs.readFile(P('linux', 'source-v2', 'source.bundle'))) === sv2.bundleSha256,
     'SOURCE_V2_NOT_THE_ACCEPTED_COMMIT');
   await copy(P('linux', 'source-v2', 'source.bundle'), 'linux-pkg', 'source-v2', 'source.bundle');
   for (const f of ['install-resident-linux.sh', 'verify-resident-linux.sh', 'uninstall-resident-linux.sh']) await copy(path.join(residentTree, 'linux', f), 'tools', f);
-  for (const f of ['bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-worker@.service', 'systemd/clued-ci-wsprep@.service', 'systemd/clued-ci-archive@.service']) {
+  for (const f of ['bin/whimwren-ci-resident-linux', 'manifest.json', 'systemd/whimwren-ci-worker@.service', 'systemd/whimwren-ci-wsprep@.service', 'systemd/whimwren-ci-archive@.service']) {
     await copy(P('linux', ...f.split('/')), 'linux-res-pkg', ...f.split('/'));
   }
   for (const [src, dst] of [['check-host.py', 'check-host-r4.py'], ['verify-signed.mjs', 'verify-signed-r4.mjs'], ['derive-roles.py', 'derive-roles-r7.py']]) {
@@ -959,13 +937,11 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
 // (docker save | gzip, made once for the fleet): Linux B loads it and docker holds the loaded content to the id, so no node is
 // asked to export anything for another.
 export const KIT_CONTRACT = 'whimwren.independent-ci.fleet-node-first-install-kit/1';
-// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
-export const KIT_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-first-install-kit/1';
-export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT, KIT_CONTRACT_LEGACY]);
+export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT]);
 export const FIRST_INSTALL_FACTS_CONTRACT = 'whimwren.independent-ci.first-install-facts/1';
-export const FIRST_INSTALL_DISTRIBUTION = 'CluedResident-Linux';
+export const FIRST_INSTALL_DISTRIBUTION = 'WhimwrenResident-Linux';
 export const FIRST_INSTALL_VHDX_DIRECTORY = `${CI_ROOT}\\wsl\\${FIRST_INSTALL_DISTRIBUTION}`;
-export const RESIDENT_SERVICES = Object.freeze(['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader'].map(n => nodeName(n, brandOfRoot(DEFAULT_ROOT))));
+export const RESIDENT_SERVICES = Object.freeze(['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader']);
 // The two connection tokens the host preparation leaves for the installer (SYSTEM and Administrators only; the launcher checks each against
 // its fingerprint here and hands it to install-resident.ps1, which places it; the directory is deleted once the install has run). The App
 // key and the ci-admission token the host preparation places itself, where every install finds them (install-resident.ps1 $SecretTargets).
@@ -996,7 +972,7 @@ export function serviceSid(name) {
   const h = createHash('sha1').update(Buffer.from(name.toUpperCase(), 'utf16le')).digest();
   return `S-1-5-80-${[0, 4, 8, 12, 16].map(i => h.readUInt32LE(i)).join('-')}`;
 }
-export const RESIDENT_SERVICE_SID = serviceSid(nodeName('WhimwrenCIResident', brandOfRoot(DEFAULT_ROOT)));
+export const RESIDENT_SERVICE_SID = serviceSid('WhimwrenCIResident');
 // This module runs before the package is unpacked and is copied by the installer (OWN_MODULES), so it cannot import src/powershell-argv.mjs;
 // the four options are written out here and test/ps-execution-policy.test.mjs holds this line to them like every other.
 // The CI root's DACL as Windows PowerShell 5.1 reads it (Get-Acl, read-only); no CI root yet: ''; unreadable: null (residue, not absence).
@@ -1096,9 +1072,9 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
   const n = f.node, H = String(hostname ?? '');
   need(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_CONTRACTS.includes(n.contract), 'FIRST_INSTALL_FACTS_REFUSED', 'node');
   // the derivation rules (first-install-host.ps1): the machine's own name; the carrier runner named after the node; the one distribution.
-  // B7 control rename, step 1: the carrier runner may carry either brand's prefix (node-profile.mjs CONTROL_NAMES; today's hosts: clued).
+  // the carrier runner carries the Whimwren prefix (node-profile.mjs CONTROL_NAMES.whimwren; Whimwren rename, round C: a new node has no other).
   need(H !== '' && n.hostname === H.toUpperCase(), 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });
-  need(n.nodeName === H.toLowerCase() && Object.values(CONTROL_NAMES).some(row => n.runnerService === `${row.runnerServicePrefix}${n.nodeName}`) && n.wslDistribution === FIRST_INSTALL_DISTRIBUTION,
+  need(n.nodeName === H.toLowerCase() && n.runnerService === `${CONTROL_NAMES.whimwren.runnerServicePrefix}${n.nodeName}` && n.wslDistribution === FIRST_INSTALL_DISTRIBUTION,
     'FIRST_INSTALL_PROFILE_NOT_DERIVED', { nodeName: n.nodeName, runnerService: n.runnerService, wslDistribution: n.wslDistribution });
   need(USER_SID.test(f.operatorSid ?? '') && f.operatorSid !== n.ownerSid && f.operatorSid !== n.controllerSid, 'FIRST_INSTALL_FACTS_REFUSED', 'operatorSid');
   const target = preservedCompanionWsl === null ? FIRST_INSTALL_VHDX_DIRECTORY
@@ -1117,8 +1093,8 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
   need(r.ciTokenPinSha256 !== up.fingerprint && r.ciTokenPinSha256 !== hb?.fingerprint, 'FIRST_INSTALL_FACTS_REFUSED', 'one token for two connections');
   const s = f.signer;
   need(exact(s, ['keyId', 'runtimeId', 'publicKeyPem']) && SIGNER_PEM.test(s.publicKeyPem ?? ''), 'FIRST_INSTALL_FACTS_REFUSED', 'signer');
-  // the README section 8c convention, now the rule: keyId <node>-first-run-<yyyymmdd>, runtimeId <NODE>-cluedresident-independent-ci-v1
-  need(new RegExp(`^${n.nodeName}-first-run-20[0-9]{6}$`).test(s.keyId) && s.runtimeId === `${n.hostname}-cluedresident-independent-ci-v1`, 'FIRST_INSTALL_SIGNER_NOT_DERIVED', { keyId: s.keyId, runtimeId: s.runtimeId });
+  // the README section 8c convention, now the rule: keyId <node>-first-run-<yyyymmdd>, runtimeId <NODE>-whimwrenresident-independent-ci-v1
+  need(new RegExp(`^${n.nodeName}-first-run-20[0-9]{6}$`).test(s.keyId) && s.runtimeId === `${n.hostname}-whimwrenresident-independent-ci-v1`, 'FIRST_INSTALL_SIGNER_NOT_DERIVED', { keyId: s.keyId, runtimeId: s.runtimeId });
   const lh = f.linuxHost;
   need(exact(lh, ['toolchainNodeSha256', 'resultPublicKeySha256']) && HEX64.test(lh.toolchainNodeSha256 ?? '') && lh.resultPublicKeySha256 === sha(Buffer.from(s.publicKeyPem, 'ascii')),
     'FIRST_INSTALL_SIGNER_NOT_THE_RESULT_KEY');
@@ -1138,9 +1114,8 @@ export async function readFreshNode({ root, ciRoot = CI_ROOT, from, acceptance, 
   // Review L2: the host preparation gives the operator no right to list the CI root (first-install-host.ps1 Get-CiRootSddl, 0x120080),
   // so this run (not elevated) cannot see kept roots there: that is said in the output (residueUnchecked), never taken for none (the host
   // preparation and the launcher look elevated). Any other error reading the CI root is residue: not known to be clean.
-  // B7-delta1 (task 489152fa): an uninstall of either CI root leaves its kept roots in that root. When this run's CI root is one of the
-  // two, the other is read too (new and old both); a kept root's name is the same shape under either prefix and nothing else is listed.
-  for (const scanned of (CI_ROOT_CANDIDATES.includes(ciRoot) ? CI_ROOT_CANDIDATES : [ciRoot])) {
+  // an uninstall leaves its kept roots in the CI root; nothing else is listed.
+  for (const scanned of [ciRoot]) {
     let names = [];
     try { names = await listDir(scanned); } catch (e) {
       if (e?.code === 'EACCES' || e?.code === 'EPERM') residueUnchecked.push(`kept-roots:not-listable:${scanned}:${e.code}`);
@@ -1306,7 +1281,7 @@ export async function sourceHashOf({ artifactPath, artifactSha256, acceptance, n
     const f = acceptance.fleetRefs, z = '0'.repeat(64);
     const references = Object.fromEntries(['sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef', 'ciPrincipalQualificationRef',
       'ownerPackageAcceptanceRef', 'installationReceiptRef'].map(k => [k, f[k] ?? f.ownerDecisionRef]));
-    const standIn = { repository: acceptance.repository, sourceCommit: universal.commit, formalRoles: f.formalRoles, references, controllerAccount: 'clued-control',
+    const standIn = { repository: acceptance.repository, sourceCommit: universal.commit, formalRoles: f.formalRoles, references, controllerAccount: 'whimwren-control',
       node: { hostname: 'source-hash' }, appId: 1, installationId: 1, repositoryId: 1, appKeyId: 1, ciPrincipalBindingId: f.ownerDecisionRef, ciPrincipalRoleRef: f.ownerDecisionRef,
       ciTokenPinSha256: z, appPublicKeySha256Base64: '', scope: 'global', supabaseUrl: '', publishableKey: '', controllerNodeSha256: z, signers: { signers: [] },
       owner: { ownerDecisionRef: f.ownerDecisionRef, ownerReceiptRef: f.ownerReceiptRef, acceptedAt: acceptance.acceptedAt, validUntil: null } };

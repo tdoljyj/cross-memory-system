@@ -20,7 +20,7 @@ tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
 
 CONF = (TUNING / '60-whimwren-ci-hvsock-memory.conf').read_bytes()
-TARGET_NAME = '60-clued-ci-hvsock-memory.conf'
+TARGET_NAME = '60-whimwren-ci-hvsock-memory.conf'
 DEFAULTS = {'net.core.rmem_default': 212992, 'net.core.wmem_default': 212992, 'vm.watermark_scale_factor': 10, 'vm.watermark_boost_factor': 15000}
 TOOL_SHA = 'a' * 64
 KERNEL = '6.18.33.2-microsoft-standard-WSL2'
@@ -74,12 +74,12 @@ class ConfAndRing(unittest.TestCase):
 
     def test_busy_units_buddyinfo_zoneinfo(self):
         listing = '\n'.join([
-            'clued-ci-worker@' + 'e' * 64 + '.service loaded failed failed Clued job',
-            'clued-ci-wsprep@0123456789abcdef-0123456789ab.service loaded activating start Clued prep',
-            'clued-ci-archive@0123456789abcdef-0123456789ab_x.service loaded inactive dead Clued archive',
+            'whimwren-ci-worker@' + 'e' * 64 + '.service loaded failed failed Whimwren job',
+            'whimwren-ci-wsprep@0123456789abcdef-0123456789ab.service loaded activating start Whimwren prep',
+            'whimwren-ci-archive@0123456789abcdef-0123456789ab_x.service loaded inactive dead Whimwren archive',
             'docker.service loaded active running Docker',
         ])
-        self.assertEqual(tool.busy_units(listing), ['clued-ci-wsprep@0123456789abcdef-0123456789ab.service'])
+        self.assertEqual(tool.busy_units(listing), ['whimwren-ci-wsprep@0123456789abcdef-0123456789ab.service'])
         snap = ('Node 0, zone    DMA32   2769   2985   2892   2611   2299   1834   1308    773    388    265    427\n'
                 'Node 0, zone   Normal    300   1063    795    356    271    170     90     49      5     44    151\n')
         self.assertEqual(tool.buddy_summary(snap), {'0:DMA32': {'order5plus': 1834 + 1308 + 773 + 388 + 265 + 427, 'order7plus': 773 + 388 + 265 + 427},
@@ -94,13 +94,13 @@ class ConfAndRing(unittest.TestCase):
             '05-early.conf': '-vm.watermark_boost_factor\n',                # earlier bare '-key': replaced by the drop-in
             '10-network-security.conf': 'vm.watermark_scale_factor = 10\n',   # earlier: the drop-in wins
             TARGET_NAME: CONF.decode('ascii'),
-            '60-clued-runner.conf': 'kernel.yama.ptrace_scope = 1\n',       # later, other key
+            '60-whimwren-runner.conf': 'kernel.yama.ptrace_scope = 1\n',       # later, other key
             '70-x.conf': 'vm.watermark_*=5\n',                              # later glob: an explicit key still wins
             '80-late.conf': '-vm.watermark_boost_factor\n-vm.watermark_*\n',  # later exact bare '-key' unsets it; a negated glob does not
             '99-sysctl.conf': '# comment\n;x\n-net/core/rmem_default = 1\n',  # later, slash form and '-' prefix
         }
         self.assertEqual(tool.boot_overrides(files, TARGET_NAME), ['80-late.conf:-vm.watermark_boost_factor', '99-sysctl.conf:net.core.rmem_default'])
-        self.assertEqual(tool.boot_overrides({TARGET_NAME: '', '60-clued-runner.conf': 'kernel.yama.ptrace_scope = 1\n'}, TARGET_NAME), [])
+        self.assertEqual(tool.boot_overrides({TARGET_NAME: '', '60-whimwren-runner.conf': 'kernel.yama.ptrace_scope = 1\n'}, TARGET_NAME), [])
 
     def test_ring_verdict_counts_only_new_devices(self):
         before = {OLD_DEV}
@@ -122,7 +122,7 @@ class Host(unittest.TestCase):
                   'sysctl_dirs': (str(r / 'etc'), str(r / 'usr-lib'))}
         (r / 'etc').mkdir()
         (r / 'usr-lib').mkdir()
-        (r / 'etc' / '60-clued-runner.conf').write_text('kernel.yama.ptrace_scope = 1\n')
+        (r / 'etc' / '60-whimwren-runner.conf').write_text('kernel.yama.ptrace_scope = 1\n')
         for k, v in DEFAULTS.items():
             f = pathlib.Path(tool.proc_path(self.p['proc_sys'], k))
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -148,7 +148,7 @@ class Host(unittest.TestCase):
             tool.apply_tuning(self.p, CONF, '0' * 64, TOOL_SHA, KERNEL, [], 's1')
         self.assertEqual(e.exception.code, 'PLAN_CHANGED_SINCE_REVIEW')
         with self.assertRaises(tool.Refused) as e:
-            tool.apply_tuning(self.p, CONF, want, TOOL_SHA, KERNEL, ['clued-ci-worker@x.service'], 's1')
+            tool.apply_tuning(self.p, CONF, want, TOOL_SHA, KERNEL, ['whimwren-ci-worker@x.service'], 's1')
         self.assertEqual(e.exception.code, 'CI_UNIT_ACTIVE')
         self.assertFalse(os.path.exists(self.p['target']), 'a refusal writes nothing')
         self.assertFalse(os.path.exists(self.p['state']))
@@ -160,7 +160,7 @@ class Host(unittest.TestCase):
         self.assertEqual(tool.read_live(self.p['proc_sys']), tool.parse_conf(CONF))
         saved = json.loads(pathlib.Path(r['saved']).read_text())
         self.assertEqual((saved['values'], saved['dropInBefore'], saved['devicesBefore']), (DEFAULTS, 'absent', [OLD_DEV]))
-        self.assertEqual(sorted(os.listdir(os.path.dirname(self.p['target']))), ['60-clued-ci-hvsock-memory.conf', '60-clued-runner.conf'], 'no temporary name left')
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.p['target']))), ['60-whimwren-ci-hvsock-memory.conf', '60-whimwren-runner.conf'], 'no temporary name left')
 
         again = tool.apply_tuning(self.p, CONF, self.plan(), TOOL_SHA, KERNEL, [], 's2')
         self.assertEqual(again['status'], 'HOST_TUNING_ALREADY_APPLIED')
@@ -258,7 +258,7 @@ class Host(unittest.TestCase):
         with self.assertRaises(tool.Refused) as e:
             tool.rollback_tuning(self.p, str(outside), 's1')
         self.assertEqual(e.exception.code, 'SAVED_OUTSIDE_STATE')
-        for bad in [{**good, 'contract': 'clued.wsl-host-tuning-previous/1'},
+        for bad in [{**good, 'contract': 'whimwren.wsl-host-tuning-previous/1'},
                     {**good, 'values': {**DEFAULTS, 'vm.min_free_kbytes': 1}},
                     {**good, 'values': {**DEFAULTS, 'vm.watermark_scale_factor': '10'}},
                     {**good, 'dropInBefore': 'different'},
@@ -466,9 +466,9 @@ class GuardInstall(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         self.p = {'state': str(r / 'state'),
-                  'guard_files': (('whimwren-wsl-memguard', str(r / 'lib' / 'clued-wsl-memguard'), 0o755),
-                                  ('whimwren-wsl-memguard.service', str(r / 'systemd' / 'clued-wsl-memguard.service'), 0o644),
-                                  ('whimwren-wsl-memguard.timer', str(r / 'systemd' / 'clued-wsl-memguard.timer'), 0o644))}
+                  'guard_files': (('whimwren-wsl-memguard', str(r / 'lib' / 'whimwren-wsl-memguard'), 0o755),
+                                  ('whimwren-wsl-memguard.service', str(r / 'systemd' / 'whimwren-wsl-memguard.service'), 0o644),
+                                  ('whimwren-wsl-memguard.timer', str(r / 'systemd' / 'whimwren-wsl-memguard.timer'), 0o644))}
         self.pkg = str(TUNING)
 
     def tearDown(self):
@@ -485,7 +485,7 @@ class GuardInstall(unittest.TestCase):
         self.assertEqual(tool.guard_verify(self.p, self.pkg, sc)[0]['lastPassSucceeded'], False, 'a unit that never ran is not a success')
         want = self.plan()
         with self.assertRaises(tool.Refused) as e:
-            tool.guard_apply(self.p, self.pkg, want, TOOL_SHA, KERNEL, ['clued-ci-worker@x.service'], 's1', sc)
+            tool.guard_apply(self.p, self.pkg, want, TOOL_SHA, KERNEL, ['whimwren-ci-worker@x.service'], 's1', sc)
         self.assertEqual(e.exception.code, 'CI_UNIT_ACTIVE')
         r = tool.guard_apply(self.p, self.pkg, want, TOOL_SHA, KERNEL, [], 's1', sc)
         self.assertEqual(r['status'], 'GUARD_APPLIED')
@@ -499,7 +499,7 @@ class GuardInstall(unittest.TestCase):
         self.assertEqual(len(back['movedTo']), 3)
         self.assertEqual(self.installed(), [False, False, False])
         self.assertFalse(sc.active)
-        self.assertIn(('reset-failed', 'clued-wsl-memguard.service'), sc.calls)
+        self.assertIn(('reset-failed', 'whimwren-wsl-memguard.service'), sc.calls)
         self.assertEqual(tool.guard_saved_files(self.p['state']), [])
 
     def test_a_first_pass_that_fails_turns_the_timer_off(self):

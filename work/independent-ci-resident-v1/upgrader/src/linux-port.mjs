@@ -1,5 +1,5 @@
 // The Linux half, reached only through the upgrade mailbox (src/upgrade-mailbox.mjs, spec A7): the companion in the Owner's
-// session carries each request to the frozen root tool (clued-ci-upgrade-linux) and hands its JSON back. The upgrader never
+// session carries each request to the frozen root tool (whimwren-ci-upgrade-linux) and hands its JSON back. The upgrader never
 // runs anything in WSL itself.
 //
 // Request ids are derived from (opId, step number, try): a resumed step finds the request it already sent and waits for

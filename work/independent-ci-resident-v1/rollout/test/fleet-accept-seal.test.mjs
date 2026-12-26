@@ -384,9 +384,9 @@ test('976a131c：登记环运行落在 main 的新尖端、候选是其祖先时
   assert.deepEqual(phases, ['preflight']);
 });
 
-// B7 rename: the second case is a template sealed before the rename, whose acceptance was published (and sealed) under the clued name;
+// B7 rename: the second case is a template sealed before the rename, whose acceptance was published (and sealed) under the pre-rename name;
 // the published file says which name it carries, and the template is reused the same way.
-for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前封存的模板（接受文件带 clued 旧名）同样复用'
+for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前封存的模板（接受文件带改名前的旧名）同样复用'
   : '发布机没有已装节点时，从已封存 Release 复用精确 kit 和 Source 引用', async t => {
   const prior = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
   await prior.prep();
@@ -618,11 +618,10 @@ test('4d2db214：真实清单含 pwsh MSI，候选预检认这一项并照钉值
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE', JSON.stringify(error?.detail ?? error?.message ?? null));
   assert.deepEqual(error.detail.failures.filter(f => f.field === 'pwsh').map(f => f.asset), ['PowerShell-7.6.11-win-x64.msi']);
   assert.equal(error.detail.failures.length, manifest.items.length + manifest.debs.length, 'every file is reported at once');
-  // B7 rename: the manifest is written with whimwren; a manifest of a Release published before the rename (clued) is read the same way
+  // Whimwren rename, round C: the manifest is written with whimwren; one under the pre-rename name is no longer read
   assert.equal(manifest.contract, 'whimwren.independent-ci.fleet-node-prereq-manifest/1');
-  const legacy = await fetchCandidatePrerequisites({ ...manifest, contract: 'clued.independent-ci.fleet-node-prereq-manifest/1' }, { root, sleep: async () => {},
-    download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
-  assert.equal(legacy?.code, 'PREPARE_PREREQ_UNREADABLE');
+  const legacy = await fetchCandidatePrerequisites({ ...manifest, contract: 'clued.independent-ci.fleet-node-prereq-manifest/1' }, { root }).then(() => null, e => e);
+  assert.equal(legacy?.code, 'PREPARE_PREREQ_MANIFEST_REFUSED');
   const other = await fetchCandidatePrerequisites({ ...manifest, contract: 'whimwren.independent-ci.fleet-node-prereq-manifest/2' }, { root }).then(() => null, e => e);
   assert.equal(other?.code, 'PREPARE_PREREQ_MANIFEST_REFUSED');
 });
@@ -2641,8 +2640,8 @@ test('发布端前置件缓存根与 bootstrap 普通窗口通道的缓存根是
 
 // ---- Task 976a131c: the previous generation's node contract (previous-interface-check.mjs, contract path) ----
 const previousCheckModule = () => import('../fleet/previous-interface-check.mjs');
-const CONTRACT = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
-const CONTRACT_FIXTURE_FILE = 'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs';
+const CONTRACT = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
+const CONTRACT_FIXTURE_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-fixture.mjs';
 const contractSource = (body = "await seams.ready;\n") => "import test from 'node:test';\n" +
   "import { contractFixture } from './fleet-node-contract-fixture.mjs';\n" +
   "import { client } from '../../../work/independent-ci-resident-v1/src/client.mjs';\n" + body;
@@ -2673,7 +2672,7 @@ test('assertContractShape: a database handle, the internal schema and a platform
 // previousDir, candidateDir (B5): the cloud app's directory in the previous commit and in the candidate; when they differ the candidate
 // moves the app (git mv) after the previous commit, and the replay tree (the previous commit) must get the candidate's files under its
 // own directory.
-async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear', previousDir = 'apps/clued-cloud', candidateDir = previousDir } = {}) {
+async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear', previousDir = 'apps/whimwren-cloud', candidateDir = previousDir } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
   t.after(() => removeTestDirectory(root));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -2687,7 +2686,7 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
     return git('rev-parse', 'HEAD');
   };
-  const inDir = (dir, file) => file.replace(/^apps\/clued-cloud\//, `${dir}/`);
+  const inDir = (dir, file) => file.replace(/^apps\/whimwren-cloud\//, `${dir}/`);
   const contractAt = inDir(previousDir, CONTRACT), fixtureAt = inDir(previousDir, CONTRACT_FIXTURE_FILE);
   const migrations = `${previousDir}/supabase/migrations`, helper = `${previousDir}/tests/contract-helper.mjs`;
   git('init', '--template=');
@@ -2753,8 +2752,8 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
   }
   if (candidateDir !== previousDir) git('mv', previousDir, candidateDir);
-  await write(`${inDir(candidateDir, migrations.replace(previousDir, 'apps/clued-cloud'))}/0002_b.sql`, 'select 2;\n');
-  await write(inDir(candidateDir, 'apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\n");
+  await write(`${inDir(candidateDir, migrations.replace(previousDir, 'apps/whimwren-cloud'))}/0002_b.sql`, 'select 2;\n');
+  await write(inDir(candidateDir, 'apps/whimwren-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\n");
   const commit = commitFixture('候选版本');
   return { root, commit, previous, run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
 }
@@ -2763,12 +2762,12 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
 // it; the evidence names the contract where the previous commit's tree has it (B7: a commit sealed after the move names
 // apps/whimwren-cloud), and the migrations digest is the same for the same files in either directory.
 for (const [previousDir, candidateDir] of [['apps/clued-cloud', 'apps/clued-cloud'], ['apps/clued-cloud', 'apps/whimwren-cloud'],
-  ['apps/whimwren-cloud', 'apps/whimwren-cloud']]) {
+  ['apps/whimwren-cloud']]) {
   test(`B5：前一个封存提交在 ${previousDir}、候选在 ${candidateDir}，回放取候选的迁移与夹具，放在前一个提交自己的应用目录下`, async t => {
     const { root, commit, previous, run } = await prepareContractReplay(t, { layout: 'previousHasContract', previousDir, candidateDir });
     const { migrationTreeDigest } = await previousCheckModule();
     assert.deepEqual(await run(), { status: 'PASS', commit, previousCommit: previous, migrationsSha256: migrationTreeDigest(commit, root),
-      files: [CONTRACT.replace(/^apps\/clued-cloud\//, `${previousDir}/`)] });
+      files: [CONTRACT.replace(/^apps\/whimwren-cloud\//, `${previousDir}/`)] });
   });
 }
 

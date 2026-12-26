@@ -1,5 +1,5 @@
 // Shared production plumbing of the four Source v2 node entries (work admission, scanner issuer, check
-// publisher, control pair). Started only by the generic helper as clued-control:
+// publisher, control pair). Started only by the generic helper as whimwren-control:
 //   node <entry> --run --stage <nonce> --config-sha256 <sha>
 // It holds the record and Source by handle (held-record.mjs), re-verifies the stage inputs, reads the two
 // controller secrets exactly as v1 did (protected-files.mjs; the resident never reads them, I5), builds
@@ -239,10 +239,9 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
     modeProvider: () => github.readAdmissionMode(),
     tokenProvider: async () => ({ githubToken: await github.getInstallationToken(), ciAdmissionToken: nativeToken, ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: record.config.ciPrincipalQualificationRef }),
     recorderProvider: async () => ({ domain: 'production', kind: 'independent-controller', observedAt: new Date().toISOString(), observationRef: randomUUID(), recorder: { newId: randomUUID, record: log } }) });
-  // Whimwren 改名 B4: the Supabase address and key under both names (the admission functions read the new one first once
-  // they know it, the old one until then).
-  const env = { CLUED_CONTEXT_READ_TOKEN: nativeToken, WHIMWREN_SUPABASE_URL: record.config.supabaseUrl, CLUED_SUPABASE_URL: record.config.supabaseUrl,
-    WHIMWREN_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey, CLUED_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
+  // Whimwren 改名：the admission functions read the WHIMWREN_ names first (renamedSetting), so only those are set.
+  const env = { WHIMWREN_CONTEXT_READ_TOKEN: nativeToken, WHIMWREN_SUPABASE_URL: record.config.supabaseUrl,
+    WHIMWREN_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
   const commands = new Set(['publication_begin_independent','publication_finish','publication_abort_independent','publication_reconcile','revocations_list',
     'independent_revocation_heads','independent_legacy_drain_finish','scan_start_independent','resolve_pr_claim']);
   const trainCommands = new Set(['role_probe', 'batch_reserve', 'batch_seal', 'batch_bisect', 'staging_publish',
@@ -295,7 +294,7 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
       ['current_fence',b?.current_fence===c?.fence&&b?.execution_epoch===c?.execution_epoch],['context_key',c?.context_key===mode.scope],
       ['pr_task_binding',binding.pr_ref===`${identity.job.repo}#${identity.job.pr}`&&c?.task_id===binding.task_id
         &&binding.claim.claim_id===c?.claim_id&&binding.claim.fence===c?.fence&&binding.claim.execution_epoch===c?.execution_epoch]]) if (!ok) failed.push(name);
-    // Decision 1100a0ed: no comparison of KooYomi's clock with this host's (clock-skew.mjs#serverAnswerCurrent).
+    // Decision 1100a0ed: no comparison of Whimwren's clock with this host's (clock-skew.mjs#serverAnswerCurrent).
     failed.push(...serverAnswerCurrent({ verifiedAt: b?.verified_at, expiresAt: c?.expires_at, sentMono, nowMono: monotonic() }));
     // The log keeps only a digest of its data, so each failed check's name is the record kind itself.
     if (failed.length) { try { for (const name of failed) log?.(`native_current_refused_${name}`, { failed }); } catch { /* the refusal stands */ } }
@@ -303,7 +302,8 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
   }});
   // This URL is part of the computed held Source closure; a caller supplies
   // neither the registry bytes nor their digest. Policy activation stays Native.
-  const registryBytes = fs.readFileSync(new URL('../scan-start-v1/registry.json', import.meta.url));
+  // B7: the Whimwren-named registry-v3.json (scan-start-v1/registry.mjs); registry.json stays as history.
+  const registryBytes = fs.readFileSync(new URL('../scan-start-v1/registry-v3.json', import.meta.url));
   const scanStartRegistrySha256 = createHash('sha256').update(registryBytes).digest('hex');
   const scanStart = createIndependentScanStartPort({ native, github, scope: record.config.scope, live,
     registrySha256: scanStartRegistrySha256 });

@@ -11,7 +11,7 @@
   ],
   "properties": {
     "domain_separator": {
-      "const": "clued:model:promotion-task:v1"
+      "const": "whimwren:model:promotion-task:v1"
     },
     "parts": {
       "type": "array",

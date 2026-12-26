@@ -56,7 +56,7 @@ test('M6: the README names one entry for a node, bootstrap.ps1; prepare is what 
 test('L4: the README holds no control character (a "\\f" once turned a path into a form feed)', () => {
   const bad = [...readme].map((c, i) => [c.charCodeAt(0), i]).filter(([c]) => (c < 0x20 && c !== 0x0a && c !== 0x0d && c !== 0x09) || c === 0x7f);
   assert.deepEqual(bad, []);
-  assert.ok(readme.includes('C:\\ProgramData\\CluedIndependentCI\\first-install\\facts.json'));
+  assert.ok(readme.includes('C:\\ProgramData\\WhimwrenIndependentCI\\first-install\\facts.json'));
 });
 
 test('L4: continue.py says how a stopped first install continues (the same bootstrap command), not that it is an open gap', () => {

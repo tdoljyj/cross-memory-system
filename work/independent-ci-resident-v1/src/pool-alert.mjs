@@ -13,7 +13,7 @@
 //
 // The notice says: the paged pool in total and its largest tag, how much is left under the commit limit, the growth over the last
 // hours of this boot and from it the hours to the hard line and to the commit limit, and when to restart (Beijing time).
-// Its state lives in the companion's own profile (<profile>\AppData\Local\CluedIndependentCI\pool-alert\state.json, replaced whole),
+// Its state lives in the companion's own profile (<profile>\AppData\Local\WhimwrenIndependentCI\pool-alert\state.json, replaced whole),
 // so after a companion restart the episode, its line and its last text are reported again at once.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -48,7 +48,7 @@ export const CODES = Object.freeze({ soft: 'POOL_ALERT_SOFT', hard: 'POOL_ALERT_
 export const POOL_READING_CONTRACT = 'whimwren.independent-ci.pool-reading/1';
 export const POOL_ALERT_STATE_CONTRACT = 'whimwren.independent-ci.pool-alert-state/1';
 // B7-4b: the alert state's directory under the Owner's profile follows the node's brand; default is the old spelling.
-export const poolAlertDir = (profileDir, brand = 'clued') => path.join(profileDir, 'AppData', 'Local', nodeName('WhimwrenIndependentCI', brand), 'pool-alert');
+export const poolAlertDir = (profileDir, brand = 'whimwren') => path.join(profileDir, 'AppData', 'Local', nodeName('WhimwrenIndependentCI', brand), 'pool-alert');
 
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const lastLine = s => String(s ?? '').trim().split(/\r?\n/).at(-1) ?? '';
@@ -87,7 +87,7 @@ export function alertText({ line, reading: p, rate, now, config, node = '' }) {
   const toHard = growing && p.bytes < config.hardBytes ? (config.hardBytes - p.bytes) / rate.perMs : null;
   const toCommit = growing ? headroom / rate.perMs : null;
   const who = node ? `${node} ` : '';
-  const title = line === 'hard' ? `Clued：${who}内核池到硬线，请尽快重启` : `Clued：${who}内核池到软线，请安排重启`;
+  const title = line === 'hard' ? `Whimwren：${who}内核池到硬线，请尽快重启` : `Whimwren：${who}内核池到软线，请安排重启`;
   const parts = [
     `分页池共 ${gib(p.pagedPoolBytes)}，最大标签 ${p.tag} ${gib(p.bytes)}（软线 ${gib(config.softBytes)}，硬线 ${gib(config.hardBytes)}）。`,
     `离提交上限还有 ${gib(headroom)}（已提交 ${gib(p.commitBytes)} / 上限 ${gib(p.commitLimitBytes)}）。`,

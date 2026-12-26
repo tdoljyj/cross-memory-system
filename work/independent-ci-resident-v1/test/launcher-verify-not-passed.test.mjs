@@ -59,7 +59,7 @@ foreach ($name in @(${vars.map(psLiteral).join(', ') || "''"})) { if (-not $name
 // Wait-Until is a clock stand-in: it records the seconds it was given and asks the condition once. Before a pause wait it does what the
 // executor would do with a request it finds: write PAUSED.json naming that request's sha256.
 // B7-4b: Step-PauseAfterInstall stops the resident through $SvcResident, derived from the brand of $TargetRoot (the test's
-// temp root carries no Whimwren root, so the brand is clued and the name CluedCIResident); the root variables are set first so that
+// temp root: Get-NodeBrand answers whimwren for every root, so the name is WhimwrenCIResident); the root variables are set first so that
 // the template's own top-level assignments can be taken as they are.
 const pauseScript = (root, verified) => `$InstalledRoot = ${psLiteral(path.join(root, 'resident'))}; $TargetRoot = $InstalledRoot
 $InstalledCiRoot = ${psLiteral(root)}; $TargetCiRoot = $InstalledCiRoot
@@ -91,14 +91,14 @@ $r = Step-PauseAfterInstall $${verified}
 `;
 
 test('P1: verify not passed: no pause request is posted and nothing is waited for; the resident is stopped under the same step name', { skip }, (t) => {
-  const got = ps(pauseScript(tempDir(t, 'clued-r9-pause-'), 'false')).at(-1);
+  const got = ps(pauseScript(tempDir(t, 'whimwren-r9-pause-'), 'false')).at(-1);
   assert.deepEqual(got.requests, [], 'a pause request was posted for a resident whose verify did not pass');
   assert.deepEqual(got.staged, [], 'a pause request was staged');
   assert.equal(got.report.waitSeconds, 0);
   assert.equal(got.report.request, null);
   assert.equal(got.report.requestSha256, null);
   assert.deepEqual(got.waits, [600], 'only the wait for the stopped service: the pause confirmation is not waited for');
-  assert.deepEqual(got.calls, ['sc stop CluedCIResident']);
+  assert.deepEqual(got.calls, ['sc stop WhimwrenCIResident']);
   assert.equal(got.report.residentStopped, true);
   assert.deepEqual([got.report.verified, got.report.confirmed, got.report.error], [false, false, null]);
   assert.deepEqual(got.done, ['pause-not-confirmed-resident-stopped']);
@@ -106,7 +106,7 @@ test('P1: verify not passed: no pause request is posted and nothing is waited fo
 });
 
 test('P2: verify passed: the pause request is posted and its confirmation waited for, as before', { skip }, (t) => {
-  const got = ps(pauseScript(tempDir(t, 'clued-r9-pause-'), 'true')).at(-1);
+  const got = ps(pauseScript(tempDir(t, 'whimwren-r9-pause-'), 'true')).at(-1);
   assert.equal(got.requests.length, 1);
   assert.equal(got.report.request, got.requests[0]);
   assert.match(got.report.requestSha256, /^[0-9a-f]{64}$/);

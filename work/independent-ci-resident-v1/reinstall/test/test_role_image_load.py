@@ -69,7 +69,7 @@ install() { :; }   # the host preparation's `install -d ... /etc/docker`: DAEMON
 class Chain(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.bash = os.environ.get('CLUED_TEST_BASH') or (r'C:\Program Files\Git\bin\bash.exe' if os.name == 'nt' else shutil.which('bash'))
+        cls.bash = os.environ.get('WHIMWREN_TEST_BASH') or (r'C:\Program Files\Git\bin\bash.exe' if os.name == 'nt' else shutil.which('bash'))
         if not cls.bash or not Path(cls.bash).is_file():
             raise RuntimeError('NON_WSL_BASH_REQUIRED_FOR_ROLE_IMAGE_TEST')
 

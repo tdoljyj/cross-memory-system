@@ -21,8 +21,8 @@ loader.exec_module(tool)
 WORKER_UNIT = (R / 'linux' / 'systemd' / 'whimwren-ci-worker@.service').read_text(encoding='utf8')
 JOB = '0' * 64
 NOW = lambda: '2026-11-15T10:00:00Z'
-IDLE = 'clued-ci-worker@' + 'a' * 64 + '.service  loaded inactive dead worker\n'
-ACTIVE = 'clued-ci-worker@' + 'a' * 64 + '.service  loaded active running worker\n'
+IDLE = 'whimwren-ci-worker@' + 'a' * 64 + '.service  loaded inactive dead worker\n'
+ACTIVE = 'whimwren-ci-worker@' + 'a' * 64 + '.service  loaded active running worker\n'
 
 
 class Docker:
@@ -62,7 +62,7 @@ class SelfcheckAnswers(unittest.TestCase):
         (argv,) = probe.calls
         self.assertEqual(argv[:4], ['/usr/bin/systemd-run', '--wait', '--pipe', '--collect'])
         self.assertEqual(argv[-3:], ['view-check', '--instance', JOB])
-        self.assertEqual(argv[-4], '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux')
+        self.assertEqual(argv[-4], '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux')
         # exactly the unit's own view settings, with the instance filled in, and nothing else
         self.assertEqual(argv[4:-4], tool.namespace_properties(WORKER_UNIT, JOB))
         self.assertIn(f'--property=BindPaths=-{tool.STATE}/workspaces/{JOB}', argv)
@@ -84,9 +84,8 @@ class SelfcheckAnswers(unittest.TestCase):
         rows = f'{"a" * 64} exited\n{"b" * 64} running\n'
         docker = Docker(rows)
         self.assertEqual(check(docker=docker)[0]['containers'], {'count': 2, 'code': None})
-        # one read per verify label (legacy and Whimwren), each with exactly its label filter, so a container of either
-        # name is counted, and a container seen by both reads is merged by id rather than counted twice
-        self.assertEqual(len(tool.NONCE_LISTS), 2, 'one read per verify label: the legacy and the Whimwren one')
+        # one read per verify label (Whimwren rename, round C: the one Whimwren label), with exactly its label filter
+        self.assertEqual(len(tool.NONCE_LISTS), 1, 'one read per verify label: the Whimwren one')
         for argv, label in zip(tool.NONCE_LISTS, tool.NONCE_LABELS):
             self.assertEqual(argv[:5], ['ps', '--all', '--no-trunc', '--filter', f'label={label}'])
             self.assertEqual(argv[5:], ['--format', '{{.ID}} {{.State}}'])
@@ -107,7 +106,7 @@ class SelfcheckAnswers(unittest.TestCase):
 
     def test_the_command_is_wired_to_the_worker_unit_file_and_the_real_ports(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-            unit = pathlib.Path(d) / 'clued-ci-worker@.service'
+            unit = pathlib.Path(d) / 'whimwren-ci-worker@.service'
             unit.write_text(WORKER_UNIT, encoding='utf8')
             seen = []
 
@@ -124,7 +123,7 @@ class SelfcheckAnswers(unittest.TestCase):
 
     def test_a_whimwren_unit_is_not_quiet_and_is_reported_by_its_own_name(self):
         # F5 (B7-4b): a node under the Whimwren root installs its units as whimwren-ci-*@.service while older nodes keep
-        # clued-ci-*. A running unit of EITHER name means the node is not quiet, and the answer names it.
+        # whimwren-ci-*. A running unit of EITHER name means the node is not quiet, and the answer names it.
         active = 'whimwren-ci-worker@' + 'a' * 64 + '.service  loaded active running worker\n'
         self.assertEqual(tool.other_units_quiet(active, None), ['whimwren-ci-worker@' + 'a' * 64 + '.service'])
         out, probe = check(units=lambda: active)
@@ -144,16 +143,16 @@ class SelfcheckAnswers(unittest.TestCase):
             tool.list_units()
         (argv,) = seen
         self.assertEqual(argv[:5], ['/usr/bin/systemctl', 'list-units', '--all', '--plain', '--no-legend'])
-        self.assertEqual(sorted(argv[5:]), ['clued-ci-*@*.service', 'whimwren-ci-*@*.service'])
-        self.assertEqual(tool.unit_name('worker', 'x'), 'clued-ci-worker@x.service')
+        self.assertEqual(sorted(argv[5:]), ['whimwren-ci-*@*.service'])
+        self.assertEqual(tool.unit_name('worker', 'x'), 'whimwren-ci-worker@x.service')
         with mock.patch.object(tool, 'OPT', '/opt/whimwren-independent-ci/resident-v1'):
             self.assertEqual(tool.unit_name('worker', 'x'), 'whimwren-ci-worker@x.service')
             self.assertEqual(tool.node_brand(), 'whimwren')
         self.assertEqual(tool.node_name('whimwren-ci-worker@.service', 'whimwren'), 'whimwren-ci-worker@.service')
-        self.assertEqual(tool.node_name('whimwren-ci-worker@.service', 'clued'), 'clued-ci-worker@.service')
+        self.assertEqual(tool.node_name('whimwren-ci-worker@.service', 'whimwren'), 'whimwren-ci-worker@.service')
         self.assertEqual(tool.node_name('WhimwrenIndependentCI', 'whimwren'), 'WhimwrenIndependentCI')
-        self.assertEqual(tool.node_name('WhimwrenIndependentCI', 'clued'), 'CluedIndependentCI')
-        self.assertEqual(tool.node_name('WHIMWREN_PATH', 'clued'), 'CLUED_PATH')
+        self.assertEqual(tool.node_name('WhimwrenIndependentCI', 'whimwren'), 'WhimwrenIndependentCI')
+        self.assertEqual(tool.node_name('WHIMWREN_PATH', 'whimwren'), 'WHIMWREN_PATH')
 
     def test_selfcheck_only_reads_and_removes_nothing(self):
         text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')

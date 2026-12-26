@@ -1,5 +1,5 @@
 // Validation of the claim-free install record (resident\record\*) for every Source v2 reader:
-// derive-batch (resident), the stage inputs reader of the four v2 node entries (clued-control) and the
+// derive-batch (resident), the stage inputs reader of the four v2 node entries (whimwren-control) and the
 // generic helper's C# twin (FormalPublicBoundaryV2.cs). Pure: bytes in, frozen facts out.
 import { canonical } from '../proof.mjs';
 import { ACCEPTANCE_CONTRACT_V2, CHECKS_V2, INSTALLATION_CONTRACT_V2, REFS, SOURCES_SCHEMA_V2, controllerAccountOf, hash, validateNodeProfile } from './prepare-record.mjs';
@@ -50,7 +50,7 @@ export function validateRecordV2(docs, { now = Date.now(), required = [], identi
     && accepted.ciTokenPinSha256 === config.ciTokenPinSha256 && accepted.appPublicKeySha256Base64 === config.appPublicKeySha256Base64
     && Date.parse(accepted.acceptedAt) <= now && (accepted.validUntil === null || Date.parse(accepted.validUntil) > now), 'RECORD_ACCEPTANCE_REQUIRED');
   // The pinned node profile (inputs /2, design §9 C1): `hostname` is its hostname, the controller account the one of the
-  // profile's brand (prepare-record.mjs CONTROL_NAMES: clued-control on the live nodes, whimwren-control on a renamed one).
+  // profile's brand (prepare-record.mjs CONTROL_NAMES: whimwren-control, the one row).
   try { validateNodeProfile(accepted.node); } catch { fail('RECORD_NODE_PROFILE_REQUIRED'); }
   check(accepted.hostname === accepted.node.hostname && accepted.controllerAccount === controllerAccountOf(accepted.node), 'RECORD_NODE_PROFILE_REQUIRED');
   if (identity) check(accepted.arch === identity.arch && accepted.controllerAccount === identity.account && /^[A-Za-z0-9-]+$/.test(accepted.hostname ?? '')

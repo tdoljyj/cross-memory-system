@@ -1,6 +1,6 @@
 """The upgrader configuration of a fresh install for the record's node (whimwren.independent-ci.resident-upgrader-config/1,
-DESIGN section 34.8, build-package --upgrader-config), from the claim-free record of this package. Public values only: the KooYomi project
-URL and its publishable key are the ones every page of the service carries (apps/clued-cloud/app/supabase-public-config.ts); the Grant
+DESIGN section 34.8, build-package --upgrader-config), from the claim-free record of this package. Public values only: the Whimwren project
+URL and its publishable key are the ones every page of the service carries (apps/whimwren-cloud/app/supabase-public-config.ts); the Grant
 page origin is the service origin; tokenFile is the installer's fixed target (install-resident.ps1 $UpgradeTokenTarget), never a token.
 The project URL and publishable key are read from the record's installation.json (the base package's values), not written here.
 The written file is validated by the tree's own validateUpgraderConfig before it is used. Create-only.
@@ -16,7 +16,7 @@ installer = open(os.path.join(TREE, 'work', 'independent-ci-resident-v1', 'windo
 # in ($Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand); the old literal form is read as before.
 def installed_name(name):
     m = re.search(r"(?m)^\$" + name + r" = (?:NodeName )?'([^']+)'", installer)
-    return m and m.group(1).replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    return m and m.group(1)
 target = installed_name('UpgradeTokenTarget')
 root = installed_name('Root')
 assert target and root, ('INSTALLER_ROOTS_NOT_READABLE', target, root)
@@ -26,7 +26,7 @@ cfg = {'contract': 'whimwren.independent-ci.resident-upgrader-config/1', 'node':
        'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},
        'keepUpgradeOrdinals': 3}
 # B7-delta1 (task 489152fa): the installed root is one of the two CI roots (new, or old); a third root is refused.
-UPGRADER_ROOTS = ('C:\\ProgramData\\CluedIndependentCI\\resident', 'C:\\ProgramData\\WhimwrenIndependentCI\\resident')
+UPGRADER_ROOTS = ('C:\\ProgramData\\WhimwrenIndependentCI\\resident',)
 assert re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?', cfg['node']) and cfg['root'] in UPGRADER_ROOTS, cfg
 open(OUT, 'x', encoding='utf-8', newline='\n').write(json.dumps(cfg, indent=2) + '\n')
 mod = 'file:///' + os.path.join(TREE, 'work', 'independent-ci-resident-v1', 'upgrader', 'src', 'config.mjs').replace('\\', '/')

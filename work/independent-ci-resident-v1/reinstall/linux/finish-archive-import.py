@@ -36,7 +36,7 @@ def finish_import(tool, paths, host, windows):
         require(tool.pins_ok(paths), 'FIRST_INSTALL_IMPORT_PINS_CHANGED')
 
         # 此副本在源端 verify-resident-linux 成功之后写入，随已核验的 tar 一起到达。
-        base = Path(paths['prefix'] + '/root/clued-ci-first-install-' + commit[:8])
+        base = Path(paths['prefix'] + '/root/whimwren-ci-first-install-' + commit[:8])
         original = tool.read_json(str(base / 'transfer-o1.json'), 'FIRST_INSTALL_IMPORT_PROOF_MISSING')
         issued = tool.read_ordinal(paths, 1)
         for key in ('sourceCommit', 'packageManifestSha256', 'linuxManifestSha256', 'ciSourceManifestSha256', 'opId', 'upgradeOrdinal'):
@@ -66,14 +66,13 @@ def finish_import(tool, paths, host, windows):
 
 if __name__ == '__main__':
     loader = importlib.machinery.SourceFileLoader(
-        'upgrade_linux', '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux')
+        'upgrade_linux', '/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-upgrade-linux')
     tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(tool)
     tool.need(tool.is_root_linux(), 'ROOT_LINUX_REQUIRED')
     paths = tool.paths()
     # B7-delta1 (task 489152fa): the installed node's upgrade record is under the new CI root when one is installed there, else the old one.
-    _win_candidates = ['/mnt/c/ProgramData/WhimwrenIndependentCI/resident/upgrade/current.json',
-                       '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade/current.json']
+    _win_candidates = ['/mnt/c/ProgramData/WhimwrenIndependentCI/resident/upgrade/current.json']
     _win = next((_p for _p in _win_candidates if os.path.isfile(_p)), _win_candidates[-1])
     windows = tool.read_json(_win, 'FIRST_INSTALL_WINDOWS_UPGRADE_ORDINAL_UNREADABLE')
     finish_import(tool, paths, tool.RealHost(paths), windows)

@@ -106,7 +106,7 @@ ConvertTo-Json -Depth 4 -Compress -InputObject $cases`);
 // then removed. That the place the host preparation passes is the one Windows PowerShell reads for LocalMachine is read (never written)
 // on this machine: the 64-bit registry value equals Get-ExecutionPolicy -Scope LocalMachine.
 test('baseline: the writer puts RemoteSigned where it is told (a temporary HKCU key), and the host passes the key PowerShell reads for LocalMachine', { skip, timeout: 300_000 }, () => {
-  const sub = `Software\\Clued-r5-policy-test-${process.pid}-${Date.now()}\\ShellIds\\Microsoft.PowerShell`;
+  const sub = `Software\\Whimwren-r5-policy-test-${process.pid}-${Date.now()}\\ShellIds\\Microsoft.PowerShell`;
   const root = sub.split('\\').slice(0, 2).join('\\');
   const r = ps(`${PRELUDE}
 ${load(HOST, POLICY_FNS, ['ExecutionPolicyKey'])}
@@ -168,9 +168,9 @@ test('baseline: a probe that did not run, wrote to stderr or printed something e
 ${load(HOST, POLICY_FNS)}
 $denied = 'File C:\\x\\probe.ps1 cannot be loaded because running scripts is disabled on this system.'
 $cases = [ordered]@{
-  ok = Get-PolicyProbeResult ([ordered]@{ exit = 0; stdout = "CLUED_EXECUTION_POLICY_PROBE RemoteSigned\`r\`n"; stderr = ''; timedOut = $false })
+  ok = Get-PolicyProbeResult ([ordered]@{ exit = 0; stdout = "WHIMWREN_EXECUTION_POLICY_PROBE RemoteSigned\`r\`n"; stderr = ''; timedOut = $false })
   restricted = Get-PolicyProbeResult ([ordered]@{ exit = 1; stdout = ''; stderr = $denied; timedOut = $false })
-  stderr = Get-PolicyProbeResult ([ordered]@{ exit = 0; stdout = 'CLUED_EXECUTION_POLICY_PROBE RemoteSigned'; stderr = 'a warning'; timedOut = $false })
+  stderr = Get-PolicyProbeResult ([ordered]@{ exit = 0; stdout = 'WHIMWREN_EXECUTION_POLICY_PROBE RemoteSigned'; stderr = 'a warning'; timedOut = $false })
   other = Get-PolicyProbeResult ([ordered]@{ exit = 0; stdout = 'hello'; stderr = ''; timedOut = $false })
   timeout = Get-PolicyProbeResult ([ordered]@{ exit = $null; stdout = ''; stderr = ''; timedOut = $true }) }
 ConvertTo-Json -Depth 4 -Compress -InputObject $cases`);
@@ -182,7 +182,7 @@ ConvertTo-Json -Depth 4 -Compress -InputObject $cases`);
 // "keep" writes nothing; a group policy is refused before anything is written. Before and after lists go into the step's detail.
 test('baseline: the step writes only when it must, then proves the result with the probe; a refusal writes nothing', { skip, timeout: 300_000 }, (t) => {
   const dir = tempDir(t, 'r5-step-');
-  const sub = `Software\\Clued-r5-policy-step-${process.pid}-${Date.now()}`;
+  const sub = `Software\\Whimwren-r5-policy-step-${process.pid}-${Date.now()}`;
   const r = ps(`${PRELUDE}
 ${load(HOST, POLICY_FNS, ['PowerShellExe'])}
 ${seedPolicyProbeCache(dir)}
@@ -260,7 +260,7 @@ ConvertTo-Json -Depth 4 -Compress -InputObject $out`);
 test('N7: the observation runs the registration script\'s own Find-MachineKey, read-only', { skip, timeout: 300_000 }, () => {
   const r = ps(`${PRELUDE}
 ${load(HOST, ['Get-Key', 'Get-NodeKeyObservation', 'Get-NodeKeyPlan'])}
-$names = [ordered]@{ identity = ('Clued-r5-test-absent-' + [Guid]::NewGuid().ToString('N')); encryption = ('Clued-r5-test-absent-' + [Guid]::NewGuid().ToString('N')) }
+$names = [ordered]@{ identity = ('Whimwren-r5-test-absent-' + [Guid]::NewGuid().ToString('N')); encryption = ('Whimwren-r5-test-absent-' + [Guid]::NewGuid().ToString('N')) }
 $o = Get-NodeKeyObservation ${psLiteral(REGISTRATION)} $names
 $p = Get-NodeKeyPlan $o
 ConvertTo-Json -Depth 4 -Compress -InputObject ([ordered]@{ identity = $o.identity; encryption = $o.encryption; tpmUsable = $o.tpmUsable; action = $p.action
@@ -283,7 +283,7 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 function Fail([string]$Code, [string]$Detail) { [Console]::Error.WriteLine("\${Code}: $Detail"); exit 2 }
 Add-Type -AssemblyName System.Core
-$KeyNames = [ordered]@{ identity = 'Clued-CI-Node-Identity-v1'; encryption = 'Clued-CI-Node-Encryption-v1' }
+$KeyNames = [ordered]@{ identity = 'Whimwren-CI-Node-Identity-v1'; encryption = 'Whimwren-CI-Node-Encryption-v1' }
 $TpmProviderName = 'Microsoft Software Key Storage Provider'
 $Magic = @{ identity = [uint32]0x31534345; encryption = [uint32]0x314B4345 }
 function ConvertTo-Base64Url([byte[]]$Bytes) { [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
