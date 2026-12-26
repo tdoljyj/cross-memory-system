@@ -135,6 +135,7 @@
   "apps/whimwren-cloud/tests/k-cont-db.test.mjs": 5,
   "apps/whimwren-cloud/tests/kooyumi-issuer-provision.test.mjs": 1,
   "apps/whimwren-cloud/tests/legacy-audit-binding-revoke-db.test.mjs": 4,
+  "apps/whimwren-cloud/tests/legacy-connection-read-scope-db.test.mjs": 14,
   "apps/whimwren-cloud/tests/legacy-create-carrier-reconcile-db.test.mjs": 4,
   "apps/whimwren-cloud/tests/legacy-existing-retraction-reconcile-db.test.mjs": 4,
   "apps/whimwren-cloud/tests/legal-pages.test.mjs": 1,
