@@ -320,18 +320,19 @@ class SuspectedSecretTest(Harness):
                 (new,) = set(self.kept()) - before
                 self.assertTrue(new.read_text(encoding="utf-8").endswith("\n\n" + text))
 
-    def finishes(self, body: str) -> None:
-        """Run `body` against the module; linear work takes under a second, the limit is wide."""
-        code = f"import sys; sys.path.insert(0, {str(RULES.parent)!r}); import whimwren_rules as r; {body}"
-        proc = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, encoding="utf-8",
-                              env=self.env, timeout=60)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-
+    # 200,000 characters take under a second when the work is linear. No time limit here: the test entry bounds
+    # the whole command, which a quadratic pattern on this input runs past.
     def test_the_key_screen_stays_fast_on_long_input(self):
-        self.finishes("[r.SECRETS.search(t) for t in ('密码' + ' ' * 200000, 'a_' * 100000, 'a.' * 100000)]")
+        rules = load_rules()
+        for text in ("密码" + " " * 200000, "a_" * 100000, "a." * 100000):
+            self.assertIsNone(rules.SECRETS.search(text))
 
     def test_masking_stays_fast_on_long_input(self):
-        self.finishes("[r.mask(t) for t in ('pwd=' * 50000, 'token/' * 33000, '密码' + '`' * 200000, '密码' + '-' * 200000 + ' ')]")
+        rules = load_rules()
+        for text in ("pwd=" * 50000, "token/" * 33000):
+            self.assertIn(self.MASK, rules.mask(text))
+        for text in ("密码" + "`" * 200000, "密码" + "-" * 200000 + " "):
+            rules.mask(text)
 
     def test_the_masked_quote_still_matches_the_transcript(self):
         text = f"记住，password {self.VALUE} 只给部署用"
