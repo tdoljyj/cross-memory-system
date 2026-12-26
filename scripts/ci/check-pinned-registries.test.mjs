@@ -24,6 +24,7 @@ test('a component published by the merge is fixed by its own command, not by the
   const sequence = (...details) => render({ base: null, results: [{ id: 'components', status: 'stale', details, fix: componentsFixes(details).join() }] }).split('fix sequence:')[1];
   assert.match(sequence(own), /1\. git merge origin\/main && build --release/);
   assert.doesNotMatch(sequence(own), /component-version-integration/);
+  assert.match(sequence(), /1\. .*component-version-integration/);
   assert.match(sequence('another problem'), /1\. .*component-version-integration/);
   assert.match(sequence(own, 'another problem'), /1\. git merge[^]*2\. .*component-version-integration/);
 });

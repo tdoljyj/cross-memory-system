@@ -48,6 +48,7 @@ export const COMPONENTS_FIX = `${PYTHON} scripts/ci/component-version-integratio
 // A component that is published by the merge itself names its own command in its line (whimwren_components.py unraised_on_main);
 // the integrator sets no version, so it is offered only for the other lines.
 export function componentsFixes(details) {
+  if (!details?.length) return [COMPONENTS_FIX];
   const own = details.map((line) => / Run this and commit: (.+)$/.exec(line)?.[1]);
   return [...new Set(own.map((command) => command ?? COMPONENTS_FIX))];
 }
@@ -178,7 +179,8 @@ export function render({ base, results }) {
     out.push('fix sequence:');
     let n = 1;
     if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', base ?? '<main commit>')}`);
-    for (const fix of componentsFixes(stale.find((r) => r.id === 'components')?.details ?? [])) out.push(`  ${n++}. ${fix.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
+    const components = stale.find((r) => r.id === 'components');
+    for (const fix of components ? componentsFixes(components.details) : []) out.push(`  ${n++}. ${fix.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);
     out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${base ?? '<main commit>'}`);
   }
