@@ -398,6 +398,58 @@ class SuspectedSecretTest(Harness):
                 self.assertIn(self.MASK, masked)
                 self.assertNotIn(word, masked)
 
+    def test_an_english_order_to_change_the_password_masks_the_weak_value(self):
+        rules, word = load_rules(), "qwer" + "tyui"
+        for index, text in enumerate((
+                f"change the password to {word}", f"always set the db password to {word}", f"reset the password to {word}",
+                f"update the password to {word}", f"I changed the password to {word}",
+                f"please set the admin password to {word} from now on")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"From now on {text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+        self.assert_masked("order", f"From now on always set the db password to {word}", word)
+
+    def test_a_value_outside_the_sentence_with_the_key_word_is_masked(self):
+        rules, value, word = load_rules(), self.VALUE, "qwer" + "tyui"
+        for index, text in enumerate((
+                f"数据库账号密码如下：\nadmin\n{value}", f"账号密码：\nroot\n{value}\n记住了",
+                f"账号密码如下：\n\nroot\n{value}", f"账号密码如下：\nadmin\n{word}",
+                f"以后数据库密码换了。现在是 {value}", f"密码换了！新的 {value}", f"密码换了，记一下\n{value}",
+                f"这是新密码，记住\n{value}", f"The password changed. It is {value} now")):
+            with self.subTest(case=index):
+                masked = rules.mask(text)
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(value, masked)
+                self.assertNotIn(word, masked)
+        self.assert_masked("lines", f"以后测试机账号密码如下：\nroot\n{value}", value)
+        for index, text in enumerate((
+                "- 密码放 Bitwarden\n- 分支叫 feature2login", "密码不要外传\n\n分支叫 feature2login",
+                "密码不要外传\n## 分支 feature2login")):
+            with self.subTest(unrelated=index):
+                self.assertEqual(rules.mask(text), text)
+
+    def test_more_everyday_forms_of_a_weak_value_are_masked(self):
+        rules, word = load_rules(), "qwer" + "tyui"
+        for index, text in enumerate((
+                f"密码改 {word}", f"密码换 {word}", f"密码设 {word}", f"密码定 {word}", f"密码改回 {word}",
+                f"密码固定 {word}", f"密码默认 {word}", f"密码 {word} 别忘了", f"密码就 {word} 吧",
+                f"用 {word} 当密码", f"use {word} as the password", '{"password":"' + word + '"}',
+                f"连接时加 --password {word}")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+
+    def test_a_change_to_tokens_themselves_keeps_its_words(self):
+        rules = load_rules()
+        for text in ("登录改版：从 session 改为 token 鉴权", "从现在起把认证从 cookie 换成 JWT token"):
+            with self.subTest(text=text):
+                self.assertEqual(rules.mask(text), text)
+
+    def test_many_changes_in_one_sentence_stay_fast(self):
+        self.assertIn("password", load_rules().mask("password " + "from a to b " * 40000))
+
     def test_names_and_past_participles_are_not_weak_values(self):
         rules = load_rules()
         for index, text in enumerate((
