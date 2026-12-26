@@ -3718,8 +3718,12 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 4 + selection.REPO_GUARD_TESTS.length + budget.length);
+  // Task 6bb87e5c: check-cron-budget.mjs went red across a whole CI round; prepush reads the cron-budget suite's
+  // own command objects, never a copy.
+  const cronBudget = SUITE_COMMANDS['cron-budget'];
+  assert.equal(PREPUSH_COMMANDS.length, 4 + selection.REPO_GUARD_TESTS.length + budget.length + cronBudget.length);
   budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + index], command, 'the same object, not a copy'));
+  cronBudget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + budget.length + index], command, 'the same object, not a copy'));
   // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
   const scan = selection.CLOCK_SCAN_COMMAND;
   assert.deepEqual(scan, { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] });
@@ -3898,7 +3902,7 @@ function clockTree(t, { grow }) {
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => removeTestDirectory(dir));
   const loader = path.join(dir, 'loader.mjs');
@@ -4039,7 +4043,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|test-clock-scan|ledger:verify|node-version-vocabulary/;
+  const pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|test-clock-scan|ledger:verify|node-version-vocabulary/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
@@ -4086,7 +4090,7 @@ function vocabularyTree(t, { forbidden }) {
 }
 
 test('62b35764 prepush: a forbidden word in a scanned file is a red 1 naming the vocabulary test; the same tree without it passes; no --base is not a red', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|test-clock-scan|ledger:verify/;
+  const pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|check-tests-covered|test-clock-scan|ledger:verify/;
   const clean = vocabularyTree(t, { forbidden: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
   assert.equal(green.status, 0, green.text);
