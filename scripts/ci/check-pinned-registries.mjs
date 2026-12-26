@@ -46,11 +46,16 @@ const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 export const COMPONENTS_FIX = `${PYTHON} scripts/ci/component-version-integration.py --root <clean-candidate> --base <main commit> --expect-head <candidate commit> --write`;
 
 // A component that is published by the merge itself names its own command in its line (whimwren_components.py unraised_on_main);
-// the integrator sets no version, so it is offered only for the other lines.
+// the integrator sets no version, so it is offered only for the other lines, and after it: that command merges main and is
+// committed, so the integrator then starts from the main and the candidate commit it left.
+const OWN_COMMAND = / Run this and commit: (.+)$/;
+const MERGED_MAIN = '$(git rev-parse origin/main)';
 export function componentsFixes(details) {
   if (!details?.length) return [COMPONENTS_FIX];
-  const own = details.map((line) => / Run this and commit: (.+)$/.exec(line)?.[1]);
-  return [...new Set(own.map((command) => command ?? COMPONENTS_FIX))];
+  const commands = details.map((line) => OWN_COMMAND.exec(line)?.[1]), own = commands.filter(Boolean);
+  if (own.length === commands.length) return [...new Set(own)];
+  const rest = own.length ? COMPONENTS_FIX.replace('<main commit>', MERGED_MAIN).replace('<candidate commit>', '$(git rev-parse HEAD)') : COMPONENTS_FIX;
+  return [...new Set([...own, rest])];
 }
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -182,7 +187,8 @@ export function render({ base, results }) {
     const components = stale.find((r) => r.id === 'components');
     for (const fix of components ? componentsFixes(components.details) : []) out.push(`  ${n++}. ${fix.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);
-    out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${base ?? '<main commit>'}`);
+    const merged = components?.details?.some((line) => OWN_COMMAND.test(line));
+    out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${merged ? MERGED_MAIN : base ?? '<main commit>'}`);
   }
   if (stale.length) out.push(`${stale.length} registr${stale.length === 1 ? 'y is' : 'ies are'} stale; review the findings before committing.`);
   const missing = results.filter((r) => r.status === 'missing');

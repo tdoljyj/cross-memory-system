@@ -26,7 +26,17 @@ test('a component published by the merge is fixed by its own command, not by the
   assert.doesNotMatch(sequence(own), /component-version-integration/);
   assert.match(sequence(), /1\. .*component-version-integration/);
   assert.match(sequence('another problem'), /1\. .*component-version-integration/);
-  assert.match(sequence(own, 'another problem'), /1\. git merge[^]*2\. .*component-version-integration/);
+  assert.match(sequence('another problem', own), /1\. git merge[^]*2\. .*component-version-integration/);
+  assert.doesNotMatch(sequence('another problem', own).split('2. ')[1], /<main commit>|<candidate commit>/, 'main moved in step 1');
+});
+
+test('the command the Python check prints for the plugin is the one the fix sequence shows', () => {
+  const code = `import json, sys; sys.path.insert(0, 'scripts'); import whimwren_components as c
+entry = next(e for e in c.load_manifest()['components'] if e['id'] == 'plugin.claude-code')
+print(json.dumps([[c.release_step(entry, p), c.host_command(entry['main_release_command'], p)] for p in ('win32', 'linux')]))`;
+  const run = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', code], { cwd: repo, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  for (const [sentence, command] of JSON.parse(run.stdout)) assert.deepEqual(componentsFixes([`plugin: changed. ${sentence}`]), [command]);
 });
 
 test('unobservable control Source version pins fail closed even in CI', () => {
