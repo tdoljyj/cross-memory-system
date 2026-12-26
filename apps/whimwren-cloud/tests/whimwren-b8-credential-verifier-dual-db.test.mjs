@@ -69,11 +69,16 @@ test('B8 credential verifier v2 step 1: cv1 and cv2 both accepted everywhere, no
       from unnest($1::text[]) s where to_regprocedure(s) is not null`, [signatures])).rows.map((r) => [r.s, r.body]));
     const checks = async () => (await admin.query(`select conrelid::regclass::text t, conname, pg_get_constraintdef(oid) d
       from pg_constraint where contype='c' and pg_get_constraintdef(oid) ~ 'cv([0-9]|\\[)' order by 1, 2`)).rows;
-    let before, checksBefore;
+    const added = async () => (await admin.query(`select s from unnest($1::text[]) s where to_regprocedure('whimwren_private.'||s) is not null`,
+      [NEW_FUNCTIONS])).rows.map((r) => r.s);
+    const state = async () => ({ bodies: await bodies(), checks: await checks(), added: await added() });
+    // atThisFile: the state right after this file, before later migrations patch the same functions.
+    let before, checksBefore, atThisFile;
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql')).sort()) {
       if (name === MIGRATION) { before = await bodies(); checksBefore = await checks(); }
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+      if (name === MIGRATION) atThisFile = await state();
     }
     assert.ok(before, `${MIGRATION} must be in the migration folder`);
     await allowRawTestBindings(admin);
@@ -156,17 +161,13 @@ test('B8 credential verifier v2 step 1: cv1 and cv2 both accepted everywhere, no
     });
 
     await t.test('the rollback file restores the old bodies and constraints, and the migration applies again after it', async () => {
-      const state = async () => ({ bodies: await bodies(), checks: await checks(),
-        added: (await admin.query(`select s from unnest($1::text[]) s where to_regprocedure('whimwren_private.'||s) is not null`,
-          [NEW_FUNCTIONS])).rows.map((r) => r.s) });
-      const applied = await state();
       await admin.query(rollbackSql);
       const rolledBack = await state();
       assert.deepEqual(rolledBack.bodies, before, 'every patched function is back to its definition from before');
       assert.deepEqual(rolledBack.checks, checksBefore, 'the nine cv1-only constraints are back under their names');
       assert.deepEqual(rolledBack.added, [], 'the three new functions are gone');
       await admin.query(sql);
-      assert.deepEqual(await state(), applied, 'the migration applies again to the same result');
+      assert.deepEqual(await state(), atThisFile, 'the migration applies again to the same result');
     });
 
     await t.test('credential_verifiers_v2: not a proof -> cv0, a proof -> [cv2, cv1], an internal proof -> its stored value', async () => {

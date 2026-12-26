@@ -68,8 +68,8 @@ class BundleTests(unittest.TestCase):
     def test_brand_and_versions_follow_the_rename(self):
         self.assertEqual(bundle.INTERFACE["displayName"], "Whimwren")
         self.assertNotIn("BeamingFace", bundle.DESCRIPTION)
-        self.assertEqual(bundle.PACKAGE_VERSION, "1.0.12")
-        self.assertEqual(bundle.__version__, "1.0.11")
+        self.assertEqual(bundle.PACKAGE_VERSION, "1.0.13")
+        self.assertEqual(bundle.__version__, "1.0.12")
 
     def test_bundle_version_matches_the_component_registry(self):
         registry = json.loads((Path(__file__).absolute().parents[2] / "config/whimwren-components.json")
