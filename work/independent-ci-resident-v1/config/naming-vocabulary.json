@@ -121,7 +121,7 @@
       "active": true,
       "files": [
         "work/independent-ci-resident-v1/rollout/fleet/publish.mjs",
-        "scripts/ci/clued-fleet-accept.mjs"
+        "scripts/ci/whimwren-fleet-accept.mjs"
       ],
       "pattern": "LEGACY_CLAIM_CONTRACT"
     },
@@ -190,7 +190,7 @@
     "apps/clued-cloud/tests/fleet-node-contract-db.test.mjs": 4,
     "apps/clued-cloud/tests/fleet-node-contract-fixture.mjs": 1,
     "apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs": 3,
-    "scripts/ci/clued-fleet-accept.mjs": 9,
+    "scripts/ci/whimwren-fleet-accept.mjs": 9,
     "work/independent-ci-resident-v1/DESIGN.md": 12,
     "work/independent-ci-resident-v1/docs/adr/0024-retention-settings-and-notifications.md": 1,
     "work/independent-ci-resident-v1/docs/adr/0029-installer-half-install.md": 6,

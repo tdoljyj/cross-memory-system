@@ -17,7 +17,7 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 async function readRuns(fetchImpl, token, root, query) {
   const response = await fetchImpl(`${root}/actions/workflows/${WORKFLOW}/runs?branch=main&exclude_pull_requests=true&${query}`, {
     headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28',
-      'user-agent': 'clued-train-rescue' } });
+      'user-agent': 'whimwren-train-rescue' } });
   if (response.status !== 200) throw new Error(`github_http_${response.status}`);
   const runs = (await response.json())?.workflow_runs;
   if (!Array.isArray(runs)) throw new Error('github_runs_unreadable');
@@ -50,6 +50,6 @@ if (import.meta.main) {
   try { headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: env.GITHUB_WORKSPACE, encoding: 'utf8' }).trim(); } catch { /* GITHUB_SHA */ }
   const decision = await rescueRef({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN, runId: Number(env.GITHUB_RUN_ID), headSha })
     .catch(() => ({ ref: null, reason: 'read_failed' }));
-  console.log(`clued-train-rescue: ${decision.reason}${decision.ref ? ` ${decision.ref}` : ''}`);
+  console.log(`whimwren-train-rescue: ${decision.reason}${decision.ref ? ` ${decision.ref}` : ''}`);
   if (decision.ref && env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `ref=${decision.ref}\n`);
 }
