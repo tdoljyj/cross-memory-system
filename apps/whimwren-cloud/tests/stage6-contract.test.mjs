@@ -75,7 +75,7 @@ test("current-state answers are sourced from Whimwren on every injected surface 
       .fetch(
         new Request("https://clued.test/mcp", {
           method: "POST",
-          headers: { authorization: `Bearer clued_bnd_${"a".repeat(43)}`, "content-type": "application/json" },
+          headers: { authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`, "content-type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
         }),
         baseEnv,
@@ -321,7 +321,7 @@ test("the served contract is version 74 and names only published whimwren_ tools
   const [contract, listed] = await Promise.all([
     worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
     worker.fetch(new Request("https://clued.test/mcp", { method: "POST",
-      headers: { authorization: `Bearer clued_bnd_${"s".repeat(40)}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer whimwren_bnd_${"s".repeat(40)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags, ctx).then((r) => r.json()),
   ]);
   assert.equal(contractVersionOf(contract), 74);

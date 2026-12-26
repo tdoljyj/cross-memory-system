@@ -153,7 +153,7 @@ const assets = { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fet
 const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true' };
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${'w'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'w'.repeat(43)}`;
 const rpcRequest = (token, method, params) => new Request('https://clued.test/mcp', { method: 'POST',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }) });

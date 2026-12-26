@@ -99,7 +99,7 @@ test('lifecycle rejects foreign Origin/non-POST and disabled feature gates befor
 });
 test('only a verified Native user can call lifecycle; a Binding or missing bearer cannot impersonate that user', async t => {
   const calls = mock(t);
-  for (const token of ['', 'clued_bnd_' + 'a'.repeat(64)])
+  for (const token of ['', 'whimwren_bnd_' + 'a'.repeat(64)])
     assert.equal((await worker.fetch(request({ action: 'list' }, { token }), env)).status, 401);
   assert.equal(calls.length, 0);
   t.mock.restoreAll();

@@ -14,7 +14,7 @@ const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/,
 
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid";
-const token = "clued_bnd_" + "b".repeat(40);
+const token = "whimwren_bnd_" + "b".repeat(40);
 const tokenHash = createHash("sha256").update(token).digest("hex");
 const issuer = "synthetic-fixed-issuer-".repeat(3);
 const issuerHash = createHash("sha256").update(issuer).digest("hex");

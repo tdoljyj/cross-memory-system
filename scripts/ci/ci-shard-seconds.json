@@ -398,6 +398,7 @@
   "apps/whimwren-cloud/tests/whimwren-b7-constraint-index-trigger-names-db.test.mjs": 45,
   "apps/whimwren-cloud/tests/whimwren-b8-ci-contract-ids-dual-db.test.mjs": 45,
   "apps/whimwren-cloud/tests/whimwren-b8-credential-verifier-dual-db.test.mjs": 60,
+  "apps/whimwren-cloud/tests/whimwren-b8-credential-verifier-write-v2-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs": 45,
   "apps/whimwren-cloud/tests/work-claim-exemption-ui.test.mjs": 1,
   "apps/whimwren-cloud/tests/work-claim-exemptions-db.test.mjs": 1,
