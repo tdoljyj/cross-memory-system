@@ -62,6 +62,11 @@ HOST_PREFIXES = ("[SCHEDULED TASK", "[Scheduled task", "Stop hook feedback", "Th
 
 SECRET_VALUE = r"A-Za-z0-9_\-+/=.!@#$%^&*"
 BARE_VALUE = r"A-Za-z0-9_+=!@#$%^&*"
+# Algorithm and protocol names (AES256GCM, PBKDF2-SHA256, ed25519-sk): never a value.
+ALGORITHM = (r"(?:sha-?(?:1|224|256|384|512)|sha3-?(?:256|512)|md5|aes(?:-?(?:128|192|256))?|rsa(?:-?(?:2048|3072|4096))?"
+             r"|pbkdf2|bcrypt|scrypt|argon2(?:id|i|d)?|hmac|ed25519|x25519|ecdsa|(?:es|rs|hs|ps)(?:256|384|512)"
+             r"|oauth2(?:\.[01])?|tlsv?1(?:\.[0-3])?|p-?(?:256|384|521)|secp256[kr]1|chacha20|poly1305|fido2|sm[234])")
+ALGORITHMS = rf"(?i:{ALGORITHM}(?:[-_/+]?(?:{ALGORITHM}|gcm|cbc|ctr|ecb|sk))*)"
 SECRETS = re.compile(
     # A key prefix counts only where a word starts: "task-orchestrator-config" holds no "sk-" key.
     r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
@@ -75,9 +80,61 @@ SECRETS = re.compile(
     # letter and a digit. Dates, algorithm names, file names and 8-digit record ids are not values.
     r"|(?:密码|口令|密钥|钥匙|令牌)\s*(?:(?:改成|改为|换成|换为|设为|设成)了?)?\s*['\"]?"
     r"(?![0-9a-f]{8}(?![0-9A-Za-z]))"
+    rf"(?!{ALGORITHMS}(?![{BARE_VALUE}]))"
     rf"(?=[{BARE_VALUE}]*[0-9])(?=[{BARE_VALUE}]*[A-Za-z])[{BARE_VALUE}]{{8,}}(?![A-Za-z0-9_\-./\\:])"
     r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9+_]*[a-z])(?=[A-Za-z0-9+_]*[A-Z])(?=[A-Za-z0-9+_]*[0-9])[A-Za-z0-9+_]{32,}"
 )
+
+
+# The wide screen, for what SECRETS lets pass: a key word, linking words, then a run of ASCII that
+# looks like a value. Only the value is replaced, so the rule around it can still be kept.
+MASK = "[已隐去]"
+MASK_NOTE = "原话里像密码的内容已隐去，写进 Whimwren 或本机记忆时都不要写值。"
+KEY_WORD = re.compile(r"(?i)密码|口令|密钥|钥匙|令牌"
+                      r"|(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|token|api[ _-]?key)s?(?![A-Za-z0-9])")
+# "says" marks a link that announces a value: then any run of 6 counts, digits or letters alone too.
+LINK = re.compile(r"(?i)(?:(?P<says>就是|是|为|如下|[:：=]|is(?![A-Za-z]))|改成了?|改为了?|换成了?|换为了?|设为了?|设成了?|用|从"
+                  r"|[\s,，'\"“”‘’`「」『』【】（）()\[\]<>《》]|-+>?(?=\s)|—|→)*")
+# Between two values of one key word: "从 X 改成 Y", "X 或 Y".
+NEXT = re.compile(r"(?i)(?:[\s,，、]|或者|或|和|改成了?|改为了?|换成了?|变成|(?:and|or|to)(?![A-Za-z]))*")
+VALUE = re.compile(r"[!-~]+")
+# Dates, file names, paths, algorithm names (and the product name 1Password).
+NOT_VALUE = re.compile(
+    r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}"
+    r"|[\w./\\~:-]*\.(?i:txt|md|json|ya?ml|toml|ini|cfg|conf|ps1|sh|py|js|mjs|ts|sql|csv|log|env|pem|key|pub)"
+    r"|(?:~|\.{1,2}|[A-Za-z]:)?[/\\](?:[\w.-]+[/\\])+[\w.-]*"
+    rf"|{ALGORITHMS}|1Password(?:-[a-z]+)*")
+RECORD_PREFIX = re.compile(r"[0-9a-f]{8}")
+
+
+def is_value(run: str, said: bool) -> bool:
+    core = run.rstrip(".,;:?-/'\"`)]}>")
+    if NOT_VALUE.fullmatch(core):
+        return False
+    if said:
+        return len(core) >= 6
+    return (len(core) >= 8 and not RECORD_PREFIX.fullmatch(core)
+            and re.search(r"[A-Za-z]", core) is not None and re.search(r"[0-9]", core) is not None)
+
+
+def mask(text: str) -> str:
+    """The text with everything that looks like a password replaced by MASK."""
+    spans = []
+    for word in KEY_WORD.finditer(text):
+        pos, link = word.end(), LINK
+        while True:
+            joint = link.match(text, pos)
+            value = VALUE.match(text, joint.end())
+            if not value or not is_value(value[0], bool(joint.groupdict().get("says"))):
+                break
+            spans.append(value.span())
+            pos, link = value.end(), NEXT
+    parts, done = [], 0
+    for start, end in sorted(spans):
+        if start >= done:
+            parts += [text[done:start], MASK]
+        done = max(done, end)
+    return "".join(parts) + text[done:]
 
 
 def owner_text(message: str) -> str:
@@ -398,13 +455,13 @@ def candidates(transcript: str, prompt_id: str):
 def check_source(transcript: str, prompt_id: str, quote: str) -> str:
     """"human" when the Owner typed the quote; "not_human" when the transcript shows the
     words came from elsewhere (or only from pasted text); "unknown" when it does not show."""
-    wanted = norm(quote)
+    wanted = norm(mask(quote))  # a kept quote is masked, so compare like with like
     if not wanted:
         return "unknown"
     seen = set()
     for raw, verdict in candidates(transcript, prompt_id):
-        typed = wanted in norm(owner_text(raw))
-        if not typed and wanted not in norm(raw):
+        typed = wanted in norm(mask(owner_text(raw)))
+        if not typed and wanted not in norm(mask(raw)):
             continue
         if verdict == "human" and not typed:
             verdict = "not_human"
@@ -562,10 +619,14 @@ HOW = (
 )
 
 
+def mask_note(item: Retention) -> str:
+    return MASK_NOTE if MASK in item.text else ""
+
+
 def new_reminder(data: Path, item: Retention) -> str:
     return (f"Whimwren 长期规矩：用户这条消息像是长期规矩，原话已在本机留存，留存号 {item.rid}，"
             f"原会话号 {item.head.get('session')}，时间 {item.head.get('time')}。\n"
-            f"先核对来源再写：运行 {command(data, item.rid)} ，输出 human 才写。\n" + HOW)
+            f"先核对来源再写：运行 {command(data, item.rid)} ，输出 human 才写。{mask_note(item)}\n" + HOW)
 
 
 def carried_entry(data: Path, item: Retention, verdict: str) -> str:
@@ -598,7 +659,7 @@ def carry(data: Path, session: str, transcript: str, skip: str, room: int) -> st
     # within each group.
     rank = {"human": 0, "memory": 1}
     for item, verdict in sorted(owed, key=lambda pair: rank.get(pair[1], 2)):
-        text = carried_entry(data, item, verdict)
+        text = carried_entry(data, item, verdict) + mask_note(item)
         if size + len(text) > room:
             left += 1
             continue
@@ -614,6 +675,10 @@ def carry(data: Path, session: str, transcript: str, skip: str, room: int) -> st
 
 NOT_KEPT = ("Whimwren 长期规矩：用户这条消息像是长期规矩，但本机留存失败，请本轮直接写进 Whimwren（先查有没有同一条，"
             "没有就新建；authority: user_explicit，引用用户原话）。没有留存号，下面与留存号有关的步骤略过。\n")
+
+
+NOT_SCREENED = ("Whimwren 长期规矩：用户这条消息像是长期规矩，但密码识别出错，本机没有留存；要记请本轮直接写进 Whimwren，"
+                "任何像密码的内容都不要写。")
 
 
 MISSING = ("Whimwren 规矩还没取到（或压缩、清空、规矩变更后没有送达全文）。请现在自己调一次 whimwren_rules_brief 强制取全文，"
@@ -650,9 +715,16 @@ def on_prompt(payload: dict) -> dict | None:
     if not switched_off("CAPTURE"):
         try:
             text = owner_text(prompt)
-            rule = bool(text) and not SECRETS.search(prompt) and looks_like_rule(text)
+            rule = bool(text) and looks_like_rule(text)
         except Exception:
             rule = False
+        if rule:
+            try:
+                rule = not SECRETS.search(prompt)  # a definite key: neither kept nor mentioned
+                text = mask(text) if rule else ""
+            except Exception:  # treat it as a key, but say that nothing was kept
+                rule = False
+                parts.append(NOT_SCREENED)
         if rule:
             try:
                 item = retain(data, "quote", session, transcript, text,
@@ -660,7 +732,7 @@ def on_prompt(payload: dict) -> dict | None:
                 new_id = item.rid
                 parts.append(new_reminder(data, item))
             except Exception:  # still let the message through, but never lose the rule silently
-                parts.append(NOT_KEPT + HOW)
+                parts.append(NOT_KEPT + (MASK_NOTE if MASK in text else "") + HOW)
         if first_seen:
             try:
                 text = carry(data, session, transcript, new_id, CONTEXT_LIMIT - sum(map(len, parts)) - 400)
@@ -705,7 +777,7 @@ def stop_findings(payload: dict) -> list:
             what = f"本机记忆写入待补进 Whimwren（{item.head.get('path')}）：{shown(item.text, 120)}"
         else:
             what = f"长期规矩还没结清：“{shown(item.text, 120)}”"
-        note = "来源核不到，列给用户看，不要补写。" if verdict == "unknown" else ""
+        note = ("来源核不到，列给用户看，不要补写。" if verdict == "unknown" else "") + mask_note(item)
         found.append((f"rule:{rid}", (
             f"- {what}（留存号 {rid}，原会话号 {item.head.get('session')}）。{note}写进 Whimwren（type_fields.rule_ref: {rid}，"
             f"幂等键 {item.head.get('session')}:rule-{rid}:record），或在回复里写 [whimwren-rule {rid} 已有：<记录号>]、"
@@ -845,14 +917,14 @@ def on_pretool(payload: dict) -> dict | None:
         if SECRETS.search(text):
             return None
         try:
-            item = retain(data_dir(session), "memory", session, transcript, text, target=path)
+            item = retain(data_dir(session), "memory", session, transcript, mask(text), target=path)
         except Exception:  # let the write through, but say that nothing will remind anyone of it
-            note = ("Whimwren 没连上：这次本机记忆写入放行，但记待补失败（本机留存写不进去）。请告诉用户："
+            note = ("Whimwren 没连上：这次本机记忆写入放行，但记待补失败（本机留存写不进去或密码识别出错）。请告诉用户："
                     "这次写的内容只在本机记忆里，连上后要补写进 Whimwren。")
             return {"systemMessage": note,
                     "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": (
-            f"Whimwren 没连上：这次本机记忆写入放行，已记为待补（留存号 {item.rid}）。连上后写进 Whimwren。")}}
+            f"Whimwren 没连上：这次本机记忆写入放行，已记为待补（留存号 {item.rid}）。连上后写进 Whimwren。{mask_note(item)}")}}
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
             "permissionDecisionReason": (
                 "长期规矩不能只写本机记忆，别的 agent 看不到。先用 whimwren_record_mutate 写进 Whimwren，"
