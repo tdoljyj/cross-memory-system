@@ -231,6 +231,107 @@ class ScreeningTest(Harness):
                 self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
 
 
+class SuspectedSecretTest(Harness):
+    """A value that only looks like a password is masked; the rule around it is kept."""
+
+    MASK = "[已隐去]"
+    # Obviously fake values, assembled here so that no scanner reads them as real.
+    VALUE = "Abc12345" + "xyz"
+
+    def assert_masked(self, session: str, text: str, *values: str) -> None:
+        before = set(self.kept())
+        context = self.prompt(session, text)
+        self.assertIn("像是长期规矩", context)
+        self.assertIn("像密码的内容已隐去", context)
+        (new,) = set(self.kept()) - before
+        stored = new.read_text(encoding="utf-8")
+        self.assertIn(self.MASK, stored)
+        for value in values:
+            self.assertNotIn(value, stored)
+            self.assertNotIn(value, context)
+
+    def test_forms_the_narrow_pattern_misses_are_masked(self):
+        value = self.VALUE
+        symbols, dotted = "Kj8#mQ-" + "2vLp9x", "Abc123." + "xyz789"
+        plain, digits = "abcdef" + "1234567890", "1234" + "5678"
+        for index, (text, secret) in enumerate((
+                (f"密码 {value}.", value), (f"密码 {value}-", value), (f"密码 {value}:记住", value),
+                (f"密码 {symbols}", symbols), (f"密码 {dotted}", dotted), (f"密码改成{value}/", value),
+                (f"密码就是 {value}", value), (f"密码用 {value}", value), (f"password {value}", value),
+                (f"API key {plain}", plain), (f"密钥如下\n{value}", value), (f"密码就是 {digits}", digits))):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", secret)
+
+    def test_every_value_is_masked_and_the_other_words_stay(self):
+        other = "Xyz98765" + "abc"
+        self.assert_masked("s", f"记住，密码从 {self.VALUE} 改成 {other}，备用口令 {other}。", self.VALUE, other)
+        text = self.kept()[0].read_text(encoding="utf-8")
+        self.assertIn(f"记住，密码从 {self.MASK} 改成 {self.MASK}，备用口令 {self.MASK}。", text)
+
+    def test_things_that_are_clearly_not_values_stay_as_typed(self):
+        for index, text in enumerate((
+                "以后密钥AES256GCM加密", "以后密钥改为AES256GCM", "以后密钥2026-12-30前必须轮换，记住了",
+                "记住钥匙 595898a5 到期前要先续", "以后密钥PBKDF2-SHA256派生", "以后令牌OAuth2.0一律走设备码",
+                "以后密钥ed25519-sk一律优先", "以后口令sha256.txt不要提交", "以后密钥改为12-30-2026到期就换",
+                "以后密钥scripts/rotate2.ps1来换", "以后令牌e87b0296那条决定照办", "以后密钥1Password-only",
+                "以后密钥如下 RSA-4096", "以后 token 放在 ~/.config/app2/")):
+            with self.subTest(text=text):
+                before = set(self.kept())
+                context = self.prompt(f"s{index}", text)
+                self.assertNotIn("已隐去", context)
+                (new,) = set(self.kept()) - before
+                self.assertTrue(new.read_text(encoding="utf-8").endswith("\n\n" + text))
+
+    def test_the_masked_quote_still_matches_the_transcript(self):
+        text = f"记住，password {self.VALUE} 只给部署用"
+        rid = self.keep("origin", text)
+        proc = self.run_script(RULES, "", "verify", rid, "--data", str(self.data))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn(self.VALUE, proc.stdout)
+        stop = self.stop("origin")
+        self.assertIn(rid, stop.stderr)
+        self.assertNotIn(self.VALUE, stop.stderr + stop.stdout)
+        context = self.prompt("next", "继续")
+        self.assertIn("来源已核对为 human", context)
+        self.assertIn("像密码的内容已隐去", context)
+        self.assertNotIn(self.VALUE, context)
+        # A quote the agent passes with the value in it is compared the same way.
+        proc = self.run_script(RULES, "", "verify", "--session", "origin", "--quote", text)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_offline_memory_write_is_noted_without_the_value(self):
+        out = self.hook("PreToolUse", "s", tool_name="Write",
+                        tool_input={"file_path": str(self.memory_file()), "content": f"部署 password {self.VALUE}"})
+        self.assertIn("待补", out)
+        self.assertNotIn(self.VALUE, out)
+        (noted,) = self.kept()
+        stored = noted.read_text(encoding="utf-8")
+        self.assertIn(self.MASK, stored)
+        self.assertNotIn(self.VALUE, stored)
+        stop = self.stop("s")
+        self.assertNotIn(self.VALUE, stop.stderr + stop.stdout)
+
+    def test_refused_memory_write_does_not_repeat_the_value(self):
+        self.log("s", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+        decision = self.write_tool("s", self.memory_file(), f"部署 password {self.VALUE}")
+        self.assertEqual(decision.get("permissionDecision"), "deny")
+        self.assertNotIn(self.VALUE, json.dumps(decision, ensure_ascii=False))
+
+    def test_a_failing_recognition_keeps_nothing_and_says_so(self):
+        rules = load_rules()
+        text = f"记住，password {self.VALUE}"
+        payload = {"session_id": "s", "prompt": text, "prompt_id": "p1",
+                   "transcript_path": str(self.transcript("s"))}
+        with mock.patch.object(rules, "mask", side_effect=RuntimeError(text), create=True), \
+                mock.patch.object(rules.tempfile, "gettempdir", lambda: self.tmp.name), \
+                mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(self.data),
+                                             "WHIMWREN_RULES_DELIVERY": "off"}):
+            said_so = json.dumps(rules.on_prompt(payload), ensure_ascii=False)
+        self.assertIn("没有留存", said_so)
+        self.assertNotIn(self.VALUE, said_so)
+        self.assertEqual(self.kept(), [])
+
+
 class SettleTest(Harness):
     def test_committed_receipt_with_the_retention_id_settles(self):
         rid = self.keep("s")
