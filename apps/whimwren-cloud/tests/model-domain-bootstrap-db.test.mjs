@@ -249,7 +249,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     const readiness=(i={},tk=token)=>rpc('whimwren_model_dataset_split_bootstrap_readiness_candidate',i,tk);
     await t.test('stored credential verifier cannot authenticate a Model source RPC',async()=>{
       const stored=(await admin.query('select token_hash from public.whimwren_agent_bindings where id=$1',[bindingId])).rows[0].token_hash;
-      assert.match(stored,/^cv1:[0-9a-f]{64}$/);assert.notEqual(stored,token);
+      assert.match(stored,/^cv2:[0-9a-f]{64}$/);assert.notEqual(stored,token);
       await assert.rejects(readiness({},stored),e=>e.code==='28000' && e.message==='invalid_binding_or_context');
     });
     await t.test('installed exact plan is the original service UTF8 and immutable commit, not a caller plan',async()=>{
