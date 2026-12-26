@@ -1,7 +1,7 @@
 import { projectRpcByTool, projectTools } from "./projects";
 // 489152fa B6 PR-3a: every Binding-token prefix check reads the shared rule
-// (old `clued_bnd_` and new `whimwren_bnd_`) from credential-prefix.ts.
-import { BINDING_TOKEN_PREFIXES, ISSUED_BINDING_TOKEN_PREFIX, hasBindingTokenPrefix, isBindingToken } from "./credential-prefix";
+// (`whimwren_bnd_` only since B8-J) from credential-prefix.ts.
+import { BINDING_TOKEN_PREFIXES, ISSUED_BINDING_TOKEN_PREFIX, hasBindingTokenPrefix, isBindingToken, looksLikeBindingToken } from "./credential-prefix";
 import { createNativeReadTrace, type NativeReadTrace } from "./native-read-trace";
 import { withCanonicalMcpError } from "./mcp-error-envelope";
 import { handleMcpProfile, mcpProfileTool, McpProfileError, type McpProfile } from "./mcp-profile";
@@ -430,7 +430,11 @@ function supabaseConfig(env: ContinuityEnv) {
 function bearerToken(request: Request) {
   const value = request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(.+)$/i.exec(value);
-  return match?.[1] ?? null;
+  const token = match?.[1] ?? null;
+  // A Binding token under a retired prefix counts as no credential: it must not
+  // fall through to the account-session paths, which would forward it.
+  if (token && looksLikeBindingToken(token) && !hasBindingTokenPrefix(token)) return null;
+  return token;
 }
 
 async function sha256(value: string) {

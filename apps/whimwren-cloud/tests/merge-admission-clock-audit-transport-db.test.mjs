@@ -156,7 +156,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Owner-requested project operations (96b52978) only add two lines to the project_lifecycle description; the C1 audit
   // tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before them): e85c075514489e021c886bba4e9a17eae8ec2fe9c27beac324ef9ed102c7ecd9.
-  assert.equal(hash(workerSource),'b9e4bd921d03847ca18db573f68465f745a1e3033c10e2d0bc99feb86f36ee51');
+  // Retiring the old Binding token prefix (489152fa B8-J) only refuses a clued_bnd_ bearer like a missing credential;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the old prefix was retired): b9e4bd921d03847ca18db573f68465f745a1e3033c10e2d0bc99feb86f36ee51.
+  assert.equal(hash(workerSource),'9826c4aff0d799e89456b06d505a43f244ead07a8c6d03a0a1d44df8334b1d08');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
@@ -181,7 +184,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     (select count(*) from whimwren_private.clock_source_epoch_candidate_v1 where user_id=$1)::int epochs,
     (select count(*) from whimwren_private.clock_source_seals_candidate_v1 where user_id=$1)::int seals`,[actor.user])).rows[0];
   const makeV12=async(entries=[['global',['audit']]])=>{
-    const rawToken='clued_bnd_'+crypto.randomBytes(32).toString('hex'),actor=await make(['*'],['audit:read']);
+    const rawToken='whimwren_bnd_'+crypto.randomBytes(32).toString('hex'),actor=await make(['*'],['audit:read']);
     actor.rawToken=rawToken;actor.token=hash(rawToken);
     await db.query('update public.whimwren_agent_bindings set token_hash=$2 where id=$1',[actor.binding,actor.token]);
     await db.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
@@ -305,7 +308,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.equal(gone.http_status,403);assert.ok(JSON.stringify(gone.body).includes('authorization_revoked_or_expired'));
     const unknown=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global'},{});
     assert.equal(unknown.http_status,503);assert.ok(!JSON.stringify(unknown.body).includes('suggested_request'));
-    const missing=await mcp({rawToken:'clued_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','whimwren_audit_receipts',{context_key:'global'});
+    const missing=await mcp({rawToken:'whimwren_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','whimwren_audit_receipts',{context_key:'global'});
     assert.equal(missing.http_status,403);assert.ok(!JSON.stringify(missing.body).includes('suggested_request'));
   });
   if(!counterexample)await t.test('C2 actual contributor permission disappearing during sealing retains v12/Global validity and atomically rolls the seal back',async()=>{
