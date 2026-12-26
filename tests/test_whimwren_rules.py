@@ -944,6 +944,18 @@ class PluginWiringTest(unittest.TestCase):
         self.assertEqual(json.loads((PLUGIN / ".mcp.json").read_text(encoding="utf-8")), {"mcpServers": {
             "whimwren": {"type": "http", "url": "https://whimwren.com/mcp?via=plugin"}}})
 
+    def test_the_plugin_is_not_named_after_its_skill(self) -> None:
+        # A Skill uploaded to a claude.ai account reaches the desktop app as a plugin named after the Skill, and
+        # Claude Code drops an installed plugin of the same name whole: no hooks, no connection.
+        name = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
+        self.assertNotIn(name, [skill.name for skill in (PLUGIN / "skills").iterdir()])
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual([entry["name"] for entry in market["plugins"]], [name])
+        wired = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        servers = {handler["server"] for groups in wired.values() for group in groups
+                   for handler in group["hooks"] if handler["type"] == "mcp_tool"}
+        self.assertEqual(servers, {f"plugin:{name}:whimwren"})
+
     def test_rules_are_fetched_at_the_first_message_after_clear_or_compact_and_for_subagents(self) -> None:
         for event, matcher, wanted in (("UserPromptSubmit", None, rules_brief("UserPromptSubmit")),
                                        ("SessionStart", "clear|compact", rules_brief("SessionStart", force=True)),
