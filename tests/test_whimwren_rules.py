@@ -320,6 +320,61 @@ class SuspectedSecretTest(Harness):
                 (new,) = set(self.kept()) - before
                 self.assertTrue(new.read_text(encoding="utf-8").endswith("\n\n" + text))
 
+    def test_the_words_around_a_change_stay_as_typed(self):
+        rules, old, new, mask = load_rules(), "Xyz98765" + "abc", self.VALUE, self.MASK
+        tail = "\n## Deploy\n- run make build before every push"
+        for index, (text, expected) in enumerate((
+                ("From now on copy secrets from env to vault for all services", None),
+                (f"From now on change the password from {old} to {new} and always run the tests before pushing",
+                 f"From now on change the password from {mask} to {mask} and always run the tests before pushing"),
+                (f"记住，密码从 {old} 改成 {new}，Redis 和 MySQL 都要更新",
+                 f"记住，密码从 {mask} 改成 {mask}，Redis 和 MySQL 都要更新"),
+                ("记住，密钥由 Alice 为 CI 签发", None),
+                ("password from " + "1234" + "56" + f" to {new}" + tail, f"password from {mask} to {mask}" + tail))):
+            with self.subTest(case=index):
+                self.assertEqual(rules.mask(text), text if expected is None else expected)
+
+    def test_a_strong_value_is_masked_however_the_sentence_is_worded(self):
+        rules, value = load_rules(), self.VALUE
+        links = ("设置为", "设置成", "修改成", "更换成", "更新成", "替换成", "重置为", "定为", "现在是", "现在改成",
+                 "已改为", "已经改成", "应该是", "以后用", "叫", "填", "写", "输入", "要用", "先用", "暂时用", "是这个",
+                 "改成了一个新的：")
+        texts = [f"密码{link} {value}" for link in links]
+        texts += [f"token 设置为 {value}", f"把密码设置为 {value}", f"数据库密码现在是 {value}",
+                  f"password should be {value}", f"password was changed to {value}",
+                  f"the new password is now {value}", f"{value} 是数据库密码", f"{value} is the db password"]
+        for index, text in enumerate(texts):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(value, masked)
+
+    def test_old_and_new_values_are_both_masked_without_a_link_list(self):
+        rules, old, new, digits = load_rules(), "Xyz98765" + "abc", self.VALUE, "1234" + "56"
+        word, other = "old" + "pass", "new" + "pass"
+        for index, (text, secrets) in enumerate((
+                (f"密码原来是 {old}，现在改成 {new}", (old, new)), (f"密码之前是 {digits}，现在是 {new}", (digits, new)),
+                (f"密码由之前的 {old} 改为 {new}", (old, new)), (f"密码从原先的 {old} 改为 {new}", (old, new)),
+                (f"密码原来是 {word}，现在改成 {other}", (word, other)), (f"密码从旧的 {word} 改为 {other}", (word, other)))):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                for secret in secrets:
+                    self.assertNotIn(secret, masked)
+
+    def test_a_weak_value_is_masked_when_the_words_before_it_announce_it(self):
+        rules, word = load_rules(), "qwer" + "tyui"
+        for index, text in enumerate((
+                f"密码设置为 {word}", f"密码现在是 {word}", f"密码已经改成 {word}", f"密码以后用 {word}",
+                f"密码叫 {word}", f"密码填 {word}", f"password should be {word}",
+                f"password was changed to {word}", f"the new password is now {word}")):
+            with self.subTest(case=index):
+                self.assertNotIn(word, rules.mask(f"记住，{text}"))
+
+    def test_the_reported_wording_keeps_no_value_through_the_hook(self):
+        for index, link in enumerate(("设置为", "现在是")):
+            with self.subTest(link=link):
+                self.assert_masked(f"s{index}", f"以后数据库密码{link} {self.VALUE} ，记住了", self.VALUE)
+
     # 200,000 characters take under a second when the work is linear. No time limit here: the test entry bounds
     # the whole command, which a quadratic pattern on this input runs past.
     def test_the_key_screen_stays_fast_on_long_input(self):
