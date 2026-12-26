@@ -1,14 +1,9 @@
 # Whimwren plugin for Claude Code (private trial)
 
-Private trial, not published (Task `67c97003`, plugin line S3). It carries:
-
-- the Whimwren Skill (`skills/whimwren`), invoked as `/whimwren:whimwren` or picked up by its description;
-- the Whimwren capture guard as a Stop hook: when the agent is about to stop with an
-  Owner decision, a merged PR or a Whimwren write that has no record or checkpoint after
-  it, the stop is blocked once with the reason (agent contract §3 and §5).
-
-It adds no MCP server. Use the authorized connector you already added on claude.ai; it shows
-up in Claude Code when you sign in with that account, and in Cowork and chat.
+Private trial, not published. This one plugin is all you need: it brings its own connection
+to Whimwren (`https://whimwren.com/mcp?via=plugin`, no key in the plugin), the Whimwren Skill
+(`skills/whimwren`, invoked as `/whimwren:whimwren` or picked up by its description) and the
+automatic actions below. Design: `docs/engineering/shared-rules-memory/README.md`.
 
 ## Install
 
@@ -20,11 +15,61 @@ In Claude Code (local CLI or desktop app; cloud sessions do not install plugins)
 ```
 
 The repository is private, so Claude Code uses your git credentials for GitHub.
+
+Then authorize the plugin's connection once, in the browser: run `/mcp`, choose
+`plugin:whimwren:whimwren` and authenticate. The automatic actions never start a sign-in;
+until you authorize, or after the sign-in expires, your messages go through as usual and
+the fetch fails with a short notice.
 After an update on `main`, run `/plugin marketplace update whimwren-private` and then
 `/plugin update whimwren@whimwren-private`.
 
-In this repository the hook stays quiet: `.claude/settings.json` already runs the
-same guard. Set `WHIMWREN_CAPTURE_GUARD=off` to turn it off anywhere.
+## What happens by itself
+
+| When | What it does |
+|---|---|
+| You send a message | Fetches your standing rules (the server sends the full text once per session, then only a fingerprint until they change). If the message reads like a standing rule, its words are kept in the plugin's data directory and the agent is asked to store it in Whimwren. A new session is handed what is still unsettled. |
+| After `/clear` or compaction | Fetches the rules again, in full. |
+| A subagent starts | Gives it the rules. |
+| The agent writes a local memory file (`~/.claude/.../memory/`, `CLAUDE.md`, `~/.codex/AGENTS.md`) | Refuses a rule that would stay only on this machine; lines that point at a record, or say `不是规矩：<reason>`, pass. Offline, the write passes and is noted as owed. |
+| The agent is about to stop | Blocks once for an unsettled rule, or for an Owner decision, merged PR or Whimwren write with no record or checkpoint after it. |
+
+The local scripts need Python 3.8+ (and `sh`, which on Windows comes with Git for Windows).
+Without Python, a new session says once that automatic keeping is off; nothing else is
+said and no message is held up. Fetching still works.
+
+## Turning parts off
+
+Set an environment variable to `off` (for example under `env` in `~/.claude/settings.json`):
+
+| Variable | Turns off |
+|---|---|
+| `WHIMWREN_RULES` | All the local rule scripts (the four below). |
+| `WHIMWREN_RULES_CAPTURE` | Keeping what you say and handing over unsettled items. |
+| `WHIMWREN_RULES_DELIVERY` | The check that the fetched rules reached the context. |
+| `WHIMWREN_RULES_MEMORY_GUARD` | The local memory file check. |
+| `WHIMWREN_RULES_STOP` | The unsettled-rule check at stop. |
+| `WHIMWREN_CAPTURE_GUARD` | The whole Stop hook. |
+
+**Fetching has no environment variable.** It is the Host calling the plugin's connection, and
+Claude Code has no switch for a single such action. To stop it: turn off
+`plugin:whimwren:whimwren` in `/mcp` (this also removes the plugin's Whimwren tools),
+disable the plugin with `/plugin`, or set `disableAllHooks` (every hook from everywhere).
+Set `WHIMWREN_RULES_DELIVERY=off` too, or the script keeps asking for the missing rules.
+
+In this repository the Stop hook of the plugin stays quiet: `.claude/settings.json` already
+runs the same guard. The other actions run here as anywhere.
+
+## Before you uninstall
+
+Uninstalling the plugin **deletes its data directory**, and with it every kept rule that is not
+yet in Whimwren. First let the agent settle them; the files are plain text under
+`~/.claude/plugins/data/` (`rules/*.txt` of this plugin), and when no `rules/*.txt` file is left nothing is owed.
+
+## If you already added a Whimwren connector
+
+You will see two sets of Whimwren tools: your connector's and the plugin's. Both work, at the
+cost of some context. Do not remove the old one yet: first authorize the plugin's connection
+and check that it can both read and write, then remove the old one.
 
 ## Moving from the old plugin
 
@@ -33,7 +78,7 @@ new one: `/plugin uninstall clued@clued-private`, then the install command above
 
 ## Maintaining
 
-`skills/whimwren` and the two hook scripts are copies of the tracked sources
+`skills/whimwren` and the hook scripts are copies of the tracked sources
 (`skills/whimwren`, `scripts/hooks/`). After changing a source, run
 `python3 scripts/build_claude_code_plugin.py` and commit the copies; `--check` fails
 when a copy is stale, and `tests/test_whimwren_components.py` runs it on every pull request.

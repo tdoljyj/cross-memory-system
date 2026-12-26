@@ -1,11 +1,88 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"${WHIMWREN_RULES:-}\" = off ] || [ \"${WHIMWREN_RULES_CAPTURE:-}\" = off ] || sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" -c \"\" >/dev/null 2>&1 || printf '%s\\n' '{\"systemMessage\": \"Whimwren：没有找到可用的 Python 3.8+，自动存没有启用（本机记忆检查和收工检查也不会运行）。装好 Python 后开一个新会话即可。\", \"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"Whimwren：本机没有可用的 Python 3.8+，自动存没有启用。用户说出长期规矩时，请自己写进 Whimwren。\"}}'",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "clear|compact",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:whimwren:whimwren",
+            "tool": "whimwren_rules_brief",
+            "input": {
+              "event": "SessionStart",
+              "client_session_id": "${session_id}",
+              "force": true
+            },
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_rules.py\"",
+            "timeout": 30
+          },
+          {
+            "type": "mcp_tool",
+            "server": "plugin:whimwren:whimwren",
+            "tool": "whimwren_rules_brief",
+            "input": {
+              "event": "UserPromptSubmit",
+              "client_session_id": "${session_id}"
+            },
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_rules.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:whimwren:whimwren",
+            "tool": "whimwren_rules_brief",
+            "input": {
+              "event": "SubagentStart",
+              "client_session_id": "${session_id}"
+            },
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/hooks/whimwren_capture_guard.py\" ] || sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_capture_guard.py\"",
+            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/hooks/whimwren_capture_guard.py\" ] || WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_capture_guard.py\"",
             "timeout": 30
           }
         ]

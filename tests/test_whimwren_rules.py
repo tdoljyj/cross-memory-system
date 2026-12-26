@@ -5,18 +5,22 @@ Every case runs the hooks as the Host does, with a temporary directory as home.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "scripts" / "hooks" / "whimwren_rules.py"
 GUARD = ROOT / "scripts" / "hooks" / "whimwren_capture_guard.py"
+PLUGIN = ROOT / "integrations" / "claude-code" / "whimwren"
 TEMPLATES = json.loads((ROOT / "tests" / "fixtures" / "whimwren_rules" / "entries.json").read_text(encoding="utf-8"))
 
 RULE = "每次部署前都要先备份数据库"
@@ -450,6 +454,132 @@ class LocalMemoryTest(Harness):
         self.assertIn("待补", self.write_tool("s", self.memory_file(), RULE).get("additionalContext", ""))
 
 
+def load_rules():
+    spec = importlib.util.spec_from_file_location("whimwren_rules_under_test", RULES)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ParallelHooksTest(Harness):
+    """The Host runs the hooks of one event, and of several sessions, in parallel."""
+
+    def test_two_sessions_taking_over_one_retention_are_both_recorded(self):
+        rules = load_rules()
+        item = rules.retain(self.data, "quote", "origin", "t0", RULE)
+        first, second = rules.read_retention(item.path), rules.read_retention(item.path)
+        first.hand_to("a", "ta")
+        second.hand_to("b", "tb")
+        self.assertEqual({one["session"] for one in rules.read_retention(item.path).handled}, {"a", "b"})
+
+    def test_a_stale_copy_does_not_bring_a_settled_retention_back(self):
+        rules = load_rules()
+        item = rules.retain(self.data, "quote", "origin", "t0", RULE)
+        stale = rules.read_retention(item.path)
+        item.delete()
+        stale.hand_to("a", "ta")
+        self.assertEqual(self.kept(), [])
+
+    def test_a_state_update_is_read_and_written_under_one_lock(self):
+        rules = load_rules()
+        free, read, write = [], rules.load_state, rules.save_state
+
+        def watch(step):
+            def watched(*args):
+                with rules.locked(Path(self.tmp.name) / "whimwren-rules", wait=0) as got:
+                    free.append(got)  # got it: the update in progress does not hold it
+                return step(*args)
+            return watched
+
+        payload = {"session_id": "s"}
+        with mock.patch.object(rules, "load_state", watch(read)), \
+                mock.patch.object(rules, "save_state", watch(write)), \
+                mock.patch.object(rules.tempfile, "gettempdir", lambda: self.tmp.name), \
+                mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(self.data)}):
+            rules.mark_reported(payload, ["rules-delivery:one"])
+            rules.mark_reported(payload, ["rules-delivery:two"])
+            self.assertEqual(free, [False] * 4)
+            self.assertEqual(read("s")["missing"], ["one", "two"])
+
+    def test_a_lock_held_elsewhere_does_not_hold_up_the_message(self):
+        rules = load_rules()
+        with rules.locked(self.data / "rules") as held, \
+                rules.locked(Path(self.tmp.name) / "whimwren-rules") as state_held:
+            self.assertTrue(held and state_held)
+            # A hook that waited for the lock to come free would never return.
+            self.assertIn("像是长期规矩", self.prompt("s", RULE))
+        self.assertEqual(len(self.kept()), 1)
+
+
+class CarriedDefectsTest(Harness):
+    def connect(self, session: str) -> None:
+        self.log(session, [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+
+    def test_20_a_record_id_on_one_line_does_not_pass_the_other_lines(self):
+        self.connect("s")
+        self.log("s", write_rule("some-retention"))
+        content = f"- [备份规矩](Whimwren 记录 {RECORD})\n以后周五下午一律不许发布任何东西"
+        decision = self.write_tool("s", self.memory_file(), content)
+        self.assertEqual(decision.get("permissionDecision"), "deny")
+
+    def test_20_pointer_lines_and_stored_lines_together_are_allowed(self):
+        self.connect("s")
+        self.log("s", write_rule("some-retention"))
+        content = f"---\n- [备份规矩](Whimwren 记录 {RECORD})\n{RULE}"
+        self.assertEqual(self.write_tool("s", self.memory_file(), content), {})
+
+    def test_21_offline_write_that_cannot_be_noted_says_so(self):
+        self.data.write_text("a file where the data directory should be", encoding="utf-8")
+        out = self.hook("PreToolUse", "s", tool_name="Write",
+                        tool_input={"file_path": str(self.memory_file()), "content": RULE})
+        self.assertIn("记待补失败", out)
+        self.assertNotIn('"deny"', out)
+        self.assertIn("systemMessage", json.loads(out))
+
+    def test_06_host_entries_without_origin_are_not_the_owner(self):
+        for index, flag in enumerate(("isMeta", "isCompactSummary")):
+            with self.subTest(flag=flag):
+                session = f"s{index}"
+                self.prompt(session, RULE)
+                bare = human(RULE)
+                del bare["origin"]
+                bare[flag] = True
+                self.log(session, [bare, said("收到")])
+                self.assertEqual(self.stop(session).returncode, 0)
+                self.assertEqual(self.kept(), [])
+
+    def test_instructions_say_not_to_wrap_the_mark_in_backticks(self):
+        self.assertIn("不要包反引号", self.prompt("s", RULE))
+        self.log("s", [human(RULE), said("好")])
+        self.assertIn("不要包反引号", self.stop("s").stderr)
+
+    def test_unverifiable_items_do_not_crowd_out_the_others(self):
+        self.prompt("gone", "以后日志都写中文")
+        (lost,) = self.kept()
+        self.write_tool("offline", self.memory_file(), RULE)
+        (noted,) = set(self.kept()) - {lost}
+        context = self.prompt("next", "继续")
+        self.assertLess(context.index(noted.stem), context.index(lost.stem))
+
+    def test_stop_says_when_the_rules_check_cannot_run(self):
+        broken = Path(self.tmp.name) / "broken"
+        broken.mkdir()
+        shutil.copy(GUARD, broken / GUARD.name)
+        (broken / "whimwren_rules.py").write_text("raise RuntimeError('broken install')\n", encoding="utf-8")
+        self.log("s", [human("开始"), said("好")])
+        payload = json.dumps({"hook_event_name": "Stop", "session_id": "s",
+                              "transcript_path": str(self.transcript("s"))})
+        first = self.run_script(broken / GUARD.name, payload)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("没有运行", json.loads(first.stdout)["systemMessage"])
+        second = self.run_script(broken / GUARD.name, payload)
+        self.assertEqual((second.returncode, second.stdout), (0, ""), "said once per session")
+        self.log("s", tool(MUTATE, {"scope": "global"}, {"status": "committed", "record_id": RECORD}))
+        blocked = self.run_script(broken / GUARD.name, payload)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertNotIn("Traceback", blocked.stderr)
+
+
 class FailOpenTest(Harness):
     NOT_KEPT = "本机留存失败，请本轮直接写进 Whimwren"
 
@@ -501,6 +631,102 @@ class FailOpenTest(Harness):
         env = {**self.env, "WHIMWREN_RULES": "off"}
         self.assertEqual(self.prompt("s", RULE, env=env), "")
         self.assertEqual(self.kept(), [])
+
+
+def handlers(event: str) -> list:
+    """(matcher, handler) of every handler the plugin registers for one event."""
+    return [(group.get("matcher"), handler) for group in json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"].get(event, [])
+            for handler in group["hooks"]]
+
+
+def rules_brief(event: str, **extra) -> dict:
+    return {"type": "mcp_tool", "server": "plugin:whimwren:whimwren", "tool": "whimwren_rules_brief",
+            "input": {"event": event, "client_session_id": "${session_id}", **extra}, "timeout": 30}
+
+
+class PluginWiringTest(unittest.TestCase):
+    """How the Claude Code plugin registers these hooks. Here, so a required suite runs it."""
+
+    def test_the_plugin_declares_one_connection_with_no_key(self) -> None:
+        self.assertEqual(json.loads((PLUGIN / ".mcp.json").read_text(encoding="utf-8")), {"mcpServers": {
+            "whimwren": {"type": "http", "url": "https://whimwren.com/mcp?via=plugin"}}})
+
+    def test_rules_are_fetched_at_the_first_message_after_clear_or_compact_and_for_subagents(self) -> None:
+        for event, matcher, wanted in (("UserPromptSubmit", None, rules_brief("UserPromptSubmit")),
+                                       ("SessionStart", "clear|compact", rules_brief("SessionStart", force=True)),
+                                       ("SubagentStart", None, rules_brief("SubagentStart"))):
+            with self.subTest(event=event):
+                found = [(m, h) for m, h in handlers(event) if h["type"] == "mcp_tool"]
+                self.assertEqual(found, [(matcher, wanted)])
+
+    def test_the_local_script_runs_on_prompts_and_file_writes(self) -> None:
+        for event, matcher in (("UserPromptSubmit", None), ("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit")):
+            with self.subTest(event=event):
+                ((found, handler),) = [(m, h) for m, h in handlers(event) if h["type"] == "command"]
+                self.assertEqual(found, matcher)
+                self.assertIn("hooks/whimwren_rules.py", handler["command"])
+                # This repository's own settings do not register these events: no "already runs here" prefix.
+                self.assertNotIn("CLAUDE_PROJECT_DIR", handler["command"])
+
+
+class PluginCommandTest(unittest.TestCase):
+    """The registered commands, run by sh as the Host runs them, from a plugin path with spaces."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.plugin = self.base / "plugin with space"
+        shutil.copytree(PLUGIN, self.plugin)
+        self.data = self.base / "data with space"
+
+    def run_command(self, event: str, payload: dict, matcher: str | None = None, **extra) -> subprocess.CompletedProcess:
+        (handler,) = [h for m, h in handlers(event) if h["type"] == "command" and (matcher is None or m == matcher)]
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("WHIMWREN_", "CLUED_", "CLAUDE_"))}
+        env.update(CLAUDE_PLUGIN_ROOT=self.plugin.as_posix(), CLAUDE_PLUGIN_DATA=self.data.as_posix(),
+                   CLAUDE_PROJECT_DIR=ROOT.as_posix(), HOME=str(self.base), USERPROFILE=str(self.base),
+                   TMPDIR=str(self.base), TEMP=str(self.base), TMP=str(self.base))
+        env.update(extra)
+        payload = {"hook_event_name": event, "session_id": "s", "transcript_path": str(self.base / "s.jsonl"), **payload}
+        return subprocess.run(["sh", "-c", handler["command"]], input=json.dumps(payload), encoding="utf-8",
+                              capture_output=True, env=env)
+
+    def test_a_rule_is_kept_even_inside_this_repository(self) -> None:
+        run = self.run_command("UserPromptSubmit", {"prompt": "以后都用中文回复", "prompt_id": "p1"})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("hookSpecificOutput", run.stdout)
+        self.assertEqual(len(list((self.data / "rules").glob("*.txt"))), 1)
+
+    def test_missing_python_is_said_once_at_session_start_only(self) -> None:
+        broken = {"WHIMWREN_HOOK_PYTHON": (self.base / "no-python").as_posix()}
+        said = self.run_command("SessionStart", {"source": "startup"}, matcher="startup", **broken)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        self.assertIn("自动存没有启用", json.loads(said.stdout)["systemMessage"])
+        for event, payload in (("UserPromptSubmit", {"prompt": "以后都用中文回复"}),
+                               ("PreToolUse", {"tool_name": "Write"}), ("Stop", {})):
+            with self.subTest(event=event):
+                elsewhere = {"CLAUDE_PROJECT_DIR": self.base.as_posix()} if event == "Stop" else {}
+                run = self.run_command(event, payload, **broken, **elsewhere)
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+
+    def test_working_python_says_nothing_at_session_start(self) -> None:
+        run = self.run_command("SessionStart", {"source": "startup"}, matcher="startup")
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+
+    def test_switched_off_capture_does_not_report_missing_python(self) -> None:
+        for name in ("WHIMWREN_RULES", "WHIMWREN_RULES_CAPTURE"):
+            with self.subTest(name=name):
+                run = self.run_command("SessionStart", {"source": "startup"}, matcher="startup",
+                                       WHIMWREN_HOOK_PYTHON="no-python", **{name: "off"})
+                self.assertEqual((run.returncode, run.stdout), (0, ""))
+
+    def test_launcher_stays_loud_for_other_callers(self) -> None:
+        env = {**os.environ, "WHIMWREN_HOOK_PYTHON": "no-such-python"}
+        env.pop("WHIMWREN_HOOK_QUIET", None)
+        run = subprocess.run(["sh", (ROOT / "scripts" / "hooks" / "run_python.sh").as_posix(), "-c", ""],
+                             env=env, capture_output=True)
+        self.assertNotEqual(run.returncode, 0)
 
 
 if __name__ == "__main__":
