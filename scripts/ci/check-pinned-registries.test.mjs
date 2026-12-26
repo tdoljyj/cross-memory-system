@@ -26,7 +26,23 @@ test('a component published by the merge is fixed by its own command, not by the
   assert.doesNotMatch(sequence(own), /component-version-integration/);
   assert.match(sequence(), /1\. .*component-version-integration/);
   assert.match(sequence('another problem'), /1\. .*component-version-integration/);
-  assert.match(sequence(own, 'another problem'), /1\. git merge[^]*2\. .*component-version-integration/);
+  assert.match(sequence('another problem', own), /1\. git merge[^]*2\. .*component-version-integration/);
+  assert.doesNotMatch(sequence('another problem', own), /[<>]/, 'every step can be run as printed');
+  const pins = { id: 'control-source-pins', status: 'stale', details: [], fix: '' };
+  const both = render({ base: 'a'.repeat(40), results: [{ id: 'components', status: 'stale', details: ['another problem', own], fix: '' }, pins] }).split('fix sequence:')[1];
+  assert.match(both, /1\. git merge[^]*2\. .*control-source-pins[^]*3\. .*component-version-integration[^]*4\. .*check-pinned-registries/);
+  assert.doesNotMatch(both, /a{40}/, 'every later step measures against the merged main');
+  const pinsOnly = render({ base: null, results: [pins] }).split('fix sequence:')[1];
+  assert.doesNotMatch(pinsOnly, /component-version-integration/, 'components are fine, so no step for them');
+});
+
+test('the command the Python check prints for the plugin is the one the fix sequence shows', () => {
+  const code = `import json, sys; sys.path.insert(0, 'scripts'); import whimwren_components as c
+entry = next(e for e in c.load_manifest()['components'] if e['id'] == 'plugin.claude-code')
+print(json.dumps([[c.release_step(entry, p), c.host_command(entry['main_release_command'], p)] for p in ('win32', 'linux')]))`;
+  const run = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', code], { cwd: repo, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  for (const [sentence, command] of JSON.parse(run.stdout)) assert.deepEqual(componentsFixes([`plugin: changed. ${sentence}`]), [command]);
 });
 
 test('unobservable control Source version pins fail closed even in CI', () => {
