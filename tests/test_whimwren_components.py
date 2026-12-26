@@ -588,7 +588,66 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
 
     def test_a_stale_copy_is_not_publishable(self) -> None:
         self.write("skills/whimwren/SKILL.md", "changed skill\n")
-        self.assertEqual(self.run_build("--release-check").returncode, 1)
+        refused = self.run_build("--release-check")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("differs from skills/whimwren", refused.stderr)
+
+    def test_a_raise_that_is_not_committed_asks_for_the_commit(self) -> None:
+        self.write(f"{self.PLUGIN}/hooks/hooks.json", "{}\n")
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        refused = self.run_build("--release-check")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("commit", refused.stderr)
+        self.assertNotIn("--release", refused.stderr)
+
+    # Marketplace users install from main, so merging is publishing: the check against main refuses it.
+
+    def test_merging_a_changed_plugin_needs_a_higher_version(self) -> None:
+        self.git("branch", "landed")
+        self.assertEqual(cc.check(self.root, base_ref="landed"), [])
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        problems = cc.check(self.root, base_ref="landed")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("build_claude_code_plugin.py --release", problems[0])
+        self.assertEqual(self.run_build("--release", "--base", "landed").returncode, 0)
+        self.commit()
+        self.assertEqual(cc.check(self.root, base_ref="landed"), [])
+
+    def land_another_change(self) -> None:
+        """Branch `landed` gets another pull request's change, released as 1.0.1; back to the branch under test."""
+        self.git("branch", "mine")
+        self.git("checkout", "-q", "-b", "landed")
+        self.write(f"{self.PLUGIN}/hooks/hooks.json", "{}\n")
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.commit()
+        self.git("checkout", "-q", "mine")
+
+    def raise_after_taking_main_in(self) -> None:
+        self.git("merge", "-q", "--no-edit", "landed")
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+        self.assertEqual(len(cc.check(self.root, base_ref="landed")), 1)
+        self.assertEqual(self.run_build("--release", "--base", "landed").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.2", "1.0.2"))
+        self.assertEqual(self.run_build("--release", "--base", "landed").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.2", "1.0.2"))
+        self.commit()
+        self.assertEqual(cc.check(self.root, base_ref="landed"), [])
+
+    def test_two_pull_requests_with_the_same_number(self) -> None:
+        self.land_another_change()
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.commit()
+        self.raise_after_taking_main_in()
+
+    def test_a_pull_request_that_only_inherits_mains_number(self) -> None:
+        self.land_another_change()
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        self.raise_after_taking_main_in()
 
 
 if __name__ == "__main__":
