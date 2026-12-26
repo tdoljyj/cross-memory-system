@@ -134,6 +134,7 @@ test('G2: the memory, the processes (sorted, at most 50) and the WslService serv
       memory = (Read-EntryGuestMemory { [pscustomobject]@{ TotalVisibleMemorySize = 8388608; FreePhysicalMemory = 204800; TotalVirtualMemorySize = 9437184; FreeVirtualMemory = 307200 } })
       noMemory = (Read-EntryGuestMemory { throw (New-Object UnauthorizedAccessException 'denied') })
       processes = (Read-EntryGuestProcesses 50 { param($f) $script:filter = $f; $procs })
+      allProcesses = (Read-EntryGuestProcesses 100 { param($f) $procs })
       noProcesses = (Read-EntryGuestProcesses 50 { param($f) throw (New-Object UnauthorizedAccessException 'denied') })
       filter = $script:filter
       wsl = (Read-EntryWslService { [pscustomobject]@{ Status = 'Running'; StartType = 'Automatic' } })
@@ -145,8 +146,12 @@ test('G2: the memory, the processes (sorted, at most 50) and the WslService serv
   assert.equal(got.wqlAccepted, true, 'WMI accepts the filter as written');
   assert.equal(got.processes.state, 'read');
   assert.equal(got.processes.items.length, 50);
-  assert.deepEqual(got.processes.items[0], { name: 'WhimwrenCompanionSupervisor.exe', pid: 812, parentPid: 1200, sessionId: 0, created: '2026-11-24T09:40:05.0000000+00:00', workingSetKb: 10240 });
-  assert.deepEqual(got.processes.items.slice(1, 3).map(p => [p.name, p.pid, p.created]), [['node.exe', 6940, null], ['node.exe', 6941, null]]);
+  // sorted by name, then pid: node.exe (60) < vmmemWSL < WhimwrenCompanionSupervisor.exe, so the first 50 are node.exe and the cap cuts the rest
+  assert.deepEqual(got.processes.items.slice(0, 2).map(p => [p.name, p.pid, p.created]), [['node.exe', 6940, null], ['node.exe', 6941, null]]);
+  assert.deepEqual([got.processes.items[49].name, got.processes.items[49].pid], ['node.exe', 6989]);
+  assert.equal(got.allProcesses.items.length, 62);
+  assert.deepEqual(got.allProcesses.items.slice(60).map(p => p.name), ['vmmemWSL', 'WhimwrenCompanionSupervisor.exe']);
+  assert.deepEqual(got.allProcesses.items[61], { name: 'WhimwrenCompanionSupervisor.exe', pid: 812, parentPid: 1200, sessionId: 0, created: '2026-11-24T09:40:05.0000000+00:00', workingSetKb: 10240 });
   assert.deepEqual(got.noProcesses, { state: 'unreadable', error: 'denied', items: [] });
   assert.deepEqual(got.wsl, { state: 'read', error: null, status: 'Running', startType: 'Automatic' });
   assert.deepEqual(got.noWsl, { state: 'unreadable', error: 'no WslService' });
