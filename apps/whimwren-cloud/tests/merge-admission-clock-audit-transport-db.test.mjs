@@ -159,7 +159,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Retiring the old Binding token prefix (489152fa B8-J) only refuses a clued_bnd_ bearer like a missing credential;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the old prefix was retired): b9e4bd921d03847ca18db573f68465f745a1e3033c10e2d0bc99feb86f36ee51.
-  assert.equal(hash(workerSource),'9826c4aff0d799e89456b06d505a43f244ead07a8c6d03a0a1d44df8334b1d08');
+  // record_mutate field checks for every operation (Task f0be28e2) change only validateRecordMutationInput and its
+  // error projection; C1 audit tool, RPC mapping, audit error mapping and REST route are unchanged.
+  // Prior pin (before those checks): 9826c4aff0d799e89456b06d505a43f244ead07a8c6d03a0a1d44df8334b1d08.
+  assert.equal(hash(workerSource),'fba724204475c663274713846132c1f0581b25b3ae3d7d3d12ebce8127f2d837');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

@@ -104,6 +104,7 @@ import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./ser
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeCluedResult } from "./result-sanitization";
+import { expectedRecordRequest, isRecordFieldError, receivedRecordFields, recordFieldFaults, RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
@@ -2046,7 +2047,17 @@ function validateRecordMutationInput(args: unknown) {
     });
   }
   const input = args as Record<string, unknown>;
-  if (input.operation !== "create") return;
+  const faults = recordFieldFaults(input);
+  if (input.operation !== "create") {
+    if (!faults.missing.length && !faults.invalid.length) return;
+    throw new HttpError(422, "Record mutation has invalid fields.", {
+      error_code: "INVALID_RECORD_FIELDS",
+      operation: input.operation,
+      missing_fields: faults.missing,
+      invalid_fields: faults.invalid,
+      received: receivedRecordFields(input),
+    });
+  }
   const missing: string[] = [];
   const invalid: Array<{ field: string; error: string }> = [];
   for (const field of ["mutation", "source_refs", "source_unavailable_reason"] as const) {
@@ -2076,11 +2087,14 @@ function validateRecordMutationInput(args: unknown) {
   if (input.authority === "user_explicit" && input.user_confirmed !== true) {
     invalid.push({ field: "user_confirmed", error: "authority_escalation_forbidden" });
   }
+  missing.push(...faults.missing);
+  invalid.push(...faults.invalid);
   if (missing.length || invalid.length) {
     throw new HttpError(422, "Record mutation has invalid fields.", {
       error_code: "INVALID_RECORD_FIELDS",
       missing_fields: missing,
       invalid_fields: invalid,
+      received: receivedRecordFields(input),
       create_contract: {
         required_envelope_fields: ["mutation", "source_refs", "source_unavailable_reason"],
         type_specific_fields: RECORD_TYPE_REQUIRED_FIELDS,
@@ -2277,7 +2291,7 @@ function recordValidationRejection(error: unknown) {
   if (!(error instanceof HttpError) || error.status !== 422) return null;
   const details = error.details as Record<string, unknown> | null | undefined;
   if (details?.error_code !== "INVALID_RECORD_FIELDS") return null;
-  const missingFields = new Set(["operation", "record_type", "mutation", "source_refs", "source_unavailable_reason"]);
+  const missingFields = new Set([...RECORD_MISSING_FIELDS, "mutation", "source_refs", "source_unavailable_reason"]);
   const invalidFields = new Map([
     ["source_refs", "must_be_array"],
     ["mutation", "must_be_object"],
@@ -2289,9 +2303,11 @@ function recordValidationRejection(error: unknown) {
   const invalid = Array.isArray(details.invalid_fields) ? details.invalid_fields.flatMap(item => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return [];
     const { field, error } = item as Record<string, unknown>;
-    return typeof field === "string" && typeof error === "string" && invalidFields.get(field) === error
+    return typeof field === "string" && typeof error === "string" &&
+      (invalidFields.get(field) === error || isRecordFieldError(field, error))
       ? [{ field, error }] : [];
   }) : [];
+  const expected = expectedRecordRequest(details.operation);
   return {
     status: "rejected",
     error: {
@@ -2301,6 +2317,8 @@ function recordValidationRejection(error: unknown) {
       missing_fields: Array.isArray(details.missing_fields)
         ? details.missing_fields.filter((field): field is string => typeof field === "string" && missingFields.has(field)) : [],
       invalid_fields: invalid,
+      ...(details.received ? details.received as ReturnType<typeof receivedRecordFields> : {}),
+      ...(expected ? { expected_request: expected } : {}),
       ...(details.create_contract ? { create_contract: { type_specific_fields: RECORD_TYPE_REQUIRED_FIELDS } } : {}),
       ...(invalid.some(item => item.error === "authority_escalation_forbidden") ? {
         hint: "authority=user_explicit requires user_confirmed=true, which records that the main claim is the Owner's own words in this conversation; do not ask the Owner again. Otherwise use observed/inferred.",
