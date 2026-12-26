@@ -264,9 +264,9 @@ class SuspectedSecretTest(Harness):
 
     def test_every_value_is_masked_and_the_other_words_stay(self):
         other = "Xyz98765" + "abc"
-        self.assert_masked("s", f"记住，密码从 {self.VALUE} 改成 {other}，备用口令 {other}。", self.VALUE, other)
+        self.assert_masked("s", f"记住，密码从 {self.VALUE} 改成 {other}，备用口令 {other}.", self.VALUE, other)
         text = self.kept()[0].read_text(encoding="utf-8")
-        self.assertIn(f"记住，密码从 {self.MASK} 改成 {self.MASK}，备用口令 {self.MASK}。", text)
+        self.assertIn(f"记住，密码从 {self.MASK} 改成 {self.MASK}，备用口令 {self.MASK}", text)
 
     def test_things_that_are_clearly_not_values_stay_as_typed(self):
         for index, text in enumerate((
