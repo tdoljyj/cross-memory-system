@@ -25,9 +25,9 @@ TEMPLATES = json.loads((ROOT / "tests" / "fixtures" / "whimwren_rules" / "entrie
 
 RULE = "每次部署前都要先备份数据库"
 RECORD = "0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
-MUTATE = "mcp__plugin_whimwren_whimwren__whimwren_record_mutate"
+MUTATE = "mcp__plugin_whimwren-auto_whimwren__whimwren_record_mutate"
 SEARCH = "mcp__1f2e3d4c__whimwren_memory_search"
-BRIEF = "mcp__plugin_whimwren_whimwren__whimwren_rules_brief"
+BRIEF = "mcp__plugin_whimwren-auto_whimwren__whimwren_rules_brief"
 
 
 def fill(value, fields: dict):
@@ -933,7 +933,7 @@ def handlers(event: str) -> list:
 
 
 def rules_brief(event: str, **extra) -> dict:
-    return {"type": "mcp_tool", "server": "plugin:whimwren:whimwren", "tool": "whimwren_rules_brief",
+    return {"type": "mcp_tool", "server": "plugin:whimwren-auto:whimwren", "tool": "whimwren_rules_brief",
             "input": {"event": event, "client_session_id": "${session_id}", **extra}, "timeout": 30}
 
 
