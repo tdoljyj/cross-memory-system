@@ -661,7 +661,7 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
         self.git("remote", "add", "origin", str(self.root))
         self.git("config", "user.name", "t")
         self.git("config", "user.email", "t@localhost")
-        self.git("branch", "main", "landed")
+        self.git("branch", "-f", "main", "landed")
         self.write("apps/whimwren-cloud/scripts/generate-agent-contract.mjs", "")
         self.write("skills/whimwren/SKILL.md", "changed skill\n")
         self.assertEqual(self.run_build().returncode, 0)

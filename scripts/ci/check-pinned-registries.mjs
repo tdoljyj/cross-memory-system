@@ -47,14 +47,14 @@ export const COMPONENTS_FIX = `${PYTHON} scripts/ci/component-version-integratio
 
 // A component that is published by the merge itself names its own command in its line (whimwren_components.py unraised_on_main);
 // the integrator sets no version, so it is offered only for the other lines, and after it: that command merges main and is
-// committed, so the integrator then starts from the main and the candidate commit it left.
+// committed, so the integrator then runs in this checkout, from the main and the candidate commit it left.
 const OWN_COMMAND = / Run this and commit: (.+)$/;
 const MERGED_MAIN = '$(git rev-parse origin/main)';
 export function componentsFixes(details) {
   if (!details?.length) return [COMPONENTS_FIX];
   const commands = details.map((line) => OWN_COMMAND.exec(line)?.[1]), own = commands.filter(Boolean);
   if (own.length === commands.length) return [...new Set(own)];
-  const rest = own.length ? COMPONENTS_FIX.replace('<main commit>', MERGED_MAIN).replace('<candidate commit>', '$(git rev-parse HEAD)') : COMPONENTS_FIX;
+  const rest = own.length ? COMPONENTS_FIX.replace('<clean-candidate>', '.').replace('<main commit>', MERGED_MAIN).replace('<candidate commit>', '$(git rev-parse HEAD)') : COMPONENTS_FIX;
   return [...new Set([...own, rest])];
 }
 
