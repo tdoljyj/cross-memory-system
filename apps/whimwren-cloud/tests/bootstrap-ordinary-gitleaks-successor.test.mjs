@@ -51,8 +51,19 @@ test('the integrated gitleaks bytes match the exact preregistered scan-start Sou
   // Whimwren 改名 B4：盘上是作业变量改名那一版，跟在 scan-start 重钉那一版后面；把两个新名改回旧名就是它的前一版。
   // Whimwren 改名 B4（PR-2）：盘上已装预登记的安全改名后一版（fixtures/whimwren-b4-gated-safe-rename.json 的 after）；
   // 它的前一版就是作业变量改名那一版，从 Git 对象取。
+  // Whimwren 改名 B4（第三轮）：盘上又装上第三轮预登记的下一版；先按 fixture 的逐字替换倒回 PR-2 装上的那一版。
   const row = load('fixtures/whimwren-b4-gated-safe-rename.json').rows.find(r => r.file === FILE);
-  assert.equal(workflowBlob(fs.readFileSync(new URL(FILE, ROOT), 'utf8')), row.after);
+  const third = load('fixtures/whimwren-b4-relay-audience-prereg.json');
+  const relay = third.rows.find(r => r.file === FILE);
+  assert.equal(third.installed, true);
+  const now = fs.readFileSync(new URL(FILE, ROOT), 'utf8');
+  assert.equal(workflowBlob(now), relay.after);
+  assert.equal(relay.before, row.after);
+  const second = relay.swaps.reduce((t, [from, to, count]) => {
+    assert.equal(t.split(to).length, count + 1, to);
+    return t.split(to).join(from);
+  }, now);
+  assert.equal(workflowBlob(second), row.after);
   assert.equal(row.before, B4_ENV);
   const disk = execFileSync('git', ['cat-file', 'blob', row.before], { cwd: new URL('.', ROOT), encoding: 'utf8' });
   assert.equal(disk, text(B4_ENV));
