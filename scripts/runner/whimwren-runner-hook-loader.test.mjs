@@ -330,7 +330,7 @@ test("loader settings (B4): only CLUED_ names, only WHIMWREN_ names, or both: th
 
 // #2013 made main's hook body run on every runner at once, under whatever loader each one holds. Runners installed before the
 // rename hold loader 1.0.0 (kept here byte for byte, as installed): it sets nothing but CLUED_ names, reads the hook under its old
-// name (main keeps clued-runner-job-started.mjs as an exact copy) and runs it in memory. This checkout's body must still allow a
+// name and runs it in memory (12-25: all six runners show loader 1.3.0, so main no longer keeps the old copy). This checkout's body must still allow a
 // job there and report its own bytes, through that loader's own wrapper start and directly.
 const LOADER_1_0_0_SHA256 = "de10d6bc74f8d965ab86190c87949248295896f9bb6fbab0dc774333f0d1c978";
 test("old loader 1.0.0 with only CLUED_ variables runs this checkout's hook body unchanged", async () => {
@@ -339,8 +339,7 @@ test("old loader 1.0.0 with only CLUED_ variables runs this checkout's hook body
   assert.match(oldLoader.toString("utf8"), /export const LOADER_VERSION = "1\.0\.0";/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-hook-loader-1.0.0-"));
   try {
-    const hook = fs.readFileSync(path.join(HERE, "clued-runner-job-started.mjs"));
-    assert.deepEqual(hook, fs.readFileSync(path.join(HERE, "whimwren-runner-job-started.mjs")), "main keeps the old name as an exact copy");
+    const hook = fs.readFileSync(path.join(HERE, "whimwren-runner-job-started.mjs"));
     fs.writeFileSync(path.join(dir, "clued-runner-job-started.mjs"), oldLoader);
     fs.writeFileSync(path.join(dir, "token"), "ghs_read\n");
     const reply = JSON.stringify({ ...contents(hook).body, path: "scripts/runner/clued-runner-job-started.mjs" });

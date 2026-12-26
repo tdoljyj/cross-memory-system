@@ -659,6 +659,33 @@
    ]
   },
   {
+   "id": "b4-r3-old-path-forwarders",
+   "action": "rename",
+   "batch": "B4",
+   "status": "coexisting",
+   "files": [
+    "scripts/ci/clued-fleet-accept.mjs",
+    "scripts/ci/clued-release-door.test.mjs"
+   ],
+   "token": ".*",
+   "switch": "可改",
+   "cutover": "B4 第三轮：scripts/ci/clued-fleet-accept.mjs → whimwren-fleet-accept.mjs（含 .test.mjs）、clued-release-door.mjs → whimwren-release-door.mjs（含 .test.mjs），工作流、云端应用测试和预算钉值同 PR 改读新名。旧路径各留一个转发：clued-fleet-accept.mjs 给 work/independent-ci-resident-v1 的发布工具（publish.mjs、fleet-plan.mjs 及其测试仍按旧名导入、运行），clued-release-door.test.mjs 给 main 上的 ci-required-selection.mjs（admission-self-tests、REPO_GUARD_TESTS 仍按旧名跑）。那两处改读新名后删掉这两个转发",
+   "reason": "改名后留在旧路径的转发文件"
+  },
+  {
+   "id": "b4-r3-runner-hook-old-copy",
+   "action": "rename",
+   "batch": "B4",
+   "status": "done",
+   "files": [
+    "scripts/runner/clued-runner-job-started.mjs"
+   ],
+   "token": ".*",
+   "switch": "可改",
+   "cutover": "B4 第三轮删掉给加载器 1.0.0 读的逐字节旧副本。12-25 核 6 个 runner（company-linux-01..04、company-win-01、home-win-01）最近一次任务日志都显示 [loader 1.3.0]，先读新名，不再读旧路径；同 PR 删掉逐字节对照测试，加载器 1.0.0 兼容测试改读 whimwren-runner-job-started.mjs。装在节点上的旧名文件和包装脚本对旧名的回退仍随节点重装（B7）。",
+   "reason": "旧加载器已全部换掉，仓库里的旧副本不再有人读"
+  },
+  {
    "id": "b4-ci",
    "action": "rename",
    "batch": "B4",

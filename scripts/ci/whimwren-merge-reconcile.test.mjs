@@ -9,7 +9,7 @@ import {controllerFingerprint,assertControllerIdentity,CONTROLLER_IDENTITY_SHA25
 const now=1_790_000_000_000;
 const url='https://api.github.com/repos/tdoljyj/cross-memory-system/pulls/123/merge';
 const put={method:'PUT',body:JSON.stringify({sha:'a'.repeat(40),merge_method:'merge'})};
-async function temporary(t){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-reconcile-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;}
+async function temporary(t){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-reconcile-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;}
 const ok=()=>new Response('{}',{status:200});
 
 test('a persisted mutation intent survives lost response and restart; no duplicate send',async t=>{
