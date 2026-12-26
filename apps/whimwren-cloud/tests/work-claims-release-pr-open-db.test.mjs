@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { startCluster } from './cluster-cleanup.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { releaseBeforeClose } from './release-before-close-db.case.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
@@ -43,7 +44,7 @@ test('manual release protects open pull requests served by the claim; every clai
     await allowRawTestBindings(admin);
     const user = uuid(); await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'release-pr-open@example.invalid',now())", [user]);
     const tokens = {}, ids = {};
-    for (const [name, scopes] of [['holder', ['context:read', 'context:write']], ['ci', ['context:read']]]) {
+    for (const [name, scopes] of [['holder', ['context:read', 'context:write']], ['other', ['context:read', 'context:write']], ['ci', ['context:read']]]) {
       tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic',$2,$3,$4,'{*}') returning id`,
         [user, name, tokens[name], scopes])).rows[0].id;
@@ -278,6 +279,8 @@ test('manual release protects open pull requests served by the claim; every clai
       const result = await refused(r, 'abandoned', [[ref(211), 'active']]);
       assert.deepEqual(result.open_prs, [{ pr_ref: ref(211), status: 'active', covered: true, served: true }]);
     });
+
+    await t.test('release first, then close the Task', t => releaseBeforeClose(t, { user, admin, ref, sha, uuid, call, committed, task, claim, row, authorize, seen, release, binding, lifecycle }));
   } finally {
     for (const c of clients.reverse()) await c.end().catch(() => {});
     // stop() resolves on the child's exit; the library then removes the cluster directory with one unretried rm, whose
