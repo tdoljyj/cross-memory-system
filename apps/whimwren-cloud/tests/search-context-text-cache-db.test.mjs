@@ -24,6 +24,8 @@ const MIGRATION = '20261010030000_search_context_text_cache_reapply.sql';
 const RECALL_MIGRATIONS = ['20261224224000_search_context_recall_v1.sql',
   '20261225003000_search_near_bound_v1.sql', '20261225013000_search_text_partition_parallel_v1.sql',
   '20261225014000_search_number_reference_v1.sql'];
+// Drops the old-name schema that RECALL_MIGRATIONS still address, so it and everything later follow them.
+const DROP_OLD_NAMES_MIGRATION = '20261227020000_whimwren_b8_drop_old_shells_v1.sql';
 const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -143,7 +145,8 @@ test('search_context on stored lower-cased texts answers as before and stays in 
     await apply([MIGRATION]);
     assert.deepEqual(await stored(), storedOnce, 'replaying the migration changes nothing');
     // Later migrations redefine what MIGRATION creates, so the replay above has to come before them.
-    await apply(names.filter((name) => name > MIGRATION && !RECALL_MIGRATIONS.includes(name)));
+    assert.ok(names.includes(DROP_OLD_NAMES_MIGRATION));
+    await apply(names.filter((name) => name > MIGRATION && name < DROP_OLD_NAMES_MIGRATION && !RECALL_MIGRATIONS.includes(name)));
     // Backfill: one stored text per row of the three tables.
     const counts = (await admin.query(`select
       (select count(*) from public.whimwren_memories)::int records,
@@ -163,6 +166,7 @@ test('search_context on stored lower-cased texts answers as before and stays in 
       assert.deepEqual(await answer(input), expected, JSON.stringify(input));
     }
     await apply(RECALL_MIGRATIONS);
+    await apply(names.filter((name) => name >= DROP_OLD_NAMES_MIGRATION));
 
     // Triggers: a new record, an updated record and a new event are searchable at once.
     const fresh = await create('global', 'Fresh record', 'FRESHMARKER after the migration');

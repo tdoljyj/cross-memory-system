@@ -63,13 +63,16 @@ test('ordinary work verification shares observations without weakening writer, r
       try { await admin.query(source); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       // The equivalence below is between the two sides of this migration; later migrations redefine the function.
-      if (name === migrationName) targetDefinition = (await admin.query(`select pg_get_functiondef(
-        'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+      if (name === migrationName) {
+        targetDefinition = (await admin.query(`select pg_get_functiondef(
+          'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+        // Later migrations may grant the function to further roles.
+        assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
+      }
     }
     assert.ok(migration && oldDefinition && targetDefinition, 'the real migration and predecessor were executed');
     newDefinition = (await admin.query(`select pg_get_functiondef(
       'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
-    assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
     await assertGatewayCloseoutBoundary(admin);
     await allowRawTestBindings(admin);
     const owner = uuid();

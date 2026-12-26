@@ -207,9 +207,13 @@ test('Information Flow token hardening: F01 burn order, L29 session binding, L30
 
     // ---- Apply the hardening migration and every later migration.
     await apply(HARDENING_MIGRATION);
-    for (const name of migrations.slice(hIndex + 1)) await apply(name);
+    // The second attempt comes before the old names are dropped: after that it fails on the missing schema instead.
+    const dropIndex = migrations.indexOf('20261227020000_whimwren_b8_drop_old_shells_v1.sql');
+    assert.ok(dropIndex > hIndex);
+    for (const name of migrations.slice(hIndex + 1, dropIndex)) await apply(name);
     await assert.rejects(apply(HARDENING_MIGRATION), /already exists|definition_mismatch/,
       'the migration cannot be applied twice');
+    for (const name of migrations.slice(dropIndex)) await apply(name);
 
     // Effective definitions carry each patch; grants are unchanged.
     for (const signature of ['whimwren_private.candidate_confirmation_issue_core_v1(uuid,jsonb)',
