@@ -723,7 +723,7 @@ function tickWorld({ fault = null, hosted = false, newAppNames = false } = {}) {
     path: TRAIN_STAGING_WORKFLOWS.linux };
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
-    if (u.origin === 'https://clued.example' && u.pathname === '/rest/v1/rpc/whimwren_work_verify_v1') {
+    if (u.origin === 'https://whimwren.example' && u.pathname === '/rest/v1/rpc/whimwren_work_verify_v1') {
       const input = JSON.parse(init.body).p_input;
       const action = input.action === HOSTED_TRAIN_ACTION ? input.command.action : input.action;
       order.push(action);
@@ -752,7 +752,7 @@ function tickWorld({ fault = null, hosted = false, newAppNames = false } = {}) {
   const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID), GITHUB_WORKSPACE: ROOT, GITHUB_RUN_ID: '123',
     GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', CLUED_ADMISSION_APP_ID: String(EXECUTOR),
     CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
-    CLUED_CONTEXT_READ_TOKEN: 'context-token', CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
+    CLUED_CONTEXT_READ_TOKEN: 'context-token', CLUED_SUPABASE_URL: 'https://whimwren.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
   // 托管身份（任务 73ec65dd）：没有 Clued 令牌，只有 GitHub 给作业的身份变量；服务端答复与令牌路相同，走令牌路会记一笔。
   // Whimwren 改名 B4：执行者 App 只设新名 WHIMWREN_ADMISSION_APP_*（旧名为空）时入口照样认。
   if (newAppNames) {
@@ -769,8 +769,8 @@ function tickWorld({ fault = null, hosted = false, newAppNames = false } = {}) {
     if (u.origin === 'https://run.actions.githubusercontent.com')
       return json({ value: `h.${Buffer.from(JSON.stringify({ exp: 9999999999 })).toString('base64url')}.s` });
     if (u.origin === 'https://whimwren.com' && u.pathname === '/v1/ci/hosted/rpc/whimwren_work_verify_v1')
-      return fetchImpl('https://clued.example/rest/v1/rpc/whimwren_work_verify_v1', init);
-    if (u.origin === 'https://clued.example') order.push('token path');
+      return fetchImpl('https://whimwren.example/rest/v1/rpc/whimwren_work_verify_v1', init);
+    if (u.origin === 'https://whimwren.example') order.push('token path');
     return fetchImpl(url, init);
   };
   return { order, run: () => hostedEntry.main({ env, fetchImpl: world, clock: () => NOW }) };
@@ -881,7 +881,7 @@ function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners 
     permissions: { checks: 'write', contents: 'read', pull_requests: 'read', metadata: 'read' } };
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
-    if (u.origin === 'https://clued.example' && u.pathname === '/rest/v1/rpc/whimwren_work_verify_v1') {
+    if (u.origin === 'https://whimwren.example' && u.pathname === '/rest/v1/rpc/whimwren_work_verify_v1') {
       const input = JSON.parse(init.body).p_input;
       const action = input.action === HOSTED_TRAIN_ACTION ? input.command.action : input.action;
       if (action === 'role_probe') return json({ status: 'ok', protocol_version: 2, on_duty: true, stop_scope: 'none', node_id: NODE,
@@ -933,7 +933,7 @@ function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners 
   const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID), GITHUB_WORKSPACE: ROOT, GITHUB_RUN_ID: '123',
     GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', CLUED_ADMISSION_APP_ID: String(EXECUTOR),
     CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }), CLUED_CONTEXT_READ_TOKEN: 'context-token',
-    CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', ...extraEnv };
+    CLUED_SUPABASE_URL: 'https://whimwren.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', ...extraEnv };
   return { reports, minted, comments, checkWrites, run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
 }
 
