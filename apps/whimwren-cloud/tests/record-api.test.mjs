@@ -306,8 +306,9 @@ test("task creation receipt lists similar open tasks, prompt only (b5b413e1)", a
     }), { ...baseEnv, PROJECT_VIEWS_V2: "true" }, ctx);
     assert.equal(mcp.status, 200);
     const result = (await mcp.json()).result.structuredContent;
-    assert.equal(result.status, "committed");
-    assert.deepEqual(result.supplemental.similar_tasks.map((hint) => hint.id), [existingId]);
+    assert.equal(result.status, "committed", JSON.stringify(result));
+    assert.ok(Array.isArray(result.supplemental?.similar_tasks), JSON.stringify(result));
+    assert.deepEqual(result.supplemental.similar_tasks.map((hint) => hint.id), [existingId], JSON.stringify(result.supplemental.similar_tasks));
     assert.ok(result.supplemental.similar_tasks[0].similarity >= 0.32);
   } finally {
     globalThis.fetch = originalFetch;

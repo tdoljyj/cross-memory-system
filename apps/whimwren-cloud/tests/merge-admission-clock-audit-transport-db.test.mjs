@@ -165,7 +165,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // The last rename step (9ceb2e55) only changes names: _meta keys, the service and basis strings, and the whimwren_X tool
   // name now passed to permission guidance and sanitization. C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before it): b7dc23cb75c1ff5e9260be59574406a6a990a8835b61f0051328d198edd13bda.
-  assert.equal(hash(workerSource),'5e89a0b46cd8cfb3b73f9bb744d9c6f583d10cdf2a356bcff11343ac07fe81d8');
+  // Similar-task hints (Task b5b413e1) only add the receipt hint wiring in callTool and the REST record route;
+  // C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before similar-task hints): 5e89a0b46cd8cfb3b73f9bb744d9c6f583d10cdf2a356bcff11343ac07fe81d8.
+  assert.equal(hash(workerSource),'be7c97757a2cadc7ceb39371c2b077a253fb3f9edc36faf0634c5e3b69de7acf');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
