@@ -378,6 +378,25 @@ test('积压始终未追平时只等三分钟，最后一帧的过期或失败�
   }
 });
 
+test('release pg clients apply libpq sslmode semantics when the secret URL omits uselibpqcompat', async () => {
+  const { libpqConnectionString } = await import('../scripts/production-release-gate.mjs');
+  const { default: pg } = await import('pg');
+  const sslOf = s => new pg.Client({ connectionString: s }).connectionParameters.ssl;
+  const raw = 'postgresql://u:p@db.example:5432/postgres?sslmode=require';
+  assert.notEqual(sslOf(raw).rejectUnauthorized, false);
+  assert.equal(sslOf(libpqConnectionString(raw)).rejectUnauthorized, false);
+  assert.notEqual(sslOf(libpqConnectionString('postgresql://u:p@db.example:5432/postgres?sslmode=verify-full')).rejectUnauthorized, false);
+  const explicit = 'postgresql://u:p@db.example:5432/postgres?sslmode=require&uselibpqcompat=false';
+  assert.equal(libpqConnectionString(explicit), explicit);
+  assert.equal(libpqConnectionString('/tmp/fixture.json'), '/tmp/fixture.json');
+  for (const file of ['../scripts/production-release-gate.mjs', '../scripts/verify-currentness-transport.mjs']) {
+    const text = await readFile(new URL(file, import.meta.url), 'utf8');
+    const clients = text.match(/new pg\.Client\(\{[^\n]*/g) || [];
+    assert.ok(clients.length > 0, file);
+    for (const call of clients) assert.match(call, /connectionString:\s*libpqConnectionString\(/, `${file}: ${call}`);
+  }
+});
+
 test('发布门不依赖心跳，发布入口使用部署后状态模式', async () => {
   const gate = await readFile(new URL('../scripts/production-release-gate.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(gate, /heartbeat/i);
