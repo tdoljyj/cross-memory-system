@@ -29,7 +29,7 @@ const cfUnparseable = () => reply({ success: false,
 test('B5a-B2 1: the edge serving clued-connect is read and planned without error', async () => {
   const fetchImpl = async (url) => (String(url).includes('/connect/')
     ? reply({ connect_service: 'clued-connect', source_commit: EDGE, revision: 'r1' })
-    : reply({ status: 'ok', service: 'clued-continuity', source_commit: EDGE }));
+    : reply({ status: 'ok', service: 'whimwren-continuity', source_commit: EDGE }));
   const edge = await readEdgeCommits({ fetchImpl });
   assert.equal(edge['whimwren-cloud'].source_commit, EDGE);
   assert.equal(edge['whimwren-connect'].source_commit, EDGE);
@@ -41,11 +41,11 @@ test('B5a-B2 1: the edge serving clued-connect is read and planned without error
   // The new name keeps working, and any other name is still refused.
   const renamed = await readEdgeCommits({ fetchImpl: async (url) => (String(url).includes('/connect/')
     ? reply({ connect_service: 'whimwren-connect', source_commit: EDGE, revision: 'r1' })
-    : reply({ status: 'ok', service: 'clued-continuity', source_commit: EDGE })) });
+    : reply({ status: 'ok', service: 'whimwren-continuity', source_commit: EDGE })) });
   assert.equal(renamed['whimwren-connect'].source_commit, EDGE);
   const third = await readEdgeCommits({ fetchImpl: async (url) => (String(url).includes('/connect/')
     ? reply({ connect_service: 'other-worker', source_commit: EDGE, revision: 'r1' })
-    : reply({ status: 'ok', service: 'clued-continuity', source_commit: EDGE })) });
+    : reply({ status: 'ok', service: 'whimwren-continuity', source_commit: EDGE })) });
   assert.match(third['whimwren-connect'].error, /Connect smoke names no trustworthy/);
 });
 

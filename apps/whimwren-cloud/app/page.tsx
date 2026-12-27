@@ -17,8 +17,6 @@ import {
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 const LANGUAGE_STORAGE_KEY = "whimwren-language";
-// Read only when the new key is absent; removed after the new key is written.
-const LEGACY_LANGUAGE_STORAGE_KEY = "clued-language";
 
 type View = "loading" | "login" | "create" | "set-password" | "account";
 type Locale = "zh-CN" | "en";
@@ -307,8 +305,7 @@ const copy = {
 } as const;
 
 function detectLocale(): Locale {
-  const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)
-    ?? window.localStorage.getItem(LEGACY_LANGUAGE_STORAGE_KEY);
+  const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
   if (saved === "zh-CN" || saved === "en") return saved;
   return navigator.languages.some((language) =>
     language.toLowerCase().startsWith("zh"),
@@ -590,7 +587,6 @@ export default function Home() {
   function changeLocale(nextLocale: Locale) {
     setLocale(nextLocale);
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLocale);
-    window.localStorage.removeItem(LEGACY_LANGUAGE_STORAGE_KEY);
     document.documentElement.lang = nextLocale;
   }
 

@@ -1,15 +1,10 @@
 // PermissionSimplification.v0.1 §3.2 (Task 39e53a76): a permission refusal says
-// what the connection is missing and gives the clued_owner_request arguments
+// what the connection is missing and gives the whimwren_owner_request arguments
 // that ask the Owner for it. The suggestion grants nothing; the Owner still
 // approves it on the signed-in confirm page. Whenever the missing context or
 // action cannot be told from the call, the refusal carries no suggestion.
 
 type Json = Record<string, unknown>;
-
-// 489152fa B6 batch 1: the refusal text is agent-facing; whole-word known tool
-// names are published as whimwren_* (the registry is filled by the continuity
-// worker at module load; a bare import leaves the text unchanged).
-import { publicToolText } from "./tool-names";
 
 export const PERMISSION_DENIAL_CODES = ['insufficient_scope', 'binding_not_authorized', 'resource_action_not_authorized'] as const;
 
@@ -18,15 +13,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Project listing is checked against system:projects and Development
 // Contexts against their own entries; neither is a connection.permission
 // resource, so these tools never get a suggestion.
-const NO_SUGGESTION_TOOLS = new Set(['clued_project_list', 'clued_context']);
+const NO_SUGGESTION_TOOLS = new Set(['whimwren_project_list', 'whimwren_context']);
 
 function contextOf(args: Json, toolName: string): string | null {
-  // clued_search_context's scope is the search mode (all or context), not a
+  // whimwren_search_context's scope is the search mode (all or context), not a
   // context: its context is context_key.
-  const scope = toolName === 'clued_search_context' ? undefined : args.scope;
+  const scope = toolName === 'whimwren_search_context' ? undefined : args.scope;
   const projectId = typeof args.project_id === 'string' ? args.project_id.toLowerCase() : null;
   if ((args.level === 'project' || scope === 'project') && projectId && UUID.test(projectId)) return `project:${projectId}`;
-  if (toolName === 'clued_record_list' && args.level === 'profile') return 'profile';
+  if (toolName === 'whimwren_record_list' && args.level === 'profile') return 'profile';
   const replacement = args.replacement && typeof args.replacement === 'object' ? (args.replacement as Json).scope : undefined;
   const named = [scope, args.context_key, args.event_scope, replacement].find(value => value !== undefined && value !== null);
   if (named !== undefined) return typeof named === 'string' && CONTEXT.test(named.toLowerCase()) ? named.toLowerCase() : null;
@@ -39,7 +34,7 @@ function actionOf(scope: string | undefined, toolName: string, args: Json): stri
   if (scope === 'context:read') return 'read';
   if (scope === 'audit:read') return 'audit';
   if (scope !== 'context:write') return null;
-  if (toolName === 'clued_record_mutate' && (args.operation === 'close' || args.operation === 'restore')) return args.operation;
+  if (toolName === 'whimwren_record_mutate' && (args.operation === 'close' || args.operation === 'restore')) return args.operation;
   return 'write';
 }
 
@@ -66,14 +61,14 @@ function projectDenialMessage(args: Json) {
     return 'This connection has no write access (read only, revoked or expired), and the Projects page has no button for it yet; tell the Owner truthfully.';
   }
   if (args.operation !== 'create') return 'This connection has no write access (read only, revoked or expired); ask the Owner to do it on the Projects page.';
-  return publicToolText('This connection has no write permission anywhere outside development contexts. Ask the Owner where to allow it to write, then request write there with clued_owner_request and retry after approval; or the Owner creates the Project on the Projects page.');
+  return 'This connection has no write permission anywhere outside development contexts. Ask the Owner where to allow it to write, then request write there with whimwren_owner_request and retry after approval; or the Owner creates the Project on the Projects page.';
 }
 
 /** The tool error for a permission refusal; missingScopes are the scopes the call needs that the connection lacks (or all it needs, for a database refusal). */
 export function permissionDenial(code: string, toolName: unknown, rawArgs: unknown, missingScopes: readonly string[] | null) {
   const name = typeof toolName === 'string' ? toolName : '';
   const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}) as Json;
-  if (name === 'clued_project_mutate') {
+  if (name === 'whimwren_project_mutate') {
     return { status: 'rejected', error: { code, category: 'permission', message: projectDenialMessage(args) } };
   }
   const scope = missingScopes?.[0];
@@ -90,7 +85,7 @@ export function permissionDenial(code: string, toolName: unknown, rawArgs: unkno
     status: 'rejected',
     error: {
       code, category: 'permission',
-      message: publicToolText(`This connection lacks ${action} on ${context}. Call clued_owner_request with suggested_request as is, give the Owner the confirm_url it returns, and once it reads approved_once retry on this same connection. No reconnect is needed; do not send the Owner to /grants. If clued_owner_request refuses it, ask the Owner to reconnect this Host with the permission ticked.`),
+      message: `This connection lacks ${action} on ${context}. Call whimwren_owner_request with suggested_request as is, give the Owner the confirm_url it returns, and once it reads approved_once retry on this same connection. No reconnect is needed; do not send the Owner to /grants. If whimwren_owner_request refuses it, ask the Owner to reconnect this Host with the permission ticked.`,
       missing: { context, action, ...(scope ? { scope } : {}) },
       suggested_request: { action: 'connection.permission', resources: [resource], idempotency_key: `${resource}:${day}` },
       ...(role ? { suggested_role: role } : {}),

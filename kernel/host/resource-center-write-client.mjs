@@ -85,7 +85,7 @@ export function createResourceCenterWriteClient({
     url.pathname !== "/v1/resource-center/write" || url.username || url.password || url.search || url.hash) {
     throw new TypeError("A fixed HTTPS Resource Center writer endpoint is required.");
   }
-  if (typeof bindingToken !== "string" || !/^clued_rcw_[A-Za-z0-9_-]{32,}$/.test(bindingToken) ||
+  if (typeof bindingToken !== "string" || !/^(?:whimwren|clued)_rcw_[A-Za-z0-9_-]{32,}$/.test(bindingToken) ||
     typeof resolveProviderIdentity !== "function" || typeof verifyPostcondition !== "function" ||
     typeof persistRecovery !== "function") {
     throw new TypeError("A dedicated writer Binding, trusted provider verifiers and durable recovery store are required.");

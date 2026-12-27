@@ -55,10 +55,10 @@ function drive(options = {}) {
     if (u.pathname === "/drive/v3/files" && (init.method ?? "GET") === "GET") {
       const q = u.searchParams.get("q");
       if (options.listFailure?.(q)) return new Response("{}", { status: 500 });
-      const marker = /value='([^']+)' \} and appProperties has \{ key='clued_onboard_role' and value='([^']+)' \}/.exec(q);
+      const marker = /value='([^']+)' \} and appProperties has \{ key='whimwren_onboard_role' and value='([^']+)' \}/.exec(q);
       const child = /^'([^']+)' in parents and name = '([^']+)'/.exec(q);
       const result = [...files.values()].filter(f => !f.trashed && (marker
-        ? f.appProperties?.clued_onboard_attempt_id === marker[1] && f.appProperties?.clued_onboard_role === marker[2]
+        ? f.appProperties?.whimwren_onboard_attempt_id === marker[1] && f.appProperties?.whimwren_onboard_role === marker[2]
         : child ? f.parents?.[0] === child[1] && f.name === child[2] && f.mimeType === FOLDER : false));
       return Response.json({ files: result });
     }
@@ -269,9 +269,9 @@ test("new root: one root and its tracks are created with markers, then one activ
     { status: "completed", purpose: "onboard", profile: "normal", normal: true, refresh: true });
   const creates = f.google.creates().map(c => JSON.parse(c.init.body));
   assert.equal(creates.length, 4);
-  assert.deepEqual(creates[0], { name: "Whimwren_资料中心", mimeType: FOLDER, appProperties: { clued_onboard_attempt_id: flow.begun.onboard_attempt_id, clued_onboard_role: "root" } },
+  assert.deepEqual(creates[0], { name: "Whimwren_资料中心", mimeType: FOLDER, appProperties: { whimwren_onboard_attempt_id: flow.begun.onboard_attempt_id, whimwren_onboard_role: "root" } },
     "the root has no parents: My Drive");
-  assert.ok(creates.slice(1).every(body => body.parents[0] === "created-1" && body.appProperties.clued_onboard_role === "track:" + body.name));
+  assert.ok(creates.slice(1).every(body => body.parents[0] === "created-1" && body.appProperties.whimwren_onboard_role === "track:" + body.name));
   const stored = f.db.attempts.get(flow.begun.onboard_attempt_id);
   assert.deepEqual(stored.ancestors, ["my-drive"]);
   // Intent strictly before each create; result after it.
@@ -305,7 +305,7 @@ test("callback replay and retry never create a directory twice; a failed activat
   const crash = await fixture();
   const again = await crash.run();
   crash.google.files.set("pre-root", { id: "pre-root", name: "Whimwren_资料中心", mimeType: FOLDER, parents: ["my-drive"], trashed: false, version: "2",
-    appProperties: { clued_onboard_attempt_id: again.begun.onboard_attempt_id, clued_onboard_role: "root" } });
+    appProperties: { whimwren_onboard_attempt_id: again.begun.onboard_attempt_id, whimwren_onboard_role: "root" } });
   await again.complete();
   assert.equal(crash.google.creates().length, 3, "the existing root is reused, only tracks are created");
   assert.equal(crash.db.attempts.get(again.begun.onboard_attempt_id).effects.root.provider_file_id, "pre-root");
@@ -326,7 +326,7 @@ test("two marked objects for one role are ambiguous", async () => {
   const f = await fixture();
   const flow = await f.run();
   for (const id of ["a1", "a2"]) f.google.files.set(id, { id, name: "Whimwren_资料中心", mimeType: FOLDER, parents: ["my-drive"], trashed: false, version: "1",
-    appProperties: { clued_onboard_attempt_id: flow.begun.onboard_attempt_id, clued_onboard_role: "root" } });
+    appProperties: { whimwren_onboard_attempt_id: flow.begun.onboard_attempt_id, whimwren_onboard_role: "root" } });
   assert.equal(await reasonOf(flow.complete()), "onboard_effect_ambiguous");
   assert.equal(f.google.creates().length, 0);
 });
@@ -443,7 +443,7 @@ test("the OAuth callback dispatches a claimed onboard attempt to the onboard hoo
 test("one run at a time: a resume while the callback run holds the lease is refused and creates nothing", async () => {
   let attempt, during;
   const f = await fixture({ drive: { beforeCreate: async body => {
-    if (body.appProperties?.clued_onboard_role !== "root" || during) return;
+    if (body.appProperties?.whimwren_onboard_role !== "root" || during) return;
     during = await reasonOf(f.onboard.resume(attempt));
   } } });
   const flow = await f.run();
@@ -463,7 +463,7 @@ test("a superseded run records the folder it created as an orphan and never fail
   const flow = await f.run();
   assert.equal(await reasonOf(flow.complete()), "onboard_run_superseded");
   const stored = f.db.attempts.get(flow.begun.onboard_attempt_id);
-  const created = f.google.creates().map(c => JSON.parse(c.init.body).appProperties.clued_onboard_role);
+  const created = f.google.creates().map(c => JSON.parse(c.init.body).appProperties.whimwren_onboard_role);
   assert.deepEqual(created, ["root", "track:资料", "track:项目"]);
   assert.deepEqual(stored.strays, [{ role: "track:项目", provider_file_id: "created-3" }]);
   assert.equal(f.db.calls.some(c => c.action === "fail"), false);

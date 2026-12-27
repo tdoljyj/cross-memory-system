@@ -48,7 +48,7 @@ const connection={id:"11111111-1111-4111-8111-111111111111",version:1,provider:"
  auth_mode:"account_policy",root_name:"Whimwren_資料中心",policy_active:true,actions:["inspect"],
  refresh_enabled:true,database_execution_enabled:true,profile_current:true,
  profile_version:1,root_folder_id:"synthetic-root",managed_root:"/whimwren-cloud/google-drive/synthetic-root",
- created_by_clued:true,root_stopped:false,root_stop_generation:1,normal_use_enabled:true,
+ created_by_whimwren:true,root_stopped:false,root_stop_generation:1,normal_use_enabled:true,
  physical_location:{status:"verified",source:"google_drive_metadata",root_name:"Physical folder (1)",path:"我的云端硬盘/Physical folder (1)"}};
 const normal={read_generation:1,disclosure_version:"synthetic-normal/1",provider_scope_profile:"normal",
  normal_use:true,reconsent_required:false,refresh_token_count:1,refresh_token_warning:false,refresh_token_blocked:false};
@@ -209,7 +209,7 @@ test("created-root deletion first reads a snapshot; cancel makes no mutation; co
 });
 
 test("picked or unverified created roots allow connection-only deletion without an upstream trash request",async()=>{
- for(const c of [{...revoked,created_by_clued:false},revoked]){
+ for(const c of [{...revoked,created_by_whimwren:false},revoked]){
  const f=await ready([c]);f.click("删除连接");await f.settle();assert.equal(f.requests.length,1);
  assert.ok(!f.text().includes("删除连接并移入回收站"));f.click("仅删除连接，保留文件夹");await f.settle();
  const b=JSON.parse(f.requests[1].init.body);assert.equal(b.confirmation.trash_created_root,false);assert.ok(!("metadata_digest"in b.confirmation));
@@ -331,7 +331,7 @@ test("connection and profile CAS drift explain refreshing the list while a forei
 
 test("known inactive state and picked provenance explain why preview is not dispatched",async()=>{
  for(const [row,expected] of [[revoked,"目前未处于已连接状态"],
-  [{...connection,created_by_clued:false},"已有或自行选择的文件夹"]]){
+  [{...connection,created_by_whimwren:false},"已有或自行选择的文件夹"]]){
   const f=await ready([row]),i=f.requests.length;f.click("删除连接");await f.settle();
   assert.ok(f.text().includes(expected));assert.ok(!f.text().includes("删除连接并移入回收站"));
   assert.equal(f.requests.length,i);f.click("取消");await f.settle();assert.equal(f.requests.length,i);

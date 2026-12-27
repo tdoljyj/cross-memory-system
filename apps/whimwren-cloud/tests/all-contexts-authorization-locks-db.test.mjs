@@ -330,7 +330,7 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
         from pg_proc p where p.oid=any(array[
           'public.whimwren_development_owner_v14(jsonb)'::regprocedure::oid,
           'whimwren_private.development_execute_before_authorization_v14(uuid,uuid,boolean,jsonb)'::regprocedure::oid,
-          'whimwren_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure::oid,
+          'whimwren_private.ii_pub_whimwren_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure::oid,
           'public.whimwren_authorization_manage_v12(jsonb)'::regprocedure::oid,
           'public.whimwren_owner_request_v1(text,jsonb)'::regprocedure::oid,
           'public.whimwren_owner_grant_v1(jsonb)'::regprocedure::oid,

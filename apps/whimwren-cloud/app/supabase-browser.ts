@@ -9,8 +9,6 @@ import { resolveSupabasePublicConfig } from "./supabase-public-config";
 const { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } = resolveSupabasePublicConfig({
   VITE_WHIMWREN_SUPABASE_URL: import.meta.env.VITE_WHIMWREN_SUPABASE_URL,
   VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY,
-  VITE_CLUED_SUPABASE_URL: import.meta.env.VITE_CLUED_SUPABASE_URL,
-  VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_CLUED_SUPABASE_PUBLISHABLE_KEY,
 });
 type RestoredSession = { session: Session | null; error: Error | null; authType: string | null };
 type AuthWindow = Window & {

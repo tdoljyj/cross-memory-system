@@ -10,7 +10,7 @@ generic administration, new storage permissions, or whole-Host isolation.
 
 Service-role-only enrollment pins an existing profile/version and exact
 reader/writer IDs. No profile, Artifact, OAuth scope or writer is created.
-The dedicated `clued_rcr_` credential can rotate in the last two hours, inspect
+The dedicated `whimwren_rcr_` credential can rotate in the last two hours, inspect
 its generation, or stop. It indirectly delegates the same create-only writer
 authority and therefore stays in Host secret storage, never consumer input.
 Stable Binding IDs retain their original source Decisions. An enrollment marker

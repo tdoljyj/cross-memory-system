@@ -26,8 +26,8 @@
         "openWorldHint": false
       },
       "_meta": {
-        "clued/requiredScopes": [],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/requiredScopes": [],
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -113,10 +113,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -177,10 +177,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -302,10 +302,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -341,10 +341,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -391,10 +391,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -430,10 +430,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -464,10 +464,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -490,10 +490,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -516,10 +516,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -609,10 +609,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -723,10 +723,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -802,10 +802,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -838,10 +838,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -896,10 +896,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -1128,10 +1128,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "audit:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -1259,10 +1259,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -1310,10 +1310,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -1398,10 +1398,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -1890,10 +1890,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2087,10 +2087,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2190,10 +2190,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2274,10 +2274,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2313,11 +2313,11 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read",
           "audit:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2373,10 +2373,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2433,10 +2433,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2486,10 +2486,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2578,10 +2578,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:write"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2618,10 +2618,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2771,10 +2771,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2834,10 +2834,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -2918,10 +2918,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3006,10 +3006,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3114,10 +3114,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3176,10 +3176,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3222,10 +3222,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3539,10 +3539,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3570,10 +3570,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3614,10 +3614,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3720,10 +3720,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3746,10 +3746,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3852,10 +3852,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3878,10 +3878,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     },
     {
@@ -3933,10 +3933,10 @@
         "openWorldHint": true
       },
       "_meta": {
-        "clued/requiredScopes": [
+        "whimwren/requiredScopes": [
           "context:read"
         ],
-        "clued/scopeEnforcement": "server-side"
+        "whimwren/scopeEnforcement": "server-side"
       }
     }
   ]

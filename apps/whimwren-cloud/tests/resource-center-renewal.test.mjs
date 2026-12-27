@@ -10,7 +10,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const hash = v => createHash("sha256").update(v).digest("hex");
 
 test("renewal status, rotation and stop retain their dedicated transport on the fixed Whimwren origin", async t => {
-  const token = "clued_rcr_" + "a".repeat(64), calls = [], timeouts = new WeakMap(), originalTimeout = AbortSignal.timeout;
+  const token = "whimwren_rcr_" + "a".repeat(64), calls = [], timeouts = new WeakMap(), originalTimeout = AbortSignal.timeout;
   t.mock.method(AbortSignal, "timeout", ms => { const signal = originalTimeout.call(AbortSignal, ms);timeouts.set(signal, ms);return signal; });
   for (const action of ["status", "rotate", "stop"]) {
     const request = { action, request_id: randomUUID() };
@@ -33,7 +33,7 @@ test("renewal status, rotation and stop retain their dedicated transport on the 
 function fixture() {
   let time = Date.now();
   const initial = { contract: "clued.resource-center-renewal-state/1", sequence: 0, phase: "active", profile_id: randomUUID(), grant_id: randomUUID(), generation: 0,
-    reader: "clued_rcb_" + "a".repeat(64), writer: "clued_rcw_" + "b".repeat(64), renewal: "clued_rcr_" + "c".repeat(64), expires_at: new Date(time + 3600000).toISOString() };
+    reader: "whimwren_rcb_" + "a".repeat(64), writer: "whimwren_rcw_" + "b".repeat(64), renewal: "whimwren_rcr_" + "c".repeat(64), expires_at: new Date(time + 3600000).toISOString() };
   let state = structuredClone(initial);const rows = [], calls = [];let committed;
   const store = { read: () => structuredClone(state), append: async s => { rows.push(structuredClone(s));state = structuredClone(s); } };
   const request = async (token, req) => {
@@ -51,7 +51,7 @@ test("durable pending precedes remote rotation; one sealed generation activates 
   const f = fixture();const result = await f.run();assert.equal(result.status, "rotated");
   assert.equal(f.rows[0].phase, "pending");assert.equal(f.rows[1].attempts, 1);
   assert.equal(f.calls.length, 2);assert.equal(f.store.read().generation, 1);
-  assert.equal(activeRenewalCredentials(f.store.read(), f.initial.profile_id).writer.startsWith("clued_rcw_"), true);
+  assert.equal(activeRenewalCredentials(f.store.read(), f.initial.profile_id).writer.startsWith("whimwren_rcw_"), true);
   assert.equal(JSON.stringify(result).includes("whimwren_rc"), false);
   assert.equal((await f.run()).status, "not_due");assert.equal(f.calls.length, 2);
 });
@@ -146,14 +146,14 @@ test("stop after rotation reply prevents successor activation", async () => {
 test("dedicated renewal transport never echoes token hashes, rejects other credential roles", async () => {
   const worker = await loadContinuityWorker(), original = globalThis.fetch;let calls = 0;
   globalThis.fetch = async (_, options) => {
-    calls++;assert.equal(JSON.parse(options.body).p_token_hash, hash("clued_rcr_" + "a".repeat(64)));
+    calls++;assert.equal(JSON.parse(options.body).p_token_hash, hash("whimwren_rcr_" + "a".repeat(64)));
     return Response.json({ status: "rotated", grant_id: randomUUID(), generation: 1, reader_hash: "should-not-leak" });
   };
   const call = token => worker.fetch(new Request("https://kooyumi.pixelgrav.com/v1/resource-center/renew", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ contract: "whimwren.resource-center-renewal/1", request: { action: "rotate", reader_hash: "private" } }) }), { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch() {} } }, { waitUntil() {} });
   try {
-    for (const prefix of ["clued_rcw_", "clued_rcb_", "whimwren_bnd_"]) assert.equal((await call(prefix + "a".repeat(64))).status, 403);
-    assert.equal(calls, 0);const response = await call("clued_rcr_" + "a".repeat(64));assert.equal(response.headers.get("cache-control"), "no-store");
+    for (const prefix of ["whimwren_rcw_", "whimwren_rcb_", "whimwren_bnd_"]) assert.equal((await call(prefix + "a".repeat(64))).status, 403);
+    assert.equal(calls, 0);const response = await call("whimwren_rcr_" + "a".repeat(64));assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.text();assert.equal(body.includes("hash"), false);assert.equal(body.includes("private"), false);
   } finally { globalThis.fetch = original; }
-  await assert.rejects(callRenewal("clued_rcr_" + "a".repeat(64), {}, async () => Response.json({ status: "active", secret: "x" })), /INVALID/);
+  await assert.rejects(callRenewal("whimwren_rcr_" + "a".repeat(64), {}, async () => Response.json({ status: "active", secret: "x" })), /INVALID/);
 });

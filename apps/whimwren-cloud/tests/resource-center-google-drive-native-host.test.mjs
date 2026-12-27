@@ -20,8 +20,8 @@ test("prepare's third provider traversal cannot replace the admitted intermediat
     get_drive_credential: async () => ({ access_token: "synthetic-test-token", scope:
       "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly" }),
     authority_endpoint: "https://example.test/v1/resource-center/authority",
-    authority_binding_token: "clued_rcb_" + "a".repeat(40),
-    writer_endpoint: "https://example.test/v1/resource-center/write", writer_binding_token: "clued_rcw_" + "b".repeat(40),
+    authority_binding_token: "whimwren_rcb_" + "a".repeat(40),
+    writer_endpoint: "https://example.test/v1/resource-center/write", writer_binding_token: "whimwren_rcw_" + "b".repeat(40),
     persist_recovery: async () => {}, persist_provider_attempt: async () => {},
     authority_fetch: async (url, options) => {
       const body = JSON.parse(options.body), r = body.request;

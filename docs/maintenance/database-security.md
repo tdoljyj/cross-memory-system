@@ -33,12 +33,12 @@ What the catalog showed behind them:
   `authenticated`): retired versions the Worker replaced with `_v2` successors,
   a self-revoke path nothing calls, a retired exemption flow and the MTPE
   digests. Tests still call 7 of them (see Kept).
-- `clued_private.legacy_inventory_complete` and `mtpe_m0.guard_condition6_d3_change`
+- `whimwren_private.legacy_inventory_complete` and `mtpe_m0.guard_condition6_d3_change`
   were executable through `PUBLIC`.
 - `whimwren_private.authorization_scope_union_v12` and the two MTPE digests had a
   mutable `search_path`.
 - `anon` held TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on 5 public tables
-  (`whimwren_agent_bindings`, `clued_audit_receipts`, `whimwren_context_checkpoints`,
+  (`whimwren_agent_bindings`, `whimwren_audit_receipts`, `whimwren_context_checkpoints`,
   `whimwren_context_events`, `whimwren_context_heads`), `authenticated` on those and
   `devices` and `profiles`. TRUNCATE ignores RLS. postgres's default privileges in
   `public` granted the same to every new table.
@@ -49,10 +49,10 @@ Only privileges and one setting; nothing is created, dropped or rewritten.
 
 1. EXECUTE revoked from `PUBLIC`, `anon` and `authenticated`:
    `whimwren_development_oauth_call_v14(jsonb)`, `whimwren_authorization_revoke_self_v12(text)`,
-   `clued_canonical_export(text, jsonb)`, `clued_project_list(text, jsonb)`,
+   `whimwren_canonical_export(text, jsonb)`, `whimwren_project_list(text, jsonb)`,
    `whimwren_user_project_list(jsonb)`, and in production also `mtpe_m0_structure_digest()`
    and `mtpe_m0_grants_digest()` (whose `search_path` is pinned to `''`).
-2. EXECUTE revoked from `PUBLIC`: `clued_private.legacy_inventory_complete(uuid)`
+2. EXECUTE revoked from `PUBLIC`: `whimwren_private.legacy_inventory_complete(uuid)`
    and, in production, `mtpe_m0.guard_condition6_d3_change()`.
 3. EXECUTE revoked from `authenticated`, kept for `anon`: the nine
    `whimwren_integration_*_v1` Binding RPCs, `whimwren_authorization_revoke_issuer_v12`,
@@ -98,7 +98,7 @@ so their grants stay until those tests move to the successors:
 
 | Function | Kept for | Called by |
 |---|---|---|
-| `clued_project_mutate(text, jsonb)` | `anon` | about ten db tests create projects through it |
+| `whimwren_project_mutate(text, jsonb)` | `anon` | about ten db tests create projects through it |
 | `whimwren_storage_jobs_v2(text, jsonb)` | `anon` | `resource-center-policy-transition-db.fixture.mjs` |
 | `whimwren_storage_recovery_oauth_start_v1(text, jsonb)` | `authenticated` | `resource-center-credential-recovery-oauth-db.fixture.mjs` |
 | `whimwren_user_canonical_export(jsonb, text)`, `whimwren_user_project_mutate(jsonb, text)` | `authenticated` | `supabase/tests/m1_runtime_contracts.test.sql` (G4 gate) |
@@ -117,12 +117,12 @@ to any role that ever gets through the first.
 ```sql
 grant execute on function public.whimwren_development_oauth_call_v14(jsonb) to public;
 grant execute on function public.whimwren_authorization_revoke_self_v12(text) to anon, authenticated;
-grant execute on function public.clued_canonical_export(text, jsonb) to anon;
-grant execute on function public.clued_project_list(text, jsonb) to anon;
+grant execute on function public.whimwren_canonical_export(text, jsonb) to anon;
+grant execute on function public.whimwren_project_list(text, jsonb) to anon;
 grant execute on function public.whimwren_user_project_list(jsonb) to authenticated;
 grant execute on function public.mtpe_m0_structure_digest() to public;     -- production only
 grant execute on function public.mtpe_m0_grants_digest() to public;        -- production only
-grant execute on function clued_private.legacy_inventory_complete(uuid) to public;
+grant execute on function whimwren_private.legacy_inventory_complete(uuid) to public;
 grant execute on function mtpe_m0.guard_condition6_d3_change() to public;  -- production only
 -- each of the 14 functions in item 3:
 grant execute on function public.whimwren_integration_status_v1(text, jsonb) to authenticated;
@@ -218,7 +218,7 @@ Production check after applying (read-only): a live Binding still works
 through the Worker. Calling `whimwren_work_claims_active_v1` with that Binding's
 stored `token_hash` as `p_token_hash` must be refused.
 
-The old values are kept in `clued_private.credential_proof_backup_v1`, and the
+The old values are kept in `whimwren_private.credential_proof_backup_v1`, and the
 rewritten function definitions in `whimwren_private.credential_function_backup_v1`.
 Both are kept until `delete_after` (seven days); the `pg_cron` job
 `whimwren-credential-backup-purge` (`clued-credential-backup-purge` before 20261224238000) then deletes them. Rollback works only while the
