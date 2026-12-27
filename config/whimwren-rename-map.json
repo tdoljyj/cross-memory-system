@@ -810,11 +810,12 @@
    "batch": "B3",
    "status": "coexisting",
    "files": [
-    ".claude/settings.json"
+    ".claude/settings.json",
+    "tests/test_whimwren_work_claim_guard.py"
    ],
-   "token": "__clued_work_|__clued_session_resume",
+   "token": "(?:__clued_work_|__clued_session_resume|clued)",
    "switch": "可改",
-   "cutover": "钩子同时认新旧前缀，旧前缀到 B8 再删；12-24 核：#1978 已把钩子命令换成 scripts/hooks/whimwren_*.py；匹配式写成 mcp__.*__(clued|whimwren)_work_… 和 …_session_resume，按整词数时其中的 clued 计在 b8-repo-code，mcp__Clued__clued_* 权限计在 b6-mcp-tools，本行命中恒为 0",
+   "cutover": "钩子同时认新旧前缀，旧前缀到 B8 再删；12-24 核：#1978 已把钩子命令换成 scripts/hooks/whimwren_*.py；匹配式写成 mcp__.*__(clued|whimwren)_work_… 和 …_session_resume，按整词数时其中的 clued 在本行 files 内计在本行（含守卫测试对应断言），mcp__Clued__clued_* 权限计在 b6-mcp-tools",
    "reason": "Claude Code 钩子的匹配式"
   },
   {
@@ -1131,6 +1132,304 @@
    ],
    "token": ".*",
    "reason": "测试里回放的历史数据与历史路径：当时的工作流名和运行记录（test_compute_panel、test_p6_release 的 archive 路径）、更名治理清单里的旧文档名、mps03 的固定非生产项目 id，以及「打包里不许再出现旧名」「审查件里不许有旧夹具」这类反向断言"
+  },
+  {
+   "id": "b4-hook-env-fallbacks",
+   "action": "rename",
+   "batch": "B4",
+   "status": "coexisting",
+   "files": [
+    "scripts/hooks/**",
+    "scripts/memory.py",
+    "tests/test_whimwren_capture_guard.py",
+    "tests/test_whimwren_rules.py",
+    "tests/test_whimwren_version_check.py",
+    "tests/test_whimwren_work_claim_guard.py",
+    "tests/test_claude_code_plugin.py",
+    "tests/test_development_completion_entry.py",
+    "tests/test_model_development_windows_namespace.py",
+    "tests/test_model_local_completion_execution.py",
+    "tests/test_model_observed_completion_execution.py",
+    "tests/test_model_provider_timing_saved_projection.py",
+    "tests/test_model_development_host_bridge.cjs"
+   ],
+   "token": "(?:CLUED_|CLUED_HOOK_PYTHON|CLUED_CAPTURE_GUARD|CLUED_WORK_CLAIM|CLUED_SUPABASE_URL|CLUED_SUPABASE_PUBLISHABLE_KEY|CLUED_CONTEXT_READ_TOKEN|CLUED_WORK_CLAIM_GUARD|CLUED_MODEL_SOURCE_TEST_TEMP_ROOT|CLUED_MODEL_SOURCE_TEST_|CLUED_VERSION_CHECK|CLUED_ORIGIN)",
+   "switch": "需 Owner",
+   "cutover": "钩子、memory.py 与测试对 CLUED_* 旧环境变量的兜底读取：新 WHIMWREN_* 名已优先在用，旧名只是回退（代码注释写明 final clean-up 删）。本片不改任何读取逻辑；等 B4 窗口 Owner 同步改完 GitHub 环境变量/密钥名（b4-github-vars / b4-ci）后，同窗口删旧环境变量兜底和对应测试断言。",
+   "reason": "CLUED_* 旧环境变量兜底读取（B4 变量/密钥改名窗口统一切换，留 b8-repo-code 之外单独跟踪）"
+  },
+  {
+   "id": "b8-bootstrap-clued-components",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "scripts/hooks/whimwren_version_check.py",
+    "tests/test_whimwren_version_check.py"
+   ],
+   "token": "clued_components",
+   "switch": "可改",
+   "cutover": "服务端 apps/whimwren-cloud/worker/continuity.ts 仍同时返回 whimwren_components 与 clued_components（注释说明到旧装机钩子退役后再停发旧字段），版本检查钩子读新键再回退 clued_components。B8 收尾在服务端停发旧字段、确认旧装机钩子退役后，同 PR 删读侧 fallback 与测试字面量；本片不提前删。",
+   "reason": "bootstrap 响应字段 clued_components 的新旧并存读取"
+  },
+  {
+   "id": "b8-local-clued-state-dir",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    ".gitignore",
+    "scripts/hooks/whimwren_work_claim_guard.py",
+    "tests/test_whimwren_work_claim_guard.py"
+   ],
+   "token": "(?:\\.clued|\\.clued/work-claim\\.json)",
+   "switch": "可改",
+   "cutover": "旧 checkout 的 .clued/work-claim.json 与本地状态目录兜底：LOCAL_STATE_DIRS 已含 .whimwren 并保留 .clued 兼容，代码注释写明 final clean-up batch 删。B8 删旧兼容窗口统一删 LEGACY_CLAIM_FILE 回退、LOCAL_STATE_DIRS 旧项、.gitignore 条目与对应测试；本片不提前删。",
+   "reason": "旧本地状态目录 .clued 与旧 claim 文件路径的兼容读取"
+  },
+  {
+   "id": "b8-rc-token-prefix-dual-accept",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "kernel/host/resource-center-authority-client.mjs",
+    "kernel/host/resource-center-renewal.mjs",
+    "kernel/host/resource-center-write-client.mjs"
+   ],
+   "token": "clued",
+   "switch": "需单独发布",
+   "cutover": "资源中心 _rcb_/_rcr_/_rcw_ 令牌正则在 b6-credential-prefixes 21 类之外：云端已签发 whimwren_ 前缀，host 侧正则同时认 clued_ 旧前缀是为了兼容尚未过期/轮换的存量令牌。待旧前缀令牌全部过期或轮换后（B8 收尾窗口单独发布）删正则中的 clued 分支，并同步资源中心测试；本片不改正则。",
+   "reason": "资源中心绑定/续期/写入令牌旧前缀 clued_ 的双认"
+  },
+  {
+   "id": "b8-drive-legacy-artifact-names",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "kernel/policy/resource-center-mutation-policy.mjs"
+   ],
+   "token": "(?:clued_resource|Clued_|Clued-named|/clued)",
+   "switch": "可改",
+   "cutover": "存量 Drive 资料中心产物仍带旧名：旧 artifact role clued_resource、改名前已建文件夹里的 Clued_资料中心使用前必读.md，以及 island rule 对旧名路径段 /clued/ 的识别（正则已新旧都认）。需确认存量文件夹导航文件与 artifact role 已迁移或不再支持旧格式后，在 B8 收尾删旧分支并同步测试；本片不硬改。",
+   "reason": "资料中心存量 Drive 文件/目录名与旧 artifact role 的兼容识别"
+  },
+  {
+   "id": "b8-resource-center-dual-ids",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "kernel/policy/resource-center-contract-ids.mjs",
+    "scripts/whimwren-dual-ids.test.mjs"
+   ],
+   "token": "(?:clued|clued\\.resource-center-recovery/1|clued\\.resource-center-write/1|clued\\.storage-job-execution/1|clued\\.resource-center-renewal-state/1|clued\\.resource-center-daily-job/1|beamingface\\.x/1)",
+   "switch": "需 Owner",
+   "cutover": "点分契约标识（contract/schema/policy_version）旧前缀 clued. 与本地 journal/哈希字节的兼容：contractIdVariants / legacyContractId / parseDailyLedger 读侧新旧双认，legacyContractId 只为哈希字节或改名前本地 journal 生成旧形；另含双 ID 测试里的负例占位字面量 beamingface.x/1。按 b8-protocol-ids 同规，已写进 journal/记录的标识删旧需 Owner 定新协议版本窗口，本片只改台账归类不改代码。",
+   "reason": "资源中心协议点分 ID 的 clued. 旧形读写兼容与其专用双 ID 测试"
+  },
+  {
+   "id": "b8-legacy-schema-readers",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "scripts/model-program/development_completion_entry.py",
+    "scripts/model-program/development_host_bridge.cjs",
+    "scripts/model-program/prepare_m2_stage_binding.py",
+    "scripts/model-program/run_t0_training_smoke.py",
+    "scripts/model-program/validate_development_profile_preparation.py",
+    "scripts/model-program/validate_m2_scoped_successor.py",
+    "scripts/governance/validate_multitrack_projection.py",
+    "scripts/build-local-release-candidate.mjs",
+    "scripts/verify-v17-reference-erratum.py"
+   ],
+   "token": "(?:clued|clued\\.fixed-development-child-bootstrap/1|clued\\.development-currentness-channel/1|clued\\.fixed-development-startup/1|clued\\.model-program\\.m2-stage-binding-request/1|clued\\.t0-bigram-checkpoint/1|clued\\.model-m2-scoped-consumer-envelope/1|clued\\.multitrack-repository-track/1|clued\\.v15\\.v12-build-input/1|clued\\.v17\\.reference-erratum/1)",
+   "switch": "可改",
+   "cutover": "模型开发链路、治理投影、本地构建输入与 v17 erratum 的 SCHEMAS / inputSchemas 双 schema 读取：写侧已写 whimwren. 新名，读侧保留 clued. 旧名用于读改名前落盘的回执/checkpoint/请求文件（含 \"clued.\" + 拼接写法与说明注释）。B8 收尾确认不再消费改名前旧 schema 产物后，同 PR 删 fallback 字面量并更新对应测试；本片不改双 schema 元组。",
+   "reason": "本地落盘产物旧 clued. schema 值的读侧双认兜底"
+  },
+  {
+   "id": "b8-local-mirror-legacy-metadata",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "scripts/isolated_mirror.py",
+    "scripts/verification_context.py",
+    "scripts/memory.py",
+    "scripts/sync-memory.py",
+    "tests/test_p3_isolated_mirror.py"
+   ],
+   "token": "(?:clued\\.local-mirror-backup-record\\.v1|clued\\.local-mirror-backup-control\\.v1|\\.clued-backup-record\\.json|\\.clued-backup-control\\.json|clued\\.local-mirror-switch-journal\\.v1|clued\\.local-mirror-backup-policy\\.v1|clued\\.local-mirror-audit\\.v1|clued\\.endpoint-trust\\.v1|clued\\.local-mirror-generation\\.v1|\\.clued-mirror-generation\\.json|clued-endpoint-trust\\.json|config/clued-endpoint-trust\\.json)",
+   "switch": "可改",
+   "cutover": "本地隔离镜像与检出配置的旧文件名/旧 contract 值兼容（LEGACY_* 常量与 LEGACY_ENDPOINT_TRUST_NAME 回退，memory.py 对改名前检出缺新配置时回退读 config/clued-endpoint-trust.json）：用于读改名前生成的镜像备份记录、代际标记和端点信任文件。B8 收尾确认旧本地镜像与旧检出已迁移或不再支持后，删 LEGACY_* 常量/分支并同步删 test_p3_isolated_mirror.py 旧格式用例；本片不改读侧逻辑。",
+   "reason": "本地镜像元数据与端点信任配置旧文件名/旧 contract 的兼容读取"
+  },
+  {
+   "id": "b8-ci-health-legacy-transport",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "tests/test_ci_health.py"
+   ],
+   "token": "(?:clued|Clued|automation/clued-ci-health-event|clued-ci-health-event:v1|clued\\.ci-health-report/v1)",
+   "switch": "可改",
+   "cutover": "CI health 旧 transport 分支 automation/clued-ci-health-event、旧 PR 标题/正文标记与 clued.ci-health-report/v1 的读取断言：对应被测模块的 LEGACY_TRANSPORT_* 常量用于读/清理改名前的远端 transport 分支与旧 schema 报告，且测试校验新 PR_BODY 不再含 Clued。B8 收尾在清理远端旧分支并删被测模块 LEGACY_* 常量时同步删这些断言；本片不改测试。",
+   "reason": "CI health 旧 transport 分支/正文标记与旧报告 schema 双认测试"
+  },
+  {
+   "id": "keep-b8-drive-app-properties",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "kernel/host/resource-center-google-drive-absence.mjs",
+    "kernel/host/resource-center-google-drive-create-effect.mjs",
+    "kernel/host/resource-center-google-drive-destructive-effect.mjs",
+    "kernel/host/resource-center-google-drive-modify-effect.mjs",
+    "kernel/host/resource-center-google-drive-registration-recovery.mjs",
+    "kernel/host/resource-center-google-drive-replace-effect.mjs",
+    "kernel/host/resource-center-google-drive-semantic-recovery.mjs"
+   ],
+   "token": "(?:clued_intent_id|clued_request_sha256|appProperties\\.clued_intent_id|\\.clued_intent_id|\\.clued_request_sha256|clued_)",
+   "reason": "Google Drive appProperties 幂等标记键：写侧仍只写 clued_intent_id / clued_request_sha256（注释明写「写侧仍写旧键，读方都认了再切」），读侧已新旧双认；全仓含云端 Worker 测试共 26 个文件引用，切换写侧必须等全部在读客户端升级后单独发布并处理存量标签，不能在 B8 代码片单切写键"
+  },
+  {
+   "id": "keep-b8-pinned-executable-flags",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/model-program/observed_completion_execution.py",
+    "tests/test_model_observed_completion_execution.py"
+   ],
+   "token": "(?:--clued-observation-handle|--clued-input-token-limit|--clued-total-token-limit)",
+   "reason": "外部可执行文件的 CLI 参数名：observed_completion_execution 调的是 plan[\"executable\"] 中由 EXECUTABLE_PIN SHA256 钉死的外部二进制，--clued-* flag 名由该外部程序定义，改参数名会直接调不通；对应测试断言同一 argv，故保持不动"
+  },
+  {
+   "id": "keep-b8-hashed-and-historical-receipts",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/model-program/development_request_host.cjs",
+    "scripts/model-program/validate_m0_foundation.py",
+    "scripts/model-program/validate_m1_entry_bindings.py",
+    "scripts/model-program/validate_m1_harness.py",
+    "scripts/model-program/validate_m1_package_profile.py",
+    "scripts/model-program/validate_m2_scoped_successor.py",
+    "scripts/mps04/check_live_native_nonprod.py"
+   ],
+   "token": "(?:clued\\.fixed-development-request-authorization-payload/1|CLUED_FIRST_PARTY_MODEL_SYSTEM_PLAN_V1_0_1_ACCEPTED|CLUED_MODEL_M1_|CLUED_MODEL_M2_|clued-auth-test)",
+   "reason": "哈希/历史回执/固定目标 ID：request-authorization-payload schema 参与 Owner 已批准请求的 request_sha256（作者注释明写不改名）；M0 verdict 与 M1/M2 LEGACY_RESULT_PREFIX / CLUED_MODEL_M2_ 用来核对改名前已签发回执及固定 pr441 历史副本抛出的错误码；clued-auth-test 是 MPS-04 非生产探针绑定的固定目标 ID（PR #274），均不可按品牌名替换"
+  },
+  {
+   "id": "keep-b8-m0d-frozen-artifacts",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/information-flow/m0d-bundle-observation.mjs",
+    "scripts/information-flow/m0d-part-a.mjs",
+    "scripts/information-flow/m0d-regression.mjs"
+   ],
+   "token": "(?:clued\\.information-flow\\.m0d\\.bundle-observation/1|clued\\.information-flow\\.m0d\\.parent-reverification/1|clued\\.information-flow\\.m0d\\.regression/1|Clued_Information_Flow_M0A_Frozen_recovered\\.zip|Clued_Information_Flow_MVP0|Clued_Information_Flow_M0B_Frozen_recovered\\.zip|Clued_Information_Flow_M0B_Prompt_Pack|Clued_Information_Flow_M0C_Frozen_0\\.3\\.2-m0c_r3\\.zip|Clued_Information_Flow_M0C_Frozen_0\\.3\\.2-m0c_r3|clued_user_record_write)",
+   "reason": "M0D 冻结验收物与已归档片段：m0d 三个 schema/contract 值已写入 archive/artifacts/clued-validation/ 下归档产物并参与复验；Clued_Information_Flow_* 是磁盘上不可改的历史冻结 zip 包/目录原名；clued_user_record_write 来自已归档 SQL 测试权限片段引用，均须按原字面量核对"
+  },
+  {
+   "id": "keep-b8-memory-snapshot-contract",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/memory.py"
+   ],
+   "token": "clued.two-level-five-view.snapshot",
+   "reason": "现行记忆快照 manifest 合同名：memory.py 用它严格校验 artifacts/clued-two-level-snapshots/current.json 指向的现行快照（跨端 Clued v1.6 合同 clued.two-level-five-view.snapshot，与外部 Clued 云服务/快照格式一致），改掉会直接报 manifest:contract 校验失败"
+  },
+  {
+   "id": "keep-b8-historical-manifest-filename",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/whimwren_components.py"
+   ],
+   "token": "config/clued-components.json",
+   "reason": "读历史 git 提交的路径常量 MANIFEST_BEFORE_RENAME：只用于 --base 比较和找发布提交时读改名前提交里的登记表路径，历史提交中的文件名永远不会变，故本常量不可改名（当前检出已只认 config/whimwren-components.json）"
+  },
+  {
+   "id": "keep-b8-retired-skill-names",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/update_whimwren_skills.py",
+    "scripts/test_update_whimwren_skills.py"
+   ],
+   "token": "(?:clued|clued-developer|clued-user|clued-continuity)",
+   "reason": "已退役旧 skill 名的清理名单 RETIRED_NAMES：安装/更新脚本靠这些旧名识别并清理用户机器上遗留的旧 skill 目录，测试专门验证对 clued-user 旧目录报 DIFFERENT；改成新名就永远清不到旧目录"
+  },
+  {
+   "id": "keep-b8-plugin-negative-test-literals",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "tests/test_claude_code_plugin.py"
+   ],
+   "token": "(?:clued|kooyumi|kooyomi|beamingface|clued@clued-private)",
+   "reason": "插件品牌回归负例断言：断言旧目录 integrations/claude-code/clued 已不存在、包内容不含 clued/kooyumi/kooyomi/beamingface 旧品牌正则，并仅放行 README 迁移说明里的一次性旧安装命令 clued@clued-private；这些字面量就是测试靶子本身，不能改名"
+  },
+  {
+   "id": "keep-b8-claim-trailer-protocol",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "tests/test_whimwren_work_claim_guard.py"
+   ],
+   "token": "(?:Clued-Work-Claim|Clued-Work-Scope|nClued-Work-Claim|nClued-Work-Scope)",
+   "reason": "现行准入提交尾注协议字面量：scripts/ci/whimwren-work-admission.mjs 的 CLAIM_TRAILER 只认 Clued-Work-Claim:（单一名字、未做双名），测试同时覆盖 Stale/Explanatory 文本中的 \nClued-Work-Claim 边界（故 token 带前导 n）。改名须与准入解析器、PR 模板及在途 PR 同一窗口切，本片不单独改测试字面量"
+  },
+  {
+   "id": "b8-legacy-skill-dir-name",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "scripts/hooks/whimwren_version_check.py"
+   ],
+   "token": "clued",
+   "switch": "可改",
+   "cutover": "用户机器上旧装机留下的 clued 技能目录名：版本检查遍历 (\"whimwren\", \"clued\") 找旧副本并在提示文案里写明删除旧 clued Skill（与 b3-old-skill-compat 同一意图）。B8 收尾确认旧装机技能副本退役后，删遍历列表里的 clued 与提示文案；本片不改提示逻辑。",
+   "reason": "本机旧名技能目录 clued 的查找与删除提示兼容"
+  },
+  {
+   "id": "keep-b8-naming-inventory-tool",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/whimwren-naming-surface-inventory.py"
+   ],
+   "token": "(?:Clued|:clued)",
+   "reason": "命名面盘点工具自身：靠正则里的 clued 模式匹配旧 URN 与旧品牌标识以盘点改名残留面，docstring 亦需写明 Whimwren (formerly Clued)；属改名工具性质，B8 收尾随盘点工具处置"
+  },
+  {
+   "id": "keep-b8-retired-mcp-comment-tokens",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "tests/test_whimwren_capture_guard.py",
+    "tests/test_whimwren_version_check.py"
+   ],
+   "token": "clued_",
+   "reason": "测试内联注释里的 clued_* 词片段：两处都在说明「已退役的 clued_* 工具名会被服务端拒收」，对应测试输入字面量 mcp__Clued__clued_* 已由前面 b6 行归类；注释里的旧工具名前缀按原意保留"
+  },
+  {
+   "id": "keep-b8-explanatory-docstrings",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/model-program/whimwren_rename_successor.py",
+    "tests/test_model_workflow_domain_contract.py"
+   ],
+   "token": "(?:Clued|clued)",
+   "reason": "历史事实说明文字：successor 模块 docstring 说明把新名映射回历史 Clued 名；模型测试注释说明可信 job 的 runner 标签曾从 clued 迁到 whimwren（解释为何定义哈希变化），改动会让说明与历史事实不符"
   },
   {
    "id": "b8-repo-code",
