@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { createResourceCenterAuthorityClient } from "../../../kernel/host/resource-center-authority-client.mjs";
 
-const TOKEN = `clued_rcb_${"a".repeat(40)}`;
+const TOKEN = `whimwren_rcb_${"a".repeat(40)}`;
 const profile = { profile_id: "registered-profile", profile_version: "2" };
 const mutation = {
   operation: "create", destination_path: "G:/My Drive/Whimwren_资料中心/20_P/主题",

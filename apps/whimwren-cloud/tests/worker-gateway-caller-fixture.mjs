@@ -278,7 +278,7 @@ export async function assertAuthorizationSuccessorBoundary(db, before) {
     ['public.whimwren_authorization_manage_v12(jsonb)','authorization_writer_guard_v2'],
     ['public.whimwren_user_project_mutate_v2(jsonb,text)','authorization_writer_guard_v2'],
     ['public.whimwren_project_mutate_v2(text,jsonb)','authorization_writer_project_hint_v2(p_token_hash,true)'],
-    ['whimwren_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)','authorization_writer_guard_v2'],
+    ['whimwren_private.ii_pub_whimwren_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)','authorization_writer_guard_v2'],
   ];
   for (const [signature,anchor] of entrances) {
     const row=(await db.query(`select pg_get_userbyid(proowner) owner,prosecdef,proconfig,prosrc

@@ -119,19 +119,19 @@ test('all account entry pages import the shared client instead of constructing a
 test('public build values select one explicit project, while absent values retain compatibility', () => {
   const defaults = fixture(); defaults.evaluate();
   assert.equal(defaults.creations[0].url, 'https://ccxsikzwxlolxqlosril.supabase.co');
-  const configured = fixture(undefined, { VITE_CLUED_SUPABASE_URL: 'https://preview.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' });
+  const configured = fixture(undefined, { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' });
   configured.evaluate(); assert.equal(configured.creations[0].url, 'https://preview.example.test');
   assert.equal(configured.creations[0].key, 'sb_publishable_fixture_preview');
 });
 
 test('partial public configuration and private keys fail before client creation', () => {
   for (const environment of [
-    { VITE_CLUED_SUPABASE_URL: 'https://preview.example.test' },
-    { VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' },
-    { VITE_CLUED_SUPABASE_URL: '', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: '' },
-    { VITE_CLUED_SUPABASE_URL: 'https://preview.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: privateKeyFixture },
-    { VITE_CLUED_SUPABASE_URL: 'https://preview.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'eyJ.fixture.service_role' },
-    { VITE_CLUED_SUPABASE_URL: 'http://remote.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test' },
+    { VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' },
+    { VITE_WHIMWREN_SUPABASE_URL: '', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: '' },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: privateKeyFixture },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'eyJ.fixture.service_role' },
+    { VITE_WHIMWREN_SUPABASE_URL: 'http://remote.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' },
   ]) {
     const f = fixture(undefined, environment); assert.throws(() => f.evaluate()); assert.equal(f.creations.length, 0);
   }
@@ -139,7 +139,7 @@ test('partial public configuration and private keys fail before client creation'
 
 test('changed build configuration during HMR cannot silently reuse another project client', () => {
   const f = fixture(); f.evaluate();
-  assert.throws(() => f.evaluate(true, { VITE_CLUED_SUPABASE_URL: 'https://preview.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' }));
+  assert.throws(() => f.evaluate(true, { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' }));
   assert.equal(f.creations.length, 1);
 });
 
@@ -152,7 +152,7 @@ async function evaluateBuildConfig(environment, { processEnv = {}, git = true } 
   vm.runInNewContext(buildConfigSource, { exports, process: { env: { ...processEnv }, cwd: () => '/fixture' },
     require(name) {
       if (name === 'vite') return { defineConfig: callback => callback, loadEnv: (mode, cwd, prefix) => {
-        assert.equal(mode, 'fixture'); assert.equal(cwd, '/fixture'); assert.deepEqual([...prefix], ['VITE_WHIMWREN_', 'VITE_CLUED_']); return environment;
+        assert.equal(mode, 'fixture'); assert.equal(cwd, '/fixture'); assert.deepEqual([...prefix], ['VITE_WHIMWREN_']); return environment;
       } };
       if (name === 'node:child_process') return { execFileSync: (_bin, args) => {
         if (!git) throw new Error('no .git in a source archive');
@@ -172,32 +172,33 @@ async function evaluateBuildConfig(environment, { processEnv = {}, git = true } 
 
 test('actual Vite config rejects private or incomplete public values before Worker plugin loading', async () => {
   for (const environment of [
-    { VITE_CLUED_SUPABASE_URL: 'https://preview.example.test' },
-    { VITE_CLUED_SUPABASE_URL: 'https://preview.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: privateKeyFixture },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test' },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: privateKeyFixture },
   ]) {
     const result = await evaluateBuildConfig(environment); assert.ok(result.error); assert.equal(result.runtimeImports, 0);
   }
 });
 
 test('actual Vite config accepts a complete public pair and preserves the existing plugins', async () => {
-  const result = await evaluateBuildConfig({ VITE_CLUED_SUPABASE_URL: 'https://preview.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' });
+  const result = await evaluateBuildConfig({ VITE_WHIMWREN_SUPABASE_URL: 'https://preview.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_preview' });
   assert.equal(result.error, undefined); assert.equal(result.runtimeImports, 1); assert.equal(result.config.plugins.length, 3);
 });
 
-// Whimwren rename (B8): every build variable is read under its WHIMWREN_ name first; the old CLUED_ name still works alone.
-test('public build values: VITE_WHIMWREN_ names win, the old VITE_CLUED_ names still work alone', () => {
-  const both = fixture(undefined, { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_new',
-    VITE_CLUED_SUPABASE_URL: 'https://old.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' });
-  both.evaluate(); assert.equal(both.creations[0].url, 'https://new.example.test'); assert.equal(both.creations[0].key, 'sb_publishable_fixture_new');
-  const renamed = fixture(undefined, { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_new' });
-  renamed.evaluate(); assert.equal(renamed.creations[0].url, 'https://new.example.test');
-  const old = fixture(undefined, { VITE_CLUED_SUPABASE_URL: 'https://old.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' });
-  old.evaluate(); assert.equal(old.creations[0].url, 'https://old.example.test');
-  // The pair rule holds across both names: a new URL alone, or with a private key under the new name, still fails.
+// Whimwren rename: only the VITE_WHIMWREN_ names count; a leftover VITE_CLUED_ value is ignored.
+test('public build values: only the VITE_WHIMWREN_ names are read', () => {
+  const pair = { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_new' };
+  const old = { VITE_CLUED_SUPABASE_URL: 'https://old.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' };
+  for (const environment of [pair, { ...pair, ...old }]) {
+    const f = fixture(undefined, environment); f.evaluate();
+    assert.equal(f.creations[0].url, 'https://new.example.test'); assert.equal(f.creations[0].key, 'sb_publishable_fixture_new');
+  }
+  const ignored = fixture(undefined, old), none = fixture(undefined, {});
+  ignored.evaluate(); none.evaluate();
+  assert.equal(ignored.creations[0].url, none.creations[0].url);
+  // A new URL alone, or with a private key, still fails; an old value never completes the pair.
   for (const environment of [
-    { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test' },
-    { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: privateKeyFixture,
-      VITE_CLUED_SUPABASE_URL: 'https://old.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_old' },
+    { VITE_WHIMWREN_SUPABASE_URL: 'https://new.example.test', VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY: privateKeyFixture, ...old },
   ]) {
     const f = fixture(undefined, environment); assert.throws(() => f.evaluate()); assert.equal(f.creations.length, 0);
   }

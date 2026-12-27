@@ -21,7 +21,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
       outfile: bundle, bundle: true, platform: "node", format: "esm", target: "node22", logLevel: "silent" });
   } finally { await stop(); }
   const { createDailyNativeWriterToolHost, createDailySettlementInspector, resourceCenterReservationDiagnostic } = await import(pathToFileURL(bundle));
-  const reader = "clued_rcb_" + "a".repeat(40), writer = "clued_rcw_" + "b".repeat(40), root = "G:/review/Whimwren_资料中心";
+  const reader = "whimwren_rcb_" + "a".repeat(40), writer = "whimwren_rcw_" + "b".repeat(40), root = "G:/review/Whimwren_资料中心";
   const profile = { registration_status: "registered", profile_id: randomUUID(), profile_version: "fixture/1",
     managed_root: root, allowed_root_children: ["track"] };
   const authority = { artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary",

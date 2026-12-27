@@ -137,16 +137,18 @@ export function createGoogleDriveRegistrationRecovery({ metadata, clock = Date.n
         // observed child-presence fact; children are neither adopted nor
         // changed, and the old mutation's typed proof is not being rebuilt.
       }
+      // Whimwren rename: the new marker keys first, then the clued_ ones existing files carry.
+      const intentTag = file.appProperties?.whimwren_intent_id ?? file.appProperties?.clued_intent_id;
+      const requestTag = file.appProperties?.whimwren_request_sha256 ?? file.appProperties?.clued_request_sha256;
       if (pinned.mode === "adopt_create") {
-        if (!object(file.appProperties) || file.appProperties.clued_intent_id !== pinned.intent_id ||
-            file.appProperties.clued_request_sha256 !== pinned.request_sha256 || file.mimeType !== target.mime_type ||
+        if (!object(file.appProperties) || intentTag !== pinned.intent_id || requestTag !== pinned.request_sha256 || file.mimeType !== target.mime_type ||
             (!directory && (file.size !== target.size || file.sha256Checksum !== target.sha256))) fail("CREATE_IDENTITY_UNPROVEN");
       }
       return { contract: "whimwren.storage-registration-observation/1", mode: pinned.mode, parents,
         target: { ...target, ...acl, provider_file_version: file.version, mime_type: file.mimeType,
           size: directory ? null : file.size, sha256: directory ? null : file.sha256Checksum, empty,
-          intent_tag: pinned.mode === "adopt_create" ? file.appProperties.clued_intent_id : null,
-          request_tag: pinned.mode === "adopt_create" ? file.appProperties.clued_request_sha256 : null } };
+          intent_tag: pinned.mode === "adopt_create" ? intentTag : null,
+          request_tag: pinned.mode === "adopt_create" ? requestTag : null } };
     };
     // Freshness starts before the oldest read, not after a slow first scan.
     const firstAt = clock();

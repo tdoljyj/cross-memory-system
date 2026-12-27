@@ -314,8 +314,8 @@ test('real OAuth profile publishes its exclusive identity schema and account mar
     assert.equal(descriptor.outputSchema.additionalProperties, false);
     assert.equal(descriptor.outputSchema.properties.id.format, 'uuid');
     assert.equal(descriptor._meta['openai/profile'], true);
-    assert.deepEqual(descriptor._meta['clued/requiredScopes'], []);
-    assert.equal(descriptor._meta['clued/scopeEnforcement'], 'server-side');
+    assert.deepEqual(descriptor._meta['whimwren/requiredScopes'], []);
+    assert.equal(descriptor._meta['whimwren/scopeEnforcement'], 'server-side');
     assert.deepEqual(descriptor.securitySchemes, [{ type: 'oauth2', scopes: [] }]);
     assert.deepEqual(descriptor.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.equal(tools.filter(tool => tool._meta?.['openai/profile'] === true).length, 1);

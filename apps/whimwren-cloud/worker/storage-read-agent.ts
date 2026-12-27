@@ -131,7 +131,7 @@ export const storageReadTool = {
     },
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  _meta: { "clued/requiredStorageClass": "read", "clued/scopeEnforcement": "server-side" },
+  _meta: { "whimwren/requiredStorageClass": "read", "whimwren/scopeEnforcement": "server-side" },
   outputSchema: { type: "object", additionalProperties: true },
 };
 
@@ -167,7 +167,7 @@ export const storageContentTool = {
     },
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  _meta: { "clued/requiredStorageClass": "read_content", "clued/scopeEnforcement": "server-side" },
+  _meta: { "whimwren/requiredStorageClass": "read_content", "whimwren/scopeEnforcement": "server-side" },
   outputSchema: { type: "object", additionalProperties: true },
 };
 

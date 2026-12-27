@@ -1,4 +1,7 @@
 export const PRODUCTION_HEALTH_URL = 'https://whimwren.com/healthz';
+// whimwren-continuity is what the Worker reports; the old name is what a version deployed before the rename still
+// serves, read here until that version can no longer be the one being replaced or rolled back to.
+export const HEALTH_SERVICES = Object.freeze(['whimwren-continuity', 'clued-continuity']);
 export const PROPAGATION_WINDOW_MS = 120_000;
 const DEFAULT_RETRY_DELAY_MS = 10_000;
 
@@ -14,7 +17,7 @@ export async function verifyLiveSourceCommit(expected, fetchLive = globalThis.fe
     throw new Error('Production health endpoint did not return the expected JSON response');
   }
   const body = await response.json();
-  if (body?.status !== 'ok' || body?.service !== 'clued-continuity' ||
+  if (body?.status !== 'ok' || !HEALTH_SERVICES.includes(body?.service) ||
       !/^[0-9a-f]{40}$/.test(body?.source_commit ?? '')) {
     throw new Error('Production Worker has no trustworthy compiled source commit');
   }

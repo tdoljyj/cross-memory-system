@@ -60,7 +60,7 @@ test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with 
   assert.equal(off.length + MESSAGE_TOOLS.length, on.length, 'the flag adds exactly the two tools');
   const byName = Object.fromEntries(on.map((tool) => [tool.name, tool]));
   const send = byName.whimwren_agent_message_send;
-  assert.deepEqual(send._meta['clued/requiredScopes'], ['context:write']);
+  assert.deepEqual(send._meta['whimwren/requiredScopes'], ['context:write']);
   assert.equal(send.annotations.readOnlyHint, false);
   assert.equal(send.annotations.idempotentHint, true);
   assert.equal(send.annotations.destructiveHint, false);
@@ -71,7 +71,7 @@ test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with 
   assert.match(send.description, /work_claim_conflict/);
   assert.match(send.description, /Never put a lease_key/);
   const inbox = byName.whimwren_agent_inbox;
-  assert.deepEqual(inbox._meta['clued/requiredScopes'], ['context:read']);
+  assert.deepEqual(inbox._meta['whimwren/requiredScopes'], ['context:read']);
   assert.equal(inbox.annotations.readOnlyHint, false, 'reading marks incoming messages read');
   assert.deepEqual(inbox.inputSchema.properties.view.enum, ['open', 'unread', 'all', 'sent']);
   assert.equal(inbox.inputSchema.properties.claim_id.format, 'uuid');

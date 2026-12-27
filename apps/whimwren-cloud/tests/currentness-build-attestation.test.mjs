@@ -15,7 +15,7 @@ test('live attestation reads the fixed HTTPS production health endpoint and exac
   const result = await verifyLiveSourceCommit(sha, async (url, options) => {
     calledUrl = url;
     assert.equal(options.redirect, 'error');
-    return response({ status: 'ok', service: 'clued-continuity', source_commit: sha });
+    return response({ status: 'ok', service: 'whimwren-continuity', source_commit: sha });
   });
   assert.equal(calledUrl, 'https://whimwren.com/healthz');
   assert.equal(calledUrl, PRODUCTION_HEALTH_URL);
@@ -24,8 +24,8 @@ test('live attestation reads the fixed HTTPS production health endpoint and exac
 
 test('live attestation fails closed on missing, mismatched or invalid production identity', async () => {
   for (const body of [
-    { status: 'ok', service: 'clued-continuity' },
-    { status: 'ok', service: 'clued-continuity', source_commit: 'b'.repeat(40) },
+    { status: 'ok', service: 'whimwren-continuity' },
+    { status: 'ok', service: 'whimwren-continuity', source_commit: 'b'.repeat(40) },
     { status: 'ok', service: 'other', source_commit: sha },
   ]) {
     await assert.rejects(verifyLiveSourceCommit(sha, async () => response(body)));
@@ -35,8 +35,9 @@ test('live attestation fails closed on missing, mismatched or invalid production
 });
 
 test('post-deploy wait retries only a commit mismatch and fails closed otherwise', async () => {
+  // Before the rename is deployed, the version still being served answers with the old service name.
   const old = { status: 'ok', service: 'clued-continuity', source_commit: 'b'.repeat(40) };
-  const fresh = { status: 'ok', service: 'clued-continuity', source_commit: sha };
+  const fresh = { status: 'ok', service: 'whimwren-continuity', source_commit: sha };
   const sleeps = [];
   const sleep = async (ms) => { sleeps.push(ms); };
   let calls = 0;
@@ -53,7 +54,7 @@ test('post-deploy wait retries only a commit mismatch and fails closed otherwise
   await assert.rejects(waitForLiveSourceCommit(sha, { attempts: 0, sleep }), /Invalid attempt budget/);
 
   for (const bad of [() => response({}, 503), () => new Response('ok'),
-    () => response({ status: 'ok', service: 'clued-continuity' })]) {
+    () => response({ status: 'ok', service: 'whimwren-continuity' })]) {
     calls = 0;
     await assert.rejects(waitForLiveSourceCommit(sha, { fetchLive: async () => { calls += 1; return bad(); }, sleep }));
     assert.equal(calls, 1, 'malformed or non-200 health responses fail without retry');

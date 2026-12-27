@@ -63,7 +63,7 @@ test('the tool is advertised only behind WHIMWREN_OWNER_REQUESTS_V1, with contex
   assert.ok(tool);
   // context:read is the lowest it advertises: connection.permission asks need no
   // scope at all (the database checks the live connection), other actions need context:write.
-  assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:read']);
+  assert.deepEqual(tool._meta['whimwren/requiredScopes'], ['context:read']);
   assert.match(tool.description, /Required Whimwren scope: context:read\.$/);
   assert.match(tool.description, /connection\.permission/);
   assert.match(tool.description, /permission:contexts:\*\/full/);

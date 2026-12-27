@@ -360,7 +360,7 @@ Google roots or imply final account-storage acceptance.
 
 ### Agent transport contract
 
-`clued_storage_submit` and `clued_storage_inspect` are discovered only when both
+`whimwren_storage_submit` and `whimwren_storage_inspect` are discovered only when both
 `WHIMWREN_STORAGE_ACCOUNT_V1` and `WHIMWREN_STORAGE_JOBS_V1` are enabled. Guessed tool
 calls are also rejected while disabled. These tools and `/v1/storage/jobs` use
 the same Canonical jobs RPC and fixed-server execution bridge. No new OAuth
@@ -386,9 +386,9 @@ supports completion. Directory requests are limited to topic/asset-collection
 semantics; deterministic policy independently rejects status folders and islands.
 The full JSON request must fit the existing transport byte limit.
 
-Paths (`destination_path`, `source_path`, and `clued_storage_upload_begin`'s
+Paths (`destination_path`, `source_path`, and `whimwren_storage_upload_begin`'s
 `destination_path`) may be relative to the registered root (`90_待归类/x.md`, the
-form `clued_storage_browse` resolve uses) or the full path under it. Migration
+form `whimwren_storage_browse` resolve uses) or the full path under it. Migration
 `20260930233000_storage_relative_paths_v1.sql` canonicalizes them to the full
 path under the connection profile's `managed_root` before the request digest,
 so the job, receipt and staging row bind the full path and both forms give the
@@ -433,9 +433,9 @@ deny (lineage X) serialize with it; the admit commit is the linearization point.
 
 The migration itself adds no MCP tool, Worker route or Google call.
 
-### `clued_storage_browse` (P1 Worker tool)
+### `whimwren_storage_browse` (P1 Worker tool)
 
-`worker/storage-read-agent.ts` adds the read-only MCP tool `clued_storage_browse`
+`worker/storage-read-agent.ts` adds the read-only MCP tool `whimwren_storage_browse`
 (`list`, `stat`, `search`, `resolve`). It is listed and callable only when
 `WHIMWREN_STORAGE_ACCOUNT_V1`, `WHIMWREN_STORAGE_GOOGLE_V1` and `WHIMWREN_STORAGE_READ_V1`
 are all `true`, independent of the write/job flags. It also needs the secrets
@@ -512,7 +512,7 @@ report; never skip ahead or retry with different inputs.
 ## Content read (StorageFullCapability.v0.1 P2)
 
 Migration `20260930060000_storage_read_content_v1.sql` and the Worker tool
-`clued_storage_read` add the `read_content` level (§5.4).
+`whimwren_storage_read` add the `read_content` level (§5.4).
 
 - The Owner enables it on `/storage/connections` with "允许 Agent 读正文", which is
   shown only while the read level is on. It has its own disclosure
@@ -550,7 +550,7 @@ Migration `20260930060000_storage_read_content_v1.sql` and the Worker tool
   the content budget.
 
 Rollout: production migration, then release. No new secret or switch: the
-tool is listed with `clued_storage_browse` and every call still needs the read
+tool is listed with `whimwren_storage_browse` and every call still needs the read
 switch, the Owner's read access row with `read_content`, and a qualified client.
 
 ## Modify level (StorageFullCapability.v0.1 P3, part A)
@@ -598,13 +598,13 @@ There is no new permission path: submit evaluates the `modify` level (part A),
 then the same begin, provider attempt, verified record and verified settle
 steps run with operation-specific checks.
 
-- `clued_storage_submit` accepts
+- `whimwren_storage_submit` accepts
   `{operation: "rename" | "move", target_kind: "file", source_path,
   destination_path, source_file_version}`. A rename keeps the parent folder
   and changes the name; a move keeps the name and changes the folder.
   Directories are not moved (P6).
 - `source_file_version` is the Drive version the Agent last saw with
-  `clued_storage_browse` stat. A file that changed since is refused before any
+  `whimwren_storage_browse` stat. A file that changed since is refused before any
   reservation (`SOURCE_VERSION_MISMATCH` in the executor log; the job is
   reported `denied`). The Artifact authority also requires the registered
   source at that exact version, so only files Whimwren registered can be changed.
@@ -659,7 +659,7 @@ K = 10 Whimwren-pinned revisions per file).
   `/storage/connections` with "允许 Agent 覆盖文件内容" (disclosure
   `whimwren.storage-overwrite-disclosure/1`). The switch toggles one level per
   call; queued jobs are cancelled and read access moves exactly as for modify.
-- `clued_storage_submit` accepts `{operation: "replace", target_kind: "file",
+- `whimwren_storage_submit` accepts `{operation: "replace", target_kind: "file",
   destination_path, destination_file_version}` plus exactly one of
   `content` (UTF-8, at most 1 MiB) or `restore_job_id`. The target must be a
   file Whimwren registered, at the version the Agent last saw; a stale version is
@@ -720,7 +720,7 @@ existing function is changed by an anchored patch with an exact hit count.
   The page shows the toggle only when the write-access status names the
   destructive disclosure, so a page released before the migration is applied
   shows only the earlier levels.
-- `clued_storage_submit` accepts `{operation: "trash" | "untrash",
+- `whimwren_storage_submit` accepts `{operation: "trash" | "untrash",
   target_kind: "file" | "directory", source_path, source_file_version,
   source_file_id}`. The Worker records them as the Artifact authority's
   `delete` and `restore`; the job, intent, receipts and proofs use those
@@ -779,7 +779,7 @@ existing function is changed by an anchored patch with an exact hit count.
   Trash jobs refused before any reservation (including jobs cancelled by a
   level change), and jobs covered by a batch item, do not count. From the
   sixth trash job on, submit refuses with `owner_batch_confirmation_required`
-  and no job exists. The Agent then calls `clued_storage_trash_batch` once
+  and no job exists. The Agent then calls `whimwren_storage_trash_batch` once
   with every remaining item (1–50; each Drive ID, path and version; RPC
   `whimwren_storage_trash_batch_v1`, destructive level required). Every item is
   matched against the registry or the whole batch is refused
@@ -842,7 +842,7 @@ an anchored patch with an exact hit count.
   `whimwren.storage-subtree-disclosure/1`; turning it off stores
   `whimwren.storage-modify_subtree-disabled/1`). The page shows the toggle only
   when the write-access status names `subtree_disclosure_version`.
-- `clued_storage_submit` accepts `{operation: "move", target_kind:
+- `whimwren_storage_submit` accepts `{operation: "move", target_kind:
   "directory", source_path, destination_path, source_file_version,
   source_file_id}`: the same name in another registered folder, never into
   the directory itself or below it. Submit refuses a track (a direct child of
@@ -1043,7 +1043,7 @@ next scheduled recovery settles it as `PROVIDER_EFFECT_ABSENT` and reads recover
   The journal becomes `cancelled` with `{outcome: released_not_effected,
   reason_code: PROVIDER_EFFECT_ABSENT}`, its own Receipt
   (`storage_absent_release`) and Event (`extension:storage:absent_released`).
-  `clued_storage_inspect` reports the reason code with a fixed hint. A lost
+  `whimwren_storage_inspect` reports the reason code with a fixed hint. A lost
   reply is answered from the journal (`replayed: true`).
 - **No silent stall.** The refresh `due` call skips a connection whose root
   has an unresolved journal (its claim would be refused anyway) and returns
@@ -1071,7 +1071,7 @@ only after a successful `load`; and nothing listed a queued job again. They
 stayed `queued` with no intent and no reason for more than six hours, while the
 same requests submitted after the root settled ran within 90 seconds.
 
-- **Dispatched again.** `public.clued_storage_queued_sweep_v1` (fixed connector
+- **Dispatched again.** `public.whimwren_storage_queued_sweep_v1` (fixed connector
   issuer, `{action: due, dispatch: bool}`) lists at most 3 queued jobs (no
   intent, no dispatch outcome) of active account-policy connections whose root
   has no unresolved journal: 90 seconds after submit, then with backoff (2, 4,
@@ -1087,7 +1087,7 @@ same requests submitted after the root settled ran within 90 seconds.
   `DISPATCH_NOT_STARTED`, through the executor report's own Receipt operation
   and idempotency key (`storage_dispatch_outcome`,
   `cloud-dispatch-outcome:<job>`) and Event, so a late report and the timeout
-  cannot both commit. `clued_storage_inspect` adds a fixed hint: nothing was
+  cannot both commit. `whimwren_storage_inspect` adds a fixed hint: nothing was
   changed, submit again under a new `job_id` if still wanted. A binary job keeps
   its own 12-hour cancellation (`staging_expired`). The settlement runs with the
   storage account, Google and both jobs flags; dispatch also needs the executor
@@ -1211,7 +1211,7 @@ This step only collects the digest; no matching rule changes until step 3
   - The directory check reports it per directory; an Owner approved
     `artifact_update` with `provider_access_digest` stores it and clears the
     missing mark.
-  - Backfill: every minute `clued_storage_access_digest_backfill_v1` lists up
+  - Backfill: every minute `whimwren_storage_access_digest_backfill_v1` lists up
     to five directories with neither digest and no missing mark, under an
     active connection with a valid credential, a quiet root and no root deny.
     `load` applies the scheduled-recovery checks (account, active unexpired
@@ -1543,7 +1543,7 @@ changes. Existing connections keep working unchanged until the Owner turns on
   body is fetched the whole ancestor chain is walked again with an empty cache
   (bytes dropped on failure); if the budget cannot hold that re-check, no body
   is requested (`storage_read_unavailable`).
-- **Full-text search (§5.2).** `clued_storage_browse` `search` with `text`
+- **Full-text search (§5.2).** `whimwren_storage_browse` `search` with `text`
   queries `fullText contains` per in-root folder and intersects the hits with
   the scoped child list; the admission (`content_search`) requires `normal/1`,
   a `normal` credential and the `read_content` class (per-client deny applies).
@@ -1596,7 +1596,7 @@ changes. Existing connections keep working unchanged until the Owner turns on
   `dispatch_outcome` is `{status, reason:{code, findings?}}`, where `findings`
   (a denial only, at most 10, each `{path, reason}`) are the boundary scan's
   offending paths, e.g. `select dispatch_outcome from
-  whimwren_private.storage_jobs_v1 where job_id=...`. `clued_storage_inspect`
+  whimwren_private.storage_jobs_v1 where job_id=...`. `whimwren_storage_inspect`
   shows only `reason_code`; the paths stay in the Owner's rows. A Worker
   released before the migration falls back to the plain `{status}`.
 
@@ -1607,7 +1607,7 @@ the results here. Submit the Google restricted-scope verification (§2.5).
 Rollout: production migration first, then release (the new Worker sends
 `requested_scope_profile` and expects the new wrapper).
 
-## Common formats in clued_storage_read (StorageNormalUse.v0.1 N1b)
+## Common formats in whimwren_storage_read (StorageNormalUse.v0.1 N1b)
 
 Worker and kernel, plus the budget migration
 `20260930200000_storage_read_budget_n4.sql`; no secret or switch. Applies only with a
@@ -1795,8 +1795,8 @@ let an Agent create a binary file (at most 20 MiB) through an encrypted
 staging object. Everything is off until `WHIMWREN_STORAGE_BINARY_V1=true`, and it
 runs only in account-policy mode (`WHIMWREN_STORAGE_JOBS_V2=true`).
 
-- **Gate** (§6.1): every binary step — `clued_storage_upload_begin`, the PUT,
-  `clued_storage_submit` and execution admission (until the provider attempt
+- **Gate** (§6.1): every binary step — `whimwren_storage_upload_begin`, the PUT,
+  `whimwren_storage_submit` and execution admission (until the provider attempt
   is recorded) — needs `create_file` in the active write policy, active read
   access with `content_profile = normal/1` including `read_content`, and
   `provider_scope_profile = normal`. Otherwise `storage_binary_upload_disabled`
@@ -1804,7 +1804,7 @@ runs only in account-policy mode (`WHIMWREN_STORAGE_JOBS_V2=true`).
 - **Types** (§6.3): the destination extension must map to exactly the declared
   MIME (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp;
   the same table is in the kernel module and
-  `clued_private.storage_binary_mime_v1`). Legacy Office (doc, xls, ppt: CFB
+  `whimwren_private.storage_binary_mime_v1`). Legacy Office (doc, xls, ppt: CFB
   containers, whose macro storages cannot be checked without walking arbitrary
   sectors), macro-enabled, executable, script, HTML/XHTML/SVG and Google-native
   types are never accepted in binary form (HTML/SVG only as text `content`,
@@ -1884,7 +1884,7 @@ runs only in account-policy mode (`WHIMWREN_STORAGE_JOBS_V2=true`).
   and the verify pass another ≈ 80. That stays far below the Workers Paid
   subrequest limit; a test pins a 400-`.rels` package at window count + 1
   gets.
-- **Inline**: `clued_storage_submit` with `content_base64` (inside the existing
+- **Inline**: `whimwren_storage_submit` with `content_base64` (inside the existing
   1 MiB MCP body, about 700 KiB of file) runs the same begin / encrypted
   staging / validation in the request and submits the resulting `staging_id`.
   The database derives the inline `staging_id` from (Binding token, connection,
@@ -1967,7 +1967,7 @@ Rollout (in order; nothing here is enabled by the migration alone):
    only after the bucket exists. Binding preflight for that PR: confirm the
    bucket is listed (`wrangler r2 bucket list`) in the production account,
    has no public access / custom domain, and carries the 3-day lifecycle rule;
-   then deploy and check that `clued_storage_upload_begin` no longer returns
+   then deploy and check that `whimwren_storage_upload_begin` no longer returns
    `storage_upload_unavailable` with the flag on for a test connection.
 2. Set two new Worker secrets:
    - `WHIMWREN_STORAGE_STAGING_URL_KEY`: base64url of 32 random bytes (URL HMAC key).

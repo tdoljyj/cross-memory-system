@@ -302,7 +302,7 @@ function whimwrenComponents() {
 function bootstrapContract(origin: string, env?: ContinuityEnv) {
   return {
     schema_version: "1.0",
-    service: "clued-continuity",
+    service: "whimwren-continuity",
     kernel_version: KERNEL_VERSION,
     components: whimwrenComponents(),
     agent_contract: { version: AGENT_CONTRACT_VERSION, sha256: AGENT_CONTRACT_SHA256 },
@@ -1895,8 +1895,8 @@ function publishTool<T extends (typeof tools)[number]>(tool: T) {
       openWorldHint: policy.openWorldHint,
     },
     _meta: {
-      "clued/requiredScopes": policy.scopes,
-      "clued/scopeEnforcement": "server-side",
+      "whimwren/requiredScopes": policy.scopes,
+      "whimwren/scopeEnforcement": "server-side",
     },
   };
 }
@@ -2377,7 +2377,7 @@ async function permissionRejection(error: unknown, name: string, args: unknown,
     if (active !== true) throw new HttpError(503, "Connection authorization status is unavailable.");
   }
   const policy = publicToolPolicies[name as keyof typeof publicToolPolicies] as { scopes: readonly string[] } | undefined;
-  return permissionDenial(error.message, legacyToolName(name), args, policy ? policy.scopes : null);
+  return permissionDenial(error.message, name, args, policy ? policy.scopes : null);
 }
 
 // Search re-review (Task f46591b2): whimwren_search_context refuses malformed
@@ -2829,7 +2829,7 @@ async function callTool(
     rawResult = measured.result;
     measurementRefused = measured.httpStatus !== undefined;
   }
-  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, legacyToolName(name) as string);
+  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, name);
   const sourceCommit = buildSourceCommit();
   const gated = name === "whimwren_currentness_g6_gate" &&
     (sanitized as Record<string, unknown> | null)?.status === "transport_precheck_ready"
@@ -2876,7 +2876,7 @@ function writeRefused(name: string, result: unknown): boolean {
 // authoritative decision was captured; say so next to the currentness result.
 const authorityCaptureUnknown = {
   state: "unknown",
-  basis: "server_observes_only_writes_that_reached_clued",
+  basis: "server_observes_only_writes_that_reached_whimwren",
   independent_of: "currentness",
 } as const;
 
@@ -2927,7 +2927,7 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
     ? (args as Record<string, string>).context_key : "global";
   let claims: unknown = null;
   try {
-    claims = sanitizeWhimwrenResult(await callWorkClaimsActive(request, env, scope), WORK_CLAIMS_ACTIVE_OAUTH_TOOL);
+    claims = sanitizeWhimwrenResult(await callWorkClaimsActive(request, env, scope), "whimwren_work_claims_active");
   } catch {
     claims = null;
   }
@@ -3145,7 +3145,7 @@ async function handleRestContinuity(request: Request, env: ContinuityEnv) {
     throw error;
   }
   const result = await withWorkClaims(request, env, tool, input,
-    withAuthorityCapture(tool, sanitizeWhimwrenResult(rpcValue, legacyToolName(tool) as string)));
+    withAuthorityCapture(tool, sanitizeWhimwrenResult(rpcValue, tool)));
   return json(result, 200, corsHeaders(request));
 }
 
@@ -3300,7 +3300,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     }
     validateRecordListInput(input);
     return json(
-      sanitizeWhimwrenResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), legacyToolName("whimwren_record_list")),
+      sanitizeWhimwrenResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), "whimwren_record_list"),
       200,
       corsHeaders(request),
     );
@@ -3308,7 +3308,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, "whimwren_user_record_mutate", input, receivedPayloadHash);
-    return json(sanitizeWhimwrenResult(result, legacyToolName("whimwren_record_mutate")), m1HttpStatus(result), corsHeaders(request));
+    return json(sanitizeWhimwrenResult(result, "whimwren_record_mutate"), m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
     "/v1/decisions/supersede": "whimwren_user_decision_supersede",
@@ -3320,7 +3320,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (rpc && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, rpc, input, receivedPayloadHash);
-    return json(sanitizeWhimwrenResult(result, url.pathname === "/v1/export" ? legacyToolName("whimwren_canonical_export") : undefined),
+    return json(sanitizeWhimwrenResult(result, url.pathname === "/v1/export" ? "whimwren_canonical_export" : undefined),
       m1HttpStatus(result), corsHeaders(request));
   }
   return json({ error: "Method not allowed." }, 405, {
@@ -3540,7 +3540,7 @@ async function handleContinuityRequestInner(
       const sourceCommit = buildSourceCommit();
       return json({
         status: "ok",
-        service: "clued-continuity",
+        service: "whimwren-continuity",
         version: KERNEL_VERSION,
         components: WHIMWREN_COMPONENT_VERSIONS,
         canonicalStore: "supabase",

@@ -61,7 +61,7 @@ test("disabled deployment and relative paths cannot enable a writer", async t =>
   await assert.rejects(loadDailyHostConfig(f.location, await f.save()), /DAILY_CONFIG_PATH_INVALID/);
 });
 test("expired, near-expiry or cross-profile credentials require operator renewal", () => {
-  const now = Date.now();const s = { profile_id: "profile", reader: "clued_rcb_" + "a".repeat(64), writer: "clued_rcw_" + "b".repeat(64), expires_at: new Date(now + 3600000).toISOString() };
+  const now = Date.now();const s = { profile_id: "profile", reader: "whimwren_rcb_" + "a".repeat(64), writer: "whimwren_rcw_" + "b".repeat(64), expires_at: new Date(now + 3600000).toISOString() };
   validateDailyCredentials(s, "profile", now);
   for (const value of [{ ...s, expires_at: new Date(now + 1000).toISOString() }, { ...s, expires_at: "invalid" }, { ...s, profile_id: "other" }, { ...s, writer: "" }])
     assert.throws(() => validateDailyCredentials(value, "profile", now), /DAILY_BINDING_RENEWAL_REQUIRED/);

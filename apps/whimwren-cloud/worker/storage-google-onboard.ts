@@ -199,8 +199,15 @@ export async function createStorageGoogleOnboard(configuration: {
       throw error;
     }
   }
+  // Folders created before the rename carry the clued_ keys; a resumed attempt must still find them.
+  const marked = (prefix: string, attempt: string, role: string) =>
+    `(appProperties has { key='${prefix}_onboard_attempt_id' and value=${quote(attempt)} } and appProperties has { key='${prefix}_onboard_role' and value=${quote(role)} })`;
   const marker = (attempt: string, role: string) =>
-    `appProperties has { key='clued_onboard_attempt_id' and value=${quote(attempt)} } and appProperties has { key='clued_onboard_role' and value=${quote(role)} } and trashed=false`;
+    `(${marked("whimwren", attempt, role)} or ${marked("clued", attempt, role)}) and trashed=false`;
+  const isOurs = (f: RecordValue, attempt: string, role: string) => {
+    const p = f.appProperties as RecordValue | undefined;
+    return ["whimwren", "clued"].some(prefix => p?.[`${prefix}_onboard_attempt_id`] === attempt && p?.[`${prefix}_onboard_role`] === role);
+  };
 
   async function run(s: Staged, token: string): Promise<OnboardResult> {
     const api = drive(token), attempt = s.onboard_attempt_id, run_token = s.run_token;
@@ -208,7 +215,7 @@ export async function createStorageGoogleOnboard(configuration: {
     if (s.root.mode === "new") {
       const recorded = s.effects.root as RecordValue | undefined;
       root = await effect(s, "root", await api.list(marker(attempt, "root"), "onboard_effect_unconfirmed"), () => api.create({
-        name: s.root.name, mimeType: FOLDER, appProperties: { clued_onboard_attempt_id: attempt, clued_onboard_role: "root" } }));
+        name: s.root.name, mimeType: FOLDER, appProperties: { whimwren_onboard_attempt_id: attempt, whimwren_onboard_role: "root" } }));
       if (recorded?.provider_file_id && recorded.provider_file_id !== root.id) refuse("onboard_effect_ambiguous");
     } else {
       // m-b: the picked folder, read with the server credential.
@@ -241,11 +248,10 @@ export async function createStorageGoogleOnboard(configuration: {
       const role = "track:" + track;
       const named = await api.list(`${quote(root.id)} in parents and name = ${quote(track)} and mimeType = '${FOLDER}' and trashed = false`,
         "onboard_effect_unconfirmed");
-      const ours = named.filter(f => (f.appProperties as RecordValue | undefined)?.clued_onboard_attempt_id === attempt &&
-        (f.appProperties as RecordValue | undefined)?.clued_onboard_role === role);
+      const ours = named.filter(f => isOurs(f, attempt, role));
       if (ours.length !== named.length) refuse("onboard_track_name_conflict");
       await effect(s, role, ours, () => api.create({ name: track, mimeType: FOLDER, parents: [root.id],
-        appProperties: { clued_onboard_attempt_id: attempt, clued_onboard_role: role } }));
+        appProperties: { whimwren_onboard_attempt_id: attempt, whimwren_onboard_role: role } }));
     }
     let activated: RecordValue;
     try { activated = await rpc({ action: "activate", onboard_attempt_id: attempt, run_token, ancestors: chain }); }

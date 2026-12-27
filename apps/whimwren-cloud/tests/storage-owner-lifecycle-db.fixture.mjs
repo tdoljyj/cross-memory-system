@@ -39,7 +39,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     let wholeRootPreMasterDefinition,reconnectRetryPredecessorDefinition,reconnectRefreshPredecessorDefinition,demandRuntimePredecessorDefinition;
-    const renewalSignatures=['whimwren_private.ii_pub_clued_storage_refresh_worker_v1(text,jsonb)','whimwren_private.whimwren_storage_refresh_manage_v1(jsonb)'];
+    const renewalSignatures=['whimwren_private.ii_pub_whimwren_storage_refresh_worker_v1(text,jsonb)','whimwren_private.whimwren_storage_refresh_manage_v1(jsonb)'];
     const demandRuntimeSignatures=[renewalSignatures[0],'whimwren_private.storage_demand_due_v1(text)'];
     const renewalPredecessors=[],demandRuntimeSuccessorDefinitions=[];
     for(const file of (await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(n=>n.endsWith('.sql')&&n<renameExpand).sort()){
@@ -655,7 +655,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       await assert.rejects(call({action:'prepare_credential',connection_id:r.connection,operation:'probe',owner_id:owner}),e=>e.code==='42501');
       await assertGatewayCloseoutBoundary(db);
       const sources=(await db.query("select oid::regprocedure::text signature,encode(sha256(convert_to(prosrc,'UTF8')),'hex') sha from pg_proc where oid=any($1::regprocedure[])",
-        [[rpcName,'whimwren_private.ii_pub_clued_storage_refresh_worker_v1(text,jsonb)','whimwren_private.ii_pub_clued_storage_read_v1(text,text,jsonb)']])).rows;
+        [[rpcName,'whimwren_private.ii_pub_whimwren_storage_refresh_worker_v1(text,jsonb)','whimwren_private.ii_pub_whimwren_storage_read_v1(text,text,jsonb)']])).rows;
       console.log('Synthetic staged demand Native source hashes:',JSON.stringify(sources));
     });
     await t.test('demand endpoints accept the actual rotated issuer credential and reject historical identity as authentication',async()=>{

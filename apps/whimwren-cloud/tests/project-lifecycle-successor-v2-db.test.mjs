@@ -553,7 +553,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         'storage_registration_finish_v1','storage_registration_recovery_v1','storage_delivery_issuer_compatible_v1',
         'storage_registration_check_audit_v1','storage_registration_job_closed_v1',
         'storage_job_status_before_registration_v1','storage_queue_before_registration_v1',
-        'storage_job_status_v1','ii_pub_clued_storage_queued_sweep_v1'];
+        'storage_job_status_v1','ii_pub_whimwren_storage_queued_sweep_v1'];
       const helpers=(await admin.query(`select proname,oid::regprocedure::text signature,
         pg_get_userbyid(proowner) owner,prosecdef,proconfig from pg_proc
         where pronamespace='whimwren_private'::regnamespace and proname=any($1::text[]) order by proname`,[privateNames])).rows;
@@ -623,7 +623,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       const names = ['storage_registration_program_authority_v1', 'storage_registration_artifact_permitted_v1',
         'storage_current_registration_node_v1', 'storage_current_registration_plan_v1', 'storage_current_registration_observation_v1',
         'storage_current_registration_reconcile_v1', 'storage_current_registration_status_v1',
-        'storage_scheduled_before_current_registration_v1', 'ii_pub_clued_storage_scheduled_recovery_v2',
+        'storage_scheduled_before_current_registration_v1', 'ii_pub_whimwren_storage_scheduled_recovery_v2',
         'storage_job_status_before_current_registration_v1', 'storage_conflict_public_before_current_registration_v1',
         'storage_job_status_v1', 'storage_conflict_public_status_v1', 'storage_conflict_exit_allowed_v1', 'storage_conflict_artifact_guard_v1'];
       const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,

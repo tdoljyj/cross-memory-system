@@ -13,7 +13,7 @@
   - 门卫放在权限判定与重放检查之后：只有已获授权的 Binding 看得到认领；已有 job 的重放照常返回，不被拒。
   - 目录移动的目标也按 `<目标目录>/**` 计；带新名字的 untrash 另计目标路径；adopt 不改 Drive，不过门卫。
   - 认领的 write_set 不能含空白，含空格的文件名用通配覆盖（如 `storage:<connection>/20_P/**`）。
-  - 门卫读已提交的认领，不加认领锁：与写入同时提交的认领可能看不到这次写入。legacy 模式连接（`clued_storage_jobs_v1`）不过门卫，生产没有这种连接。
+  - 门卫读已提交的认领，不加认领锁：与写入同时提交的认领可能看不到这次写入。legacy 模式连接（`whimwren_storage_jobs_v1`）不过门卫，生产没有这种连接。
 - 第 3 步（Owner 2026-10-03 选定，Task `5d379c50`）：多份模式，分两个 PR。
   - 第一个 PR（数据库）：迁移 `20261003120000_work_claims_multi_copy.sql`，测试 `apps/whimwren-cloud/tests/work-claims-multi-copy-db.test.mjs`。
     - 赛马记在新表 `whimwren_private.work_claim_task_modes_v1`（不放 Task 的 `type_fields`：Binding 能改 `type_fields`，而开启只许 Owner）。开启走 Native 两步：`whimwren_work_claim_multi_confirmation_issue_v1`（返回建议份数，最近 7 天写过回执的不同宿主数，至少 2）+ `whimwren_work_claim_multi_enable_v1`。份数 2 到 Task 令牌桶容量（8）；Task 已有活认领或已开过赛马则拒绝。

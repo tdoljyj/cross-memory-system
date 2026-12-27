@@ -47,7 +47,7 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
     for (const [tool, pathname, expected] of [
       // BUG-20260924-001 L1: resume reports capture completeness next to currentness.
       ["clued_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, whimwren_components: WHIMWREN_COMPONENTS, clued_components: WHIMWREN_COMPONENTS, authority_capture_completeness: {
-        state: "unknown", basis: "server_observes_only_writes_that_reached_clued", independent_of: "currentness" } }],
+        state: "unknown", basis: "server_observes_only_writes_that_reached_whimwren", independent_of: "currentness" } }],
       ["clued_read_log", "/v1/continuity/log", log],
     ]) {
       const args = tool === "clued_session_resume" ? { context_key: "global", response_view: "work_log" }
@@ -259,7 +259,7 @@ test("MCP transition tool requires CAS and successor evidence, with write author
   }), env, ctx);
   const transition = (await response.json()).result.tools.find((tool) => tool.name === "whimwren_event_carrier_transition");
   assert.ok(transition);
-  assert.deepEqual(transition._meta["clued/requiredScopes"], ["context:write"]);
+  assert.deepEqual(transition._meta["whimwren/requiredScopes"], ["context:write"]);
   assert.deepEqual(transition.inputSchema.required, [
     "context_key", "source_event_id", "expected_transition_version", "transition", "idempotency_key",
   ]);
@@ -344,7 +344,7 @@ test("reconcile, projection rebuild, aggregate reconcile, and G6 tools publish e
     const tool = tools.get(name);
     assert.ok(tool, name);
     assert.deepEqual(tool.inputSchema.required, required);
-    assert.deepEqual(tool._meta["clued/requiredScopes"], scopes);
+    assert.deepEqual(tool._meta["whimwren/requiredScopes"], scopes);
     assert.equal(tool.inputSchema.additionalProperties, false);
   }
   assert.match(tools.get("whimwren_projection_rebuild").description, /separate projection builder grant/);
