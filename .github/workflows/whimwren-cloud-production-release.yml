@@ -450,7 +450,10 @@ jobs:
         id: pre_migration_backup
         if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
         env:
-          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          # pg_dump needs SELECT on every table in scope. The attestation login is a narrow
+          # history-only role (permission denied for table profiles on LOCK TABLE once
+          # ATTESTATION_DATABASE_URL_V2 points to it); back up with the migration login.
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           WHIMWREN_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
         run: |
           set -euo pipefail
@@ -495,7 +498,7 @@ jobs:
           trap cleanup_plaintext EXIT
           trap 'exit 130' INT
           trap 'exit 143' TERM
-          database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           docker run --rm -d --name "$backup_container" \
             --label "clued.backup-scratch=$backup_tmp" \
             --user "$(id -u):$(id -g)" \
