@@ -1,8 +1,8 @@
-# KooYomi self-hosted runner pre-job check
+# Whimwren self-hosted runner pre-job check
 
 ## Private handover rollout candidate
 
-The `work-handover-current-epoch-v1` hook is a staged successor. Install only the reviewed, merged script after the service's execution-current observation RPC is deployed. The hook reads configuration from the repository's trusted default branch using its existing read-only App. PR code and job environment cannot replace that configuration. No KooYomi CI Binding, private lease key, receiving key or admission App credential belongs on a runner.
+The `work-handover-current-epoch-v1` hook is a staged successor. Install only the reviewed, merged script after the service's execution-current observation RPC is deployed. The hook reads configuration from the repository's trusted default branch using its existing read-only App. PR code and job environment cannot replace that configuration. No Whimwren CI Binding, private lease key, receiving key or admission App credential belongs on a runner.
 
 The `work-handover-current-epoch-proxy-v1` successor also uses the runner's existing HTTP/HTTPS proxy settings. When those settings are present, it enables Node's built-in proxy support in one child process before reading credentials or making requests. The runtime must support `--use-env-proxy`; unsupported runtimes, invalid proxy values and an explicit Node proxy opt-out refuse. Existing wrappers, proxy settings, TLS validation, credentials and gate rules are preserved. Install this successor from its reviewed merged source, then repeat actual job-start qualification; the earlier installed copy's digest does not qualify this version.
 
@@ -154,14 +154,14 @@ Candidate tests and byte equality do not establish live PR/dispatch qualificatio
 A job starts only when its run is one of the following:
 
 - **On `main`:** a push, a schedule, `workflow_run`, `pull_request_target`, or a manual dispatch. A `pull_request_target` run counts only for a pull request into `main` (re-review 7, m1): it runs on `main`'s ref whatever the pull request's base, and a workflow may check out that base, which is the Agent's to edit when it is another branch.
-- **A pull request into `main` that changes no file under `.github/workflows/`.** Each workflow keeps its `admission-gate` job, which waits for the KooYomi admission of the pull request.
+- **A pull request into `main` that changes no file under `.github/workflows/`.** Each workflow keeps its `admission-gate` job, which waits for the Whimwren admission of the pull request.
 - **A pull request into `main` that changes a workflow,** once the Native admission of the same event as the job's run has succeeded (`native-admission-no-wait-v1`).
   - That admission is the newest `kooyumi-work-admission` check of App `5368905` on the exact head, with its Native external id, a summary naming this pull request only, started no earlier than 15 seconds before the job's run, and the pull request still open into `main` at that head. The admission workflow (`whimwren-work-admission.yml`; `clued-work-admission.yml` before the B4 rename) is not read, whether it is enabled or not.
   - The hook reads Native admission once, with pagination and transient retries for each request. A missing or incomplete check immediately refuses the job in "Set up runner" (exit 1 in enforcement mode). After admission succeeds, the resident lane can request "Re-run all jobs" for a gated run that ran nothing. `CLUED_RUNNER_HOOK_WAIT_SECONDS` (default 780) still bounds a re-run's heavy job wait for its own `admission-gate` job (see Re-runs).
   - An older success on the same head does not count: for example after a force-push back to an admitted commit, or a pull request closed and reopened (even within seconds). A newer refusal or pending check cannot be hidden by an older success.
 - **A manual dispatch on another branch of `clued-connection-authorization.yml`, `whimwren-g4-database.yml`, `information-flow-e2e.yml`, `whimwren-handover-external-qualification.yml` or `whimwren-handover-disposable-idle.yml`,** when the branch's `.github/workflows` directory is exactly `main`'s (same files, same object ids).
   - A branch behind `main` must merge `main` first.
-  - These workflows keep their dispatch gate, which needs a KooYomi admission run for the dispatched commit.
+  - These workflows keep their dispatch gate, which needs a Whimwren admission run for the dispatched commit.
   - Other dispatchable workflows have no gate, so they run on `main` only.
 
 Everything else is refused before any step runs: pushes to other branches, pull requests into other branches, and other events.

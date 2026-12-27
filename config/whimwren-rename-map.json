@@ -835,10 +835,25 @@
    "reason": "CI 和 runner 脚本里的合约名（schema / contract 字段值）"
   },
   {
+   "id": "keep-doc-brand-history-and-legacy-names",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "README.md",
+    "apps/whimwren-cloud/docs/kooyumi-issuer-provision.md",
+    "development/contracts/storage/StorageFineGrainedConcurrency.v0.1.md",
+    "integrations/codex/whimwren/README.md",
+    "scripts/ci/self-hosted/README.md",
+    "tests/fixtures/model-stage-admission/pr441-e76a7/**"
+   ],
+   "token": "(?:Clued|BeamingFace|KooYomi|Kooyumi)",
+   "reason": "历史更名说明、兼容注册名、数据孤岛规则字面量、旧 CI Health 分支/任务名与历史资料中心位置、钉住的历史 fixture：这些旧名是记录或现行外部标识，不是当前品牌正文"
+  },
+  {
    "id": "b2-doc-brand",
    "action": "rename",
    "batch": "B2",
-   "status": "pending",
+   "status": "done",
    "files": [
     "*.md",
     "docs/*.md",
@@ -1009,10 +1024,37 @@
    "reason": "云端应用与 Worker"
   },
   {
+   "id": "keep-codex-alias-and-old-brand-tests",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "integrations/codex/whimwren/.app.json",
+    "integrations/codex/whimwren/validate-package.mjs",
+    "integrations/codex/whimwren/validate-package.test.mjs",
+    "plugins/whimwren/test_build_bundle.py"
+   ],
+   "token": "(?:kooyumi|BeamingFace|/BeamingFace/i)",
+   "reason": "Codex 已注册应用的别名键 kooyumi（新 app id 注册前保留），以及测试里禁止旧品牌出现的被检查字面量"
+  },
+  {
+   "id": "b8-install-legacy-env",
+   "action": "rename",
+   "batch": "B8",
+   "status": "pending",
+   "files": [
+    "integrations/claude-code/whimwren/hooks/run_python.sh",
+    "integrations/claude-code/whimwren/hooks/whimwren_capture_guard.py"
+   ],
+   "token": "CLUED_[A-Z_]*",
+   "switch": "需重装",
+   "cutover": "Claude Code 钩子删除旧 CLUED_* 环境变量兼容读取，随 B8 收尾和新插件重装生效",
+   "reason": "钩子先读 WHIMWREN_* 并兜底旧 CLUED_* 环境变量；旧名兼容按 B8 收尾删除"
+  },
+  {
    "id": "b6-install",
    "action": "rename",
    "batch": "B6",
-   "status": "pending",
+   "status": "done",
    "files": [
     "apps/whimwren-connect/**",
     "integrations/**",
@@ -1021,7 +1063,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文（BeamingFace、KooYomi）和安装包（插件名 clued、zip 名）仍 pending，归 PR-5；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
+   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文与安装包旧名已清；钩子旧 CLUED_* 环境变量兼容归 b8-install-legacy-env，Codex 别名键与测试字面量保留；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
    "reason": "安装侧配置，含连接页下发的 Claude 插件包（包里技能路径跟插件名一起在 B6 改）"
   },
   {
