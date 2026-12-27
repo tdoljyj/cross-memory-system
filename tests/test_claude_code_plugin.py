@@ -76,17 +76,14 @@ class PluginLayoutTest(unittest.TestCase):
         self.assertIn(f"/{name}:whimwren", readme)
         self.assertIn(f"plugin:{name}:whimwren", readme)
 
-    def test_old_hook_names_only_delegate(self) -> None:
-        # B7 dual name: scripts/hooks/clued_*.py stay as tiny shims (a session started before the rename, the
-        # installed plugin's existence check); each runs its whimwren_*.py and holds nothing else. Removed in B8.
+    def test_old_hook_shims_removed(self) -> None:
+        # B8: the dual-name shims under scripts/hooks were deleted with the rename window; only the current
+        # hook files remain.
         hooks = ROOT / "scripts" / "hooks"
-        for name in ("capture_guard", "version_check", "work_claim_guard"):
-            old, new = hooks / f"clued_{name}.py", hooks / f"whimwren_{name}.py"
-            self.assertTrue(new.is_file(), new)
-            text = old.read_text(encoding="utf-8")
-            self.assertIn(f'runpy.run_path(str(Path(__file__).with_name("whimwren_{name}.py")), run_name="__main__")', text)
-            self.assertLess(len(text.splitlines()), 15, old)
-        self.assertFalse((hooks / "clued_work_write_set.py").exists())
+        self.assertEqual({p.name for p in hooks.glob("*.py")}, {
+            "whimwren_capture_guard.py", "whimwren_rules.py", "whimwren_version_check.py",
+            "whimwren_work_claim_guard.py", "whimwren_work_write_set.py",
+        })
 
     def test_old_directory_gone(self) -> None:
         self.assertFalse((ROOT / "integrations" / "claude-code" / "clued").exists())
