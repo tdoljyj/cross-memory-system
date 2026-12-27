@@ -159,7 +159,7 @@ test('hold-record.ps1: the record is read and held before the identity check, an
 // TURING, whimwren-ci-company-win-02; account whimwren-control; mutex Global\WhimwrenControlControllerMutationV1-…) and no other: the
 // Clued row of before the rename is gone, as no node carries it. A profile is all one brand, and the record's controller account is
 // that brand's.
-const CLUED_PROFILE = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02', mutationMutex: 'Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015' };
+const LEGACY_NODE_PROFILE = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02', mutationMutex: 'Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015' };
 
 test('control names: the Whimwren row is the only one, and the resident twin carries the same rows', async () => {
   assert.deepEqual(Object.keys(CONTROL_NAMES), ['whimwren']);
@@ -182,8 +182,8 @@ test('control names: today\'s TURING and company profiles resolve to the Whimwre
 });
 
 test('control names: the Clued names of before the rename are refused, whole or mixed, in the profile, the record inputs and the record', () => {
-  const old = nodeProfile(CLUED_PROFILE);
-  for (const p of [old, nodeProfile({ runnerService: CLUED_PROFILE.runnerService }), nodeProfile({ mutationMutex: CLUED_PROFILE.mutationMutex })]) {
+  const old = nodeProfile(LEGACY_NODE_PROFILE);
+  for (const p of [old, nodeProfile({ runnerService: LEGACY_NODE_PROFILE.runnerService }), nodeProfile({ mutationMutex: LEGACY_NODE_PROFILE.mutationMutex })]) {
     assert.equal(controlBrandOf(p), null);
     assert.equal(controllerAccountOf(p), null);
     assert.throws(() => validateNodeProfile(p), { code: 'NODE_PROFILE_INVALID' });
