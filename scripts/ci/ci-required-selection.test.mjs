@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFileSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -2225,7 +2225,9 @@ test('d44964d4 the identity gh/ directory survives an external empty-directory c
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) if (entry.isDirectory()) cleanEmptyDirs(path.join(dir, entry.name));
-    try { if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true }); } catch { /* already gone */ }
+    // rmdirSync deletes a directory only when it is empty and throws ENOTEMPTY otherwise, exactly matching
+    // Storage Sense's empty-directory sweep; the throw is swallowed like the old force-delete path.
+    try { rmdirSync(dir); } catch { /* non-empty or already gone */ }
   };
   cleanEmptyDirs(temp);
   assert.ok(existsSync(info.gh), 'gh survived the cleaner (it was not empty)');
