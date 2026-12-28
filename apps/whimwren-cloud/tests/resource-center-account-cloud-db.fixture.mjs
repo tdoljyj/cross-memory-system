@@ -1,3 +1,4 @@
+import { internalStringBrand } from './legacy-name-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -631,7 +632,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
           [issuer,target.connection,JSON.stringify(job.reference)])).rows[0].value;
         assert.equal(preparedRecovery.contract,WRITER_IDS+".storage-demand-preflight/1");
         assert.equal(preparedRecovery.connection_id,target.connection);
-        assert.match(preparedRecovery.proof,/^whimwren_srp_[0-9a-f]{64}$/);
+        assert.match(preparedRecovery.proof,new RegExp(`^${await internalStringBrand(admin)}_srp_[0-9a-f]{64}$`));
         assert.deepEqual(await journal(job),beforeDemandRecovery,"preflight cannot replace or settle the original provider effect");
         assert.equal(storage.posts,1,"recovery preflight cannot dispatch another file write");
         await admin.query("savepoint invalid_demand_job");
