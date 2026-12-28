@@ -527,7 +527,7 @@ test('a conflict or budget rejection is a structured result, not a transport err
     assert.equal(response.status, 200);
     const result = (await response.json()).result;
     assert.equal(result.isError, false, 'the Agent reads the conflict and stops; it is not a tool failure');
-    assert.deepEqual(result.structuredContent, rejection);
+    assert.equal(result.structuredContent.error_code, rejection.error_code); assert.equal(result.structuredContent.next_step_detail, undefined);
     assert.equal(response.headers.get('www-authenticate'), null);
   } finally { restore(); }
 });
@@ -762,28 +762,38 @@ test('a refusal the holder can act on says what to do; CI checks and lost race c
     ['work_claim_hard_deadline', /^The lease cannot be extended/], ['work_claim_not_holder', /^Not yours: leave it alone\. Yours after a reconnect/],
   ]) {
     const answer = refused(code);
-    const { next_step, ...rest } = await answered('whimwren_work_renew', renewArgs, answer);
+    const { next_step, next_step_detail, ...rest } = await answered('whimwren_work_renew', renewArgs, answer);
     assert.deepEqual(rest, answer, code);
     assert.match(next_step, next, code);
+    assert.equal(next_step_detail.code, code, code);
+    assert.ok(['you', 'holder', 'owner', 'service', 'nobody'].includes(next_step_detail.who), code);
+    assert.ok(next_step_detail.when && next_step_detail.alternative, code);
   }
   const release = { claim_id: renewArgs.claim_id, fence: 1, outcome: 'completed', evidence_ref: 'x' };
   const open = (...prs) => refused('work_claim_release_pr_open', { open_prs: prs });
   const one = await answered('whimwren_work_release', release, open({ pr_ref: 'o/r#7', served: true }, { pr_ref: 'o/r#8', served: false }));
   assert.match(one.next_step, /^PR #7 is still open\. Wanted: keep the claim until it merges\./);
+  assert.deepEqual(one.next_step_detail, { code: 'work_claim_release_pr_open', who: 'you', when: 'when it merges or closes', alternative: 'hand over via prepare_handover/offer_handover/accept_handover, or close the pull request if it is not wanted' });
   const two = await answered('whimwren_work_release', release, open({ pr_ref: 'o/r#7', served: true }, { pr_ref: 'o/r#8', served: true }));
   assert.match(two.next_step, /^PRs #7, #8 are still open\. Wanted: keep the claim until they merge\..*Do not close and reopen them just to release\.$/);
   // The holder's own edit check answers a verdict with reasons, not status rejected.
   const verdict = { status: 'ok', verdict: 'REJECTED', holder_edit_authorized: false, reasons: ['work_claim_lease_key_invalid'] };
-  const { next_step: editStep, ...edit } = await answered('whimwren_work_verify', { action: 'verify_edit', scope: 'global',
+  const { next_step: editStep, next_step_detail: editDetail, ...edit } = await answered('whimwren_work_verify', { action: 'verify_edit', scope: 'global',
     claim_id: renewArgs.claim_id, fence: 1, execution_epoch: 1, lease_version: 1, changed_paths: ['a/b'], lease_key: KEY }, verdict);
   assert.deepEqual(edit, verdict);
   assert.match(editStep, /^Check for a copy error\./);
+  assert.equal(editDetail.code, 'work_claim_lease_key_invalid');
+  assert.deepEqual(await answered('whimwren_work_claim', claimArgs, refused('work_claim_conflict')), refused('work_claim_conflict'), 'conflict keeps the database answer, no guidance');
+  for (const code of ['work_claim_not_covered', 'work_claim_fence_mismatch', 'work_claim_not_found', 'work_claim_handover_pending', 'work_claim_free_handover_disabled', 'work_claim_handover_not_ready', 'work_claim_handover_receiver_invalid', 'work_claim_handover_stale', 'work_claim_handover_no_renewal_left', 'work_claim_budget_exhausted', 'work_claim_copies_full', 'copy_not_adopted', 'work_claim_still_active', 'work_claim_task_closed', 'work_claim_target_branch_not_served', 'work_claim_pr_binding_input_invalid']) {
+    const guided = await answered('whimwren_work_renew', renewArgs, refused(code));
+    assert.equal(guided.next_step_detail.code, code, code);
+    assert.ok(guided.next_step && guided.next_step_detail.when && guided.next_step_detail.alternative, code);
+  }
   for (const [tool, args, answer] of [
     ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, refused('work_claim_expired')],
     ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, verdict],
     ['whimwren_work_renew', renewArgs, refused('work_claim_not_active', { claim: { copy_index: 2 } })],
     ['whimwren_work_renew', renewArgs, refused('work_claim_expired', { next_step: 'from the database' })],
-    ['whimwren_work_renew', renewArgs, refused('work_claim_conflict')],
   ]) assert.deepEqual(await answered(tool, args, answer), answer, `${tool} ${answer.error_code}`);
 });
 

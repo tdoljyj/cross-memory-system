@@ -329,20 +329,50 @@ export function workClaimNextSteps(tool: string, answer: JsonRecord, now = Date.
 
 const ENDED = "This claim has ended or is ending. Stop writing. If work remains, claim the Task again once it has ended, then authorize your current commit.";
 const NO_EXTENSION = "The lease cannot be extended by renewal. Authorizing a pull request commit holds the lease to its limit. At the limit: contract Appendix A.4.";
-const rejectionNextStep: Readonly<Record<string, string>> = {
-  work_claim_lease_key_required: "Pass the current lease_key from your own context or compaction summary. If it is truly gone: replay your original whimwren_work_claim or whimwren_work_takeover call unchanged, same idempotency_key; it returns a new key. If the replay is refused or you no longer have the call: stop, wait for the lease to end, then take over. Do not ask the Owner.",
-  work_claim_lease_key_invalid: "Check for a copy error. Otherwise this key was replaced: use the newest one this session received. If this session did not replace it, another session holds the claim: stop.",
-  work_claim_expired: ENDED,
-  work_claim_not_active: ENDED,
-  work_claim_no_progress: "Send a commit SHA or Receipt id not in used_progress_refs. Nothing new yet: commit your work, or record real progress with whimwren_event_append.",
-  work_claim_renewal_budget_exhausted: NO_EXTENSION,
-  work_claim_hard_deadline: NO_EXTENSION,
-  work_claim_not_holder: "Not yours: leave it alone. Yours after a reconnect: renew with lease_key and a new progress_ref (for example reconnect:<session id>:<UTC time>, different each time), then authorize your current commit again.",
+
+// Structured refusal guidance: who can clear it, when, and the alternative path.
+// next_step keeps the one-line text for older clients; next_step_detail carries the same
+// guidance in fields a client can act on without parsing prose.
+export interface WorkClaimNextStepDetail {
+  code: string;
+  who: "you" | "holder" | "owner" | "service" | "nobody";
+  when: string;
+  alternative: string;
+}
+interface RejectionGuidance { text: string; who: WorkClaimNextStepDetail["who"]; when: string; alternative: string; }
+const guidance = (text: string, who: RejectionGuidance["who"], when: string, alternative: string): RejectionGuidance =>
+  ({ text, who, when, alternative });
+const rejectionGuidance: Readonly<Record<string, RejectionGuidance>> = {
+  work_claim_lease_key_required: guidance("Pass the current lease_key from your own context or compaction summary. If it is truly gone: replay your original whimwren_work_claim or whimwren_work_takeover call unchanged, same idempotency_key; it returns a new key. If the replay is refused or you no longer have the call: stop, wait for the lease to end, then take over. Do not ask the Owner.", "you", "now, or after the lease ends if the key is gone", "replay the original claim/takeover call unchanged; otherwise wait for expiry and take over"),
+  work_claim_lease_key_invalid: guidance("Check for a copy error. Otherwise this key was replaced: use the newest one this session received. If this session did not replace it, another session holds the claim: stop.", "you", "now", "use the newest key this session received; if none, stop and leave the claim to its holder"),
+  work_claim_expired: guidance(ENDED, "you", "once the claim has ended", "claim the Task again, then authorize your current commit"),
+  work_claim_not_active: guidance(ENDED, "you", "once the claim has ended", "claim the Task again, then authorize your current commit"),
+  work_claim_no_progress: guidance("Send a commit SHA or Receipt id not in used_progress_refs. Nothing new yet: commit your work, or record real progress with whimwren_event_append.", "you", "now", "commit work or record real progress, then renew with the new reference"),
+  work_claim_renewal_budget_exhausted: guidance(NO_EXTENSION, "you", "before the lease limit", "authorize a pull request commit to hold the lease to its limit; at the limit, hand over or stop"),
+  work_claim_hard_deadline: guidance(NO_EXTENSION, "you", "before the hard deadline", "authorize a pull request commit to hold the lease to its limit; at the limit, hand over or stop"),
+  work_claim_not_holder: guidance("Not yours: leave it alone. Yours after a reconnect: renew with lease_key and a new progress_ref (for example reconnect:<session id>:<UTC time>, different each time), then authorize your current commit again.", "holder", "now", "if yours after a reconnect, renew with lease_key and a fresh progress_ref; otherwise coordinate with the holder"),
+  work_claim_not_covered: guidance("Renew your claim with a write_set covering every path in uncovered, or claim again. Do not pass another holder's claim.", "you", "now, before writing", "widen the write_set by renewing, or claim the Task again"),
+  work_claim_fence_mismatch: guidance("The claim moved to a newer fence: re-read the claim. If it is still yours, use the current fence and lease_version; if another session took it over, stop.", "you", "now", "re-read current claim state; continue only with the current fence if you still hold it"),
+  work_claim_not_found: guidance("No such claim: check the claim_id and scope. If work remains, claim the Task first, then pass that claim.", "you", "now", "claim the Task and use the new claim_id"),
+  work_claim_handover_pending: guidance("Stop new execution. Collect only through the original authenticated Native delivery or receiving Binding/private proof; no new claim, public id, fence or self-report bypasses the wait.", "service", "when old-execution revocation completes", "wait and collect through the original delivery path"),
+  work_claim_free_handover_disabled: guidance("The Owner disabled free handover: do not exchange secrets or force a transfer. Keep the claim until it ends, or ask the Owner through the normal request path.", "owner", "when the Owner re-enables it or the lease ends", "wait for lease expiry and takeover, or an Owner decision"),
+  work_claim_handover_not_ready: guidance("Handover rollout is not qualified yet: re-read the served capability and do not force a transfer.", "service", "when the rollout is qualified", "wait for lease expiry and takeover"),
+  work_claim_handover_receiver_invalid: guidance("The receiving proof or Binding is wrong: the receiver re-prepares handover on its own Binding and shares only the new public request_id; never exchange keys.", "you", "now", "receiver calls prepare_handover again and the holder offers that exact request"),
+  work_claim_handover_stale: guidance("The exact handover operation changed: re-read the current claim and capability, then prepare and offer a fresh request.", "you", "now", "start a fresh prepare/offer/accept sequence on current state"),
+  work_claim_handover_no_renewal_left: guidance("No renewal is left to carry a handover: the Owner cannot bypass this. Finish within the lease or let it end for takeover.", "nobody", "at lease expiry", "complete within the remaining lease, or wait for expiry and takeover"),
+  work_claim_budget_exhausted: guidance("Read limit: for a live-claim cap, finish or release a claim you hold first. For a rate bucket, wait until retry_after, or give the Owner the owner_request.confirm_url and claim again once approved. Never claim under another Task, key or Binding.", "you", "after releasing a claim, retry_after, or Owner approval", "release a held claim, wait out the rate bucket, or use the Owner request link"),
+  work_claim_copies_full: guidance("Every race copy is taken: leave the race to the current copies and report to the Owner. Do not claim under another Task, key or Binding.", "owner", "when a copy ends or the Owner changes the race", "do other work; report to the Owner"),
+  copy_not_adopted: guidance("Another copy was adopted first; yours is out. Stop work on this copy and tell the Owner; it needs no release.", "nobody", "never for this copy", "stop; pick up other work"),
+  work_claim_still_active: guidance("The lease has not expired: leave it to its holder. Report to the Owner if you think it is stuck.", "holder", "when the lease expires", "coordinate with the holder, or take over after expiry"),
+  work_claim_task_closed: guidance("The Task is closed: do not claim it. If work remains, the Owner reopens it or a new Task is created.", "owner", "when the Owner reopens or replaces the Task", "report to the Owner; do not work around the closure"),
+  work_claim_target_branch_not_served: guidance("For a pull request, omit target_branch: the service decides main. Authorize again without it.", "you", "now", "retry authorize_head omitting target_branch"),
+  work_claim_pr_binding_input_invalid: guidance("Fix the pull request reference so pr_ref and pr_number agree and name this repository, then authorize again.", "you", "now", "correct pr_ref/pr_number and retry authorize_head"),
 };
 
 // What to do about a refusal the holder can act on. The CI's normal verify and a losing race copy keep the
 // database's own answer: neither may claim the Task again.
-export function workClaimRejectionNextStep(tool: string, args: unknown, answer: JsonRecord): string | null {
+export function workClaimRejectionGuidance(tool: string, args: unknown, answer: JsonRecord):
+  { next_step: string; next_step_detail: WorkClaimNextStepDetail } | null {
   // verify_edit answers a verdict with reasons, not status rejected.
   const verifyEdit = tool === "whimwren_work_verify" && asRecord(args)?.action === "verify_edit";
   if (tool === "whimwren_work_verify" && !verifyEdit) return null;
@@ -357,9 +387,19 @@ export function workClaimRejectionNextStep(tool: string, args: unknown, answer: 
     const [subject, it] = open.length === 1 ? [`PR ${open[0]} is`, "it"]
       : open.length ? [`PRs ${open.join(", ")} are`, "them"] : ["A pull request of this Task is", "it"];
     const merges = it === "it" ? "it merges" : "they merge";
-    return `${subject} still open. Wanted: keep the claim until ${merges}. Someone else continues: prepare_handover, offer_handover, accept_handover. Not wanted: close ${it}. Do not close and reopen ${it} just to release.`;
+    return {
+      next_step: `${subject} still open. Wanted: keep the claim until ${merges}. Someone else continues: prepare_handover, offer_handover, accept_handover. Not wanted: close ${it}. Do not close and reopen ${it} just to release.`,
+      next_step_detail: { code, who: "you", when: `when ${merges} or closes`,
+        alternative: "hand over via prepare_handover/offer_handover/accept_handover, or close the pull request if it is not wanted" },
+    };
   }
-  return Object.hasOwn(rejectionNextStep, code) ? rejectionNextStep[code] : null;
+  const found = Object.hasOwn(rejectionGuidance, code) ? rejectionGuidance[code] : null;
+  return found ? { next_step: found.text,
+    next_step_detail: { code, who: found.who, when: found.when, alternative: found.alternative } } : null;
+}
+
+export function workClaimRejectionNextStep(tool: string, args: unknown, answer: JsonRecord): string | null {
+  return workClaimRejectionGuidance(tool, args, answer)?.next_step ?? null;
 }
 
 export function withWorkClaimGuidance(tool: string, args: unknown, answer: unknown): unknown {
@@ -367,6 +407,6 @@ export function withWorkClaimGuidance(tool: string, args: unknown, answer: unkno
   if (!record || !(tool in workClaimRpcByTool)) return answer;
   const steps = workClaimNextSteps(tool, record);
   if (steps) return { ...record, next_steps: steps };
-  const step = workClaimRejectionNextStep(tool, args, record);
-  return step ? { ...record, next_step: step } : answer;
+  const guidance = workClaimRejectionGuidance(tool, args, record);
+  return guidance ? { ...record, ...guidance } : answer;
 }
