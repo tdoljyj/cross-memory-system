@@ -299,7 +299,7 @@ test("task creation receipt lists similar open tasks, prompt only (b5b413e1)", a
   try {
     const mcp = await worker.fetch(new Request("https://whimwren.test/mcp", {
       method: "POST",
-      headers: { authorization: `Bearer <redacted>${"x".repeat(43)}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
         name: "whimwren_record_mutate", arguments: input,
       } }),
