@@ -417,6 +417,7 @@
   "apps/whimwren-cloud/tests/work-claims-generated-files-db.test.mjs": 5,
   "apps/whimwren-cloud/tests/work-claims-handover-activation-db.test.mjs": 5,
   "apps/whimwren-cloud/tests/work-claims-handover-execution-db.test.mjs": 15,
+  "apps/whimwren-cloud/tests/work-claims-key-ack-shorten-db.test.mjs": 25,
   "apps/whimwren-cloud/tests/work-claims-hardening-db.test.mjs": 7,
   "apps/whimwren-cloud/tests/work-claims-lease-pin-db.test.mjs": 10,
   "apps/whimwren-cloud/tests/work-claims-main-merge-db.test.mjs": 5,
