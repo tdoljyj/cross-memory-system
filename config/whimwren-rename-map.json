@@ -1274,7 +1274,7 @@
     "work/ci-required-tests-v1/DESIGN.md",
     "work/independent-ci-resident-v1/DESIGN.md"
    ],
-   "token": "(?:CLUED_ADMISSION_CLUED_TOKEN|CLUED_ADMISSION_GATE_SOURCE|CLUED_CI_HEALTH_ANALYSIS_MODE|CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID|CLUED_CI_JIT_CLOUDFLARE_TOKEN|CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2|CLUED_MAIN_MERGE_BASELINE|CLUED_MERGE_ADMISSION_STATE|CLUED_RELEASE_GRANT_ENFORCE|CLUED_RELEASE_TOKEN|CLUED_TEST_MIGRATION_CHAIN|clued-ci-jit|clued-ci-jit-bootstrap|clued-ci-runner-heartbeat|clued-ci-runner-jit|clued-integration-runtime-nightly|kooyumi|kooyumi-main-merge|kooyumi-train-landed@5368905|secrets\\.WHIMWREN_ADMISSION_CLUED_TOKEN)",
+   "token": "(?:CLUED_ADMISSION_CLUED_TOKEN|CLUED_ADMISSION_GATE_SOURCE|CLUED_CI_HEALTH_ANALYSIS_MODE|CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID|CLUED_CI_JIT_CLOUDFLARE_TOKEN|CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2|CLUED_MAIN_MERGE_BASELINE|CLUED_MERGE_ADMISSION_STATE|CLUED_RELEASE_(?:GRANT_ENFORCE|TOKEN)|CLUED_TEST_MIGRATION_CHAIN|clued-ci-jit|clued-ci-jit-bootstrap|clued-ci-runner-heartbeat|clued-ci-runner-jit|clued-integration-runtime-nightly|kooyumi|kooyumi-main-merge|kooyumi-train-landed@5368905|secrets\\.WHIMWREN_ADMISSION_CLUED_TOKEN)",
    "switch": "需 Owner",
    "cutover": "GitHub 环境变量/secret/var 名、检查名前缀（kooyumi- / clued-*）与 CI JIT 环境/Worker/服务名随 B4 由 Owner 改 GitHub 变量密钥与 ruleset 必需检查后切，读方双认窗口同步更新文档",
    "reason": "文档引用的 CI 变量/密钥名（CLUED_*、secrets.*_CLUED_TOKEN）、kooyumi- 检查名或 CI JIT 环境/服务名仍在线上代码与环境/ruleset 中生效（代码侧归 b4-ci pending），硬改会让文档指空；等 B4 Owner 窗口同 PR 改"
