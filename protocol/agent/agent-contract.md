@@ -1,6 +1,6 @@
 # Whimwren Agent Contract
 
-Contract version: 77
+Contract version: 78
 
 This file is the single normative source for how any Agent, on any Host, uses Whimwren. The Whimwren service serves it at `/whimwren-agent.md`; the `whimwren` Skill, repository `AGENTS.md` files and the MCP server instructions point here instead of restating it. Host- or repository-specific procedures may add steps; they never relax this contract. A working Binding or scope is required for every protected call but is never, by itself, a reason to read or write.
 
@@ -104,6 +104,8 @@ Rules for every capture:
 | `work_claim_release_pr_open` (release) | The Task has no other live active claim, this claim's hard deadline is at least two hours away, and there is an open pull request of the Task that this claim served (authorized with that pull request or admitted for it) | Read `open_prs`. Wanted: keep the claim until it merges. Someone else continues: hand the claim over ([Appendix A.2](#appendix-a2)). Not wanted: close it. Do not close and reopen it just to release ([Appendix A.5](#appendix-a5)) |
 | `owner_pin_focus_conflict` | The Owner focus is not the one `expected_current_focus_id` named | Keep the current focus (`supplemental.current_focus_id`); change it only when the Owner chooses to, naming the focus it replaces ([Appendix A.4](#appendix-a4)) |
 | `INVALID_RECORD_FIELDS` | Missing or malformed fields; MCP returns an HTTP 200 `isError: true` rejected tool result | The answer lists every missing, malformed, misplaced and not allowed field at once, with the field names received and the expected request. Correct all of them in one retry; request values are not returned |
+
+A work-claim refusal also carries `next_step` (one line) and `next_step_detail` (`code`, `who` can clear it: `you`, `holder`, `owner`, `service` or `nobody`; `when`; and the `alternative` path), covering every `work_claim_*` code in this table plus `copy_not_adopted`. Read the fields instead of parsing prose; they never widen what the table allows.
 
 5. Treat revoked or expired credentials as hard stops and resume again instead of overwriting; missing capability or failed admission remains unavailable. Report exactly what is unavailable and continue unrelated work. A missing connection permission is not a reason to stop there: request it as §6.7 says.
 6. Some Hosts show every HTTP 403 as "blocked by a firewall or security service". Whimwren returns 403 for authorization denials and for contract-rule rejections it has not yet mapped to a tool error, so check your arguments against the tool's contract before calling it a network or infrastructure failure, and label any unverified cause as a guess.

@@ -1,0 +1,19 @@
+{
+  "schema": "whimwren.agent-contract-next-step-detail-successor/1",
+  "source_version": 77,
+  "target_version": 78,
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 77",
+      "after": "Contract version: 78"
+    },
+    {
+      "id": "next-step-detail",
+      "before": "\n5. Treat revoked",
+      "after": "\nA work-claim refusal also carries `next_step` (one line) and `next_step_detail` (`code`, `who` can clear it: `you`, `holder`, `owner`, `service` or `nobody`; `when`; and the `alternative` path), covering every `work_claim_*` code in this table plus `copy_not_adopted`. Read the fields instead of parsing prose; they never widen what the table allows.\n\n5. Treat revoked"
+    }
+  ],
+  "source_document_normalized_sha256": "9d6ad8d4a12bad6e34ce50df9ca55fcd6ed20c7fa2555f71bea00779bb1090e4",
+  "target_document_normalized_sha256": "6cda4c869ac2fa2e870a670eea2e08b4f9add1031d08c15486a4438fa915120a"
+}
