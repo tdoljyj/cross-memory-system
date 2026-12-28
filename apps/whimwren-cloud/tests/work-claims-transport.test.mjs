@@ -686,6 +686,8 @@ test('reconcile and other tools are not touched by the fold-in', async () => {
 
 // ec97b244: the answer that hands out a key says how to keep it and when and how to renew, once.
 const KEY = `whimwren_lk_${'d'.repeat(64)}`;
+// A fixed moment (2030-06-15 12:00Z), never the real clock: the Worker reads Date.now() at call time.
+const NOW_MS = Date.parse('2030-06-15T12:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
 const clock = (ms) => `${iso(ms).slice(0, 10)} ${iso(ms).slice(11, 16)}Z`;
 const claimArgs = { task_id: '11111111-1111-4111-8111-111111111111', write_set: ['a/b'], idempotency_key: 'k', holder_label: 'test' };
@@ -698,12 +700,13 @@ const answered = async (tool, args, answer) => {
   } finally { restore(); }
 };
 const committed = (claim = {}, answer = {}) => {
-  const now = Date.now();
+  const now = NOW_MS;
   return { status: 'committed', lease_key: KEY, claim: { claim_id: renewArgs.claim_id, status: 'ACTIVE', fence: 1, renewals: 0,
     expires_at: iso(now + 2 * 3600_000), hard_deadline_at: iso(now + 24 * 3600_000), ...claim }, ...answer };
 };
 
-test('a new claim answer states the key rule and this lease\'s own renewal times', async () => {
+test('a new claim answer states the key rule and this lease\'s own renewal times', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
   const answer = committed();
   const { next_steps: steps, ...rest } = await answered('whimwren_work_claim', claimArgs, answer);
   assert.deepEqual(rest, answer, 'the database answer itself is unchanged');
@@ -720,8 +723,9 @@ test('a new claim answer states the key rule and this lease\'s own renewal times
   assert.match(steps[4], /^Done or stopping: release the claim\./);
 });
 
-test('the renewal line follows the lease: near its end, across midnight, one left, and not extendable', async () => {
-  const now = Date.now(), midnight = Math.ceil(now / 86_400_000 + 1) * 86_400_000;
+test('the renewal line follows the lease: near its end, across midnight, one left, and not extendable', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const now = NOW_MS, midnight = Math.ceil(now / 86_400_000 + 1) * 86_400_000;
   let steps = (await answered('whimwren_work_claim', claimArgs, committed({ expires_at: iso(now + 10 * 60_000), renewals: 11 }))).next_steps;
   assert.match(steps[1], /Renew now, or before a command that would outlast it\. 1 renewal left,/);
   steps = (await answered('whimwren_work_claim', claimArgs, committed({ expires_at: iso(midnight + 10 * 60_000), hard_deadline_at: iso(midnight + 7_200_000) }))).next_steps;
@@ -735,7 +739,8 @@ test('the renewal line follows the lease: near its end, across midnight, one lef
   }
 });
 
-test('only an answer that hands out a key carries the steps; a changed holder must authorize again', async () => {
+test('only an answer that hands out a key carries the steps; a changed holder must authorize again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
   const again = /^Earlier authorizations no longer count: authorize your current commit again\. Before pushing each commit/;
   assert.match((await answered('whimwren_work_takeover', { ...claimArgs, claim_id: renewArgs.claim_id, expected_fence: 1 }, committed({ fence: 2 }))).next_steps[3], again);
   assert.match((await answered('whimwren_work_claim', claimArgs, committed({ fence: 2 }))).next_steps[3], again);
@@ -744,7 +749,8 @@ test('only an answer that hands out a key carries the steps; a changed holder mu
   assert.deepEqual(await answered('whimwren_work_renew', renewArgs, ordinary), ordinary, 'an ordinary renewal repeats nothing');
 });
 
-test('a refusal the holder can act on says what to do; CI checks and lost race copies keep the database answer', async () => {
+test('a refusal the holder can act on says what to do; CI checks and lost race copies keep the database answer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
   const refused = (error_code, extra = {}) => ({ status: 'rejected', error_code, ...extra });
   for (const [code, next] of [
     ['work_claim_lease_key_required', /^Pass the current lease_key .*replay your original .* call unchanged.*wait for the lease to end, then take over\. Do not ask the Owner\.$/],
