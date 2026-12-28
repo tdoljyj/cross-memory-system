@@ -54,6 +54,7 @@ import {
   WORK_CLAIMS_ACTIVE_OAUTH_TOOL,
   WORK_CLAIMS_ACTIVE_RPC,
   withWorkClaimContext,
+  withWorkClaimGuidance,
   workClaimRpcByTool,
   workClaimToolPolicies,
   workClaimTools,
@@ -2842,7 +2843,7 @@ async function callTool(
   const base = withAuthorityCapture(name, gated);
   const inbox = startAgentInboxSummary(request, env, name, args, base);
   const captured = await withAgentMessages(env, name, await withWorkClaims(request, env, name, args, base), inbox);
-  const result = name in workClaimRpcByTool ? withConfirmUrl(captured, new URL(request.url).origin, "owner_request")
+  const result = name in workClaimRpcByTool ? withConfirmUrl(withWorkClaimGuidance(name, args, captured), new URL(request.url).origin, "owner_request")
     // The script identity register answers a pending request with a top-level confirm_path.
     : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: captured }, new URL(request.url).origin) as { request: unknown }).request
       : captured;
