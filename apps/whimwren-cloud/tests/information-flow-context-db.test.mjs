@@ -442,7 +442,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(normA.policy_digest, sha256(serialize(normA.confirmation_view.policy)),
         'policy_digest = sha256(serialize(normalized policy))');
       assert.equal(normA.decision_operation, 'create');
-      assert.match(normA.confirmation_token, /^clued_cpt_[0-9a-f]{64}$/);
+      assert.match(normA.confirmation_token, /^whimwren_cpt_[0-9a-f]{64}$/);
       assert.ok((await admin.query('select revoked_at from whimwren_private.native_confirmation_tokens where id=$1',
         [normA.token_id])).rows[0].revoked_at instanceof Date, 'issuing revokes the previous live token');
 

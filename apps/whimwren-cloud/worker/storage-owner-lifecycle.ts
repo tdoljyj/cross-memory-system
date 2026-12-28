@@ -42,7 +42,7 @@ export type OwnerDeleteInput = { connection_id: string; base_version: number; pr
     metadata_digest?: string; root_version?: string } | { contract: typeof STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
     root_folder_id: string; confirmed: true; trash_created_root: true; confirmation_mode: typeof STORAGE_OWNER_WHOLE_ROOT_MODE } };
 
-/** The database rows still spell this field created_by_clued; both spellings are read, only the new one leaves here. */
+/** Rows returned before migration 20261227080000 spell this field created_by_clued; both spellings are read, only the new one leaves here. */
 const createdByWhimwren = (v: Data) => v.created_by_whimwren ?? v.created_by_clued;
 
 function descriptor(v: Data, owner: string): Descriptor {

@@ -63,7 +63,7 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
     return Response.json({ status: 'ok', candidate_universe_digest: 'a'.repeat(64) });
   };
   try {
-    for (const name of ['clued_mtpe_snapshot', 'clued_mtpe_validate']) {
+    for (const name of ['whimwren_mtpe_snapshot', 'whimwren_mtpe_validate']) {
       for (const token of [bindingToken, 'oauth-access-token']) {
         const response = await worker.fetch(request(token, name), env, ctx);
         assert.equal(response.status, 200, await response.clone().text());
@@ -74,13 +74,13 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
       base_version: 3, expected_current_focus_id: null, idempotency_key: 'owner-pin-test',
       user_confirmed: true };
     for (const token of [bindingToken, 'oauth-access-token']) {
-      const response = await worker.fetch(request(token, 'clued_mtpe_owner_pin', pinArgs), env, ctx);
+      const response = await worker.fetch(request(token, 'whimwren_mtpe_owner_pin', pinArgs), env, ctx);
       assert.equal(response.status, 200, await response.clone().text());
     }
     assert.deepEqual(calls.map(({ rpc, body }) => [rpc, body.p_tool]), [
-      ['whimwren_mcp_mtpe_snapshot', undefined], ['whimwren_oauth_call', 'clued_mtpe_snapshot'],
-      ['whimwren_mcp_mtpe_validate', undefined], ['whimwren_oauth_call', 'clued_mtpe_validate'],
-      ['whimwren_mcp_mtpe_owner_pin', undefined], ['whimwren_oauth_call', 'clued_mtpe_owner_pin'],
+      ['whimwren_mcp_mtpe_snapshot', undefined], ['whimwren_oauth_call', 'whimwren_mtpe_snapshot'],
+      ['whimwren_mcp_mtpe_validate', undefined], ['whimwren_oauth_call', 'whimwren_mtpe_validate'],
+      ['whimwren_mcp_mtpe_owner_pin', undefined], ['whimwren_oauth_call', 'whimwren_mtpe_owner_pin'],
     ]);
     assert.ok(calls[0].body.p_token_hash?.match(/^[0-9a-f]{64}$/));
     assert.deepEqual(calls[0].body.p_input, {});
@@ -97,7 +97,7 @@ test('MTPE coverage denial is a tool error, not an HTTP authorization failure', 
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json(denial);
   try {
-    for (const name of ['clued_mtpe_snapshot', 'clued_mtpe_validate']) {
+    for (const name of ['whimwren_mtpe_snapshot', 'whimwren_mtpe_validate']) {
       const response = await worker.fetch(request(bindingToken, name), env, ctx);
       assert.equal(response.status, 200, await response.clone().text());
       assert.equal(response.headers.get('www-authenticate'), null);

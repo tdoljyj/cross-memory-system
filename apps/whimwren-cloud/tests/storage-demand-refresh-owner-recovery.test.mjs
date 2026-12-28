@@ -52,7 +52,7 @@ test('Owner recovery honors a fresh terminal result after one exact-job renewal 
     assert.equal(response.status,200);const result=await response.json();assert.equal(result.status,terminal);assert.equal(result.execution_permitted,false);
     assert.equal(rpcs.filter(([name])=>name==='whimwren_storage_native_recovery_load_v2').length,1,'no stale-effect reload after fresh terminal result');
     assert.equal(provider.filter(p=>p.method==='POST').length,1,'only the token request, never a file write');
-    assert.equal(provider.length,3);assert.doesNotMatch(JSON.stringify(result),/access|refresh-token|credential|clued_srp_/);
+    assert.equal(provider.length,3);assert.doesNotMatch(JSON.stringify(result),/access|refresh-token|credential|whimwren_srp_/);
     t.mock.restoreAll();
   }
 });

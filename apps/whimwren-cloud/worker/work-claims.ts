@@ -15,7 +15,7 @@ export function workClaimsEnabled(env: WorkClaimFeatureEnv) {
 
 export const WORK_CLAIMS_ACTIVE_RPC = "whimwren_work_claims_active_v1";
 // Not an MCP tool: the p_tool whimwren_oauth_call dispatches on (a database name, changed with that function).
-export const WORK_CLAIMS_ACTIVE_OAUTH_TOOL = "clued_work_claims_active";
+export const WORK_CLAIMS_ACTIVE_OAUTH_TOOL = "whimwren_work_claims_active";
 
 export const workClaimRpcByTool = {
   whimwren_work_claim: "whimwren_work_claim_v1",

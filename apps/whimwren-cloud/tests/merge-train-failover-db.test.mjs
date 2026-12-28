@@ -294,10 +294,10 @@ async function lockOrderProbe(other, beating, admin, user, watchdog) {
   await other.query('begin');
   await beating.query('begin');
   try {
-    await other.query("select pg_advisory_xact_lock(hashtextextended('clued-work-claim:'||$1::text,0))", [user]);
+    await other.query("select pg_advisory_xact_lock(hashtextextended('whimwren-work-claim:'||$1::text,0))", [user]);
     await beating.query('select whimwren_private.ci_heartbeat_due_v1()');
     assert.equal((await one(admin,
-      "select pg_try_advisory_xact_lock(hashtextextended('clued-currentness-user:'||$1::text,0)) v", [user])).v, true);
+      "select pg_try_advisory_xact_lock(hashtextextended('whimwren-currentness-user:'||$1::text,0)) v", [user])).v, true);
     assert.deepEqual(await row(), before);
     for (const table of ['ci_failover_watchdog_v1', 'ci_lease_sweep_watchdog_v1'])
       await admin.query(`select 1 from whimwren_private.${table} for update nowait`);

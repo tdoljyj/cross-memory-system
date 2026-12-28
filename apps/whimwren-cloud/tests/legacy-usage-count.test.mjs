@@ -16,13 +16,13 @@ const output = path.join(directory, "legacy-usage-count.mjs");
 await build({
   stdin: {
     contents: `export * from ${JSON.stringify(path.join(workerDirectory, "legacy-usage-count.ts"))};\n`
-      + `export { registerPublicToolNames, canonicalToolName, legacyToolName, publicToolName, publicToolText, RETIRED_TOOL_NAME } from ${JSON.stringify(path.join(workerDirectory, "tool-names.ts"))};`,
+      + `export { registerPublicToolNames, canonicalToolName, publicToolName, publicToolText, RETIRED_TOOL_NAME } from ${JSON.stringify(path.join(workerDirectory, "tool-names.ts"))};`,
     resolveDir: workerDirectory,
   },
   outfile: output, bundle: true, platform: "node", format: "esm", logLevel: "silent",
 });
 stop();
-const { countLegacyToolNameUse, countLegacyOriginRequest, registerPublicToolNames, canonicalToolName, legacyToolName,
+const { countLegacyToolNameUse, countLegacyOriginRequest, registerPublicToolNames, canonicalToolName,
   publicToolName, publicToolText, RETIRED_TOOL_NAME } = await import(pathToFileURL(output).href);
 // 助手级断言用同一份打包里的工具名表：登记的是 whimwren_ 名，只有登记过的工具的旧 clued_ 写法才原文记日志（真实 Worker 里由 continuity 在加载时登记）。
 registerPublicToolNames(["whimwren_agent_bootstrap", "whimwren_session_resume", "whimwren_event_append"]);
@@ -81,8 +81,7 @@ test("countLegacyToolNameUse counts clued_ names only, one structured line each"
 
 // 助手级：B8-I 第二步后旧域名全部停用，Host / Origin 都不再计数（kooyumi.pixelgrav.com 也不记）；whimwren.com 本来就不记。
 // B8 内部工具名改为 whimwren_ 之后：whimwren_X 就是规范名；公开的旧 clued_X 仍按未知工具拒；
-// 只有 whimwren_oauth_call 的 p_tool 和两个钉住哈希的模块还拿旧写法（legacyToolName）。
-test("tool names: whimwren_X is canonical, clued_X stays retired, the old spelling only crosses the legacy boundaries", () => {
+test("tool names: whimwren_X is canonical, clued_X stays retired", () => {
   assert.equal(canonicalToolName("whimwren_session_resume"), "whimwren_session_resume");
   assert.equal(canonicalToolName("whimwren_not_a_tool"), "whimwren_not_a_tool");
   assert.equal(canonicalToolName("clued_session_resume"), RETIRED_TOOL_NAME);
@@ -91,9 +90,6 @@ test("tool names: whimwren_X is canonical, clued_X stays retired, the old spelli
   assert.equal(canonicalToolName(42), 42);
   assert.equal(publicToolName("whimwren_event_append"), "whimwren_event_append");
   assert.equal(publicToolName("clued_event_append"), "whimwren_event_append");
-  assert.equal(legacyToolName("whimwren_event_append"), "clued_event_append");
-  assert.equal(legacyToolName("clued_work_claims_active"), "clued_work_claims_active");
-  assert.equal(legacyToolName(undefined), undefined);
 });
 
 test("publicToolText rewrites only whole old spellings of registered tools", () => {

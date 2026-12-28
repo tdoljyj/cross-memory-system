@@ -274,7 +274,7 @@ test('Information Flow token hardening: F01 burn order, L29 session binding, L30
     // A token string that is not a live token of this user burns nothing and
     // still reports the shape error.
     const unknownToken = await native('whimwren_candidate_promote_v1',
-      promoteInput(preCandidate, { confirmation_token: `clued_cft_${hash()}`, view_digest: 'a'.repeat(64) }, { surprise: 1 }));
+      promoteInput(preCandidate, { confirmation_token: `whimwren_cft_${hash()}`, view_digest: 'a'.repeat(64) }, { surprise: 1 }));
     assert.equal(unknownToken.error_code, 'candidate_promote_unknown_field');
     // A valid promotion still commits after the patch.
     const good = issued(await issueCandidate(preCandidate));

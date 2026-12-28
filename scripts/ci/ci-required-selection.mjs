@@ -206,6 +206,8 @@ const AUTHORIZATION_DB_TESTS = [
   'whimwren-b8-role-successors-db',
   // 改名：whimwren_private 里 21 个 ii_ 内部函数换新名（20261227060000）。
   'whimwren-internal-function-names-db',
+  // 改名：库内函数里的旧品牌字样（锁名、令牌前缀、提示）换新名（20261227080000）。
+  'whimwren-internal-strings-db',
   // 改名 B8：资料中心 artifact_role 新旧值都认，权限回显请求所带的值（20261226002000）。
   'whimwren-b8-resource-role-dual-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。

@@ -37,7 +37,7 @@ function fixture({ hash = "", storage = new Map(), extraAuth = {} } = {}) {
 }
 
 
-const token = 'clued_inv_' + 'a'.repeat(64);
+const token = 'whimwren_inv_' + 'a'.repeat(64);
 const session = id => ({user:{id,email:id+'@example.test'},access_token:'fixture-'+id});
 const expiry = new Date(Date.now()+86400000).toISOString();
 const invite = {invitation_id:'invitation-A',project_id:'project-A',project_name:'Project Alpha',environment:'test',role:'reader',actions:['read'],expires_at:expiry,version:1,target_email:'recipient@example.test',status:'pending'};
