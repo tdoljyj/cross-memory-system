@@ -212,7 +212,7 @@ const workClaimRef = (v: unknown) => object(v) && Object.keys(v).every(k => ["cl
 
 /** Work Claim refusals of a storage write (GenericWorkClaim §4.1), decided before any job or batch exists. */
 const workClaimMessages: Record<string, string> = {
-  work_claim_lease_key_required: "This handed-over claim requires its current private key before a new storage write. Nothing was written. Keep the key only in the authenticated call.",
+  work_claim_lease_key_required: "This handed-over claim requires its current private key before a new storage write. Nothing was written. Keep the key in your own context and compaction summary, copied exactly at every compaction, and nowhere else.",
   work_claim_lease_key_invalid: "The supplied key is not this claim's current private key. Nothing was written; stop using the old key.",
   work_claim_handover_pending: "This claim's handover is still revoking old execution grants. No new storage write may start until it completes.",
   work_claim_conflict: "Another live work claim covers this storage path; nothing was written and no job exists. Stop and tell the user which claim and Task hold it; do not retry under another path, job or claim.",
