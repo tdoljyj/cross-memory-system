@@ -2211,12 +2211,12 @@ test('d44964d4 the identity gh/ directory survives an external empty-directory c
     markTestRun(['--run', 'selection'], env);
     const child = testEnv(env);
     console.log(JSON.stringify({ made: env.WHIMWREN_TEST_IDENTITY_DIR, gh: child.GH_CONFIG_DIR }));
-    setTimeout(() => {}, 30000);
+    process.stdin.resume();
   });`;
   const fresh = { ...process.env };
   delete fresh.CLUED_TEST_IDENTITY_DIR;
   delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
-  const child = spawn(process.execPath, ['-e', script, temp], { env: fresh, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['-e', script, temp], { env: fresh, stdio: ['pipe', 'pipe', 'pipe'] });
   t.after(async () => { child.kill(); await removeTestDirectory(temp, { children: [child] }); });
   const [chunk] = await once(child.stdout, 'data');
   const info = JSON.parse(chunk.toString().trim());
