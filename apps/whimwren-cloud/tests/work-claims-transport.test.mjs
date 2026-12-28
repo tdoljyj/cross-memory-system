@@ -714,6 +714,9 @@ test('a new claim answer states the key rule and this lease\'s own renewal times
   assert.ok(!steps.join(' ').includes(KEY), 'the guidance never repeats the key');
   assert.match(steps[0], /^Key: write lease_key only where this session alone can see it: your own context and your compaction summary\./);
   assert.ok(CONTRACT_SOURCE.includes(steps[0].replace(/^Key: write lease_key/, 'Write `lease_key`')), 'the answer and the contract state the same key rule');
+  assert.ok(steps[0].includes("The session that actually claims is the claim's holder and the only party to it; delegating work does not move the claim or the key."), 'steps[0] states the claiming session is the only party');
+  assert.ok(steps[0].includes('A sub-session or subagent may claim only work it can finish, release, or hand over within its own lifetime; it must not claim a pull request or other work that outlives it and then exit.'), 'steps[0] limits sub-session claims to their own lifetime');
+  assert.ok(CONTRACT_SOURCE.includes("A parent session must not expect a sub-session to return the key, and must not claim through a sub-session work the parent will still own after the sub-session ends."), 'the contract states the parent-session rule');
   const expires = Date.parse(answer.claim.expires_at), from = expires - 30 * 60_000;
   assert.ok(steps[1].startsWith(`This lease is renewable. It ends ${clock(expires)};`), steps[1]);
   const fromText = iso(from).slice(0, 10) === iso(expires).slice(0, 10) ? clock(from).slice(11) : clock(from);
