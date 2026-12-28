@@ -11,14 +11,14 @@
 # WHIMWREN_HOOK_PYTHON names an interpreter to use instead of probing.
 # WHIMWREN_HOOK_QUIET=1: without a working interpreter, exit 0 and say nothing. The plugin
 # sets it on hooks that run every message or tool call; its SessionStart hook says it once.
-# Version: 1.0.4
+# Version: 1.0.5
 
 probe() {
   "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' </dev/null >/dev/null 2>&1
 }
 
-# Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
-given=${WHIMWREN_HOOK_PYTHON:-${CLUED_HOOK_PYTHON:-}}
+# B8: legacy interpreter override fallback removed.
+given=${WHIMWREN_HOOK_PYTHON:-}
 if [ -n "$given" ]; then
   [ -z "${WHIMWREN_HOOK_QUIET:-}" ] || probe "$given" || exit 0
   exec "$given" "$@"

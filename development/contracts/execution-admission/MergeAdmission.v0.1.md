@@ -193,7 +193,7 @@
   - 不变量测试：对 `{normal, efficiency, frozen, <未知值>, <缺文件>}` × 每一列，断言 I1；对每一条 `CORE_PROTECTED_PATHS` 断言 `layerOf([path]) === "protected"`，再对一份试图把它们写进 `docs.paths` 或用 `!` 排除的策略断言仍为 `protected`（I2）；对坏策略 / 坏状态断言 `state === "frozen"`（I3）。
   - 矩阵测试：一张 fixture 表 `(state, layer, scenario) → expected`，scenario 覆盖：缺认领、认领过期、`write_set` 不覆盖、无授权、授权延续、head 不含 tip、持有 / 不持有队列头、attempt 2 / 3、PR 打开了 auto-merge。每新增一列或一个状态，只加 fixture 行，不改断言代码。
   - 守恒测试：对每个 `protected` scenario，`verdict(normal) === verdict(efficiency)`（I1 的行为版本）。
-- 现有 `clued-work-admission.test.mjs` 保留对 workflow 守卫、App check、复核的测试；凡是今天硬编码 `PROTECTED_PATHS` 的用例改为读 `CORE_PROTECTED_PATHS`。
+- 现有 `whimwren-work-admission.test.mjs` 保留对 workflow 守卫、App check、复核的测试；凡是今天硬编码 `PROTECTED_PATHS` 的用例改为读 `CORE_PROTECTED_PATHS`。
 - `.github/workflows/whimwren-work-admission.yml` 的自检步骤加入新测试文件；自检列表不再手写加闸 workflow 清单（PR #614 已改为派生，避免 Decision `22c20e14` 的死锁根因）。
 
 ---
@@ -417,7 +417,7 @@
 
 ## 15. 引用
 
-- 现行实现：`scripts/ci/clued-work-admission.mjs`（`PROTECTED_PATHS`、`evaluate`、`ownerReview`、`carriedApprovalSource`、`baseTipCompare`、`mergeSlotState`、`mergeSlotCheck`、`reverify`、`gate`、`rerunAttempt`、`appCheck`）、`.github/workflows/whimwren-work-admission.yml`、`clued-work-admission-reverify.yml`、迁移 `20261006120000_work_claims_merge_slot.sql`（`20261006180000_work_claims_continuation.sql` 只作认领续接的背景，不在本文范围）。
+- 现行实现：`scripts/ci/whimwren-work-admission.mjs`（`PROTECTED_PATHS`、`evaluate`、`ownerReview`、`carriedApprovalSource`、`baseTipCompare`、`mergeSlotState`、`mergeSlotCheck`、`reverify`、`gate`、`rerunAttempt`、`appCheck`）、`.github/workflows/whimwren-work-admission.yml`、`clued-work-admission-reverify.yml`、迁移 `20261006120000_work_claims_merge_slot.sql`（`20261006180000_work_claims_continuation.sql` 只作认领续接的背景，不在本文范围）。
 - 现行合同：[Agent Contract](../../../protocol/agent/agent-contract.md) §1.7（核心）；[Appendix A.5](../../../protocol/agent/agent-contract.md#appendix-a5)（PR 分层与受保护改动）、[A.6](../../../protocol/agent/agent-contract.md#appendix-a6)（合并队列）、[A.7](../../../protocol/agent/agent-contract.md#appendix-a7)（CI 重跑与手动 workflow）；`development/contracts/repository/GitConnectorWriteContract.v0.1.md`；`CONTRIBUTING.md`。
 - 历史合同基线：`skills/whimwren/references/agent-contract.md` §1.7（v38，第 2 步改写为 v39）。
 - GitHub 文档：Managing a merge queue（merge group、CI 失败移出、与「Require branches to be up to date」等价）；Automatically merging a pull request（可用范围、自动关闭条件）；Available rules for rulesets（`strict`）；Re-running workflows and jobs（重跑沿用原 `GITHUB_SHA` 与 workflow 文件）；Update a pull request branch（App 需要 head 仓库的 contents 写权限）。

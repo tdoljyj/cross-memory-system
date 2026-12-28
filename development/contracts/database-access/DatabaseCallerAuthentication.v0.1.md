@@ -45,7 +45,7 @@
 | Worker，GitHub 默认分支 PR 合入事件 | `POST /v1/github/events` 验签后调用 `whimwren_work_pr_merged_event_v1(jsonb)` | 仅 `clued_worker_gateway` | 原始请求体的 HMAC-SHA256 证明投递来源。数据库调用使用 Worker 网关 JWT，释放回执的 `released_by_binding_id` 为 null。 |
 | Worker，GitHub 托管作业的身份证明 | `POST /v1/ci/hosted/rpc/<rpc>` 验 GitHub Actions OIDC 令牌后调用 `whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)` | 仅 `clued_worker_gateway` | GitHub 对“仓库号、环境 whimwren-admission、main 上的工作流”的 RS256 签名证明调用方。数据库调用使用 Worker 网关 JWT；数据库以登记的锚定连接身份执行清单内的 RPC，不接收任何 Whimwren 令牌。 |
 | Worker，人类会话转发（33 个 `whimwren_user_*` 等，及 7 个带发行方哈希、5 个带原始发行方密钥 `p_issuer_secret` 的） | `Authorization: Bearer <用户 JWT>` | `authenticated` | 用户 JWT（+ 发行方哈希或原始密钥） |
-| CI 准入 `scripts/ci/clued-work-admission.mjs` | publishable key | `anon` | `sha256(CLUED_ADMISSION_CLUED_TOKEN)`：`whimwren_owner_grant_admission_door_v1`、`whimwren_work_verify_v1`、`whimwren_work_claim_adopt_v1`、`whimwren_work_merge_slot_return_v1` |
+| CI 准入 `scripts/ci/whimwren-work-admission.mjs` | publishable key | `anon` | `sha256(CLUED_ADMISSION_CLUED_TOKEN)`：`whimwren_owner_grant_admission_door_v1`、`whimwren_work_verify_v1`、`whimwren_work_claim_adopt_v1`、`whimwren_work_merge_slot_return_v1` |
 | CI 发布 `scripts/ci/whimwren-release-door.mjs`（2026-11-19 起，迁移 `20261119130000_release_door_db_identity_v1`） | 直连 Postgres（`WHIMWREN_MIGRATION_DATABASE_URL`） | 登录角色（只有它能执行） | 数据库口令：`whimwren_private.release_door_v1`。发布令牌与公开门的发布动作已退役 |
 | 钩子 `scripts/hooks/whimwren_work_claim_guard.py` | publishable key | `anon` | `sha256(WHIMWREN_CONTEXT_READ_TOKEN)`：`whimwren_work_claims_active_v1` |
 | Console `app/supabase-browser.ts` | supabase-js + 用户会话 | `authenticated` | 用户 JWT |
