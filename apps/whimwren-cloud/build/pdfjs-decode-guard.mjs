@@ -68,7 +68,7 @@ import { readFile } from "node:fs/promises";
  * passed (so CPU is bounded inside a page, a form or a CharProc). A missing guard throws (TypeError), so nothing is decoded unguarded.
  * The patched module also exports WHIMWREN_PDF_DECODE_GUARD, which
  * storage-read-pdf.ts requires before it parses any PDF: a build that skipped
- * this step fails closed. The anchors match pdfjs-dist 6.3.289 exactly; any
+ * this step fails closed. The anchors match pdfjs-dist 6.5.438 exactly; any
  * other text fails the build. */
 
 export const PDF_WORKER_MODULE = /[\\/]pdfjs-dist[\\/]legacy[\\/]build[\\/]pdf\.worker\.mjs$/;
@@ -92,9 +92,9 @@ const PATCHES = [
   ["    while (size < requested) {\n      size *= 2;\n    }\n    const buffer2 = new Uint8Array(size);",
     `    while (size < requested) {\n      size *= 2;\n    }\n    ${G}("decode", this, size);\n    const buffer2 = new Uint8Array(size);`],
   // DecodeStream.asyncGetBytesFromDecompressionStream
-  ["      for await (const chunk of readable) {\n        chunks.push(chunk);",
+  ["        if (done) {\n          break;\n        }\n        chunks.push(chunk);\n        totalLength += chunk.byteLength;",
     // Twice the chunk: the chunks are joined into one more buffer of the same size at the end.
-    `      for await (const chunk of readable) {\n        ${G}("decode", this, 2 * chunk.byteLength);\n        chunks.push(chunk);`],
+    `        if (done) {\n          break;\n        }\n        ${G}("decode", this, 2 * chunk.byteLength);\n        chunks.push(chunk);\n        totalLength += chunk.byteLength;`],
   // BrotliStream.readBlock
   ["  readBlock() {\n    const bytes = this.stream.getBytes();\n    const decodedData = BrotliDecode(",
     `  readBlock() {\n    ${G}("limit");\n    const bytes = this.stream.getBytes();\n    const decodedData = BrotliDecode(`],
@@ -114,9 +114,11 @@ const PATCHES = [
   ["  addOp(fn, args) {\n    this.optimizer.push(fn, args);\n    this.weight++;", `  addOp(fn, args) {\n    ${G}("oplist", null, ${OPERATOR_WEIGHT});\n    this.optimizer.push(fn, args);\n    this.weight++;`],
   ["  buildPath(fn, args, state) {\n    const {\n      pathMinMax: minMax,\n      pathBuffer\n    } = state;",
     `  buildPath(fn, args, state) {\n    ${G}("oplist", null, 1);\n    const {\n      pathMinMax: minMax,\n      pathBuffer\n    } = state;`],
-  // Name.get / Cmd.get
-  ["    return NameCache[name] ||= new Name(name);", `    return NameCache[name] ||= (${G}("primitive"), new Name(name));`],
-  ["    return CmdCache[cmd] ||= new Cmd(cmd);", `    return CmdCache[cmd] ||= (${G}("primitive"), new Cmd(cmd));`],
+  // Name.get / Cmd.get (charged only on a cache miss, when a new entry is created)
+  ["  static get(name) {\n    let n = NameCache.get(name);\n    if (!n) {\n      n = new Name(name);\n      NameCache.set(name, n);",
+    `  static get(name) {\n    let n = NameCache.get(name);\n    if (!n) {\n      ${G}("primitive");\n      n = new Name(name);\n      NameCache.set(name, n);`],
+  ["  static get(cmd) {\n    let c = CmdCache.get(cmd);\n    if (!c) {\n      c = new Cmd(cmd);\n      CmdCache.set(cmd, c);",
+    `  static get(cmd) {\n    let c = CmdCache.get(cmd);\n    if (!c) {\n      ${G}("primitive");\n      c = new Cmd(cmd);\n      CmdCache.set(cmd, c);`],
   // Lexer.getString
   ["    let ch = this.nextChar();\n    while (true) {\n      let charBuffered = false;",
     `    let ch = this.nextChar();\n    while (true) {\n      if (strBuf.length > ${MAX_ELEMENTS}) ${G}("limit");\n      let charBuffered = false;`],
@@ -149,11 +151,13 @@ const PATCHES = [
   ["    return strBuf.join(\"\");\n  }\n  getObj() {", `    ${G}("chars", null, strBuf.length);\n    return strBuf.join("");\n  }\n  getObj() {`],
   // CMap.mapOne / mapCidRange / mapBfRange / mapBfRangeToArray: each fills one
   // map entry per code (a string per code for bfrange), up to 2^24 per range.
-  ["  mapOne(src, dst) {\n    this._map[src] = dst;", `  mapOne(src, dst) {\n    ${G}("cmap", this, 1, src);\n    this._map[src] = dst;`],
-  ...["mapCidRange", "mapBfRange"].map(name => [`throw new Error("${name} - ignoring data above MAX_MAP_RANGE.");\n    }`,
-    `throw new Error("${name} - ignoring data above MAX_MAP_RANGE.");\n    }\n    ${G}("cmap", this, high - low + 1, high);`]),
-  ["throw new Error(\"mapBfRangeToArray - ignoring data above MAX_MAP_RANGE.\");\n    }\n    const ii = array.length;",
-    `throw new Error("mapBfRangeToArray - ignoring data above MAX_MAP_RANGE.");\n    }\n    const ii = array.length;\n    ${G}("cmap", this, Math.min(high - low + 1, ii), high);`],
+  ["  mapOne(src, dst) {\n    this.#map.set(src, dst);", `  mapOne(src, dst) {\n    ${G}("cmap", this, 1, src);\n    this.#map.set(src, dst);`],
+  ["  mapCidRange(low, high, dstLow) {\n    this.#consumeBudget(high - low + 1, \"mapCidRange\");",
+    `  mapCidRange(low, high, dstLow) {\n    ${G}("cmap", this, high - low + 1, high);\n    this.#consumeBudget(high - low + 1, "mapCidRange");`],
+  ["  mapBfRange(low, high, dstLow) {\n    this.#consumeBudget(high - low + 1, \"mapBfRange\");",
+    `  mapBfRange(low, high, dstLow) {\n    ${G}("cmap", this, high - low + 1, high);\n    this.#consumeBudget(high - low + 1, "mapBfRange");`],
+  ["  mapBfRangeToArray(low, high, array) {\n    const ii = array.length;\n    this.#consumeBudget(Math.min(high - low + 1, ii), \"mapBfRangeToArray\");",
+    `  mapBfRangeToArray(low, high, array) {\n    const ii = array.length;\n    ${G}("cmap", this, Math.min(high - low + 1, ii), high);\n    this.#consumeBudget(Math.min(high - low + 1, ii), "mapBfRangeToArray");`],
   // Per-font glyph tables, filled one entry per code from a few numbers of the
   // font dictionary (so neither the object nor the CMap limit sees them):
   // PartialEvaluator.extractWidths expands each `c_first c_last w` range of a
@@ -171,9 +175,20 @@ const PATCHES = [
   ["              for (let j = start; j <= code; j++) {\n                glyphsVMetrics[j] = vmetric;\n              }",
     `              const whimwrenLast = Math.min(code, 0xffff);\n              start = Math.max(start, 0);\n              if (start <= whimwrenLast) ${G}("glyphs", null, whimwrenLast - start + 1);\n` +
     "              for (let j = start; j <= whimwrenLast; j++) {\n                glyphsVMetrics[j] = vmetric;\n              }"],
+  // Font.fallbackToSystemFont (else branch): for a composite Identity font
+  // without ToUnicode (IdentityToUnicodeMap), charToGlyph already resolves
+  // unicode via this.toUnicode.get(charcode) (identity) and falls back to
+  // charcode when toFontChar.get returns nothing; isInFont is only read by
+  // Canvas rendering (pdf.mjs), never by text extraction. pdf.js 6.5 builds a
+  // real Map of 65 536 identity entries per such font (~2.5 MB each), which
+  // exhausts a 64 MB heap across 30 fonts inside the glyph budget. Charge the
+  // glyph budget for the identity range and skip the redundant Map entries;
+  // non-Identity toUnicode or non-composite fonts keep the original loop.
+  ["      const glyphsUnicodeMap = getGlyphsUnicode();\n      const map = new Map();\n      this.toUnicode.forEach((charCode, unicodeCharCode) => {\n        if (!this.composite) {\n          const glyphName = this.differences.get(charCode) || this.defaultEncoding[charCode];\n          const unicode = getUnicodeForGlyph(glyphName, glyphsUnicodeMap);\n          if (unicode !== -1) {\n            unicodeCharCode = unicode;\n          }\n        }\n        map.set(charCode, unicodeCharCode);\n      });",
+    `      const glyphsUnicodeMap = getGlyphsUnicode();\n      const map = new Map();\n      if (this.composite && this.toUnicode instanceof IdentityToUnicodeMap) {\n        if (this.toUnicode.firstChar <= this.toUnicode.lastChar) ${G}("glyphs", null, this.toUnicode.lastChar - this.toUnicode.firstChar + 1);\n      } else {\n        this.toUnicode.forEach((charCode, unicodeCharCode) => {\n          if (!this.composite) {\n            const glyphName = this.differences.get(charCode) || this.defaultEncoding[charCode];\n            const unicode = getUnicodeForGlyph(glyphName, glyphsUnicodeMap);\n            if (unicode !== -1) {\n              unicodeCharCode = unicode;\n            }\n          }\n          map.set(charCode, unicodeCharCode);\n        });\n      }`],
   // readCidToGidMap: 2 bytes per CID 0..0xFFFF; bytes past 0x20000 name no valid CID.
-  ["  readCidToGidMap(glyphsData, toUnicode) {\n    const result = [];\n    for (let j = 0, jj = glyphsData.length; j < jj; j++) {",
-    `  readCidToGidMap(glyphsData, toUnicode) {\n    const result = [];\n    const whimwrenBytes = Math.min(glyphsData.length, 0x20000);\n    ${G}("glyphs", null, (whimwrenBytes + 1) >> 1);\n` +
+  ["  readCidToGidMap(glyphsData, toUnicode) {\n    const map = new CharCodeMap();\n    for (let j = 0, jj = glyphsData.length; j < jj; j++) {",
+    `  readCidToGidMap(glyphsData, toUnicode) {\n    const map = new CharCodeMap();\n    const whimwrenBytes = Math.min(glyphsData.length, 0x20000);\n    ${G}("glyphs", null, (whimwrenBytes + 1) >> 1);\n` +
     "    for (let j = 0, jj = whimwrenBytes; j < jj; j++) {"],
   // PartialEvaluator.buildToUnicode: a composite font without a Unicode map
   // spans FirstChar..LastChar straight from its dictionary.
@@ -226,7 +241,7 @@ const PATCHES = [
   // 9 MB of Flate zeros is 9 M entries from 9 KB. A total field width of 0 is
   // refused, each range is refused past the entries the rest of the decoded
   // stream can hold, and its entries are charged ("xref") before any is read.
-  ["    const [typeFieldWidth, offsetFieldWidth, generationFieldWidth] = streamState.byteWidths;\n    const entryRanges = streamState.entryRanges;\n    while (entryRanges.length > 0) {\n      const [first, n] = entryRanges;\n      if (!Number.isInteger(first) || !Number.isInteger(n)) {\n        throw new FormatError(`Invalid XRef range fields: ${first}, ${n}`);\n      }\n      if (!Number.isInteger(typeFieldWidth) || !Number.isInteger(offsetFieldWidth) || !Number.isInteger(generationFieldWidth)) {\n        throw new FormatError(`Invalid XRef entry fields length: ${first}, ${n}`);\n      }\n",
+  ["    const [typeFieldWidth, offsetFieldWidth, generationFieldWidth] = streamState.byteWidths;\n    const entryRanges = streamState.entryRanges;\n    while (entryRanges.length > 0) {\n      const [first, n] = entryRanges;\n      if (!Number.isInteger(first) || !Number.isInteger(n)) {\n        throw new FormatError(`Invalid XRef range fields: ${first}, ${n}`);\n      }\n      if (![typeFieldWidth, offsetFieldWidth, generationFieldWidth].every(width => Number.isInteger(width) && width >= 0) || typeFieldWidth + offsetFieldWidth + generationFieldWidth === 0) {\n        throw new FormatError(`Invalid XRef entry fields length: ${first}, ${n}`);\n      }\n",
     "    const [typeFieldWidth, offsetFieldWidth, generationFieldWidth] = streamState.byteWidths;\n" +
     "    const whimwrenEntryWidth = typeFieldWidth + offsetFieldWidth + generationFieldWidth;\n" +
     "    if (![typeFieldWidth, offsetFieldWidth, generationFieldWidth].every(w => Number.isInteger(w) && w >= 0) || !(whimwrenEntryWidth > 0)) {\n" +
@@ -241,12 +256,12 @@ const PATCHES = [
   ["        const entry = {\n          offset: parser.getObj(),\n          gen: parser.getObj(),\n          free: false,\n          uncompressed: false\n        };\n        const type = parser.getObj();",
     `        ${G}("xref", null, 1);\n        const entry = {\n          offset: parser.getObj(),\n          gen: parser.getObj(),\n          free: false,\n          uncompressed: false\n        };\n        const type = parser.getObj();`],
   ["        if (updateEntries) {\n          this.#entries[num] = {", `        if (updateEntries) {\n          ${G}("xref", null, 1);\n          this.#entries[num] = {`],
-  // PartialEvaluator.readToUnicode: the Unicode map was new Array(cmap.length),
-  // sized by the highest code, so one bfchar <00FFFFFF> (1.3 KB) asked for 16 M
-  // slots. Above 0x10000 codes the map is built sparse (ToUnicodeMap iterates
-  // with for...in and looks codes up by index, so it needs no length); every
-  // entry was already charged to the CMap limit.
-  ["        const map = new Array(cmap.length);", "        const map = cmap.length <= 0x10000 ? new Array(cmap.length) : [];"],
+  // PartialEvaluator.readToUnicode (sparse map since pdfjs 6.5): ToUnicode now
+  // builds a CharCodeMap, which stores codes <= 0xffff in a 65536-slot dense
+  // array and higher codes in a Map instead of new Array(cmap.length), so one
+  // bfchar <00FFFFFF> no longer preallocates 16 M slots. Every entry was
+  // already charged to the CMap limit and the CMap parser rethrows guard
+  // refusals (last patch below).
   // CMap.addCodespaceRange / readCharCode: each shown character scanned every
   // codespace range (400 000 ranges and a 200 KB string burned minutes of CPU).
   // A CMap may have at most MAX_CODESPACE_RANGES ranges (real ones have a few),
