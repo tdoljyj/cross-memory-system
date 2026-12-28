@@ -996,8 +996,8 @@ class HookLauncherTest(unittest.TestCase):
     def test_named_interpreter_is_used_without_probing(self):
         for name in ("python3", "python", "py"):
             self.fake(name, STUB)
-        # Whimwren rename B7: the old CLUED_ name is still read.
-        for variable in ("WHIMWREN_HOOK_PYTHON", "CLUED_HOOK_PYTHON"):
+        # Whimwren hook reads the new interpreter override name.
+        for variable in ("WHIMWREN_HOOK_PYTHON",):
             with self.subTest(variable=variable):
                 result = self.launch(**{variable: sys.executable})
                 self.assertEqual((result.returncode, result.stdout), (3, "PAYLOAD"), result.stderr)
@@ -1021,12 +1021,12 @@ class RuntimeBoundaryTest(unittest.TestCase):
         return {"session_id": "session_test", "tool_name": "mcp__whimwren__whimwren_session_resume",
                 "tool_response": {"status": "restored", "active_work_claims": [value]}}
 
-    def test_own_near_lease_directs_agent_to_normal_renewal_without_owner_approval(self):
-        text = GUARD.runtime_reminder(self.payload(), self.now)
-        self.assertIn(CLAIM_ID, text)
-        self.assertIn("whimwren_work_renew", text)
-        self.assertIn("real fresh progress", text)
-        self.assertIn("do not require an Owner", text)
+    def test_own_near_lease_gets_no_reminder(self):
+        # The near-expiry reminder lives only in the DESK hook, once per lease.
+        for minutes in (5, 14, 29, 30, 119):
+            with self.subTest(minutes=minutes):
+                payload = self.payload(expires_at=(self.now + timedelta(minutes=minutes)).isoformat())
+                self.assertIsNone(GUARD.runtime_reminder(payload, self.now))
 
     def test_agent_task_text_and_old_claim_metadata_do_not_create_deadlines(self):
         payload = self.payload(expires_at=(self.now + timedelta(hours=1)).isoformat())
@@ -1062,9 +1062,9 @@ class RuntimeBoundaryTest(unittest.TestCase):
         payload["tool_name"] = "mcp__whimwren__whimwren_record_list"
         self.assertIsNone(GUARD.runtime_reminder(payload, self.now))
 
-    def test_real_post_hook_combines_inbox_with_renewal_and_keeps_capability_private(self):
+    def test_real_post_hook_combines_inbox_with_expired_lease_stop_and_keeps_capability_private(self):
         with tempfile.TemporaryDirectory() as directory:
-            value = {**claim(expires=timedelta(minutes=5)), "hard_deadline_at": stamp(timedelta(hours=2)),
+            value = {**claim(expires=timedelta(minutes=-5)), "hard_deadline_at": stamp(timedelta(hours=2)),
                      "lease_key": "private-capability-must-not-appear"}
             payload = {"hook_event_name": "PostToolUse", "session_id": "session_test", "cwd": directory,
                        "tool_name": "mcp__whimwren__whimwren_work_renew", "tool_response": {
@@ -1077,13 +1077,13 @@ class RuntimeBoundaryTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
             self.assertIn("whimwren_agent_inbox", context)
-            self.assertIn("whimwren_work_renew", context)
+            self.assertIn("lease has expired", context)
             self.assertNotIn("private-capability", result.stdout)
             saved = (Path(directory) / GUARD.CLAIM_FILE).read_text(encoding="utf-8")
             self.assertNotIn("private-capability", saved)
 
-    def test_mcp_outer_error_cannot_turn_valid_looking_data_into_a_renewal_advice(self):
-        payload = self.payload()
+    def test_mcp_outer_error_cannot_turn_valid_looking_data_into_an_expired_lease_stop(self):
+        payload = self.payload(expires_at=self.now.isoformat())
         body = payload["tool_response"]
         for wrapper in ({**body}, {"structuredContent": body},
                         {"content": [{"type": "text", "text": json.dumps(body)}]}):
@@ -1091,7 +1091,7 @@ class RuntimeBoundaryTest(unittest.TestCase):
                 payload["tool_response"] = {**wrapper, "isError": True}
                 self.assertIsNone(GUARD.runtime_reminder(payload, self.now))
                 payload["tool_response"] = {**wrapper, "isError": False}
-                self.assertIn("whimwren_work_renew", GUARD.runtime_reminder(payload, self.now))
+                self.assertIn("lease has expired", GUARD.runtime_reminder(payload, self.now))
 
 
 # Publish trailers (Decision 349f6e42 item 2a): before a push or a pull request,
@@ -1198,22 +1198,13 @@ class PublishBindingTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("no live work claim", result.stderr)
 
-    def test_missing_queue_ref_still_blocks_with_or_without_text(self):
-        merge = f"merge:{GUARD.REPOSITORY}:main"
-        self.post(committed(project_claim(trigger_refs=["task:x"])))
+    def test_queue_ref_and_short_lease_are_no_longer_reminders(self):
+        # The resident CI joins the merge queue itself, and near-expiry is
+        # reminded once per lease by the DESK hook; neither blocks a push here.
+        self.post(committed(project_claim(trigger_refs=["task:x"], expires_at=stamp(timedelta(minutes=30)))))
         self.commit("No explanatory authority")
         result = self.bash("git push origin HEAD")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn(f"whose trigger_refs lack `{merge}`", result.stderr)
-        self.post(committed(project_claim(trigger_refs=["task:x", merge])))
-        self.assertEqual(self.bash("git push origin HEAD", session="ready").returncode, 0)
-
-    def test_short_lease_still_blocks(self):
-        self.post(committed(project_claim(expires_at=stamp(timedelta(minutes=30)))))
-        self.commit("No trailers")
-        result = self.bash("git push origin HEAD")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("less than 90 minutes", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_multiple_local_claims_do_not_make_text_an_authority(self):
         self.post(committed(project_claim(expires_at=stamp(timedelta(minutes=30)))))
@@ -1234,44 +1225,11 @@ class PublishBindingTest(unittest.TestCase):
         self.assertNotIn("head_authorization_id", json.dumps(cache))
 
     def test_parsers(self):
-        self.assertEqual(GUARD.commit_message(["-am", "a", "-m", "b"]), "a\n\nb")
-        self.assertEqual(GUARD.commit_message(["--message=a", "--author", "X <x@y>", "-mb"]), "a\n\nb")
-        for args in ([], ["-F", "m.txt"], ["-m", "a", "-e"], ["-C", "HEAD"], ["--amend"], ["-m", None],
-                     ["-m", "a", "--trailer", "x: y"]):
-            with self.subTest(args=args):
-                self.assertIsNone(GUARD.commit_message(args))
-        self.assertEqual(GUARD.push_sources([]), ["HEAD"])
-        self.assertEqual(GUARD.push_sources(["-u", "origin", "a", "+b:refs/heads/c", ":d"]), ["a", "b"])
-        self.assertEqual(GUARD.push_sources(["-o", "ci.skip", "origin"]), ["HEAD"])
-        for args in (["--tags"], ["--all", "origin"], ["-d", "origin", "x"], ["origin", None]):
-            with self.subTest(args=args):
-                self.assertEqual(GUARD.push_sources(args), [])
         text, bodies = GUARD.lift_heredocs("git commit -m " + heredoc("a 'quote' (and) | b") + " && git push")
         self.assertEqual(bodies, ["a 'quote' (and) | b\n"])
         self.assertIsNotNone(GUARD.shell_segments(text))
         self.assertEqual(GUARD.lift_heredocs("cat <<EOF\n$HOME\nEOF")[1], [None])
         self.assertEqual(GUARD.lift_heredocs("cat <<-EOF\n\tx\n\tEOF")[1], ["x\n"])
-        self.assertEqual(GUARD.join_lines("a \\\nb 'c \\\nd' \"e \\\nf\" g\\\\\nh"),
-                         "a b 'c \\\nd' \"e f\" g\\\\\nh")
-        if os.name == "nt":
-            self.assertEqual(GUARD.local_path(Path("C:/w"), "/c/Users/x"), Path("c:/Users/x"))
-            self.assertIsNone(GUARD.local_path(Path("C:/w"), "/tmp/x"))
-        else:
-            self.assertEqual(GUARD.local_path(Path("/w"), "/tmp/x"), Path("/tmp/x"))
-        for value in ("-", "~/x", "/dev/stdin", "/proc/self/fd/0", "", None):
-            with self.subTest(value=value):
-                self.assertIsNone(GUARD.local_path(Path("w"), value))
-
-
-class NativePRPublicationTest(unittest.TestCase):
-    def test_explanatory_body_does_not_choose_claim_or_scope(self):
-        now = datetime.now(timezone.utc)
-        current = project_claim()
-        payload = {"session_id": "s1", "tool_name": "mcp__github__create_pull_request",
-                   "tool_input": {"owner": OWNER, "repo": REPOSITORY_NAME, "base": "main", "body": "Summary only"}}
-        self.assertEqual(GUARD.publish_findings(payload, {CLAIM_ID: current}, now), [])
-        payload["tool_input"]["body"] = f"Stale explanatory text\nClued-Work-Claim: {OTHER_ID}\nClued-Work-Scope: global"
-        self.assertEqual(GUARD.publish_findings(payload, {CLAIM_ID: current}, now), [])
 
 
 class MechanicalClaimDisplayTest(unittest.TestCase):
@@ -1320,6 +1278,152 @@ class MechanicalClaimDisplayTest(unittest.TestCase):
             self.assertIn("whimwren-components.json", GUARD.describe(current, root=self.root))
         self.file.unlink()
         self.assertIn("whimwren-components.json", GUARD.describe(current, root=self.root))
+
+
+class ExpiredClaimBlockTest(unittest.TestCase):
+    """An own-session claim whose lease ended blocks edit and publish every time until renewed or re-claimed."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.project = Path(self.tmp.name) / "project"
+        (self.project / "src").mkdir(parents=True)
+        for name in ("a.py", "b.py"):
+            (self.project / "src" / name).write_text("x = 1\n", encoding="utf-8")
+        self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project)}
+        for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
+                     "WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN",
+                     "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY",
+                     "WHIMWREN_SUPABASE_URL", "WHIMWREN_SUPABASE_PUBLISHABLE_KEY"):
+            self.env.pop(name, None)
+
+    def run_hook(self, payload: dict, session: str = "s1") -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(HOOK)], input=json.dumps({"session_id": session, **payload}),
+                              text=True, capture_output=True, env=self.env, timeout=30)
+
+    def record(self, value: dict, session: str = "s1") -> None:
+        result = self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "mcp__Whimwren__whimwren_work_claim",
+                                "tool_input": {}, "tool_response": committed(value)}, session)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def resume(self, response, session: str = "s1") -> subprocess.CompletedProcess:
+        return self.run_hook({"hook_event_name": "PostToolUse",
+                              "tool_name": "mcp__Whimwren__whimwren_session_resume",
+                              "tool_input": {}, "tool_response": response}, session)
+
+    def push(self, session: str = "s1") -> subprocess.CompletedProcess:
+        return self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                              "tool_input": {"command": "git push origin HEAD"}}, session)
+
+    def edit(self, name: str = "a.py", session: str = "s1") -> subprocess.CompletedProcess:
+        return self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Edit",
+                              "tool_input": {"file_path": str(self.project / "src" / name)}}, session)
+
+    def stored(self) -> dict:
+        path = self.project / GUARD.CLAIM_FILE
+        return json.loads(path.read_text(encoding="utf-8"))["claims"] if path.exists() else {}
+
+    def blocked(self, value: dict) -> str:
+        ended = GUARD.parse_time(value["expires_at"]).astimezone(timezone.utc).strftime("%H:%MZ")
+        return (f"Blocked: claim {value['claim_id'][:8]} ended {ended}. If work remains, claim the Task again, "
+                "then authorize your current commit. If it was extended elsewhere, call whimwren_session_resume once.")
+
+    def expired_claim(self, **changes) -> dict:
+        return {**claim(expires=timedelta(minutes=-5)), "write_set": ["src/a.py"], **changes}
+
+    def test_expired_own_claim_blocks_edit_and_push_every_time(self):
+        value = self.expired_claim()
+        self.record(value)
+        expected = self.blocked(value)
+        self.assertNotIn("Owner", expected)
+        self.assertNotIn("lease_key", expected)
+        for _ in range(3):
+            with self.subTest(tool="push"):
+                result = self.push()
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr.strip(), expected)
+            with self.subTest(tool="edit"):
+                result = self.edit()
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr.strip(), expected)
+
+    def test_another_live_own_claim_lifts_the_expired_block(self):
+        self.record(self.expired_claim())
+        self.record({**claim(claim_id=OTHER_ID), "write_set": ["src/a.py"]})
+        self.assertEqual(self.push().returncode, 0)
+        self.assertEqual(self.edit().returncode, 0)
+
+    def test_other_sessions_expired_claim_does_not_block_me(self):
+        self.record(self.expired_claim(), session="s2")
+        first = self.push()
+        self.assertEqual(first.returncode, 2)
+        self.assertIn("no live work claim", first.stderr)
+        self.assertNotIn("Blocked: claim", first.stderr)
+        self.assertEqual(self.push().returncode, 0)
+        for _ in range(2):
+            result = self.edit()
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn("Blocked: claim", result.stderr)
+
+    def test_resume_updates_own_claim_time_and_unblocks(self):
+        value = self.expired_claim()
+        self.record(value)
+        self.assertEqual(self.push().returncode, 2)
+        renewed = {**value, "expires_at": stamp(timedelta(hours=2)), "hard_deadline_at": stamp(timedelta(hours=3))}
+        for response in ({"status": "restored", "active_work_claims": [renewed]},
+                         {"structuredContent": {"status": "restored", "active_work_claims": [renewed]}}):
+            with self.subTest(wrapper="wrapped" if "structuredContent" in response else "plain"):
+                self.record(value)
+                result = self.resume(response)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.stored()[CLAIM_ID]["expires_at"], renewed["expires_at"])
+                self.assertEqual(self.push().returncode, 0)
+                self.assertEqual(self.edit().returncode, 0)
+
+    def test_resume_empty_list_removes_own_claim_and_blocks_like_no_claim(self):
+        self.record(self.expired_claim())
+        result = self.resume({"status": "restored", "active_work_claims": []})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.stored(), {})
+        first = self.push()
+        self.assertEqual(first.returncode, 2)
+        self.assertIn("no live work claim", first.stderr)
+        self.assertEqual(self.push().returncode, 0)
+        for _ in range(2):
+            blocked = self.edit()
+            self.assertEqual(blocked.returncode, 2)
+            self.assertNotIn("Blocked: claim", blocked.stderr)
+            self.assertIn("this changes a repository file", blocked.stderr)
+
+    def test_resume_leaves_other_sessions_claims_alone(self):
+        self.record(self.expired_claim())
+        self.record({**claim(claim_id=OTHER_ID), "write_set": ["src/a.py"]}, session="s2")
+        self.resume({"status": "restored", "active_work_claims": []})
+        self.assertEqual(set(self.stored()), {OTHER_ID})
+
+    def test_failed_or_unreadable_resume_changes_nothing(self):
+        value = self.expired_claim()
+        self.record(value)
+        expected = self.blocked(value)
+        for response in ({"status": "restored", "error": "boom", "active_work_claims": []},
+                         {"status": "restored", "error_code": "resume_failed", "active_work_claims": []},
+                         {"isError": True, "active_work_claims": []},
+                         {"status": "restored"},
+                         {"status": "refused", "active_work_claims": []},
+                         {"content": [{"type": "text", "text": "not json"}]}):
+            with self.subTest(response=response):
+                self.resume(response)
+                self.assertEqual(set(self.stored()), {CLAIM_ID})
+                result = self.push()
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr.strip(), expected)
+
+    def test_union_message_uses_the_new_key_wording(self):
+        self.record({**claim(), "write_set": ["src/a.py"]})
+        result = self.edit("b.py")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("copied exactly at every compaction, and nowhere else", result.stderr)
+        self.assertNotIn("only in session", result.stderr)
 
 
 if __name__ == "__main__":

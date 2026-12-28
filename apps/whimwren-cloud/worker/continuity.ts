@@ -54,6 +54,7 @@ import {
   WORK_CLAIMS_ACTIVE_OAUTH_TOOL,
   WORK_CLAIMS_ACTIVE_RPC,
   withWorkClaimContext,
+  withWorkClaimGuidance,
   workClaimRpcByTool,
   workClaimToolPolicies,
   workClaimTools,
@@ -99,11 +100,12 @@ import {
   type IntegrationToolName,
 } from "./integrations";
 import { measurePack } from "./context-pack";
-import { canonicalToolName, legacyToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
+import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeWhimwrenResult } from "./result-sanitization";
+import { withSimilarTaskHints } from "./similar-tasks";
 import { confirmationHint, expectedRecordRequest, isRecordFieldError, isTrue, projectReceivedFields, receivedRecordFields, recordFieldFaults,
   RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
@@ -1918,7 +1920,7 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
   // 489152fa B6 batch 1: the publication boundary. tools/list names only whimwren_*
   // and every agent-facing string passes the whole-word rename of old clued_
   // spellings; the canonical names are the same whimwren_* names (the database
-  // p_tool of whimwren_oauth_call still takes the old spelling, see callRpc).
+  // whimwren_oauth_call takes the whimwren_ names too (20261227080000), see callRpc).
   return [...existing, ...(storageJobsEnabled(env) ? storageAgentToolsFor(binary) : []), ...(binary ? [storageUploadBeginTool] : []),
     ...(storageReadEnabled(env) ? [storageReadTool, storageContentTool] : []),
     // Owner Decision 1721045d: where every storage tool's connection_id comes from.
@@ -2231,8 +2233,7 @@ async function callRpc(
     return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
-      // whimwren_oauth_call still dispatches on the old clued_X spelling.
-      body: JSON.stringify({ p_tool: legacyToolName(name), p_input: transportPayload }),
+      body: JSON.stringify({ p_tool: name, p_input: transportPayload }),
     });
   }
 
@@ -2829,7 +2830,13 @@ async function callTool(
     rawResult = measured.result;
     measurementRefused = measured.httpStatus !== undefined;
   }
-  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, name);
+  const sanitizedResult = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, name);
+  // Task b5b413e1: a committed task creation lists similar open tasks in the
+  // receipt (prompt only; never blocks or merges).
+  const sanitized = name === "whimwren_record_mutate"
+    ? await withSimilarTaskHints(args, sanitizedResult,
+        (listInput) => callRpc(request, env, "whimwren_record_list", listInput))
+    : sanitizedResult;
   const sourceCommit = buildSourceCommit();
   const gated = name === "whimwren_currentness_g6_gate" &&
     (sanitized as Record<string, unknown> | null)?.status === "transport_precheck_ready"
@@ -2843,7 +2850,7 @@ async function callTool(
   const base = withAuthorityCapture(name, gated);
   const inbox = startAgentInboxSummary(request, env, name, args, base);
   const captured = await withAgentMessages(env, name, await withWorkClaims(request, env, name, args, base), inbox);
-  const result = name in workClaimRpcByTool ? withConfirmUrl(captured, new URL(request.url).origin, "owner_request")
+  const result = name in workClaimRpcByTool ? withConfirmUrl(withWorkClaimGuidance(name, args, captured), new URL(request.url).origin, "owner_request")
     // The script identity register answers a pending request with a top-level confirm_path.
     : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: captured }, new URL(request.url).origin) as { request: unknown }).request
       : captured;
@@ -3308,7 +3315,9 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, "whimwren_user_record_mutate", input, receivedPayloadHash);
-    return json(sanitizeWhimwrenResult(result, "whimwren_record_mutate"), m1HttpStatus(result), corsHeaders(request));
+    const hinted = await withSimilarTaskHints(input, sanitizeWhimwrenResult(result, "whimwren_record_mutate"),
+      (listInput) => callUserRecordRpc(request, env, "whimwren_user_record_list", listInput));
+    return json(hinted, m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
     "/v1/decisions/supersede": "whimwren_user_decision_supersede",

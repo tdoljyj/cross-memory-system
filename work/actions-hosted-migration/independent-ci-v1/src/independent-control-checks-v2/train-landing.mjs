@@ -43,7 +43,7 @@ export const STAGING_HOSTED_REF = 'heads/clued-train/staging-hosted';
 export const STAGING_TMP_REF = 'heads/clued-train/staging.tmp';
 export const STAGING_TMP_BRANCH = 'clued-train/staging.tmp';
 // B7-2（列车分支前缀改 whimwren-train/）：代次引用写新名；旧名只在它还存在时接着用（端口 readTrainRefs 先新后旧，
-// 两条都不在时在新名下建）。主会话在列车空时删旧名 clued-train/generation，链就落到新名上。
+// 两条都不在时在新名下建）。链还在旧名上时，推下一批暂存的那次原子更新建新名、删旧名（端口 stageIntent）。
 export const GENERATION_REF = 'heads/whimwren-train/generation';
 // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
 export const LEGACY_GENERATION_REF = 'heads/clued-train/generation';

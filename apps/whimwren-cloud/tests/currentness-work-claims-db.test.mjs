@@ -444,7 +444,7 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     }), 'work_claim_budget_exhausted');
     assert.equal(capped.limit, 'max_active_per_session');
     assert.equal(capped.max_active_per_session, 3);
-    assert.equal(capped.max_active_per_binding, 10);
+    assert.equal(capped.max_active_per_binding, 20);
     assert.equal(capped.active, 3);
 
     // --- Step 2: the resume fold-in read lists this user's live claims, in
@@ -457,14 +457,14 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     assert.deepEqual(active.active_work_claims.map((c) => c.claim_id), liveIds);
     assert.ok(active.active_work_claims.length >= 4, 'C holds three capped claims plus A holds one');
     assert.equal(active.work_claim_profile.max_active_per_session, 3);
-    assert.equal(active.work_claim_profile.max_active_per_binding, 10);
+    assert.equal(active.work_claim_profile.max_active_per_binding, 20);
     assert.ok(active.active_work_claims.every((c) => c.write_set.length > 0 && c.fence >= 1 && c.expires_at));
     const foreign = await call(otherUser, 'whimwren_work_claims_active_v1', { scope: 'global' });
     assert.deepEqual(foreign.active_work_claims, [], 'another user sees none of these claims');
     // Delegated OAuth dispatch knows the six work-claim entries.
     const oauthBody = (await admin.query(`select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) body`)).rows[0].body;
     for (const tool of ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover', 'clued_work_claims_active']) {
-      assert.ok(oauthBody.includes(`when '${tool}' then`), `whimwren_oauth_call dispatches ${tool}`);
+      assert.ok(oauthBody.includes(`when '${tool.replace('clued_', 'whimwren_')}','${tool}' then`), `whimwren_oauth_call dispatches ${tool}`);
     }
 
     // --- The table itself is not readable through the client role. ---

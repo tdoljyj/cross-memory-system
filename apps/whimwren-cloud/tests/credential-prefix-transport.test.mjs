@@ -134,10 +134,8 @@ test("N5 every database-issued credential prefix is classified", async () => {
   const classes = prefix.CREDENTIAL_PREFIX_CLASSES;
   assert.deepEqual([...classes.dualAccepted].sort(), ["lk", "p5s", "ses"]);
   assert.deepEqual([...classes.publicOnly], ["bnd"]);
-  assert.deepEqual([...classes.nodeSidePendingB7].sort(), ["brh", "brl", "ci", "hbc", "hbt", "rfo"]);
-  // PR-3c switched these one-time prefixes in the same migration as PR-3b
-  assert.deepEqual([...classes.oneTimeRenamed].sort(), ["apc", "ogr", "wch"]);
-  assert.deepEqual([...classes.oneTimePendingB8].sort(), ["cft", "cpt", "cwt", "inv", "oaa", "srp", "wce", "wcm"]);
+  assert.deepEqual([...classes.renamed].sort(), ["apc", "brh", "brl", "cft", "ci", "cpt", "cwt", "hbc", "hbt", "inv", "oaa", "ogr",
+    "rfo", "srp", "wce", "wch", "wcm"]);
   assert.equal(prefix.CREDENTIAL_PREFIXES.length, 21, "the inventory holds every issued credential prefix once");
   assert.equal(new Set(prefix.CREDENTIAL_PREFIXES).size, prefix.CREDENTIAL_PREFIXES.length);
   const classified = new Set(prefix.CREDENTIAL_PREFIXES);

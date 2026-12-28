@@ -423,7 +423,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.equal(e01Confirmation.headers.get('pragma'), 'no-cache');
       const view = e01Confirmation.body;
       assert.equal(view.status, 'issued');
-      assert.match(view.confirmation_token, /^clued_cft_[0-9a-f]{64}$/);
+      assert.match(view.confirmation_token, /^whimwren_cft_[0-9a-f]{64}$/);
       assert.equal(view.authoritative, false);
       assert.equal(view.view_digest, (await admin.query('select whimwren_private.m1_sha256($1::jsonb) v',
         [view.confirmation_view])).rows[0].v, 'the digest covers the exact rendered view');

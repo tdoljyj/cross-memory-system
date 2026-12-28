@@ -144,7 +144,7 @@ test('same-node rebind authorization, CAS, replay, duty, links and expiry remind
     const b = await sql(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','isolated-rebind-matrix',$2,array['context:read'],array[$3]) returning id`, [f.user, digest(token), 'project:' + project]);
     await f.admin.query(`insert into whimwren_private.authorizations_v12(binding_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-      values($1,$2,'clued-headless','isolated-rebind-matrix','https://example.invalid/mcp',clock_timestamp()+interval '30 days','headless')`, [b.id, f.user]);
+      values($1,$2,'whimwren-headless','isolated-rebind-matrix','https://example.invalid/mcp',clock_timestamp()+interval '30 days','headless')`, [b.id, f.user]);
     await f.admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
       values($1,'scope',$2,'canonical',array['read'])`, [b.id, 'project:' + project]);
     const receipt = await sql("select whimwren_private.ci_receipt_v1($1,$2,'isolated_fixture',$3,'{}') id", [f.user, project, b.id]);
@@ -352,7 +352,7 @@ test('same-node rebind authorization, CAS, replay, duty, links and expiry remind
       const z = await setup(), expired = await issue(z);
       // Existing confirmations are immutable: construct an already expired
       // synthetic token instead of disabling its production guard.
-      const raw = 'clued_ci_expired_' + uuid();
+      const raw = 'whimwren_ci_expired_' + uuid();
       await f.admin.query('update whimwren_private.native_confirmation_tokens set revoked_at=clock_timestamp() where id=$1', [expired.token_id]);
       await f.admin.query(`insert into whimwren_private.native_confirmation_tokens(user_id,action,subject_key,subject_version,native_choices,confirmation_view,
         view_digest,token_hash,session_id,auth_time,issued_at,expires_at)
