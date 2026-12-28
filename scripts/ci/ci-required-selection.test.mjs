@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CLOCK_SCAN_COMMAND, FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownEntriesFromReport, listPullRequestFiles, outputLines, readReport, resolveCommand, executeSuite, selectSuites, PLATFORMS, SUITE_PLATFORMS, hostPlatform, runSelected, suitePlatforms } from './ci-required-selection.mjs';
+import { CLOCK_SCAN_COMMAND, FILE_LIMIT, GH_PLACEHOLDER, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownEntriesFromReport, listPullRequestFiles, outputLines, readReport, resolveCommand, executeSuite, selectSuites, PLATFORMS, SUITE_PLATFORMS, hostPlatform, runSelected, suitePlatforms } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
 import { failureFingerprint, normalizeFailure } from './ci-test-failures-reporter.mjs';
 import { until } from './test-clock-guard.mjs';
@@ -2016,7 +2016,7 @@ const git = spawnSync('git', ['config', '--list', '--show-scope'], { encoding: '
 const scoped = git.stdout.split('\\n').filter(Boolean).map((line) => line.split('\\t'));
 console.log(JSON.stringify({
   tokens: ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'].map((name) => process.env[name]),
-  gh: readdirSync(process.env.GH_CONFIG_DIR), git: git.status, prompt: process.env.GIT_TERMINAL_PROMPT,
+  gh: readdirSync(process.env.GH_CONFIG_DIR).filter((name) => name !== ${JSON.stringify(GH_PLACEHOLDER)}), git: git.status, prompt: process.env.GIT_TERMINAL_PROMPT,
   global: scoped.filter(([scope]) => scope === 'global').map(([, entry]) => entry),
   system: scoped.filter(([scope]) => scope === 'system').map(([, entry]) => entry),
   command: scoped.filter(([scope]) => scope === 'command').map(([, entry]) => entry),
@@ -2198,6 +2198,42 @@ test('a run whose identity directory cannot be made does not start', (t) => {
   assert.equal(run.status, selection.TEST_IDENTITY_EXIT, run.stderr);
   assert.match(run.stderr, /test identity/);
   assert.doesNotMatch(run.stdout, /::group::/, 'no suite command started');
+});
+
+// d44964d4 criterion 2: an external temp cleaner (Windows Storage Sense removes empty directories under
+// %TEMP%) must not delete the run's gh/ between creation and the identity probe. The identity dir keeps a
+// placeholder inside gh/, so gh is never empty and survives; the probe filters the placeholder so "no stored
+// login" still reads empty. Pre-fix gh/ was empty, the cleaner removed it, and the probe threw ENOENT.
+test('d44964d4 the identity gh/ directory survives an external empty-directory cleaner because it holds a placeholder', async (t) => {
+  const temp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'identity-clean-')));
+  const script = `import(${IDENTITY_SELECTOR}).then(({ markTestRun, testEnv }) => {
+    const env = { ...process.env, RUNNER_TEMP: process.argv[1] };
+    markTestRun(['--run', 'selection'], env);
+    const child = testEnv(env);
+    console.log(JSON.stringify({ made: env.WHIMWREN_TEST_IDENTITY_DIR, gh: child.GH_CONFIG_DIR }));
+    setTimeout(() => {}, 30000);
+  });`;
+  const fresh = { ...process.env };
+  delete fresh.CLUED_TEST_IDENTITY_DIR;
+  delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
+  const child = spawn(process.execPath, ['-e', script, temp], { env: fresh, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => { child.kill(); await removeTestDirectory(temp, { children: [child] }); });
+  const [chunk] = await once(child.stdout, 'data');
+  const info = JSON.parse(chunk.toString().trim());
+  assert.ok(readdirSync(info.gh).includes(GH_PLACEHOLDER), 'gh holds the placeholder, so it is not empty');
+  const cleanEmptyDirs = (dir) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) if (entry.isDirectory()) cleanEmptyDirs(path.join(dir, entry.name));
+    try { if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true }); } catch { /* already gone */ }
+  };
+  cleanEmptyDirs(temp);
+  assert.ok(existsSync(info.gh), 'gh survived the cleaner (it was not empty)');
+  assert.deepEqual(readdirSync(info.gh), [GH_PLACEHOLDER], 'gh still holds exactly the placeholder');
+  assert.ok(existsSync(info.made), 'the identity directory itself survived');
+  const probe = spawnSync(process.execPath, ['-e', IDENTITY_PROBE], { env: { ...fresh, GH_CONFIG_DIR: info.gh }, encoding: 'utf8' });
+  assert.equal(probe.status, 0, probe.stderr);
+  assert.deepEqual(JSON.parse(probe.stdout).gh, [], 'the probe still reads gh as having no stored login');
 });
 
 // Codex review 4: the required checks start the TRUSTED BASE's selector, which may predate the marker: every workflow step that
@@ -4100,6 +4136,36 @@ test('62b35764 prepush: a forbidden word in a scanned file is a red 1 naming the
   // The pending check compares with --base; without it the test cannot judge, which is "did not run", never a red.
   const bare = prepushCli(t, clean.root, [], { pass: new RegExp(`${pass.source}|check-tests-covered|test-clock-scan`) });
   assert.doesNotMatch(bare.text, /prepush 红：/, bare.text);
+});
+
+test('d44964d4 withRepoGuards: a red run closes with a summary naming its exit code and the guards state', async () => {
+  const lines = [];
+  const status = await selection.withRepoGuards('.', async () => 1, { log: (line) => lines.push(line), guards: () => 0 });
+  assert.equal(status, 1);
+  assert.match(lines.at(-1), /run-files 汇总：定向测试退出 1（红），全仓守卫通过，最终退出 1，推送拒绝/);
+});
+test('d44964d4 withRepoGuards: guards that did not run (null) over a red run say so in the summary', async () => {
+  const lines = [];
+  const status = await selection.withRepoGuards('.', async () => 1, { log: (line) => lines.push(line), guards: () => null });
+  assert.equal(status, 1);
+  assert.ok(lines.includes('run-files 全仓守卫没跑成，退出码只看测试'), lines.join('\n'));
+  assert.match(lines.at(-1), /run-files 汇总：定向测试退出 1（红），全仓守卫没跑成，最终退出 1，推送拒绝/);
+});
+test('d44964d4 withRepoGuards: guards red over a green run keeps the old 守卫红 line and adds no summary', async () => {
+  const lines = [];
+  const status = await selection.withRepoGuards('.', async () => 0, { log: (line) => lines.push(line), guards: () => 1 });
+  assert.equal(status, 1);
+  assert.equal(lines.at(-1), 'run-files 全仓守卫红，见上方点名的守卫');
+  assert.ok(!lines.some((line) => line.includes('run-files 汇总')), lines.join('\n'));
+});
+test('d44964d4 withRepoGuards: an interrupted run passes through with no guards call and no lines', async () => {
+  // 130 is LOCAL_INTERRUPTED_EXIT; ci-required-selection.mjs does not export it, so the value is hardcoded here.
+  const lines = [];
+  let guardsCalls = 0;
+  const status = await selection.withRepoGuards('.', async () => 130, { log: (line) => lines.push(line), guards: () => { guardsCalls += 1; return 0; } });
+  assert.equal(status, 130);
+  assert.equal(guardsCalls, 0);
+  assert.deepEqual(lines, []);
 });
 
 test('77e88395 run-files: the named tests pass but a listed file gained a real-clock use → exit 1 with the scan line', async (t) => {
