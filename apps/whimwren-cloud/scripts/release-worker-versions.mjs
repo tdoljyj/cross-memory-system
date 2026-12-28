@@ -647,6 +647,13 @@ function option(argv, name) {
   return index >= 0 ? argv[index + 1] : undefined;
 }
 
+// Workflow-command annotations belong to the Actions log alone. Tests and local
+// callers inject an env without GITHUB_ACTIONS; emitting ::error/::warning there
+// turns expected failures into annotations on the surrounding CI job.
+function annotation(env, line) {
+  if (env.GITHUB_ACTIONS === 'true') console.error(line);
+}
+
 // Write to a temporary file and rename it over the old one: a kill during the
 // write leaves the previous complete file in place.
 function writeJson(file, value, fileSystem = fs) {
@@ -678,7 +685,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
       const line = `## Recovery of an unfinished release\n\n**Not judged: ${message}. Nothing was rolled back; check production before releasing again.**\n`;
       console.log(line);
       if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, line);
-      console.error(`::error title=Release recovery not judged::${message}`);
+      annotation(env, `::error title=Release recovery not judged::${message}`);
       return 1;
     }
     writeJson(out, result, fileSystem);
@@ -690,7 +697,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
       renderRollbackSummary(result.rollback)}`;
     console.log(summary);
     if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
-    if (!result.ok) console.error(`::error title=Release not recovered::not restored: ${result.rollback.mismatches.join('; ')}`);
+    if (!result.ok) annotation(env, `::error title=Release not recovered::not restored: ${result.rollback.mismatches.join('; ')}`);
     return result.ok ? 0 : 1;
   }
   if (command === 'record' && out && (mode === 'deploy' || mode === 'release')) {
@@ -700,7 +707,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
     console.log(recorded.workers.map((w) => `${w.name} serves ${w.version_id}`).join('\n'));
     for (const [name, value] of Object.entries(recorded.edge)) console.log(`edge ${name}: ${value.source_commit ?? `unreadable (${value.error})`}`);
     if (recorded.config_identical === false) {
-      console.error('::warning::the wrangler production configuration differs from the commit the edge serves; a rollback of this run would not undo that part');
+      annotation(env, '::warning::the wrangler production configuration differs from the commit the edge serves; a rollback of this run would not undo that part');
     }
     return 0;
   }
@@ -726,7 +733,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
       const line = `## Automatic Worker rollback\n\n**Not restored: ${error.message}. Nothing was rolled back; check production before releasing again.**\n`;
       console.log(line);
       if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, line);
-      console.error(`::error title=Release not rolled back::not restored: ${error.message}`);
+      annotation(env, `::error title=Release not rolled back::not restored: ${error.message}`);
       return 1;
     }
     writeJson(out, result, fileSystem);
@@ -734,7 +741,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
     console.log(summary);
     if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
     const rolledBack = result.workers.filter((w) => w.action === 'rolled_back').map((w) => w.name);
-    console.error(`::error title=Release rolled back::${rolledBack.length ? `Rolled back ${rolledBack.join(', ')}` : 'No Worker had changed'}${
+    annotation(env, `::error title=Release rolled back::${rolledBack.length ? `Rolled back ${rolledBack.join(', ')}` : 'No Worker had changed'}${
       result.status === 'restored' ? '' : `; not restored: ${result.mismatches.join('; ')}`}`);
     return result.ok ? 0 : 1;
   }
@@ -744,7 +751,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
 
 if (import.meta.main) {
   main().then((code) => process.exit(code), (error) => {
-    console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
+    annotation(process.env, `::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   });
 }
