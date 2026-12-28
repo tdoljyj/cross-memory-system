@@ -27,7 +27,7 @@ const FILLER = 20000;
 
 test('audit receipts: session compliance and claim rejection dedup use their partial indexes',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-audit-receipt-indexes-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-audit-receipt-indexes-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

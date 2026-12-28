@@ -43,7 +43,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async ({ tracks = [TRACK] } = {}) => {
-    const suffix = randomUUID(), root = `/binary-exec-${suffix}/Clued_资料中心`, rootId = `bx-root-${suffix}`;
+    const suffix = randomUUID(), root = `/binary-exec-${suffix}/Whimwren_资料中心`, rootId = `bx-root-${suffix}`;
     const trackIds = Object.fromEntries(tracks.map((name, index) => [name, name === TRACK ? `bx-track-${suffix}` : `bx-track-${index}-${suffix}`]));
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `binary-exec/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `bx-parent-${suffix}`, root_folder_version: "1" });
@@ -136,7 +136,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
   function provider(target) {
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
-      [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
+      [target.rootId, directory(target.rootId, "Whimwren_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
     for (const [name, id] of Object.entries(target.trackIds ?? {})) if (id !== target.trackId) files.set(id, directory(id, name, target.rootId));
     const state = { writes: 0, sessions: 0, files, bytes: new Map(), loseUpload: false, wrongChecksum: false };
     const createFile = (metadata, mime, bytes) => {
@@ -329,7 +329,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
 
     await t.test("root-relative paths: canonicalized before the digest, relative == full, bad paths refused before any row", async () => {
       // Pure canonicalization on a Windows-style managed root with CJK names.
-      const win = "G:/我的云端硬盘/Clued_资料中心";
+      const win = "G:/我的云端硬盘/Whimwren_资料中心";
       const canonical = async (root, path) => (await admin.query("select whimwren_private.storage_path_canonical_v1($1,$2) value", [root, path])).rows[0].value;
       assert.equal(await canonical(win, "90_待归类/x.md"), win + "/90_待归类/x.md");
       assert.equal(await canonical(win, win + "/90_待归类/x.md"), win + "/90_待归类/x.md", "the full path passes unchanged");
@@ -337,7 +337,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       for (const bad of ["90_待归类/../x.md", "../x.md", "./x.md", "90_待归类/./x.md", "90_待归类//x.md", "90_待归类/", "90\\x.md", "a\tb.md", win, win + "/", win + "/../x.md", win + "//x.md"]) {
         await assert.rejects(canonical(win, bad), /storage_path_invalid/, bad);
       }
-      for (const outside of ["G:/我的云端硬盘/Other/x.md", "g:/我的云端硬盘/Clued_资料中心/x.md", "G:/我的云端硬盘/Clued_资料中心_2/x.md", "/x.md", "\\x.md", "C:x.md", "https://drive.google.com/x"]) {
+      for (const outside of ["G:/我的云端硬盘/Other/x.md", "g:/我的云端硬盘/Whimwren_资料中心/x.md", "G:/我的云端硬盘/Whimwren_资料中心_2/x.md", "/x.md", "\\x.md", "C:x.md", "https://drive.google.com/x"]) {
         await assert.rejects(canonical(win, outside), /storage_path_outside_root/, outside);
       }
       assert.equal((await admin.query("select whimwren_private.storage_mutation_paths_v1($1,$2,$3::jsonb) value", [sha("nobody"), randomUUID(),
@@ -386,7 +386,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
         await admin.query("update public.whimwren_agent_bindings set revoked_at=null where id=$1", [client.id]);
         const longName = "n".repeat(1000 - target.root.length - 1 - 3) + ".md";
         await assert.rejects(placed(file(longName)), /storage_path_invalid/);
-        // Clued Task e21ff6fd: the stored column is the verifier of the proof. The client's own proof (what the
+        // Whimwren Task e21ff6fd: the stored column is the verifier of the proof. The client's own proof (what the
         // routers receive, as submitRaw passes it) is placed; the stored verifier itself is not a proof and places nothing.
         assert.equal(await placedAs(client.token, target.connection, file("stray.md")), `${target.root}/${STRAY}/stray.md`);
         assert.equal(await placedAs(clientHash, target.connection, file(unplaced)), unplaced, "the stored verifier is not a proof");
@@ -459,7 +459,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const receipts = async () => (await admin.query("select count(*)::int n from public.whimwren_audit_receipts where operation='storage_job_submit'")).rows[0].n;
       const before = [await jobs(), await receipts()];
       for (const [bad, code] of [[`${TRACK}/../x.txt`, /storage_path_invalid/], [`${TRACK}//x.txt`, /storage_path_invalid/], [`${TRACK}/x/`, /storage_path_invalid/],
-        [target.root, /storage_path_invalid/], ["/elsewhere/Clued_资料中心/x.txt", /storage_path_outside_root/], ["G:/我的云端硬盘/x.txt", /storage_path_outside_root/]]) {
+        [target.root, /storage_path_invalid/], ["/elsewhere/Whimwren_资料中心/x.txt", /storage_path_outside_root/], ["G:/我的云端硬盘/x.txt", /storage_path_outside_root/]]) {
         const refusedJob = randomUUID();
         await assert.rejects(submitRaw(client, target, text(bad), refusedJob), code, bad);
         assert.equal(await jobRow(refusedJob), undefined, bad);

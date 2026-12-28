@@ -33,7 +33,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 for (const [chain, comparesOld] of [['complete chain', false], ['before the scope read migration', true]])
 test(`context search covers readable scopes and non-literal queries (${chain})`, { timeout: 600000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-scope-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-search-scope-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     // The token-order assertions use Unicode byte ordering, not host locale collation.

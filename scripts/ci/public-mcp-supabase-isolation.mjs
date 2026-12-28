@@ -10,7 +10,7 @@ function identity(env) {
   const { GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt, GITHUB_JOB: job } = env;
   if (!/^[1-9][0-9]{0,19}$/.test(run ?? '') || !/^[1-9][0-9]{0,5}$/.test(attempt ?? '') ||
       !/^[a-z][a-z0-9_-]{0,29}$/.test(job ?? '')) throw Error('public MCP run identity invalid');
-  return `clued-public-mcp-${run}-${attempt}-${job}`;
+  return `whimwren-public-mcp-${run}-${attempt}-${job}`;
 }
 export async function reservePorts() {
   const servers = [];

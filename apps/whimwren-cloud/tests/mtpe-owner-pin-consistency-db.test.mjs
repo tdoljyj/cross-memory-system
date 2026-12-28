@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('owner pin: the Pin the write accepts is the Pin the snapshot selects',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-mtpe-owner-pin-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-mtpe-owner-pin-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -80,7 +80,7 @@ test('owner pin: the Pin the write accepts is the Pin the snapshot selects',
       'select record_id from whimwren_private.mtpe_owner_focus where user_id=$1', [userId])).rows;
     const row = (view, id) => view.candidate_universe.find((entry) => entry.record_id === id);
 
-    // A project-scoped fixture avoids clued_now_global_uidx (one global 'now' Task per user).
+    // A project-scoped fixture avoids whimwren_now_global_uidx (one global 'now' Task per user).
     const projectId = uuid();
     const scope = `project:${projectId}`;
     assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {

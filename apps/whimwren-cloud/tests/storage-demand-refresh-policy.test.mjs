@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
 
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-demand-policy-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-demand-policy-"));
 const outfile = path.join(directory, "policy.mjs");
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-demand-refresh-policy.ts", import.meta.url))],
   outfile, bundle: true, platform: "node", format: "esm" });

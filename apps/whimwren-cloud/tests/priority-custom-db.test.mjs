@@ -29,7 +29,7 @@ const human = (sub, extra = {}) =>
 
 test('priority custom v1: Agent-written priority retired, one custom channel with two sources, MTPE reads it',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-priority-custom-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-priority-custom-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

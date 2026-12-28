@@ -4,12 +4,9 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { loadContinuityWorker as loadWorker } from "./worker-continuity-loader.mjs";
 
-// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
-const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Task 6dfd7560: every resume reports the component versions the build was made from.
-const CLUED_COMPONENTS = {
+const WHIMWREN_COMPONENTS = {
   schema: "whimwren.components/1",
   versions: Object.fromEntries(JSON.parse(readFileSync(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"))
     .components.map((c) => [c.id, String(c.version)])),
@@ -41,25 +38,25 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
   globalThis.fetch = async (input, init = {}) => {
     const rpc = /\/rpc\/([^/?]+)$/.exec(String(input))?.[1], body = JSON.parse(init.body);
     calls.push({ rpc, body });
-    return Response.json((rpc === "whimwren_mcp_read_log" || body.p_tool === "clued_read_log") ? log : resume);
+    return Response.json((rpc === "whimwren_mcp_read_log" || body.p_tool === "whimwren_read_log") ? log : resume);
   };
   try {
     for (const [tool, pathname, expected] of [
       // BUG-20260924-001 L1: resume reports capture completeness next to currentness.
-      ["clued_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, whimwren_components: CLUED_COMPONENTS, clued_components: CLUED_COMPONENTS, authority_capture_completeness: {
-        state: "unknown", basis: "server_observes_only_writes_that_reached_clued", independent_of: "currentness" } }],
-      ["clued_read_log", "/v1/continuity/log", log],
+      ["whimwren_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, whimwren_components: WHIMWREN_COMPONENTS, clued_components: WHIMWREN_COMPONENTS, authority_capture_completeness: {
+        state: "unknown", basis: "server_observes_only_writes_that_reached_whimwren", independent_of: "currentness" } }],
+      ["whimwren_read_log", "/v1/continuity/log", log],
     ]) {
-      const args = tool === "clued_session_resume" ? { context_key: "global", response_view: "work_log" }
+      const args = tool === "whimwren_session_resume" ? { context_key: "global", response_view: "work_log" }
         : { context_key: "global", session_token: "session-test" };
       for (const token of [bindingToken, "account-or-legacy-oauth-token"]) {
         const mcp = await worker.fetch(mcpRequest(token, args, tool), env, ctx);
         assert.equal(mcp.status, 200); assert.deepEqual((await mcp.json()).result.structuredContent, expected);
-        const rest = await worker.fetch(new Request(`https://clued.test${pathname}`, { method: "POST",
+        const rest = await worker.fetch(new Request(`https://whimwren.test${pathname}`, { method: "POST",
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(args) }), env, ctx);
         assert.equal(rest.status, 200); assert.deepEqual(await rest.json(), expected);
         for (const call of calls.slice(-2)) {
-          assert.equal(call.rpc, token === bindingToken ? (tool === "clued_read_log" ? "whimwren_mcp_read_log" : "whimwren_mcp_restore") : "whimwren_oauth_call");
+          assert.equal(call.rpc, token === bindingToken ? (tool === "whimwren_read_log" ? "whimwren_mcp_read_log" : "whimwren_mcp_restore") : "whimwren_oauth_call");
           assert.deepEqual(call.body.p_input, args);
         }
       }
@@ -67,20 +64,20 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
   } finally { globalThis.fetch = previousFetch; }
 });
 
-function mcpRequest(token, input, name = "clued_record_list") {
-  return new Request("https://clued.test/mcp", {
+function mcpRequest(token, input, name = "whimwren_record_list") {
+  return new Request("https://whimwren.test/mcp", {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({
       jsonrpc: "2.0", id: 1, method: "tools/call",
-      params: { name: publicName(name), arguments: input },
+      params: { name: name, arguments: input },
     }),
   });
 }
 
 test("MCP advertises an explicit boolean history switch and keeps default current", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/mcp", {
+  const response = await worker.fetch(new Request("https://whimwren.test/mcp", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }), env, ctx);
@@ -131,7 +128,7 @@ test("each record list input refusal is a tool error that carries its code", asy
     const other = await (await worker.fetch(mcpRequest(bindingToken, { record_type: "task" }), env, ctx)).json();
     assert.equal(other.result?.structuredContent?.error?.code, undefined);
     globalThis.fetch = async () => Response.json({ code: "22023", message: "invalid_cursor" }, { status: 400 });
-    const otherTool = await (await worker.fetch(mcpRequest(bindingToken, { context_key: "global" }, "clued_session_resume"), env, ctx)).json();
+    const otherTool = await (await worker.fetch(mcpRequest(bindingToken, { context_key: "global" }, "whimwren_session_resume"), env, ctx)).json();
     assert.equal(otherTool.result?.structuredContent?.error?.code, undefined);
   } finally { globalThis.fetch = previousFetch; }
 });
@@ -148,10 +145,10 @@ test("account HTTP, Binding MCP, and OAuth MCP forward the same history flag to 
     return Response.json({ status: "ok", records: [] });
   };
   try {
-    const currentHttp = await worker.fetch(new Request("https://clued.test/v1/records?record_type=state", {
+    const currentHttp = await worker.fetch(new Request("https://whimwren.test/v1/records?record_type=state", {
       headers: { authorization: "Bearer account-jwt" },
     }), env, ctx);
-    const historyHttp = await worker.fetch(new Request("https://clued.test/v1/records?record_type=state&include_history=true", {
+    const historyHttp = await worker.fetch(new Request("https://whimwren.test/v1/records?record_type=state&include_history=true", {
       headers: { authorization: "Bearer account-jwt" },
     }), env, ctx);
     const currentBinding = await worker.fetch(mcpRequest(bindingToken, { record_type: "state" }), env, ctx);
@@ -166,7 +163,7 @@ test("account HTTP, Binding MCP, and OAuth MCP forward the same history flag to 
       { rpc: "whimwren_user_record_list", body: { p_input: { record_type: "state", include_history: true } } },
       { rpc: "whimwren_record_list", body: { p_token_hash: calls[2].body.p_token_hash, p_input: { record_type: "state" } } },
       { rpc: "whimwren_record_list", body: { p_token_hash: calls[3].body.p_token_hash, p_input: { record_type: "state", include_history: true } } },
-      { rpc: "whimwren_oauth_call", body: { p_tool: "clued_record_list", p_input: { record_type: "state", include_history: true } } },
+      { rpc: "whimwren_oauth_call", body: { p_tool: "whimwren_record_list", p_input: { record_type: "state", include_history: true } } },
     ]);
     assert.match(calls[2].body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.equal(calls[2].body.p_token_hash, calls[3].body.p_token_hash);
@@ -200,7 +197,7 @@ test("G6 closure binds the serving Worker commit on Binding and OAuth paths", as
         const response = await worker.fetch(mcpRequest(token, {
           project_id: "11111111-1111-4111-8111-111111111111",
           __transport_source_commit: attestedSha,
-        }, "clued_currentness_g6_gate"), env, ctx);
+        }, "whimwren_currentness_g6_gate"), env, ctx);
         assert.equal(response.status, 200);
         const result = (await response.json()).result.structuredContent;
         assert.equal(result.status, sourceSha === attestedSha ? "closed" : "not_ready");
@@ -221,7 +218,7 @@ test("history cannot be activated through ambiguous HTTP or MCP aliases", async 
   globalThis.fetch = async () => { upstreamCalls++; return Response.json({ status: "ok", records: [] }); };
   try {
     for (const query of ["include_history=1", "include_history=True", "include_history=true&include_history=false", "mode=history", "history=true"]) {
-      const response = await worker.fetch(new Request(`https://clued.test/v1/records?record_type=state&${query}`, {
+      const response = await worker.fetch(new Request(`https://whimwren.test/v1/records?record_type=state&${query}`, {
         headers: { authorization: "Bearer account-jwt" },
       }), env, ctx);
       assert.equal(response.status, 422, query);
@@ -242,7 +239,7 @@ test("the retired Memory API rejects nested legacy aliases without a storage rea
   globalThis.fetch = async () => { throw new Error("Legacy route reached storage"); };
   try {
     for (const path of ["/api/memories", "/api/memories/audit", "/api/memories/legacy-records"]) {
-      const response = await worker.fetch(new Request(`https://clued.test${path}`), env, ctx);
+      const response = await worker.fetch(new Request(`https://whimwren.test${path}`), env, ctx);
       assert.equal(response.status, 410);
       assert.equal((await response.json()).replacement, "/v1/records");
     }
@@ -253,13 +250,13 @@ test("the retired Memory API rejects nested legacy aliases without a storage rea
 
 test("MCP transition tool requires CAS and successor evidence, with write authorization", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/mcp", {
+  const response = await worker.fetch(new Request("https://whimwren.test/mcp", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }), env, ctx);
   const transition = (await response.json()).result.tools.find((tool) => tool.name === "whimwren_event_carrier_transition");
   assert.ok(transition);
-  assert.deepEqual(transition._meta["clued/requiredScopes"], ["context:write"]);
+  assert.deepEqual(transition._meta["whimwren/requiredScopes"], ["context:write"]);
   assert.deepEqual(transition.inputSchema.required, [
     "context_key", "source_event_id", "expected_transition_version", "transition", "idempotency_key",
   ]);
@@ -282,14 +279,14 @@ test("Binding and OAuth transition calls select only the protected transition di
     base_version: 7, event_type: "decision", payload: { text: "new decision" },
   };
   try {
-    const binding = await worker.fetch(mcpRequest(bindingToken, payload, "clued_event_carrier_transition"), env, ctx);
-    const oauth = await worker.fetch(mcpRequest("oauth-access-token", payload, "clued_event_carrier_transition"), env, ctx);
+    const binding = await worker.fetch(mcpRequest(bindingToken, payload, "whimwren_event_carrier_transition"), env, ctx);
+    const oauth = await worker.fetch(mcpRequest("oauth-access-token", payload, "whimwren_event_carrier_transition"), env, ctx);
     assert.equal(binding.status, 200);
     assert.equal(oauth.status, 200);
     assert.equal((await binding.json()).result.structuredContent.transition_version, 2);
     assert.deepEqual(calls, [
       { rpc: "whimwren_mcp_event_carrier_transition", body: { p_token_hash: calls[0].body.p_token_hash, p_input: payload } },
-      { rpc: "whimwren_oauth_call", body: { p_tool: "clued_event_carrier_transition", p_input: payload } },
+      { rpc: "whimwren_oauth_call", body: { p_tool: "whimwren_event_carrier_transition", p_input: payload } },
     ]);
     assert.match(calls[0].body.p_token_hash, /^[0-9a-f]{64}$/);
   } finally {
@@ -316,7 +313,7 @@ test("transition aliases and incomplete CAS inputs fail before storage", async (
       { ...base, transition: "resolve", proof_receipt_id: "11111111-1111-4111-8111-111111111111" },
     ];
     for (const input of invalid) {
-      const response = await worker.fetch(mcpRequest(bindingToken, input, "clued_event_carrier_transition"), env, ctx);
+      const response = await worker.fetch(mcpRequest(bindingToken, input, "whimwren_event_carrier_transition"), env, ctx);
       assert.equal(response.status, 422, JSON.stringify(input));
     }
     const alias = await worker.fetch(mcpRequest(bindingToken, base, "whimwren_mcp_event_carrier_transition"), env, ctx);
@@ -329,7 +326,7 @@ test("transition aliases and incomplete CAS inputs fail before storage", async (
 
 test("reconcile, projection rebuild, aggregate reconcile, and G6 tools publish exact authorization schemas", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/mcp", {
+  const response = await worker.fetch(new Request("https://whimwren.test/mcp", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }), env, ctx);
@@ -344,7 +341,7 @@ test("reconcile, projection rebuild, aggregate reconcile, and G6 tools publish e
     const tool = tools.get(name);
     assert.ok(tool, name);
     assert.deepEqual(tool.inputSchema.required, required);
-    assert.deepEqual(tool._meta["clued/requiredScopes"], scopes);
+    assert.deepEqual(tool._meta["whimwren/requiredScopes"], scopes);
     assert.equal(tool.inputSchema.additionalProperties, false);
   }
   assert.match(tools.get("whimwren_projection_rebuild").description, /separate projection builder grant/);
@@ -362,10 +359,10 @@ test("all currentness MCP tools forward through the exact Binding or OAuth RPC p
   const digest = "a".repeat(64);
   const projectId = "11111111-1111-4111-8111-111111111111";
   const cases = [
-    ["clued_session_reconcile", "whimwren_mcp_session_reconcile", { session_token: "session-test", context_key: "global" }],
-    ["clued_projection_rebuild", "whimwren_mcp_projection_rebuild", { projection_key: "global.priority", record_id: projectId, expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
-    ["clued_full_global_reconcile", "whimwren_mcp_full_global_reconcile", { expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
-    ["clued_currentness_g6_gate", "whimwren_mcp_currentness_g6_gate", { project_id: projectId }],
+    ["whimwren_session_reconcile", "whimwren_mcp_session_reconcile", { session_token: "session-test", context_key: "global" }],
+    ["whimwren_projection_rebuild", "whimwren_mcp_projection_rebuild", { projection_key: "global.priority", record_id: projectId, expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
+    ["whimwren_full_global_reconcile", "whimwren_mcp_full_global_reconcile", { expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
+    ["whimwren_currentness_g6_gate", "whimwren_mcp_currentness_g6_gate", { project_id: projectId }],
   ];
   try {
     for (const [name, rpc, input] of cases) {
@@ -375,7 +372,7 @@ test("all currentness MCP tools forward through the exact Binding or OAuth RPC p
       assert.equal(oauth.status, 200, name);
       const fromBinding = calls.at(-2);
       const fromOauth = calls.at(-1);
-      const expectedInput = name === "clued_currentness_g6_gate"
+      const expectedInput = name === "whimwren_currentness_g6_gate"
         ? { ...input, __transport_source_commit: null } : input;
       assert.equal(fromBinding.rpc, rpc);
       assert.deepEqual(fromBinding.body.p_input, expectedInput);

@@ -26,7 +26,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 let repo = 'fixture/merge-turn';
 
 test('a merged PR ends its claim merge-slot turn; the claim joins again at the back', { timeout: 300000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merge-turn-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-merge-turn-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];

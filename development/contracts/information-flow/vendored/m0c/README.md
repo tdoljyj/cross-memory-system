@@ -13,4 +13,4 @@ Byte-identical copies of the eight security fixtures (`corpus/security/SEC-001`
 
 Contract `../../M0DCloseout.v0.1.md` §5.2 reuses the SEC-001…008 texts as
 runtime inputs (E2E-06). They are checked by
-`apps/clued-cloud/tests/information-flow-intake-transport-db.test.mjs`.
+`apps/whimwren-cloud/tests/information-flow-intake-transport-db.test.mjs`.

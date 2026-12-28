@@ -17,7 +17,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('record updates merge type_fields and relations instead of replacing them', { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-record-merge-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-record-merge-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

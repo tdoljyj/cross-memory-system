@@ -32,7 +32,7 @@ const GATE = /_merge_queue_ci_join_only_v1\.sql$/;
 const BASE = 'b'.repeat(40);
 
 test('merge queue: a served repository is joined only through the CI door', { timeout: 600000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merge-join-only-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-merge-join-only-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];

@@ -15,7 +15,7 @@ for (let index = 0; index < 30; index += 1) {
       params: {
         protocolVersion: "2025-06-18",
         capabilities: {},
-        clientInfo: { name: "clued-latency-observer", version: "1.0" },
+        clientInfo: { name: "whimwren-latency-observer", version: "1.0" },
       },
     }),
   });

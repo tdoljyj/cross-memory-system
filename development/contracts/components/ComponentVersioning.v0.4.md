@@ -36,8 +36,9 @@ From 2026-11-08 to 2026-11-15, 61 of the 80 merges into `main` changed
 ## 2. Rule
 
 1. A component's version is a release label. It changes only when someone
-   raises it on purpose (`clued_components.py bump`), never automatically and
-   never as a condition for merging a content change. It never goes down.
+   raises it on purpose (`whimwren_components.py bump`), never automatically and
+   never as a condition for merging a content change, except under item 6. It
+   never goes down.
 2. What a component's files are is their content digest (v0.2 §1 formula),
    computed from the files whenever it is needed (`versions`, the
    version-check hook comparing an installed Skill copy with the checkout). It
@@ -48,6 +49,15 @@ From 2026-11-08 to 2026-11-15, 61 of the 80 merges into `main` changed
    plugin copy). It sets no version.
 5. The reconcile registration stores the fixed workflow and Role. The
    controller verifies the source closure against its checkout's HEAD (§4).
+6. A component whose users install it straight from `main` is published by every
+   merge. It names its release command in the manifest (`main_release_command`),
+   and `check --base` refuses to merge changed files under the version `main`
+   already has: an installed copy is updated only when the version changes, so
+   those users would silently keep the old one (Owner Decision `46e6cb3f`,
+   2026-12-26). Today this is only `plugin.claude-code`. The cost is the one §1
+   describes, for this component alone: when two queued pull requests change the
+   plugin, the later one runs the command again. The command takes main in
+   first: a number raised without it may already be taken there.
 
 ## 3. Publishing the Skill
 
@@ -55,11 +65,11 @@ A host without a checkout (claude.ai, Codex outside the repository) can only
 compare version numbers. So the scripted Skill publishing entries refuse to
 publish Skill files that differ from what their version meant when it first
 reached the checkout's first-parent history
-(`clued_components.unreleased_change`): `scripts/update_whimwren_skills.py`
+(`whimwren_components.unreleased_change`): `scripts/update_whimwren_skills.py`
 (install, not `--check`) and `plugins/whimwren/build_bundle.py --out`. Same
 number, other content never ships from them; the publisher bumps first. A
 shallow checkout or an uncommitted bump is refused, not guessed. The Claude
-Code plugin copy is versioned by commit and needs no gate. Not covered: a
+Code plugin is published by merging and is held to §2 item 6. Not covered: a
 person uploading the `skills/whimwren` folder to claude.ai by hand.
 
 ## 4. What still conflicts
@@ -86,7 +96,7 @@ alone had three heads that only took main in). Now
 (`work/independent-ci-resident-v1/src/pr-status.mjs`, Task `484bddac`) the page
 never asks for a hand merge: every behind head gets one pending line, "落后 main
 N 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）", whatever the
-train summary says, and the robot (`clued-front-main-merge`) takes main into a
+train summary says, and the robot (`whimwren-front-main-merge`) takes main into a
 PR only when it is the front. Each PR then needs at most one merge-only head, at
 its turn, and that head is a plain merge: O(N). There is no degraded case that
 asks every behind PR to take main in any more (that fallback, used whenever the

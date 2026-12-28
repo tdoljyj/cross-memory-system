@@ -30,7 +30,7 @@ merged commit, migration file, current production target and the existing
 release workflow's migration ledger admission. Do not apply production SQL
 through a direct administrator connection as a substitute for that workflow.
 
-The Worker needs `CLUED_DB_GATEWAY_TOKEN` before publishing code that requires
+The Worker needs `WHIMWREN_DB_GATEWAY_TOKEN` before publishing code that requires
 it. Missing or blank gateway credentials reject gateway calls; there is no
 fallback to the publishable key. `apikey` remains the publishable key.
 Explicit human-session and P5 JWTs remain separate from the gateway JWT.
@@ -48,7 +48,9 @@ dedicated ES256 signing key through the pinned CLI and its actual help or
 wizard. Keep its private material in Owner-approved secure host storage; do
 not save it in this repository, a PR, a Whimwren record, logs or chat attachments.
 Import that dedicated key and move it to the verification-only **Previously
-used** state. Do not rotate the current key used by Supabase Auth for users.
+used** state. The import form accepts only the private JWK, and a project holds
+at most three previously used keys, so free a slot first. Do not rotate the
+current key used by Supabase Auth for users.
 
 Mint a JWT with that imported key and its `kid`, the project's expected issuer
 and audience, `role = clued_worker_gateway`, and the one-year expiry accepted

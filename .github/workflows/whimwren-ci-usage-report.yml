@@ -11,7 +11,7 @@ name: whimwren-ci-usage-report
 # histories for heads associated with merged PRs and their commit ancestry.
 # Unknown attribution stays unknown; ancestry candidates and later-head
 # cancellation observations do not prove update-main rounds or cancellation
-# causes. Historical Clued queue/claim metrics remain explicitly unmeasured.
+# causes. Historical Whimwren queue/claim metrics remain explicitly unmeasured.
 #
 # The measurement runs only here, never on a laptop: on 2026-10-07 a local
 # collector spent an account's whole hourly API quota and a pull request's

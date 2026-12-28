@@ -58,7 +58,7 @@ const policyDoc = (taskClass) => ({
 
 test('Information Flow token hardening: F01 burn order, L29 session binding, L30 action filter',
   { timeout: 900000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-th-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-if-th-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -207,9 +207,13 @@ test('Information Flow token hardening: F01 burn order, L29 session binding, L30
 
     // ---- Apply the hardening migration and every later migration.
     await apply(HARDENING_MIGRATION);
-    for (const name of migrations.slice(hIndex + 1)) await apply(name);
+    // The second attempt comes before the old names are dropped: after that it fails on the missing schema instead.
+    const dropIndex = migrations.indexOf('20261227020000_whimwren_b8_drop_old_shells_v1.sql');
+    assert.ok(dropIndex > hIndex);
+    for (const name of migrations.slice(hIndex + 1, dropIndex)) await apply(name);
     await assert.rejects(apply(HARDENING_MIGRATION), /already exists|definition_mismatch/,
       'the migration cannot be applied twice');
+    for (const name of migrations.slice(dropIndex)) await apply(name);
 
     // Effective definitions carry each patch; grants are unchanged.
     for (const signature of ['whimwren_private.candidate_confirmation_issue_core_v1(uuid,jsonb)',
@@ -270,7 +274,7 @@ test('Information Flow token hardening: F01 burn order, L29 session binding, L30
     // A token string that is not a live token of this user burns nothing and
     // still reports the shape error.
     const unknownToken = await native('whimwren_candidate_promote_v1',
-      promoteInput(preCandidate, { confirmation_token: `clued_cft_${hash()}`, view_digest: 'a'.repeat(64) }, { surprise: 1 }));
+      promoteInput(preCandidate, { confirmation_token: `whimwren_cft_${hash()}`, view_digest: 'a'.repeat(64) }, { surprise: 1 }));
     assert.equal(unknownToken.error_code, 'candidate_promote_unknown_field');
     // A valid promotion still commits after the patch.
     const good = issued(await issueCandidate(preCandidate));

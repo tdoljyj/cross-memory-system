@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 const FN = 'whimwren_private.reconcile_event_continuity_manifest_v1';
 
 test('event continuity manifest resolves only an exact, Owner-approved, unchanged set', { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-continuity-manifest-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-continuity-manifest-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

@@ -378,6 +378,25 @@ test('积压始终未追平时只等三分钟，最后一帧的过期或失败�
   }
 });
 
+test('release pg clients apply libpq sslmode semantics when the secret URL omits uselibpqcompat', async () => {
+  const { libpqConnectionString } = await import('../scripts/production-release-gate.mjs');
+  const { default: pg } = await import('pg');
+  const sslOf = s => new pg.Client({ connectionString: s }).connectionParameters.ssl;
+  const raw = 'postgresql://u:p@db.example:5432/postgres?sslmode=require';
+  assert.notEqual(sslOf(raw).rejectUnauthorized, false);
+  assert.equal(sslOf(libpqConnectionString(raw)).rejectUnauthorized, false);
+  assert.notEqual(sslOf(libpqConnectionString('postgresql://u:p@db.example:5432/postgres?sslmode=verify-full')).rejectUnauthorized, false);
+  const explicit = 'postgresql://u:p@db.example:5432/postgres?sslmode=require&uselibpqcompat=false';
+  assert.equal(libpqConnectionString(explicit), explicit);
+  assert.equal(libpqConnectionString('/tmp/fixture.json'), '/tmp/fixture.json');
+  for (const file of ['../scripts/production-release-gate.mjs', '../scripts/verify-currentness-transport.mjs']) {
+    const text = await readFile(new URL(file, import.meta.url), 'utf8');
+    const clients = text.match(/new pg\.Client\(\{[^\n]*/g) || [];
+    assert.ok(clients.length > 0, file);
+    for (const call of clients) assert.match(call, /connectionString:\s*libpqConnectionString\(/, `${file}: ${call}`);
+  }
+});
+
 test('发布门不依赖心跳，发布入口使用部署后状态模式', async () => {
   const gate = await readFile(new URL('../scripts/production-release-gate.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(gate, /heartbeat/i);
@@ -2875,7 +2894,8 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
   // Task 489152fa (B5 cleanup): the 11th token step is "Ensure Storage staging bucket exists", the R2 bucket step
   // that replaced the deleted one-off bootstrap workflow's bucket creation. Framework revision 43 adds the 12th,
   // "Ensure OAuth issuers exist": the issuer step of PR #1875, before deploy.
-  assert.equal(tokenSteps.length, 12, `the Cloudflare token steps: ${tokenSteps.map((step) => `${step.job}: ${step.name}`).join(', ')}`);
+  // Whimwren rename B8 adds the 13th: the database gateway token rotation.
+  assert.equal(tokenSteps.length, 13, `the Cloudflare token steps: ${tokenSteps.map((step) => `${step.job}: ${step.name}`).join(', ')}`);
   for (const step of secretSteps) {
     const where = `${step.job}: ${step.name ?? step.run ?? step.uses}`;
     assert.equal(step.env?.NODE_OPTIONS, '', `${where} must clear NODE_OPTIONS`);
@@ -3161,6 +3181,8 @@ test('the release workflow is called only with mode, migrations and the fleet ru
     WHIMWREN_ATTESTATION_DATABASE_URL_V2: { required: true },
     WHIMWREN_MIGRATION_DATABASE_URL: { required: true },
     WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2: { required: false },
+    // Whimwren rename B8: the staged gateway token, read only by the release call's rotation step.
+    WHIMWREN_DB_GATEWAY_TOKEN_NEXT: { required: false },
   });
   // A called migrate's shared group is the release job's own, so it queues behind any release or migration in flight.
   assert.equal(calledMigrateGroups().release, 'whimwren-cloud-production-release');
@@ -3206,7 +3228,8 @@ test('each local call of the release workflow is passed, by name, every secret i
   assert.ok(releaseNeeds.includes('WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2'), releaseNeeds.join(', '));
   const releasePassed = passed(caller.release);
   for (const name of releaseNeeds) assert.ok(releasePassed.includes(name), `the release call passes ${name}`);
-  assert.deepEqual(releasePassed, [...migrateNeeds, 'WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2'].sort());
+  assert.deepEqual(releasePassed, [...migrateNeeds, 'WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2', 'WHIMWREN_DB_GATEWAY_TOKEN_NEXT'].sort());
+  assert.deepEqual(release.on.workflow_call.secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT, { required: false });
   assert.deepEqual(Object.keys(release.on.workflow_call.secrets).sort(), releasePassed);
   assert.deepEqual(release.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2, { required: false });
   // Task 51776de0: the fleet call passes exactly the two secrets its called workflow reads, never the deploy token.

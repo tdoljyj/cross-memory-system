@@ -18,7 +18,7 @@ import { catalogDictBombPdf, cffProgram, cmapRangeBombPdf, dictArrayBombPdf, emb
 // child with a 64 MB JS heap (half a Worker isolate) and must finish there; the child reports time
 // and the peak ArrayBuffer / heap use sampled at every decode allocation.
 // Before the fix a 71 KB PDF took 12 s CPU and a 178 KB PDF crashed a 128 MB heap.
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-storage-pdf-bounds-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-storage-pdf-bounds-"));
 const entry = fileURLToPath(new URL("../worker/storage-read-pdf.ts", import.meta.url));
 await build({ entryPoints: [entry], outfile: path.join(directory, "guarded.mjs"), bundle: true, platform: "node", format: "esm", logLevel: "silent",
   plugins: [pdfDecodeGuardEsbuildPlugin()] });
@@ -27,7 +27,7 @@ await build({ entryPoints: [entry], outfile: path.join(directory, "unguarded.mjs
 // A worker patched with the decode guard whose font-program marker is missing, as a build with an older patch would be.
 await build({ entryPoints: [entry], outfile: path.join(directory, "fonts-unguarded.mjs"), bundle: true, platform: "node", format: "esm", logLevel: "silent",
   plugins: [{ name: "fonts-unguarded", setup(b) { b.onLoad({ filter: PDF_WORKER_MODULE }, async args => ({ loader: "js",
-    contents: patchPdfWorker(await readFile(args.path, "utf8")).replace('export const CLUED_PDF_FONT_PROGRAMS = "skipped";', "") })); } }] });
+    contents: patchPdfWorker(await readFile(args.path, "utf8")).replace('export const WHIMWREN_PDF_FONT_PROGRAMS = "skipped";', "") })); } }] });
 stop();
 const child = path.join(directory, "child.mjs");
 await writeFile(child, `
@@ -39,8 +39,8 @@ const { extractPdfText } = await import(pathToFileURL(bundle).href);
 const run = bytes => extractPdfText(bytes, { page_start: 1, page_count: 20, max_text_bytes: Number(maxText), ...(timeMs ? { time_ms: Number(timeMs) } : {}) });
 let peakBuffers = 0, peakHeap = 0, cmapCalls = 0, decoded = 0;
 try { await run(new Uint8Array(await readFile(file + ".warm"))); } catch {}
-const guard = globalThis.__cluedPdfDecodeGuard;
-if (typeof guard === "function") globalThis.__cluedPdfDecodeGuard = (kind, ...args) => {
+const guard = globalThis.__whimwrenPdfDecodeGuard;
+if (typeof guard === "function") globalThis.__whimwrenPdfDecodeGuard = (kind, ...args) => {
   // CMap entries are charged one by one: sample every 256th.
   if (kind === "decode") decoded += args[1] ?? 0;
   if (kind === "decode" || (kind === "cmap" && cmapCalls++ % 256 === 0)) { peakBuffers = Math.max(peakBuffers, process.memoryUsage().arrayBuffers); peakHeap = Math.max(peakHeap, v8.getHeapStatistics().used_heap_size); }
@@ -275,16 +275,16 @@ test("the patch fails the build when pdf.js does not match the pinned anchors", 
   // Every anchor matches the pinned worker exactly once; a second copy of any new anchor fails the build.
   const source = await readFile(fileURLToPath(new URL("../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url)), "utf8");
   const patched = patchPdfWorker(source);
-  for (const inserted of ["nonProcessedArgs.splice(0, nonProcessedArgs.length - 33)", '__cluedPdfDecodeGuard("oplist", null, 6);\n    this.optimizer.push',
-    '__cluedPdfDecodeGuard("oplist", null, 1);\n    const {\n      pathMinMax', 'for (const n of []) {\n        fontFile = descriptor.get(n);',
-    "if (properties.cluedEmbeddedFontFile) this.missingFile = false;", "!properties.file && !properties.cluedEmbeddedFontFile || properties.isInternalFont",
-    'export const CLUED_PDF_FONT_PROGRAMS = "skipped";', 'if (n < 0 || n > cluedObjStmBytes / 4)', '__cluedPdfDecodeGuard("object", parser, 3 * n);',
-    "!(cluedEntryWidth > 0)", 'if (cluedEntries > 0) globalThis.__cluedPdfDecodeGuard("xref", null, cluedEntries);',
-    'globalThis.__cluedPdfDecodeGuard("xref", null, 1);\n        const entry = {', 'globalThis.__cluedPdfDecodeGuard("xref", null, 1);\n          this.#entries[num] = {',
-    "const map = cmap.length <= 0x10000 ? new Array(cmap.length) : [];", "if (this.numCodespaceRanges >= 1024) globalThis.__cluedPdfDecodeGuard(\"limit\");",
-    "ex instanceof MissingDataException || ex?.cluedPdfLimit === true"])
+  for (const inserted of ["nonProcessedArgs.splice(0, nonProcessedArgs.length - 33)", '__whimwrenPdfDecodeGuard("oplist", null, 6);\n    this.optimizer.push',
+    '__whimwrenPdfDecodeGuard("oplist", null, 1);\n    const {\n      pathMinMax', 'for (const n of []) {\n        fontFile = descriptor.get(n);',
+    "if (properties.whimwrenEmbeddedFontFile) this.missingFile = false;", "!properties.file && !properties.whimwrenEmbeddedFontFile || properties.isInternalFont",
+    'export const WHIMWREN_PDF_FONT_PROGRAMS = "skipped";', 'if (n < 0 || n > whimwrenObjStmBytes / 4)', '__whimwrenPdfDecodeGuard("object", parser, 3 * n);',
+    "!(whimwrenEntryWidth > 0)", 'if (whimwrenEntries > 0) globalThis.__whimwrenPdfDecodeGuard("xref", null, whimwrenEntries);',
+    'globalThis.__whimwrenPdfDecodeGuard("xref", null, 1);\n        const entry = {', 'globalThis.__whimwrenPdfDecodeGuard("xref", null, 1);\n          this.#entries[num] = {',
+    "const map = cmap.length <= 0x10000 ? new Array(cmap.length) : [];", "if (this.numCodespaceRanges >= 1024) globalThis.__whimwrenPdfDecodeGuard(\"limit\");",
+    "ex instanceof MissingDataException || ex?.whimwrenPdfLimit === true"])
     assert.equal(patched.split(inserted).length, 2, inserted);
-  assert.equal(patched.split('globalThis.__cluedPdfDecodeGuard("scan", null, chars.length * this.cMap.numCodespaceRanges);').length, 3);
+  assert.equal(patched.split('globalThis.__whimwrenPdfDecodeGuard("scan", null, chars.length * this.cMap.numCodespaceRanges);').length, 3);
   // No FontFile lookup is left in translateFont (the patched loop iterates over nothing).
   assert.equal(patched.includes('for (const n of ["FontFile", "FontFile2", "FontFile3"])'), false);
   for (const anchor of ["  addOp(fn, args) {\n    this.optimizer.push(fn, args);\n    this.weight++;",

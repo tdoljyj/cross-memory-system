@@ -16,7 +16,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 const repo = 'fixture/pr-task';
 
 test('PR binding is stable Task identity, derived current claims and holder-authorized discovery', { timeout: 300000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-pr-task-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-pr-task-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];
@@ -110,8 +110,8 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       changed_paths: [`fixture/${historical.claim.task_id}/source.mjs`] });
     assert.equal(legacyVerified.verdict, 'ADMITTED', JSON.stringify(legacyVerified));
     assert.equal((await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#90` })).status, 'ok');
-    if (process.env.CLUED_PR_TASK_BASELINE !== '1') await admin.query(candidateMigration);
-    if (process.env.CLUED_PR_TASK_BASELINE !== '1') for(const migration of successorMigrations){
+    if (process.env.WHIMWREN_PR_TASK_BASELINE !== '1') await admin.query(candidateMigration);
+    if (process.env.WHIMWREN_PR_TASK_BASELINE !== '1') for(const migration of successorMigrations){
       try{await admin.query(migration.sql);}catch(error){throw new Error('Migration '+migration.name+': '+error.message,{cause:error});}
     }
 

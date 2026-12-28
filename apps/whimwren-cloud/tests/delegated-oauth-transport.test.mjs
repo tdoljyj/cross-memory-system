@@ -10,12 +10,12 @@ import { selectOAuthOrigin } from '../worker/oauth-origin.mjs';
 import { resolveSupabasePublicConfig } from '../app/supabase-public-config.ts';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Real pinned OAuth provider and application transport; fake DB is deliberately
 // limited to HTTP wiring. SQL authorization is tested separately on PostgreSQL.
-const dir = await mkdtemp(path.join(os.tmpdir(), 'clued-oauth-transport-'));
+const dir = await mkdtemp(path.join(os.tmpdir(), 'whimwren-oauth-transport-'));
 await build({ entryPoints: ['worker/delegated-oauth.ts'], outdir: dir, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' },
   plugins: [{ name: 'worker-runtime-only', setup(b) {
     b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'worker-runtime', namespace: 'test-runtime' }));
@@ -314,8 +314,8 @@ test('real OAuth profile publishes its exclusive identity schema and account mar
     assert.equal(descriptor.outputSchema.additionalProperties, false);
     assert.equal(descriptor.outputSchema.properties.id.format, 'uuid');
     assert.equal(descriptor._meta['openai/profile'], true);
-    assert.deepEqual(descriptor._meta['clued/requiredScopes'], []);
-    assert.equal(descriptor._meta['clued/scopeEnforcement'], 'server-side');
+    assert.deepEqual(descriptor._meta['whimwren/requiredScopes'], []);
+    assert.equal(descriptor._meta['whimwren/scopeEnforcement'], 'server-side');
     assert.deepEqual(descriptor.securitySchemes, [{ type: 'oauth2', scopes: [] }]);
     assert.deepEqual(descriptor.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.equal(tools.filter(tool => tool._meta?.['openai/profile'] === true).length, 1);
@@ -612,7 +612,7 @@ test('real OAuth MCP storage tools retain live Binding and separate storage gran
     f.env.WHIMWREN_STORAGE_ACCOUNT_V1 = 'true'; f.env.WHIMWREN_STORAGE_JOBS_V1 = 'true';
     const id = await client(f), flow = await begin(f, id), token = await approve(f, id, flow);
     const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
-    const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Clued_资料中心/track/topic/test.md', content: 'fixture' };
+    const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Whimwren_资料中心/track/topic/test.md', content: 'fixture' };
     const storageCall = (access, name, args) => ({ ...call(access, name), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }) });
     // Actual provider issued a context:write token, but no storage grant exists.
     let response = await f.run('/mcp', storageCall(token.access_token, 'clued_storage_submit', { ...ref, mutation }));
@@ -779,6 +779,12 @@ test('refresh downscoping cannot retain write capability in encrypted applicatio
     assert.equal(f.calls.some(c => c.name === 'whimwren_mcp_projection_rebuild' || c.name === 'whimwren_mcp_full_global_reconcile'), false);
   } finally { globalThis.fetch = originalFetch; }
 });
+// Past the scope gate a write must be complete to reach the database (Task f0be28e2).
+const recordWrite = (token) => ({ ...call(token, 'clued_record_mutate'),
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: {
+    operation: 'update', scope: 'global', id: '00000000-0000-4000-8000-000000000001', base_version: 1, record_type: 'task',
+    record_schema_version: 1, lifecycle_status: 'active', idempotency_key: 'fixture:live-scopes', authority: 'observed',
+    confidence_reason: 'fixture', mutation: {} } } }) });
 test('a connection the Owner widened uses its live scopes without reconnecting; a reduced one loses them', async () => {
   const f = fixture(); try {
     f.grantScopes.splice(0, f.grantScopes.length, 'context:read');
@@ -795,14 +801,14 @@ test('a connection the Owner widened uses its live scopes without reconnecting; 
     assert.equal(f.calls.some(c => c.name === 'whimwren_record_mutate'), false);
     // After approval the database reports write on the same connection: the same token passes the gateway.
     for (const row of f.bindings.values()) row.scopes = ['context:read', 'context:write'];
-    await f.run('/mcp', call(token.access_token, 'clued_record_mutate'));
+    await f.run('/mcp', recordWrite(token.access_token));
     assert.equal(f.calls.some(c => c.name === 'whimwren_record_mutate'), true);
     // A refreshed token that keeps the whole grant follows the live scopes too.
     const refreshed = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, resource }) });
     assert.equal(refreshed.status, 200, await refreshed.clone().text());
     const renewed = await refreshed.json();
     const before = f.calls.filter(c => c.name === 'whimwren_record_mutate').length;
-    await f.run('/mcp', call(renewed.access_token, 'clued_record_mutate'));
+    await f.run('/mcp', recordWrite(renewed.access_token));
     assert.equal(f.calls.filter(c => c.name === 'whimwren_record_mutate').length, before + 1);
     // When the Owner reduces the connection, the live scopes win over the token's.
     for (const row of f.bindings.values()) row.scopes = [];

@@ -19,11 +19,15 @@ queued pull requests that touch a component conflict, and every merge of main
 needs a builder to recompute it (defect C, 2026-11-15). For the same reason no
 pull request is required to raise a version: that per-PR counter made the next
 queued PR re-bump after every merge. Main still takes in exactly the tree that
-was tested (strict); `source_commit` identifies it.
+was tested (strict); `source_commit` identifies it. The exception is a component
+with `main_release_command`, whose users install it from main: there a merge is
+the release, so changed files need a higher version (ComponentVersioning v0.4
+section 2.6).
 
 `check` fails when a marker or the generated version module disagrees with the
 manifest, when a digest is stored again, and, with --base, when a version went
-down or a component was dropped while its files remain. A --base that does not
+down, a component was dropped while its files remain, or a component with
+`main_release_command` changed under the version main has. A --base that does not
 resolve to a commit (not fetched, misspelled, all zeros or empty) is an error
 and a non-zero exit, never a skipped comparison (Task 18af3b76).
 """
@@ -38,7 +42,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path("config/whimwren-components.json")
@@ -105,8 +109,8 @@ def component_base(root: Path, component: dict) -> Path:
 
 
 # The Worker reports the versions it was built from; this module must match the manifest.
-GENERATED = Path("apps/clued-cloud/worker/generated/components.ts")
-GENERATED_VERSIONS = re.compile(r"CLUED_COMPONENT_VERSIONS[^=]*=\s*(\{.*?\});", re.DOTALL)
+GENERATED = Path("apps/whimwren-cloud/worker/generated/components.ts")
+GENERATED_VERSIONS = re.compile(r"WHIMWREN_COMPONENT_VERSIONS[^=]*=\s*(\{.*?\});", re.DOTALL)
 MECHANICAL_FILES = Path("config/whimwren-mechanical-files.json")
 SCHEMA = "whimwren.components/1"
 SKIP_PARTS = {"__pycache__", ".DS_Store"}
@@ -319,6 +323,50 @@ def against_base(data: dict, base: dict, root: Path | None = None) -> list[str]:
     return problems
 
 
+# Printed before a command and searched for by scripts/ci/check-pinned-registries.mjs: the rest of the line is the command.
+RUN_THIS = "Run this and commit: "
+
+
+def host_command(command: str, platform: str = sys.platform) -> str:
+    """The command as this machine runs it: a Windows Python has no working `python3`."""
+    return re.sub(r"\bpython3(?= )", "python", command) if platform == "win32" else command
+
+
+def release_step(component: dict, platform: str = sys.platform) -> str:
+    """The sentence that tells how to raise a component with `main_release_command`."""
+    shell = "In Git Bash or PowerShell 7 (Windows PowerShell 5.1 has no &&). " if platform == "win32" else ""
+    return f"{shell}{RUN_THIS}{host_command(component['main_release_command'], platform)}"
+
+
+def untracked_note(component: dict, root: Path = ROOT) -> str:
+    """Names the component's files that git does not track, or "". They count as content here but are in no commit,
+    so while they stay no version ever matches."""
+    base = component_base(root, component)
+    tracked = set(str(_git_output(base, ["ls-files", "-z"])).split("\0"))
+    names = [name for name in (path.as_posix() for path in component_files(base, component["files"])) if name not in tracked]
+    return f" Not in git: {', '.join(names)}; commit them, or move them away, first." if names else ""
+
+
+def unraised_on_main(component: dict, base: dict, commit: str, root: Path = ROOT) -> str | None:
+    """Why this component may not merge onto `commit` under its version, or None (ComponentVersioning v0.4 section 2.6).
+
+    Only for a component with `main_release_command`: its users install it from main, so a merge publishes it, and an
+    installed copy is updated only when the version changes. Other components are never asked for a version here."""
+    before = by_id(base).get(component["id"])
+    if not component.get("main_release_command") or before is None:
+        return None
+    try:
+        if compare_versions(component["version"], before["version"]) != 0:
+            return None  # raised; a lower one is reported by against_base
+    except ValueError:
+        return None  # reported by component_status
+    if committed_digest(commit, component, root) == content_digest(component_base(root, component), component["files"]):
+        return None
+    return (f"{component['id']}: its files differ from version {component['version']} on main ({commit[:12]}); users install "
+            f"it from main and are updated only when the version changes.{untracked_note(component, root)} "
+            f"{release_step(component)}")
+
+
 def generated_versions(root: Path = ROOT) -> dict | None:
     try:
         match = GENERATED_VERSIONS.search((root / cloud_path_in(root, GENERATED.as_posix())).read_text(encoding="utf-8"))
@@ -350,6 +398,8 @@ def check(root: Path = ROOT, base_ref: str | None = None) -> list[str]:
                       "nothing was compared", file=sys.stderr)
             else:
                 problems += against_base(data, base, root)
+                commit = resolve_base(base_ref, root)
+                problems += filter(None, (unraised_on_main(c, base, commit, root) for c in data["components"]))
     return problems
 
 
@@ -411,7 +461,7 @@ def unreleased_change(component_id: str, root: Path = ROOT) -> str | None:
         return f"{component_id} {component['version']} is in no commit of this checkout; {bump_hint}"
     if committed_digest(commit, component, root) != content_digest(component_base(root, component), component["files"]):
         return (f"{component_id} {component['version']}: its files differ from version {component['version']} as released "
-                f"in {commit[:12]}; {bump_hint}")
+                f"in {commit[:12]}; {bump_hint}.{untracked_note(component, root)}")
     return None
 
 

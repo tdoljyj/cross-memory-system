@@ -21,7 +21,7 @@ const cloud=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const uuid=()=>crypto.randomUUID();
 
 test('registration reconciliation: actual program authority, independent of the original Agent',{timeout:240000},async t=>{
- const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'kooyumi-registration-db-'));
+ const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'whimwren-registration-db-'));
  const server=newCluster({databaseDir:directory,user:'postgres',password:uuid(),persistent:true,
   initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, '-c', 'listen_addresses=127.0.0.1'],onLog(){},onError(){}});
  let db,native,started=false;
@@ -398,7 +398,7 @@ test('registration reconciliation: actual program authority, independent of the 
    await closed;
   }
   const actual=await fs.realpath(directory);assert.equal(path.dirname(actual).toLowerCase(),parent.toLowerCase());
-  assert.ok(path.basename(actual).startsWith('kooyumi-registration-db-'));
+  assert.ok(path.basename(actual).startsWith('whimwren-registration-db-'));
   await removeTestDirectory(actual);
  }
 });

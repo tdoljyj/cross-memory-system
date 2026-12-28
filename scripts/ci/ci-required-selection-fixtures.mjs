@@ -54,8 +54,8 @@ export const TARGET_EXPANSIONS = {
   'scripts/ci/self-hosted/node-governance/fixture.test.mjs': '',
   'work/actions-hosted-migration/independent-ci-v1/test/fixture.test.mjs': '',
   'apps/whimwren-connect/tests/fixture.test.mjs': '',
-  'apps/clued-cloud/tests/fixture.test.mjs': '',
-  'apps/clued-cloud/scripts/select-tests.mjs': 'console.log("tests/fixture.test.mjs");\n',
+  'apps/whimwren-cloud/tests/fixture.test.mjs': '',
+  'apps/whimwren-cloud/scripts/select-tests.mjs': 'console.log("tests/fixture.test.mjs");\n',
   [targetShard(1)]: '', [targetShard(2)]: '', [targetShard(3)]: '', [TARGET_ACCEPTANCE]: '',
 };
 

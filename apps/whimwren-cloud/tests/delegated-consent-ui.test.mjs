@@ -36,7 +36,7 @@ function fixture(source = 'consent', extraAuth = {}) {
   const environment = {
     AbortController, Error, TypeError, encodeURIComponent, URL,
     window: { setTimeout(cb) { const id = ++seq; timers.set(id, cb); return id; }, clearTimeout(id) { timers.delete(id); },
-      location: { origin: 'https://clued.example.test', assign(url) { navigations.push(url); } } },
+      location: { origin: 'https://whimwren.example.test', assign(url) { navigations.push(url); } } },
     fetch(url, options) { let resolve; const promise = new Promise(done => { resolve = done; }); requests.push({ url, options, resolve }); return promise; },
   };
   function load(key) {

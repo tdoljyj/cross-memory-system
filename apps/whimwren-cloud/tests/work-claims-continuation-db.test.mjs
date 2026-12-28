@@ -27,7 +27,7 @@ const fresh = (sub, session = 'sess-main') =>
 
 test('work claims: a same-Binding continuation of a completed claim takes no token',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-continuation-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-continuation-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('ordinary work verification shares observations without weakening writer, row or CI barriers',
   { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-verify-shared-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-verify-shared-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
@@ -63,13 +63,21 @@ test('ordinary work verification shares observations without weakening writer, r
       try { await admin.query(source); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       // The equivalence below is between the two sides of this migration; later migrations redefine the function.
-      if (name === migrationName) targetDefinition = (await admin.query(`select pg_get_functiondef(
-        'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+      if (name === migrationName) {
+        targetDefinition = (await admin.query(`select pg_get_functiondef(
+          'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+        // Later migrations may grant the function to further roles.
+        assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
+        // Replayed here: the later removal of the old names takes away what its first statement resolves.
+        await assert.rejects(() => admin.query(migration), /predecessor_mismatch/);
+        assert.deepEqual(await catalog(), oldCatalog, 'a refused replay changes nothing');
+      }
     }
+    assert.deepEqual({ ...await catalog(), proacl: null }, { ...oldCatalog, proacl: null },
+      'OID, owner and function attributes survive every later migration');
     assert.ok(migration && oldDefinition && targetDefinition, 'the real migration and predecessor were executed');
     newDefinition = (await admin.query(`select pg_get_functiondef(
       'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
-    assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
     await assertGatewayCloseoutBoundary(admin);
     await allowRawTestBindings(admin);
     const owner = uuid();
@@ -110,7 +118,7 @@ test('ordinary work verification shares observations without weakening writer, r
     const reader2Pid = await pid(reader2);
     const locks = async processId => (await admin.query(`with wanted as (
       select hashtextextended(prefix||$2::text,0) k from (values
-        ('clued-currentness-user:'),('clued-work-claim:')) p(prefix))
+        ('whimwren-currentness-user:'),('whimwren-work-claim:')) p(prefix))
       select l.mode from pg_locks l join wanted w
       on l.classid::bigint=((w.k>>32)&4294967295::bigint)
         and l.objid::bigint=(w.k&4294967295::bigint)
@@ -243,9 +251,7 @@ test('ordinary work verification shares observations without weakening writer, r
       } finally { await reader1.query('rollback'); }
     });
 
-    await t.test('migration rejects replay; release wins after readers finish', async () => {
-      await assert.rejects(() => admin.query(migration), /predecessor_mismatch/);
-      assert.deepEqual(await catalog(), oldCatalog);
+    await t.test('release wins after readers finish', async () => {
       // 20261126085000_work_claim_release_pr_open_v1: the claim serves an open pull request, so manual release is
       // refused until its hard deadline is less than two hours away.
       const release = () => rpc('whimwren_work_release_v1', { scope: 'global', claim_id: claim.claim_id,
@@ -265,7 +271,7 @@ test('ordinary work verification shares observations without weakening writer, r
     await stopCluster(server);
     const resolved = path.resolve(directory);
     assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
-    assert.ok(path.basename(resolved).startsWith('clued-verify-shared-'));
+    assert.ok(path.basename(resolved).startsWith('whimwren-verify-shared-'));
     await removeTestDirectory(resolved);
   }
 });

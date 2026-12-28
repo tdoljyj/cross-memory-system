@@ -60,7 +60,7 @@ const pushed = (d) => ({ endpoint: d.endpoint, p256dh: d.keys.p256dh, auth: d.ke
 const beijing = (iso) => `北京时间 ${new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')} 前有效`;
 
 test('owner notify: every request the Owner must confirm is pushed once, with five facts, to the Owner\'s devices', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-notify-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-notify-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

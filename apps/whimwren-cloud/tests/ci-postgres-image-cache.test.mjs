@@ -13,7 +13,7 @@ const root=fileURLToPath(new URL('../../../',import.meta.url));
 const workflow='.github/workflows/whimwren-g4-database.yml';
 const registry=JSON.parse(fs.readFileSync(path.join(root,'scripts/ci/whimwren-gated-proof-profiles.json'),'utf8'));
 const record=registry.workflows[workflow];
-// The registry stores workflow bytes as source_yaml_lines (clued-workflow-profile-codec); older records carry source_yaml.
+// The registry stores workflow bytes as source_yaml_lines (whimwren-workflow-profile-codec); older records carry source_yaml.
 const yamlOf=source=>source.source_yaml??source.source_yaml_lines.join('\n');
 const candidates=[record,...(record.accepted_sources??[])]
   .filter(source=>yamlOf(source).includes('image_source=fallback-cache'));
@@ -75,7 +75,7 @@ node() {
 `;
 
 function execute(script,scenario) {
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clued-pg-image-cache-'));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'whimwren-pg-image-cache-'));
   const log=path.join(dir,'calls.log');
   const callPath=process.platform==='win32'
     ? log.replaceAll('\\','/').replace(/^([A-Za-z]):/,(all,drive)=>'/'+drive.toLowerCase()) : log;

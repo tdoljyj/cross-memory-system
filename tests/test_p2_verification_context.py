@@ -545,7 +545,7 @@ class RealRequestCallChains(unittest.TestCase):
         self.assertEqual((1, 0), (doctor_json["full_validation_count"], doctor_json["reuse_count"]))
 
         recall = subprocess.run(
-            [sys.executable, str(ROOT / "memory.py"), "recall", "clued", "--tier", "T3", "--limit", "1"], cwd=ROOT,
+            [sys.executable, str(ROOT / "memory.py"), "recall", "whimwren", "--tier", "T3", "--limit", "1"], cwd=ROOT,
             text=True, encoding="utf-8", errors="replace", capture_output=True, check=True,
         )
         recall_summary = json.loads(recall.stdout)["verification"]

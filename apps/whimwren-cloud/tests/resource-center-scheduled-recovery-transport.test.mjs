@@ -98,11 +98,11 @@ test("an expiring credential gets one job-bound recovery refresh, then an absent
   const descriptor = () => ({ status: "recovery_only", ...reference, owner_id: owner, intent_id: intent, provider: "google-drive",
     oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID, provider_subject: subject, credential_version: credentialVersion,
     credential_envelope: envelope, version: 2, request_sha256: "b".repeat(64), root_folder_id: "rootFolder000001",
-    root_parent_id: "myDrive000000001", profile: { managed_root: "G:/My Drive/Clued_资料中心" },
-    mutation: { operation: "create", target_kind: "file", destination_path: "G:/My Drive/Clued_资料中心/10_E/evidence.zip" },
+    root_parent_id: "myDrive000000001", profile: { managed_root: "G:/My Drive/Whimwren_资料中心" },
+    mutation: { operation: "create", target_kind: "file", destination_path: "G:/My Drive/Whimwren_资料中心/10_E/evidence.zip" },
     provider_before: { destination_parent_id: "trackFolder00001" },
     attempt: { provider_file_id: fileId, parent_id: "trackFolder00001", intent_id: intent,
-      destination_path: "G:/My Drive/Clued_资料中心/10_E/evidence.zip" } });
+      destination_path: "G:/My Drive/Whimwren_资料中心/10_E/evidence.zip" } });
   const rpcs = [], google = [];
   const previous = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {

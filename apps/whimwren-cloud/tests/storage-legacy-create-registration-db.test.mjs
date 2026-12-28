@@ -23,7 +23,7 @@ const cloud=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const uuid=()=>crypto.randomUUID();
 
 test('legacy create: current registration, original unresolved history and no repeated provider effect',{timeout:240000},async t=>{
- const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'kooyumi-create-registration-db-'));
+ const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'whimwren-create-registration-db-'));
  const server=newCluster({databaseDir:directory,user:'postgres',password:uuid(),persistent:true,
   initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, '-c', 'listen_addresses=127.0.0.1'],onLog(){},onError(){}});
  let db,native,started=false;
@@ -328,7 +328,7 @@ test('legacy create: current registration, original unresolved history and no re
    await closed;
   }
   const actual=await fs.realpath(directory);assert.equal(path.dirname(actual).toLowerCase(),parent.toLowerCase());
-  assert.ok(path.basename(actual).startsWith('kooyumi-create-registration-db-'));
+  assert.ok(path.basename(actual).startsWith('whimwren-create-registration-db-'));
   await removeTestDirectory(actual);
  }
 });

@@ -11,7 +11,7 @@ import * as kernel from "../../../kernel/host/resource-center-google-scopes.mjs"
 
 // StorageNormalUse.v0.1 §2.2: one scope module per runtime, equal exports,
 // exact-set profiles, and no scope URL literal anywhere else.
-const output = path.join(await mkdtemp(path.join(os.tmpdir(), "clued-google-scopes-")), "scopes.mjs");
+const output = path.join(await mkdtemp(path.join(os.tmpdir(), "whimwren-google-scopes-")), "scopes.mjs");
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-google-scopes.ts", import.meta.url))], outfile: output,
   bundle: true, platform: "node", format: "esm" });
 const worker = await import(pathToFileURL(output));

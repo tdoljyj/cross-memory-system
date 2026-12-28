@@ -131,7 +131,7 @@ export const storageReadTool = {
     },
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  _meta: { "clued/requiredStorageClass": "read", "clued/scopeEnforcement": "server-side" },
+  _meta: { "whimwren/requiredStorageClass": "read", "whimwren/scopeEnforcement": "server-side" },
   outputSchema: { type: "object", additionalProperties: true },
 };
 
@@ -167,7 +167,7 @@ export const storageContentTool = {
     },
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  _meta: { "clued/requiredStorageClass": "read_content", "clued/scopeEnforcement": "server-side" },
+  _meta: { "whimwren/requiredStorageClass": "read_content", "whimwren/scopeEnforcement": "server-side" },
   outputSchema: { type: "object", additionalProperties: true },
 };
 
@@ -247,7 +247,7 @@ export async function createStorageReadAgent(config: {
   fetch?: typeof fetch; clock?: () => number;
   /** Internal wait adapter for deterministic tests; callers cannot change limits. */
   pause?: (milliseconds: number) => Promise<void>;
-  /** The PDF_EXTRACTOR service binding (clued-storage-pdf); PDF reads fail closed without it. */
+  /** The PDF_EXTRACTOR service binding (whimwren-storage-pdf); PDF reads fail closed without it. */
   pdf_extractor?: unknown;
 }) {
   if (!/^[A-Za-z0-9._-]{1,255}$/.test(config.client_id)) fail("storage_read_unavailable");

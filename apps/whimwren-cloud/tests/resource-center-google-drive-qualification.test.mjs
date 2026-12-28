@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {createGoogleDriveDirectoryProbe,googleDriveDirectoryDiagnostic,DIRECTORY_DIAGNOSTIC_LIMIT} from "../../../kernel/host/resource-center-google-drive-qualification.mjs";
 import {createGoogleDriveMetadataApi} from "../../../kernel/host/resource-center-google-drive-metadata.mjs";
-const FOLDER="application/vnd.google-apps.folder",root="/drive/Clued_资料中心";
+const FOLDER="application/vnd.google-apps.folder",root="/drive/Whimwren_资料中心";
 const item=(id,name,parent)=>({id,name,parents:parent?[parent]:[],mimeType:FOLDER,version:"1",trashed:false,
   isAppAuthorized:true,capabilities:{canAddChildren:true}});
 function fixture() {
-  const files=[item("parent","drive"),item("root","Clued_资料中心","parent"),item("track","10_E","root"),item("topic","主题","track")];
+  const files=[item("parent","drive"),item("root","Whimwren_资料中心","parent"),item("track","10_E","root"),item("topic","主题","track")];
   const config={trusted_layout:{contract:"whimwren.storage-directory-layout/1",managed_root:root,root_folder_id:"root",root_parent_id:"parent",
     allowed_root_children:["10_E"],directories:[{path:root,provider_file_id:"root"},{path:root+"/10_E",provider_file_id:"track"},
       {path:root+"/10_E/主题",provider_file_id:"topic"}]},clock:()=>1000,

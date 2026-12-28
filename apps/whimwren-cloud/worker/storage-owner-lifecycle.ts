@@ -28,7 +28,7 @@ type Budget = { deadline: number };
 const budget = (): Budget => ({ deadline: Date.now() + 25000 });
 function remaining(b: Budget) { const ms = b.deadline - Date.now(); if (ms <= 0) deny("operation_deadline"); return Math.min(ms, 10000); }
 type Descriptor = StorageCredentialContext & { connection_version: number; profile_id: string; profile_version: number;
-  credential_envelope: StorageCredentialEnvelope; root_folder_id: string; root_parent_id: string; created_by_clued: boolean;
+  credential_envelope: StorageCredentialEnvelope; root_folder_id: string; root_parent_id: string; created_by_whimwren: boolean;
   root_trash_confirmation_mode?: typeof STORAGE_OWNER_WHOLE_ROOT_MODE };
 type Snapshot = { root_folder_id: string; root_parent_id: string; root_version: string; metadata_digest: string;
   etag: string; owned_by_me: boolean; can_trash: boolean; trashed: boolean; root_name: string; item_count: number };
@@ -42,13 +42,17 @@ export type OwnerDeleteInput = { connection_id: string; base_version: number; pr
     metadata_digest?: string; root_version?: string } | { contract: typeof STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
     root_folder_id: string; confirmed: true; trash_created_root: true; confirmation_mode: typeof STORAGE_OWNER_WHOLE_ROOT_MODE } };
 
+/** Rows returned before migration 20261227080000 spell this field created_by_clued; both spellings are read, only the new one leaves here. */
+const createdByWhimwren = (v: Data) => v.created_by_whimwren ?? v.created_by_clued;
+
 function descriptor(v: Data, owner: string): Descriptor {
   if (v.owner_id !== owner || !UUID.test(String(v.connection_id)) || !UUID.test(String(v.profile_id)) ||
     ![v.connection_version, v.profile_version, v.credential_version].every(x => Number.isSafeInteger(x) && Number(x) > 0) ||
     !FILE.test(String(v.root_folder_id)) || !FILE.test(String(v.root_parent_id)) ||
     !/^[A-Za-z0-9_-]{1,255}$/.test(String(v.provider_subject)) || !/^[A-Za-z0-9._-]{1,255}$/.test(String(v.oauth_client_id)) ||
-    !object(v.credential_envelope) || typeof v.created_by_clued !== "boolean") deny();
-  return { ...v, provider: "google-drive" } as Descriptor;
+    !object(v.credential_envelope) || typeof createdByWhimwren(v) !== "boolean") deny();
+  const { created_by_clued: _previousName, ...rest } = v;
+  return { ...rest, created_by_whimwren: createdByWhimwren(v), provider: "google-drive" } as unknown as Descriptor;
 }
 function publicResult(v: Data) {
   if (v.status === "uncertain" && UUID.test(String(v.attempt_id)) && v.execution_permitted === false)
@@ -225,11 +229,11 @@ export async function createStorageOwnerLifecycle(configuration: {
           !FILE.test(String(raw.root_folder_id)) || ![raw.version,raw.profile_version].every(v => Number.isSafeInteger(v) && Number(v)>0) ||
           raw.provider !== "google-drive" || !["awaiting_provider","active","reauthorization_required","revoked"].includes(String(raw.state)) ||
           !["legacy","account_policy","revoked"].includes(String(raw.auth_mode)) ||
-          ![raw.created_by_clued,raw.root_stopped,raw.normal_use_enabled,raw.refresh_enabled,raw.policy_active,raw.database_execution_enabled,raw.profile_current].every(v=>typeof v === "boolean") ||
+          ![createdByWhimwren(raw),raw.root_stopped,raw.normal_use_enabled,raw.refresh_enabled,raw.policy_active,raw.database_execution_enabled,raw.profile_current].every(v=>typeof v === "boolean") ||
           !Array.isArray(raw.tracks) || raw.tracks.length>32 || !raw.tracks.every(v=>typeof v === "string") || !Array.isArray(raw.actions)) deny();
         // Select safe fields; never spread an RPC descriptor into a response.
         const row = Object.fromEntries(["id","version","provider","state","auth_mode","scope_name","provider_scope_profile","policy_active","actions","database_execution_enabled","profile_current","profile_id","profile_version","project_id","managed_root","root_folder_id","root_parent_id",
-          "root_name","tracks","created_by_clued","root_stop_generation","root_stopped","normal_use_enabled","refresh_enabled"].map(k => [k,raw[k]]));
+          "root_name","tracks","created_by_whimwren","root_stop_generation","root_stopped","normal_use_enabled","refresh_enabled"].map(k => [k,k === "created_by_whimwren" ? createdByWhimwren(raw) : raw[k]]));
         const missing = raw.access_digest_missing;
         if (!exact(missing,["count","directories"]) || !Number.isSafeInteger(missing.count) || Number(missing.count)<0 ||
           !Array.isArray(missing.directories) || missing.directories.length>20 || missing.directories.length>Number(missing.count) ||
@@ -307,7 +311,7 @@ export async function createStorageOwnerLifecycle(configuration: {
     },
     async previewDelete(owner: string, connectionId: string) {
       ownerValid(owner); if (!UUID.test(connectionId)) deny("input_invalid");
-      const d = await load(owner, connectionId); if (!d.created_by_clued) return { trash_available: false, reason: "picked_or_legacy_root" };
+      const d = await load(owner, connectionId); if (!d.created_by_whimwren) return { trash_available: false, reason: "picked_or_legacy_root" };
       const s = await snapshot(d, await token(d), budget());
       const conditional = /^"[^"\r\n]{1,200}"$/.test(s.etag);
       const whole = d.root_trash_confirmation_mode === STORAGE_OWNER_WHOLE_ROOT_MODE;
@@ -330,7 +334,7 @@ export async function createStorageOwnerLifecycle(configuration: {
       } else confirm(confirmation, confirmation.root_folder_id, trash ? ["trash_created_root","metadata_digest","root_version"] : ["trash_created_root"]);
       let d: Descriptor | undefined, s: Snapshot | undefined, access: string | undefined;
       if (trash) {
-        d = await load(owner, value.connection_id); if (!d.created_by_clued) deny("picked_or_legacy_root");
+        d = await load(owner, value.connection_id); if (!d.created_by_whimwren) deny("picked_or_legacy_root");
         if (whole && d.root_trash_confirmation_mode !== STORAGE_OWNER_WHOLE_ROOT_MODE) deny("whole_root_trash_unavailable");
         if (d.connection_version !== value.base_version || d.profile_version !== value.profile_version) deny("root_drift");
         access = await token(d); s = await snapshot(d, access, b);
@@ -390,7 +394,7 @@ export async function createStorageOwnerLifecycle(configuration: {
       const d = descriptor(raw.descriptor, owner), access = await token(d);
       const whole = contractIs(raw.confirmation_contract, STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION) && raw.confirmation_mode === STORAGE_OWNER_WHOLE_ROOT_MODE;
       if ((raw.confirmation_contract !== undefined && !contractIs(raw.confirmation_contract, STORAGE_OWNER_CONFIRMATION) || raw.confirmation_mode !== undefined) && !whole) deny("root_drift");
-      if (whole && (!d.created_by_clued || d.root_trash_confirmation_mode !== STORAGE_OWNER_WHOLE_ROOT_MODE)) deny("whole_root_trash_unavailable");
+      if (whole && (!d.created_by_whimwren || d.root_trash_confirmation_mode !== STORAGE_OWNER_WHOLE_ROOT_MODE)) deny("whole_root_trash_unavailable");
       const observed = whole ? await wholeRootObservation(d, access, budget()) : (await metadata(d, access, budget(), true)).value;
       if (observed.trashed !== true) return { status: "uncertain", attempt_id: attemptId, execution_permitted: false };
       return publicResult(await rpc({ action: "delete_observe", attempt_id: attemptId, root_folder_id: d.root_folder_id, root_version: observed.version, outcome: "trashed" }));

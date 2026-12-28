@@ -31,7 +31,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const APP_ROOT = path.resolve(here, '../..');
 export const REPO_ROOT = path.resolve(APP_ROOT, '../..');
 export const CONTRACT = 'development/contracts/integration-runtime/IntegrationRuntime.v0.1.8.md';
-export const SCHEMA = 'clued.integration-runtime.gate-evidence.v1';
+export const SCHEMA = 'whimwren.integration-runtime.gate-evidence.v1';
 export const DEFAULT_FILES = [
   'tests/integration-runtime-derivation-db.test.mjs',
   'tests/integration-runtime-identity-db.test.mjs',
@@ -261,7 +261,7 @@ export async function main(argv = process.argv.slice(2)) {
   const criteria = parseContract(contractText);
   const files = args.files.map((f) => path.resolve(APP_ROOT, f));
   const seedsByFile = Object.fromEntries(files.map((f) => [relativeFile(f), fileSeeds(fs.readFileSync(f, 'utf8'))]));
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-gate-evidence-'));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-gate-evidence-'));
   const stream = path.join(scratch, 'events.ndjson');
   const startedAt = new Date().toISOString();
   // the same CLI the per-suite npm scripts use, one file at a time; the spec report goes to stderr

@@ -6,11 +6,11 @@ const authenticationKeys = new Set([
 ]);
 
 const workClaimTools = new Set([
-  'clued_work_claim',
-  'clued_work_renew',
-  'clued_work_release',
-  'clued_work_verify',
-  'clued_work_takeover',
+  'whimwren_work_claim',
+  'whimwren_work_renew',
+  'whimwren_work_release',
+  'whimwren_work_verify',
+  'whimwren_work_takeover',
 ]);
 
 type EnvelopePosition = 'root' | 'search_row' | 'work_claim' | 'nested';
@@ -19,7 +19,7 @@ type EnvelopePosition = 'root' | 'search_row' | 'work_claim' | 'nested';
  * Canonical export snapshots contain service rows and must still be traversed.
  * A checkpoint snapshot belongs to the user only at its known result location.
  */
-export function sanitizeCluedResult(value: unknown, toolName?: string): unknown {
+export function sanitizeWhimwrenResult(value: unknown, toolName?: string): unknown {
   function envelope(current: unknown, position: EnvelopePosition): unknown {
     if (Array.isArray(current)) return current.map(child => envelope(child, 'nested'));
     if (!current || typeof current !== 'object') return current;
@@ -29,7 +29,7 @@ export function sanitizeCluedResult(value: unknown, toolName?: string): unknown 
       if (authenticationKeys.has(key)) return [];
 
       // These values are user-provided JSON; their field names cannot establish
-      // that an identity belongs to Clued's authentication envelope.
+      // that an identity belongs to Whimwren's authentication envelope.
       if (key === 'type_fields' || key === 'relations' || key === 'payload') return [[key, child]];
 
       // A claim's budget stores the caller's open JSON declaration plus a
@@ -39,7 +39,7 @@ export function sanitizeCluedResult(value: unknown, toolName?: string): unknown 
         if (workClaimTools.has(toolName ?? '') && key === 'claim') {
           return [[key, envelope(child, 'work_claim')]];
         }
-        const claimRows = (toolName === 'clued_session_resume' || toolName === 'clued_work_claims_active') &&
+        const claimRows = (toolName === 'whimwren_session_resume' || toolName === 'whimwren_work_claims_active') &&
           key === 'active_work_claims';
         if (claimRows && Array.isArray(child)) {
           return [[key, child.map(claim => envelope(claim, 'work_claim'))]];
@@ -47,14 +47,14 @@ export function sanitizeCluedResult(value: unknown, toolName?: string): unknown 
       }
 
       const userSnapshot = key === 'snapshot' && (
-        (position === 'root' && (toolName === 'clued_session_resume' || toolName === 'clued_session_checkpoint')) ||
+        (position === 'root' && (toolName === 'whimwren_session_resume' || toolName === 'whimwren_session_checkpoint')) ||
         (position === 'search_row' && row.kind === 'checkpoint')
       );
       if (userSnapshot) return [[key, child]];
 
       // Only direct search results are tagged rows. An arbitrary nested object
       // declaring kind=checkpoint does not change its service-envelope status.
-      if (position === 'root' && toolName === 'clued_search_context' && key === 'results' && Array.isArray(child)) {
+      if (position === 'root' && toolName === 'whimwren_search_context' && key === 'results' && Array.isArray(child)) {
         return [[key, child.map(result => envelope(result, 'search_row'))]];
       }
       return [[key, envelope(child, 'nested')]];

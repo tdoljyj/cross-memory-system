@@ -1,6 +1,6 @@
-export const P6_CONTRACT = "clued.p6.shadow-canary-publish-rollback.v4";
+export const P6_CONTRACT = "whimwren.p6.shadow-canary-publish-rollback.v4";
 export const P6_RELEASE_PROFILE = "fast-15m-1000-candidate-reads.v2";
-export const P6_LATENCY_MEASUREMENT_CONTRACT = "clued.p6.latency.sequential-mirrored-ab-ba-robust.v2";
+export const P6_LATENCY_MEASUREMENT_CONTRACT = "whimwren.p6.latency.sequential-mirrored-ab-ba-robust.v2";
 
 export const P6_LATENCY_POLICY = Object.freeze({
   minimum_paired_samples_per_endpoint: 20,
@@ -145,8 +145,11 @@ function sessionHeaderValue(headers: Headers) {
 export function resolveVersionAffinity(request: Request) {
   const platformKey = safeAffinityKey(request.headers.get("Cloudflare-Workers-Version-Key"));
   if (platformKey) return { key: platformKey, source: "platform_header", set_cookie: false } as const;
-  const cookieKey = safeAffinityKey(cookieValue(request, "clued_version_key"));
-  if (cookieKey) return { key: cookieKey, source: "clued_cookie", set_cookie: false } as const;
+  const cookieKey = safeAffinityKey(cookieValue(request, "whimwren_version_key"));
+  if (cookieKey) return { key: cookieKey, source: "whimwren_cookie", set_cookie: false } as const;
+  // A browser that still holds the pre-rename cookie keeps its key and is given the new cookie.
+  const previousCookieKey = safeAffinityKey(cookieValue(request, "clued_version_key"));
+  if (previousCookieKey) return { key: previousCookieKey, source: "previous_cookie", set_cookie: true } as const;
   // 489152fa B8-C: the session id header is read under both names; a conflicting pair counts as no header.
   const sessionKey = safeAffinityKey(sessionHeaderValue(request.headers));
   if (sessionKey) return { key: sessionKey, source: "session_header", set_cookie: false } as const;
@@ -161,15 +164,15 @@ function appendVary(headers: Headers, value: string) {
 }
 
 function applyP6Headers(headers: Headers, attribution: P6VersionAttribution, affinity: ReturnType<typeof resolveVersionAffinity>) {
-  headers.set("clued-version-id", attribution.version_id);
-  headers.set("clued-version-tag", attribution.version_tag);
-  headers.set("clued-version-attribution", attribution.source);
-  headers.set("clued-version-affinity-source", affinity.source);
+  headers.set("whimwren-version-id", attribution.version_id);
+  headers.set("whimwren-version-tag", attribution.version_tag);
+  headers.set("whimwren-version-attribution", attribution.source);
+  headers.set("whimwren-version-affinity-source", affinity.source);
   appendVary(headers, "Cloudflare-Workers-Version-Key");
   if (affinity.set_cookie) {
     headers.append(
       "set-cookie",
-      `clued_version_key=${encodeURIComponent(affinity.key)}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax`,
+      `whimwren_version_key=${encodeURIComponent(affinity.key)}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax`,
     );
   }
 }

@@ -62,6 +62,7 @@ const workflowMessages: Record<string, string> = {
   task_goal_version_stale: "目标约定已变化，原交付或确认不能用于当前目标。",
   task_completion_digest_stale: "输入或文件版本已变化，请刷新并重新核验。",
   task_completion_not_eligible: "当前完成条件尚未满足，请查看下方缺少项。",
+  task_close_open_work: "任务还有认领占着，或有 PR 没结束。等认领放掉、PR 合入或关闭后再完成。",
   task_owner_acceptance_required: "请先核对内容条件并接受这次交付。",
   missing_required_delivery: "还有必需文件没有关联。",
   owner_acceptance_required: "文件条件已满足，仍需你核对内容并接受交付。",

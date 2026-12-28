@@ -7,7 +7,7 @@ import { storageReadTool, storageContentTool } from './storage-read-agent';
 import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
-import { canonicalToolName, legacyToolName } from './tool-names';
+import { canonicalToolName } from './tool-names';
 import { countLegacyToolNameUse } from './legacy-usage-count';
 import { BND_HEX_RE, ISSUED_BINDING_TOKEN_PREFIX } from './credential-prefix';
 import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
@@ -141,8 +141,10 @@ async function identity(env: DelegatedOAuthEnv, token: string): Promise<{ id: st
 }
 async function pendingRequest(request: Request, env: DelegatedOAuthEnv, id: string): Promise<Pending> {
   if (!/^[a-f0-9]{64}$/.test(id)) throw new AuthorizationFailure(400, '授权请求无效。');
-  const pending = await env.OAUTH_KV!.get<Pending>(`clued:pending:${id}`, 'json');
-  const cookie = request.headers.get('Cookie')?.split(';').map(v => v.trim()).find(v => v.startsWith(`clued_auth_${id}=`))?.split('=')[1];
+  const pending = await env.OAUTH_KV!.get<Pending>(`whimwren:pending:${id}`, 'json');
+  // The old cookie name is read for requests that were already open when the new name shipped (at most PENDING_TTL).
+  const cookies = request.headers.get('Cookie')?.split(';').map(v => v.trim()) ?? [];
+  const cookie = [`whimwren_auth_${id}=`, `clued_auth_${id}=`].map(name => cookies.find(v => v.startsWith(name))).find(Boolean)?.split('=')[1];
   if (!pending || !cookie || await hash(cookie) !== pending.cookieHash || Date.now() - pending.createdAt > PENDING_TTL * 1000) {
     throw new AuthorizationFailure(400, '授权请求已过期或不属于此浏览器，请重新连接。');
   }
@@ -233,10 +235,10 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
     const client = await env.OAUTH_PROVIDER!.lookupClient(auth.clientId);
     if (!client) return json({ error: '客户端无效。' }, 400);
     const id = randomHex(); const cookie = randomHex();
-    await env.OAUTH_KV!.put(`clued:pending:${id}`, JSON.stringify({ auth, clientName: client.clientName || auth.clientId, cookieHash: await hash(cookie), createdAt: Date.now() } satisfies Pending), { expirationTtl: PENDING_TTL });
+    await env.OAUTH_KV!.put(`whimwren:pending:${id}`, JSON.stringify({ auth, clientName: client.clientName || auth.clientId, cookieHash: await hash(cookie), createdAt: Date.now() } satisfies Pending), { expirationTtl: PENDING_TTL });
     return new Response(null, { status: 302, headers: {
       Location: `${originOf(env)}/oauth/consent?request_id=${id}`,
-      'Set-Cookie': `clued_auth_${id}=${cookie}; Path=/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=${PENDING_TTL}`,
+      'Set-Cookie': `whimwren_auth_${id}=${cookie}; Path=/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=${PENDING_TTL}`,
       'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
     } });
   }
@@ -255,7 +257,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   const body = JSON.parse(raw) as Json;
   if (body.action === 'deny') {
     await rpc(env, token, 'whimwren_authorization_deny_v12', { p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id, p_base_version: body.version });
-    await env.OAUTH_KV!.delete(`clued:pending:${id}`);
+    await env.OAUTH_KV!.delete(`whimwren:pending:${id}`);
     return json({ redirect_url: terminalRedirect(pending.auth, 'access_denied') });
   }
   if (body.action !== 'approve' || !Array.isArray(body.selected) || !body.selected.length || !LIFETIME_DAYS.includes(Number(body.days))) return json({ error: '请选择至少一项权限和有效期。' }, 400);
@@ -277,7 +279,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
       props: { userId: user.id, bindingId: approved.binding_id, bindingToken, scopes: approved.granted_scopes, expiresAt,
         ...(profileSnapshot.email ? { profileSnapshot } : {}) } satisfies AuthProps,
     });
-    await env.OAUTH_KV!.delete(`clued:pending:${id}`);
+    await env.OAUTH_KV!.delete(`whimwren:pending:${id}`);
     return json({ redirect_url: result.redirectTo });
   } catch {
     // Never retry approval or create a second authorization silently. Attempt to
@@ -333,8 +335,7 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
       // Agent needs it to ask the Owner for the missing permission.
       if (!required || required.some(scope => !scopes.includes(scope))) {
         const missing = required ? required.filter(scope => !scopes.includes(scope)) : null;
-        // permission-guidance.ts is sha256-pinned and compares the old clued_X spelling.
-        const denial = permissionDenial('insufficient_scope', legacyToolName(name), params?.arguments, missing);
+        const denial = permissionDenial('insufficient_scope', name, params?.arguments, missing);
         return json({ jsonrpc: '2.0', id: payload.id ?? null, result: permissionDenialResult(denial) }, 200);
       }
     }

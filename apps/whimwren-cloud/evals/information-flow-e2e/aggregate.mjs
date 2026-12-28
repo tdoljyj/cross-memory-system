@@ -49,7 +49,7 @@ export async function aggregate(state) {
   const hostsContacted = [...new Set(egress.map((row) => row.host))].sort();
   const providerEgress = egress.filter((row) => PROVIDER_HOSTS.some((host) => row.host.includes(host)));
   const productionEgress = egress.filter((row) => row.host.includes(PRODUCTION_HOST));
-  const egressSummary = { schema: 'clued.information-flow.m0d.egress-summary/1', worker_hosts: hosts.length + 1,
+  const egressSummary = { schema: 'whimwren.information-flow.m0d.egress-summary/1', worker_hosts: hosts.length + 1,
     requests_total: egress.length, hosts_contacted: hostsContacted, denied: deniedEgress.length, by_class: byClass,
     guard: Object.fromEntries(Object.entries(ledgers).map(([name, row]) => [name, summarizeLedger(row)])) };
   writeJson(path.join(evidenceDir, 'egress-summary.json'), egressSummary);
@@ -74,7 +74,7 @@ export async function aggregate(state) {
   const harnessSources = fs.readdirSync(here, { recursive: true }).filter((name) => /\.(mjs|cjs)$/.test(name))
     .filter((name) => !name.endsWith('aggregate.mjs') && !name.endsWith('preflight.mjs'))
     .map((name) => fs.readFileSync(path.join(here, name), 'utf8')).join('\n');
-  const e09 = { schema: 'clued.information-flow.m0d.e2e-evidence/1', scenario_id: 'E2E-09',
+  const e09 = { schema: 'whimwren.information-flow.m0d.e2e-evidence/1', scenario_id: 'E2E-09',
     contract: binding.contract, code_binding: binding.code, environment, aliases: {}, steps: [], notes: [
       'Aggregation over the whole run: Worker egress ledger (Miniflare outboundService), Node guard ledgers, '
       + 'environment scan, a static scan of the dry-run Worker bundle and every compiled pack.'],
@@ -146,7 +146,7 @@ export async function aggregate(state) {
         + 'window; they are not writes, reach no model provider and cost nothing.', pass: scan.forbidden.length === 0 },
     historical: {
       referenced_exception: 'S1 production apply (PR #307)',
-      statement: 'PR #307 states migration S1 was applied to clued-prod before S6. That apply is outside every S6 '
+      statement: 'PR #307 states migration S1 was applied to whimwren-prod before S6. That apply is outside every S6 '
         + 'qualification run and is the only known production write of the Information Flow slices.',
       authorization: { decision_id: '7040b127-2a42-4ff6-ba46-060a594a9c1d',
         receipt_id: 'cef0f0dd-c89e-4eac-b805-18c0816b4449', kind: 'retroactive Owner authorization',
@@ -157,11 +157,11 @@ export async function aggregate(state) {
       register_entries: ['L26', 'L28'],
     },
   };
-  const isolation = { schema: 'clued.information-flow.m0d.isolation/1', points,
+  const isolation = { schema: 'whimwren.information-flow.m0d.isolation/1', points,
     result: Object.values(points).every((point) => point.pass !== false) ? 'PASS' : 'FAIL' };
   writeJson(path.join(evidenceDir, 'isolation.json'), redact(isolation));
 
-  writeJson(path.join(evidenceDir, 'run.json'), { schema: 'clued.information-flow.m0d.e2e-run/1', environment,
+  writeJson(path.join(evidenceDir, 'run.json'), { schema: 'whimwren.information-flow.m0d.e2e-run/1', environment,
     code_binding: binding.code, contract: binding.contract, bundle, preflight_env_scan: scan,
     run_flags: state.runFlags, ttl_waits: state.ttlWaits,
     evidence_eligible: !state.runFlags?.skip_reset && !state.runFlags?.only && !state.runFlags?.ttl_wait_ms_override,

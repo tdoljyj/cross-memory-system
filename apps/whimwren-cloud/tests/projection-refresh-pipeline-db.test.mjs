@@ -544,7 +544,7 @@ test('production chain: the watchdog and heartbeat are retired, the snapshot sta
       from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(p.proacl) a
       left join pg_catalog.pg_roles r on r.oid=a.grantee
       where p.oid=$1::regprocedure and a.privilege_type='EXECUTE' order by 1`, [SNAPSHOT_FN])).rows.map((row) => row.grantee),
-    ['clued_release_turing', 'postgres']);
+    ['clued_release_turing', 'postgres', 'whimwren_release_turing']);
 
     // The release login reads it: served for the tenant with an active Builder grant only.
     await allowRawTestBindings(admin);

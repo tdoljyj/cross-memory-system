@@ -22,7 +22,7 @@ const server=http.createServer((req,res)=>{
 server.listen(Number(port),'127.0.0.1',()=>process.send(JSON.stringify({event:'DEV_SERVER_READY',ip:'127.0.0.1',port:Number(port)})));`;
 const credentials = async () => ({ key: 'synthetic-local-public', gateway: 'synthetic-local-gateway' });
 async function fixture(t, mode = 'ready', port) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-isolated-subprocess-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-isolated-subprocess-'));
   const secretFile = path.join(directory, '.dev.vars.public-mcp');
   port ??= await allocateIsolatedPort();
   const launched = await launchIsolatedWorker({ port, sourceCommit: source, secretFile, credentialProvider: credentials,
@@ -34,7 +34,7 @@ const ready = (f, extra = {}) => waitForIsolatedReady({ url:f.url, pid:f.child.p
 
 test('allocated instance starts on its own port, verifies exact source and stop deletes only its local secret file',async t=>{
   const f=await fixture(t);await ready(f);
-  assert.ok(f.port>0);assert.equal(await fs.readFile(f.secretFile,'utf8'),'SUPABASE_PUBLISHABLE_KEY=synthetic-local-public\nCLUED_DB_GATEWAY_TOKEN=synthetic-local-gateway\n');
+  assert.ok(f.port>0);assert.equal(await fs.readFile(f.secretFile,'utf8'),'SUPABASE_PUBLISHABLE_KEY=synthetic-local-public\nWHIMWREN_DB_GATEWAY_TOKEN=synthetic-local-gateway\n');
   await f.stop();await assert.rejects(fs.stat(f.secretFile),{code:'ENOENT'});
   await assert.rejects(fetch(f.url,{signal:AbortSignal.timeout(500)}));
   await assert.rejects(stopOwnedCommand({pid:process.pid}),/not owned/);
@@ -102,7 +102,7 @@ test('recorded PATH-invoked node launcher verifies its real executable and stops
   if(process.platform!=='linux'){
     await assert.rejects(stopRecordedLauncher(`${process.pid}:1`,'synthetic-path-marker'),/ownership unavailable/);return;
   }
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'clued-isolated-path-node-'));
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-isolated-path-node-'));
   t.after(()=>fs.rm(directory,{recursive:true,force:true}));
   const statusMarker=path.join(directory,'status-started'),statusScript=path.join(directory,'status.mjs');
   // The real CLI waits on a synthetic local status process, without contacting
@@ -126,7 +126,7 @@ test('recorded PATH-invoked node launcher verifies its real executable and stops
   assert.equal(child.exitCode,0);assert.equal(child.signalCode,null);
 });
 test('cancellation during actual status collection cannot retry status or create a secret file/Worker afterward',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'clued-isolated-cancel-'));
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-isolated-cancel-'));
   t.after(()=>fs.rm(directory,{recursive:true,force:true}));
   const countFile=path.join(directory,'status-count'),secretFile=path.join(directory,'.dev.vars');
   const code=`require('node:fs').appendFileSync(${JSON.stringify(countFile)},'status\\n');setInterval(()=>{},1000);`;
@@ -140,7 +140,7 @@ test('cancellation during actual status collection cannot retry status or create
   assert.equal(await fs.readFile(countFile,'utf8'),'status\n');await assert.rejects(fs.stat(secretFile),{code:'ENOENT'});
 });
 test('same-source foreign listener cannot pass while the launcher is still waiting for its own credential subprocess',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'clued-isolated-unbound-'));
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-isolated-unbound-'));
   t.after(()=>fs.rm(directory,{recursive:true,force:true}));
   let requests=0;
   const foreign=http.createServer((req,res)=>{requests++;res.end(JSON.stringify({components:{source_commit:source}}));});
@@ -162,7 +162,7 @@ test('owned binding metadata is created only after exact Wrangler IPC and remove
   if(process.platform!=='linux'){
     const f=await fixture(t);await f.publishReady();await ready(f);return;
   }
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'clued-isolated-birth-'));
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-isolated-birth-'));
   t.after(()=>fs.rm(directory,{recursive:true,force:true}));
   const port=await allocateIsolatedPort(),secretFile=path.join(directory,'.dev.vars'),readinessFile=path.join(directory,'ready.json');
   const identity=launcherIdentity(process.pid);

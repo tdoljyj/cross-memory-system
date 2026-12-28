@@ -3,7 +3,7 @@ import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
-  SUPABASE_URL: "https://clued.test",
+  SUPABASE_URL: "https://whimwren.test",
   SUPABASE_PUBLISHABLE_KEY: "anon-test",
   WHIMWREN_PROJECTION_BUILDER_TOKEN: `whimwren_bnd_${"p".repeat(43)}`,
 };
@@ -114,7 +114,7 @@ async function wakeFixture(t, { outcome = { status: "committed" }, onClaim } = {
     return Response.json(outcome);
   });
   async function post(body, pathname = "/mcp") {
-    const response = await worker.fetch(new Request(`https://clued.test${pathname}`, { method: "POST",
+    const response = await worker.fetch(new Request(`https://whimwren.test${pathname}`, { method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer whimwren_bnd_${"a".repeat(43)}` },
       body: JSON.stringify(body) }), env, { waitUntil: p => pending.push(p) });
     assert.equal(response.status, 200);

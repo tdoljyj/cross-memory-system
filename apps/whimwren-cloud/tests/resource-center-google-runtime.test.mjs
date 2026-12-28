@@ -23,7 +23,7 @@ export default {async fetch(request){
  }
  const owner=crypto.randomUUID(),connection=crypto.randomUUID();let pending,committed=0,claimed=false;
  const d={owner_id:owner,connection_id:connection,connection_version:1,credential_version:1,provider_subject:null,
- oauth_client_id:'fixture.apps.googleusercontent.com',redirect_uri:'https://clued.invalid/storage/google/callback',root_folder_id:'root',root_parent_id:'parent'};
+ oauth_client_id:'fixture.apps.googleusercontent.com',redirect_uri:'https://whimwren.invalid/storage/google/callback',root_folder_id:'root',root_parent_id:'parent'};
  const oauth=await createStorageGoogleOAuth({client_id:d.oauth_client_id,client_secret:'fixture-only-client-secret',redirect_uri:d.redirect_uri,
  vault:{current_key_id:'fixture',keys:{fixture:btoa('b'.repeat(32)).replace(/=+$/,'')}},rpc:async i=>{
  if(i.action==='describe')return d;if(i.action==='prepare'){pending=i;return {status:'prepared'};}

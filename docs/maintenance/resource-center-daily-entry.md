@@ -5,7 +5,7 @@ not qualify the ordinary Codex tool set or arbitrary OS/Google clients.
 
 ## Install and qualify
 
-The operator bundles `apps/clued-cloud/scripts/resource-center-daily-runner.mjs`
+The operator bundles `apps/whimwren-cloud/scripts/resource-center-daily-runner.mjs`
 using `build-resource-center-daily-runner.mjs`, provisions an owner-private state
 directory, a pre-existing `jobs.jsonl` ledger and the two existing journals, and installs a fixed launcher with the
 exact bundle hash and host configuration hash. Neither hash comes from a job.
@@ -43,7 +43,7 @@ tool into the consumer. The only broker manifest is the two official schemas.
 Current candidate bundles fix authority, write and committed-intent inspection
 to `https://whimwren.com`; renewal, status and stop use the same origin.
 There is no job-selected endpoint or fallback to the legacy domain. The dedicated
-`clued_rcb_`, `clued_rcw_` and `clued_rcr_` credentials and their protocols remain
+`whimwren_rcb_`, `whimwren_rcw_` and `whimwren_rcr_` credentials and their protocols remain
 separate from MCP OAuth. A new MCP connection does not qualify this consumer.
 
 Build into a new operator-owned path, review the exact source and bundle hash,
@@ -93,7 +93,7 @@ original job/ticket/intent/generated ID. Tickets and provider attempts retain
 paths; a root/profile rotation is not recovery.
 
 After the existing recovery procedure has finalized the **original** Canonical
-intent, the operator-only `Repair-CluedResourceCenter.ps1` accepts exactly
+intent, the operator-only `Repair-WhimwrenResourceCenter.ps1` accepts exactly
 `{"job_id":"<original UUID>","request_key":"<original ticket UUID>"}` on stdin.
 It requires the old executor to have exited, matches the stored job/ticket/profile
 and request hash, and performs authenticated **inspect only** with the original

@@ -1,7 +1,7 @@
 // 489152fa B6 batch 1 (MCP tool dual names), PLAN-489152fa-B6-PR1 §3 T1–T7;
 // B8-G retired the old public names.
 // The public boundary (tools/list, tools/call, agent-facing text) uses
-// whimwren_* only; tools/call maps whimwren_X by syntax to the internal clued_X,
+// whimwren_* only; tools/call sends the same whimwren_X name to the database,
 // and a public clued_X name is refused exactly like any unknown name.
 // Synthetic RPC only: no database.
 import assert from "node:assert/strict";
@@ -93,12 +93,12 @@ test("T2 published text keeps credential prefixes and _meta keys, drops clued_ t
   }
   assert.match(serialized, /clued_lk_/, "the work-claim credential prefix pattern must remain verbatim");
   assert.match(serialized, /clued_p5s_/, "the P5 credential prefix pattern must remain verbatim");
-  assert.match(serialized, /clued\/requiredScopes/, "_meta scope keys are not tool names");
-  assert.match(serialized, /clued\/scopeEnforcement/);
+  assert.match(serialized, /whimwren\/requiredScopes/, "_meta scope keys are not tool names");
+  assert.match(serialized, /whimwren\/scopeEnforcement/);
 });
 
 // T3: tools/call serves the public whimwren_ names, and the RPC sent upstream
-// keeps the internal clued_* name (p_tool and RPC path). The retired clued_
+// carries the same whimwren_ name (p_tool). The retired clued_
 // names (B8-G) are refused exactly like an arbitrary unknown name and never
 // reach the database.
 test("T3 tools/call serves whimwren_ names and refuses the retired clued_ names as unknown", async () => {
@@ -119,7 +119,7 @@ test("T3 tools/call serves whimwren_ names and refuses the retired clued_ names 
     assert.ok(modern.calls.length > 0, `${sample.name}: the public call must reach the database`);
     for (const call of modern.calls) {
       if (call.body && call.body.includes("p_tool")) {
-        assert.match(call.body, new RegExp(`"p_tool":"${sample.name}"`), "p_tool must stay the internal clued_ name");
+        assert.match(call.body, new RegExp(`"p_tool":"whimwren_${sample.name.slice("clued_".length)}"`), "p_tool must be the public whimwren_ name");
       }
     }
     assert.equal(legacy.status, 404, `${sample.name}: the retired name must be refused`);

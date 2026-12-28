@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
@@ -14,7 +14,7 @@ const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `whimwren_bnd_${'m'.repeat(43)}`;
 
 function request(token, name, args = {}) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: publicName(name), arguments: args } }),
@@ -23,7 +23,7 @@ function request(token, name, args = {}) {
 
 test('MTPE inspection tools are read-only and route Binding/OAuth calls to the same contract', async () => {
   const worker = await loadContinuityWorker();
-  const listed = await worker.fetch(new Request('https://clued.test/mcp', {
+  const listed = await worker.fetch(new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), env, ctx);
@@ -33,14 +33,14 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
     assert.ok(tool, `${name} must be advertised`);
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.destructiveHint, false);
-    assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:read']);
+    assert.deepEqual(tool._meta['whimwren/requiredScopes'], ['context:read']);
     assert.deepEqual(tool.inputSchema, { type: 'object', properties: {}, additionalProperties: false });
   }
   const ownerPin = tools.find((item) => item.name === 'whimwren_mtpe_owner_pin');
   assert.ok(ownerPin);
   assert.equal(ownerPin.annotations.readOnlyHint, false);
   assert.equal(ownerPin.annotations.destructiveHint, false);
-  assert.deepEqual(ownerPin._meta['clued/requiredScopes'], ['context:write']);
+  assert.deepEqual(ownerPin._meta['whimwren/requiredScopes'], ['context:write']);
   assert.deepEqual(ownerPin.inputSchema.required,
     ['operation', 'record_id', 'base_version', 'idempotency_key', 'user_confirmed']);
   // A set names the focus it replaces; null means no focus is expected.
@@ -63,7 +63,7 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
     return Response.json({ status: 'ok', candidate_universe_digest: 'a'.repeat(64) });
   };
   try {
-    for (const name of ['clued_mtpe_snapshot', 'clued_mtpe_validate']) {
+    for (const name of ['whimwren_mtpe_snapshot', 'whimwren_mtpe_validate']) {
       for (const token of [bindingToken, 'oauth-access-token']) {
         const response = await worker.fetch(request(token, name), env, ctx);
         assert.equal(response.status, 200, await response.clone().text());
@@ -74,13 +74,13 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
       base_version: 3, expected_current_focus_id: null, idempotency_key: 'owner-pin-test',
       user_confirmed: true };
     for (const token of [bindingToken, 'oauth-access-token']) {
-      const response = await worker.fetch(request(token, 'clued_mtpe_owner_pin', pinArgs), env, ctx);
+      const response = await worker.fetch(request(token, 'whimwren_mtpe_owner_pin', pinArgs), env, ctx);
       assert.equal(response.status, 200, await response.clone().text());
     }
     assert.deepEqual(calls.map(({ rpc, body }) => [rpc, body.p_tool]), [
-      ['whimwren_mcp_mtpe_snapshot', undefined], ['whimwren_oauth_call', 'clued_mtpe_snapshot'],
-      ['whimwren_mcp_mtpe_validate', undefined], ['whimwren_oauth_call', 'clued_mtpe_validate'],
-      ['whimwren_mcp_mtpe_owner_pin', undefined], ['whimwren_oauth_call', 'clued_mtpe_owner_pin'],
+      ['whimwren_mcp_mtpe_snapshot', undefined], ['whimwren_oauth_call', 'whimwren_mtpe_snapshot'],
+      ['whimwren_mcp_mtpe_validate', undefined], ['whimwren_oauth_call', 'whimwren_mtpe_validate'],
+      ['whimwren_mcp_mtpe_owner_pin', undefined], ['whimwren_oauth_call', 'whimwren_mtpe_owner_pin'],
     ]);
     assert.ok(calls[0].body.p_token_hash?.match(/^[0-9a-f]{64}$/));
     assert.deepEqual(calls[0].body.p_input, {});
@@ -97,7 +97,7 @@ test('MTPE coverage denial is a tool error, not an HTTP authorization failure', 
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json(denial);
   try {
-    for (const name of ['clued_mtpe_snapshot', 'clued_mtpe_validate']) {
+    for (const name of ['whimwren_mtpe_snapshot', 'whimwren_mtpe_validate']) {
       const response = await worker.fetch(request(bindingToken, name), env, ctx);
       assert.equal(response.status, 200, await response.clone().text());
       assert.equal(response.headers.get('www-authenticate'), null);

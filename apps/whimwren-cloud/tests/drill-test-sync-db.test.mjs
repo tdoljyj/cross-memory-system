@@ -17,7 +17,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from '../scripts/generated/drill-pg.mjs';
 import { withCluster } from '../scripts/production-schema-drift.mjs';
-import { readRepository, readSnapshot } from '../scripts/production-schema-chain.mjs';
+import { productionChain, readRepository, readSnapshot } from '../scripts/production-schema-chain.mjs';
 
 const sync = () => import('../scripts/drill-test-sync.mjs');
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
@@ -63,6 +63,20 @@ test('the connection is built from constants: no input routes it to production',
   }
 });
 
+// Production's applied list: the ledger's rows, then the files production applied after the ledger's last refresh,
+// which includes the rename B7 and B8. Migrate mode records each with its apply time (after history_through), the
+// file's short name and the file's own text.
+const productionApplied = (repository) => {
+  const rows = repository.ledger.rows.map(({ version, name, statements_md5, statements_length }) =>
+    ({ version, name, statements_md5, statements_length }));
+  const chain = productionChain({ applied: rows, ...repository });
+  assert.deepEqual(chain.errors, []);
+  const through = Date.parse(repository.ledger.history_through.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/, '$1-$2-$3T$4:$5:$6Z'));
+  return [...rows, ...chain.pending.map(({ name, text }, index) => ({
+    version: new Date(through + (index + 1) * 1000).toISOString().replace(/\D/g, '').slice(0, 14),
+    name, statements_md5: crypto.createHash('md5').update(text).digest('hex'), statements_length: text.length }))];
+};
+
 test('the plan: a prefix is caught up, anything else is diverged, an older list changes nothing', async () => {
   const { planSync } = await sync();
   const production = [row('20260101000000', 'a', 'm1'), row('20260102000000', 'b', 'm2'), row('20260103000000', 'c', 'm3'), row('20260104000000', 'd', 'm4')];
@@ -91,8 +105,7 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
   const repository = await readRepository();
   const snapshot = await readSnapshot();
   // Production's applied list as the release workflow exports it (supabase/production-schema/applied.sql).
-  const production = repository.ledger.rows.map(({ version, name, statements_md5, statements_length }) =>
-    ({ version, name, statements_md5, statements_length })).sort((a, b) => a.version.localeCompare(b.version));
+  const production = productionApplied(repository);
   const identity = (rows) => rows.map(({ version, name, statements_md5 }) => `${version} ${name} ${statements_md5}`);
   // The first-install kit's scope (record.scope): a project of some id. The sync is given it, it holds none.
   const kitProject = crypto.randomUUID();
@@ -101,14 +114,14 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
   await withCluster('drill-sync', async (admin) => {
     const run = (options) => syncDatabase(admin, { repository, snapshot, platform: 'embedded', scope: kitScope, ...options });
     // The sync leaves no function of its own in the database (the ruling's section 2): production's history refuses an
-    // anon-callable public.clued_* function it does not know, and the host has the result without one.
+    // anon-callable public.whimwren_* function it does not know, and the host has the result without one.
     const leftBehind = async () => (await admin.query(`select p.oid::regprocedure::text as name from pg_catalog.pg_proc p
       where p.pronamespace = 'public'::regnamespace and p.proname ~ 'drill'`)).rows.map((r) => r.name);
     const user = crypto.randomUUID();
     // The hosted auth.users has created_at; the embedded stand-in does not.
     await admin.query('alter table auth.users add column created_at timestamptz default clock_timestamp()');
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'drill@example.invalid',now())`, [user]);
-    const projects = async () => (await admin.query('select id, user_id, context_key from public.clued_projects order by id')).rows;
+    const projects = async () => (await admin.query('select id, user_id, context_key from public.whimwren_projects order by id')).rows;
 
     // --- First run: rebuild from empty to a production list three rows short. ---
     const earlier = production.slice(0, -3);
@@ -186,17 +199,17 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
         } catch (error) { await admin.query('rollback'); throw error; }
       };
       return async (resource) => {
-        const confirmation = await human('clued_headless_binding_confirmation_issue_v1',
+        const confirmation = await human('whimwren_headless_binding_confirmation_issue_v1',
           { label: 'drill', days: 90, selected: [{ resource_kind: 'scope', resource_id: resource, environment: 'canonical', actions: ['read'] }] });
         if (confirmation.status !== 'issued') return confirmation;
-        return human('clued_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
+        return human('whimwren_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
       };
     };
     // The request the drill's guest (and before it the host) makes: the token's hash, the kit's scope and repository.
     const holders = async (token, scope) => {
       await admin.query('set role anon');
       try {
-        return (await admin.query('select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) v',
+        return (await admin.query('select public.whimwren_work_merge_slot_holders_v1($1,$2::jsonb) v',
           [sha256(token), JSON.stringify({ scope, repository: 'tdoljyj/cross-memory-system' })])).rows[0].v;
       } finally { await admin.query('reset role'); }
     };
@@ -212,7 +225,7 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
       //    scope, but for the kit's project it is refused. The fixture has to hold the project.
       const everything = await sessions(stranger)('contexts:*');
       assert.equal(everything.status, 'committed', JSON.stringify({ ...everything, token: undefined }));
-      assert.deepEqual((await admin.query('select scopes, context_keys from public.clued_agent_bindings where id=$1', [everything.binding_id])).rows,
+      assert.deepEqual((await admin.query('select scopes, context_keys from public.whimwren_agent_bindings where id=$1', [everything.binding_id])).rows,
         [{ scopes: ['context:read'], context_keys: ['*'] }]);
       assert.deepEqual(await holders(everything.token, 'global'), NOT_HELD);
       await assert.rejects(() => holders(everything.token, kitScope), /resource_action_not_authorized/);
@@ -239,7 +252,7 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
     }
     async function lateAccount(user) {
     const issue = sessions(user);
-    const parkingRows = async () => (await admin.query(`select count(*)::int n from clued_private.binding_roles_v1
+    const parkingRows = async () => (await admin.query(`select count(*)::int n from whimwren_private.binding_roles_v1
       where user_id=$1 and role='ci-admission' and purpose='parking' and revoked_at is null`, [user])).rows[0].n;
     // With nothing but its auth.users row the account can issue a read-only token for the global scope.
     const drill = await issue('global');
@@ -255,25 +268,40 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
     assert.deepEqual(await seedFixtures(admin, { scope: kitScope }), { users: 3, seeded: 0, project: 'present', project_account: 'd***@example.invalid' }, 'a second run adds nothing');
     assert.equal(await parkingRows(), 1);
     // The parking Binding's token was never returned to this process and admits nobody.
-    const parking = (await admin.query(`select b.id,b.vendor,b.agent_name,b.scopes,b.context_keys from clued_private.binding_roles_v1 r
-      join public.clued_agent_bindings b on b.id=r.binding_id where r.user_id=$1 and r.purpose='parking' and r.revoked_at is null`, [user])).rows[0];
+    const parking = (await admin.query(`select b.id,b.vendor,b.agent_name,b.scopes,b.context_keys from whimwren_private.binding_roles_v1 r
+      join public.whimwren_agent_bindings b on b.id=r.binding_id where r.user_id=$1 and r.purpose='parking' and r.revoked_at is null`, [user])).rows[0];
     assert.deepEqual([parking.vendor, parking.agent_name, parking.scopes, parking.context_keys], ['Headless', 'drill-parking', ['context:read'], ['global']]);
-    assert.equal((await admin.query(`select clued_private.binding_role_admits_v1(b,'ci-admission') ok from public.clued_agent_bindings b where b.id=$1`,
+    assert.equal((await admin.query(`select whimwren_private.binding_role_admits_v1(b,'ci-admission') ok from public.whimwren_agent_bindings b where b.id=$1`,
       [parking.id])).rows[0].ok, false);
 
     // --- Rebuild over a populated database: application data goes, auth stays, the parking fixture comes back. ---
+    // Each real sync is a new process and session: drop the temporary helpers the earlier replay left in this one.
+    await admin.query('discard temp');
+    // What the rename made is application state too: its schemas and its successor roles are dropped and made anew
+    // (another oid), with nothing of the old ones left in them.
+    const renamed = async () => (await admin.query(`select 'schema ' || nspname as name, oid::text from pg_catalog.pg_namespace
+        where nspname like 'whimwren\\_%'
+      union all select 'role ' || rolname, oid::text from pg_catalog.pg_roles where rolname like 'whimwren\\_%' order by 1`)).rows;
+    const before = await renamed();
+    for (const name of ['schema whimwren_private', 'schema whimwren_storage_source', 'schema whimwren_watchdog',
+      'role whimwren_release_turing', 'role whimwren_worker_gateway']) assert.ok(before.some((r) => r.name === name), name);
+    await admin.query('create table whimwren_private.drill_rebuild_marker()');
     const rebuilt = await run({ applied: production, rebuild: true, scope: 'global' });
     assert.equal(rebuilt.state, 'in-sync');
     assert.equal(rebuilt.applied.length, production.length);
+    const after = await renamed();
+    assert.deepEqual(after.map((r) => r.name), before.map((r) => r.name));
+    assert.deepEqual(after.filter((r) => before.some((old) => old.oid === r.oid)), [], 'every one was dropped, not kept');
+    assert.equal((await admin.query("select to_regclass('whimwren_private.drill_rebuild_marker') is null as gone")).rows[0].gone, true);
     assert.deepEqual(rebuilt.fixtures, { users: 3, seeded: 3, project: null, project_account: null });
     assert.deepEqual(identity(await readTestHistory(admin)), identity(production));
     assert.equal((await admin.query('select count(*)::int n from auth.users')).rows[0].n, 3);
     assert.equal(await parkingRows(), 1);
-    assert.equal((await admin.query('select count(*)::int n from public.clued_agent_bindings where user_id=$1', [user])).rows[0].n, 1,
+    assert.equal((await admin.query('select count(*)::int n from public.whimwren_agent_bindings where user_id=$1', [user])).rows[0].n, 1,
       'the drill Binding issued before the rebuild is gone; only the parking Binding exists');
     await assert.rejects(() => holders(drill.token, 'global'), /binding_not_authorized|authorization_revoked_or_expired/);
     assert.deepEqual(await leftBehind(), []);
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.binding_roles_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.binding_roles_v1
       where user_id=$1 and role='ci-admission' and purpose='parking' and revoked_at is null`, [owner])).rows[0].n, 1);
     }
   });
@@ -284,8 +312,7 @@ test('two accounts and no project: the kit\'s project goes to the account that s
   const { syncDatabase, seedFixtures } = await sync();
   const repository = await readRepository();
   const snapshot = await readSnapshot();
-  const production = repository.ledger.rows.map(({ version, name, statements_md5, statements_length }) =>
-    ({ version, name, statements_md5, statements_length }));
+  const production = productionApplied(repository);
   const kitProject = crypto.randomUUID();
   const kitScope = `project:${kitProject}`;
   await withCluster('drill-sync-two', async (admin) => {
@@ -298,8 +325,8 @@ test('two accounts and no project: the kit\'s project goes to the account that s
     await admin.query(`insert into auth.users(id,email,email_confirmed_at,created_at,deleted_at) values
       ($1,'quiet.owner@qq.com',now(),'2026-09-03T00:00:00Z',null), ($2,'another@example.invalid',now(),'2026-09-05T00:00:00Z',null),
       ($3,'deleted@example.invalid',now(),'2026-09-01T00:00:00Z',now())`, [earlier, later, gone]);
-    const projects = async () => (await admin.query('select id, user_id, context_key from public.clued_projects order by id')).rows;
-    const parking = async () => (await admin.query(`select user_id from clued_private.binding_roles_v1
+    const projects = async () => (await admin.query('select id, user_id, context_key from public.whimwren_projects order by id')).rows;
+    const parking = async () => (await admin.query(`select user_id from whimwren_private.binding_roles_v1
       where role='ci-admission' and purpose='parking' and revoked_at is null order by user_id`)).rows.map((r) => r.user_id);
 
     const first = await syncDatabase(admin, { applied: production, repository, snapshot, platform: 'embedded', scope: kitScope, rebuild: true });
@@ -328,13 +355,13 @@ test('two accounts and no project: the kit\'s project goes to the account that s
         return value;
       } catch (error) { await admin.query('rollback'); throw error; }
     };
-    const confirmation = await human('clued_headless_binding_confirmation_issue_v1',
+    const confirmation = await human('whimwren_headless_binding_confirmation_issue_v1',
       { label: 'drill', days: 90, selected: [{ resource_kind: 'scope', resource_id: 'contexts:*', environment: 'canonical', actions: ['read'] }] });
-    const wide = await human('clued_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
+    const wide = await human('whimwren_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
     assert.equal(wide.status, 'committed', JSON.stringify({ ...wide, token: undefined }));
     await admin.query('set role anon');
     try {
-      await assert.rejects(() => admin.query('select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) v',
+      await assert.rejects(() => admin.query('select public.whimwren_work_merge_slot_holders_v1($1,$2::jsonb) v',
         [sha256(wide.token), JSON.stringify({ scope: kitScope, repository: 'tdoljyj/cross-memory-system' })]), /resource_action_not_authorized/);
     } finally { await admin.query('reset role'); }
   });
@@ -347,14 +374,32 @@ test('two accounts and no project: the kit\'s project goes to the account that s
 const GATEWAY_FILES = ['migrations/20261009070002_worker_gateway_transition_v1.sql', 'migrations/20261010161848_worker_gateway_closeout_v1.sql'];
 const PRODUCTION_PREDICATE = `pg_catalog.has_sequence_privilege('clued_worker_gateway',c.oid,'USAGE,SELECT,UPDATE') else false end)`;
 const HOSTED_PREDICATE = `pg_catalog.has_sequence_privilege('clued_worker_gateway',c.oid,'USAGE,UPDATE')`;
-const ledgerApplied = (repository) => repository.ledger.rows.map(({ version, name, statements_md5, statements_length }) =>
-  ({ version, name, statements_md5, statements_length })).sort((a, b) => a.version.localeCompare(b.version));
+
+// The snapshot names the schemas production held when it was captured, and the role successors are created through
+// format(): a rebuild of a database past the rename has to clear the whimwren names as well.
+test('the rebuild clears the renamed schemas and roles beside the old names, and still refuses platform schemas', async () => {
+  const { resolveSteps } = await sync();
+  const repository = await readRepository();
+  const snapshot = await readSnapshot();
+  const applied = productionApplied(repository);
+  const { schemas, roles } = resolveSteps({ applied, repository, snapshot });
+  for (const schema of snapshot.schemas) {
+    assert.ok(schemas.includes(schema), schema);
+    if (schema.startsWith('clued_')) assert.ok(schemas.includes(schema.replace(/^clued_/, 'whimwren_')), schema);
+  }
+  for (const role of ['clued_worker_gateway', 'whimwren_worker_gateway', 'clued_release_turing', 'whimwren_release_turing',
+    'whimwren_storage_source_reader_v2', 'whimwren_storage_source_runtime_v2']) assert.ok(roles.includes(role), role);
+  for (const refused of ['auth', 'storage', 'supabase_functions', 'pg_catalog', 'Bad-Name']) {
+    assert.throws(() => resolveSteps({ applied, repository, snapshot: { ...snapshot, schemas: [...snapshot.schemas, refused] } }),
+      /snapshot_schemas_invalid/, refused);
+  }
+});
 
 test('hosted platform: only the two worker gateway rows run another sequence predicate; what is recorded is production\'s text', async () => {
   const { resolveSteps } = await sync();
   const repository = await readRepository();
   const snapshot = await readSnapshot();
-  const applied = ledgerApplied(repository);
+  const applied = productionApplied(repository);
   const hosted = resolveSteps({ applied, repository, snapshot, platform: 'hosted' }).steps;
   const embedded = resolveSteps({ applied, repository, snapshot, platform: 'embedded' }).steps;
   assert.deepEqual(embedded.filter((step) => step.statements.includes(PRODUCTION_PREDICATE)).map((step) => step.file), GATEWAY_FILES,
@@ -394,7 +439,7 @@ test('hosted platform on a database: PUBLIC SELECT on the platform\'s cron seque
   const { syncDatabase, resolveSteps, applyStep, readTestHistory } = await sync();
   const repository = await readRepository();
   const snapshot = await readSnapshot();
-  const production = ledgerApplied(repository);
+  const production = productionApplied(repository);
   const identity = (rows) => rows.map(({ version, name, statements_md5 }) => `${version} ${name} ${statements_md5}`);
   const hosted = resolveSteps({ applied: production, repository, snapshot, platform: 'hosted' }).steps;
   const gatewayAt = hosted.findIndex((step) => step.file === GATEWAY_FILES[0]);
@@ -471,7 +516,7 @@ test('the host\'s call: password from standard input only, pooler host from dril
   assert.doesNotMatch(source, /process\.env|\benv\b|CLUED_DRILL_TEST_|GITHUB_/, 'the script reads no environment variable');
   assert.doesNotMatch(source, /drill_sync_receipt|NOT_IN_SYNC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/, 'no receipt, no scope written down');
   const repository = await readRepository();
-  const applied = repository.ledger.rows.map(({ version, name, statements_md5, statements_length }) => ({ version, name, statements_md5, statements_length }));
+  const applied = productionApplied(repository);
   const host = 'aws-0-ap-northeast-2.pooler.supabase.com';
   const url = `https://${DRILL_TEST_REF}.supabase.co`;
   const scope = `project:${crypto.randomUUID()}`;

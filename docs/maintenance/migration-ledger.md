@@ -1,8 +1,8 @@
 # Production migration ledger
 
-`apps/clued-cloud/supabase/ledger/production-history.json` is the committed
+`apps/whimwren-cloud/supabase/ledger/production-history.json` is the committed
 record of production's `supabase_migrations.schema_migrations` (Supabase
-project `clued-prod`). It exists because the table and the repository drifted
+project `whimwren-prod`). It exists because the table and the repository drifted
 apart without anyone being able to tell from either side (audit 2026-10-06,
 P0-3; Owner decision 2026-10-07, Decision `d592ac9e`):
 
@@ -24,7 +24,7 @@ ledger with the live history.
 ```json
 {
   "contract": "clued.production-migration-ledger.v1",
-  "database_project": "clued-prod",
+  "database_project": "whimwren-prod",
   "exported_at": "...",
   "history_through": "20261007003804",
   "row_count": 202,
@@ -66,7 +66,7 @@ ledger with the live history.
   rows back into warnings, and only rows that are exactly what `migrate` mode
   records for a pending file.
 - *Pending* files: a migration file after the release baseline
-  (`source_migration` in `apps/clued-cloud/scripts/production-release-baseline.json`,
+  (`source_migration` in `apps/whimwren-cloud/scripts/production-release-baseline.json`,
   a protected path) that no row carries is pending, in any order: not applied
   yet, or applied by `migrate` mode and not recorded yet. Adding a migration
   file needs no ledger edit, but it must be one the release workflow's
@@ -92,7 +92,7 @@ ledger with the live history.
 Local and CI databases still get every file in `supabase/migrations/` in file
 order, repository-only and pending files included; the ledger records that
 difference, it does not change it. The Supabase CLI applies none of them
-(`[db.migrations] enabled = false`): `scripts/ci/clued-local-migrate.mjs` does,
+(`[db.migrations] enabled = false`): `scripts/ci/whimwren-local-migrate.mjs` does,
 after `supabase start`, each file in one transaction with its history row —
 files after the release baseline as `migrate` mode runs them (one plpgsql
 `EXECUTE`), earlier files as one simple query. A file that `migrate` mode
@@ -101,7 +101,7 @@ would refuse (transaction control) is refused locally too, and one it accepts
 `supabase start` applies the chain inside the entry it already runs next, so
 the registered workflow files keep their bytes:
 
-- `whimwren-g4-database.yml`: `clued-g4-fresh-start.mjs --verify`, after it has
+- `whimwren-g4-database.yml`: `whimwren-g4-fresh-start.mjs --verify`, after it has
   proven the container is the run's own and before it compares the history.
   The comment above that step in the workflow ("start applies the full
   migration chain…") predates this and stays because the file is registered

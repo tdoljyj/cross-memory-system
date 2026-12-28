@@ -16,7 +16,7 @@ import { missingMigrations, readbackSql, releaseRequirements } from '../../../wo
 
 
 test('EXECUTE of SELECT ... INTO fails with 0A000 and creates no table', { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-size-gate-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-size-gate-db-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: crypto.randomUUID(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

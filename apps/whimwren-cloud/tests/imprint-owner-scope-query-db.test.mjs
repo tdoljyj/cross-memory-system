@@ -18,7 +18,7 @@ const claims = sub => ({ sub, role: 'authenticated', session_id: 'isolated-impri
 
 test('Native imprint query scope preserves lawful Owner source scope and all isolation gates', { timeout: 300000 }, async t => {
   const started = performance.now();
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-imprint-query-owner-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-imprint-query-owner-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uid(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });
   const clients = [];
@@ -232,6 +232,11 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
       assert.deepEqual(new Set(result.records.map(row => row.id)), new Set([globalTask, projectTask]));
       assert.ok(result.records.every(row => row.scope === scope && row.record_currentness === 'CURRENT' && row.authoritative));
       assert.deepEqual(new Set((await development()).records.map(row => row.id)), new Set([globalTask, projectTask]));
+      // At the end of the chain a version change alone no longer withholds the Task (20261226040000); the
+      // 'source version drift' case above is the behavior of the historical stage.
+      await admin.query('update public.whimwren_memories set version=version+1 where id=$1', [globalRef.source_id]);
+      assert.equal(await fence(globalTask), 'CURRENT');
+      assert.deepEqual(new Set((await strict()).records.map(row => row.id)), new Set([globalTask, projectTask]));
       await assert.rejects(read({ view: 'all', scope: foreignScope, include_history: true }), /imprint_scope_not_found/);
       assert.deepEqual((await read({ id: globalTask, include_history: true }, stranger)).records, []);
       for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {

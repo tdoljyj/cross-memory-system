@@ -5,11 +5,11 @@ import { batchRequests, batchReply } from "./google-batch-fixture.mjs";
 export const ids={job:"10000000-0000-4000-8000-000000000001",connection:"20000000-0000-4000-8000-000000000001",
   owner:"30000000-0000-4000-8000-000000000001",profile:"40000000-0000-4000-8000-000000000001",
   intent:"50000000-0000-4000-8000-000000000001",receipt:"60000000-0000-4000-8000-000000000001"};
-export const root="G:/My Drive/Clued_资料中心";
+export const root="G:/My Drive/Whimwren_资料中心";
 const folder="application/vnd.google-apps.folder";
 const scope="https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 export const normalScope=scope+" https://www.googleapis.com/auth/drive.readonly";
-// Drive returns isAppAuthorized only when `fields` names it. Items are Clued's
+// Drive returns isAppAuthorized only when `fields` names it. Items are Whimwren's
 // own (created or opened by the app) unless they say isAppAuthorized: false.
 const project=(u,item)=>{
   const {isAppAuthorized=true,...rest}=item;
@@ -19,8 +19,8 @@ const sha=s=>createHash("sha256").update(s).digest("hex");
 export function fixture(options={}){
   let now=100000,status="queued",starts=0,posts=0,loads=0,batches=0;const trace=[];
   const file=(id,name,parent)=>({id,name,parents:parent?[parent]:[],version:"1",trashed:false,mimeType:folder});
-  const files=new Map([['parent',file('parent','My Drive')],['root',file('root','Clued_资料中心','parent')],['track',file('track','track','root')]]);
-  if(options.island) files.set('island',{...file('island','Clued_品牌说明.md','parent'),mimeType:'text/plain'});
+  const files=new Map([['parent',file('parent','My Drive')],['root',file('root','Whimwren_资料中心','parent')],['track',file('track','track','root')]]);
+  if(options.island) files.set('island',{...file('island','Whimwren_品牌说明.md','parent'),mimeType:'text/plain'});
   // The Owner's own / other tools' entries (StorageNormalUse §3.1). The legacy and
   // the normal credential both hold drive.metadata.readonly, so both list them.
   for(const entry of options.owner??[]) files.set(entry.id,{...entry,isAppAuthorized:false});

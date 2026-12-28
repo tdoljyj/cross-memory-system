@@ -13,7 +13,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('legacy create notification reconciliation requires exact source and produces only auditable carrier transitions', { timeout: 180000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-create-carrier-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-create-carrier-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   const clients = [];
   try {

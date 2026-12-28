@@ -43,6 +43,10 @@ SCOPE_MIGRATIONS.push('20261226010000_project_owner_ops_v1.sql');
 SCOPE_MIGRATIONS.push('20261226020000_legacy_connection_read_scope_v1.sql');
 // Task 16fe183c patches the mutation core under its renamed schema, which exists only after the expand.
 SCOPE_MIGRATIONS.push('20261226030000_task_dependency_restore_guard_v1.sql');
+// Task af85e3f7 patches the reconcile and mutation functions as the expand renamed them.
+SCOPE_MIGRATIONS.push('20261226040000_execution_intent_source_resolution_v1.sql');
+// Task c9b20c37 patches the mutation guard, the renewal and the claims read as the expand renamed them.
+SCOPE_MIGRATIONS.push('20261227010000_release_before_close_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
@@ -274,7 +278,7 @@ export async function assertAuthorizationSuccessorBoundary(db, before) {
     ['public.whimwren_authorization_manage_v12(jsonb)','authorization_writer_guard_v2'],
     ['public.whimwren_user_project_mutate_v2(jsonb,text)','authorization_writer_guard_v2'],
     ['public.whimwren_project_mutate_v2(text,jsonb)','authorization_writer_project_hint_v2(p_token_hash,true)'],
-    ['whimwren_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)','authorization_writer_guard_v2'],
+    ['whimwren_private.ii_pub_whimwren_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)','authorization_writer_guard_v2'],
   ];
   for (const [signature,anchor] of entrances) {
     const row=(await db.query(`select pg_get_userbyid(proowner) owner,prosecdef,proconfig,prosrc

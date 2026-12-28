@@ -16,7 +16,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("terminal restore binds explicit intent to the exact closeout Receipt", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-v2-restore-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-v2-restore-"));
   const server = newCluster({
     databaseDir: directory, user: "postgres", password: hash(),
     persistent: false,

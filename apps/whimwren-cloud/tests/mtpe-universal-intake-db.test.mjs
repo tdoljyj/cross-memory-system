@@ -18,7 +18,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('Universal Intake routes every actionable kind and preserves priority, Owner focus, and executability',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-mtpe-intake-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-mtpe-intake-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

@@ -4,18 +4,18 @@
 -- Private normalization stays inside PostgreSQL; public wrapper returns refs only.
 -- resolve_binding / record_currentness_fence / Owner confirmation storage are existing.
 
-create or replace function clued_private.model_domain_source_candidate(
-  p_binding public.clued_agent_bindings, p_input jsonb
+create or replace function whimwren_private.model_domain_source_candidate(
+  p_binding public.whimwren_agent_bindings, p_input jsonb
 ) returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
   s constant text := 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
   task constant uuid := '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a';
-  subject constant jsonb := '{"definition_id":"clued.model-program.DatasetSplit","version":"v0.1","definition_sha256":"f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77","instance_schema_sha256":"062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f"}';
-  subject_resource constant text := 'model-subject:clued.model-program.DatasetSplit/v0.1/f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77/062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f';
-  refs jsonb[]; r jsonb; a text; required text[]; g clued_private.owner_grants_v1%rowtype;
-  protected jsonb := '[]'; rows jsonb := '{}'; m public.clued_memories%rowtype;
+  subject constant jsonb := '{"definition_id":"whimwren.model-program.DatasetSplit","version":"v0.1","definition_sha256":"f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77","instance_schema_sha256":"062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f"}';
+  subject_resource constant text := 'model-subject:whimwren.model-program.DatasetSplit/v0.1/f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77/062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f';
+  refs jsonb[]; r jsonb; a text; required text[]; g whimwren_private.owner_grants_v1%rowtype;
+  protected jsonb := '[]'; rows jsonb := '{}'; m public.whimwren_memories%rowtype;
   stamp timestamptz := clock_timestamp(); row_key text; i integer; n integer;
-  receipt public.clued_audit_receipts%rowtype; e public.clued_context_events%rowtype;
+  receipt public.clued_audit_receipts%rowtype; e public.whimwren_context_events%rowtype;
 begin
   if jsonb_typeof(p_input) is distinct from 'object' or
      (select array_agg(k order by k) from jsonb_object_keys(p_input) k) is distinct from
@@ -37,21 +37,21 @@ begin
   -- Protected catalog, not user-editable Canonical Record flags. Missing issuer
   -- fails BEFORE any canonical target/receipt/event SELECT below.
   foreach a in array array['model.dataset_split.verify','model.dataset_split.recognize','model.dataset_split.producer'] loop
-    if not exists(select 1 from clued_private.owner_grant_actions c
+    if not exists(select 1 from whimwren_private.owner_grant_actions c
        where c.action=a and 'model-domain'=any(c.doors))
     then raise exception 'DOMAIN_ISSUER_NOT_REGISTERED' using errcode='42501'; end if;
     r := case when a='model.dataset_split.producer' then refs[2] else refs[1] end;
     -- Existing Native Owner request normalization accepts registered record:
     -- resources. Do not invent scope:/model-subject: resource kinds.
     required := array['record:'||(r->>'id')||'@'||(r->>'version')||'#'||(r->>'content_hash')];
-    select count(*) into n from clued_private.owner_grants_v1 x
+    select count(*) into n from whimwren_private.owner_grants_v1 x
       where x.user_id=p_binding.user_id and x.grantee_binding_id=p_binding.id and x.action=a
       and x.task_id=task and x.revoked_at is null and x.granted_at<=stamp and stamp<x.expires_at
       and x.expires_at-x.granted_at<=interval '1 hour' and x.max_uses is null
       and (select array_agg(z order by z) from unnest(x.resources) z)=
           (select array_agg(z order by z) from unnest(required) z);
     if n is distinct from 1 then raise exception 'INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS' using errcode='42501'; end if;
-    select * into strict g from clued_private.owner_grants_v1 x
+    select * into strict g from whimwren_private.owner_grants_v1 x
       where x.user_id=p_binding.user_id and x.grantee_binding_id=p_binding.id and x.action=a
       and x.task_id=task and x.revoked_at is null and x.granted_at<=stamp and stamp<x.expires_at
       and x.expires_at-x.granted_at<=interval '1 hour' and x.max_uses is null
@@ -60,7 +60,7 @@ begin
     -- token_id / receipt_id FKs and private ACL are the existing Native Owner
     -- provenance. This function never creates/consumes/mutates a grant.
     protected := protected || jsonb_build_array(jsonb_build_object(
-      'storage_source','clued_private.owner_grants_v1','id',g.id,'user_id',g.user_id,
+      'storage_source','whimwren_private.owner_grants_v1','id',g.id,'user_id',g.user_id,
       'grantee_binding_id',g.grantee_binding_id,'action',g.action,'resources',g.resources,
       'task_id',g.task_id,'token_id',g.token_id,'receipt_id',g.receipt_id,'max_uses',g.max_uses,
       'uses',g.uses,'granted_at',g.granted_at,'expires_at',g.expires_at,'revoked_at',g.revoked_at));
@@ -68,12 +68,12 @@ begin
 
   for i in 1..3 loop
     r := refs[i]; row_key := (array['permission','producer','recognition'])[i];
-    select * into m from public.clued_memories x
+    select * into m from public.whimwren_memories x
       where x.user_id=p_binding.user_id and x.id=(r->>'id')::uuid;
     if not found or m.record_schema_version is distinct from 1 or m.canonical_scope is distinct from s or
        m.lifecycle_status is distinct from 'active' or m.version::text is distinct from r->>'version' or
        m.content_hash is distinct from r->>'content_hash' or
-       clued_private.record_currentness_fence(p_binding.user_id,m.id,array[s]) is distinct from 'CURRENT'
+       whimwren_private.record_currentness_fence(p_binding.user_id,m.id,array[s]) is distinct from 'CURRENT'
     then raise exception 'SERVER_RECORD_VERSION_HASH_OR_CURRENTNESS' using errcode='42501'; end if;
     rows := rows || jsonb_build_object(row_key,jsonb_build_object(
       'id',m.id,'version',m.version,'content_hash',m.content_hash,'canonical_scope',m.canonical_scope,
@@ -86,7 +86,7 @@ begin
   if not found or receipt.status is distinct from 'committed' or receipt.operation_family is distinct from 'record_mutation' or
      cardinality(receipt.event_ids) is distinct from 1
   then raise exception 'RECEIPT_SOURCE_UNAVAILABLE_OR_NOT_COMMITTED' using errcode='42501'; end if;
-  select * into e from public.clued_context_events x
+  select * into e from public.whimwren_context_events x
     where x.user_id=p_binding.user_id and x.id::text=receipt.event_ids[1];
   if not found then raise exception 'EVENT_SOURCE_UNAVAILABLE' using errcode='42501'; end if;
   rows := rows || jsonb_build_object('receipt',jsonb_build_object(
@@ -103,17 +103,17 @@ begin
     'started_at',stamp,'subject',subject);
 end $$;
 
-create or replace function public.clued_model_dataset_split_verify_candidate(p_token_hash text,p_input jsonb)
+create or replace function public.whimwren_model_dataset_split_verify_candidate(p_token_hash text,p_input jsonb)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
   s constant text := 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
-  b public.clued_agent_bindings; after_b public.clued_agent_bindings;
+  b public.whimwren_agent_bindings; after_b public.whimwren_agent_bindings;
   first jsonb; final jsonb; p jsonb; producer jsonb; recognition jsonb; receipt jsonb; event jsonb;
   principal jsonb; g jsonb; now_at timestamptz; expected_targets jsonb;
   permission_not_before timestamptz; permission_expires_at timestamptz;
 begin
-  b := clued_private.resolve_binding(p_token_hash,'context:read',s);
-  first := clued_private.model_domain_source_candidate(b,p_input);
+  b := whimwren_private.resolve_binding(p_token_hash,'context:read',s);
+  first := whimwren_private.model_domain_source_candidate(b,p_input);
   p:=first->'private_rows'->'permission'; producer:=first->'private_rows'->'producer';
   recognition:=first->'private_rows'->'recognition'; receipt:=first->'private_rows'->'receipt'; event:=first->'private_rows'->'event';
   principal:=first->'principal'; g:=p->'type_fields'->'domain_permission'; now_at:=clock_timestamp();
@@ -147,7 +147,7 @@ begin
      g->'principal' is distinct from principal or g->'producer_registration_ref' is distinct from p_input->'producer_registration_ref' or
      permission_not_before>now_at or now_at>=permission_expires_at
   then raise exception 'DOMAIN_BINDING_INVALID' using errcode='42501'; end if;
-  if producer->'type_fields'->'domain_producer' is distinct from jsonb_build_object('service','clued-cloud/supabase',
+  if producer->'type_fields'->'domain_producer' is distinct from jsonb_build_object('service','whimwren-cloud/supabase',
      'role','EXISTING_MODEL_DOMAIN_AUTHORITY_DELEGATE','domain_owner','MODEL PROGRAM',
      'environment','NON_PRODUCTION','principal',principal,
      'authority_registry_sha256','b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc')
@@ -157,7 +157,7 @@ begin
      g->>'contract_sha256' is distinct from 'd8599ca8148f63a7893133ad3b13426edab25f3f48bc5291b1fb7c038a04754f' or
      g->'subject' is distinct from first->'subject' or g->'permission_record_ref' is distinct from p_input->'permission_record_ref' or
      g->'producer_registration_ref' is distinct from p_input->'producer_registration_ref' or
-     g->'producer' is distinct from jsonb_build_object('service','clued-cloud/supabase','subject_id',b.user_id,'binding_id',b.id) or
+     g->'producer' is distinct from jsonb_build_object('service','whimwren-cloud/supabase','subject_id',b.user_id,'binding_id',b.id) or
      g->>'effect' is distinct from 'NON_PRODUCTION_DEFINITION_RECOGNITION_ONLY' or
      recognition->>'receipt_id' is distinct from receipt->>'id'
   then raise exception 'RECOGNITION_BINDING_INVALID' using errcode='42501'; end if;
@@ -173,8 +173,8 @@ begin
      (receipt->>'canonical_version')::bigint<=0 or
      event->'committed_canonical_version' is distinct from receipt->'canonical_version'
   then raise exception 'TRANSACTION_ACTOR_TARGET_OR_VERSION_INVALID' using errcode='42501'; end if;
-  after_b:=clued_private.resolve_binding(p_token_hash,'context:read',s);
-  final:=clued_private.model_domain_source_candidate(after_b,p_input);
+  after_b:=whimwren_private.resolve_binding(p_token_hash,'context:read',s);
+  final:=whimwren_private.model_domain_source_candidate(after_b,p_input);
   if clock_timestamp()<(first->>'started_at')::timestamptz or after_b.id is distinct from b.id or after_b.user_id is distinct from b.user_id or
      final->'native_grants' is distinct from first->'native_grants' or
      (select jsonb_object_agg(k,v-'evaluated_at') from jsonb_each(final->'private_rows') x(k,v))
@@ -182,7 +182,7 @@ begin
   then raise exception 'SOURCE_OR_AUTHORITY_CHANGED_DURING_READ' using errcode='42501'; end if;
   -- Sample after the last read, not entry time. Native window and original
   -- typed domain window must remain valid at acceptance.
-  perform clued_private.resolve_binding(p_token_hash,'context:read',s);
+  perform whimwren_private.resolve_binding(p_token_hash,'context:read',s);
   now_at:=clock_timestamp();
   if exists(select 1 from jsonb_array_elements(final->'native_grants') x
      where now_at<(x->>'granted_at')::timestamptz or now_at>=(x->>'expires_at')::timestamptz) or
@@ -200,6 +200,6 @@ end $$;
 
 -- Explicitly no runtime exposure in this candidate. Registration/read contracts
 -- are separate; formal installation must use the existing migration/Owner door.
-revoke all on function clued_private.model_domain_source_candidate(public.clued_agent_bindings,jsonb),
-  public.clued_model_dataset_split_verify_candidate(text,jsonb) from public,anon,authenticated,service_role;
+revoke all on function whimwren_private.model_domain_source_candidate(public.whimwren_agent_bindings,jsonb),
+  public.whimwren_model_dataset_split_verify_candidate(text,jsonb) from public,anon,authenticated,service_role;
 -- No GRANT EXECUTE here. No INSERT into issuer catalog or Owner grants here.

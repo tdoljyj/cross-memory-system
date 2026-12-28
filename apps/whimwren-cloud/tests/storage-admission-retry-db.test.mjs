@@ -21,7 +21,7 @@ const cloud=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const uuid=()=>crypto.randomUUID();
 
 test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:240000},async t=>{
- const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'kooyumi-registration-db-'));
+ const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'whimwren-registration-db-'));
  const databaseDir=path.join(directory,'database'),runId=uuid();
  const ownership={run_id:runId,parent,directory,database_dir:databaseDir};
  await fs.writeFile(path.join(directory,'Ownership.json'),JSON.stringify(ownership)+'\n',{flag:'wx'});
@@ -29,7 +29,7 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
   assert.equal(await fs.realpath(parent),parent);
   const actual=await fs.realpath(directory);
   assert.equal(actual,directory);assert.equal(path.dirname(actual),parent);
-  assert.ok(path.basename(actual).startsWith('kooyumi-registration-db-'));
+  assert.ok(path.basename(actual).startsWith('whimwren-registration-db-'));
   assert.equal((await fs.lstat(directory)).isSymbolicLink(),false);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(actual,'Ownership.json'),'utf8')),ownership);
   return actual;

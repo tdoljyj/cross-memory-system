@@ -1,6 +1,6 @@
 {
-  "schema": "clued.ci-uncovered-tests/2",
-  "note": "Test files no required suite runs, each with why (scripts/ci/check-tests-covered.mjs; FABLE-tests-outside-required-suites-20261121 §2.3). kind: environment (needs what the required checks do not have), stale-or-suspect (ran and failed), other-workflow (another workflow runs it on pull requests; workflow names the file), unsorted (never ran, not yet sorted; one file per entry), archive (sealed directories; the only kind that may be a pattern). A file that starts to run, or is removed, must leave this table: the check fails otherwise. The list only shrinks: from schema clued.ci-uncovered-tests/2 the check fails on an entry the base commit does not list (FABLE-defect-remediation-plan-20261124 §3.6). platformGaps: a test registered for one platform (if on process.platform around a registration, or a skip on it) in a file whose suites run on other platforms only; path, line, platform, Task and reason; it only shrinks per file and platform once the base has it (2f404059).",
+  "schema": "whimwren.ci-uncovered-tests/2",
+  "note": "Test files no required suite runs, each with why (scripts/ci/check-tests-covered.mjs; FABLE-tests-outside-required-suites-20261121 §2.3). kind: environment (needs what the required checks do not have), stale-or-suspect (ran and failed), other-workflow (another workflow runs it on pull requests; workflow names the file), unsorted (never ran, not yet sorted; one file per entry), archive (sealed directories; the only kind that may be a pattern). A file that starts to run, or is removed, must leave this table: the check fails otherwise. The list only shrinks: from schema whimwren.ci-uncovered-tests/2 the check fails on an entry the base commit does not list (FABLE-defect-remediation-plan-20261124 §3.6). platformGaps: a test registered for one platform (if on process.platform around a registration, or a skip on it) in a file whose suites run on other platforms only; path, line, platform, Task and reason; it only shrinks per file and platform once the base has it (2f404059).",
   "tests": [
     {
       "path": "apps/whimwren-cloud/evals/public-mcp/a03-contract.test.mjs",
@@ -290,7 +290,7 @@
       "path": "tests/test_model_development_whimwren_currentness.cjs",
       "kind": "unsorted",
       "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
-      "reason": "Node 测试却用 Python 式 test_*.cjs 命名，没有套件跑它；文件名被 config/clued-handover-external-acceptance.json（Owner 签名）钉住，不能单独改名；C4 处理"
+      "reason": "Node 测试却用 Python 式 test_*.cjs 命名，没有套件跑它；文件名被 config/whimwren-handover-external-acceptance.json（Owner 签名）钉住，不能单独改名；C4 处理"
     },
     {
       "path": "tests/test_model_development_currentness_channel.py",
@@ -302,13 +302,13 @@
       "path": "tests/test_model_development_host_bridge.cjs",
       "kind": "unsorted",
       "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
-      "reason": "Node 测试却用 Python 式 test_*.cjs 命名，没有套件跑它；文件名被 config/clued-handover-external-acceptance.json（Owner 签名）钉住，不能单独改名；C4 处理"
+      "reason": "Node 测试却用 Python 式 test_*.cjs 命名，没有套件跑它；文件名被 config/whimwren-handover-external-acceptance.json（Owner 签名）钉住，不能单独改名；C4 处理"
     },
     {
       "path": "tests/test_model_development_request_host.cjs",
       "kind": "unsorted",
       "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
-      "reason": "Node 测试却用 Python 式 test_*.cjs 命名，没有套件跑它；文件名被 config/clued-handover-external-acceptance.json（Owner 签名）钉住，不能单独改名；C4 处理"
+      "reason": "Node 测试却用 Python 式 test_*.cjs 命名，没有套件跑它；文件名被 config/whimwren-handover-external-acceptance.json（Owner 签名）钉住，不能单独改名；C4 处理"
     },
     {
       "path": "tests/test_model_development_windows_namespace.py",
@@ -607,7 +607,7 @@
       "path": "work/independent-ci-resident-v1/reinstall/qualification/real-upgrade-flow.mjs",
       "kind": "environment",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "有意不叫 *.test.mjs：只在 Windows PowerShell 5.1 上、显式设 CLUED_UPGRADE_REPLAY=1 并给两份固定 checkout 时复放历史升级，必需检查没有这个环境（reinstall/README.md）"
+      "reason": "有意不叫 *.test.mjs：只在 Windows PowerShell 5.1 上、显式设 WHIMWREN_UPGRADE_REPLAY=1 并给两份固定 checkout 时复放历史升级，必需检查没有这个环境（reinstall/README.md）"
     },
     {
       "path": "work/independent-ci-resident-v1/upgrader/test/drill-upgrade.test.mjs",

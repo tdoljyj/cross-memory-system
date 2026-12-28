@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-const dir=await mkdtemp(path.join(os.tmpdir(),'clued-owner-lifecycle-worker-'));
+const dir=await mkdtemp(path.join(os.tmpdir(),'whimwren-owner-lifecycle-worker-'));
 const output=path.join(dir,'lifecycle.mjs'),vaultOutput=path.join(dir,'vault.mjs');
 const readOutput=path.join(dir,'read-agent.mjs');
 await build({entryPoints:[fileURLToPath(new URL('../worker/storage-owner-lifecycle.ts',import.meta.url))],outfile:output,bundle:true,platform:'node',format:'esm'});
@@ -21,12 +21,12 @@ async function fixture(options={}){
   const vault={current_key_id:'test',keys:{test:randomBytes(32).toString('base64url')}},storage=await createStorageCredentialVault(vault);
   const ctx={owner_id:owner,connection_id:connection,provider:'google-drive',provider_subject:'synthetic-provider-owner',oauth_client_id:'synthetic.apps.googleusercontent.com',credential_version:1};
   const envelope=await storage.seal(JSON.stringify({access_token:'synthetic-access-token',refresh_token:'synthetic-refresh-token',token_type:'Bearer',scope:'synthetic',expires_at_ms:Date.now()+(options.expired?-1:3600000)}),ctx);
-  const descriptor={...ctx,connection_version:2,profile_id:profile,profile_version:1,credential_envelope:envelope,root_folder_id:'synthetic-root',root_parent_id:'my-drive',created_by_clued:options.created!==false,
+  const descriptor={...ctx,connection_version:2,profile_id:profile,profile_version:1,credential_envelope:envelope,root_folder_id:'synthetic-root',root_parent_id:'my-drive',created_by_whimwren:options.created!==false,
     ...(options.whole?{root_trash_confirmation_mode:STORAGE_OWNER_WHOLE_ROOT_MODE}:{})};
   const row={id:connection,version:2,provider:'google-drive',state:'active',auth_mode:'account_policy',profile_id:profile,profile_version:1,project_id:project,
     policy_active:true,actions:['inspect','create_file','create_topic'],database_execution_enabled:true,profile_current:true,access_digest_missing:{count:0,directories:[]},
     managed_root:'/whimwren-cloud/google-drive/synthetic-root',root_folder_id:'synthetic-root',root_parent_id:'my-drive',root_name:'Stale registered label',tracks:['资料'],
-    created_by_clued:descriptor.created_by_clued,root_stop_generation:1,root_stopped:false,normal_use_enabled:false,refresh_enabled:false};
+    created_by_whimwren:descriptor.created_by_whimwren,root_stop_generation:1,root_stopped:false,normal_use_enabled:false,refresh_enabled:false};
   const calls=[],provider=[],oauthCalls=[];let state,rootVersion='3',trashed=false,patches=0,prepared=false,savedConfirmation;
   const metadata=()=>({id:'synthetic-root',name:'Actual Drive folder',mimeType:'application/vnd.google-apps.folder',parents:['my-drive'],version:rootVersion,
     trashed,ownedByMe:true,isAppAuthorized:true,capabilities:{canTrash:true}});

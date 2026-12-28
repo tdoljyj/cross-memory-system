@@ -130,13 +130,17 @@ function trustedArchiveIndex(name, id, steps) {
 // Whimwren 改名 B4（PR-2）：三个工作流换成 PR-1 预登记的终版字节，按终版重钉：contract-placement 8b105a25/ff180672 ->
 // eaad3547/5ea912dd（guard step 1e00da4d -> 759ae9ba），gitleaks 59cd67f7/5e502267 -> 4f841a85/9a0664ed，
 // trivy 980dcc44/f0c3f60d -> d1b1c8db/6f986241（两者 guard step b0077e02 -> 86e68b19）；closure 不变。
+// Whimwren 改名 B4（第三轮）：三个工作流换成第三轮预登记的字节（中继受众 whimwren-hosted-relay-v1；gitleaks 标记两种名都认、
+// 重钉五个值；contract-placement 再定义 __WHIMWREN_BUILD_SHA__），按新字节重钉 workflow/definition：contract-placement
+// eaad3547/5ea912dd -> 9b1ef4ab/cabbb2de，gitleaks 4f841a85/9a0664ed -> 8a0d579e/2ff4b0cb，trivy d1b1c8db/6f986241 -> b40a5e73/52b09145；
+// 三者 guard step（759ae9ba、86e68b19）与 closure 不变。
 const REGISTERED_PRE_BOOTSTRAP = [
   {
     "file": "contract-placement.yml",
     "job": "contract-placement",
     "lifecycle": "ordinary-qualified-subject-guard-v1",
-    "workflow_sha256": "eaad3547e32139de79803d376faa10989fe20030dd212874f779f346fb2e88af",
-    "definition_sha256": "5ea912dd7786d8ec9271fab49230f4bc8df7278b6cd15b4aedd322353a2b36e7",
+    "workflow_sha256": "9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296",
+    "definition_sha256": "cabbb2de8edccf10ea3d040c5c31c24076586d82fa749865fa5dd19033f40e95",
     "guardIndex": 2,
     "bootstrapIndex": 3,
     "guard_step_sha256": "759ae9bac6b602ab0a23ef85baf62f8f3e623fe5215541f0c10a69f05afee9f5",
@@ -148,8 +152,8 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "gitleaks.yml",
     "job": "gitleaks-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "4f841a850f1b3845c46dfe1662ea4e2c01d8b9a5b597be2d043ae2c5a79b1b35",
-    "definition_sha256": "9a0664ed74a7d669e2a70e3b740792d423ca777f956b7ab096712006032fbf5d",
+    "workflow_sha256": "8a0d579e5951f672beb9ac1517eff5951c05a7649f3fb9d55f84f7dd3153f3c5",
+    "definition_sha256": "2ff4b0cb8f5e6f351581bcc1a2b422244d2163d5720e64a82d910f6d2284e2fe",
     "guardIndex": 1,
     "bootstrapIndex": 2,
     "guard_step_sha256": "86e68b19acd26d93293fd38b51ee97d7e355be50ffa7909848d2f84125fdbe68",
@@ -163,8 +167,8 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "trivy.yml",
     "job": "trivy-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "d1b1c8db5ccb65fcb7fafbcf07e1cfcb01f8198d797cf55f152766f4cf4340a1",
-    "definition_sha256": "6f986241509ef65b8165bcdf8e11829fbf6a0eadda97a517ff7e319296e04487",
+    "workflow_sha256": "b40a5e73c7e5a6277b398a198aed847cbc0fb440699ae828055c64d6c37786dd",
+    "definition_sha256": "52b09145e66592d7af220cf0205e1505215bb348d8ecfdc6dc8dbd85427d87c9",
     "guardIndex": 1,
     "bootstrapIndex": 2,
     "guard_step_sha256": "86e68b19acd26d93293fd38b51ee97d7e355be50ffa7909848d2f84125fdbe68",

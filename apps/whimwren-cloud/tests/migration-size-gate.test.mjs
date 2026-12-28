@@ -17,7 +17,7 @@ const AT = Math.floor(LIMIT * 0.85);
 const BELOW = AT - 1;
 
 function withFiles(texts, body) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-size-gate-'));
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-size-gate-'));
   try {
     const files = texts.map((text, index) => {
       const file = path.join(dir, `2026112${index}000000_fixture_${index}.sql`);
@@ -51,19 +51,19 @@ test('at the threshold a new table is refused with its file, line and statement;
   assert.equal(verdict(AT + 10_000_000, table).status, 1);
   const below = verdict(BELOW, table);
   assert.equal(below.status, 0, below.stdout + below.stderr);
-  const functions = `create or replace function clued_private.size_gate_fixture_v1(p_at timestamptz) returns integer
+  const functions = `create or replace function whimwren_private.size_gate_fixture_v1(p_at timestamptz) returns integer
 language plpgsql set search_path = '' as $$
 declare n integer;
 begin
   create temp table if not exists size_gate_scratch(a int);
   create index on size_gate_scratch(a);
-  execute 'create table clued_private.never_at_migration_time(a int)';
+  execute 'create table whimwren_private.never_at_migration_time(a int)';
   delete from public.whimwren_memory_audit where occurred_at < p_at - interval '30 days';
   get diagnostics n = row_count;
   return n;
 end $$;
-revoke execute on function clued_private.size_gate_fixture_v1(timestamptz) from public, anon, authenticated, service_role;
-grant execute on function clued_private.size_gate_fixture_v1(timestamptz) to postgres;
+revoke execute on function whimwren_private.size_gate_fixture_v1(timestamptz) from public, anon, authenticated, service_role;
+grant execute on function whimwren_private.size_gate_fixture_v1(timestamptz) to postgres;
 comment on table public.whimwren_memory_audit is 'create table and create index in a comment string';
 update public.whimwren_continuity_sessions set restored_currentness_vector = null where ended_at < now() - interval '35 days';
 delete from public.whimwren_memory_audit where occurred_at < now() - interval '30 days';
@@ -127,8 +127,8 @@ test('temporary tables, comments, strings, constraints without storage and plpgs
 });
 
 test('a declared shrink migration may add indexes only, and only a declaration before the first statement counts', () => {
-  const shrink = '-- Retention indexes for the sweep.\n-- clued-release: shrink receipts are deleted by created_at\n';
-  const index = 'create index if not exists clued_audit_receipts_created_idx on public.whimwren_audit_receipts(created_at);\n';
+  const shrink = '-- Retention indexes for the sweep.\n-- whimwren-release: shrink receipts are deleted by created_at\n';
+  const index = 'create index if not exists whimwren_audit_receipts_created_idx on public.whimwren_audit_receipts(created_at);\n';
   assert.equal(verdict(AT, `${shrink}${index}`).status, 0);
   assert.equal(verdict(AT, `${shrink}do $$ begin execute 'create index i on public.t(a)'; end $$;\n`).status, 0);
   // An index a DO body builds from a literal is still an index (§12: the literal is judged as the statement it holds).
@@ -140,11 +140,11 @@ test('a declared shrink migration may add indexes only, and only a declaration b
     assert.match(result.stderr, /shrink/);
   }
   // After a statement, in a string or in a block comment, the words declare nothing.
-  assert.equal(verdict(AT, `select 1;\n-- clued-release: shrink late\n${index}`).status, 1);
-  assert.equal(verdict(AT, `select '-- clued-release: shrink in a string';\n${index}`).status, 1);
-  assert.equal(verdict(AT, `/*\n-- clued-release: shrink in a block comment\n*/\n${index}`).status, 1);
+  assert.equal(verdict(AT, `select 1;\n-- whimwren-release: shrink late\n${index}`).status, 1);
+  assert.equal(verdict(AT, `select '-- whimwren-release: shrink in a string';\n${index}`).status, 1);
+  assert.equal(verdict(AT, `/*\n-- whimwren-release: shrink in a block comment\n*/\n${index}`).status, 1);
   // The release compatibility marker may sit next to it.
-  assert.equal(verdict(AT, `-- clued-release: breaking drops an old column\n${shrink}${index}`).status, 0);
+  assert.equal(verdict(AT, `-- whimwren-release: breaking drops an old column\n${shrink}${index}`).status, 0);
 });
 
 test('every named file is judged and the refusal names the file that adds', () => {
@@ -231,7 +231,7 @@ test('a placeholder object type and a built create table or index are refused (�
   refusedAt(`do $$ begin execute format('create %s', 'unique index i on public.t(a)'); end $$;`);
   refusedAt(`do $$ declare u text := 'unique'; begin execute 'create ' || u || ' index i on public.t(a)'; end $$;`, /… index i on/);
   refusedAt(`do $$ begin execute 'create ' || 'table public.x(a int)'; end $$;`, /… table public\.x/);
-  const shrink = verdict(AT, `-- clued-release: shrink receipts by created_at\ndo $$ begin execute format('create %s index i on public.t(a)', 'unique'); end $$;\n`);
+  const shrink = verdict(AT, `-- whimwren-release: shrink receipts by created_at\ndo $$ begin execute format('create %s index i on public.t(a)', 'unique'); end $$;\n`);
   assert.equal(shrink.status, 1, shrink.stdout + shrink.stderr);
   passedAt(`do $$ declare p text := 'p'; t text := 't'; begin execute format('create policy %I on public.%I using (true)', p, t); end $$;`);
   passedAt(patch(`'create function'`, `'create or replace function'`));

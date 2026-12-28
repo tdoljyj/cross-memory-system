@@ -3,7 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { BRING_UP_PERMISSIONS, HEAD_READS, HEAD_READ_EVERY_MS, trainBringUp } from './whimwren-train-bring-up.mjs';
+import * as bringUpModule from './whimwren-train-bring-up.mjs';
+
+const { BRING_UP_PERMISSIONS, HEAD_READS, HEAD_READ_EVERY_MS, trainBringUp } = bringUpModule;
 
 const REPO = 'owner/repo', APP = 5164952, PR = 7;
 const h = c => c.repeat(40);
@@ -138,4 +140,98 @@ test('执行者 App 先认新名 WHIMWREN_ADMISSION_APP_*，新名为空时退�
   assert.equal(unconfigured.result, 'skipped');
   assert.match(unconfigured.reason, /WHIMWREN_ADMISSION_APP_ID/);
   assert.deepEqual(gh.calls, []);
+});
+
+// 任务 86ff3f0b（D:/w/tmp/PLAN-86ff3f0b-train-card-20261226.md §2.6）：三种结果各补一条 PR 评论作通知。修前红：函数不存在。
+// 假 GitHub：评论存在内存里，POST 进去的下次读得到。mint、list、post：对应请求的回答状态；hang：这条请求一直不答，直到被中止（expire 代替时限到点）。
+function commentHub({ mint = 201, list = 200, post = 201, existing = [], hang = null, expire = null } = {}) {
+  const calls = [], comments = new Map();
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url), method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method, path: u.pathname, search: u.search, body, bearer: init.headers.authorization, signal: init.signal });
+    if (hang && u.pathname.endsWith(hang)) return new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      expire(init.signal);
+    });
+    if (u.pathname === `/repos/${REPO}/installation`) return json({ id: 9, permissions: { pull_requests: 'write' } });
+    if (u.pathname === '/app/installations/9/access_tokens') return json({ token: 'comment-secret' }, mint);
+    const match = u.pathname.match(new RegExp(`^/repos/${REPO}/issues/(\\d+)/comments$`));
+    if (match) {
+      const pr = Number(match[1]);
+      const rows = comments.get(pr) ?? [...existing];
+      comments.set(pr, rows);
+      if (method === 'GET') return json(list === 200 ? rows : { message: 'boom' }, list);
+      if (post === 201) rows.push({ body: body.body, performed_via_github_app: { id: APP } });
+      return json({ id: rows.length }, post);
+    }
+    return assert.fail(`unexpected request ${method} ${url}`);
+  };
+  return { calls, comments, fetchImpl, posts: () => calls.filter(c => c.method === 'POST' && c.path.endsWith('/comments')) };
+}
+const NOTICE = Object.freeze({ pr: PR, headSha: HEAD, state: 'landed', batchId: 'f'.repeat(64), headline: '已合入 main。不用动手。',
+  next: '无需动作，列车自动推进。', detailsUrl: `https://github.com/${REPO}/commit/${MAIN}` });
+const MARKER = `<!-- whimwren-train-result:v1 head=${HEAD} state=landed batch=none -->`;
+const post = async (hub, notices = [NOTICE], extra = {}) => {
+  const lines = [];
+  await bringUpModule.postTrainResults({ env: ENV, fetchImpl: hub.fetchImpl, notices, log: line => lines.push(line), ...extra });
+  return lines;
+};
+
+test('结果评论：令牌只申请 pull_requests: write；正文首行是标记；连发两次只 POST 一次', async () => {
+  const hub = commentHub();
+  assert.deepEqual(await post(hub), []);
+  assert.deepEqual(await post(hub), []);
+  assert.deepEqual(bringUpModule.COMMENT_PERMISSIONS, { pull_requests: 'write' });
+  assert.deepEqual(hub.calls.filter(c => c.path.endsWith('/access_tokens'))[0].body, { repositories: ['repo'], permissions: { pull_requests: 'write' } });
+  assert.equal(hub.posts().length, 1);
+  assert.equal(hub.posts()[0].bearer, 'Bearer comment-secret');
+  assert.equal(hub.posts()[0].body.body,
+    `${MARKER}\n${NOTICE.headline}\n\n**下一步**：${NOTICE.next}\n\n详情：${NOTICE.detailsUrl}`);
+  assert.ok(hub.calls.every(c => c.signal instanceof AbortSignal), '每个请求都带时限');
+});
+
+test('结果评论：一拍多条共用一枚令牌；退队按批号分开，同一批只发一次', async () => {
+  const hub = commentHub();
+  const released = batchId => ({ ...NOTICE, state: 'released', batchId });
+  await post(hub, [NOTICE, released('1'.repeat(64)), released('1'.repeat(64)), released('2'.repeat(64))]);
+  assert.equal(hub.calls.filter(c => c.path.endsWith('/access_tokens')).length, 1);
+  assert.deepEqual(hub.posts().map(c => c.body.body.split('\n')[0]), [MARKER,
+    `<!-- whimwren-train-result:v1 head=${HEAD} state=released batch=${'1'.repeat(64)} -->`,
+    `<!-- whimwren-train-result:v1 head=${HEAD} state=released batch=${'2'.repeat(64)} -->`]);
+});
+
+test('结果评论：别人贴了同样的标记仍会发', async () => {
+  const hub = commentHub({ existing: [{ body: MARKER, performed_via_github_app: null }, { body: MARKER, performed_via_github_app: { id: 1 } }] });
+  await post(hub);
+  assert.equal(hub.posts().length, 1);
+});
+
+test('结果评论：铸令牌失败、读评论 500、满 100 条、POST 403、超时都不抛，只记一行；读不出时不 POST；日志不含令牌', async t => {
+  // 时限不等真时钟：AbortSignal.timeout 换成手动到点的信号，并核对时限是 10 秒。
+  const signals = new Map(), limits = new Set();
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController();
+    limits.add(ms);
+    signals.set(controller.signal, controller);
+    return controller.signal;
+  });
+  const expire = signal => signals.get(signal).abort(new Error('timed out'));
+  const full = Array.from({ length: 100 }, (_, i) => ({ body: `comment ${i}` }));
+  for (const [shape, posts] of [[{ mint: 422 }, 0], [{ list: 500 }, 0], [{ existing: full }, 0], [{ post: 403 }, 1],
+    [{ hang: '/comments' }, 0], [{ hang: '/installation' }, 0]]) {
+    const hub = commentHub({ ...shape, expire });
+    const lines = await post(hub);
+    assert.equal(lines.length, 1, JSON.stringify(shape));
+    const line = JSON.parse(lines[0]);
+    assert.deepEqual([line.train_comment, line.pr], ['skipped', PR], lines[0]);
+    assert.ok(line.reason, lines[0]);
+    assert.doesNotMatch(lines[0], /comment-secret|Bearer|PRIVATE KEY/);
+    assert.equal(hub.posts().length, posts, JSON.stringify(shape));
+    if (shape.hang) assert.equal(line.reason, 'timed out');
+  }
+  assert.deepEqual([...limits], [10_000]);
+  const unconfigured = await post(commentHub(), [NOTICE], { env: { GITHUB_REPOSITORY: REPO } });
+  assert.equal(JSON.parse(unconfigured[0]).train_comment, 'skipped');
+  await bringUpModule.postTrainResults({ env: ENV, fetchImpl: async () => { throw new Error('socket hang up'); }, notices: [NOTICE],
+    log: () => { throw new Error('log broken'); } });
 });

@@ -66,7 +66,7 @@
 
 **1. 权限对象**
 
-- 旧模式是逐客户端授权 `clued_private.storage_client_grants_v1`，按 connection + Binding 存储。其 `actions` 约束为 `{inspect, create_file, create_topic}` 的**子集**（`<@`，`..._account_connection_v1.sql:28`）。
+- 旧模式是逐客户端授权 `whimwren_private.storage_client_grants_v1`，按 connection + Binding 存储。其 `actions` 约束为 `{inspect, create_file, create_topic}` 的**子集**（`<@`，`..._account_connection_v1.sql:28`）。
 - 新模式是账号策略 `storage_account_policies_v2`，连接的 `auth_mode ∈ {legacy, account_policy, revoked}`。其 `actions` 被**精确**钉死为这三项（`..._account_policy_foundation_v2.sql:63-64`）。
 - 策略行除状态列外不可变（触发器，`foundation_v2.sql:182-187`）。
 - 判定器 `storage_policy_evaluate_v2` 会重算摘要，并与行内的 `scope_digest` 比对（`:339-340`）。摘要函数 `storage_policy_scope_digest_v2` 把合同名 `whimwren.storage-account-scope/2` 和 actions 三元组都写死在函数体里（`:143-148`）。
@@ -87,7 +87,7 @@
 
 **3. 判定器已预留**
 
-- 线上 `public.clued_resource_center_authority_v1` 以 `..._authority_denial_reasons_v1.sql:20` 起的函数体为准（`create or replace`）；原始定义在 `..._artifact_authority_v1.sql:346-491`。
+- 线上 `public.whimwren_resource_center_authority_v1` 以 `..._authority_denial_reasons_v1.sql:20` 起的函数体为准（`create or replace`）；原始定义在 `..._artifact_authority_v1.sql:346-491`。
 - 它接受 `create/write/replace/move/rename/delete` 六种操作，并校验操作形状：
   - `delete` 只有源；
   - `move` / `rename` 有源和目标；
@@ -106,7 +106,7 @@
 
 **5. 只读观测**
 
-- 已有 Owner 专用的目录探针 `clued_storage_directory_probe_v1`，只授予 `authenticated`，需要原生 Owner 会话（`..._directory_probe_v1.sql:165`）。
+- 已有 Owner 专用的目录探针 `whimwren_storage_directory_probe_v1`，只授予 `authenticated`，需要原生 Owner 会话（`..._directory_probe_v1.sql:165`）。
 - 探针只做 GET 元数据和边界扫描，不读正文，也不对 Agent 开放。
 
 **6. 目录登记**
@@ -183,7 +183,7 @@
 - 新增摘要合同 `whimwren.storage-account-scope/3`，把写入等级集合纳入摘要。策略表新增不可变列 `scope_contract`（默认 `whimwren.storage-account-scope/2`，由迁移补齐；不可变触发器按原规则覆盖该列）。判定器按该列选择算法，绝不用新算法去重算旧行。
 - 开关写入等级 = 换一份策略（新 `policy_id`，`auth_generation` +1）。前提是该根处于 quiet 状态，即没有 queued / prepared / started / uncertain 的作业；不 quiet 就拒绝，与 AccountStorageInheritance §7 的 legacy→account-policy 切换采用同一锁顺序和 quiet 复核。已消费或结果未知的作业绝不重新授权。（P3 实现对排队作业与锁序的具体处理见下条实现说明，以其为准。）
 - 旧模式 `storage_client_grants_v1` 不扩展。新等级只在 `account_policy` 模式下提供；legacy 连接须先迁移。
-- **P3 实现说明（2026-09-30，Owner Decision `12bc7e24-e54c-4e80-9238-7d6d46705676`）**：分两步交付。A 部分（迁移 `20260930080000`）只加 `modify` 等级、`scope_contract` 列、`/3` 摘要和原生换策略事务 `clued_storage_write_access_v1`，提交接口仍只收 `create`；改名与文件移动的执行在 B 部分。换策略只持 root advisory 锁（与各判定器、提交、begin 串行），不是上文所说 legacy→account-policy 切换的完整锁序。没有 prepared / started / uncertain 的意图才可换策略；该连接仍在排队（既无意图也无派发结果、没有 provider effect）的作业在同一事务内按 Worker 相同的派发结果回执取消为 `denied`，不会被新策略重新授权，也不会让 Owner 因一个永远无法派发的作业而无法关闭等级。关闭 `modify` 同样换策略，新策略仍为 `/3`。换策略前先复核当前策略摘要，范围已漂移时拒绝，不借换等级重新同意范围。 B 部分（迁移 `20260930100000`）在既有作业链上执行 rename 与文件 move：提交时带调用方观测到的 `source_file_version`，执行器在任何预留前比对；provider attempt 为 `whimwren.storage-modify-attempt/1`；provider attempt 同时记录文件的内容标识（大小、headRevisionId、校验和），核验合同为 `whimwren.storage-rename-verified/1` / `whimwren.storage-move-verified/1`（identity、ancestors、stable_state、unique_name、source_vacated、content_unchanged），写后内容标识必须不变，否则保持围栏，不把并发修改结算进登记；祖先目录按 ID 链核对，不钉目录版本；结算以 `artifact_update` 按授权时的版本 CAS 更新同一 Artifact。结果不确定时的 GET 恢复（定时 / 原生恢复）已覆盖 rename / move，只读核验后走同一核验记录结算，绝不重复 effect。登记版本落后于 Drive 的文件会一直被拒（fail closed），需 Owner 重新登记。
+- **P3 实现说明（2026-09-30，Owner Decision `12bc7e24-e54c-4e80-9238-7d6d46705676`）**：分两步交付。A 部分（迁移 `20260930080000`）只加 `modify` 等级、`scope_contract` 列、`/3` 摘要和原生换策略事务 `whimwren_storage_write_access_v1`，提交接口仍只收 `create`；改名与文件移动的执行在 B 部分。换策略只持 root advisory 锁（与各判定器、提交、begin 串行），不是上文所说 legacy→account-policy 切换的完整锁序。没有 prepared / started / uncertain 的意图才可换策略；该连接仍在排队（既无意图也无派发结果、没有 provider effect）的作业在同一事务内按 Worker 相同的派发结果回执取消为 `denied`，不会被新策略重新授权，也不会让 Owner 因一个永远无法派发的作业而无法关闭等级。关闭 `modify` 同样换策略，新策略仍为 `/3`。换策略前先复核当前策略摘要，范围已漂移时拒绝，不借换等级重新同意范围。 B 部分（迁移 `20260930100000`）在既有作业链上执行 rename 与文件 move：提交时带调用方观测到的 `source_file_version`，执行器在任何预留前比对；provider attempt 为 `whimwren.storage-modify-attempt/1`；provider attempt 同时记录文件的内容标识（大小、headRevisionId、校验和），核验合同为 `whimwren.storage-rename-verified/1` / `whimwren.storage-move-verified/1`（identity、ancestors、stable_state、unique_name、source_vacated、content_unchanged），写后内容标识必须不变，否则保持围栏，不把并发修改结算进登记；祖先目录按 ID 链核对，不钉目录版本；结算以 `artifact_update` 按授权时的版本 CAS 更新同一 Artifact。结果不确定时的 GET 恢复（定时 / 原生恢复）已覆盖 rename / move，只读核验后走同一核验记录结算，绝不重复 effect。登记版本落后于 Drive 的文件会一直被拒（fail closed），需 Owner 重新登记。
 
 **四、运行开关**
 
@@ -339,7 +339,7 @@
 
 **存放位置**
 
-- 专用表 `clued_private.storage_read_receipts_v1`，不写入 `whimwren_audit_receipts`。这样避免把“读过”误当成“改过”，也把读回执的量与写回执隔离开。
+- 专用表 `whimwren_private.storage_read_receipts_v1`，不写入 `whimwren_audit_receipts`。这样避免把“读过”误当成“改过”，也把读回执的量与写回执隔离开。
 - 按 `(owner_id, created_at)` 分区或建索引。保留期与写回执一致（D5）。
 
 **内容**
@@ -401,7 +401,7 @@
 
 **P6 实现说明（2026-10-02，Owner Decisions `c47efe38`、`746fd078`；迁移 `20261002080000`）**：
 
-- **等级与开关。** 目录 move 使用单独的 `modify_subtree` 写入等级（独立开关与说明 `whimwren.storage-subtree-disclosure/1`）。/3 策略的 actions 是 create 集合加上 `modify`、`overwrite`、`destructive`、`modify_subtree` 中任意几项，按这个顺序排列（`clued_private.storage_write_actions_v1`）。
+- **等级与开关。** 目录 move 使用单独的 `modify_subtree` 写入等级（独立开关与说明 `whimwren.storage-subtree-disclosure/1`）。/3 策略的 actions 是 create 集合加上 `modify`、`overwrite`、`destructive`、`modify_subtree` 中任意几项，按这个顺序排列（`whimwren_private.storage_write_actions_v1`）。
 - **提交形状。** 提交为 `{operation: move, target_kind: directory, source_path, destination_path, source_file_version, source_file_id}`，以 Drive ID、路径和调用方观测到的版本共同指定目录。名称不变、父目录改变；不能移到自身或自身之下；track（根的直属目录）不能移动。
 - **判定器。** 源目录与其他已登记目录一样，按共享状态而不是 Drive 版本与登记比对，因为子项变化时 Drive 会推进文件夹版本。判定器还要求：
   - 源目录的父目录是 Drive 报告的已登记父目录；目标父目录不能是根本身（`track_forbidden`）；

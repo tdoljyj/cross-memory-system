@@ -27,6 +27,10 @@ const prEndReleaseServedOnly = JSON.parse(await readFile(new URL('./fixtures/age
 const releasePrOpen = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v66-v67-map.json', import.meta.url), 'utf8'));
 const whimwrenNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v67-v68-map.json', import.meta.url), 'utf8'));
 const projectOwnerCreate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v71-v72-map.json', import.meta.url), 'utf8'));
+const leaseKeyRenewal = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v75-v76-map.json', import.meta.url), 'utf8'));
+const claimParty = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v76-v77-map.json', import.meta.url), 'utf8'));
+const nextStepDetail = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v77-v78-map.json', import.meta.url), 'utf8'));
+const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
 const profileScope = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v69-v70-map.json', import.meta.url), 'utf8'));
@@ -64,14 +68,86 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // 277c6fd7: v73 lets a checked retained Owner message of another session count as the Owner's words; only
 // the version line, the §3.1 authority rule and the authority_escalation_forbidden row move.
 // 96b52978: v74 runs Project operations on the Owner's explicit instruction and merge through the confirm page.
+// c9b20c37, f0be28e2: v75 releases a claim before its Task is closed and says how to read and report a rejection.
+// ec97b244: v76 says where a claim's private key is kept (Owner decision 26837596) and states the renewal rules in A.4.
+// v78 states structured next_step_detail on work-claim refusals (proposal 08e0e633 layer 2).
+// 048289a0: v77 names the claiming session as the claim's only party and bounds sub-session claims by lifetime (proposal 08e0e633 layer 1).
+function v77Source() {
+  assert.equal(nextStepDetail.schema, 'whimwren.agent-contract-next-step-detail-successor/1');
+  assert.equal(nextStepDetail.source_version, 77);
+  assert.equal(nextStepDetail.target_version, 78);
+  assert.deepEqual(nextStepDetail.edits[0], { id: 'version', before: 'Contract version: 77', after: 'Contract version: 78' });
+  assert.equal(nextStepDetail.edits.length, 2);
+  assert.equal(sha256(source), nextStepDetail.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...nextStepDetail.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact next-step-detail successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), nextStepDetail.source_document_normalized_sha256);
+  return restored;
+}
+
+function v76Source() {
+  const served = v77Source();
+  assert.equal(claimParty.schema, 'whimwren.agent-contract-claim-party-successor/1');
+  assert.equal(claimParty.source_version, 76);
+  assert.equal(claimParty.target_version, 77);
+  assert.deepEqual(claimParty.edits[0], { id: 'version', before: 'Contract version: 76', after: 'Contract version: 77' });
+  assert.equal(claimParty.edits.length, 2);
+  assert.equal(sha256(served), claimParty.target_document_normalized_sha256);
+  let restored = served;
+  for (const { id, before, after } of [...claimParty.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact claim-party successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), claimParty.source_document_normalized_sha256);
+  return restored;
+}
+
+function v75Source() {
+  const served = v76Source();
+  assert.equal(leaseKeyRenewal.schema, 'whimwren.agent-contract-lease-key-and-renewal-successor/1');
+  assert.equal(leaseKeyRenewal.source_version, 75);
+  assert.equal(leaseKeyRenewal.target_version, 76);
+  assert.deepEqual(leaseKeyRenewal.edits[0], { id: 'version', before: 'Contract version: 75', after: 'Contract version: 76' });
+  assert.equal(leaseKeyRenewal.edits.length, 20);
+  assert.equal(sha256(served), leaseKeyRenewal.target_document_normalized_sha256);
+  let restored = served;
+  for (const { id, before, after } of [...leaseKeyRenewal.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact lease-key-and-renewal successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), leaseKeyRenewal.source_document_normalized_sha256);
+  return restored;
+}
+
+function v74Source() {
+  const served = v75Source();
+  assert.equal(releaseBeforeClose.schema, 'whimwren.agent-contract-release-before-close-successor/1');
+  assert.equal(releaseBeforeClose.source_version, 74);
+  assert.equal(releaseBeforeClose.target_version, 75);
+  assert.deepEqual(releaseBeforeClose.edits[0], { id: 'version', before: 'Contract version: 74', after: 'Contract version: 75' });
+  assert.equal(releaseBeforeClose.edits.length, 4);
+  assert.equal(sha256(served), releaseBeforeClose.target_document_normalized_sha256);
+  let restored = served;
+  for (const { id, before, after } of [...releaseBeforeClose.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact release-before-close successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), releaseBeforeClose.source_document_normalized_sha256);
+  return restored;
+}
+
 function v73Source() {
+  const served = v74Source();
   assert.equal(projectOwnerOps.schema, 'whimwren.agent-contract-project-owner-ops-successor/1');
   assert.equal(projectOwnerOps.source_version, 73);
   assert.equal(projectOwnerOps.target_version, 74);
   assert.deepEqual(projectOwnerOps.edits[0], { id: 'version', before: 'Contract version: 73', after: 'Contract version: 74' });
   assert.equal(projectOwnerOps.edits.length, 4);
-  assert.equal(sha256(source), projectOwnerOps.target_document_normalized_sha256);
-  let restored = source;
+  assert.equal(sha256(served), projectOwnerOps.target_document_normalized_sha256);
+  let restored = served;
   for (const { id, before, after } of [...projectOwnerOps.edits].reverse()) {
     assert.equal(restored.split(after).length - 1, 1, `${id}: exact Project owner-ops successor text`);
     restored = restored.replace(after, () => before);

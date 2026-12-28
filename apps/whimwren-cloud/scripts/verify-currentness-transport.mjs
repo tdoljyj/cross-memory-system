@@ -7,6 +7,16 @@ import { resolve } from 'node:path';
 import pg from 'pg';
 import { PRODUCTION_HEALTH_URL, waitForLiveSourceCommit } from './currentness-live-build.mjs';
 
+// Same libpq sslmode semantics as production-release-gate.mjs: make node-postgres treat sslmode=require/prefer
+// as encrypt-only when the URL carries no explicit uselibpqcompat. Kept inline for standalone copies.
+export function libpqConnectionString(raw) {
+  const value = String(raw);
+  if (!/^postgres(?:ql):\/\//i.test(value)) return value;
+  const url = new URL(value);
+  if (!url.searchParams.has('uselibpqcompat')) url.searchParams.set('uselibpqcompat', 'true');
+  return url.toString();
+}
+
 const TEST_FILES = Object.freeze([
   'tests/user-memory-bundle.test.mjs',
   'tests/continuity.test.mjs',
@@ -92,7 +102,7 @@ const evidence = {
 if (arg('--evidence-out')) writeFileSync(resolve(arg('--evidence-out')), `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'wx' });
 
 if (production) {
-  const client = new pg.Client({ connectionString: attestationDatabaseUrl() });
+  const client = new pg.Client({ connectionString: libpqConnectionString(attestationDatabaseUrl()) });
   await client.connect();
   try {
     await client.query('begin');

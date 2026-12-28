@@ -199,7 +199,7 @@ test('a bundle: every pending member is listed side by side, ticked; 批准 conf
   const MEMBER = '44444444-4444-4444-8444-444444444444';
   const DONE = '55555555-5555-4555-8555-555555555555';
   const commit = 'repo:o/n/' + 'a'.repeat(40);
-  const file = commit + '/apps/clued-cloud/supabase/migrations/20261004200000_x.sql';
+  const file = commit + '/apps/whimwren-cloud/supabase/migrations/20261004200000_x.sql';
   f.emit('INITIAL_SESSION', session('owner'));
   f.calls[0].resolve({ data: { status: 'ok', default_choice: 'once', suggested_expires_seconds: 14400,
     resource_options: [{ resource: file, options: [file, commit + '/**'] }],
@@ -247,7 +247,7 @@ test('a bundle: every pending member is listed side by side, ticked; 批准 conf
 test('a bundle: an unticked member stays pending; deploy without its migration is flagged (Decision 383c2144)', async t => {
   const MEMBER = '44444444-4444-4444-8444-444444444444';
   const commit = 'repo:o/n/' + 'a'.repeat(40);
-  const file = commit + '/apps/clued-cloud/supabase/migrations/20261004200000_x.sql';
+  const file = commit + '/apps/whimwren-cloud/supabase/migrations/20261004200000_x.sql';
   const view = (action, title, resources, token) => ({ data: { status: 'issued', confirmation_token: token,
     view_digest: token.slice(-1).repeat(64), expires_at: '2099-01-01T00:05:00Z', confirmation_view: { action, action_title: title,
       resources, grantee: { any_agent: false, agent_name: 'Claude Code' }, choice: 'once', expires_seconds: 86400, max_uses: 1 } }, error: null });
@@ -343,7 +343,7 @@ test('a decided bundle member links to the members still pending', async t => {
   assert.ok(f.nodes('a').some(n => n.props.href === '/confirm/' + MEMBER));
 });
 
-test('Clued sets the default choice by risk: a high-risk action opens on 只批这一次', async t => {
+test('Whimwren sets the default choice by risk: a high-risk action opens on 只批这一次', async t => {
   const f = fixture(CONFIRM); t.after(() => f.unmount());
   f.emit('INITIAL_SESSION', session('owner'));
   f.calls[0].resolve({ data: { status: 'ok', request: request(), default_choice: 'once', suggested_expires_seconds: 86400,
@@ -716,7 +716,7 @@ test('scope rows: unticking narrows, a parent option widens, "once" keeps the re
   assert.deepEqual(plain(f.calls[5].args.p_input.resources), ['repo:o/n/**']);
 });
 
-test('a token about to expire is reissued and used only when Clued renders the same view', async t => {
+test('a token about to expire is reissued and used only when Whimwren renders the same view', async t => {
   const soon = new Date(Date.now() + 5000).toISOString();
   const f = fixture(CONFIRM); t.after(() => f.unmount());
   await open(f);
@@ -1102,7 +1102,7 @@ test('service worker: shows the five facts tagged with the request; a click open
   vm.runInNewContext(source, { self: { addEventListener: (type, listener) => { listeners[type] = listener; },
     registration: { showNotification: async (title, options) => { shown.push([title, options]); } },
     clients: { openWindow: async url => { opened.push(url); return null; } },
-    location: { origin: 'https://clued.example' } } });
+    location: { origin: 'https://whimwren.example' } } });
   assert.deepEqual(Object.keys(listeners).sort(), ['notificationclick', 'push']);
   const push = data => listeners.push({ data, waitUntil() {} });
   const json = value => ({ json: () => value });
@@ -1113,11 +1113,11 @@ test('service worker: shows the five facts tagged with the request; a click open
   assert.deepEqual(plain(shown.at(-1)), [NOTICE.what, { body: ['为什么只能你点：' + NOTICE.why, '点了会怎样：' + NOTICE.if_approved,
     '不点会怎样：' + NOTICE.if_ignored, NOTICE.expires_text].join('\n'), tag: REQUEST, requireInteraction: true }]);
   click(REQUEST);
-  assert.deepEqual(opened, ['https://clued.example/confirm/' + REQUEST]);
+  assert.deepEqual(opened, ['https://whimwren.example/confirm/' + REQUEST]);
   push(json({ request_id: LETTERED, notice: NOTICE }));
   assert.equal(shown.at(-1)[1].tag, LETTERED);
   click(LETTERED);
-  assert.equal(opened.at(-1), 'https://clued.example/confirm/' + LETTERED);
+  assert.equal(opened.at(-1), 'https://whimwren.example/confirm/' + LETTERED);
 
   // 每条推送都弹（userVisibleOnly）；请求号不像请求号就不当请求号。
   for (const id of ['https://evil.example/confirm/' + REQUEST, LETTERED.toUpperCase(), '../../evil', 7]) {
@@ -1130,7 +1130,7 @@ test('service worker: shows the five facts tagged with the request; a click open
   }
   for (const tag of ['owner-notify', 'owner-notify-test', 'https://evil.example/', '../../evil', LETTERED.toUpperCase(), '']) {
     click(tag);
-    assert.equal(opened.at(-1), 'https://clued.example/grants', tag);
+    assert.equal(opened.at(-1), 'https://whimwren.example/grants', tag);
   }
   assert.equal(closed, 2 + 6);
   assert.equal(shown.length, 2 + 4 + 4);

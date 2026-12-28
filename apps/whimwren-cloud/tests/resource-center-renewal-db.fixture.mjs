@@ -6,7 +6,7 @@ export async function testRenewalDatabase(t, admin, server, user, decision) {
   const call = async (fn, args, db = admin) => (await db.query(`select public.${fn}($1,$2::jsonb) value`, [args[0], JSON.stringify(args[1])])).rows[0].value;
   const adminCall = input => call("whimwren_resource_center_admin_v1", [user, { idempotency_key: randomUUID(), source_decision_id: decision, ...input }]);
   const project = (await admin.query("select project_id from public.whimwren_memories where id=$1", [decision])).rows[0].project_id;
-  const registered = await adminCall({ action: "profile_register", project_id: project, profile_version: "renewal/1", managed_root: "/test/Clued_资料中心", root_folder_id: "renew-root", root_parent_id: "renew-parent", root_folder_version: "1" });
+  const registered = await adminCall({ action: "profile_register", project_id: project, profile_version: "renewal/1", managed_root: "/test/Whimwren_资料中心", root_folder_id: "renew-root", root_parent_id: "renew-parent", root_folder_version: "1" });
   const profile = registered.target_refs.find(r => r.role === "primary").id;
   const oldReader = hash("renew-reader"), oldWriter = hash("renew-writer"), token = hash("renew-token");
   const read = await adminCall({ action: "binding_issue", profile_id: profile, token_hash: oldReader, expires_at: new Date(Date.now() + 3600000).toISOString() });

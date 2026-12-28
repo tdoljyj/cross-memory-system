@@ -5,7 +5,7 @@ name: whimwren-storage-executor-window
 # storage page levels decide what agents may write); open_window opens it for
 # at most five minutes and always sets it back to false; close sets it to false
 # now and is the emergency stop. The database execution switch stays a separate
-# gate; opening this one alone executes nothing. Each run must name the Clued
+# gate; opening this one alone executes nothing. Each run must name the Whimwren
 # Decision that authorizes it. No repository code is checked out or run.
 
 on:
@@ -24,7 +24,7 @@ on:
         type: number
         default: 5
       decision_id:
-        description: Clued Decision UUID that authorizes this run
+        description: Whimwren Decision UUID that authorizes this run
         type: string
         required: true
 

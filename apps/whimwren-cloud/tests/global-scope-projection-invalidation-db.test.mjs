@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('global-scope record and Event changes invalidate and rebuild both Global projections',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-global-invalidation-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-global-invalidation-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

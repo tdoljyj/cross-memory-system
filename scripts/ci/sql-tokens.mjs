@@ -1,5 +1,5 @@
 // The SQL tokenizer of the migration checks: check-cron-budget.mjs (pg_cron
-// registrations) and apps/clued-cloud/scripts/migration-size-gate.mjs (the
+// registrations) and apps/whimwren-cloud/scripts/migration-size-gate.mjs (the
 // capacity gate before migrate mode) read migrations through this one copy.
 //
 // Keep strings and nested comments opaque: a literal is one token, and the

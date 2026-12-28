@@ -19,7 +19,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 const repo = 'fixture/pr-task';
 
 test('a PR end releases its claim; terminal admission is gone', { timeout: 300000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-pr-end-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-pr-end-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];
@@ -403,9 +403,10 @@ test('a PR end releases its claim; terminal admission is gone', { timeout: 30000
           await admin.query('update whimwren_private.work_claims_v1 set issued_at=$2,expires_at=$3 where claim_id=$1',[r.claim.claim_id,lease.issued,lease.expiry]);
         }
         committed(await call('holder','whimwren_record_mutate',{operation:'close',record_type:'task',record_schema_version:1,
-          id:r.claim.task_id,base_version:1,lifecycle_status:'completed',scope:'global',idempotency_key:uuid(),
-          authority:'observed',confidence_reason:'isolated completed fixture',source_refs:[],source_unavailable_reason:'fixture',
-          mutation:{closed_reason:'fixture completed',closure_summary:'fixture completed'}}));
+          id:r.claim.task_id,base_version:1,lifecycle_status:'cancelled',scope:'global',idempotency_key:uuid(),
+          // Only the Owner's own cancellation closes a Task that is still claimed (20261227010000).
+          authority:'user_explicit',user_confirmed:true,confidence_reason:'isolated cancelled fixture',source_refs:[],source_unavailable_reason:'fixture',
+          mutation:{closed_reason:'fixture cancelled',closure_summary:'fixture cancelled'}}));
         await assert.rejects(()=>edit(),e=>e.code==='22023'&&/work_claim_task/.test(e.message));
       });
       committed(await release(r));

@@ -13,8 +13,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const openMigration = '20261009160000_worker_gateway_request_context_probe_v1.sql';
 const closeMigration = '20261009160100_close_worker_gateway_request_context_probe_v1.sql';
 const signature = 'public.clued_worker_request_context_probe_v1()';
-// The historical opening migration is replayed as written after the expand, so the table it creates
-// keeps its old name in the re-created clued_private schema (it was absent when the expand ran).
+// The historical opening and closing migrations are replayed as written after the full chain, so the function
+// and table they create keep their old names. B8 dropped the clued_private schema they were written against, so
+// the fixture recreates it, empty, before the replay.
 const lifecycle = 'clued_private.worker_request_probe_lifecycle_v1';
 const role = 'clued_worker_gateway';
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -28,7 +29,7 @@ const businessCatalog = `select p.oid::regprocedure::text signature,p.proowner::
   has_function_privilege('clued_p5_gateway',p.oid,'EXECUTE') p5,
   has_function_privilege('clued_worker_gateway',p.oid,'EXECUTE') gateway
   from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-  where n.nspname='public' and p.proname like 'clued_%'
+  where n.nspname='public' and (p.proname like 'whimwren\\_%' or p.proname like 'clued\\_%')
     and p.proname<>'clued_worker_request_context_probe_v1' order by signature`;
 
 test('temporary gateway probe reports real invoker settings and closes permanently without changing business ACLs',
@@ -63,7 +64,10 @@ test('temporary gateway probe reports real invoker settings and closes permanent
         try { await admin.query(await sql(name)); }
         catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       }
+      await admin.query('create schema clued_private');
       const baseline = (await admin.query(businessCatalog)).rows;
+      // The comparisons below would pass on an empty catalog.
+      assert.ok(baseline.some(r => r.gateway) && baseline.some(r => r.signature.startsWith('whimwren_')));
       await assertGatewayCloseoutBoundary(admin);
       const caller = server.getPgClient(); clients.push(caller); await caller.connect();
       await caller.query('set session authorization authenticator; set role clued_worker_gateway');
@@ -115,7 +119,8 @@ test('temporary gateway probe reports real invoker settings and closes permanent
         const expectedGateway = [...baseline.filter(r => r.gateway).map(r => r.signature), signature]
           .map(s => s.replace(/^public\./, '')).sort();
         const actualGateway = (await admin.query(`select p.oid::regprocedure::text signature
-          from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'clued_%'
+          from pg_proc p where p.pronamespace='public'::regnamespace
+            and (p.proname like 'whimwren\\_%' or p.proname like 'clued\\_%')
             and has_function_privilege('clued_worker_gateway',p.oid,'EXECUTE') order by 1`)).rows
           .map(r => r.signature.replace(/^public\./, '')).sort();
         assert.deepEqual(actualGateway, expectedGateway, 'the exact qualified successor plus only the temporary probe');

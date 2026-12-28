@@ -20,7 +20,7 @@ export async function installReleaseIdentityFixture(admin, bindingId, repository
      returning id`, [user, repository, bindingId])).rows[0].id;
   const anchor = (await admin.query(
     `insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys,revoked_at)
-     values($1,'Clued','clued-release-workflow','cv1:'||encode(extensions.gen_random_bytes(32),'hex'),
+     values($1,'Whimwren','whimwren-release-workflow','cv1:'||encode(extensions.gen_random_bytes(32),'hex'),
        array['context:read'],array['global'],clock_timestamp())
      returning id`, [user])).rows[0].id;
   await admin.query(

@@ -1,5 +1,5 @@
 {
- "schema": "clued.integration-golden-vectors.v1",
+ "schema": "whimwren.integration-golden-vectors.v1",
  "derivation_contract": "clued.integration-derivation.v1",
  "specification": "IntegrationRuntime v0.1.8 (§7.3, §8, §9; §13.2 P5)",
  "method": "Each vector's facts = base deep-merged with patch (objects merge, arrays and scalars replace; the tagged union resource_action_scope_facts is replaced whole), then the dotted paths in remove are deleted; `facts` replaces the whole document. Expectations were derived by hand from the cited sections. `blocking` and `degradation` are the exact predicate lists; `predicates` lists a subset of predicate values that must match.",
@@ -674,7 +674,7 @@
   },
   {
    "id": "GV-BLOCKED-B2-IDENTITY-INVALID",
-   "basis": "§8.3 B2; §9.2 Clued Identity validity",
+   "basis": "§8.3 B2; §9.2 Whimwren Identity validity",
    "patch": {
     "identity_state": "INVALID"
    },

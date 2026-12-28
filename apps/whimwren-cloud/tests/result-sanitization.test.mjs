@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
-import { sanitizeCluedResult } from '../worker/result-sanitization.ts';
+import { sanitizeWhimwrenResult } from '../worker/result-sanitization.ts';
 
-// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
-const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Task 0c0367c7: exercise the real transport boundary, rather than a copy of
 // its private sanitizer. IDs below are synthetic, distinct fixture identities.
@@ -46,14 +43,14 @@ function userContent(label) {
 
 function request(spec, transport) {
   if (transport === 'MCP') {
-    return new Request('https://clued.test/mcp', {
+    return new Request('https://whimwren.test/mcp', {
       method: 'POST',
       headers: { authorization: `Bearer ${bindingToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-        params: { name: publicName(spec.tool), arguments: spec.args } }),
+        params: { name: spec.tool, arguments: spec.args } }),
     });
   }
-  return new Request(`https://clued.test${spec.path}`, {
+  return new Request(`https://whimwren.test${spec.path}`, {
     method: spec.method ?? 'POST',
     headers: { authorization: `Bearer ${spec.native ? 'account-jwt' : bindingToken}`, 'content-type': 'application/json' },
     ...(spec.method === 'GET' ? {} : { body: JSON.stringify(spec.args) }),
@@ -101,7 +98,7 @@ async function resultFor(spec, transport, fixture, emptyBody = false) {
 }
 
 const recordList = {
-  tool: 'clued_record_list', rpc: 'whimwren_record_list', nativeRpc: 'whimwren_user_record_list', native: true,
+  tool: 'whimwren_record_list', rpc: 'whimwren_record_list', nativeRpc: 'whimwren_user_record_list', native: true,
   method: 'GET', path: '/v1/records?level=global&record_type=state&limit=10',
   args: { level: 'global', record_type: 'state', limit: 10 },
 };
@@ -110,16 +107,16 @@ const audit = {
   args: { context_key: 'global', limit: 10 },
 };
 const search = {
-  tool: 'clued_search_context', rpc: 'whimwren_mcp_search_context', path: '/v1/continuity/search',
+  tool: 'whimwren_search_context', rpc: 'whimwren_mcp_search_context', path: '/v1/continuity/search',
   args: { context_key: 'global', session_token: 'fixture-session', query: 'fixture' },
   mcpDefaults: { view: 'summary' },
 };
 const canonicalExport = {
-  tool: 'clued_canonical_export', rpc: 'whimwren_canonical_export_v2', nativeRpc: 'whimwren_user_canonical_export_v2',
+  tool: 'whimwren_canonical_export', rpc: 'whimwren_canonical_export_v2', nativeRpc: 'whimwren_user_canonical_export_v2',
   native: true, path: '/v1/export', args: { idempotency_key: 'sanitization-export-fixture' },
 };
 const log = {
-  tool: 'clued_read_log', rpc: 'whimwren_mcp_read_log', path: '/v1/continuity/log', args: { context_key: 'global' },
+  tool: 'whimwren_read_log', rpc: 'whimwren_mcp_read_log', path: '/v1/continuity/log', args: { context_key: 'global' },
 };
 
 for (const transport of ['REST', 'MCP']) {
@@ -236,7 +233,7 @@ test('MCP: public from_binding_id and to_binding_id remain usable for Agent coor
   const message = { message_id: MESSAGE, thread_id: MESSAGE, kind: 'request', from_binding_id: FROM, from_session_ref: 'from-session',
     to_claim_id: CLAIM, to_binding_id: TO, subject: 'Fixture coordination', body: 'Fixture message', source: 'agent_message' };
   const fixture = { status: 'committed', replayed: false, receipt_id: RECEIPT, message };
-  const spec = { tool: 'clued_agent_message_send', rpc: 'whimwren_agent_message_send_v1',
+  const spec = { tool: 'whimwren_agent_message_send', rpc: 'whimwren_agent_message_send_v1',
     flags: { WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' },
     args: { to: { claim_id: CLAIM }, subject: 'Fixture coordination', body: 'Fixture message', idempotency_key: 'sanitization-message-fixture' } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -249,7 +246,7 @@ test('MCP: public holder_binding_id remains usable when a work claim conflicts',
   const fixture = { status: 'rejected', error_code: 'work_claim_conflict', conflicts: [{ claim_id: CLAIM, task_id: TASK,
     holder_binding_id: TO, holder_session_ref: 'holder-session', status: 'ACTIVE', fence: 1,
     expires_at: '2026-10-11T01:00:00.000Z', overlap: { same_task: false, paths: ['apps/example/**'], trigger_refs: [] } }] };
-  const spec = { tool: 'clued_work_claim', rpc: 'whimwren_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
+  const spec = { tool: 'whimwren_work_claim', rpc: 'whimwren_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
     args: { task_id: TASK, write_set: ['apps/example/**'], idempotency_key: 'sanitization-claim-fixture',
       holder_label: 'Fixture coordination check' } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -263,7 +260,7 @@ test('MCP: a committed work claim returns the user-declared budget unchanged wit
   const claim = { claim_id: CLAIM, task_id: TASK, context_key: 'global', holder_binding_id: FROM,
     holder_session_ref: 'fixture-session', fence: 1, lease_version: 1, status: 'ACTIVE', budget: storedBudget };
   const fixture = { status: 'committed', replayed: false, receipt_id: RECEIPT, claim };
-  const spec = { tool: 'clued_work_claim', rpc: 'whimwren_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
+  const spec = { tool: 'whimwren_work_claim', rpc: 'whimwren_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
     args: { task_id: TASK, write_set: ['apps/example/**'], idempotency_key: 'sanitization-budget-fixture',
       holder_label: 'Fixture budget roundtrip', budget: declaredBudget } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -288,7 +285,7 @@ for (const transport of ['REST', 'MCP']) {
     // withWorkClaimContext; it does not return a root claims array.
     const active = { status: 'ok', observed_at: timestamp, scope: 'global', active_work_claims: [claim],
       work_claim_profile: { profile_id: 'work-claim-v1-default', lease_seconds: 7200 } };
-    const spec = { tool: 'clued_session_resume', path: '/v1/continuity/resume', args: { context_key: 'global' } };
+    const spec = { tool: 'whimwren_session_resume', path: '/v1/continuity/resume', args: { context_key: 'global' } };
     globalThis.fetch = async (input, init = {}) => {
       const url = String(input);
       const body = JSON.parse(init.body);
@@ -332,7 +329,7 @@ for (const transport of ['REST', 'MCP']) {
 test('module: Canonical relations remain opaque inside a service export snapshot', () => {
   const relations = Object.freeze(userContent('record relations'));
   const input = { snapshot: { records: [{ id: RECORD, relations }], events: [{ event_id: '17', actor_binding_id: BINDING }] } };
-  const output = sanitizeCluedResult(input, 'clued_canonical_export');
+  const output = sanitizeWhimwrenResult(input, 'whimwren_canonical_export');
   assert.deepEqual(output.snapshot.records[0], { id: RECORD, relations });
   assert.equal(output.snapshot.records[0].relations, relations);
   assert.deepEqual(output.snapshot.events, [{ event_id: '17' }]);
@@ -342,18 +339,18 @@ test('module: Canonical relations remain opaque inside a service export snapshot
 test('module: budget is opaque at each known work-claim result location', () => {
   const budget = Object.freeze({ estimated_model_tokens: 1000, ...userContent('claim budget'), profile_id: 'fixture-profile' });
   const claim = Object.freeze({ claim_id: CLAIM, task_id: TASK, holder_binding_id: FROM, budget });
-  for (const tool of ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover']) {
+  for (const tool of ['whimwren_work_claim', 'whimwren_work_renew', 'whimwren_work_release', 'whimwren_work_verify', 'whimwren_work_takeover']) {
     const input = Object.freeze({ status: 'committed', receipt_id: RECEIPT, claim });
-    const output = sanitizeCluedResult(input, tool);
+    const output = sanitizeWhimwrenResult(input, tool);
     assert.deepEqual(output, input, tool);
     assert.equal(output.claim.budget, budget, `${tool}: preserve the user JSON branch`);
   }
   const resume = { status: 'restored', active_work_claims: [claim] };
   const active = { status: 'ok', active_work_claims: [claim] };
-  assert.deepEqual(sanitizeCluedResult(resume, 'clued_session_resume'), resume);
-  assert.equal(sanitizeCluedResult(resume, 'clued_session_resume').active_work_claims[0].budget, budget);
-  assert.deepEqual(sanitizeCluedResult(active, 'clued_work_claims_active'), active);
-  assert.equal(sanitizeCluedResult(active, 'clued_work_claims_active').active_work_claims[0].budget, budget);
+  assert.deepEqual(sanitizeWhimwrenResult(resume, 'whimwren_session_resume'), resume);
+  assert.equal(sanitizeWhimwrenResult(resume, 'whimwren_session_resume').active_work_claims[0].budget, budget);
+  assert.deepEqual(sanitizeWhimwrenResult(active, 'whimwren_work_claims_active'), active);
+  assert.equal(sanitizeWhimwrenResult(active, 'whimwren_work_claims_active').active_work_claims[0].budget, budget);
 });
 
 test('module: unknown service budget and metadata still hide authentication identities', () => {
@@ -363,12 +360,12 @@ test('module: unknown service budget and metadata still hide authentication iden
   const publicBudget = { retained: 17, nested: { retained: false } };
   const input = Object.freeze({ budget: serviceBudget, metadata: Object.freeze({ actor_user_id: USER, budget: serviceBudget }) });
   const expected = { budget: publicBudget, metadata: { budget: publicBudget } };
-  for (const tool of [undefined, 'clued_unknown_tool', 'clued_work_claim', 'clued_session_resume', 'clued_canonical_export']) {
-    assert.deepEqual(sanitizeCluedResult(input, tool), expected, `${tool}: unrelated service metadata is not opaque`);
+  for (const tool of [undefined, 'whimwren_unknown_tool', 'whimwren_work_claim', 'whimwren_session_resume', 'whimwren_canonical_export']) {
+    assert.deepEqual(sanitizeWhimwrenResult(input, tool), expected, `${tool}: unrelated service metadata is not opaque`);
   }
-  assert.deepEqual(sanitizeCluedResult({ claim: { budget: serviceBudget } }, 'clued_work_unknown'),
+  assert.deepEqual(sanitizeWhimwrenResult({ claim: { budget: serviceBudget } }, 'whimwren_work_unknown'),
     { claim: { budget: publicBudget } }, 'an unknown work-prefixed tool does not create a claim boundary');
-  assert.deepEqual(sanitizeCluedResult({ claims: [{ claim_id: CLAIM, budget: serviceBudget }] }, 'clued_work_claims_active'),
+  assert.deepEqual(sanitizeWhimwrenResult({ claims: [{ claim_id: CLAIM, budget: serviceBudget }] }, 'whimwren_work_claims_active'),
     { claims: [{ claim_id: CLAIM, budget: publicBudget }] }, 'the incorrect claims field does not create an opaque budget boundary');
   assert.equal(serviceBudget.user_id, USER, 'the input remains unchanged');
 });

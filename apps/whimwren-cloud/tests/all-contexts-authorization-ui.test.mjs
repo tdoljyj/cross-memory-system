@@ -18,7 +18,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const scope = resource_id => ({ resource_kind: 'scope', resource_id, environment: 'canonical', actions: ['read','write','close','restore','audit'] });
 const P = 'project:11111111-1111-4111-8111-111111111111';
 const context = environment => ({ resource_kind: 'context', resource_id: '22222222-2222-4222-8222-222222222222', environment,
-  project_id: P.slice(8), project_name: 'Clued', context_name: '验收', actions: ['read','write','close','feedback_submit'] });
+  project_id: P.slice(8), project_name: 'Whimwren', context_name: '验收', actions: ['read','write','close','feedback_submit'] });
 
 test('the three specified-scope examples submit only their exact selected identity, environment and operation', () => {
   const rows = [scope('global'),scope('profile'),scope(P),context('test'),context('preview')];
@@ -27,7 +27,7 @@ test('the three specified-scope examples submit only their exact selected identi
     assert.deepEqual(plain(auth.selectedResources(rows,selected)),[{resource_kind:row.resource_kind,resource_id:row.resource_id,environment:row.environment,actions}]);
   }
   assert.deepEqual(plain(auth.selectedResources(rows,auth.initialSelection(rows).selected)),[]);
-  assert.equal(auth.resourceGroups(rows).find(group=>group.key===P.slice(8)).name,'Clued');
+  assert.equal(auth.resourceGroups(rows).find(group=>group.key===P.slice(8)).name,'Whimwren');
 });
 
 test('full policy is one real macro, presets cannot add an unselected resource, and both range switches clear precise choices', () => {

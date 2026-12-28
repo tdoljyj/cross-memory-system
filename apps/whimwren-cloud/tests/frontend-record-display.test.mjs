@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   formatRecordTime,
-  presentCluedLogCard,
-  presentCluedRecordDisplay,
+  presentWhimwrenLogCard,
+  presentWhimwrenRecordDisplay,
 } from "../app/record-presentation.ts";
 
 const updatedAt = "2026-08-28T08:03:23.000Z";
@@ -24,7 +24,7 @@ test("keeps non-log structured summaries and complete details compatible", () =>
     user_message: "授权 G6-P",
     remote_main: "59ce5224b1b8ad502184a26e8c00f9e51521e41e",
   });
-  const item = presentCluedRecordDisplay({
+  const item = presentWhimwrenRecordDisplay({
     id: "record-decision",
     record_type: "decision",
     body,
@@ -38,7 +38,7 @@ test("keeps non-log structured summaries and complete details compatible", () =>
 
 test("keeps non-log plain text readable without a details disclosure", () => {
   const body = "Complete the current frontend display fix.";
-  const item = presentCluedRecordDisplay({
+  const item = presentWhimwrenRecordDisplay({
     id: "record-state",
     record_type: "state",
     body,
@@ -51,7 +51,7 @@ test("keeps non-log plain text readable without a details disclosure", () => {
 
 test("keeps ordinary plain-text logs unchanged", () => {
   const content = "User-entered production log text.\nSecond line stays intact.";
-  const item = presentCluedRecordDisplay(logRecord({ content }), "Log");
+  const item = presentWhimwrenRecordDisplay(logRecord({ content }), "Log");
 
   assert.equal(item.title, "Log");
   assert.equal(item.summary, content);
@@ -64,7 +64,7 @@ test("maps common action values to readable localized titles", () => {
     action: "merge_and_close_integrated_branches",
     result: "合并动作完成。",
   });
-  const item = presentCluedRecordDisplay(logRecord({ content }), "日志", "zh-CN");
+  const item = presentWhimwrenRecordDisplay(logRecord({ content }), "日志", "zh-CN");
 
   assert.equal(item.title, "合并并关闭集成分支");
   assert.equal(item.summary, "合并动作完成。");
@@ -78,19 +78,19 @@ test("keeps title, decision, action, and canonical event priority stable", () =>
   };
 
   assert.equal(
-    presentCluedRecordDisplay(logRecord({ title: "显式标题", content: JSON.stringify(structured) }), "日志", "zh-CN").title,
+    presentWhimwrenRecordDisplay(logRecord({ title: "显式标题", content: JSON.stringify(structured) }), "日志", "zh-CN").title,
     "显式标题",
   );
   assert.equal(
-    presentCluedRecordDisplay(logRecord({ content: JSON.stringify(structured) }), "日志", "zh-CN").title,
+    presentWhimwrenRecordDisplay(logRecord({ content: JSON.stringify(structured) }), "日志", "zh-CN").title,
     "保留固定源提交",
   );
   assert.equal(
-    presentCluedRecordDisplay(logRecord({ content: JSON.stringify({ action: structured.action, canonical_event_type: structured.canonical_event_type }) }), "日志", "zh-CN").title,
+    presentWhimwrenRecordDisplay(logRecord({ content: JSON.stringify({ action: structured.action, canonical_event_type: structured.canonical_event_type }) }), "日志", "zh-CN").title,
     "记录已关闭",
   );
   assert.equal(
-    presentCluedRecordDisplay(logRecord({ content: JSON.stringify({ canonical_event_type: structured.canonical_event_type }) }), "日志", "zh-CN").title,
+    presentWhimwrenRecordDisplay(logRecord({ content: JSON.stringify({ canonical_event_type: structured.canonical_event_type }) }), "日志", "zh-CN").title,
     "Fallback event",
   );
 });
@@ -104,7 +104,7 @@ test("combines unique summary fields into one concise readable sentence", () => 
     verification: { status: "生产流量未变化" },
     error: "第四行不应进入摘要",
   });
-  const item = presentCluedRecordDisplay(logRecord({ content }), "日志", "zh-CN");
+  const item = presentWhimwrenRecordDisplay(logRecord({ content }), "日志", "zh-CN");
 
   assert.equal(item.summary, "处理完成；验证通过；生产流量未变化。");
 });
@@ -115,7 +115,7 @@ test("preserves every structured field in pretty-printed raw details", () => {
     result: "PASS",
     nested: { preserved: true, count: 7 },
   };
-  const item = presentCluedRecordDisplay(logRecord({ payload }), "Log");
+  const item = presentWhimwrenRecordDisplay(logRecord({ payload }), "Log");
 
   assert.equal(item.rawDetails, JSON.stringify(payload, null, 2));
   assert.match(item.rawDetails, /"preserved": true/);
@@ -130,7 +130,7 @@ test("handles an 8 KB record with SHA, URL, and Windows path without putting JSO
     path: "C:\\Users\\Windows\\Documents\\Codex\\very\\long\\path\\record.json",
     evidence: "x".repeat(8192),
   };
-  const item = presentCluedRecordDisplay(logRecord({ content: JSON.stringify(payload) }), "Log");
+  const item = presentWhimwrenRecordDisplay(logRecord({ content: JSON.stringify(payload) }), "Log");
 
   assert.equal(item.summary, "Done");
   assert.ok(item.rawDetails.length > 8192);
@@ -140,7 +140,7 @@ test("handles an 8 KB record with SHA, URL, and Windows path without putting JSO
 
 test("falls back to plain text when JSON parsing fails", () => {
   const malformed = '{"action":"record_closed",';
-  const item = presentCluedRecordDisplay(logRecord({ content: malformed }), "Log");
+  const item = presentWhimwrenRecordDisplay(logRecord({ content: malformed }), "Log");
 
   assert.equal(item.summary, malformed);
   assert.equal(item.rawDetails, malformed);
@@ -148,7 +148,7 @@ test("falls back to plain text when JSON parsing fails", () => {
 
 test("uses a neutral fallback for unrecognized objects and keeps details on demand", () => {
   const payload = { opaque: { still: "preserved" } };
-  const item = presentCluedRecordDisplay(logRecord({ payload }), "日志", "zh-CN");
+  const item = presentWhimwrenRecordDisplay(logRecord({ payload }), "日志", "zh-CN");
 
   assert.equal(item.title, "系统事件");
   assert.equal(item.summary, "暂无可读摘要，请展开查看原始记录。");
@@ -157,14 +157,14 @@ test("uses a neutral fallback for unrecognized objects and keeps details on dema
 
 test("treats script markup as inert text data", () => {
   const content = '<script>globalThis.compromised = true</script>';
-  const item = presentCluedRecordDisplay(logRecord({ content }), "Log");
+  const item = presentWhimwrenRecordDisplay(logRecord({ content }), "Log");
 
   assert.equal(item.summary, content);
   assert.equal(item.rawDetails, content);
 });
 
 test("projects production-shaped deployment, validation, and Git logs into readable cards", () => {
-  const deployment = presentCluedLogCard(logRecord({
+  const deployment = presentWhimwrenLogCard(logRecord({
     id: "580",
     content: JSON.stringify({
       action: "production_deployment_completed",
@@ -176,7 +176,7 @@ test("projects production-shaped deployment, validation, and Git logs into reada
   assert.equal(deployment.tone, "success");
   assert.deepEqual(deployment.tags, ["部署", "成功", "ID 580"]);
 
-  const validation = presentCluedLogCard(logRecord({
+  const validation = presentWhimwrenLogCard(logRecord({
     id: "579",
     canonical_event_type: "candidate_validation",
     payload: {
@@ -192,7 +192,7 @@ test("projects production-shaped deployment, validation, and Git logs into reada
   assert.equal(validation.tone, "success");
   assert.deepEqual(validation.tags, ["验证", "成功", "ID 579"]);
 
-  const git = presentCluedLogCard(logRecord({
+  const git = presentWhimwrenLogCard(logRecord({
     id: "578",
     payload: {
       action: "merge_and_close_integrated_branches",

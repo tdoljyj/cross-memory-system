@@ -18,7 +18,7 @@ const harness = (overrides = {}) => {
   };
 };
 const lockError = (code = 'EBUSY') => Object.assign(new Error(`${code}: resource busy or locked, rmdir 'x'`), { code });
-const DIRECTORY = path.join(os.tmpdir(), 'clued-cluster-cleanup-test', 'clued-cluster-1');
+const DIRECTORY = path.join(os.tmpdir(), 'whimwren-cluster-cleanup-test', 'whimwren-cluster-1');
 const runningServer = (extra = {}) => ({
   options: { databaseDir: DIRECTORY, persistent: false },
   process: { pid: 4242, exitCode: null, signalCode: null },
@@ -55,24 +55,24 @@ test('a lock that never clears is logged once, not thrown, and removable entries
   assert.equal(await removeTestDirectory(DIRECTORY, deps), false);
   assert.deepEqual(removedChildren, ['base', 'pg_wal'], 'only the locked entry is left behind');
   assert.equal(state.logs.length, 1);
-  assert.match(state.logs[0], /could not remove .*clued-cluster-1 after 3 attempts \(EBUSY\); 1 entry left/);
+  assert.match(state.logs[0], /could not remove .*whimwren-cluster-1 after 3 attempts \(EBUSY\); 1 entry left/);
 });
 
 test('only directories strictly inside the temp directory are removed', async () => {
   const { state, deps } = harness({ rm: async (target) => { state.rmCalls.push(target); } });
   const root = path.parse(os.tmpdir()).root;
   const outside = [undefined, '', 'relative/dir', root, os.tmpdir(), path.join(os.tmpdir(), '..', 'elsewhere'),
-    path.join(root, 'clued-not-in-temp', 'x'), os.homedir()];
+    path.join(root, 'whimwren-not-in-temp', 'x'), os.homedir()];
   for (const bad of outside) assert.equal(await removeTestDirectory(bad, deps), false, String(bad));
   assert.deepEqual(state.rmCalls, []);
   assert.equal(state.logs.length, outside.length);
-  assert.equal(await removeTestDirectory(path.join(os.tmpdir(), 'clued-ok'), deps), true);
-  assert.equal(await removeTestDirectory(path.join(os.tmpdir(), '.', 'nested', 'clued-ok'), deps), true);
+  assert.equal(await removeTestDirectory(path.join(os.tmpdir(), 'whimwren-ok'), deps), true);
+  assert.equal(await removeTestDirectory(path.join(os.tmpdir(), '.', 'nested', 'whimwren-ok'), deps), true);
 });
 
 test('a cluster under the checkout work/host-harness/ is removed too, the root itself and its parent never', async () => {
   const { state, deps } = harness({ rm: async (target) => { state.rmCalls.push(target); } });
-  const inside = path.join(HOST_HARNESS_ROOT, 'ngc', 'clued-ngc-1');
+  const inside = path.join(HOST_HARNESS_ROOT, 'ngc', 'whimwren-ngc-1');
   assert.equal(await removeTestDirectory(inside, { ...deps, tmpdir: inside }), true, 'TEMP pointed at the cluster itself');
   assert.deepEqual(state.rmCalls, [inside]);
   for (const bad of [HOST_HARNESS_ROOT, path.dirname(HOST_HARNESS_ROOT), path.join(HOST_HARNESS_ROOT, '..', 'other')]) {
@@ -82,7 +82,7 @@ test('a cluster under the checkout work/host-harness/ is removed too, the root i
 });
 
 test('really removes a populated directory, and an absent one is fine', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-cleanup-real-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-cleanup-real-'));
   await fs.mkdir(path.join(directory, 'base', '1'), { recursive: true });
   await fs.writeFile(path.join(directory, 'base', '1', 'file'), 'x');
   await fs.writeFile(path.join(directory, 'postmaster.pid'), `${process.pid}\n`); // stale file naming a live pid

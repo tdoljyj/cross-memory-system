@@ -56,13 +56,13 @@ const PUBLICATION = 'b17dc473-4c5a-4f6b-8d7e-9a0b1c2d3e4f';
 const hostedPublishedCheck = (overrides = {}) => hostedCheck({ external_id: `pr:${PR}:run:777:publication:${PUBLICATION}`, ...overrides });
 
 // 一个假 GitHub：钩子、门、列车的 actionsPort 都对它发真实的 fetch 形状请求，回真实的 Response。
-// executionCurrent：clued_work_verify_v1 的 public 观测（对象或函数）；changedFiles：compare 报的改动文件；
+// executionCurrent：whimwren_work_verify_v1 的 public 观测（对象或函数）；changedFiles：compare 报的改动文件；
 // SUPABASE_* 让执行准入观测走真实 executionEpochCurrent（decideWithCurrentEpoch 从 main 的 supabase-public-config.ts 读配置）。
-const SUPABASE_URL = 'https://clued-test.supabase.co';
+const SUPABASE_URL = 'https://whimwren-test.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_test';
-const SUPABASE_CONFIG = 'export const supabasePublicConfig = () => {\n  return { url: "https://clued-test.supabase.co", key: "sb_publishable_test" };\n};\n';
+const SUPABASE_CONFIG = 'export const supabasePublicConfig = () => {\n  return { url: "https://whimwren-test.supabase.co", key: "sb_publishable_test" };\n};\n';
 const SHORT_WORKFLOW = 'name: short\njobs:\n  check:\n    timeout-minutes: 10\n    runs-on: [self-hosted]\n';
-function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.github/workflows/clued-g4-database.yml', 'apps/clued-cloud/supabase/x.sql'],
+function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.github/workflows/clued-g4-database.yml', 'apps/whimwren-cloud/supabase/x.sql'],
   executionCurrent = { status: 'ok', guard_required: false, epoch_current: null } } = {}) {
   const state = { pulls: new Map(), runs: new Map(), jobs: new Map(), checks: [...checks], admissionRuns: [], posts: [], unscripted: [],
     epochCalls: [], clock: T0 + 60_000 };
@@ -131,7 +131,7 @@ function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.
     }
     if ((m = /^\/contents\/(.+)$/.exec(route))) {
       const file = m[1];
-      if (file === 'apps/clued-cloud/app/supabase-public-config.ts')
+      if (file === 'apps/whimwren-cloud/app/supabase-public-config.ts')
         return json({ type: 'file', encoding: 'base64', sha: 'e'.repeat(40), content: Buffer.from(SUPABASE_CONFIG, 'utf8').toString('base64') });
       if (file.startsWith('.github/workflows/'))
         return json({ type: 'file', encoding: 'base64', sha: 'e'.repeat(40), content: Buffer.from(SHORT_WORKFLOW, 'utf8').toString('base64') });
@@ -154,7 +154,7 @@ function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.
   };
   const actions = actionsPort({ token: 'ghs_train', repository: REPO, fetchImpl });
   // 列车默认 observeEpoch 走真实 executionEpochCurrent：注入假 fetch 与公开配置 env。
-  const observeEpoch = input => executionEpochCurrent(fetchImpl, { CLUED_SUPABASE_URL: SUPABASE_URL, CLUED_SUPABASE_PUBLISHABLE_KEY: SUPABASE_KEY }, null, input);
+  const observeEpoch = input => executionEpochCurrent(fetchImpl, { WHIMWREN_SUPABASE_URL: SUPABASE_URL, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: SUPABASE_KEY }, null, input);
   return { state, fetchImpl, actions, addRun, observeEpoch };
 }
 
@@ -188,10 +188,10 @@ const heavyJob = g4Jobs.find(job => job.name !== GATE_JOB && job.lines.some(line
 
 const prEvent = () => ({ pull_request: { number: PR, base: { ref: 'main', sha: BASE, repo: { full_name: REPO, default_branch: 'main' } },
   head: { sha: HEAD, ref: 'claude/g4', repo: { full_name: REPO } } }, repository: { default_branch: 'main' } });
-const hookEnv = (job, attempt) => ({ CLUED_RUNNER_HOOK_REPOSITORY: REPO, CLUED_RUNNER_HOOK_TOKEN_FILE: '/token', CLUED_RUNNER_HOOK_WAIT_SECONDS: '20',
+const hookEnv = (job, attempt) => ({ WHIMWREN_RUNNER_HOOK_REPOSITORY: REPO, WHIMWREN_RUNNER_HOOK_TOKEN_FILE: '/token', WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: '20',
   GITHUB_REPOSITORY: REPO, GITHUB_WORKFLOW_REF: `${REPO}/${G4}@refs/pull/${PR}/merge`, GITHUB_EVENT_NAME: 'pull_request',
   GITHUB_REF: `refs/pull/${PR}/merge`, GITHUB_SHA: MERGE, GITHUB_EVENT_PATH: '/event.json', GITHUB_RUN_ID: '555',
-  GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_JOB: job, CLUED_RUNNER_HOOK_ENFORCE: 'true' });
+  GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_JOB: job, WHIMWREN_RUNNER_HOOK_ENFORCE: 'true' });
 const hook = (w, job, attempt) => decide({ env: hookEnv(job, attempt), fetchImpl: w.fetchImpl, sleep: async ms => { w.state.clock += ms; },
   now: () => w.state.clock, readFile: p => (p === '/token' ? 'ghp_read\n' : JSON.stringify(prEvent())) });
 
@@ -229,7 +229,7 @@ test('E1 G4: refused attempt 1, hosted admission arrives, one train beat re-runs
   w.state.clock = T0 + 70_000;
   const slept = [];
   const outcome = await gate({ env: { ...step.env, GITHUB_TOKEN: 'ghs_gate', GITHUB_REPOSITORY: REPO, GITHUB_API_URL: API,
-    GITHUB_RUN_ID: '555', GITHUB_RUN_ATTEMPT: '2', GITHUB_ACTOR: 'o', GITHUB_WORKSPACE: ROOT, CLUED_RPC_RETRY_BASE_MS: '0' },
+    GITHUB_RUN_ID: '555', GITHUB_RUN_ATTEMPT: '2', GITHUB_ACTOR: 'o', GITHUB_WORKSPACE: ROOT, WHIMWREN_RPC_RETRY_BASE_MS: '0' },
   event: prEvent(), eventName: 'pull_request', fetchImpl: w.fetchImpl, sleep: async ms => { slept.push(ms); w.state.clock += ms; },
   now: () => w.state.clock });
   assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'ADMITTED'], JSON.stringify(outcome.reasons));
@@ -272,7 +272,7 @@ const epochHook = (w, envs) => decideWithCurrentEpoch({ env: envs, fetchImpl: w.
 
 test('E3 epoch refusal: an ungated and a gated attempt 1 refused by decideWithCurrentEpoch are re-run once after the published hosted admission arrives and the epoch is current', async () => {
   let epoch = { status: 'ok', guard_required: true, epoch_current: false };
-  const w = world({ checks: [], changedFiles: ['apps/clued-cloud/supabase/x.sql'], executionCurrent: () => epoch });
+  const w = world({ checks: [], changedFiles: ['apps/whimwren-cloud/supabase/x.sql'], executionCurrent: () => epoch });
   w.addRun({ id: 700, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')] });
   w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
   // 1. 第 1 次尝试：真实 decideWithCurrentEpoch。PR 没改工作流 → decide 放行；epoch 不是当前 → 拒跑。

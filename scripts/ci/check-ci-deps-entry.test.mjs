@@ -22,7 +22,7 @@ test('shell installs in workflows, actions and scripts are found, with options b
     '  npm --ignore-scripts clean-install',
     '  # npm ci in a comment',
     '  - name: npm ci',
-    '  node scripts/ci/ci-deps.mjs install apps/clued-cloud',
+    '  node scripts/ci/ci-deps.mjs install apps/whimwren-cloud',
     '  npm run build',
     '  npm run ci',
     '  npm rebuild @embedded-postgres/linux-x64',
@@ -47,8 +47,8 @@ test('program code: npm handed an install command, or shell text in a line that 
   assert.equal(lines('scripts/ci/x.mjs', 'execSync("npm install");\n').length, 1);
   assert.equal(lines('scripts/ci/x.mjs', 'execSync(`npm ci --prefix ${app}`);\n').length, 1);
   assert.equal(lines('scripts/ci/x.py', 'subprocess.run("npm ci", shell=True)\n').length, 1);
-  assert.deepEqual(lines('scripts/ci/x.mjs', "const hint = '(first run  cd apps/clued-cloud && npm ci)';\n// npm(['ci'])\n"), []);
-  assert.deepEqual(lines('scripts/ci/x.mjs', 'reason: `${missing} is missing; run npm ci in apps/clued-cloud`,\n'), []);
+  assert.deepEqual(lines('scripts/ci/x.mjs', "const hint = '(first run  cd apps/whimwren-cloud && npm ci)';\n// npm(['ci'])\n"), []);
+  assert.deepEqual(lines('scripts/ci/x.mjs', 'reason: `${missing} is missing; run npm ci in apps/whimwren-cloud`,\n'), []);
   assert.deepEqual(lines('scripts/ci/x.mjs', "spawnSync('npm', ['run', 'lint']);\n"), []);
 });
 

@@ -9,17 +9,17 @@
 //   node scripts/ci/check-pinned-registries.mjs [--base <main commit>] [--root <checkout>] [--only <id>]...
 //
 // Registries covered (id: registry -> regeneration):
-//   reconcile  scripts/ci/clued-merge-reconcile-source.json   fixed workflow and Role (manual review)
+//   reconcile  scripts/ci/whimwren-merge-reconcile-source.json   fixed workflow and Role (manual review)
 //   control-source-pins  pure component-version changes in the initial control Source; all other historical pins stay fixed
 //   components config/whimwren-components.json                   scripts/whimwren_components.py (bump; no stored digest)
 //   agent-contract worker/generated/{agent-contract,components}.ts  generate-agent-contract.mjs
 //   plugin     integrations/claude-code/whimwren/ (copies of skills/hooks)  build_claude_code_plugin.py
-//   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/clued-cloud)
+//   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/whimwren-cloud)
 //   imprint-rules the imprint-rules block of a supabase migration   generate-imprint-domain-rules.mjs (needs npm ci)
 // The last four are generated files, not pinned hashes: each generator has a --check mode and a test in CI that fails
 // when the committed output is out of date, so they fail the same way and are listed here for the same reason.
 // Looked at and deliberately not covered (no regeneration command, or not changed by editing a file): the
-// clued-*-sources.json / source-pins / gated-proof registries (hand-reviewed pins of historical blobs, except the narrowly
+// whimwren-*-sources.json / source-pins / gated-proof registries (hand-reviewed pins of historical blobs, except the narrowly
 // checked component-version derivation above), the
 // handover-external acceptance (Owner-signed),
 // .github/actions/ci-temporary-storage/check-workflows.mjs (hashes written by hand after review).
@@ -44,6 +44,19 @@ const DEFAULT_ROOT = path.resolve(HERE, '../..');
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 
 export const COMPONENTS_FIX = `${PYTHON} scripts/ci/component-version-integration.py --root <clean-candidate> --base <main commit> --expect-head <candidate commit> --write`;
+
+// A component that is published by the merge itself names its own command in its line (whimwren_components.py unraised_on_main);
+// the integrator sets no version, so it is offered only for the other lines, and after it: that command merges main and is
+// committed, so the integrator then runs in this checkout, from the main and the candidate commit it left.
+const OWN_COMMAND = / Run this and commit: (.+)$/;
+const MERGED_MAIN = '$(git rev-parse origin/main)';
+export function componentsFixes(details) {
+  if (!details?.length) return [COMPONENTS_FIX];
+  const commands = details.map((line) => OWN_COMMAND.exec(line)?.[1]), own = commands.filter(Boolean);
+  if (own.length === commands.length) return [...new Set(own)];
+  const rest = own.length ? COMPONENTS_FIX.replace('<clean-candidate>', '.').replace('<main commit>', MERGED_MAIN).replace('<candidate commit>', '$(git rev-parse HEAD)') : COMPONENTS_FIX;
+  return [...new Set([...own, rest])];
+}
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const gitOk = (root, args) => { try { execFileSync('git', args, { cwd: root, stdio: 'ignore' }); return true; } catch { return false; } };
@@ -83,20 +96,20 @@ function checkComponents(root, base) {
   if (result.error) return { id: 'components', status: 'unchecked', reason: `${PYTHON} did not run: ${result.error.message}`, fix: COMPONENTS_FIX };
   if (result.status === 0) return { id: 'components', status: 'ok' };
   const lines = (result.stderr + result.stdout).split('\n').map((l) => l.trim()).filter(Boolean);
-  return { id: 'components', status: 'stale', registry: 'config/whimwren-components.json', details: lines, fix: COMPONENTS_FIX };
+  return { id: 'components', status: 'stale', registry: 'config/whimwren-components.json', details: lines, fix: componentsFixes(lines).join('\n                  ') };
 }
 
-const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/clued-cloud && npm ci)';
+const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/whimwren-cloud && npm ci)';
 // Generated files: the generator's own --check says whether the committed output is current.
 export const GENERATED = [
-  { id: 'agent-contract', registry: 'apps/clued-cloud/worker/generated/agent-contract.ts, components.ts', needs: [],
-    cmd: ['node', 'apps/clued-cloud/scripts/generate-agent-contract.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-agent-contract.mjs' },
+  { id: 'agent-contract', registry: 'apps/whimwren-cloud/worker/generated/agent-contract.ts, components.ts', needs: [],
+    cmd: ['node', 'apps/whimwren-cloud/scripts/generate-agent-contract.mjs', '--check'], fix: 'node apps/whimwren-cloud/scripts/generate-agent-contract.mjs' },
   { id: 'plugin', registry: 'integrations/claude-code/whimwren/', needs: [],
     cmd: [PYTHON, 'scripts/build_claude_code_plugin.py', '--check'], fix: `${PYTHON} scripts/build_claude_code_plugin.py` },
-  { id: 'pdf-cmaps', registry: 'apps/clued-cloud/worker/generated/pdf-cmaps.ts', needs: ['apps/clued-cloud/node_modules/pdfjs-dist/package.json'],
-    cmd: ['node', 'apps/clued-cloud/scripts/generate-pdf-cmaps.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-pdf-cmaps.mjs' + CLOUD_DEPS_HINT },
-  { id: 'imprint-rules', registry: 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', needs: ['apps/clued-cloud/node_modules/typescript/package.json'],
-    cmd: ['node', 'apps/clued-cloud/scripts/generate-imprint-domain-rules.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-imprint-domain-rules.mjs' + CLOUD_DEPS_HINT },
+  { id: 'pdf-cmaps', registry: 'apps/whimwren-cloud/worker/generated/pdf-cmaps.ts', needs: ['apps/whimwren-cloud/node_modules/pdfjs-dist/package.json'],
+    cmd: ['node', 'apps/whimwren-cloud/scripts/generate-pdf-cmaps.mjs', '--check'], fix: 'node apps/whimwren-cloud/scripts/generate-pdf-cmaps.mjs' + CLOUD_DEPS_HINT },
+  { id: 'imprint-rules', registry: 'apps/whimwren-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', needs: ['apps/whimwren-cloud/node_modules/typescript/package.json'],
+    cmd: ['node', 'apps/whimwren-cloud/scripts/generate-imprint-domain-rules.mjs', '--check'], fix: 'node apps/whimwren-cloud/scripts/generate-imprint-domain-rules.mjs' + CLOUD_DEPS_HINT },
 ];
 
 // A missing dependency is a failure when the job provided the application dependencies (the selection's marker), and
@@ -107,7 +120,7 @@ function checkGenerated(root, entry, env = process.env) {
   const inCheckout = (text) => text.split(' ').map((word) => cloudPathIn(root, word)).join(' ');
   const g = { ...entry, cmd: entry.cmd.map((arg) => cloudPathIn(root, arg)), fix: inCheckout(entry.fix), registry: inCheckout(entry.registry) };
   const gap = appDependencyGap(root, g.needs, env);
-  if (gap) return { id: g.id, status: gap.fail ? 'missing' : 'unchecked', reason: gap.fail ? gap.reason : `${gap.reason}; run npm ci in ${cloudPathIn(root, 'apps/clued-cloud')}`, fix: g.fix };
+  if (gap) return { id: g.id, status: gap.fail ? 'missing' : 'unchecked', reason: gap.fail ? gap.reason : `${gap.reason}; run npm ci in ${cloudPathIn(root, 'apps/whimwren-cloud')}`, fix: g.fix };
   const result = spawnSync(g.cmd[0], g.cmd.slice(1), { cwd: root, encoding: 'utf8' });
   if (result.error) return { id: g.id, status: 'unchecked', reason: `${g.cmd[0]} did not run: ${result.error.message}`, fix: g.fix };
   if (result.status === 0) return { id: g.id, status: 'ok' };
@@ -170,10 +183,17 @@ export function render({ base, results }) {
   if (stale.length > 0) {
     out.push('fix sequence:');
     let n = 1;
-    if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', base ?? '<main commit>')}`);
-    if (stale.some((r) => r.id === 'components')) out.push(`  ${n++}. ${COMPONENTS_FIX.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
+    const components = stale.find((r) => r.id === 'components'), details = components?.details ?? [];
+    const merging = details.filter((line) => OWN_COMMAND.test(line)).map((line) => OWN_COMMAND.exec(line)[1]);
+    // A command that merges main goes first: every later step then measures against the main it brought in.
+    const main = merging.length ? MERGED_MAIN : base ?? '<main commit>';
+    const step = (fix) => out.push(`  ${n++}. ${fix.replace('<main commit>', main)}   (commit generated outputs before testing the final candidate)`);
+    const fixes = components ? componentsFixes(details) : [];
+    fixes.filter((fix) => merging.includes(fix)).forEach(step);
+    if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', main)}`);
+    fixes.filter((fix) => !merging.includes(fix)).forEach(step);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);
-    out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${base ?? '<main commit>'}`);
+    out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${main}`);
   }
   if (stale.length) out.push(`${stale.length} registr${stale.length === 1 ? 'y is' : 'ies are'} stale; review the findings before committing.`);
   const missing = results.filter((r) => r.status === 'missing');

@@ -26,7 +26,7 @@ export function pretty(value) {
 // reach an evidence file; `label()` gives a stable short digest instead.
 const SECRET_PATTERNS = [
   /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, // JWT
-  /clued_(bnd|cft|cwt|cpt)_[A-Za-z0-9_-]{16,}/g, // Binding and confirmation tokens
+  /whimwren_(bnd|cft|cwt|cpt)_[A-Za-z0-9_-]{16,}/g, // Binding and confirmation tokens
   /sb_(publishable|secret)_[A-Za-z0-9_-]{8,}/g, // Supabase API keys
 ];
 

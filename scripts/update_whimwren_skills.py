@@ -74,7 +74,7 @@ def update(target, check=False):
 
     target.mkdir(parents=True, exist_ok=True)
     # Backups, staging and failed candidates are outside Skill discovery.
-    backup_root = target.parent / 'clued-skill-backups'
+    backup_root = target.parent / 'whimwren-skill-backups'
     if is_link(backup_root):
         raise ValueError(f'Linked backup paths are unsupported: {backup_root}')
     backup_root.mkdir(exist_ok=True)

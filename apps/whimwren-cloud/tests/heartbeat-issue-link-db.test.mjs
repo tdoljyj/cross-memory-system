@@ -13,9 +13,9 @@ async function fixture() {
   const f = await schedulingFixture();
   const selected = [{ resource_kind: 'scope', resource_id: 'project:' + f.project, environment: 'canonical', actions: ['read'] }];
   const issue = async (kind, input) => {
-    const preview = await f.native('clued_headless_' + kind + '_confirmation_issue_v1', input);
+    const preview = await f.native('whimwren_headless_' + kind + '_confirmation_issue_v1', input);
     assert.equal(preview.status, 'issued', JSON.stringify(preview));
-    return { preview, run: async () => f.native('clued_headless_' + kind + '_issue_v1', {
+    return { preview, run: async () => f.native('whimwren_headless_' + kind + '_issue_v1', {
       confirmation_token: preview.confirmation_token, view_digest: preview.view_digest }) };
   };
   const nodeConnection = async (label) => {

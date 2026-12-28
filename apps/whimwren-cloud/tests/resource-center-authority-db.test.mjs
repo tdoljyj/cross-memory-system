@@ -59,7 +59,7 @@ const ROOT = "G:/My Drive/Clued_资料中心";
 const ROOT_ID = "drive-root-id";
 const TRACK = ROOT + "/20_P_产品与体验";
 const TRACK_ID = "drive-track-id";
-const tokenHash = crypto.createHash("sha256").update("clued_rcb_test_token").digest("hex");
+const tokenHash = crypto.createHash("sha256").update("whimwren_rcb_test_token").digest("hex");
 // B6 PR-3b (20261219020000): rewrites function bodies installed by the authorization successors,
 // so it cannot run in the main replay loop; it runs once in qualifyCurrentCallers after them.
 const CREDENTIAL_PREFIX_ISSUE_MIGRATION = "20261219020000_whimwren_credential_prefix_issue_v1.sql";
@@ -995,7 +995,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         provider_file_id: "temp-track-id", provider_file_version: "2",
         target_kind: "directory", governance_class: "ordinary", delete_authority: false,
       })).status, "committed");
-      const rawToken = "clued_rcb_" + "t".repeat(40);
+      const rawToken = "whimwren_rcb_" + "t".repeat(40);
       const tempBinding = await adminCall({
         action: "binding_issue", profile_id: tempProfileId,
         token_hash: crypto.createHash("sha256").update(rawToken).digest("hex"),
@@ -1088,7 +1088,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         assert.equal((await createTopic(nativeTopic)).error_code,
           "POST_WRITE_CANONICAL_RECEIPT_UNAVAILABLE");
         await assert.rejects(fs.stat(nativeTopic), { code: "ENOENT" });
-        const writerToken = "clued_rcw_" + "w".repeat(40);
+        const writerToken = "whimwren_rcw_" + "w".repeat(40);
         const readBindingId = tempBinding.target_refs.find((ref) => ref.role === "primary").id;
         const writerIssued = (await admin.query(
           "select public.whimwren_resource_center_writer_admin_v1($1,$2::jsonb) value", [USER, JSON.stringify({

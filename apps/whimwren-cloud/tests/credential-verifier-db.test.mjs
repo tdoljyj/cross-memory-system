@@ -9,7 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
-// Binding and Resource Center credentials stored as verifiers (migration 20261008210000, P0-4 step 2a, Clued Task
+// Binding and Resource Center credentials stored as verifiers (migration 20261008210000, P0-4 step 2a, Whimwren Task
 // 9a4d6d2c, Owner Decisions 1427642f and 2ec964af). The stored column holds 'cv1:'||sha256(prefix||proof); a caller
 // still presents the proof; the stored value no longer works as a proof; written proofs are converted on the way
 // in; internal proofs map back to a stored verifier only inside their transaction; no function compares a stored
@@ -29,7 +29,7 @@ const ISSUER_FUNCTIONS = new Set(['whimwren_private.authorization_issuer_v12(tex
 
 
 test('Binding and Resource Center credentials are stored as verifiers', { timeout: 900000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-verifier-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-credential-verifier-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

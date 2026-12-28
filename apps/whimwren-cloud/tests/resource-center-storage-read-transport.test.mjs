@@ -10,7 +10,7 @@ import { encryptedPdf, identityPdf, latinPdf, paddedLatinPdf, predefinedCjkPdf, 
 // StorageFullCapability.v0.1 P1 read tool over the real continuity handler.
 // Synthetic RPC and an in-memory Drive only: no database, Google or disk.
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid";
+const origin = "https://whimwren.example.invalid";
 const token = "whimwren_bnd_" + "r".repeat(40), otherToken = "whimwren_bnd_" + "o".repeat(40);
 const BINDINGS = { [createHash("sha256").update(token).digest("hex")]: "30000000-0000-4000-8000-0000000000a1",
   [createHash("sha256").update(otherToken).digest("hex")]: "30000000-0000-4000-8000-0000000000b2" };
@@ -37,7 +37,7 @@ function tree() {
   const files = new Map();
   const add = (id, name, parents, mimeType = "text/plain") => files.set(id, { id, name, mimeType, parents, version: "1", trashed: false, size: "10" });
   add(MYDRIVE, "My Drive", [], FOLDER);
-  add(ROOT, "Clued_资料中心", [MYDRIVE], FOLDER);
+  add(ROOT, "Whimwren_资料中心", [MYDRIVE], FOLDER);
   add(OUTSIDE, "Elsewhere", [MYDRIVE], FOLDER);
   add("trackFolder00001", "20_P_产品与体验", [ROOT], FOLDER);
   add("planAFile0000001", "Plan A.md", ["trackFolder00001"], "text/markdown");
@@ -94,7 +94,7 @@ function harness(options = {}) {
         if(options.preflightDenied)return new Response(JSON.stringify({message:'storage_read_denied'}),{status:403});
         return Response.json({contract:'whimwren.storage-demand-preflight/1',...context,credential_version:credentialVersion,
           credential_envelope:await currentEnvelope(),provider_scope_profile:'legacy',delegation_version:1,
-          renewal_enabled:options.renewalEnabled!==false,refresh_state:'idle',proof:'clued_srp_'+'e'.repeat(64)});
+          renewal_enabled:options.renewalEnabled!==false,refresh_state:'idle',proof:'whimwren_srp_'+'e'.repeat(64)});
       }
       if (body.p_input.action === "admit") {
         if (state.admitError) return new Response(JSON.stringify({ message: options.admitMessage ?? "storage_read_denied" }), { status: 403 });
@@ -217,7 +217,7 @@ test('real MCP first use renews an expired permitted credential once and then ob
   assert.equal(result.isError,false,JSON.stringify(result.value));assert.equal(h.tokenExchanges,1);
   const actions=h.calls.map(call=>call.p_input.action);assert.ok(actions.indexOf('admit')>actions.indexOf('commit'));
   assert.equal(h.calls.filter(call=>call.p_input.action==='admit').length,1,'preflight is not a second charged admission');
-  assert.doesNotMatch(JSON.stringify(result.value),/clued_srp_|credential_envelope|fixture-read-access-token|fixture-refresh-token/);
+  assert.doesNotMatch(JSON.stringify(result.value),/whimwren_srp_|credential_envelope|fixture-read-access-token|fixture-refresh-token/);
 });
 
 test('real MCP preflight rejects unpermitted use before exchange; valid use and renewal off avoid renewal',async()=>{
@@ -497,7 +497,7 @@ test("read_content: Google Docs export as text; other formats, shortcuts, folder
     assert.equal(fin.action, "finalize"); assert.equal(fin.byte_count, 0);
   }
   const notOurs = await readBody({ object_id: "planBFile0000001" }, { drive });
-  assert.equal(notOurs.value.error, "content_not_accessible", "drive.file cannot read a file Clued did not create");
+  assert.equal(notOurs.value.error, "content_not_accessible", "drive.file cannot read a file Whimwren did not create");
 });
 
 test("read_content: input is closed and the admitted class must be read_content", async () => {
@@ -612,7 +612,7 @@ test("scope profile: a normal token under text/1 lists like legacy and reads onl
 // StorageNormalUse.v0.1 N1a (§3, §5.2): any in-root file with a normal token and
 // normal/1; R1-R11 negative tests (R7, zip entry names, belongs to N2). The
 // synthetic Drive makes the token able to read files outside the root, so only
-// Clued's own scope checks stop those reads.
+// Whimwren's own scope checks stop those reads.
 const NORMAL = { admitScopeProfile: "normal", admitContentProfile: "normal/1" };
 const normalOptions = async (extra = {}) => ({ ...NORMAL, envelope: await envelope({ scope: NORMAL_SCOPE }), ...extra });
 const bodyRequests = h => h.direct.filter(d => d.verb === "media" || d.verb === "export");

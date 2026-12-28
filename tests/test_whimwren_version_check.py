@@ -102,7 +102,7 @@ class HookTest(unittest.TestCase):
         self.assertIn("compared with the service", text)
 
     def test_unversioned_synced_copy_is_reported(self):
-        path = self.install_skill(".claude/skills/synced/org_x/clued", None, complete=False)
+        path = self.install_skill(".claude/skills/synced/org_x/whimwren", None, complete=False)
         text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_VERSION_CHECK="offline")
         self.assertIn(f"Whimwren Skill at {path} has no version", text)
         self.assertIn("upload the whole skills/whimwren folder", text)
@@ -139,7 +139,7 @@ class HookTest(unittest.TestCase):
     def test_old_variable_names_are_still_read(self):
         # Whimwren rename B7: the old CLUED_ names are still read; removed in the final clean-up batch.
         self.assertIsNone(self.run_hook({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="off"))
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN="http://127.0.0.1:9")
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_ORIGIN="http://127.0.0.1:9")
         self.assertIn("service: could not read http://127.0.0.1:9", text)
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
         self.assertIn("service read skipped (WHIMWREN_VERSION_CHECK=offline)", text)

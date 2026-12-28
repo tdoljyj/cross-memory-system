@@ -57,16 +57,16 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 
 | 权限 | 只能调用 | 说明 |
 |---|---|---|
-| `wake:poll` | `clued_wake_poll_v1` | 只读。不能读消息正文、主题、发送方，也不能读任何其他记录。 |
-| `presence:write` | `clued_presence_report_v1` | 窄写。只能心跳和上报唤醒结果。 |
+| `wake:poll` | `whimwren_wake_poll_v1` | 只读。不能读消息正文、主题、发送方，也不能读任何其他记录。 |
+| `presence:write` | `whimwren_presence_report_v1` | 窄写。只能心跳和上报唤醒结果。 |
 
 - 新增 Binding 种类 `wake-watcher`。Owner 在页面上为**每台机器**签发一个，签发时绑定该机器的 `machine_id`。它只能带 `wake:poll` 与 `presence:write`，不带任何 `context:*`、`canonical:*`、`project:*`、`audit:*` 权限。
-- 迁移放宽 `clued_agent_bindings_scopes_check`，加入这两个权限；同时加约束：这两个权限只能出现在 `wake-watcher` 种类上，`wake-watcher` 上只能出现这两个权限。任何权限申请流程（含 Agent 发起的申请、委托 OAuth）都不能给非 `wake-watcher` 的 Binding 加上它们。
-- 两个 RPC 用专用的解析函数认证：只认 `wake-watcher` 种类、未吊销、权限匹配，并照常经过 `authorization_account_v12`（账号停用时看门程序一并失效）；不需要 `context_key`，不走 v12 canonical entry 检查（它们不读写任何 context 或 canonical 数据）。两个 RPC 不加入 `clued_oauth_call`，委托 OAuth 和 MCP 工具都调不到。
-- 现有 `clued_agent_bindings_p5_shape_check` 与 `context_keys` 约束照样适用：`wake-watcher` 的 `context_keys` 只放 `global`，仅为满足形状约束；它没有任何 `context:*` 权限，这个值不授予任何读写。
+- 迁移放宽 `whimwren_agent_bindings_scopes_check`，加入这两个权限；同时加约束：这两个权限只能出现在 `wake-watcher` 种类上，`wake-watcher` 上只能出现这两个权限。任何权限申请流程（含 Agent 发起的申请、委托 OAuth）都不能给非 `wake-watcher` 的 Binding 加上它们。
+- 两个 RPC 用专用的解析函数认证：只认 `wake-watcher` 种类、未吊销、权限匹配，并照常经过 `authorization_account_v12`（账号停用时看门程序一并失效）；不需要 `context_key`，不走 v12 canonical entry 检查（它们不读写任何 context 或 canonical 数据）。两个 RPC 不加入 `whimwren_oauth_call`，委托 OAuth 和 MCP 工具都调不到。
+- 现有 `whimwren_agent_bindings_p5_shape_check` 与 `context_keys` 约束照样适用：`wake-watcher` 的 `context_keys` 只放 `global`，仅为满足形状约束；它没有任何 `context:*` 权限，这个值不授予任何读写。
 - 吊销看门程序 Binding 时，立即释放它持有的全部端点租约。
 
-### 4.2 `clued_wake_poll_v1`
+### 4.2 `whimwren_wake_poll_v1`
 
 输入：本机端点列表（`endpoint_id`）。只返回**登记在该看门程序所绑机器上**、且该看门程序持有租约（§4.4）的端点。每次调用同时算作一次心跳（§4.4）。每个端点只返回：
 
@@ -83,7 +83,7 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 
 **接受的泄露**（写明，不算缺陷）：令牌泄露时，持有者能看出某端点有没有要处理的新消息、是否在等东西（`should_watch`）、大概何时（`wake_at` 可反映认领到期、CI 预计完成或待 Owner 回答的时间）。不能看出内容、对方或条数。
 
-### 4.3 `clued_presence_report_v1`
+### 4.3 `whimwren_presence_report_v1`
 
 三种动作，每次调用一种：
 
@@ -99,7 +99,7 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 
 ### 4.5 发送接口变化
 
-`clued_agent_message_send_v1` 增加可选输入 `requires_action`、`urgency`、`expected_reply_at`；结果增加每个收件端点的 `seq`、`requires_action_applied`、`urgency_applied`，以及收件会话未登记时的 `wake: "pull_only"`。不传新字段的旧调用，除 §3 的唤醒缺省外，行为与 v0.1 相同。
+`whimwren_agent_message_send_v1` 增加可选输入 `requires_action`、`urgency`、`expected_reply_at`；结果增加每个收件端点的 `seq`、`requires_action_applied`、`urgency_applied`，以及收件会话未登记时的 `wake: "pull_only"`。不传新字段的旧调用，除 §3 的唤醒缺省外，行为与 v0.1 相同。
 
 ### 4.6 Owner 页面
 
@@ -157,7 +157,7 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 
 | 组件 | 账户 | 做什么 |
 |---|---|---|
-| 看门程序 | 专用低权限账户，唯一能读看门程序令牌 | 按 §5.2 查询、每 60 秒心跳；把“唤醒端点 X 到 `seq` N”写进对应会话用户的信号文件；读回报文件后调 `clued_presence_report_v1` |
+| 看门程序 | 专用低权限账户，唯一能读看门程序令牌 | 按 §5.2 查询、每 60 秒心跳；把“唤醒端点 X 到 `seq` N”写进对应会话用户的信号文件；读回报文件后调 `whimwren_presence_report_v1` |
 | 小助手 | 会话所在用户 | 读自己的信号文件，按下表唤醒会话；把结果写进回报文件 |
 
 - 信号文件：**每个会话所在用户一个**，只含该用户名下端点；该用户只读、不可写。每行 `{endpoint_id, seq, urgent, at}`，不含令牌、主题或正文。
@@ -223,7 +223,7 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 权限与隔离
 - 看门程序 Binding 调发送、收件、记录等任何其他 RPC 均被拒；非 `wake-watcher` Binding 调两个新 RPC 被拒；经委托 OAuth 调两个新 RPC 被拒；任何权限申请都不能给普通 Binding 加上这两个权限。
 - 另一个账号的看门程序查不到、租不到本账号的端点；另一台机器的看门程序租不到本机端点。
-- `clued_wake_poll_v1` 结果中不含条数、主题、发送方、正文、refs；只返回持有租约的本机端点。
+- `whimwren_wake_poll_v1` 结果中不含条数、主题、发送方、正文、refs；只返回持有租约的本机端点。
 - 吊销看门程序 Binding 立即释放其租约。
 
 水位、上限、紧急
@@ -243,7 +243,7 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 - 全局急停、单端点暂停、v0.1 消息开关关闭，三者都使 `should_watch` 与 `actionable` 为假；开关在已有 `actionable` 消息时关闭，下一次查询即为假，不再唤醒；只有本人账号会话能切换，留回执。
 
 兼容与过期
-- 不传新字段的发送与 v0.1 结果相同（§3 唤醒缺省除外）；只用 `context:read` 的现有收件与摘要接口行为不变；`clued_agent_inbox_v1` 标已读时成员状态 `read_at` 同步。
+- 不传新字段的发送与 v0.1 结果相同（§3 唤醒缺省除外）；只用 `context:read` 的现有收件与摘要接口行为不变；`whimwren_agent_inbox_v1` 标已读时成员状态 `read_at` 同步。
 - 14 天过期删除时，成员状态、投递记录与 `seq` 一并删除。
 
 本机

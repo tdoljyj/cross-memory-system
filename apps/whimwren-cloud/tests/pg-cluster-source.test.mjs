@@ -99,7 +99,7 @@ test('only the fixture loads embedded PostgreSQL, only startCluster initialises 
 
 // Samples in a temporary directory: each rule fails on its own breach, and the skipped directories are skipped.
 test('unit: each rule names its breach', async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-pg-cluster-source-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-pg-cluster-source-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const write = async (relative, text) => {
     await fs.mkdir(path.dirname(path.join(root, relative)), { recursive: true });
@@ -125,7 +125,7 @@ test('unit: each rule names its breach', async (t) => {
 });
 
 test('unit: an allowed file that no longer names the package fails until its entry is removed', async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-pg-cluster-source-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-pg-cluster-source-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(path.join(root, 'apps/whimwren-cloud/scripts'), { recursive: true });
   // Written as `from ${quote}` so the test selection does not read the sample as this file's own import.

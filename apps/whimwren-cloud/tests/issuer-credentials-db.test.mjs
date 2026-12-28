@@ -22,7 +22,7 @@ const verifier = (proof) => `cv1:${crypto.createHash('sha256').update(`clued.cre
 const RAW_BINDING_COMPARISON=/(?<![\w.])(?<!set )(?:\w+\.)?(?:token_hash|old_token_hash|old_reader_hash|old_writer_hash|authority_token_hash)\s*(?:=|<>|is distinct from|is not distinct from)\s*(?:p_\w+|h|reader_hash|writer_hash)(?!\w)/;
 
 test('issuer identity, versioned digests and independently retired credentials', { timeout: 900000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-issuer-credentials-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-issuer-credentials-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
@@ -84,7 +84,7 @@ test('issuer identity, versioned digests and independently retired credentials',
         token,new Date(Date.now()+3600000).toISOString()])).rows[0].v;
     const authorized=await approve(authorizationProof,beforeRequest,bindingProof);
     const registered=(await admin.query(`select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v`,[user,JSON.stringify({
-      action:'profile_register',project_id:project,profile_version:'issuer-test/1',managed_root:'/issuer-fixture/Clued_资料中心',
+      action:'profile_register',project_id:project,profile_version:'issuer-test/1',managed_root:'/issuer-fixture/Whimwren_资料中心',
       root_folder_id:'issuer-fixture-root',root_parent_id:'issuer-fixture-parent',root_folder_version:'1',
       source_decision_id:decision,idempotency_key:crypto.randomUUID()})])).rows[0].v;
     assert.equal(registered.status,'committed',JSON.stringify(registered));
@@ -430,7 +430,7 @@ test('issuer identity, versioned digests and independently retired credentials',
         assert.ok(Number(proof.credential_generation)>0);assert.equal('issuer_hash' in proof,false);
         assert.equal('issuer_proof' in proof,false);assert.equal('issuer_verifier' in proof,false);}
       const accountProfile=(await admin.query(`select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v`,[user,JSON.stringify({
-        action:'profile_register',project_id:project,profile_version:'account/1',managed_root:'/account/Clued_资料中心',
+        action:'profile_register',project_id:project,profile_version:'account/1',managed_root:'/account/Whimwren_资料中心',
         root_folder_id:'account-root',root_parent_id:'account-parent',root_folder_version:'1',source_decision_id:decision,
         idempotency_key:crypto.randomUUID()})])).rows[0].v;
       assert.equal(accountProfile.status,'committed',JSON.stringify(accountProfile));

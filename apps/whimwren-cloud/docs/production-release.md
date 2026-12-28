@@ -1,7 +1,7 @@
 # Whimwren Cloud production release
 
 The supported production Worker release entry is the owner-dispatched
-`Clued Cloud production release` GitHub Actions workflow on `main`. It checks
+`Whimwren Cloud production release` GitHub Actions workflow on `main`. It checks
 the exact checkout, builds and tests it, verifies the production database,
 deploys `whimwren-cloud`, and then verifies the live source commit and both
 projection keys from the read-only status snapshot. A failing preflight
@@ -73,9 +73,9 @@ backup artifact may be needed. Keep the reviewed schedule and existing Worker bi
 `deploy` 和 `migrate` 改变生产之前，都要为这次提交消费一条 Owner 授权（`deploy`：动作
 `release.production`，资源 `repo:<仓库>/<40 位 sha>`；`migrate`：动作 `migration.production`，
 资源是这次点名的每个迁移文件，并捎带同一提交的 `deploy`，一次批准两件）。门是数据库函数
-`clued_private.release_door_v1(jsonb)`，只有 `whimwren-release` 环境里 `WHIMWREN_MIGRATION_DATABASE_URL`
+`whimwren_private.release_door_v1(jsonb)`，只有 `whimwren-release` 环境里 `WHIMWREN_MIGRATION_DATABASE_URL`
 的数据库登录角色能调用；它不在 PostgREST 上，没有发布令牌，也没有到期和轮换。工作流用 psql
-调它，输入以 COPY 数据传入，不拼进 SQL；`scripts/ci/clued-release-door.mjs` 只负责组装输入、
+调它，输入以 COPY 数据传入，不拼进 SQL；`scripts/ci/whimwren-release-door.mjs` 只负责组装输入、
 解析回答、写运行摘要，并把拒绝原因翻成中文的下一步。没有“仅提示”模式：没消费到授权就停。
 
 - `migrate`：消费发生在第一条迁移文件的事务里，顺序是消费 → 执行文件 → 探门（`probe`）→

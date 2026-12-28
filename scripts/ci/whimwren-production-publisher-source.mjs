@@ -38,6 +38,9 @@ const FLEET_CALL=Object.freeze({inputs:{mode:{type:'string',required:true},migra
   fleet_release_run:{type:'string',default:''}},secrets:{WHIMWREN_PRODUCTION_BACKUP_KEY:{required:true},
   WHIMWREN_ATTESTATION_DATABASE_URL_V2:{required:true},WHIMWREN_MIGRATION_DATABASE_URL:{required:true},
   WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
+// Whimwren rename B8: the release call may also pass the optional staged gateway token (the rotation step); a registered
+// Source pinned before it keeps FLEET_CALL exactly.
+const FLEET_CALL_B8=Object.freeze({...FLEET_CALL,secrets:{...FLEET_CALL.secrets,WHIMWREN_DB_GATEWAY_TOKEN_NEXT:{required:false}}});
 // The release job of the fleet source runs after the replay job whatever its result, never after a cancellation: its require
 // step decides (constraint 5). Exactly this text; always() or another spelling is not accepted.
 export const PUBLISHER_FLEET_RELEASE_CONDITION=`!cancelled() && ${PUBLISHER_MIGRATE_ON_MAIN_CONDITION}`;
@@ -91,7 +94,7 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
     descriptor.purpose==='production_publisher'&&operation!=='modify_workflow')bad('exact Source operation');
   if((legacy||fleet)?descriptor.purpose!=='production_publisher':source_kind!=='gated_successor')bad('source kind');
   const value=parseYaml(text),production=descriptor.purpose==='production_publisher';
-  if(!plain(value)||!(fleet?keys(value.on,['workflow_dispatch','workflow_call'])&&same(value.on.workflow_call,FLEET_CALL):
+  if(!plain(value)||!(fleet?keys(value.on,['workflow_dispatch','workflow_call'])&&(same(value.on.workflow_call,FLEET_CALL)||same(value.on.workflow_call,FLEET_CALL_B8)):
     keys(value.on,['workflow_dispatch']))||!plain(value.jobs)||
     !same(Object.keys(value.jobs).sort(),[...primary_ids,...legacy?[]:fleet?[descriptor.replay_id,descriptor.rollback_id]:['admission-gate']].sort()))bad('dispatch-only concrete jobs');
   const inputs=value.on.workflow_dispatch?.inputs;

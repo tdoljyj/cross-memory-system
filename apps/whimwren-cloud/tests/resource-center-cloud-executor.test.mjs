@@ -211,14 +211,14 @@ test('dispatch outcome carries a fixed reason code and bounded boundary findings
   const island=fixture({island:true});
   const denied=await island.run().run(island.reference);
   assert.deepEqual(cloudDispatchOutcome(denied),{status:'denied',reason:{code:'UNAUTHORIZED_WORKSPACE_MUTATION',
-    findings:[{path:'G:/My Drive/Clued_品牌说明.md',reason:'resource_center_parent_or_sibling_island'}]}});
-  const many=Array.from({length:12},(_,i)=>({code:'UNAUTHORIZED_WORKSPACE_MUTATION',path:'G:/My Drive/Clued_'+i+'x'.repeat(1200),
-    reason:'unregistered_clued_resource_location',managed_root:root}));
+    findings:[{path:'G:/My Drive/Whimwren_品牌说明.md',reason:'resource_center_parent_or_sibling_island'}]}});
+  const many=Array.from({length:12},(_,i)=>({code:'UNAUTHORIZED_WORKSPACE_MUTATION',path:'G:/My Drive/Whimwren_'+i+'x'.repeat(1200),
+    reason:'unregistered_whimwren_resource_location',managed_root:root}));
   const bounded=cloudDispatchOutcome({status:'deny',error_code:'UNAUTHORIZED_WORKSPACE_MUTATION',findings:[
-    {path:'bad\u0000path',reason:'unregistered_clued_resource_location'},{path:'x',reason:'Not A Label'},...many]});
+    {path:'bad\u0000path',reason:'unregistered_whimwren_resource_location'},{path:'x',reason:'Not A Label'},...many]});
   assert.equal(bounded.reason.findings.length,10);
   assert.ok(bounded.reason.findings.every(f=>Array.from(f.path).length===1000 && Object.keys(f).join()==='path,reason'));
-  assert.equal(bounded.reason.findings[0].path.startsWith('G:/My Drive/Clued_0'),true);
+  assert.equal(bounded.reason.findings[0].path.startsWith('G:/My Drive/Whimwren_0'),true);
   assert.deepEqual(cloudDispatchOutcome({status:'deny',error_code:'STORAGE_CONTENT_STAGING_MISMATCH'}),{status:'denied',reason:{code:'STORAGE_CONTENT_STAGING_MISMATCH'}});
   // attention_required carries the code only, never findings.
   assert.deepEqual(cloudDispatchOutcome({status:'unavailable',error_code:'DRIVE_BOUNDARY_CHANGED',findings:many}),
@@ -348,7 +348,7 @@ test('a parent that becomes unregistered at revalidation keeps the revalidation 
 });
 test('authority denial logs only an allowlisted fixed reason label',async()=>{
   for(const [reason,expected] of [['parent_version_mismatch','parent_version_mismatch'],['root_version_mismatch','root_version_mismatch'],
-    ['private detail /Clued_资料中心/x',undefined],[{nested:true},undefined],[undefined,undefined]]){
+    ['private detail /Whimwren_资料中心/x',undefined],[{nested:true},undefined],[undefined,undefined]]){
     const f=fixture(),rpc=f.config.rpc;
     f.config.rpc=async input=>input.action==='authority'?{status:'denied',reason}:rpc(input);
     const logs=[],original=console.warn;
@@ -360,7 +360,7 @@ test('authority denial logs only an allowlisted fixed reason label',async()=>{
     assert.equal(f.info().starts,0);assert.equal(f.info().posts,0);
     assert.deepEqual(JSON.parse(logs[0]),{event:'storage_cloud_authority_failed',phase:'initial',stage:'canonical_result',
       error_code:'AUTHORITY_RPC_DENIED',...(expected?{reason:expected}:{})});
-    assert.equal(logs.join('').includes('Clued_资料中心'),false);
+    assert.equal(logs.join('').includes('Whimwren_资料中心'),false);
   }
 });
 for(const [name,options] of Object.entries({revoked:{revoke:true},lostBegin:{lostBegin:true},missingAttemptReceipt:{failAttempt:true},replayedAttempt:{replayedAttempt:true},expiredAdmission:{expireAdmission:true}})){
@@ -412,16 +412,16 @@ test('batched boundary scan keeps post-write verify inside the subrequest budget
   assert.ok(after.used<=52,String(after.used));
 });
 
-// StorageNormalUse.v0.1 §3.1 / Clued Decision fd94bd2f. Both credential profiles hold
+// StorageNormalUse.v0.1 §3.1 / Whimwren Decision fd94bd2f. Both credential profiles hold
 // drive.metadata.readonly, so both list the Owner's own and other tools' entries
 // (isAppAuthorized: false). Production writes were denied because the island rule
-// counted the Owner's "Clued_*" documents beside the root. Only the island rule now
+// counted the Owner's "Whimwren_*" documents beside the root. Only the island rule now
 // counts app-authorized entries; structural and absence checks see everything.
 const FOLDER='application/vnd.google-apps.folder';
 const ownerEntry=(id,name,parent,mimeType=FOLDER)=>({id,name,parents:[parent],version:'1',trashed:false,mimeType});
-const ownerCluedMaterial=()=>[
-  ownerEntry('o-doc','Clued_单一数据源方案','parent','application/vnd.google-apps.document'),
-  ownerEntry('o-folder','Clued 旧资料','parent'),ownerEntry('o-inner','notes.txt','o-folder','text/plain')];
+const ownerWhimwrenMaterial=()=>[
+  ownerEntry('o-doc','Whimwren_单一数据源方案','parent','application/vnd.google-apps.document'),
+  ownerEntry('o-folder','Whimwren 旧资料','parent'),ownerEntry('o-inner','notes.txt','o-folder','text/plain')];
 const withBatch=(f,{strip=false}={})=>{
   // The batch transport's fields include isAppAuthorized for reads and listings.
   const view=x=>{const {isAppAuthorized=true,...rest}=structuredClone(x);return strip?rest:{...rest,isAppAuthorized};};
@@ -436,12 +436,12 @@ const credentials={legacy:undefined,normal:{scope:normalScope}};
 for(const mode of ['single','batched'])for(const [profile,credential] of Object.entries(credentials)){
   const make=(options={})=>{const f=fixture({credential,...options});if(mode==='batched')withBatch(f);return f;};
   test(`${mode}/${profile}: Owner Clued-named material outside the root no longer denies a create`,async()=>{
-    const f=make({owner:ownerCluedMaterial()});const {result,logs}=await quietRun(f);
+    const f=make({owner:ownerWhimwrenMaterial()});const {result,logs}=await quietRun(f);
     assert.deepEqual(result,{status:'committed',job_id:ids.job,receipt_id:ids.receipt,execution_permitted:false});
     assert.equal(f.info().starts,1);assert.equal(f.info().posts,1);assert.deepEqual(logs,[]);
   });
-  test(`${mode}/${profile}: an app-authorized Clued-named stray outside the root is still denied`,async()=>{
-    const f=make({owner:ownerCluedMaterial(),island:true});const {result,logs}=await quietRun(f);
+  test(`${mode}/${profile}: an app-authorized Whimwren-named stray outside the root is still denied`,async()=>{
+    const f=make({owner:ownerWhimwrenMaterial(),island:true});const {result,logs}=await quietRun(f);
     assert.equal(result.status,'deny');assert.equal(result.error_code,'UNAUTHORIZED_WORKSPACE_MUTATION');
     assert.equal(f.info().starts,0);assert.equal(f.info().posts,0);
     assert.deepEqual(logs,[{event:'storage_cloud_denied',error_code:'UNAUTHORIZED_WORKSPACE_MUTATION'}]);
@@ -450,7 +450,7 @@ for(const mode of ['single','batched'])for(const [profile,credential] of Object.
   // is another registered root, named by the server descriptor by Drive ID.
   const withSiblingRoot=(siblings,options={})=>{
     const f=make(options);
-    f.files.set('n0',{...ownerEntry('n0','Clued_N0验收_新建','parent'),isAppAuthorized:true});
+    f.files.set('n0',{...ownerEntry('n0','Whimwren_N0验收_新建','parent'),isAppAuthorized:true});
     f.files.set('n0-track',{...ownerEntry('n0-track','资料','n0'),isAppAuthorized:true});
     if(siblings!==undefined){const load=f.config.load_job;f.config.load_job=async r=>({...await load(r),registered_sibling_roots:siblings});}
     return f;
@@ -458,14 +458,14 @@ for(const mode of ['single','batched'])for(const [profile,credential] of Object.
   test(`${mode}/${profile}: another registered root of the same owner beside the root no longer denies a create`,async()=>{
     const before=withSiblingRoot();const denied=await quietRun(before);
     assert.equal(denied.result.status,'deny');assert.equal(denied.result.error_code,'UNAUTHORIZED_WORKSPACE_MUTATION');
-    assert.deepEqual(denied.result.findings.map(x=>x.path).sort(),['G:/My Drive/Clued_N0验收_新建','G:/My Drive/Clued_N0验收_新建/资料']);
+    assert.deepEqual(denied.result.findings.map(x=>x.path).sort(),['G:/My Drive/Whimwren_N0验收_新建','G:/My Drive/Whimwren_N0验收_新建/资料']);
     assert.equal(before.info().posts,0);
     const f=withSiblingRoot(['n0']);const {result,logs}=await quietRun(f);
     assert.deepEqual(result,{status:'committed',job_id:ids.job,receipt_id:ids.receipt,execution_permitted:false});
     assert.equal(f.info().posts,1);assert.deepEqual(logs,[]);
-    // It does not cover an unrelated Clued stray beside it.
+    // It does not cover an unrelated Whimwren stray beside it.
     const stray=withSiblingRoot(['n0'],{island:true});const other=await quietRun(stray);
-    assert.equal(other.result.status,'deny');assert.deepEqual(other.result.findings.map(x=>x.path),['G:/My Drive/Clued_品牌说明.md']);
+    assert.equal(other.result.status,'deny');assert.deepEqual(other.result.findings.map(x=>x.path),['G:/My Drive/Whimwren_品牌说明.md']);
     assert.equal(stray.info().posts,0);
   });
   test(`${mode}/${profile}: a malformed registered_sibling_roots descriptor fails closed with no effect`,async()=>{
@@ -474,7 +474,7 @@ for(const mode of ['single','batched'])for(const [profile,credential] of Object.
       assert.equal(result.status,'unavailable');assert.equal(f.info().starts,0);assert.equal(f.info().posts,0);
     }
   });
-  test(`${mode}/${profile}: an Owner same-name file in the destination folder fails exactly as a Clued one`,async()=>{
+  test(`${mode}/${profile}: an Owner same-name file in the destination folder fails exactly as a Whimwren one`,async()=>{
     const owner=make({owner:[ownerEntry('o-same','new.txt','track','text/plain')]});
     const own=make();own.files.set('c-same',ownerEntry('c-same','new.txt','track','text/plain'));
     const a=await quietRun(owner),b=await quietRun(own);
@@ -501,7 +501,7 @@ for(const mode of ['single','batched'])for(const [profile,credential] of Object.
   test(`${mode}/${profile}: Owner duplicates, root impersonation and limits keep their failures`,async()=>{
     const cases=[
       [/^DRIVE_BOUNDARY_PATH_AMBIGUOUS$/,[ownerEntry('o-a','same','parent','text/plain'),ownerEntry('o-b','same','parent','text/plain')]],
-      [/^DRIVE_BOUNDARY_PATH_AMBIGUOUS$/,[ownerEntry('o-spoof','Clued_资料中心','parent')]],
+      [/^DRIVE_BOUNDARY_PATH_AMBIGUOUS$/,[ownerEntry('o-spoof','Whimwren_资料中心','parent')]],
     ];
     for(const [expected,owner] of cases){
       const f=make({owner});const {result,logs}=await quietRun(f);
@@ -510,8 +510,8 @@ for(const mode of ['single','batched'])for(const [profile,credential] of Object.
     }
   });
 }
-test('a listing without isAppAuthorized counts an Owner Clued-named entry (fail closed)',async()=>{
-  const f=fixture({owner:ownerCluedMaterial()});withBatch(f,{strip:true});
+test('a listing without isAppAuthorized counts an Owner Whimwren-named entry (fail closed)',async()=>{
+  const f=fixture({owner:ownerWhimwrenMaterial()});withBatch(f,{strip:true});
   const {result}=await quietRun(f);
   assert.equal(result.status,'deny');assert.equal(result.error_code,'UNAUTHORIZED_WORKSPACE_MUTATION');assert.equal(f.info().posts,0);
 });
@@ -519,7 +519,7 @@ test('unavailable runs log one fixed code: shape checks, boundary scan refusals,
   const cases=[
     ['CLOUD_MUTATION_SHAPE_INVALID',f=>{const load=f.config.load_job;f.config.load_job=async r=>({...await load(r),mutation:{operation:'create',target_kind:'file',destination_path:root+'/track/x.txt'}});}],
     ['CLOUD_DESCRIPTOR_INVALID',f=>{const load=f.config.load_job;f.config.load_job=async r=>({...await load(r),request_digest:'private '+root});}],
-    // A replace of a file Clued has not registered: the database names no revisions to release.
+    // A replace of a file Whimwren has not registered: the database names no revisions to release.
     ['CLOUD_REPLACE_TARGET_UNREGISTERED',f=>{const load=f.config.load_job;f.config.load_job=async r=>({...await load(r),revision_releases:null,
       mutation:{operation:'replace',target_kind:'file',destination_path:root+'/track/map.json',destination_file_version:'16',content:'{}'}});}],
     ['CLOUD_PROFILE_INVALID',f=>{const load=f.config.load_job;f.config.load_job=async r=>{const d=await load(r);d.profile.policy_version='other';return d;};}],

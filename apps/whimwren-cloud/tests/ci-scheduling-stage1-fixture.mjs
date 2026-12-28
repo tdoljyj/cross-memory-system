@@ -19,7 +19,7 @@ export const limits=(cap=100)=>Object.fromEntries(['execution_start','evaluation
 // every migration by default.
 export async function schedulingFixture({through, tokenHash}={}){
   const parent=await fs.realpath(os.tmpdir());
-  const directory=await fs.mkdtemp(path.join(parent,'clued-ci-stage1-'));
+  const directory=await fs.mkdtemp(path.join(parent,'whimwren-ci-stage1-'));
   const server=newCluster({databaseDir:directory,user:'postgres',password:crypto.randomBytes(32).toString('hex'),persistent:false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(message){process.stderr.write(String(message)+'\n');}});
   const clients=[];

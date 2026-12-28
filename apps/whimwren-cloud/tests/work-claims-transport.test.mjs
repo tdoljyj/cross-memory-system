@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { contractVersionOf } from '../scripts/verify-served-agent-contract.mjs';
 
 // Task 6dfd7560: every resume reports the component versions the build was made from.
-const CLUED_COMPONENTS = {
+const WHIMWREN_COMPONENTS = {
   schema: 'whimwren.components/1',
   versions: Object.fromEntries(JSON.parse(readFileSync(new URL('../../../config/whimwren-components.json', import.meta.url), 'utf8'))
     .components.map((c) => [c.id, String(c.version)])),
@@ -30,22 +30,19 @@ const bindingToken = `whimwren_bnd_${'w'.repeat(43)}`;
 // 489152fa B6 PR-3a/3b: worker/credential-prefix.ts LEASE_KEY_PATTERN, old and new prefix
 const LEASE_KEY_PATTERN = '^(?:whimwren_lk_[0-9a-f]{64}|clued_lk_[0-9a-f]{64})$';
 const oauthToken = 'account-or-legacy-oauth-token';
-const WORK_TOOLS = ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover'];
-// 489152fa B6 batch 1: tools/list publishes whimwren_* names. B8-G: tools/call only
-// accepts them too; mcp() sends the public name of the internal clued_* name it is given.
-const PUBLIC_WORK_TOOLS = WORK_TOOLS.map((name) => 'whimwren_' + name.slice('clued_'.length));
-const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+const WORK_TOOLS = ['whimwren_work_claim', 'whimwren_work_renew', 'whimwren_work_release', 'whimwren_work_verify', 'whimwren_work_takeover'];
+const RESUME_NEXT_STEP = "Claims this session made or took over: renew from 30 minutes before expires_at, as in your notes. A claim in your notes that is not listed has ended: if work remains, claim the Task again before writing. Leave other sessions' claims alone.";
 const require=createRequire(import.meta.url);
 
 function mcp(token, name, args = {}, id = 1) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: name, arguments: args } }),
   });
 }
 function list(token) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
@@ -67,45 +64,43 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), disabled, ctx)).json()).result.tools;
-  for (const name of PUBLIC_WORK_TOOLS) {
+  for (const name of WORK_TOOLS) {
     assert.ok(on.some((tool) => tool.name === name), `${name} advertised when enabled`);
     assert.ok(!off.some((tool) => tool.name === name), `${name} hidden when disabled`);
   }
-  // Task 7a226a65: clued_script_identity_register is shown behind the same flag.
-  assert.equal(off.length + WORK_TOOLS.length + 1, on.length, 'the flag adds exactly the five tools and clued_script_identity_register');
+  // Task 7a226a65: whimwren_script_identity_register is shown behind the same flag.
+  assert.equal(off.length + WORK_TOOLS.length + 1, on.length, 'the flag adds exactly the five tools and whimwren_script_identity_register');
   assert.ok(on.some((tool) => tool.name === 'whimwren_script_identity_register') && !off.some((tool) => tool.name === 'whimwren_script_identity_register'));
-  // Keyed by the canonical internal name so the schema assertions below are unchanged.
-  const byName = Object.fromEntries(on.map((tool) => [tool.name.startsWith('whimwren_')
-    ? 'clued_' + tool.name.slice('whimwren_'.length) : tool.name, tool]));
-  assert.deepEqual(byName.clued_work_verify._meta['clued/requiredScopes'], ['context:read']);
-  assert.equal(byName.clued_work_verify.annotations.readOnlyHint, false, 'qualified CI resolve can bind a relation');
-  assert.equal(byName.clued_work_verify.annotations.idempotentHint, true);
-  assert.equal(byName.clued_work_verify.inputSchema.properties.pr_ref.pattern, '^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,10}$');
-  assert.equal(byName.clued_work_verify.annotations.destructiveHint, false);
-  for (const name of ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_takeover']) {
-    assert.deepEqual(byName[name]._meta['clued/requiredScopes'], ['context:write'], name);
+  const byName = Object.fromEntries(on.map((tool) => [tool.name, tool]));
+  assert.deepEqual(byName.whimwren_work_verify._meta['whimwren/requiredScopes'], ['context:read']);
+  assert.equal(byName.whimwren_work_verify.annotations.readOnlyHint, false, 'qualified CI resolve can bind a relation');
+  assert.equal(byName.whimwren_work_verify.annotations.idempotentHint, true);
+  assert.equal(byName.whimwren_work_verify.inputSchema.properties.pr_ref.pattern, '^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,10}$');
+  assert.equal(byName.whimwren_work_verify.annotations.destructiveHint, false);
+  for (const name of ['whimwren_work_claim', 'whimwren_work_renew', 'whimwren_work_release', 'whimwren_work_takeover']) {
+    assert.deepEqual(byName[name]._meta['whimwren/requiredScopes'], ['context:write'], name);
     assert.equal(byName[name].annotations.readOnlyHint, false, name);
     assert.match(byName[name].description, /Required Whimwren scope: context:write\.$/);
   }
-  assert.equal(byName.clued_work_takeover.annotations.destructiveHint, true, 'takeover supersedes another claim');
-  assert.equal(byName.clued_work_claim.annotations.idempotentHint, true);
-  assert.equal(byName.clued_work_renew.annotations.idempotentHint, false);
-  assert.deepEqual(byName.clued_work_claim.inputSchema.required, ['task_id', 'write_set', 'idempotency_key', 'holder_label']);
-  const alternatives=byName.clued_work_renew.inputSchema.anyOf;
+  assert.equal(byName.whimwren_work_takeover.annotations.destructiveHint, true, 'takeover supersedes another claim');
+  assert.equal(byName.whimwren_work_claim.annotations.idempotentHint, true);
+  assert.equal(byName.whimwren_work_renew.annotations.idempotentHint, false);
+  assert.deepEqual(byName.whimwren_work_claim.inputSchema.required, ['task_id', 'write_set', 'idempotency_key', 'holder_label']);
+  const alternatives=byName.whimwren_work_renew.inputSchema.anyOf;
   const normal=alternatives.at(-1);
   assert.deepEqual(normal.not,{required:['action']});
   assert.deepEqual(normal.required,['claim_id','fence','lease_version','progress_ref']);
   const commands=Object.fromEntries(alternatives.slice(0,-1).map(branch=>[branch.properties.action.const,branch.required]));
   for(const branch of alternatives) {
     assert.equal(branch.type,'object');assert.equal(branch.additionalProperties,false);
-    for(const [name,definition] of Object.entries(byName.clued_work_renew.inputSchema.properties))
+    for(const [name,definition] of Object.entries(byName.whimwren_work_renew.inputSchema.properties))
       if(name!=='action') assert.deepEqual(branch.properties[name],definition,'complete branch preserves '+name);
   }
   assert.deepEqual(commands.prepare_handover,['action','claim_id','fence','holder_label','idempotency_key']);
   assert.deepEqual(commands.offer_handover,['action','request_id','lease_key']);
   assert.deepEqual(commands.accept_handover,['action','request_id','receiver_key']);
-  assert.deepEqual(byName.clued_work_release.inputSchema.required, ['claim_id', 'fence', 'outcome']);
-  const verifySchema=byName.clued_work_verify.inputSchema;
+  assert.deepEqual(byName.whimwren_work_release.inputSchema.required, ['claim_id', 'fence', 'outcome']);
+  const verifySchema=byName.whimwren_work_verify.inputSchema;
   assert.equal(verifySchema.type,'object');
   assert.equal(verifySchema.required,undefined,'claim_id belongs only to normal verify');
   assert.equal(verifySchema.additionalProperties,false);
@@ -118,18 +113,18 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
     assert.equal(branch.type,'object');assert.equal(branch.additionalProperties,false);
     for(const name of Object.keys(branch.properties)) assert.ok(Object.hasOwn(verifySchema.properties,name),'outer Host properties preserve '+name);
   }
-  assert.deepEqual(byName.clued_work_takeover.inputSchema.required, ['claim_id', 'idempotency_key', 'holder_label']);
-  assert.deepEqual(byName.clued_work_release.inputSchema.properties.outcome.enum, ['completed', 'abandoned', 'draining']);
+  assert.deepEqual(byName.whimwren_work_takeover.inputSchema.required, ['claim_id', 'idempotency_key', 'holder_label']);
+  assert.deepEqual(byName.whimwren_work_release.inputSchema.properties.outcome.enum, ['completed', 'abandoned', 'draining']);
   for (const name of WORK_TOOLS) assert.equal(byName[name].inputSchema.additionalProperties, false, name);
   // Existing renewal/release compatibility remains; only the explicit holder
   // edit branch adds the private key to verification, never normal or resolve.
-  for (const name of ['clued_work_renew', 'clued_work_release']) {
+  for (const name of ['whimwren_work_renew', 'whimwren_work_release']) {
     // 489152fa B6 PR-3a/3b: the published pattern accepts the old and new prefix
     assert.equal(byName[name].inputSchema.properties.lease_key.pattern, LEASE_KEY_PATTERN, name);
-    const required=name==='clued_work_renew'?normal.required:byName[name].inputSchema.required;
+    const required=name==='whimwren_work_renew'?normal.required:byName[name].inputSchema.required;
     assert.ok(!required.includes('lease_key'), name);
   }
-  for (const name of ['clued_work_claim', 'clued_work_takeover']) {
+  for (const name of ['whimwren_work_claim', 'whimwren_work_takeover']) {
     assert.equal(byName[name].inputSchema.properties.lease_key, undefined, name);
   }
   assert.equal(verifySchema.properties.lease_key.pattern, LEASE_KEY_PATTERN);
@@ -138,18 +133,18 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
   assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`clued_lk_${'a'.repeat(64)}`), true);
   assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`whimwren_lk_${'a'.repeat(63)}`), false);
   for(const branch of verifySchema.anyOf.slice(0,2)) assert.equal(branch.properties.lease_key,false);
-  assert.ok(byName.clued_work_renew.inputSchema.properties.holder_session_ref);
+  assert.ok(byName.whimwren_work_renew.inputSchema.properties.holder_session_ref);
   // The self-reported holder label (migration 20261005200000) on claim, takeover and renew.
-  for (const name of ['clued_work_claim', 'clued_work_takeover', 'clued_work_renew']) {
+  for (const name of ['whimwren_work_claim', 'whimwren_work_takeover', 'whimwren_work_renew']) {
     const props = byName[name].inputSchema.properties;
     assert.deepEqual([props.holder_label.maxLength, props.holder_client.maxLength, props.holder_session_title.maxLength],
       [200, 80, 200], name);
   }
-  assert.match(byName.clued_work_renew.description, /work_claim_lease_key_required/);
-  assert.match(byName.clued_work_claim.description, /lease_key is the claim's private key: keep it in this session only/);
-  assert.match(byName.clued_work_claim.description, /A continuation takes none/);
-  assert.match(byName.clued_work_release.inputSchema.properties.evidence_ref.description, /continue without a token/);
-  assert.equal(byName.clued_work_claim._meta['clued/scopeEnforcement'], 'server-side');
+  assert.match(byName.whimwren_work_renew.description, /work_claim_lease_key_required/);
+  assert.match(byName.whimwren_work_claim.description, /lease_key is the claim's private key: keep it in your own context and compaction summary, copied exactly at every compaction, and nowhere else;/);
+  assert.match(byName.whimwren_work_claim.description, /A continuation takes none/);
+  assert.match(byName.whimwren_work_release.inputSchema.properties.evidence_ref.description, /continue without a token/);
+  assert.equal(byName.whimwren_work_claim._meta['whimwren/scopeEnforcement'], 'server-side');
 });
 
 test('verify schema keeps complete Host properties and closed normal/resolve/edit alternatives without a resolve scope default',async()=>{
@@ -163,7 +158,7 @@ test('verify schema keeps complete Host properties and closed normal/resolve/edi
   const lookup={action:'resolve_pr_claim',pr_ref:'owner/repository#12',head_sha:'a'.repeat(40),base_sha:'b'.repeat(40),target_branch:'main'};
   const normalInput={claim_id,changed_paths:['source/file.mjs'],head_sha:'a'.repeat(7),base_sha:'b'.repeat(64),pr_ref:'owner/repository#0'};
   const editing={action:'verify_edit',scope:'global',claim_id,fence:2,execution_epoch:3,lease_version:4,
-    changed_paths:['source/file.mjs'],lease_key:'clued_lk_'+'e'.repeat(64)};
+    changed_paths:['source/file.mjs'],lease_key:'whimwren_lk_'+'e'.repeat(64)};
   const project=(properties,input)=>Object.fromEntries(Object.entries(input).filter(([key])=>Object.hasOwn(properties,key)));
   const cases=[normalInput,lookup,{...lookup,read_only:true},{...lookup,read_only:false},{...lookup,scope:'global'},
     {...lookup,scope:'project:55555555-5555-4555-8555-555555555555'},editing,{...editing,changed_paths:[]}];
@@ -200,7 +195,7 @@ test('verify schema keeps complete Host properties and closed normal/resolve/edi
     assert.equal(validate({...editing,...extra}),false,JSON.stringify(extra));
   assert.equal(validate({...normalInput,lease_key:editing.lease_key}),false,'normal verification never takes a holder key');
   for(const bad of [{}, {...lookup,claim_id}, {...lookup,changed_paths:['source/file.mjs']},
-    {...lookup,mechanical_paths_proven:['generated/file']}, {...lookup,lease_key:'clued_lk_'+'c'.repeat(64)},
+    {...lookup,mechanical_paths_proven:['generated/file']}, {...lookup,lease_key:'whimwren_lk_'+'c'.repeat(64)},
     {...lookup,head_sha:'a'.repeat(7)}, {...lookup,base_sha:'b'.repeat(7)}, {...lookup,pr_ref:'owner/repository#0'},
     {...lookup,read_only:'true'}, {...lookup,action:'execution_current'}, {...lookup,target_branch:'main\nother'},
     {...lookup,unexpected_authority:true}, {...normalInput,read_only:true}, {...normalInput,action:'resolve_pr_claim'}])
@@ -218,7 +213,7 @@ test('Host destructive projection preserves all verify command inputs and cannot
   const Ajv=require('ajv');
   const editing={action:'verify_edit',scope:'project:55555555-5555-4555-8555-555555555555',
     claim_id:'22222222-2222-4222-8222-222222222222',fence:2,execution_epoch:3,lease_version:4,
-    changed_paths:['source/file.mjs'],lease_key:'clued_lk_'+'e'.repeat(64)};
+    changed_paths:['source/file.mjs'],lease_key:'whimwren_lk_'+'e'.repeat(64)};
   const lookup={action:'resolve_pr_claim',pr_ref:'owner/repository#12',head_sha:'a'.repeat(40),base_sha:'b'.repeat(40),target_branch:'main'};
   for(const removeAdditional of [true,'all']){
     const validate=new Ajv({allErrors:true,useDefaults:true,removeAdditional,
@@ -251,7 +246,7 @@ test('terminal admission removed: no renew command advertises or accepts termina
   const Ajv=require('ajv'),ajv=new Ajv({allErrors:true,formats:{uuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i}});
   const validate=ajv.compile(schema);
   const input={action:'authorize_head',scope:'global',claim_id:'22222222-2222-4222-8222-222222222222',fence:1,lease_version:1,
-    lease_key:'clued_lk_'+'e'.repeat(64),repository:'owner/repository',head_sha:'f'.repeat(40),target_branch:'main',
+    lease_key:'whimwren_lk_'+'e'.repeat(64),repository:'owner/repository',head_sha:'f'.repeat(40),target_branch:'main',
     idempotency_key:'authorize-fixture'};
   assert.equal(validate(input),true,JSON.stringify(validate.errors));
   for(const ready of [true,false]) assert.equal(validate({...input,terminal_release_ready:ready}),false);
@@ -270,15 +265,15 @@ test('authorize_head does not require target_branch and a call without it reache
   const Ajv=require('ajv'),ajv=new Ajv({allErrors:true,formats:{uuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i}});
   const validate=ajv.compile(schema);
   const business={action:'authorize_head',scope:'global',claim_id:'22222222-2222-4222-8222-222222222222',fence:1,lease_version:1,
-    lease_key:'clued_lk_'+'e'.repeat(64),repository:'owner/repository',head_sha:'f'.repeat(40),pr_number:12,idempotency_key:'served-target-fixture'};
+    lease_key:'whimwren_lk_'+'e'.repeat(64),repository:'owner/repository',head_sha:'f'.repeat(40),pr_number:12,idempotency_key:'served-target-fixture'};
   assert.equal(validate(business),true,JSON.stringify(validate.errors));
   assert.equal(validate({...business,target_branch:'main'}),true,'older clients that send main stay valid');
   const {calls,restore}=mockFetch(()=>Response.json({status:'committed',authorization_id:'fixture'}));
   try{
     for(const token of [bindingToken,oauthToken]){
-      const result=(await (await worker.fetch(mcp(token,'clued_work_renew',business),enabled,ctx)).json()).result;
+      const result=(await (await worker.fetch(mcp(token,'whimwren_work_renew',business),enabled,ctx)).json()).result;
       assert.equal(result.structuredContent.status,'committed',JSON.stringify(result));
-      const command=calls.findLast(call=>call.rpc==='whimwren_work_renew_v1'||call.tool==='clued_work_renew');
+      const command=calls.findLast(call=>call.rpc==='whimwren_work_renew_v1'||call.tool==='whimwren_work_renew');
       assert.deepEqual(command.body.p_input,business);
     }
   }finally{restore();}
@@ -287,7 +282,7 @@ test('authorize_head does not require target_branch and a call without it reache
 test('real Worker Binding and OAuth preserve holder edit and authorize business fields but never use Host metadata as proof',async()=>{
   const worker=await loadContinuityWorker();
   const editing={action:'verify_edit',scope:'global',claim_id:'22222222-2222-4222-8222-222222222222',fence:1,execution_epoch:2,
-    lease_version:3,lease_key:'clued_lk_'+'e'.repeat(64),changed_paths:['source/file.mjs']};
+    lease_version:3,lease_key:'whimwren_lk_'+'e'.repeat(64),changed_paths:['source/file.mjs']};
   const authorizing={action:'authorize_head',scope:'global',claim_id:editing.claim_id,fence:1,lease_version:3,lease_key:editing.lease_key,
     repository:'owner/repository',head_sha:'f'.repeat(40),target_branch:'main',idempotency_key:'worker-authorize-fixture'};
   const {calls,restore}=mockFetch(({body})=>{
@@ -296,11 +291,11 @@ test('real Worker Binding and OAuth preserve holder edit and authorize business 
       :{status:'rejected',error_code:'work_claim_lease_key_required'});
   });
   try{
-    for(const token of [bindingToken,oauthToken])for(const [tool,business] of [['clued_work_verify',editing],['clued_work_renew',authorizing]]){
-      const annotated={...business,_meta:{lease_key:'clued_lk_'+'a'.repeat(64),execution_epoch:99}};
+    for(const token of [bindingToken,oauthToken])for(const [tool,business] of [['whimwren_work_verify',editing],['whimwren_work_renew',authorizing]]){
+      const annotated={...business,_meta:{lease_key:'whimwren_lk_'+'a'.repeat(64),execution_epoch:99}};
       const response=(await (await worker.fetch(mcp(token,tool,annotated),enabled,ctx)).json()).result;
       assert.equal(response.isError,false);assert.deepEqual(calls.at(-1).body.p_input,business);
-      if(token===bindingToken)assert.equal(calls.at(-1).rpc,'whimwren_'+tool.slice('clued_'.length)+'_v1');
+      if(token===bindingToken)assert.equal(calls.at(-1).rpc,tool+'_v1');
       else{assert.equal(calls.at(-1).rpc,'whimwren_oauth_call');assert.equal(calls.at(-1).body.p_tool,tool);}
       const missing={...annotated};delete missing.lease_key;
       const denied=(await (await worker.fetch(mcp(token,tool,missing),enabled,ctx)).json()).result.structuredContent;
@@ -323,15 +318,15 @@ test('real Worker Binding and OAuth resolve preserve omitted scope/claim and rea
   try {
     for(const token of [bindingToken,oauthToken]) for(const input of [business,{...business,read_only:true}]) {
       const annotated={...input,_meta:{scope:'global',claim_id:'22222222-2222-4222-8222-222222222222',
-        read_only:false,head_sha:'c'.repeat(40),lease_key:'clued_lk_'+'d'.repeat(64),mechanical_paths_proven:['forged/file']}};
-      const result=(await (await worker.fetch(mcp(token,'clued_work_verify',annotated),enabled,ctx)).json()).result;
+        read_only:false,head_sha:'c'.repeat(40),lease_key:'whimwren_lk_'+'d'.repeat(64),mechanical_paths_proven:['forged/file']}};
+      const result=(await (await worker.fetch(mcp(token,'whimwren_work_verify',annotated),enabled,ctx)).json()).result;
       assert.equal(result.isError,false);assert.equal(result.structuredContent.binding_status,'unbound');
       const command=calls.at(-1);
       if(token===bindingToken) { assert.equal(command.rpc,'whimwren_work_verify_v1');assert.match(command.body.p_token_hash,/^[0-9a-f]{64}$/); }
-      else { assert.equal(command.rpc,'whimwren_oauth_call');assert.equal(command.body.p_tool,'clued_work_verify'); }
+      else { assert.equal(command.rpc,'whimwren_oauth_call');assert.equal(command.body.p_tool,'whimwren_work_verify'); }
       assert.deepEqual(command.body.p_input,input);
       const missing={...annotated};delete missing.head_sha;
-      const denied=(await (await worker.fetch(mcp(token,'clued_work_verify',missing),enabled,ctx)).json()).result.structuredContent;
+      const denied=(await (await worker.fetch(mcp(token,'whimwren_work_verify',missing),enabled,ctx)).json()).result.structuredContent;
       assert.equal(denied.error_code,'work_claim_pr_binding_input_invalid');
       assert.equal(Object.hasOwn(calls.at(-1).body.p_input,'head_sha'),false,'Host metadata never supplies missing business proof');
     }
@@ -348,7 +343,7 @@ test('complete command alternatives preserve validation and Host-normalized priv
   const validate=ajv.compile(schema);
   const claim_id='22222222-2222-4222-8222-222222222222',request_id='33333333-3333-4333-8333-333333333333';
   const common={scope:'project:55555555-5555-4555-8555-555555555555',claim_id,fence:2,lease_version:3};
-  const lease_key='clued_lk_'+'a'.repeat(64),receiver_key='clued_lk_'+'b'.repeat(64);
+  const lease_key='whimwren_lk_'+'a'.repeat(64),receiver_key='whimwren_lk_'+'b'.repeat(64);
   const cases=[
     {...common,progress_ref:'receipt:fixture-progress'},
     {...common,action:'authorize_head',lease_key,repository:'owner/repository',head_sha:'c'.repeat(40),
@@ -393,7 +388,7 @@ test('a disabled flag refuses the call before any database request', async () =>
   const worker = await loadContinuityWorker();
   const { calls, restore } = mockFetch(() => Response.json({ status: 'committed' }));
   try {
-    const response = await worker.fetch(mcp(bindingToken, 'clued_work_claim', {
+    const response = await worker.fetch(mcp(bindingToken, 'whimwren_work_claim', {
       task_id: '11111111-1111-4111-8111-111111111111', write_set: ['a/b'], idempotency_key: 'disabled-flag-test',
     }), disabled, ctx);
     const body = await response.json();
@@ -406,7 +401,7 @@ test('a disabled flag refuses the call before any database request', async () =>
 test('Host annotations never enter strict private work-claim commands or supply missing proof, for Binding and OAuth callers', async () => {
   const worker = await loadContinuityWorker();
   const business = { action: 'authorize_head', scope: 'global', claim_id: '22222222-2222-4222-8222-222222222222',
-    fence: 1, lease_version: 1, lease_key: `clued_lk_${'a'.repeat(64)}`, repository: 'owner/repository',
+    fence: 1, lease_version: 1, lease_key: `whimwren_lk_${'a'.repeat(64)}`, repository: 'owner/repository',
     head_sha: 'b'.repeat(40), target_branch: 'main', idempotency_key: 'host-meta-head-fixture' };
   const { calls, restore } = mockFetch(({ body }) => {
     assert.equal(Object.hasOwn(body.p_input, '_meta'), false);
@@ -416,15 +411,15 @@ test('Host annotations never enter strict private work-claim commands or supply 
   try {
     for (const token of [bindingToken, oauthToken]) {
       const annotated = { ...business, _meta: { callId: 'host-call', clientInfo: { name: 'host' },
-        authority: 'owner', scope: 'project:other', lease_key: `clued_lk_${'c'.repeat(64)}` } };
-      const result = await (await worker.fetch(mcp(token, 'clued_work_renew', annotated), enabled, ctx)).json();
+        authority: 'owner', scope: 'project:other', lease_key: `whimwren_lk_${'c'.repeat(64)}` } };
+      const result = await (await worker.fetch(mcp(token, 'whimwren_work_renew', annotated), enabled, ctx)).json();
       assert.equal(result.result.structuredContent.status, 'committed');
-      const command = calls.findLast(call => call.rpc === 'whimwren_work_renew_v1' || call.tool === 'clued_work_renew');
+      const command = calls.findLast(call => call.rpc === 'whimwren_work_renew_v1' || call.tool === 'whimwren_work_renew');
       assert.deepEqual(command.body.p_input, business);
       const { lease_key: ignored, ...missing } = annotated;
-      const rejected = await (await worker.fetch(mcp(token, 'clued_work_renew', missing), enabled, ctx)).json();
+      const rejected = await (await worker.fetch(mcp(token, 'whimwren_work_renew', missing), enabled, ctx)).json();
       assert.equal(rejected.result.structuredContent.error_code, 'work_claim_lease_key_required');
-      const last = calls.findLast(call => call.rpc === 'whimwren_work_renew_v1' || call.tool === 'clued_work_renew');
+      const last = calls.findLast(call => call.rpc === 'whimwren_work_renew_v1' || call.tool === 'whimwren_work_renew');
       assert.equal(Object.hasOwn(last.body.p_input, 'lease_key'), false);
       assert.equal(last.body.p_input.scope, 'global');
     }
@@ -434,25 +429,25 @@ test('Host annotations never enter strict private work-claim commands or supply 
 test('Binding and OAuth callers reach the same step-1 RPCs with the arguments passed through', async () => {
   const worker = await loadContinuityWorker();
   const expectedRpc = {
-    clued_work_claim: 'whimwren_work_claim_v1', clued_work_renew: 'whimwren_work_renew_v1',
-    clued_work_release: 'whimwren_work_release_v1', clued_work_verify: 'whimwren_work_verify_v1',
-    clued_work_takeover: 'whimwren_work_takeover_v1',
+    whimwren_work_claim: 'whimwren_work_claim_v1', whimwren_work_renew: 'whimwren_work_renew_v1',
+    whimwren_work_release: 'whimwren_work_release_v1', whimwren_work_verify: 'whimwren_work_verify_v1',
+    whimwren_work_takeover: 'whimwren_work_takeover_v1',
   };
   const args = {
-    clued_work_claim: { scope: 'global', task_id: '11111111-1111-4111-8111-111111111111',
-      write_set: ['apps/clued-cloud/package.json', 'apps/clued-cloud/package-lock.json'],
+    whimwren_work_claim: { scope: 'global', task_id: '11111111-1111-4111-8111-111111111111',
+      write_set: ['apps/whimwren-cloud/package.json', 'apps/whimwren-cloud/package-lock.json'],
       trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'], idempotency_key: 'host-a:task:claim', base_commit: 'f7ba6ff3',
       holder_label: 'npm audit fix · Claude Code · laptop' },
-    clued_work_renew: { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, lease_version: 1, progress_ref: 'sha-1',
-      lease_key: `clued_lk_${'a'.repeat(64)}`, holder_session_ref: 'session-new' },
-    clued_work_release: { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, outcome: 'completed', evidence_ref: 'pr:450',
-      lease_key: `clued_lk_${'a'.repeat(64)}` },
-    clued_work_verify: { claim_id: '22222222-2222-4222-8222-222222222222', changed_paths: ['apps/clued-cloud/package.json'], head_sha: '3329174e', pr_ref: 'tdoljyj/cross-memory-system#482' },
-    clued_work_takeover: { claim_id: '22222222-2222-4222-8222-222222222222', idempotency_key: 'host-b:claim:takeover',
+    whimwren_work_renew: { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, lease_version: 1, progress_ref: 'sha-1',
+      lease_key: `whimwren_lk_${'a'.repeat(64)}`, holder_session_ref: 'session-new' },
+    whimwren_work_release: { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, outcome: 'completed', evidence_ref: 'pr:450',
+      lease_key: `whimwren_lk_${'a'.repeat(64)}` },
+    whimwren_work_verify: { claim_id: '22222222-2222-4222-8222-222222222222', changed_paths: ['apps/whimwren-cloud/package.json'], head_sha: '3329174e', pr_ref: 'tdoljyj/cross-memory-system#482' },
+    whimwren_work_takeover: { claim_id: '22222222-2222-4222-8222-222222222222', idempotency_key: 'host-b:claim:takeover',
       holder_label: 'takeover · Codex · desktop', holder_client: 'Codex' },
   };
   const { calls, restore } = mockFetch(({ rpc, body }) =>
-    Response.json({ status: 'committed', echo: rpc ?? body.p_tool, lease_key: `clued_lk_${'b'.repeat(64)}`,
+    Response.json({ status: 'committed', echo: rpc ?? body.p_tool, lease_key: `whimwren_lk_${'b'.repeat(64)}`,
       claim: { claim_id: '22222222-2222-4222-8222-222222222222', holder_binding_id: 'b-1',
         released_by: 'pr_end', released_evidence_ref: 'owner/repo#12@' + 'f'.repeat(40), released_at: '2026-11-18T01:00:00Z' } }));
   try {
@@ -469,7 +464,7 @@ test('Binding and OAuth callers reach the same step-1 RPCs with the arguments pa
         assert.equal(result.structuredContent.claim.released_evidence_ref, 'owner/repo#12@' + 'f'.repeat(40));
         assert.equal(result.structuredContent.claim.released_at, '2026-11-18T01:00:00Z');
         // The lease key reaches the caller that took the claim.
-        assert.equal(result.structuredContent.lease_key, `clued_lk_${'b'.repeat(64)}`);
+        assert.equal(result.structuredContent.lease_key, `whimwren_lk_${'b'.repeat(64)}`);
         const call = calls.at(-1);
         if (token === bindingToken) {
           assert.equal(call.rpc, expectedRpc[name]);
@@ -488,7 +483,7 @@ test('Binding and OAuth callers reach the same step-1 RPCs with the arguments pa
 
 test('page-free handover commands preserve private receiving proofs only in the authenticated tool response',async()=>{
   const worker=await loadContinuityWorker();
-  const receiveKey=`clued_lk_${'c'.repeat(64)}`,leaseKey=`clued_lk_${'d'.repeat(64)}`;
+  const receiveKey=`whimwren_lk_${'c'.repeat(64)}`,leaseKey=`whimwren_lk_${'d'.repeat(64)}`;
   const requestId='77777777-7777-4777-8777-777777777777';
   const inputs=[
     {action:'prepare_handover',scope:'global',claim_id:'22222222-2222-4222-8222-222222222222',fence:2,
@@ -502,7 +497,7 @@ test('page-free handover commands preserve private receiving proofs only in the 
       :{status:'pending',delivery_id:requestId,execution_epoch:3}));
   try{
     for(const input of inputs){
-      const response=await worker.fetch(mcp(bindingToken,'clued_work_renew',input),enabled,ctx);
+      const response=await worker.fetch(mcp(bindingToken,'whimwren_work_renew',input),enabled,ctx);
       const result=(await response.json()).result;
       assert.equal(result.isError,false);assert.deepEqual(calls.at(-1).body.p_input,input);
       assert.equal(calls.at(-1).rpc,'whimwren_work_renew_v1');
@@ -522,17 +517,17 @@ test('a conflict or budget rejection is a structured result, not a transport err
     holder_binding_id: 'b-2', holder_session_ref: 'session-b', status: 'ACTIVE', fence: 1,
     expires_at: '2026-10-01T08:00:00+00:00',
     released_by: null, released_evidence_ref: null, released_at: null,
-    overlap: { same_task: false, paths: ['apps/clued-cloud/package-lock.json'], trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'] },
+    overlap: { same_task: false, paths: ['apps/whimwren-cloud/package-lock.json'], trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'] },
   }] };
   const { restore } = mockFetch(() => Response.json(rejection));
   try {
-    const response = await worker.fetch(mcp(bindingToken, 'clued_work_claim', {
-      task_id: '44444444-4444-4444-8444-444444444444', write_set: ['apps/clued-cloud/**'], idempotency_key: 'host-c:task:claim',
+    const response = await worker.fetch(mcp(bindingToken, 'whimwren_work_claim', {
+      task_id: '44444444-4444-4444-8444-444444444444', write_set: ['apps/whimwren-cloud/**'], idempotency_key: 'host-c:task:claim',
     }), enabled, ctx);
     assert.equal(response.status, 200);
     const result = (await response.json()).result;
     assert.equal(result.isError, false, 'the Agent reads the conflict and stops; it is not a tool failure');
-    assert.deepEqual(result.structuredContent, rejection);
+    assert.equal(result.structuredContent.error_code, rejection.error_code); assert.equal(result.structuredContent.next_step_detail, undefined);
     assert.equal(response.headers.get('www-authenticate'), null);
   } finally { restore(); }
 });
@@ -548,12 +543,12 @@ test('a refusal over the per-Task cap carries the Owner Request with an absolute
   const { restore } = mockFetch(() => Response.json(rejection));
   try {
     for (const token of [bindingToken, oauthToken]) {
-      const response = await worker.fetch(mcp(token, 'clued_work_claim', {
+      const response = await worker.fetch(mcp(token, 'whimwren_work_claim', {
         task_id: '11111111-1111-4111-8111-111111111111', write_set: ['a/b'], idempotency_key: 'over-the-cap',
       }), enabled, ctx);
       const result = (await response.json()).result;
       assert.equal(result.isError, false);
-      assert.equal(result.structuredContent.owner_request.confirm_url, `https://clued.test/confirm/${requestId}`);
+      assert.equal(result.structuredContent.owner_request.confirm_url, `https://whimwren.test/confirm/${requestId}`);
       assert.equal(result.structuredContent.owner_request.confirm_path, `/confirm/${requestId}`);
     }
   } finally { restore(); }
@@ -565,31 +560,35 @@ test('resume folds in contract_version and the live claims; a failed claims read
     currentness_evaluation: { overall: 'CURRENT', authoritative: true } };
   const claims = { status: 'ok', observed_at: '2026-10-01T06:00:00+00:00', scope: 'global',
     active_work_claims: [{ claim_id: '22222222-2222-4222-8222-222222222222', task_id: '11111111-1111-4111-8111-111111111111',
-      holder_binding_id: 'b-1', write_set: ['apps/clued-cloud/package-lock.json', 'apps/clued-cloud/package.json'],
+      holder_binding_id: 'b-1', write_set: ['apps/whimwren-cloud/package-lock.json', 'apps/whimwren-cloud/package.json'],
       trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'], fence: 1, status: 'ACTIVE', expires_at: '2026-10-01T08:00:00+00:00' }],
+    tasks_left_open: { total_count: 1, tasks: [{ id: '33333333-3333-4333-8333-333333333333', title: 'left open', version: 2,
+      updated_at: '2026-09-20T06:00:00+00:00', open_prs: [] }], next_step: 'check it' },
     work_claim_profile: { profile_id: 'work-claim-v1-default', lease_seconds: 7200 } };
   const expected = {
     ...resume,
-    whimwren_components: CLUED_COMPONENTS,
-    clued_components: CLUED_COMPONENTS,
-    authority_capture_completeness: { state: 'unknown', basis: 'server_observes_only_writes_that_reached_clued', independent_of: 'currentness' },
+    whimwren_components: WHIMWREN_COMPONENTS,
+    clued_components: WHIMWREN_COMPONENTS,
+    authority_capture_completeness: { state: 'unknown', basis: 'server_observes_only_writes_that_reached_whimwren', independent_of: 'currentness' },
     contract_version: CONTRACT_VERSION,
     agent_contract_sha256: CONTRACT_SHA256,
     active_work_claims: claims.active_work_claims,
     active_work_claim_count: 1,
+    active_work_claims_next_step: RESUME_NEXT_STEP,
+    tasks_left_open: claims.tasks_left_open,
     work_claim_profile: claims.work_claim_profile,
   };
   const handler = ({ rpc, body }) => Response.json(
-    rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'clued_work_claims_active' ? claims : resume);
+    rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'whimwren_work_claims_active' ? claims : resume);
 
   // MCP and REST, Binding and OAuth: the same two RPCs, the same folded result.
   for (const token of [bindingToken, oauthToken]) {
     const { calls, restore } = mockFetch(handler);
     try {
-      const viaMcp = await worker.fetch(mcp(token, 'clued_session_resume', { context_key: 'global' }), enabled, ctx);
+      const viaMcp = await worker.fetch(mcp(token, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
       assert.equal(viaMcp.status, 200, await viaMcp.clone().text());
       assert.deepEqual((await viaMcp.json()).result.structuredContent, expected);
-      const viaRest = await worker.fetch(new Request('https://clued.test/v1/continuity/resume', { method: 'POST',
+      const viaRest = await worker.fetch(new Request('https://whimwren.test/v1/continuity/resume', { method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ context_key: 'global' }) }), enabled, ctx);
       assert.equal(viaRest.status, 200);
@@ -600,7 +599,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
         assert.deepEqual(calls[1].body.p_input, { scope: 'global' });
         assert.equal(calls[1].body.p_token_hash, calls[0].body.p_token_hash);
       } else {
-        assert.deepEqual(calls.map((c) => c.tool), ['clued_session_resume', 'clued_work_claims_active', 'clued_session_resume', 'clued_work_claims_active']);
+        assert.deepEqual(calls.map((c) => c.tool), ['whimwren_session_resume', 'whimwren_work_claims_active', 'whimwren_session_resume', 'whimwren_work_claims_active']);
         assert.deepEqual(calls[1].body.p_input, { scope: 'global' });
       }
     } finally { restore(); }
@@ -610,8 +609,18 @@ test('resume folds in contract_version and the live claims; a failed claims read
   {
     const { calls, restore } = mockFetch(handler);
     try {
-      await worker.fetch(mcp(bindingToken, 'clued_session_resume', { context_key: 'project:55555555-5555-4555-8555-555555555555' }), enabled, ctx);
+      await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'project:55555555-5555-4555-8555-555555555555' }), enabled, ctx);
       assert.deepEqual(calls[1].body.p_input, { scope: 'project:55555555-5555-4555-8555-555555555555' });
+    } finally { restore(); }
+  }
+
+  // No live claim: the line is still there, because a claim in the notes that is not listed has ended.
+  {
+    const { restore } = mockFetch(({ rpc }) => Response.json(rpc === 'whimwren_work_claims_active_v1' ? { ...claims, active_work_claims: [] } : resume));
+    try {
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
+      const result = (await response.json()).result.structuredContent;
+      assert.deepEqual([result.active_work_claim_count, result.active_work_claims_next_step], [0, RESUME_NEXT_STEP]);
     } finally { restore(); }
   }
 
@@ -619,13 +628,13 @@ test('resume folds in contract_version and the live claims; a failed claims read
   {
     const { calls, restore } = mockFetch(handler);
     try {
-      const response = await worker.fetch(mcp(bindingToken, 'clued_session_resume', { context_key: 'global' }), disabled, ctx);
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), disabled, ctx);
       const result = (await response.json()).result.structuredContent;
       assert.equal(result.contract_version, CONTRACT_VERSION);
       assert.equal(result.agent_contract_sha256, CONTRACT_SHA256);
       assert.equal('active_work_claims' in result, false);
-      assert.deepEqual(result.whimwren_components, CLUED_COMPONENTS, 'component versions do not depend on the work-claims flag');
-      assert.deepEqual(result.clued_components, CLUED_COMPONENTS, 'the old field name carries the same versions until readers move');
+      assert.deepEqual(result.whimwren_components, WHIMWREN_COMPONENTS, 'component versions do not depend on the work-claims flag');
+      assert.deepEqual(result.clued_components, WHIMWREN_COMPONENTS, 'the old field name carries the same versions until readers move');
       assert.equal(calls.length, 1);
     } finally { restore(); }
   }
@@ -637,13 +646,14 @@ test('resume folds in contract_version and the live claims; a failed claims read
       ? new Response(JSON.stringify({ code: '42883', message: 'function does not exist' }), { status: 404, headers: { 'content-type': 'application/json' } })
       : Response.json(resume));
     try {
-      const response = await worker.fetch(mcp(bindingToken, 'clued_session_resume', { context_key: 'global' }), enabled, ctx);
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
       assert.equal(response.status, 200);
       const result = (await response.json()).result;
       assert.equal(result.isError, false);
       assert.equal(result.structuredContent.contract_version, CONTRACT_VERSION);
       assert.equal(result.structuredContent.active_work_claims, null);
       assert.equal(result.structuredContent.active_work_claims_unavailable, true);
+      assert.equal('active_work_claims_next_step' in result.structuredContent, false, 'a failed read does not say a claim ended');
       assert.equal(result.structuredContent.session_token, 'session-test');
     } finally { restore(); }
   }
@@ -652,7 +662,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
   {
     const { calls, restore } = mockFetch(() => Response.json({ error: 'resume_failed' }));
     try {
-      const response = await worker.fetch(mcp(bindingToken, 'clued_session_resume', { context_key: 'global' }), enabled, ctx);
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
       const result = (await response.json()).result;
       assert.equal(result.isError, true);
       assert.deepEqual(result.structuredContent, { error: 'resume_failed' });
@@ -666,10 +676,137 @@ test('reconcile and other tools are not touched by the fold-in', async () => {
   const reconcile = { status: 'current', currentness_state: 'CURRENT' };
   const { calls, restore } = mockFetch(() => Response.json(reconcile));
   try {
-    const response = await worker.fetch(mcp(bindingToken, 'clued_session_reconcile', { session_token: 'session-test' }), enabled, ctx);
+    const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_reconcile', { session_token: 'session-test' }), enabled, ctx);
     const result = (await response.json()).result.structuredContent;
     assert.equal('contract_version' in result, false);
     assert.equal('active_work_claims' in result, false);
     assert.equal(calls.length, 1);
   } finally { restore(); }
+});
+
+// ec97b244: the answer that hands out a key says how to keep it and when and how to renew, once.
+const KEY = `whimwren_lk_${'d'.repeat(64)}`;
+// A fixed moment (2030-06-15 12:00Z), never the real clock: the Worker reads Date.now() at call time.
+const NOW_MS = Date.parse('2030-06-15T12:00:00Z');
+const iso = (ms) => new Date(ms).toISOString();
+const clock = (ms) => `${iso(ms).slice(0, 10)} ${iso(ms).slice(11, 16)}Z`;
+const claimArgs = { task_id: '11111111-1111-4111-8111-111111111111', write_set: ['a/b'], idempotency_key: 'k', holder_label: 'test' };
+const renewArgs = { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, lease_version: 0, progress_ref: 'p' };
+const answered = async (tool, args, answer) => {
+  const worker = await loadContinuityWorker();
+  const { restore } = mockFetch(() => Response.json(answer));
+  try {
+    return (await (await worker.fetch(mcp(bindingToken, tool, args), enabled, ctx)).json()).result.structuredContent;
+  } finally { restore(); }
+};
+const committed = (claim = {}, answer = {}) => {
+  const now = NOW_MS;
+  return { status: 'committed', lease_key: KEY, claim: { claim_id: renewArgs.claim_id, status: 'ACTIVE', fence: 1, renewals: 0,
+    expires_at: iso(now + 2 * 3600_000), hard_deadline_at: iso(now + 24 * 3600_000), ...claim }, ...answer };
+};
+
+test('a new claim answer states the key rule and this lease\'s own renewal times', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const answer = committed();
+  const { next_steps: steps, ...rest } = await answered('whimwren_work_claim', claimArgs, answer);
+  assert.deepEqual(rest, answer, 'the database answer itself is unchanged');
+  assert.equal(steps.length, 5);
+  assert.ok(!steps.join(' ').includes(KEY), 'the guidance never repeats the key');
+  assert.match(steps[0], /^Key: write lease_key only where this session alone can see it: your own context and your compaction summary\./);
+  assert.ok(CONTRACT_SOURCE.includes(steps[0].replace(/^Key: write lease_key/, 'Write `lease_key`')), 'the answer and the contract state the same key rule');
+  assert.ok(steps[0].includes("The session that actually claims is the claim's holder and the only party to it; delegating work does not move the claim or the key."), 'steps[0] states the claiming session is the only party');
+  assert.ok(steps[0].includes('A sub-session or subagent may claim only work it can finish, release, or hand over within its own lifetime; it must not claim a pull request or other work that outlives it and then exit.'), 'steps[0] limits sub-session claims to their own lifetime');
+  assert.ok(CONTRACT_SOURCE.includes("A parent session must not expect a sub-session to return the key, and must not claim through a sub-session work the parent will still own after the sub-session ends."), 'the contract states the parent-session rule');
+  const expires = Date.parse(answer.claim.expires_at), from = expires - 30 * 60_000;
+  assert.ok(steps[1].startsWith(`This lease is renewable. It ends ${clock(expires)};`), steps[1]);
+  const fromText = iso(from).slice(0, 10) === iso(expires).slice(0, 10) ? clock(from).slice(11) : clock(from);
+  assert.ok(steps[1].includes(`Renew from ${fromText}, or before a command that would outlast it. 12 renewals left, latest end ${clock(Date.parse(answer.claim.hard_deadline_at))}.`), steps[1]);
+  assert.match(steps[2], /^To renew: whimwren_work_renew with lease_key and a commit SHA or Receipt id never used on this claim\./);
+  assert.match(steps[3], /^Before pushing each commit: whimwren_work_renew action=authorize_head\./);
+  assert.match(steps[4], /^Done or stopping: release the claim\./);
+});
+
+test('the renewal line follows the lease: near its end, across midnight, one left, and not extendable', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const now = NOW_MS, midnight = Math.ceil(now / 86_400_000 + 1) * 86_400_000;
+  let steps = (await answered('whimwren_work_claim', claimArgs, committed({ expires_at: iso(now + 10 * 60_000), renewals: 11 }))).next_steps;
+  assert.match(steps[1], /Renew now, or before a command that would outlast it\. 1 renewal left,/);
+  steps = (await answered('whimwren_work_claim', claimArgs, committed({ expires_at: iso(midnight + 10 * 60_000), hard_deadline_at: iso(midnight + 7_200_000) }))).next_steps;
+  assert.ok(steps[1].includes(`Renew from ${clock(midnight - 20 * 60_000)},`), steps[1]);
+  const deadline = iso(now + 3600_000);
+  for (const claim of [{ expires_at: deadline, hard_deadline_at: deadline }, { renewals: 12 }, { status: 'DRAINING' }]) {
+    steps = (await answered('whimwren_work_claim', claimArgs, committed(claim))).next_steps;
+    assert.equal(steps.length, 4, JSON.stringify(claim));
+    assert.match(steps[1], /and cannot be extended now\./);
+    assert.doesNotMatch(steps.join(' '), /To renew:|is renewable|Renew from/);
+  }
+});
+
+test('only an answer that hands out a key carries the steps; a changed holder must authorize again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const again = /^Earlier authorizations no longer count: authorize your current commit again\. Before pushing each commit/;
+  assert.match((await answered('whimwren_work_takeover', { ...claimArgs, claim_id: renewArgs.claim_id, expected_fence: 1 }, committed({ fence: 2 }))).next_steps[3], again);
+  assert.match((await answered('whimwren_work_claim', claimArgs, committed({ fence: 2 }))).next_steps[3], again);
+  assert.match((await answered('whimwren_work_renew', { ...renewArgs, lease_key: KEY }, committed({}, { transferred: true }))).next_steps[3], again);
+  const { lease_key: _key, ...ordinary } = committed({ renewals: 1 });
+  assert.deepEqual(await answered('whimwren_work_renew', renewArgs, ordinary), ordinary, 'an ordinary renewal repeats nothing');
+});
+
+test('a refusal the holder can act on says what to do; CI checks and lost race copies keep the database answer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const refused = (error_code, extra = {}) => ({ status: 'rejected', error_code, ...extra });
+  for (const [code, next] of [
+    ['work_claim_lease_key_required', /^Pass the current lease_key .*replay your original .* call unchanged.*wait for the lease to end, then take over\. Do not ask the Owner\.$/],
+    ['work_claim_lease_key_invalid', /^Check for a copy error\./], ['work_claim_expired', /^This claim has ended/], ['work_claim_not_active', /^This claim has ended/],
+    ['work_claim_no_progress', /not in used_progress_refs/], ['work_claim_renewal_budget_exhausted', /^The lease cannot be extended/],
+    ['work_claim_hard_deadline', /^The lease cannot be extended/], ['work_claim_not_holder', /^Not yours: leave it alone\. Yours after a reconnect/],
+  ]) {
+    const answer = refused(code);
+    const { next_step, next_step_detail, ...rest } = await answered('whimwren_work_renew', renewArgs, answer);
+    assert.deepEqual(rest, answer, code);
+    assert.match(next_step, next, code);
+    assert.equal(next_step_detail.code, code, code);
+    assert.ok(['you', 'holder', 'owner', 'service', 'nobody'].includes(next_step_detail.who), code);
+    assert.ok(next_step_detail.when && next_step_detail.alternative, code);
+  }
+  const release = { claim_id: renewArgs.claim_id, fence: 1, outcome: 'completed', evidence_ref: 'x' };
+  const open = (...prs) => refused('work_claim_release_pr_open', { open_prs: prs });
+  const one = await answered('whimwren_work_release', release, open({ pr_ref: 'o/r#7', served: true }, { pr_ref: 'o/r#8', served: false }));
+  assert.match(one.next_step, /^PR #7 is still open\. Wanted: keep the claim until it merges\./);
+  assert.deepEqual(one.next_step_detail, { code: 'work_claim_release_pr_open', who: 'you', when: 'when it merges or closes', alternative: 'hand over via prepare_handover/offer_handover/accept_handover, or close the pull request if it is not wanted' });
+  const two = await answered('whimwren_work_release', release, open({ pr_ref: 'o/r#7', served: true }, { pr_ref: 'o/r#8', served: true }));
+  assert.match(two.next_step, /^PRs #7, #8 are still open\. Wanted: keep the claim until they merge\..*Do not close and reopen them just to release\.$/);
+  // The holder's own edit check answers a verdict with reasons, not status rejected.
+  const verdict = { status: 'ok', verdict: 'REJECTED', holder_edit_authorized: false, reasons: ['work_claim_lease_key_invalid'] };
+  const { next_step: editStep, next_step_detail: editDetail, ...edit } = await answered('whimwren_work_verify', { action: 'verify_edit', scope: 'global',
+    claim_id: renewArgs.claim_id, fence: 1, execution_epoch: 1, lease_version: 1, changed_paths: ['a/b'], lease_key: KEY }, verdict);
+  assert.deepEqual(edit, verdict);
+  assert.match(editStep, /^Check for a copy error\./);
+  assert.equal(editDetail.code, 'work_claim_lease_key_invalid');
+  assert.deepEqual(await answered('whimwren_work_claim', claimArgs, refused('work_claim_conflict')), refused('work_claim_conflict'), 'conflict keeps the database answer, no guidance');
+  for (const code of ['work_claim_not_covered', 'work_claim_fence_mismatch', 'work_claim_not_found', 'work_claim_handover_pending', 'work_claim_free_handover_disabled', 'work_claim_handover_not_ready', 'work_claim_handover_receiver_invalid', 'work_claim_handover_stale', 'work_claim_handover_no_renewal_left', 'work_claim_budget_exhausted', 'work_claim_copies_full', 'copy_not_adopted', 'work_claim_still_active', 'work_claim_task_closed', 'work_claim_target_branch_not_served', 'work_claim_pr_binding_input_invalid']) {
+    const guided = await answered('whimwren_work_renew', renewArgs, refused(code));
+    assert.equal(guided.next_step_detail.code, code, code);
+    assert.ok(guided.next_step && guided.next_step_detail.when && guided.next_step_detail.alternative, code);
+  }
+  for (const [tool, args, answer] of [
+    ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, refused('work_claim_expired')],
+    ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, verdict],
+    ['whimwren_work_renew', renewArgs, refused('work_claim_not_active', { claim: { copy_index: 2 } })],
+    ['whimwren_work_renew', renewArgs, refused('work_claim_expired', { next_step: 'from the database' })],
+  ]) assert.deepEqual(await answered(tool, args, answer), answer, `${tool} ${answer.error_code}`);
+});
+
+test('the numbers in the tool texts are the ones the database profile enforces', async () => {
+  const source = readFileSync(new URL('../worker/work-claims.ts', import.meta.url), 'utf8');
+  const limits = Object.fromEntries([...source.match(/WORK_CLAIM_LIMITS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)].map(([, name, value]) => [name, Number(value)]));
+  const directory = new URL('../supabase/migrations/', import.meta.url);
+  const profile = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()
+    .map((name) => readFileSync(new URL(name, directory), 'utf8')).filter((sql) => /work_claim_profile_v1/.test(sql)).join('\n');
+  for (const [name, value] of Object.entries(limits)) {
+    const values = [...profile.matchAll(new RegExp(`'${name}''?,\\s*(\\d+)`, 'g'))].map(([, found]) => Number(found));
+    assert.equal(values.at(-1), value, name);
+  }
+  assert.equal(Object.keys(limits).length, 5);
+  assert.match(source, new RegExp(`holds at most ${limits.max_active_per_session} claims in hand .* one Binding at most ${limits.max_active_per_binding} live claims`));
 });

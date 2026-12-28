@@ -80,7 +80,7 @@ test('a new test-x.ps1 in the repository fails the check: no suite command takes
   assert.match(problems[0], /^scripts\/ci\/test-x\.ps1: no required suite runs it and scripts\/ci\/ci-uncovered-tests\.json does not list it/);
 });
 
-const SHRINKS = 'clued.ci-uncovered-tests/2';
+const SHRINKS = 'whimwren.ci-uncovered-tests/2';
 test('the uncovered table only shrinks against the base: an entry the base does not list fails, one removed passes', (t) => {
   const files = { 't/a.test.mjs': '', 'u/b.test.mjs': '', 'u/c.test.mjs': '' };
   const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/b.test.mjs')] }, files: [...Object.keys(files), 'old/d.test.mjs'] };
@@ -323,7 +323,7 @@ test('the Windows resident suite covers clean reinstall through the bootstrap Po
 // real database command of migration-verify names it), so its entry (Task 5ba48256: production-schema had no Docker image)
 // is gone; listed again, the table says it runs and the entry must go.
 test('the PostgreSQL 17 backup coverage test runs in production-schema and is not listed as uncovered', () => {
-  const file = 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs';
+  const file = 'apps/whimwren-cloud/tests/production-backup-scope-db.test.mjs';
   const table = JSON.parse(readFileSync(path.join(ROOT, TABLE_PATH), 'utf8'));
   assert.deepEqual(table.tests.filter((listed) => listed.path === file), []);
   table.tests.push(entry(file, { kind: 'environment' }));
@@ -710,7 +710,7 @@ export function importsOutside(files, read, prefixes = BUNDLE_PREFIXES) {
     const text = read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:'"`])\/\/[^\r\n]*/g, '$1');
     for (const match of text.matchAll(/\b(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]/g)) {
       const spec = match[1] ?? match[2];
-      const base = spec.startsWith('@/') ? (prefixes.find((prefix) => file.startsWith(prefix) && prefix.startsWith('apps/')) ?? 'apps/clued-cloud/') + spec.slice(2) : spec.startsWith('.') ? path.posix.join(path.posix.dirname(file), spec) : null;
+      const base = spec.startsWith('@/') ? (prefixes.find((prefix) => file.startsWith(prefix) && prefix.startsWith('apps/')) ?? 'apps/whimwren-cloud/') + spec.slice(2) : spec.startsWith('.') ? path.posix.join(path.posix.dirname(file), spec) : null;
       if (base === null) continue;
       const target = [base, ...['.ts', '.tsx', '.mjs', '.js', '.mts'].map((ext) => base + ext), ...['index.ts', 'index.mjs', 'index.js'].map((name) => base + '/' + name)]
         .find((candidate) => known.has(candidate) && SOURCE_FILE.test(candidate));
@@ -721,8 +721,8 @@ export function importsOutside(files, read, prefixes = BUNDLE_PREFIXES) {
 }
 
 test('T9 the sources a registered bundle reader builds import no JavaScript outside the registered prefixes', () => {
-  const planted = importsOutside(['kernel/a.mjs', 'lib/b.mjs', 'apps/clued-cloud/worker/c.ts'],
-    (file) => ({ 'kernel/a.mjs': "import { b } from '../lib/b.mjs';\n", 'lib/b.mjs': '', 'apps/clued-cloud/worker/c.ts': "import { a } from '../../../kernel/a';\nimport x from 'pkg';\n" })[file]);
+  const planted = importsOutside(['kernel/a.mjs', 'lib/b.mjs', 'apps/whimwren-cloud/worker/c.ts'],
+    (file) => ({ 'kernel/a.mjs': "import { b } from '../lib/b.mjs';\n", 'lib/b.mjs': '', 'apps/whimwren-cloud/worker/c.ts': "import { a } from '../../../kernel/a';\nimport x from 'pkg';\n" })[file]);
   assert.deepEqual(planted, ['kernel/a.mjs -> lib/b.mjs']);
   const prefixes = new Set([...OPAQUE_SCOPES.values()].flat());
   assert.deepEqual([...prefixes].sort(), [...BUNDLE_PREFIXES].sort());
@@ -881,7 +881,7 @@ const RES_DIR = 'work/independent-ci-resident-v1';
 const FLEET_TEST_DIR = RES_DIR + '/rollout/fleet/test/';
 const WRAPPERS = [1, 2, 3].map((part) => `${RES_DIR}/test/fleet-node-children-${part}.test.mjs`);
 const RELAY_PS1 = ['test-companion-relay-parent-acl', 'test-verify-relay-parents-ensure'].map((name) => `${RES_DIR}/windows/${name}.ps1`);
-const CLOUD_ZIP = cloudPathIn(ROOT, 'apps/clued-cloud/tests/storage-zip-packaging.test.mjs');
+const CLOUD_ZIP = cloudPathIn(ROOT, 'apps/whimwren-cloud/tests/storage-zip-packaging.test.mjs');
 
 test('0c6f1017: a test a running test starts as a child process runs where its executor runs', () => {
   const fleet = ['entry-docs', 'first-install', 'install', 'ports', 'publish', 'tar'].map((name) => `${FLEET_TEST_DIR}${name}.test.mjs`);

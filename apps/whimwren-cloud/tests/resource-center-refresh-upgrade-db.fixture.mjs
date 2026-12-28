@@ -11,14 +11,14 @@ export async function seedRefreshUpgrade(admin,server) {
   await admin.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Upgrade','upgrade',$3,'confirmed',now())",[project,user,'project:'+project]);
   await admin.query("insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason) values($1,$2,'Fixture','Fixture only','project',$3,'decision','active',1,'active',$4,'{\"rationale\":\"Fixture\"}','{}','{}','user_explicit','Fixture')",[decision,user,project,'project:'+project]);
   await admin.query('insert into auth.sessions(id,user_id) values($1,$2)',[session,user]);
-  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri) values($1,'upgrade-fixture','https://clued.invalid/storage/google/callback')",[issuer]);
+  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri) values($1,'upgrade-fixture','https://whimwren.invalid/storage/google/callback')",[issuer]);
   const envelope={contract:'clued.storage-credential/1',key_id:'fixture',nonce:'A'.repeat(16),ciphertext:'B'.repeat(24)};
   const native=await client(server,user,session),connections=[];
   try {
     for(const disabled of [false,true]) {
       const suffix=randomUUID();
       const profile=(await admin.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value',[user,JSON.stringify({action:'profile_register',project_id:project,profile_version:suffix,
-        managed_root:'/upgrade/'+suffix+'/Clued_资料中心',root_folder_id:suffix,root_parent_id:'fixture-parent',root_folder_version:'1',source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].value;
+        managed_root:'/upgrade/'+suffix+'/Whimwren_资料中心',root_folder_id:suffix,root_parent_id:'fixture-parent',root_folder_version:'1',source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].value;
       assert.equal(profile.status,'committed');
       const registration=await rpc(native,'whimwren_storage_account_v1',{action:'register',profile_id:profile.target_refs[0].id,source_decision_id:decision,idempotency_key:randomUUID()});
       const id=registration.target_refs[0].id,state_hash=hash(randomUUID());

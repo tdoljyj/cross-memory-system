@@ -164,7 +164,7 @@ export async function readEdgeCommits({ fetchImpl = globalThis.fetch } = {}) {
   const [main, connect] = await Promise.all([
     read(async () => {
       const body = await getJson(fetchImpl, live.PRODUCTION_HEALTH_URL);
-      if (body?.status !== 'ok' || body?.service !== 'clued-continuity' || !SHA.test(body?.source_commit ?? '')) {
+      if (body?.status !== 'ok' || !live.HEALTH_SERVICES.includes(body?.service) || !SHA.test(body?.source_commit ?? '')) {
         throw new Error('health endpoint names no trustworthy source commit');
       }
       return { source_commit: body.source_commit };
@@ -647,6 +647,14 @@ function option(argv, name) {
   return index >= 0 ? argv[index + 1] : undefined;
 }
 
+// Recover's expected-failure annotations belong to the Actions log alone. Tests
+// and local callers inject an env without GITHUB_ACTIONS; emitting them there
+// turns expected failures into annotations on the surrounding CI job. Rollback
+// annotations stay unconditional: callers and tests rely on seeing them.
+function recoverAnnotation(env, line) {
+  if (env.GITHUB_ACTIONS === 'true') console.error(line);
+}
+
 // Write to a temporary file and rename it over the old one: a kill during the
 // write leaves the previous complete file in place.
 function writeJson(file, value, fileSystem = fs) {
@@ -678,7 +686,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
       const line = `## Recovery of an unfinished release\n\n**Not judged: ${message}. Nothing was rolled back; check production before releasing again.**\n`;
       console.log(line);
       if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, line);
-      console.error(`::error title=Release recovery not judged::${message}`);
+      recoverAnnotation(env, `::error title=Release recovery not judged::${message}`);
       return 1;
     }
     writeJson(out, result, fileSystem);
@@ -690,7 +698,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
       renderRollbackSummary(result.rollback)}`;
     console.log(summary);
     if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
-    if (!result.ok) console.error(`::error title=Release not recovered::not restored: ${result.rollback.mismatches.join('; ')}`);
+    if (!result.ok) recoverAnnotation(env, `::error title=Release not recovered::not restored: ${result.rollback.mismatches.join('; ')}`);
     return result.ok ? 0 : 1;
   }
   if (command === 'record' && out && (mode === 'deploy' || mode === 'release')) {

@@ -26,7 +26,7 @@ const SLOT = `merge:${REPO}:main`;
 
 test('merge train queue: Owner switch, recorded front, priority order, keepalive and resident-node calls',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merge-train-queue-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-merge-train-queue-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -157,8 +157,8 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
         where user_id=$1`, [user, minutes]);
       await admin.query('commit');
     };
-    // Task 53326f79 PR-C (migration 20261212050000): public.clued_merge_queue_ordering_set_v1 (the setting's only writer) and
-    // public.clued_merge_queue_v1 (the page read) are dropped. The kept machinery (merge_queue_ordering_v1, the recorded front, the
+    // Task 53326f79 PR-C (migration 20261212050000): public.whimwren_merge_queue_ordering_set_v1 (the setting's only writer) and
+    // public.whimwren_merge_queue_v1 (the page read) are dropped. The kept machinery (merge_queue_ordering_v1, the recorded front, the
     // priority order) still reads the stored setting, so the switch is written the way the dropped function wrote its state:
     // start the front (version 0) or re-sync it under the old ordering, then store the setting row.
     const settingOf = async (user = userId) =>
@@ -181,8 +181,8 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
       await assert.rejects(() => client.query('select * from whimwren_private.merge_queue_settings_v1'), /permission denied/);
       await assert.rejects(() => client.query('select * from whimwren_private.work_claim_merge_front_v1'), /permission denied/);
     }
-    assert.deepEqual((await admin.query(`select to_regprocedure('public.clued_merge_queue_v1(jsonb)') is null as page_gone,
-      to_regprocedure('public.clued_merge_queue_ordering_set_v1(jsonb)') is null as switch_gone`)).rows[0],
+    assert.deepEqual((await admin.query(`select to_regprocedure('public.whimwren_merge_queue_v1(jsonb)') is null as page_gone,
+      to_regprocedure('public.whimwren_merge_queue_ordering_set_v1(jsonb)') is null as switch_gone`)).rows[0],
     { page_gone: true, switch_gone: true }, 'the two Owner RPCs are dropped (PR-C)');
     for (const fn of ['work_claim_merge_queue_v2', 'work_claim_merge_queue_current_v1', 'work_claim_merge_front_sync_v1',
       'work_claim_merge_front_start_v1', 'work_claim_merge_queue_keepalive_v1', 'merge_slot_admits_v1', 'merge_queue_rank_v1',

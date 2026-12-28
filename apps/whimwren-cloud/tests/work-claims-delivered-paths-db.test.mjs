@@ -24,7 +24,7 @@ const base = 'b'.repeat(40);
 const repo = 'fixture/delivered-paths';
 
 test('repository paths of a claim with a live head authorization do not block another claim; everything else still does', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-delivered-paths-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-delivered-paths-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];

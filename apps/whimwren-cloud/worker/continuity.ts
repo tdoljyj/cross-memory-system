@@ -54,6 +54,7 @@ import {
   WORK_CLAIMS_ACTIVE_OAUTH_TOOL,
   WORK_CLAIMS_ACTIVE_RPC,
   withWorkClaimContext,
+  withWorkClaimGuidance,
   workClaimRpcByTool,
   workClaimToolPolicies,
   workClaimTools,
@@ -99,15 +100,18 @@ import {
   type IntegrationToolName,
 } from "./integrations";
 import { measurePack } from "./context-pack";
-import { canonicalToolName, legacyToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
+import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
-import { sanitizeCluedResult } from "./result-sanitization";
+import { sanitizeWhimwrenResult } from "./result-sanitization";
+import { withSimilarTaskHints } from "./similar-tasks";
+import { confirmationHint, expectedRecordRequest, isRecordFieldError, isTrue, projectReceivedFields, receivedRecordFields, recordFieldFaults,
+  RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
-import { CLUED_COMPONENTS_SCHEMA, CLUED_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
+import { WHIMWREN_COMPONENTS_SCHEMA, WHIMWREN_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
 import { createStorageGoogleOAuth, StorageGoogleConnectionError } from "./storage-google-oauth";
 import { createStorageGoogleRecoveryOAuth } from "./storage-google-recovery-oauth";
 import { createStorageGoogleOnboard } from "./storage-google-onboard";
@@ -190,7 +194,7 @@ export interface ContinuityEnv extends DatabaseGatewayEnv, RecordFeatureEnv, P5F
   WHIMWREN_STORAGE_READ_V1?: string;
   WHIMWREN_STORAGE_READ_RECEIPT_KEYS?: string;
   WHIMWREN_STORAGE_READ_CURSOR_KEY?: string;
-  /** Service binding to the PDF extractor Worker clued-storage-pdf (StorageNormalUse §4.5, RPC). */
+  /** Service binding to the PDF extractor Worker whimwren-storage-pdf (StorageNormalUse §4.5, RPC). */
   PDF_EXTRACTOR?: unknown;
   // StorageNormalUse N3 binary upload: flag, R2 staging bucket, URL signing key, staging keyring.
   WHIMWREN_STORAGE_BINARY_V1?: string;
@@ -292,19 +296,19 @@ function buildSourceCommit(): string | null {
 }
 
 // The component versions this build was made from, so a client can tell
-// whether its Skill, hooks and scripts are current (scripts/hooks/clued_version_check.py).
-function cluedComponents() {
-  return { schema: CLUED_COMPONENTS_SCHEMA, versions: CLUED_COMPONENT_VERSIONS, source_commit: buildSourceCommit() };
+// whether its Skill, hooks and scripts are current (scripts/hooks/whimwren_version_check.py).
+function whimwrenComponents() {
+  return { schema: WHIMWREN_COMPONENTS_SCHEMA, versions: WHIMWREN_COMPONENT_VERSIONS, source_commit: buildSourceCommit() };
 }
 
 function bootstrapContract(origin: string, env?: ContinuityEnv) {
   return {
     schema_version: "1.0",
-    service: "clued-continuity",
+    service: "whimwren-continuity",
     kernel_version: KERNEL_VERSION,
-    components: cluedComponents(),
+    components: whimwrenComponents(),
     agent_contract: { version: AGENT_CONTRACT_VERSION, sha256: AGENT_CONTRACT_SHA256 },
-    canonical_store: "clued-cloud/supabase",
+    canonical_store: "whimwren-cloud/supabase",
     context_model: "user_id + context_key",
     work_log: "日志.md",
     endpoints: {
@@ -415,7 +419,7 @@ function agentInstructions(origin: string) {
 ---
 
 Kernel: ${KERNEL_VERSION}
-Canonical store: clued-cloud/supabase
+Canonical store: whimwren-cloud/supabase
 MCP endpoint: ${origin}/mcp
 HTTP bootstrap: ${origin}/v1/continuity/bootstrap
 Binding portal: ${origin}/
@@ -641,7 +645,7 @@ async function supabaseRequest(
         : typeof details?.error_description === "string"
           ? details.error_description
           : "Whimwren storage request failed.";
-    // Binding RPCs use the Worker gateway role after Clued authenticates the
+    // Binding RPCs use the Worker gateway role after Whimwren authenticates the
     // connection. PostgREST maps that role's insufficient_privilege to 401;
     // forwarding it makes MCP clients restart OAuth for a resource denial.
     // A rejected Worker JWT is a server outage, not an expired client grant.
@@ -1893,8 +1897,8 @@ function publishTool<T extends (typeof tools)[number]>(tool: T) {
       openWorldHint: policy.openWorldHint,
     },
     _meta: {
-      "clued/requiredScopes": policy.scopes,
-      "clued/scopeEnforcement": "server-side",
+      "whimwren/requiredScopes": policy.scopes,
+      "whimwren/scopeEnforcement": "server-side",
     },
   };
 }
@@ -1916,7 +1920,7 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
   // 489152fa B6 batch 1: the publication boundary. tools/list names only whimwren_*
   // and every agent-facing string passes the whole-word rename of old clued_
   // spellings; the canonical names are the same whimwren_* names (the database
-  // p_tool of whimwren_oauth_call still takes the old spelling, see callRpc).
+  // whimwren_oauth_call takes the whimwren_ names too (20261227080000), see callRpc).
   return [...existing, ...(storageJobsEnabled(env) ? storageAgentToolsFor(binary) : []), ...(binary ? [storageUploadBeginTool] : []),
     ...(storageReadEnabled(env) ? [storageReadTool, storageContentTool] : []),
     // Owner Decision 1721045d: where every storage tool's connection_id comes from.
@@ -2046,7 +2050,17 @@ function validateRecordMutationInput(args: unknown) {
     });
   }
   const input = args as Record<string, unknown>;
-  if (input.operation !== "create") return;
+  const faults = recordFieldFaults(input);
+  if (input.operation !== "create") {
+    if (!faults.missing.length && !faults.invalid.length) return;
+    throw new HttpError(422, "Record mutation has invalid fields.", {
+      error_code: "INVALID_RECORD_FIELDS",
+      operation: input.operation,
+      missing_fields: faults.missing,
+      invalid_fields: faults.invalid,
+      received: receivedRecordFields(input),
+    });
+  }
   const missing: string[] = [];
   const invalid: Array<{ field: string; error: string }> = [];
   for (const field of ["mutation", "source_refs", "source_unavailable_reason"] as const) {
@@ -2073,14 +2087,18 @@ function validateRecordMutationInput(args: unknown) {
   if (required && fields && !(required.field in fields)) {
     invalid.push({ field: `mutation.type_fields.${required.field}`, error: required.error });
   }
-  if (input.authority === "user_explicit" && input.user_confirmed !== true) {
+  if (input.authority === "user_explicit" && !isTrue(input.user_confirmed)) {
     invalid.push({ field: "user_confirmed", error: "authority_escalation_forbidden" });
   }
+  missing.push(...faults.missing);
+  invalid.push(...faults.invalid);
   if (missing.length || invalid.length) {
     throw new HttpError(422, "Record mutation has invalid fields.", {
       error_code: "INVALID_RECORD_FIELDS",
       missing_fields: missing,
       invalid_fields: invalid,
+      operation: "create",
+      received: receivedRecordFields(input),
       create_contract: {
         required_envelope_fields: ["mutation", "source_refs", "source_unavailable_reason"],
         type_specific_fields: RECORD_TYPE_REQUIRED_FIELDS,
@@ -2215,8 +2233,7 @@ async function callRpc(
     return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
-      // whimwren_oauth_call still dispatches on the old clued_X spelling.
-      body: JSON.stringify({ p_tool: legacyToolName(name), p_input: transportPayload }),
+      body: JSON.stringify({ p_tool: name, p_input: transportPayload }),
     });
   }
 
@@ -2277,7 +2294,7 @@ function recordValidationRejection(error: unknown) {
   if (!(error instanceof HttpError) || error.status !== 422) return null;
   const details = error.details as Record<string, unknown> | null | undefined;
   if (details?.error_code !== "INVALID_RECORD_FIELDS") return null;
-  const missingFields = new Set(["operation", "record_type", "mutation", "source_refs", "source_unavailable_reason"]);
+  const missingFields = new Set([...RECORD_MISSING_FIELDS, "mutation", "source_refs", "source_unavailable_reason"]);
   const invalidFields = new Map([
     ["source_refs", "must_be_array"],
     ["mutation", "must_be_object"],
@@ -2289,9 +2306,11 @@ function recordValidationRejection(error: unknown) {
   const invalid = Array.isArray(details.invalid_fields) ? details.invalid_fields.flatMap(item => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return [];
     const { field, error } = item as Record<string, unknown>;
-    return typeof field === "string" && typeof error === "string" && invalidFields.get(field) === error
+    return typeof field === "string" && typeof error === "string" &&
+      (invalidFields.get(field) === error || isRecordFieldError(field, error))
       ? [{ field, error }] : [];
   }) : [];
+  const expected = expectedRecordRequest(details.operation);
   return {
     status: "rejected",
     error: {
@@ -2301,9 +2320,11 @@ function recordValidationRejection(error: unknown) {
       missing_fields: Array.isArray(details.missing_fields)
         ? details.missing_fields.filter((field): field is string => typeof field === "string" && missingFields.has(field)) : [],
       invalid_fields: invalid,
+      ...projectReceivedFields(details.received),
+      ...(expected ? { expected_request: expected } : {}),
       ...(details.create_contract ? { create_contract: { type_specific_fields: RECORD_TYPE_REQUIRED_FIELDS } } : {}),
       ...(invalid.some(item => item.error === "authority_escalation_forbidden") ? {
-        hint: "authority=user_explicit requires user_confirmed=true, which records that the main claim is the Owner's own words in this conversation; do not ask the Owner again. Otherwise use observed/inferred.",
+        hint: confirmationHint(details.operation),
       } : {}),
     },
   };
@@ -2357,7 +2378,7 @@ async function permissionRejection(error: unknown, name: string, args: unknown,
     if (active !== true) throw new HttpError(503, "Connection authorization status is unavailable.");
   }
   const policy = publicToolPolicies[name as keyof typeof publicToolPolicies] as { scopes: readonly string[] } | undefined;
-  return permissionDenial(error.message, legacyToolName(name), args, policy ? policy.scopes : null);
+  return permissionDenial(error.message, name, args, policy ? policy.scopes : null);
 }
 
 // Search re-review (Task f46591b2): whimwren_search_context refuses malformed
@@ -2445,7 +2466,7 @@ async function callOwnerRequest(request: Request, env: ContinuityEnv, args: unkn
     if (!rejection) throw error;
     return { content: [{ type: "text", text: JSON.stringify(rejection) }], structuredContent: rejection, isError: true };
   }
-  const body = withConfirmUrl(sanitizeCluedResult(result), new URL(request.url).origin);
+  const body = withConfirmUrl(sanitizeWhimwrenResult(result), new URL(request.url).origin);
   const status = (body as Record<string, unknown> | null)?.status;
   return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body,
     isError: status === "rejected" || status === "failed" };
@@ -2540,7 +2561,7 @@ async function callIntegrationTool(request: Request, env: ContinuityEnv, name: I
     if (!rejection) throw error;
     return { content: [{ type: "text", text: JSON.stringify(rejection) }], structuredContent: rejection, isError: true };
   }
-  const body = integrationRuleEnvelope(sanitizeCluedResult(result), REQUEST_RULE_REJECTIONS);
+  const body = integrationRuleEnvelope(sanitizeWhimwrenResult(result), REQUEST_RULE_REJECTIONS);
   const status = (body as Record<string, unknown> | null)?.status;
   return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body,
     isError: status === "rejected" || status === "failed" };
@@ -2585,7 +2606,7 @@ async function callTool(
     if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
     if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "A valid Whimwren Binding is required.");
     return await callRulesBrief({ args, token, origin: new URL(request.url).origin,
-      read: async (tokenHash) => sanitizeCluedResult(await supabaseRequest(env, `/rest/v1/rpc/${RULES_BRIEF_RPC}`, {
+      read: async (tokenHash) => sanitizeWhimwrenResult(await supabaseRequest(env, `/rest/v1/rpc/${RULES_BRIEF_RPC}`, {
         method: "POST", body: JSON.stringify({ p_token_hash: tokenHash }), signal: AbortSignal.timeout(10000), redirect: "manual",
       })),
       denied: (error) => permissionRejection(error, RULES_BRIEF_TOOL, {}, request, env) });
@@ -2809,7 +2830,13 @@ async function callTool(
     rawResult = measured.result;
     measurementRefused = measured.httpStatus !== undefined;
   }
-  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeCluedResult(rawResult, legacyToolName(name) as string);
+  const sanitizedResult = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, name);
+  // Task b5b413e1: a committed task creation lists similar open tasks in the
+  // receipt (prompt only; never blocks or merges).
+  const sanitized = name === "whimwren_record_mutate"
+    ? await withSimilarTaskHints(args, sanitizedResult,
+        (listInput) => callRpc(request, env, "whimwren_record_list", listInput))
+    : sanitizedResult;
   const sourceCommit = buildSourceCommit();
   const gated = name === "whimwren_currentness_g6_gate" &&
     (sanitized as Record<string, unknown> | null)?.status === "transport_precheck_ready"
@@ -2823,7 +2850,7 @@ async function callTool(
   const base = withAuthorityCapture(name, gated);
   const inbox = startAgentInboxSummary(request, env, name, args, base);
   const captured = await withAgentMessages(env, name, await withWorkClaims(request, env, name, args, base), inbox);
-  const result = name in workClaimRpcByTool ? withConfirmUrl(captured, new URL(request.url).origin, "owner_request")
+  const result = name in workClaimRpcByTool ? withConfirmUrl(withWorkClaimGuidance(name, args, captured), new URL(request.url).origin, "owner_request")
     // The script identity register answers a pending request with a top-level confirm_path.
     : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: captured }, new URL(request.url).origin) as { request: unknown }).request
       : captured;
@@ -2851,12 +2878,12 @@ function writeRefused(name: string, result: unknown): boolean {
   return status === "rejected" || status === "failed";
 }
 
-// BUG-20260924-001 L1: Currentness only covers writes that reached Clued. The
+// BUG-20260924-001 L1: Currentness only covers writes that reached Whimwren. The
 // server never sees Host conversations, so it cannot claim that every
 // authoritative decision was captured; say so next to the currentness result.
 const authorityCaptureUnknown = {
   state: "unknown",
-  basis: "server_observes_only_writes_that_reached_clued",
+  basis: "server_observes_only_writes_that_reached_whimwren",
   independent_of: "currentness",
 } as const;
 
@@ -2893,7 +2920,7 @@ function withComponentVersions(name: string, value: unknown): unknown {
   if ((value as Record<string, unknown>).error) return value;
   // Whimwren rename: whimwren_components is the field; clued_components repeats it until installed
   // version-check hooks read the new name.
-  const components = cluedComponents();
+  const components = whimwrenComponents();
   return { ...(value as Record<string, unknown>), whimwren_components: components, clued_components: components,
     contract_version: AGENT_CONTRACT_VERSION, agent_contract_sha256: AGENT_CONTRACT_SHA256 };
 }
@@ -2907,7 +2934,7 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
     ? (args as Record<string, string>).context_key : "global";
   let claims: unknown = null;
   try {
-    claims = sanitizeCluedResult(await callWorkClaimsActive(request, env, scope), WORK_CLAIMS_ACTIVE_OAUTH_TOOL);
+    claims = sanitizeWhimwrenResult(await callWorkClaimsActive(request, env, scope), "whimwren_work_claims_active");
   } catch {
     claims = null;
   }
@@ -2958,7 +2985,7 @@ function startAgentInboxSummary(request: Request, env: ContinuityEnv, name: stri
   }
   return (async () => {
     try {
-      return sanitizeCluedResult(await callAgentInboxSummary(request, env, input));
+      return sanitizeWhimwrenResult(await callAgentInboxSummary(request, env, input));
     } catch {
       return null;
     }
@@ -3051,7 +3078,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
       // name; a public clued_X name is retired and canonicalizes to no tool
       // before any branch, so it is refused as unknown.
       const name = canonicalToolName(rpc.params?.name) as string | undefined;
-      // 489152fa B8-G0 只计数观察：旧 clued_ 名用量（B8-G 后这些调用按未知工具被拒，仍只计数）。
+      // 489152fa B8-G0 只计数观察：旧 whimwren_ 名用量（B8-G 后这些调用按未知工具被拒，仍只计数）。
       countLegacyToolNameUse(rpc.params?.name, "mcp_tools_call");
       const args = rpc.params?.arguments;
       if (name === mcpProfileTool.name && ctx?.authenticatedMcpAccount) {
@@ -3125,7 +3152,7 @@ async function handleRestContinuity(request: Request, env: ContinuityEnv) {
     throw error;
   }
   const result = await withWorkClaims(request, env, tool, input,
-    withAuthorityCapture(tool, sanitizeCluedResult(rpcValue, legacyToolName(tool) as string)));
+    withAuthorityCapture(tool, sanitizeWhimwrenResult(rpcValue, tool)));
   return json(result, 200, corsHeaders(request));
 }
 
@@ -3280,7 +3307,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     }
     validateRecordListInput(input);
     return json(
-      sanitizeCluedResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), legacyToolName("whimwren_record_list")),
+      sanitizeWhimwrenResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), "whimwren_record_list"),
       200,
       corsHeaders(request),
     );
@@ -3288,7 +3315,9 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, "whimwren_user_record_mutate", input, receivedPayloadHash);
-    return json(sanitizeCluedResult(result, legacyToolName("whimwren_record_mutate")), m1HttpStatus(result), corsHeaders(request));
+    const hinted = await withSimilarTaskHints(input, sanitizeWhimwrenResult(result, "whimwren_record_mutate"),
+      (listInput) => callUserRecordRpc(request, env, "whimwren_user_record_list", listInput));
+    return json(hinted, m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
     "/v1/decisions/supersede": "whimwren_user_decision_supersede",
@@ -3300,7 +3329,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (rpc && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, rpc, input, receivedPayloadHash);
-    return json(sanitizeCluedResult(result, url.pathname === "/v1/export" ? legacyToolName("whimwren_canonical_export") : undefined),
+    return json(sanitizeWhimwrenResult(result, url.pathname === "/v1/export" ? "whimwren_canonical_export" : undefined),
       m1HttpStatus(result), corsHeaders(request));
   }
   return json({ error: "Method not allowed." }, 405, {
@@ -3520,9 +3549,9 @@ async function handleContinuityRequestInner(
       const sourceCommit = buildSourceCommit();
       return json({
         status: "ok",
-        service: "clued-continuity",
+        service: "whimwren-continuity",
         version: KERNEL_VERSION,
-        components: CLUED_COMPONENT_VERSIONS,
+        components: WHIMWREN_COMPONENT_VERSIONS,
         canonicalStore: "supabase",
         mcp: "/mcp",
         api: "/v1/continuity",
@@ -3565,8 +3594,8 @@ async function handleContinuityRequestInner(
         bearer_methods_supported: ["header"],
         authorization_servers: [`${supabaseUrl}/auth/v1`],
         scopes_supported: OAUTH_SCOPES,
-        clued_binding_scopes: ALL_SCOPES,
-        clued_binding_portal: `${url.origin}/`,
+        whimwren_binding_scopes: ALL_SCOPES,
+        whimwren_binding_portal: `${url.origin}/`,
       });
     }
     if (url.pathname === "/mcp") return await handleMcp(request, env, ctx);

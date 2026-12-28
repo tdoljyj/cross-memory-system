@@ -103,7 +103,7 @@ Binding secret in provider props. Only a hash is stored by the Whimwren database
 ## Actual targets and prerequisites
 
 Production is Worker `whimwren-cloud`, with its public site, Connect and MCP/OAuth at
-`https://whimwren.com`, backed by Supabase project `ccxsikzwxlolxqlosril` (`clued-prod`).
+`https://whimwren.com`, backed by Supabase project `ccxsikzwxlolxqlosril` (`whimwren-prod`).
 The legacy `kooyomi.com`, `kooyumi.pixelgrav.com` and `clued.pixelgrav.com` domains are
 no longer entry points and are being retired in rename batch B8-I; until then their
 MCP/OAuth origins retain their own resource, issuer and Binding identities. The repository Sites project
@@ -151,7 +151,7 @@ configure these on the same reviewed Worker version:
 | `OAUTH_KV` | Dedicated OAuth provider namespace for that environment |
 | `WHIMWREN_AUTHORIZATION_ISSUER_TOKEN` | Fresh server-only random credential, generated and stored through the approved secret channel; never commit it or paste it into chat |
 | Private issuer identity | Independent nonsecret 64-hex identity key in `authorization_issuers_v12.token_hash`, exact `{origin}/mcp` resource, descriptive name and active status; never store a new credential proof as its identity |
-| Issuer credential generation | After the identity/credential successor is installed, stage and activate only `cv1:` + SHA256(`clued.credential-verifier.v1:` + SHA256(secret)); use the offline database operator, never an API-role bypass. See [KooYomi provisioning](kooyumi-issuer-provision.md) |
+| Issuer credential generation | After the identity/credential successor is installed, stage and activate only `cv1:` + SHA256(`clued.credential-verifier.v1:` + SHA256(secret)); use the offline database operator, never an API-role bypass. See [issuer provisioning](kooyumi-issuer-provision.md) |
 | `WHIMWREN_DEVELOPMENT_CONTEXT_V14` | Explicitly enable the new development tools; the retired `CONTEXT_OWNERSHIP_V11` flag does not enable them |
 | Auth redirect allowlist | Include the exact approved origin `/?type=recovery` and the reviewed account/invitation verification callbacks |
 
@@ -164,8 +164,7 @@ the refresh token lives exactly as long as the chosen lifetime, and database
 expiry/revocation remains authoritative on every protected call and refresh.
 
 The browser build uses `VITE_WHIMWREN_SUPABASE_URL` and
-`VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY` (the old `VITE_CLUED_*` names are still
-read when the new ones are absent). Supply both for the approved environment;
+`VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY`. Supply both for the approved environment;
 when both are absent the existing production public configuration remains the
 compatibility default. The build rejects incomplete pairs, non-public keys and
 invalid origins before emitting assets. The Worker settings do not configure
@@ -183,10 +182,10 @@ After the installed retirement, apply reviewed successors in order:
 membership tables reference the existing canonical project/context IDs and do
 not require the retired P5 membership schema. Human context management uses `clued_development_owner_v14` at
 `/v1/development/owner`; only owner-list/context-create are exposed by its page.
-MCP `whimwren_context` uses `clued_development_call_v14`, with explicit
+MCP `whimwren_context` uses `whimwren_development_call_v14`, with explicit
 `development_history` for reading development records. The old `/v1/contexts`
 routes and direct OAuth business JWT path cannot activate this successor.
-Human-only `clued_project_access_v13` supports list, invitation inspect/create/accept/revoke,
+Human-only `whimwren_project_access_v13` supports list, invitation inspect/create/accept/revoke,
 and member reduce/revoke through `/oauth/projects/api`. Invitation acceptance
 requires the intended verified email, original one-time token and CAS version.
 Only its hash is retained in the database; lost create responses retain the
@@ -206,9 +205,9 @@ Platform administrator registration is offline and distinct from account
 recovery and project permissions. Only the actual database owner of the
 SECURITY INVOKER procedures may call:
 
-- `clued_private.platform_admin_bootstrap_v13(subject, evidence_ref, reason)`:
+- `whimwren_private.platform_admin_bootstrap_v13(subject, evidence_ref, reason)`:
   one-time initialization at version 1.
-- `clued_private.platform_admin_recover_v13(subject, base_version, evidence_ref,
+- `whimwren_private.platform_admin_recover_v13(subject, base_version, evidence_ref,
   reason)`: CAS replacement by a different existing, verified and active subject.
 
 Both append an audit with actual database operator/session, old/new subjects,
@@ -233,7 +232,7 @@ permissions and no user/client-pair inference is allowed.
 3. Prepare a concrete production change packet: exact Worker artifact/version,
    migration order and hashes, expected current versions, KV/secret targets,
    test evidence, affected old connections, owner and maintenance window.
-4. Obtain the production authorization required by `apps/clued-cloud/AGENTS.md`
+4. Obtain the production authorization required by `apps/whimwren-cloud/AGENTS.md`
    for the actual Schema/Binding/Secret/deploy actions. Do not turn metadata read
    access or a draft PR into that approval. Run the existing trusted publication
    gates if the accepted subject requires them.

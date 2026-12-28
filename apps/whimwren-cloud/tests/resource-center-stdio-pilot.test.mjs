@@ -25,14 +25,14 @@ function profileFor(root) {
     registration_status: "registered",
     profile_id: "resource-center-stdio-pilot-test",
     profile_version: "pilot/1",
-    managed_root: path.join(root, "Clued_资料中心"),
+    managed_root: path.join(root, "Whimwren_资料中心"),
     allowed_root_children: ["20_P_产品与体验", "90_待归类"],
     boundary_scan_roots: [root],
   };
 }
 
 test("pilot exposes only canonical tools and denies mutation before any filesystem effect", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "clued-pilot-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-pilot-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const profile = profileFor(root);
   await fs.mkdir(profile.managed_root);
@@ -60,7 +60,7 @@ test("pilot exposes only canonical tools and denies mutation before any filesyst
 });
 
 test("pinned profile rejects changed bytes and caller-added authority fields", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "clued-pilot-pin-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-pilot-pin-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const profilePath = path.join(root, "profile.json");
   const bytes = Buffer.from(JSON.stringify(profileFor(root)), "utf8");
@@ -78,7 +78,7 @@ test("pinned profile rejects changed bytes and caller-added authority fields", a
 });
 
 test("stdio MCP pilot roundtrip is read-only and scans sibling islands deterministically", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "clued-pilot-mcp-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-pilot-mcp-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const profile = profileFor(root);
   await fs.mkdir(profile.managed_root);
@@ -114,7 +114,7 @@ test("stdio MCP pilot roundtrip is read-only and scans sibling islands determini
     "TRUSTED_ARTIFACT_CURRENTNESS_RESOLVER_UNAVAILABLE");
   await assert.rejects(fs.stat(destination), { code: "ENOENT" });
 
-  await fs.mkdir(path.join(root, "Clued_孤岛"));
+  await fs.mkdir(path.join(root, "Whimwren_孤岛"));
   const scan = await client.callTool({ name: RESOURCE_CENTER_BOUNDARY_SCAN_TOOL, arguments: {} });
   assert.equal(scan.isError, false);
   assert.equal(scan.structuredContent.result.some((item) =>
@@ -122,7 +122,7 @@ test("stdio MCP pilot roundtrip is read-only and scans sibling islands determini
 });
 
 test("self-contained bundle keeps the same fail-closed MCP tool surface", { timeout: 10_000 }, async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "clued-pilot-bundle-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-pilot-bundle-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const profile = profileFor(root);
   await fs.mkdir(profile.managed_root);

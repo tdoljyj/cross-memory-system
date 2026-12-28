@@ -21,7 +21,7 @@ const committed = (v) => { assert.equal(v.status, 'committed', JSON.stringify(v)
 
 test('persistent auto-approval upgrades installed timed state without rewriting its audit/grants; concurrent Off wins before a new grant',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-auto-persistent-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-auto-persistent-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

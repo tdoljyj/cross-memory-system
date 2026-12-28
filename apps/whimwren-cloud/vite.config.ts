@@ -71,8 +71,7 @@ const localBindingConfig = {
 
 export default defineConfig(async ({ mode }) => {
   // Reject incomplete pairs or private keys before any client bundle is emitted.
-  // Both public prefixes: VITE_WHIMWREN_* wins, the old VITE_CLUED_* still counts (supabase-public-config.ts).
-  resolveSupabasePublicConfig(loadEnv(mode, process.cwd(), ["VITE_WHIMWREN_", "VITE_CLUED_"]));
+  resolveSupabasePublicConfig(loadEnv(mode, process.cwd(), ["VITE_WHIMWREN_"]));
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
   process.env.WRANGLER_WRITE_LOGS ??= "false";
@@ -93,7 +92,7 @@ export default defineConfig(async ({ mode }) => {
     },
     plugins: [
       // StorageNormalUse §4.5: this Worker never bundles pdf.js; PDFs are parsed by
-      // the extractor Worker clued-storage-pdf (scripts/build-pdf-extractor.mjs).
+      // the extractor Worker whimwren-storage-pdf (scripts/build-pdf-extractor.mjs).
       vinext(),
       sites(),
       cloudflare({

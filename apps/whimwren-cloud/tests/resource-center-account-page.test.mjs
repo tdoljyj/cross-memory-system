@@ -64,7 +64,7 @@ function fixture(confirm = true, automaticJobs = [], options = {}) {
         found=n.props.children.filter(c=>c?.props?.role==="status").map(text).join("");visit(n.props.children);};visit(tree);return found;},
   };
 }
-const connection = { id: "10000000-0000-4000-8000-000000000001", provider: "google-drive", state: "awaiting_provider", version:1, profile_id:"fixture-profile", root_name:"Clued_资料中心" };
+const connection = { id: "10000000-0000-4000-8000-000000000001", provider: "google-drive", state: "awaiting_provider", version:1, profile_id:"fixture-profile", root_name:"Whimwren_资料中心" };
 const fixtureReceipt = "10000000-0000-4000-8000-000000000083", lateReceipt = "10000000-0000-4000-8000-000000000084";
 
 test("directory probe shows progress and safe failure beside its button without a second dispatch",async()=>{

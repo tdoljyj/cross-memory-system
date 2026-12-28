@@ -18,7 +18,7 @@ import { build } from "esbuild";
 // 用 VAPID 公钥按 RFC 8292 验签。数据库走假 transport（同一套接口的真库行为另由 owner-notify-db.test.mjs 验）。
 const realFetch = globalThis.fetch.bind(globalThis);
 const entry = fileURLToPath(new URL("../worker/index.ts", import.meta.url));
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-owner-notify-worker-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-owner-notify-worker-"));
 const output = path.join(directory, "worker.mjs");
 // The real entry point and the real notify sender; everything the entry imports besides
 // ./owner-notify is replaced with inert spies, so no database, vinext server or push SDK is started.

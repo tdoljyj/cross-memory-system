@@ -43,16 +43,12 @@ class PluginLayoutTest(unittest.TestCase):
 
     def test_manifest(self) -> None:
         manifest = load(PLUGIN / ".claude-plugin" / "plugin.json")
-        self.assertEqual(manifest["name"], "whimwren-auto")
-        # Never the Skill's own name: a Skill uploaded to a claude.ai account reaches the desktop app as a
-        # plugin named after the Skill, and Claude Code drops the installed plugin of the same name whole
-        # (no hooks, no connection).
-        self.assertFalse((PLUGIN / "skills" / manifest["name"]).exists())
+        self.assertEqual(manifest["name"], "whimwren")
         self.assertEqual(manifest["displayName"], "Whimwren")
-        # No version on purpose: Claude Code then versions the install by commit, so a rebuilt
-        # Skill or guard reaches existing installs; a pinned version would hide it until someone
-        # raised it by hand.
-        self.assertNotIn("version", manifest)
+        # An upgrade shows a higher version (Decision 46e6cb3f); --release-check refuses changed files
+        # under an old one.
+        listed = {c["id"]: c["version"] for c in load(ROOT / "config" / "whimwren-components.json")["components"]}
+        self.assertEqual(manifest["version"], listed["plugin.claude-code"])
         # Shared-rules memory §4.4: one plugin is enough. It declares one connection, this address, with no
         # key, header or environment variable; the Owner authorizes it once in the browser.
         self.assertNotIn("mcpServers", manifest)
@@ -79,20 +75,15 @@ class PluginLayoutTest(unittest.TestCase):
         self.assertIn(f"/plugin marketplace update {market}", readme)
         self.assertIn(f"/{name}:whimwren", readme)
         self.assertIn(f"plugin:{name}:whimwren", readme)
-        self.assertNotIn("plugin:whimwren:whimwren", readme)
-        self.assertNotIn(f"whimwren@{market}", readme)
 
-    def test_old_hook_names_only_delegate(self) -> None:
-        # B7 dual name: scripts/hooks/clued_*.py stay as tiny shims (a session started before the rename, the
-        # installed plugin's existence check); each runs its whimwren_*.py and holds nothing else. Removed in B8.
+    def test_old_hook_shims_removed(self) -> None:
+        # B8: the dual-name shims under scripts/hooks were deleted with the rename window; only the current
+        # hook files remain.
         hooks = ROOT / "scripts" / "hooks"
-        for name in ("capture_guard", "version_check", "work_claim_guard"):
-            old, new = hooks / f"clued_{name}.py", hooks / f"whimwren_{name}.py"
-            self.assertTrue(new.is_file(), new)
-            text = old.read_text(encoding="utf-8")
-            self.assertIn(f'runpy.run_path(str(Path(__file__).with_name("whimwren_{name}.py")), run_name="__main__")', text)
-            self.assertLess(len(text.splitlines()), 15, old)
-        self.assertFalse((hooks / "clued_work_write_set.py").exists())
+        self.assertEqual({p.name for p in hooks.glob("*.py")}, {
+            "whimwren_capture_guard.py", "whimwren_rules.py", "whimwren_version_check.py",
+            "whimwren_work_claim_guard.py", "whimwren_work_write_set.py",
+        })
 
     def test_old_directory_gone(self) -> None:
         self.assertFalse((ROOT / "integrations" / "claude-code" / "clued").exists())

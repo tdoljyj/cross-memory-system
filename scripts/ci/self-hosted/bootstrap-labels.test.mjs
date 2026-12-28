@@ -215,3 +215,34 @@ test('validate_node_profiles.py requires the whimwren label and refuses the reti
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the Linux bootstrap installs the whimwren containment drop-in and --replace removes both names (B4)', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'whimwren-bootstrap-dropin-'));
+  try {
+    const base = path.join(dir, 'scripts', 'ci', 'self-hosted');
+    mkdirSync(base, { recursive: true });
+    for (const file of [VALIDATOR, PROFILES, PS1]) copyFileSync(file, path.join(base, path.basename(file)));
+    const linuxScript = path.join(base, 'bootstrap-linux-runner.sh');
+    const source = readFileSync(SH, 'utf8');
+    const python = pythonCommand();
+    const validate = (text) => {
+      writeFileSync(linuxScript, text, 'utf8');
+      return run(python, ['-I', '-B', path.join(base, 'validate_node_profiles.py')]);
+    };
+    const install = 'dropin_path="${dropin_dir}/20-whimwren-process-containment.conf"';
+    const removals = ['whimwren', 'clued'].map((brand) => `"/etc/systemd/system/\${old_unit}.d/20-${brand}-process-containment.conf"`);
+    for (const fragment of [install, ...removals]) {
+      assert.equal(source.split(fragment).length, 2, `the bootstrap carries ${fragment} once`);
+    }
+    const clean = validate(source);
+    assert.equal(clean.status, 0, `${clean.stdout}${clean.stderr}`);
+    const broken = [source.replace(install, install.replace('whimwren', 'clued')), ...removals.map((path_) => source.replace(path_, ''))];
+    for (const text of broken) {
+      const result = validate(text);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stdout, /Linux bootstrap service containment drift/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

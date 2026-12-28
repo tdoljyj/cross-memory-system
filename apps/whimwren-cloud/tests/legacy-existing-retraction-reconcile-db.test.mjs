@@ -13,7 +13,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('existing explicit retraction reconciliation is exact, private and does not duplicate business Events', { timeout: 180000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-existing-retraction-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-existing-retraction-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   try {
     await startCluster(server);

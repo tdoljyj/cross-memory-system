@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "clued-a03-production-readonly": {
+    "whimwren-a03-production-readonly": {
       "type": "streamable-http",
       "url": "https://clued.pixelgrav.com/mcp",
       "oauth": {

@@ -6,7 +6,7 @@ const sha = value => createHash("sha256").update(value).digest("hex");
 const READ = "public.whimwren_storage_read_v1";
 const ACCESS = "public.whimwren_storage_read_access_v1";
 const DISCLOSURE = "whimwren.storage-read-disclosure/1";
-const CONTENT_DISCLOSURE = "clued.storage-modify-level-disclosure/1";
+const CONTENT_DISCLOSURE = "whimwren.storage-modify-level-disclosure/1";
 const WRITE = "public.whimwren_storage_write_access_v1", MODIFY_DISCLOSURE = "whimwren.storage-modify-disclosure/1";
 
 // StorageFullCapability.v0.1 P3 part A at the database layer: the modify write
@@ -35,7 +35,7 @@ export async function testStorageModifyLevel(t, admin, server, user, decision) {
       JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
-  const suffix = randomUUID(), rootId = `modify-root-${suffix}`, root = `/modify-level-${suffix}/Clued_资料中心`;
+  const suffix = randomUUID(), rootId = `modify-root-${suffix}`, root = `/modify-level-${suffix}/Whimwren_资料中心`;
   const profile = (await register({ action: "profile_register", project_id: project, profile_version: `modify-level/${suffix}`,
     managed_root: root, root_folder_id: rootId, root_parent_id: `modify-parent-${suffix}`, root_folder_version: "1" }))
     .target_refs.find(ref => ref.role === "primary").id;

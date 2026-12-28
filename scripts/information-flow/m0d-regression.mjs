@@ -55,7 +55,7 @@ const SUITES = [
   { name: 'test:information-flow:promotion', as: 'pg' },
   { name: 'test:information-flow:context', as: 'pg' },
   { name: 'test:information-flow:invalidation', as: 'pg' },
-  { name: 'db:lint', cli: ['db', 'lint', '--local', '--schema', 'public,clued_private', '--level', 'error',
+  { name: 'db:lint', cli: ['db', 'lint', '--local', '--schema', 'public,whimwren_private', '--level', 'error',
     '--fail-on', 'error'] },
   { name: 'test:production:release-gate', as: 'pg' },
   { name: 'typecheck' },

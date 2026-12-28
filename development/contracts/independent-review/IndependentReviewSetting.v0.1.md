@@ -6,8 +6,8 @@ One account setting, **独立审核自动授权** (the independent-review permis
 
 | Interface | Input | Result |
 |---|---|---|
-| `clued_independent_review_setting_v1` | `{}` | effective enabled flag, version, default marker and last change Receipt |
-| `clued_independent_review_setting_set_v1` | `{enabled: boolean, base_version: integer}` | committed change, no-op or version conflict with current state |
+| `whimwren_independent_review_setting_v1` | `{}` | effective enabled flag, version, default marker and last change Receipt |
+| `whimwren_independent_review_setting_set_v1` | `{enabled: boolean, base_version: integer}` | committed change, no-op or version conflict with current state |
 | existing `whimwren_session_resume` | existing authorized inputs | `independent_review` with current account policy |
 | existing checkpoint renewal | existing checkpoint inputs | `session_renewal.independent_review` with current policy |
 

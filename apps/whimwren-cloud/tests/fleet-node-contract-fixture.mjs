@@ -7,7 +7,7 @@
 //   fetchImpl every JS client takes) and `powershell(program)`, which runs Windows PowerShell 5.1 with Invoke-WebRequest bridged
 //   (the PowerShell clients call it directly). Every RPC runs as anon, as `select to_jsonb(public.<rpc>(...))`, and is counted;
 // - the coverage gate: at teardown every public RPC the package names (packageRpcSurface) must have been called through the
-//   bridge, else FLEET_PREVIOUS_CONTRACT_UNEXERCISED <all missing names>.
+//   bridge (under its clued_ or its whimwren_ name), else FLEET_PREVIOUS_CONTRACT_UNEXERCISED <all missing names>.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -81,8 +81,16 @@ export async function packageRpcSurface(root = ROOT) {
   return [...named].sort();
 }
 
-// The names of `surface` the bridge never saw (calls: Map name -> count), sorted.
-export const unexercised = (surface, calls) => surface.filter(name => !(calls.get(name) > 0)).sort();
+// Whimwren rename B8: clued_X and whimwren_X are one interface (the expand migration 20261217000000 renamed the function and
+// left the old name as a shim of it). Only the prefix is folded: the rest of the name must be equal, and a name with neither
+// prefix only matches itself.
+const interfaceOf = name => name.replace(/^clued_/, 'whimwren_');
+
+// The names of `surface` whose interface the bridge never saw under either name (calls: Map name -> count), sorted.
+export const unexercised = (surface, calls) => {
+  const called = new Set([...calls].filter(([, count]) => count > 0).map(([name]) => interfaceOf(name)));
+  return surface.filter(name => !called.has(interfaceOf(name))).sort();
+};
 
 // Throws once with every missing name.
 export function assertExercised(surface, calls) {

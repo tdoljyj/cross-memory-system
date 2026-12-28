@@ -35,7 +35,7 @@ export async function createStorageGoogleRefresh(config: {
     async run(connection: string, recoveryJob?: string, demandProof?: string): Promise<{ status: string }> {
       if (!uuid.test(connection)) return { status: "unavailable" };
       if (recoveryJob !== undefined && !uuid.test(recoveryJob)) return { status: "unavailable" };
-      if (demandProof !== undefined && !/^clued_srp_[0-9a-f]{64}$/.test(demandProof)) return { status: "unavailable" };
+      if (demandProof !== undefined && !/^(?:whimwren|clued)_srp_[0-9a-f]{64}$/.test(demandProof)) return { status: "unavailable" };
       const rpc = (input: Data) => config.rpc({...input,...(recoveryJob ? {recovery_job_id:recoveryJob} : {}),
         ...(demandProof ? {demand_proof:demandProof} : {})});
       const attempt = crypto.randomUUID();

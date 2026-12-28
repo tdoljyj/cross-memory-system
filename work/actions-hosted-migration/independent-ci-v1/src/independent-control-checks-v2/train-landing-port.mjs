@@ -99,8 +99,9 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     return `${BATCH_TMP_PREFIX}${batchId}/${generation}`;
   };
   // B7-2：代次引用。readTrainRefs 先读新名 whimwren-train/generation，没有时读旧名 clued-train/generation，记下这一次读到的是哪条；
-  // 之后的代次写入（activate / invalidate / land / stage）都落在这条上，所以旧链上没走完的批照旧走完。两条都不在 = 新名（首次推暂存时
-  // 以全零原值建出）。没读过就写的端口按新名写（原值对不上时 GitHub 整体拒，什么都不动）。
+  // 之后的 activate / invalidate / land 都落在这条上，所以旧链上没走完的批照旧走完；推下一批暂存（stageIntent）时把链换到新名：同一次
+  // 原子更新里以全零原值建新名、删旧名。两条都不在 = 新名（首次推暂存时以全零原值建出）。没读过就写的端口按新名写（原值对不上时
+  // GitHub 整体拒，什么都不动）。
   // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
   let generationRef = GENERATION_REF;
   function requireV2() {
@@ -109,7 +110,9 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
   async function atomic(effectId, refUpdates) {
     requireV2();
     if (typeof effectId !== 'string' || !HASH.test(effectId)
-      || refUpdates.some(r => !(oid(r.beforeOid) || r.beforeOid === ABSENT_OID) || !oid(r.afterOid) || r.beforeOid === r.afterOid))
+      || refUpdates.some(r => !(oid(r.beforeOid) || r.beforeOid === ABSENT_OID) || r.beforeOid === r.afterOid
+        // 全零新值 = 删引用；只有换名时的旧代次引用可以删。
+        || !(oid(r.afterOid) || (r.afterOid === ABSENT_OID && r.name === `refs/${LEGACY_GENERATION_REF}`))))
       fail('LANDING_REF_REFUSED');
     const bearer = await credential();
     const repositoryId = token.repositories[0].node_id;
@@ -230,9 +233,15 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       const full = stagingRef === undefined || stagingRef === null ? LEGACY_STAGING_FULL_REF : stagingRef;
       const staging = STAGING_FULL_REFS.includes(full) ? full.slice('refs/'.length) : fail('LANDING_REF_REFUSED');
       // E: S 已在暂存上（stagingBeforeOid === testSha）时只发代次那一条更新，不发空转的暂存更新。
-      return atomic(effectId, stagingBeforeOid === testSha
-        ? [update(generationRef, generationRefOid, stagedRefOid)]
-        : [update(staging, stagingBeforeOid, testSha, true), update(generationRef, generationRefOid, stagedRefOid)]);
+      const stage = generation => atomic(effectId, stagingBeforeOid === testSha
+        ? generation : [update(staging, stagingBeforeOid, testSha, true), ...generation]);
+      if (generationRef === LEGACY_GENERATION_REF && oid(generationRefOid)) {
+        const moved = await stage([update(GENERATION_REF, ABSENT_OID, stagedRefOid), update(LEGACY_GENERATION_REF, generationRefOid, ABSENT_OID)]);
+        if (moved.acknowledged) generationRef = GENERATION_REF;
+        // 只有 GitHub 明确拒绝（什么都没动）才在旧名上照旧推这一批，换名留给下一批；回答不明时交给调用方回读，不再发第二次。
+        if (moved.acknowledged || !moved.errorType) return moved;
+      }
+      return stage([update(generationRef, generationRefOid, stagedRefOid)]);
     },
     async prepareBatchTmp({ batchId, generation, baseSha }) {
       return atomic(batchId, [update(tmpRef(batchId, generation), ABSENT_OID, baseSha)]);

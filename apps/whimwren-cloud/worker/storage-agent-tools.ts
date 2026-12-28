@@ -24,7 +24,7 @@ const restoreFolder = { type: "string", minLength: 1, maxLength: 1000, descripti
 const restoreName = { type: "string", minLength: 1, maxLength: 255, description: "Only after an untrash was refused with restore_name_conflict (or reason RESTORE_NAME_CONFLICT), and only when the user chose this option: the file's new name in its original folder, which is the original name with \" (n)\" before the extension, n from 1 to 99 (for example note (1).md). Never choose it yourself." };
 const workClaim = { type: "object", required: ["claim_id", "fence"], additionalProperties: false, description: "Optional: your own live work claim covering this write, as whimwren_work_claim returned it. Without it the write is refused only when another live claim covers the same storage path (work_claim_conflict); with it, the claim must be yours, ACTIVE at this fence and cover every path the write touches (storage:<connection_id>/<path under the registered root>, globs allowed).",
   properties: { claim_id: idSchema, fence: { type: "integer", minimum: 1 },
-    lease_key: { type: "string", pattern: LEASE_KEY_PATTERN, description: "Current private claim key, required after Owner handover. Send only in the authenticated call; never put it in a record, Receipt, file or log." } } };
+    lease_key: { type: "string", pattern: LEASE_KEY_PATTERN, description: "Current private claim key, required after Owner handover. Keep it in your own context and compaction summary, copied exactly at every compaction, and nowhere else." } } };
 const targetVersion = { type: "string", pattern: "^[1-9][0-9]{0,39}$", description: "The target file's Drive version as last observed with whimwren_storage_browse stat; a changed file is refused." };
 const binaryMime = { type: "string", minLength: 3, maxLength: 255, description: "MIME type bound to the destination extension (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp; legacy doc/xls/ppt and macro-carrying packages are refused). ZIP names containing Chinese or other non-ASCII characters must use UTF-8 with bit 11 set in both local and central headers; package correctly before computing content_sha256." };
 const binarySha = { type: "string", pattern: "^[0-9a-f]{64}$", description: "sha256 of the exact file bytes; Whimwren checks it on staging and against Drive's checksum after the write." };
@@ -139,14 +139,14 @@ export const storageAgentTools = [
       ] } },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    _meta: { "clued/requiredStorageGrant": ["create_file, create_topic, modify, overwrite, destructive or modify_subtree"], "clued/scopeEnforcement": "server-side" },
+    _meta: { "whimwren/requiredStorageGrant": ["create_file, create_topic, modify, overwrite, destructive or modify_subtree"], "whimwren/scopeEnforcement": "server-side" },
   },
   {
     name: "whimwren_storage_inspect",
     description: "Read one account storage job's status and receipt using an Owner-granted inspect permission on this client's Binding. A denied or attention_required job may carry a fixed reason_code (for example UNAUTHORIZED_WORKSPACE_MUTATION); details stay with the Owner. A cancelled job with reason_code NO_PROVIDER_ATTEMPT stopped before it changed anything in Drive; one with PROVIDER_EFFECT_ABSENT started but its file never reached Drive. This does not read file contents, resume execution, refresh credentials or clear an unresolved fence. Keep the original job_id after a lost reply.",
     inputSchema: { type: "object", required: ["connection_id", "job_id"], properties: reference, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _meta: { "clued/requiredStorageGrant": ["inspect"], "clued/scopeEnforcement": "server-side" },
+    _meta: { "whimwren/requiredStorageGrant": ["inspect"], "whimwren/scopeEnforcement": "server-side" },
   },
   {
     name: "whimwren_storage_trash_batch",
@@ -161,7 +161,7 @@ export const storageAgentTools = [
           source_file_version: trashVersion, source_file_id: itemFileId } } },
     } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _meta: { "clued/requiredStorageGrant": ["destructive"], "clued/scopeEnforcement": "server-side" },
+    _meta: { "whimwren/requiredStorageGrant": ["destructive"], "whimwren/scopeEnforcement": "server-side" },
   },
 ].map(tool => ({ ...tool, outputSchema: { type: "object", additionalProperties: true } }));
 
@@ -212,7 +212,7 @@ const workClaimRef = (v: unknown) => object(v) && Object.keys(v).every(k => ["cl
 
 /** Work Claim refusals of a storage write (GenericWorkClaim §4.1), decided before any job or batch exists. */
 const workClaimMessages: Record<string, string> = {
-  work_claim_lease_key_required: "This handed-over claim requires its current private key before a new storage write. Nothing was written. Keep the key only in the authenticated call.",
+  work_claim_lease_key_required: "This handed-over claim requires its current private key before a new storage write. Nothing was written. Keep the key in your own context and compaction summary, copied exactly at every compaction, and nowhere else.",
   work_claim_lease_key_invalid: "The supplied key is not this claim's current private key. Nothing was written; stop using the old key.",
   work_claim_handover_pending: "This claim's handover is still revoking old execution grants. No new storage write may start until it completes.",
   work_claim_conflict: "Another live work claim covers this storage path; nothing was written and no job exists. Stop and tell the user which claim and Task hold it; do not retry under another path, job or claim.",

@@ -1,7 +1,7 @@
 // Run after both Workers are deployed and the live commit is attested
 // (StorageNormalUse.v0.1 §4.5, Owner decision 7210e5a5). Asks production's
 // main Worker to send its fixed built-in check PDF through the PDF_EXTRACTOR
-// service binding to clued-storage-pdf (the extractor parses its fixed check
+// service binding to whimwren-storage-pdf (the extractor parses its fixed check
 // PDF outside the user PDF slot), and requires the expected text back and the
 // extractor's own marker to name exactly the repository's contract and version. A
 // missing binding, an extractor of another version or a failed round trip

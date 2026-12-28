@@ -296,7 +296,7 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
   const renames = baseList ? renamesSince(root, base, { git }) : new Map();
   // B8-A3 过渡：基准里的同义位置（旧位置或 archive/）；基准文本按旧路径读。A1 的位置已收尾，locationsOf 只给出它自己。
   const atBase = (file) => (baseSet.has(file) ? file : locationsOf(file).find((place) => baseSet.has(place))
-    ?? (renames.has(file) && baseSet.has(renames.get(file)) ? renames.get(file) : file));
+    ?? (renames.has(file) ? [renames.get(file), ...locationsOf(renames.get(file))].find((place) => baseSet.has(place)) ?? file : file));
   const baseTexts = baseList ? readAtCommit(root, base, [...new Set(head.files.map(atBase).filter((place) => baseSet.has(place)))], { git }) : new Map();
   for (const file of head.files) {
     const before = atBase(file);
@@ -374,7 +374,7 @@ export function debtListOf(root, { git = spawnSync } = {}) {
 }
 
 // The variables that preload the guard: into a suite command, and from there into every node it starts. Whimwren 改名 B4:
-// both names; a guard that predates the rename reads only the CLUED_ ones.
+// both names; a guard that predates the rename reads only the WHIMWREN_ ones.
 export function clockGuardEnv({ root, record, guard = GUARD_PATH }) {
   const rootPath = path.resolve(root);
   return { NODE_OPTIONS: `--import=${pathToFileURL(guard).href}`, WHIMWREN_CLOCK_ROOT: rootPath, CLUED_CLOCK_ROOT: rootPath,

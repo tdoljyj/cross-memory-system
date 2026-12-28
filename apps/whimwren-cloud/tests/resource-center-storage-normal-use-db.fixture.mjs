@@ -36,7 +36,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
       JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
-  const suffix = randomUUID(), rootId = `normal-root-${suffix}`, root = `/normal-use-${suffix}/Clued_资料中心`;
+  const suffix = randomUUID(), rootId = `normal-root-${suffix}`, root = `/normal-use-${suffix}/Whimwren_资料中心`;
   const profile = (await register({ action: "profile_register", project_id: project, profile_version: `normal-use/${suffix}`,
     managed_root: root, root_folder_id: rootId, root_parent_id: `normal-parent-${suffix}`, root_folder_version: "1" }))
     .target_refs.find(ref => ref.role === "primary").id;
@@ -138,7 +138,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
       const answer = await toggle("enable");
       assert.deepEqual(answer, { status: "reconsent_required", connection_id: connection, provider_scope_profile: "legacy", execution_permitted: false });
       assert.deepEqual(await activeRead(), { classes: ["read"], content_profile: "text/1", disclosure_version: READ_DISCLOSURE, read_generation: "1" });
-      await assert.rejects(toggle("enable", { disclosure_version: "clued.storage-normal-use-disclosure/0" }), /storage_normal_use_disclosure_changed/);
+      await assert.rejects(toggle("enable", { disclosure_version: "whimwren.storage-normal-use-disclosure/0" }), /storage_normal_use_disclosure_changed/);
       await assert.rejects(toggle("disable"), /storage_owner_version_conflict/, "nothing to disable");
       await assert.rejects(normalUse({ action: "status", connection_id: connection, extra: 1 }), /storage_owner_input_invalid/);
     });
@@ -341,7 +341,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
         { requested_scope_profile: "full", full_scope: { disclosure_version: FULL }, normal_use: { disclosure_version: NORMAL_DISCLOSURE } }]) {
         await assert.rejects(oauth({ ...base, attempt_id: randomUUID(), state_hash: sha(randomUUID()), ...bad }), /storage_oauth_denied/, JSON.stringify(bad));
       }
-      await assert.rejects(prepare({ requested_scope_profile: "full", full_scope: { disclosure_version: "clued.storage-full-scope-disclosure/0" } }),
+      await assert.rejects(prepare({ requested_scope_profile: "full", full_scope: { disclosure_version: "whimwren.storage-full-scope-disclosure/0" } }),
         /storage_full_scope_disclosure_changed/);
       const before = await status();
       assert.equal(before.full_scope, false); assert.equal(before.full_scope_disclosure_version, FULL);
@@ -413,7 +413,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
       // Another Google account of the same owner is counted separately.
       assert.equal((await admin.query("select whimwren_private.storage_refresh_token_count_v1($1,'someone-else',$2) n", [user, oauthClient])).rows[0].n, 0);
       // The operator runbook step (resource-center-account-connection.md) after
-      // the Owner revoked Clued at Google: set cleared_at for this account x client.
+      // the Owner revoked Whimwren at Google: set cleared_at for this account x client.
       await admin.query("update whimwren_private.storage_refresh_token_issuance_v1 set cleared_at=clock_timestamp() where owner_id=$1 and oauth_client_id=$2 and cleared_at is null and (provider_subject=$3 or provider_subject is null)",
         [user, oauthClient, "normal-subject"]);
       assert.equal((await status()).refresh_token_count, 0);

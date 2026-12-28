@@ -5,7 +5,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 import { scopeString } from "../worker/storage-google-scopes.ts";
 
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid", token = "whimwren_bnd_" + "a".repeat(40);
+const origin = "https://whimwren.example.invalid", token = "whimwren_bnd_" + "a".repeat(40);
 
 async function fixture({currentRegistration = false} = {}) {
   const { createStorageCredentialVault } = await import("../worker/storage-credential-vault.ts");
@@ -21,7 +21,7 @@ async function fixture({currentRegistration = false} = {}) {
     WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(keys) };
   const descriptor = { ...context, ...reference, status: "recovery_only", intent_id: intent, version: 3,
     request_sha256: "d".repeat(64), root_folder_id: "root", root_parent_id: "drive", profile: { managed_root: "/root" },
-    mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5", content: "test", artifact_role: "clued_resource" },
+    mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5", content: "test", artifact_role: "whimwren_resource" },
     provider_before: { root_folder_id: "root", root_parent_id: "drive", root_folder_version: "1", destination_parent_id: "track",
       destination_parent_version: "1", destination_file_id: "file", destination_file_version: "5", provider_version: "c".repeat(64) },
     attempt: { contract: "whimwren.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track",

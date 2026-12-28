@@ -97,7 +97,7 @@ foreach ($section in $sections.Keys) {
 
 if (Test-Path $ConfigPath) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    Copy-Item $ConfigPath "$ConfigPath.clued-backup-$stamp" -Force
+    Copy-Item $ConfigPath "$ConfigPath.whimwren-backup-$stamp" -Force
 }
 $parent = Split-Path -Parent $ConfigPath
 if ($parent) {

@@ -14,7 +14,7 @@ type Connection = {
   root_name: string; policy_active: boolean; actions: string[];
   refresh_enabled: boolean; database_execution_enabled: boolean; profile_current: boolean;
   profile_version: number; root_folder_id: string; managed_root: string;
-  created_by_clued: boolean; root_stopped: boolean; root_stop_generation: number;
+  created_by_whimwren: boolean; root_stopped: boolean; root_stop_generation: number;
   normal_use_enabled: boolean;
   physical_location: { status: "verified" | "unavailable"; source: "google_drive_metadata"; path?: string; root_name?: string; observed_at?: string };
   pending_lifecycle?: { attempt_id: string; operation: "reconnect" | "delete"; state: string; execution_permitted: false };
@@ -62,7 +62,7 @@ function isConnection(value: unknown): value is Connection {
     && typeof value.database_execution_enabled === "boolean" && typeof value.profile_current === "boolean"
     && Number.isSafeInteger(value.profile_version) && Number(value.profile_version) > 0
     && typeof value.root_folder_id === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value.root_folder_id)
-    && typeof value.managed_root === "string" && typeof value.created_by_clued === "boolean"
+    && typeof value.managed_root === "string" && typeof value.created_by_whimwren === "boolean"
     && typeof value.root_stopped === "boolean" && Number.isSafeInteger(value.root_stop_generation)
     && typeof value.normal_use_enabled === "boolean" && isObject(value.physical_location)
     && ["verified", "unavailable"].includes(String(value.physical_location.status))
@@ -909,8 +909,8 @@ export default function StorageConnections() {
       && c.pending_lifecycle.operation === "reconnect" && c.pending_lifecycle.state === "prepared"))) return;
     if (kind === "reconnect" && (c.state !== "revoked" || !c.root_stopped || c.root_stop_generation < 1)) return;
     const next: LifecycleDialog = { kind, connection: c, masterEnabled: kind === "reconnect", defaultRefresh: kind === "reconnect", trashRoot: false,
-      reading: kind === "delete" && c.created_by_clued && c.state === "active",
-      ...(kind === "delete" ? { previewReason: !c.created_by_clued ? "picked_or_legacy_root" as const
+      reading: kind === "delete" && c.created_by_whimwren && c.state === "active",
+      ...(kind === "delete" ? { previewReason: !c.created_by_whimwren ? "picked_or_legacy_root" as const
         : c.state !== "active" ? "connection_inactive" as const : "lifecycle_unavailable" as const } : {}) };
     setDialog(next);
     if (!next.reading) return;

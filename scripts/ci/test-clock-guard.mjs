@@ -38,7 +38,7 @@ const withCloudMirrors = (lines) => lines.flatMap((line) => {
 });
 
 const require = createRequire(import.meta.url);
-const INSTALLED = Symbol.for('clued.test-clock-guard');
+const INSTALLED = Symbol.for('whimwren.test-clock-guard');
 export const UNTIL_LIMIT_MS = 120_000;
 export const UNTIL_POLL_MS = 20;
 export const ERROR_CODE = 'REAL_CLOCK_IN_TEST';
@@ -170,7 +170,7 @@ function install() {
   const launched = process.argv[1];
   const entryFile = () => (entry === undefined ? (entry = launched ? testFile(launched) : null) : entry);
   // Whether a listed test of this process runs `file`: the entry when it is listed; else a listed *.test.* file the entry
-  // imports (an aggregate test such as apps/clued-cloud/tests/local-dev-tools.test.mjs), when it is `file` or imports it.
+  // imports (an aggregate test such as apps/whimwren-cloud/tests/local-dev-tools.test.mjs), when it is `file` or imports it.
   // A listed helper the entry imports is not such a test: an unlisted test that imports helpers.mjs borrows nothing.
   const read = (file) => {
     try {

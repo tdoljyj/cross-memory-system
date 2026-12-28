@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 const task = 'd2c137ad-405c-43f1-a8f2-757e318369d9';
@@ -17,7 +17,7 @@ const definition = {
 const env = { PROJECT_VIEWS_V2: 'true', WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-worker-gateway',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
 const context = { waitUntil() {}, passThroughOnException() {} };
-const call = (worker, name, args) => worker.fetch(new Request('https://clued.test/mcp', {
+const call = (worker, name, args) => worker.fetch(new Request('https://whimwren.test/mcp', {
   method: 'POST', headers: { authorization: `Bearer whimwren_bnd_${'x'.repeat(43)}`, 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
 }), env, context);
@@ -62,7 +62,7 @@ test('Agent cannot replace actual Owner acceptance with its caller confirmation'
   let calls = 0;
   globalThis.fetch = async () => { calls += 1; throw new Error('Owner-only RPC must not be reached'); };
   try {
-    const response = await call(worker, 'clued_task_goal_delivery_owner_v1', {
+    const response = await call(worker, 'whimwren_task_goal_delivery_owner_v1', {
       action: 'accept', id: task, user_confirmed: true, goal_version: goalVersion,
     });
     const body = await response.json();

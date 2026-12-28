@@ -8,17 +8,15 @@ import ImprintPanel from "./imprints/ImprintPanel";
 import { NativeReadFailure, readNativeJson, runNativeRead } from "./native-read-recovery";
 import {
   formatRecordTime,
-  presentCluedLogCard,
-  presentCluedRecord,
-  presentCluedRecordDisplay,
-  type CluedRecord,
+  presentWhimwrenLogCard,
+  presentWhimwrenRecord,
+  presentWhimwrenRecordDisplay,
+  type WhimwrenRecord,
 } from "./record-presentation";
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 const LANGUAGE_STORAGE_KEY = "whimwren-language";
-// Read only when the new key is absent; removed after the new key is written.
-const LEGACY_LANGUAGE_STORAGE_KEY = "clued-language";
 
 type View = "loading" | "login" | "create" | "set-password" | "account";
 type Locale = "zh-CN" | "en";
@@ -36,7 +34,7 @@ type RecordListState = {
   key: string;
   selectionToken: object | null;
   status: "idle" | "loading" | "ready" | "unknown" | "error";
-  records: CluedRecord[];
+  records: WhimwrenRecord[];
 };
 type NoticeKey =
   | "invalidLink"
@@ -84,7 +82,7 @@ const copy = {
     confirmPassword: "Confirm password",
     confirmPlaceholder: "Repeat your password",
     saving: "Saving…",
-    activateClued: "Activate Whimwren",
+    activateWhimwren: "Activate Whimwren",
     accountActive: "Account active",
     accountReadyTitle: "You’re in.",
     accountReadyCopy: "Your Whimwren identity is ready.",
@@ -211,7 +209,7 @@ const copy = {
     confirmPassword: "确认密码",
     confirmPlaceholder: "再次输入密码",
     saving: "正在保存…",
-    activateClued: "激活 Whimwren",
+    activateWhimwren: "激活 Whimwren",
     accountActive: "账户已激活",
     accountReadyTitle: "登录成功",
     accountReadyCopy: "你的 Whimwren 身份已经就绪。",
@@ -307,8 +305,7 @@ const copy = {
 } as const;
 
 function detectLocale(): Locale {
-  const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)
-    ?? window.localStorage.getItem(LEGACY_LANGUAGE_STORAGE_KEY);
+  const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
   if (saved === "zh-CN" || saved === "en") return saved;
   return navigator.languages.some((language) =>
     language.toLowerCase().startsWith("zh"),
@@ -552,7 +549,7 @@ export default function Home() {
         headers: { authorization: `Bearer ${token}` }, cache: "no-store", signal,
       });
       if (!response.ok) throw new Error("record-list-failed");
-      const result = await response.json() as { records?: CluedRecord[];
+      const result = await response.json() as { records?: WhimwrenRecord[];
         current_projection_unavailable?: boolean; projection_rebuild_required?: boolean };
       if (!Array.isArray(result.records)) throw new Error("invalid-record-list");
       if (!current()) return;
@@ -590,7 +587,6 @@ export default function Home() {
   function changeLocale(nextLocale: Locale) {
     setLocale(nextLocale);
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLocale);
-    window.localStorage.removeItem(LEGACY_LANGUAGE_STORAGE_KEY);
     document.documentElement.lang = nextLocale;
   }
 
@@ -1060,7 +1056,7 @@ export default function Home() {
                 </label>
                 {error && <p className="notice error">{t[error]}</p>}
                 <button className="primary-button" type="submit" disabled={busy}>
-                  {busy ? t.saving : t.activateClued}
+                  {busy ? t.saving : t.activateWhimwren}
                 </button>
               </form>
             </>
@@ -1212,10 +1208,10 @@ export default function Home() {
                     {recordStatus === "ready" && visibleRecords.length === 0 ? (
                       <p className="empty-bindings">{t.noWorkRecords}</p>
                     ) : visibleRecords.map((record) => {
-                      const item = presentCluedRecord(record, recordViewLabels[recordView]);
-                      const display = presentCluedRecordDisplay(record, recordViewLabels[recordView], locale);
+                      const item = presentWhimwrenRecord(record, recordViewLabels[recordView]);
+                      const display = presentWhimwrenRecordDisplay(record, recordViewLabels[recordView], locale);
                       if (record.record_type === "log") {
-                        const card = presentCluedLogCard(record, recordViewLabels[recordView], locale);
+                        const card = presentWhimwrenLogCard(record, recordViewLabels[recordView], locale);
                         return (
                           <article className={`record-item log-card tone-${card.tone}`} key={item.id}>
                             <div className="log-card-head">

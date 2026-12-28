@@ -128,9 +128,9 @@ test('F1 S 上运行 42 重跑到第 2 次，两次尝试各有多条目 jsonl �
     runs: { [LINUX]: [r42], [WINDOWS]: [r77] },
     attempts: { '42:1': at(0), '42:2': at(30), '77:1': at(10) },
     artifacts: {
-      42: [artifact(501, 'clued-flaky-record-ci-suites-1', a1), artifact(502, 'clued-flaky-record-clued-cloud-tests-2', a2),
-        artifact(503, 'clued-flaky-record-ci-suites-2', b2), artifact(504, 'clued-tested-tree-x-2', tree)],
-      77: [artifact(601, 'clued-flaky-record-ci-suites-windows-1', w1)],
+      42: [artifact(501, 'whimwren-flaky-record-ci-suites-1', a1), artifact(502, 'whimwren-flaky-record-whimwren-cloud-tests-2', a2),
+        artifact(503, 'whimwren-flaky-record-ci-suites-2', b2), artifact(504, 'whimwren-tested-tree-x-2', tree)],
+      77: [artifact(601, 'whimwren-flaky-record-ci-suites-windows-1', w1)],
     },
     archives: { 501: a1, 502: a2, 503: b2, 504: tree, 601: w1 },
   });
@@ -162,9 +162,9 @@ test('F3 工件摘要不符、已过期或下载失败：该 source 不记、计
   const bad = zip([['a.jsonl', jsonl([line(r, 1, event(1))])]]);
   const h = harness({
     runs: { [LINUX]: [r] }, attempts: { '44:1': at(1), '44:2': at(2), '44:3': at(3), '44:4': at(4) },
-    artifacts: { 44: [artifact(701, 'clued-flaky-record-ci-suites-1', bad, { digest: digestOf(Buffer.from('other bytes')) }),
-      artifact(702, 'clued-flaky-record-ci-suites-2', bad, { expired: true }), artifact(703, 'clued-flaky-record-ci-suites-3', bad),
-      artifact(704, 'clued-flaky-record-ci-suites-4', good)] },
+    artifacts: { 44: [artifact(701, 'whimwren-flaky-record-ci-suites-1', bad, { digest: digestOf(Buffer.from('other bytes')) }),
+      artifact(702, 'whimwren-flaky-record-ci-suites-2', bad, { expired: true }), artifact(703, 'whimwren-flaky-record-ci-suites-3', bad),
+      artifact(704, 'whimwren-flaky-record-ci-suites-4', good)] },
     archives: { 701: bad, 702: bad, 704: good },
   });
   const counts = await recordTrainFlaky(h.args);
@@ -182,7 +182,7 @@ test('F4 run_id、run_attempt、sha 不符，版本不对或不是 JSON 的行�
     line(r, 1, event(4), { sha: sha('other') }), line(r, 1, event(5), { v: 2 }), '{not json', line(r, 1, event(6), { fingerprint: 'XYZ' }),
     '', line(r, 1, event(7))])]]);
   const h = harness({ runs: { [LINUX]: [r] }, attempts: { '45:1': at(1) },
-    artifacts: { 45: [artifact(801, 'clued-flaky-record-ci-suites-1', bytes)] }, archives: { 801: bytes } });
+    artifacts: { 45: [artifact(801, 'whimwren-flaky-record-ci-suites-1', bytes)] }, archives: { 801: bytes } });
   await recordTrainFlaky(h.args);
   assert.deepEqual(h.records(), [{ action: 'ci_flaky_record', source: 'run:45:1', at: at(1), events: [event(1), event(7)] }]);
 });
@@ -245,7 +245,7 @@ test('F7 第 2 次尝试成功：上一尝试的 failed 行并入为 flaky；第
     runs: { [LINUX]: [r], [WINDOWS]: [] },
     attempts: { '47:1': at(1), '47:2': at(2) },
     attemptConclusions: { '47:1': 'failure', '47:2': 'success' },
-    artifacts: { 47: [artifact(901, 'clued-flaky-record-ci-suites-1', a1)] },
+    artifacts: { 47: [artifact(901, 'whimwren-flaky-record-ci-suites-1', a1)] },
     archives: { 901: a1 },
   });
   await recordTrainFlaky(ok.args);
@@ -258,7 +258,7 @@ test('F7 第 2 次尝试成功：上一尝试的 failed 行并入为 flaky；第
     runs: { [LINUX]: [r], [WINDOWS]: [] },
     attempts: { '47:1': at(1), '47:2': at(2) },
     attemptConclusions: { '47:1': 'failure', '47:2': 'failure' },
-    artifacts: { 47: [artifact(902, 'clued-flaky-record-ci-suites-1', a1), artifact(903, 'clued-flaky-record-ci-suites-2', a2)] },
+    artifacts: { 47: [artifact(902, 'whimwren-flaky-record-ci-suites-1', a1), artifact(903, 'whimwren-flaky-record-ci-suites-2', a2)] },
     archives: { 902: a1, 903: a2 },
   });
   await recordTrainFlaky(bad.args);
@@ -315,7 +315,7 @@ test('A2 ⑥ failedCasesAt：工件数超过 10 个 → 放弃取用例返回 []
   const { failedCasesAt } = await load();
   const r = run(42, 1), calls = [];
   const bytes = zip([['0f1e.jsonl', jsonl([line(r, 1, event(1, { kind: 'failed' }))])]]);
-  const artifacts = Array.from({ length: 12 }, (_, i) => artifact(700 + i, `clued-flaky-record-s${i}-1`, bytes));
+  const artifacts = Array.from({ length: 12 }, (_, i) => artifact(700 + i, `whimwren-flaky-record-s${i}-1`, bytes));
   const actions = {
     getJson: async route => route.includes('/runs?') ? { workflow_runs: route.includes('windows') ? [] : [r] } : { total_count: artifacts.length, artifacts },
     download: async route => { calls.push(route); return bytes; },

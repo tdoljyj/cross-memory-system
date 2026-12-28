@@ -7,6 +7,7 @@
 //   - 标了 done 的行一处都不许再命中（那一批改完后，旧名不许回来）；标 coexisting 的行表示新名已上、旧名按计划
 //     并存到 B8 删旧入口，不算回归；
 //   - config/whimwren-brand.json 列为不可改的路径，命中的必须是保留行；
+//   - 写了 comment_only 的保留行只放行整行注释里的旧名，同一文件的代码行照样往后匹配；
 //   - 每行的字段写全、取值合法。
 // 用法：node scripts/whimwren-rename-coverage.mjs [--root <dir>] [--summary] [--pins] [--collisions] [--json]
 // 默认只在失败时列出问题，并打印每批的计数。
@@ -23,7 +24,7 @@ export const FIX_HINT = `覆盖检查失败：给每处旧名在 ${'config/whimw
 export const BATCHES = ['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'];
 export const SWITCHES = ['可改', '不可改', '需重装', '需 Owner', '需单独发布'];
 const TOKEN_CHAR = /[A-Za-z0-9_\-./@:]/;
-const ROW_KEYS = new Set(['id', 'action', 'batch', 'status', 'files', 'files_exclude', 'token', 'switch', 'cutover', 'reason', 'to']);
+const ROW_KEYS = new Set(['id', 'action', 'batch', 'status', 'files', 'files_exclude', 'comment_only', 'token', 'switch', 'cutover', 'reason', 'to']);
 const STATUSES = ['pending', 'coexisting', 'done'];
 
 // 文件内容按文本读：UTF-8 能解就按 UTF-8（含 NUL 也照扫），带 FF FE 的按 UTF-16LE，其余按 latin1。
@@ -93,6 +94,11 @@ export function tokensIn(text, brand) {
   return found;
 }
 
+// 整行注释：行首（去掉缩进）是 //、#、-- 或块注释的续行 *。行尾注释按代码算。
+function inCommentLine(text, index) {
+  return /^\s*(?:\/\/|#|--(?:\s|$)|\*(?:\s|$))/.test(text.slice(text.lastIndexOf('\n', index) + 1, index));
+}
+
 function fail(errors, where, message) {
   errors.push(`${where}: ${message}`);
 }
@@ -135,6 +141,7 @@ export function compile(brand, map) {
       if (!STATUSES.includes(row.status)) fail(errors, where, `status 应为 ${STATUSES.join('、')}`);
       if (row.to !== undefined && typeof row.to !== 'string') fail(errors, where, 'to 应为字符串');
     } else fail(errors, where, 'action 应为 keep 或 rename');
+    if (row?.comment_only !== undefined && (row.comment_only !== true || row.action !== 'keep')) fail(errors, where, 'comment_only 只能在保留行写 true');
     let token = null;
     let files = [];
     let exclude = [];
@@ -163,10 +170,11 @@ export function classify(occurrences, compiled) {
   const cache = new Map();
   const assigned = [];
   for (const occ of occurrences) {
-    const key = `${occ.file}\0${occ.token}`;
+    const key = `${occ.file}\0${occ.token}\0${occ.comment === true}`;
     let row = cache.get(key);
     if (row === undefined) {
-      row = rows.find((candidate) => candidate.re.token && fileMatches(candidate, occ.file) && candidate.re.token.test(occ.token)) ?? null;
+      row = rows.find((candidate) => candidate.re.token && (!candidate.comment_only || occ.comment === true)
+        && fileMatches(candidate, occ.file) && candidate.re.token.test(occ.token)) ?? null;
       cache.set(key, row);
     }
     if (!row) {
@@ -204,7 +212,10 @@ export function scanRepository(root, brand, files = trackedFiles(root)) {
       continue; // 工作区里删掉了、还没提交的文件
     }
     bytes.set(file, buffer);
-    for (const found of tokensIn(decode(buffer), brand)) occurrences.push({ file, token: found.token, line: found.line, kind: 'content' });
+    const text = decode(buffer);
+    for (const found of tokensIn(text, brand)) {
+      occurrences.push({ file, token: found.token, line: found.line, kind: 'content', comment: inCommentLine(text, found.index) });
+    }
   }
   return { occurrences, bytes };
 }

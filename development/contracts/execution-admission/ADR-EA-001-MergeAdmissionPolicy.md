@@ -56,4 +56,4 @@
 
 - 合同：[MergeAdmission.v0.1.md](MergeAdmission.v0.1.md)、[WorkClaimAdmission.v0.1.md](WorkClaimAdmission.v0.1.md)、[GenericWorkClaim.v0.1.md](GenericWorkClaim.v0.1.md)、[GitConnectorWriteContract.v0.1.md](../repository/GitConnectorWriteContract.v0.1.md)。
 - Whimwren：Decision `8e767ed8`、`f303f861` → `610eeaaa`、`22c20e14`（准入自检死锁只用临时放行解锁）、`d130195e`（接受）、Task `ada1334c`；实施 Task 见 MergeAdmission §13 表。
-- 代码：`scripts/ci/clued-work-admission.mjs`、`.github/workflows/whimwren-work-admission*.yml`、迁移 `20261006120000_work_claims_merge_slot.sql`。
+- 代码：`scripts/ci/whimwren-work-admission.mjs`、`.github/workflows/whimwren-work-admission*.yml`、迁移 `20261006120000_work_claims_merge_slot.sql`。

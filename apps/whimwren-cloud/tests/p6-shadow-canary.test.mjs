@@ -56,7 +56,7 @@ test("Snapshot transition lock retries only genuine cross-platform contention", 
 
 function recordEvidence(file, row) {
   if (!frozenEvidence.has(file)) frozenEvidence.set(file, []);
-  frozenEvidence.get(file).push({ contract: "clued.p6.validation-result.v1", ...row });
+  frozenEvidence.get(file).push({ contract: "whimwren.p6.validation-result.v1", ...row });
 }
 
 async function createP6Database(root, label) {
@@ -96,12 +96,12 @@ async function createP6Database(root, label) {
   await client.query(`insert into auth.users(id,email) values
     ('${DB_IDS.owner}','owner@p6.invalid'),('${DB_IDS.tenantBUser}','tenant-b@p6.invalid')`);
   await client.query(`
-    insert into public.clued_organizations(id,tenant_key,name) values
+    insert into public.whimwren_organizations(id,tenant_key,name) values
       ('${DB_IDS.orgA}','p6-a','P6 A'),('${DB_IDS.orgB}','p6-b','P6 B');
-    insert into public.clued_workspaces(id,organization_id,workspace_key,name) values
+    insert into public.whimwren_workspaces(id,organization_id,workspace_key,name) values
       ('${DB_IDS.workspaceA}','${DB_IDS.orgA}','p6-a','P6 A'),
       ('${DB_IDS.workspaceB}','${DB_IDS.orgB}','p6-b','P6 B');
-    insert into public.clued_workspace_memberships(
+    insert into public.whimwren_workspace_memberships(
       organization_id,workspace_id,user_id,role,scopes,purposes,expires_at
     ) values
       ('${DB_IDS.orgA}','${DB_IDS.workspaceA}','${DB_IDS.owner}','owner',
@@ -144,7 +144,7 @@ async function p5Surface(server) {
   try {
     await client.query("set role clued_p5_gateway");
     const session = (await client.query(
-      "select public.clued_p5_session_open($1,$2::jsonb) as result",
+      "select public.whimwren_p5_session_open($1,$2::jsonb) as result",
       [DB_TOKEN, JSON.stringify({
         organization_id: DB_IDS.orgA,
         workspace_id: DB_IDS.workspaceA,
@@ -158,12 +158,16 @@ async function p5Surface(server) {
     )).rows[0].result;
     await client.query("reset role");
     const removed = (await client.query(`select
-        to_regprocedure('public.clued_p5_attempt_begin(text,jsonb)') as attempt_begin,
-        to_regprocedure('public.clued_p5_attempt_resolve(text,jsonb,uuid)') as attempt_resolve,
-        to_regprocedure('public.clued_p5_mutate(text,jsonb,uuid)') as mutate,
-        to_regprocedure('public.clued_p5_record_commit_failure(text,jsonb,uuid,text)') as record_commit_failure,
-        to_regclass('public.clued_p5_gateway_attempts') as attempts,
-        to_regclass('public.clued_p5_idempotency') as idempotency`)).rows[0];
+        coalesce(to_regprocedure('public.whimwren_p5_attempt_begin(text,jsonb)'),
+          to_regprocedure('public.clued_p5_attempt_begin(text,jsonb)')) as attempt_begin,
+        coalesce(to_regprocedure('public.whimwren_p5_attempt_resolve(text,jsonb,uuid)'),
+          to_regprocedure('public.clued_p5_attempt_resolve(text,jsonb,uuid)')) as attempt_resolve,
+        coalesce(to_regprocedure('public.whimwren_p5_mutate(text,jsonb,uuid)'),
+          to_regprocedure('public.clued_p5_mutate(text,jsonb,uuid)')) as mutate,
+        coalesce(to_regprocedure('public.whimwren_p5_record_commit_failure(text,jsonb,uuid,text)'),
+          to_regprocedure('public.clued_p5_record_commit_failure(text,jsonb,uuid,text)')) as record_commit_failure,
+        to_regclass('public.whimwren_p5_gateway_attempts') as attempts,
+        to_regclass('public.whimwren_p5_idempotency') as idempotency`)).rows[0];
     return { session_status: session.status, removed };
   } finally {
     await client.end();
@@ -184,8 +188,8 @@ async function databaseFingerprint(server) {
         order by grantee,table_schema,table_name,privilege_type`);
     const state = await client.query("select id,version,content from public.whimwren_memories where id=$1", [DB_IDS.recordA]);
     const atomicity = await client.query(`select
-        (select count(*)::int from public.clued_p5_events where target_id=$1) as events,
-        (select count(*)::int from public.clued_p5_receipts where target_id=$1 and status='committed') as receipts`, [DB_IDS.recordA]);
+        (select count(*)::int from public.whimwren_p5_events where target_id=$1) as events,
+        (select count(*)::int from public.whimwren_p5_receipts where target_id=$1 and status='committed') as receipts`, [DB_IDS.recordA]);
     const rlsFailures = await client.query(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
         where n.nspname='public' and c.relkind='r' and c.relname like 'whimwren\\_%' and not c.relrowsecurity
         order by c.relname`);
@@ -220,7 +224,7 @@ async function assertTenantBRlsDenied(server) {
 }
 
 async function bundleWorkerModule(entry) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "clued-p6-worker-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-worker-"));
   const outfile = path.join(directory, `${path.basename(entry, ".ts")}.mjs`);
   await build({
     entryPoints: [entry.replaceAll("\\", "/")],
@@ -328,7 +332,7 @@ test("Shadow preserves business-result timestamps and fails closed on unknown se
 });
 
 test("Snapshot publication lock uses trusted stale time and token-scoped release", async () => {
-  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "clued-p6-lock-race-"));
+  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-lock-race-"));
   let releaseFirst;
   let firstEntered;
   const firstEnteredPromise = new Promise((resolve) => { firstEntered = resolve; });
@@ -393,7 +397,7 @@ test("Snapshot publication lock uses trusted stale time and token-scoped release
 });
 
 test("Snapshot lock serializes true-overlap stale takeover and old-owner release", async () => {
-  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "clued-p6-lock-overlap-"));
+  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-lock-overlap-"));
   const lockPath = path.join(exportRoot, "m2", "runtime", "publish.lock");
   const iterations = 250;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
@@ -492,7 +496,7 @@ function snapshotConflictSource() {
     projects: [{
       canonical_project_id: projectId,
       project_schema_version: 1,
-      name: "Clued",
+      name: "Whimwren",
       certainty_status: "confirmed",
       progress_status: "active",
       lifecycle_status: "active",
@@ -559,7 +563,7 @@ function snapshotConflictSource() {
 }
 
 test("F26 Snapshot keeps Canonical State authoritative and Log as explicit historical evidence", async () => {
-  const parent = await mkdtemp(path.join(os.tmpdir(), "clued-p6-f26-"));
+  const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-f26-"));
   const snapshot = path.join(parent, "snapshot");
   const result = await buildSnapshot({
     source: snapshotConflictSource(),
@@ -592,17 +596,21 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
   const mutableResponse = Response.json({ ok: true });
   const first = p6.decorateP6Response(firstRequest, mutableResponse, metadata);
   assert.equal(first, mutableResponse);
-  assert.equal(first.headers.get("clued-version-id"), "version-candidate");
-  const cookie = /clued_version_key=([^;]+)/.exec(first.headers.get("set-cookie") ?? "")?.[1];
+  assert.equal(first.headers.get("whimwren-version-id"), "version-candidate");
+  const cookie = /whimwren_version_key=([^;]+)/.exec(first.headers.get("set-cookie") ?? "")?.[1];
   assert.ok(cookie);
   const second = p6.decorateP6Response(
-    new Request("https://local.invalid/healthz", { headers: { cookie: `clued_version_key=${cookie}` } }),
+    new Request("https://local.invalid/healthz", { headers: { cookie: `whimwren_version_key=${cookie}` } }),
     Response.json({ ok: true }),
     metadata,
   );
-  assert.equal(second.headers.get("clued-version-affinity-source"), "clued_cookie");
-  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: `clued_version_key=${cookie}` } })).key, decodeURIComponent(cookie));
-  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: "clued_version_key=%E0%A4%A" } })).source, "generated_cookie");
+  assert.equal(second.headers.get("whimwren-version-affinity-source"), "whimwren_cookie");
+  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: `whimwren_version_key=${cookie}` } })).key, decodeURIComponent(cookie));
+  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: "whimwren_version_key=%E0%A4%A" } })).source, "generated_cookie");
+  // A browser holding only the pre-rename cookie keeps its key and gets the new cookie once.
+  const previousRequest = new Request("https://local.invalid/healthz", { headers: { cookie: `clued_version_key=${cookie}` } });
+  assert.deepEqual(p6.resolveVersionAffinity(previousRequest), { key: decodeURIComponent(cookie), source: "previous_cookie", set_cookie: true });
+  assert.equal(/whimwren_version_key=([^;]+)/.exec(p6.decorateP6Response(previousRequest, Response.json({ ok: true }), metadata).headers.get("set-cookie") ?? "")?.[1], cookie);
   assert.equal(p6.normalizeScriptVersion({ id: "logpush-version", tag: "candidate" }).version_id, "logpush-version");
   const immutableResponse = Response.redirect("https://local.invalid/next", 302);
   const decoratedRedirect = p6.decorateP6Response(
@@ -611,7 +619,7 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
     metadata,
   );
   assert.notEqual(decoratedRedirect, immutableResponse);
-  assert.equal(decoratedRedirect.headers.get("clued-version-id"), "version-candidate");
+  assert.equal(decoratedRedirect.headers.get("whimwren-version-id"), "version-candidate");
 
   const continuity = await bundleWorkerModule("worker/continuity.ts");
   const records = await bundleWorkerModule("worker/records.ts");
@@ -621,13 +629,13 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
     { PROJECT_VIEWS_V2: "true", ...metadata },
   );
   const bootstrap = await bootstrapResponse.json();
-  assert.equal(bootstrapResponse.headers.has("clued-version-id"), false);
+  assert.equal(bootstrapResponse.headers.has("whimwren-version-id"), false);
   assert.equal(bootstrap.capabilities.p6_release_control.production_enabled, false);
   assert.equal(bootstrap.capabilities.p6_release_control.version_attribution.version_id, "version-candidate");
   assert.equal(bootstrap.capabilities.p6_release_control.release_profile, "fast-15m-1000-candidate-reads.v2");
   assert.equal(
     bootstrap.capabilities.p6_release_control.latency_measurement_contract,
-    "clued.p6.latency.sequential-mirrored-ab-ba-robust.v2",
+    "whimwren.p6.latency.sequential-mirrored-ab-ba-robust.v2",
   );
   assert.equal(bootstrap.capabilities.p6_release_control.latency_policy.advisory_only_metrics.includes("p99_ratio"), true);
   assert.equal(bootstrap.capabilities.p6_release_control.canary_budget.minimum_total_candidate_requests, 1_000);
@@ -635,7 +643,7 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
     new Request("https://local.invalid/v1/continuity/bootstrap"),
     { PROJECT_VIEWS_V2: "true", P6_RELEASE_CONTROL_ENABLED: "true", ...metadata },
   );
-  assert.equal(gatedResponse.headers.get("clued-version-id"), "version-candidate");
+  assert.equal(gatedResponse.headers.get("whimwren-version-id"), "version-candidate");
   for (const surface of ["api", "mcp", "ui_contract"]) {
     recordEvidence("f26_authority_conflict_evidence.jsonl", {
       surface,
@@ -685,9 +693,9 @@ test("Canary state machine holds, stops, auto-rolls back, advances, and never re
   const severeOnce = p6.evaluateCanaryWindow(state, { ...healthy, candidate_5xx_rate: 0.02 });
   assert.equal(severeOnce.action, "STOP");
   assert.equal(p6.evaluateCanaryWindow(severeOnce.next_state, { ...healthy, candidate_5xx_rate: 0.02 }).action, "AUTO_ROLLBACK");
-  assert.equal(p6.P6_CONTRACT, "clued.p6.shadow-canary-publish-rollback.v4");
+  assert.equal(p6.P6_CONTRACT, "whimwren.p6.shadow-canary-publish-rollback.v4");
   assert.equal(p6.P6_RELEASE_PROFILE, "fast-15m-1000-candidate-reads.v2");
-  assert.equal(p6.P6_LATENCY_MEASUREMENT_CONTRACT, "clued.p6.latency.sequential-mirrored-ab-ba-robust.v2");
+  assert.equal(p6.P6_LATENCY_MEASUREMENT_CONTRACT, "whimwren.p6.latency.sequential-mirrored-ab-ba-robust.v2");
   assert.deepEqual(p6.P6_LATENCY_POLICY.advisory_only_metrics, ["p95_ratio", "p99_ratio"]);
   assert.equal(p6.P6_LATENCY_POLICY.minimum_paired_samples_per_endpoint, 20);
   assert.equal(
@@ -863,7 +871,7 @@ test("G6-3B v4 paired latency summaries validate samples and gate every endpoint
 });
 
 test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, check the removed P5 write path, RLS/GRANT, and restore backup", { timeout: 180_000 }, async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "clued-p6-twin-pg-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-twin-pg-"));
   const left = await createP6Database(root, "left");
   const right = await createP6Database(root, "right");
   let leftStopped = false;
@@ -940,7 +948,7 @@ test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, check the removed P
 });
 
 test("P6 Evidence is create-once, hash-verifiable and idempotent operation identity is deterministic", async () => {
-  const output = await mkdtemp(path.join(os.tmpdir(), "clued-p6-evidence-"));
+  const output = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-evidence-"));
   const receipt = operationReceipt({
     operation: "publish",
     occurred_at: BUILD_EPOCH,

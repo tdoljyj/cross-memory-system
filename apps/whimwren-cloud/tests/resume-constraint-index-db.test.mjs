@@ -16,7 +16,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("resume returns resident constraints as an index unless asked for full text", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-constraint-index-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-constraint-index-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",

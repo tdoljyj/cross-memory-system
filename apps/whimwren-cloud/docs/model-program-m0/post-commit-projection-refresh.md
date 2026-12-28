@@ -60,7 +60,7 @@ Runtime variables and secrets remain in Cloudflare; release uses `--keep-vars`.
 
 ## Validation
 
-Run from `apps/clued-cloud`:
+Run from `apps/whimwren-cloud`:
 
 ```text
 npm run test:projection:refresh

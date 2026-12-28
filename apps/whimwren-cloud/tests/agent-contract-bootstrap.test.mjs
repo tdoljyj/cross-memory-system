@@ -8,8 +8,8 @@ import { validateAgentContractResponse } from "../scripts/render-agent-contract-
 const hash = (markdown) => createHash("sha256").update(markdown).digest("hex");
 const bootstrap = {
   schema_version: "1.0", kernel_version: "0.4.5", components: { versions: { "mcp.server": "0.4.5" } },
-  lifecycle: { contract: { version: 42, url: "https://clued.test/whimwren-agent.md" } },
-  endpoints: { mcp: "https://clued.test/mcp" }, authentication: { scheme: "Bearer" }, capabilities: { arbitrary: true },
+  lifecycle: { contract: { version: 42, url: "https://whimwren.test/whimwren-agent.md" } },
+  endpoints: { mcp: "https://whimwren.test/mcp" }, authentication: { scheme: "Bearer" }, capabilities: { arbitrary: true },
 };
 const source = (markdown) => ({ markdown, version: Number(/^Contract version: (\d+)$/m.exec(markdown)?.[1] ?? 42), sha256: hash(markdown) });
 

@@ -130,7 +130,7 @@ export async function run(ctx, r) {
     ['rejected', 'candidate_confirmation_unknown_field'], [directIssue.body?.status, directIssue.body?.error_code]);
   r.check('02.same_request.pending', 'the candidate stays pending', 'pending', await status(r, U, scope, c2));
   r.extra = { supporting_db_evidence: { clause: 'issue and consume in one transaction',
-    suite: 'test:information-flow:promotion', file: 'apps/clued-cloud/tests/information-flow-promotion-db.test.mjs',
+    suite: 'test:information-flow:promotion', file: 'apps/whimwren-cloud/tests/information-flow-promotion-db.test.mjs',
     assertion: 'confirmation_token_same_request', where: 'regression.json suites[test:information-flow:promotion]',
     role: 'supporting evidence only; not a transport observation' } };
   return {

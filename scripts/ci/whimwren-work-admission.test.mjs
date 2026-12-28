@@ -201,8 +201,18 @@ const b4R3Swap = (text, row, back = false) => row.swaps.reduce((t, [from, to, co
   assert.equal(t.split(a).length, count + 1, `${row.file}: ${a}`);
   return t.split(a).join(b);
 }, text);
+// Whimwren rename B8 moved the G4 database workflow's exported schema list to the new private schema name.
+const G4_B8 = { file: ".github/workflows/whimwren-g4-database.yml", before: "4a150bb96cee7ee14038c91d7daeb4a9d2cef23b",
+  after: "ddf6397a6259068fd01ffee4ca49af6924363253", now: "--schema public,whimwren_private ", old: "--schema public,clued_private " };
+const readB8Unwound = (rel) => {
+  const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+  if (rel !== G4_B8.file || workflowBlob(text) !== G4_B8.after) return text;
+  const before = text.replaceAll(G4_B8.now, G4_B8.old);
+  assert.equal(workflowBlob(before), G4_B8.before, rel);
+  return before;
+};
 const readR3Unwound = (rel) => {
-  const text = fs.readFileSync(path.join(ROOT, rel), "utf8"), row = B4_R3.rows.find((r) => r.file === rel);
+  const text = readB8Unwound(rel), row = B4_R3.rows.find((r) => r.file === rel);
   if (!row) return text;
   assert.equal(workflowBlob(text), B4_R3.installed ? row.after : row.before, `${rel}: disk generation`);
   if (!B4_R3.installed) return text;

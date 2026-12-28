@@ -26,7 +26,7 @@ function fixture({ hash = "", storage = new Map(), extraAuth = {} } = {}) {
   if(name.endsWith('/supabase-browser'))return {supabase:{auth},restoreBrowserSession:async()=>({session:null,error:null,authType:null})};
   if(name==='../contexts/contexts.css')return {};
   if(name==='next/link')return {__esModule:true,default:'a'};throw Error(name);
- },AbortController,Error,TypeError,encodeURIComponent,URL,URLSearchParams,crypto:{randomUUID:()=>"fixture-operation-"+(++seq)},window:{sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},history:{replaceState:(_data,_unused,path)=>histories.push(path)},setInterval:()=>999,clearInterval:()=>{},setTimeout(cb){const id=++seq;timers.set(id,cb);return id;},clearTimeout(id){timers.delete(id);},location:{hash,pathname:'/oauth/projects',search:'',origin:'https://clued.example.test',assign(url){navigations.push(url);}}},
+ },AbortController,Error,TypeError,encodeURIComponent,URL,URLSearchParams,crypto:{randomUUID:()=>"fixture-operation-"+(++seq)},window:{sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},history:{replaceState:(_data,_unused,path)=>histories.push(path)},setInterval:()=>999,clearInterval:()=>{},setTimeout(cb){const id=++seq;timers.set(id,cb);return id;},clearTimeout(id){timers.delete(id);},location:{hash,pathname:'/oauth/projects',search:'',origin:'https://whimwren.example.test',assign(url){navigations.push(url);}}},
  fetch(url,options){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});requests.push({url,options,resolve,reject});return promise;}});
  function render(){cursor=0;root=exports.default({requestId:'a'.repeat(64)});while(effects.length)effects.shift()();return root;}
  function nodes(type){const out=[];function visit(n){if(Array.isArray(n))return n.forEach(visit);if(!n||typeof n!=='object')return;if(n.type===type)out.push(n);visit(n.props?.children);}visit(root);return out;}
@@ -48,7 +48,7 @@ async function ready(t) {
  f.respond(0,{projects:[{id:'11111111-1111-4111-8111-111111111111',name:'Alpha'}]});await f.settle();return f;
 }
 const submit=f=>f.nodes('form')[0].props.onSubmit({preventDefault(){}});
-const issued={status:'issued',confirmation_token:'clued_cpt_x',view_digest:'d'.repeat(64),task_class:'general',
+const issued={status:'issued',confirmation_token:'whimwren_cpt_x',view_digest:'d'.repeat(64),task_class:'general',
  expires_at:'2026-09-24T17:00:00Z',confirmation_view:{policy_version:1}};
 
 test('signed-out page sends no requests and offers sign-in',t=>{
@@ -77,7 +77,7 @@ test('preview then accept sends the exact Native bodies with the session bearer'
  assert.equal(acc.url,'/v1/context/policies');
  const {idempotency_key,...rest}=body(acc);
  assert.match(idempotency_key,/^fixture-operation-\d+$/);
- assert.deepEqual(rest,{task_class:'general',base_policy_version:0,confirmation_token:'clued_cpt_x',view_digest:'d'.repeat(64)});
+ assert.deepEqual(rest,{task_class:'general',base_policy_version:0,confirmation_token:'whimwren_cpt_x',view_digest:'d'.repeat(64)});
  f.respond(2,{status:'committed',supplemental:{policy_id:'policy-1'}});await f.settle();
  assert.ok(f.text().includes('策略已接受'));assert.ok(f.text().includes('policy-1'));
 });

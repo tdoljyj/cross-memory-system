@@ -20,7 +20,7 @@ const windowsOnly = { skip: process.platform !== 'win32' };
 // A live whole-suite ticket (this process's own pid, identity probe mocked) sits un-granted in the directory with 8 GiB
 // published; the host has 2 GiB free: room for a targeted run (0.5 GiB), not for a whole-suite one (8 GiB).
 function mixedQueueFixture(t, { stopAtSample }) {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-mixed-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-mixed-'));
   const probe = childProcess.execFileSync;
   t.mock.method(childProcess, 'execFileSync', (file, args, options) => {
     if (file === 'powershell.exe' && args.includes('-Command') && args.at(-1).includes(`foreach ($id in ${process.pid})`)) {
@@ -37,7 +37,7 @@ function mixedQueueFixture(t, { stopAtSample }) {
     syncBuiltinESMExports();
     await removeTestDirectory(directory);
   });
-  const waiting = path.join(directory, `clued-local-suite-v1-${process.pid}-123456789-${randomUUID()}`);
+  const waiting = path.join(directory, `whimwren-local-suite-v1-${process.pid}-123456789-${randomUUID()}`);
   mkdirSync(waiting);
   writeFileSync(path.join(waiting, 'ticket-1-ci-suites'), '');
   writeFileSync(path.join(waiting, `need-${8 * GIB}`), '');

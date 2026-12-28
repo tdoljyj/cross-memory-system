@@ -11,16 +11,16 @@ APP = ROOT / "apps" / "whimwren-cloud"
 
 
 ALLOWED_EXACT = {
-    "apps/clued-cloud/scripts/two-level-snapshot.mjs",
-    "apps/clued-cloud/scripts/m2-snapshot-store.mjs",
-    "apps/clued-cloud/tests/two-level-snapshot.test.mjs",
-    "apps/clued-cloud/worker/records.ts",
-    "apps/clued-cloud/worker/continuity.ts",
-    "apps/clued-cloud/worker-env.d.ts",
-    "apps/clued-cloud/package.json",
-    "apps/clued-cloud/worker/p6.ts",
-    "apps/clued-cloud/scripts/p6-shadow-canary.mjs",
-    "apps/clued-cloud/tests/p6-shadow-canary.test.mjs",
+    "apps/whimwren-cloud/scripts/two-level-snapshot.mjs",
+    "apps/whimwren-cloud/scripts/m2-snapshot-store.mjs",
+    "apps/whimwren-cloud/tests/two-level-snapshot.test.mjs",
+    "apps/whimwren-cloud/worker/records.ts",
+    "apps/whimwren-cloud/worker/continuity.ts",
+    "apps/whimwren-cloud/worker-env.d.ts",
+    "apps/whimwren-cloud/package.json",
+    "apps/whimwren-cloud/worker/p6.ts",
+    "apps/whimwren-cloud/scripts/p6-shadow-canary.mjs",
+    "apps/whimwren-cloud/tests/p6-shadow-canary.test.mjs",
     "tests/test_p6_release.py",
     # B8-A1 已归档：这 3 份文档只在 archive/docs/execution-plans/ 下。
     "archive/docs/execution-plans/Clued_P6_Shadow_Canary_Publish_Rollback_Runbook_v1.0.md",
@@ -33,7 +33,7 @@ FORBIDDEN_PREFIXES = (
     "memory/",
     "archive/artifacts/clued-validation/p5/",
     "artifacts/clued-two-level-snapshots/published/",
-    "apps/clued-cloud/supabase/migrations/",
+    "apps/whimwren-cloud/supabase/migrations/",
 )
 FORBIDDEN_EXACT = {
     "VERSION",

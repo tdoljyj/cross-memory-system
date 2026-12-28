@@ -4,7 +4,7 @@ import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid";
+const origin = "https://whimwren.example.invalid";
 const issuer = "fixture-policy-transition-issuer-" + "x".repeat(32);
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_POLICY_TRANSITION_V2: "true",

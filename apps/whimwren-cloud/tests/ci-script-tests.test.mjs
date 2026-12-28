@@ -1,4 +1,4 @@
-// The CI-script tests (scripts/ci and its neighbours) run in the clued-cloud
+// The CI-script tests (scripts/ci and its neighbours) run in the whimwren-cloud
 // unit command itself: the selection's {ci-script-tests} expansion lists them
 // (scripts/ci/ci-required-selection.mjs, ciScriptTests), each in its own test
 // process. What stays here: the admission self-tests run in their own suite,

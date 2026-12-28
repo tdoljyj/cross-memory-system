@@ -2,7 +2,7 @@
 // only the fleet_node_delivery_evidence_v1.runtime->>'idle' criterion, fleet_selfcheck_v1 loses the
 // ci_node_queue_view_v1 left join and its (b) branch, fleet_selfcheck_inline_v1 is rebuilt from the
 // rewritten body, the CI command gate loses its ci_queue_report branch, and the table, its validator,
-// ci_queue_report_v1 and clued_merge_queue_resident_v1 are dropped. Everything the heartbeat, the
+// ci_queue_report_v1 and whimwren_merge_queue_resident_v1 are dropped. Everything the heartbeat, the
 // renewal door, the fleet state machine and the hosted train carry stays.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -31,11 +31,11 @@ test('PR-C migration 2: the queue view is gone, the fleet state machine and the 
     const [row] = await rows(`select
       to_regprocedure('whimwren_private.ci_queue_report_v1(public.whimwren_agent_bindings,jsonb)') is null as report_gone,
       to_regprocedure('whimwren_private.ci_node_queue_view_valid_v1(jsonb)') is null as valid_gone,
-      to_regprocedure('public.clued_merge_queue_resident_v1(jsonb)') is null as resident_gone,
+      to_regprocedure('public.whimwren_merge_queue_resident_v1(jsonb)') is null as resident_gone,
       to_regclass('whimwren_private.ci_node_queue_view_v1') is null as table_gone`);
     assert.equal(row.report_gone, true, 'whimwren_private.ci_queue_report_v1 must be dropped');
     assert.equal(row.valid_gone, true, 'whimwren_private.ci_node_queue_view_valid_v1 must be dropped');
-    assert.equal(row.resident_gone, true, 'public.clued_merge_queue_resident_v1 must be dropped');
+    assert.equal(row.resident_gone, true, 'public.whimwren_merge_queue_resident_v1 must be dropped');
     assert.equal(row.table_gone, true, 'whimwren_private.ci_node_queue_view_v1 must be dropped');
   });
 

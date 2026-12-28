@@ -28,7 +28,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('search re-review: inputs, sessions, merged projects and paging limit', { timeout: 600000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-rereview-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-search-rereview-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     // track_functions lets the test count the calls one search makes.

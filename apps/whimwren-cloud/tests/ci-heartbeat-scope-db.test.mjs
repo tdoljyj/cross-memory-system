@@ -28,7 +28,7 @@ const EXISTING_SCOPES = ['context:read', 'context:write', 'audit:read', 'canonic
 
 
 test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing interface, one resolver', { timeout: 600000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-ci-heartbeat-scope-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-ci-heartbeat-scope-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -160,7 +160,7 @@ test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing in
         from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
       [result.binding_id])).rows[0];
       assert.deepEqual([row.vendor, row.agent_name, row.scopes, row.context_keys, row.issuance, row.request_id, row.client_id, row.entries],
-        ['Headless', 'TURING heartbeat', ['ci:heartbeat'], ['global'], 'headless', null, 'clued-headless', 0],
+        ['Headless', 'TURING heartbeat', ['ci:heartbeat'], ['global'], 'headless', null, 'whimwren-headless', 0],
         'a headless v12 authorization with no entries');
       const days = (row.auth_expires.getTime() - Date.now()) / 86400000;
       assert.ok(days > 89.9 && days <= 90, String(days));

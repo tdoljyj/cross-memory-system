@@ -6,7 +6,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { storageOAuthStartsPaused, storageOAuthStartMaintenance } from '../worker/storage-oauth-cutover.ts';
 
 const worker = await loadContinuityWorker();
-const origin = 'https://kooyumi.example.invalid', db = 'https://db.example.invalid';
+const origin = 'https://whimwren.example.invalid', db = 'https://db.example.invalid';
 const owner = randomUUID(), connection = randomUUID(), job = randomUUID(), receipt = randomUUID(), attempt = randomUUID();
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-gateway', SUPABASE_URL: db, SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
   WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_GOOGLE_V1: 'true', WHIMWREN_STORAGE_ONBOARD_V1: 'true', WHIMWREN_STORAGE_REFRESH_V1: 'true',

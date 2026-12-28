@@ -411,18 +411,40 @@ export async function createVerifiedBackup({ session, runPg, dumpPath, onDiagnos
   return result;
 }
 
+// Temporary diagnostic (2026-12-27): the pre-migration backup fails in archive_dump with TOOL_NONZERO and no
+// stderr is retained by design. On a tool failure print an excerpt with URLs, passwords and token strings
+// removed, so the error itself can be read from the workflow log. Remove or fold into the log policy after.
+export function backupToolErrorExcerpt(raw, max = 1200) {
+  const text = String(raw ?? '')
+    .replace(/postgres(?:ql)?:\/\/[^\s'"`]+/gi, '[url]')
+    .replace(/(?:password|passwd|pwd)\s*=\s*\S+/gi, 'password=[redacted]')
+    .replace(/(?:whimwren|clued)_(?:lk|bnd|ses|p5s|ci|rcw|rcr|rcb)_[A-Za-z0-9_-]+/g, '[token]');
+  const lines = text.split(/\r?\n/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const toolLines = lines.filter(line => /^pg_(dump|restore)\s*:/i.test(line) || /\b(ERROR|FATAL|DETAIL|HINT)\s*:/.test(line));
+  const picked = (toolLines.length ? toolLines.slice(-8) : lines.slice(-3))
+    .map(line => line.length > max ? '[head-cut] ' + line.slice(-max) : line);
+  const tail = text.replace(/\s+/g, ' ').trim().slice(-1500);
+  return [...picked, 'TAIL: ' + tail].join('\n');
+}
+
 export function runBackupTool(command, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ['ignore','pipe','pipe'] });
     let output = '';
+    let stderrTail = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => { output += chunk; });
-    child.stderr.resume(); // Do not echo connection strings or server details.
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-131072); });
     child.once('error', () => reject(failure('TOOL_START_FAILED','PostgreSQL backup tool could not start')));
     // exit can arrive before the last stdout chunk. A complete TOC is evidence
     // only after the pipes have closed and the producer has succeeded.
-    child.once('close', (code,signal) => code === 0 && !signal ? resolve(output) : reject(failure('TOOL_NONZERO',
-      'PostgreSQL backup tool failed', { exit_code:code,signal,observed_close:true })));
+    child.once('close', (code,signal) => {
+      if (code === 0 && !signal) return resolve(output);
+      const excerpt = backupToolErrorExcerpt(stderrTail);
+      for (const line of excerpt.split('\n').filter(Boolean)) console.error('backup-tool-stderr: ' + line);
+      return reject(failure('TOOL_NONZERO', 'PostgreSQL backup tool failed', { exit_code:code,signal,observed_close:true }));
+    });
   });
 }
 

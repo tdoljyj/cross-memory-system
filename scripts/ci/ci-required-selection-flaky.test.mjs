@@ -24,7 +24,7 @@ const ADMISSION_FILES = ['scripts/ci/whimwren-work-admission.test.mjs', 'scripts
   'scripts/ci/whimwren-merge-slot-ci.test.mjs'];
 
 const git = (root, ...args) => {
-  const result = spawnSync('git', ['-c', 'user.name=Clued Test', '-c', 'user.email=clued-test@example.invalid', '-c', 'core.autocrlf=false',
+  const result = spawnSync('git', ['-c', 'user.name=Whimwren Test', '-c', 'user.email=whimwren-test@example.invalid', '-c', 'core.autocrlf=false',
     '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' } });
   assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
   return result.stdout.trim();
@@ -592,7 +592,7 @@ function entryCheckout(t) {
   put('scripts/ci/ci-required-selection.mjs', `${readFileSync(path.join(HERE, 'ci-required-selection.mjs'), 'utf8')}
 SUITES['ci-suites'] = { 'retrigger-counter': SUITES['ci-suites']['retrigger-counter'] };\n`);
   put('config/ci-toolchain.json', readFileSync(path.join(HERE, '..', '..', 'config', 'ci-toolchain.json'), 'utf8'));
-  put('apps/clued-cloud/app/supabase-public-config.ts', `    return { url: "${ENTRY_LIST_URL}", key: "sb_publishable_fixture" };\n`);
+  put('apps/whimwren-cloud/app/supabase-public-config.ts', `    return { url: "${ENTRY_LIST_URL}", key: "sb_publishable_fixture" };\n`);
   put('scripts/ci/retrigger-counter.test.mjs', "import test from 'node:test';\ntest('always', () => { throw new Error('always failed'); });\n");
   const temp = path.join(root, '.runner-temp');
   mkdirSync(temp);

@@ -47,7 +47,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/subtree-${suffix}/Clued_资料中心`, rootId = `st-root-${suffix}`;
+    const suffix = randomUUID(), root = `/subtree-${suffix}/Whimwren_资料中心`, rootId = `st-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `subtree/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `st-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -101,7 +101,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, mimeType: FOLDER,
       ...structuredClone(PRIVATE), permissions: structuredClone(OWNER_ONLY), ownedByMe: true, capabilities: { canTrash: true, canUntrash: true } });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
-      [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
+      [target.rootId, directory(target.rootId, "Whimwren_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
     // A new folder inherits its parent's sharing, as in Drive (P6.2); newFolderSharing overrides it.
     const state = { patches: 0, losePatch: false, files, directory, newFolderSharing: null };
     state.fetch = async (url, init = {}) => {
@@ -213,13 +213,13 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     const initial = await createRoot(), client = await bind(initial), target = await activate(initial), storage = provider(target);
     for (const level of levels) {
       const enabled = await setLevel(target, [...(await writeStatus(target)).classes, level],
-        level === "modify_subtree" ? DISCLOSURE : `clued.storage-${level}-disclosure/1`);
+        level === "modify_subtree" ? DISCLOSURE : `whimwren.storage-${level}-disclosure/1`);
       assert.equal(enabled.status, "committed", JSON.stringify(enabled));
     }
     return { target, client, storage };
   };
   // A registered directory "folder" with a file, a nested directory and a
-  // nested file, all created through Clued; and a registered destination.
+  // nested file, all created through Whimwren; and a registered destination.
   const tree = async () => {
     const { target, client, storage } = await setup();
     const trackPath = `${target.root}/${TRACK}`;
@@ -318,7 +318,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.equal((await artifactById(deep.id)).path, deep.path);
     });
 
-    await t.test("P6.1: an item changed outside Clued before the move keeps its registered version; the rest follow Drive", async () => {
+    await t.test("P6.1: an item changed outside Whimwren before the move keeps its registered version; the rest follow Drive", async () => {
       const { target, client, storage, topic, folder, note, deep } = await tree();
       storage.files.get(deep.provider_file_id).version = String(Number(storage.files.get(deep.provider_file_id).version) + 2);
       const job = await submitJob(target, client, move(folder, `${topic.path}/folder`));
@@ -336,7 +336,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.notEqual(forged.status, "committed");
     });
 
-    await t.test("P6.2: a directory Clued creates is registered with its sharing digest when it equals its folder's", async () => {
+    await t.test("P6.2: a directory Whimwren creates is registered with its sharing digest when it equals its folder's", async () => {
       const { target, client, storage } = await setup();
       const trackPath = `${target.root}/${TRACK}`;
       const created = await submitJob(target, client, { operation: "create", target_kind: "directory", destination_path: `${trackPath}/made`,
@@ -408,7 +408,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     await t.test("P6.2: a folder whose Drive version moved on since it was registered gets no digest from a move", async () => {
       const { target, client, storage, trackPath, topic, folder } = await tree();
       const track = await artifact(target, trackPath);
-      // The source folder changed in Drive outside Clued; the authority matches it by ID only.
+      // The source folder changed in Drive outside Whimwren; the authority matches it by ID only.
       storage.files.get(target.trackId).version = "3";
       const job = await submitJob(target, client, move(folder, `${topic.path}/folder`));
       assert.equal((await executor(target, storage).run(job.reference)).status, "committed");

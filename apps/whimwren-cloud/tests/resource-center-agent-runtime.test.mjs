@@ -8,16 +8,16 @@ import { build, stop } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // The suite uses --test-force-exit for legacy fixtures. Miniflare owns native
 // Windows close callbacks that must drain naturally. Run this exact test in a
 // bounded child without force-exit; require a successful natural process exit.
 // Neither assertions nor runtime failures are skipped or converted to PASS.
-if (process.env.CLUED_STORAGE_RUNTIME_CHILD !== '1') {
+if (process.env.WHIMWREN_STORAGE_RUNTIME_CHILD !== '1') {
   test('native workerd Agent transport and natural runtime cleanup', { timeout: 40000 }, async () => {
-    const env = { ...process.env, CLUED_STORAGE_RUNTIME_CHILD: '1' };
+    const env = { ...process.env, WHIMWREN_STORAGE_RUNTIME_CHILD: '1' };
     delete env.NODE_TEST_CONTEXT;
     const { stdout } = await promisify(execFile)(process.execPath, ['--test', '--test-reporter=tap', fileURLToPath(import.meta.url)], {
       env, timeout: 30000,
@@ -58,7 +58,7 @@ if (process.env.CLUED_STORAGE_RUNTIME_CHILD !== '1') {
     const tools = (await (await rpc('tools/list', {})).json()).result.tools;
     // submit, inspect, trash_batch and connections (Decision 1721045d).
     assert.equal(tools.filter(x => x.name.startsWith('whimwren_storage_')).length, 4);
-    const mutation = { operation: 'create', target_kind: 'directory', destination_path: 'G:/My Drive/Clued_资料中心/track/topic', directory_semantics: 'topic' };
+    const mutation = { operation: 'create', target_kind: 'directory', destination_path: 'G:/My Drive/Whimwren_资料中心/track/topic', directory_semantics: 'topic' };
     for (const [name, args] of [['clued_storage_submit', { ...ref, mutation }], ['clued_storage_inspect', ref]]) {
       const response = await rpc('tools/call', { name: publicName(name), arguments: args });
       assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');

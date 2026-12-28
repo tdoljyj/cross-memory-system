@@ -11,7 +11,7 @@ import { MODEL_DOMAIN_PLAN_PREPARATION_TOOL, MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL,
   modelDomainToolPolicies } from '../worker/model-domain-tools.ts';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Fictional transport results exercise source rejection and exact serialization;
@@ -130,7 +130,7 @@ test('actual Worker call captures one current Binding, exposes a proposal and ne
   };
   const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", PROJECT_VIEWS_V2: 'true', WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'false',
     ASSETS: { fetch: async () => new Response('', { status: 404 }) } };
-  const request = bearer => new Request('https://clued.test/mcp', { method: 'POST', headers: {
+  const request = bearer => new Request('https://whimwren.test/mcp', { method: 'POST', headers: {
     'content-type': 'application/json', ...(bearer ? { authorization: 'Bearer ' + bearer } : {}) },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(MODEL_DOMAIN_PLAN_PREPARATION_TOOL), arguments: {} } }) });
   try {

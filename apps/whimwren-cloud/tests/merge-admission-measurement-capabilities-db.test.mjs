@@ -36,7 +36,7 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
   const publisher=await fs.readFile(path.join(root,'../../.github/workflows/whimwren-cloud-production-release.yml'),'utf8');
   assert.match(publisher,/execute s;/);assert.match(publisher,/insert into supabase_migrations\.schema_migrations/);
   const tempParent=await fs.realpath(os.tmpdir());
-  const directory=await fs.mkdtemp(path.join(tempParent,'clued-r9-capabilities-'));
+  const directory=await fs.mkdtemp(path.join(tempParent,'whimwren-r9-capabilities-'));
   const server=newCluster({databaseDir:directory,user:'postgres',password:hash(),
     persistent:true,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(message){process.stderr.write(message+'\n');}});
   const clients=[];let admin,legacy,fixture,legacyBefore,beforeCatalog,beforeLedger;
@@ -105,7 +105,9 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
       'streams',(select jsonb_agg(to_jsonb(s) order by user_id) from whimwren_private.merge_measurement_stream_v1 s),
       'events',(select jsonb_agg(to_jsonb(e) order by user_id,sequence) from whimwren_private.merge_measurement_events_v1 e)) v`)).rows[0].v;
     await t.test('legacy audit unchanged, helper still private, same public overload and ACL/role boundary',async()=>{
-      assert.deepEqual(await rpc(admin,legacy.token,{context_key:'global',limit:2}),legacyBefore);
+      // 20261227080000 renames this one text in the answer; everything else stays as it was before the publisher ran.
+      const renamed=JSON.parse(JSON.stringify(legacyBefore).replace('server_observes_only_writes_that_reached_clued','server_observes_only_writes_that_reached_whimwren'));
+      assert.deepEqual(await rpc(admin,legacy.token,{context_key:'global',limit:2}),renamed);
       const pinned=(await admin.query('select source_digest v from whimwren_private.merge_measurement_stream_v1 where user_id=$1',[legacy.user])).rows[0].v;
       const current=(await admin.query('select whimwren_private.merge_measurement_source_digest_v1() v')).rows[0].v;
       const served=await rpc(admin,legacy.token,{measurement:{}});
@@ -307,6 +309,6 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
   }finally {
     for(const client of clients)await client.end().catch(()=>{});await stopCluster(server);
     const actual=await fs.realpath(directory);assert.equal(actual,directory);assert.equal(path.dirname(actual),tempParent);
-    assert.ok(path.basename(actual).startsWith('clued-r9-capabilities-'));await removeTestDirectory(actual);
+    assert.ok(path.basename(actual).startsWith('whimwren-r9-capabilities-'));await removeTestDirectory(actual);
   }
 });

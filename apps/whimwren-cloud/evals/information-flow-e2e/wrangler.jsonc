@@ -5,7 +5,7 @@
   // no services and no global_fetch_strictly_public: the harness must reach
   // the loopback Supabase gateway. Never deployed; bundled with
   // `wrangler deploy --dry-run --outdir` and run in Miniflare (workerd).
-  "name": "clued-information-flow-e2e",
+  "name": "whimwren-information-flow-e2e",
   "main": "../public-mcp/worker.ts",
   "compatibility_date": "2026-08-23",
   "compatibility_flags": ["nodejs_compat"],

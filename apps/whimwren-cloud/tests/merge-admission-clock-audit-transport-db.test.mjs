@@ -19,8 +19,8 @@ const hash=value=>crypto.createHash('sha256').update(value).digest('hex'),uuid=(
 const queue='merge:tdoljyj/cross-memory-system:main',counterexample=false;
 
 test('typed C1 audit transport: actual database authorization and transaction boundaries',{timeout:300000},async t=>{
- const parent=await fs.realpath(process.env.CLUED_TEST_TMP_ROOT??os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'clued-clock-audit-'));
- const workerDirectory=await fs.mkdtemp(path.join(parent,'clued-clock-audit-worker-'));
+ const parent=await fs.realpath(process.env.WHIMWREN_TEST_TMP_ROOT??os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'whimwren-clock-audit-'));
+ const workerDirectory=await fs.mkdtemp(path.join(parent,'whimwren-clock-audit-worker-'));
  const server=newCluster({databaseDir:directory,user:'postgres',password:crypto.randomBytes(32).toString('hex'),
    persistent:true,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(){}}),clients=[];let db;
  try{
@@ -133,7 +133,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the search view): 89f85a9d988408daac31674cc1d6ff2ea9e91a67d31da1f0ce5267cf32af3ce5.
   // Owner-requested Project creation (0b47b996) only rewords two bootstrap project-creation values; the C1 audit tool, RPC
   // mapping, error mapping and REST route are unchanged (pin 66e9b942fd8809319b029b93fa8b2a5fa7eb7b572dd74c87bb1ec23755da6a4c).
-  // B8-M then only switches the worker's remaining REST RPC calls (clued_mcp_*, clued_user_*, clued_oauth_call, record/intake,
+  // B8-M then only switches the worker's remaining REST RPC calls (whimwren_mcp_*, whimwren_user_*, whimwren_oauth_call, record/intake,
   // model candidates) and the agent bindings table read to the whimwren_* database names; the C1 audit tool, error mapping and
   // REST route are unchanged.
   // Prior pin (before both): fb09c43d48387865230f8f690401db426bf52bebfbaf0dcaedb1acd758f9acb0.
@@ -159,7 +159,20 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Retiring the old Binding token prefix (489152fa B8-J) only refuses a clued_bnd_ bearer like a missing credential;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the old prefix was retired): b9e4bd921d03847ca18db573f68465f745a1e3033c10e2d0bc99feb86f36ee51.
-  assert.equal(hash(workerSource),'9826c4aff0d799e89456b06d505a43f244ead07a8c6d03a0a1d44df8334b1d08');
+  // record_mutate field checks for every operation (Task f0be28e2) change only validateRecordMutationInput and its
+  // error projection; C1 audit tool, RPC mapping, audit error mapping and REST route are unchanged.
+  // Prior pin (before those checks): 9826c4aff0d799e89456b06d505a43f244ead07a8c6d03a0a1d44df8334b1d08.
+  // The last rename step (9ceb2e55) only changes names: _meta keys, the service and basis strings, and the whimwren_X tool
+  // name now passed to permission guidance and sanitization. C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Its second part also passes the whimwren_X name as the p_tool of whimwren_oauth_call, which takes both spellings.
+  // Prior pin (before it): b7dc23cb75c1ff5e9260be59574406a6a990a8835b61f0051328d198edd13bda.
+  // Task ec97b244 only imports withWorkClaimGuidance and wraps the work-claim answer with it in callTool;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the claim guidance): 57b3430c7e4337deb8e4b951614aa76bb87ed270813b839979b9fc751fa3eec6.
+  // Similar-task hints (Task b5b413e1) only add the receipt hint wiring in callTool and the REST record route;
+  // C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before similar-task hints): 4b08eb29e0fdabb056f43e18d5fb945c41dcdf144d56baf0dbeae79497349479.
+  assert.equal(hash(workerSource),'7d74632aef90f3488e707ac9260937982dd8a1ec1067237c022910fdbf09b84d');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
@@ -169,8 +182,11 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before owner-requested creation): 2455766bede6ef7ad7d498a3feaa188179667c1d689ba2f95b21959c5a4613a9.
   // Owner-requested project operations (96b52978) only change the refusal text of the project tool.
   // Prior pin (before them): d351434cd482f8dafb720ec54a176d816efd4dce01d9e29d806f545869282d7b.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'fc449ec366fff8e0124bfb496cb6eabfbab750c884fbd6fbdf1c687572e2faef');
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');
+  // The same step (9ceb2e55) makes both modules compare the whimwren_X tool names their callers now pass; no text changes.
+  // Prior pins (before it): fc449ec366fff8e0124bfb496cb6eabfbab750c884fbd6fbdf1c687572e2faef and
+  // 75760e14d35778bf077985b9a3300155a47080198516b7117035214ad8883bb2.
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'a600f92adb8d43383eebc160cf50a8ba20c7cd8d53a7dbd255b811674265c3c2');
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'8f694cdcb363fcf11ed7fa5bdd1d749976602c7329099992290d0ab7a628c4b8');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');
   await build({stdin:{contents:workerContents,sourcefile:path.join(cloud,'worker/continuity.ts'),resolveDir:path.join(cloud,'worker'),loader:'ts'},
@@ -188,7 +204,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     actor.rawToken=rawToken;actor.token=hash(rawToken);
     await db.query('update public.whimwren_agent_bindings set token_hash=$2 where id=$1',[actor.binding,actor.token]);
     await db.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-      values($1,null,$2,'clock-audit-candidate','Clock audit private DB fixture','https://clued.example/mcp',now()+interval '1 day','headless')`,[actor.binding,actor.user]);
+      values($1,null,$2,'clock-audit-candidate','Clock audit private DB fixture','https://whimwren.example/mcp',now()+interval '1 day','headless')`,[actor.binding,actor.user]);
     for(const [resource,actions] of entries)await db.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
       values($1,'scope',$2,'canonical',$3)`,[actor.binding,resource,actions]);
     await db.query('delete from whimwren_private.raw_binding_grants_v1 where binding_id=$1',[actor.binding]);return actor;
@@ -207,9 +223,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
       }catch(error){if(!error.code)throw error;return Response.json({code:error.code,message:error.message,details:error.detail??null},{status:error.code==='42501'?403:500});}
       finally{await db.query('reset role');await db.query("select set_config('request.jwt.claims','{}',false)");}
     };
-    const response=await handle(new Request('https://clued.example'+(method==='rest'?'/v1/continuity/audit':'/mcp'),{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+actor.rawToken},
+    const response=await handle(new Request('https://whimwren.example'+(method==='rest'?'/v1/continuity/audit':'/mcp'),{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+actor.rawToken},
       body:JSON.stringify(method==='rest'?args:{jsonrpc:'2.0',id:1,method,...(method==='tools/call'?{params:{name,arguments:args}}:{})})}),
-      {SUPABASE_URL:'https://clued.fixture.invalid',SUPABASE_PUBLISHABLE_KEY:'fixture-public-key',WHIMWREN_DB_GATEWAY_TOKEN:'fixture-worker-gateway'});
+      {SUPABASE_URL:'https://whimwren.fixture.invalid',SUPABASE_PUBLISHABLE_KEY:'fixture-public-key',WHIMWREN_DB_GATEWAY_TOKEN:'fixture-worker-gateway'});
     return {http_status:response.status,body:await response.json(),calls};
     }finally{globalThis.fetch=originalFetch;}
   };
@@ -338,8 +354,8 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     private_candidate:true,source_authenticated:false,official_metric:false,t0:null,production:false}));
  }finally{for(const client of clients)await client.end().catch(()=>{});await stopCluster(server);
    const actual=await fs.realpath(directory);assert.equal(actual,directory);assert.equal(path.dirname(actual),parent);
-   assert.ok(path.basename(actual).startsWith('clued-clock-audit-'));await removeTestDirectory(actual);
+   assert.ok(path.basename(actual).startsWith('whimwren-clock-audit-'));await removeTestDirectory(actual);
    const actualWorker=await fs.realpath(workerDirectory);assert.equal(path.dirname(actualWorker),parent);
-   assert.ok(path.basename(actualWorker).startsWith('clued-clock-audit-worker-'));await removeTestDirectory(actualWorker);
+   assert.ok(path.basename(actualWorker).startsWith('whimwren-clock-audit-worker-'));await removeTestDirectory(actualWorker);
    console.log(JSON.stringify({clock_audit_fixture_cleanup:'complete'}));}
 });

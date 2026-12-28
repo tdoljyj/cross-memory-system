@@ -299,7 +299,7 @@ class DeterministicT1Gates(unittest.TestCase):
         self.assertFalse(any(f"memory/projects/{OTHER}/" in path for path in reads), reads)
         return reads
 
-    def plan(self, repo, query="Clued", project_id=None, history=False):
+    def plan(self, repo, query="Whimwren", project_id=None, history=False):
         return deterministic_t1_plan(
             repo, query=query, project_id=project_id, history=history,
             snapshot_version="snap_fixture", canonical_version="cv_fixture",
@@ -478,7 +478,7 @@ class DeterministicT1Gates(unittest.TestCase):
         )
 
     def test_cli_t1_exact_sources_versions_and_semantic_off(self):
-        result = self.run_cli("recall", "Clued current", "--tier", "T1", "--project-id", PROJECT)
+        result = self.run_cli("recall", "Whimwren current", "--tier", "T1", "--project-id", PROJECT)
         self.assertEqual(0, result.returncode, result.stderr)
         payload = json.loads(result.stdout)
         self.assertEqual("T1", payload["tier"])

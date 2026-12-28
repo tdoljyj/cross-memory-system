@@ -1,6 +1,6 @@
 // Database tests insert Bindings straight into public.whimwren_agent_bindings, without the v12 issuance flow.
 // Since migration 20261009050000 such a Binding is refused unless whimwren_private.raw_binding_grants_v1 names
-// it (P0-4 step 7b, Clued Task 9a4d6d2c, Decision d0458559). Call this after applying the migrations, with the
+// it (P0-4 step 7b, Whimwren Task 9a4d6d2c, Decision d0458559). Call this after applying the migrations, with the
 // owner connection: it grants every Binding that has no v12 authorization, now and inserted later, what its
 // row names (any scope or context, every action), which is how such Bindings worked before. resolve_binding still
 // checks the row's scopes, context keys and revocation. Only test databases get this trigger; production

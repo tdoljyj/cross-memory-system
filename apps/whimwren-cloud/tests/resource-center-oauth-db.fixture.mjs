@@ -8,7 +8,7 @@ export async function testStorageOAuth(t, admin, server, user, decision) {
   const session = randomUUID(), otherSession = randomUUID(), issuer = hash(randomUUID());
   await admin.query("insert into auth.sessions(id,user_id) values($1,$3),($2,$3)", [session, otherSession, user]);
   const profile = (await admin.query("select id from whimwren_private.resource_center_profiles_v1 where profile_version='account/1' and user_id=$1", [user])).rows[0].id;
-  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri) values($1,'fixture-client','https://clued.invalid/storage/google/callback')", [issuer]);
+  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri) values($1,'fixture-client','https://whimwren.invalid/storage/google/callback')", [issuer]);
   const native = server.getPgClient(); await native.connect();
   await native.query("set role authenticated");
   const login = async current => native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)", [user, JSON.stringify({ sub: user, session_id: current })]);

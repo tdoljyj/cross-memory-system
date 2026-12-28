@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
 
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-demand-refresh-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-demand-refresh-"));
 async function load(name) {
   const outfile = path.join(directory, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL("../worker/" + name + ".ts", import.meta.url))], outfile,
@@ -38,11 +38,11 @@ async function fixture(options = {}) {
         token_type: "Bearer", scope: options.tokenScope ?? scope, expires_at_ms: snapshot.expires }), { ...context, credential_version: snapshot.version });
       return { contract: "whimwren.storage-demand-preflight/1", ...context, credential_version: snapshot.version,
         credential_envelope: envelope, delegation_version: snapshot.generation, renewal_enabled: snapshot.enabled, provider_scope_profile: "legacy",
-        refresh_state: snapshot.state, proof: "clued_srp_" + snapshot.version.toString(16).padStart(64, "0"), ...(options.descriptor ?? {}) };
+        refresh_state: snapshot.state, proof: "whimwren_srp_" + snapshot.version.toString(16).padStart(64, "0"), ...(options.descriptor ?? {}) };
     },
     observe: async value => { observations.push(value); return { status: options.observeStatus ?? (value.credential_version === version ? "current" : "stale") }; },
     renew: async value => {
-      if (Number.parseInt(value.proof.slice("clued_srp_".length), 16) !== version) return { status: "not_acquired" };
+      if (Number.parseInt(value.proof.slice("whimwren_srp_".length), 16) !== version) return { status: "not_acquired" };
       renewals++; calls.push(value);
       if (options.renew) return options.renew({ value, fresh: () => { version++; expires = now + 3_600_000; },
         disable: () => { enabled = false; generation++; }, generation: () => { generation++; } });

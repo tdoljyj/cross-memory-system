@@ -8,7 +8,7 @@ import { createResourceCenterHostAdapter } from "../../../kernel/host/resource-c
 import { detectResourceCenterBoundaryViolations, evaluateResourceCenterMutation } from "../../../kernel/policy/resource-center-mutation-policy.mjs";
 
 const profile = {
-  managed_root: "G:/我的云端硬盘/Clued_资料中心",
+  managed_root: "G:/我的云端硬盘/Whimwren_资料中心",
   allowed_root_children: [
     "00_从这里开始",
     "10_E_工程与平台",
@@ -52,7 +52,7 @@ test("2026-09-25 regression: status-semantic folder is rejected", () => {
     artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/00_现行基线",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/00_现行基线",
   });
   assert.equal(result.status, "deny");
   assert.equal(result.error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN");
@@ -62,8 +62,8 @@ test("Resource Center material cannot be dropped into a sibling island", () => {
   const result = check({
     operation: "move",
     artifact_role: "whimwren_resource",
-    source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
-    destination_path: "G:/我的云端硬盘/Clued品牌资料/a.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/a.md",
+    destination_path: "G:/我的云端硬盘/Whimwren品牌资料/a.md",
   });
   assert.equal(result.error_code, "SIBLING_ISLAND_FORBIDDEN");
 });
@@ -72,7 +72,7 @@ test("Resource Center material cannot be dropped at the storage root", () => {
   const result = check({
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/我的云端硬盘/Clued_品牌说明.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_品牌说明.md",
   });
   assert.equal(result.error_code, "SIBLING_ISLAND_FORBIDDEN");
 });
@@ -83,7 +83,7 @@ test("an unregistered Resource Center root child is rejected", () => {
     artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/00_现行基线",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/00_现行基线",
   });
   assert.equal(result.error_code, "RESOURCE_CENTER_ROOT_CHILD_FORBIDDEN");
 });
@@ -94,7 +94,7 @@ test("duplicate bytes do not authorize deleting governance evidence", () => {
     artifact_role: "whimwren_resource",
     governance_class: "governance",
     duplicate_bytes: true,
-    source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/review.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/review.md",
   });
   assert.equal(result.error_code, "DELETE_AUTHORITY_REQUIRED");
   assert.equal(result.duplicate_bytes, true);
@@ -106,7 +106,7 @@ test("trusted delete authority admits an otherwise valid governance delete", () 
     artifact_role: "whimwren_resource",
     governance_class: "governance",
     delete_authority: true,
-    source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/review.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/review.md",
   });
   assert.equal(result.status, "allow");
 });
@@ -115,8 +115,8 @@ test("normal track to topic organization is admitted", () => {
   const result = check({
     operation: "move",
     artifact_role: "whimwren_resource",
-    source_path: "G:/我的云端硬盘/Clued_资料中心/90_待归类/a.md",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/90_待归类/a.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.status, "allow");
 });
@@ -127,8 +127,8 @@ test("delete rejects a destination instead of letting it mask the source", () =>
     artifact_role: "whimwren_resource",
     governance_class: "ordinary",
     delete_authority: false,
-    source_path: "G:/我的云端硬盘/Clued_孤岛/证据.md",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/证据.md",
+    source_path: "G:/我的云端硬盘/Whimwren_孤岛/证据.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/证据.md",
   });
   assert.equal(result.error_code, "DELETE_DESTINATION_FORBIDDEN");
 });
@@ -137,8 +137,8 @@ test("move cannot mutate a source outside the managed or registered roots", () =
   const result = check({
     operation: "move",
     artifact_role: "whimwren_resource",
-    source_path: "D:/Unregistered/CluedLoose/a.md",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
+    source_path: "D:/Unregistered/WhimwrenLoose/a.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.error_code, "SOURCE_OUTSIDE_REGISTERED_ROOT");
 });
@@ -147,7 +147,7 @@ test("path traversal cannot escape the managed root", () => {
   const result = check({
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/../../Clued旁路/a.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/../../Whimwren旁路/a.md",
   });
   assert.equal(result.error_code, "SIBLING_ISLAND_FORBIDDEN");
 });
@@ -156,7 +156,7 @@ test("Windows path matching is case-insensitive", () => {
   const result = check({
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "g:/我的云端硬盘/CLUED_资料中心/20_P_产品与体验/品牌与视觉/a.md",
+    destination_path: "g:/我的云端硬盘/WHIMWREN_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.status, "allow");
 });
@@ -164,8 +164,8 @@ test("Windows path matching is case-insensitive", () => {
 test("artifact role omission fails closed", () => {
   const result = check({
     operation: "move",
-    source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
-    destination_path: "G:/我的云端硬盘/Clued品牌资料/a.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/a.md",
+    destination_path: "G:/我的云端硬盘/Whimwren品牌资料/a.md",
   });
   assert.equal(result.error_code, "ARTIFACT_ROLE_REQUIRED");
 });
@@ -174,7 +174,7 @@ test("delete classification omission fails closed", () => {
   const result = check({
     operation: "delete",
     artifact_role: "whimwren_resource",
-    source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.error_code, "GOVERNANCE_CLASS_REQUIRED");
 });
@@ -184,7 +184,7 @@ test("directory creation without declared track/topic/asset semantics fails clos
     operation: "create",
     artifact_role: "whimwren_resource",
     target_kind: "directory",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/新目录",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/新目录",
   });
   assert.equal(result.error_code, "DIRECTORY_SEMANTICS_REQUIRED");
 });
@@ -196,7 +196,7 @@ test("status-split aliases from the 2026-09-25 incident are rejected", () => {
       artifact_role: "whimwren_resource",
       target_kind: "directory",
       directory_semantics: "topic",
-      destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/" + name,
+      destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/" + name,
     });
     assert.equal(result.error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN");
   }
@@ -208,7 +208,7 @@ test("a declared topic directory remains allowed", () => {
     artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉",
   });
   assert.equal(result.status, "allow");
 });
@@ -217,8 +217,8 @@ test("remediation may move material out of an already-illegal status folder", ()
   const result = check({
     operation: "move",
     artifact_role: "whimwren_resource",
-    source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/00_现行基线/a.md",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/00_现行基线/a.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.status, "allow");
 });
@@ -228,32 +228,32 @@ test("boundary watcher is quiet for the managed root and unrelated system files"
   const violations = detectResourceCenterBoundaryViolations({
     profile,
     observed_entries: [
-      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3", artifact_role: "clued_resource" },
+      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3", artifact_role: "whimwren_resource" },
       { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/desktop.ini" },
     ],
   });
   assert.deepEqual(violations, []);
 });
 
-test("island rule counts only app-authorized Clued-named entries; a missing field still counts", () => {
-  const outside = "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u5355\u4e00\u6570\u636e\u6e90\u65b9\u6848";
+test("island rule counts only app-authorized Whimwren-named entries; a missing field still counts", () => {
+  const outside = "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u5355\u4e00\u6570\u636e\u6e90\u65b9\u6848";
   const paths = (entries) => detectResourceCenterBoundaryViolations({ profile, observed_entries: entries }).map((v) => v.path);
   assert.deepEqual(paths([{ path: outside, is_app_authorized: false }]), []);
   assert.deepEqual(paths([{ path: outside, is_app_authorized: true }]), [outside]);
   assert.deepEqual(paths([{ path: outside }]), [outside]);
   assert.deepEqual(paths([{ path: outside, is_app_authorized: "false" }]), [outside]);
   assert.deepEqual(paths([outside]), [outside]);
-  // An explicit Clued resource role is not the island rule and is never exempt.
+  // An explicit Whimwren resource role is not the island rule and is never exempt.
   const role = "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/notes.md";
-  assert.deepEqual(paths([{ path: role, artifact_role: "clued_resource", is_app_authorized: false }]), [role]);
+  assert.deepEqual(paths([{ path: role, artifact_role: "whimwren_resource", is_app_authorized: false }]), [role]);
 });
 
-test("boundary watcher reports sibling and parent-root Clued islands", () => {
+test("boundary watcher reports sibling and parent-root Whimwren islands", () => {
   const violations = detectResourceCenterBoundaryViolations({
     profile,
     observed_entries: [
-      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued\u54c1\u724c\u8d44\u6599" },
-      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3.md" },
+      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren\u54c1\u724c\u8d44\u6599" },
+      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3.md" },
     ],
   });
   assert.equal(violations.length, 2);
@@ -263,18 +263,30 @@ test("boundary watcher reports sibling and parent-root Clued islands", () => {
   }
 });
 
-test("boundary watcher reports explicit Clued resource outside the parent even without a Clued filename", () => {
+test("boundary watcher reports explicit Whimwren resource outside the parent even without a Whimwren filename", () => {
   const violations = detectResourceCenterBoundaryViolations({
     profile,
     observed_entries: [
-      { path: "D:/Shared/brand/a.md", artifact_role: "clued_resource" },
+      { path: "D:/Shared/brand/a.md", artifact_role: "whimwren_resource" },
     ],
   });
   assert.equal(violations.length, 1);
-  assert.equal(violations[0].reason, "unregistered_clued_resource_location");
+  assert.equal(violations[0].reason, "unregistered_whimwren_resource_location");
 });
 
-test("boundary watcher reports Clued-named islands under other scanned roots", () => {
+test("boundary watcher reports Whimwren-named islands under other scanned roots", () => {
+  const violations = detectResourceCenterBoundaryViolations({
+    profile,
+    observed_entries: [
+      { path: "D:/Shared/WhimwrenBrandArchive/release/a.zip" },
+    ],
+  });
+  assert.equal(violations.length, 1);
+  assert.equal(violations[0].code, "UNAUTHORIZED_WORKSPACE_MUTATION");
+  assert.equal(violations[0].reason, "unregistered_whimwren_resource_location");
+});
+
+test("boundary watcher still reports Clued-named islands made before the rename", () => {
   const violations = detectResourceCenterBoundaryViolations({
     profile,
     observed_entries: [
@@ -282,18 +294,17 @@ test("boundary watcher reports Clued-named islands under other scanned roots", (
     ],
   });
   assert.equal(violations.length, 1);
-  assert.equal(violations[0].code, "UNAUTHORIZED_WORKSPACE_MUTATION");
-  assert.equal(violations[0].reason, "unregistered_clued_resource_location");
+  assert.equal(violations[0].reason, "unregistered_whimwren_resource_location");
 });
 
 test("boundary watcher ignores a registered external authority root", () => {
   const violations = detectResourceCenterBoundaryViolations({
     profile: {
       ...profile,
-      registered_external_roots: ["D:/RegisteredCluedArtifacts"],
+      registered_external_roots: ["D:/RegisteredWhimwrenArtifacts"],
     },
     observed_entries: [
-      { path: "D:/RegisteredCluedArtifacts/release/a.zip", artifact_role: "clued_resource" },
+      { path: "D:/RegisteredWhimwrenArtifacts/release/a.zip", artifact_role: "whimwren_resource" },
     ],
   });
   assert.deepEqual(violations, []);
@@ -315,7 +326,7 @@ test("Host preflight binds exact operation, paths, artifact role, profile and po
   const result = adapter.preflight({
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   });
   assert.equal(result.status, "admitted");
   assert.equal(result.admission.admission_kind, "host_instance_opaque_single_use");
@@ -348,7 +359,7 @@ test("mutation payload cannot self-declare profile or managed-root authority", (
     const result = adapter.preflight({
       operation: "write",
       artifact_role: "whimwren_resource",
-      destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
+      destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
       ...authority,
     });
     assert.equal(result.error_code, "CALLER_AUTHORITY_FIELDS_FORBIDDEN");
@@ -361,7 +372,7 @@ test("Host artifact resolver, not the caller, decides governance delete authorit
     operation: "delete",
     artifact_role: "whimwren_resource",
     duplicate_bytes: true,
-    source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/review.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/review.md",
   };
   const denied = createHost({
     resolve_artifact: () => artifactAuthority({ governance_class: "governance" }),
@@ -387,7 +398,7 @@ test("Host fails closed when trusted currentness or workspace identity is unavai
   const mutation = {
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   };
   const withoutCurrentness = createHost({
     resolve_artifact: () => {
@@ -413,8 +424,8 @@ test("Host rejects delete destination masking before the effect", async () => {
   const result = await adapter.guardedMutation({
     operation: "delete",
     artifact_role: "whimwren_resource",
-    source_path: "G:/我的云端硬盘/Clued_孤岛/证据.md",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/证据.md",
+    source_path: "G:/我的云端硬盘/Whimwren_孤岛/证据.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/证据.md",
   });
   assert.equal(result.error_code, "DELETE_DESTINATION_FORBIDDEN");
   assert.equal(calls, 0);
@@ -443,7 +454,7 @@ test("Host adapter captures the trusted profile instead of retaining mutable cal
   assert.equal(adapter.preflight({
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   }).status, "admitted");
 });
 
@@ -457,7 +468,7 @@ test("Host preflight rejects accessor-bearing mutation payloads without invoking
     enumerable: true,
     get() {
       getterCalls += 1;
-      return "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md";
+      return "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md";
     },
   });
   const adapter = createHost({
@@ -477,7 +488,7 @@ test("Host mutation API refuses a direct mutation without admission", async () =
     mutation: {
       operation: "write",
       artifact_role: "whimwren_resource",
-      destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
+      destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
     },
   });
   assert.equal(result.error_code, "ADMISSION_REQUIRED");
@@ -495,7 +506,7 @@ test("lookalike or cross-adapter admission objects cannot be consumed", async ()
   const mutation = {
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   };
   const issued = first.preflight(mutation);
   assert.equal((await first.commitMutation({ admission: { ...issued.admission }, mutation })).error_code, "ADMISSION_INVALID");
@@ -511,7 +522,7 @@ test("admission is exact-bound and consumed by a mismatched execution attempt", 
   const mutation = {
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   };
   const issued = adapter.preflight(mutation);
   const mismatch = await adapter.commitMutation({
@@ -533,7 +544,7 @@ test("artifact authority drift invalidates and consumes an admission", async () 
   const mutation = {
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/brand/a.md",
+    destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/brand/a.md",
   };
   const issued = adapter.preflight(mutation);
   authorityVersion = "artifact-registry/2";
@@ -552,7 +563,7 @@ test("trusted currentness drift invalidates and consumes an admission", async ()
   const mutation = {
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   };
   const issued = adapter.preflight(mutation);
   currentnessIdentity = "canonical:cv_156";
@@ -572,7 +583,7 @@ test("admission expires and remains single-use", async () => {
   const mutation = {
     operation: "write",
     artifact_role: "whimwren_resource",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   };
   const issued = adapter.preflight(mutation);
   now = issued.admission.expires_at_ms;
@@ -591,7 +602,7 @@ test("guarded Host wrapper never calls the side effect when preflight denies", a
     artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/\u54c1\u724c\u4e0e\u89c6\u89c9/00_\u73b0\u884c\u57fa\u7ebf",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/\u54c1\u724c\u4e0e\u89c6\u89c9/00_\u73b0\u884c\u57fa\u7ebf",
   });
   assert.equal(result.error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN");
   assert.equal(calls, 0);
@@ -608,8 +619,8 @@ test("guarded Host wrapper consumes one exact admission and freezes effect input
   const mutation = {
     operation: "move",
     artifact_role: "whimwren_resource",
-    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/90_\u5f85\u5f52\u7c7b/a.md",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
+    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/90_\u5f85\u5f52\u7c7b/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   };
   const result = await adapter.guardedMutation(mutation);
   assert.equal(result.status, "committed");
@@ -637,16 +648,16 @@ test("Host boundary scan uses captured trusted profile and no model callback", (
   const adapter = createHost({
     trusted_profile: {
       ...registeredProfile,
-      registered_external_roots: ["D:/RegisteredCluedArtifacts"],
+      registered_external_roots: ["D:/RegisteredWhimwrenArtifacts"],
     },
     effect: async () => ({ ok: true }),
     model: () => { modelCalls += 1; },
   });
   const violations = adapter.scanBoundary({
     observed_entries: [
-      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/CluedBrandIsland" },
-      { path: "D:/Elsewhere/CluedLoose/a.md" },
-      { path: "D:/RegisteredCluedArtifacts/a.md", artifact_role: "clued_resource" },
+      { path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/WhimwrenBrandIsland" },
+      { path: "D:/Elsewhere/WhimwrenLoose/a.md" },
+      { path: "D:/RegisteredWhimwrenArtifacts/a.md", artifact_role: "whimwren_resource" },
     ],
     registered_external_roots: ["D:/Elsewhere"],
   });
@@ -658,9 +669,9 @@ test("Host boundary scan uses captured trusted profile and no model callback", (
 });
 
 test("official filesystem adapter consumes admission and scans trusted roots", async (t) => {
-  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "clued-resource-center-"));
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-resource-center-"));
   t.after(() => fs.rm(sandbox, { recursive: true, force: true }));
-  const managedRoot = path.join(sandbox, "Clued_资料中心");
+  const managedRoot = path.join(sandbox, "Whimwren_资料中心");
   const track = path.join(managedRoot, "20_P_产品与体验");
   await fs.mkdir(track, { recursive: true });
   const adapter = createResourceCenterFilesystemAdapter({
@@ -699,14 +710,14 @@ test("official filesystem adapter consumes admission and scans trusted roots", a
   assert.equal(replaced.effect_result.object_identity.link_count, 1);
   assert.equal(await fs.readFile(destination, "utf8"), "governed replacement");
 
-  await fs.mkdir(path.join(sandbox, "Clued_孤岛"));
+  await fs.mkdir(path.join(sandbox, "Whimwren_孤岛"));
   const violations = await adapter.scanBoundary();
   assert.equal(violations.some((item) =>
-    item.code === "UNAUTHORIZED_WORKSPACE_MUTATION" && item.path.includes("Clued_孤岛")), true);
+    item.code === "UNAUTHORIZED_WORKSPACE_MUTATION" && item.path.includes("Whimwren_孤岛")), true);
 });
 
 test("new file with unknown provider link count never receives content or a success result", async (t) => {
-  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "clued-create-link-count-"));
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-create-link-count-"));
   t.after(() => fs.rm(sandbox, { recursive: true, force: true }));
   const track = path.join(sandbox, "20_P_产品与体验");
   await fs.mkdir(track);
@@ -735,9 +746,9 @@ test("new file with unknown provider link count never receives content or a succ
 });
 
 test("official filesystem adapter rejects a realpath escape before the effect", async (t) => {
-  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "clued-resource-center-realpath-"));
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-resource-center-realpath-"));
   t.after(() => fs.rm(sandbox, { recursive: true, force: true }));
-  const managedRoot = path.join(sandbox, "Clued_资料中心");
+  const managedRoot = path.join(sandbox, "Whimwren_资料中心");
   const destination = path.join(managedRoot, "20_P_产品与体验", "linked", "artifact.md");
   const outside = path.join(sandbox, "outside", "artifact.md");
   let writeCalls = 0;
@@ -776,9 +787,9 @@ test("official filesystem adapter rejects a realpath escape before the effect", 
 });
 
 test("official filesystem adapter rejects a hard-link alias without changing the outside object", async (t) => {
-  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "clued-resource-center-hardlink-"));
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-resource-center-hardlink-"));
   t.after(() => fs.rm(sandbox, { recursive: true, force: true }));
-  const managedRoot = path.join(sandbox, "Clued_资料中心");
+  const managedRoot = path.join(sandbox, "Whimwren_资料中心");
   const track = path.join(managedRoot, "20_P_产品与体验");
   const outside = path.join(sandbox, "outside.md");
   const alias = path.join(track, "alias.md");
@@ -807,7 +818,7 @@ test("official filesystem adapter rejects a hard-link alias without changing the
 });
 
 test("official filesystem adapter fails closed when a provider cannot prove object identity", async () => {
-  const managedRoot = path.resolve("virtual-provider", "Clued_资料中心");
+  const managedRoot = path.resolve("virtual-provider", "Whimwren_资料中心");
   const destination = path.join(managedRoot, "20_P_产品与体验", "artifact.md");
   let writeCalls = 0;
   const unsupportedStats = () => ({ isFile: () => true, nlink: 1, size: 0 });
@@ -855,7 +866,7 @@ test("official filesystem adapter fails closed when a provider cannot prove obje
 // an ordinary write into a status-named folder that already exists is not
 // refused; only a new status-named directory is.
 test("a file written into an existing status-named folder is allowed; a new status-named directory is not", () => {
-  const base = "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/";
+  const base = "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/";
   for (const operation of ["create", "write"]) {
     const result = check({ operation, artifact_role: "whimwren_resource", target_kind: "file", destination_path: base + "历史/note.md" });
     assert.equal(result.status, "allow", operation);

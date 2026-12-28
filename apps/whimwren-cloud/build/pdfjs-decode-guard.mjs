@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 /** StorageNormalUse.v0.1 §4.5 resource bounds. pdf.js has no limit on decoded
  * bytes, parsed tokens or token sizes, so a small PDF (a deflate bomb) can make
  * it allocate far beyond a 128 MB Worker isolate or run for many seconds. This
- * build step adds a call to globalThis.__cluedPdfDecodeGuard(kind, subject,
+ * build step adds a call to globalThis.__whimwrenPdfDecodeGuard(kind, subject,
  * bytes) at every place the pinned pdf.js worker grows without bound:
  *
  * - "decode": DecodeStream.ensureBuffer (every synchronous decoder: Flate, LZW,
@@ -59,21 +59,21 @@ import { readFile } from "node:fs/promises";
  * embedded font programs from the text path altogether: translateFont never
  * reads FontFile / FontFile2 / FontFile3, so no Type1 / CFF / TrueType /
  * OpenType program is decoded or converted. The module exports
- * CLUED_PDF_FONT_PROGRAMS = "skipped" (kept in the built Worker because
+ * WHIMWREN_PDF_FONT_PROGRAMS = "skipped" (kept in the built Worker because
  * storage-read-pdf.ts requires it before it parses any PDF).
  *
  * worker/storage-read-pdf.ts installs the guard, charges each call to the
  * extraction running in the current async context and throws once a limit is
  * reached or, checked every few thousand calls, the call's deadline has
  * passed (so CPU is bounded inside a page, a form or a CharProc). A missing guard throws (TypeError), so nothing is decoded unguarded.
- * The patched module also exports CLUED_PDF_DECODE_GUARD, which
+ * The patched module also exports WHIMWREN_PDF_DECODE_GUARD, which
  * storage-read-pdf.ts requires before it parses any PDF: a build that skipped
  * this step fails closed. The anchors match pdfjs-dist 6.3.289 exactly; any
  * other text fails the build. */
 
 export const PDF_WORKER_MODULE = /[\\/]pdfjs-dist[\\/]legacy[\\/]build[\\/]pdf\.worker\.mjs$/;
 
-const G = "globalThis.__cluedPdfDecodeGuard";
+const G = "globalThis.__whimwrenPdfDecodeGuard";
 const MAX_ELEMENTS = 256 * 1024;
 /** A Dict (an object with its own Map) costs about as much heap as 6 array elements. */
 const DICT_WEIGHT = 6;
@@ -129,9 +129,9 @@ const PATCHES = [
   // Parser.getObj: a wrapper tracks the nesting depth, so the guard can bound
   // each top-level object (a content-stream operand or one indirect object).
   ["  getObj(cipherTransform = null) {\n    const buf1 = this.buf1;\n    this.shift();",
-    "  getObj(cipherTransform = null) {\n    if (!this.__cluedDepth) this.__cluedTree = 0;\n    this.__cluedDepth = (this.__cluedDepth || 0) + 1;\n" +
-    "    try {\n      return this.__cluedGetObj(cipherTransform);\n    } finally {\n      this.__cluedDepth--;\n    }\n  }\n" +
-    "  __cluedGetObj(cipherTransform = null) {\n    const buf1 = this.buf1;\n    this.shift();"],
+    "  getObj(cipherTransform = null) {\n    if (!this.__whimwrenDepth) this.__whimwrenTree = 0;\n    this.__whimwrenDepth = (this.__whimwrenDepth || 0) + 1;\n" +
+    "    try {\n      return this.__whimwrenGetObj(cipherTransform);\n    } finally {\n      this.__whimwrenDepth--;\n    }\n  }\n" +
+    "  __whimwrenGetObj(cipherTransform = null) {\n    const buf1 = this.buf1;\n    this.shift();"],
   // Parser.getObj arrays: each new array and each element.
   ["        case \"[\":\n          const array = [];", `        case "[":\n          ${G}("object", this, 1);\n          const array = [];`],
   ["            array.push(this.getObj(cipherTransform));",
@@ -166,15 +166,15 @@ const PATCHES = [
   // (codes outside it are never looked up) and the clamped count is charged
   // before the table is filled.
   ["            for (let j = start; j <= code; j++) {\n              glyphsWidths[j] = width;\n            }",
-    `            const cluedLast = Math.min(code, 0xffff);\n            start = Math.max(start, 0);\n            if (start <= cluedLast) ${G}("glyphs", null, cluedLast - start + 1);\n` +
-    "            for (let j = start; j <= cluedLast; j++) {\n              glyphsWidths[j] = width;\n            }"],
+    `            const whimwrenLast = Math.min(code, 0xffff);\n            start = Math.max(start, 0);\n            if (start <= whimwrenLast) ${G}("glyphs", null, whimwrenLast - start + 1);\n` +
+    "            for (let j = start; j <= whimwrenLast; j++) {\n              glyphsWidths[j] = width;\n            }"],
   ["              for (let j = start; j <= code; j++) {\n                glyphsVMetrics[j] = vmetric;\n              }",
-    `              const cluedLast = Math.min(code, 0xffff);\n              start = Math.max(start, 0);\n              if (start <= cluedLast) ${G}("glyphs", null, cluedLast - start + 1);\n` +
-    "              for (let j = start; j <= cluedLast; j++) {\n                glyphsVMetrics[j] = vmetric;\n              }"],
+    `              const whimwrenLast = Math.min(code, 0xffff);\n              start = Math.max(start, 0);\n              if (start <= whimwrenLast) ${G}("glyphs", null, whimwrenLast - start + 1);\n` +
+    "              for (let j = start; j <= whimwrenLast; j++) {\n                glyphsVMetrics[j] = vmetric;\n              }"],
   // readCidToGidMap: 2 bytes per CID 0..0xFFFF; bytes past 0x20000 name no valid CID.
   ["  readCidToGidMap(glyphsData, toUnicode) {\n    const result = [];\n    for (let j = 0, jj = glyphsData.length; j < jj; j++) {",
-    `  readCidToGidMap(glyphsData, toUnicode) {\n    const result = [];\n    const cluedBytes = Math.min(glyphsData.length, 0x20000);\n    ${G}("glyphs", null, (cluedBytes + 1) >> 1);\n` +
-    "    for (let j = 0, jj = cluedBytes; j < jj; j++) {"],
+    `  readCidToGidMap(glyphsData, toUnicode) {\n    const result = [];\n    const whimwrenBytes = Math.min(glyphsData.length, 0x20000);\n    ${G}("glyphs", null, (whimwrenBytes + 1) >> 1);\n` +
+    "    for (let j = 0, jj = whimwrenBytes; j < jj; j++) {"],
   // PartialEvaluator.buildToUnicode: a composite font without a Unicode map
   // spans FirstChar..LastChar straight from its dictionary.
   ["    return new IdentityToUnicodeMap(properties.firstChar, properties.lastChar);",
@@ -198,17 +198,17 @@ const PATCHES = [
   // PartialEvaluator.translateFont reads no FontFile entry, so every
   // non-Type3 font takes pdf.js's non-embedded path (Font.fallbackToSystemFont)
   // and Type3 fonts (content streams, budgeted above) are untouched.
-  // cluedEmbeddedFontFile keeps what the dictionary says: the font counts as
+  // whimwrenEmbeddedFontFile keeps what the dictionary says: the font counts as
   // embedded for encoding selection (nonEmbeddedFont) and is not marked
   // missingFile, which would make a Type1 code without a StandardEncoding name
   // a space even when ToUnicode maps it.
   ["    let fontFile, fontFileN, subtype, length1, length2, length3;\n    try {\n      for (const n of [\"FontFile\", \"FontFile2\", \"FontFile3\"]) {\n        fontFile = descriptor.get(n);",
-    `    let fontFile, fontFileN, subtype, length1, length2, length3;\n    const cluedEmbeddedFontFile = !isType3Font && ["FontFile", "FontFile2", "FontFile3"].some(n => descriptor.has(n));\n    try {\n      for (const n of []) {\n        fontFile = descriptor.get(n);`],
-  ["      fontFileN,\n      length1,\n      length2,\n      length3,", "      fontFileN,\n      cluedEmbeddedFontFile,\n      length1,\n      length2,\n      length3,"],
+    `    let fontFile, fontFileN, subtype, length1, length2, length3;\n    const whimwrenEmbeddedFontFile = !isType3Font && ["FontFile", "FontFile2", "FontFile3"].some(n => descriptor.has(n));\n    try {\n      for (const n of []) {\n        fontFile = descriptor.get(n);`],
+  ["      fontFileN,\n      length1,\n      length2,\n      length3,", "      fontFileN,\n      whimwrenEmbeddedFontFile,\n      length1,\n      length2,\n      length3,"],
   ["    const nonEmbeddedFont = !properties.file || properties.isInternalFont,",
-    "    const nonEmbeddedFont = !properties.file && !properties.cluedEmbeddedFontFile || properties.isInternalFont,"],
+    "    const nonEmbeddedFont = !properties.file && !properties.whimwrenEmbeddedFontFile || properties.isInternalFont,"],
   ["      this.fallbackToSystemFont(properties);\n      return;\n    }\n    [type, subtype] = getFontFileType(file, properties);",
-    "      this.fallbackToSystemFont(properties);\n      if (properties.cluedEmbeddedFontFile) this.missingFile = false;\n      return;\n    }\n    [type, subtype] = getFontFileType(file, properties);"],
+    "      this.fallbackToSystemFont(properties);\n      if (properties.whimwrenEmbeddedFontFile) this.missingFile = false;\n      return;\n    }\n    [type, subtype] = getFontFileType(file, properties);"],
   // XRef.fetchCompressed: an object stream's /N sized three arrays (new Array(n))
   // before its header was parsed, so `/N 10000000` in a 700 B file exhausted the
   // heap. Each header entry is two integers and their separators (at least 4
@@ -217,8 +217,8 @@ const PATCHES = [
   // (3 units per entry) to the parser that reads the header.
   ["      throw new FormatError(\"invalid first and n parameters for ObjStm stream\");\n    }\n    let parser = new Parser({\n      lexer: new Lexer(stream),\n      xref: this,\n      allowStreams: true\n    });\n    const nums = new Array(n);",
     "      throw new FormatError(\"invalid first and n parameters for ObjStm stream\");\n    }\n" +
-    "    const cluedObjStmBytes = stream.getBytes().length;\n    stream.reset();\n" +
-    "    if (n < 0 || n > cluedObjStmBytes / 4) throw new FormatError(\"ObjStm /N exceeds what its stream can hold\");\n" +
+    "    const whimwrenObjStmBytes = stream.getBytes().length;\n    stream.reset();\n" +
+    "    if (n < 0 || n > whimwrenObjStmBytes / 4) throw new FormatError(\"ObjStm /N exceeds what its stream can hold\");\n" +
     `    let parser = new Parser({\n      lexer: new Lexer(stream),\n      xref: this,\n      allowStreams: true\n    });\n    ${G}("object", parser, 3 * n);\n    const nums = new Array(n);`],
   // XRef.readXRefStream: /Size (or /Index) entries were read whatever the stream
   // held, one allocated entry each, with no guard call: `/W [0 0 0]` reads
@@ -228,14 +228,14 @@ const PATCHES = [
   // stream can hold, and its entries are charged ("xref") before any is read.
   ["    const [typeFieldWidth, offsetFieldWidth, generationFieldWidth] = streamState.byteWidths;\n    const entryRanges = streamState.entryRanges;\n    while (entryRanges.length > 0) {\n      const [first, n] = entryRanges;\n      if (!Number.isInteger(first) || !Number.isInteger(n)) {\n        throw new FormatError(`Invalid XRef range fields: ${first}, ${n}`);\n      }\n      if (!Number.isInteger(typeFieldWidth) || !Number.isInteger(offsetFieldWidth) || !Number.isInteger(generationFieldWidth)) {\n        throw new FormatError(`Invalid XRef entry fields length: ${first}, ${n}`);\n      }\n",
     "    const [typeFieldWidth, offsetFieldWidth, generationFieldWidth] = streamState.byteWidths;\n" +
-    "    const cluedEntryWidth = typeFieldWidth + offsetFieldWidth + generationFieldWidth;\n" +
-    "    if (![typeFieldWidth, offsetFieldWidth, generationFieldWidth].every(w => Number.isInteger(w) && w >= 0) || !(cluedEntryWidth > 0)) {\n" +
+    "    const whimwrenEntryWidth = typeFieldWidth + offsetFieldWidth + generationFieldWidth;\n" +
+    "    if (![typeFieldWidth, offsetFieldWidth, generationFieldWidth].every(w => Number.isInteger(w) && w >= 0) || !(whimwrenEntryWidth > 0)) {\n" +
     "      throw new FormatError(\"Invalid XRef entry fields length: no entry data\");\n    }\n" +
-    "    stream.getBytes();\n    const cluedXRefEnd = stream.pos;\n    stream.pos = streamState.streamPos;\n" +
+    "    stream.getBytes();\n    const whimwrenXRefEnd = stream.pos;\n    stream.pos = streamState.streamPos;\n" +
     "    const entryRanges = streamState.entryRanges;\n    while (entryRanges.length > 0) {\n      const [first, n] = entryRanges;\n      if (!Number.isInteger(first) || !Number.isInteger(n)) {\n        throw new FormatError(`Invalid XRef range fields: ${first}, ${n}`);\n      }\n      if (!Number.isInteger(typeFieldWidth) || !Number.isInteger(offsetFieldWidth) || !Number.isInteger(generationFieldWidth)) {\n        throw new FormatError(`Invalid XRef entry fields length: ${first}, ${n}`);\n      }\n" +
-    "      const cluedEntries = n - streamState.entryNum;\n" +
-    "      if (cluedEntries > Math.floor((cluedXRefEnd - stream.pos) / cluedEntryWidth)) throw new FormatError(\"XRef stream range exceeds its data\");\n" +
-    `      if (cluedEntries > 0) ${G}("xref", null, cluedEntries);\n`],
+    "      const whimwrenEntries = n - streamState.entryNum;\n" +
+    "      if (whimwrenEntries > Math.floor((whimwrenXRefEnd - stream.pos) / whimwrenEntryWidth)) throw new FormatError(\"XRef stream range exceeds its data\");\n" +
+    `      if (whimwrenEntries > 0) ${G}("xref", null, whimwrenEntries);\n`],
   // XRef.readXRefTable / indexObjects: one entry object per table line or per
   // `n g obj` found while reconstructing a damaged file.
   ["        const entry = {\n          offset: parser.getObj(),\n          gen: parser.getObj(),\n          free: false,\n          uncompressed: false\n        };\n        const type = parser.getObj();",
@@ -258,7 +258,7 @@ const PATCHES = [
     `    glyphs = [];\n    if (this.cMap) {\n      ${G}("scan", null, chars.length * this.cMap.numCodespaceRanges);\n      const c = Object.create(null),\n        ii = chars.length;`],
   // parseCMap skips any token that throws and reads on; a guard refusal ends the CMap.
   ["      if (ex instanceof MissingDataException) {\n        throw ex;\n      }\n      warn(\"Invalid cMap data: \" + ex);",
-    "      if (ex instanceof MissingDataException || ex?.cluedPdfLimit === true) {\n        throw ex;\n      }\n      warn(\"Invalid cMap data: \" + ex);"],
+    "      if (ex instanceof MissingDataException || ex?.whimwrenPdfLimit === true) {\n        throw ex;\n      }\n      warn(\"Invalid cMap data: \" + ex);"],
   ["    const positions = [];\n    if (this.cMap) {\n      const c = Object.create(null);",
     `    const positions = [];\n    if (this.cMap) {\n      ${G}("scan", null, chars.length * this.cMap.numCodespaceRanges);\n      const c = Object.create(null);`],
 ];
@@ -269,14 +269,14 @@ export function patchPdfWorker(source) {
     if (out.split(anchor).length !== 2) throw new Error("pdfjs-decode-guard: pdf.worker.mjs does not match the pinned pdfjs-dist; re-check the patch anchors");
     out = out.replace(anchor, () => replacement);
   }
-  return out + "\nexport const CLUED_PDF_DECODE_GUARD = true;\nexport const CLUED_PDF_FONT_PROGRAMS = \"skipped\";\n";
+  return out + "\nexport const WHIMWREN_PDF_DECODE_GUARD = true;\nexport const WHIMWREN_PDF_FONT_PROGRAMS = \"skipped\";\n";
 }
 
 /** esbuild: scripts/build-pdf-extractor.mjs builds the extractor Worker
- * (clued-storage-pdf) with it, and the tests bundle worker/storage-read-pdf.ts
+ * (whimwren-storage-pdf) with it, and the tests bundle worker/storage-read-pdf.ts
  * the same way. The main Worker's Vite build never bundles pdf.js. */
 export function pdfDecodeGuardEsbuildPlugin() {
-  return { name: "clued-pdfjs-decode-guard", setup(build) {
+  return { name: "whimwren-pdfjs-decode-guard", setup(build) {
     build.onLoad({ filter: PDF_WORKER_MODULE }, async args => ({ contents: patchPdfWorker(await readFile(args.path, "utf8")), loader: "js" }));
   } };
 }

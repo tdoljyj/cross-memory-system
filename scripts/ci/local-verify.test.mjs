@@ -1,5 +1,5 @@
 // Tests of local-verify.mjs's own logic (run through
-// apps/clued-cloud/tests/local-dev-tools.test.mjs). The suites it runs are
+// apps/whimwren-cloud/tests/local-dev-tools.test.mjs). The suites it runs are
 // the selection's; these check how it starts them, snapshots and merges the
 // change, hands commits to the Linux clone and compares a failure with main.
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
 import { acquireLock, bundleFor, cacheHome, changedFiles, chooseSuites, compareCommand, compareSuite, dataRoot, dependencyKey, ensureAppDependencies, fixedDrives, githubRefs,
   killCommand, linkDependencies, linuxScript, loadSelector, mainResultsFile, mergedCandidate, newestMain, npmCommand, parseArgs, present,
-  readCached, readResults, realpathLoose, refUpdates, residentBusy, RESIDENT_STATUS, runCommands, runsLinux, selectAffected, snapshot, startLinux, systemDriveNotes, testEnvironment, testsRun,
+  readCached, readResults, realpathLoose, refUpdates, residentBusy, RESIDENT_STATUS, residentStatusPath, runCommands, runsLinux, selectAffected, snapshot, startLinux, systemDriveNotes, testEnvironment, testsRun,
   toWslPath, verifySuites, watchdogLevels, windowsPathOf, withFailureReport, worktree, worktreePath, writeCached, YIELD_TIMEOUT_MS, yieldToResident } from './local-verify.mjs';
 import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 
@@ -103,8 +103,11 @@ test('the resident is busy only while a fresh status page names a batch that is 
   let asked;
   residentBusy({ readText: (file) => { asked = file; return '{}'; } });
   assert.equal(asked, RESIDENT_STATUS);
-  assert.equal(RESIDENT_STATUS, process.platform === 'win32' ? 'C:\\ProgramData\\CluedIndependentCI\\resident\\state\\status.json'
-    : '/mnt/c/ProgramData/CluedIndependentCI/resident/state/status.json');
+  // A node not yet reinstalled since the rename still publishes under the old directory.
+  assert.match(residentStatusPath({ exists: (file) => file.includes('CluedIndependentCI') }), /CluedIndependentCI/);
+  assert.match(residentStatusPath({ exists: () => true }), /WhimwrenIndependentCI/);
+  assert.equal(residentStatusPath({ exists: () => false }), process.platform === 'win32' ? 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\state\\status.json'
+    : '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/state/status.json');
 });
 
 test('yielding: waits while the resident runs, says why, keeps the run alive, goes on when it is idle or the wait is used up', () => {
@@ -238,7 +241,7 @@ test('paths, keys and the environment the commands get', () => {
     assert.notEqual(dependencyKey({ lock: 'lock', packageJson, nodeVersion: 'v24.19.0', platform: 'win32', ...changed }), key, JSON.stringify(changed));
   }
   const env = testEnvironment({ Path: 'C:\\bin', HOME: '/h', TEMP: '/t', LC_ALL: 'C', HTTPS_PROXY: 'p', GITHUB_TOKEN: 'secret', SUPABASE_URL: 's',
-    CLUED_HOME: 'c', NODE_OPTIONS: '--x', CI: 'true' }, { CI_BASE_SHA: 'm' }, 'linux');
+    WHIMWREN_HOME: 'c', NODE_OPTIONS: '--x', CI: 'true' }, { CI_BASE_SHA: 'm' }, 'linux');
   // Codex review of 2ee162c2, high 1: local-verify's commands get the selector's test environment, fake identity included.
   const identity = new Set([...Object.keys(selection.fakeIdentityEnv('d')), 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST']);
   const own = (vars) => Object.fromEntries(Object.entries(vars).filter(([name]) => !identity.has(name)));
@@ -899,14 +902,14 @@ test('a command that runs Node tests and runs none is a failure, never a pass', 
 // lists (#1015). The change touched the resident engine and the offline drill's
 // inputs; a hand-picked suite list left out offline-drill and CI failed there (task 70e5f450).
 const PR_1015_FILES = [
-  'apps/clued-cloud/worker/generated/components.ts',
+  'apps/whimwren-cloud/worker/generated/components.ts',
   'config/whimwren-components.json',
   'scripts/ci/whimwren-independent-publication-port.mjs',
   'scripts/ci/local-verify-concurrency.test.mjs',
   'scripts/ci/local-verify.mjs',
   'scripts/ci/local-verify.test.mjs',
   'work/independent-ci-resident-v1/DESIGN.md',
-  'work/independent-ci-resident-v1/linux/bin/clued-ci-resident-linux',
+  'work/independent-ci-resident-v1/linux/bin/whimwren-ci-resident-linux',
   'work/independent-ci-resident-v1/src/classify.mjs',
   'work/independent-ci-resident-v1/src/engine-windows.mjs',
   'work/independent-ci-resident-v1/src/executor.mjs',
@@ -946,14 +949,14 @@ test('--affected selects exactly what the ci-suites job selects, from the select
 });
 
 test('--affected: a change only to the application selects no ci-suites suite, and the selection decides what else', () => {
-  const files = ['apps/clued-cloud/src/lib/example.ts'];
+  const files = ['apps/whimwren-cloud/src/lib/example.ts'];
   const picked = selectAffected(selection, files);
   assert.deepEqual(forCheck(picked, 'ci-suites').suites, selection.selectSuites('ci-suites', files).suites);
   assert.deepEqual(forCheck(picked, 'ci-suites').suites, []);
   assert.deepEqual(picked.suites, ['clued-cloud']);
   assert.equal(picked.lines[0], 'ci-suites: no file this check covers changed; suites: none');
   // the schema files add the schema check (package.json is also locked by the reconcile registry)
-  assert.deepEqual(selectAffected(selection, ['apps/clued-cloud/package.json']).suites, ['pinned-registries', 'mechanical-outputs', 'clued-cloud', 'production-schema']);
+  assert.deepEqual(selectAffected(selection, ['apps/whimwren-cloud/package.json']).suites, ['pinned-registries', 'mechanical-outputs', 'clued-cloud', 'production-schema']);
   // a change to the selection itself selects every suite of every check, files unknown too, with no per-file reasons for the unknown
   assert.equal(selectAffected(selection, ['scripts/ci/ci-required-selection.mjs']).selections[0].suites.length, Object.keys(selection.SUITES['ci-suites']).length);
   const unknown = selectAffected(selection, null);
@@ -986,15 +989,15 @@ test('--affected asks the selection it is given and holds no list of its own', (
 
 test('--affected: the branch against main, as the pull request lists it, picks the suites that go to both sides', (t) => {
   const { dir, git, commit } = repository(t);
-  fs.mkdirSync(path.join(dir, 'apps/clued-cloud/src'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'apps/whimwren-cloud/src'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'work/independent-ci-resident-v1/drill'), { recursive: true });
-  commit({ 'README.md': 'x', 'apps/clued-cloud/src/moved.ts': 'moved' });
+  commit({ 'README.md': 'x', 'apps/whimwren-cloud/src/moved.ts': 'moved' });
   git('switch', '-q', '-c', 'branch');
-  commit({ 'apps/clued-cloud/src/a.ts': 'a' });
+  commit({ 'apps/whimwren-cloud/src/a.ts': 'a' });
   const application = git('rev-parse', 'HEAD');
   commit({ 'work/independent-ci-resident-v1/drill/offline-drill.mjs': 'd' });
   const drill = git('rev-parse', 'HEAD');
-  git('mv', 'apps/clued-cloud/src/moved.ts', 'work/independent-ci-resident-v1/drill/moved.ts');
+  git('mv', 'apps/whimwren-cloud/src/moved.ts', 'work/independent-ci-resident-v1/drill/moved.ts');
   git('commit', '-q', '-m', 'move');
   const moved = git('rev-parse', 'HEAD');
   git('switch', '-q', 'main');
@@ -1002,13 +1005,13 @@ test('--affected: the branch against main, as the pull request lists it, picks t
   const main = git('rev-parse', 'HEAD');
   const chosen = (head) => chooseSuites(dir, head, main, selection);
   assert.deepEqual(chosen(application).suites, ['clued-cloud'], "main's own commits are not the branch's");
-  assert.deepEqual(chosen(application).files, ['apps/clued-cloud/src/a.ts']);
+  assert.deepEqual(chosen(application).files, ['apps/whimwren-cloud/src/a.ts']);
   // The fleet delivery migration test also depends on the resident tree.
   assert.deepEqual(chosen(drill).suites, ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill',
     'source-v2-node', 'source-v2-python', 'fleet-contract', 'fleet-publish-chain', 'admission-self-tests', 'clued-cloud', 'production-schema']);
   // a rename counts under both names, as the pull request lists it
   assert.deepEqual(chosen(moved).files.filter((file) => file.endsWith('moved.ts')),
-    ['apps/clued-cloud/src/moved.ts', 'work/independent-ci-resident-v1/drill/moved.ts']);
+    ['apps/whimwren-cloud/src/moved.ts', 'work/independent-ci-resident-v1/drill/moved.ts']);
   // linuxScript turns each chosen suite into a --suite of the Linux run's command line
   const candidate = 'a'.repeat(40);
   const script = linuxScript({ bundle: null, refs: '/r', tool: '/t', run: 'r', candidate, main, suites: chosen(drill).suites });

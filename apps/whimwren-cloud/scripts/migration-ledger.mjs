@@ -541,7 +541,7 @@ export function buildLedger({ history, migrations, historyOnly = {}, previous = 
   const carried = new Set(rows.map((row) => row.source));
   const ledger = {
     contract: LEDGER_CONTRACT,
-    database_project: previous?.database_project ?? 'clued-prod',
+    database_project: previous?.database_project ?? 'whimwren-prod',
     exported_at: exportedAt,
     history_through: rows.at(-1)?.version ?? null,
     row_count: rows.length,

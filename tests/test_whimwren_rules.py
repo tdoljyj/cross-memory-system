@@ -25,9 +25,9 @@ TEMPLATES = json.loads((ROOT / "tests" / "fixtures" / "whimwren_rules" / "entrie
 
 RULE = "每次部署前都要先备份数据库"
 RECORD = "0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
-MUTATE = "mcp__plugin_whimwren-auto_whimwren__whimwren_record_mutate"
+MUTATE = "mcp__plugin_whimwren_whimwren__whimwren_record_mutate"
 SEARCH = "mcp__1f2e3d4c__whimwren_memory_search"
-BRIEF = "mcp__plugin_whimwren-auto_whimwren__whimwren_rules_brief"
+BRIEF = "mcp__plugin_whimwren_whimwren__whimwren_rules_brief"
 
 
 def fill(value, fields: dict):
@@ -68,6 +68,10 @@ def write_rule(rid: str, status: str = "committed") -> list:
 
 def full(fingerprint: str) -> dict:
     return entry("hook_context", text=f"whimwren-rules:{fingerprint}\n- 规矩全文（测试内容）")
+
+
+def at(moment: str, entries: list) -> list:
+    return [{**one, "timestamp": moment} for one in entries]
 
 
 class Harness(unittest.TestCase):
@@ -333,6 +337,23 @@ class SuspectedSecretTest(Harness):
                 ("password from " + "1234" + "56" + f" to {new}" + tail, f"password from {mask} to {mask}" + tail))):
             with self.subTest(case=index):
                 self.assertEqual(rules.mask(text), text if expected is None else expected)
+
+    def test_a_code_block_after_another_line_still_masks_its_value(self):
+        value = self.VALUE
+        for index, text in enumerate((
+                f"- 把密码改成：\n- 说明项\n```text\n{value}\n```",
+                f"密码是：\n说明行\n```text\n{value}\n```",
+                f"密码在下面\n```text\n{value}\n```")):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", value)
+
+    def test_a_change_whose_new_value_starts_with_a_key_word_still_masks_the_old(self):
+        rules, old, mask = load_rules(), "Xyz98765" + "abc", self.MASK
+        for index, (text, expected) in enumerate((
+                (f"把密码从 {old} 改成 password", f"把密码从 {mask} 改成 {mask}"),
+                (f"记住，密码从 {old} 改成 password2026", f"记住，密码从 {mask} 改成 {mask}"))):
+            with self.subTest(case=index):
+                self.assertEqual(rules.mask(text), expected)
 
     def test_a_strong_value_is_masked_however_the_sentence_is_worded(self):
         rules, value = load_rules(), self.VALUE
@@ -670,6 +691,16 @@ class DeliveryTest(Harness):
         self.log("s", [entry("compact_boundary"), said("又压缩了")])
         self.assertIn(self.MISSING, self.prompt("s", "继续"))
 
+    def test_11_text_fetched_during_compaction_is_logged_before_its_boundary(self):
+        self.log("s", [full("aaaa1111"), human("开始"), said("好")])
+        self.log("s", [full("aaaa1111"), entry("compact_boundary"), entry("compact_summary", text="摘要"), said("接着做")])
+        self.assertNotIn(self.MISSING, self.prompt("s", "继续"))
+        # The same text added for a message, not by SessionStart, was compacted away with it.
+        lost = full("aaaa1111")
+        lost["attachment"].update(hookName="UserPromptSubmit", hookEvent="UserPromptSubmit")
+        self.log("s", [human("再来"), lost, entry("compact_boundary"), said("接着做")])
+        self.assertIn(self.MISSING, self.prompt("s", "继续"))
+
     def test_11_cleared_session_without_the_text_is_asked(self):
         self.log("cleared", [human("开始"), said("好")])
         self.assertIn(self.MISSING, self.prompt("cleared", "继续"))
@@ -702,6 +733,143 @@ class DeliveryTest(Harness):
     def test_stop_does_not_check_delivery_where_the_prompt_hook_is_not_wired(self):
         self.log("s", [human("开始"), said("好")])
         self.assertEqual(self.stop("s").returncode, 0)
+
+
+class LongSessionTest(Harness):
+    """Only the end of a long transcript is read; what was not read is not guessed."""
+    LIMIT = 20000
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.env["WHIMWREN_TRANSCRIPT_TAIL_BYTES"] = str(self.LIMIT)
+
+    def pad(self, session: str, subagent: str = "") -> None:
+        self.log(session, [said("x" * 1000) for _ in range(self.LIMIT // 1000 + 2)], subagent)
+
+    def test_20_local_memory_only_is_blocked(self):
+        self.pad("s")
+        self.log("s", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+        self.assertGreater(self.transcript("s").stat().st_size, self.LIMIT)
+        self.assertEqual(self.write_tool("s", self.memory_file(), RULE).get("permissionDecision"), "deny")
+
+    def test_delivery_is_judged_only_from_what_was_read(self):
+        del self.env["WHIMWREN_RULES_DELIVERY"]
+        missing = DeliveryTest.MISSING
+        self.log("early", [full("aaaa1111"), human("开始")])
+        self.pad("early")
+        self.assertNotIn(missing, self.prompt("early", "继续"), "the text may be in the part not read")
+        self.pad("s")
+        self.log("s", [entry("compact_boundary"), said("接着做")])
+        self.assertIn(missing, self.prompt("s", "继续"))
+        # The part that is read moves on, and the same boundary is now nearer its start.
+        self.log("s", [said("x" * 1000) for _ in range(5)])
+        self.assertNotIn(missing, self.prompt("s", "再继续"), "the same absence is reported once as the session grows")
+        self.log("s", [full("aaaa1111")])
+        self.assertNotIn(missing, self.prompt("s", "继续"))
+
+    def test_kept_rule_is_not_dropped_when_its_message_was_not_read(self):
+        rid = self.keep("s")
+        self.pad("s")
+        self.log("s", [human(f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">", "p1")])
+        self.stop("s")
+        self.assertEqual([path.stem for path in self.kept()], [rid])
+
+    def test_pasted_text_that_was_read_is_still_dropped(self):
+        self.pad("s")
+        self.prompt("s", RULE, "p2")
+        self.assertEqual(len(self.kept()), 1)
+        self.log("s", [human("上一条", "p1"), said("好"), human(
+            f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">", "p2"), said("好")])
+        self.stop("s")
+        self.assertEqual(self.kept(), [])
+
+    def test_receipt_in_a_long_subagent_transcript_settles(self):
+        rid = self.keep("s")
+        self.pad("s", "a1")
+        self.log("s", write_rule(rid), "a1")
+        self.stop("s")
+        self.assertEqual(self.kept(), [])
+
+    def test_kept_rule_without_a_message_id_is_not_dropped_when_its_message_was_not_read(self):
+        pasted = f"看看这段\n<pasted_content id=\"1\">\n{RULE}\n</pasted_content id=\"1\">"
+        rid = self.keep("s", prompt_id="")
+        self.pad("s")
+        self.log("s", [human("先看别的", "p8"), human(pasted, "p9"), said("好")])
+        self.stop("s")
+        self.assertEqual([path.stem for path in self.kept()], [rid])
+
+    def early_subagent(self, session: str, entries: list) -> None:
+        """A subagent that finished before the part of the session that is still read."""
+        self.log(session, at("2026-01-01T00:00:00Z", entries), "early")
+        self.log(session, at("2026-01-01T01:00:00Z", [said("x" * 1000) for _ in range(self.LIMIT // 1000 + 2)]))
+
+    def test_early_subagent_receipt_allows_the_local_write(self):
+        for session, receipt in (("with", write_rule("some-retention")), ("without", [said("没写")])):
+            self.early_subagent(session, receipt)
+            self.log(session, at("2026-01-01T02:00:00Z", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []})))
+        self.assertEqual(self.write_tool("with", self.memory_file(), RULE), {})
+        self.assertEqual(self.write_tool("without", self.memory_file(), RULE).get("permissionDecision"), "deny")
+
+    def test_early_subagent_receipt_settles_and_is_not_an_unsaved_write(self):
+        rid = self.keep("s")
+        self.early_subagent("s", write_rule(rid))
+        proc = self.stop("s")
+        self.assertEqual(self.kept(), [])
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "", ""), "its checkpoint may not have been read")
+
+    def test_receipt_beyond_the_total_of_the_subagents_settles(self):
+        rid = self.keep("s")
+        self.log("s", write_rule(rid), "a0")
+        self.pad("s", "a1")
+        self.date("a0", 60)
+        self.assertLess(self.transcript("s").stat().st_size, self.LIMIT)
+        self.stop("s")
+        self.assertEqual(self.kept(), [])
+
+    def date(self, subagent: str, later: float) -> None:
+        """Date a subagent's file `later` seconds after a1's was written, and a1's after that."""
+        folder = self.transcript("s").with_suffix("") / "subagents"
+        written = (folder / "agent-a1.jsonl").stat().st_mtime
+        for name, seconds in ((subagent, later), ("a1", 120)):
+            os.utime(folder / f"agent-{name}.jsonl", (written + seconds, written + seconds))
+
+    def test_subagent_that_ended_before_the_rule_was_kept_is_not_searched(self):
+        rid = self.keep("s")
+        self.log("s", write_rule(rid), "a0")
+        self.pad("s", "a1")
+        self.date("a0", -3600)
+        self.stop("s")
+        self.assertEqual([path.stem for path in self.kept()], [rid])
+
+    def many_sessions(self) -> tuple:
+        """Two kept rules in each of three long sessions, listed so that the sessions alternate."""
+        rules, items = load_rules(), []
+        for index in range(6):
+            session = f"m{index % 3}"
+            items.append(rules.retain(self.data, "quote", session, str(self.transcript(session)), RULE + str(index),
+                                      prompt_id=f"p{index}"))
+        for index in range(3):
+            self.pad(f"m{index}")
+        return rules, items
+
+    def test_each_session_is_read_once_for_all_its_rules(self):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            rules, items = self.many_sessions()
+            read = []
+            tail = rules.guard.tail_text
+            with mock.patch.object(rules.guard, "tail_text", lambda path: read.append(path.stem) or tail(path)):
+                left = rules.settle(items)
+        self.assertEqual(len(left), 6)
+        self.assertEqual(sorted(read), ["m0", "m1", "m2"])
+
+    def test_rules_not_reached_in_time_are_neither_judged_nor_dropped(self):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            rules, items = self.many_sessions()
+            with mock.patch.object(rules, "READ_SECONDS", -1):
+                self.assertEqual({verdict for _, verdict in rules.settle(items)}, {"unread"})
+                context = rules.carry(self.data, "next", "", "", 9000)
+        self.assertEqual(len(self.kept()), 6)
+        self.assertIn("还有 6 条", context)
 
 
 class LocalMemoryTest(Harness):
@@ -933,7 +1101,7 @@ def handlers(event: str) -> list:
 
 
 def rules_brief(event: str, **extra) -> dict:
-    return {"type": "mcp_tool", "server": "plugin:whimwren-auto:whimwren", "tool": "whimwren_rules_brief",
+    return {"type": "mcp_tool", "server": "plugin:whimwren:whimwren", "tool": "whimwren_rules_brief",
             "input": {"event": event, "client_session_id": "${session_id}", **extra}, "timeout": 30}
 
 
@@ -944,11 +1112,10 @@ class PluginWiringTest(unittest.TestCase):
         self.assertEqual(json.loads((PLUGIN / ".mcp.json").read_text(encoding="utf-8")), {"mcpServers": {
             "whimwren": {"type": "http", "url": "https://whimwren.com/mcp?via=plugin"}}})
 
-    def test_the_plugin_is_not_named_after_its_skill(self) -> None:
-        # A Skill uploaded to a claude.ai account reaches the desktop app as a plugin named after the Skill, and
-        # Claude Code drops an installed plugin of the same name whole: no hooks, no connection.
+    def test_there_is_one_plugin_and_it_is_called_whimwren(self) -> None:
+        # Owner 2026-12-26: one plugin, Whimwren; features are upgrades of it, never a second plugin.
         name = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
-        self.assertNotIn(name, [skill.name for skill in (PLUGIN / "skills").iterdir()])
+        self.assertEqual(name, "whimwren")
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual([entry["name"] for entry in market["plugins"]], [name])
         wired = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]

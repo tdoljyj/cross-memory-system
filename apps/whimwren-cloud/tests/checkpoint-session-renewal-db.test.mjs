@@ -16,7 +16,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("a committed checkpoint renews the session without a second resume", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-session-renewal-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-session-renewal-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",

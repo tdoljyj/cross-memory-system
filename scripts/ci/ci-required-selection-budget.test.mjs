@@ -45,7 +45,7 @@ test('B2: an unsharded command reports seconds for all its files and the metrono
 });
 
 test('B3: {tests:} puts untimed files first, then heaviest first, and falls back to alphabetical order', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-budget-order-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-budget-order-'));
   t.after(() => removeTestDirectory(temp));
   const suite = SUITE_COMMANDS['resident-node'][0];
   const cwd = path.join(temp, suite.cwd);
@@ -80,7 +80,7 @@ test('fixture [needs:non-elevated]', () => { throw new Error('must be skipped');
 });
 
 test('resident-node: a free slot takes the next file while an earlier slot is still busy', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-budget-slots-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-budget-slots-'));
   t.after(() => removeTestDirectory(temp));
   const suite = SUITE_COMMANDS['resident-node'][0];
   const cwd = path.join(temp, suite.cwd);

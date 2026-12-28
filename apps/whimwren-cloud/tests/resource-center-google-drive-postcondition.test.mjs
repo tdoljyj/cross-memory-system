@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { createGoogleDriveCreatePostconditionVerifier } from "../../../kernel/host/resource-center-google-drive-postcondition.mjs";
 
-const root = "G:/pilot/Clued_资料中心";
+const root = "G:/pilot/Whimwren_资料中心";
 const folder = "application/vnd.google-apps.folder";
 const metadata = (id, name, parent, extra = {}) => ({ id, name, parents: [parent],
   version: "1", trashed: false, mimeType: folder, ...extra });
 function fixture({ file = false, missing = 0, alter = () => {}, options = {} } = {}) {
   const content = "合成测试\n";
-  const files = { root: metadata("root", "Clued_资料中心", "container"),
+  const files = { root: metadata("root", "Whimwren_资料中心", "container"),
     track: metadata("track", "20_P_产品与体验", "root"),
     topic: metadata("topic", "topic", "track", file ? { mimeType: "text/plain",
       size: String(Buffer.byteLength(content)), sha256Checksum: createHash("sha256").update(content).digest("hex") } : {}) };

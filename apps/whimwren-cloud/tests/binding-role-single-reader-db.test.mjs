@@ -70,7 +70,7 @@ async function withDatabase(prefix, body) {
 }
 
 test('a role row that has not started is in force for neither PR door', { timeout: 300000 }, async t => {
-  await withDatabase('clued-role-reader-', async ({ admin, connect }) => {
+  await withDatabase('whimwren-role-reader-', async ({ admin, connect }) => {
     const user = uuid();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'role-reader@example.invalid',now())", [user]);
     const token = hash();
@@ -119,7 +119,7 @@ test('a role row that has not started is in force for neither PR door', { timeou
 
 // 2026-11-12: the Owner's one-click handover gave ci-admission to a node five Source generations behind and CI stood still.
 test('a ci-admission handover lands only on a node fit to take over; the watchdog alerts instead', { timeout: 300000 }, async t => {
-  await withDatabase('clued-handover-target-', async ({ admin, connect }) => {
+  await withDatabase('whimwren-handover-target-', async ({ admin, connect }) => {
     const anon = await connect('anon');
     const human = await connect('authenticated');
     const ACCEPTED = hash(), BEHIND = hash();

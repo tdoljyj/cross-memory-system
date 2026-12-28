@@ -46,7 +46,7 @@ function world({ trust = { script_identity: 'ok', public_jwk: jwk }, trustStatus
   return { calls, rpcs: () => calls.map(c => c.rpc), fetchImpl };
 }
 async function call(w, body, { method = 'POST', environment = env } = {}) {
-  const response = await m.handleScriptIdentityV1(new Request('https://clued.test' + m.SCRIPT_IDENTITY_PATH, { method,
+  const response = await m.handleScriptIdentityV1(new Request('https://whimwren.test' + m.SCRIPT_IDENTITY_PATH, { method,
     headers: { 'content-type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body) : undefined }),
   environment, { fetchImpl: w.fetchImpl, now: () => NOW });
   return { status: response.status, door: response.headers.get('x-whimwren-script-identity'),
@@ -57,7 +57,7 @@ test('B8：脚本身份门的回执头只发新名，旧名不再发', async () 
   assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER, 'x-whimwren-script-identity');
   assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER_CURRENT, undefined);
   assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADERS, undefined);
-  const send = async (body, w) => m.handleScriptIdentityV1(new Request('https://clued.test' + m.SCRIPT_IDENTITY_PATH, { method: 'POST',
+  const send = async (body, w) => m.handleScriptIdentityV1(new Request('https://whimwren.test' + m.SCRIPT_IDENTITY_PATH, { method: 'POST',
     headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env, { fetchImpl: w.fetchImpl, now: () => NOW });
   const body = await signed();
   // 三个出口：成功答复、拒绝答复、内层报错原样透传。
@@ -154,7 +154,7 @@ const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `whimwren_bnd_${'w'.repeat(43)}`;
-const rpcRequest = (token, method, params) => new Request('https://clued.test/mcp', { method: 'POST',
+const rpcRequest = (token, method, params) => new Request('https://whimwren.test/mcp', { method: 'POST',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }) });
 
@@ -165,7 +165,7 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
   const tool = on.find(t => t.name === 'whimwren_script_identity_register');
   assert.ok(tool, 'advertised with work claims on');
   assert.ok(!off.some(t => t.name === 'whimwren_script_identity_register'), 'hidden with work claims off');
-  assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:write']);
+  assert.deepEqual(tool._meta['whimwren/requiredScopes'], ['context:write']);
   assert.deepEqual([tool.annotations.readOnlyHint, tool.annotations.destructiveHint, tool.annotations.idempotentHint], [false, false, true]);
   const Ajv = createRequire(import.meta.url)('ajv');
   const validate = new Ajv({ allErrors: true }).compile(tool.inputSchema);
@@ -194,7 +194,7 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
     const oauth = (await (await worker.fetch(rpcRequest('account-or-legacy-oauth-token', 'tools/call',
       { name: 'whimwren_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
     assert.equal(oauth.isError, false, JSON.stringify(oauth));
-    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['whimwren_oauth_call', 'clued_script_identity_register']);
+    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['whimwren_oauth_call', 'whimwren_script_identity_register']);
     const before = calls.length;
     const hidden = await worker.fetch(rpcRequest(bindingToken, 'tools/call',
       { name: 'whimwren_script_identity_register', arguments: args }), disabled, ctx);

@@ -40,7 +40,7 @@ try {
 }catch(e){process.stdout.write(JSON.stringify({error:e.code??e.message}));process.exitCode=2;}
 `;
 async function fixture(t) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clued-daily-process-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-daily-process-"));
   await fs.writeFile(path.join(dir, "jobs.jsonl"), "");
   await fs.writeFile(path.join(dir, "effects.jsonl"), "");
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

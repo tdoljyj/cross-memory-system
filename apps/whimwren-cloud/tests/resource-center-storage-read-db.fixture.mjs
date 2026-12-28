@@ -1,3 +1,4 @@
+import { internalStringBrand } from './legacy-name-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -35,7 +36,7 @@ export async function testStorageRead(t, admin, server, user, decision,{demandRe
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/storage-read-${suffix}/Clued_资料中心`, rootId = `read-root-${suffix}`;
+    const suffix = randomUUID(), root = `/storage-read-${suffix}/Whimwren_资料中心`, rootId = `read-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `storage-read/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `read-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -164,7 +165,7 @@ export async function testStorageRead(t, admin, server, user, decision,{demandRe
         await first.query('begin');await second.query('begin');
         await first.query("select whimwren_private.storage_read_evaluate_v1($1,$2,'read')",[client.token,target.connection]);
         await second.query("select whimwren_private.storage_read_evaluate_v1($1,$2,'read')",[client.token,target.connection]);
-        assert.match(p1.proof,/^clued_srp_[0-9a-f]{64}$/);
+        assert.match(p1.proof,new RegExp(`^${await internalStringBrand(admin)}_srp_[0-9a-f]{64}$`));
         const a1=randomUUID();
         const busy=await refresh(first,{action:'claim',connection_id:target.connection,attempt_id:a1,demand_proof:p1.proof});
         assert.equal(busy.status,'busy','upgrade cannot block while another transaction holds root S');

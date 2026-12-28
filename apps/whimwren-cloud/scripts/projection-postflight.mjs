@@ -123,7 +123,7 @@ export async function main(argv = process.argv.slice(2), { periodMinutes, runGat
   }
   // The conclusion first; the scratch directory after. A failed clean-up
   // (EBUSY, EACCES) only adds a warning and changes nothing written.
-  const record = { contract: 'clued.production-projection-postflight.v1', ...conclusion, finished_at: new Date().toISOString() };
+  const record = { contract: 'whimwren.production-projection-postflight.v1', ...conclusion, finished_at: new Date().toISOString() };
   try {
     writeConclusion(out, `${JSON.stringify(record, null, 2)}\n`);
     log(`projection postflight ${record.status}${record.reason ? `: ${record.reason}` : ''}`);

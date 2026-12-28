@@ -10,7 +10,7 @@ import { evaluateResourceCenterMutation } from "../../../kernel/policy/resource-
 // StorageFullCapability.v0.1 P5 (Decisions ba02734a, 7f9daf68): the Drive
 // trash/untrash effect, verifier and provider identity, against an in-memory
 // Drive. Never Google.
-const ROOT = "G:/test/Clued_资料中心", TRACK = ROOT + "/20_P_产品与体验";
+const ROOT = "G:/test/Whimwren_资料中心", TRACK = ROOT + "/20_P_产品与体验";
 const profile = { profile_id: "destructive-test", profile_version: "test/1", managed_root: ROOT };
 const intent = "10000000-0000-4000-8000-000000000005";
 const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
@@ -20,7 +20,7 @@ const FOLDER = "application/vnd.google-apps.folder";
 const folder = (id, name, parent, trashed = false) => ({ id, name, parents: [parent], version: "1", trashed, mimeType: FOLDER });
 
 function drive({ trashed = false } = {}) {
-  const files = new Map([["root", folder("root", "Clued_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
+  const files = new Map([["root", folder("root", "Whimwren_资料中心", "container")], ["track", folder("track", "20_P_产品与体验", "root")],
     ["other", folder("other", "other", "track")], ["dir", { ...folder("dir", "empty", "track", trashed), version: "4" }],
     ["file", { id: "file", name: "a.txt", parents: ["track"], version: "5", trashed, mimeType: "text/plain", ...CONTENT_FIELDS }]]);
   const ownership = { owned_by_me: true, can_trash: true, can_untrash: true };

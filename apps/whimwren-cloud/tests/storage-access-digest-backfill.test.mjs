@@ -9,7 +9,7 @@ import { build } from "esbuild";
 import { googleDriveAccessDigest, googleDriveSharingDigest } from "../../../kernel/host/resource-center-google-drive-sharing.mjs";
 
 // Storage step 2 (Task e2eb07d1): the scheduled access digest backfill.
-const dir = await mkdtemp(path.join(os.tmpdir(), "clued-access-digest-backfill-"));
+const dir = await mkdtemp(path.join(os.tmpdir(), "whimwren-access-digest-backfill-"));
 async function load(name) {
   const outfile = path.join(dir, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL("../worker/" + name + ".ts", import.meta.url))], outfile, bundle: true,
@@ -67,7 +67,7 @@ async function fixture({ drive = {}, token = {}, load = {}, directories, renewal
     if(url.pathname.endsWith('/whimwren_storage_refresh_worker_v1')){
       if(input2.action==='prepare_credential')return Response.json({contract:'whimwren.storage-demand-preflight/1',...context,
         credential_version:version,credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,
-        renewal_enabled:enabled,refresh_state:'idle',proof:'clued_srp_'+'b'.repeat(64)});
+        renewal_enabled:enabled,refresh_state:'idle',proof:'whimwren_srp_'+'b'.repeat(64)});
       if(input2.action==='observe_credential')return Response.json({status:'current'});
       if(input2.action==='claim')return Response.json({...context,credential_version:version,credential_envelope:envelope,status:'acquired',
         attempt_id:input2.attempt_id,root_folder_id:'root',root_parent_id:'parent',expires_at:new Date(Date.now()+120000).toISOString()});

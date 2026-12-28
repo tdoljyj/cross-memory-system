@@ -37,7 +37,7 @@ function fixture(source = 'consent', extraAuth = {}) {
   const environment = {
     AbortController, Error, TypeError, encodeURIComponent, URL,
     window: { setTimeout(cb) { const id = ++seq; timers.set(id, cb); return id; }, clearTimeout(id) { timers.delete(id); },
-      location: { origin: 'https://clued.example.test', assign(url) { navigations.push(url); } } },
+      location: { origin: 'https://whimwren.example.test', assign(url) { navigations.push(url); } } },
     fetch(url, options) { let resolve; const promise = new Promise(done => { resolve = done; }); requests.push({ url, options, resolve }); return promise; },
   };
   function load(key) {
@@ -164,7 +164,7 @@ test('password recovery uses existing home callback, prevents duplicate requests
   const first = submit(); const second = submit();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].email, 'person@example.test');
-  assert.equal(calls[0].options.redirectTo, 'https://clued.example.test/?type=recovery');
+  assert.equal(calls[0].options.redirectTo, 'https://whimwren.example.test/?type=recovery');
   calls[0].resolve({ error: null }); await Promise.all([first, second]); await f.settle();
   assert.ok(f.text().includes('如果该邮箱可以恢复账户'));
   assert.equal(f.requests.length, 0); // No live fetch or protected-data read occurred.

@@ -934,8 +934,8 @@ function siteFacts(observedAt, extra = {}) {
   return {
     contract: FLEET_FACTS_CONTRACT, collectorVersion: FLEET_FACTS_COLLECTOR_VERSION, observedAt, nodeId: null,
     inventory: { ok: true, code: null, complete: false, residue: [], unknown: [], companionHiveUnloadable: true },
-    hive: { ok: true, code: null, sid: 'S-1-5-21-1-2-3-1008', profileDirectory: 'C:\\Users\\clued-companion', rc: 1009 },
-    profileVhdx: { ok: true, code: null, complete: true, paths: ['C:\\Users\\clued-companion\\AppData\\Local\\wsl\\data\\ext4.vhdx'] },
+    hive: { ok: true, code: null, sid: 'S-1-5-21-1-2-3-1008', profileDirectory: 'C:\\Users\\whimwren-companion', rc: 1009 },
+    profileVhdx: { ok: true, code: null, complete: true, paths: ['C:\\Users\\whimwren-companion\\AppData\\Local\\wsl\\data\\ext4.vhdx'] },
     install: { listable: true, code: null, files: [
       { name: 'backfill-manifest.json', size: 75, sha256: sha('backfill') },
       { name: 'companion-account.json', size: 300, sha256: sha('account') },
@@ -981,7 +981,7 @@ test('心跳可选键 fleet_facts：合契约的存成该节点最新一行，�
   assert.equal(String(rows[0].heartbeat_sequence), String(rows[0].liveness_sequence), '存的不是这一拍的序号');
   const first = rows[0];
 
-  for (const bad of [{ ...facts, contract: 'clued.independent-ci.fleet-facts/0' }, { ...facts, collectorVersion: '1' },
+  for (const bad of [{ ...facts, contract: 'whimwren.independent-ci.fleet-facts/0' }, { ...facts, collectorVersion: '1' },
     { ...facts, observedAt: 'not a time' }, 'facts', [facts]]) {
     const reply = await report(holder, 'ACTIVE', { fleet_facts: bad });
     assert.equal(reply.status, 'ok', `不合契约的 fleet_facts 挡了心跳：${JSON.stringify(reply)}`);

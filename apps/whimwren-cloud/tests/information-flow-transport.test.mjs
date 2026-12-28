@@ -2,31 +2,24 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
-// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
-const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
-
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: 'true',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
 };
 const bindingToken = `whimwren_bnd_${'i'.repeat(43)}`;
 const candidateId = '33333333-3333-4333-8333-333333333333';
-const informationFlowTools = ['clued_intake_submit', 'clued_intake_list', 'clued_intake_withdraw',
-  'clued_knowledge_propose', 'clued_context_pack'];
-// 489152fa B6 batch 1: tools/list publishes whimwren_* names; B8-G: tools/call
-// takes them too (mcp() sends the public name of the internal clued_* names below).
-const informationFlowPublicTools = informationFlowTools.map((name) => 'whimwren_' + name.slice('clued_'.length));
+const informationFlowTools = ['whimwren_intake_submit', 'whimwren_intake_list', 'whimwren_intake_withdraw',
+  'whimwren_knowledge_propose', 'whimwren_context_pack'];
 
 function mcp(token, name, args = {}) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: name, arguments: args } }),
   });
 }
 
 function rest(pathname, { method = 'POST', token = 'account-jwt', body } = {}) {
-  return new Request(`https://clued.test${pathname}`, {
+  return new Request(`https://whimwren.test${pathname}`, {
     method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -52,16 +45,16 @@ async function withStorage(handler, run) {
 
 test('the five Information Flow MCP tools are advertised with scopes, and no promotion tool exists', async () => {
   const worker = await loadContinuityWorker();
-  const list = async (flags) => (await (await worker.fetch(new Request('https://clued.test/mcp', {
+  const list = async (flags) => (await (await worker.fetch(new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), flags, {})).json()).result.tools;
   const tools = await list(env);
-  for (const name of informationFlowPublicTools) assert.ok(tools.find((tool) => tool.name === name), name);
+  for (const name of informationFlowTools) assert.ok(tools.find((tool) => tool.name === name), name);
   assert.ok(!tools.some((tool) => /promot|confirm|reject|polic|withdrawal/.test(tool.name)),
     'confirmation, promotion, policy and Evidence withdrawal stay Native-only');
-  const scopes = Object.fromEntries(tools.filter((tool) => informationFlowPublicTools.includes(tool.name))
-    .map((tool) => [tool.name, tool._meta['clued/requiredScopes']]));
+  const scopes = Object.fromEntries(tools.filter((tool) => informationFlowTools.includes(tool.name))
+    .map((tool) => [tool.name, tool._meta['whimwren/requiredScopes']]));
   assert.deepEqual(scopes, {
     whimwren_intake_submit: ['context:write'], whimwren_intake_list: ['context:read'],
     whimwren_intake_withdraw: ['context:write'], whimwren_knowledge_propose: ['context:write'],
@@ -73,7 +66,7 @@ test('the five Information Flow MCP tools are advertised with scopes, and no pro
     assert.ok(!(smuggled in submit.inputSchema.properties), smuggled);
   }
   const disabled = await list({ ...env, PROJECT_VIEWS_V2: 'false' });
-  assert.ok(!disabled.some((tool) => informationFlowPublicTools.includes(tool.name)));
+  assert.ok(!disabled.some((tool) => informationFlowTools.includes(tool.name)));
 });
 
 test('Binding and OAuth MCP calls reach the Binding entries; REST reaches the account entries', async () => {
@@ -86,7 +79,7 @@ test('Binding and OAuth MCP calls reach the Binding entries; REST reaches the ac
       }
     }
     assert.deepEqual(calls.map(({ rpc, body }) => [rpc, body.p_tool ?? null]), informationFlowTools.flatMap((name) =>
-      [[name.replace(/^clued_/, 'whimwren_'), null], ['whimwren_oauth_call', name]]));
+      [[name, null], ['whimwren_oauth_call', name]]));
     assert.ok(calls.filter(({ rpc }) => rpc !== 'whimwren_oauth_call')
       .every(({ body }) => /^[0-9a-f]{64}$/.test(body.p_token_hash) && !JSON.stringify(body).includes(bindingToken)));
 
@@ -157,7 +150,7 @@ test('rejected Receipts map to HTTP status, and oversize bodies stop at the tran
       { body: { idempotency_key: 'rest-wd-0003', base_version: 9 } }), env, {})).status, 409);
     const huge = { idempotency_key: 'rest-huge-0001', scope: 'global', client_label: 'x'.repeat(1024 * 1024) };
     assert.equal((await worker.fetch(rest('/v1/intake', { body: huge }), env, {})).status, 413);
-    const hugeMcp = await worker.fetch(mcp(bindingToken, 'clued_intake_submit', huge), env, {});
+    const hugeMcp = await worker.fetch(mcp(bindingToken, 'whimwren_intake_submit', huge), env, {});
     assert.equal(hugeMcp.status, 413);
     assert.equal(calls.length, 2);
   });
@@ -211,7 +204,7 @@ test('E2E-02 (i)/(ii): Binding or missing tokens are refused before any RPC on c
             // (i) user_explicit + user_confirmed; (ii) note as observed.
             for (const body of [{ idempotency_key: 'bnd-promote-0001', authority: 'user_explicit', user_confirmed: true },
               { idempotency_key: 'bnd-promote-0002', record_type: 'note', authority: 'observed' }]) {
-              const request = new Request(`https://clued.test${base}/${action}`, {
+              const request = new Request(`https://whimwren.test${base}/${action}`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
                 body: JSON.stringify(body),
@@ -239,7 +232,7 @@ test('Native confirmation, promote and reject bind tier and candidate from the p
   async () => {
     const worker = await loadContinuityWorker();
     await withStorage((rpc) => rpc === 'whimwren_candidate_confirmation_issue_v1'
-      ? { status: 'issued', confirmation_token: 'clued_cft_x', view_digest: 'a'.repeat(64) }
+      ? { status: 'issued', confirmation_token: 'whimwren_cft_x', view_digest: 'a'.repeat(64) }
       : { status: 'committed', supplemental: { outcome: rpc === 'whimwren_candidate_reject_v1' ? 'rejected' : 'promoted' } },
     async (calls) => {
       for (const [tier, base] of nativeActions) {
@@ -250,7 +243,7 @@ test('Native confirmation, promote and reject bind tier and candidate from the p
         assert.equal(confirmation.headers.get('cache-control'), 'no-store');
         assert.equal(confirmation.headers.get('pragma'), 'no-cache');
         const promote = await worker.fetch(rest(`${base}/promote`, { body: { idempotency_key: 'native-promote-0001',
-          base_version: 1, confirmation_token: 'clued_cft_x', view_digest: 'a'.repeat(64) } }), env, {});
+          base_version: 1, confirmation_token: 'whimwren_cft_x', view_digest: 'a'.repeat(64) } }), env, {});
         assert.equal(promote.status, 200);
         const reject = await worker.fetch(rest(`${base}/reject`.replace(candidateId, candidateId.toUpperCase()),
           { body: { idempotency_key: 'native-reject-0001', base_version: 1 } }), env, {});
@@ -269,7 +262,7 @@ test('Native confirmation, promote and reject bind tier and candidate from the p
 
       calls.length = 0;
       const refused = [
-        [`/v1/intake/${candidateId}/confirmation`, { base_version: 1, confirmation_token: 'clued_cft_x' }],
+        [`/v1/intake/${candidateId}/confirmation`, { base_version: 1, confirmation_token: 'whimwren_cft_x' }],
         [`/v1/intake/${candidateId}/promote`, { idempotency_key: 'native-promote-0002', tier: 'knowledge' }],
         [`/v1/knowledge/candidates/${candidateId}/reject`, { idempotency_key: 'native-reject-0002', tier: 'information' }],
         [`/v1/intake/${candidateId}/reject`, { idempotency_key: 'native-reject-0003',
@@ -347,7 +340,7 @@ test('MCP exposes no confirmation, promotion or reject tool', async () => {
   const worker = await loadContinuityWorker();
   await withStorage(() => ({ status: 'committed' }), async (calls) => {
     for (const name of ['whimwren_candidate_promote_v1', 'whimwren_candidate_confirmation_issue_v1', 'whimwren_candidate_reject_v1',
-      'clued_intake_promote', 'clued_intake_confirm']) {
+      'whimwren_intake_promote', 'whimwren_intake_confirm']) {
       const response = await worker.fetch(mcp(bindingToken, name, { idempotency_key: 'mcp-promote-0001' }), env, {});
       const envelope = await response.json();
       assert.ok(!envelope.result?.structuredContent || envelope.result.isError, name);
@@ -369,7 +362,7 @@ test('S5: Evidence withdrawal routes refuse Binding or missing tokens before any
   await withStorage(() => ({ status: 'committed' }), async (calls) => captureWarnings(async (lines) => {
     for (const [pathname, route] of withdrawalPaths) {
       for (const token of [bindingToken, null]) {
-        const response = await worker.fetch(new Request(`https://clued.test${pathname}`, {
+        const response = await worker.fetch(new Request(`https://whimwren.test${pathname}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify({ idempotency_key: 'bnd-wd-0001', base_version: 0, reason: 'r' }),
@@ -388,7 +381,7 @@ test('S5: Evidence withdrawal routes refuse Binding or missing tokens before any
 test('S5: Evidence withdrawal binds the Evidence id from the path and runs exactly one RPC', async () => {
   const worker = await loadContinuityWorker();
   await withStorage((rpc) => rpc === 'whimwren_evidence_withdrawal_confirmation_issue_v1'
-    ? { status: 'issued', confirmation_token: 'clued_cwt_x', view_digest: 'a'.repeat(64) }
+    ? { status: 'issued', confirmation_token: 'whimwren_cwt_x', view_digest: 'a'.repeat(64) }
     : { status: 'committed', supplemental: { outcome: 'withdrawn' } }, async (calls) => {
     const confirmation = await worker.fetch(rest(`/v1/evidence/${evidenceId.toUpperCase()}/withdrawal/confirmation`,
       { body: { base_version: 0, reason: 'Wrong source' } }), env, {});
@@ -396,7 +389,7 @@ test('S5: Evidence withdrawal binds the Evidence id from the path and runs exact
     assert.equal(confirmation.headers.get('cache-control'), 'no-store');
     assert.equal(confirmation.headers.get('pragma'), 'no-cache');
     const withdraw = await worker.fetch(rest(`/v1/evidence/${evidenceId}/withdrawal`, { body: {
-      idempotency_key: 'native-wd-0001', base_version: 0, confirmation_token: 'clued_cwt_x', view_digest: 'a'.repeat(64),
+      idempotency_key: 'native-wd-0001', base_version: 0, confirmation_token: 'whimwren_cwt_x', view_digest: 'a'.repeat(64),
     } }), env, {});
     assert.equal(withdraw.status, 200);
     assert.deepEqual(calls.map(({ rpc }) => rpc), ['whimwren_evidence_withdrawal_confirmation_issue_v1',

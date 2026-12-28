@@ -8,10 +8,10 @@
 // create itself. A migration that must break the previous Worker (a contract
 // step) declares so on its own line before its first statement:
 //
-//   -- clued-release: breaking <reason>
+//   -- whimwren-release: breaking <reason>
 //
 // Dynamic SQL inside EXECUTE and function bodies is not inspected.
-const MARKER_LINE = /^\s*--\s*clued-release:\s*breaking\s+(\S.*?)\s*$/;
+const MARKER_LINE = /^\s*--\s*(?:whimwren|clued)-release:\s*breaking\s+(\S.*?)\s*$/;
 const IDENT = '(?:"[^"]+"|[a-z_][a-z0-9_$]*)';
 const QNAME = `(${IDENT}(?:\\s*\\.\\s*${IDENT})?)`;
 const norm = (name) => name.replaceAll('"', '').replace(/\s+/g, '');

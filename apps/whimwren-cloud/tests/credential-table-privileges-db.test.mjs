@@ -9,7 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
-// Credential table privileges for signed-in users (migration 20261008150000, P0-4 step 1, Clued Task
+// Credential table privileges for signed-in users (migration 20261008150000, P0-4 step 1, Whimwren Task
 // 9a4d6d2c, Owner Decisions 1427642f and 096df8b8). A session may read its Bindings and sessions without
 // token_hash and revoke a live Binding; it may not insert, delete, rewrite or un-revoke one. The Worker's
 // two direct table calls (worker/continuity.ts listBindings, revokeBinding) keep working, SECURITY DEFINER
@@ -35,7 +35,7 @@ const PRIVILEGES = `select jsonb_build_object(
       and t.attnum > 0 and not t.attisdropped)) p`;
 
 test('signed-in sessions read Bindings without token_hash and may only revoke them', { timeout: 600000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-table-privileges-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-credential-table-privileges-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -69,7 +69,7 @@ test('signed-in sessions read Bindings without token_hash and may only revoke th
       await allowRawTestBindings(admin);
     };
     await apply(migrations.filter((name) => name < MIGRATION));
-    // clued-prod (read 2026-10-08) holds more than the migrations grant: authenticated has SELECT,
+    // whimwren-prod (read 2026-10-08) holds more than the migrations grant: authenticated has SELECT,
     // INSERT, UPDATE and DELETE on whimwren_agent_bindings. Start from that.
     await admin.query('grant select, insert, update, delete on table public.whimwren_agent_bindings to authenticated');
     const before = (await admin.query(PRIVILEGES)).rows[0].p;

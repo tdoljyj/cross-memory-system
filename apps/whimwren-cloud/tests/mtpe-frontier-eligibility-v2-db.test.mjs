@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend Tasks out of the NOW',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-mtpe-eligibility-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-mtpe-eligibility-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -102,7 +102,7 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
       });
     };
 
-    // Project-scoped fixtures avoid clued_now_global_uidx (one global 'now' Task
+    // Project-scoped fixtures avoid whimwren_now_global_uidx (one global 'now' Task
     // per user); the regression suite below creates its own global 'now' control.
     const projectId = uuid();
     const scope = `project:${projectId}`;

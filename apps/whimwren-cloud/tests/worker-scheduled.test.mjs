@@ -27,7 +27,7 @@ const modules = new Map([
   ["./storage-queued-dispatch", [taskByKey.storage_queued_sweep]],
   ["./storage-access-digest-backfill", [taskByKey.storage_access_digest_backfill]],
 ]);
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-worker-scheduled-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-worker-scheduled-"));
 const output = path.join(directory, "worker.mjs");
 await build({
   stdin: { contents: `export { default as worker } from ${JSON.stringify(entry)};

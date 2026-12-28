@@ -8,19 +8,19 @@ const rules = (text) => classifyMigration(text).findings.map((finding) => findin
 
 test('additive migrations are compatible with the previous Worker', () => {
   assert.deepEqual(rules(`
-    create table if not exists clued_private.example_v1 (id uuid primary key, note text);
-    alter table clued_private.example_v1 add column created_at timestamptz default now();
-    alter table clued_private.example_v1 enable row level security;
-    alter table clued_private.example_v1 drop constraint if exists example_old_check;
+    create table if not exists whimwren_private.example_v1 (id uuid primary key, note text);
+    alter table whimwren_private.example_v1 add column created_at timestamptz default now();
+    alter table whimwren_private.example_v1 enable row level security;
+    alter table whimwren_private.example_v1 drop constraint if exists example_old_check;
     alter table public.existing alter column note drop not null;
-    create or replace function public.clued_example_v1(p jsonb) returns jsonb language sql as $$ select p $$;
-    revoke all on function public.clued_example_v1(jsonb) from public, anon;
-    grant execute on function public.clued_example_v1(jsonb) to authenticated;
+    create or replace function public.whimwren_example_v1(p jsonb) returns jsonb language sql as $$ select p $$;
+    revoke all on function public.whimwren_example_v1(jsonb) from public, anon;
+    grant execute on function public.whimwren_example_v1(jsonb) to authenticated;
   `), []);
 });
 
 test('drops, renames, retypes and tightening of existing objects are breaking', () => {
-  assert.deepEqual(rules('drop table if exists clued_private.old_v1;'), ['drop_relation']);
+  assert.deepEqual(rules('drop table if exists whimwren_private.old_v1;'), ['drop_relation']);
   assert.deepEqual(rules('drop index public.old_uidx;'), ['drop_relation']);
   assert.deepEqual(rules('alter table public.t drop column legacy;'), ['drop_column']);
   assert.deepEqual(rules('alter table public.t drop column if exists legacy;'), ['drop_column']);
@@ -33,7 +33,7 @@ test('drops, renames, retypes and tightening of existing objects are breaking', 
   assert.deepEqual(rules('alter table public.t alter column a set not null;'), ['set_not_null']);
   assert.deepEqual(rules('alter table public.t enable row level security;'), ['enable_rls']);
   assert.deepEqual(rules('drop policy p on public.t;'), ['drop_policy']);
-  assert.deepEqual(rules('drop function if exists public.clued_old_v1(jsonb);'), ['drop_function']);
+  assert.deepEqual(rules('drop function if exists public.whimwren_old_v1(jsonb);'), ['drop_function']);
   assert.deepEqual(rules('drop function if exists public.f(int) cascade;'), ['drop_cascade', 'drop_function']);
   assert.deepEqual(rules(`drop function public.f(text);
     create function public.f(p jsonb) returns jsonb language sql as $$ select p $$;`),
@@ -48,15 +48,15 @@ test('an overload swap is a signature change, not a temporary helper', () => {
 
 test('temporary helpers, wrappers and replaced policies are compatible', () => {
   assert.deepEqual(rules(`
-    create function clued_private.patch_v1() returns void language plpgsql as $f$ begin null; end $f$;
-    select clued_private.patch_v1();
-    drop function clued_private.patch_v1();
+    create function whimwren_private.patch_v1() returns void language plpgsql as $f$ begin null; end $f$;
+    select whimwren_private.patch_v1();
+    drop function whimwren_private.patch_v1();
   `), []);
   assert.deepEqual(rules(`
-    alter function public.clued_mcp_restore(text,jsonb) rename to clued_mcp_restore_base;
-    alter function public.clued_mcp_restore_base(text,jsonb) set schema clued_private;
-    create or replace function public.clued_mcp_restore(p text, q jsonb) returns jsonb
-      language sql as $$ select clued_private.clued_mcp_restore_base(p, q) $$;
+    alter function public.whimwren_mcp_restore(text,jsonb) rename to whimwren_mcp_restore_base;
+    alter function public.whimwren_mcp_restore_base(text,jsonb) set schema whimwren_private;
+    create or replace function public.whimwren_mcp_restore(p text, q jsonb) returns jsonb
+      language sql as $$ select whimwren_private.whimwren_mcp_restore_base(p, q) $$;
   `), []);
   assert.deepEqual(rules('drop policy if exists p on public.t; create policy p on public.t using (true);'), []);
 });
@@ -71,16 +71,16 @@ test('comments, literals, E-strings, quoted identifiers and dollar bodies cannot
 });
 
 test('only a full-line comment before the first statement declares a file breaking', () => {
-  assert.equal(declaredReason('-- header\n-- clued-release: breaking retires old\ndrop table t;\n'), 'retires old');
-  assert.equal(declaredReason('drop table t;\n-- clued-release: breaking too late\n'), null);
-  assert.equal(declaredReason("select '-- clued-release: breaking in a literal';\n"), null);
+  assert.equal(declaredReason('-- header\n-- whimwren-release: breaking retires old\ndrop table t;\n'), 'retires old');
+  assert.equal(declaredReason('drop table t;\n-- whimwren-release: breaking too late\n'), null);
+  assert.equal(declaredReason("select '-- whimwren-release: breaking in a literal';\n"), null);
 });
 
 test('a pending file is blocked when it breaks the previous Worker without declaring it, with the statement and why', () => {
   const additive = { file: 'migrations/20261101000000_a.sql', text: 'create table public.a (id int);\nalter table public.old add column n int;\n' };
   const dropping = { file: 'migrations/20261101000001_b.sql', text: 'drop table public.old;\nalter table public.t drop column c;\n' };
   const declared = { file: 'migrations/20261101000002_c.sql',
-    text: '-- clued-release: breaking retires public.old after Worker 1.2 stopped reading it\ndrop table public.old;\n' };
+    text: '-- whimwren-release: breaking retires public.old after Worker 1.2 stopped reading it\ndrop table public.old;\n' };
   assert.deepEqual(pendingBreakingFindings([additive, declared]), []);
   const blocked = pendingBreakingFindings([additive, dropping, declared]);
   assert.deepEqual(blocked.map((finding) => [finding.file, finding.rule]), [[dropping.file, 'drop_relation'], [dropping.file, 'drop_column']]);

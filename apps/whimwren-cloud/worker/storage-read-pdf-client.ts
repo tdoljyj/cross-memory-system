@@ -7,7 +7,7 @@ export { PDF_EXTRACTOR_CHECK_TEXT };
 /** StorageNormalUse.v0.1 §4.5, Owner decision 7210e5a5: the main Worker's
  * side of PDF text extraction. pdf.js never runs in the main Worker: this
  * module (which imports nothing of pdf.js) sends the downloaded file and the
- * extraction options to the extractor Worker clued-storage-pdf through the
+ * extraction options to the extractor Worker whimwren-storage-pdf through the
  * PDF_EXTRACTOR service binding (RPC) and checks what comes back. Whatever the
  * extractor does with a hostile PDF (out of memory, out of CPU, a crash, a
  * hang), the main Worker sees one failed call and answers that read with a

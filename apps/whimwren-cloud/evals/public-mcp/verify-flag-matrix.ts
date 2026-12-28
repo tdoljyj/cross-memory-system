@@ -106,10 +106,10 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
     assert.ok("_meta" in tool && typeof tool._meta === "object" && tool._meta !== null
       && !Array.isArray(tool._meta), `${tool.name}: public metadata object is required`);
     const meta = tool._meta;
-    assert.ok("clued/requiredScopes" in meta, `${tool.name}: required scopes metadata is missing`);
-    assert.deepEqual(meta["clued/requiredScopes"], ["context:read"]);
-    assert.ok("clued/scopeEnforcement" in meta, `${tool.name}: scope enforcement metadata is missing`);
-    assert.equal(meta["clued/scopeEnforcement"], "server-side");
+    assert.ok("whimwren/requiredScopes" in meta, `${tool.name}: required scopes metadata is missing`);
+    assert.deepEqual(meta["whimwren/requiredScopes"], ["context:read"]);
+    assert.ok("whimwren/scopeEnforcement" in meta, `${tool.name}: scope enforcement metadata is missing`);
+    assert.equal(meta["whimwren/scopeEnforcement"], "server-side");
     assert.match(tool.description, /Required Whimwren scope: context:read/);
   }
   if (key(item) === productionKey) {

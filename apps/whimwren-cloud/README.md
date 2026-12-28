@@ -133,7 +133,7 @@ npm ci
 
 ## Common verification commands
 
-From `apps/clued-cloud`:
+From `apps/whimwren-cloud`:
 
 ```bash
 npm run typecheck
@@ -146,7 +146,7 @@ npm run test:authorization:integration
 npm run mcp:gate-receipt:test
 ```
 
-`scripts/select-tests.mjs` classifies every top-level `tests/*.test.mjs` by content: a test is a database test when it, or a fixture it imports, imports `embedded-postgres`, and a unit test otherwise. Run `npm run build` first: `tests/rendered-html.test.mjs` reads the built server bundle. The named `test:*` scripts above stay for focused runs; the `clued-cloud-quality` workflow runs `lint`, `typecheck`, `build` and `test:unit` on every pull request.
+`scripts/select-tests.mjs` classifies every top-level `tests/*.test.mjs` by content: a test is a database test when it, or a fixture it imports, imports `embedded-postgres`, and a unit test otherwise. Run `npm run build` first: `tests/rendered-html.test.mjs` reads the built server bundle. The named `test:*` scripts above stay for focused runs; the `whimwren-cloud-quality` workflow runs `lint`, `typecheck`, `build` and `test:unit` on every pull request.
 
 ```bash
 npm run test:unit    # every tests/*.test.mjs that needs no database
@@ -154,7 +154,7 @@ npm run test:db      # every test that starts embedded PostgreSQL (needs a non-r
 npm run test:select  # print how each test file is classified
 ```
 
-`supabase/ledger/production-history.json` is the committed record of production's `supabase_migrations.schema_migrations`: one row per production migration with its version, name, the md5 of its single `statements` element and the repository file that carries its text (`supabase/migrations/` or, for text no migration file holds, `supabase/ledger/history-only/`). A new migration file needs no ledger edit until it is applied, as long as the release workflow's `migrate` mode can apply it (14-digit timestamp, a new short name, LF text ending with a newline). `npm run ledger:verify` checks the ledger against the files offline and runs in `clued-cloud-quality`; the production release gate runs the same check and compares the ledger with the live history. How to read and refresh it: `docs/maintenance/migration-ledger.md`.
+`supabase/ledger/production-history.json` is the committed record of production's `supabase_migrations.schema_migrations`: one row per production migration with its version, name, the md5 of its single `statements` element and the repository file that carries its text (`supabase/migrations/` or, for text no migration file holds, `supabase/ledger/history-only/`). A new migration file needs no ledger edit until it is applied, as long as the release workflow's `migrate` mode can apply it (14-digit timestamp, a new short name, LF text ending with a newline). `npm run ledger:verify` checks the ledger against the files offline and runs in `whimwren-cloud-quality`; the production release gate runs the same check and compares the ledger with the live history. How to read and refresh it: `docs/maintenance/migration-ledger.md`.
 
 Database suites use the pinned local Supabase tooling:
 
@@ -198,4 +198,4 @@ Before any production change:
 
 After deployment, production Currentness/build attestation is a separate verification step. A repository merge alone is not production acceptance.
 
-Use the owner-dispatched `Clued Cloud production release` workflow for the production Worker. It checks the production migration history and both projection currentness fences before deploying, then verifies the exact live commit and currentness again.
+Use the owner-dispatched `Whimwren Cloud production release` workflow for the production Worker. It checks the production migration history and both projection currentness fences before deploying, then verifies the exact live commit and currentness again.

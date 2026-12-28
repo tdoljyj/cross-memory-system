@@ -145,7 +145,7 @@ test('G: no suite id ends in -targeted, so the ticket suffix is unambiguous', ()
 });
 
 test('G2: requestTickets reads the mode from the ticket name and takes an old ticket as a whole-suite one', (t) => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-tickets-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-tickets-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const names = { 'req-new-full': 'ticket-3-ci-suites', 'req-new-targeted': 'ticket-4-ci-suites-targeted', 'req-legacy': 'ticket-1-legacy' };
   for (const [request, ticket] of Object.entries(names)) {
@@ -167,7 +167,7 @@ let requestCount = 0;
 // One request directory as queueSuite leaves it, with the markers requestTickets reads.
 function publish(directory, { ticket, suite = 'clued-cloud', targeted: small = false, need, holding = false, granted = false, name }) {
   requestCount += 1;
-  const request = name ?? `clued-local-suite-v1-${4000 + requestCount}-aa-00000000-0000-0000-0000-${String(requestCount).padStart(12, '0')}`;
+  const request = name ?? `whimwren-local-suite-v1-${4000 + requestCount}-aa-00000000-0000-0000-0000-${String(requestCount).padStart(12, '0')}`;
   mkdirSync(path.join(directory, request));
   writeFileSync(path.join(directory, request, `ticket-${ticket}-${suite}${small ? '-targeted' : ''}`), '');
   writeFileSync(path.join(directory, request, `need-${need}`), '');
@@ -186,7 +186,7 @@ function checkFor(directory, mine, mode, sample) {
 }
 
 test('R: two tickets sampling together with empty snapshots let only the earlier one through', async (t) => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-race-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-race-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   // 10 GiB free: either ticket fits alone (8 and 4), both together (12) do not.
   const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
@@ -200,11 +200,11 @@ test('R: two tickets sampling together with empty snapshots let only the earlier
 test('R2: a tie in ticket number goes by request name, whichever check runs first', async (t) => {
   const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
   for (const order of [['a', 'b'], ['b', 'a']]) {
-    const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-tie-'));
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-tie-'));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const uuid = (letter) => `00000000-0000-0000-0000-00000000000${letter}`;
-    const a = publish(directory, { ticket: 5, need: 8 * GIB, holding: true, name: `clued-local-suite-v1-4001-aa-${uuid('a')}` });
-    const b = publish(directory, { ticket: 5, targeted: true, need: 4 * GIB, holding: true, name: `clued-local-suite-v1-4002-aa-${uuid('b')}` });
+    const a = publish(directory, { ticket: 5, need: 8 * GIB, holding: true, name: `whimwren-local-suite-v1-4001-aa-${uuid('a')}` });
+    const b = publish(directory, { ticket: 5, targeted: true, need: 4 * GIB, holding: true, name: `whimwren-local-suite-v1-4002-aa-${uuid('b')}` });
     const checks = { a: checkFor(directory, a, 'full', sample), b: checkFor(directory, b, 'targeted', sample) };
     const results = {};
     for (const key of order) results[key] = await checks[key]();
@@ -214,7 +214,7 @@ test('R2: a tie in ticket number goes by request name, whichever check runs firs
 });
 
 test('R3: a later ticket that is already granted still counts, and so does an earlier one that is only holding', async (t) => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-granted-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-granted-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
   const granted = publish(directory, { ticket: 3, targeted: true, need: 4 * GIB, holding: true, granted: true });
@@ -225,7 +225,7 @@ test('R3: a later ticket that is already granted still counts, and so does an ea
 });
 
 test('R4: the holders are read at the check, not taken from the snapshot', async (t) => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-fresh-'));
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-fresh-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
   const mine = publish(directory, { ticket: 2, targeted: true, need: 4 * GIB });
@@ -238,7 +238,7 @@ test('R4: the holders are read at the check, not taken from the snapshot', async
 // Task db810e43: a failing suite's whole output goes to one log file; the terminal gets the failure lines and the file's path,
 // not the output.
 test('L: a failing suite writes its full output to a log file; the terminal shows only the failure summary and the path', async (t) => {
-  const base = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-log-'));
+  const base = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-log-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const queue = path.join(base, 'queue');
   const logs = path.join(base, 'logs');
@@ -294,7 +294,7 @@ test('L: a failing suite writes its full output to a log file; the terminal show
 // Task db810e43 review 2: a log directory the disk will not open must not stand between the suite and its verdict: the open
 // fails, the output falls back to being piped to the terminal, and the verdict and the exit code are unchanged.
 test('M: a log directory that does not exist falls back to piping; the verdict and the exit code are unaffected', async (t) => {
-  const base = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-nolog-'));
+  const base = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-nolog-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const queue = path.join(base, 'queue');
   mkdirSync(queue);
@@ -331,7 +331,7 @@ test('M: a log directory that does not exist falls back to piping; the verdict a
 // reads the ℹ summaries and the failing block from the same stream). Whimwren 改名 B4: the old CLUED_LOCAL_SUITE_FULL_OUTPUT=1
 // alone still does.
 async function fullOutputThrough(t, name, other) {
-  const base = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-full-'));
+  const base = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-full-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const queue = path.join(base, 'queue');
   const logs = path.join(base, 'logs');

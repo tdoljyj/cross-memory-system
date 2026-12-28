@@ -1,9 +1,9 @@
 // Script identity door (Task 7a226a65; PLAN-7a226a65-auto-credential-20261211 §4 block B).
 // A local script registered through whimwren_script_identity_register signs each request with its P-256 key.
 // The body names the anchor connection, the key thumbprint, the RPC and its input; issued_at must be within
-// 300 seconds of now. The registered public key is read from the database (clued_script_identity_trust_v1),
+// 300 seconds of now. The registered public key is read from the database (whimwren_script_identity_trust_v1),
 // the signature is verified here with WebCrypto (PostgreSQL cannot), and one database call then decides and
-// runs the RPC as the anchor (clued_script_identity_rpc_v1, Worker gateway login only). Every answer carries
+// runs the RPC as the anchor (whimwren_script_identity_rpc_v1, Worker gateway login only). Every answer carries
 // the door header; an answer whose error_code starts with SCRIPT_IDENTITY_ means nothing ran.
 import { ciCanonicalJson, verifyCiIdentitySignature } from './ci-scheduling-v1';
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from './database-gateway';

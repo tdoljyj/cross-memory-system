@@ -20,7 +20,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("several now tasks: writes commit and the read surface shows the most recently updated one with a notice", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-now-conflict-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-now-conflict-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",

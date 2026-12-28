@@ -207,11 +207,11 @@ class PgMPS02BStore:
         sql="""
 select jsonb_build_object(
  'ok',
- to_regprocedure('clued_private.mps_issue_context_pack(text,text,text,text,jsonb,text)') is not null
- and to_regprocedure('clued_private.mps_register_change_set(text,text,jsonb)') is not null
- and to_regprocedure('clued_private.mps_issue_mutation_intent(jsonb)') is not null
- and to_regprocedure('clued_private.mps_compute_request_fingerprint(jsonb,jsonb)') is not null
- and to_regprocedure('clued_private.mps_commit_mutation(text,text,text,jsonb)') is not null
+ to_regprocedure('whimwren_private.mps_issue_context_pack(text,text,text,text,jsonb,text)') is not null
+ and to_regprocedure('whimwren_private.mps_register_change_set(text,text,jsonb)') is not null
+ and to_regprocedure('whimwren_private.mps_issue_mutation_intent(jsonb)') is not null
+ and to_regprocedure('whimwren_private.mps_compute_request_fingerprint(jsonb,jsonb)') is not null
+ and to_regprocedure('whimwren_private.mps_commit_mutation(text,text,text,jsonb)') is not null
 )::text;
 """
         r=self._json(sql)
@@ -220,9 +220,9 @@ select jsonb_build_object(
             r=self._json("""
 select jsonb_build_object(
  'ok',
- to_regprocedure('clued_private.mps_register_provider_observation(text,text,text,text,jsonb)') is not null
- and to_regprocedure('clued_private.mps_ignore_provider_observation(text,text,text,text,text)') is not null
- and to_regprocedure('clued_private.mps_adopt_provider_observation(text,text,text,text,text,jsonb)') is not null
+ to_regprocedure('whimwren_private.mps_register_provider_observation(text,text,text,text,jsonb)') is not null
+ and to_regprocedure('whimwren_private.mps_ignore_provider_observation(text,text,text,text,text)') is not null
+ and to_regprocedure('whimwren_private.mps_adopt_provider_observation(text,text,text,text,text,jsonb)') is not null
 )::text;
 """)
             if r.get("ok") is not True:
@@ -256,7 +256,7 @@ select jsonb_build_object(
     def _assert_object_owner(self, object_id: str) -> None:
         result=self._json(f"""
 select jsonb_build_object('owned',exists(
- select 1 from clued_private.mps_objects o where o.object_id={_t('oid')} and o.user_id=({_t('uid')})::uuid
+ select 1 from whimwren_private.mps_objects o where o.object_id={_t('oid')} and o.user_id=({_t('uid')})::uuid
 ))::text;
 """,{"oid":object_id,"uid":self.user_id})
         if result.get("owned") is not True:
@@ -267,7 +267,7 @@ select jsonb_build_object('owned',exists(
         # The pack function is VOLATILE and uses a fresh inner snapshot. Reading
         # Current in the same outer SELECT can pair its stamp with an older body.
         issued=self._json(
-            f"select clued_private.mps_issue_context_pack({_t('oid')},{_t('domain')},{_t('principal')},{_t('action')},{_j('evidence_refs')},nullif({_t('provider_commit')},''))::text;",
+            f"select whimwren_private.mps_issue_context_pack({_t('oid')},{_t('domain')},{_t('principal')},{_t('action')},{_j('evidence_refs')},nullif({_t('provider_commit')},''))::text;",
             {"oid":object_id,"domain":self.authority_domain,"principal":principal,
              "action":action,**self._provider_variables()},
         )
@@ -291,7 +291,7 @@ select jsonb_build_object('owned',exists(
 select jsonb_build_object('ok',true,'object_id',{_t('oid')},
  'title',coalesce(r.content->>'title','Untitled'),'revision_id',r.revision_id,
  'revision_digest',r.revision_digest,'adoption_id',a.adoption_id,'body',r.content)::text
-from clued_private.mps_revisions r join clued_private.mps_adoptions a
+from whimwren_private.mps_revisions r join whimwren_private.mps_adoptions a
  on a.object_id=r.object_id and a.revision_id=r.revision_id
 where r.object_id={_t('oid')} and r.revision_id={_t('rid')}
  and r.revision_digest={_t('digest')} and a.adoption_id={_t('aid')};
@@ -334,7 +334,7 @@ create temp table _mps03_create_result(payload jsonb) on commit drop;
 do $mps03$
 declare
   v_in _mps03_create_input%rowtype;
-  v_existing clued_private.mps_request_outcomes%rowtype;
+  v_existing whimwren_private.mps_request_outcomes%rowtype;
   v_existing_intent jsonb;
   v_existing_stamp jsonb;
   v_existing_content jsonb;
@@ -353,21 +353,21 @@ declare
 begin
   select * into strict v_in from _mps03_create_input;
   select q.* into v_existing
-    from clued_private.mps_request_outcomes q
+    from whimwren_private.mps_request_outcomes q
    where q.authority_domain_id=v_in.authority_domain_id
      and q.stable_request_principal_id=v_in.principal
      and q.request_id=v_in.request_id;
   if found then
-    if not exists(select 1 from clued_private.mps_objects o
+    if not exists(select 1 from whimwren_private.mps_objects o
                   where o.object_id=v_existing.object_id and o.user_id=v_in.user_id) then
       raise exception 'OBJECT_NOT_FOUND' using errcode='P0001';
     end if;
     select i.intent_body, c.state_stamp, ch.change_body->'content'
       into v_existing_intent, v_existing_stamp, v_existing_content
-      from clued_private.mps_mutation_intents i
-      join clued_private.mps_context_packs c
+      from whimwren_private.mps_mutation_intents i
+      join whimwren_private.mps_context_packs c
         on c.object_id=i.object_id and c.pack_digest=i.context_pack_digest
-      join clued_private.mps_change_sets ch
+      join whimwren_private.mps_change_sets ch
         on ch.object_id=i.object_id and ch.change_id=i.proposal_or_change_id
        and ch.change_digest=i.proposal_or_change_digest
      where i.intent_id=v_existing.intent_id and i.operation='create';
@@ -376,7 +376,7 @@ begin
         pg_catalog.jsonb_build_object('ok',false,'status','conflict','error','IDEMPOTENCY_CONFLICT'));
       return;
     end if;
-    v_outcome:=clued_private.mps_commit_mutation(
+    v_outcome:=whimwren_private.mps_commit_mutation(
       v_in.authority_domain_id,v_in.principal,v_in.request_id,
       pg_catalog.jsonb_build_object(
         'confirmation_intent',v_existing_intent,
@@ -387,28 +387,28 @@ begin
     return;
   end if;
 
-  v_oid:=clued_private.mps_new_id('obj');
-  v_rid:=clued_private.mps_new_id('rv');
-  v_aid:=clued_private.mps_new_id('ad');
-  v_wf:=clued_private.mps_new_id('wf');
-  v_bind:=clued_private.mps_new_id('bind');
-  insert into clued_private.mps_objects(object_id,user_id,object_type)
+  v_oid:=whimwren_private.mps_new_id('obj');
+  v_rid:=whimwren_private.mps_new_id('rv');
+  v_aid:=whimwren_private.mps_new_id('ad');
+  v_wf:=whimwren_private.mps_new_id('wf');
+  v_bind:=whimwren_private.mps_new_id('bind');
+  insert into whimwren_private.mps_objects(object_id,user_id,object_type)
     values(v_oid,v_in.user_id,'personal_plan');
-  insert into clued_private.mps_revisions(object_id,revision_id,revision_digest,content)
+  insert into whimwren_private.mps_revisions(object_id,revision_id,revision_digest,content)
     values(
       v_oid,v_rid,
-       clued_private.mps_json_v1_sha256('{{"_mps03_bootstrap":1}}'::jsonb),
+       whimwren_private.mps_json_v1_sha256('{{"_mps03_bootstrap":1}}'::jsonb),
        '{{"_mps03_bootstrap":1}}'::jsonb);
-  insert into clued_private.mps_adoptions(object_id,adoption_id,revision_id,adoption_scope,adoption_purpose)
+  insert into whimwren_private.mps_adoptions(object_id,adoption_id,revision_id,adoption_scope,adoption_purpose)
     values(v_oid,v_aid,v_rid,'object','mps03_create_bootstrap');
-  insert into clued_private.mps_workflow_versions(
+  insert into whimwren_private.mps_workflow_versions(
     object_id,workflow_instance_id,workflow_instance_version,workflow_binding_id,workflow_payload)
     values(v_oid,v_wf,1,v_bind,'{{"profile":"personal_simple","mps_stage":"MPS-03"}}'::jsonb);
-  insert into clued_private.mps_state_heads(
+  insert into whimwren_private.mps_state_heads(
     object_id,current_revision_id,current_adoption_id,workflow_instance_id,
     workflow_instance_version,workflow_binding_id,context_compilation_generation)
     values(v_oid,v_rid,v_aid,v_wf,1,v_bind,1);
-  insert into clued_private.mps_authorization_states(
+  insert into whimwren_private.mps_authorization_states(
     authority_domain_id,stable_request_principal_id,object_id,action,
     authorization_generation,allowed,reason)
   values
@@ -418,21 +418,21 @@ begin
     (v_in.authority_domain_id,v_in.agent_principal,v_oid,'read',1,true,'MPS03 Agent read'),
     (v_in.authority_domain_id,v_in.agent_principal,v_oid,'propose',1,true,'MPS03 Agent propose');
 
-  v_pack:=clued_private.mps_issue_context_pack(
+  v_pack:=whimwren_private.mps_issue_context_pack(
     v_oid,v_in.authority_domain_id,v_in.principal,'create',
     v_in.evidence_refs,v_in.provider_commit);
-  v_change_id:=clued_private.mps_new_id('chg');
-  v_change:=clued_private.mps_register_change_set(
+  v_change_id:=whimwren_private.mps_new_id('chg');
+  v_change:=whimwren_private.mps_register_change_set(
     v_oid,v_change_id,pg_catalog.jsonb_build_object('mode','REPLACE_JSON_V1','content',v_in.content));
-  v_intent:=clued_private.mps_issue_mutation_intent(pg_catalog.jsonb_build_object(
+  v_intent:=whimwren_private.mps_issue_mutation_intent(pg_catalog.jsonb_build_object(
     'context_pack_digest',v_pack->>'pack_digest','object_id',v_oid,'operation','create',
     'proposal_or_change_id',v_change->>'change_id','proposal_or_change_digest',v_change->>'change_digest',
     'target_revision',pg_catalog.jsonb_build_object(
       'mode','DERIVE_FROM_EXACT_CHANGE','change_id',v_change->>'change_id','change_digest',v_change->>'change_digest'),
     'adoption_scope','object','adoption_purpose','create'));
   v_stamp:=v_pack#>'{{context_pack,composite_state_stamp}}';
-  v_fingerprint:=clued_private.mps_compute_request_fingerprint(v_intent,v_stamp);
-  v_outcome:=clued_private.mps_commit_mutation(
+  v_fingerprint:=whimwren_private.mps_compute_request_fingerprint(v_intent,v_stamp);
+  v_outcome:=whimwren_private.mps_commit_mutation(
     v_in.authority_domain_id,v_in.principal,v_in.request_id,
     pg_catalog.jsonb_build_object(
        'confirmation_intent',v_intent,'composite_state_stamp',v_stamp,'request_fingerprint',v_fingerprint));
@@ -497,7 +497,7 @@ commit;
                 or latest.get("adoption_id") != current.get("adoption_id")):
             raise ProtocolError("STALE_CONTEXT_REQUIRES_REFRESH", "Whimwren Current changed during provider observation", 409)
         registered=self._json(
-            f"select clued_private.mps_register_provider_observation("
+            f"select whimwren_private.mps_register_provider_observation("
             f"{_t('oid')},{_t('domain')},{_t('reader')},{_t('native')},{_j('observation')})::text;",
             {"oid":object_id,"domain":self.authority_domain,"reader":self._session(token)["principal"],
              "native":self.native_principal,
@@ -515,7 +515,7 @@ commit;
         request_id=normalize_request_id(request_id)
         self._assert_object_owner(object_id)
         outcome=self._json(
-            f"select clued_private.mps_ignore_provider_observation("
+            f"select whimwren_private.mps_ignore_provider_observation("
             f"{_t('observation_id')},{_t('oid')},{_t('domain')},{_t('principal')},{_t('request_id')})::text;",
             {"observation_id":observation_id,"oid":object_id,"domain":self.authority_domain,
              "principal":s["principal"],"request_id":request_id},
@@ -535,7 +535,7 @@ commit;
         self._assert_object_owner(object_id)
         submitted_stamp={k:v for k,v in state_stamp.items() if k!="state_stamp_digest"}
         outcome=self._json(
-            f"select clued_private.mps_adopt_provider_observation("
+            f"select whimwren_private.mps_adopt_provider_observation("
             f"{_t('observation_id')},{_t('oid')},{_t('domain')},{_t('principal')},"
             f"{_t('request_id')},{_j('stamp')})::text;",
             {"observation_id":observation_id,"oid":object_id,"domain":self.authority_domain,
@@ -553,7 +553,7 @@ commit;
         # existing Resource × Action check inside mps_issue_context_pack.
         sql=f"""
 select coalesce(jsonb_agg(o.object_id order by o.created_at),'[]'::jsonb)::text
-from clued_private.mps_objects o where o.user_id=({_t('uid')})::uuid;
+from whimwren_private.mps_objects o where o.user_id=({_t('uid')})::uuid;
 """
         raw=self._psql(sql,{"uid":self.user_id}) or "[]"
         object_ids=json.loads(raw)
@@ -583,13 +583,13 @@ from clued_private.mps_objects o where o.user_id=({_t('uid')})::uuid;
         observed_stamp={k:v for k,v in observed_state_stamp.items() if k!="state_stamp_digest"}
         sql=f"""
 with cp as (
- select clued_private.mps_issue_context_pack({_t('oid')},{_t('domain')},{_t('principal')},'propose',
+ select whimwren_private.mps_issue_context_pack({_t('oid')},{_t('domain')},{_t('principal')},'propose',
   {_j('evidence_refs')},nullif({_t('provider_commit')},'')) p
 ), guard as (
  select p from cp where p#>>'{{context_pack,state_stamp_digest}}'={_t('observed_digest')}
   and p#>'{{context_pack,composite_state_stamp}}'={_j('observed_stamp')}
 ), native_pack as (
- select clued_private.mps_issue_context_pack({_t('oid')},{_t('domain')},{_t('native')},'update',
+ select whimwren_private.mps_issue_context_pack({_t('oid')},{_t('domain')},{_t('native')},'update',
   {_j('evidence_refs')},nullif({_t('provider_commit')},'')) p
  from guard
 ), aligned as (
@@ -597,8 +597,8 @@ with cp as (
  where ((guard.p#>'{{context_pack,composite_state_stamp}}') - 'authorization_generation')
    = ((native_pack.p#>'{{context_pack,composite_state_stamp}}') - 'authorization_generation')
 ), prior as (
- select r.revision_id,r.revision_digest from clued_private.mps_revisions r
- where r.object_id={_t('oid')} and r.revision_digest=clued_private.mps_json_v1_sha256({_j('body')})
+ select r.revision_id,r.revision_digest from whimwren_private.mps_revisions r
+ where r.object_id={_t('oid')} and r.revision_digest=whimwren_private.mps_json_v1_sha256({_j('body')})
 ), desired as (
  select case when prior.revision_id is null then
   jsonb_build_object('mode','REPLACE_JSON_V1','content',{_j('body')})
@@ -607,14 +607,14 @@ with cp as (
   prior.revision_id,prior.revision_digest
  from aligned left join prior on true
 ), ch as (
- select clued_private.mps_register_change_set({_t('oid')},
-  coalesce((select c.change_id from clued_private.mps_change_sets c
+ select whimwren_private.mps_register_change_set({_t('oid')},
+  coalesce((select c.change_id from whimwren_private.mps_change_sets c
    where c.object_id={_t('oid')}
-    and c.change_digest=clued_private.mps_json_v1_sha256(desired.change_body)),
-   'chg_' || clued_private.mps_json_v1_sha256(desired.change_body)),
+    and c.change_digest=whimwren_private.mps_json_v1_sha256(desired.change_body)),
+   'chg_' || whimwren_private.mps_json_v1_sha256(desired.change_body)),
    desired.change_body) c from desired
 ), mi as (
- select clued_private.mps_issue_mutation_intent(jsonb_build_object(
+ select whimwren_private.mps_issue_mutation_intent(jsonb_build_object(
   'context_pack_digest',aligned.write_pack->>'pack_digest','object_id',{_t('oid')},'operation','update',
   'proposal_or_change_id',ch.c->>'change_id','proposal_or_change_digest',ch.c->>'change_digest',
   'target_revision',case when desired.revision_id is null then
@@ -651,12 +651,12 @@ select jsonb_build_object('ok',true,'proposals',coalesce(jsonb_agg(jsonb_build_o
  'proposal_digest',i.proposal_or_change_digest,'proposed_body',coalesce(c.change_body->'content',r.content),
  'state_stamp_digest',i.state_stamp_digest,'confirmation_intent',i.intent_body
 ) order by i.created_at),'[]'::jsonb))::text
-from clued_private.mps_mutation_intents i
-join clued_private.mps_context_packs p on p.object_id=i.object_id and p.pack_digest=i.context_pack_digest
-join clued_private.mps_change_sets c on c.object_id=i.object_id and c.change_id=i.proposal_or_change_id and c.change_digest=i.proposal_or_change_digest
-left join clued_private.mps_revisions r on r.object_id=i.object_id and r.revision_id=c.change_body->>'revision_id'
+from whimwren_private.mps_mutation_intents i
+join whimwren_private.mps_context_packs p on p.object_id=i.object_id and p.pack_digest=i.context_pack_digest
+join whimwren_private.mps_change_sets c on c.object_id=i.object_id and c.change_id=i.proposal_or_change_id and c.change_digest=i.proposal_or_change_digest
+left join whimwren_private.mps_revisions r on r.object_id=i.object_id and r.revision_id=c.change_body->>'revision_id'
  and r.revision_digest=c.change_body->>'revision_digest'
-left join clued_private.mps_request_outcomes ro on ro.intent_id=i.intent_id
+left join whimwren_private.mps_request_outcomes ro on ro.intent_id=i.intent_id
 where i.object_id={_t('oid')} and i.operation='update'
  and i.adoption_scope='object' and i.adoption_purpose='{MPS03_PROPOSAL_PURPOSE}'
  and ((i.target_revision->>'mode'='DERIVE_FROM_EXACT_CHANGE' and c.change_body->>'mode'='REPLACE_JSON_V1')
@@ -678,9 +678,9 @@ where i.object_id={_t('oid')} and i.operation='update'
         submitted_stamp={k:v for k,v in state_stamp.items() if k!="state_stamp_digest"}
         sql=f"""
 with i as (
- select i.intent_body from clued_private.mps_mutation_intents i
- join clued_private.mps_context_packs p on p.object_id=i.object_id and p.pack_digest=i.context_pack_digest
- join clued_private.mps_change_sets c on c.object_id=i.object_id and c.change_id=i.proposal_or_change_id and c.change_digest=i.proposal_or_change_digest
+ select i.intent_body from whimwren_private.mps_mutation_intents i
+ join whimwren_private.mps_context_packs p on p.object_id=i.object_id and p.pack_digest=i.context_pack_digest
+ join whimwren_private.mps_change_sets c on c.object_id=i.object_id and c.change_id=i.proposal_or_change_id and c.change_digest=i.proposal_or_change_digest
  where i.object_id={_t('oid')} and i.intent_id={_t('pid')} and i.operation='update'
   and i.adoption_scope='object' and i.adoption_purpose='{MPS03_PROPOSAL_PURPOSE}'
   and ((i.target_revision->>'mode'='DERIVE_FROM_EXACT_CHANGE' and c.change_body->>'mode'='REPLACE_JSON_V1')
@@ -688,9 +688,9 @@ with i as (
   and p.authority_domain_id={_t('domain')} and p.stable_request_principal_id={_t('native')}
   and p.action='update'
 ), f as (
- select clued_private.mps_compute_request_fingerprint(i.intent_body,{_j('stamp')}) fp,i.intent_body from i
+ select whimwren_private.mps_compute_request_fingerprint(i.intent_body,{_j('stamp')}) fp,i.intent_body from i
 ), o as (
- select clued_private.mps_commit_mutation({_t('domain')},{_t('principal')},{_t('request_id')},
+ select whimwren_private.mps_commit_mutation({_t('domain')},{_t('principal')},{_t('request_id')},
  jsonb_build_object('confirmation_intent',f.intent_body,'composite_state_stamp',{_j('stamp')},'request_fingerprint',f.fp)) outcome from f
 )
 select coalesce((select o.outcome from o),jsonb_build_object('status','conflict','error','MPS_INTENT_NOT_FOUND'))::text;
@@ -709,7 +709,7 @@ with h as (
   'adoption_id',a.adoption_id,'revision_id',a.revision_id,'revision_digest',r.revision_digest,
   'scope',a.adoption_scope,'purpose',a.adoption_purpose,'body',r.content,'created_at',a.created_at
  ) order by a.created_at),'[]'::jsonb) history
- from clued_private.mps_adoptions a join clued_private.mps_revisions r
+ from whimwren_private.mps_adoptions a join whimwren_private.mps_revisions r
  on r.object_id=a.object_id and r.revision_id=a.revision_id
  where a.object_id={_t('oid')} and a.adoption_purpose <> 'mps03_create_bootstrap'
 ), receipts as (
@@ -722,7 +722,7 @@ with h as (
   'adoption_purpose',q.adoption_purpose,'outcome_digest',q.outcome_digest,
   'created_at',q.created_at
  ) order by q.created_at),'[]'::jsonb) receipts
- from clued_private.mps_receipts q
+ from whimwren_private.mps_receipts q
  where q.object_id={_t('oid')} and q.authority_domain_id={_t('domain')}
 )
 select jsonb_build_object('ok',true,'history',h.history,'receipts',receipts.receipts)::text
@@ -733,7 +733,7 @@ from h,receipts;
 def main(argv=None):
     ap=argparse.ArgumentParser()
     ap.add_argument("--user-id",default=os.environ.get("MPS03_TEST_USER_ID"),required=os.environ.get("MPS03_TEST_USER_ID") is None)
-    ap.add_argument("--authority-domain",default=os.environ.get("MPS03_AUTHORITY_DOMAIN","clued-mps03-nonprod"))
+    ap.add_argument("--authority-domain",default=os.environ.get("MPS03_AUTHORITY_DOMAIN","whimwren-mps03-nonprod"))
     ap.add_argument("--native-principal",default=os.environ.get("MPS03_NATIVE_PRINCIPAL","mps03-native-user"))
     ap.add_argument("--agent-principal",default=os.environ.get("MPS03_AGENT_PRINCIPAL","mps03-agent-host"))
     ap.add_argument("--target-id",default=os.environ.get("MPS03_TARGET_ID",EXPECTED_NONPROD_TARGET))

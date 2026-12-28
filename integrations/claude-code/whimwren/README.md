@@ -2,37 +2,39 @@
 
 Private trial, not published. This one plugin is all you need: it brings its own connection
 to Whimwren (`https://whimwren.com/mcp?via=plugin`, no key in the plugin), the Whimwren Skill
-(`skills/whimwren`, invoked as `/whimwren-auto:whimwren` or picked up by its description) and the
+(`skills/whimwren`, invoked as `/whimwren:whimwren` or picked up by its description) and the
 automatic actions below. Design: `docs/engineering/shared-rules-memory/README.md`.
 
 ## Install
 
-In Claude Code (local CLI or desktop app; cloud sessions do not install plugins):
+There is one Whimwren plugin, and its name is `whimwren`; new features are upgrades of it, never a
+second plugin. If your claude.ai account already holds an uploaded `whimwren` (for example only the
+Skill), do not run the commands below: upgrade that copy. Ask Claude to save this version over the
+plugin already in your account, or replace the uploaded copy under Customize > Plugins on claude.ai.
+Claude Code loads one plugin of a name; with both present, the uploaded copy was the one that loaded
+when we tried it.
+
+Otherwise, in Claude Code (local CLI or desktop app; cloud sessions do not install plugins):
 
 ```
 /plugin marketplace add tdoljyj/cross-memory-system
-/plugin install whimwren-auto@whimwren-private
+/plugin install whimwren@whimwren-private
 ```
 
 The repository is private, so Claude Code uses your git credentials for GitHub.
 
 Then authorize the plugin's connection once, in the browser: run `/mcp`, choose
-`plugin:whimwren-auto:whimwren` and authenticate. The automatic actions never start a sign-in;
+`plugin:whimwren:whimwren` and authenticate. The automatic actions never start a sign-in;
 until you authorize, or after the sign-in expires, your messages go through as usual and
 the fetch fails with a short notice.
 After an update on `main`, run `/plugin marketplace update whimwren-private` and then
-`/plugin update whimwren-auto@whimwren-private`.
-
-The plugin is called `whimwren-auto`, not `whimwren`, on purpose. A Whimwren Skill uploaded to a
-claude.ai account reaches the desktop app as a plugin named `whimwren`, and Claude Code drops an
-installed plugin of the same name whole: no automatic actions, no connection. Under its own name
-both load; you then see the Skill twice, which is harmless.
+`/plugin update whimwren@whimwren-private`.
 
 ## What happens by itself
 
 | When | What it does |
 |---|---|
-| You send a message | Fetches your standing rules (the server sends the full text once per session, then only a fingerprint until they change). If the message reads like a standing rule, its words are kept in the plugin's data directory and the agent is asked to store it in Whimwren (a message with a definite key is not kept; what only looks like a password is replaced by `[已隐去]` first; the screen guesses from the wording, so it can also hide a branch name or commit id in the same paragraph, and it can miss a password, such as a letters-only one in another sentence or with other words between it and the word "password", any one after a blank line, or one introduced as "pass:" or "pw", which is then kept as typed; do not send passwords in chat). A new session is handed what is still unsettled. |
+| You send a message | Fetches your standing rules (the server sends the full text once per session, then only a fingerprint until they change). If the message reads like a standing rule, its words are kept in the plugin's data directory and the agent is asked to store it in Whimwren (a message with a definite key is not kept; what only looks like a password is replaced by `[已隐去]` first; the screen guesses from the wording, so it can also hide a branch name or commit id in the same paragraph, and it can miss a password, such as a letters-only one in another sentence or with other words between it and the word "password", any one after a blank line, a weak value on its own line followed by punctuation or brackets, an account and a password on the same line, or a weak value inside a table row, which is then kept as typed (see docs/engineering/shared-rules-memory/README.md); do not send passwords in chat). A new session is handed what is still unsettled. |
 | After `/clear` or compaction | Fetches the rules again, in full. |
 | A subagent starts | Gives it the rules. |
 | The agent writes a local memory file (`~/.claude/.../memory/`, `CLAUDE.md`, `~/.codex/AGENTS.md`) | Refuses a rule that would stay only on this machine; lines that point at a record, or say `不是规矩：<reason>`, pass. Offline, the write passes and is noted as owed. |
@@ -57,7 +59,7 @@ Set an environment variable to `off` (for example under `env` in `~/.claude/sett
 
 **Fetching has no environment variable.** It is the Host calling the plugin's connection, and
 Claude Code has no switch for a single such action. To stop it: turn off
-`plugin:whimwren-auto:whimwren` in `/mcp` (this also removes the plugin's Whimwren tools),
+`plugin:whimwren:whimwren` in `/mcp` (this also removes the plugin's Whimwren tools),
 disable the plugin with `/plugin`, or set `disableAllHooks` (every hook from everywhere).
 Set `WHIMWREN_RULES_DELIVERY=off` too, or the script keeps asking for the missing rules.
 
@@ -84,9 +86,18 @@ new one: `/plugin uninstall clued@clued-private`, then the install command above
 ## Maintaining
 
 `skills/whimwren` and the hook scripts are copies of the tracked sources
-(`skills/whimwren`, `scripts/hooks/`). After changing a source, run
-`python3 scripts/build_claude_code_plugin.py` and commit the copies; `--check` fails
-when a copy is stale, and `tests/test_whimwren_components.py` runs it on every pull request.
-`plugin.json` has no `version` on purpose: Claude Code versions the install by commit,
-so `/plugin marketplace update whimwren-private` followed by `/plugin update whimwren-auto@whimwren-private`
-picks up every merged change.
+(`skills/whimwren`, `scripts/hooks/`). Merging to `main` publishes the plugin, so every pull request
+that changes a source or a file here commits its change, runs this, and commits the result:
+
+    git fetch origin main && git merge origin/main && python3 scripts/build_claude_code_plugin.py --release && node apps/whimwren-cloud/scripts/generate-agent-contract.mjs
+
+On Windows write `python` for `python3`, and use Git Bash or PowerShell 7. If the merge stops on a
+conflict, resolve it, commit, and run the same command again.
+
+It takes `main` in, rebuilds the copies and raises `version` in `plugin.json` when anything changed.
+The pull request checks refuse stale copies, and changed files under a version `main` already has; if
+another pull request took the number first, run the same command again.
+
+Before uploading the plugin to a claude.ai account, run `--release-check` on the merged commit.
+An installed plugin is updated only when the version changes: `/plugin marketplace update whimwren-private`,
+then `/plugin update whimwren@whimwren-private`.

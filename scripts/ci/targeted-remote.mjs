@@ -84,8 +84,8 @@ export function needsMarked(root, files) {
 }
 
 const SNAPSHOT_IDENTITY = {
-  GIT_AUTHOR_NAME: 'clued-targeted-tests', GIT_AUTHOR_EMAIL: 'clued-targeted-tests@users.noreply.github.com',
-  GIT_COMMITTER_NAME: 'clued-targeted-tests', GIT_COMMITTER_EMAIL: 'clued-targeted-tests@users.noreply.github.com',
+  GIT_AUTHOR_NAME: 'whimwren-targeted-tests', GIT_AUTHOR_EMAIL: 'whimwren-targeted-tests@users.noreply.github.com',
+  GIT_COMMITTER_NAME: 'whimwren-targeted-tests', GIT_COMMITTER_EMAIL: 'whimwren-targeted-tests@users.noreply.github.com',
 };
 
 // 工作树快照：拷一份索引作临时索引，add -A、write-tree、commit-tree -p HEAD。和发起节点上的 --run-files 一样以工作树字节
@@ -98,13 +98,13 @@ export function snapshotCommit(root, { env = process.env } = {}) {
   };
   const head = git(['rev-parse', 'HEAD']);
   const index = path.resolve(root, git(['rev-parse', '--git-path', 'index']));
-  const temp = path.join(os.tmpdir(), `clued-test-index-${randomUUID()}`);
+  const temp = path.join(os.tmpdir(), `whimwren-test-index-${randomUUID()}`);
   try {
     if (existsSync(index)) copyFileSync(index, temp);
     const own = { GIT_INDEX_FILE: temp };
     git(['add', '-A'], own);
     const tree = git(['write-tree'], own);
-    const sha = git(['commit-tree', tree, '-p', head, '-m', `clued-test snapshot of the working tree on ${head}`], SNAPSHOT_IDENTITY);
+    const sha = git(['commit-tree', tree, '-p', head, '-m', `whimwren-test snapshot of the working tree on ${head}`], SNAPSHOT_IDENTITY);
     return { sha, head, tree };
   } finally {
     rmSync(temp, { force: true });

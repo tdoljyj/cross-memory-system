@@ -48,7 +48,7 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/adopt-${suffix}/Clued_资料中心`, rootId = `ad-root-${suffix}`;
+    const suffix = randomUUID(), root = `/adopt-${suffix}/Whimwren_资料中心`, rootId = `ad-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `adopt/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `ad-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -103,7 +103,7 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
       ...structuredClone(PRIVATE), permissions: structuredClone(OWNER_ONLY), ownedByMe: true, isAppAuthorized: true,
       capabilities: { canTrash: true, canUntrash: true } });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
-      [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
+      [target.rootId, directory(target.rootId, "Whimwren_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
     // A new folder inherits its parent's sharing, as in Drive (P6.2); newFolderSharing overrides it.
     const state = { patches: 0, losePatch: false, files, directory, newFolderSharing: null };
     state.fetch = async (url, init = {}) => {
@@ -222,12 +222,12 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
     const initial = await createRoot(), client = await bind(initial), target = await activate(initial), storage = provider(target);
     for (const level of levels) {
       const enabled = await setLevel(target, [...(await writeStatus(target)).classes, level],
-        `clued.storage-${level}-disclosure/1`);
+        `whimwren.storage-${level}-disclosure/1`);
       assert.equal(enabled.status, "committed", JSON.stringify(enabled));
     }
     return { target, client, storage };
   };
-  // An item the Owner put into Drive by hand: owned, not created by Clued.
+  // An item the Owner put into Drive by hand: owned, not created by Whimwren.
   const manual = (storage, parentId, name, extra = {}) => {
     const id = `ad-manual-${randomUUID()}`;
     storage.files.set(id, { id, name, parents: [parentId], version: "7", trashed: false, mimeType: "text/plain", size: "5",
@@ -275,7 +275,7 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
       assert.equal((await artifact(target, moved.path, "trashed")).id, row.id); assert.equal(storage.files.get(id).trashed, true);
     });
 
-    await t.test("a directory is adopted with its sharing digest only when shared like its folder, and Clued then writes into it", async () => {
+    await t.test("a directory is adopted with its sharing digest only when shared like its folder, and Whimwren then writes into it", async () => {
       const { target, client, storage } = await setup();
       const folder = await directoryIn(target, storage, "uploads");
       await recordSharing(target, folder);
@@ -393,7 +393,7 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
       assert.equal((await counters()).intents, before.intents);
     });
 
-    await t.test("without the full credential, changing an item Clued did not create is refused before it could fence the root", async () => {
+    await t.test("without the full credential, changing an item Whimwren did not create is refused before it could fence the root", async () => {
       const { target, client, storage } = await setup();
       const folder = await directoryIn(target, storage, "uploads");
       const id = manual(storage, folder.provider_file_id, "legacy.txt");
@@ -408,7 +408,7 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
       finally { storage.scope = undefined; }
       assert.equal(refused.status, "deny"); assert.equal(refused.error_code, "SCOPE_UPGRADE_REQUIRED");
       assert.equal((await counters()).intents, before.intents); assert.equal(storage.patches, patches);
-      // A file Clued created is still changed with the normal credential.
+      // A file Whimwren created is still changed with the normal credential.
       const created = await createFile(target, client, storage, `${folder.path}/own.md`);
       storage.scope = NORMAL_SCOPES;
       try {

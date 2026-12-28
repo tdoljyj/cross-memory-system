@@ -60,7 +60,7 @@ export async function loadPinnedPilotProfile(profilePath, expectedSha256) {
 }
 
 export function createPilotMcpServer(pilot) {
-  const server = new Server({ name: "clued-resource-center-stdio-pilot", version: "0.1.0" }, {
+  const server = new Server({ name: "whimwren-resource-center-stdio-pilot", version: "0.1.0" }, {
     capabilities: { tools: {} },
   });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: pilot.listTools() }));

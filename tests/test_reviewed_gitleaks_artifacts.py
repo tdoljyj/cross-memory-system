@@ -200,7 +200,7 @@ class FinalEvidenceArtifactDigestTests(unittest.TestCase):
 
     def test_missing_final_identity_cannot_borrow_another_allowed_location(self):
         original = f'{reviewed.FINAL_EVIDENCE_COMMIT}:{reviewed.FINAL_DB_REPORT_PATH}:generic-api-key:30'
-        substitute = f'{reviewed.FINAL_EVIDENCE_COMMIT}:apps/clued-cloud/tests/other.txt:generic-api-key:30'
+        substitute = f'{reviewed.FINAL_EVIDENCE_COMMIT}:apps/whimwren-cloud/tests/other.txt:generic-api-key:30'
         with self.assertRaisesRegex(ValueError, 'Final evidence exception set changed'):
             reviewed.parse_records(self.config.replace(original, substitute, 1))
 
@@ -319,7 +319,7 @@ class ExactPathFindingTests(unittest.TestCase):
 
     def test_missing_exact_identity_cannot_borrow_another_allowed_location(self):
         path, row = next(iter(self.rows.items()))
-        substitute = row.replace(path, 'apps/clued-cloud/tests/other.txt')
+        substitute = row.replace(path, 'apps/whimwren-cloud/tests/other.txt')
         with self.assertRaisesRegex(ValueError, 'Exact path exception set changed'):
             reviewed.parse_records(self.config.replace(row, substitute, 1))
 
@@ -484,7 +484,7 @@ class SchedulingExactFixtureTests(unittest.TestCase):
             value = json.loads(row[len(marker(row)):])
             commit, path, rule, line = value['fingerprint'].split(':')
             mutations = [dict(value, fingerprint=':'.join(['0' * 40, path, rule, line])),
-                         dict(value, fingerprint=':'.join([commit, 'apps/clued-cloud/tests/other.mjs', rule, line])),
+                         dict(value, fingerprint=':'.join([commit, 'apps/whimwren-cloud/tests/other.mjs', rule, line])),
                          dict(value, fingerprint=':'.join([commit, path, rule, str(int(line) + 1)])),
                          dict(value, fingerprint=':'.join([commit, path, 'unreviewed-rule', line])),
                          dict(value, kinds=['ARTIFACT_DIGEST']), dict(value, kinds=['FAKE_MARKER_KIND'])]
@@ -530,7 +530,7 @@ class SchedulingExactFixtureTests(unittest.TestCase):
         fingerprint = next(iter(reviewed.SCHEDULING_FINDINGS))
         text = self.blobs[reviewed.SCHEDULING_TEST_PATH]
         for changed in [fingerprint.replace(reviewed.SCHEDULING_COMMIT, '0' * 40),
-                        fingerprint.replace(reviewed.SCHEDULING_TEST_PATH, 'apps/clued-cloud/tests/other.mjs')]:
+                        fingerprint.replace(reviewed.SCHEDULING_TEST_PATH, 'apps/whimwren-cloud/tests/other.mjs')]:
             with self.subTest(fingerprint=changed), self.assertRaisesRegex(ValueError, 'Unreviewed scheduling fixture'):
                 reviewed.verify_scheduling_fixture(ROOT, changed, text)
 
@@ -663,7 +663,7 @@ class RoleProbeExactTokenTests(unittest.TestCase):
         path = evidence_path('pr937-gitleaks-role-probe-20261029.json')
         text = path.read_text(encoding='utf-8')
         document = json.loads(text)
-        self.assertEqual(document['schema'], 'clued.reviewed-gitleaks-exact-fixtures-candidate/1')
+        self.assertEqual(document['schema'], 'whimwren.reviewed-gitleaks-exact-fixtures-candidate/1')
         self.assertEqual(document['status'], 'CANDIDATE_NOT_ACCEPTED')
         self.assertFalse(document['source_runtime_accepted'])
         self.assertEqual(document['legacy_record_lines_sha256'], reviewed.LEGACY_RECORD_LINES_SHA256)
@@ -869,7 +869,7 @@ class RoleProbeSelfTestRegressionTests(unittest.TestCase):
 class HistoricalD94ExactTwinTests(unittest.TestCase):
     """Owner Decision 98fec682: one appended fingerprint, the d94cd486 twin of the cc353e29 gitleaks.yml line."""
     D94 = 'd94cd486e29a7362888fc32cd807ceb38890acb6'
-    FINGERPRINT = D94 + ':scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:3829'
+    FINGERPRINT = D94 + ':scripts/ci/whimwren-gated-proof-profiles.json:curl-auth-user:3829'
     # The last main commit with the prior 732-record reviewed set (full id: reachable from main, never an unpublished local commit).
     PRIOR_732_COMMIT = '94d70bc1654607160416daba60685f9e8bd4fca3'
 
@@ -919,10 +919,10 @@ class HistoricalD94ExactTwinTests(unittest.TestCase):
 
     def test_other_d94cd486_lines_and_other_commits_cannot_borrow_the_kind(self):
         row = self.rows()[732]
-        for fingerprint in [self.D94 + ':scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:5538',
-                            '8ea4da401cf09bbb4b98244e9a69f57ab2db32e3:scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:3829',
-                            'e14db5764a67a927b27371fa3b568287671de4a3:scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:3829',
-                            '59fff5419bcfe83be00a091e96d49e4186cb4bad:scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:3829']:
+        for fingerprint in [self.D94 + ':scripts/ci/whimwren-gated-proof-profiles.json:curl-auth-user:5538',
+                            '8ea4da401cf09bbb4b98244e9a69f57ab2db32e3:scripts/ci/whimwren-gated-proof-profiles.json:curl-auth-user:3829',
+                            'e14db5764a67a927b27371fa3b568287671de4a3:scripts/ci/whimwren-gated-proof-profiles.json:curl-auth-user:3829',
+                            '59fff5419bcfe83be00a091e96d49e4186cb4bad:scripts/ci/whimwren-gated-proof-profiles.json:curl-auth-user:3829']:
             replacement = marker(row) + json.dumps({'fingerprint': fingerprint, 'kinds': [self.policy.KIND]}, separators=(',', ':'))
             with self.subTest(fingerprint=fingerprint), self.assertRaises(ValueError):
                 reviewed.parse_records(self.config.replace(row, replacement, 1))
