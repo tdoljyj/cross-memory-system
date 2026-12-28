@@ -783,8 +783,7 @@ test('a refusal the holder can act on says what to do; CI checks and lost race c
   assert.deepEqual(edit, verdict);
   assert.match(editStep, /^Check for a copy error\./);
   assert.equal(editDetail.code, 'work_claim_lease_key_invalid');
-  const conflict = await answered('whimwren_work_claim', claimArgs, refused('work_claim_conflict'));
-  assert.equal(conflict.next_step_detail.who, 'holder');
+  assert.deepEqual(await answered('whimwren_work_claim', claimArgs, refused('work_claim_conflict')), refused('work_claim_conflict'), 'conflict keeps the database answer, no guidance');
   for (const code of ['work_claim_not_covered', 'work_claim_fence_mismatch', 'work_claim_not_found', 'work_claim_handover_pending', 'work_claim_free_handover_disabled', 'work_claim_handover_not_ready', 'work_claim_handover_receiver_invalid', 'work_claim_handover_stale', 'work_claim_handover_no_renewal_left', 'work_claim_budget_exhausted', 'work_claim_copies_full', 'copy_not_adopted', 'work_claim_still_active', 'work_claim_task_closed', 'work_claim_target_branch_not_served', 'work_claim_pr_binding_input_invalid']) {
     const guided = await answered('whimwren_work_renew', renewArgs, refused(code));
     assert.equal(guided.next_step_detail.code, code, code);
