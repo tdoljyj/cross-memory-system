@@ -100,7 +100,7 @@ before(async () => {
       array['ci:heartbeat'],array['global']) returning id`, [user, heartbeatToken])).rows[0];
   await admin.query(`insert into whimwren_private.authorizations_v12
     (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-    values($1,null,$2,'clued-headless','queue view heartbeat','whimwren:ci-heartbeat',now()+interval '30 days','headless')`, [id, user]);
+    values($1,null,$2,'whimwren-headless','queue view heartbeat','whimwren:ci-heartbeat',now()+interval '30 days','headless')`, [id, user]);
   await admin.query(`insert into whimwren_private.ci_node_heartbeat_link_v1
     (user_id,heartbeat_binding_id,node_binding_id,linked_at,linked_receipt_id) values($1,$2,$3,now(),$4)`,
   [user, id, binding, receipt.id]);

@@ -160,7 +160,7 @@ test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing in
         from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
       [result.binding_id])).rows[0];
       assert.deepEqual([row.vendor, row.agent_name, row.scopes, row.context_keys, row.issuance, row.request_id, row.client_id, row.entries],
-        ['Headless', 'TURING heartbeat', ['ci:heartbeat'], ['global'], 'headless', null, 'clued-headless', 0],
+        ['Headless', 'TURING heartbeat', ['ci:heartbeat'], ['global'], 'headless', null, 'whimwren-headless', 0],
         'a headless v12 authorization with no entries');
       const days = (row.auth_expires.getTime() - Date.now()) / 86400000;
       assert.ok(days > 89.9 && days <= 90, String(days));

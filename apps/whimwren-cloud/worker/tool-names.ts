@@ -6,9 +6,7 @@
 //   * a public clued_X name in tools/call is still retired (B8-G) and is
 //     refused like any unknown name (canonicalToolName);
 //   * text that still carries an old whole-word tool name (database messages)
-//     is published with the whimwren_ name (publicToolText);
-//   * one boundary still speaks clued_X: the database p_tool of
-//     whimwren_oauth_call (legacyToolName).
+//     is published with the whimwren_ name (publicToolText).
 
 export const LEGACY_TOOL_PREFIX = "clued_";
 export const PUBLIC_TOOL_PREFIX = "whimwren_";
@@ -32,14 +30,6 @@ export function canonicalToolName(name: unknown): unknown {
  * (from text that predates the rename) becomes whimwren_X. */
 export function publicToolName(name: string): string {
   return name.startsWith(LEGACY_TOOL_PREFIX) ? PUBLIC_TOOL_PREFIX + name.slice(LEGACY_TOOL_PREFIX.length) : name;
-}
-
-/** whimwren_X -> clued_X, only for the database p_tool of whimwren_oauth_call
- * (its CASE list is a database change of its own). Anything else passes
- * through unchanged. */
-export function legacyToolName<T>(name: T): T | string {
-  if (typeof name !== "string" || !name.startsWith(PUBLIC_TOOL_PREFIX)) return name;
-  return LEGACY_TOOL_PREFIX + name.slice(PUBLIC_TOOL_PREFIX.length);
 }
 
 // Old whole-word spellings (clued_X) of the known tool names, registered by the

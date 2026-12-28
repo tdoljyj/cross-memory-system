@@ -116,7 +116,7 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   f.button('预览心跳令牌').props.onClick(); f.render();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_headless_heartbeat_binding_confirmation_issue_v1',
     { p_input: { label: 'DESK heartbeat', days: 30, node_binding_id: 'b-node' } }]);
-  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64),
+  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'whimwren_hbc_a', view_digest: 'd'.repeat(64),
     confirmation_view: { kind: 'headless_heartbeat_binding_issue', label: 'DESK heartbeat', days: 30, scopes: ['ci:heartbeat'], selected: [],
       node: { binding_id: 'b-node', agent_name: 'TURING node' }, replaces: { binding_id: 'b-old', agent_name: 'old heartbeat' } } }, error: null });
   await f.settle();
@@ -128,7 +128,7 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   // Step 2: exactly the previewed view; the token is shown once.
   f.button('确认签发心跳令牌').props.onClick(); f.render();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_headless_heartbeat_binding_issue_v1',
-    { p_input: { confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64) } }]);
+    { p_input: { confirmation_token: 'whimwren_hbc_a', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'whimwren_hbt_' + 'x'.repeat(43),
     expires_at: '2099-01-01T00:00:00Z', scopes: ['ci:heartbeat'] }, error: null });
   await f.settle();
