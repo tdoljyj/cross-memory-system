@@ -79,6 +79,10 @@ export function fakeIdentityEnv(dir) {
 // printed line and never stops the run.
 const PREFIX = 'clued-test-identity-';
 const STALE_MS = 2 * 24 * 60 * 60 * 1000;
+// Placeholder file inside gh/: keeps the directory non-empty so an external temp cleaner (Windows Storage
+// Sense removes empty directories, PR-A 12-14) cannot delete it mid-run; the identity probe filters it
+// out, so a run with no stored login still reads gh as empty.
+export const GH_PLACEHOLDER = '.keep';
 const GITCONFIG = `[user]\n\tname = ${TEST_GIT_IDENTITY.name}\n\temail = ${TEST_GIT_IDENTITY.email}\n`;
 let own = null;
 let deferredSignalExits = 0;
@@ -124,6 +128,7 @@ export function ownIdentityDir(env = process.env) {
     });
   }
   mkdirSync(path.join(dir, 'gh'));
+  writeFileSync(path.join(dir, 'gh', GH_PLACEHOLDER), '');
   writeFileSync(path.join(dir, 'gitconfig'), GITCONFIG);
   return dir;
 }
