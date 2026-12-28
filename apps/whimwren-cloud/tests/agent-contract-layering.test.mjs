@@ -29,6 +29,7 @@ const whimwrenNames = JSON.parse(await readFile(new URL('./fixtures/agent-contra
 const projectOwnerCreate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v71-v72-map.json', import.meta.url), 'utf8'));
 const leaseKeyRenewal = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v75-v76-map.json', import.meta.url), 'utf8'));
 const claimParty = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v76-v77-map.json', import.meta.url), 'utf8'));
+const keyAckShorten = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v77-v78-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -70,14 +71,32 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // c9b20c37, f0be28e2: v75 releases a claim before its Task is closed and says how to read and report a rejection.
 // ec97b244: v76 says where a claim's private key is kept (Owner decision 26837596) and states the renewal rules in A.4.
 // 048289a0: v77 names the claiming session as the claim's only party and bounds sub-session claims by lifetime (proposal 08e0e633 layer 1).
+// 573d5dce: v78 adds the key receipt ack (ack_key, key_unconfirmed) and holder lease shortening (shorten_lease) (proposal 08e0e633 layer 2 items 1+2).
+function v77Source() {
+  assert.equal(keyAckShorten.schema, 'whimwren.agent-contract-key-ack-and-lease-shorten-successor/1');
+  assert.equal(keyAckShorten.source_version, 77);
+  assert.equal(keyAckShorten.target_version, 78);
+  assert.deepEqual(keyAckShorten.edits[0], { id: 'version', before: 'Contract version: 77', after: 'Contract version: 78' });
+  assert.equal(keyAckShorten.edits.length, 2);
+  assert.equal(sha256(source), keyAckShorten.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...keyAckShorten.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact key-ack-and-lease-shorten successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), keyAckShorten.source_document_normalized_sha256);
+  return restored;
+}
+
 function v76Source() {
+  const served = v77Source();
   assert.equal(claimParty.schema, 'whimwren.agent-contract-claim-party-successor/1');
   assert.equal(claimParty.source_version, 76);
   assert.equal(claimParty.target_version, 77);
   assert.deepEqual(claimParty.edits[0], { id: 'version', before: 'Contract version: 76', after: 'Contract version: 77' });
   assert.equal(claimParty.edits.length, 2);
-  assert.equal(sha256(source), claimParty.target_document_normalized_sha256);
-  let restored = source;
+  assert.equal(sha256(served), claimParty.target_document_normalized_sha256);
+  let restored = served;
   for (const { id, before, after } of [...claimParty.edits].reverse()) {
     assert.equal(restored.split(after).length - 1, 1, `${id}: exact claim-party successor text`);
     restored = restored.replace(after, () => before);
