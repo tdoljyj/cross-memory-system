@@ -66,6 +66,8 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
       ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v
       : await workerGatewayRpc(workerCaller, name, tokens[who], input);
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
+    const serverMs = async () => Number((await admin.query(
+      'select extract(epoch from clock_timestamp())*1000 as ms')).rows[0].ms);
     const rejected = (result, code) => {
       assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result));
       return result;
@@ -184,7 +186,7 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
     const shortened = committed(await agent('claude', 'whimwren_work_renew_v1', { scope: 'global', action: 'shorten_lease',
       claim_id: cur.claim_id, lease_key: key, shorten_seconds: 600 }));
     assert.ok(Date.parse(shortened.claim.expires_at) < Date.parse(before.expires_at), 'expires_at moved earlier');
-    assert.ok(Date.parse(shortened.claim.expires_at) > Date.now() + 500000, 'close to now + shorten_seconds');
+    assert.ok(Date.parse(shortened.claim.expires_at) > await serverMs() + 500000, 'close to now + shorten_seconds');
     const afterShort = await row(cur.claim_id);
     assert.equal(Number(afterShort.lease_version), Number(before.lease_version) + 1, 'shorten bumps lease_version');
     for (const field of ['fence', 'renewals', 'execution_epoch', 'progress_ref']) {
@@ -205,7 +207,7 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
     cur = keyHolderShort.claim;
     // The shortened lease still renews through the normal path to the regular 2 h lease.
     const regrown = committed(await renew('claude', cur, { lease_key: key }));
-    assert.ok(Date.parse(regrown.claim.expires_at) > Date.now() + 7000000, 'a normal renewal restores the 2 h lease');
+    assert.ok(Date.parse(regrown.claim.expires_at) > await serverMs() + 7000000, 'a normal renewal restores the 2 h lease');
 
     // ---- 5. a pending handover refuses both commands ----
     const pendingClaim = (await row(cur.claim_id));
