@@ -631,7 +631,7 @@ class CaptureGuardTest(GuardHarness):
         self.assertEqual(proc.returncode, 2)
 
     def test_disabled_by_environment(self):
-        for name in ("WHIMWREN_CAPTURE_GUARD", "CLUED_CAPTURE_GUARD"):  # the old name is still read (B7)
+        for name in ("WHIMWREN_CAPTURE_GUARD",):
             with self.subTest(name=name):
                 env = {**self.env, name: "off"}
                 self.assertEqual(self.run_hook(self.merge_turn(), env=env).returncode, 0)

@@ -10,7 +10,7 @@ v0.2 changes one thing against v0.1: the Agent Contract is no longer shipped ins
 
 ## 1. The manifest
 
-`config/clued-components.json` (schema `whimwren.components/1`) is the single list. Each component has:
+`config/whimwren-components.json` (schema `whimwren.components/1`) is the single list. Each component has:
 
 - `id`, `kind` (`product`, `skill`, `contract`, `service`, `hook`, `script`), `version` (dot-separated numbers, compared numerically) and `description`;
 - for a component that ships files: `root`, `files` (globs under `root`) and `content_sha256`, the SHA-256 of the lines `<file sha256>  <path relative to root>` in path order, with CRLF read as LF;
@@ -48,7 +48,7 @@ The rules of §2.2 are checked by `scripts/ci/check_contract_placement.py`, with
 
 - **Required check.** `contract-placement` is a required status check of the `main` ruleset and is in `CI_REQUIRED_CHECKS` of `scripts/ci/whimwren-merge-slot-ci.mjs`, so a red result blocks the merge, auto-merge included. Adding it to the ruleset is an Owner action.
 - **Protected files.** The checker, its test, the workflow that runs it and `whimwren-merge-slot-ci.mjs` are in the protected layer (`scripts/ci/**`, `.github/**`, agent-contract §1.7): a pull request that changes them is admitted only with an Owner Grant of `repo.protected_change` for its exact head.
-- **No trust in editable inputs.** The checker hardcodes the Skill locations `skills/**` and `integrations/**/skills/**` and does not take them from `config/clued-components.json`. It also fails when the manifest has no `skill.whimwren` component, when that component's kind is not `skill`, or when its root is not `skills/whimwren`.
+- **No trust in editable inputs.** The checker hardcodes the Skill locations `skills/**` and `integrations/**/skills/**` and does not take them from `config/whimwren-components.json`. It also fails when the manifest has no `skill.whimwren` component, when that component's kind is not `skill`, or when its root is not `skills/whimwren`.
 
 The check fails when:
 
@@ -84,7 +84,7 @@ Installed copies of Skill 1.0.x carry contract text and tell the Agent to report
 
 ## 3. Changing a component
 
-A component's files and its version change together. `scripts/clued_components.py check --base <ref>` fails when:
+A component's files and its version change together. `scripts/whimwren_components.py check --base <ref>` fails when:
 
 1. the files no longer match `content_sha256`;
 2. a marker differs from the manifest version;
@@ -121,7 +121,7 @@ v0.1 §5 is carried over unchanged:
 `scripts/ci/whimwren_release_tags.py` and the `whimwren-release-tags` workflow keep two kinds of annotated tag. Both are created once and never moved; a tag that already exists on another commit is an error.
 
 - **Product version tag.** Its name is exactly the root `VERSION` text, for example `Whimwren-v1.6`, and it points at the commit on `main` that set `VERSION` to that value. This is the convention of the older `vNext-1.3` and `vNext-2.0` tags. A push to `main` that changes `VERSION` creates it.
-- **Release tag.** `release/<YYYY-MM-DD>-r<run number>` points at the commit a successful production deploy put live: a `workflow_dispatch` run of `whimwren-cloud-production-release.yml` on `main` whose "Deploy Whimwren production Worker" step succeeded. Its message names the run, the deploy time, `VERSION` and every component version of `config/clued-components.json` at that commit. Runs that only preflight, back up, migrate or capture a source get no tag.
+- **Release tag.** `release/<YYYY-MM-DD>-r<run number>` points at the commit a successful production deploy put live: a `workflow_dispatch` run of `whimwren-cloud-production-release.yml` on `main` whose "Deploy Whimwren production Worker" step succeeded. Its message names the run, the deploy time, `VERSION` and every component version of `config/whimwren-components.json` at that commit. Runs that only preflight, back up, migrate or capture a source get no tag.
 
 `whimwren_release_tags.py check` runs in the same `components` suite: `VERSION` must be a valid tag name, and if its tag exists it must be on the commit that set `VERSION`, so a new product version always needs a new `VERSION` value. A missing tag is backfilled with `workflow_dispatch` (`product`, or `release_run_id`).
 

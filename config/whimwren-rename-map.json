@@ -881,10 +881,475 @@
    "to": "Whimwren"
   },
   {
+   "id": "keep-b8-doc-agent-contract-pinned",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "protocol/agent/agent-contract.md"
+   ],
+   "token": "(?:Clued-Auto-Merge|clued|clued-merge-executor|clued-merge-slot-ci|clued-work-admission-dispatch\\.yml)",
+   "reason": "protocol/agent/agent-contract.md 的 SHA256 写进 generated/agent-contract.ts 与服务端 agent_contract_sha256 合同钉值，且其中 Clued-Auto-Merge、clued-merge-slot-ci 等是现行协议标签；B8 文档批次不改字节"
+  },
+  {
+   "id": "keep-b8-doc-rename-keep-inventory",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "docs/maintenance/whimwren-rename-keep.md"
+   ],
+   "token": "(?:clued|clued-control-workflow-sources\\.json|clued-handover-external-source-pins\\.json|clued-non-pr-control-sources\\.json|clued-production-publisher-sources\\.json|clued-publisher-qualification-sources\\.json|clued-reader-budget-cache|clued-reader-budget-cache\\.test\\.mjs|clued-standard-runner-actor-sources\\.json|clued-two-level-snapshots|config/clued-components\\.json|config/clued-handover-external-acceptance\\.json|config/clued-mechanical-files\\.json|docs/maintenance/clued-merge-executor\\.md|scripts/ci/clued|scripts/ci/clued-control-workflow-source\\.mjs|scripts/ci/clued-control-workflow-sources\\.json|scripts/ci/clued-g4-fresh-start\\.mjs|scripts/ci/clued-gated-proof-profiles\\.json|scripts/ci/clued-gated-proof-role-specs\\.json|scripts/ci/clued-gated-proof-runtime\\.mjs|scripts/ci/clued-handover-external|scripts/ci/clued-handover-external-provider\\.mjs|scripts/ci/clued-handover-external-source-pins\\.json|scripts/ci/clued-merge-reconcile-source\\.json|scripts/ci/clued-merge-reconcile-source\\.mjs|scripts/ci/clued-merge-slot-ci\\.mjs|scripts/ci/clued-non-pr-control-source\\.mjs|scripts/ci/clued-production-publisher-source\\.mjs|scripts/ci/clued-publisher-qualification-source\\.mjs|scripts/ci/clued-reader-budget-cache\\.test\\.mjs|scripts/ci/clued-registry-scan-guard\\.mjs|scripts/ci/clued-release-door\\.mjs|scripts/ci/clued-standard-runner-actor-source\\.mjs|scripts/ci/clued-work-admission\\.mjs|scripts/ci/clued-workflow-profile-codec\\.test\\.mjs|scripts/ci/clued-workflow-profile\\.mjs|tests/test_clued_components\\.py)",
+   "reason": "该文是改名保留清单审计文档，列出的 clued-* 钉住文件名、grep 正则与路径实查结果就是被钉原件清单本身；改掉旧名会让审计结论与复现命令失真"
+  },
+  {
+   "id": "keep-b8-doc-claim-trailers",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    ".github/pull_request_template.md",
+    "CONTRIBUTING.md",
+    "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md",
+    "integrations/claude-code/whimwren/skills/whimwren/references/engineering.md",
+    "skills/whimwren/references/engineering.md"
+   ],
+   "token": "(?:Clued-Work-Claim|Clued-Work-Scope)",
+   "reason": "线上准入脚本 CLAIM_TRAILER 仍只认 Clued-Work-Claim / Clued-Work-Scope（与 keep-b8-claim-trailer-protocol 同源），尾注协议切换前 PR 模板、Skill 与文档必须写真实生效的尾注名"
+  },
+  {
+   "id": "keep-b8-doc-development-evidence",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/context-authorization/ReviewLedger.md",
+    "development/contracts/information-flow/vendored/m0c/README.md",
+    "development/mps/mps03/README.md",
+    "development/mps/mps03/evidence/VALIDATION_SUMMARY_20260920.md"
+   ],
+   "token": "(?:CLUED-UCR-UVC-MPS-03-START-AUTH-v1-20260920|Clued_Information_Flow_M0C_Frozen_0\\.3\\.2-m0c_r3|clued-auth-test|clued-auth-test/uscrdifznmlvczcekqpw|clued-prod|clued-runner-hook)",
+   "reason": "已签发/已验收的阶段证据、vendored 冻结发布包与历史评审台账（含当时 REFUSE 日志字面量与目标库名），按原事实留存；与 keep-b8-development-records 同源，本行承接其 md 部分"
+  },
+  {
+   "id": "keep-b8-doc-applied-migration-filenames",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/docs/connection-authorization-rollout.md",
+    "development/contracts/database-access/DatabaseCallerAuthentication.v0.1.md",
+    "development/contracts/information-flow/M0DCloseout.v0.1.md",
+    "development/contracts/integration-runtime/IntegrationRuntime.v0.1.8.md",
+    "development/contracts/storage/AccountStorageInheritance.v0.1.md",
+    "development/contracts/storage/StorageNormalUse.v0.1.md",
+    "docs/maintenance/migration-ledger.md",
+    "work/ci-required-tests-v1/DESIGN.md"
+   ],
+   "token": "(?:202608230001_clued_continuity\\.sql|20260825171129_clued_m1_runtime_contracts\\.sql:135|20260825171129_clued_m1_runtime_contracts\\.sql:246|20260825171129_clued_m1_runtime_contracts\\.sql:75-89|20260825171129_clued_m1_runtime_contracts\\.sql:908-915|20260827031728_clued_p5_tenant_isolation_concurrent_writes\\.sql|20260907173030_clued_development_context_runtime_v14\\.sql|20260907173031_clued_connection_authorization_v12\\.sql|20260907173032_clued_project_invitations_v13\\.sql|apps/whimwren-cloud/supabase/migrations/20260907173031_clued_connection_authorization_v12\\.sql|migrations/20260827031728_clued_p5_tenant_isolation_concurrent_writes\\.sql)",
+   "reason": "已执行数据库迁移文件名是迁移账本不可变记录（代码侧归 keep-applied-migrations），文件名永不改，文档按真实迁移文件名与行号引用"
+  },
+  {
+   "id": "keep-b8-doc-removed-enforce-vars",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "CONTRIBUTING.md",
+    "development/contracts/execution-admission/MergeAdmission.v0.1.md",
+    "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md",
+    "development/contracts/owner-authorization/OwnerCredential.v0.1.md",
+    "scripts/runner/README.md"
+   ],
+   "token": "(?:CLUED_OWNER_REVIEW_ENFORCE|CLUED_WORK_ADMISSION_ENFORCE)",
+   "reason": "Merge Admission 第 6 步（2026-10-09）已删除这两个开关的读取，CONTRIBUTING 与 WorkClaimAdmission 正文亦明写不再读取；文档记述的是历史开关与当时实施记录，无后续改名切换目标"
+  },
+  {
+   "id": "keep-b8-doc-hash-domains-and-fixed-formulas",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/docs/connection-authorization-rollout.md",
+    "apps/whimwren-cloud/docs/issuer-provision.md",
+    "apps/whimwren-cloud/docs/kooyumi-issuer-provision.md",
+    "development/contracts/database-access/DatabaseCallerAuthentication.v0.1.md",
+    "development/contracts/integration-runtime/ERRATA.md",
+    "development/contracts/storage/StorageFineGrainedConcurrency.v0.1.md",
+    "development/contracts/storage/StorageNormalUse.v0.1.md",
+    "docs/maintenance/database-security.md",
+    "work/independent-ci-resident-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/docs/adr/0020-standby-prechecks-not-implemented.md",
+    "work/independent-ci-resident-v1/docs/ci-connection.md"
+   ],
+   "token": "(?:clued\\.ci-scan-start-grant/2|clued\\.credential-verifier\\.v1|clued\\.independent-ci\\.ci-binding-pin/1|clued\\.independent-ci\\.job/2|clued\\.independent-ci\\.job/3|clued\\.provider-version/empty|clued\\.storage-client-redirect-identity/2|clued\\.storage-client-registration/3)",
+   "reason": "被哈希输入的域分隔串 / job id 与校验值公式：字节改动会改变 SHA-256 结果（provider-version/empty 经 legacyContractId 仍取 clued. 前缀算固定哈希），与代码侧 keep-b8-hash-domain-and-job-id-formulas / keep-b8-scan-start-grant-contract-values 同源保留"
+  },
+  {
+   "id": "keep-b8-doc-drive-app-property-keys",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/storage/StorageFineGrainedConcurrency.v0.1.md",
+    "development/contracts/storage/StorageNormalUse.v0.1.md",
+    "docs/maintenance/resource-center-account-connection.md"
+   ],
+   "token": "(?:appProperties\\.clued_intent_id|clued_intent_id)",
+   "reason": "已写入用户 Google Drive 文件 appProperties 的私有元数据键名，代码侧归 keep-b8-drive-app-properties 永久双查/保留；文档写真实落盘键名"
+  },
+  {
+   "id": "keep-b8-doc-legacy-storage-roots-and-prefixes",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/storage/StorageConnectionDiscovery.v0.1.md",
+    "docs/maintenance/resource-center-account-connection.md"
+   ],
+   "token": "(?:/clued-cloud|/clued-cloud/google-drive)",
+   "reason": "迁移 20261224237000 或改名前落盘的 Drive 根前缀与对象键前缀；文档明确记录旧根仍兼容识别与历史事实（代码侧归 keep-applied-migrations 等）"
+  },
+  {
+   "id": "keep-b8-doc-legacy-skill-plugin-and-archive-ids",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "AGENTS.md",
+    "README.md",
+    "apps/whimwren-cloud/README.md",
+    "apps/whimwren-connect/README.md",
+    "development/contracts/components/ComponentVersioning.v0.2.md",
+    "docs/README.md",
+    "integrations/claude-code/whimwren/README.md",
+    "integrations/codex/whimwren/README.md",
+    "skills/README.md"
+   ],
+   "token": "(?:\\./archive/docs/maintenance/beamingface-branding\\.md|archive/docs/maintenance/beamingface-branding\\.md|clued-connect|clued-continuity|clued-developer|clued-two-level-views|clued-user|clued@clued-private|kooyumi|skills/clued/references/agent-contract\\.md)",
+   "reason": "外部/历史身份本身：旧插件市场 ID（老用户卸载命令参数）、已退役 Skill 名、§8 移除的旧路径、现存 archive/clued-two-level-views 目录链接、Connect 前身名，以及 Codex 尚未换注册名前的 kooyumi 外部别名"
+  },
+  {
+   "id": "keep-b8-doc-superseded-release-door-test",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/owner-authorization/OwnerCredential.v0.1.md"
+   ],
+   "token": "scripts/ci/clued-release-door\\.test\\.mjs",
+   "reason": "OwnerCredential §历史第 4 步记录，正文已注明该令牌方案于 2026-11-19 退役取代；保留当时测试文件名记录"
+  },
+  {
+   "id": "keep-b8-doc-retired-workflow-filenames",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/components/ComponentVersioning.v0.2.md",
+    "development/contracts/execution-admission/MergeAdmission.v0.1.md",
+    "development/contracts/execution-admission/MergeAdmission.v0.2.md",
+    "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md",
+    "docs/maintenance/production-publisher-admission.md",
+    "scripts/runner/README.md",
+    "work/ci-required-tests-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/docs/adr/0032-ci-both-platforms.md"
+   ],
+   "token": "(?:\\.github/workflows/clued-connection-authorization\\.yml|\\.github/workflows/clued-merge-executor\\.yml|\\.github/workflows/clued-merge-slot-ci\\.yml|clued-cloud-quality-gate\\.yml|clued-components\\.yml|clued-connection-authorization\\.yml|clued-front-main-merge\\.yml|clued-handover-disposable-idle\\.yml|clued-handover-external-qualification\\.yml|clued-merge-executor\\.yml|clued-merge-slot-ci\\.yml|clued-native617-admission-dispatch\\.yml|clued-work-admission-dispatch\\.yml|clued-work-admission-reverify\\.yml|work/ci-required-tests-v1/clued-required-tests-windows\\.candidate\\.yml)",
+   "reason": "已退役工作流文件名：所指 .yml 在 .github/workflows 下新旧名（clued-*/whimwren-*）均不存在（dispatch/reverify/slot/merge-executor/connection/handover 等已下线流程），文档记的是历史配置或已停用流程，不能改指不存在的文件"
+  },
+  {
+   "id": "keep-b8-doc-historical-workflow-filenames",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/independent-ci-resident-v1/docs/adr/0018-bors-landing.md"
+   ],
+   "token": "(?:clued-required-tests-windows\\.yml|clued-required-tests\\.yml)",
+   "reason": "ADR/设计历史条文里的旧工作流文件名：b4-workflow-filenames cutover 明定历史条文里的旧文件名保留，且文件已改名，历史设计记录按当时写法保留"
+  },
+  {
+   "id": "b4-doc-workflow-filenames-dual",
+   "action": "rename",
+   "batch": "B4",
+   "status": "coexisting",
+   "files": [
+    "scripts/runner/README.md"
+   ],
+   "token": "(?:clued-integration-runtime-nightly\\.yml|clued-required-tests\\.yml|clued-work-admission\\.yml)",
+   "switch": "需 Owner",
+   "cutover": "工作流文件已改为 whimwren-*.yml，代码侧 b4-workflow-filenames（coexisting）仍留旧文件名双认允许集合到收尾删旧；删旧名双认时同 PR 改文档里的旧文件名",
+   "reason": "文档引用的 clued-*.yml 工作流文件已改名存在对应的 whimwren-*.yml，代码侧旧名仍在双认允许集合里并存（b4-workflow-filenames coexisting），到删旧兜底窗口统一改文档"
+  },
+  {
+   "id": "b4-doc-hook-env-fallbacks",
+   "action": "rename",
+   "batch": "B4",
+   "status": "coexisting",
+   "files": [
+    "development/contracts/components/ComponentVersioning.v0.1.md",
+    "development/contracts/components/ComponentVersioning.v0.2.md"
+   ],
+   "token": "(?:CLUED_ORIGIN|CLUED_VERSION_CHECK)",
+   "switch": "需 Owner",
+   "cutover": "钩子删 WHIMWREN_VERSION_CHECK / WHIMWREN_ORIGIN 的旧 CLUED_ 兜底后同 PR 删文档里的旧名说明（与 b4-hook-env-fallbacks 同窗）",
+   "reason": "文档描述版本检查钩子的环境变量：新名 WHIMWREN_* 已为主名，旧名 CLUED_VERSION_CHECK / CLUED_ORIGIN 在代码里仍兜底读取（b4-hook-env-fallbacks coexisting）"
+  },
+  {
+   "id": "b4-doc-cache-env-fallbacks",
+   "action": "rename",
+   "batch": "B4",
+   "status": "coexisting",
+   "files": [
+    "scripts/ci/self-hosted/resource-maintenance/README.md"
+   ],
+   "token": "(?:CLUED_CACHE_DIR|CLUED_CACHE_NODE_BINDING|CLUED_CACHE_TEST_BASE)",
+   "switch": "需 Owner",
+   "cutover": "B4-5 缓存环境变量双写/兜底收尾（所有 producer 切到 WHIMWREN_CACHE_* 并删 CLUED_CACHE_* 兜底）后同 PR 改文档",
+   "reason": "self-hosted 缓存维护 README 明写 WHIMWREN_CACHE_* 主名与 CLUED_CACHE_* 旧名并设/兜底，与 b4-ci 的 B4-5 环境变量双读窗口一致"
+  },
+  {
+   "id": "b7-doc-runner-hook-env-fallbacks",
+   "action": "rename",
+   "batch": "B7",
+   "status": "coexisting",
+   "files": [
+    "scripts/runner/README.md",
+    "work/independent-ci-resident-v1/DESIGN.md"
+   ],
+   "token": "(?:CLUED_|CLUED_RUNNER_HOOK_APP_|CLUED_RUNNER_HOOK_APP_ID|CLUED_RUNNER_HOOK_APP_KEY_FILE|CLUED_RUNNER_HOOK_DEFAULT_BRANCH|CLUED_RUNNER_HOOK_ENFORCE|CLUED_RUNNER_HOOK_NODE|CLUED_RUNNER_HOOK_REPOSITORY|CLUED_RUNNER_HOOK_TOKEN_FILE|CLUED_RUNNER_HOOK_WAIT_SECONDS)",
+   "switch": "需重装",
+   "cutover": "runner 钩子与加载器删除 CLUED_RUNNER_HOOK_* 旧环境变量兜底、且全部主机完成 B7 重装升级后，同 PR 改 README 与脚本示例",
+   "reason": "scripts/runner/README.md 与各 hook 文档明写先读 WHIMWREN_RUNNER_HOOK_* 新名、旧 CLUED_RUNNER_HOOK_* 名兜底并存（runner 钩子双读在机器上生效）"
+  },
+  {
+   "id": "b8-doc-legacy-skill-dir-dual",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "development/contracts/components/ComponentVersioning.v0.1.md",
+    "development/contracts/components/ComponentVersioning.v0.2.md"
+   ],
+   "token": "clued",
+   "switch": "可改",
+   "cutover": "版本检查钩子删除旧 clued Skill 目录查找（b8-legacy-skill-dir-name coexisting 窗口）后同 PR 删文档说明",
+   "reason": "文档说明版本检查钩子仍查找旧目录名 clued 的 Skill 副本：代码对应 b8-legacy-skill-dir-name（coexisting，B8）仍在做旧目录兜底"
+  },
+  {
+   "id": "keep-b8-doc-bare-clued-notes",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "README.md",
+    "apps/whimwren-connect/README.md",
+    "docs/maintenance/runner-configuration-and-operations.md",
+    "scripts/ci/self-hosted/README.md",
+    "skills/README.md",
+    "work/ci-required-tests-v1/DESIGN.md"
+   ],
+   "token": "(?:clued|scripts/ci/clued)",
+   "reason": "裸 clued 用于说明已退役的旧 runner 标签/旧 Skill 名、README 改名说明里的旧拼写示例与旧 scripts/ci/clued-* 前缀写法，属历史/现状解释本身，改新名会使句子失真"
+  },
+  {
+   "id": "b8-doc-components-mirror-and-rc-dual",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "development/contracts/components/ComponentVersioning.v0.1.md",
+    "development/contracts/components/ComponentVersioning.v0.2.md",
+    "development/contracts/storage/LocalCachePlacement.v0.1.md",
+    "docs/maintenance/resource-center-writer-recovery.md"
+   ],
+   "token": "(?:clued\\.local-mirror-audit\\.v1|clued\\.resource-center-write/1|clued_components)",
+   "switch": "可改",
+   "cutover": "随云端单独发布与 B8 删旧窗口，删 session_resume 的 clued_components 响应字段、clued.local-mirror-audit.v1 旧策略键与 clued.resource-center-write/1 旧候选名后同 PR 改文档",
+   "reason": "云端 session_resume 仍同时返回 whimwren_components 与 clued_components（continuity.ts），本地镜像策略与 resource-center 写入口仍双名并存（对应 b8-bootstrap-clued-components / b8-local-mirror-legacy-metadata / b8-resource-center-dual-ids coexisting）"
+  },
+  {
+   "id": "b8-doc-ci-health-and-reviewed-dual",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "scripts/ci/self-hosted/README.md",
+    "work/independent-ci-resident-v1/DESIGN.md"
+   ],
+   "token": "(?:automation/clued-ci-health-event|clued-reviewed-count|clued\\.ci-health-report/v1)",
+   "switch": "可改",
+   "cutover": "CI health 旧分支/schema 传输与 .gitleaks reviewed 旧前缀双读窗口关闭（对应代码 coexisting 行删旧兜底）后同 PR 改文档",
+   "reason": "CI health 仍写 automation/clued-ci-health-event 分支并认 clued.ci-health-report/v1，reviewed 计数仍兼容旧 clued-reviewed-count（对应 b8-ci-health-legacy-transport 与 b8-source-v2-reviewed-markers-dual coexisting）"
+  },
+  {
+   "id": "b7-doc-train-ref-fallbacks",
+   "action": "rename",
+   "batch": "B7",
+   "status": "coexisting",
+   "files": [
+    "work/independent-ci-resident-v1/docs/adr/0018-bors-landing.md",
+    "work/independent-ci-resident-v1/docs/adr/0019-train-batch-member-chain.md"
+   ],
+   "token": "(?:clued-train|clued-train/staging\\.tmp|refs/heads/clued-train/staging\\.tmp)",
+   "switch": "需 Owner",
+   "cutover": "B7 列车 staging ref 切到 whimwren-train 并删除旧 clued-train ref 兜底（含远端旧 ref 清理）后同 PR 改 ADR/README 引用",
+   "reason": "合并列车暂存 ref 新名与旧 clued-train ref 并存兜底（代码侧 b8-source-v2-train-ref-fallbacks coexisting，batch B7）"
+  },
+  {
+   "id": "b5-doc-storage-compat-dual",
+   "action": "rename",
+   "batch": "B5",
+   "status": "coexisting",
+   "files": [
+    "development/contracts/storage/StorageNavigationEntry.v0.1.md",
+    "development/contracts/storage/StorageNormalUse.v0.1.md"
+   ],
+   "token": "(?:/Clued_|clued_onboard_)",
+   "switch": "需单独发布",
+   "cutover": "云端删旧 Drive 入口名双认（policy accepts either）与旧 clued_onboard_* 键双查后同 PR 改文档（随云端单独发布）",
+   "reason": "Drive 入口策略同时接受新旧两个文件名、旧 clued_onboard_* 键明确两种都查（与 b5-cloud 兼容窗口一致）"
+  },
+  {
+   "id": "b5-doc-dotted-contract-and-header-dual",
+   "action": "rename",
+   "batch": "B5",
+   "status": "coexisting",
+   "files": [
+    "apps/whimwren-cloud/docs/storage-client-qualification.md",
+    "development/contracts/integration-runtime/ERRATA.md",
+    "development/contracts/storage/StorageFineGrainedConcurrency.v0.1.md",
+    "development/contracts/task-goal-delivery/TaskGoalDelivery.v0.1.md",
+    "docs/maintenance/resource-center-account-connection.md"
+   ],
+   "token": "(?:X-Clued-Upload-Token|clued\\.storage-account-scope/2|clued\\.storage-account-scope/3|clued\\.storage-adopt-attempt/1|clued\\.storage-adopt-verified/1|clued\\.storage-agent/1|clued\\.storage-create-absent/1|clued\\.storage-create-verified/2|clued\\.storage-full-scope-disclosure/1|clued\\.storage-normal-use-disclosure/1|clued\\.storage-onboard-disclosure/1|clued\\.storage-onboard/1|clued\\.storage-persisted-verification/3|clued\\.storage-read-disclosure/1|clued\\.storage-recovery-reader/1|clued\\.storage-replace-verified/1|clued\\.task-goal-delivery/1)",
+   "switch": "需单独发布",
+   "cutover": "云端单独发布（B5）并确认所有读方/客户端升级后，由 contract-id.ts 与 storage_contract_id_v1 关闭 clued. 旧前缀双认、上传路由删 X-Clued-Upload-Token 兼容头，届时同 PR 改文档",
+   "reason": "点分 contract/schema 标识新名 whimwren.<名> 已写、旧名 clued.<名> 读侧两个都认（见 kernel/policy/resource-center-contract-ids.mjs 头注释），X-Whimwren-Upload-Token 亦仍兼容旧头：属新旧并存而非待首次切换"
+  },
+  {
+   "id": "b7-doc-runner-and-node-identifiers",
+   "action": "rename",
+   "batch": "B7",
+   "status": "pending",
+   "files": [
+    "docs/maintenance/runner-configuration-and-operations.md",
+    "scripts/ci/retrigger-counter.md",
+    "scripts/ci/self-hosted/README.md",
+    "scripts/ci/self-hosted/resource-maintenance/README.md",
+    "scripts/runner/README.md",
+    "work/ci-required-tests-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/docs/adr/0018-bors-landing.md",
+    "work/independent-ci-resident-v1/registration/README.md",
+    "work/independent-ci-resident-v1/reinstall/README.md",
+    "work/independent-ci-resident-v1/rollout/fleet/BATCH1-INTERFACES.md",
+    "work/independent-ci-resident-v1/rollout/fleet/README.md"
+   ],
+   "token": "(?:/opt/clued-runner-hook|CLUED_UPGRADE_REPLAY|clued-cache-NODE\\.service|clued-ci|clued-ci-company-linux-01\\.\\.04|clued-control|clued-r9-pre-job|clued-runner|clued-runner-hook|clued-runner-hook-loader|clued-runner-job-started\\.mjs|clued-runner-job-started\\.mjs\\.prev|clued\\.ci-node-profile/1|clued\\.independent-ci\\.fleet-node-acceptance-request/1|clued\\.independent-ci\\.fleet-node-acceptance/1|cluedDecision|scripts/runner/clued-runner-job-started\\.mjs)",
+   "switch": "需重装",
+   "cutover": "节点包随节点重装一起换。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）；12-24 核：#1978 已把仓库里的源文件名改成 whimwren-*：scripts/runner 的加载器 whimwren-runner-hook-loader（1.1.0，先读新名，404 才读旧名）和钩子 whimwren-runner-job-started.*（含各版本副本、sh/ps1 包装和测试），常驻节点 linux/bin 5 个、linux/host-tuning 5 个、linux/systemd 3 个单元；装到节点上的名字仍跟节点品牌走（旧根 /opt/clued-independent-ci 下回译成 clued-*），节点包里的 linux/ 文件也仍按 clued-* 名打包，搬安装根（PR-delta）整机重装时才换。仓库里还剩：给 1.0.0 加载器读的逐字节旧副本 scripts/runner/clued-runner-job-started.mjs（6 个 runner 都显示 [loader 1.1.0] 后 B8 删）、包装脚本和 install-hook-loader 对旧名、旧目录的回退、CLUED_RUNNER_HOOK_* 环境变量、clued.* 合约名、旧安装根路径、standard-runner-actor181 下按哈希钉住的资格代码；节点侧：两台仍装在旧名下（/opt/clued-runner-hook、C:\\ProgramData\\CluedRunnerHook、clued-ci-* 单元），1.1.0 加载器是否已装到 6 个 runner 待核",
+   "reason": "runner/节点安装名、单元文件、安装根路径与节点合约字段：代码侧归 b7-node-code（batch B7，需节点重装/整机升级），文档引用随 B7 节点切换改"
+  },
+  {
+   "id": "b4-doc-merge-queue-identifiers",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    "CONTRIBUTING.md",
+    "development/contracts/execution-admission/AgentContractMergeTrainDraft.v0.1.md",
+    "development/contracts/execution-admission/MergeAdmission.v0.1.md",
+    "work/independent-ci-resident-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/docs/adr/0018-bors-landing.md"
+   ],
+   "token": "(?:Clued-Auto-Merge|clued-merge-executor|clued-merge-slot-ci)",
+   "switch": "需 Owner",
+   "cutover": "B4 检查名、ruleset 必需检查与合并队列执行器/auto-merge 尾注协议切换窗口（需 Owner 同场改 GitHub 设置与读方双认）后同 PR 改文档",
+   "reason": "合并队列执行器名、Clued-Auto-Merge 选择尾注与合并位 CI 标识：代码侧归 b4-ci / b5-cloud pending（B4 CI 与检查窗口），文档引用随该窗口核对改名"
+  },
+  {
+   "id": "b4-doc-ci-vars-secrets-and-checks",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    "CONTRIBUTING.md",
+    "development/contracts/connection-authorization/PermissionSimplification.v0.1.md",
+    "development/contracts/database-access/DatabaseCallerAuthentication.v0.1.md",
+    "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md",
+    "docs/maintenance/compute-panel.md",
+    "docs/maintenance/resource-center-account-connection.md",
+    "scripts/ci/runner-jit/README.md",
+    "scripts/ci/self-hosted/README.md",
+    "scripts/runner/README.md",
+    "work/ci-required-tests-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/DESIGN.md"
+   ],
+   "token": "(?:CLUED_ADMISSION_CLUED_TOKEN|CLUED_ADMISSION_GATE_SOURCE|CLUED_CI_HEALTH_ANALYSIS_MODE|CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID|CLUED_CI_JIT_CLOUDFLARE_TOKEN|CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2|CLUED_MAIN_MERGE_BASELINE|CLUED_MERGE_ADMISSION_STATE|CLUED_RELEASE_GRANT_ENFORCE|CLUED_RELEASE_TOKEN|CLUED_TEST_MIGRATION_CHAIN|clued-ci-jit|clued-ci-jit-bootstrap|clued-ci-runner-heartbeat|clued-ci-runner-jit|clued-integration-runtime-nightly|kooyumi|kooyumi-main-merge|kooyumi-train-landed@5368905|secrets\\.WHIMWREN_ADMISSION_CLUED_TOKEN)",
+   "switch": "需 Owner",
+   "cutover": "GitHub 环境变量/secret/var 名、检查名前缀（kooyumi- / clued-*）与 CI JIT 环境/Worker/服务名随 B4 由 Owner 改 GitHub 变量密钥与 ruleset 必需检查后切，读方双认窗口同步更新文档",
+   "reason": "文档引用的 CI 变量/密钥名（CLUED_*、secrets.*_CLUED_TOKEN）、kooyumi- 检查名或 CI JIT 环境/服务名仍在线上代码与环境/ruleset 中生效（代码侧归 b4-ci pending），硬改会让文档指空；等 B4 Owner 窗口同 PR 改"
+  },
+  {
+   "id": "b5-doc-kooyumi-issuer-identifiers",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/whimwren-cloud/docs/connection-authorization-rollout.md",
+    "apps/whimwren-cloud/docs/issuer-provision.md",
+    "apps/whimwren-cloud/docs/kooyumi-issuer-provision.md"
+   ],
+   "token": "(?:apps/whimwren-cloud/docs/kooyumi-issuer-provision\\.md|kooyumi|kooyumi-issuer-provision\\.md|kooyumi-issuer-provision\\.mjs|kooyumi\\.authorization-issuer-provision/1|scripts/kooyumi-issuer-provision\\.mjs)",
+   "switch": "需单独发布",
+   "cutover": "Worker 名已在 B5a 切到 whimwren-cloud（旧 Worker 留到 B8）；应用目录和 npm 包名由 b5-cloud-dir、b5-cloud-package 记；这里剩下应用里的其余旧标识，新 Worker 部署验证后切流量",
+   "reason": "kooyumi-issuer-provision 脚本、测试与同名离线手册文件名：脚本 apps/whimwren-cloud/scripts/kooyumi-issuer-provision.mjs 与对应测试文件名仍在仓库中生效（代码侧归 b5-cloud），随 B5 云端单独发布窗口一起改名并更新链接"
+  },
+  {
+   "id": "keep-b8-doc-design-history-and-old-path-refs",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/components/ComponentVersioning.v0.4.md",
+    "development/contracts/execution-admission/GenericWorkClaim.v0.1.md",
+    "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md",
+    "docs/maintenance/database-security.md",
+    "docs/maintenance/whimwren-merge-executor.md",
+    "work/independent-ci-resident-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/docs/adr/0020-standby-prechecks-not-implemented.md",
+    "work/independent-ci-resident-v1/docs/adr/0032-ci-both-platforms.md"
+   ],
+   "token": "(?:clued-control-workflow-source|clued-credential-backup-purge|clued-front-main-merge|clued-front-main-merge\\.mjs|clued-front-main-merge\\.test\\.mjs|clued-gated-proof|clued-merge-reconcile-source\\.json|clued-work-admission\\.mjs|clued_components\\.py|config/clued-components\\.json|config/clued-handover-external-acceptance\\.json|refs/clued-test|scripts/ci/clued-front-main-merge\\.mjs|scripts/ci/clued-front-main-merge\\.test\\.mjs|scripts/ci/clued-work-admission\\.mjs|scripts/hooks/clued_work_claim_guard\\.py|scripts/hooks/clued_work_claim_guard\\.py:918-921)",
+   "reason": "设计文档 ADR/实施更正记录或已被取代步骤里的历史模块/配置/测试 ref 引用（如 clued-front-main-merge* 新旧路径均已不存在、DESIGN 历史轮次的 refs/clued-test、WorkClaimAdmission 历史 PR 修复条目里的旧脚本路径）：按当时记录保留，避免伪造当时路径"
+  },
+  {
+   "id": "b5-doc-cloud-and-db-identifiers",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/whimwren-cloud/docs/connection-authorization-rollout.md",
+    "apps/whimwren-cloud/docs/kooyumi-issuer-provision.md",
+    "apps/whimwren-cloud/docs/model-program-m0/post-commit-projection-refresh.md",
+    "apps/whimwren-cloud/docs/worker-gateway-request-context-probe.md",
+    "apps/whimwren-connect/README.md",
+    "development/contracts/connection-authorization/HeadlessBindingIssuance.v0.1.md",
+    "development/contracts/database-access/DatabaseCallerAuthentication.v0.1.md",
+    "development/contracts/execution-admission/MergeAdmissionMeasurementHistory.v0.1.md",
+    "development/contracts/integration-runtime/ERRATA.md",
+    "development/contracts/integration-runtime/IntegrationRuntime.v0.1.8.md",
+    "development/contracts/storage/StorageNormalUse.v0.1.md",
+    "development/contracts/storage/StorageRegistrationRecovery.v0.1.md",
+    "docs/maintenance/database-security.md",
+    "docs/maintenance/independent-ci.md",
+    "docs/maintenance/migration-ledger.md",
+    "docs/maintenance/resource-center-account-connection.md",
+    "docs/maintenance/worker-database-gateway.md",
+    "work/ci-required-tests-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/DESIGN.md",
+    "work/independent-ci-resident-v1/docs/adr/0031-remove-terminal-admission.md",
+    "work/independent-ci-resident-v1/docs/glossary.md",
+    "work/independent-ci-resident-v1/drill/FIRST-INSTALL-KIT.md"
+   ],
+   "token": "(?:/connect/mcp/kooyumi|clued-auth-test|clued-binding-role|clued-ci-admission-failover|clued-cloud|clued-headless|clued\\.authenticated-measurement-capabilities/1|clued\\.binding\\.v1|clued\\.credential_internal_v1|clued\\.crv\\.v1|clued\\.default\\.v1|clued\\.integration-derivation\\.v1|clued\\.integration-facts\\.v1|clued\\.integration-runtime\\.v1|clued\\.oauth\\.v12|clued\\.production-migration-ledger\\.v1|clued_agent_bindings|clued_audit_receipts_work_claim_terminal_idx|clued_handle_new_user|clued_p5_gateway|clued_projection_watchdog|clued_resource|clued_set_updated_at|clued_storage_source|clued_watchdog|clued_work_merge_slot_|clued_worker_gateway|https://clued-auth-test\\.tdoljef\\.workers\\.dev)",
+   "switch": "需单独发布",
+   "cutover": "Worker 名已在 B5a 切到 whimwren-cloud（旧 Worker 留到 B8）；应用目录和 npm 包名由 b5-cloud-dir、b5-cloud-package 记；这里剩下应用里的其余旧标识，新 Worker 部署验证后切流量；DB provider/角色/表/索引/cron 名与 schema 版本串须云端单独发布并双认后改文档",
+   "reason": "云端/数据库现行旧名标识（Worker 与测试项目名、OAuth/DB provider 主键、DB 角色/表/触发器/cron/索引名、GUC 与 schema 合同串）：代码侧仍在使用旧名（归 b5-cloud / keep-applied-migrations 的库对象窗口），须 B5 云端单独发布与双认窗口改文档"
+  },
+  {
    "id": "b8-doc-identifiers",
    "action": "rename",
    "batch": "B8",
-   "status": "pending",
+   "status": "done",
    "files": [
     "*.md",
     "docs/*.md",
@@ -906,7 +1371,7 @@
    ],
    "token": ".*",
    "switch": "可改",
-   "cutover": "文档里引用的路径、工具名、变量名：等所指的东西在各自那一批改名后，再统一改文档",
+   "cutover": "现行文档指向已改名文件的过期路径引用已在 B8 收尾本批真改；其余引用按所指对象真实状态分流到各自批次窗口窄行（B4/B5/B7/B8 coexisting）或窄 keep 行；本行保留 0 命中作回归哨兵",
    "reason": "文档里的标识符引用"
   },
   {
@@ -1041,14 +1506,14 @@
    "id": "b8-install-legacy-env",
    "action": "rename",
    "batch": "B8",
-   "status": "pending",
+   "status": "done",
    "files": [
     "integrations/claude-code/whimwren/hooks/run_python.sh",
     "integrations/claude-code/whimwren/hooks/whimwren_capture_guard.py"
    ],
    "token": "CLUED_[A-Z_]*",
    "switch": "需重装",
-   "cutover": "Claude Code 钩子删除旧 CLUED_* 环境变量兼容读取，随 B8 收尾和新插件重装生效",
+   "cutover": "钩子源码 scripts/hooks/run_python.sh 与 whimwren_capture_guard.py 已删 CLUED_* 兜底，插件副本经 build_claude_code_plugin.py --release 重建并升版本；用户机器重装插件后彻底生效；本行留作 0 命中回归哨兵",
    "reason": "钩子先读 WHIMWREN_* 并兜底旧 CLUED_* 环境变量；旧名兼容按 B8 收尾删除"
   },
   {
@@ -1808,7 +2273,7 @@
    "id": "b8-repo-code",
    "action": "rename",
    "batch": "B8",
-   "status": "pending",
+   "status": "done",
    "files": [
     "scripts/**",
     "kernel/**",
@@ -1831,7 +2296,7 @@
    ],
    "token": ".*",
    "switch": "可改",
-   "cutover": "仓库内部代码名：D1 全改，无兼容期（D2）；收尾前逐目录核对是否仍在用，改名随引用一起；12-24 核：#1978 留了 scripts/hooks/clued_{capture_guard,version_check,work_claim_guard}.py 三个转调新名的薄壳，给改名前启动的 Claude Code 会话和双名版之前装的插件用，B8 删；tests/test_clued_capture_guard.py、tests/test_clued_work_claim_guard.py 还是旧文件名",
+   "cutover": "已 0 命中；B8 收尾转为 done 回归哨兵（代码目录新出现未映射旧名直接判回归）。原窗口说明：仓库内部代码名：D1 全改，无兼容期（D2）；收尾前逐目录核对是否仍在用，改名随引用一起；12-24 核：#1978 留了 scripts/hooks/clued_{capture_guard,version_check,work_claim_guard}.py 三个转调新名的薄壳，给改名前启动的 Claude Code 会话和双名版之前装的插件用，B8 删；tests/test_clued_capture_guard.py、tests/test_clued_work_claim_guard.py 还是旧文件名",
    "reason": "仓库内部代码与配置"
   }
  ]
