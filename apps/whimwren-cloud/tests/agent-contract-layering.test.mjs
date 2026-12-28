@@ -73,7 +73,7 @@ function v75Source() {
   assert.equal(leaseKeyRenewal.source_version, 75);
   assert.equal(leaseKeyRenewal.target_version, 76);
   assert.deepEqual(leaseKeyRenewal.edits[0], { id: 'version', before: 'Contract version: 75', after: 'Contract version: 76' });
-  assert.equal(leaseKeyRenewal.edits.length, 19);
+  assert.equal(leaseKeyRenewal.edits.length, 20);
   assert.equal(sha256(source), leaseKeyRenewal.target_document_normalized_sha256);
   let restored = source;
   for (const { id, before, after } of [...leaseKeyRenewal.edits].reverse()) {

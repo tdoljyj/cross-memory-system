@@ -763,8 +763,15 @@ test('a refusal the holder can act on says what to do; CI checks and lost race c
   assert.match(one.next_step, /^PR #7 is still open\. Wanted: keep the claim until it merges\./);
   const two = await answered('whimwren_work_release', release, open({ pr_ref: 'o/r#7', served: true }, { pr_ref: 'o/r#8', served: true }));
   assert.match(two.next_step, /^PRs #7, #8 are still open\. Wanted: keep the claim until they merge\..*Do not close and reopen them just to release\.$/);
+  // The holder's own edit check answers a verdict with reasons, not status rejected.
+  const verdict = { status: 'ok', verdict: 'REJECTED', holder_edit_authorized: false, reasons: ['work_claim_lease_key_invalid'] };
+  const { next_step: editStep, ...edit } = await answered('whimwren_work_verify', { action: 'verify_edit', scope: 'global',
+    claim_id: renewArgs.claim_id, fence: 1, execution_epoch: 1, lease_version: 1, changed_paths: ['a/b'], lease_key: KEY }, verdict);
+  assert.deepEqual(edit, verdict);
+  assert.match(editStep, /^Check for a copy error\./);
   for (const [tool, args, answer] of [
     ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, refused('work_claim_expired')],
+    ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, verdict],
     ['whimwren_work_renew', renewArgs, refused('work_claim_not_active', { claim: { copy_index: 2 } })],
     ['whimwren_work_renew', renewArgs, refused('work_claim_expired', { next_step: 'from the database' })],
     ['whimwren_work_renew', renewArgs, refused('work_claim_conflict')],

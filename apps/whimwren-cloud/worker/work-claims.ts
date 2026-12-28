@@ -343,9 +343,12 @@ const rejectionNextStep: Readonly<Record<string, string>> = {
 // What to do about a refusal the holder can act on. The CI's normal verify and a losing race copy keep the
 // database's own answer: neither may claim the Task again.
 export function workClaimRejectionNextStep(tool: string, args: unknown, answer: JsonRecord): string | null {
-  const code = answer.error_code;
-  if (answer.status !== "rejected" || typeof code !== "string" || answer.next_step !== undefined) return null;
-  if (tool === "whimwren_work_verify" && asRecord(args)?.action !== "verify_edit") return null;
+  // verify_edit answers a verdict with reasons, not status rejected.
+  const verifyEdit = tool === "whimwren_work_verify" && asRecord(args)?.action === "verify_edit";
+  if (tool === "whimwren_work_verify" && !verifyEdit) return null;
+  const code = verifyEdit && answer.verdict === "REJECTED" && Array.isArray(answer.reasons) ? answer.reasons[0]
+    : answer.status === "rejected" ? answer.error_code : null;
+  if (typeof code !== "string" || answer.next_step !== undefined) return null;
   if (asRecord(answer.claim)?.copy_index != null) return null;
   if (code === "work_claim_release_pr_open") {
     const open = (Array.isArray(answer.open_prs) ? answer.open_prs : []).map(asRecord)
