@@ -205,7 +205,7 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
           where has_function_privilege(r,$1,'EXECUTE')`, [sig]), 0, sig);
       // DESK 的连接器走委托 OAuth：whimwren_oauth_call 把同名工具交给同一个登记函数。
       assert.match((await one(`select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d`)).d,
-        /when 'clued_script_identity_register' then return public\.whimwren_script_identity_register_v1\(v_binding\.token_hash,v_input\);/);
+        /when 'whimwren_script_identity_register','clued_script_identity_register' then return public\.whimwren_script_identity_register_v1\(v_binding\.token_hash,v_input\);/);
     });
 
     // S11、S12 用一条只登记了 global 的锚定连接；它自身能到达 project:X（审查 REVIEW-7a226a65-AB 问题 1、3）。

@@ -185,7 +185,7 @@ test('work claims: Owner-enabled races, copy slots, write-back adoption and copy
 
     const issued = await native('whimwren_work_claim_multi_confirmation_issue_v1', { task_id: task, copies: 3, shared_resources: shared });
     assert.equal(issued.status, 'issued');
-    assert.match(issued.confirmation_token, /^clued_wcm_[0-9a-f]{64}$/);
+    assert.match(issued.confirmation_token, /^whimwren_wcm_[0-9a-f]{64}$/);
     assert.deepEqual([issued.confirmation_view.copies, issued.confirmation_view.shared_resources, issued.confirmation_view.task_title],
       [3, shared, 'race target']);
     assert.equal(issued.max_copies, 8);

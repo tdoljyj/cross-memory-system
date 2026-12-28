@@ -159,7 +159,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.equal(binding.vendor, 'Headless');
     assert.equal(binding.issuance, 'headless');
     assert.equal(binding.request_id, null);
-    assert.equal(binding.client_id, 'clued-headless');
+    assert.equal(binding.client_id, 'whimwren-headless');
     assert.deepEqual(binding.scopes, ['context:read', 'context:write']);
     assert.deepEqual(binding.context_keys, ['global', `project:${projectId}`]);
     const days = (binding.auth_expires.getTime() - Date.now()) / 86400000;
@@ -208,7 +208,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     // --- Listed, reduced and revoked by the existing OAuth connection management. ---
     const managed = await native('whimwren_authorization_manage_v12', { op: 'list' });
     const entry = managed.bindings.find((b) => b.binding_id === result.binding_id);
-    assert.equal(entry.client_id, 'clued-headless');
+    assert.equal(entry.client_id, 'whimwren-headless');
     assert.equal(entry.active, true);
     const reduced = await native('whimwren_authorization_manage_v12', { op: 'reduce', binding_id: result.binding_id,
       base_version: 1, selection_format: 'sources_v1', exceptions: [],
@@ -381,7 +381,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
       const id = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'Headless',$2,$3,array['context:read'],array['global']) returning id`, [userId, `bulk ${i}`, hex()])).rows[0].id;
       await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-        values($1,null,$2,'clued-headless','bulk','whimwren:headless',now()+interval '1 day','headless')`, [id, userId]);
+        values($1,null,$2,'whimwren-headless','bulk','whimwren:headless',now()+interval '1 day','headless')`, [id, userId]);
     }
     assert.equal(await step1Error({ label: 'one too many', days: 7, selected: readGlobal }), 'headless_binding_limit_reached');
 

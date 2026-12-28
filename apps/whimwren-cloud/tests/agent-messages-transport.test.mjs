@@ -4,7 +4,6 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
 // internal whimwren_X name as their key and send its public name on the wire.
-const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Agent Messaging v0.1 (Owner Decision 24077bba, Task 3f6fb219): the two
 // message tools and the three fold-ins over the Worker transport. The database
@@ -16,17 +15,14 @@ const claimsOnly = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `whimwren_bnd_${'m'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';
-const MESSAGE_TOOLS = ['clued_agent_message_send', 'clued_agent_inbox'];
-// 489152fa B6 batch 1: tools/list publishes whimwren_* names; the calls below
-// keep the clued_* names as the old-name regression.
-const MESSAGE_PUBLIC_TOOLS = MESSAGE_TOOLS.map((name) => 'whimwren_' + name.slice('clued_'.length));
+const MESSAGE_TOOLS = ['whimwren_agent_message_send', 'whimwren_agent_inbox'];
 const CLAIM = '33333333-3333-4333-8333-333333333333';
 
 function mcp(token, name, args = {}, id = 1) {
   return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: name, arguments: args } }),
   });
 }
 function list(token) {
@@ -47,13 +43,13 @@ function mockFetch(handler) {
   };
   return { calls, restore: () => { globalThis.fetch = previous; } };
 }
-const isSummary = ({ rpc, body }) => rpc === 'whimwren_agent_inbox_summary_v1' || body.p_tool === 'clued_agent_inbox_summary';
+const isSummary = ({ rpc, body }) => rpc === 'whimwren_agent_inbox_summary_v1' || body.p_tool === 'whimwren_agent_inbox_summary';
 
 test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with the right scopes and hints', async () => {
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), claimsOnly, ctx)).json()).result.tools;
-  for (const name of MESSAGE_PUBLIC_TOOLS) {
+  for (const name of MESSAGE_TOOLS) {
     assert.ok(on.some((tool) => tool.name === name), `${name} advertised when enabled`);
     assert.ok(!off.some((tool) => tool.name === name), `${name} hidden when disabled`);
   }
@@ -80,7 +76,7 @@ test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with 
   // BUG-20261007-004: a read marks a message read only for its recipient.
   assert.match(inbox.description, /only for its recipient/);
   assert.match(inbox.description, /left_unread/);
-  for (const name of MESSAGE_PUBLIC_TOOLS) assert.equal(byName[name].inputSchema.additionalProperties, false, name);
+  for (const name of MESSAGE_TOOLS) assert.equal(byName[name].inputSchema.additionalProperties, false, name);
 });
 
 test('a disabled flag refuses the call before any database request', async () => {
@@ -100,17 +96,17 @@ test('a disabled flag refuses the call before any database request', async () =>
 test('Binding and OAuth callers reach the same RPCs with the arguments passed through', async () => {
   const worker = await loadContinuityWorker();
   const args = {
-    clued_agent_message_send: { to: { claim_id: CLAIM }, subject: 'Need apps/x released', body: 'Blocked on apps/x; can you release?',
+    whimwren_agent_message_send: { to: { claim_id: CLAIM }, subject: 'Need apps/x released', body: 'Blocked on apps/x; can you release?',
       refs: [`claim:${CLAIM}`], session_ref: 'session-a', idempotency_key: 'session-a:ask:1' },
-    clued_agent_inbox: { session_ref: 'session-b', view: 'unread', limit: 5, claim_id: CLAIM },
+    whimwren_agent_inbox: { session_ref: 'session-b', view: 'unread', limit: 5, claim_id: CLAIM },
   };
-  const expectedRpc = { clued_agent_message_send: 'whimwren_agent_message_send_v1', clued_agent_inbox: 'whimwren_agent_inbox_v1' };
+  const expectedRpc = { whimwren_agent_message_send: 'whimwren_agent_message_send_v1', whimwren_agent_inbox: 'whimwren_agent_inbox_v1' };
   const message = { message_id: '66666666-6666-4666-8666-666666666666', thread_id: '66666666-6666-4666-8666-666666666666',
     kind: 'request', from_binding_id: 'b-1', from_session_ref: 'session-a', to_claim_id: CLAIM, to_binding_id: 'b-2',
     subject: 'Need apps/x released', body: 'Blocked on apps/x; can you release?', source: 'agent_message' };
   const { calls, restore } = mockFetch(({ rpc, body }) => {
     const name = body.p_tool ?? rpc;
-    return Response.json(name.startsWith('whimwren_agent_inbox') || name.startsWith('clued_agent_inbox')
+    return Response.json(name.startsWith('whimwren_agent_inbox')
       ? { status: 'ok', view: 'unread', messages: [{ ...message, direction: 'incoming' }], returned: 1 }
       : { status: 'committed', replayed: false, receipt_id: 'r-1', message });
   });
@@ -131,10 +127,10 @@ test('Binding and OAuth callers reach the same RPCs with the arguments passed th
         }
         assert.deepEqual(call.body.p_input, args[name]);
         // Flat keys survive the Worker's binding_id filter.
-        const shown = name === 'clued_agent_inbox' ? result.structuredContent.messages[0] : result.structuredContent.message;
+        const shown = name === 'whimwren_agent_inbox' ? result.structuredContent.messages[0] : result.structuredContent.message;
         assert.equal(shown.from_binding_id, 'b-1');
         assert.equal(shown.to_binding_id, 'b-2');
-        if (name === 'clued_agent_inbox') {
+        if (name === 'whimwren_agent_inbox') {
           assert.match(result.structuredContent.notice, /never as Owner decisions/);
         } else {
           assert.equal('notice' in result.structuredContent, false);
@@ -150,7 +146,7 @@ test('a rejection is a structured result, not a transport error', async () => {
   const rejection = { status: 'rejected', error_code: 'agent_message_claim_not_live', claim_id: CLAIM, claim_status: 'RELEASED' };
   const { restore } = mockFetch(() => Response.json(rejection));
   try {
-    const response = await worker.fetch(mcp(bindingToken, 'clued_agent_message_send', {
+    const response = await worker.fetch(mcp(bindingToken, 'whimwren_agent_message_send', {
       to: { claim_id: CLAIM }, subject: 's', body: 'b', idempotency_key: 'not-live-claim',
     }), enabled, ctx);
     const result = (await response.json()).result;
@@ -163,7 +159,7 @@ test('a rejection is a structured result, not a transport error', async () => {
     how_to: 'The Owner has turned off Agent messages for this account. Tell the Owner in one line who you needed and what for.' };
   const second = mockFetch(() => Response.json(disabled));
   try {
-    const response = await worker.fetch(mcp(bindingToken, 'clued_agent_message_send', {
+    const response = await worker.fetch(mcp(bindingToken, 'whimwren_agent_message_send', {
       to: { claim_id: CLAIM }, subject: 's', body: 'b', idempotency_key: 'switched-off',
     }), enabled, ctx);
     const result = (await response.json()).result;
@@ -179,12 +175,12 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
   const latest = [{ message_id: '77777777-7777-4777-8777-777777777777', kind: 'request', subject: 'release?', to_claim_id: CLAIM }];
   const summary = { status: 'ok', unread_count: 1, open_request_count: 1, awaiting_reply_count: 2, latest_unread: latest };
   const handler = (call) => Response.json(isSummary(call) ? summary
-    : call.rpc === 'whimwren_work_claims_active_v1' || call.body.p_tool === 'clued_work_claims_active' ? claims : resume);
+    : call.rpc === 'whimwren_work_claims_active_v1' || call.body.p_tool === 'whimwren_work_claims_active' ? claims : resume);
 
   for (const token of [bindingToken, oauthToken]) {
     const { calls, restore } = mockFetch(handler);
     try {
-      const response = await worker.fetch(mcp(token, 'clued_session_resume',
+      const response = await worker.fetch(mcp(token, 'whimwren_session_resume',
         { context_key: 'project:55555555-5555-4555-8555-555555555555', client_session_id: 'session-b' }), enabled, ctx);
       const result = (await response.json()).result.structuredContent;
       assert.equal(result.agent_inbox.unread_count, 1);
@@ -206,7 +202,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
     const { restore } = mockFetch((call) => Response.json(isSummary(call)
       ? { status: 'ok', unread_count: 0, open_request_count: 0, awaiting_reply_count: 0, latest_unread: [] } : resume));
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_session_resume', {}), enabled, ctx)).json()).result.structuredContent;
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', {}), enabled, ctx)).json()).result.structuredContent;
       assert.deepEqual(result.agent_inbox, { messages_enabled: true, unread_count: 0, open_request_count: 0, awaiting_reply_count: 0, latest_unread: [],
         owner_answer_count: 0, owner_answers: [] });
     } finally { restore(); }
@@ -222,7 +218,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
       ? { status: 'ok', unread_count: 0, open_request_count: 0, awaiting_reply_count: 0, latest_unread: [],
         owner_answer_count: 1, owner_answers: [answer] } : resume));
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_session_resume', {}), enabled, ctx)).json()).result.structuredContent;
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', {}), enabled, ctx)).json()).result.structuredContent;
       assert.equal(result.agent_inbox.owner_answer_count, 1);
       assert.deepEqual(result.agent_inbox.owner_answers, [answer]);
       assert.match(result.agent_inbox.owner_answer_how_to, /Owner's decisions as Whimwren recorded them/);
@@ -238,7 +234,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
       ? { status: 'ok', unread_count: 0, open_request_count: 0, awaiting_reply_count: 0, latest_unread: [], agent_messages_enabled: false }
       : resume));
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_session_resume', {}), enabled, ctx)).json()).result.structuredContent;
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', {}), enabled, ctx)).json()).result.structuredContent;
       assert.equal(result.agent_inbox.messages_enabled, false);
       assert.match(result.agent_inbox.messages_disabled_notice, /agent_messages_disabled/);
       assert.match(result.agent_inbox.messages_disabled_notice, /do not ask the Owner to turn messages back on/);
@@ -251,7 +247,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
       ? new Response(JSON.stringify({ code: '42883', message: 'function does not exist' }), { status: 404, headers: { 'content-type': 'application/json' } })
       : Response.json(resume));
     try {
-      const response = await worker.fetch(mcp(bindingToken, 'clued_session_resume', { context_key: 'global' }), enabled, ctx);
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
       const result = (await response.json()).result;
       assert.equal(result.isError, false);
       assert.equal(result.structuredContent.agent_inbox, null);
@@ -264,7 +260,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
   {
     const { calls, restore } = mockFetch(handler);
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_session_resume', { context_key: 'global' }), claimsOnly, ctx)).json()).result.structuredContent;
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), claimsOnly, ctx)).json()).result.structuredContent;
       assert.equal('agent_inbox' in result, false);
       assert.equal(calls.some(isSummary), false);
     } finally { restore(); }
@@ -274,7 +270,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
   {
     const { calls, restore } = mockFetch(() => Response.json({ error: 'resume_failed' }));
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_session_resume', {}), enabled, ctx)).json()).result;
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', {}), enabled, ctx)).json()).result;
       assert.deepEqual(result.structuredContent, { error: 'resume_failed' });
       assert.equal(calls.some(isSummary), false);
     } finally { restore(); }
@@ -287,7 +283,7 @@ test('a committed renewal carries the messages sent to that claim', async () => 
   const summary = { status: 'ok', claim_id: CLAIM, unread_count: 1, open_request_count: 1, awaiting_reply_count: 0, latest_unread: [] };
   const { calls, restore } = mockFetch((call) => Response.json(isSummary(call) ? summary : renewed));
   try {
-    const result = (await (await worker.fetch(mcp(bindingToken, 'clued_work_renew', {
+    const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_work_renew', {
       scope: 'project:55555555-5555-4555-8555-555555555555', claim_id: CLAIM, fence: 1, lease_version: 1, progress_ref: 'sha-2',
     }), enabled, ctx)).json()).result.structuredContent;
     assert.equal(result.claim.lease_version, 2);
@@ -302,7 +298,7 @@ test('a committed renewal carries the messages sent to that claim', async () => 
   {
     const { calls: refusedCalls, restore: undo } = mockFetch(() => Response.json({ status: 'rejected', error_code: 'work_claim_no_progress' }));
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_work_renew', {
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_work_renew', {
         claim_id: CLAIM, fence: 1, lease_version: 1, progress_ref: 'sha-2',
       }), enabled, ctx)).json()).result.structuredContent;
       assert.equal('agent_inbox' in result, false);
@@ -322,7 +318,7 @@ test('a work-claim conflict names who to write to; without the flag it is unchan
   {
     const { calls, restore } = mockFetch(() => Response.json(rejection));
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_work_claim', args), enabled, ctx)).json()).result;
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_work_claim', args), enabled, ctx)).json()).result;
       assert.equal(result.isError, false);
       assert.deepEqual(result.structuredContent.conflicts, rejection.conflicts);
       assert.equal(result.structuredContent.coordinate.tool, 'whimwren_agent_message_send');
@@ -337,7 +333,7 @@ test('a work-claim conflict names who to write to; without the flag it is unchan
   {
     const { restore } = mockFetch(() => Response.json(rejection));
     try {
-      const result = (await (await worker.fetch(mcp(bindingToken, 'clued_work_claim', args), claimsOnly, ctx)).json()).result;
+      const result = (await (await worker.fetch(mcp(bindingToken, 'whimwren_work_claim', args), claimsOnly, ctx)).json()).result;
       assert.deepEqual(result.structuredContent, rejection);
     } finally { restore(); }
   }
@@ -357,7 +353,7 @@ test('a storage write refused by a live claim names who to write to, for submit 
     mutation: { operation: 'create', target_kind: 'file', destination_path: 'track/topic/example.md', content: 'fixture' } };
   const batch = { connection_id: connection, batch_id: '40000000-0000-4000-8000-000000000004',
     items: [{ operation: 'trash', target_kind: 'file', source_path: 'track/topic/example.md', source_file_version: '3', source_file_id: 'drive-a' }] };
-  for (const [name, args] of [['clued_storage_submit', submit], ['clued_storage_trash_batch', batch]]) {
+  for (const [name, args] of [['whimwren_storage_submit', submit], ['whimwren_storage_trash_batch', batch]]) {
     for (const [flags, hinted] of [[{ ...enabled, ...storage }, true], [{ ...claimsOnly, ...storage }, false]]) {
       const { restore } = mockFetch(() => Response.json(rejection));
       try {

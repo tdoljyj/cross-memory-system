@@ -116,7 +116,7 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
 
     await t.test("Work Claim storage door: the storage kind names this door", async () => {
       assert.deepEqual((await admin.query("select doors from whimwren_private.work_claim_resource_kinds where kind='storage'")).rows[0].doors,
-        ["claim-conflict", "clued-storage"]);
+        ["claim-conflict", "whimwren-storage"]);
     });
 
     await t.test("Work Claim storage door: resources of each operation, relative to the registered root", async () => {
@@ -154,7 +154,7 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
       for (const path of [`${TRACK}/held/a.md`, `${root}/${TRACK}/held/a.md`, `${TRACK}/held/sub/with space.md`]) {
         const result = refused(await submit(create(path)), "work_claim_conflict");
         assert.deepEqual(result.conflicts.map(c => [c.claim_id, c.task_id, c.holder_binding_id]), [[held.claim_id, held.task_id, other]]);
-        assert.equal(result.door, "clued-storage");
+        assert.equal(result.door, "whimwren-storage");
       }
       refused(await submit(create(`${TRACK}/draining.md`)), "work_claim_conflict");
       // A file move whose destination (or source) is held, and a trash of a held item, are refused too.
@@ -172,7 +172,7 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
       assert.equal(logged.length, 1, JSON.stringify(logged));
       assert.deepEqual([logged[0].binding_id, logged[0].context_key, logged[0].metadata.receipt_kind, logged[0].metadata.error_code,
         logged[0].metadata.attempted_operation, logged[0].metadata.claim_id, logged[0].metadata.conflicting_claim_ids],
-      [writer, "global", "WORK_CLAIM_REJECTED", "work_claim_conflict", "clued-storage:storage_submit", held.claim_id, [held.claim_id]]);
+      [writer, "global", "WORK_CLAIM_REJECTED", "work_claim_conflict", "whimwren-storage:storage_submit", held.claim_id, [held.claim_id]]);
       assert.equal((await rejections(draining.task_id)).length, 1);
       assert.equal((await rejections(directory.task_id)).length, 1);
     });
@@ -219,7 +219,7 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
       assert.deepEqual(result.conflicts.map(c => c.claim_id), [held.claim_id]);
       assert.deepEqual(await counts(), before);
       const logged = await rejections(held.task_id);
-      assert.equal(logged[0].metadata.attempted_operation, "clued-storage:storage_trash_batch");
+      assert.equal(logged[0].metadata.attempted_operation, "whimwren-storage:storage_trash_batch");
       // Without a held item the gate admits the batch; the registry check then refuses unregistered items as before.
       await assert.rejects(batch([trash(`${TRACK}/free-1.md`)]), /storage_trash_batch_item_unavailable/);
       // A trash job of a free item passes the gate and is queued as before (the registry is checked when it runs).

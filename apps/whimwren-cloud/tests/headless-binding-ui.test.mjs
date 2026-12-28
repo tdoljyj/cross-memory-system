@@ -115,7 +115,7 @@ test('issuing is two steps and the token is shown once', async t => {
     label: 'Nightly script', days: 90, selected: [
       { resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] },
       { resource_kind: 'scope', resource_id: 'project:p1', environment: 'canonical', actions: ['write'] }] } }]);
-  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64),
+  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'whimwren_hbc_a', view_digest: 'd'.repeat(64),
     confirmation_view: { kind: 'headless_binding_issue', label: 'Nightly script', days: 90, replaces: null,
       scopes: ['context:read', 'context:write'], selected: [
         { resource_kind: 'scope', resource_id: 'global', environment: 'canonical', name: 'Personal memory', actions: ['read'] },
@@ -128,7 +128,7 @@ test('issuing is two steps and the token is shown once', async t => {
     'nothing else starts while a confirmation waits');
   f.button('确认签发', panel).props.onClick();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_headless_binding_issue_v1',
-    { p_input: { confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64) } }]);
+    { p_input: { confirmation_token: 'whimwren_hbc_a', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'whimwren_bnd_' + 'x'.repeat(43),
     expires_at: '2099-04-01T00:00:00Z', replaced: null }, error: null });
   await f.settle();
@@ -167,7 +167,7 @@ test('rotating the legacy CI Binding names it and shows the moving role', async 
   f.button('预览').props.onClick();
   assert.deepEqual(plain(f.calls[1].args.p_input), { label: 'clued-work-admission', days: 30, replaces_binding_id: 'b-legacy',
     selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }] });
-  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_hbc_b', view_digest: 'e'.repeat(64),
+  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'whimwren_hbc_b', view_digest: 'e'.repeat(64),
     confirmation_view: { label: 'clued-work-admission', days: 30, selected: [], replaces: { binding_id: 'b-legacy',
       agent_name: 'clued-work-admission', roles: ['ci-admission'], grace_minutes: 60 } } }, error: null });
   await f.settle();
@@ -293,7 +293,7 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
   f.button('轮换为新令牌', legacy).props.onClick(); f.render();
   checkbox(f, '日常', '读取').props.onChange({ target: { checked: true } }); f.render();
   f.button('预览').props.onClick();
-  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_hbc_r', view_digest: 'r'.repeat(64),
+  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'whimwren_hbc_r', view_digest: 'r'.repeat(64),
     confirmation_view: { label: 'clued-work-admission', days: 30, selected: [], replaces: { binding_id: 'b-legacy',
       agent_name: 'clued-work-admission', roles: ['ci-admission'], grace_minutes: 60 } } }, error: null });
   await f.settle();
