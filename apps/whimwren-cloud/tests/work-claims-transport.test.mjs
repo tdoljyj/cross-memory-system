@@ -527,7 +527,7 @@ test('a conflict or budget rejection is a structured result, not a transport err
     assert.equal(response.status, 200);
     const result = (await response.json()).result;
     assert.equal(result.isError, false, 'the Agent reads the conflict and stops; it is not a tool failure');
-    assert.equal(result.structuredContent.error_code, rejection.error_code); assert.equal(result.structuredContent.next_step_detail.code, rejection.error_code);
+    assert.equal(result.structuredContent.error_code, rejection.error_code); assert.equal(result.structuredContent.next_step_detail, undefined);
     assert.equal(response.headers.get('www-authenticate'), null);
   } finally { restore(); }
 });
