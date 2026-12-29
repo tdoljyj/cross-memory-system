@@ -672,6 +672,12 @@ const DB_ONLY_SUITES = new Set(['production-schema', 'fleet-contract', 'fleet-pu
 // repository rename check, so the guard itself must never spell one out.
 const OLD_NAME_PREFIX = 'clued_';
 export const PREPUSH_AUTO_TEST_MAX_SECONDS = 20;
+// Inline test batches run at most this many files per spawn; --test-timeout bounds one test, the spawn timeout bounds
+// the whole batch (a hung top-level await is not bounded by --test-timeout) and a timeout there is a red, not "did not
+// run" (#2151 review).
+const PREPUSH_INLINE_BATCH_SIZE = 10;
+const PREPUSH_INLINE_BATCH_OVERHEAD_MS = 30_000;
+const PREPUSH_TIMEOUT_EXIT = 124;
 const B8_GRANT_DOOR_FUNCTION = `${OLD_NAME_PREFIX}owner_grant_door_consume_v1`;
 const B8_RETIRED_SCHEMAS = ['private', 'storage_source', 'watchdog'].map((suffix) => `${OLD_NAME_PREFIX}${suffix}`);
 
@@ -1168,9 +1174,14 @@ export async function prepushDynamic(root, { base, env = process.env, platform =
     runnableByCwd.get(cwd).push(rel);
   }
   for (const [cwd, files] of [...runnableByCwd.entries()].sort()) {
-    for (let at = 0; at < files.length; at += 10) {
-      const batch = files.slice(at, at + 10);
-      commands.push({ cwd, timeoutMs: 60_000, argv: ['node', '--test', '--test-force-exit', '--test-timeout=20000', ...batch] });
+    for (let at = 0; at < files.length; at += PREPUSH_INLINE_BATCH_SIZE) {
+      const batch = files.slice(at, at + PREPUSH_INLINE_BATCH_SIZE);
+      commands.push({
+        cwd,
+        timeoutMs: batch.length * PREPUSH_AUTO_TEST_MAX_SECONDS * 1000 + PREPUSH_INLINE_BATCH_OVERHEAD_MS,
+        redOnTimeout: true,
+        argv: ['node', '--test', '--test-force-exit', `--test-timeout=${PREPUSH_AUTO_TEST_MAX_SECONDS * 1000}`, ...batch],
+      });
     }
   }
   for (const { suite, reason, files } of [...noticeGroups.values()].sort((a, b) => a.suite.localeCompare(b.suite) || a.reason.localeCompare(b.reason))) {
@@ -2448,8 +2459,9 @@ export async function resolveRunFiles(id, { root, files, env = process.env, shar
 // (expandArgv, testEnv, resolveCommand). Unlike --run it is not a suite run: it does not go through --run-files, does not
 // link or install an application's dependencies (linkSuiteDependencies) and does not wait for a machine-wide suite slot:
 // the commands take seconds together, and the slots keep heavy suites from crowding the node's production CI. Every
-// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed. base is what {base}
-// expands to: without it such a command cannot be expanded and does not run (never a red).
+// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed. A command marked
+// redOnTimeout (the inline test batches) is red when it times out or is killed; any other timeout stays "did not run".
+// base is what {base} expands to: without it such a command cannot be expanded and does not run (never a red).
 export function runPrepush(root, { base, env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
   commands = PREPUSH_COMMANDS, timeoutMs = PREPUSH_TIMEOUT_MS, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '') } = {}) {
   // One verdict at the end: a red command is a clear red even when a later one timed out, did not start, could not be
@@ -2501,8 +2513,17 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
         } catch { /* a report directory left in the temp directory is litter, not a verdict */ }
       }
       if (result.error || result.signal || result.status === null) {
-        throw new Error(result.error?.code === 'ETIMEDOUT' ? `timed out after ${(command.timeoutMs ?? timeoutMs) / 1000} s`
-          : result.error ? `did not start: ${result.error.message}` : `ended by ${result.signal}`);
+        const timedOut = result.error?.code === 'ETIMEDOUT';
+        const reason = timedOut ? `timed out after ${(command.timeoutMs ?? timeoutMs) / 1000} s`
+          : result.error ? `did not start: ${result.error.message}` : `ended by ${result.signal}`;
+        // A command marked redOnTimeout (prepushDynamic's inline test batches) that ran out of time or was killed is a
+        // red, never "did not run" (exit 3 lets a push through); a command that did not start stays not-run.
+        if (command.redOnTimeout && !(result.error && !timedOut)) {
+          log(`prepush: ${named} ${reason}; redOnTimeout，按红处理`);
+          red.push({ command, argv, status: timedOut ? PREPUSH_TIMEOUT_EXIT : 128, tests });
+          continue;
+        }
+        throw new Error(reason);
       }
       if (result.status !== 0) red.push({ command, argv, status: result.status, tests });
     } catch (error) {

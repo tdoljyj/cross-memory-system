@@ -3916,6 +3916,42 @@ test('runPrepush: an earlier red stays 1 when a later command times out, does no
   assert.doesNotMatch(throwOnly.text, /prepush 红：/);
 });
 
+// #2151 review: an inline test batch marked redOnTimeout is red when it times out or is killed (exit 1), never "did not
+// run" (exit 3, which lets the push entry through); a command that did not start and any unmarked command keep exit 3.
+test('runPrepush: redOnTimeout 命令超时/被杀按红（1），未标记命令和不启动仍是未跑（3）', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-prepush-'));
+  t.after(() => removeTestDirectory(temp));
+  const run = (commands, outcome) => {
+    const lines = [];
+    const calls = [];
+    const spawn = (command, args, options) => {
+      calls.push({ command, args, options });
+      return { status: 0, signal: null, stdout: Buffer.from(''), ...outcome(args) };
+    };
+    const status = selection.runPrepush(temp, { env: { WHIMWREN_TEST_IDENTITY_DIR: temp }, spawn, log: (line) => lines.push(String(line)), commands });
+    return { status, text: lines.join('\n'), calls };
+  };
+  const timedOut = { status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync node ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+  const killed = { status: null, signal: 'SIGKILL', error: undefined };
+  const noStart = { status: null, signal: null, error: Object.assign(new Error('spawnSync node ENOENT'), { code: 'ENOENT' }) };
+  const inline = { cwd: '.', argv: ['node', '--test', '--test-force-exit', '--test-timeout=20000', 'a.test.mjs'], timeoutMs: 50_000, redOnTimeout: true };
+  const plain = { cwd: '.', argv: ['python', 'b.py'] };
+  for (const [name, outcome] of [['timed out', timedOut], ['killed', killed]]) {
+    const result = run([inline], () => outcome);
+    assert.equal(result.status, 1, `${name}: ${result.text}`);
+    assert.match(result.text, /prepush 红：\(\.\) node --test --test-force-exit --test-timeout=20000 a\.test\.mjs 退出 \d+/, name);
+    assert.match(result.text, /redOnTimeout，按红处理/, name);
+    assert.equal(result.calls[0].options.timeout, 50_000, `${name}: the command's own timeoutMs is used`);
+    assert.doesNotMatch(result.text, /按未跑处理/, name);
+  }
+  const notStarted = run([inline], () => noStart);
+  assert.equal(notStarted.status, selection.PREPUSH_ERROR_EXIT, `did not start is still not-run: ${notStarted.text}`);
+  assert.match(notStarted.text, /did not start/, 'did not start');
+  const plainTimedOut = run([plain], () => timedOut);
+  assert.equal(plainTimedOut.status, selection.PREPUSH_ERROR_EXIT, `unmarked timeout is still not-run: ${plainTimedOut.text}`);
+  assert.doesNotMatch(plainTimedOut.text, /prepush 红：/);
+});
+
 // Task 77e88395 (PLAN-targeted-balanced-allocation-20261130 §15): the real-clock scan ran only as the clued-cloud suite's last
 // command. --run-files keeps only the commands that take a named file and --run-prepush did not list it, so a change that
 // grew a listed file's real-clock uses passed every local run and went red only once pushed (twice on 11-30). One command
@@ -4443,6 +4479,43 @@ test('prepushDynamic 主单修前红/修后绿: 被引用模块改动弄坏引�
   const status = selection.runPrepush(root, { base, commands: inline, log: (line) => lines.push(String(line)) });
   assert.equal(status, 1, lines.join('\n'));
   assert.ok(lines.some((line) => line.includes('prepush 红：')), 'red command reported with prepush 红 prefix');
+});
+
+// #2151 review: inline test batches size their spawn timeout to the batch (each test capped at PREPUSH_AUTO_TEST_MAX_SECONDS
+// by --test-timeout, plus headroom) and are marked redOnTimeout so a timeout is a red.
+test('prepushDynamic: 内联测试命令带 redOnTimeout，timeoutMs 随批大小增长', async (t) => {
+  const mod = 'lib/batchable.mjs';
+  const dir = 'work/actions-hosted-migration/independent-ci-v1/test';
+  const files = {};
+  for (let i = 0; i < 12; i += 1) {
+    const file = `${dir}/zz-batch-${String(i).padStart(2, '0')}.test.mjs`;
+    files[file] = `import { b } from '${relImport(file, mod)}'; import test from 'node:test'; import assert from 'node:assert/strict';\ntest('batch ${i}', () => assert.equal(b, 2));\n`;
+  }
+  const single = 'scripts/ci/zz-batch-single.test.mjs';
+  files[single] = `import { b } from '${relImport(single, mod)}'; import test from 'node:test'; import assert from 'node:assert/strict';\ntest('single', () => assert.equal(b, 2));\n`;
+  files[mod] = 'export const b = 1;\n';
+  const root = prepushGraphFixture(t, files);
+  prepushCommit(root, 'base with batchable module');
+  const base = prepushHead(root);
+  fixtureWrite(root, mod, 'export const b = 2;\n');
+  prepushCommit(root, 'touch batchable module');
+
+  const result = await quietDynamic(root, { base, platform: 'linux' });
+  const perTestMs = selection.PREPUSH_AUTO_TEST_MAX_SECONDS * 1000;
+  const inline = result.commands.filter((command) => command.argv.includes(`--test-timeout=${perTestMs}`));
+  const batchSize = (command) => commandTestFiles(command).filter((file) => file.startsWith(`${dir}/`)).length;
+  assert.ok(inline.length >= 3, `three batches expected: ${JSON.stringify(inline)}`);
+  assert.ok(inline.every((command) => command.redOnTimeout === true), JSON.stringify(inline));
+  assert.ok(inline.every((command) => command.timeoutMs >= commandTestFiles(command).length * perTestMs), 'timeout covers every test in the batch');
+  const big = inline.filter((command) => batchSize(command) === 10);
+  const small = inline.filter((command) => batchSize(command) === 2);
+  assert.equal(big.length, 1, `12 tests in one cwd split into a 10-test batch and a 2-test batch: ${JSON.stringify(inline)}`);
+  assert.equal(small.length, 1, `a 2-test remainder batch: ${JSON.stringify(inline)}`);
+  assert.ok(big[0].timeoutMs > small[0].timeoutMs, 'timeoutMs grows with the batch size');
+  assert.equal(big[0].timeoutMs - small[0].timeoutMs, 8 * perTestMs, 'each extra test adds its --test-timeout budget');
+  const one = inline.filter((command) => commandTestFiles(command).includes(single));
+  assert.equal(one.length, 1, 'the single test in scripts/ci is its own batch');
+  assert.ok(one[0].timeoutMs < small[0].timeoutMs, 'a 1-test batch gets a smaller timeout');
 });
 
 test('prepushDynamic: 改名（R）按旧、新路径反查，删除（D）仍能找出引用旧路径的测试', async (t) => {
