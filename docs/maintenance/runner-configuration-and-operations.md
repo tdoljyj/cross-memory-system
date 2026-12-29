@@ -227,7 +227,7 @@ C 盘可用空间、VHDX 在宿主的占用和 Linux `df`/`du` 的使用量是�
 | 主线清单七个条目（六个 active，home-linux-01 已退役）；历史 P7/P8/P14 资格只覆盖当时受查对象 | 当前数量由清单/API读取；旧四节点资格不能推广为六个 active 节点或本轮主机重验 |
 | 清单 auto_update_after_registration=true；bootstrap 没有 --disableupdate/完整标准账号加固入口 | 不以基础安装成功直接上线；使用受审管理员安装/加固方案并验收，代码统一另走 PR |
 | 心跳 matrix 仅覆盖四节点，未列公司 Linux03/04（已退役的 home-linux-01 已移出） | 保留 API/实际定点 job 核对；新增/退役流程必须安排 matrix 对应变更，不能称完整覆盖 |
-| 主线 renderer 仍只安装 Startup/HKCU Run；无窗口计划任务安装器在未合入 PR #615 | 公司现场已安装无窗口 Limited 计划任务，家里有既有计划任务验收；部署事实不冒充主线工具能力，安装器更新另按原 Task/PR 受审 |
+| 旧 host watchdog 渲染器（`render-host-watchdog.ps1`，Startup/HKCU Run 双入口）已由 Node Resource Governance v1 取代并删除（7ce72e8c8）；主线无窗口监督由 `node-governance/install.ps1` 安装单一计划任务 `Whimwren-Node-Governance`（`conhost --headless` 无窗口，Limited，登录触发每分钟重复＋每日 04:00，先停用、只读轮通过后再启用） | 旧看门狗、缓存 worker 与改名前的旧任务在两台节点均已不存在（2026-12-25 核过）；PR #615 不再合并，已关闭并注明被 node-governance v1 取代；Windows 回归见 `scripts/ci/self-hosted/node-governance/governance.test.mjs`（2026-12-28 实跑 22/22，含 `install.ps1 -WhatIf` 单一任务/单一提权/先只读轮再启用断言） |
 | 公司已部署任务为每日触发并带重复恢复；规范目标是登录触发 | 既有受控退出恢复通过不等于已符合全部调度定义；公司登录/冷启动/登出无人值守仍未实测，不据此新增或变更任务 |
 | 清单 draining/maintenance/retired 不自动阻断 GitHub 或停止 primary 服务 | 必须按第 7 节隔离派单、停监督并排空，不能只改状态 |
 | 自动容量检查缺少阻断派单/停止的原子边界，listener 日志异常也不阻止暂停 | 仅是尽力检测；未闭合安全停机实现前限制新启用/扩大自动停服务模式，不能作排空或不误伤保证 |

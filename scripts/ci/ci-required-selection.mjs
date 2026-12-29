@@ -167,6 +167,8 @@ const AUTHORIZATION_DB_TESTS = [
   'storage-legacy-create-registration-db', 'storage-legacy-directory-recovery-db', 'storage-master-control-db',
   'storage-registration-reconcile-db', 'storage-semantic-recovery-db', 'task-goal-delivery-db', 'task-goal-delivery-production-schema-db',
   'task-owner-detail-db', 'work-claims-generated-files-db', 'work-claims-lease-pin-db',
+  // 钥匙回执确认 key_unconfirmed 与 holder 主动缩短 lease（573d5dce，提案 08e0e633 第二层 1+2，20261228120000）。
+  'work-claims-key-ack-shorten-db',
   // The merge queue of a served repository is joined only through the CI door (20261122140000).
   'merge-queue-ci-join-only-db',
   'merge-queue-resident-db',
@@ -628,6 +630,7 @@ export const VOCABULARY_COMMAND = { cwd: RESIDENT, needsBase: true, argv: ['node
 export const PREPUSH_COMMANDS = [
   ...REPO_GUARD_COMMANDS,
   ...SUITE_COMMANDS['runner-budget-policy'],
+  ...SUITE_COMMANDS['cron-budget'],
   // Red a whole CI round (#1742, a migration without a final newline; task bdf94f6c): node scripts/migration-ledger.mjs verify reads
   // tracked files and Node's standard library only, seconds, no database. The whimwren-cloud suite's own object. (production-schema-drift.test.mjs
   // stays out: one test imports async-exit-hook, an npm dependency, and --run-prepush links none.)
@@ -1094,7 +1097,7 @@ export function resolveCommand(argv, { platform = process.platform, nodePath = p
 
 // The environment of every suite child (test marker, listed variables, fake identity) is test-env.mjs; local-verify.mjs reads it too.
 export {
-  FAKE_GITHUB_TOKEN, KEEP_VARIABLE, TEST_ENV_RULES, TEST_ENV_VERSION, TEST_GIT_IDENTITY, fakeIdentityEnv, keptVariables, ownIdentityDir, testEnv,
+  FAKE_GITHUB_TOKEN, GH_PLACEHOLDER, KEEP_VARIABLE, TEST_ENV_RULES, TEST_ENV_VERSION, TEST_GIT_IDENTITY, fakeIdentityEnv, keptVariables, ownIdentityDir, testEnv,
 } from './test-env.mjs';
 // The command line marks its own environment first, before any child starts (the unit-test listing included), when it runs
 // suites: --run, --run-selected, --run-files, and --run-prepush; it also makes the run's fake identity
@@ -2136,9 +2139,11 @@ export async function withRepoGuards(root, run, { log = console.log, guards = ru
   const guarded = guards(root, log);
   if (guarded === 1) {
     log('run-files 全仓守卫红，见上方点名的守卫');
+    if (status !== 0) log(`run-files 汇总：定向测试退出 ${status}（红），全仓守卫红，最终退出 ${status}，推送拒绝`);
     return status === 0 ? 1 : status;
   }
   if (guarded !== 0) log('run-files 全仓守卫没跑成，退出码只看测试');
+  if (status !== 0) log(`run-files 汇总：定向测试退出 ${status}（红），${guarded === 0 ? '全仓守卫通过' : '全仓守卫没跑成'}，最终退出 ${status}，推送拒绝`);
   return status;
 }
 

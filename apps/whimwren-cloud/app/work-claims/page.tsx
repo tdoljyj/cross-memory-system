@@ -38,6 +38,8 @@ const MESSAGES: Record<string, string> = {
   work_claim_handover_not_ready: "自动交接正在完成上线核验，暂时不可用。",
   work_claim_handover_text_already_delivered: "交接文字已交付过，无法再次显示。",
   work_claim_handover_stale: "这次交接已被新的交接取代，请刷新认领。",
+  work_claim_lease_key_required: "这条认领需要当前钥匙，请带上最新的 lease_key。",
+  work_claim_lease_key_invalid: "这把钥匙不是这条认领当前的钥匙（换过钥匙后旧钥匙会立即失效）。",
 };
 class RequestFailure extends Error { constructor(message: string, readonly uncertain = false) { super(message); } }
 
@@ -99,9 +101,10 @@ function handoverText(claim: Json, key: string, receiptId: string) {
     "fence: " + String(claim.fence),
     "lease_version: " + String(claim.lease_version),
     "lease_key: " + key,
+    "拿到钥匙后先用 whimwren_work_renew 的 action ack_key 带上 claim_id 和这把钥匙回执；不确认会在宽限期后显示钥匙未确认。",
     "先调用 whimwren_work_renew：带上面的 scope、claim_id、fence、lease_version 和 lease_key，progress_ref 用 handover:"
       + receiptId + "，再带上你的 holder_session_ref 和 holder_label。之后每次续租和释放都带最新的 lease_key"
-      + "（换了连接身份时续租会返回新钥匙）。不要把钥匙写进文件、提交、PR、记录或日志。",
+      + "（换了连接身份时续租会返回新钥匙）。钥匙要写在只有你这个会话能看到的地方，就是你自己的上下文和压缩摘要。每次压缩，必须把当前钥匙一字不差写进摘要，不写就会丢。别处一律不写。",
   ].join("\n");
 }
 
@@ -343,7 +346,7 @@ function claimRow(claim: Json, now: number, onHandover: (() => void) | null, wor
         {codex && <>{" · "}<code>codex resume {ref}</code></>}</dd>
       <dt>在做什么</dt><dd>{text(claim.holder_label) ? <>{text(claim.holder_label)} <span className="context-muted">（Agent 自报）</span></> : <span className="context-muted">（Agent 没有填标签）</span>}</dd>
       <dt>任务</dt><dd>{text(claim.task_title) || "（无标题）"} {task ? <Link href={task}><code>{text(claim.task_id)}</code></Link> : <code>{text(claim.task_id)}</code>} · {text(claim.context_key)}</dd>
-      <dt>认领</dt><dd><code>{text(claim.claim_id)}</code> · fence {String(claim.fence)}{claim.lease_key_required === true && " · 已交接过，续租必须带钥匙"}</dd>
+      <dt>认领</dt><dd><code>{text(claim.claim_id)}</code> · fence {String(claim.fence)}{claim.lease_key_required === true && " · 已交接过，续租必须带钥匙"}{claim.key_unconfirmed === true && " · 钥匙未确认：新会话还没回执 ack，可能没收到钥匙"}</dd>
       <dt>状态</dt><dd>{claim.execution_handover_pending === true ? "交接处理中" : STATES[state] ?? state}{state === "RELEASED" && text(claim.released_outcome) && "（" + (OUTCOMES[text(claim.released_outcome)] ?? text(claim.released_outcome)) + "）"}
         {!live && text(claim.ended_at) && " · 结束于 " + beijing(claim.ended_at)}</dd>
       {!live && <>

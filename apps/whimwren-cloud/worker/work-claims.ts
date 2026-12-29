@@ -25,6 +25,18 @@ export const workClaimRpcByTool = {
   whimwren_work_takeover: "whimwren_work_takeover_v1",
 } as const;
 
+// The numbers the texts below state. The database profile (work_claim_profile_v1) enforces them;
+// work-claims-transport.test.mjs compares the two.
+export const WORK_CLAIM_LIMITS = {
+  lease_seconds: 7200, max_renewals: 12, hard_deadline_seconds: 86400,
+  max_active_per_session: 3, max_active_per_binding: 20,
+} as const;
+const RENEW_WINDOW_MS = 30 * 60_000;
+
+// Owner decision 26837596: where a claim's private key is written. Contract Appendix A.2 has the same text.
+export const WORK_CLAIM_KEY_RULE = "Key: write lease_key only where this session alone can see it: your own context and your compaction summary. At every compaction, copy the current key into the summary character for character, or it is lost. Write it nowhere else: no file (local files included), memory, commit, pull request, record, log, or message to anyone or to another session (subagents included). When you use it, enter it only in a Whimwren tool that asks for it. The key proves this Task is yours; once another person or session sees it, it proves nothing. The session that actually claims is the claim's holder and the only party to it; delegating work does not move the claim or the key. A sub-session or subagent may claim only work it can finish, release, or hand over within its own lifetime; it must not claim a pull request or other work that outlives it and then exit. A parent session must not expect a sub-session to return the key, and must not claim through a sub-session work the parent will still own after the sub-session ends.";
+const KEEP_KEY = "Keep it in your own context and compaction summary, copied exactly at every compaction, and nowhere else.";
+
 const scope = {
   type: "string",
   pattern: "^(global|project:[0-9a-fA-F-]{36})$",
@@ -55,14 +67,14 @@ const holderClient = { type: "string", minLength: 1, maxLength: 80, description:
 const holderSessionTitle = { type: "string", minLength: 1, maxLength: 200, description: "Your session's title as the Owner sees it in your client, when you can read it. Self-reported." } as const;
 const leaseKey = {
   type: "string", pattern: LEASE_KEY_PATTERN,
-  description: "The claim's current private lease key. Required for verify_edit, offer_handover, authorize_head and every renew/release after a handover, even on the same Binding. Keep it only in this session. Never send it to another Agent or put it in a file, commit, pull request, Record, Event, Receipt, checkpoint or log.",
+  description: "The claim's current private lease key. Required for verify_edit, offer_handover, authorize_head and every renew/release after a handover, even on the same Binding. " + KEEP_KEY,
 } as const;
 
 const headAuthorization = {
-  action: { type: "string", enum: ["authorize_head", "prepare_handover", "offer_handover", "accept_handover", "cancel_handover", "finish_handover"], description: "Optional command through the existing authenticated RPC. For a page-free handover, the receiver prepares and keeps receiver_key private; the holder offers with its current lease_key; the receiver accepts with request_id and receiver_key. Only a public request_id is communicated. These commands do not spend a renewal. No Task, production or broader connection permission is granted." },
+  action: { type: "string", enum: ["authorize_head", "prepare_handover", "offer_handover", "accept_handover", "cancel_handover", "finish_handover", "ack_key", "shorten_lease"], description: "Optional command through the existing authenticated RPC. ack_key confirms receipt of the current lease_key (no renewal, no version bump); shorten_lease with shorten_seconds (60..7200) shortens the holder's own lease to that many seconds from now (bumps lease_version, refuses an open served pull request). For a page-free handover, the receiver prepares and keeps receiver_key private; the holder offers with its current lease_key; the receiver accepts with request_id and receiver_key. Only a public request_id is communicated. These commands do not spend a renewal. No Task, production or broader connection permission is granted." },
   request_id: uuid,
   delivery_id: uuid,
-  receiver_key: { type: "string", pattern: LEASE_KEY_PATTERN, description: "Private receiving capability from prepare_handover. Keep only in this session; never send it to another Agent, or put it in a file, record, Event, Receipt, checkpoint or log." },
+  receiver_key: { type: "string", pattern: LEASE_KEY_PATTERN, description: "Private receiving capability from prepare_handover. " + KEEP_KEY },
   repository: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$" },
   head_sha: { type: "string", pattern: "^[0-9a-f]{40}$", description: "Full exact commit SHA. No wildcard or future head is authorized." },
   target_branch: { type: "string", minLength: 1, maxLength: 200, pattern: "^\\S+$", description: "Omit it for a pull request: the server decides the branch a pull request merges into (main). Any other branch, such as the PR's own head branch, is refused with work_claim_target_branch_not_served. For a workflow dispatch, the exact ref the workflow runs on." },
@@ -78,6 +90,7 @@ const renewProperties = {
   lease_key: leaseKey, holder_session_ref: { ...holderSessionRef, description: "Host session id, audit only; recorded when lease_key moves the claim to your Binding." },
   holder_label: { ...holderLabel, description: "Replaces the claim's label (see whimwren_work_claim); omit to keep it." },
   holder_client: holderClient, holder_session_title: holderSessionTitle,
+  shorten_seconds: { type: "integer", minimum: 60, maximum: 7200, description: "With action shorten_lease: the new remaining lease length in seconds from now. It must be strictly shorter than the current lease and is refused while an open pull request this claim served exists." },
   ...headAuthorization,
 } as const;
 // Each alternative is a complete object: Hosts that normalize alternatives
@@ -151,7 +164,7 @@ export const workClaimTools = [
   {
     name: "whimwren_work_claim",
     description:
-      "Claim one existing active Task for execution before spending anything on it: before model calls, installs, builds, tests, CI or subtasks. Declares the write set (paths or globs) and trigger refs. Rejected with work_claim_conflict when another live claim names the same task, intersects the write set, or shares a trigger ref (a merge slot ref merge:<owner>/<name>:<branch> never conflicts; in a repository the resident CI serves sending it does not join the queue, the CI joins once it has tested the pull request through); the conflict names the holder so you stop, not retry under another title. One session (holder_session_ref) holds at most 3 claims in hand (a claim whose Task has an open pull request, confirmed by the CI or named by your own authorize_head with its PR number, does not count) and one Binding at most 10 live claims across its sessions. Each new claim or takeover takes a token from the Task's bucket (8, one back per hour) and the Binding's bucket (30, one back per 15 minutes); claiming per step or keeping one claim are both fine. A continuation takes none: claiming a Task again within 15 minutes after your Binding released its latest claim as completed with a new evidence_ref, unless someone else waited for that claim (the answer names continued_from). work_claim_budget_exhausted names the limit hit, with retry_after for a rate bucket and continuation.reason when the claim did not continue. The claim carries a fence and a lease (profile: 2 h, hard deadline 24 h). The answer's lease_key is the claim's private key: keep it in this session only, never in a file, commit, pull request, record or log; it lets this work continue after a reconnect gives you a new Binding. Idempotent by idempotency_key; a replay returns a new lease_key and the earlier one stops working.",
+      "Claim one existing active Task for execution before spending anything on it: before model calls, installs, builds, tests, CI or subtasks. Declares the write set (paths or globs) and trigger refs. Rejected with work_claim_conflict when another live claim names the same task, intersects the write set, or shares a trigger ref (a merge slot ref merge:<owner>/<name>:<branch> never conflicts; in a repository the resident CI serves sending it does not join the queue, the CI joins once it has tested the pull request through); the conflict names the holder so you stop, not retry under another title. One session (holder_session_ref) holds at most 3 claims in hand (a claim whose Task has an open pull request, confirmed by the CI or named by your own authorize_head with its PR number, does not count) and one Binding at most 20 live claims across its sessions. Each new claim or takeover takes a token from the Task's bucket (8, one back per hour) and the Binding's bucket (30, one back per 15 minutes); claiming per step or keeping one claim are both fine. A continuation takes none: claiming a Task again within 15 minutes after your Binding released its latest claim as completed with a new evidence_ref, unless someone else waited for that claim (the answer names continued_from). work_claim_budget_exhausted names the limit hit, with retry_after for a rate bucket and continuation.reason when the claim did not continue. The claim carries a fence and a renewable lease: 2 h, set to 2 h from the moment of each whimwren_work_renew, at most 12 times and never past 24 h. A renewal needs new progress. A lease that is not renewed ends, and another session can take the Task. The answer gives your exact times and how to renew; write them in your notes. The answer's lease_key is the claim's private key: keep it in your own context and compaction summary, copied exactly at every compaction, and nowhere else; it lets this work continue after a reconnect gives you a new Binding. Idempotent by idempotency_key; a replay returns a new lease_key and the earlier one stops working.",
     inputSchema: {
       type: "object",
       required: ["task_id", "write_set", "idempotency_key", "holder_label"],
@@ -166,7 +179,7 @@ export const workClaimTools = [
   {
     name: "whimwren_work_renew",
     description:
-      "Extend a claim's lease. Requires a new progress_ref (a head SHA or Receipt id you did not send before): a heartbeat without progress is refused with work_claim_no_progress. When the claim's Task is closed, renewals and authorize_head are refused with work_claim_task_closed: stop, close its open pull requests, then release the claim. Bumps lease_version, never the fence. Bounded by the profile's renewal count and hard deadline. A changed write_set or trigger_refs re-runs conflict detection before it is accepted. A merge slot ref (merge:<owner>/<name>:<branch>) never conflicts. In a repository the resident CI serves you do not join the merge queue yourself: the CI joins once it has tested the pull request's current head through, and a merge ref you send never puts you into the queue and is not an error; once the CI has put you in, a trigger_refs list without that ref leaves the queue and omitting trigger_refs keeps your place. merge_queue shows your state (head, waiting, lapsed, out), position and who is ahead. Only the head holds the slot (merge_slot_until, merge_slot_ci); you need not renew to keep a waiting place. The head's slot starts when it becomes head and lapses 45 minutes after that or its last renewal, later while CI reports on its pull request, and never after the hard cap; then the next entry becomes head, and a renewal that keeps the ref joins again at the back. The resident CI (the Owner's CI admission Binding) may also, for a live claim bound to a pull request whose current head it admitted, put the claim into that repository's merge:<owner>/<name>:main queue at the back (adding the ref, or joining again after a lapse, as such a renewal would) and extend its lease while CI runs, never past the hard deadline. It joins only a head that the resident's stage 8 has evaluated again and that passed the Owner review where one is required; joining is not merging, which still needs the required checks, and those require the Owner Grant where one is needed. Neither changes your fence, lease_version, progress_ref or renewal count, so your renewals stay valid. An explicit trigger_refs list replaces the whole list, including CI-added merge refs: leaving the ref out leaves the queue and keeps the work claim active. Omitting trigger_refs preserves the current refs and queue place. A confirmed latest required-check failure prevents the resident joining or extending and returns an already queued PR's slot. A renewal sets the later of the current expiry and the 2 h lease from now, within the hard deadline, so it never shortens a longer lease the CI gave; when a CI extension or a pull-request authorize_head already reached the hard deadline, a renewal is still accepted and the expiry stays at the deadline. When your Binding is not the holder (a reconnect gave you a new one), pass the claim's lease_key with a new progress_ref (for example reconnect:<session id>): the renewal then moves the claim to your Binding (transferred: true; fence unchanged), holder_session_ref names your session, and the answer carries a new lease_key that replaces the one you sent; keep it private. Without the right key it is work_claim_not_holder; a wrong key from the holder is work_claim_lease_key_invalid. After the Owner hands a claim over on the Whimwren page (new fence, new key), every renew and release must carry the current key, even from the holder Binding; without it they are refused with work_claim_lease_key_required." + " Page-free voluntary handover uses action prepare_handover at the receiver, offer_handover at the current private-key holder, then accept_handover at the receiver. Only request_id is shared; receiver_key stays private. After execution protection is active, a reconnect or handover may return pending without a new key until all old executions are revoked; use the original receiving proof to finish or recover, and do not spend while pending. authorize_head approves one exact target with the current key; it is not a renewal and grants no CI/production permission, but for a pull-request target (not a workflow) it pins the lease to the claim's unchanged hard deadline, so the claim does not lapse while the PR waits; when the Task's last active PR is merged or closed the lease returns to 2 h from then. An authorized claim can hold its resources until the 24 h hard deadline. If you are dropping an open pull request this claim served, close it so the service can release the claim under the PR-end rules. See work_claim_release_pr_open before releasing it yourself. The Owner setting defaults On; Off blocks new exchanges, and staged rollout returns work_claim_handover_not_ready. Read Agent Contract Appendix A.2 before these commands. Claim views, including the one returned by authorize_head, list the Task's open pull requests in open_prs with pr_ref, status, covered and served. covered describes current head authorization coverage. served means this claim authorized with that pull request or was admitted for it.",
+      "Extend a claim's lease. Requires a new progress_ref (a head SHA or Receipt id you did not send before): a heartbeat without progress is refused with work_claim_no_progress. When the claim's Task is closed, renewals and authorize_head are refused with work_claim_task_closed: stop, close its open pull requests, then release the claim. Bumps lease_version, never the fence. Bounded by the profile's renewal count and hard deadline. A changed write_set or trigger_refs re-runs conflict detection before it is accepted. A merge slot ref (merge:<owner>/<name>:<branch>) never conflicts. In a repository the resident CI serves you do not join the merge queue yourself: the CI joins once it has tested the pull request's current head through, and a merge ref you send never puts you into the queue and is not an error; once the CI has put you in, a trigger_refs list without that ref leaves the queue and omitting trigger_refs keeps your place. merge_queue shows your state (head, waiting, lapsed, out), position and who is ahead. Only the head holds the slot (merge_slot_until, merge_slot_ci); you need not renew to keep a waiting place. The head's slot starts when it becomes head and lapses 45 minutes after that or its last renewal, later while CI reports on its pull request, and never after the hard cap; then the next entry becomes head, and a renewal that keeps the ref joins again at the back. The resident CI (the Owner's CI admission Binding) may also, for a live claim bound to a pull request whose current head it admitted, put the claim into that repository's merge:<owner>/<name>:main queue at the back (adding the ref, or joining again after a lapse, as such a renewal would) and extend its lease while CI runs, never past the hard deadline. It joins only a head that the resident's stage 8 has evaluated again and that passed the Owner review where one is required; joining is not merging, which still needs the required checks, and those require the Owner Grant where one is needed. Neither changes your fence, lease_version, progress_ref or renewal count, so your renewals stay valid. An explicit trigger_refs list replaces the whole list, including CI-added merge refs: leaving the ref out leaves the queue and keeps the work claim active. Omitting trigger_refs preserves the current refs and queue place. A confirmed latest required-check failure prevents the resident joining or extending and returns an already queued PR's slot. A renewal sets the later of the current expiry and the 2 h lease from now, within the hard deadline, so it never shortens a longer lease the CI gave; when a CI extension or a pull-request authorize_head already reached the hard deadline, a renewal is still accepted and the expiry stays at the deadline. When your Binding is not the holder (a reconnect gave you a new one), pass the claim's lease_key with a new progress_ref (for example reconnect:<session id>): the renewal then moves the claim to your Binding (transferred: true; fence unchanged), holder_session_ref names your session, and the answer carries a new lease_key that replaces the one you sent; keep it private. Without the right key it is work_claim_not_holder; a wrong key from the holder is work_claim_lease_key_invalid. After the Owner hands a claim over on the Whimwren page (new fence, new key), every renew and release must carry the current key, even from the holder Binding; without it they are refused with work_claim_lease_key_required." + " Page-free voluntary handover uses action prepare_handover at the receiver, offer_handover at the current private-key holder, then accept_handover at the receiver. Only request_id is shared; receiver_key stays private. After execution protection is active, a reconnect or handover may return pending without a new key until all old executions are revoked; use the original receiving proof to finish or recover, and do not spend while pending. authorize_head approves one exact target with the current key; it is not a renewal and grants no CI/production permission, but for a pull-request target (not a workflow) it pins the lease to the claim's unchanged hard deadline, so the claim does not lapse while the PR waits; when the Task's last active PR is merged or closed the lease returns to 2 h from then. An authorized claim can hold its resources until the 24 h hard deadline. If you are dropping an open pull request this claim served, close it so the service can release the claim under the PR-end rules. See work_claim_release_pr_open before releasing it yourself. The Owner setting defaults On; Off blocks new exchanges, and staged rollout returns work_claim_handover_not_ready. Read Agent Contract Appendix A.2 before these commands. Claim views, including the one returned by authorize_head, list the Task's open pull requests in open_prs with pr_ref, status, covered and served. covered describes current head authorization coverage. served means this claim authorized with that pull request or was admitted for it." + " action ack_key confirms you received the claim's current lease_key after a new key is delivered: send claim_id and the current lease_key; it spends no renewal, changes no lease, fence, version or epoch, and a live claim whose current key is not confirmed after the grace period carries key_unconfirmed (an early loss signal only, never proof of custody or a block on older clients). action shorten_lease with claim_id, the current lease_key and shorten_seconds (60..7200) shortens your own lease to that many seconds from now: it must be strictly shorter, bumps lease_version, spends no renewal, and is refused with work_claim_shorten_lease_pr_open while an open pull request this claim served exists (close or finish the pull request first, or release under the PR-end rules).",
     inputSchema: {
       type: "object",
       anyOf: [
@@ -176,6 +189,8 @@ export const workClaimTools = [
         renewCommand("accept_handover", ["action", "request_id", "receiver_key"]),
         renewCommand("cancel_handover", ["action", "request_id", "receiver_key"]),
         renewCommand("finish_handover", ["action", "delivery_id", "lease_key"]),
+        renewCommand("ack_key", ["action", "claim_id", "lease_key"]),
+        renewCommand("shorten_lease", ["action", "claim_id", "lease_key", "shorten_seconds"]),
         { type: "object", properties: renewProperties, additionalProperties: false,
           not: { required: ["action"] }, required: ["claim_id", "fence", "lease_version", "progress_ref"] },
       ],
@@ -273,7 +288,128 @@ export function withWorkClaimContext(
     contract_version: contractVersion,
     active_work_claims: body.active_work_claims,
     active_work_claim_count: body.active_work_claims.length,
+    active_work_claims_next_step: "Claims this session made or took over: renew from 30 minutes before expires_at, as in your notes. A claim in your notes that is not listed has ended: if work remains, claim the Task again before writing. Leave other sessions' claims alone.",
     ...(body.tasks_left_open ? { tasks_left_open: body.tasks_left_open } : {}),
     work_claim_profile: body.work_claim_profile ?? null,
   };
+}
+
+const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const utcTime = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)}Z`;
+const utcMinute = (ms: number) => `${utcDay(ms)} ${utcTime(ms)}`;
+
+type JsonRecord = Record<string, unknown>;
+const asRecord = (value: unknown): JsonRecord | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
+
+// The five lines an answer that hands out a new lease_key carries, with this claim's own times.
+// An ordinary renewal or head authorization returns no key and does not repeat them.
+export function workClaimNextSteps(tool: string, answer: JsonRecord, now = Date.now()): string[] | null {
+  if (tool !== "whimwren_work_claim" && tool !== "whimwren_work_takeover" && tool !== "whimwren_work_renew") return null;
+  const claim = asRecord(answer.claim);
+  if (answer.status !== "committed" || typeof answer.lease_key !== "string" || !claim) return null;
+  const expires = Date.parse(String(claim.expires_at)), latest = Date.parse(String(claim.hard_deadline_at));
+  const renewals = claim.renewals;
+  if (!Number.isFinite(expires) || !Number.isFinite(latest) || typeof renewals !== "number") return null;
+  const left = Math.max(0, WORK_CLAIM_LIMITS.max_renewals - renewals);
+  const renewable = expires < latest && left > 0 && claim.status !== "DRAINING";
+  const from = expires - RENEW_WINDOW_MS;
+  const renewFrom = from <= now ? "now" : `from ${utcDay(from) === utcDay(expires) ? utcTime(from) : utcMinute(from)}`;
+  const lease = renewable
+    ? `This lease is renewable. It ends ${utcMinute(expires)}; after that another session can take the Task. Renew ${renewFrom}, or before a command that would outlast it. ${left} renewal${left === 1 ? "" : "s"} left, latest end ${utcMinute(latest)}. Note claim_id, scope, this line and the next now.`
+    : `This lease ends ${utcMinute(expires)} and cannot be extended now. Latest possible end: ${utcMinute(latest)}. Note claim_id, scope and this line now.`;
+  // The Task had an earlier claim (its fence was raised), or the claim moved to another Binding or holder.
+  const reauthorize = tool === "whimwren_work_takeover" || tool === "whimwren_work_renew"
+    || answer.transferred === true || Number(claim.fence) > 1;
+  return [
+    WORK_CLAIM_KEY_RULE,
+    `${lease} Notes kept anywhere but your own context and compaction summary must not hold the key; the compaction summary always must. Keep your exact claim or takeover call, idempotency_key included, in the compaction summary too.`,
+    ...(renewable ? ["To renew: whimwren_work_renew with lease_key and a commit SHA or Receipt id never used on this claim. The new end is 2 h from that moment, not added on. Then update your notes."] : []),
+    `${reauthorize ? "Earlier authorizations no longer count: authorize your current commit again. " : ""}Before pushing each commit: whimwren_work_renew action=authorize_head. For a pull request commit this holds the lease to the latest end, so no renewal is needed until a pull request of this Task merges or closes. Then the claim is usually released for you; if work remains, check whimwren_session_resume, then renew it or claim again.`,
+    "Done or stopping: release the claim. Details: contract Appendix A.2 (key) and A.4 (renewal).",
+  ];
+}
+
+const ENDED = "This claim has ended or is ending. Stop writing. If work remains, claim the Task again once it has ended, then authorize your current commit.";
+const NO_EXTENSION = "The lease cannot be extended by renewal. Authorizing a pull request commit holds the lease to its limit. At the limit: contract Appendix A.4.";
+
+// Structured refusal guidance: who can clear it, when, and the alternative path.
+// next_step keeps the one-line text for older clients; next_step_detail carries the same
+// guidance in fields a client can act on without parsing prose.
+export interface WorkClaimNextStepDetail {
+  code: string;
+  who: "you" | "holder" | "owner" | "service" | "nobody";
+  when: string;
+  alternative: string;
+}
+interface RejectionGuidance { text: string; who: WorkClaimNextStepDetail["who"]; when: string; alternative: string; }
+const guidance = (text: string, who: RejectionGuidance["who"], when: string, alternative: string): RejectionGuidance =>
+  ({ text, who, when, alternative });
+const rejectionGuidance: Readonly<Record<string, RejectionGuidance>> = {
+  work_claim_lease_key_required: guidance("Pass the current lease_key from your own context or compaction summary. If it is truly gone: replay your original whimwren_work_claim or whimwren_work_takeover call unchanged, same idempotency_key; it returns a new key. If the replay is refused or you no longer have the call: stop, wait for the lease to end, then take over. Do not ask the Owner.", "you", "now, or after the lease ends if the key is gone", "replay the original claim/takeover call unchanged; otherwise wait for expiry and take over"),
+  work_claim_lease_key_invalid: guidance("Check for a copy error. Otherwise this key was replaced: use the newest one this session received. If this session did not replace it, another session holds the claim: stop.", "you", "now", "use the newest key this session received; if none, stop and leave the claim to its holder"),
+  work_claim_expired: guidance(ENDED, "you", "once the claim has ended", "claim the Task again, then authorize your current commit"),
+  work_claim_not_active: guidance(ENDED, "you", "once the claim has ended", "claim the Task again, then authorize your current commit"),
+  work_claim_no_progress: guidance("Send a commit SHA or Receipt id not in used_progress_refs. Nothing new yet: commit your work, or record real progress with whimwren_event_append.", "you", "now", "commit work or record real progress, then renew with the new reference"),
+  work_claim_renewal_budget_exhausted: guidance(NO_EXTENSION, "you", "before the lease limit", "authorize a pull request commit to hold the lease to its limit; at the limit, hand over or stop"),
+  work_claim_hard_deadline: guidance(NO_EXTENSION, "you", "before the hard deadline", "authorize a pull request commit to hold the lease to its limit; at the limit, hand over or stop"),
+  work_claim_not_holder: guidance("Not yours: leave it alone. Yours after a reconnect: renew with lease_key and a new progress_ref (for example reconnect:<session id>:<UTC time>, different each time), then authorize your current commit again.", "holder", "now", "if yours after a reconnect, renew with lease_key and a fresh progress_ref; otherwise coordinate with the holder"),
+  work_claim_not_covered: guidance("Renew your claim with a write_set covering every path in uncovered, or claim again. Do not pass another holder's claim.", "you", "now, before writing", "widen the write_set by renewing, or claim the Task again"),
+  work_claim_fence_mismatch: guidance("The claim moved to a newer fence: re-read the claim. If it is still yours, use the current fence and lease_version; if another session took it over, stop.", "you", "now", "re-read current claim state; continue only with the current fence if you still hold it"),
+  work_claim_not_found: guidance("No such claim: check the claim_id and scope. If work remains, claim the Task first, then pass that claim.", "you", "now", "claim the Task and use the new claim_id"),
+  work_claim_handover_pending: guidance("Stop new execution. Collect only through the original authenticated Native delivery or receiving Binding/private proof; no new claim, public id, fence or self-report bypasses the wait.", "service", "when old-execution revocation completes", "wait and collect through the original delivery path"),
+  work_claim_free_handover_disabled: guidance("The Owner disabled free handover: do not exchange secrets or force a transfer. Keep the claim until it ends, or ask the Owner through the normal request path.", "owner", "when the Owner re-enables it or the lease ends", "wait for lease expiry and takeover, or an Owner decision"),
+  work_claim_handover_not_ready: guidance("Handover rollout is not qualified yet: re-read the served capability and do not force a transfer.", "service", "when the rollout is qualified", "wait for lease expiry and takeover"),
+  work_claim_handover_receiver_invalid: guidance("The receiving proof or Binding is wrong: the receiver re-prepares handover on its own Binding and shares only the new public request_id; never exchange keys.", "you", "now", "receiver calls prepare_handover again and the holder offers that exact request"),
+  work_claim_handover_stale: guidance("The exact handover operation changed: re-read the current claim and capability, then prepare and offer a fresh request.", "you", "now", "start a fresh prepare/offer/accept sequence on current state"),
+  work_claim_handover_no_renewal_left: guidance("No renewal is left to carry a handover: the Owner cannot bypass this. Finish within the lease or let it end for takeover.", "nobody", "at lease expiry", "complete within the remaining lease, or wait for expiry and takeover"),
+  work_claim_budget_exhausted: guidance("Read limit: for a live-claim cap, finish or release a claim you hold first. For a rate bucket, wait until retry_after, or give the Owner the owner_request.confirm_url and claim again once approved. Never claim under another Task, key or Binding.", "you", "after releasing a claim, retry_after, or Owner approval", "release a held claim, wait out the rate bucket, or use the Owner request link"),
+  work_claim_copies_full: guidance("Every race copy is taken: leave the race to the current copies and report to the Owner. Do not claim under another Task, key or Binding.", "owner", "when a copy ends or the Owner changes the race", "do other work; report to the Owner"),
+  copy_not_adopted: guidance("Another copy was adopted first; yours is out. Stop work on this copy and tell the Owner; it needs no release.", "nobody", "never for this copy", "stop; pick up other work"),
+  work_claim_still_active: guidance("The lease has not expired: leave it to its holder. Report to the Owner if you think it is stuck.", "holder", "when the lease expires", "coordinate with the holder, or take over after expiry"),
+  work_claim_task_closed: guidance("The Task is closed: do not claim it. If work remains, the Owner reopens it or a new Task is created.", "owner", "when the Owner reopens or replaces the Task", "report to the Owner; do not work around the closure"),
+  work_claim_target_branch_not_served: guidance("For a pull request, omit target_branch: the service decides main. Authorize again without it.", "you", "now", "retry authorize_head omitting target_branch"),
+  work_claim_pr_binding_input_invalid: guidance("Fix the pull request reference so pr_ref and pr_number agree and name this repository, then authorize again.", "you", "now", "correct pr_ref/pr_number and retry authorize_head"),
+};
+
+// What to do about a refusal the holder can act on. The CI's normal verify and a losing race copy keep the
+// database's own answer: neither may claim the Task again.
+export function workClaimRejectionGuidance(tool: string, args: unknown, answer: JsonRecord):
+  { next_step: string; next_step_detail: WorkClaimNextStepDetail } | null {
+  // verify_edit answers a verdict with reasons, not status rejected.
+  const verifyEdit = tool === "whimwren_work_verify" && asRecord(args)?.action === "verify_edit";
+  if (tool === "whimwren_work_verify" && !verifyEdit) return null;
+  const code = verifyEdit && answer.verdict === "REJECTED" && Array.isArray(answer.reasons) ? answer.reasons[0]
+    : answer.status === "rejected" ? answer.error_code : null;
+  if (typeof code !== "string" || answer.next_step !== undefined) return null;
+  if (asRecord(answer.claim)?.copy_index != null) return null;
+  if (code === "work_claim_release_pr_open") {
+    const open = (Array.isArray(answer.open_prs) ? answer.open_prs : []).map(asRecord)
+      .filter((pr) => pr?.served === true && typeof pr.pr_ref === "string")
+      .map((pr) => `#${String(pr?.pr_ref).split("#")[1]}`);
+    const [subject, it] = open.length === 1 ? [`PR ${open[0]} is`, "it"]
+      : open.length ? [`PRs ${open.join(", ")} are`, "them"] : ["A pull request of this Task is", "it"];
+    const merges = it === "it" ? "it merges" : "they merge";
+    return {
+      next_step: `${subject} still open. Wanted: keep the claim until ${merges}. Someone else continues: prepare_handover, offer_handover, accept_handover. Not wanted: close ${it}. Do not close and reopen ${it} just to release.`,
+      next_step_detail: { code, who: "you", when: `when ${merges} or closes`,
+        alternative: "hand over via prepare_handover/offer_handover/accept_handover, or close the pull request if it is not wanted" },
+    };
+  }
+  const found = Object.hasOwn(rejectionGuidance, code) ? rejectionGuidance[code] : null;
+  return found ? { next_step: found.text,
+    next_step_detail: { code, who: found.who, when: found.when, alternative: found.alternative } } : null;
+}
+
+export function workClaimRejectionNextStep(tool: string, args: unknown, answer: JsonRecord): string | null {
+  return workClaimRejectionGuidance(tool, args, answer)?.next_step ?? null;
+}
+
+export function withWorkClaimGuidance(tool: string, args: unknown, answer: unknown): unknown {
+  const record = asRecord(answer);
+  if (!record || !(tool in workClaimRpcByTool)) return answer;
+  const steps = workClaimNextSteps(tool, record);
+  if (steps) return { ...record, next_steps: steps };
+  const guidance = workClaimRejectionGuidance(tool, args, record);
+  return guidance ? { ...record, ...guidance } : answer;
 }

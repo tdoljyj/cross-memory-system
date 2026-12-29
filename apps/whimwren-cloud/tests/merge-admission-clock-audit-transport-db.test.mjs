@@ -166,7 +166,13 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // name now passed to permission guidance and sanitization. C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Its second part also passes the whimwren_X name as the p_tool of whimwren_oauth_call, which takes both spellings.
   // Prior pin (before it): b7dc23cb75c1ff5e9260be59574406a6a990a8835b61f0051328d198edd13bda.
-  assert.equal(hash(workerSource),'57b3430c7e4337deb8e4b951614aa76bb87ed270813b839979b9fc751fa3eec6');
+  // Task ec97b244 only imports withWorkClaimGuidance and wraps the work-claim answer with it in callTool;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the claim guidance): 57b3430c7e4337deb8e4b951614aa76bb87ed270813b839979b9fc751fa3eec6.
+  // Similar-task hints (Task b5b413e1) only add the receipt hint wiring in callTool and the REST record route;
+  // C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before similar-task hints): 4b08eb29e0fdabb056f43e18d5fb945c41dcdf144d56baf0dbeae79497349479.
+  assert.equal(hash(workerSource),'7d74632aef90f3488e707ac9260937982dd8a1ec1067237c022910fdbf09b84d');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

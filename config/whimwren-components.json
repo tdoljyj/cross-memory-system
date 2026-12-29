@@ -33,7 +33,7 @@
     {
       "id": "agent-contract",
       "kind": "contract",
-      "version": "75",
+      "version": "79",
       "description": "Whimwren Agent Contract, served at /whimwren-agent.md.",
       "root": "protocol/agent",
       "files": [
@@ -100,7 +100,7 @@
     {
       "id": "hook.work-claim-guard",
       "kind": "hook",
-      "version": "1.1.15",
+      "version": "1.1.16",
       "description": "Claude Code work-claim hooks.",
       "root": "scripts/hooks",
       "files": [

@@ -531,6 +531,7 @@ jobs:
     needs: affected-plan
     if: needs.affected-plan.outputs.linux != '[]'
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
@@ -594,6 +595,7 @@ jobs:
       # policy path is the candidate's own config/ci-toolchain.json.
       - name: Prepare declared Git
         if: runner.environment == 'github-hosted'
+        timeout-minutes: 10
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -746,6 +748,7 @@ jobs:
     needs: affected-plan
     if: needs.affected-plan.outputs.windows != '[]'
     runs-on: windows-2025
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:

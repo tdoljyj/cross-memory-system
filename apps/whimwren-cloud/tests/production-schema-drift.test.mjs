@@ -549,6 +549,24 @@ test('the base given with --base is read before CI_BASE_SHA, and an unreadable o
   await assert.rejects(readBaseMigrations({ CI_BASE_SHA: head.stdout.trim() }, noTrusted, unreadable), new RegExp(`--base ${unreadable}`));
 });
 
+// Task 553e8df0: on a main push the trusted export is the candidate itself.
+// Listing its migrations as the base judged every pending file as already
+// there, so the breaks-the-previous-Worker check was always empty. An
+// explicit --base must win over the trusted checkout, full or sparse.
+test('an explicit --base wins over a full trusted checkout', async (t) => {
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+  if (head.status !== 0) return;
+  const root = await mkdtemp(path.join(os.tmpdir(), 'drift-trusted-candidate-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const migrations = path.join(root, 'apps', 'whimwren-cloud', 'supabase', 'migrations');
+  await mkdir(migrations, { recursive: true });
+  await writeFile(path.join(migrations, '29990101000000_candidate_only.sql'), '-- candidate only' + String.fromCharCode(10));
+  const names = await readBaseMigrations({}, root, head.stdout.trim());
+  assert.ok(names.size > 100, 'the --base tree lists the committed migrations');
+  assert.equal(names.has('29990101000000_candidate_only.sql'), false,
+    'a migration only the trusted candidate has is not on the base');
+});
+
 test('check --base hands that base to the base migration read', async () => {
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
   if (head.status !== 0) return;

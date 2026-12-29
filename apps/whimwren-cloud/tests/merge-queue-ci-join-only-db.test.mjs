@@ -416,10 +416,11 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       assert.deepEqual([again.replayed, again.claim.claim_id], [true, first.claim.claim_id]);
       assert.equal(await count(), countBefore, 'no new claim row');
       const rowAfter = await whole();
-      // Row by row: the replay may only hand out a new private key.
+      // Row by row: the replay may only hand out a new private key. Since 20261228120000 (573d5dce) a new key is
+      // also a new issuance: the grace window restarts and any earlier receipt confirmation belongs to the old key.
       const changed = Object.keys(rowAfter).filter(k => JSON.stringify(rowAfter[k]) !== JSON.stringify(rowBefore[k])).sort();
       process.stderr.write('T9 columns a replay changed: ' + JSON.stringify(changed) + '\n');
-      assert.deepEqual(changed.filter(k => !['lease_key_hash', 'updated_at'].includes(k)), [], 'a replay changes nothing but the private key');
+      assert.deepEqual(changed.filter(k => !['lease_key_hash', 'updated_at', 'key_issued_at', 'key_ack_at', 'key_ack_epoch'].includes(k)), [], 'a replay changes nothing but the private key and its receipt state');
       assert.equal(again.claim.merge_queue, null, JSON.stringify(again.claim.merge_queue));
       assert.deepEqual(again.claim.trigger_refs, ['task:t9']);
       await assertOut(users.served, repo, { claim: first.claim }, 'the replayed claim');
