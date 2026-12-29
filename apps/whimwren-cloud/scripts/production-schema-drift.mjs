@@ -516,20 +516,27 @@ function argument(args, name) {
 const MIGRATIONS_PATHS = Object.freeze(['apps/whimwren-cloud/supabase/migrations', 'apps/clued-cloud/supabase/migrations']);
 const MIGRATIONS_PATH = MIGRATIONS_PATHS.join(' or ');
 export async function readBaseMigrations(env = process.env, trustedRoot = path.join(appDirectory, '..', '..', '..', 'trusted'), base = undefined) {
-  for (const migrations of MIGRATIONS_PATHS) {
-    const listed = await readdir(path.join(trustedRoot, ...migrations.split('/'))).catch(() => null);
-    if (listed) return new Set(listed);
-  }
   const names = (args, cwd) => {
     const run = spawnSync('git', args, { cwd, encoding: 'utf8' });
     const files = run.status === 0 ? run.stdout.split(String.fromCharCode(10)).map((file) => path.basename(file.trim())).filter(Boolean) : [];
     return files.length > 0 ? new Set(files) : null;
   };
-  // Only the trusted checkout's own repository: a plain directory inside another repository would answer for that one.
-  if (existsSync(path.join(trustedRoot, '.git'))) {
+  // An explicit --base is the base, full stop (Task 553e8df0): the trusted
+  // checkout must not override it. On a main push the trusted export is the
+  // candidate itself, so listing its migrations judged every pending file
+  // as already on the base and the breaks-the-previous-Worker check was
+  // always empty there. Without --base the trusted checkout is the base.
+  if (!base) {
     for (const migrations of MIGRATIONS_PATHS) {
-      const sparse = names(['-C', trustedRoot, 'ls-tree', '--name-only', 'HEAD', `${migrations}/`]);
-      if (sparse) return sparse;
+      const listed = await readdir(path.join(trustedRoot, ...migrations.split('/'))).catch(() => null);
+      if (listed) return new Set(listed);
+    }
+    // Only the trusted checkout's own repository: a plain directory inside another repository would answer for that one.
+    if (existsSync(path.join(trustedRoot, '.git'))) {
+      for (const migrations of MIGRATIONS_PATHS) {
+        const sparse = names(['-C', trustedRoot, 'ls-tree', '--name-only', 'HEAD', `${migrations}/`]);
+        if (sparse) return sparse;
+      }
     }
   }
   const [commit, given] = base ? [base, `--base ${base}`] : [env.CI_BASE_SHA, 'CI_BASE_SHA'];
