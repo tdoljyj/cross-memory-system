@@ -746,7 +746,7 @@ function tickWorld({ fault = null, hosted = false } = {}) {
     GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', WHIMWREN_ADMISSION_APP_ID: String(EXECUTOR),
     WHIMWREN_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
     WHIMWREN_CONTEXT_READ_TOKEN: 'context-token', WHIMWREN_SUPABASE_URL: 'https://whimwren.example', WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
-  // 托管身份（任务 73ec65dd）：没有 Clued 令牌，只有 GitHub 给作业的身份变量；服务端答复与令牌路相同，走令牌路会记一笔。
+  // 托管身份（任务 73ec65dd）：没有 Whimwren 令牌，只有 GitHub 给作业的身份变量；服务端答复与令牌路相同，走令牌路会记一笔。
   if (hosted) {
     delete env.WHIMWREN_CONTEXT_READ_TOKEN;
     env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://run.actions.githubusercontent.com/token?v=1';

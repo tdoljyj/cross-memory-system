@@ -151,7 +151,7 @@ test('an accepted repository copy cannot pretend to be the protected installed p
   assert.match(result.stderr,/protected installed path/);
 });
 test('unaccepted code is rejected before import and cannot run a supplied program',async ()=>{
-  const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'clued-handover-qualification-'));
+  const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'whimwren-handover-qualification-'));
   try{
     const supplied=path.join(temporary,'unaccepted.mjs');
     fs.writeFileSync(supplied,'process.stdout.write("UNSAFE_PROGRAM_EXECUTED");');
@@ -298,7 +298,7 @@ test('missing Source objects stay unavailable; changed source bytes, descriptor 
   assert.equal(fixture.source_git_object_verified,false,'Injected bytes cannot establish actual Git provenance');
 });
 test('both historical accepted hooks still execute the unchanged six candidate verdicts',async ()=>{
-  const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'clued-handover-legacy-source-'));
+  const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'whimwren-handover-legacy-source-'));
   try{
     for(const source of ACCEPTED_HOOK_SOURCES.filter(source=>source.component_version===null)){
       const proof=verifyAcceptedHookSource(source.sha256);
