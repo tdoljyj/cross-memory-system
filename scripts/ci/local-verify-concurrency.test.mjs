@@ -114,9 +114,9 @@ function machine(t) {
   return { home, state, options };
 }
 
-// Whimwren 改名 B4: WHIMWREN_LOCAL_VERIFY_RESOURCES=off turns the resource checks off, and the old CLUED_ name alone still does.
+// Whimwren 改名 B4: WHIMWREN_LOCAL_VERIFY_RESOURCES=off turns the resource checks off, and the old WHIMWREN_ name alone still does.
 test('the resource switch: the new name or the old one alone turns the resource checks off', (t) => {
-  for (const name of ['WHIMWREN_LOCAL_VERIFY_RESOURCES', 'CLUED_LOCAL_VERIFY_RESOURCES']) {
+  for (const name of ['WHIMWREN_LOCAL_VERIFY_RESOURCES', 'WHIMWREN_LOCAL_VERIFY_RESOURCES']) {
     const { home, state, options } = machine(t);
     const { sample, ...unsampled } = options;
     const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
@@ -639,7 +639,7 @@ test('the probes of side-by-side runs see a temporary directory of their own', {
 test('a new dependency store is rebuilt before it is complete and then only read; an old one without the mark is rebuilt in place, once', (t) => {
   const home = tempHome(t);
   const dir = tempHome(t, 'lv-conc-wt');
-  const app = path.join(dir, 'apps', 'clued-cloud');
+  const app = path.join(dir, 'apps', 'whimwren-cloud');
   fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'a', dependencies: { b: '1.0.0' } }));
   fs.writeFileSync(path.join(app, 'package-lock.json'), '{"lockfileVersion":3}');
@@ -675,7 +675,7 @@ test('a new dependency store is rebuilt before it is complete and then only read
 test('a store marked complete but lacking packages is installed again; an install that still lacks them refuses', async (t) => {
   const home = tempHome(t);
   const dir = tempHome(t, 'lv-conc-wt');
-  const app = path.join(dir, 'apps', 'clued-cloud');
+  const app = path.join(dir, 'apps', 'whimwren-cloud');
   fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'a', dependencies: { b: '1.0.0' } }));
   fs.writeFileSync(path.join(app, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {},

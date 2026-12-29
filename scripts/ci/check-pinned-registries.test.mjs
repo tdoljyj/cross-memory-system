@@ -16,7 +16,7 @@ const CLI = path.join(here, 'check-pinned-registries.mjs');
 test('component remediation uses the automatic clean-candidate integrator instead of manual version edits', () => {
   assert.match(COMPONENTS_FIX, /component-version-integration\.py/);
   assert.match(COMPONENTS_FIX, /--base.*--expect-head.*--write/);
-  assert.doesNotMatch(COMPONENTS_FIX, /clued_components\.py bump/);
+  assert.doesNotMatch(COMPONENTS_FIX, /whimwren_components\.py bump/);
 });
 
 test('a component published by the merge is fixed by its own command, not by the integrator', () => {

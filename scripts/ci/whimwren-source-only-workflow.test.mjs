@@ -7,10 +7,10 @@ import {COMPONENT_VERSION,recognizeCatalogueWorkflow,createCatalogueSourceReader
   SOURCE_ONLY_METADATA_PINS} from './whimwren-source-only-workflow.mjs';
 const load=()=>({registry:parseWorkflowProfiles(fs.readFileSync(new URL('./whimwren-gated-proof-profiles.json',import.meta.url))),
   roleSpecs:JSON.parse(fs.readFileSync(new URL('./whimwren-gated-proof-role-specs.json',import.meta.url)))});
-// Ordinary registered Source fixtures (clued-components, deleted with its entries) come from the last catalogue that had them.
+// Ordinary registered Source fixtures (whimwren-components, deleted with its entries) come from the last catalogue that had them.
 const loadRetired=()=>{const {registry,specs}=retiredCatalogue();return {registry,roleSpecs:specs};};
 // An ordinary registered Source, as a well-formed request whose refusal can only come from the edit under test.
-const ORDINARY='.github/workflows/clued-components.yml';
+const ORDINARY='.github/workflows/whimwren-components.yml';
 const input=(world=loadRetired())=>({...world,file:ORDINARY,blob:world.registry.workflows[ORDINARY].workflow_blob});
 // External2 / native617 退役（2026-12-24）：两个交接工作流和派发工作流都已删除，
 // SOURCE_ONLY_METADATA_PINS 为空，不再有“只认元数据、停用”的 Source。
@@ -20,7 +20,7 @@ function denied(args){const r=recognizeCatalogueWorkflow(args);assert.equal(r.so
   assert.equal(r.kind,null);assert.equal(r.reason,'CATALOGUE_SOURCE_NOT_IDENTIFIED');assert.equal(Object.hasOwn(r,'passed'),false);}
 
 test('ordinary registered Source retains independent legacy roles and input is not mutated',()=>{
-  const world=loadRetired(),file='.github/workflows/clued-components.yml',blob=world.registry.workflows[file].workflow_blob;
+  const world=loadRetired(),file='.github/workflows/whimwren-components.yml',blob=world.registry.workflows[file].workflow_blob;
   const before=JSON.stringify(world),r=recognizeCatalogueWorkflow({...world,file,blob});
   assert.equal(COMPONENT_VERSION,JSON.parse(fs.readFileSync(new URL('../../config/whimwren-components.json',import.meta.url))).components.find(c=>c.id==='script.source-only-workflow').version);assert.equal(r.source_identified,true);assert.equal(r.kind,REGISTERED_SOURCE);
   assert.equal(r.execution_eligible,true);assert.ok(r.roles.length>0);
@@ -55,7 +55,7 @@ test('accessors, proxies, functions, cycles and foreign errors are refused witho
 });
 
 test('ordinary Source recognition still rejects missing, partial or altered independent roles',()=>{
-  const file='.github/workflows/clued-components.yml';
+  const file='.github/workflows/whimwren-components.yml';
   for(const edit of [w=>{delete w.roleSpecs.workflows[file];},w=>{const b=w.registry.workflows[file].workflow_blob;w.roleSpecs.workflows[file].sources[b]=[];},
     w=>{const b=w.registry.workflows[file].workflow_blob;w.roleSpecs.workflows[file].sources[b][0].definition={steps:[]};}]){
     const world=loadRetired(),blob=world.registry.workflows[file].workflow_blob;edit(world);denied({...world,file,blob});
@@ -74,7 +74,7 @@ test('every existing ordinary registered profile keeps its ordinary classificati
 
 test('disk/3 wire input classifies ordinary Sources without mutating its wire catalogue',()=>{
   const world=load(),wire=JSON.parse(fs.readFileSync(new URL('./whimwren-gated-proof-profiles.json',import.meta.url))),before=JSON.stringify(wire);
-  assert.equal(wire.schema,'clued.gated-proof-profiles/3');
+  assert.equal(wire.schema,'whimwren.gated-proof-profiles/3');
   const [file,row]=Object.entries(world.registry.workflows)[0];
   const r=recognizeCatalogueWorkflow({...world,registry:wire,file,blob:row.workflow_blob});
   assert.equal(r.source_identified,true);assert.equal(r.kind,REGISTERED_SOURCE);
@@ -82,7 +82,7 @@ test('disk/3 wire input classifies ordinary Sources without mutating its wire ca
 });
 
 test('factory ordinary cache is immutable static data and a fresh factory validates changed source anew',()=>{
-  const world=loadRetired(),file='.github/workflows/clued-components.yml',blob=world.registry.workflows[file].workflow_blob,
+  const world=loadRetired(),file='.github/workflows/whimwren-components.yml',blob=world.registry.workflows[file].workflow_blob,
     reader=createCatalogueSourceReader(world),first=reader({file,blob});
   assert.equal(first.source_identified,true);assert.equal(reader({file,blob}),first);
   world.registry.workflows[file].source_yaml+=' changed';

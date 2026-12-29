@@ -10,7 +10,7 @@ import { mergeQueueEntryV2, MERGE_QUEUE_STATES } from './independent-control-che
 export const FULL_ADMISSION_CONTRACT_V2 = 'whimwren.independent-ci.full-admission/2';
 // /2 retains its frozen staged+unguarded meaning. Active facts use a separate
 // contract so an old bridge or publisher cannot silently accept new authority.
-export const FULL_ADMISSION_CONTRACT_V3 = 'clued.independent-ci.full-admission/3';
+export const FULL_ADMISSION_CONTRACT_V3 = 'whimwren.independent-ci.full-admission/3';
 export const ADMISSION_ENGINE = 'scripts/ci/whimwren-work-admission.mjs#evaluate';
 const sha = /^[a-f0-9]{64}$/;
 const plain = value => value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;

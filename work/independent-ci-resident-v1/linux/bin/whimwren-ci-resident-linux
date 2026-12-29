@@ -1032,7 +1032,7 @@ def quiescence(self_unit=None):
 
 # Job contract /3 (quota phase 2 step 3b) names the tested commit S; descriptor /3 carries it. Only /3 exists after a
 # reinstall: the uninstall renames the whole resident directory, outbox included, so no /2 descriptor is left to archive.
-JOB_CONTRACT = 'clued.independent-ci.job/3'
+JOB_CONTRACT = 'whimwren.independent-ci.job/3'
 # Whimwren rename (B4, database contract names): the same contract under its new name. The writers (job-v2.mjs, prepare-workspaces.py)
 # still hash the old name; a descriptor names no job contract, so its job ids are accepted when they are the formula's under either
 # name (all three under the same one). An id is never recomputed under the other name.

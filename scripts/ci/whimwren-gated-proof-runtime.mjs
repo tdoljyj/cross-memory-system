@@ -429,7 +429,7 @@ export async function boundWorkflowCatalog({read,repository,tip,head,defaultWork
     if(typeof read!=='function' || !REPO.test(repository??'') || !SHA.test(tip??'') || !SHA.test(head??'') ||
       !(defaultWorkflows instanceof Map) || !defaultWorkflows.size || diff?.passed!==true || diff.diffComplete!==true ||
       diff.descriptor?.repository!==repository || diff.descriptor.head!==head ||
-      registry?.schema!=='clued.gated-proof-profiles/2' || !registry.workflows ||
+      registry?.schema!=='whimwren.gated-proof-profiles/2' || !registry.workflows ||
       defaultWorkflows.size!==Object.keys(registry.workflows).length)return unknown('workflow catalogue descriptor missing');
     const atDefault=workflowDirectory(await read(`/repos/${repository}/contents/.github/workflows?ref=${tip}`));
     const atHead=workflowDirectory(await read(`/repos/${repository}/contents/.github/workflows?ref=${head}`));
@@ -597,7 +597,7 @@ export async function boundPullDiff({read,repository,prNumber,head}) {
 
 const documentationPath=name=>safePath(name) && (name==='README.md' ||
   name==='scripts/ci/self-hosted/README.md' || name.startsWith('docs/') && name.endsWith('.md') &&
-  !['docs/execution-plans/','docs/clued-','docs/contracts/'].some(prefix=>name.startsWith(prefix)) &&
+  !['docs/execution-plans/','docs/whimwren-','docs/contracts/'].some(prefix=>name.startsWith(prefix)) &&
   !['docs/maintenance/database-security.md','docs/maintenance/migration-ledger.md'].includes(name));
 const DOC_SOURCES=['scripts/ci/whimwren-docs-only.py','scripts/ci/test_whimwren_docs_only.py'];
 

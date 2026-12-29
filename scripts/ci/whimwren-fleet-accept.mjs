@@ -31,7 +31,7 @@
 //     package is already accepted.
 //
 // The door is whimwren_private.fleet_accept_door_v1(jsonb): only the database
-// login of the clued-release environment may execute it. The workflow gives
+// login of the whimwren-release environment may execute it. The workflow gives
 // it this script's input as COPY data, never as SQL text.
 
 import { execFileSync } from "node:child_process";
@@ -57,7 +57,7 @@ export { checkDeliveryKit };
 
 export const DOOR_FUNCTION = "whimwren_private.fleet_accept_door_v1(jsonb)";
 export const ACTION = "fleet.accept";
-export const REQUEST_CONTRACT = "clued.independent-ci.fleet-node-acceptance-request/1";
+export const REQUEST_CONTRACT = "whimwren.independent-ci.fleet-node-acceptance-request/1";
 // Whimwren rename (B4, database contract names): a request's bytes are pinned by its sha256 on a public Release, so a published
 // request keeps the old name for good; the package writer (src/fleet-acceptance.mjs) switches later. Either name is accepted.
 export const REQUEST_CONTRACT_NEW = "whimwren.independent-ci.fleet-node-acceptance-request/1";
@@ -275,7 +275,7 @@ function stagedInput(env, run, isAncestor) {
 }
 
 // 新 tag 注释写新合同；旧 tag 的旧合同只读兼容（旧 tag 不可变，方案 §4.2）。
-const CLAIM_CONTRACTS = ['clued.independent-ci.fleet-node-version-claim/1', 'clued.independent-ci.fleet-package-generation/1'];
+const CLAIM_CONTRACTS = ['whimwren.independent-ci.fleet-node-version-claim/1', 'whimwren.independent-ci.fleet-package-generation/1'];
 function pinnedVersion({ version, commit, archive_sha256 }) {
   try {
     const tag = tagOf(version);
@@ -347,7 +347,7 @@ export async function replayPreviousInterfaces(env, deps = {}) {
     [result?.previousCommit === previous.commit, 'previousCommit', result?.previousCommit, previous.commit],
     [HEX64.test(result?.migrationsSha256 ?? ''), 'migrationsSha256', result?.migrationsSha256, '64 lowercase hex'],
   ]);
-  return { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
+  return { contract: 'whimwren.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
     checkedAt: clock(), workflowCommit: commit, runId: env.GITHUB_RUN_ID };
 }
 
@@ -422,10 +422,7 @@ async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned =
   if (operation === 'open') return { operation, candidate };
   const bytes = await download(asset(tag + '.acceptance.json'), fetchImpl);
   const accepted = JSON.parse(bytes);
-  // Whimwren 改名 B4（第三轮）：接受文件的 Decision 键先认新名 whimwrenDecision，没有再认旧名 cluedDecision。
-  // 写接受文件和校验键集合的是 work/independent-ci-resident-v1 的 fleet-acceptance.mjs、install.mjs，
-  // 那边改写新名之前，下面的逐字节比对和 validateAcceptance 只认旧名的文件。
-  const grantId = accepted.whimwrenDecision ?? accepted.cluedDecision, receiptId = accepted.fleetRefs?.ownerReceiptRef;
+  const grantId = accepted.whimwrenDecision, receiptId = accepted.fleetRefs?.ownerReceiptRef;
   if (!ID.test(grantId ?? '') || !ID.test(receiptId ?? '') || grantId === receiptId || hash(bytes) !== expected ||
       !bytes.equals(acceptanceBytes(acceptanceOf(request, { decision: grantId, receipt: receiptId, acceptedAt: accepted.acceptedAt })))) {
     refuse('FLEET_DELIVERY_ACCEPTANCE_ASSET_REFUSED');
@@ -505,9 +502,7 @@ const DB_IMAGE = 'postgres:17-alpine';
 const dbImageState = { pulled: false };
 let projectReads = 0;
 
-// Whimwren 改名 B4: the delivery database address under WHIMWREN_FLEET_DATABASE_URL first, the old CLUED_FLEET_DATABASE_URL as
-// fallback (the gated production release still sets only the old one).
-const deliveryDatabaseUrl = (env) => env.WHIMWREN_FLEET_DATABASE_URL || env.CLUED_FLEET_DATABASE_URL;
+const deliveryDatabaseUrl = (env) => env.WHIMWREN_FLEET_DATABASE_URL;
 
 function psql(env, args, input = '', { exec = execFileSync } = {}) {
   // Linux runners have getuid; the guard only lets the call be exercised elsewhere (the CLI itself runs on Linux).
@@ -595,7 +590,7 @@ export function explain({ answerText, errorText, env, notice = null }) {
     result.ok = true;
     result.request_id = typeof answer.request_id === "string" ? answer.request_id : null;
     result.expires_at = typeof answer.expires_at === "string" ? answer.expires_at : null;
-    result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN || env.CLUED_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
+    result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
     // 五件事与“是否已通知”来自通知的匿名读（public.clued_fleet_accept_notice_v1）；门自己的回答不带它们。读不到就是没有通知。
     result.owner_notice = noticeOf(answer.owner_notice) ?? noticeOf(notice?.owner_notice);
     result.owner_notified_at = [answer.owner_notified_at, notice?.owner_notified_at]

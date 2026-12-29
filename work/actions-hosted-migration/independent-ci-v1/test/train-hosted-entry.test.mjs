@@ -416,7 +416,7 @@ test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑�
   const pushes = [];
   const land = (pr, ok) => {
     const next = sha(`main after ${pr} on ${main}`);
-    pushes.unshift({ activity_type: 'push', ref: 'refs/heads/main', before: main, after: next, actor: { login: 'clued-admission[bot]', type: 'Bot' } });
+    pushes.unshift({ activity_type: 'push', ref: 'refs/heads/main', before: main, after: next, actor: { login: 'whimwren-admission[bot]', type: 'Bot' } });
     runs.set(next, ok);
     main = next;
   };
@@ -529,7 +529,7 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 
   assert.deepEqual([...w.comments.keys()], [], '块 C：上车门不写 PR 评论');
 });
 
-// 癸′（v3 §4.3）：脚手架删净后上车门只认 clued-boarding.yml 的作业。轻三项只在别的工作流里以 hosted- 名绿过的 head
+// 癸′（v3 §4.3）：脚手架删净后上车门只认 whimwren-boarding.yml 的作业。轻三项只在别的工作流里以 hosted- 名绿过的 head
 // （切换期脚手架的形状）不合格：缺的三项一次列全写进 whimwren-train-status，不进批。清单里不再有脚手架作业名这一条的
 // 修前必红判据在 scripts/ci/merge-admission-policy-file.test.mjs（读仓库现场）。
 test('癸′ 轻三项只在别的工作流里以 hosted- 名绿过：不算数，三项一次列全，不进批', async t => {
@@ -659,14 +659,9 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   assert.deepEqual(listed, [...HOSTED_TRAIN_TRIGGERS]);
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
-  // B4 批三 PR-β：三个工作流的 name 已改为新名；旧名仍留在触发名单里（GitHub 允许列出不存在的 name），到 B8 删，此刻已没有工作流叫它们。
-  // 改名 B7 第 2 步（写侧只用新名）：准入工作流已叫 whimwren-work-admission，旧名 kooyumi-work-admission 同样只留在名单里到第 3 步。
-  const LEGACY_NAMES = ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows', 'kooyumi-work-admission'];
-  for (const name of listed.filter(name => !LEGACY_NAMES.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
-  for (const name of LEGACY_NAMES) assert.ok(!names.includes(name), `${name} is still a workflow's name after PR-beta`);
-  // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger；B4 批三：新旧 name 都列，旧名到 B8 删。
-  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows',
-    'whimwren-work-admission', ...LEGACY_NAMES].sort());
+  for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
+  // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger。
+  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows', 'whimwren-work-admission']);
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: whimwren-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
@@ -703,19 +698,17 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   assert.match(tick, /^ {8}run: node scripts\/ci\/whimwren-train-rescue\.mjs$/m);
   assert.match(tick, /- name: Check out the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n/);
   assert.match(tick, /- name: Run one tick with the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n {8}working-directory: train-rescue\n/);
-  // Whimwren 改名 B4（PR-2）：救援检出的上一次落地可能早于改名，入口先找新名、没有再用旧名。
-  assert.ok(tick.includes('        run: GITHUB_WORKSPACE="$PWD" node "$(if [ -f scripts/ci/whimwren-train-hosted.mjs ]; then echo scripts/ci/whimwren-train-hosted.mjs; else echo scripts/ci/clued-train-hosted.mjs; fi)"\n'));
+  assert.ok(tick.includes('        run: GITHUB_WORKSPACE="$PWD" node scripts/ci/whimwren-train-hosted.mjs\n'));
   assert.match(tick, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
-  // Both ticks hold the same three secrets; no other step does. Whimwren 改名 B4 过渡：每拍把私钥设在新名
-  // WHIMWREN_ADMISSION_APP_PRIVATE_KEY 和旧名 CLUED_ADMISSION_APP_PRIVATE_KEY 下各一次，所以是 2 拍 × 2 个名字。
-  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 4);
+  // Both ticks hold the same three secrets; no other step does.
+  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 2);
   assert.equal((tick.match(/^ {10}WHIMWREN_ADMISSION_APP_PRIVATE_KEY: \$\{\{ secrets\.WHIMWREN_ADMISSION_APP_KEY \}\}$/gm) ?? []).length, 2);
 });
 
 // 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2、§5 G1、G2）：main() 在打开托管通道之前给 S 上跑完的运行记账；记账出任何错只多一行
 // {flaky:'skipped'} 日志，一拍的结论不变。一个离线世界：执行者 App 的安装令牌、S 上一个已结束的运行（无工件）、一个答复
 // ci_flaky_pending／ci_flaky_record 并对探测答 ci_train_v2_not_configured（现场一拍全红的原因）的服务端。
-function tickWorld({ fault = null, hosted = false, newAppNames = false } = {}) {
+function tickWorld({ fault = null, hosted = false } = {}) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const order = [];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -750,17 +743,12 @@ function tickWorld({ fault = null, hosted = false, newAppNames = false } = {}) {
     return json({ message: `unexpected ${url}` }, 500);
   };
   const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID), GITHUB_WORKSPACE: ROOT, GITHUB_RUN_ID: '123',
-    GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', CLUED_ADMISSION_APP_ID: String(EXECUTOR),
-    CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
-    CLUED_CONTEXT_READ_TOKEN: 'context-token', CLUED_SUPABASE_URL: 'https://whimwren.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
+    GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', WHIMWREN_ADMISSION_APP_ID: String(EXECUTOR),
+    WHIMWREN_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    WHIMWREN_CONTEXT_READ_TOKEN: 'context-token', WHIMWREN_SUPABASE_URL: 'https://whimwren.example', WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
   // 托管身份（任务 73ec65dd）：没有 Clued 令牌，只有 GitHub 给作业的身份变量；服务端答复与令牌路相同，走令牌路会记一笔。
-  // Whimwren 改名 B4：执行者 App 只设新名 WHIMWREN_ADMISSION_APP_*（旧名为空）时入口照样认。
-  if (newAppNames) {
-    env.WHIMWREN_ADMISSION_APP_ID = env.CLUED_ADMISSION_APP_ID; env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
-    env.CLUED_ADMISSION_APP_ID = ''; env.CLUED_ADMISSION_APP_PRIVATE_KEY = '';
-  }
   if (hosted) {
-    delete env.CLUED_CONTEXT_READ_TOKEN;
+    delete env.WHIMWREN_CONTEXT_READ_TOKEN;
     env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://run.actions.githubusercontent.com/token?v=1';
     env.ACTIONS_ID_TOKEN_REQUEST_TOKEN = 'request-token';
   }
@@ -790,14 +778,7 @@ test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
-test('Whimwren 改名 B4 一拍入口：执行者 App 只在新名 WHIMWREN_ADMISSION_APP_* 下时照样走完一拍', async t => {
-  const logs = logLines(t), w = tickWorld({ newAppNames: true });
-  await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
-  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
-  assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
-});
-
-test('托管身份 一拍入口：没有 CLUED_CONTEXT_READ_TOKEN、有 GitHub 身份变量时照样走完一拍，全程不走令牌路', async t => {
+test('托管身份 一拍入口：没有 WHIMWREN_CONTEXT_READ_TOKEN、有 GitHub 身份变量时照样走完一拍，全程不走令牌路', async t => {
   const logs = logLines(t), w = tickWorld({ hosted: true });
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
@@ -827,7 +808,7 @@ const SCAFFOLD_RS = 27843120;
 const SCAFFOLD_RULES = Object.freeze([
   { type: 'deletion', rulesetId: SCAFFOLD_RS, parameters: null }, { type: 'non_fast_forward', rulesetId: SCAFFOLD_RS, parameters: null },
   { type: 'required_status_checks', rulesetId: SCAFFOLD_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [
-    ...['hosted-clued-cloud-tests', 'hosted-ci-suites', 'hosted-migration-verify', 'hosted-ci-suites-windows', 'hosted-gitleaks', 'hosted-trivy',
+    ...['hosted-whimwren-cloud-tests', 'hosted-ci-suites', 'hosted-migration-verify', 'hosted-ci-suites-windows', 'hosted-gitleaks', 'hosted-trivy',
       'hosted-contract-placement'].map(context => ({ context, integration_id: ACTIONS })),
     { context: 'whimwren-admission-verified', integration_id: EXECUTOR }] } },
 ]);
@@ -931,9 +912,9 @@ function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners 
     return json({ message: `unexpected ${url}` }, 500);
   };
   const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID), GITHUB_WORKSPACE: ROOT, GITHUB_RUN_ID: '123',
-    GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', CLUED_ADMISSION_APP_ID: String(EXECUTOR),
-    CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }), CLUED_CONTEXT_READ_TOKEN: 'context-token',
-    CLUED_SUPABASE_URL: 'https://whimwren.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', ...extraEnv };
+    GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', WHIMWREN_ADMISSION_APP_ID: String(EXECUTOR),
+    WHIMWREN_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }), WHIMWREN_CONTEXT_READ_TOKEN: 'context-token',
+    WHIMWREN_SUPABASE_URL: 'https://whimwren.example', WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', ...extraEnv };
   return { reports, minted, comments, checkWrites, run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
 }
 
@@ -1211,19 +1192,15 @@ test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULE
 // 运行（同一 head，最多 3 次）；reverify 已停用，没有别的重试来源。补入队是辅助：任何一步出错只写一行日志，绝不抛。
 // 修前红：hostedRequeue 不存在（TypeError: hostedEntry.hostedRequeue is not a function）。
 // 准入运行列表按 GitHub 真实行为模拟：最新在前，per_page 截断。
-const requeueRunsPage = (route, head, runs, { runsFile = 'clued-work-admission.yml', missing = [], failing = [] } = {}) => {
-  // B4 批三 PR-α（双认）：准入工作流新旧两个文件名都查；新文件在用例里返回空（运行都还在旧文件名下）。
-  const prefixes = ['clued-work-admission.yml', 'whimwren-work-admission.yml']
-    .map(file => `/actions/workflows/${file}/runs?head_sha=${head}&per_page=`);
-  const prefix = prefixes.find(candidate => route.startsWith(candidate));
-  if (!prefix) return null;
+const requeueRunsPage = (route, head, runs, { missing = [], failing = [] } = {}) => {
+  const file = 'whimwren-work-admission.yml', prefix = `/actions/workflows/${file}/runs?head_sha=${head}&per_page=`;
+  if (!route.startsWith(prefix)) return null;
   // 托管 Actions 端口的报法：不存在的文件 404、别的失败也只带 status（actionsPort 抛 actions_github_<status>）。
-  const file = prefix.split('/')[3];
   if (missing.includes(file)) throw Object.assign(new Error('actions_github_404'), { status: 404 });
   if (failing.includes(file)) throw Object.assign(new Error('actions_github_500'), { status: 500 });
   const perPage = Number(route.slice(prefix.length));
   if (!Number.isSafeInteger(perPage) || perPage <= 0) return null;
-  return { workflow_runs: prefix.includes(runsFile) ? runs.slice(0, perPage) : [] };
+  return { workflow_runs: runs.slice(0, perPage) };
 };
 const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_missing', conclusion = 'failure', draft = false,
   failGet = false, runs = [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt }], listing = {} } = {}) => {
@@ -1244,19 +1221,17 @@ const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_miss
   return { actions, posts };
 };
 
-// 审查 M3/M4（B4 批三 PR-α 双认）：两个准入文件里不存在的那个答 404（托管端口只带 status），按没有运行跳过，另一个照常补入队；
-// 非 404 的错误不吞，整条记 requeue skipped。修前红：旧文件 404 整条抛（PR-β 后每个 PR 都补不上），新文件 500 被静默吞掉。
-test('双认：准入文件 404 按没有运行（新旧都一样），非 404 记 requeue skipped 不发 rerun', async () => {
-  const now = requeueActions({ listing: { missing: ['whimwren-work-admission.yml'] } });
-  await hostedEntry.hostedRequeue({ actions: now.actions, log: () => {} });
-  assert.deepEqual(now.posts, ['/actions/runs/555/rerun'], 'PR-β 前：新文件 404，旧文件的运行照常补入队');
-  const renamed = requeueActions({ listing: { runsFile: 'whimwren-work-admission.yml', missing: ['clued-work-admission.yml'] } });
-  await hostedEntry.hostedRequeue({ actions: renamed.actions, log: () => {} });
-  assert.deepEqual(renamed.posts, ['/actions/runs/555/rerun'], 'PR-β 后：旧文件 404，新文件的运行照常补入队');
+// 审查 M3/M4：准入工作流文件答 404（托管端口只带 status）按没有运行，不发 rerun；非 404 的错误不吞，整条记 requeue skipped。
+test('准入文件 404 按没有运行，非 404 记 requeue skipped，都不发 rerun', async () => {
+  const quiet = [];
+  const gone = requeueActions({ listing: { missing: ['whimwren-work-admission.yml'] } });
+  await hostedEntry.hostedRequeue({ actions: gone.actions, log: line => quiet.push(line) });
+  assert.deepEqual(gone.posts, []);
+  assert.ok(!quiet.some(line => /"requeue":"skipped"/.test(line)), JSON.stringify(quiet));
   const lines = [];
   const broken = requeueActions({ listing: { failing: ['whimwren-work-admission.yml'] } });
   await hostedEntry.hostedRequeue({ actions: broken.actions, log: line => lines.push(line) });
-  assert.deepEqual(broken.posts, [], '新文件读失败（非 404）不当没有运行');
+  assert.deepEqual(broken.posts, [], '读失败（非 404）不当没有运行');
   assert.ok(lines.some(line => /"requeue":"skipped".*actions_github_500/.test(line)), JSON.stringify(lines));
 });
 
@@ -1922,7 +1897,7 @@ test('R4 保持绿：timed_out、运行都已结束 → 重跑一次，不作废
   const S = w.refs.staging;
   w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
   for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
-    conclusion: check.name === 'clued-cloud-tests' ? 'timed_out' : 'success', completed_at: iso(NOW - 60_000) });
+    conclusion: check.name === 'whimwren-cloud-tests' ? 'timed_out' : 'success', completed_at: iso(NOW - 60_000) });
   await hostedTick(w, []);
   assert.equal(w.effects.reruns, 1);
   assert.deepEqual(w.effects.cleanups, []);
@@ -2277,7 +2252,7 @@ test('9fa79920 ⑪ 聚合作业缺席且条目不带 parts（gitleaks 缺作业�
 });
 
 // T5（任务 caa4e357，设计 §3.1 T5）端到端：上车门判红时 head 上的 whimwren-train-status 写 completed/failure（boarding_failed，
-// 成员留队），重跑未完成写新的 queued“未完成”，转绿照常组批，读不全不写。运行取 clued-boarding 的第 1 / 2 次尝试
+// 成员留队），重跑未完成写新的 queued“未完成”，转绿照常组批，读不全不写。运行取 whimwren-boarding 的第 1 / 2 次尝试
 // （runId 47323013285，#1514 现场的形状：affected-part-6 与 affected-tests 失败）。
 const T5_RUN = 47323013285;
 const t5Run = (verdicts, attempt = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber: attempt, runId: T5_RUN, runAttempt: attempt,

@@ -29,11 +29,11 @@ concurrency:
 
 jobs:
   # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when
-  # Clued admits this pull request. The gate does not call Clued and gets no
-  # Clued token (this job runs PR code): it waits for the trusted
-  # pull_request_target run of clued-work-admission.yml on this head and reads
+  # Whimwren admits this pull request. The gate does not call Whimwren and gets no
+  # Whimwren token (this job runs PR code): it waits for the trusted
+  # pull_request_target run of whimwren-work-admission.yml on this head and reads
   # its result, always enforced (Merge Admission step 6 retired the advisory
-  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.
+  # switch WHIMWREN_WORK_ADMISSION_ENFORCE); non-PR events are admitted.
   # Self-hosted Linux pool, pinned Node (Decision f86179b3).
   admission-gate:
     name: admission-gate
@@ -94,7 +94,7 @@ jobs:
           printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
             "$RUNNER_NAME" "$disk" "$memory"
           # Node governance level from the node's one status file; never fails the probe.
-          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||
           import json, os, sys
           level, written = "unknown", None
           try:
@@ -137,7 +137,7 @@ jobs:
           printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
             "$RUNNER_NAME" "$disk" "$memory"
           # Node governance level from the node's one status file; never fails the probe.
-          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||
           import json, os, sys
           level, written = "unknown", None
           try:
@@ -180,7 +180,7 @@ jobs:
           printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
             "$RUNNER_NAME" "$disk" "$memory"
           # Node governance level from the node's one status file; never fails the probe.
-          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||
           import json, os, sys
           level, written = "unknown", None
           try:
@@ -225,7 +225,7 @@ jobs:
           # Node governance level from the node's one status file; never fails the probe.
           $level = 'unknown'; $written = $null
           try {
-            $row = Get-Content -Raw -LiteralPath (@('C:\ProgramData\Whimwren\node-governance\status.json', 'C:\ProgramData\Clued\node-governance\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json
+            $row = Get-Content -Raw -LiteralPath (@('C:\ProgramData\Whimwren\node-governance\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json
             if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }
             if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }
             elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
@@ -261,7 +261,7 @@ jobs:
           # Node governance level from the node's one status file; never fails the probe.
           $level = 'unknown'; $written = $null
           try {
-            $row = Get-Content -Raw -LiteralPath (@('C:\ProgramData\Whimwren\node-governance\status.json', 'C:\ProgramData\Clued\node-governance\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json
+            $row = Get-Content -Raw -LiteralPath (@('C:\ProgramData\Whimwren\node-governance\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json
             if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }
             if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }
             elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }

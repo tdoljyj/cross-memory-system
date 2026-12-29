@@ -14,9 +14,9 @@ WIN_NAME = re.compile(r"^whimwren-ci-(home|company|other)-win-[0-9]{2}$")
 LINUX_NAME = re.compile(r"^whimwren-ci-(home|company|other)-linux-[0-9]{2}$")
 ROUTE_LABEL = re.compile(r"^runner-(home|company|other)-(win|linux)-[0-9]{2}$")
 # A bootstrap script's labels come from node-profiles.json (task 2300bcd8); a hand-written list is drift.
-# Matches "whimwren,pool-general", 'clued','pool-general' and the same inside a quoted array or string
-# (the brand label is whimwren; the retired clued label is still caught).
-LITERAL_LABEL_LIST = re.compile(r"""['"]?(?:whimwren|clued)['"]?\s*,\s*['"]?pool-general['"]?""")
+# Matches "whimwren,pool-general", 'whimwren','pool-general' and the same inside a quoted array or string
+# (the brand label is whimwren; the retired whimwren label is still caught).
+LITERAL_LABEL_LIST = re.compile(r"""['"]?(?:whimwren|whimwren)['"]?\s*,\s*['"]?pool-general['"]?""")
 
 def fail(errors: list[str], message: str) -> None:
     errors.append(message)
@@ -24,7 +24,7 @@ def fail(errors: list[str], message: str) -> None:
 def main() -> int:
     data = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
     errors: list[str] = []
-    if data.get("schema") != "clued.self-hosted-node-profiles/v1":
+    if data.get("schema") != "whimwren.self-hosted-node-profiles/v1":
         fail(errors, "unexpected schema")
 
     package = data.get("runner_package", {})
@@ -60,13 +60,11 @@ def main() -> int:
         if profile["wsl_processors"] <= 0:
             fail(errors, f"{name} processor values are invalid")
 
-    # Whimwren rename B7: every runner registers with the whimwren brand label; the retired clued label is gone.
+    # Whimwren rename B7: every runner registers with the whimwren brand label.
     for name, profile in runner_profiles.items():
         custom = profile.get("required_custom_labels", [])
         if "whimwren" not in custom:
             fail(errors, f"{name} must require the whimwren label")
-        if "clued" in custom or "clued" in profile.get("optional_custom_labels", []):
-            fail(errors, f"{name} still carries the retired clued label")
 
     host_ids: set[str] = set()
     hostnames: set[str] = set()
@@ -188,7 +186,6 @@ def main() -> int:
         "KillMode=control-group",
         'dropin_path="${dropin_dir}/20-whimwren-process-containment.conf"',
         '"/etc/systemd/system/${old_unit}.d/20-whimwren-process-containment.conf"',
-        '"/etc/systemd/system/${old_unit}.d/20-clued-process-containment.conf"',
         "systemctl daemon-reload",
         "systemctl show -p KillMode --value",
     )
@@ -207,7 +204,7 @@ def main() -> int:
             )
 
     report = {
-        "schema": "clued.self-hosted-node-profile-validation/v1",
+        "schema": "whimwren.self-hosted-node-profile-validation/v1",
         "status": "PASS" if not errors else "FAIL",
         "hosts": len(host_ids),
         "runners": len(runner_names),

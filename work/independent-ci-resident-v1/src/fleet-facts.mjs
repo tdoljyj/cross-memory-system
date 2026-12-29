@@ -5,9 +5,9 @@
 // 伴随进程 readFleetFacts 读它，心跳可选键 fleet_facts 带上云，服务端存 clued_private.fleet_node_facts_v1（每节点最新一行），
 // 登记快照 fleet_delivery_registry_v1 的节点行带 facts。
 //
-// 契约（clued.independent-ci.fleet-facts/1；门按它读，改形状必须升 contract 与 collectorVersion）：
+// 契约（whimwren.independent-ci.fleet-facts/1；门按它读，改形状必须升 contract 与 collectorVersion）：
 // {
-//   contract: 'clued.independent-ci.fleet-facts/1', collectorVersion: 2, observedAt: ISO 时间（采集完成时刻）,
+//   contract: 'whimwren.independent-ci.fleet-facts/1', collectorVersion: 2, observedAt: ISO 时间（采集完成时刻）,
 //   nodeId: uuid | null                               install-receipt.json 的 node.nodeId（读不到为 null）
 //   inventory: { ok, code, complete, residue: [string], unknown: [string], companionWslFailure, companionSid,
 //                companionHiveUnloadable: null | { sid, profileDirectory, originalRc, retryRc, copyRc, refusalClass },
@@ -42,7 +42,7 @@ import { canonicalJson, sha256, UUID } from './canonical.mjs';
 import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { readBounded } from './store.mjs';
 
-export const FLEET_FACTS_CONTRACT = 'clued.independent-ci.fleet-facts/1';
+export const FLEET_FACTS_CONTRACT = 'whimwren.independent-ci.fleet-facts/1';
 export const FLEET_FACTS_COLLECTOR_VERSION = 2;
 // 相对 resident 根：Broker 写、伴随进程读（伴随进程读不了 broker\）。
 export const FLEET_FACTS_FILE = 'state/fleet-facts.json';

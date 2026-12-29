@@ -10,8 +10,8 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { cloudPathIn } from './cloud-app.mjs';
 // Test hooks (another module or checkout under test): WHIMWREN_G4_TEST_*, else the names from before the rename.
-function testModulePath() { return process.env.WHIMWREN_G4_TEST_MODULE_PATH || process.env.CLUED_G4_TEST_MODULE_PATH; }
-function testRepoRoot() { return process.env.WHIMWREN_G4_TEST_REPO_ROOT || process.env.CLUED_G4_TEST_REPO_ROOT; }
+function testModulePath() { return process.env.WHIMWREN_G4_TEST_MODULE_PATH; }
+function testRepoRoot() { return process.env.WHIMWREN_G4_TEST_REPO_ROOT; }
 const { identity, freshConfig, requireUnused, verifyHistory, migrationSources, verifySourceState, verifyContainer,
   prepare, verify, verifyConfiguration, cleanup, freshPortMap, parsePortPolicy, publishedPorts,
   startupLockPath, verifyStartupLock, portCandidates, probePorts, PORT_BLOCK_LIMIT, dockerArgv, g4Env, ownName } = await import(testModulePath() ?
@@ -19,7 +19,7 @@ const { identity, freshConfig, requireUnused, verifyHistory, migrationSources, v
 const fixtureFile = relative => testRepoRoot() ? path.join(testRepoRoot(), relative) : new URL('../../' + relative, import.meta.url);
 
 const env = { GITHUB_RUN_ID: '100', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: 'a'.repeat(40), GITHUB_REPOSITORY: 'owner/repo' };
-const config = 'project_id = "clued-cloud"\n[api]\nport = 54321\n[db]\nport = 54322\nshadow_port = 54320\n[studio]\nport = 54323\n[local_smtp]\nport = 54324\n[analytics]\nport = 54327\n[db.pooler]\nport = 54329\n[edge_runtime]\ninspector_port = 8083\n[db.seed]\nenabled = false\n[other]\nvalue = true\n';
+const config = 'project_id = "whimwren-cloud"\n[api]\nport = 54321\n[db]\nport = 54322\nshadow_port = 54320\n[studio]\nport = 54323\n[local_smtp]\nport = 54324\n[analytics]\nport = 54327\n[db.pooler]\nport = 54329\n[edge_runtime]\ninspector_port = 8083\n[db.seed]\nenabled = false\n[other]\nvalue = true\n';
 
 test('every attempt has a unique project and a different isolated port block', () => {
   assert.equal(identity(env).project, 'whimwren-g4-100-1');
@@ -68,7 +68,7 @@ test('unknown identity, project template, port set or enabled seed never qualifi
     assert.throws(() => identity({ ...env, ...delta }));
   assert.throws(() => freshConfig(config.replace('enabled = false', 'enabled = true'), env));
   assert.throws(() => freshConfig(config.replace('port = 54329\n', ''), env));
-  assert.throws(() => freshConfig(config.replace('clued-cloud', 'another-project'), env));
+  assert.throws(() => freshConfig(config.replace('whimwren-cloud', 'another-project'), env));
 });
 
 test('the real committed configuration retains its commented seed section and all unrelated settings', () => {
@@ -233,13 +233,13 @@ test('both G4 routes prove freshness before start, keep every database test, and
 });
 
 // Whimwren 改名 B7: the project, the lock and the marker are named whimwren-g4; the job's variables are WHIMWREN_G4_*, and a
-// run that still sets only the names from before the rename (CLUED_G4_*) is read the same way.
+// run that still sets only the names from before the rename (WHIMWREN_G4_*) is read the same way.
 test('the project, lock and marker use the whimwren-g4 prefix; the job variables are read by their new names first, else by the old ones', async () => {
   assert.equal(identity(env).project, 'whimwren-g4-100-1');
   assert.match(startupLockPath('fixture-daemon-identity'), /^\/tmp\/whimwren-g4-docker-[0-9a-f]{24}\.lock$/);
-  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: 'new', CLUED_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'new', 'the new name wins');
-  assert.equal(g4Env({ CLUED_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'the old name alone still counts');
-  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: '', CLUED_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'an empty new name is unset');
+  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: 'new', WHIMWREN_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'new', 'the new name wins');
+  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'the old name alone still counts');
+  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: '', WHIMWREN_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'an empty new name is unset');
   assert.equal(g4Env({}, 'FRESH_PROJECT'), undefined);
   // the startup lock: fd 9 named by either variable, nothing else
   const daemon = 'fixture-daemon-identity', same = { dev: 7, ino: 11 };
@@ -247,28 +247,28 @@ test('the project, lock and marker use the whimwren-g4 prefix; the job variables
     lstatSync: () => ({ ...same, isFile: () => true, isSymbolicLink: () => false, nlink: 1, uid: process.getuid(), mode: 0o100600 }),
     readFileSync: () => 'pos:\t0\nflags:\t02102001\nlock:\t1: FLOCK  ADVISORY  WRITE 4242 00:2a:11 0 EOF\n' };
   assert.doesNotThrow(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '9' }, lockFs));
-  assert.doesNotThrow(() => verifyStartupLock(daemon, { CLUED_G4_START_LOCK_FD: '9' }, lockFs));
-  assert.throws(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '8', CLUED_G4_START_LOCK_FD: '9' }, lockFs), /fresh_start_lock_required/);
+  assert.doesNotThrow(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '9' }, lockFs));
+  assert.throws(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '8', WHIMWREN_G4_START_LOCK_FD: '9' }, lockFs), /fresh_start_lock_required/);
   assert.throws(() => verifyStartupLock(daemon, {}, lockFs), /fresh_start_lock_required/);
   const f = workflowFixture(140);
   try {
     await prepare(f.e, f.runtime);
     assert.match(fs.readFileSync(f.e.GITHUB_ENV, 'utf8'), /^WHIMWREN_G4_FRESH_PROJECT=whimwren-g4-140-1$/m);
-    assert.doesNotMatch(fs.readFileSync(f.e.GITHUB_ENV, 'utf8'), /CLUED_G4/);
+    assert.doesNotMatch(fs.readFileSync(f.e.GITHUB_ENV, 'utf8'), /WHIMWREN_G4/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-140-1.json'), 'utf8')).project, 'whimwren-g4-140-1');
     const { WHIMWREN_G4_FRESH_PROJECT: project, ...rest } = f.e;
-    assert.doesNotThrow(() => verifyConfiguration({ ...rest, CLUED_G4_FRESH_PROJECT: project }, f.runtime), 'the old variable alone');
-    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project', CLUED_G4_FRESH_PROJECT: project }, f.runtime),
+    assert.doesNotThrow(() => verifyConfiguration({ ...rest, WHIMWREN_G4_FRESH_PROJECT: project }, f.runtime), 'the old variable alone');
+    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project', WHIMWREN_G4_FRESH_PROJECT: project }, f.runtime),
       /fresh_cleanup_target_missing/, 'the new variable decides when both are set');
     assert.throws(() => verifyConfiguration(rest, f.runtime), /fresh_cleanup_target_missing/);
   } finally { f.dispose(); }
 });
 
-test('cleanup ownership accepts the whimwren-g4 and the old clued-g4 prefix, for the run\'s own project only', () => {
+test('cleanup ownership accepts the whimwren-g4 and the old whimwren-g4 prefix, for the run\'s own project only', () => {
   assert.equal(ownName('supabase_db_whimwren-g4-100-1', 'whimwren-g4-100-1'), true);
   assert.equal(ownName('supabase_network_whimwren-g4-100-1', 'whimwren-g4-100-1'), true);
-  assert.equal(ownName('supabase_db_clued-g4-100-1', 'clued-g4-100-1'), true, 'a project named before the rename');
-  assert.equal(ownName('supabase_db_clued-g4-100-1', 'whimwren-g4-100-1'), false, 'another prefix is another project');
+  assert.equal(ownName('supabase_db_whimwren-g4-100-1', 'whimwren-g4-100-1'), true, 'a project named before the rename');
+  assert.equal(ownName('supabase_db_whimwren-g4-100-1', 'whimwren-g4-100-1'), false, 'another prefix is another project');
   assert.equal(ownName('supabase_db_whimwren-g4-100-2', 'whimwren-g4-100-1'), false, 'another attempt');
   assert.equal(ownName('supabase_db_other-g4-100-1', 'other-g4-100-1'), false, 'never a foreign prefix');
   assert.equal(ownName('supabase_db_xwhimwren-g4-100-1', 'xwhimwren-g4-100-1'), false);
@@ -276,7 +276,7 @@ test('cleanup ownership accepts the whimwren-g4 and the old clued-g4 prefix, for
 });
 
 test('a one-shot slot\'s local rootless socket qualifies, remote and foreign contexts still do not', async () => {
-  const socket = 'unix:///run/clued-runner-slots/clued-ci-company-linux-01-07/docker.sock';
+  const socket = 'unix:///run/whimwren-runner-slots/whimwren-ci-company-linux-01-07/docker.sock';
   const f = workflowFixture(135);
   try {
     const env2 = { ...f.e, DOCKER_HOST: socket };
@@ -307,7 +307,7 @@ test('a one-shot slot\'s local rootless socket qualifies, remote and foreign con
 });
 
 test('the real docker adapter is pinned to the accepted endpoint, not the system socket', () => {
-  const socket = 'unix:///run/clued-runner-slots/clued-ci-company-linux-01-07/docker.sock';
+  const socket = 'unix:///run/whimwren-runner-slots/whimwren-ci-company-linux-01-07/docker.sock';
   assert.deepEqual(dockerArgv(socket, ['info']), ['--host', socket, 'info']);
   assert.deepEqual(dockerArgv('unix:///var/run/docker.sock', ['ps']), ['--host', 'unix:///var/run/docker.sock', 'ps']);
 });

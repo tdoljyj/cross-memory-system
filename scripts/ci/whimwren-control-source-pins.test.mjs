@@ -12,11 +12,11 @@ const BASE='93940d4f6c06179e319c81173269d48cdc8e6420';
 const TRAIN_V2_BASE='c28b21dc0f02dff5b3fb4f2c83e2545ac06bb98e';
 const OPTIONS={base:BASE};
 const PUBLICATION_PORT='scripts/ci/whimwren-independent-publication-port.mjs';
-// Whimwren 改名 B4（PR-2）：历史基线里这些文件还叫 clued-* 旧名。
-const beforeRename=name=>name.replace(/(^|\/)whimwren-([^/]+)$/,'$1clued-$2');
+// Whimwren 改名 B4（PR-2）：历史基线里这些文件还叫 whimwren-* 旧名。
+const beforeRename=name=>name.replace(/(^|\/)whimwren-([^/]+)$/,'$1whimwren-$2');
 const atBase=(name,base)=>execFileSync('git',['ls-tree','--name-only',base,'--',name],{cwd:ROOT}).toString()!==''?name:beforeRename(name);
 const baseText=(name,base=BASE)=>execFileSync('git',['show',`${base}:${atBase(name,base)}`],{cwd:ROOT}).toString('utf8');
-const afterRename=name=>fs.existsSync(path.join(ROOT,name))?name:name.replace(/(^|\/)clued-([^/]+)$/,'$1whimwren-$2');
+const afterRename=name=>fs.existsSync(path.join(ROOT,name))?name:name.replace(/(^|\/)whimwren-([^/]+)$/,'$1whimwren-$2');
 function implementationBlobsAt(base){
   const text=baseText(CONTROL_SOURCE_MODULE,base),marker='export const MERGE_RECONCILE_CONTROL_SOURCE=freeze(';
   const start=text.indexOf(marker)+marker.length;
@@ -39,7 +39,7 @@ function fixture(t,base=BASE){
   for(const name of mechanical){
     const current=afterRename(name);if(current===name||current===PUBLICATION_PORT||!fs.existsSync(path.join(ROOT,current)))continue;
     const now=fs.readFileSync(path.join(ROOT,current),'utf8'),marker=now.match(/^export const COMPONENT_VERSION[^\r\n]+/m)[0];
-    const rebuilt=baseText(name,base).replace(/^export const COMPONENT_VERSION[^\r\n]+/m,marker),plain=t=>t.replace(/\r\n/g,'\n').replaceAll('whimwren','clued');
+    const rebuilt=baseText(name,base).replace(/^export const COMPONENT_VERSION[^\r\n]+/m,marker),plain=t=>t.replace(/\r\n/g,'\n').replaceAll('whimwren','whimwren');
     if(plain(rebuilt)===plain(now))fs.writeFileSync(path.join(dir,current),rebuilt);
   }
   // The checked-in descriptor is a frozen base snapshot. Make every case
@@ -71,7 +71,7 @@ test('actual version materialisation is reported, deterministically generated an
   const written=await writeControlSourcePins(root,OPTIONS);assert.equal(written.changed,true);
   assert.equal((await checkControlSourcePins(root,OPTIONS)).status,'ok');
   const after=pair(root);assert.equal((await writeControlSourcePins(root,OPTIONS)).changed,false);assert.deepEqual(pair(root),after);
-  const now=JSON.parse(read(root,CONTROL_SOURCE_REGISTRY)),file='.github/workflows/clued-merge-reconcile.yml';
+  const now=JSON.parse(read(root,CONTROL_SOURCE_REGISTRY)),file='.github/workflows/whimwren-merge-reconcile.yml';
   const a=before.workflows[file].sources[0],b=now.workflows[file].sources[0];
   assert.equal(Object.keys(a.implementation_blobs).length,384);assert.equal(Object.keys(b.implementation_blobs).length,384);
   for(const [name,pin]of Object.entries(a.implementation_blobs))if(!CONTROL_SOURCE_MECHANICAL_FILES.includes(name))assert.equal(b.implementation_blobs[name],pin,name);
@@ -87,7 +87,7 @@ test('implementation logic changes cannot be converted to registry metadata',asy
   const planned=await planControlSourcePins(root,OPTIONS);
   assert.equal(planned.changes.some(c=>c.file===pin),false,'a body edit never moves its pin');
   await writeControlSourcePins(root,OPTIONS);
-  assert.equal(JSON.parse(read(root,CONTROL_SOURCE_REGISTRY)).workflows['.github/workflows/clued-merge-reconcile.yml'].sources[0].implementation_blobs[pin],baseBlobs[pin]);
+  assert.equal(JSON.parse(read(root,CONTROL_SOURCE_REGISTRY)).workflows['.github/workflows/whimwren-merge-reconcile.yml'].sources[0].implementation_blobs[pin],baseBlobs[pin]);
   const forged=JSON.parse(read(root,CONTROL_SOURCE_REGISTRY));
   edit(root,CONTROL_SOURCE_MODULE,x=>x.replaceAll(baseBlobs[pin],execFileSync('git',['hash-object',path.join(root,file)]).toString().trim()));
   await assert.rejects(planControlSourcePins(root,OPTIONS),/neither trusted nor derived|descriptor\/catalogue pins disagree/);
@@ -114,7 +114,7 @@ test('tampering with either train v2 Source or FullRole is refused before mechan
   fs.writeFileSync(path.join(root,CONTROL_SOURCE_REGISTRY),catalogue);
   const unmodified=await checkControlSourcePins(root,options);
   assert.equal(unmodified.status,'ok',JSON.stringify(unmodified.details));
-  for(const name of ['clued-merge-slot-ci','clued-merge-executor']){
+  for(const name of ['whimwren-merge-slot-ci','whimwren-merge-executor']){
     const file='.github/workflows/'+name+'.yml';
     for(const tamper of [
       (entry)=>{entry.authority_boundary.execution_authority=true;},

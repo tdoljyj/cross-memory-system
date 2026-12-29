@@ -64,13 +64,13 @@ HOSTED_ONLY_ALLOWLIST = {
         "The lightweight monitor must remain independent of the self-hosted pool so it can detect complete Windows/Linux capability-pool loss."
     ),
     "whimwren-work-admission.yml": (
-        "Work Claim Admission L0a: an unfiltered required check that makes one Clued call per pull request and must not wait on self-hosted capacity; it runs base-branch code only (pull_request_target), installs no application dependencies and executes no PR code."
+        "Work Claim Admission L0a: an unfiltered required check that makes one Whimwren call per pull request and must not wait on self-hosted capacity; it runs base-branch code only (pull_request_target), installs no application dependencies and executes no PR code."
     ),
     "contract-placement.yml": (
         "Owner Decision 6a66d2fd: unfiltered required placement and actual public-bootstrap budget check on ubuntu-latest; no secrets or application dependency tree, no self-hosted PR execution, five-minute timeout."
     ),
     "whimwren-ci-usage-report.yml": (
-        "Merge Admission §12.1 CI usage measurement: a daily and hand-dispatched read-only report under a 2,000-request budget with the measurement-only read-only App's installation token (200 with the GITHUB_TOKEN fallback; Owner Decision 00b71629), its ID and key only from the main-only clued-admission environment; default-branch code only, no application dependency install, no pull request trigger, and it must not take the self-hosted capacity it measures."
+        "Merge Admission §12.1 CI usage measurement: a daily and hand-dispatched read-only report under a 2,000-request budget with the measurement-only read-only App's installation token (200 with the GITHUB_TOKEN fallback; Owner Decision 00b71629), its ID and key only from the main-only whimwren-admission environment; default-branch code only, no application dependency install, no pull request trigger, and it must not take the self-hosted capacity it measures."
     ),
     "whimwren-release-tags.yml": (
         "Release tagging (Task 6dfd7560): creates the VERSION and release/<date>-r<run> tags after a VERSION change on main or a successful production deploy; default-branch code only, no application dependency install, no pull request trigger."
@@ -101,74 +101,34 @@ WORKFLOW_FILE = re.compile(r"[A-Za-z0-9_.-]+\.ya?ml")
 # so deleting a job and later restoring its old name cannot revive hosted usage.
 # Never regenerate this baseline wholesale. A reviewed necessary bug fix names
 # and updates only its exact old/new job hash; triggers/permissions stay frozen.
-# Whimwren 改名 B4（PR-2）：十个门控工作流换成 PR-1 预登记的终版字节，其余工作流改 clued-pycache / clued-wrangler-logs、
-# 去掉 WHIMWREN_ADMISSION_CLUED_TOKEN 回退、改指向改名后的 scripts/ci 文件；下面各表按新字节重钉（原值）：
-#   design-refs.yml：control 0791693c…
-#   information-flow-e2e.yml：control 43ad6f08…、e2e-untrusted-hosted 5e48d370…
-#   model-program-m2-scoped-consumer.yml：untrusted-linux 55c967ce…
-#   public-mcp-behavior.yml：control 9c2b51b1…、untrusted-hosted 09876805…
-#   public-mcp-protocol.yml：control 5f688237…、untrusted-hosted 94bba35c…
-#   whimwren-boarding.yml：control 94d753e4…、gitleaks 5812e3a7…、contract-placement 0fd22faa…、affected-part 104e671a…、affected-part-windows be7a44c4…、affected-tests 21932cf4…
-#   whimwren-cloud-node22-install.yml：control 638cf26e…、untrusted-hosted 3440b73b…
-#   whimwren-currentness-post-deploy-attestation.yml：verify-and-attest 392c810d…
-#   whimwren-g4-database.yml：control f5cb3dda…、database-gate-untrusted-hosted fad2b820…
-#   whimwren-information-flow-prod-e2e.yml：prod-e2e ced0bdc0…
-#   whimwren-integration-runtime-config.yml：configure 60b1417f…
-#   whimwren-release-tags.yml：tag 03992583…
-#   whimwren-required-tests-windows.yml：place e81154ef…
-#   whimwren-required-tests.yml：place 3ef46cbc…
-#   whimwren-storage-executor-window.yml：open-window f3ff694c…、open 2d21c76d…、close 1177b691…
-#   whimwren-storage-read-config.yml：configure f1cc06af…
-#   whimwren-train-hosted.yml：control 1ec02d2c…、tick 8ccc9f11…
 LEGACY_HOSTED_DEBT_SOURCE = "062543d943b65be1a88baed653f7999f25649668"
 LEGACY_HOSTED_DEBT = {
     "active-doc-links.yml": {
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**（was control 7634659b…；作业不变）。
-        # Whimwren 改名 B7：paths 去掉 apps/clued-cloud 两行和重复的新名行（was control 5f5cf7ff…；作业不变）。
         "control_sha256": "73e62e6633fa8f2529ff2bda034e938721523bc806c7655fdb67554d77a3602a",
         "jobs": {
             "links-untrusted-hosted": "9243db8b4e05e66f46d25626efc278147b8fcaa78b3e268d4ea72f2f05dbd70d"
         }
     },
     "whimwren-capture-guard.yml": {
-        # Whimwren rename B4-1: clued-capture-guard.yml -> whimwren-capture-guard.yml; control 4e843871… -> 1c52c572….
-        # Whimwren rename B7 follow-up: the path filter names tests/test_whimwren_{capture,work_claim}_guard.py
-        # (were test_clued_*); control 1c52c572… -> e6439a72….
         "control_sha256": "e6439a72dc1e2d96b6af7063e69437b939d65a55a43d305299d5e714bb50348f",
         "jobs": {
-            # Whimwren rename B7 step 2: job names clued-capture-guard* -> whimwren-capture-guard* (was 657a3847…).
-            # Whimwren rename B7 follow-up: the unittest step runs tests.test_whimwren_* (was f5bf88ef…).
             "untrusted-hosted": "84ab74d45954718df566073d2132b13b0a077e3309eb7f70af37fca6281967ce"
         }
     },
     "whimwren-ci-health.yml": {
-        # Whimwren rename B4-1: clued-ci-health.yml -> whimwren-ci-health.yml; control dc029a09… -> fd6d0797….
-        # Whimwren rename B4-2: the analysis-mode variable reads vars.WHIMWREN_CI_HEALTH_ANALYSIS_MODE (was
-        # vars.CLUED_CI_HEALTH_ANALYSIS_MODE). The control digest is unchanged (still dc029a09…); it is the job
-        # deterministic-health-check whose fingerprint changed (job was 3021fc04…).
-        # Whimwren rename, CI-health transport step 1: the job's temporary report and analysis files are
-        # $RUNNER_TEMP/whimwren-ci-health.json / whimwren-ci-health-analysis.md (were clued-ci-health*;
-        # job was 4d520541…). Triggers, permissions and the control digest are unchanged.
         "control_sha256": "fd6d0797ec00507991b53e5c0825356566f8d3400495da42d0c2090707f09854",
         "jobs": {
             "deterministic-health-check": "4318740bfef0f69d2a9250967df33274438f3065efc2f341b865ba15d0f56eda"
         }
     },
     "whimwren-ci-usage-report.yml": {
-        # Whimwren rename B4-1: clued-ci-usage-report.yml -> whimwren-ci-usage-report.yml; control dc9dc527… -> 23656855….
         # Task f44b11aa: the operation input and the R9 steps are gone; narrowing only (was ed91c4fd… / 6ac8b9c3…).
-        # Whimwren rename B4-2: environment whimwren-admission and secrets WHIMWREN_MEASURE_APP_ID / _KEY (was clued-admission /
-        # CLUED_MEASURE_APP_ID / _KEY; was 65fbc398…). Controls unchanged.
         "control_sha256": "1f4c11c9b6091de7dc644b9902c99c32198eb81d48eb78c209d4ee23df97ca07",
         "jobs": {
-            # Whimwren rename B7 step 2: job name clued-ci-usage-report -> whimwren-ci-usage-report (was b145a12b…).
             "report": "d79dc8e6d11c8f0403baabc834e3465c21afcefaabcd299331dca1e0944e44f7"
         }
     },
     "whimwren-cloud-node22-install.yml": {
-        # Whimwren 改名 B7：作业发出的检查名 clued-cloud-node22-install* 改 whimwren-cloud-node22-install*（was untrusted-hosted 66588db0…；control 不变）。
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control aceb3a75…、untrusted-hosted f9c084c8…）。
-        # Whimwren rename B4-1: clued-cloud-node22-install.yml -> whimwren-cloud-node22-install.yml; control 020729ae… -> aceb3a75….
         "control_sha256": "e791dce25990efe21a78f0fc6dd8830a73c5922b14555ece38113fbec4344038",
         "jobs": {
             "untrusted-hosted": "c5a4a44d06eb5eff77655ed1993f7b6707e4be05cdfb55b32e0f9cbf6ec11a8f"
@@ -181,68 +141,34 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-g4-database.yml": {
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 4d42d815…、database-gate-untrusted-hosted d48b7510…）。
-        # Whimwren rename B4-1: clued-g4-database.yml -> clued-g4-database.yml; control 87a8650c… -> dd3e14eb… (paths name the renamed release workflow; the file itself is renamed in B7).
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-g4-database（was control ccf1a9dc…；作业字节不变）。
-        # Whimwren 改名 B7（G4 docker 前缀）：并发组 clued-g4-database-… 改成 whimwren-g4-database-…（was control 1d825624…），
-        # 触发、权限不变。
         "control_sha256": "f8cc998f69f0467ba9af61d37573e4b2092f1d0a43931f2343ad024999a8e543",
         "jobs": {
             # Same exact image pin and coverage test: inspect both caches before
             # network pulls. No trigger, permission, timeout or runner expansion.
             # Task eb3152a9: this branch's Node upgrade changed the job's bytes; the digest below is
             # the new block hash (source_hash of the job block), controls and job count unchanged.
-            # Whimwren 改名 B7（G4 docker 前缀）：作业变量 CLUED_G4_* 改成 WHIMWREN_G4_*、项目名前缀 clued-g4- 改成 whimwren-g4-、
-            # 诊断文件 clued-g4-fresh-….json 改成 whimwren-g4-fresh-….json，别的不变（was 437c4996…）。
-            # Whimwren 改名 B8：db lint 的私有模式名换成 whimwren_private，别的不变（was 981eade0…）。
             "database-gate-untrusted-hosted": "702a44132f14c27b4c6444da4fca85964bd6e95ae91bffb37da4c6abbe446c62"
         }
     },
     "whimwren-information-flow-prod-e2e.yml": {
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：作业先定 CLOUD_APP 再按它进应用目录、取证据文件；控制段不变（was prod-e2e 4eda9500…）。
-        # Whimwren rename B4-1: clued-information-flow-prod-e2e.yml -> whimwren-information-flow-prod-e2e.yml; control 96fc9ec7… -> 2c448b5c….
-        # Whimwren rename B4-2: repository secrets WHIMWREN_E2E_EMAIL / WHIMWREN_E2E_PASSWORD (was CLUED_E2E_EMAIL /
-        # CLUED_E2E_PASSWORD; was 2fa9c38c…); controls unchanged.
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-information-flow-prod-e2e（was control 2c448b5c…；作业字节不变）。
         "control_sha256": "f6f03b3f55d0d33457118955ed908afb1da99cef7d528996de91012173ab12d5",
         "jobs": {
-            # Whimwren 改名 B7：证据工件名改成 whimwren-information-flow-prod-e2e-…（was prod-e2e efe781fa…）。
             "prod-e2e": "c05e8b8d30ec46725bafb31a5631951d34d80351f41906913066314f2cc82bd4"
         }
     },
     "whimwren-integration-runtime-config.yml": {
-        # Whimwren rename B4-1: clued-integration-runtime-config.yml -> whimwren-integration-runtime-config.yml; control 60cb97ee… -> 2896d8b7…, configure 7aa2b814… -> e32c09d3….
-        # Whimwren rename B4-2: environment whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 /
-        # WHIMWREN_CLOUDFLARE_ACCOUNT_ID / WHIMWREN_ATTESTATION_DATABASE_URL_V2 (was clued-release / CLUED_*; was e3e3db05…);
-        # controls unchanged.
-        # Whimwren rename B8-I: WORKER_NAME whimwren-cloud (was clued-cloud) and the Worker secret
-        # WHIMWREN_INTEGRATION_RUNTIME_V1 (was CLUED_INTEGRATION_RUNTIME_V1); no trigger, permission, runner or job
-        # change; control 2896d8b7… -> e7b4da92…, configure e32c09d3… -> ee2ea017….
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-integration-runtime-config（was control e7b4da92…；作业字节不变）。
         "control_sha256": "f0ac00892992c8ad83b7e2845962e3252c6160d11d716a19d5ce55b81cd03f4d",
         "jobs": {
             "configure": "b5f748c76c87810693896b9f6cea7e5ce442567fb4cea1795d13d4104a552037"
         }
     },
     "whimwren-release-tags.yml": {
-        # Whimwren rename B4-1: clued-release-tags.yml -> whimwren-release-tags.yml; control 9b7e2644… -> 27dc665f….
-        # Whimwren rename B4-2: environment whimwren-release and secret WHIMWREN_RELEASE_TAG_TOKEN (was clued-release /
-        # CLUED_RELEASE_TAG_TOKEN; was ad92b07a…); controls unchanged.
-        # Whimwren 改名 B7 第 3 步：工作流显示名统一成小写（显示名本身不变），workflow_run.workflows 跟着写 whimwren-cloud-production-release（was control 27dc665f…；作业字节不变）。
         "control_sha256": "82706deb64ddcd7e6a14e27a31185a5b495478bce1a3b568545c091ed96b3765",
         "jobs": {
             "tag": "9354d3387cbc0d63fa3f76de95ba5c53c1de6c78b4b83ce47ef8964943b1d92a"
         }
     },
     "whimwren-storage-executor-window.yml": {
-        # Whimwren rename B4-1: clued-storage-executor-window.yml -> whimwren-storage-executor-window.yml; control a850514e… -> 570cb272…, open-window f985fecb… -> f3ff694c…, open 4714fa06… -> 2d21c76d…, close f4136972… -> 1177b691….
-        # Whimwren rename B4-2: the three jobs run in whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
-        # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was 9a31d618… / 91ae0392… / 7c62fb1e…);
-        # controls unchanged.
-        # Whimwren rename B8-I: WORKER_NAME whimwren-cloud (was clued-cloud) and SECRET_NAME
-        # WHIMWREN_STORAGE_EXECUTOR_V1 (was CLUED_STORAGE_EXECUTOR_V1), both in the workflow env; no trigger,
-        # permission, runner or job change; control 570cb272… -> e7720393…, the three job digests unchanged.
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-storage-executor-window（was control e7720393…；作业字节不变）。
         "control_sha256": "12b44534d3ba12d32ccbb02c6d301b47a2a6d9b8380ac31a65fdcc702de201d4",
         "jobs": {
             "open-window": "9c434d14622240439c1f130639dd7d181443737f42028fc154c55eee9743be5f",
@@ -251,13 +177,6 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-storage-read-config.yml": {
-        # Whimwren rename B4-1: clued-storage-read-config.yml -> whimwren-storage-read-config.yml; control 946abfed… -> 731a3234…, configure e35ba851… -> c22e1735….
-        # Whimwren rename B4-2: configure runs in whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
-        # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was 3eae19b6…); controls unchanged.
-        # Whimwren rename B8-I: WORKER_NAME whimwren-cloud (was clued-cloud) and the Worker secrets
-        # WHIMWREN_STORAGE_READ_V1 / _RECEIPT_KEYS / _CURSOR_KEY (was CLUED_STORAGE_READ_*); no trigger, permission,
-        # runner or job change; control 731a3234… -> 98b88a66…, configure c22e1735… -> f1cc06af….
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-storage-read-config（was control 98b88a66…；作业字节不变）。
         "control_sha256": "52611312e1273355f8cb236d361d469e315643190da57b3f043518ea553dc63c",
         "jobs": {
             "configure": "96dbaaa4e5b79ecf570426db49acdf629ad6c8c42a2deae9379df39fb32a430d"
@@ -268,13 +187,13 @@ LEGACY_HOSTED_DEBT = {
         # jobs, the admission job skips a rename-only `edited`, and the self-test
         # step is gone (S's admission-self-tests suite carries it).
         # Task f44b11aa: the admission job no longer passes the merge-slot state (#1493 stopped posting
-        # kooyumi-merge-slot; was e64e90e4…). R9 drop: the admission export and natural-source steps are gone
+        # whimwren-merge-slot; was e64e90e4…). R9 drop: the admission export and natural-source steps are gone
         # (was 8d7ea376… / 5f8c484a…).
         "control_sha256": "73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f",
         "jobs": {
-            # Task a42e0150: the clued-work-adopt job is deleted (merge settlement is the train's claim_adopt and
+            # Task a42e0150: the whimwren-work-adopt job is deleted (merge settlement is the train's claim_adopt and
             # the webhook's pr_end only); legacy debt only shrinks (was 6d1f54b7…).
-            "clued-work-admission": "250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392"
+            "whimwren-work-admission": "250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392"
         }
     },
     "design-refs.yml": {
@@ -284,7 +203,6 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "information-flow-e2e.yml": {
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control b371b0f9…、e2e-untrusted-hosted 8d8a3ab3…）。
         "control_sha256": "6241050981238fb56d8708cef6f1c6a4924de2c262e86c1bdca0304a8bf221e6",
         "jobs": {
             "e2e-untrusted-hosted": "a850647dd6360c151ccc57153da3f84d0934f5ee83614b514380abb0b1adf665"
@@ -333,26 +251,18 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "node-profile-policy.yml": {
-        # Whimwren rename B4-1: node-profile-policy.yml -> node-profile-policy.yml; control 0ca920fd… -> 09e403c6… (paths name the renamed workflows).
         "control_sha256": "09e403c6eb622c952eb0a6b10f8383a0fcac78df49731f27ec468c36f8c4bbbc",
         "jobs": {
             "untrusted-hosted": "e6b8787973d2f48fcb4435b55bb136bfd8a627602acc575dcce25d680bd43452"
         }
     },
     "public-mcp-behavior.yml": {
-        # Whimwren 改名 B8-J: the fixture tokens use the whimwren_ prefixes (was untrusted-hosted 6ec4efb4…; control unchanged).
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 3cfab338…、untrusted-hosted c8abc2a9…）。
         "control_sha256": "01c05d467fb3abe554e0f47a6e3d49a55717969888c2e1a414a8a5ed23ac6c2c",
         "jobs": {
             "untrusted-hosted": "741b9f7fee7d91644ff8a31e88e7d55a6fa3023967962d0d17746da9fa72b869"
         }
     },
     "public-mcp-protocol.yml": {
-        # Whimwren 改名 B4（第三轮）：wrangler 在旧的 __CLUED_BUILD_SHA__ 之外再定义 __WHIMWREN_BUILD_SHA__（was untrusted-hosted 6a10a5d8…；control unchanged）。
-        # Whimwren 改名 B8-J: the fixture tokens use the whimwren_ prefixes (was untrusted-hosted 6b78baea…; control unchanged).
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 64e5fdc0…、untrusted-hosted 4eb7e6e6…）。
-        # Whimwren rename B8-H: the job probes /.well-known/whimwren-continuity (was clued-continuity, removed);
-        # control unchanged (64e5fdc0…); job 8f3caece… -> 4eb7e6e6….
         "control_sha256": "462cfa95f878bf672155af3f58b1df9f16b21344b03eaeff7be3afecb0b6595e",
         "jobs": {
             "untrusted-hosted": "7b7ca97e53db86cb5c9fac74fdd1798ae1f5a67c7d5b4fbeb3ab3175bddc77be"
@@ -418,14 +328,13 @@ OWNER_DECISION_HOSTED_JOBS = {
 # what stays is pinned exactly like the tables above (workflow controls and every job's bytes), and
 # every check name such a job can carry starts with "hosted-", so none can stand in for a
 # check of the independent CI: the migrate-on-main plan job (task 7ed7aa16) and its release halt job (task 57445713),
-# and the targeted-test workflow's one job (clued-targeted-tests.yml, task d54f6375). A stale entry fails.
+# and the targeted-test workflow's one job (whimwren-targeted-tests.yml, task d54f6375). A stale entry fails.
 HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
     "whimwren-migrate-on-main.yml": {
-        # Whimwren rename B4-1: clued-migrate-on-main.yml -> whimwren-migrate-on-main.yml; control 0213bae5… -> 80f12fe3…; local calls migrate 7ea29d45… -> ea630b40…, fleet ae5da251… -> d374059f… (release keeps its bytes here).
         # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): plan reads production's applied history read-only on
-        # the hosted machine the release job runs on, in the clued-release environment; its migrate job is a local call
+        # the hosted machine the release job runs on, in the whimwren-release environment; its migrate job is a local call
         # (LOCAL_CALL_JOBS). Framework revision 12: the hosted machines are the standing half of the pool.
         # Addendum §2.1: a push to main is the only trigger, and the halt record counts only from a main run of this
         # repository (was control 84b27ea7…, plan 3bb6f377…).
@@ -434,11 +343,6 @@ HOSTED_SCAFFOLD_JOBS = {
         # 写状态 issue，不带 environment、不碰凭据；新 release 作业是本地调用（LOCAL_CALL_JOBS）
         # （was control 277e9255…, plan da61b685…）。
         # 任务 51776de0：加 fleet 调用（LOCAL_CALL_JOBS），控制段变（was control 30c1de07…）。
-        # Whimwren rename B4-2: plan reads WHIMWREN_ATTESTATION_DATABASE_URL_V2 in whimwren-release (was
-        # CLUED_ATTESTATION_DATABASE_URL_V2 in clued-release; was plan 1f92fab3…); controls and halt keep their bytes.
-        # 任务 c7f69a04：应用目录 apps/clued-cloud 改成 apps/whimwren-cloud（was plan a8037c57…, halt f379a694…；control 段字节不变）。
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-migrate-on-main（was control 80f12fe3…；作业字节不变）。
-        # Whimwren 改名 B7：plan 读停机记录先认 whimwren-migrate-halt、再认旧名 clued-migrate-halt（was control a2924c57…、plan f1b27465…）。
         "control_sha256": "9b97217249755e9fef92b28e4e2c7a0755fb40a1ab2abc8cd712e0e6b7d4b5db",
         "jobs": {
             "plan": "a0104836444111e25a5a1130ced600f202747fa1c4e8a80d7c6f8c557bda76ac",
@@ -451,18 +355,12 @@ HOSTED_SCAFFOLD_JOBS = {
         # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
         # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
         # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
-        # Task 242c07a6: hosted takes clued-boarding.yml affected-part-windows' two application-dependency steps for the
-        # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
+        # Task 242c07a6: hosted takes whimwren-boarding.yml affected-part-windows' two application-dependency steps for the
+        # dispatched suite (fleet-contract needs apps/whimwren-cloud) (was hosted 43d25ed1…; control keeps its bytes).
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
-        # Whimwren 改名 B7：run-name 前缀 clued-targeted-tests 改成 whimwren-targeted-tests（was control 8129d4bc…；作业字节不变）。
-        # Whimwren 改名 B7：MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit（was hosted 6e658e23…；control 字节不变）。
-        # Whimwren 改名 B7-3a：输入 sha 的说明改成 refs/heads/whimwren-test/<sha>（was control 9c330f3e…；作业字节不变）。
-        # Whimwren 改名 B4：hosted 作业变量先设新名 WHIMWREN_UNDER_TEST / _CI_TARGETED_REMOTE / _CI_HOST_LACKS，旧名过渡期并存
-        # （was hosted 4fd11381…；control 字节不变）。
         "control_sha256": "682cc5b2400326e639b046d50b0ccc5dfebba0efcb8eb9dbfde532d9569e8a4c",
         "jobs": {
-            # Whimwren 改名 B4：应用依赖标记新旧两个名字都设（was 94c5f9fc…）。
             "hosted": "243ee3b8a8b3173ea090a9250dc733f755ef5cfe132e1bb97b5138a84b6ca864"
         }
     }
@@ -473,10 +371,10 @@ HOSTED_SCAFFOLD_JOBS = {
 # ubuntu-slim so the train runs whether or not any node is on duty, and stage S8 keeps it. Pinned exactly like the tables
 # above (workflow controls and job bytes) and on LONG_TERM_HOSTED_RUNNER only; any change, another label, one more job or
 # a removed job fails.
-# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
+# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (whimwren-boarding.yml: gitleaks, trivy, contract-placement on each
 # pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
 # not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label.
-# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
+# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (whimwren-boarding.yml) runs on windows-2025.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 2.2): the release recovery workflow runs on the release job's
@@ -499,53 +397,35 @@ LONG_TERM_HOSTED_JOB_RUNNERS = {("whimwren-boarding.yml", "affected-part-windows
 LONG_TERM_HOSTED_JOBS = {
     # Task 51776de0 (PLAN-51776de0-prB-20261214 1, framework revision 38): the fleet package publish is a called workflow of
     # whimwren-migrate-on-main.yml (the fleet job, LOCAL_CALL_JOBS): plan decides, previous-interfaces replays, fleet-publish
-    # builds, tags, uploads and seals in the clued-release environment.
+    # builds, tags, uploads and seals in the whimwren-release environment.
     "whimwren-fleet-publish.yml": {
-        # Whimwren rename B4-1: clued-fleet-publish.yml -> whimwren-fleet-publish.yml; control deac1b68… -> e59fcaef….
-        # Whimwren rename B4-2: the called workflow declares the WHIMWREN_* secret keys and its jobs run in
-        # whimwren-release (was control 4c06011d…, plan 10633820…, fleet-publish 1bcae28c…; previous-interfaces keeps its bytes).
-        # 任务 c7f69a04：应用目录 apps/clued-cloud 改成 apps/whimwren-cloud（was previous-interfaces 4cd59b6e…；control 与其余作业字节不变）。
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-fleet-publish（was control e59fcaef…；作业字节不变）。
         "control_sha256": "bccce4e299d9d4b5b1894a7f96aac9808923fa9bd082ce9cb2290466ae22f667",
         "jobs": {
             "plan": "1864f8d27a8c5c0b92cba4088d5e9ecc4062921a6b25fa0e65bd83a686ec7fc7",
-            # Whimwren 改名 B4（第三轮）：scripts/ci/clued-fleet-accept.mjs 改名 whimwren-fleet-accept.mjs（was c587fab8…）。
             "previous-interfaces": "581887edaa523a2805dfc792dd589860348d019556eb51ea03efe30a8a4e5ef1",
-            # Whimwren 改名 B4：交付库地址新旧两个名字都设（was 48633064…）。
-            # Whimwren 改名 B4（第三轮）：同上，fleet-accept 脚本改新名（was 1d484448…）。
             "fleet-publish": "66f24ef4d098382c5c8ec8e0803936860e225b613bafccb3478d41054ff0805a"
         }
     },
     "whimwren-train-hosted.yml": {
-        # Whimwren rename B4-1: clued-train-hosted.yml -> whimwren-train-hosted.yml; control dc44e31e… -> 87f731cd….
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
         # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
         # F2（PLAN-train-fail-fast-20261203）: workflow_dispatch so a red verdict dispatches a tick (was 0406e00f…).
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         # B4 批三 PR-α（task f8f08b9f）: workflow_run.workflows lists the three whimwren-* names next to the old ones (was 87f731cd…).
-        # Whimwren rename B7 (readers accept both names): workflow_run.workflows lists whimwren-work-admission too (was 565648b3…).
         "control_sha256": "e71aea5f5f594c44a947806c1890e5458aa21360619dbb70098e21a325c851b0",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
-        # Whimwren rename B4-2: tick 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_* 密钥（was clued-admission /
-        # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
         "jobs": {
-            # Whimwren rename B7 step 2: job name clued-train-hosted -> whimwren-train-hosted (was 0274fb53…).
-            # Whimwren rename B4 (admission token): the tick reads secrets.WHIMWREN_ADMISSION_TOKEN, falling back to
-            # WHIMWREN_ADMISSION_CLUED_TOKEN for one release (was 682a0277…); control unchanged.
-            # Whimwren rename B4 (env names, batch 3): both ticks also set WHIMWREN_CONTEXT_READ_TOKEN and
-            # WHIMWREN_ADMISSION_APP_ID / _PRIVATE_KEY next to the old CLUED_* names (was cee9825a…); control unchanged.
             "tick": "f937e8150703420991a5b0d6d716caffe3ea2c8486da5a32ea10604832c90b7f"
         }
     },
     "whimwren-boarding.yml": {
-        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：contract-placement 与 affected-part 先定 CLOUD_APP 再按它进应用目录（control 与其余作业字节不变）（was contract-placement 47ff0769…、affected-part 73077ee4…）。
         # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
         # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
         # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin
         # (control unchanged; gitleaks, trivy and contract-placement keep their bytes).
         # K7b 返修（REVIEW-k7b-20261203 必须改 1–8）: three affected jobs take the fixes — the npm cache path, the
-        # declared Git step and the clued-cloud lockfile install, the train-base steps (a step no longer sets
+        # declared Git step and the whimwren-cloud lockfile install, the train-base steps (a step no longer sets
         # CI_BASE_SHA), the plan's origin/main ref and conditional --root hand-off, and the PowerShell plan unpack
         # (was affected-plan 1eef55d9…, affected-part 20b0f518…, affected-part-windows 8dfd0b0e…; control, gitleaks,
         # trivy, contract-placement and affected-tests keep their bytes).
@@ -553,27 +433,19 @@ LONG_TERM_HOSTED_JOBS = {
         # job timeout-minutes (GitHub's default) and pass a whole-suite entry's shard to --run <suite> --shard i/n
         # (was affected-part 9181c9d5…, affected-part-windows 3e3d143a…; control and the other jobs keep their bytes).
         # Task 15a422bb: affected-part-windows takes affected-part's two application-dependency steps for its plan
-        # (fleet-contract needs apps/clued-cloud) (was affected-part-windows fba3fbfc…; control and the other jobs keep their bytes).
+        # (fleet-contract needs apps/whimwren-cloud) (was affected-part-windows fba3fbfc…; control and the other jobs keep their bytes).
         # 癸′（任务 1a84f92a）: comments only, the header and the gitleaks job no longer name the deleted scaffold workflow.
         # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）: affected-part's declared Git step takes the pinned .deb through
         # scripts/ci/pinned-deb.mjs instead of apt (was affected-part 5120b5cc…; control and the other jobs keep their bytes).
         # 任务 eb3152a9：五个作业的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩（was gitleaks d3c02db7…, contract-placement 0e6ddfe2…, affected-plan ed8fa1ef…, affected-part bbd7e9f3…, affected-part-windows e28aacea…; control, trivy and affected-tests keep their bytes).
         # 任务 33670baf（PLAN-33670baf-shard-critical-path-20261211 块 A+B）：affected-plan 输出 <平台>_seconds，affected-part 与
-        # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
+        # affected-part-windows 带 WHIMWREN_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
-        # Whimwren 改名 B7：affected-part-windows 的 MinGit 缓存键、压缩包和安装目录 clued-ci-mingit 改成 whimwren-ci-mingit
-        # （was affected-part-windows 2fc6e218…；control 与其余作业字节不变）。
-        # Whimwren 改名 B4：三个作业的作业变量先设新名 WHIMWREN_SHARD_WORKFLOW / _SHARD_SECONDS_JSON / _UNDER_TEST /
-        # _CI_TARGETED_REMOTE / _CI_HOST_LACKS，旧 CLUED_ 名过渡期并存（was affected-plan c5dabab4…、affected-part e4e0384f…、
-        # affected-part-windows 4112f7aa…；control 与其余作业字节不变）。
         "control_sha256": "24573275fc1df572ed84d47c01fae4f7a0ed610d750c52b7a42789b5ecc44dbd",
         "jobs": {
             "gitleaks": "692506b07d7daa05573668c58aefad5b0dba1ce3aa672af961d386d4c4225b4d",
-            # Whimwren 改名 B4：trivy 库和策略的作业变量改叫 WHIMWREN_TRIVY_*（was 8e467e8c…）；affected-part 两个作业的
-            # 应用依赖标记新旧两个名字都设（was 6421cf56…、9c140ad8…）。
             "trivy": "21140b58abd44f93456815067ea5bfe6b761cd4c8445a955e73fbae912cb8e79",
-            # Whimwren 改名 B4（第三轮）：构建常量改定义新名 __WHIMWREN_BUILD_SHA__（continuity.ts 先读新名、再认旧名）（was b66d15d5…）。
             "contract-placement": "52f5cb5f4d162b67d2a835434637d9b3761a22beef1a65c5f2c5f235f3f88049",
             "affected-plan": "b51f16478488f24941bee3dd8b438734fe7858d7af998a8d1b07f74acac78213",
             "affected-part": "807add132526a970049f68a35428e67ad036b091115b23507b0a9df9787c7c44",
@@ -586,30 +458,21 @@ LONG_TERM_HOSTED_JOBS = {
     # runtime from the publisher source registry's final source (PUBLISHER_SOURCE_REGISTRY); its runner structure stays
     # in LONG_TERM_HOSTED_JOB_RUNNERS above. Re-pin only via `node scripts/ci/whimwren-publisher-source-pins.mjs --write`.
     # Task 6794b63f（PLAN-6794b63f-runner-loss-rollback-20261211 2.2）：发布运行结束而不成功（含 runner 丢失、强制取消）时，
-    # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 clued-release 环境、
+    # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 whimwren-release 环境、
     # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
     "whimwren-cloud-release-recover.yml": {
-        # Whimwren rename B4-1: clued-cloud-release-recover.yml -> whimwren-cloud-release-recover.yml; control d6e79bbf… -> 090744bb…, recover 5ac67118… -> 7f78e33c…, halt a27d1865… -> d13efb6e….
-        # 任务 c7f69a04：应用目录 apps/clued-cloud 改成 apps/whimwren-cloud（was decide 55f16337…, recover 7f78e33c…, halt d13efb6e…；control 段字节不变）。
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-cloud-release-recover，workflow_run.workflows 跟着写两个新显示名（was control 090744bb…；作业字节不变）。
-        # Whimwren 改名 B7：证据工件名改成 whimwren-cloud-release-recover-…，头注释写新旧两个记录工件名（was control 632e32dd…、recover 8c32fa42…）。
         "control_sha256": "86bf5d4b03e90aef752b1706da236a8d6e31ba469c0dc5a196f8c290ce4e4983",
         "jobs": {
-            # Whimwren rename B4-2: recover runs in whimwren-release with secrets WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
-            # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was ef039510…); controls, decide and halt
-            # keep their bytes.
             "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
             "recover": "6981f3ff88314609aacae9b095e346279414fa2bba2985bbcf79ae44747b700f",
             "halt": "c969a97547379b0a381753f84719c8dca69eae398af51e22b7a9c4fab6f9ad53"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
-    # vulnerabilities (schedule + dispatch, the fixed-title issue "main 依赖漏洞（clued-vuln-scan）").
+    # vulnerabilities (schedule + dispatch, the fixed-title issue "main 依赖漏洞（whimwren-vuln-scan）").
     "whimwren-vuln-scan.yml": {
-        # Whimwren rename B4-1: clued-vuln-scan.yml -> whimwren-vuln-scan.yml; control af59ecb4… -> 85a8ab78….
         "control_sha256": "1a2805c357af38ae80e9114ec9d3e4c86f31ba7607409f3fd3bdde7ab6be3f60",
         "jobs": {
-            # Whimwren 改名 B4：trivy 库和策略的作业变量改叫 WHIMWREN_TRIVY_*（was 5e7f7f96…）。
             "scan": "fd5da6852f8e5546c4f73e7ee3db79dfcbda1a040614b0cfcb4d38e9ba75dbaf"
         }
     },
@@ -628,12 +491,6 @@ LOCAL_CALL_JOBS = {
     # Task 6794b63f：被调的 release 作业要读 Actions（取上一次发布的版本记录），migrate、release 两个调用加
     # actions: read，控制段不变（was migrate e9685421… / release 3866910b…）。
     "whimwren-migrate-on-main.yml": {
-        # Whimwren rename B4-1: clued-migrate-on-main.yml -> whimwren-migrate-on-main.yml; control 0213bae5… -> 80f12fe3…; local calls migrate 7ea29d45… -> ea630b40…, fleet ae5da251… -> d374059f… (release keeps its bytes here).
-        # Whimwren rename B4-2: the three calls pass the WHIMWREN_* secret keys (was migrate ac83f2dc…, release 633a5b68…,
-        # fleet 36604c9a…); the control section keeps its bytes.
-        # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-migrate-on-main（was control 80f12fe3…；作业字节不变）。
-        # Whimwren 改名 B7：plan 读停机记录先认 whimwren-migrate-halt、再认旧名 clued-migrate-halt（was control a2924c57…、plan f1b27465…）。
-        # Whimwren 改名 B8：release 调用多传一个可选的 WHIMWREN_DB_GATEWAY_TOKEN_NEXT（网关令牌换新角色；was release e2605371…）。
         "control_sha256": "9b97217249755e9fef92b28e4e2c7a0755fb40a1ab2abc8cd712e0e6b7d4b5db",
         "jobs": {"migrate": "ea630b40d595ec2e058b4915af0963d46c0a981ebac3b78f1e51b8a044c4e4e0",
                  "release": "a2f7ed8513080f7fcb2717184e17b6f8c88fe609896352b986cb1639eeb7dba0",
@@ -668,9 +525,6 @@ SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public
                              "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
-    # Whimwren rename B7-1c-a: place runs-on 加 whimwren-train/staging-hosted，字节重钉（原 397b1b83… / 7fa2728c…）。
-    # Whimwren rename B7 runner labels: place 的节点路由标签 clued → whimwren，字节重钉（原 5c4e761f… / 5a760def…）。
-    # Whimwren 改名 B4：place 的实测时长一步同时导出 WHIMWREN_SHARD_WORKFLOW 和旧名，字节重钉（原 7b5f32aa… / ed8cd7be…）。
     "whimwren-required-tests.yml": "70e60ec44e0728b26ec6cdd777d0fc12307eb925c8b9b0ee82a64ec272df6307",
     "whimwren-required-tests-windows.yml": "012c345e2e856a0819042228d30a2d897d9161476aa617cf54571c555ab28f57",
 }
@@ -679,21 +533,6 @@ SINGLE_POOL_PLACEMENT = {
 # six Owner jobs and their historical hashes above remain byte-for-byte intact.
 # Matching both the entire workflow and exact predecessor map never activates
 # execution; unknown changes still use and fail the original pinned map.
-# Whimwren 改名 B7 第 3 步：gitleaks.yml / trivy.yml 的 scan-start 钉住值换成读取方改名那一版（whimwren-scan-start.mjs 只认
-# whimwren-work-admission），工作流其余字节不变。gitleaks 的后继条目整份重钉（原 workflow 116e6b20…、作业 ae8cea67…）；
-# trivy 新加一条 owner 后继，前驱就是上面 Owner 表里的原字节（历史不改）。
-# Whimwren 改名 B4：gitleaks.yml / trivy.yml 准入闸门作业改设 WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS，后继条目整份重钉
-# （原 workflow 8f26f681… / 56ae1b34…、successor admission-gate 52b78b69…；执行作业与 predecessor 逐字不动）。
-# contract-placement.yml 新加一条 owner 后继：同样改闸门两名，执行作业的自托管标记新旧都设；前驱就是 Owner 表原字节。
-# Whimwren 改名 B4（PR-2）：gitleaks / trivy / contract-placement 换成 PR-1 预登记的终版字节；准入工作流去掉
-# WHIMWREN_ADMISSION_CLUED_TOKEN 回退、改注释；currentness 的临时目录名 clued-pycache / clued-wrangler-logs 改成 whimwren-*。
-# 这五条的 workflow 与 successor 整份重钉（原 workflow 59cd67f7… / 980dcc44… / 8b105a25… / 821c8032… / 7294b9ad…，
-# successor admission-gate 243889de…、gitleaks 0773c6a3…、trivy 213562eb…、contract-placement 993e9897…、verify-and-attest 95b4758d…、
-# 准入 control 5c053300… 与作业 ce7b2452…）；predecessor 逐字不动。
-# Whimwren 改名 B4（第三轮）：gitleaks / trivy / contract-placement 换成第三轮预登记的字节（中继 OIDC 受众与通知标题改
-# whimwren-hosted-relay-v1；gitleaks 的标记抽取两种名都认、重钉 trusted base 上的五个值；contract-placement 再定义
-# __WHIMWREN_BUILD_SHA__）。三条的 workflow 与 successor 执行作业重钉（原 workflow 4f841a85… / d1b1c8db… / eaad3547…，
-# successor gitleaks acadffa8…、trivy ff532fb5…、contract-placement 12c47169…）；successor admission-gate、控制段与 predecessor 逐字不动。
 EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                   'source_commit': 'c8c146b4067a32a0ed3a1a6be04dda52a59dd4db',
                   'workflow_sha256': '8a0d579e5951f672beb9ac1517eff5951c05a7649f3fb9d55f84f7dd3153f3c5',
@@ -711,8 +550,6 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                'successor': {'control_sha256': '7458d438680dcf24af04e6b0843c6e5efcde6dbdc404ca993df40a1c162704da',
                              'jobs': {'admission-gate': 'dcf31929d2496072aa6a8f6ad257204ab8081189e355c124b0f84ca0076fe806',
                                       'trivy-trusted-self-hosted': 'c1e866696456e42abdcf1c42c169bb544d6b0e28ad7a8c28fd1c0b0e99e1f020'}}},
- # Whimwren 改名 B4：闸门作业改设 WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS，执行作业先设 WHIMWREN_AUTOMATION_SELF_HOSTED、
- # 旧名过渡期并存（Owner 表原字节 admission-gate 52b78b69…、contract-placement 59ae7ed2… 不改；控制段不变）。
  'contract-placement.yml': {'kind': 'owner',
                             'workflow_sha256': '9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296',
                             'predecessor': {'control_sha256': '9043db3a2c533c54ac60804a543c80ae79f062109d3322e60b58eb50b749542d',
@@ -726,14 +563,6 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 由 source_yaml 派生的控制/作业哈希；重钉只经 `node scripts/ci/whimwren-publisher-source-pins.mjs --write`。
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
- # Whimwren rename B4-2：verify-and-attest 在 whimwren-release 环境、读 WHIMWREN_ATTESTATION_DATABASE_URL_V2（was
- # clued-release / CLUED_ATTESTATION_DATABASE_URL_V2；was workflow 386e8673…、job 4b64c8fd…）。predecessor 逐字不动。
- # Whimwren rename B4-1: clued-currentness-post-deploy-attestation.yml -> whimwren-...; workflow 9b309c43… -> 354a6166…, successor control 3e5d2cc2… -> f0cc6583… (name changed); predecessor verbatim.
- # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：verify-and-attest 先定 CLOUD_APP 再按它进应用目录、取证据文件；predecessor 逐字不动（was workflow 354a6166…、job 98610a87…）。
- # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-currentness-post-deploy-attestation（was workflow c3bacf55…、successor control f0cc6583…；
- # successor 作业与 predecessor 逐字不动）。
- # Whimwren 改名 B7：证据工件名 clued-currentness-attestation-… 改成 whimwren-currentness-attestation-…（was workflow ca756968…、
- # successor job fa9b04f4…；successor control 与 predecessor 逐字不动）。
  'whimwren-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
                                                   'predecessor_commit': 'f163587c6cad935b85d69f9d660ea26e29910239',
                                                   'workflow_sha256': 'd9e3d73e843d73e0ee643d9f0e2950fa49e2608afed12915a44467ca3e9721fa',
@@ -742,38 +571,25 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                                                   'successor': {'control_sha256': '6b6a8410fa42d5a6dea0d53564fc412df8ff592c8f43fb06407b27b1dc0d6ffb',
                                                                 'jobs': {'verify-and-attest': 'ca675a581bf820d12c632a8fb8fcbcf5090183798276ed2e9d7261e87c0b4cd3'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
- # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
-# Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，clued-work-adopt 作业与 closed 触发删除，债务减一个作业
-# （workflow was 19f3c47d…，control was d9d0caee…，clued-work-admission was 250ee13b…：其后的 adopt 注释随作业删去）。
- # Whimwren rename B4-2：clued-work-admission 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_CLUED_TOKEN 与
- # WHIMWREN_ADMISSION_APP_ID / APP_KEY、vars.WHIMWREN_MERGE_ADMISSION_STATE（was clued-admission / CLUED_*；
- # was workflow 74f8256c…、job ec1bdfaf…）。predecessor 逐字不动。
- # Whimwren rename B7 step 2 (writers post the new names): workflow and job name kooyumi-work-admission ->
- # whimwren-work-admission (was workflow 01afe77c…, control bd993abb…, job c36a41c9…). predecessor verbatim.
- # Whimwren 改名 B7：步骤名 Verify the work claim with Clued … 改成 … with Whimwren …（was workflow e2d78518…、successor job
- # 4823c5eb…；successor control 与 predecessor 逐字不动）。
- # Whimwren 改名 B4（准入令牌）：两处 CLUED_CONTEXT_READ_TOKEN 改读 WHIMWREN_ADMISSION_TOKEN，一个发版内回退到
- # WHIMWREN_ADMISSION_CLUED_TOKEN（was workflow cc11e7b7…、successor job 17c019dc…；successor control 与 predecessor 逐字不动）。
- # Whimwren 改名 B4（环境变量名第三批）：两步都在旧名 CLUED_* 旁边加设新名 WHIMWREN_CONTEXT_READ_TOKEN、
- # WHIMWREN_MERGE_ADMISSION_STATE、WHIMWREN_ADMISSION_APP_ID / _PRIVATE_KEY（was workflow 21f80a39…、successor job fb91c4dc…；
- # successor control 与 predecessor 逐字不动）。
+ # 调 Whimwren；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
+# Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，whimwren-work-adopt 作业与 closed 触发删除，债务减一个作业
+# （workflow was 19f3c47d…，control was d9d0caee…，whimwren-work-admission was 250ee13b…：其后的 adopt 注释随作业删去）。
  'whimwren-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
                               'workflow_sha256': '9af61a9a543515cf9c1a1ee61eff70cec3812983468d85d249b50f0167012728',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
-                                              'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
+                                              'jobs': {'whimwren-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
                               'successor': {'control_sha256': '810c757d8a2e8ef6141b6d141fc3723606686f9a681a913e1c98fc1352610c93',
-                                            'jobs': {'clued-work-admission': 'd36d20e59465f53b8a3ddfd9b6a69bfc4e4fd4fd286854c4f6354f150f2b1ba7'}}}}
+                                            'jobs': {'whimwren-work-admission': 'd36d20e59465f53b8a3ddfd9b6a69bfc4e4fd4fd286854c4f6354f150f2b1ba7'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a
 # failing hosted run blocks the merge although the ruleset pins App 5368905. No
 # Owner-decision hosted executor may carry one of these names, in any branch of
 # a dynamic name expression; a job without a name is checked by its job ID.
-# Whimwren rename B7 (readers accept both names): the new names of the three renamed checks count as required names too.
 REQUIRED_CHECK_NAMES = frozenset({
-    "gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified",
-    "kooyumi-merge-slot", "contract-placement",
+    "gitleaks", "trivy", "whimwren-work-admission", "whimwren-admission-verified",
+    "whimwren-merge-slot", "contract-placement",
     "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot",
 })
 
@@ -1348,7 +1164,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             reject("<embedded-shared-concurrency>",
                    f"shared concurrency group exemption {group!r} lists {', '.join(sorted(listed))} but the workflows "
                    f"using it are {', '.join(sorted(actual)) or 'none'}; change the row with the files")
-    return {"schema": "clued.ci-runner-budget-policy/v3", "status": "FAIL" if violations else "PASS",
+    return {"schema": "whimwren.ci-runner-budget-policy/v3", "status": "FAIL" if violations else "PASS",
             "policy": "self-hosted-only-new-execution; exact legacy debt must shrink on migration; "
                       "exact Owner Decision " + OWNER_DECISION_HOSTED_SOURCE + " hosted executor jobs",
             "legacy_debt_source": LEGACY_HOSTED_DEBT_SOURCE,
@@ -1371,7 +1187,7 @@ def main() -> int:
     texts = {path.name: path.read_text(encoding="utf-8")
              for path in sorted([*WORKFLOW_DIR.glob("*.yml"), *WORKFLOW_DIR.glob("*.yaml")])}
     if not texts:
-        print(json.dumps({"schema": "clued.ci-runner-budget-policy/v3", "status": "FAIL",
+        print(json.dumps({"schema": "whimwren.ci-runner-budget-policy/v3", "status": "FAIL",
                           "violations": [{"workflow": "<directory>", "reason": "workflow directory is empty"}]}))
         return 1
     report = evaluate_workflows(texts)

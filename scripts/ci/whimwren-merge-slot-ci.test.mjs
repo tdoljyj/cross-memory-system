@@ -125,61 +125,61 @@ const CONTROL_HISTORY_SOURCE_DIGESTS_186=[
     "roles_json_sha256": "9837c00b6ce70e107027d14c1f83677fb02e4855b63ae825ada6b5d654f6982a"
   },
   {
-    "file": ".github/workflows/clued-work-admission.yml",
+    "file": ".github/workflows/whimwren-work-admission.yml",
     "blob": "19e67fd3b6b706b3c957506a7bfce6d8aeb7fd3b",
     "source_json_sha256": "0dc994974bc16ab3ca629b1abb2b2ca5afc27c9b4afa29a9cc2f9a6689bf8dbc",
     "roles_json_sha256": "5ad050d2cb8a1cd4bb63643e1963cfdcde7090292dd8e85e689de85ff984ffcb"
   },
   {
-    "file": ".github/workflows/clued-work-admission.yml",
+    "file": ".github/workflows/whimwren-work-admission.yml",
     "blob": "aab0c9555734aba1f9d1c44f4be68699f4375a52",
     "source_json_sha256": "291cc908a7530f7622274d30868d34888bb7c9da5ff78e91a0964e2f848ddfd0",
     "roles_json_sha256": "f9c3be3f865fb179ef0f0545a85d35b4d4d6cf3d0faea88e9d5790edf21631fc"
   },
   {
-    "file": ".github/workflows/clued-work-admission-reverify.yml",
+    "file": ".github/workflows/whimwren-work-admission-reverify.yml",
     "blob": "8d112ceea21487b9ef871558a2e3bab8decef126",
     "source_json_sha256": "965459721ddef8ee77675581c3c8c53dc4e12ce2dbc5888d8acf742bdec83005",
     "roles_json_sha256": "b035c8e18359cc2595e9fd57a5d8eb0932afee7123a8cd7c5a95e1360e5df1e3"
   },
   {
-    "file": ".github/workflows/clued-work-admission-reverify.yml",
+    "file": ".github/workflows/whimwren-work-admission-reverify.yml",
     "blob": "b8780a1b00f3ff253abc3d36168f74f0121cd53b",
     "source_json_sha256": "8189292a1ab42eecca4c367b8a4f3c38a6d1abb3899c2fa418e47d3717935e27",
     "roles_json_sha256": "6ffa42b2ce123669aaa9648678be0d011fd3cd4acffe3b8f19a3735304055dee"
   },
   {
-    "file": ".github/workflows/clued-work-admission-dispatch.yml",
+    "file": ".github/workflows/whimwren-work-admission-dispatch.yml",
     "blob": "797efcd6218b04b347e0cd55d3352ac70cca2167",
     "source_json_sha256": "dd46f9a9ae335682be43f4093d53793eb5dc2a3541fb1ad4c4b3e1612a26351f",
     "roles_json_sha256": "a082353a50cc95430b885f43518b9810d0557928ae3eabc068daf23aca729e63"
   },
   {
-    "file": ".github/workflows/clued-work-admission-dispatch.yml",
+    "file": ".github/workflows/whimwren-work-admission-dispatch.yml",
     "blob": "3de6dcd8b8124e2d6bcd4eb0f2e46cd751438c79",
     "source_json_sha256": "83685200e9c0fd10b0cc4b6e8fca306252f97e6f5edb0546602cf12e628b0be5",
     "roles_json_sha256": "f701eb019bb5de04d9cc3a293b09f1f63aa1cac5b508157d3d7609b3362b973b"
   },
   {
-    "file": ".github/workflows/clued-merge-slot-ci.yml",
+    "file": ".github/workflows/whimwren-merge-slot-ci.yml",
     "blob": "662dbc3e846311379efa5f081b3cca518a881f74",
     "source_json_sha256": "afb4a2cb8b4b2edebd0efa4ad2cd41ad7f80abb246c45819b995f97dd4f9d12c",
     "roles_json_sha256": "c865fa0c0b605380ed781e0ac7026c12ab6903fd85c6d76ee9c417d48e043b90"
   },
   {
-    "file": ".github/workflows/clued-merge-slot-ci.yml",
+    "file": ".github/workflows/whimwren-merge-slot-ci.yml",
     "blob": "1a95a89f8a0238c14c7c2cc520e46b38727b5210",
     "source_json_sha256": "b85f0491d4835537d56bc86bd3445fc78dbf99ae0bcad096ee3b8929172a2699",
     "roles_json_sha256": "e36b8092c717ca2dca19e9451995b2a317ba00e32981be11dad201cb8cc94e32"
   },
   {
-    "file": ".github/workflows/clued-merge-executor.yml",
+    "file": ".github/workflows/whimwren-merge-executor.yml",
     "blob": "727d4fdce1c8be1565b8f09c715422f9c7a35c88",
     "source_json_sha256": "b40905e9d87b63e7cd0df8b794f6bab7afe67095ef9534157b1511c44e4e1499",
     "roles_json_sha256": "c19c33ad83631127dc777a50a5348461392944c947b1de753549f40f294726bd"
   },
   {
-    "file": ".github/workflows/clued-merge-executor.yml",
+    "file": ".github/workflows/whimwren-merge-executor.yml",
     "blob": "7f4653b5a4f70c75f6220ac2e6e190fab9005de6",
     "source_json_sha256": "67da66c5b6dba8ab8beb4dba8792abc10ff2fed93d751140316af62f55d493b9",
     "roles_json_sha256": "870fb556aee0905ff425d265fc5dea75226e14695d1825543d8b3b3d885d1e44"
@@ -190,7 +190,7 @@ const shaJson=value=>createHash('sha256').update(JSON.stringify(value)).digest('
 
 test('all historical seven-family Source and Role values retain their immutable complete digests',()=>{
   const r=controlRegistry();
-  const historical=Object.keys(r.workflows).filter(file=>file!=='.github/workflows/clued-merge-reconcile.yml');
+  const historical=Object.keys(r.workflows).filter(file=>file!=='.github/workflows/whimwren-merge-reconcile.yml');
   assert.equal(historical.length,7);
   for(const pin of CONTROL_HISTORY_SOURCE_DIGESTS_186){
     const source=r.workflows[pin.file].sources.find(s=>s.workflow_blob===pin.blob);
@@ -212,11 +212,11 @@ test('historical slot notification successor binds exact accepted Git bytes and 
   assert.deepEqual(observer.workflow_definition.jobs,previous.workflow_definition.jobs,'all commands, permissions, env, route and steps remain unchanged');
   assert.deepEqual(r.roles[file][observer.workflow_blob],r.roles[file][previous.workflow_blob],'the complete job Role is identical');
   const original=previous.workflow_definition.on.workflow_run.workflows,current=observer.workflow_definition.on.workflow_run.workflows;
-  assert.deepEqual(current.filter(name=>!['runner-budget-policy','clued-required-tests'].includes(name)),original);
-  for(const signal of ['runner-budget-policy','clued-required-tests'])assert.equal(current.filter(name=>name===signal).length,1);
+  assert.deepEqual(current.filter(name=>!['runner-budget-policy','whimwren-required-tests'].includes(name)),original);
+  for(const signal of ['runner-budget-policy','whimwren-required-tests'])assert.equal(current.filter(name=>name===signal).length,1);
   assert.deepEqual(old.workflow_definition.jobs.report['runs-on'],[...MAIN_SECRET_CONTROLLER_ROUTE]);
   assert.equal(old.workflow_definition.on.workflow_run.workflows.filter(name=>name==='runner-budget-policy').length,1);
-  assert.equal(old.workflow_definition.on.workflow_run.workflows.includes('clued-required-tests'),false);
+  assert.equal(old.workflow_definition.on.workflow_run.workflows.includes('whimwren-required-tests'),false);
   const result=registeredControlWorkflowSource(r,file,text);assert.equal(result.passed,true);
   assert.equal(result.authority_boundary.execution_authority,false);
   const change={filename:file,status:'modified'};
@@ -238,7 +238,7 @@ test('the observer exact pins refuse every other signal, trigger, env, permissio
     v=>v.jobs.report['runs-on']=[...MAIN_SECRET_CONTROLLER_ROUTE],v=>v.jobs.report.steps[3].run+='\necho changed',
   ]){const value=structuredClone(observer.workflow_definition);edit(value);assert.throws(()=>compile(observer.source_yaml,value),/unregistered control Source/);}
   assert.throws(()=>compile(observer.source_yaml+'\n',observer.workflow_definition),/unregistered control Source/);
-  assert.throws(()=>compile(observer.source_yaml,observer.workflow_definition,'completion_observer_successor','.github/workflows/clued-merge-executor.yml'),/source kind/);
+  assert.throws(()=>compile(observer.source_yaml,observer.workflow_definition,'completion_observer_successor','.github/workflows/whimwren-merge-executor.yml'),/source kind/);
   const migrated=structuredClone(observer.workflow_definition);migrated.jobs.report['runs-on']=[...MAIN_SECRET_CONTROLLER_ROUTE];
   assert.throws(()=>compile(observer.source_yaml,migrated,'controller_successor'),/exact slot completion observer delta/,'the old route-migration kind may not gain the new two-signal allowance');
   for(const edit of [
@@ -251,9 +251,9 @@ const GITLEAKS = ".github/workflows/gitleaks.yml";
 const QUALITY = ".github/workflows/whimwren-cloud-node22-install.yml";
 
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
-const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", CLUED_CONTEXT_READ_TOKEN: "clued-token",
-  CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: PEM, GITHUB_RUN_ID: "9001", ...extra });
-const pull = (number, sha = HEAD, body = `Clued-Work-Claim: ${CLAIM}\nClued-Work-Scope: ${SCOPE}`) =>
+const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren-token",
+  WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM, GITHUB_RUN_ID: "9001", ...extra });
+const pull = (number, sha = HEAD, body = `Whimwren-Work-Claim: ${CLAIM}\nWhimwren-Work-Scope: ${SCOPE}`) =>
   ({ number, node_id:`PR_${number}`, state: "open", body, draft: false, head: { sha }, base: { sha: 'c'.repeat(40), ref: "main", repo: { default_branch: "main", full_name:REPO } } });
 const nativeBinding = (pr, extra = {}) => ({ status: 'ok', binding_status: 'bound', reason: null,
   repository: REPO, pr_number: pr.number, pr_ref: `${REPO}#${pr.number}`, head_sha: pr.head.sha,
@@ -526,7 +526,7 @@ test('one holder selects one independently normalized same-generation PR, preser
 });
 
 test('reporter uses Native without prose, schedules one same-Task PR and rechecks generation before every touch', async () => {
-  const pulls = [pull(7, OTHER, 'Clued-Work-Claim: forged'), pull(5, HEAD, 'no authority in prose')];
+  const pulls = [pull(7, OTHER, 'Whimwren-Work-Claim: forged'), pull(5, HEAD, 'no authority in prose')];
   let fetch = slotWorld({ pulls, holders: [rawHolder([`${REPO}#7`, `${REPO}#5`])], extra: { ...allGreen(), ...runsRoute(HEAD, []) } });
   let result = await report(fetch);
   assert.deepEqual(result.errors, []); assert.deepEqual(result.reports.map(r => r.pr), [5]);
@@ -634,18 +634,18 @@ test("reportMergeSlots: reports the holder's CI state with the policy's hard cap
   assert.deepEqual([result.errors, result.reports[0].merge_slot_check_run_id], [[], 5005]);
   // Where the policy does not require the slot (efficiency), the check is not failed (confirmation review MINOR-B).
   fetch = slotWorld({ extra: failedCi });
-  result = await report(fetch, { env: { CLUED_MERGE_ADMISSION_STATE: "efficiency" } });
+  result = await report(fetch, { env: { WHIMWREN_MERGE_ADMISSION_STATE: "efficiency" } });
   assert.deepEqual([result.reports[0].returned, fetch.calls.some((call) => call.method === "POST" && call.route.endsWith("/check-runs"))],
     [true, false]);
   // Frozen requires it; since step 6 the retired switch changes nothing either way.
-  for (const extraEnv of [{ CLUED_MERGE_ADMISSION_STATE: "frozen" }, { CLUED_WORK_ADMISSION_ENFORCE: "" }, { CLUED_WORK_ADMISSION_ENFORCE: "false" }]) {
+  for (const extraEnv of [{ WHIMWREN_MERGE_ADMISSION_STATE: "frozen" }, { WHIMWREN_WORK_ADMISSION_ENFORCE: "" }, { WHIMWREN_WORK_ADMISSION_ENFORCE: "false" }]) {
     fetch = slotWorld({ extra: failedCi });
     result = await report(fetch, { env: extraEnv });
     assert.equal(result.reports[0].merge_slot_check_run_id, 5005, JSON.stringify(extraEnv));
   }
   // Without the App key a returned slot is an error: its green check would outlive it.
   fetch = slotWorld({ extra: { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) } });
-  result = await report(fetch, { env: { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "" } });
+  result = await report(fetch, { env: { WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" } });
   assert.match(result.errors[0], /^#5: the slot was returned but no failing whimwren-merge-slot check could be posted/);
   // idle: nothing reported.
   fetch = slotWorld({ extra: { ...checksRoute(HEAD, Object.fromEntries(CI_REQUIRED_CHECKS.map(({ name }) => [name, []]))), ...runsRoute(HEAD, []) } });
@@ -693,7 +693,7 @@ test("reportMergeSlots: nothing in the event is trusted, and nothing is asked wh
 
 test("reportMergeSlots: contradictory prose has no authority; a service without holders RPC is a notice", async () => {
   let fetch = slotWorld({ pulls: [pull(5, HEAD, "no trailer in the body")], extra: { ...allGreen(), ...runsRoute(HEAD, []),
-    [`/repos/${REPO}/commits/${HEAD}`]: { sha: HEAD, commit: { message: `step\n\nClued-Work-Claim: ${CLAIM}\nClued-Work-Scope: ${SCOPE}` } } } });
+    [`/repos/${REPO}/commits/${HEAD}`]: { sha: HEAD, commit: { message: `step\n\nWhimwren-Work-Claim: ${CLAIM}\nWhimwren-Work-Scope: ${SCOPE}` } } } });
   let result = await report(fetch);
   assert.deepEqual([result.errors, result.reports.map((r) => r.ci_state)], [[], ["green"]]);
   assert.equal(fetch.calls.some(call => call.route === `/repos/${REPO}/commits/${HEAD}`), false);
@@ -710,14 +710,14 @@ test("reportMergeSlots: contradictory prose has no authority; a service without 
 
 test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main exits 1 on them", async (t) => {
   let fetch = slotWorld();
-  let result = await report(fetch, { env: { CLUED_CONTEXT_READ_TOKEN: "" } });
-  assert.match(result.errors[0], /CLUED_CONTEXT_READ_TOKEN is not set.*WHIMWREN_ADMISSION_TOKEN/);
+  let result = await report(fetch, { env: { WHIMWREN_CONTEXT_READ_TOKEN: "" } });
+  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN is not set.*WHIMWREN_ADMISSION_TOKEN/);
   assert.equal(fetch.calls.length, 1, "cleanup checks open PRs before returning for a missing Whimwren token");
   // Whimwren 改名 B4：新名 WHIMWREN_CONTEXT_READ_TOKEN 设了就不算缺；两个名字都空才算缺。
-  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "clued-token" } });
+  result = await report(slotWorld(), { env: { WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren-token" } });
   assert.ok(!result.errors.some((e) => /CONTEXT_READ_TOKEN/.test(e)), result.errors.join("\n"));
-  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" } });
-  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set/);
+  result = await report(slotWorld(), { env: { WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" } });
+  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN or the old name WHIMWREN_CONTEXT_READ_TOKEN is not set/);
   fetch = fakeFetch({ [`/repos/${REPO}/pulls?state=open`]: [pull(5)],
     [`rpc:${VERIFY_RPC}`]: nativeResolver([pull(5)]),
     [`rpc:${HOLDERS_RPC}`]: () => ({ status: "ok", holders: [], reason: "admission_binding_required" }) });
@@ -746,7 +746,7 @@ test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main ex
     console.log = quiet;
     console.error = loud;
   }
-  assert.match(fs.readFileSync(summary, "utf8"), /## clued-merge-slot-ci/);
+  assert.match(fs.readFileSync(summary, "utf8"), /## whimwren-merge-slot-ci/);
 });
 
 test("qualification cannot retain old required success or miss a newly queued uncounted workflow",async()=>{
@@ -767,7 +767,7 @@ test("report cleans a managed waiting request before source observation, Whimwre
   const fetch=slotWorld({pulls:[pr],extra:{[`/repos/${REPO}/pulls/5`]:pr,
     "/graphql":{data:{disablePullRequestAutoMerge:{pullRequest:{number:5}}}},
     "/app/installations/99/access_tokens":{__status:201,body:{token:"ghs_app"}}}});
-  let proofCalls=0;const result=await report(fetch,{env:{CLUED_CONTEXT_READ_TOKEN:""},qualifyExecution:async()=>{proofCalls++;throw Error("must not run")}});
+  let proofCalls=0;const result=await report(fetch,{env:{WHIMWREN_CONTEXT_READ_TOKEN:""},qualifyExecution:async()=>{proofCalls++;throw Error("must not run")}});
   assert.equal(proofCalls,0);assert.equal(result.managed_cleanup[0].action,"disable_auto_merge");
   assert.equal(result.managed_cleanup[0].error,undefined);
   assert.equal(fetch.calls.some(c=>c.route.startsWith("rpc:")),false);
@@ -984,7 +984,7 @@ test("A2: reportMergeSlots follows the live rules: no slot return for hosted exe
   fetch = slotWorld({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...independentGreen(), ...runsRoute(HEAD, []) } });
   result = await report(fetch);
   assert.deepEqual([result.errors, result.reports[0].ci_state, touches(fetch)], [[], "green", ["green"]]);
-  // A 5368905 final failure returns the slot; the clued-admission App posts no foreign whimwren-merge-slot check.
+  // A 5368905 final failure returns the slot; the whimwren-admission App posts no foreign whimwren-merge-slot check.
   fetch = slotWorld({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...independentGreen(), ...runsRoute(HEAD, []),
     ...checksRoute(HEAD, { gitleaks: [independent("gitleaks", { conclusion: "failure" })] }) } });
   result = await report(fetch);
@@ -1008,7 +1008,7 @@ test("A2: the Owner's disaster-recovery mapping counts the hosted executor names
   // Actions checks are counted there, so a hosted executor workflow's failure is CI's again.
   const proof = async (pr) => ({ passed: false, state: "failed", head: pr.head.sha, pr_number: pr.number, reason: ".github/workflows/trivy.yml: qualified workflow failed" });
   assert.equal((await drState(fakeFetch({ ...drGreen, ...runsRoute(HEAD, []) }), proof)).state, "failed");
-  // The reporter posts the failing slot check as before: the rules take it from the clued-admission App.
+  // The reporter posts the failing slot check as before: the rules take it from the whimwren-admission App.
   const fetch = slotWorld({ extra: { ...rulesRoute(DR_RULES), ...drGreen, ...checksRoute(HEAD, { "gitleaks-hosted-executor": [hosted("gitleaks-hosted-executor", { conclusion: "failure" })] }) } });
   const result = await report(fetch);
   assert.deepEqual([result.errors, result.reports[0].ci_state, result.reports[0].merge_slot_check_run_id], [[], "failed", 5005]);

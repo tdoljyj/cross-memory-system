@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import test from 'node:test';
 import {parseWorkflowProfiles,REQUIRED_TESTS_SOURCE} from './whimwren-workflow-profile.mjs';
 import {qualifyPrimary,qualifiedCI,applicableCI,gateIdentityWitness,checkoutIdentityWitness,QUALITY,DOCUMENTATION_STEPS} from './whimwren-gated-proof.mjs';
-// Fixture catalogue: the last one that registered clued-components and the quality gate (both deleted with their
+// Fixture catalogue: the last one that registered whimwren-components and the quality gate (both deleted with their
 // entries); the proof logic under test is the same for any registered catalogue.
 const profiles=parseWorkflowProfiles(retiredProfilesRaw());
-const FILE='.github/workflows/clued-components.yml',HEAD='a'.repeat(40);
+const FILE='.github/workflows/whimwren-components.yml',HEAD='a'.repeat(40);
 const profile=profiles.workflows[FILE],route=profile.routes[0];
 const step=(name,conclusion='success')=>({name,status:'completed',conclusion});
 const primary=(extra={})=>({id:2,name:route.name,status:'completed',conclusion:'success',labels:['self-hosted'],
@@ -305,16 +305,16 @@ test('audited documentation diff preserves the original five and includes the ne
   const workflows=new Map(Object.entries(profiles.workflows).map(([file,p])=>[file,p.workflow_blob]));
   const w={workflows,profiles,changedFiles:['docs/README.md'],commits:1,diffComplete:true,sourceQualified:true};
   const result=applicableCI(w);assert.equal(result.passed,true);
-  const expected=[QUALITY,'.github/workflows/clued-components.yml','.github/workflows/contract-placement.yml',
+  const expected=[QUALITY,'.github/workflows/whimwren-components.yml','.github/workflows/contract-placement.yml',
     '.github/workflows/gitleaks.yml','.github/workflows/trivy.yml',REQUIRED_TESTS_SOURCE.file,
     // Resident ADR 0032 step 2: the Windows side has no path filter either, so it applies to every pull request.
-    '.github/workflows/clued-required-tests-windows.yml'].sort();
+    '.github/workflows/whimwren-required-tests-windows.yml'].sort();
   assert.deepEqual([...result.workflows.keys()].sort(),expected);
   assert.deepEqual([...applicableCI({...w,changedFiles:[]}).workflows.keys()].sort(),expected);
   assert.equal(applicableCI({...w,changedFiles:[],diffComplete:false}).state,'unknown');
-  assert.ok(result.workflows.has(QUALITY));assert.equal(result.workflows.has('.github/workflows/clued-g4-database.yml'),false);
-  w.changedFiles=['apps/clued-cloud/worker/nested/file.ts'];assert.ok(applicableCI(w).workflows.has('.github/workflows/clued-connection-authorization.yml'));
-  w.changedFiles=['apps/clued-cloud/tests/owner-authorization-db.test.mjs'];assert.ok(applicableCI(w).workflows.has('.github/workflows/clued-connection-authorization.yml'));
+  assert.ok(result.workflows.has(QUALITY));assert.equal(result.workflows.has('.github/workflows/whimwren-g4-database.yml'),false);
+  w.changedFiles=['apps/clued-cloud/worker/nested/file.ts'];assert.ok(applicableCI(w).workflows.has('.github/workflows/whimwren-connection-authorization.yml'));
+  w.changedFiles=['apps/clued-cloud/tests/owner-authorization-db.test.mjs'];assert.ok(applicableCI(w).workflows.has('.github/workflows/whimwren-connection-authorization.yml'));
 });
 test('trigger applicability refuses incomplete, excessive, changed or unsupported sources',()=>{
   const workflows=new Map(Object.entries(profiles.workflows).map(([file,p])=>[file,p.workflow_blob]));
@@ -376,7 +376,7 @@ test('ungated checkout identity requires a unique attempt checkout and exact two
 
 
 test('registered G4 still requires one real complete primary and cannot borrow gate-only or migration-verify success',()=>{
-  const file='.github/workflows/clued-g4-database.yml',p=profiles.workflows[file].accepted_sources.find(source=>source.workflow_blob==='d7876890a4df616fddae675c4d66737a70eb7045'),
+  const file='.github/workflows/whimwren-g4-database.yml',p=profiles.workflows[file].accepted_sources.find(source=>source.workflow_blob==='d7876890a4df616fddae675c4d66737a70eb7045'),
     route=p.routes.find(route=>route.self_hosted),other=p.routes.find(route=>!route.self_hosted),
     make=()=>[{...gate}, {id:2,name:route.name,status:'completed',conclusion:'success',labels:['self-hosted','Linux'],
       steps:Object.entries(route.required_steps).flatMap(([name,count])=>Array.from({length:count},()=>step(name)))},

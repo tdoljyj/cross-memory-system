@@ -86,7 +86,7 @@ test('Native registry SHA must be the frozen raw file, never the structural audi
   p.policy.registry_sha256=p.frozenSource.registryStructuralDigestForAuditOnly;assert.throws(()=>validateCutoverPolicyPlan(resign(p)),{code:'CUTOVER_RAW_REGISTRY_SHA_MISMATCH'});
 });
 test('a real frozen Git closure drift is refused while an unrelated worktree edit has no effect',t=>{
-  const f=fixture(t),file='scripts/ci/clued-scan-start.mjs';
+  const f=fixture(t),file='scripts/ci/whimwren-scan-start.mjs';
   const changed=f.commitFile(file,'// unqualified immutable helper drift\n');
   assert.throws(()=>buildScanStartCutoverPlan({...INPUT,repoDir:f.dir,frozenCommit:changed}),{code:'CUTOVER_FROZEN_CLOSURE_DRIFT'});
   fs.writeFileSync(path.join(f.dir,'unrelated-worktree-file'),'not a Git qualification');
@@ -143,6 +143,6 @@ test('B7: a frozen commit holding registry-v3.json is read from the v3 path; the
 });
 function reader2Bytes(){const reader=gitObjectReader(ROOT);return reader.blob(reader.entry(COMMIT,REGISTRY_PATH).sha);}
 test('Whimwren rename, round C: only the plan contract name reads; the old name and any other are refused',()=>{
-  const p=fresh();p.contract='clued.ci-scan-start-cutover-policy-plan/1';assert.throws(()=>validateCutoverPolicyPlan(resign(p)),{code:'CUTOVER_DRAFT_ONLY'});
+  const p=fresh();p.contract='whimwren.ci-scan-start-cutover-policy-plan/1';assert.throws(()=>validateCutoverPolicyPlan(resign(p)),{code:'CUTOVER_DRAFT_ONLY'});
   const q=fresh();q.contract='whimwren.ci-scan-start-cutover-policy-plan/2';assert.throws(()=>validateCutoverPolicyPlan(resign(q)),{code:'CUTOVER_DRAFT_ONLY'});
 });

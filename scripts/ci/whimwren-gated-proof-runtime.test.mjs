@@ -27,9 +27,9 @@ const pinned='actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683';
 
 const snapshotProfile='scripts/ci/whimwren-gated-proof-profiles.json';
 const publisherPath='scripts/ci/whimwren-production-publisher-sources.json';
-const emptyPublisherSources={schema:'clued.production-publisher-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
+const emptyPublisherSources={schema:'whimwren.production-publisher-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
 const qualificationPath='scripts/ci/whimwren-publisher-qualification-sources.json';
-const emptyQualificationSources={schema:'clued.publisher-pr-qualification-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
+const emptyQualificationSources={schema:'whimwren.publisher-pr-qualification-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
 const publisherFixtureTexts={[publisherPath]:JSON.stringify(emptyPublisherSources),'scripts/ci/whimwren-production-publisher-source.mjs':'trusted publisher compiler',
   [qualificationPath]:JSON.stringify(emptyQualificationSources),'scripts/ci/whimwren-publisher-qualification-source.mjs':'trusted PR qualification compiler'};
 const publisherFixtureAliases={publisherRegistry:publisherPath,publisherCompiler:'scripts/ci/whimwren-production-publisher-source.mjs',
@@ -42,15 +42,15 @@ function publisherGraphFixture(query,variables,tip,texts=publisherFixtureTexts) 
     {__typename:'Blob',oid:workflowBlob(texts[file]),byteSize:Buffer.byteLength(texts[file]),text:texts[file],isBinary:false,isTruncated:false}]))}}};
 }
 const snapshotFixtureFiles={
-  [snapshotProfile]:JSON.stringify({schema:'clued.gated-proof-profiles/2',workflows:{}}),
-  'scripts/ci/whimwren-gated-proof-role-specs.json':JSON.stringify({schema:'clued.gated-proof-role-specs/2',workflows:{}}),
+  [snapshotProfile]:JSON.stringify({schema:'whimwren.gated-proof-profiles/2',workflows:{}}),
+  'scripts/ci/whimwren-gated-proof-role-specs.json':JSON.stringify({schema:'whimwren.gated-proof-role-specs/2',workflows:{}}),
   'scripts/ci/whimwren-work-admission.mjs':'trusted gate',
   'scripts/ci/whimwren-docs-only.py':'trusted classifier',
   'scripts/ci/test_whimwren_docs_only.py':'trusted classifier tests',
   'config/merge-admission-policy.json':'trusted policy',...publisherFixtureTexts,
 };
 function withSnapshotFixture(overrides,check) {
-  const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'clued-proof-snapshot-bound-'));
+  const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'whimwren-proof-snapshot-bound-'));
   const git=(...args)=>execFileSync('git',args,{cwd:workspace,encoding:'utf8',windowsHide:true});
   try {
     for(const [file,content] of Object.entries({...snapshotFixtureFiles,...overrides})) {
@@ -135,8 +135,8 @@ test('exact registered dispatch publisher remains outside the PR test catalogue;
   const text='catalogue fixture',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const profiles={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const profiles={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const tip='c'.repeat(40),content=(p,t)=>({type:'file',path:p,sha:workflowBlob(t),encoding:'base64',size:Buffer.byteLength(t),content:Buffer.from(t).toString('base64')});
   const call=async({candidate=after,publisherRegistry=registry}={})=>{
     const read=async route=>route.includes('/contents/.github/workflows?')?
@@ -159,7 +159,7 @@ test('trusted snapshot admits the complete profile registry through 2 MiB withou
     const text=paddedSnapshot(snapshotProfile,bytes);
     withSnapshotFixture({[snapshotProfile]:text},({workspace,tip,workflows})=>{
       const snapshot=loadProofSnapshot(workspace,tip,workflows);
-      assert.equal(snapshot.profiles.schema,'clued.gated-proof-profiles/2');
+      assert.equal(snapshot.profiles.schema,'whimwren.gated-proof-profiles/2');
       assert.equal(snapshot.files[snapshotProfile],workflowBlob(text));
       assert.equal(snapshot.tip,tip);
     });
@@ -197,8 +197,8 @@ function executionWorld({conclusion='success',moveTip=false,moveSource=false,cha
   const parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{name:'Real primary',run:'node actual-tests.mjs'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const profiles={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const profiles={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const texts={'scripts/ci/whimwren-gated-proof-profiles.json':JSON.stringify(profiles),
     'scripts/ci/whimwren-gated-proof-role-specs.json':JSON.stringify(roleSpecs),
     'scripts/ci/whimwren-work-admission.mjs':'trusted gate',
@@ -379,7 +379,7 @@ test('ungated source identity binds one pinned primary and the actual merge chec
 });
 test('documentation attempt cannot infer scope from skipped tests or an unbound result log',async()=>{
   const profile={source_yaml:`jobs:\n  quality:\n    steps:\n      - uses: ${pinned}\n      - run: app`,routes:[{job_id:'quality',name:'quality',self_hosted:true}]};
-  const quality='.github/workflows/clued-cloud-quality-gate.yml';
+  const quality='.github/workflows/whimwren-cloud-quality-gate.yml';
   const source={passed:true,repository,file:quality,run_id:run.id,run_attempt:run.run_attempt,profile};
   const job={id:8,run_id:run.id,run_attempt:run.run_attempt,name:'quality',status:'completed',conclusion:'success',labels:['self-hosted'],
     steps:[...['Install from lockfile','Run npm run lint','Run npm run ledger:verify','Run npm run typecheck','Run npm run build','Run npm run test:unit']
@@ -411,8 +411,8 @@ test('complete catalogue retains counted CI when a PR deletes its gate; non-CI e
   const text='catalogue source',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const tip='c'.repeat(40),other='.github/workflows/maintenance.yml';
   const body='\njobs:\n  short:\n    runs-on: ubuntu-slim\n    timeout-minutes: 5\n    steps:\n      - run: echo short';
   const old='on: workflow_dispatch'+body,newText='on: workflow_dispatch\n# changed comment'+body;
@@ -461,7 +461,7 @@ function futureExecutionWorld({trustedFuture=true,acceptance='accepted',critical
   const retired=sourceRegistries?null:retiredCatalogue();
   const w=executionWorld(),saved=sourceRegistries?structuredClone(sourceRegistries.profiles):retired.registry;
   const savedRoles=sourceRegistries?structuredClone(sourceRegistries.roleSpecs):retired.specs;
-  const consumer_id='company-linux-01',futureFile=`.github/workflows/clued-work-handover-qualification-${consumer_id}.yml`;
+  const consumer_id='company-linux-01',futureFile=`.github/workflows/whimwren-work-handover-qualification-${consumer_id}.yml`;
   const registered=saved.future_workflows?.find(entry=>entry.file===futureFile),profile=structuredClone(
     registered?.source_profile??saved.workflows[futureFile]);
   const independent=structuredClone(registered?savedRoles.future_workflows.find(role=>role.file===futureFile).roles:
@@ -480,7 +480,7 @@ function futureExecutionWorld({trustedFuture=true,acceptance='accepted',critical
   entry.exact_source_acceptance_scope.repository=repository;
   if(gateHashDiffers)entry.exact_source_acceptance_scope.frozen_gate_sha256='a'.repeat(64);
   entry.source_acceptance={status:acceptance,authority:'owner',
-    decision_ref:'clued:decision:11111111-1111-4111-8111-111111111111@v1',
+    decision_ref:'whimwren:decision:11111111-1111-4111-8111-111111111111@v1',
     receipt_id:'22222222-2222-4222-8222-222222222222',subject_sha256:futureWorkflowSubject(entry,roles.roles)};
   const profiles=w.snapshot.profiles,roleSpecs=w.snapshot.roleSpecs;
   profiles.future_workflows=trustedFuture?[entry]:[];roleSpecs.future_workflows=trustedFuture?[roles]:[];
@@ -581,8 +581,8 @@ function sevenConsumerExecutionWorld({moveMain=false,sourceRegistries=null}={}) 
   delete profiles.external2_future_workflows;delete roleSpecs.external2_future_workflows;
   // A current active22 catalogue must not leak its later External2 Sources
   // into the independently reconstructed predecessor13 + readonly future7.
-  for(const file of ['.github/workflows/clued-handover-external-qualification.yml',
-    '.github/workflows/clued-handover-disposable-idle.yml']){
+  for(const file of ['.github/workflows/whimwren-handover-external-qualification.yml',
+    '.github/workflows/whimwren-handover-disposable-idle.yml']){
     delete profiles.workflows[file];delete roleSpecs.workflows[file];
   }
   const tip='c'.repeat(40),base='d'.repeat(40),merge='e'.repeat(40);
@@ -593,7 +593,7 @@ function sevenConsumerExecutionWorld({moveMain=false,sourceRegistries=null}={}) 
     profiles.future_workflows=[];roleSpecs.future_workflows=[];
     for(const consumer_id of ['company-linux-01','company-linux-02','company-linux-03','company-linux-04',
       'home-linux-01','company-win-01','home-win-01']) {
-      const name=`.github/workflows/clued-work-handover-qualification-${consumer_id}.yml`,p=profiles.workflows[name];
+      const name=`.github/workflows/whimwren-work-handover-qualification-${consumer_id}.yml`,p=profiles.workflows[name];
       const roles=roleSpecs.workflows[name].sources[p.workflow_blob];
       const definition={on:{pull_request:p.pull_request},jobs:{'admission-gate':{},...Object.fromEntries(roles.map(role=>[role.job_id,role.definition]))}};
       const entry={...structuredClone(one),file:name,consumer_id,source_profile:p,workflow_definition:definition,
@@ -610,7 +610,7 @@ function sevenConsumerExecutionWorld({moveMain=false,sourceRegistries=null}={}) 
     const roles=roleSpecs.future_workflows.find(role=>role.file===entry.file).roles;
     entry.exact_source_acceptance_scope.repository=repository;
     entry.source_acceptance={status:'accepted',authority:'owner',
-      decision_ref:'clued:decision:11111111-1111-4111-8111-111111111111@v1',
+      decision_ref:'whimwren:decision:11111111-1111-4111-8111-111111111111@v1',
       receipt_id:'22222222-2222-4222-8222-222222222222',subject_sha256:futureWorkflowSubject(entry,roles)};
   }
   const workflows=new Map(Object.entries(profiles.workflows).map(([name,p])=>[name,p.workflow_blob]));
@@ -622,7 +622,7 @@ function sevenConsumerExecutionWorld({moveMain=false,sourceRegistries=null}={}) 
     files:Object.fromEntries(Object.entries(texts).map(([name,text])=>[name,workflowBlob(text)]))};
   const all={...profiles.workflows,...Object.fromEntries(profiles.future_workflows.map(entry=>[entry.file,entry.source_profile]))};
   const changedFiles=[...profiles.future_workflows.map(entry=>entry.file),'scripts/ci/whimwren-gated-proof-profiles.json',
-    'scripts/ci/whimwren-gated-proof-role-specs.json','.github/workflows/clued-merge-slot-ci.yml','.github/actions/ci-temporary-storage/coverage.json'];
+    'scripts/ci/whimwren-gated-proof-role-specs.json','.github/workflows/whimwren-merge-slot-ci.yml','.github/actions/ci-temporary-storage/coverage.json'];
   const targets=applicableCI({workflows:new Map(Object.entries(all).map(([name,p])=>[name,p.workflow_blob])),
     profiles:{workflows:all},changedFiles,commits:1,diffComplete:true,sourceQualified:true}).workflows;
   assert.equal(workflows.size,13);assert.equal(targets.size,12);
@@ -686,8 +686,8 @@ function sevenConsumerExecutionWorld({moveMain=false,sourceRegistries=null}={}) 
 }
 
 test('inactive External2 arrays preserve predecessor-only worlds; malformed or mixed enrollment still refuses',()=>{
-  const root=()=>({schema:'clued.gated-proof-profiles/2',workflows:{},future_workflows:Array(7).fill({})});
-  const roles=()=>({schema:'clued.gated-proof-role-specs/2',workflows:{},future_workflows:Array(7).fill({})});
+  const root=()=>({schema:'whimwren.gated-proof-profiles/2',workflows:{},future_workflows:Array(7).fill({})});
+  const roles=()=>({schema:'whimwren.gated-proof-role-specs/2',workflows:{},future_workflows:Array(7).fill({})});
   assert.equal(external2FutureWorkflowCatalogue(root(),roles()).passed,true,'absent External2 is inactive');
   const emptyRoot=root(),emptyRoles=roles();emptyRoot.external2_future_workflows=[];emptyRoles.external2_future_workflows=[];
   assert.equal(external2FutureWorkflowCatalogue(emptyRoot,emptyRoles).passed,true,'explicit empty External2 is inactive');
@@ -712,7 +712,7 @@ test('inactive External2 arrays preserve predecessor-only worlds; malformed or m
 test('active22 is preserved while the predecessor fixture reconstructs exactly thirteen plus readonly seven',()=>{
   const historical=loadHistoricalWorkflowProfiles69e(),profiles=parseWorkflowProfiles(historical.profilesRaw);
   const roleSpecs=JSON.parse(historical.rolesRaw);
-  const exactFiles=['.github/workflows/clued-handover-external-qualification.yml','.github/workflows/clued-handover-disposable-idle.yml'];
+  const exactFiles=['.github/workflows/whimwren-handover-external-qualification.yml','.github/workflows/whimwren-handover-disposable-idle.yml'];
   if(Object.keys(profiles.workflows).length===20){
     assert.deepEqual(profiles.external2_future_workflows.map(entry=>entry.file).sort(),[...exactFiles].sort());
     for(const entry of profiles.external2_future_workflows){
@@ -769,7 +769,7 @@ test('documentation independently reconstructs old event-base to actual merge ch
   const opts={repository,head,eventBase,checkout,checkoutQualified:true,trustedSources};
   const call=extra=>boundDocumentationRange({...opts,read:async route=>structuredClone(replies[route]),...extra});
   assert.equal((await call()).passed,true);
-  const quality='.github/workflows/clued-cloud-quality-gate.yml';
+  const quality='.github/workflows/whimwren-cloud-quality-gate.yml';
   const docRun={...run,path:quality},docProfile={source_yaml:`jobs:\n  quality:\n    steps:\n      - uses: ${pinned}\n      - run: app`,
     routes:[{job_id:'quality',name:'quality',self_hosted:true}]};
   const docSource={passed:true,repository,file:quality,run_id:run.id,run_attempt:run.run_attempt,profile:docProfile};
@@ -838,7 +838,7 @@ test('same workflow path selects independent roles by exact source blob',()=>{
   const oldRoles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const newRoles=[{job_id:'main',definition_sha256:roleDefinitionDigest(newer.jobs.main)}];
   const text='old fixture',newText='new fixture';
-  const specs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{
+  const specs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{
     [workflowBlob(text)]:oldRoles,[workflowBlob(newText)]:newRoles}}}};
   assert.deepEqual(rolesForSource(specs,file,workflowBlob(newText)),newRoles);
   assert.throws(()=>compileRegisteredWorkflow(newText,{primary_ids:['main'],parseYaml:()=>newer,accepted_roles:oldRoles}));
@@ -848,8 +848,8 @@ test('executed source requires exact trusted registration and per-source roles',
   const text='source fixture',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const content={type:'file',path:file,sha:profile.workflow_blob,size:Buffer.byteLength(text),encoding:'base64',content:Buffer.from(text).toString('base64')};
   const routes=[];const call=extra=>workflowSourceOf({...options,registry,roleSpecs,
     graphRead:async()=>payload(),read:async route=>{routes.push(route);return content;},...extra});
@@ -879,16 +879,16 @@ test('GraphQL uses the existing token on a trusted POST endpoint only',async()=>
 });
 test('shadow source observation reads the API rather than trusting event fields, and never grants execution',async()=>{
   const temporaryRoot=fs.realpathSync(os.tmpdir());
-  const workspace=fs.mkdtempSync(path.join(temporaryRoot,'clued-source-observation-'));
+  const workspace=fs.mkdtempSync(path.join(temporaryRoot,'whimwren-source-observation-'));
   try {
     fs.mkdirSync(path.join(workspace,'scripts/ci'),{recursive:true});
     const text='shadow source',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
     const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
     const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
     fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-profiles.json'),JSON.stringify({
-      schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}}));
+      schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}}));
     fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-role-specs.json'),JSON.stringify({
-      schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
+      schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
     const completed={...run,path:file,status:'completed',conclusion:'success'};
     const content={type:'file',path:file,sha:profile.workflow_blob,size:Buffer.byteLength(text),encoding:'base64',content:Buffer.from(text).toString('base64')};
     const options={env:{GITHUB_REPOSITORY:repository},workspace,eventName:'workflow_run',
@@ -906,12 +906,12 @@ test('shadow source observation reads the API rather than trusting event fields,
     const target=fs.realpathSync(workspace);
     assert.equal(path.dirname(target),temporaryRoot);
     assert.equal(target,path.resolve(workspace));
-    assert.ok(path.basename(target).startsWith('clued-source-observation-'));
+    assert.ok(path.basename(target).startsWith('whimwren-source-observation-'));
     fs.rmSync(target,{recursive:true,force:true});
   }
 });
 test('source shadow observes a bounded identity log without granting execution or disclosing source text',async()=>{
-  const temporaryRoot=fs.realpathSync(os.tmpdir()),workspace=fs.mkdtempSync(path.join(temporaryRoot,'clued-identity-observation-'));
+  const temporaryRoot=fs.realpathSync(os.tmpdir()),workspace=fs.mkdtempSync(path.join(temporaryRoot,'whimwren-identity-observation-'));
   try {
     fs.mkdirSync(path.join(workspace,'scripts/ci'),{recursive:true});
     const code='trusted gate script',blob=workflowBlob(code),base='1'.repeat(40);
@@ -920,8 +920,8 @@ test('source shadow observes a bounded identity log without granting execution o
     const parsed={on:{pull_request:null},jobs:{'admission-gate':{steps:[]},main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
     const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
     const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-profiles.json'),JSON.stringify({schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}}));
-    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-role-specs.json'),JSON.stringify({schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
+    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-profiles.json'),JSON.stringify({schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}}));
+    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-role-specs.json'),JSON.stringify({schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
     const completed={...run,path:file,status:'completed',conclusion:'success',pull_requests:[{number:5}]};
     const job={id:8,run_id:run.id,run_attempt:run.run_attempt,name:'admission-gate',status:'completed',conclusion:'success'};
     const result={mode:'gate',event:'pull_request',head_sha:head,base_sha:base,pr_ref:repository+'#5',enforced:true,admitted:true,verdict:'ADMITTED'};
@@ -969,7 +969,7 @@ test('source shadow observes a bounded identity log without granting execution o
     assert.equal(calls,atExpiry,'late log cannot issue a trusted-script or native revalidation request');
   } finally {
     const target=fs.realpathSync(workspace);assert.equal(path.dirname(target),temporaryRoot);
-    assert.equal(target,path.resolve(workspace));assert.ok(path.basename(target).startsWith('clued-identity-observation-'));
+    assert.equal(target,path.resolve(workspace));assert.ok(path.basename(target).startsWith('whimwren-identity-observation-'));
     fs.rmSync(target,{recursive:true,force:true});
   }
 });
@@ -1017,7 +1017,7 @@ test('original slot report continues after a hanging shadow request',async()=>{
     throw Error('unexpected request');
   };
   const result=await reportMergeSlots({env:{GITHUB_REPOSITORY:repository,GITHUB_TOKEN:'mock-token',
-    CLUED_CONTEXT_READ_TOKEN:'mock-context-token'},workspace:fileURLToPath(new URL('../..',import.meta.url)),
+    WHIMWREN_CONTEXT_READ_TOKEN:'mock-context-token'},workspace:fileURLToPath(new URL('../..',import.meta.url)),
     eventName:'workflow_run',event:{workflow_run:{id:7}},fetchImpl,sourceObservationBudgetMs:5});
   assert.equal(result.source_observation.reason,'source observation budget exhausted');
   assert.equal(observedSignal.aborted,true);assert.equal(pulls,1);assert.deepEqual(result.errors,[]);

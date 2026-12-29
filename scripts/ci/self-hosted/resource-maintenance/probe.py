@@ -20,7 +20,7 @@ def summary(manager, now=None):
     if not report_path.exists():
         return {"status": "never-ran", "node_id": manager.node}
     row = m.load_json(report_path)
-    m.require(row.get("schema") == "clued.cache-maintenance-report/1" and row.get("node_id") == manager.node,
+    m.require(row.get("schema") == "whimwren.cache-maintenance-report/1" and row.get("node_id") == manager.node,
               "REPORT_BINDING")
     m.require(row.get("registry_sha256") == manager.registry_sha and row.get("binding_sha256") == manager.binding_sha,
               "REPORT_PIN")
@@ -45,8 +45,7 @@ def main():
     parser.add_argument("--registry", type=Path, default=Path(__file__).resolve().parents[4] / "config" / "ci-resource-maintenance.json")
     parser.add_argument("--binding", type=Path)
     args = parser.parse_args()
-    # Whimwren 改名 B4: the new name first, the old CLUED_CACHE_NODE_BINDING as fallback.
-    named = os.environ.get("WHIMWREN_CACHE_NODE_BINDING") or os.environ.get("CLUED_CACHE_NODE_BINDING")
+    named = os.environ.get("WHIMWREN_CACHE_NODE_BINDING")
     binding = args.binding or (Path(named) if named else None)
     if binding is None:
         result = {"status": "not-registered"}

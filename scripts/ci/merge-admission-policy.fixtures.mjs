@@ -17,7 +17,7 @@ export const row = (overrides = {}) => ({ work_claim: "enforce", owner_grant: "n
   reruns_per_head: 0, auto_merge: "allowed", ...overrides });
 
 export const policyText = ({ normal, efficiency, extra = {}, layers = {} }) => JSON.stringify({
-  schema: "clued.merge-admission-policy/1",
+  schema: "whimwren.merge-admission-policy/1",
   version: 1,
   // B4：仓库里的策略文件仍写旧名（钉在控制工作流源的退役快照里），改名随删旧名的 PR。
   state_variable: OLD_STATE_VARIABLE,

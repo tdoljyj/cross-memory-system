@@ -20,7 +20,7 @@ test('six real job/3 identities use App536 and finite role/check pairs, without 
 test('head, tested merge, Source, attempt and job contract tampering fail before an effect can be named', () => {
   for (const edit of [v => v.job.headSha = 'e'.repeat(40), v => v.job.testSha = 'e'.repeat(40),
     v => v.job.sourceManifestSha256 = 'e'.repeat(64), v => v.job.attempt = 2,
-    v => v.job.contract = 'clued.independent-ci.job/2', v => v.run_id = '123']) {
+    v => v.job.contract = 'whimwren.independent-ci.job/2', v => v.run_id = '123']) {
     assert.throws(() => validate(changed(identity('gitleaks'), edit)));
   }
 });
@@ -73,8 +73,8 @@ test('B7 rename step 3: new identities carry the new names; a stored old-name id
     assert.notEqual(before.effect_key, now.effect_key);
     assert.throws(() => validate({ ...before, effect_key: now.effect_key, publication_key: now.publication_key }), /independent_publication_effect_invalid/);
   }
-  for (const [role, name] of [['work-admission', 'kooyumi-merge-slot'], ['control-merge-slot', 'kooyumi-admission-verified'],
-    ['gitleaks', 'kooyumi-work-admission'], ['work-admission', 'clued-work-admission'], ['control-admission', 'whimwren-merge-slot']])
+  for (const [role, name] of [['work-admission', 'whimwren-merge-slot'], ['control-merge-slot', 'whimwren-admission-verified'],
+    ['gitleaks', 'whimwren-work-admission'], ['work-admission', 'whimwren-work-admission'], ['control-admission', 'whimwren-merge-slot']])
     assert.throws(() => validate(stored(role, name)), /independent_publication_identity_invalid/, `${name} for ${role}`);
 });
 // Whimwren rename (B4, database contract names): readers take the job/3 contract and the identity schema under either name; the
@@ -82,9 +82,9 @@ test('B7 rename step 3: new identities carry the new names; a stored old-name id
 // the old schema until the switch.
 test('rename transition: job/3 and the identity schema are read under either name, written under the old one', async () => {
   const { IDENTITY_SCHEMA, IDENTITY_SCHEMA_NEW, JOB_CONTRACTS } = await import('./whimwren-independent-publication-identity.mjs');
-  assert.equal(IDENTITY_SCHEMA, 'clued.independent-ci.publication-identity/1');
+  assert.equal(IDENTITY_SCHEMA, 'whimwren.independent-ci.publication-identity/1');
   assert.equal(IDENTITY_SCHEMA_NEW, 'whimwren.independent-ci.publication-identity/1');
-  assert.deepEqual(JOB_CONTRACTS, ['clued.independent-ci.job/3', 'whimwren.independent-ci.job/3']);
+  assert.deepEqual(JOB_CONTRACTS, ['whimwren.independent-ci.job/3', 'whimwren.independent-ci.job/3']);
   assert.equal(identity('gitleaks').schema, IDENTITY_SCHEMA);
   const ids = ['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt'];
   const renamed = role => { const old = job(role), next = { ...old, contract: 'whimwren.independent-ci.job/3' };

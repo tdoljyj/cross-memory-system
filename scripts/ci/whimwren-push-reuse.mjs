@@ -4,38 +4,32 @@ import { inflateRawSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { freshConfig, portCandidates, verifyPreparedConfiguration } from './whimwren-g4-fresh-start.mjs';
-import { MAX_BYTES, SHA, TARGETS, targetOf, requireProof, validateMergedRun, evaluatePush as evaluateTreeReuse } from './whimwren-tree-reuse.mjs';
+import { MAX_BYTES, SHA, TARGETS, requireProof, validateMergedRun, evaluatePush as evaluateTreeReuse } from './whimwren-tree-reuse.mjs';
 import { CLOUD_APP_DIRS } from './cloud-app.mjs';
 
 // The reuse table and the ancestry proof live in whimwren-tree-reuse.mjs (no repository imports: the admission gate
 // loads it); this file adds the tested-tree artifact proof of the workflows that upload one (G4, IFE2E).
 export { TARGETS, validateAncestryEvidence } from './whimwren-tree-reuse.mjs';
 export const REPORT_NAME = 'whimwren-tested-tree.json';
-// 改名过渡：工件里那一个文件的名字就是工作流写的临时文件名。新运行是 whimwren-tested-tree.json，改名前的 PR 运行
-// 留下的是 clued-tested-tree.json，两个都认（先新后旧）。
-export const REPORT_NAMES = Object.freeze([REPORT_NAME, 'clued-tested-tree.json']);
-// 改名过渡：新运行上传 whimwren-tested-tree-…；改名前的 PR 运行留下的是 clued-tested-tree-…，两个都认（先新后旧）。
-export const ARTIFACT_PREFIXES = Object.freeze(['whimwren-tested-tree-', 'clued-tested-tree-']);
-// B4 改名：报告的 schema 先认 whimwren. 新名、clued. 旧名兜底（别的运行写的报告也要能读）；写方仍写旧名，换写新名另一个 PR。
+export const ARTIFACT_PREFIX = 'whimwren-tested-tree-';
+// 这一批之前写的报告带改名前的 schema，读方留一版两个都认；写方只写新名。
 export const TESTED_TREE_SCHEMAS = Object.freeze(['whimwren.tested-tree/1', 'clued.tested-tree/1']);
-const artifactNames = (file, attempt) => ARTIFACT_PREFIXES.map((prefix) => `${prefix}${file}-${attempt}`);
+const artifactName = (file, attempt) => `${ARTIFACT_PREFIX}${file}-${attempt}`;
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 // Whimwren 改名 B5-T1 过渡：配置在 apps/whimwren-cloud 或 apps/clued-cloud 下，认工作树里改动的那一个。
 const CONFIGS = CLOUD_APP_DIRS.map((app) => `${app}/supabase/config.toml`);
 const ISOLATED_PROJECTS = { 'whimwren-g4-database.yml': 'whimwren-g4', 'information-flow-e2e.yml': 'whimwren-ife2e' };
 
-export function isolatedConfig(source, actualWorkflow, run, attempt, portBase) {
-  // 双认: the tables are keyed by the registered name; a renamed workflow file reads the same entry.
-  const workflow = targetOf(actualWorkflow);
+export function isolatedConfig(source, workflow, run, attempt, portBase) {
   if (workflow === 'whimwren-g4-database.yml') return freshConfig(source, {
     GITHUB_RUN_ID: String(run), GITHUB_RUN_ATTEMPT: String(attempt),
     GITHUB_SHA: '0'.repeat(40), GITHUB_REPOSITORY: 'configuration/template',
   }, portBase);
   const prefix = ISOLATED_PROJECTS[workflow];
   requireProof(prefix && Number.isSafeInteger(run) && run > 0 &&
-    source.split('project_id = "clued-cloud"').length === 2, 'isolation_project');
+    source.split('project_id = "whimwren-cloud"').length === 2, 'isolation_project');
   let count = 0;
-  const transformed = source.replace('project_id = "clued-cloud"', `project_id = "${prefix}-${run}"`)
+  const transformed = source.replace('project_id = "whimwren-cloud"', `project_id = "${prefix}-${run}"`)
     .replace(/^([ \t]*(?:port|shadow_port)[ \t]*=[ \t]*)5432([0-9])$/gm, (_, leading, digit) => {
       count++; return leading + (45000 + (run % 1000) * 10 + Number(digit));
     });
@@ -63,7 +57,7 @@ export function readReportZip(bytes) {
   const local = bytes.readUInt32LE(pos + 42);
   requireProof(pos + 46 + nameSize + extra + comment === end &&
     bytes.readUInt32LE(end + 12) === end - pos &&
-    REPORT_NAMES.includes(bytes.subarray(pos + 46, pos + 46 + nameSize).toString()) &&
+    bytes.subarray(pos + 46, pos + 46 + nameSize).toString() === REPORT_NAME &&
     (bytes.readUInt16LE(pos + 8) & 1) === 0 && [0, 8].includes(method) &&
     unpacked <= MAX_BYTES && local + 30 <= pos &&
     bytes.readUInt32LE(local) === 0x04034b50, 'archive_shape');
@@ -79,7 +73,7 @@ export function readReportZip(bytes) {
 }
 
 export function validateEvidence({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, report }) {
-  const target = TARGETS[targetOf(workflow)];
+  const target = TARGETS[workflow];
   requireProof(target?.proof === 'tree-report', 'proof_kind');
   validateMergedRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs });
   const selected = jobs.jobs.filter((job) => job.name === target.job);
@@ -95,8 +89,8 @@ export function validateEvidence({ repository, owner, sha, workflow, merge, pr, 
     report.pr_number === pr.number && report.pr_head_sha === pr.head.sha &&
     SHA.test(report.checkout_sha) && report.checkout_sha === report.github_sha &&
     report.tree === merge.commit.tree.sha, 'tested_tree_identity');
-  const isolated = ISOLATED_PROJECTS[targetOf(workflow)];
-  const g4 = targetOf(workflow) === 'whimwren-g4-database.yml';
+  const isolated = ISOLATED_PROJECTS[workflow];
+  const g4 = workflow === 'whimwren-g4-database.yml';
   const selectedBlock = report.isolation?.profile === 'selected-seven-ports/3';
   requireProof(isolated ? (g4 ? ['fixed-seven-ports/2', 'selected-seven-ports/3'].includes(report.isolation?.profile) :
     report.isolation?.profile === 'fixed-seven-ports/1') &&
@@ -117,8 +111,8 @@ async function reportProof({ env, get, evidence, latestUnchanged }) {
   const artifacts = await get(`/actions/runs/${run.id}/artifacts?per_page=100`);
   requireProof(Number.isSafeInteger(artifacts.total_count) && artifacts.total_count < 100 &&
     artifacts.artifacts?.length === artifacts.total_count, 'artifact_listing_incomplete');
-  const names = artifactNames(env.REUSE_WORKFLOW, run.run_attempt);
-  const selected = artifacts.artifacts.filter((item) => names.includes(item.name));
+  const name = artifactName(env.REUSE_WORKFLOW, run.run_attempt);
+  const selected = artifacts.artifacts.filter((item) => item.name === name);
   requireProof(selected.length === 1 && !selected[0].expired &&
     /^sha256:[a-f0-9]{64}$/.test(selected[0].digest ?? '') &&
     selected[0].workflow_run?.id === run.id && selected[0].workflow_run?.head_sha === pr.head.sha, 'artifact_identity');
@@ -139,7 +133,7 @@ export function testedTreeReport(env, event, git = (...args) => {
   const result = execFileSync('git', args, { encoding: 'utf8' });
   return args[0] === 'show' ? result : result.trim();
 }, readConfig = () => fs.readFileSync('supabase/config.toml', 'utf8'), readFreshMarker) {
-  requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && TARGETS[targetOf(env.REUSE_WORKFLOW ?? '')]?.proof === 'tree-report' &&
+  requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && TARGETS[env.REUSE_WORKFLOW ?? '']?.proof === 'tree-report' &&
     event.pull_request?.head?.repo?.full_name === env.GITHUB_REPOSITORY &&
     env.GITHUB_ACTOR === env.GITHUB_REPOSITORY_OWNER &&
     event.pull_request.user.login === env.GITHUB_REPOSITORY_OWNER, 'report_context');
@@ -152,12 +146,12 @@ export function testedTreeReport(env, event, git = (...args) => {
   requireProof(Number.isSafeInteger(run) && run > 0 && Number.isSafeInteger(attempt) && attempt > 0, 'report_run');
   const status = git('status', '--porcelain', '--untracked-files=no');
   let isolation = null;
-  if (ISOLATED_PROJECTS[targetOf(env.REUSE_WORKFLOW)]) {
+  if (ISOLATED_PROJECTS[env.REUSE_WORKFLOW]) {
     const config = CONFIGS.find((file) => status === `M ${file}` || status === ` M ${file}`);
     requireProof(config !== undefined, 'report_dirty_paths');
     const source = git('show', `HEAD:${config}`);
     const actual = readConfig();
-    const g4 = targetOf(env.REUSE_WORKFLOW) === 'whimwren-g4-database.yml';
+    const g4 = env.REUSE_WORKFLOW === 'whimwren-g4-database.yml';
     // G4's default marker comes from this attempt's actual prepare file, bound
     // to source/config hashes and identity. A preview port base is not proof.
     const marker = g4 ? verifyPreparedConfiguration(source, actual, env, readFreshMarker?.()) : null;
@@ -166,7 +160,7 @@ export function testedTreeReport(env, event, git = (...args) => {
       ...(g4 ? { run_attempt: attempt, port_base: marker.port_base, fresh_marker_digest: digest(JSON.stringify(marker)) } : {}),
       source_config_digest: digest(source), tested_config_digest: digest(actual) };
   } else requireProof(status === '', 'report_dirty_paths');
-  return { schema: 'clued.tested-tree/1', repository: env.GITHUB_REPOSITORY,
+  return { schema: 'whimwren.tested-tree/1', repository: env.GITHUB_REPOSITORY,
     workflow: env.REUSE_WORKFLOW, run_id: run, run_attempt: attempt,
     pr_number: event.pull_request.number, pr_head_sha: event.pull_request.head.sha,
     checkout_sha: checkout, github_sha: env.GITHUB_SHA, tree, isolation };

@@ -61,9 +61,9 @@ class ArchiveDescriptor(unittest.TestCase):
     def test_rename_transition_accepts_job_ids_under_either_job_contract_name(self):
         # Whimwren rename (B4, database contract names): a descriptor names no job contract; its ids are taken when all three are the
         # formula's under the old or under the new name. The default (what ws-prep hashes today) stays the old name.
-        self.assertEqual(tool.JOB_CONTRACTS, ('clued.independent-ci.job/3', 'whimwren.independent-ci.job/3'))
+        self.assertEqual(tool.JOB_CONTRACTS, ('whimwren.independent-ci.job/3', 'whimwren.independent-ci.job/3'))
         d = descriptor()
-        self.assertEqual(d['linuxJobIds'], [tool.job_id_v2(d, r, 'clued.independent-ci.job/3') for r in tool.LINUX_ROLES])
+        self.assertEqual(d['linuxJobIds'], [tool.job_id_v2(d, r, 'whimwren.independent-ci.job/3') for r in tool.LINUX_ROLES])
         new = [tool.job_id_v2(d, r, 'whimwren.independent-ci.job/3') for r in tool.LINUX_ROLES]
         self.assertTrue(set(new).isdisjoint(d['linuxJobIds']))
         self.assertEqual(tool.descriptor_job_ids(json.dumps({**d, 'linuxJobIds': new}).encode(), BATCH), new)

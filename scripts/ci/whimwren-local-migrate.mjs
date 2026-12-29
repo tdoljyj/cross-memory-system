@@ -90,7 +90,7 @@ export async function applyChain(client, { migrations, historicalThrough, log = 
     await client.query('begin');
     try {
       if (step.mode === 'migrate') {
-        await client.query("select set_config('clued.migration_text', $1, true)", [step.text]);
+        await client.query("select set_config('whimwren.migration_text', $1, true)", [step.text]);
         await client.query(MIGRATE_MODE_SQL);
       } else {
         await client.query(step.text);

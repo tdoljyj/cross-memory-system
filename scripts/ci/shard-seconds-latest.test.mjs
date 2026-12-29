@@ -38,10 +38,10 @@ const fetchOf = (routes) => {
 };
 
 const ask = (fetchImpl, baseTable) => latestShardSeconds({
-  repo: 'whimwren/whimwren', workflow: 'clued-required-tests.yml', token: 'secret-token', fetchImpl, baseTable, log,
+  repo: 'whimwren/whimwren', workflow: 'whimwren-required-tests.yml', token: 'secret-token', fetchImpl, baseTable, log,
 });
 
-const runsOf = (branch) => `/actions/workflows/clued-required-tests.yml/runs?branch=${branch}&event=push&status=success&per_page=10`;
+const runsOf = (branch) => `/actions/workflows/whimwren-required-tests.yml/runs?branch=${branch}&event=push&status=success&per_page=10`;
 const RUNS = runsOf('clued-train/staging');
 // B7-1b rename window: the module reads the newest all-green run of both the old and the new staging branch.
 const NEW_RUNS = runsOf('whimwren-train/staging');
@@ -59,13 +59,13 @@ test('最近一次全绿运行：分片作业有 failure 的那条跳过，取�
       { id: 32, name: 'migration-verify-shard-2-of-4', conclusion: 'failure' },
     ] } })],
     ['/actions/runs/100/jobs', response({ json: { jobs: [
-      { id: 21, name: 'clued-cloud-tests-shard-1-of-2', conclusion: 'success' },
-      { id: 22, name: 'clued-cloud-tests-shard-2-of-2', conclusion: 'success' },
+      { id: 21, name: 'whimwren-cloud-tests-shard-1-of-2', conclusion: 'success' },
+      { id: 22, name: 'whimwren-cloud-tests-shard-2-of-2', conclusion: 'success' },
     ] } })],
-    ['/actions/jobs/21/logs', response({ body: '2026-12-01T10:01:00.0000000Z clued-cloud-tests: file-seconds '
+    ['/actions/jobs/21/logs', response({ body: '2026-12-01T10:01:00.0000000Z whimwren-cloud-tests: file-seconds '
       + '{"apps/whimwren-cloud/tests/a.test.mjs":30,"apps/whimwren-cloud/tests/b.test.mjs":12} metronome null\n' })],
-    ['/actions/jobs/22/logs', response({ body: '2026-12-01T10:02:00.0000000Z clued-cloud-tests: whole-seconds '
-      + '{"clued-cloud (apps/whimwren-cloud) node scripts/run-tests.mjs --test {unit-concurrency} {unit-tests}":45}\n' })],
+    ['/actions/jobs/22/logs', response({ body: '2026-12-01T10:02:00.0000000Z whimwren-cloud-tests: whole-seconds '
+      + '{"whimwren-cloud (apps/whimwren-cloud) node scripts/run-tests.mjs --test {unit-concurrency} {unit-tests}":45}\n' })],
   ];
   const { fetchImpl, calls } = fetchOf(routes);
   const base = { 'apps/whimwren-cloud/tests/a.test.mjs': 3, 'scripts/ci/kept.test.mjs': 30 };
@@ -74,7 +74,7 @@ test('最近一次全绿运行：分片作业有 failure 的那条跳过，取�
   assert.match(reason, /100/, 'taken run 100 (run 200 has a failed shard job)');
   assert.equal(table['apps/whimwren-cloud/tests/a.test.mjs'], 30, 'the measured value wins over the repository table');
   assert.equal(table['apps/whimwren-cloud/tests/b.test.mjs'], 12);
-  assert.equal(table['clued-cloud (apps/whimwren-cloud) node scripts/run-tests.mjs --test {unit-concurrency} {unit-tests}'], 45);
+  assert.equal(table['whimwren-cloud (apps/whimwren-cloud) node scripts/run-tests.mjs --test {unit-concurrency} {unit-tests}'], 45);
   assert.equal(table['scripts/ci/kept.test.mjs'], 30, 'the repository table keeps its other keys');
   assert.ok(!calls.some((url) => url.includes('/actions/jobs/31/logs')), 'no log of the run with a failed shard job');
 });
@@ -153,15 +153,15 @@ test('失败只是不做：fetch 抛错、HTTP 500、没有运行、日志里没
 
 test('没 token 时不请求、不抛，只返回原因', async () => {
   const { fetchImpl, calls } = fetchOf([[RUNS, response({ json: { workflow_runs: [] } })], [NEW_RUNS, noRuns()]]);
-  const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'clued-required-tests.yml', token: '',
+  const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'whimwren-required-tests.yml', token: '',
     fetchImpl, baseTable: {}, log });
   assert.equal(table, null);
   assert.ok(reason.length > 0);
   assert.deepEqual(calls, [], 'nothing asked');
 });
 
-test('env 覆盖：WHIMWREN_SHARD_SECONDS_JSON（旧名 CLUED_ 兜底）合格就写成临时表并用它，不合格或为空回退仓库表（打印原因，不失败），未设照旧不发声', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-env-'));
+test('env 覆盖：WHIMWREN_SHARD_SECONDS_JSON（旧名 WHIMWREN_ 兜底）合格就写成临时表并用它，不合格或为空回退仓库表（打印原因，不失败），未设照旧不发声', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-seconds-env-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const lines = [];
   const logged = (line) => lines.push(line);
@@ -171,9 +171,9 @@ test('env 覆盖：WHIMWREN_SHARD_SECONDS_JSON（旧名 CLUED_ 兜底）合格�
   assert.ok(file.startsWith(temp), `written under the temporary directory: ${file}`);
   assert.deepEqual([...readShardSeconds(file).table], [['apps/clued-cloud/tests/a.test.mjs', 40], ['w/b.test.mjs', 7]]);
   // Whimwren 改名 B4：旧名兜底；新名非空时新名说了算（新名不合格就回退仓库表，不再看旧名）。
-  const legacy = shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: good }, temp, logged);
+  const legacy = shardSecondsFileFromEnv({ WHIMWREN_SHARD_SECONDS_JSON: good }, temp, logged);
   assert.deepEqual([...readShardSeconds(legacy).table], [['apps/clued-cloud/tests/a.test.mjs', 40], ['w/b.test.mjs', 7]], 'old name still read');
-  assert.equal(shardSecondsFileFromEnv({ WHIMWREN_SHARD_SECONDS_JSON: 'not json', CLUED_SHARD_SECONDS_JSON: good }, temp, logged),
+  assert.equal(shardSecondsFileFromEnv({ WHIMWREN_SHARD_SECONDS_JSON: 'not json', WHIMWREN_SHARD_SECONDS_JSON: good }, temp, logged),
     SHARD_SECONDS_PATH, 'a non-empty new name wins');
   assert.match(lines.at(-1), /WHIMWREN_SHARD_SECONDS_JSON 不是 JSON/);
   for (const value of ['{"a":-1}', '{"t/a.test.mjs":3.5}', '{"t/a.test.mjs":"9"}', '{"/t/a.test.mjs":9}', '{"t\\\\a.test.mjs":9}',
@@ -217,7 +217,7 @@ test('仓库表只作合并的底：算完表后 scripts/ci/ci-shard-seconds.jso
     ['/actions/runs/100/jobs', response({ json: { jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'success' }] } })],
     ['/actions/jobs/21/logs', response({ body: 'ci-suites: file-seconds {"apps/whimwren-cloud/tests/a.test.mjs":30} metronome null\n' })],
   ]);
-  const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'clued-required-tests.yml', token: 't',
+  const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'whimwren-required-tests.yml', token: 't',
     fetchImpl, baseTable: JSON.parse(before), log });
   assert.ok(table, reason);
   assert.equal(readFileSync(SHARD_SECONDS_PATH, 'utf8'), before, 'the repository table is not written');
@@ -247,17 +247,17 @@ test('命令行：有表写 shard_seconds=<单行 JSON> 并打印 运行/键/摘
   const output = path.join(temp, 'output.txt');
   writeFileSync(output, '');
   const env = { ...process.env, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'whimwren/whimwren',
-    WHIMWREN_SHARD_WORKFLOW: 'clued-required-tests.yml', GITHUB_TOKEN: 'secret-token' };
+    WHIMWREN_SHARD_WORKFLOW: 'whimwren-required-tests.yml', GITHUB_TOKEN: 'secret-token' };
   const run = spawnSync(process.execPath, ['--import', pathToFileURL(hook).href, script], { env, encoding: 'utf8' });
   assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
   const expected = { ...JSON.parse(readFileSync(SHARD_SECONDS_PATH, 'utf8')), 'apps/whimwren-cloud/tests/a.test.mjs': 30 };
   assert.equal(readFileSync(output, 'utf8'), `shard_seconds=${JSON.stringify(expected)}\n`, 'one line of JSON over the repository table');
   assert.match(run.stdout, /^shard-seconds-latest: 运行 100，\d+ 个键（摘要 [0-9a-f]{12}）$/m);
-  // Whimwren 改名 B4：只设旧名 CLUED_SHARD_WORKFLOW 照样读。
+  // Whimwren 改名 B4：只设旧名 WHIMWREN_SHARD_WORKFLOW 照样读。
   writeFileSync(output, '');
   const { WHIMWREN_SHARD_WORKFLOW: workflowName, ...withoutNew } = env;
   const legacy = spawnSync(process.execPath, ['--import', pathToFileURL(hook).href, script],
-    { env: { ...withoutNew, CLUED_SHARD_WORKFLOW: workflowName }, encoding: 'utf8' });
+    { env: { ...withoutNew, WHIMWREN_SHARD_WORKFLOW: workflowName }, encoding: 'utf8' });
   assert.equal(legacy.status, 0, `${legacy.stdout}${legacy.stderr}`);
   assert.equal(readFileSync(output, 'utf8'), `shard_seconds=${JSON.stringify(expected)}\n`, 'the old name is still read');
   // No token: no request, an empty value and the reason, still exit 0.
@@ -295,7 +295,7 @@ const stepsOf = (job) => job.split(/\n {6}- /).slice(1);
 test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outputs 传出，每个跑 --run-selected 的步骤都取 needs.place 的表', () => {
   const cases = [
     ['.github/workflows/whimwren-required-tests.yml', 'whimwren-required-tests.yml',
-      ['clued-cloud-tests', 'ci-suites', 'migration-verify']],
+      ['whimwren-cloud-tests', 'ci-suites', 'migration-verify']],
     ['.github/workflows/whimwren-required-tests-windows.yml', 'whimwren-required-tests-windows.yml', ['ci-suites-windows']],
   ];
   for (const [file, workflow, sharded] of cases) {
@@ -309,9 +309,9 @@ test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outp
     assert.match(compute, /\n {8}continue-on-error: true\n/, `${file}: the auxiliary step never fails the job`);
     // The workflow file comes from GITHUB_WORKFLOW_REF (owner/repo/.github/workflows/<file>@<ref>), so both place jobs stay
     // byte for byte the same (ci-required-selection.test.mjs) and each still reads its own runs, here ${workflow}.
-    assert.ok(!/(?:WHIMWREN|CLUED)_SHARD_WORKFLOW:/.test(compute), `${file}: no literal workflow name in place`);
+    assert.ok(!/(?:WHIMWREN|WHIMWREN)_SHARD_WORKFLOW:/.test(compute), `${file}: no literal workflow name in place`);
     // Whimwren 改名 B4：新名先导出，旧名同值留给 main 上改名前的 shard-seconds-latest.mjs（place 检出的是默认分支）。
-    assert.ok(compute.includes('wf="${GITHUB_WORKFLOW_REF%@*}"; export WHIMWREN_SHARD_WORKFLOW="${wf##*/}" CLUED_SHARD_WORKFLOW="${wf##*/}"\n'),
+    assert.ok(compute.includes('wf="${GITHUB_WORKFLOW_REF%@*}"; export WHIMWREN_SHARD_WORKFLOW="${wf##*/}" WHIMWREN_SHARD_WORKFLOW="${wf##*/}"\n'),
       `${file}: it reads ${workflow} runs`);
     // The table is published once, as a place output every shard job takes from needs.place.
     assert.ok(place.includes('\n      shard_seconds: ${{ steps.shard_seconds.outputs.shard_seconds }}\n'),
@@ -322,7 +322,7 @@ test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outp
       for (const step of stepsOf(job)) {
         if (!/--run-selected /.test(step)) continue;
         wired.push(id);
-        for (const name of ['WHIMWREN_SHARD_SECONDS_JSON', 'CLUED_SHARD_SECONDS_JSON']) {
+        for (const name of ['WHIMWREN_SHARD_SECONDS_JSON', 'WHIMWREN_SHARD_SECONDS_JSON']) {
           assert.ok(step.includes(`\n          ${name}: \${{ needs.place.outputs.shard_seconds }}\n`),
             `${file}/${id}: the --run-selected step takes the table place computed (${name})`);
         }
@@ -339,7 +339,7 @@ test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outp
 // against 4.4, a whole suite without seconds) is now removed by the measured seconds table of the place job (task 1c677eab),
 // and a missing entry weighs 1 second, the median of the table, so a stray new file does not change the packing. The units of
 // `python -m unittest <files>` have no per-file timing in any log either.
-// clued-cloud-tests (2 shards) is outside this block. The Windows suite keeps 7 shards: the same files take about 2.7 times
+// whimwren-cloud-tests (2 shards) is outside this block. The Windows suite keeps 7 shards: the same files take about 2.7 times
 // as long there as the Linux seconds the shared table holds (the 12-03 Windows runs), so the table alone sizes it too small.
 const SHARD_BUDGET_SECONDS = 8 * 60;
 const SHARDED = [

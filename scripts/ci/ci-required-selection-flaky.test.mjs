@@ -438,10 +438,10 @@ test('clock: the same test on the debt list passes', (t) => {
 // failed and then passed when its command ran again (and each quarantined test that failed) to the record directory under
 // RUNNER_TEMP, the artifact the train reads; the quarantine list the server keeps (an anonymous read at the job's start) lets
 // a listed test fail without failing its command: it still runs and is recorded. A list that cannot be read is an empty list.
-const RECORD_DIR = 'clued-flaky-record';
+const RECORD_DIR = 'whimwren-flaky-record';
 // Whimwren 改名 B4: the list file is named under the new name first, the old one as fallback; the job start sets both.
 const LIST_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
-const LEGACY_LIST_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+const LEGACY_LIST_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
 const recordLines = (root) => {
   const dir = path.join(root, RECORD_DIR);
   if (!existsSync(dir)) return [];
@@ -571,7 +571,7 @@ test('quarantine ③: with the list unreachable the suite runs as without one; t
 });
 
 // The two CI entries the workflows call each read the list at the job's start (review R2): --run is what
-// clued-required-tests.yml runs on S (clued-cloud, the source suites, production-schema), --run-selected what the hosted and
+// whimwren-required-tests.yml runs on S (whimwren-cloud, the source suites, production-schema), --run-selected what the hosted and
 // Windows workflows run. Each case runs a copy of this entry the way a workflow does (in Actions, the suite's test failing
 // every time); only the network is replaced, by a preload that answers the list's RPC at the address the copy's own public
 // configuration names.
@@ -603,7 +603,7 @@ globalThis.fetch = async (url) => {
 };\n`);
   const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
   for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_OUTPUT',
-    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, LEGACY_LIST_VARIABLE, 'WHIMWREN_CI_CANDIDATE_PASS', 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
+    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, LEGACY_LIST_VARIABLE, 'WHIMWREN_CI_CANDIDATE_PASS', 'WHIMWREN_CI_CANDIDATE_PASS']) delete env[name];
   return async (args, entries) => {
     await deleteInTest(path.join(temp, RECORD_DIR));
     const ran = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, '.network/answer-list.mjs')).href,
@@ -664,7 +664,7 @@ test('quarantine ⑤: a known-failure command reads its list from the quarantine
   assert.equal(held.calls.length, 1, held.out);
   assert.ok(held.lines.some((line) => line === `::warning title=admission-self-tests known failure::${first} :: known broken`), held.out);
   const other = run(root, base, { suite: 'admission-self-tests', hostEnv: { [LIST_VARIABLE]: list },
-    quarantine: [listed('known broken', { file: first, suite: 'clued-cloud' })] });
+    quarantine: [listed('known broken', { file: first, suite: 'whimwren-cloud' })] });
   assert.equal(other.status, 1, `an entry of another suite does not hold it:\n${other.out}`);
 });
 

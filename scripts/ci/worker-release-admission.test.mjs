@@ -15,7 +15,7 @@ const repository = 'tdoljyj/cross-memory-system';
 const base = `repos/${repository}`;
 const commit = 'c'.repeat(40), other = '0'.repeat(40), first = 'a'.repeat(40), second = 'b'.repeat(40), tree = 'e'.repeat(40);
 const ACTIONS = 15368;
-const required = ['hosted-ci-suites', 'hosted-clued-cloud-tests', 'hosted-migration-verify'];
+const required = ['hosted-ci-suites', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify'];
 
 // 假 GitHub：规则集两条 required_status_checks（另有一项非 Actions 的检查，门不认它），main 的 ref，提交与第二父，逐项检查。
 function github({ tip = commit, compare = 'behind', runs = {}, parentRuns = null, sameTree = false } = {}) {
@@ -31,7 +31,7 @@ function github({ tip = commit, compare = 'behind', runs = {}, parentRuns = null
       { type: 'pull_request' },
       { type: 'required_status_checks', parameters: { required_status_checks: required.slice(0, 2).map(context => ({ context, integration_id: ACTIONS })) } },
       { type: 'required_status_checks', parameters: { required_status_checks: [{ context: required[2], integration_id: ACTIONS },
-        { context: 'kooyumi-work-admission', integration_id: 5368905 }] } },
+        { context: 'whimwren-work-admission', integration_id: 5368905 }] } },
     ];
     const check = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/check-runs\?check_name=([^&]+)&app_id=15368&filter=all&per_page=100&page=1$/.exec(endpoint);
     if (check) {
@@ -61,14 +61,14 @@ test('全绿且是 main 尖端：放行', async () => {
   assert.deepEqual(answer.evidence, [commit]);
   // 必需检查从规则集读：每一项 Actions 检查都按名字读过，非 Actions 的那项不读。
   for (const name of required) assert.ok(requests.some(r => r.includes(`check_name=${name}&`)), name);
-  assert.ok(!requests.some(r => r.includes('kooyumi-work-admission')));
+  assert.ok(!requests.some(r => r.includes('whimwren-work-admission')));
 });
 
 test('必需检查未全绿：拒，逐项列出每一项不绿的检查', async () => {
-  const { api } = github({ runs: { 'hosted-clued-cloud-tests': 'failure', 'hosted-migration-verify': ['success', 'in_progress'] } });
+  const { api } = github({ runs: { 'hosted-whimwren-cloud-tests': 'failure', 'hosted-migration-verify': ['success', 'in_progress'] } });
   const detail = await refusal(admission.admitWorkerRelease({ api, repository, commit }));
   assert.deepEqual(detail.checks.map(c => [c.code, c.field]).sort(),
-    [['check_not_green', 'hosted-clued-cloud-tests'], ['check_not_green', 'hosted-migration-verify']]);
+    [['check_not_green', 'hosted-whimwren-cloud-tests'], ['check_not_green', 'hosted-migration-verify']]);
   assert.ok(!detail.checks.some(c => c.code === 'not_tip'));
 });
 
@@ -130,8 +130,8 @@ test('工作流：deploy、release 在首个改动生产的步骤之前过全绿
   const firstSecret = steps.findIndex(step => /\$\{\{ secrets\./.test(step));
   assert.ok([firstDeploy, grant, queue, bucket, firstSecret].every(i => i > 0), JSON.stringify({ firstDeploy, grant, queue, bucket, firstSecret }));
   assert.ok(at < firstSecret && at < grant && at < queue && at < bucket && at < firstDeploy, JSON.stringify({ at, firstSecret, grant, queue, bucket, firstDeploy }));
-  // 判定不另建一份：没有 clued-release-green.mjs。
-  assert.doesNotMatch(workflow, /clued-release-green/);
+  // 判定不另建一份：没有 whimwren-release-green.mjs。
+  assert.doesNotMatch(workflow, /whimwren-release-green/);
 });
 
 test('命令行入口：工作流主体不符时逐项一次报全，不发任何请求', () => {

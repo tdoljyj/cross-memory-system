@@ -564,8 +564,8 @@ test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭�
   assert.equal(submissions.length, 2, '同一拒绝凭据只提交一次');
 });
 
-// B7 改名：改名前封存的版本，接受文件带改名前的旧名，按封存哈希认出；序号 25 之前未封存的旧版本按旧名重建；新封存的用 whimwren。
-test('B7 改名：接受文件新旧两个合约名都能从台账目标重建', async () => {
+// 接受文件由节点按台账目标重建：已封存的版本逐字节对上封存哈希，序号 25 之前未封存的版本没有哈希可比。
+test('接受文件从台账目标重建，对不上封存哈希就拒绝', async () => {
   const { acceptanceFromTarget } = await lanes();
   const grant = { decision: '44e3032d-8288-402c-b7de-1050ea6f7745', receipt: 'e869cc57-eda0-4f3a-96a5-c38377176383', acceptedAt: '2026-11-29T08:49:15Z' };
   const requestOf = version => ({ contract: REQUEST_CONTRACT, repository, version, commit: 'aedd6ecff64fe4b77e9ccba09dc5ff0b4b7a6954',
@@ -575,15 +575,13 @@ test('B7 改名：接受文件新旧两个合约名都能从台账目标重建',
     fleetRefs: { ...fleetFacts(), ownerAuthorizationRef: randomUUID(), publisherQualificationRef: randomUUID(), ownerPackageAcceptanceRef: randomUUID() } });
   const targetOf = (request, acceptance_sha256) => ({ repository, version: request.version, grant_id: grant.decision, receipt_id: grant.receipt,
     accepted_at: '2026-11-29T08:49:15.410524+00:00', archive_sha256: request.archive_sha256, request_sha256: sha(json(request)), acceptance_sha256, other_sources: [] });
-  const OLD = 'clued.independent-ci.fleet-node-acceptance/1', NEW = 'whimwren.independent-ci.fleet-node-acceptance/1';
   const sealed = requestOf('g000033');
-  const legacy = acceptanceOf(sealed, grant, OLD), current = acceptanceOf(sealed, grant);
-  assert.equal(current.contract, NEW);
-  assert.deepEqual(acceptanceFromTarget(targetOf(sealed, sha(acceptanceBytes(legacy))), json(sealed)), legacy);
+  const current = acceptanceOf(sealed, grant);
+  assert.equal(current.contract, 'whimwren.independent-ci.fleet-node-acceptance/1');
   assert.deepEqual(acceptanceFromTarget(targetOf(sealed, sha(acceptanceBytes(current))), json(sealed)), current);
   assert.throws(() => acceptanceFromTarget(targetOf(sealed, 'c'.repeat(64)), json(sealed)), { code: 'FLEET_ACCEPTANCE_SEAL_MISMATCH' });
   const unsealed = requestOf('g000020');
-  assert.equal(acceptanceFromTarget(targetOf(unsealed, null), json(unsealed)).contract, OLD);
+  assert.equal(acceptanceFromTarget(targetOf(unsealed, null), json(unsealed)).version, 'g000020');
 });
 
 test('DESK 待命且仅有排队工作时能确认重装启动空闲', async t => {

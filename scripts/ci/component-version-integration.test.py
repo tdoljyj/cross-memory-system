@@ -185,7 +185,7 @@ fs.writeFileSync('control-source-observed.json',JSON.stringify({
         real_run, real_which = integration.subprocess.run, integration.shutil.which
         integration.subprocess.run = lambda argv, **kw: (calls.append((argv, kw)) or subprocess.CompletedProcess(argv, status[0]))
         integration.shutil.which = lambda name: "node"
-        app = Path("tree") / "apps" / "clued-cloud"
+        app = Path("tree") / "apps" / "whimwren-cloud"
         try:
             integration._npm_ci(app)
             self.assertEqual(len(calls), 1)

@@ -3,13 +3,8 @@
 import { createHash } from 'node:crypto';
 
 export const COMPONENT_VERSION = '1.0.0';
-// Whimwren rename (B4, database contract names): Native's work_claim_independent_identity_valid_v1 checks this schema and
-// the job contract below. Readers accept both names; a new identity still carries the old schema until the switch PR, because
-// a stored identity (Native reply, ticket journal, revocation record) is compared by digest with one made again from the same
-// job, and the digest covers the schema. See whimwren_改名_20261215/B4_数据库合约名准备_20261225.md.
-export const IDENTITY_SCHEMA = 'clued.independent-ci.publication-identity/1';
-export const IDENTITY_SCHEMA_NEW = 'whimwren.independent-ci.publication-identity/1';
-const IDENTITY_SCHEMAS = Object.freeze([IDENTITY_SCHEMA, IDENTITY_SCHEMA_NEW]);
+// Native's work_claim_independent_identity_valid_v1 checks this schema and the job contract below.
+export const IDENTITY_SCHEMA = 'whimwren.independent-ci.publication-identity/1';
 export const APP_ID = 5368905;
 // Whimwren rename B7 step 3: the App posts the new names. A new identity always carries the new name.
 export const CHECKS = Object.freeze({
@@ -25,15 +20,15 @@ export const CHECKS = Object.freeze({
 // Such a stored identity still validates, so it can be read back, revoked or drained; its effect key stays the one
 // made from its own name. No new identity is made under an old name.
 export const STORED_OLD_CHECK_NAMES = Object.freeze({
-  'work-admission': 'kooyumi-work-admission',
-  'control-admission': 'kooyumi-admission-verified',
-  'control-merge-slot': 'kooyumi-merge-slot',
+  'work-admission': 'whimwren-work-admission',
+  'control-admission': 'whimwren-admission-verified',
+  'control-merge-slot': 'whimwren-merge-slot',
 });
 const nameOfRole = (role, name) => name === CHECKS[role] || (Object.hasOwn(STORED_OLD_CHECK_NAMES, role) && name === STORED_OLD_CHECK_NAMES[role]);
 // The job id is sha256 of [contract, ...fields], so it is domain-separated by the job's own contract string. A job carries its
 // contract; each name is checked with its own formula, so a job made under either name keeps its id. The writer
 // (job-v2.mjs makeJobV2) still makes the old name.
-export const JOB_CONTRACTS = Object.freeze(['clued.independent-ci.job/3', 'whimwren.independent-ci.job/3']);
+export const JOB_CONTRACTS = Object.freeze(['whimwren.independent-ci.job/3']);
 const JOB_KEYS = ['contract', 'id', 'repo', 'pr', 'headSha', 'baseSha', 'testSha', 'role', 'sourceManifestSha256', 'createdAt', 'attempt'];
 const JOB_ID_FIELDS = ['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt'];
 const CLAIM_KEYS = ['claim_id', 'fence', 'execution_epoch'];
@@ -81,7 +76,7 @@ function publicationKey(effect) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 export function validateIndependentPublicationIdentity(value) {
-  if (!exact(value, IDENTITY_KEYS) || !IDENTITY_SCHEMAS.includes(value.schema) || value.provider !== 'independent-ci'
+  if (!exact(value, IDENTITY_KEYS) || value.schema !== IDENTITY_SCHEMA || value.provider !== 'independent-ci'
     || !jobValid(value.job) || !claimValid(value.claim) || value.app_id !== APP_ID
     || !nameOfRole(value.job.role, value.check_name) || !pattern(value.controller_id, UUID)) fail('independent_publication_identity_invalid');
   const effect = effectKey(value.job, value.claim, value.check_name);

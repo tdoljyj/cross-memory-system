@@ -22,20 +22,20 @@ const pending = { status: "ok", consumed: false, owner_request: { request_id: RE
   bundle: [{ request_id: REQUEST, action: "migration.production" }, { request_id: OTHER, action: "release.production" }] } };
 
 // FABLE-release-identity-autonomous-20261119 §3.1 test 12: the release
-// identity is the database login of the clued-release environment. No token,
+// identity is the database login of the whimwren-release environment. No token,
 // no PostgREST door, no advisory switch remains in the workflow or the script.
 test("release door v1: no release token, no PostgREST door, no advisory mode", () => {
   for (const [name, text] of [["workflow", WORKFLOW], ["script", SCRIPT]]) {
-    for (const gone of [/CLUED_RELEASE_TOKEN/, /\/rest\/v1\//, /clued_owner_grant_door_consume_v1/, /CLUED_RELEASE_GRANT_ENFORCE/, /\bfetch\(/]) {
+    for (const gone of [/WHIMWREN_RELEASE_TOKEN/, /\/rest\/v1\//, /clued_owner_grant_door_consume_v1/, /WHIMWREN_RELEASE_GRANT_ENFORCE/, /\bfetch\(/]) {
       assert.doesNotMatch(text, gone, `${name} still names ${gone}`);
     }
   }
   // The door is called through the renamed schema (migration 20261217000000 moved it to whimwren_private).
   assert.equal(DOOR_FUNCTION, "whimwren_private.release_door_v1(jsonb)");
   for (const [name, text] of [["workflow", WORKFLOW], ["script", SCRIPT]]) assert.doesNotMatch(text, /clued_private/, `${name} still calls the old schema`);
-  // The old token-and-PostgREST script clued-release-grant.mjs is deleted with
+  // The old token-and-PostgREST script whimwren-release-grant.mjs is deleted with
   // the Host publisher package (Task 57445713); the workflow must not name it.
-  assert.doesNotMatch(WORKFLOW, /clued-release-grant\.mjs/);
+  assert.doesNotMatch(WORKFLOW, /whimwren-release-grant\.mjs/);
   // The script runs after npm ci with NODE_OPTIONS='' and loads only Node's own modules.
   const imports = [...SCRIPT.matchAll(/^import .* from "([^"]+)";$/gm)].map((match) => match[1]);
   assert.ok(imports.length > 0);
@@ -93,8 +93,8 @@ test("release door v1: a consumed grant admits, a pending request prints its lin
   assert.match(renderSummary(r), /同时覆盖 `migration.production` 和 `release.production`/);
   r = explain({ mode: "deploy", answerText: JSON.stringify(pending), errorText: "", env: env({ WHIMWREN_CONFIRM_ORIGIN: "https://example.test/" }) });
   assert.equal(r.confirm_url, `https://example.test/confirm/${REQUEST}`);
-  // Whimwren rename: the old CLUED_CONFIRM_ORIGIN still counts until the delete-old-names change.
-  r = explain({ mode: "deploy", answerText: JSON.stringify(pending), errorText: "", env: env({ CLUED_CONFIRM_ORIGIN: "https://old.example.test/" }) });
+  // Whimwren rename: the old WHIMWREN_CONFIRM_ORIGIN still counts until the delete-old-names change.
+  r = explain({ mode: "deploy", answerText: JSON.stringify(pending), errorText: "", env: env({ WHIMWREN_CONFIRM_ORIGIN: "https://old.example.test/" }) });
   assert.equal(r.confirm_url, `https://old.example.test/confirm/${REQUEST}`);
   r = explain({ mode: "deploy", answerText: JSON.stringify({ status: "ok", consumed: false, owner_request: { confirm_path: "https://evil/x" } }), errorText: "", env: env() });
   assert.equal(r.confirm_url, null, "only a /confirm/<id> path becomes a link");
@@ -151,7 +151,7 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
 // 76476d30: the release door itself stays; only the names of the retired
 // token, advisory switch, grant script and "release-door" binding role are gone
 // from tracked files. Every hit is reported at once as file:line:word.
-const RETIRED_WORDS = ["CLUED_RELEASE_GRANT_ENFORCE", "CLUED_RELEASE_TOKEN", "clued-release-grant", "发布门口", "'release-door'"];
+const RETIRED_WORDS = ["WHIMWREN_RELEASE_GRANT_ENFORCE", "WHIMWREN_RELEASE_TOKEN", "whimwren-release-grant", "发布门口", "'release-door'"];
 const RAW_EXEMPT_PREFIXES = [
   "apps/clued-cloud/supabase/migrations/", // history, never rewritten
   "apps/clued-cloud/supabase/ledger/",

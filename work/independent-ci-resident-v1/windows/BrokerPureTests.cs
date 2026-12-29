@@ -307,7 +307,7 @@ public static class BrokerPureTests
         Func<string, string> sign = c => "sig";
         var body = RunnerJit.Body(slot, "X", "Y", new string('f', 64), new DateTime(2026, 12, 11, 1, 2, 3, DateTimeKind.Utc), c => { Yes(!c.Contains("signature"), "jit-signs-unsigned"); return "sig"; });
         Yes(string.Join(",", body.Keys) == "contract,identity_fingerprint,identity_public_jwk,issued_at,signature,slot", "jit-body-keys");
-        Yes((string)body["issued_at"] == "2026-12-11T01:02:03.000Z" && (string)body["contract"] == "clued.ci-runner-jit/1", "jit-body-values");
+        Yes((string)body["issued_at"] == "2026-12-11T01:02:03.000Z" && (string)body["contract"] == "whimwren.ci-runner-jit/1", "jit-body-values");
         Refused(() => RunnerJit.Body("..\\x","X", "Y", "f", DateTime.UtcNow, sign), "RUNNER_JIT_REQUEST_REFUSED", "jit-body-slot");
         Yes(RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\"}") == slot, "jit-request");
         Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\",\"x\":1}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-extra");
@@ -323,7 +323,7 @@ public static class BrokerPureTests
         Refused(() => RunnerJit.Decode(500, "<html>"), "RUNNER_JIT_ISSUER_REFUSED", "jit-html");
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-no-code");
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[\"a\\nb\"]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-code-shape");
-        Yes(RunnerJit.Issuer == "https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit", "jit-issuer-is-the-worker-endpoint");
+        Yes(RunnerJit.Issuer == "https://whimwren-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit", "jit-issuer-is-the-worker-endpoint");
         // cbe653ca step 4: the Linux slots sign through the same broker; other platforms and unpadded numbers stay refused
         Yes(RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"whimwren-ci-company-linux-01\"}") == "whimwren-ci-company-linux-01", "jit-request-linux");
         Yes((string)RunnerJit.Body("whimwren-ci-company-linux-01", "X", "Y", new string('f', 64), DateTime.UtcNow, sign)["slot"] == "whimwren-ci-company-linux-01", "jit-body-linux");

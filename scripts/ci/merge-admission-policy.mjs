@@ -8,7 +8,7 @@
 // file itself and whatever the policy adds), `docs` (narrative text no job
 // executes) and `code` (everything else). A pull request takes the strictest
 // layer of all its paths. One global state (§4), the Owner's repository
-// variable WHIMWREN_MERGE_ADMISSION_STATE (or the old CLUED_MERGE_ADMISSION_STATE), picks the row of the table:
+// variable WHIMWREN_MERGE_ADMISSION_STATE, picks the row of the table:
 //
 //   normal      the policy file's `rules.normal` rows (unset means normal)
 //   efficiency  the policy file's `rules.efficiency` rows
@@ -34,13 +34,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const POLICY_PATH = "config/merge-admission-policy.json";
-export const POLICY_SCHEMA = "clued.merge-admission-policy/1";
-// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；config/merge-admission-policy.json 被钉住，换写新名另一个 PR。
-export const POLICY_SCHEMAS = Object.freeze(["whimwren.merge-admission-policy/1", POLICY_SCHEMA]);
-// Whimwren 改名（B4）：状态变量先认新名，旧名兜底（映射表 b4-admission-variables），旧名在 B4 收尾 PR 删。
+export const POLICY_SCHEMA = "whimwren.merge-admission-policy/1";
 export const STATE_VARIABLE = "WHIMWREN_MERGE_ADMISSION_STATE";
-export const OLD_STATE_VARIABLE = "CLUED_MERGE_ADMISSION_STATE";
-export const STATE_VARIABLES = Object.freeze([STATE_VARIABLE, OLD_STATE_VARIABLE]);
 export const STATES = Object.freeze(["normal", "frozen", "efficiency"]);
 // Strictest first: a pull request takes the first layer any of its paths has.
 export const LAYERS = Object.freeze(["protected", "code", "docs"]);
@@ -55,15 +50,10 @@ export const CORE_PROTECTED_PATHS = Object.freeze([
   // Every workflow, and what the jobs holding secrets run: the CI and release
   // scripts (including the admission job's own self-tests and this policy),
   // the runner check, the release scripts and the dependencies they load, the
-  // Worker deploy configuration, and where admission asks Clued.
+  // Worker deploy configuration, and where admission asks Whimwren.
   ".github/**",
   "scripts/ci/**",
   "scripts/runner/**",
-  "apps/clued-cloud/scripts/**",
-  "apps/clued-cloud/package.json",
-  "apps/clued-cloud/package-lock.json",
-  "apps/clued-cloud/wrangler*.jsonc",
-  "apps/clued-cloud/app/supabase-public-config.ts",
   // Whimwren 改名 B5-T1 过渡：应用目录将整体挪到 apps/whimwren-cloud；新位置的同一批文件在挪动之前就受保护，
   // 挪动后的脚本和配置不会有一刻不受保护。旧位置的五条留到收尾（B8）再删。
   "apps/whimwren-cloud/scripts/**",
@@ -193,24 +183,18 @@ function checkPaths(value, where, errors, { negation, catchAll }) {
 
 // The boarding gate (PLAN-cicd-endstate-v3-20261130 §1.3, §2.2 戊′): the light checks a member's head must carry before the train
 // composes it, one entry per (check, workflow file, job name, App). Entries of one check are alternatives: any one passed passes it.
-// The checks run on the pull request's head, never on S, so main's ruleset does not list them. clued-boarding.yml carries four
+// The checks run on the pull request's head, never on S, so main's ruleset does not list them. whimwren-boarding.yml carries four
 // light jobs (K7b adds the fourth, affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1). The policy file may set `boarding`
 // (a new key is a two-step change, policyFileFindings); absent, this list applies.
 export const ACTIONS_APP_ID = 15368;
 export const BOARDING_DEFAULT = Object.freeze([
-  ["gitleaks", ".github/workflows/clued-boarding.yml", "gitleaks"],
-  ["trivy", ".github/workflows/clued-boarding.yml", "trivy"],
-  ["contract-placement", ".github/workflows/clued-boarding.yml", "contract-placement"],
+  ["gitleaks", ".github/workflows/whimwren-boarding.yml", "gitleaks"],
+  ["trivy", ".github/workflows/whimwren-boarding.yml", "trivy"],
+  ["contract-placement", ".github/workflows/whimwren-boarding.yml", "contract-placement"],
   // 9fa79920 (framework revision 33): parts = the job-name prefix of the entry's matrix parts (affected-part-N, affected-part-windows-N);
-  // the train reads a finished red part as the check's red before the aggregate job ends. A test holds it equal to clued-boarding.yml.
-  ["affected-tests", ".github/workflows/clued-boarding.yml", "affected-tests", "affected-part-"],
+  // the train reads a finished red part as the check's red before the aggregate job ends. A test holds it equal to whimwren-boarding.yml.
+  ["affected-tests", ".github/workflows/whimwren-boarding.yml", "affected-tests", "affected-part-"],
 ].map(([check, workflow, job, parts]) => Object.freeze({ check, workflow, job, app: ACTIONS_APP_ID, ...(parts ? { parts } : {}) })));
-// Whimwren 改名 B4 批三 PR-α（双认）：上车门条目的工作流文件名新旧都认——运行在 whimwren-boarding.yml 下时按旧条目的同一 job 名认。
-// 工作流文件要到 PR-β 才改名，新名此刻还不存在；旧名的条目与映射到 B8 删。
-export const BOARDING_WORKFLOW_ALIASES = Object.freeze({
-  ".github/workflows/clued-boarding.yml": Object.freeze([".github/workflows/clued-boarding.yml", ".github/workflows/whimwren-boarding.yml"]),
-});
-export const boardingWorkflowsOf = (entry) => BOARDING_WORKFLOW_ALIASES[entry?.workflow] ?? [entry?.workflow];
 const BOARDING_KEYS = Object.freeze(["check", "workflow", "job", "app", "parts"]);
 const BOARDING_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const BOARDING_WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/;
@@ -264,10 +248,10 @@ export function loadPolicy(text) {
   if (!isObject(doc)) return { policy: null, errors: [`${POLICY_PATH} is not a JSON object`] };
   unknownKeys(doc, ["schema", "version", "about", "state_variable", "merge_slot_hard_cap_minutes", "boarding", "layers", "rules"], "policy", errors);
   const boarding = Object.hasOwn(doc, "boarding") ? checkBoarding(doc.boarding, errors) : BOARDING_DEFAULT;
-  if (!POLICY_SCHEMAS.includes(doc.schema)) errors.push(`policy.schema: must be ${POLICY_SCHEMA}`);
+  if (doc.schema !== POLICY_SCHEMA) errors.push(`policy.schema: must be ${POLICY_SCHEMA}`);
   if (!Number.isInteger(doc.version) || doc.version < 1) errors.push("policy.version: must be a positive integer");
   if (Object.hasOwn(doc, "about") && typeof doc.about !== "string") errors.push("policy.about: must be a string");
-  if (!STATE_VARIABLES.includes(doc.state_variable)) errors.push(`policy.state_variable: must be ${STATE_VARIABLES.join(" or ")}`);
+  if (doc.state_variable !== STATE_VARIABLE) errors.push(`policy.state_variable: must be ${STATE_VARIABLE}`);
   let hardCap = HARD_CAP_DEFAULT_MINUTES;
   if (Object.hasOwn(doc, "merge_slot_hard_cap_minutes")) {
     const [min, max] = HARD_CAP_RANGE_MINUTES;
@@ -339,10 +323,9 @@ export function readPolicy(workspace, readFile = fs.readFileSync) {
 
 // The Owner's state variable (§4). Unset or empty is normal; anything that is
 // not exactly one of the three states (surrounding blanks aside) is frozen.
-// The new name first: the first of the two with a value other than blanks is the state.
 export function resolveState(env) {
-  const source = STATE_VARIABLES.find((name) => String((env && env[name]) ?? "").trim());
-  const value = source ? String(env[source]).trim() : "";
+  const source = STATE_VARIABLE;
+  const value = String((env && env[source]) ?? "").trim();
   if (!value) return { state: "normal", source: "default" };
   if (STATES.includes(value)) return { state: value, source };
   return { state: "frozen", source, error: `${source}=${plain(value)} is not one of ${STATES.join(", ")}` };
@@ -421,6 +404,5 @@ export function parseModeLabel(title) {
   return match ? { state: match[1], layer: match[2], reruns_per_head: Number(match[3]) } : null;
 }
 
-// Whimwren rename B7 step 3: readers accept only the new check names (whimwren-*); the old names (kooyumi-*, clued-*) are
-// refused. True when name is exactly the check name expected.
+// True when name is exactly the check name expected.
 export const isCheckName = (name, expected) => typeof name === "string" && name === expected;

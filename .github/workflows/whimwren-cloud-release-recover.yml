@@ -2,8 +2,8 @@ name: whimwren-cloud-release-recover
 
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 §2.2 丙): a release cut off after its first deploy (runner
 # lost, force-cancelled) runs neither its always() steps nor its rollback job, and its job outputs are empty. Its record
-# left the runner before the grant as the artifact whimwren-cloud-worker-versions (clued-cloud-worker-versions before
-# the rename; both are read). This workflow follows every completed run of the two release entries, whatever its
+# left the runner before the grant as the artifact whimwren-cloud-worker-versions.
+# This workflow follows every completed run of the two release entries, whatever its
 # conclusion, and needs nothing from that run but the Actions API:
 #   decide  - outside the lock, no environment, no secret: is the run unsettled after its first deploy?
 #   recover - under the release lock, in the release environment: roll back to the newest record when production no

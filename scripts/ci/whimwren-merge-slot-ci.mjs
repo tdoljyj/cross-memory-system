@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Merge Admission v0.1 §7.3, step 3 of §13 (Task 3576d10d; Owner Decisions
-// 4f576896 and 1fb7f6b3): the merge slot follows CI. The clued-merge-slot-ci
+// 4f576896 and 1fb7f6b3): the merge slot follows CI. The whimwren-merge-slot-ci
 // workflow runs this on the default branch, with the CI admission Binding's
 // token, whenever a CI workflow run of a pull request completes and by hand;
 // the hourly re-verification runs it too. It reports the CI state of each
@@ -35,8 +35,8 @@
 // at the head is byte for byte the default branch's (git blob SHA). The
 // whimwren-merge-slot check is not counted: it is the slot's result, not CI's.
 //
-// It runs from clued-merge-slot-ci.yml (a CI workflow of a pull request
-// completed) and as a step of the hourly clued-work-admission-reverify run.
+// It runs from whimwren-merge-slot-ci.yml (a CI workflow of a pull request
+// completed) and as a step of the hourly whimwren-work-admission-reverify run.
 //
 // GitHub requests per run: one list of open pull requests, and for each pull request
 // that holds a slot one complete check-run snapshot, one complete PR run list and, while something
@@ -61,7 +61,7 @@ import {
   MERGE_SLOT_CHECK_NAME,
   appChecksOnHead,
   checkNamesPullRequest,
-  cluedRpc,
+  whimwrenRpc,
   githubJson,
   githubPaged,
   resolvePullRequestBinding,
@@ -75,7 +75,7 @@ import { resolveMode, isCheckName } from "./merge-admission-policy.mjs";
 import { normalizePRTaskBinding } from './whimwren-pr-task-binding.mjs';
 import { githubGraphReader, githubAttemptLogReader, observeCompletedSource, createExecutionQualifier } from "./whimwren-gated-proof-runtime.mjs";
 
-import {cleanupManagedAutoMerge,renamedSetting} from "./whimwren-managed-auto-merge.mjs";
+import {cleanupManagedAutoMerge} from "./whimwren-managed-auto-merge.mjs";
 
 export const TOUCH_RPC = "whimwren_work_merge_slot_touch_v1";
 export const HOLDERS_RPC = "whimwren_work_merge_slot_holders_v1";
@@ -137,7 +137,7 @@ export function selectHolderBinding(holder, candidates, repository) {
 export const ACTIONS_APP_ID = 15368;
 export const INDEPENDENT_CI_APP_ID = 5368905;
 // The main ruleset's mapping before 2026-10-20 (docs/maintenance/
-// kooyumi-ci-check-cutover.md), by (name, app id). Design A2 (Owner Decisions
+// whimwren-ci-check-cutover.md), by (name, app id). Design A2 (Owner Decisions
 // 89945332, 22b0e0ed): nothing counts by this list any more. The reporter and
 // the merge executor read the ruleset's actual required checks
 // (requiredChecksOf), so App 5368905 today, and an Owner's temporary
@@ -205,7 +205,7 @@ const INDEPENDENT_EXTERNAL_ID = new RegExp("^independent-ci:(?:" + [
   "control:(control-admission|control-merge-slot):v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}",
 ].join("|") + ")$");
 // Whimwren rename B7 step 3: App 5368905's writers post the new names, so its checks are read under the new names only
-// (the old names kooyumi-admission-verified, kooyumi-merge-slot and kooyumi-work-admission are refused).
+// (the old names whimwren-admission-verified, whimwren-merge-slot and whimwren-work-admission are refused).
 const INDEPENDENT_CONTROL_ROLE = Object.freeze({ "whimwren-admission-verified": "control-admission", "whimwren-merge-slot": "control-merge-slot" });
 const INDEPENDENT_WORK_ADMISSION = Object.freeze(["whimwren-work-admission"]);
 export function independentCheckBindsPullRequest(check, { headSha, prNumber, repository } = {}) {
@@ -494,7 +494,7 @@ export async function ciStateOf(fetchImpl, env, repository, headSha, workflows, 
   return { state: "idle", reason: "no CI result yet and no CI run active", checks };
 }
 
-// The clued-admission App (5164952) posts the failing slot check below. It
+// The whimwren-admission App (5164952) posts the failing slot check below. It
 // does so only where the rules take whimwren-merge-slot from that App (or from
 // any App, or name no source). Where the independent CI (5368905) owns the
 // check, its stage 8 publishes it only for a live slot at the queue head, and
@@ -530,9 +530,8 @@ async function reportMergeSlotsCore({ env, event, eventName, fetchImpl, workspac
   const openPulls=await githubPaged(fetchImpl,env,`/repos/${repository}/pulls?state=open`);
   const cleanup=await cleanupManagedAutoMerge({env,fetchImpl,pulls:openPulls});
   result.managed_cleanup=cleanup.actions;result.notices.push(...cleanup.notices);result.errors.push(...cleanup.errors);
-  // Whimwren 改名 B4：先认 WHIMWREN_CONTEXT_READ_TOKEN，没有再认旧的 CLUED_CONTEXT_READ_TOKEN。
-  if (!String(renamedSetting(env, "CONTEXT_READ_TOKEN") ?? "").trim()) {
-    result.errors.push(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set."));
+  if (!String(env.WHIMWREN_CONTEXT_READ_TOKEN ?? "").trim()) {
+    result.errors.push(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN is not set."));
     return result;
   }
 
@@ -562,7 +561,7 @@ async function reportMergeSlotsCore({ env, event, eventName, fetchImpl, workspac
   const scopes = [...new Set(candidates.map(({ binding }) => binding.scope))].sort();
   const live = [];
   for (const scope of scopes) {
-    const response = await cluedRpc(fetchImpl, env, workspace, HOLDERS_RPC, { scope, repository });
+    const response = await whimwrenRpc(fetchImpl, env, workspace, HOLDERS_RPC, { scope, repository });
     // Merged before migration 20261009010000 was applied: nothing to report yet (review MINOR-6).
     if (notDeployed(response)) {
       result.notices.push(`${HOLDERS_RPC} is not deployed yet (migration 20261009010000); nothing reported`);
@@ -631,7 +630,7 @@ async function reportMergeSlotsCore({ env, event, eventName, fetchImpl, workspac
           Object.assign(report, { ci_state: 'idle', reason: 'Native PR Task/current-claim authority changed before reporting CI' });
           result.reports.push(report); continue;
         }
-        const response = await cluedRpc(fetchImpl, env, workspace, TOUCH_RPC, {
+        const response = await whimwrenRpc(fetchImpl, env, workspace, TOUCH_RPC, {
           scope, pr_ref: prRef, head_sha: pr.head.sha, ci_state: seen.state,
           ...(seen.state === "failed" ? { reason: [...seen.reason.replace(/[\x00-\x1f\x7f-\x9f]/g, " ")].slice(0, 300).join("") } : { hard_cap_minutes: hardCap }),
         });
@@ -672,7 +671,7 @@ export async function reportMergeSlots(args) {
 }
 
 export function renderSummary(result) {
-  const lines = ["## clued-merge-slot-ci", "", `Event \`${result.event || "?"}\` · hard cap ${result.hard_cap_minutes} minutes`, ""];
+  const lines = ["## whimwren-merge-slot-ci", "", `Event \`${result.event || "?"}\` · hard cap ${result.hard_cap_minutes} minutes`, ""];
   if (!result.holders.length) lines.push("No open pull request holds a merge slot.");
   for (const holder of result.holders) {
     lines.push(`- slot of claim \`${holder.claim_id}\` on ${holder.bound_pr ?? "no pull request"}${holder.open ? "" : " (not an open pull request into the default branch)"}, until ${holder.merge_slot_until ?? "?"}`);

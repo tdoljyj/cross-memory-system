@@ -36,7 +36,7 @@ test("workflows: the admission and re-verification jobs read the state variable;
   // B4：工作流读的仓库变量已是新名；作业里的环境变量名两个都认（脚本先认新名），工作流改成新名另一个 PR 做。
   assert.ok(STATE_VARIABLES.some((name) => admit.includes(`${name}: \${{ vars.${STATE_VARIABLE} }}`)));
   assert.deepEqual(STATE_VARIABLES, [STATE_VARIABLE, OLD_STATE_VARIABLE]);
-  const post = admission.slice(admission.indexOf("- name: Post the result as the clued-admission App"), admission.indexOf("--mode app-check"));
+  const post = admission.slice(admission.indexOf("- name: Post the result as the whimwren-admission App"), admission.indexOf("--mode app-check"));
   assert.ok(post.includes("ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}"));
   // Step 2: a pull request that is no longer open is not judged.
   assert.match(admission, /^ {6}github\.event\.action != 'closed' &&\n {6}github\.event\.pull_request\.state == 'open' &&\n/m);
@@ -89,10 +89,10 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   const listed = /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]$/m.exec(train)[1].split(",").map((name) => name.trim());
   const workflowNames = files.map((file) => /^name: (.+)$/m.exec(fs.readFileSync(path.join(workflows, file), "utf8"))?.[1]);
   const renamedTo = ["whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"];
-  const oldNames = ["clued-boarding", "clued-required-tests", "clued-required-tests-windows"];
-  // 改名 B7 第 2 步（写侧只用新名）：准入工作流的 name 已换成 whimwren-work-admission；旧名 kooyumi-work-admission 作为双认
+  const oldNames = ["whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"];
+  // 改名 B7 第 2 步（写侧只用新名）：准入工作流的 name 已换成 whimwren-work-admission；旧名 whimwren-work-admission 作为双认
   // 并列保留到第 3 步，它不再是任何工作流的 name。
-  const admissionOld = "kooyumi-work-admission";
+  const admissionOld = "whimwren-work-admission";
   for (const name of listed) {
     if (oldNames.includes(name) || name === admissionOld) continue;
     assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);

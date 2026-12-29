@@ -71,7 +71,7 @@ node R/rollout/fleet/accept.mjs run --request <目录>\fleet-node-<version>.acce
 | `ROLLOUT_STOPPED` | `stage = accept`：Owner 拒绝（终局）、请求过期、工作流没开出请求（`FLEET_ACCEPTANCE_NOT_OPENED`）、seal 输入错误或连续出错满 30 分钟；`stage = node`：本机回滚或被拒（`node`、`outcome`、`code`），请求没被接手（`ROLLOUT_REQUEST_NOT_TAKEN`），升级代理没在跑（`ROLLOUT_UPGRADER_NOT_RUNNING`） | 1 | 见 0.5；不碰下一台。重跑不会再投同一个请求（记录在 `--work` 里），同一个包第二次请求归 Owner（服务端规则） |
 | `ROLLOUT_REFUSED` | 输入不对（`code`，如 `USAGE`；`--decision-record` 也是 `USAGE`） | 1 | 按 `code` 改正 |
 
-全队各节点最近报告的 Source 由门读出（件 B `accept-door.mjs` 的 `readFleet({ resource })`，资源由接受请求文件算出，匿名读 `public.clued_fleet_accept_status_v1`，已批时带各登记节点的名字、Source、是否暂停）；读不到、读回为空、缺本机或节点名重复，都算读不到：当班节点不发请求，第 3 步答 `ROLLOUT_WAITING_OTHER_NODES`、`code = ROLLOUT_FLEET_UNREADABLE`，不会答 `ROLLOUT_DONE`。TURING 的 `upgrade\inbox` 只有该节点的操作员会话能写，所以这一阶段 TURING 那一步仍由 DESK 经 Desktop Commander 跑 0.3 那条命令；节点自己读目标升级（G9）落地后这一步和本命令的等待一起删掉。
+全队各节点最近报告的 Source 由门读出（件 B `accept-door.mjs` 的 `readFleet({ resource })`，资源由接受请求文件算出，匿名读 `public.whimwren_fleet_accept_status_v1`，已批时带各登记节点的名字、Source、是否暂停）；读不到、读回为空、缺本机或节点名重复，都算读不到：当班节点不发请求，第 3 步答 `ROLLOUT_WAITING_OTHER_NODES`、`code = ROLLOUT_FLEET_UNREADABLE`，不会答 `ROLLOUT_DONE`。TURING 的 `upgrade\inbox` 只有该节点的操作员会话能写，所以这一阶段 TURING 那一步仍由 DESK 经 Desktop Commander 跑 0.3 那条命令；节点自己读目标升级（G9）落地后这一步和本命令的等待一起删掉。
 
 ### 0.3 每台节点：同一条命令
 
@@ -185,7 +185,7 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
    - 已有 Release（上次中途停下）：Release 上已有的每个资产都与构建输出**按字节**核（大小相同不等于同一次构建：tar 按 512 字节对齐）：GitHub 报出该资产的摘要（`release view --json assets` 的 `digest`，`sha256:<hex>`）时，直接拿它与构建输出的 sha256 比，**不下载**；没有摘要时，才用 `gh api -H "Accept: application/octet-stream" -H "Range: bytes=<已有>-" <asset apiUrl>` 读回：断流就从已收到的字节接着要（续传，不整份重下），读够大小后核 sha256，不符删掉这份 `.part` 从头再读一次、仍不符即拒。`SHA256SUMS`、`release.json` 和两个节点入口文件都这样核；tar 这样核过后留给第 6 步复用，不再读第二次。任何一个不同即在补传之前拒绝（`ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES` / `ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS`），说明那是另一次构建的 Release，不覆盖；相同则只补传缺的资产（不覆盖已有的）。
 6. 把 kit 与镜像放进 `--out`，Release 上缺的 kit、镜像与 `fleet-node-<version>.first-install.SHA256SUMS` 补传。Release 上已有的按**内容**比，不按大小：相同不重传，不同的镜像或 sums 替换；Release 上是另一份 kit 则拒绝。sums 读回整份比对，整个请求再按同一核对比一遍 Release。接受请求先作为 Release 资产 `fleet-node-<version>.acceptance-request.json` 上传（不加 `--clobber`，读回整份比对；Release 上已有同字节的不重传，是另一份即拒绝 `PREPARE_REQUEST_ON_RELEASE_DIFFERENT`，不替换：发布工作流从 Release 读它），最后写进 `--out`（文件整份写成或不写）。
 
-接受请求（合同 `clued.independent-ci.fleet-node-acceptance-request/1`）只有这些字段：`version`、`archive_sha256`、`commit`、`repository`、`ciSourceManifestSha256`、`firstInstallKitSha256`，以及上面六项 `fleetRefs`。**没有 Decision 字段**：这就是摆给 Owner 的那一份。输出里还有 `requestSha256`（请求文件的 sha256）：`seal` 向接受门开的那条请求就绑在它上面（4.3）。上传中途断了，原样重跑同一条命令（同一个 `--out`）即可。
+接受请求（合同 `whimwren.independent-ci.fleet-node-acceptance-request/1`）只有这些字段：`version`、`archive_sha256`、`commit`、`repository`、`ciSourceManifestSha256`、`firstInstallKitSha256`，以及上面六项 `fleetRefs`。**没有 Decision 字段**：这就是摆给 Owner 的那一份。输出里还有 `requestSha256`（请求文件的 sha256）：`seal` 向接受门开的那条请求就绑在它上面（4.3）。上传中途断了，原样重跑同一条命令（同一个 `--out`）即可。
 
 ### 4.2 候选演练（接受之前）
 
@@ -205,7 +205,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 只读接受请求，**不碰节点、不取 kit**。先做它自己能拒的全部核对：请求的合同与文件名、`fleetRefs` 不是演练保留值、请求变成接受文件后的整份合同、`--drill-receipt`、候选 commit 已在 main 上、同一个“请求对 Release”的核对，以及 Release 上的接受请求资产与本地文件同字节（`SEAL_REQUEST_NOT_ON_RELEASE`）。都过了才问门，所以 Owner 不会被请去批一个 `seal` 会拒的东西。门（`rollout/fleet/accept-door.mjs`）两个出口：
 
-- 读：匿名 RPC `clued_fleet_accept_status_v1`，入参 `{ "p_resource": "fleet-node:<owner>/<repo>/<version>/<tar sha256>/<接受请求文件的 sha256>" }`；
+- 读：匿名 RPC `whimwren_fleet_accept_status_v1`，入参 `{ "p_resource": "fleet-node:<owner>/<repo>/<version>/<tar sha256>/<接受请求文件的 sha256>" }`；
 - 开：门答没有开着的请求（`none`、`expired`）时，`seal` 只调一次 `gh workflow run whimwren-cloud-production-release.yml --ref main -f mode=fleet-accept -f fleet_version=<version> -f fleet_request_sha256=<接受请求文件的 sha256>`，此后只读不再开；工作流从 Release 读接受请求、向门开 `fleet.accept` 请求。
 
 请求文件的 sha256 已经绑住 tar、commit、Source、kit 与 `fleetRefs`。门的回答与 `seal` 的回答：
@@ -227,7 +227,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 接受才有的三个值只从门的回答取：
 
-- `cluedDecision` = `fleetRefs.ownerDecisionRef` = Grant id（`grant_id`）；
+- `whimwrenDecision` = `fleetRefs.ownerDecisionRef` = Grant id（`grant_id`）；
 - `installationReceiptRef` = `ownerReceiptRef` = 使用回执 id（`receipt_id`）；
 - `acceptedAt` = 接受时间（`accepted_at`），截到秒，以 Z 结尾。
 
@@ -243,7 +243,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 **交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）在 `seal` 之后用 `gh release download fleet-node-<version> --dir <新目录>` 把该版 Release 整包取进一个新目录。bootstrap 只按两份校验单核其中列出的文件（缺了或摘要不符就拒），目录里其他文件（接受请求、candidate 清单、运输附件等）不看、不复制。角色镜像不在该版 Release 时，这条命令取不到它（其余资产照常取到）；bootstrap 发现首装校验单列了而目录里没有，就按摘要从共享 Release `fleet-role-images`（资产名 `sha256-<摘要>.tar.gz`）取进前置件缓存，再以原名放进交付目录。
 
-接受文件（合同 `whimwren.independent-ci.fleet-node-acceptance/1`，改名前封存的版本是旧名 `clued.independent-ci.fleet-node-acceptance/1`，读时两个都认；文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
+接受文件（合同 `whimwren.independent-ci.fleet-node-acceptance/1`，改名前封存的版本是旧名 `whimwren.independent-ci.fleet-node-acceptance/1`，读时两个都认；文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
 
 ```json
 { "contract": "whimwren.independent-ci.fleet-node-acceptance/1",
@@ -252,7 +252,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
   "commit": "<40 位 hex>",
   "repository": "tdoljyj/cross-memory-system",
   "ciSourceManifestSha256": "<从 Release 的 tar 算出的 Source>",
-  "cluedDecision": "<Decision 的 uuid>",
+  "whimwrenDecision": "<Decision 的 uuid>",
   "acceptedAt": "<ISO，以 Z 结尾>",
   "fleetRefs": { "<凡进入 record 的、各节点相同的接受引用与 formalRoles>": "…" },
   "firstInstallKitSha256": "<Release 上那份 kit 的 sha256>" }

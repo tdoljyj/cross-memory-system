@@ -6,10 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 export const ENDPOINT = 'https://kooyumi.pixelgrav.com/v1/ci/scan-start';
-export const AUDIENCE = 'clued-ci-scan-start-v1';
+export const AUDIENCE = 'whimwren-ci-scan-start-v1';
 const REPO = 'tdoljyj/cross-memory-system', REPO_ID = 1334673495, APP_ID = 5368905;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/, SHA = /^[a-f0-9]{40}$/, HASH = /^[a-f0-9]{64}$/;
-const MARKER = 'clued-scan-start-subject/1 ';
+const MARKER = 'whimwren-scan-start-subject/1 ';
 const check = ok => { if (!ok) throw Error('SCAN_START_DENIED'); };
 const exact = (v, names) => v && Object.getPrototypeOf(v) === Object.prototype
   && Object.keys(v).length === names.length && names.every(k => Object.hasOwn(v, k));
@@ -76,14 +76,14 @@ export async function obtainScanStart({ env, event, fetchImpl = fetch, newId = r
   check(typeof bearer === 'string' && bearer.length > 0 && bearer.length <= 16384 && !/[\x00-\x20\x7f]/.test(bearer));
   const oidc = await request(fetchImpl, oidcUrl.href, { method: 'GET', headers: { authorization: `Bearer ${bearer}` } }, 16384);
   check(typeof oidc.value === 'string' && oidc.value.length <= 8192 && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(oidc.value));
-  const input = { contract: 'clued.ci-scan-start-request/1', execution_id: executionId, ...metadata,
+  const input = { contract: 'whimwren.ci-scan-start-request/1', execution_id: executionId, ...metadata,
     pr: pr.number, head_sha: pr.head.sha, base_sha: pr.base.sha };
   // No retry: losing this reply may mean Native has already burned K.
   const answer = await request(fetchImpl, ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json',
     authorization: `Bearer ${oidc.value}`, 'x-github-read-token': token }, body: JSON.stringify(input) }, 16384);
   const grant = answer;
   check(exact(grant, ['status', 'contract', 'launch_allowed', 'execution_id', 'receipt_id', 'repository_id', 'head_sha', 'role', 'provider', 'start_requested_at'])
-    && grant.status === 'committed' && grant.contract === 'clued.ci-scan-start-grant/1' && grant.launch_allowed === true
+    && grant.status === 'committed' && grant.contract === 'whimwren.ci-scan-start-grant/1' && grant.launch_allowed === true
     && grant.execution_id === executionId && UUID.test(grant.receipt_id) && grant.repository_id === REPO_ID && grant.head_sha === pr.head.sha
     && grant.role === expectedRole && grant.provider === 'github-actions'
     && typeof grant.start_requested_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(grant.start_requested_at)

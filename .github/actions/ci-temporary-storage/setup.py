@@ -41,7 +41,7 @@ def configure_temporary_storage(env=None):
     values["PYTHONPYCACHEPREFIX"] = str(root / "whimwren-pycache")
     values["WRANGLER_LOG_PATH"] = str(root / "whimwren-wrangler-logs")
     if flag == "true":
-        values["PROMPTFOO_CONFIG_DIR"] = str(root / "clued-promptfoo")
+        values["PROMPTFOO_CONFIG_DIR"] = str(root / "whimwren-promptfoo")
     with open(env_file, "a", encoding="utf-8", newline="") as output:
         output.write("".join(f"{key}={value}\n" for key, value in values.items()))
     return values

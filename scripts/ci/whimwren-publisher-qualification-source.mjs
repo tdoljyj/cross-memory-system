@@ -5,23 +5,23 @@ import {roleDefinitionDigest,workflowBlob} from './whimwren-workflow-profile.mjs
 import {PUBLISHER_LABELS,PUBLISHER_PROBE_LABELS} from './whimwren-production-publisher-source.mjs';
 export const COMPONENT_VERSION='1.0.0';
 export const PUBLISHER_PR_QUALIFICATION_PATH='scripts/ci/whimwren-publisher-qualification-sources.json';
-export const PUBLISHER_PR_QUALIFICATION_SCHEMA='clued.publisher-pr-qualification-sources/1';
+export const PUBLISHER_PR_QUALIFICATION_SCHEMA='whimwren.publisher-pr-qualification-sources/1';
 export const PUBLISHER_PR_QUALIFICATION_PURPOSE='production_publisher_nonproduction_PR_qualification';
 export const PUBLISHER_PR_QUALIFICATION_FILES=Object.freeze({
-  '.github/workflows/clued-production-publisher-host-qualification.yml':{primary:'host-principal-probe',labels:PUBLISHER_PROBE_LABELS,minutes:5},
-  '.github/workflows/clued-production-publisher-guest-qualification.yml':{primary:'qualify',labels:PUBLISHER_LABELS,minutes:12},
+  '.github/workflows/whimwren-production-publisher-host-qualification.yml':{primary:'host-principal-probe',labels:PUBLISHER_PROBE_LABELS,minutes:5},
+  '.github/workflows/whimwren-production-publisher-guest-qualification.yml':{primary:'qualify',labels:PUBLISHER_LABELS,minutes:12},
 });
 export const PUBLISHER_PR_QUALIFICATION_CONDITION="needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request') && (github.event.pull_request.base.ref == 'main') && (github.event.pull_request.base.repo.full_name == github.repository) && (github.event.pull_request.head.repo.full_name == github.repository) && (github.event.pull_request.user.login == github.repository_owner) && (github.actor == github.repository_owner) && (github.triggering_actor == github.repository_owner))";
 export const PUBLISHER_PR_QUALIFICATION_TYPES=Object.freeze(['opened','synchronize','reopened','ready_for_review']);
 export const PUBLISHER_PR_QUALIFICATION_TRIGGER_PATHS=Object.freeze([
-  '.github/workflows/clued-production-publisher-*-qualification.yml',
+  '.github/workflows/whimwren-production-publisher-*-qualification.yml',
   'scripts/ci/self-hosted/publisher-qualification-case.json',
   'scripts/ci/self-hosted/run-publisher-qualification-case*',
   'scripts/ci/self-hosted/qualify-publisher-host-principal*',
   'scripts/ci/self-hosted/production-publisher-profile.json',
-  'scripts/runner/clued-production-vm*',
-  'scripts/runner/clued-runner-job-started*',
-  'scripts/ci/clued-gated-proof-*',
+  'scripts/runner/whimwren-production-vm*',
+  'scripts/runner/whimwren-runner-job-started*',
+  'scripts/ci/whimwren-gated-proof-*',
   '.github/actions/ci-temporary-storage/**',
   'docs/maintenance/ci-publisher-principal-isolation.md',
   'docs/maintenance/production-publisher-vm.md',

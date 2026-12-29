@@ -12,8 +12,7 @@ import { canonical } from '../../work/actions-hosted-migration/independent-ci-v1
 
 export const COMPONENT_VERSION = '1.0.0';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-// B4 改名：见证的 contract 先认 whimwren. 新名、clued. 旧名兜底；写方仍写旧名，换写新名另一个 PR。
-const CONTROLLER_SUPERVISION_CONTRACTS = Object.freeze(['whimwren.independent-ci.controller-supervision/1', 'clued.independent-ci.controller-supervision/1']);
+const CONTROLLER_SUPERVISION_CONTRACT = 'whimwren.independent-ci.controller-supervision/1';
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const parse = bytes => {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < 2 || bytes.byteLength > 1024 * 1024) fail('independent_stop_bundle_unconfirmed');
@@ -37,7 +36,7 @@ export async function registerIndependentController({ identity, journal, args, p
     || !/^[0-9a-f]{64}$/.test(plan.entrySha256??'') || !/^[0-9a-f]{64}$/.test(plan.jobSha256??'')
     || typeof record?.accepted?.node?.controllerSid !== 'string'
     || hash(canonical(plan))!==args.configSha256) fail('independent_controller_witness_invalid');
-  const witness = { contract:'clued.independent-ci.controller-supervision/1',identity,
+  const witness = { contract:'whimwren.independent-ci.controller-supervision/1',identity,
     nonce:args.nonce,configSha256:args.configSha256,plan:clone(plan),controllerSid:record.accepted.node.controllerSid };
   await journal.begin(controllerWitnessJournalKey(identity),witness);
   return witness;
@@ -45,7 +44,7 @@ export async function registerIndependentController({ identity, journal, args, p
 
 export function observeIndependentControllerStop(identity, witness, bundle) {
   identity = validateIndependentPublicationIdentity(identity);
-  if (!CONTROLLER_SUPERVISION_CONTRACTS.includes(witness?.contract)
+  if (witness?.contract !== CONTROLLER_SUPERVISION_CONTRACT
     || independentPublicationIdentityDigest(witness.identity)!==independentPublicationIdentityDigest(identity)
     || !/^[0-9a-f]{32}$/.test(witness.nonce??'')) fail('independent_controller_witness_invalid');
   const plan=parse(bundle?.planBytes),jobs=parse(bundle?.jobsBytes),request=parse(bundle?.requestBytes),receipt=parse(bundle?.receiptBytes),outcome=parse(bundle?.outcomeBytes);

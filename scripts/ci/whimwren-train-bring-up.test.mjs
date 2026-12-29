@@ -11,7 +11,7 @@ const REPO = 'owner/repo', APP = 5164952, PR = 7;
 const h = c => c.repeat(40);
 const HEAD = h('a'), MAIN = h('b'), MERGED = h('c');
 const KEY = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
-const ENV = { GITHUB_REPOSITORY: REPO, CLUED_ADMISSION_APP_ID: String(APP), CLUED_ADMISSION_APP_PRIVATE_KEY: KEY };
+const ENV = { GITHUB_REPOSITORY: REPO, WHIMWREN_ADMISSION_APP_ID: String(APP), WHIMWREN_ADMISSION_APP_PRIVATE_KEY: KEY };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // update：update-branch 的回答；parents、signed：合并提交的形状；appears：第几次读 PR 时新 head 出现（0 = 永不）；
@@ -47,7 +47,7 @@ function github({ update = 202, parents = [HEAD, MAIN], signed = true, appears =
 const slept = [];
 const run = (gh, extra = {}) => trainBringUp({ env: ENV, fetchImpl: gh.fetchImpl, pr: PR, head: HEAD, sleep: async ms => { slept.push(ms); }, ...extra });
 
-test('合入成功：update-branch 带 expected_head_sha，核过合并提交后在新 head 上发 kooyumi-main-merge', async () => {
+test('合入成功：update-branch 带 expected_head_sha，核过合并提交后在新 head 上发 whimwren-main-merge', async () => {
   const gh = github();
   const result = await run(gh);
   assert.deepEqual({ result: result.result, pr: result.pr, head_sha: result.head_sha, merged_head_sha: result.merged_head_sha, main_sha: result.main_sha },
@@ -129,7 +129,7 @@ test('证明没发出去、App 未配置、请求抛错：各有结论，从不�
   assert.equal((await trainBringUp({ env: ENV, fetchImpl: gh.fetchImpl, pr: 0, head: 'abc', sleep: async () => {} })).result, 'refused');
 });
 
-// Whimwren 改名 B4：执行者 App 的 id 和私钥先认 WHIMWREN_ADMISSION_APP_*（非空就用），没有再认旧的 CLUED_ADMISSION_APP_*。
+// Whimwren 改名 B4：执行者 App 的 id 和私钥先认 WHIMWREN_ADMISSION_APP_*（非空就用）。
 test('执行者 App 先认新名 WHIMWREN_ADMISSION_APP_*，新名为空时退回旧名', async () => {
   const onlyNew = { GITHUB_REPOSITORY: REPO, WHIMWREN_ADMISSION_APP_ID: String(APP), WHIMWREN_ADMISSION_APP_PRIVATE_KEY: KEY };
   assert.equal((await run(github(), { env: onlyNew })).result, 'merged');

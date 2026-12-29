@@ -8,7 +8,7 @@
 //                     It does not call Whimwren and holds no Whimwren token: it reads
 //                     the result of the trusted required check (see gate())
 //   --mode dispatch-admit
-//                     the `clued-work-admission-dispatch` run on the default
+//                     the `whimwren-work-admission-dispatch` run on the default
 //                     branch: verifies a claim before a heavy workflow is
 //                     dispatched by hand (see dispatchAdmit())
 //   --mode reverify   the scheduled re-check: every open PR whose last
@@ -36,8 +36,7 @@
 // The required and reverify modes ask Whimwren whether the PR's work claim admits
 // the PR's head, base and changed files: whimwren_work_verify_v1, called on
 // the Whimwren database's PostgREST endpoint with the public publishable key and
-// the SHA-256 of the read-only Binding token in WHIMWREN_CONTEXT_READ_TOKEN (the
-// old name CLUED_CONTEXT_READ_TOKEN is still read when the new one is unset). The
+// the SHA-256 of the read-only Binding token in WHIMWREN_CONTEXT_READ_TOKEN. The
 // database resolves the Binding and its scope itself, exactly as it does for
 // the Worker. The public /mcp route cannot be used here: in production it is
 // owned by the delegated OAuth provider and accepts OAuth access tokens only.
@@ -46,15 +45,15 @@
 // missing RPC, a refused token or a transport error all fail closed, except
 // where the merge admission policy itself only advises the claim (below).
 // Until Merge Admission step 6 (2026-10-09) the repository variables
-// CLUED_WORK_ADMISSION_ENFORCE and CLUED_OWNER_REVIEW_ENFORCE could turn the
+// WHIMWREN_WORK_ADMISSION_ENFORCE and WHIMWREN_OWNER_REVIEW_ENFORCE could turn the
 // check into an advisory one; they are no longer read. The rollback is the
 // frozen state and the main ruleset's Owner emergency steps
 // (MergeAdmission.v0.1.md §13). Non-PR events (push to main, dispatch) are
 // not admission subjects and are admitted.
 //
-// WHIMWREN_CONTEXT_READ_TOKEN (or the old CLUED_CONTEXT_READ_TOKEN) is read only by the jobs that run default-branch
+// WHIMWREN_CONTEXT_READ_TOKEN is read only by the jobs that run default-branch
 // code (the pull_request_target check, the scheduled re-verification and the
-// dispatch admission), all in the `clued-admission` environment. No `pull_request` job, whose code the PR
+// dispatch admission), all in the `whimwren-admission` environment. No `pull_request` job, whose code the PR
 // controls, is given it.
 //
 // Merge Admission v0.1 (MergeAdmission.v0.1.md, Owner Decision d130195e): what
@@ -62,7 +61,7 @@
 // but the merge admission policy (merge-admission-policy.mjs and
 // config/merge-admission-policy.json, read from the default branch's
 // checkout). The pull request's paths give its layer (protected, code or
-// docs), the Owner's variable WHIMWREN_MERGE_ADMISSION_STATE (old name CLUED_MERGE_ADMISSION_STATE as fallback) the state (normal,
+// docs), the Owner's variable WHIMWREN_MERGE_ADMISSION_STATE the state (normal,
 // efficiency or frozen), and the two give the rules: whether the claim is
 // enforced or only advised, whether an Owner Grant and the base branch's tip
 // are needed, whether the merge slot is required and whether auto-merge is
@@ -108,29 +107,19 @@ export { globToRegExp };
 // The public project URL and publishable key come from the repository's single
 // source for them, app/supabase-public-config.ts (the web app and the Worker
 // default to the same values), or from WHIMWREN_SUPABASE_URL /
-// WHIMWREN_SUPABASE_PUBLISHABLE_KEY (old names CLUED_SUPABASE_URL /
-// CLUED_SUPABASE_PUBLISHABLE_KEY as fallback) when both are set. The script never carries a
+// WHIMWREN_SUPABASE_PUBLISHABLE_KEY when both are set. The script never carries a
 // copy of the key. A publishable key is not a secret; the Binding token is,
 // and only its hash leaves the runner.
-export const PUBLIC_CONFIG_SOURCE = "apps/clued-cloud/app/supabase-public-config.ts";
+export const PUBLIC_CONFIG_SOURCE = "apps/whimwren-cloud/app/supabase-public-config.ts";
 export const VERIFY_RPC = "whimwren_work_verify_v1";
 
-// B5-T1 过渡：与 cloud-app.mjs 的 cloudPathIn 同义，在此内联而不 import，免得 Source v2 钉住的源码闭包多一个文件。
-function publicConfigFileIn(workspace) {
-  const rest = PUBLIC_CONFIG_SOURCE.slice("apps/clued-cloud".length);
-  const moved = "apps/whimwren-cloud" + rest;
-  return fs.existsSync(path.join(workspace, "apps/whimwren-cloud")) ? moved : PUBLIC_CONFIG_SOURCE;
-}
-
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
-  const url = (renamedSetting(env, "SUPABASE_URL") ?? "").trim();
-  const key = (renamedSetting(env, "SUPABASE_PUBLISHABLE_KEY") ?? "").trim();
+  const url = (env.WHIMWREN_SUPABASE_URL ?? "").trim();
+  const key = (env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
   if (url && key) return { url: url.replace(/\/$/, ""), key, source: "env" };
-  if (url || key) throw new Error("WHIMWREN_SUPABASE_URL and WHIMWREN_SUPABASE_PUBLISHABLE_KEY (or the old CLUED_ names) must be set together.");
+  if (url || key) throw new Error("WHIMWREN_SUPABASE_URL and WHIMWREN_SUPABASE_PUBLISHABLE_KEY must be set together.");
   if (!workspace) throw new Error(`GITHUB_WORKSPACE is not set; cannot read ${PUBLIC_CONFIG_SOURCE}.`);
-  // B5-T1 过渡：应用目录在 apps/clued-cloud 或 apps/whimwren-cloud（cloud-app.mjs，先新后旧）；读工作区里实际在的那个，
-  // 返回的 source 仍是逻辑名 PUBLIC_CONFIG_SOURCE（规范形）。
-  const file = publicConfigFileIn(workspace);
+  const file = PUBLIC_CONFIG_SOURCE;
   const text = readFile(path.join(workspace, file), "utf8");
   const match = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
   if (!match) throw new Error(`${file} has no recognizable public default; set WHIMWREN_SUPABASE_URL and WHIMWREN_SUPABASE_PUBLISHABLE_KEY.`);
@@ -153,8 +142,8 @@ export async function executionEpochCurrent(fetchImpl, env, workspace, input) {
     throw new Error("Whimwren execution epoch observation is invalid");
   return !result.guard_required || result.epoch_current === true;
 }
-const CLAIM_TRAILER = /^Clued-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
-const SCOPE_TRAILER = /^Clued-Work-Scope:[ \t]*(global|project:[0-9a-fA-F-]{36})[ \t]*$/m;
+const CLAIM_TRAILER = /^Whimwren-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
+const SCOPE_TRAILER = /^Whimwren-Work-Scope:[ \t]*(global|project:[0-9a-fA-F-]{36})[ \t]*$/m;
 
 // ---------------------------------------------------------------------------
 // Claim reference: PR body first, then the head commit message.
@@ -336,7 +325,7 @@ export async function githubPaged(fetchImpl, env, route, key) {
 }
 
 // Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §2, §3): the one bounded retry of a passing fault, shared by the
-// GitHub reads (withGithubReadRetry) and the Whimwren calls whose server side may be sent again (cluedRpc, CLUED_RETRY_CALLS).
+// GitHub reads (withGithubReadRetry) and the Whimwren calls whose server side may be sent again (whimwrenRpc, WHIMWREN_RETRY_CALLS).
 // A passing fault is a network failure or timeout (fetch rejected with a TypeError or a TimeoutError; an abort or any
 // refusal of the caller's own is thrown at once) or an answer 408, 429, 500, 502, 503 or 504. Three attempts in all, 1s
 // then 2s apart (the AWS SDK standard mode's default count); a 429 or 503 that names Retry-After (RFC 9110 §10.2.3) waits
@@ -351,8 +340,7 @@ export const TRANSIENT_STATUSES = Object.freeze([408, 429, 500, 502, 503, 504]);
 const RETRY_AFTER_STATUSES = Object.freeze([429, 503]);
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const transientFailure = (error) => error instanceof TypeError || error?.name === "TimeoutError";
-// A test switch scales the first pause (WHIMWREN_GITHUB_RETRY_BASE_MS, WHIMWREN_RPC_RETRY_BASE_MS; the old CLUED_ names
-// as fallback); unset, 1s.
+// A test switch scales the first pause (WHIMWREN_GITHUB_RETRY_BASE_MS, WHIMWREN_RPC_RETRY_BASE_MS); unset, 1s.
 export function retryBaseMs(value) {
   const configured = Number.parseInt(value ?? "", 10);
   return Number.isInteger(configured) && configured >= 0 ? Math.min(configured, 10000) : TRANSIENT_RETRY_BASE_MS;
@@ -396,7 +384,7 @@ export function withGithubReadRetry(fetchImpl, env = {}, { sleep = sleepMs, budg
   if (typeof fetchImpl !== "function") return fetchImpl;
   const inner = fetchImpl[RETRY_ORIGINAL] ?? fetchImpl;
   const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
-  const baseMs = retryBaseMs(renamedSetting(env, "GITHUB_RETRY_BASE_MS"));
+  const baseMs = retryBaseMs(env.WHIMWREN_GITHUB_RETRY_BASE_MS);
   const wrapped = async (url, init = {}) => {
     const target = String(url);
     if ((init.method ?? "GET") !== "GET" || !target.startsWith(`${base}/`)) return inner(url, init);
@@ -436,31 +424,7 @@ export async function changedPathsOfPullRequest(fetchImpl, env, repository, numb
 // two-step change: first add the new job's digest here, then the workflows.
 
 const GATE_JOB = "admission-gate";
-// Whimwren rename B7 (formerly Clued): the self-hosted runners' brand label
-// becomes `whimwren` instead of `clued`. A named, narrow allowance, not a new
-// gate version: an admission-gate job counts as registered when its bytes are
-// one of GATE_JOB_SHA256, or when its single `runs-on:` flow list holds the
-// label `whimwren` exactly once (and no `clued`), and the same job with that one
-// list item spelled `clued` again is one of GATE_JOB_SHA256 byte for byte. So
-// every other line, every other label, their order, spacing and comments stay
-// the registered gate's; the block-list form, quoted labels, a second runs-on,
-// any other label and the reverse direction are not covered.
-const GATE_LABEL_FROM = "clued";
-const GATE_LABEL_TO = "whimwren";
-const GATE_RUNS_ON_FLOW = /^( {4}runs-on: *\[)([^\]\n#]*)(\] *)$/;
-export function gateJobRegistered(lines) {
-  if (GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")))) return true;
-  const runsOn = lines.map((line, i) => [i, GATE_RUNS_ON_FLOW.exec(line)]).filter(([, match]) => match);
-  if (runsOn.length !== 1 || lines.filter((line) => /^ {4}runs-on:/.test(line)).length !== 1) return false;
-  const [index, [, open, body, close]] = runsOn[0];
-  const items = body.split(",");
-  const swapped = items.map((item) => item.trim() === GATE_LABEL_TO ? item.replace(GATE_LABEL_TO, GATE_LABEL_FROM) : item);
-  if (items.filter((item) => item.trim() === GATE_LABEL_TO).length !== 1 ||
-    items.some((item) => item.trim() === GATE_LABEL_FROM)) return false;
-  const registered = [...lines];
-  registered[index] = `${open}${swapped.join(",")}${close}`;
-  return GATE_JOB_SHA256.has(sha256Hex(registered.join("\n")));
-}
+export const gateJobRegistered = (lines) => GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")));
 const GATE_CONDITION = "needs.admission-gate.outputs.admitted == 'true'";
 export const GATE_JOB_SHA256 = new Set([
   // Owner Decision f86179b3: the gate (with `checks: read`, re-review 2 N3c)
@@ -471,7 +435,7 @@ export const GATE_JOB_SHA256 = new Set([
   // re-runs. Register this exact version before updating the workflows.
   "4136409cf9440c3e8755ed03014cd3c39f90a169f4f8a2ce3d83af2e4a0111cd",
   // Merge Admission step 6 (Task 958f8ed7): the same gate without the
-  // CLUED_WORK_ADMISSION_ENFORCE line, once enforcement no longer reads it.
+  // WHIMWREN_WORK_ADMISSION_ENFORCE line, once enforcement no longer reads it.
   "37620beee0357ddf3b46f145e170ea7819db0fbbaded1156d656b9bbfbf2e7dc",
   // BUG-20261010-CI-TMP-001: exactly the same enforced gate, plus the
   // checked-out temporary-storage bootstrap immediately before its command.
@@ -484,7 +448,7 @@ export const GATE_JOB_SHA256 = new Set([
   // ubuntu-latest for the gitleaks, trivy and contract-placement hosted
   // executors on free minutes ($0 Actions budget cap). The hosted relay
   // these served is removed (resident DESIGN §76, §77). Admitting on the
-  // independent CI's own admission (CLUED_ADMISSION_GATE_SOURCE, a
+  // independent CI's own admission (WHIMWREN_ADMISSION_GATE_SOURCE, a
   // 600-second bounded wait, a 15-minute job). Registered here (PR-A)
   // before the workflows change (PR-B).
   "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
@@ -496,19 +460,19 @@ export const GATE_JOB_SHA256 = new Set([
   // Task 2a5fdb66 (Owner Decision 9eb313f8: new execution self-hosted only): the
   // 3f48159e… gate, admitting on the independent CI's own admission, with only
   // runs-on moved from ubuntu-latest to the self-hosted Linux pool, for the
-  // required test checks of clued-required-tests.yml. Registered here (PR-A)
+  // required test checks of whimwren-required-tests.yml. Registered here (PR-A)
   // before that workflow is added (PR-B, #971).
   "9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2",
   // Task 3576b29c: cancel-only PR close skips this exact otherwise unchanged gate.
   "94c304b8aef3e7ce3e3919e5a86ac627ae7a79ba6c0a8b607a7be3f14e38a384",
   // PLAN-cicd-endstate-s6-s8-20261130 PR-戊 1 (Decision 7bfed3c9): the 9c582144… gate of the required test workflows moved to a
-  // hosted machine (runs-on: ubuntu-slim), admitting on either admission (CLUED_ADMISSION_GATE_SOURCE: either-admission), with
+  // hosted machine (runs-on: ubuntu-slim), admitting on either admission (WHIMWREN_ADMISSION_GATE_SOURCE: either-admission), with
   // the two outputs that say where the heavy jobs run (runner, node_shadow). Registered here first; the workflows change in the
   // pull request after this one.
   "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6",
   // Whimwren 改名 B4（预登记）：门的两个作业变量只设新名 WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（读取方 gateSetting
   // 先认新名、旧名兜底），别的字节不变。先在 main 上登记这两版，gitleaks / trivy / contract-placement（3f48159e… 的改名版）
-  // 和 whimwren-g4-database（9c582144… 的改名版，盘上的 whimwren 标签按上面的换标签规则对回 clued）下一个 PR 再改。
+  // 和 whimwren-g4-database（9c582144… 的改名版，盘上的 whimwren 标签按上面的换标签规则对回 whimwren）下一个 PR 再改。
   "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
   "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33",
   // Whimwren 改名 B4（PR-1 预登记）：上面三种门（9b78998f…、a998b5fb…、104912c7…，后两种是按换标签规则对回的已登记版）
@@ -536,7 +500,7 @@ const PLACEMENT_ROLE_SHA256 = "01d8c96aed0a55154156254899bd2e08dffaf7ec7ea8041ac
 const PLACEMENT_GATE_SHA256 = "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9";
 // Whimwren 改名 B4（预登记）：PLACEMENT_SUCCESSOR 之后的下一版只改两处作业变量名：门里只设
 // WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（门 9b78998f…），contract-placement 作业先设
-// WHIMWREN_AUTOMATION_SELF_HOSTED、旧名 CLUED_AUTOMATION_SELF_HOSTED 照设（行内脚本仍读旧名）；PR-1 登记的再下一版（08754d49…）只设、只读新名。
+// WHIMWREN_AUTOMATION_SELF_HOSTED、改名前的变量名照设（行内脚本仍读它）；PR-1 登记的再下一版（08754d49…）只设、只读新名。
 // 它的前一版只能是已装的 PLACEMENT_SUCCESSOR 或它自己；跳代和回滚都不认。
 const PLACEMENT_SUCCESSORS = Object.freeze([
   Object.freeze({ blob: PLACEMENT_SUCCESSOR_BLOB, sha256: PLACEMENT_SUCCESSOR_SHA256, role: PLACEMENT_ROLE_SHA256,
@@ -556,7 +520,7 @@ const PLACEMENT_SUCCESSORS = Object.freeze([
     gate: "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
     bases: Object.freeze(["0f00c642b813551f15a7617a5af50397b66f4528", "08754d49dec6ba5534ed5e6a80a489d6c3c92433"]) }),
   // Whimwren 改名 B4（第三轮预登记）：再下一版只改 contract-placement 作业里两处：中继 OIDC 受众与通知标题
-  // clued-hosted-relay-v1 换成 whimwren-hosted-relay-v1，esbuild 在旧的 __CLUED_BUILD_SHA__ 之外再定义 __WHIMWREN_BUILD_SHA__
+  // 换成 whimwren-hosted-relay-v1，esbuild 在改名前的构建常量之外再定义 __WHIMWREN_BUILD_SHA__
   // （同一个值）。门不变（5b602122…）。它的前一版只能是已装的 08754d49… 或它自己；跳代和回滚都不认。
   Object.freeze({ blob: "1360f654a972420766ff05008a7d93b3e30d4758",
     sha256: "9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296",
@@ -614,7 +578,7 @@ function trustedPlacementCatalogues() {
 // BEGIN exact bootstrap ordinary Source integration; no runtime work inputs.
 const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
   {
-    "file": ".github/workflows/clued-cloud-quality-gate.yml",
+    "file": ".github/workflows/whimwren-cloud-quality-gate.yml",
     "predecessor_blob": "a811a0128db82fb23f78b51fefea73288a103223",
     "candidate_blob": "f00faf1d60179780f26f25dd338f591c4319b352",
     "candidate_sha256": "dd05c39a6dee035a500d4ba56c5d49a7f5f784ddfa7aa2f2032493d7d809739d",
@@ -631,7 +595,7 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
     ]
   },
   {
-    "file": ".github/workflows/clued-components.yml",
+    "file": ".github/workflows/whimwren-components.yml",
     "predecessor_blob": "c1d5649e420263e313ff5d52247b09d27920536f",
     "candidate_blob": "c146ce2f79ab4f6228c079d31a3dd2b9cfb4ae07",
     "candidate_sha256": "e652630eb5048a28eccfb02aa272ff5cfcb2267932272ba0e2a6705b06e53b49",
@@ -743,7 +707,7 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
     ]
   },
   {
-    "file": ".github/workflows/clued-connection-authorization.yml",
+    "file": ".github/workflows/whimwren-connection-authorization.yml",
     "predecessor_blob": "3d20ba406c8397cfa86bf29be6904bf9fb6ba287",
     "candidate_blob": "90cac082bf246af83377b19669d21ea82abd026f",
     "candidate_sha256": "0de704b484c993d5a9d9759d4c17d1644e2035d9e71172b0259ad2b3c3519ba9",
@@ -1226,9 +1190,8 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
     ]
   }
 ]);
-// B4 改名：暂存登记的 schema 先认 whimwren. 新名、clued. 旧名兜底；登记表换写新名另一个 PR。
-const BOOTSTRAP_ORDINARY_SOURCE_STAGE_SCHEMAS=Object.freeze(['whimwren.bootstrap-ordinary-source-stage/1','clued.bootstrap-ordinary-source-stage/1']);
-const BOOTSTRAP_ORDINARY_ROLE_STAGE_SCHEMAS=Object.freeze(['whimwren.bootstrap-ordinary-role-stage/1','clued.bootstrap-ordinary-role-stage/1']);
+const BOOTSTRAP_ORDINARY_SOURCE_STAGE_SCHEMA='whimwren.bootstrap-ordinary-source-stage/1';
+const BOOTSTRAP_ORDINARY_ROLE_STAGE_SCHEMA='whimwren.bootstrap-ordinary-role-stage/1';
 const bootstrapOrdinarySame=(a,b)=>roleDefinitionDigest(a)===roleDefinitionDigest(b);
 const bootstrapOrdinaryRefusal=reason=>({passed:false,registeredBootstrapOrdinaryTransition:false,reason});
 export function bootstrapOrdinaryKnownFile(file){return BOOTSTRAP_ORDINARY_SOURCES.some(source=>source.file===file);}
@@ -1239,7 +1202,7 @@ export function bootstrapOrdinaryRegistryView(profiles,roleSpecs){
   if(source===undefined&&roles===undefined)return {profiles,roleSpecs,staged:false};
   const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&bootstrapOrdinarySame(Object.keys(value).sort(),keys.sort());
   if(!exact(source,['schema','workflows'])||!exact(roles,['schema','workflows'])||
-    !BOOTSTRAP_ORDINARY_SOURCE_STAGE_SCHEMAS.includes(source.schema)||!BOOTSTRAP_ORDINARY_ROLE_STAGE_SCHEMAS.includes(roles.schema)||
+    source.schema!==BOOTSTRAP_ORDINARY_SOURCE_STAGE_SCHEMA||roles.schema!==BOOTSTRAP_ORDINARY_ROLE_STAGE_SCHEMA||
     !exact(source.workflows,[file])||!exact(roles.workflows,[file])||profiles.workflows?.[file]||roleSpecs.workflows?.[file])
     throw Error('bounded staged ordinary catalogue identity');
   const entry=source.workflows[file],roleEntry=roles.workflows[file];
@@ -1275,7 +1238,7 @@ export function registeredBootstrapOrdinarySuccessor({file,headText,baseText,pro
     if(!roles||roles.length!==descriptor.roles.length||!bootstrapOrdinarySame(roles.map(({job_id,definition_sha256})=>({job_id,definition_sha256})),descriptor.roles)||
       roles.some(role=>!role.definition||roleDefinitionDigest(role.definition)!==role.definition_sha256))return bootstrapOrdinaryRefusal('independent full ordinary-CI Roles');
     const profile=after.profile,compiled=compileRegisteredWorkflow(headText,{primary_ids:descriptor.roles.map(role=>role.job_id),accepted_roles:roles,
-      parseYaml:()=>({name:descriptor.file==='.github/workflows/clued-cloud-quality-gate.yml'?'clued-cloud-quality':descriptor.file.split('/').pop().replace(/\.yml$/,''),
+      parseYaml:()=>({name:descriptor.file==='.github/workflows/whimwren-cloud-quality-gate.yml'?'whimwren-cloud-quality':descriptor.file.split('/').pop().replace(/\.yml$/,''),
         on:{pull_request:profile.pull_request},jobs:{'admission-gate':{},...Object.fromEntries(roles.map(role=>[role.job_id,role.definition]))}})});
     if(!bootstrapOrdinarySame(compiled,profile)||sha256Hex(workflowJobs(headText).find(job=>job.name==='admission-gate')?.lines.join('\n')??'')!==descriptor.gate_sha256)
       return bootstrapOrdinaryRefusal('compiled ordinary-CI Source/FrozenGate differs');
@@ -1843,58 +1806,6 @@ function strategyShrinks(job, old) {
   return removed > 0;
 }
 
-// Whimwren rename B7 (formerly Clued): the self-hosted runners are renamed
-// clued-ci-<slot> -> whimwren-ci-<slot>, and the ungated runner-heartbeat
-// workflow names each runner in its matrix (runner_name, read by the job name
-// and EXPECTED_RUNNER_NAME). A named, narrow allowance, not a relaxation of
-// Owner Decision 586181ec: the head strategy counts as the base's when the only
-// difference is that matrix.include entries' runner_name values change from
-// `clued-ci-<rest>` to `whimwren-ci-<rest>` (same <rest>). Line for line, the
-// strategy text is the base's except those runner_name lines (plain values, no
-// quotes or comments); read as a tree, the base with those values renamed is
-// the head exactly (same keys, entries, order and every other field), and at
-// least one value was renamed. Entries added or removed alongside, other
-// fields, other prefixes, the reverse direction and any other change stay a
-// strategy change; a removal alone is still strategyShrinks.
-const RUNNER_RENAME_FROM = "clued-ci-";
-const RUNNER_RENAME_TO = "whimwren-ci-";
-const RUNNER_RENAME_LINE = /^( +(?:- +)?runner_name: +)clued-ci-([a-z0-9][a-z0-9-]*)$/;
-function strategyRenamesRunners(job, old) {
-  const head = strategyTree(job);
-  const base = strategyTree(old);
-  if (!head || !base) return false;
-  const headLines = strategyRegions(job).split("\n");
-  const baseLines = strategyRegions(old).split("\n");
-  if (headLines.length !== baseLines.length) return false;
-  let renamedLines = 0;
-  for (const [i, was] of baseLines.entries()) {
-    if (headLines[i] === was) continue;
-    const match = RUNNER_RENAME_LINE.exec(was);
-    if (!match || headLines[i] !== `${match[1]}${RUNNER_RENAME_TO}${match[2]}`) return false;
-    renamedLines += 1;
-  }
-  if (renamedLines === 0) return false;
-  // The base tree with each matrix.include runner_name that the head renames
-  // (and only those) renamed must be the head tree exactly.
-  const includeOf = (tree) => tree.map.find(([key]) => key === "matrix")?.[1]?.map
-    ?.find(([key]) => key === "include")?.[1]?.seq ?? [];
-  const renamed = JSON.parse(JSON.stringify(base));
-  const headInclude = includeOf(head);
-  let renamedValues = 0;
-  for (const [i, entry] of includeOf(renamed).entries()) {
-    for (const [j, field] of (entry.map ?? []).entries()) {
-      const was = field[1].scalar;
-      if (field[0] !== "runner_name" || typeof was !== "string" || !was.startsWith(RUNNER_RENAME_FROM)) continue;
-      const now = { scalar: RUNNER_RENAME_TO + was.slice(RUNNER_RENAME_FROM.length) };
-      const counterpart = headInclude[i]?.map?.[j];
-      if (!counterpart || counterpart[0] !== "runner_name" || JSON.stringify(counterpart[1]) !== JSON.stringify(now)) continue;
-      field[1] = now;
-      renamedValues += 1;
-    }
-  }
-  return renamedValues === renamedLines && JSON.stringify(renamed) === JSON.stringify(head);
-}
-
 // Findings for one workflow at the PR head; baseText is its base-branch
 // version, or null when the PR adds it. Existing ungated workflows (the
 // short checks of Owner Decision 75abfe80) stay ungated.
@@ -1944,12 +1855,10 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
         const regions = strategyRegions(job);
         // Review of b5234943 (M1): a base not read with certainty, or a strategy naming an alias, is never
         // excused as a shrink: the line reader may have seen a matrix the base never had.
-        // Whimwren rename B7: a strategy whose only change is runner_name
-        // clued-ci-<slot> -> whimwren-ci-<slot> counts as unchanged (strategyRenamesRunners).
         if (baseUnread || strategyHasAlias(regions) ||
           (((jobField(job, "strategy") ?? "").trim() !== (jobField(old, "strategy") ?? "").trim() ||
           strategyRegion(job) !== strategyRegion(old) || regions !== strategyRegions(old)) &&
-          !strategyShrinks(job, old) && !strategyRenamesRunners(job, old))) {
+          !strategyShrinks(job, old))) {
           findings.push(`self_hosted_strategy_changed_ungated:${job.name}`);
         }
       }
@@ -2223,13 +2132,13 @@ export async function prepush(argv) {
 // The main ruleset requires no approving review, so whatever the admission
 // check admits can be merged by an Agent, and a merged change to the code that
 // guards production applies to every later run: it could drop the release
-// door's grant step, read the clued-release or clued-admission environment's
+// door's grant step, read the whimwren-release or whimwren-admission environment's
 // secrets, point admission at another server or give a self-hosted workflow a
 // schedule. A pull request that changes any PROTECTED_PATHS entry is admitted
 // only with an Owner Grant of repo.protected_change on its exact head commit
 // (OwnerCredential §6.3), asked of Whimwren's admission door with the admission
 // Binding. Always enforced (until Merge Admission step 6 the Owner's switch
-// CLUED_OWNER_REVIEW_ENFORCE could reduce it to a notice).
+// WHIMWREN_OWNER_REVIEW_ENFORCE could reduce it to a notice).
 // Re-review 8, MAJOR-1/2: the decision is by path only. Reading a workflow's
 // environments, secrets and triggers line by line missed YAML escapes,
 // explicit keys and aliases, and the admission job's own tests ran with its
@@ -2360,10 +2269,10 @@ export function ownerReviewFindings(headText, baseText) {
 
 // Task 2b2359da: the door can exceed the anon role's 3 s statement timeout (500, code 57014) on a fresh database connection.
 // A cancelled call rolls back as a whole and the door is idempotent (it reuses the pending request and replays a grant use),
-// so a passing fault is retried like every call of CLUED_RETRY_CALLS (Task 6c49037d: 57014 is a 500, in the set).
+// so a passing fault is retried like every call of WHIMWREN_RETRY_CALLS (Task 6c49037d: 57014 is a 500, in the set).
 export async function ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note, { sleep = sleepMs } = {}) {
   const resource = `repo:${repository}/${headSha}`;
-  const response = await cluedRpc(fetchImpl, env, workspace, OWNER_REVIEW_RPC,
+  const response = await whimwrenRpc(fetchImpl, env, workspace, OWNER_REVIEW_RPC,
     { action: OWNER_REVIEW_ACTION, resources: [resource], ...(note ? { note } : {}) }, { sleep });
   const { body, detail } = response;
   if (response.status === 404 && body && body.code === "PGRST202") return { kind: "rpc_unavailable", detail, resource };
@@ -2373,23 +2282,17 @@ export async function ownerReviewDoor(fetchImpl, env, repository, headSha, works
   if (response.status !== 200 || !body || body.status !== "ok") return { kind: "refused", detail, resource };
   const request = body.owner_request;
   const confirmUrl = request && typeof request.confirm_path === "string"
-    ? (renamedSetting(env, "CONFIRM_ORIGIN") || DEFAULT_CONFIRM_ORIGIN).replace(/\/$/, "") + request.confirm_path : null;
+    ? (env.WHIMWREN_CONFIRM_ORIGIN || DEFAULT_CONFIRM_ORIGIN).replace(/\/$/, "") + request.confirm_path : null;
   return { kind: body.admitted === true ? "granted" : "pending", resource, grant: body.grant ?? null, confirm_url: confirmUrl };
 }
 const DEFAULT_CONFIRM_ORIGIN = "https://whimwren.com";
 
-// CLUED_ -> WHIMWREN_ rename: the new name wins when it is set (non-empty); the
-// old CLUED_ name is still read as the fallback, as renamedSetting in
-// whimwren-managed-auto-merge.mjs does.
-function renamedSetting(env, rest) {
-  return env[`WHIMWREN_${rest}`] || env[`CLUED_${rest}`];
-}
 function admissionAppConfigured(env) {
-  return Boolean(String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim()
-    && String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim());
+  return Boolean(String(env.WHIMWREN_ADMISSION_APP_ID ?? "").trim()
+    && String(env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY ?? "").trim());
 }
-const CONTEXT_READ_TOKEN_MISSING = "WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.";
-const ADMISSION_APP_NOT_CONFIGURED = "the clued-admission App is not configured (WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY, or the old CLUED_ names)";
+const CONTEXT_READ_TOKEN_MISSING = "WHIMWREN_CONTEXT_READ_TOKEN is not set; admission cannot be verified.";
+const ADMISSION_APP_NOT_CONFIGURED = "the whimwren-admission App is not configured (WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY)";
 
 // ---------------------------------------------------------------------------
 // Whimwren database RPC (PostgREST, publishable key, Binding token hash).
@@ -2420,7 +2323,7 @@ function describe(status, body, text, headers) {
 //   { kind: "refused", detail }           the database refused the Binding or input
 // and throws on transport failures or unexpected answers.
 export async function verifyClaim(fetchImpl, env, args, workspace) {
-  const response = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, args);
+  const response = await whimwrenRpc(fetchImpl, env, workspace, VERIFY_RPC, args);
   const { body, detail } = response;
   if (response.status === 404 && body && body.code === "PGRST202") return { kind: "rpc_unavailable", detail };
   if (response.status === 401 || response.status === 403 || (response.status === 400 && body && typeof body.code === "string")) {
@@ -2585,14 +2488,14 @@ export async function baseTipCompare(fetchImpl, env, repository, pr) {
 
 // The train front brought up to date with main (Owner Decisions 9e2511fe item 3
 // and 78a3052f item 2; resident DESIGN §80; migration 20261116090000). One fact
-// links the two halves: the clued-admission App's check whimwren-main-merge on
+// links the two halves: the whimwren-admission App's check whimwren-main-merge on
 // the new head, which scripts/ci/whimwren-train-bring-up.mjs posts only after
 // its own update-branch of the PR (expected head = the authorized head) made a
 // GitHub merge commit whose parents are exactly [authorized head, main]. Nobody
-// else holds that App's key (clued-admission environment, main only). Kept in
+// else holds that App's key (whimwren-admission environment, main only). Kept in
 // this file: a new imported file would widen the pinned Source closure.
 export const MAIN_MERGE_CHECK = "whimwren-main-merge";
-// B7 第 3 步：只认新名 whimwren-main-merge，旧名 kooyumi-main-merge 不再认。
+// B7 第 3 步：只认新名 whimwren-main-merge。
 export const MAIN_MERGE_CHECK_NAMES = Object.freeze([MAIN_MERGE_CHECK]);
 export function mainMergeExternalId({ pr, from, main }) {
   if (!Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{40}$/.test(from ?? "") || !/^[0-9a-f]{40}$/.test(main ?? ""))
@@ -2607,7 +2510,7 @@ export function parseMainMergeExternalId(value) {
 // The authorized head this head only merged main into, { from, main }, or null
 // whenever anything is missing or different (the holder's own authorize_head is
 // then needed, as before): the newest successful main-merge check of
-// the clued-admission App on this head names this PR, the head's parents are
+// the whimwren-admission App on this head names this PR, the head's parents are
 // exactly [from, main], and main (tip) still contains main.
 export async function mainMergeSource(fetchImpl, env, repository, prNumber, headSha, tip, { proof = false } = {}) {
   if (!/^[0-9a-f]{40}$/.test(headSha ?? "") || !/^[0-9a-f]{40}$/.test(tip ?? "")) return null;
@@ -2680,7 +2583,7 @@ async function carryMainMerge(fetchImpl, env, workspace, pr, binding, tip, outco
   for (const hop of chain) {
     let reply;
     try {
-      reply = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: "carry_main_merge",
+      reply = await whimwrenRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: "carry_main_merge",
         ...(binding.scope == null ? {} : { scope: binding.scope }),
         pr_ref: `${env.GITHUB_REPOSITORY}#${pr.number}`, from_head_sha: hop.from, head_sha: hop.head, main_sha: hop.main,
         target_branch: pr.base.ref });
@@ -2835,7 +2738,7 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
     await summarizeWorkflows(fetchImpl, env, repository, pr.head.sha, outcome.changed_paths, workspace, outcome);
   }
 
-  if (!renamedSetting(env, "CONTEXT_READ_TOKEN")) throw new Error(CONTEXT_READ_TOKEN_MISSING);
+  if (!env.WHIMWREN_CONTEXT_READ_TOKEN) throw new Error(CONTEXT_READ_TOKEN_MISSING);
 
   // Resolving under a CI identity may create the Task relation. An incomplete
   // file packet must refuse before even that first Native side effect.
@@ -3038,7 +2941,7 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
 // merge slot, the trigger ref merge:<owner>/<name>:<branch>, is a first-in,
 // first-out queue whose head holds the slot (migration 20261009080000, Merge
 // Admission step 4); merge_slot_until is set only for the head. The admission run
-// posts the whimwren-merge-slot check as the clued-admission App: it fails while
+// posts the whimwren-merge-slot check as the whimwren-admission App: it fails while
 // the head contains the base branch's tip and the claim does not hold the slot,
 // so once the Owner makes the check required, nobody can merge without it.
 // A head that does not contain the tip passes: GitHub blocks its merge anyway.
@@ -3136,14 +3039,10 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
 // Transport errors are reported, never turned into a verdict.
 
 export const ADMISSION_WORKFLOW = "whimwren-work-admission.yml";
-// B4 批三 PR-β（双认不变，规范名翻到新名）：准入工作流新旧两个文件名都认；旧名到 B8 删。
-export const ADMISSION_WORKFLOWS = Object.freeze([ADMISSION_WORKFLOW, "clued-work-admission.yml"]);
-const ADMISSION_WORKFLOW_PATHS = Object.freeze(ADMISSION_WORKFLOWS.map((file) => `.github/workflows/${file}`));
-// B4 批三 PR-β（双认不变，规范名翻到新名）：必需检查工作流的文件名（workflowFileOf 的返回形状，不带目录）；旧名到 B8 删。
-const REQUIRED_TESTS_WORKFLOWS = Object.freeze(["whimwren-required-tests.yml", "clued-required-tests.yml"]);
+const REQUIRED_TESTS_WORKFLOW = "whimwren-required-tests.yml";
 
 // Whimwren rename B7 step 3: a named read takes the check under that name only; the historical read (name null) takes
-// the admission check under its new name only. Old names (kooyumi-*, clued-*) are refused.
+// the admission check under its new name only.
 export async function appChecksOnHead(fetchImpl, env, repository, headSha, name = APP_CHECK_NAME) {
   const historical = name === null;
   const names = new Set([historical ? APP_CHECK_NAME : name]);
@@ -3186,7 +3085,7 @@ async function rejudge({ env, fetchImpl, now, pr, outcome, result }) {
 
 async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(), readPolicyFile = fs.readFileSync, observation_recorder }) {
   const mode = resolveMode({ env, workspace, readFile: readPolicyFile });
-  const stateChange = (renamedSetting(env, "REVERIFY_REASON") ?? "").trim() === STATE_CHANGE_REASON;
+  const stateChange = (env.WHIMWREN_REVERIFY_REASON ?? "").trim() === STATE_CHANGE_REASON;
   const result = { mode: { state: mode.state, source: mode.source, errors: mode.errors },
     reason: stateChange ? STATE_CHANGE_REASON : "scheduled", checked: [], blocked: [], rejudged: [], errors: [] };
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
@@ -3304,7 +3203,7 @@ export function renderReverifySummary(result) {
 // Gate. The admission-gate jobs run inside `pull_request` workflows, whose
 // workflow file and checkout come from the PR, so they must not hold the Whimwren
 // token. They do not ask Whimwren. They read the verdict of the trusted check:
-// the whimwren-admission-verified check of the clued-admission App that main's
+// the whimwren-admission-verified check of the whimwren-admission App that main's
 // admission run of the same event posts on this head (eventAdmissionCheck
 // below); only main's admission run can post it, so neither a look-alike job in a PR workflow nor an admission run of
 // a pull request into another branch satisfies the gate. Both start on the
@@ -3321,7 +3220,7 @@ export const GATE_POLL_SECONDS = 10;
 
 // Owner Decision 22b0e0ed (PR-B hosted executors): a gate whose job names
 // this source admits on the independent CI's own admission. The
-// clued-admission App no longer runs on pull requests (its workflow is
+// whimwren-admission App no longer runs on pull requests (its workflow is
 // disabled), so the gate reads App 5368905's whimwren-work-admission check of
 // the exact head, which the resident executor's stage 1 publishes before it
 // waits for hosted results. It polls every INDEPENDENT_GATE_POLL_SECONDS for
@@ -3341,13 +3240,12 @@ export const INDEPENDENT_GATE_SOURCE = "independent-ci-native-work-admission";
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
 // Whimwren 改名 B7 第 3 步：App 5368905 的写侧（formal-work-admission-check-v2/publisher.mjs、
-// scripts/ci/whimwren-independent-publication-identity.mjs）已改发新名，这里只认新名，旧名 kooyumi-work-admission 不再认。
+// scripts/ci/whimwren-independent-publication-identity.mjs）发的就是这个名字，这里只认它。
 export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK]);
 export const INDEPENDENT_GATE_WAIT_SECONDS = 600;
 export const INDEPENDENT_GATE_POLL_SECONDS = 30;
-// Whimwren 改名 B4：门的两个作业变量先认 WHIMWREN_ADMISSION_GATE_<名>（非空就用），旧的 CLUED_ 名兜底。
-export const gateSetting = (env, rest) => env[`WHIMWREN_ADMISSION_GATE_${rest}`] || env[`CLUED_ADMISSION_GATE_${rest}`];
-// WHIMWREN_ADMISSION_GATE_WAIT_SECONDS (old name CLUED_ADMISSION_GATE_WAIT_SECONDS) may lower the wait or raise it up to this
+export const gateSetting = (env, rest) => env[`WHIMWREN_ADMISSION_GATE_${rest}`];
+// WHIMWREN_ADMISSION_GATE_WAIT_SECONDS may lower the wait or raise it up to this
 // ceiling. The gate job holds one runner while it polls, and the registered
 // job's timeout-minutes (15) must still cover checkout, setup and the wait, so
 // a longer wait is a workflow change (the env value, and the timeout beyond
@@ -3557,7 +3455,7 @@ async function independentGateOutcome({ env, event, fetchImpl, outcome, pr, atte
 // request with that head, not the one that triggered it, so a pull request
 // into another branch, whose copy of the admission workflow passes anything,
 // could stand in. The trusted signal is the whimwren-admission-verified check of
-// the clued-admission App on the head: its key lives in the clued-admission
+// the whimwren-admission App on the head: its key lives in the whimwren-admission
 // environment, which deploys from main only, and main's admission job checks
 // out main and runs only for pull requests into main (re-review 6, B1). The
 // gate job needs `checks: read` to read it.
@@ -3566,18 +3464,12 @@ export const ADMISSION_APP_ID = 5164952;
 // A GitHub App login alone never qualifies candidate code for the internal
 // pool. This observer is called only after the ordinary exact-head admission,
 // execution epoch and rerun checks; it adds bounded main-refresh provenance.
-// Whimwren 改名（B7-1c-b）：身份以 App id 为主键（改名不改 id），login 只作兼容别名、新旧都认，旧名留到 B7-3/B8。
-// 新 login 按 config/whimwren-rename-map.json 的行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule
-// （clued-admission → whimwren-admission，登录名带 [bot]）。
-export const AUTOMATION_BOT = Object.freeze({ id: 337003645, login: 'clued-admission[bot]', type: 'Bot' });
-export const AUTOMATION_BOT_LOGINS = Object.freeze([AUTOMATION_BOT.login, 'whimwren-admission[bot]']);
+export const AUTOMATION_BOT = Object.freeze({ id: 337003645, login: 'whimwren-admission[bot]', type: 'Bot' });
 const WEB_FLOW = Object.freeze({ id: 19864447, login: 'web-flow', type: 'User' });
 const APP_ID = ADMISSION_APP_ID;
 const SHA = /^[a-f0-9]{40}$/;
 const positive = value => Number.isSafeInteger(value) && value > 0;
-// id 与 type 必须相等，login 只作别名：expected 是 AUTOMATION_BOT 时新旧两个 login 都收，其余（owner、web-flow）仍逐字比。
-const identity = (value, expected) => value?.id === expected.id && value?.type === expected.type
-  && (expected === AUTOMATION_BOT ? AUTOMATION_BOT_LOGINS : [expected.login]).includes(value?.login);
+const identity = (value, expected) => value?.id === expected.id && value?.type === expected.type && value?.login === expected.login;
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
 const denied = reason => ({ qualified: false, reason });
 class RouteRefusal extends Error {}
@@ -3585,15 +3477,14 @@ const requireProof = (condition, reason) => { if (!condition) throw new RouteRef
 
 export function automationRouteRequested({ env, run }) {
   return run?.actor?.type === 'Bot' || run?.actor?.id === AUTOMATION_BOT.id ||
-    AUTOMATION_BOT_LOGINS.includes(run?.actor?.login) || /\[bot\]$/.test(env.GITHUB_ACTOR ?? '');
+    run?.actor?.login === AUTOMATION_BOT.login || /\[bot\]$/.test(env.GITHUB_ACTOR ?? '');
 }
 
 function checkFor(check, head, prNumber) {
   const externalId = String(check?.external_id ?? '');
   const match = EXTERNAL_ID.exec(externalId);
   return positive(check?.id) && isCheckName(check.name, APP_CHECK_NAME) && check.app?.id === APP_ID &&
-    // Whimwren 改名（B8-Q1）：App id 已是主键，slug 只作别名、新旧都认（clued-admission → whimwren-admission）。
-    ['clued-admission', 'whimwren-admission'].includes(check.app?.slug) && check.head_sha === head &&
+    check.app?.slug === 'whimwren-admission' && check.head_sha === head &&
     match !== null && match[0] === externalId && positive(prNumber) &&
     Number(match[1]) === prNumber && positive(Number(match[2]));
 }
@@ -3663,7 +3554,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
       run.head_repository?.full_name === repository && /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/.test(run.path ?? '') &&
       env.GITHUB_REF === `refs/pull/${pr.number}/merge` && env.GITHUB_HEAD_REF === pr.head.ref &&
       env.GITHUB_BASE_REF === 'main', 'native_run_identity');
-    requireProof(identity(run.actor, AUTOMATION_BOT) && AUTOMATION_BOT_LOGINS.includes(env.GITHUB_ACTOR),
+    requireProof(identity(run.actor, AUTOMATION_BOT) && env.GITHUB_ACTOR === AUTOMATION_BOT.login,
       'automation_actor_identity');
     requireProof(validCheck(currentAdmission, pr.head.sha, pr.number) && successful(currentAdmission), 'current_admission_identity');
     const repo = await read(`/repos/${repository}`);
@@ -3729,7 +3620,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
       requireProof(positive(priorRunId), 'prior_admission_origin');
       const priorRun = await read(`/repos/${repository}/actions/runs/${priorRunId}`);
       requireProof(positive(priorRunId) && priorRun?.id === priorRunId && priorRun.event === 'pull_request_target' &&
-        ADMISSION_WORKFLOW_PATHS.includes(priorRun.path) && priorRun.status === 'completed' &&
+        priorRun.path === `.github/workflows/${ADMISSION_WORKFLOW}` && priorRun.status === 'completed' &&
         priorRun.conclusion === 'success' && priorRun.repository?.full_name === repository &&
         priorRun.head_repository?.full_name === repository && timestamp(priorRun.created_at) !== null &&
         timestamp(priorRun.created_at) <= timestamp(prior.completed_at) &&
@@ -3811,15 +3702,11 @@ export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, s
     if (!prior || Number(check.id) > Number(prior.check.id)) posted.set(match[2], { check, pr: Number(match[1]) });
     if (Number(match[1]) === Number(prNumber) && (!newestForPr || Number(check.id) > Number(newestForPr.id))) newestForPr = check;
   }
-  // B4 批三 PR-α（双认）：准入工作流新旧两个文件名都查，结果合并，再按原来的 head_sha / 事件 / 时间规则取。
-  const runs = [];
-  for (const file of ADMISSION_WORKFLOWS) {
-    // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
-    const body = await githubJson(fetchImpl, env,
-      `/repos/${repository}/actions/workflows/${file}/runs?head_sha=${headSha}&event=pull_request_target&per_page=100`, { allowMissing: true });
-    const listed = body?.workflow_runs ?? [];
-    runs.push(...listed.filter((run) => run?.path === undefined || run.path === `.github/workflows/${file}`));
-  }
+  // A workflow that does not exist answers 404: no runs.
+  const body = await githubJson(fetchImpl, env,
+    `/repos/${repository}/actions/workflows/${ADMISSION_WORKFLOW}/runs?head_sha=${headSha}&event=pull_request_target&per_page=100`, { allowMissing: true });
+  const runs = (body?.workflow_runs ?? [])
+    .filter((run) => run?.path === undefined || run.path === `.github/workflows/${ADMISSION_WORKFLOW}`);
   const fresh = runs
     .filter((run) => run && run.event === "pull_request_target" && run.conclusion !== "skipped"
       && Date.parse(run.created_at) >= since - SAME_EVENT_MS)
@@ -3867,12 +3754,12 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
   const outcome = emptyOutcome(eventName);
   const retryBudget = { spentMs: 0 };
   fetchImpl = withGithubReadRetry(fetchImpl, env, { sleep, budget: retryBudget });
-  if (eventName === "workflow_dispatch" && REQUIRED_TESTS_WORKFLOWS.includes(workflowFileOf(env)))
+  if (eventName === "workflow_dispatch" && workflowFileOf(env) === REQUIRED_TESTS_WORKFLOW)
     return requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, outcome });
   if (eventName === "workflow_dispatch") return dispatchGate({ env, event, fetchImpl, now, outcome });
   const attempt = rerunAttempt(env);
   if (attempt && eventName === "push" && STAGING_REPAIR_REFS.has(env.GITHUB_REF)
-    && REQUIRED_TESTS_WORKFLOWS.includes(workflowFileOf(env)))
+    && workflowFileOf(env) === REQUIRED_TESTS_WORKFLOW)
     return stagingRepairGate({ env, fetchImpl, outcome, attempt });
   if (!attempt && eventName === "push" && env.GITHUB_REF === "refs/heads/main") {
     const reused = await mainPushTreeReuse({ env, fetchImpl, sleep });
@@ -4092,9 +3979,9 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
 // account, so "only the Owner may dispatch" does not require a claim. A heavy
 // workflow dispatched by hand runs only after a claim was verified:
 //
-//   1. Dispatch clued-work-admission-dispatch.yml on the default branch with
+//   1. Dispatch whimwren-work-admission-dispatch.yml on the default branch with
 //      inputs workflow (one of DISPATCH_GATED_WORKFLOWS), ref and claim_id.
-//      That run holds the Whimwren token (clued-admission environment), verifies
+//      That run holds the Whimwren token (whimwren-admission environment), verifies
 //      the claim and names itself "admit <workflow> <ref> <claim_id>".
 //   2. Dispatch the heavy workflow on that ref with admission_run_id = the
 //      run id of step 1. Its admission-gate (no token) reads that run and
@@ -4105,12 +3992,12 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
 // dispatch workflow on another branch could skip the check, and the
 // environment's branch policy keeps the token from it anyway.
 
-export const DISPATCH_ADMISSION_WORKFLOW = "clued-work-admission-dispatch.yml";
+export const DISPATCH_ADMISSION_WORKFLOW = "whimwren-work-admission-dispatch.yml";
 // B4 批三 PR-α（双认）：g4 的新文件名也列（旧名照旧，到 B8 删）。External2 退役：两个 handover 工作流（新旧名）已从名单去掉。
-export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "whimwren-g4-database.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "whimwren-standard-runner-actor-qualification.yml"];
+export const DISPATCH_GATED_WORKFLOWS = ["whimwren-connection-authorization.yml", "whimwren-g4-database.yml", "information-flow-e2e.yml", "whimwren-standard-runner-actor-qualification.yml"];
 export const DISPATCH_ADMISSION_TTL_SECONDS = 1800;
-export const ADMITTED_HEAD_TITLE = "clued-admitted-head";
-export const DISPATCH_NATIVE_VERDICT_TITLE = "clued-dispatch-native-verdict-v1";
+export const ADMITTED_HEAD_TITLE = "whimwren-admitted-head";
+export const DISPATCH_NATIVE_VERDICT_TITLE = "whimwren-dispatch-native-verdict-v1";
 // Only the real Native response is projected; a missing field stays null.
 // This carrier records an existing admission, never creates an OS permission.
 export function closeNativeDispatchVerdict(payload,request){
@@ -4125,7 +4012,7 @@ export function closeNativeDispatchVerdict(payload,request){
     head_authorization_id:uuid(payload?.head_authorization_id)?payload.head_authorization_id:null,
     task_id:uuid(claim?.task_id)?claim.task_id:null,fence:positive(claim?.fence)?claim.fence:null,
     claim_status:['ACTIVE','DRAINING'].includes(claim?.status)?claim.status:null,expires_at:expiry};
-  return {contract:'clued.native-ci-dispatch-verdict/1',subject:{scope:request.scope,claim_id:request.claim_id,
+  return {contract:'whimwren.native-ci-dispatch-verdict/1',subject:{scope:request.scope,claim_id:request.claim_id,
     repository:request.repository,head_sha:request.head_sha,target_branch:request.target_branch,workflow:request.workflow},
     native:fields,complete:fields.verdict==='ADMITTED'&&fields.execution_authorized===true&&fields.execution_epoch!==null&&fields.execution_policy!==null&&fields.task_id!==null&&fields.fence!==null&&fields.claim_status!==null&&fields.expires_at!==null};
 }
@@ -4170,8 +4057,7 @@ async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
   } catch (error) {
     return { run_heavy: true, reason: `reuse table unreadable (${error instanceof Error ? error.message : String(error)})` };
   }
-  // B4 批三 PR-α（双认）：新文件名经 targetOf 归一到同一目标（TARGETS 只有规范键，规范键 PR-β 才翻）。
-  const target = workflow ? reuse.targetOf(workflow) : null;
+  const target = workflow || null;
   if (!target || !Object.hasOwn(reuse.TARGETS, target) || reuse.TARGETS[target].proof !== "ancestry") return null;
   return reuse.evaluatePush({ ...env, REUSE_WORKFLOW: workflow }, fetchImpl, { sleep });
 }
@@ -4180,7 +4066,7 @@ async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
 // 这里的 login 没有 id 可钉（App 5368905 的 bot 用户 id 仓内没有，未核实），所以按 login 集合判断；旧名留到 B7-3/B8。
 const STAGING_REPAIR_REFS = new Set(["refs/heads/clued-train/staging", "refs/heads/whimwren-train/staging"]);
 const STAGING_REPAIR_BRANCHES = new Set(["clued-train/staging", "whimwren-train/staging"]);
-const TRAIN_APP_LOGINS = Object.freeze(["clued-ci-checks-turing-20261018[bot]", "whimwren-ci-checks-turing-20261018[bot]"]);
+const TRAIN_APP_LOGINS = Object.freeze(["whimwren-ci-checks-turing-20261018[bot]"]);
 
 async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
   const refuse = reason => Object.assign(outcome, { verdict: "RERUN_REFUSED", reasons: [`staging run attempt ${attempt}: ${reason}`] });
@@ -4197,7 +4083,7 @@ async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
     return refuse(`the staging run could not be read (${error instanceof Error ? error.message : String(error)})`);
   }
   if (String(self?.id) !== runId || self.event !== "push" || !STAGING_REPAIR_BRANCHES.has(self.head_branch)
-    || !REQUIRED_TESTS_WORKFLOWS.some((file) => self.path === `.github/workflows/${file}`) || self.actor?.login !== env.GITHUB_ACTOR)
+    || self.path !== `.github/workflows/${REQUIRED_TESTS_WORKFLOW}` || self.actor?.login !== env.GITHUB_ACTOR)
     return refuse("the run does not bind the staging ref, workflow and train App");
   const repair = await independentRepairRerun({ fetchImpl, env, head, attempt, self });
   if (!repair.allowed) return refuse(repair.reason);
@@ -4229,7 +4115,7 @@ async function requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, ou
   const self = await githubJson(fetchImpl, env, `/repos/${repository}/actions/runs/${env.GITHUB_RUN_ID}`);
   if (self?.id !== Number(env.GITHUB_RUN_ID) || self.event !== 'workflow_dispatch' || self.head_sha !== head
     || self.head_branch !== pr.head.ref || self.run_attempt !== 1
-    || !REQUIRED_TESTS_WORKFLOWS.some((file) => self.path?.split('@')[0] === `.github/workflows/${file}`))
+    || self.path?.split('@')[0] !== `.github/workflows/${REQUIRED_TESTS_WORKFLOW}`)
     return refuse('required_tests_dispatch_run_mismatch');
   // B4 批三 PR-α（双认）：必需检查工作流新旧两个文件名都查，结果合并成一份完整的 head 清单。
   const runs = [];
@@ -4355,7 +4241,7 @@ async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
   const ref = String(env.ADMIT_REF ?? "").trim();
   const claimId = String(env.ADMIT_CLAIM_ID ?? "").trim();
   const scope = String(env.ADMIT_SCOPE ?? "").trim() || "global";
-  const defaultBranch = String(renamedSetting(env, "DEFAULT_BRANCH") ?? "").trim() || "main";
+  const defaultBranch = String(env.WHIMWREN_DEFAULT_BRANCH ?? "").trim() || "main";
   if (env.GITHUB_REF !== `refs/heads/${defaultBranch}`) throw new Error(`dispatch admission runs only on ${defaultBranch}, not ${env.GITHUB_REF}.`);
   if (!DISPATCH_GATED_WORKFLOWS.includes(workflow)) throw new Error(`workflow ${workflow} is not dispatch-gated.`);
   if (!GIT_REF.test(ref) || ref.includes("..")) throw new Error(`ref ${ref} is not a branch or tag name.`);
@@ -4367,7 +4253,7 @@ async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
   const commit = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/commits/${encodeURIComponent(ref)}`, { allowMissing: true });
   if (!commit || typeof commit.sha !== "string") throw new Error(`ref ${ref} was not found.`);
   outcome.head_sha = commit.sha;
-  if (!renamedSetting(env, "CONTEXT_READ_TOKEN")) throw new Error(CONTEXT_READ_TOKEN_MISSING);
+  if (!env.WHIMWREN_CONTEXT_READ_TOKEN) throw new Error(CONTEXT_READ_TOKEN_MISSING);
   // The dispatched head is metered against the Task's CI budget like a pull
   // request head (re-review MAJOR-6), and the run records the head it
   // admitted, which the heavy workflow's gate compares with its own commit.
@@ -4476,7 +4362,7 @@ function appendFile(file, text) {
 // App-posted check (Owner Decision 37e01bb1). Any job can be named
 // whimwren-work-admission, so a pull request could add one that passes. This
 // mode posts the admission result once more as the Owner's dedicated GitHub
-// App, whose private key lives only in the clued-admission environment
+// App, whose private key lives only in the whimwren-admission environment
 // (deployment branches: main). The main ruleset can then require
 // APP_CHECK_NAME from that App, which no pull-request workflow can post.
 // Without the App's id and key it posts nothing and says so.
@@ -4518,8 +4404,8 @@ async function appRequest(fetchImpl, env, method, route, bearer, body) {
 // names the pull request and the run that decided ("pr:<n>:run:<run id>").
 export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(), headSha, success, title, summary, prNumber, name = APP_CHECK_NAME,
   readPolicyFile = fs.readFileSync }) {
-  const appId = String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim();
-  const key = String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim();
+  const appId = String(env.WHIMWREN_ADMISSION_APP_ID ?? "").trim();
+  const key = String(env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
   if (!appId || !key) return { posted: false, reason: ADMISSION_APP_NOT_CONFIGURED };
   const repository = env.GITHUB_REPOSITORY;
   let publication = null;
@@ -4528,7 +4414,7 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
   let publicationPostStarted = false;
   try {
     if (success) {
-      if (!renamedSetting(env, "CONTEXT_READ_TOKEN") || !env.GITHUB_TOKEN || !/^[0-9]{1,10}$/.test(String(prNumber ?? ""))) {
+      if (!env.WHIMWREN_CONTEXT_READ_TOKEN || !env.GITHUB_TOKEN || !/^[0-9]{1,10}$/.test(String(prNumber ?? ""))) {
         throw new Error("live publication verification credentials or pull request are missing");
       }
       const pr = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${prNumber}`);
@@ -4552,7 +4438,7 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
         if (effectiveRules(mode.policy, mode.state, layer).work_claim !== 'advise')
           throw new PRTaskBindingError('pr_binding_current_claim_required');
       }
-      const publicationReply = await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
+      const publicationReply = await whimwrenRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
         action: "publication_begin", ...(reference ? { scope: reference.scope, claim_id: reference.claim_id } : {}),
         pr_ref: `${repository}#${prNumber}`, head_sha: headSha, base_sha: pr.base.sha,
         target_branch: pr.base.ref, changed_paths: paths.paths, run_id: String(env.GITHUB_RUN_ID),
@@ -4587,7 +4473,7 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
     };
     const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, posting);
     if (publication?.publication_id) {
-      const finishReply = await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
+      const finishReply = await whimwrenRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
         action: "publication_finish", scope: publicationScope,
         publication_id: publication.publication_id, check_run_id: String(check.id),
       });
@@ -4618,7 +4504,7 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
     if (publication?.publication_id && !publicationPostStarted) {
       // This path knows the check POST was never sent. An uncertain POST
       // leaves its ticket open until its exact external effect is found.
-      await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
+      await whimwrenRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
         action: "publication_abort", scope: publicationScope, publication_id: publication.publication_id, not_sent: true,
       }).catch(() => {});
     }
@@ -4631,7 +4517,7 @@ export async function postAppCheck(args) {
   try {result=await postAppCheckCore(args);return result;}
   finally {
     recorder.record("app_check",{prNumber:args.prNumber,headSha:args.headSha,name:args.name??APP_CHECK_NAME,result,
-      admitStepOutcome:args.env.ADMISSION_OUTCOME,failure_code:!String(renamedSetting(args.env,"ADMISSION_APP_ID")??"").trim()?"APP_NOT_CONFIGURED":"APP_POST_FAILED"});
+      admitStepOutcome:args.env.ADMISSION_OUTCOME,failure_code:!String(args.env.WHIMWREN_ADMISSION_APP_ID??"").trim()?"APP_NOT_CONFIGURED":"APP_POST_FAILED"});
     if(!args.observation_recorder)recorder.finish(result===null?"exception":"returned");
   }
 }
@@ -4680,7 +4566,7 @@ export function admissionModeSubject(env, { headSha = null, prNumber = null } = 
 export async function readAdmissionMode({ env, fetchImpl, workspace = env.GITHUB_WORKSPACE, subject, now = () => Date.now(), rejudged = [] }) {
   if (!subject) return null;
   const visibility = repositoryVisibility(env);
-  const reply = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: ADMISSION_MODE_ACTION, ...subject,
+  const reply = await whimwrenRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: ADMISSION_MODE_ACTION, ...subject,
     ...(rejudged.length ? { rejudged } : {}), ...(visibility ? { visibility } : {}) });
   const body = reply.body;
   if (reply.status !== 200) throw modeUnread(reply.detail || `HTTP ${reply.status}`);
@@ -4705,8 +4591,8 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
   const line = admissionModeLine(admissionMode);
   const train = admissionMode.mode === HOSTED_TRAIN_MODE;
   if (!(train && success)) return postAppCheck({ env, fetchImpl, now, observation_recorder, headSha, success, title, summary: `${summary}\n\n${line}`, prNumber });
-  const appId = String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim();
-  const key = String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim();
+  const appId = String(env.WHIMWREN_ADMISSION_APP_ID ?? "").trim();
+  const key = String(env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
   if (!appId || !key) return { posted: false, reason: ADMISSION_APP_NOT_CONFIGURED };
   const repository = env.GITHUB_REPOSITORY;
   try {
@@ -4833,14 +4719,14 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
 }
 
 // ---------------------------------------------------------------------------
-// The pull request's Binding (read by the gate, clued-merge-executor, clued-merge-slot-ci, pr-repush-preflight).
+// The pull request's Binding (read by the gate, whimwren-merge-executor, whimwren-merge-slot-ci, pr-repush-preflight).
 
 export async function resolvePullRequestBinding(fetchImpl, env, pr,
   { workspace = env.GITHUB_WORKSPACE, scope, readOnly = false } = {}) {
   return resolvePRTaskBinding({ scope, repository: env.GITHUB_REPOSITORY, prNumber: pr?.number,
     headSha: pr?.head?.sha, baseSha: pr?.base?.sha, targetBranch: pr?.base?.ref, readOnly,
     command: async input => {
-      const response = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, input);
+      const response = await whimwrenRpc(fetchImpl, env, workspace, VERIFY_RPC, input);
       // The code stays; the message names the answer (Task 6c49037d: it was lost, so #1532's status is unknown).
       if (response.status !== 200)
         throw Object.assign(new PRTaskBindingError('pr_binding_transport_refused'),
@@ -4859,7 +4745,7 @@ export async function resolvePullRequestBinding(fetchImpl, env, pr,
 // Everything else is sent once: the hosted train's calls (its next tick asks again; except role_probe and work_pending, which
 // hostedRpcPort in whimwren-train-hosted.mjs replays), the admission mode read (the migrations define no admission_mode action of
 // whimwren_work_verify_v1: no evidence it only reads), publication_abort (an aid).
-export const CLUED_RETRY_CALLS = Object.freeze([
+export const WHIMWREN_RETRY_CALLS = Object.freeze([
   // Takes work_claim_lock before it writes and never writes an existing binding again (20261108161615 :444-511).
   `${VERIFY_RPC}#resolve_pr_claim`,
   // The head verification: a head verified again is not counted again (20261003180000 :8-9).
@@ -4882,7 +4768,7 @@ export const CLUED_RETRY_CALLS = Object.freeze([
 // or, from a Worker that has no such door yet, 404 or 405. Every other answer is final. Callers without the two
 // variables (the resident node, local tools) are unchanged.
 export const HOSTED_IDENTITY_ENDPOINT = "https://whimwren.com/v1/ci/hosted/rpc";
-export const HOSTED_IDENTITY_AUDIENCE = "clued-ci-hosted-v1";
+export const HOSTED_IDENTITY_AUDIENCE = "whimwren-ci-hosted-v1";
 export const HOSTED_IDENTITY_RPCS = Object.freeze(["whimwren_owner_grant_admission_door_v1", "whimwren_owner_grant_door_consume_v1",
   "whimwren_work_claim_adopt_v1", "whimwren_work_claims_active_v1", "whimwren_work_merge_slot_holders_v1", "whimwren_work_merge_slot_return_v1",
   "whimwren_work_merge_slot_touch_v1", "whimwren_work_verify_v1"]);
@@ -4929,7 +4815,7 @@ async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
   if (proof) {
     const init = { method: "POST", headers: { authorization: `Bearer ${proof}`, "content-type": "application/json", accept: "application/json",
       "user-agent": "whimwren-work-admission" }, body: JSON.stringify({ p_input: input }) };
-    if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
+    if (listed) init[Symbol.for("whimwren-read-request-no-retry")] = true;
     const response = await fetchImpl(`${HOSTED_IDENTITY_ENDPOINT}/${rpc}`, init);
     let text = "";
     let body = null;
@@ -4949,7 +4835,7 @@ async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
     reason = `${code || `HTTP ${response.status}`}${typeof body?.confirm_path === "string"
       ? `; Owner confirmation: ${DEFAULT_CONFIRM_ORIGIN}${body.confirm_path}` : ""}`;
   }
-  if (!renamedSetting(env, "CONTEXT_READ_TOKEN")) {
+  if (!env.WHIMWREN_CONTEXT_READ_TOKEN) {
     noteCredentialPath(`none; hosted identity not used (${reason})`);
     return reply;
   }
@@ -4957,7 +4843,7 @@ async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
   return null;
 }
 
-export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = sleepMs } = {}) {
+export async function whimwrenRpc(fetchImpl, env, workspace, rpc, input, { sleep = sleepMs } = {}) {
   const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
   const init = {
     method: "POST",
@@ -4969,14 +4855,14 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
       "user-agent": "whimwren-work-admission",
     },
     // With GitHub's identity variables and no token the hosted door's answer is final and this body is never sent.
-    body: JSON.stringify({ p_token_hash: renamedSetting(env, "CONTEXT_READ_TOKEN") || !env.ACTIONS_ID_TOKEN_REQUEST_URL
-      ? sha256Hex(renamedSetting(env, "CONTEXT_READ_TOKEN")) : null, p_input: input }),
+    body: JSON.stringify({ p_token_hash: env.WHIMWREN_CONTEXT_READ_TOKEN || !env.ACTIONS_ID_TOKEN_REQUEST_URL
+      ? sha256Hex(env.WHIMWREN_CONTEXT_READ_TOKEN) : null, p_input: input }),
   };
   const action = typeof input?.action === "string" ? input.action : "";
-  const listed = CLUED_RETRY_CALLS.includes(`${rpc}#${action}`);
+  const listed = WHIMWREN_RETRY_CALLS.includes(`${rpc}#${action}`);
   // The one bounded retry (review of Task 6c49037d): a call retried here tells a caller's own read retry (the resident node's
   // withReadRetry, read-retry.mjs) not to repeat it; that wrapper then sends it once, still with its stage's timeout.
-  if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
+  if (listed) init[Symbol.for("whimwren-read-request-no-retry")] = true;
   const once = async () => {
     const hosted = await hostedIdentityCall(fetchImpl, env, rpc, input, listed);
     if (hosted) return hosted;
@@ -4995,7 +4881,7 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
     const { headers, ...reply } = await once();
     return reply;
   }
-  const { response, failure } = await withTransientRetry(once, { sleep, baseMs: retryBaseMs(renamedSetting(env, "RPC_RETRY_BASE_MS")),
+  const { response, failure } = await withTransientRetry(once, { sleep, baseMs: retryBaseMs(env.WHIMWREN_RPC_RETRY_BASE_MS),
     label: action ? `${rpc} ${action}` : rpc });
   if (failure !== null) throw failure;
   const { headers, ...reply } = response;
@@ -5122,7 +5008,7 @@ export const ADMISSION_TOKEN_HINT = "Fix: set the whimwren-admission environment
   + "to the token of the Binding that holds the ci-admission role (Whimwren /oauth/connections). "
   + "A rotation moves the role to the new token at once; update the secret with the new token.";
 export function withTokenHint(text) {
-  return /CLUED_CONTEXT_READ_TOKEN is not set|admission_binding_required/.test(text)
+  return /WHIMWREN_CONTEXT_READ_TOKEN is not set|admission_binding_required/.test(text)
     ? `${text} ${ADMISSION_TOKEN_HINT}` : text;
 }
 

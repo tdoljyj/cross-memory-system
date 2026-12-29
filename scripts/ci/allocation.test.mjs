@@ -51,7 +51,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   const node = ['linux', 'linux_docker', 'windows'].map((group) => [...REQUIRED_RUNS_ON[group].node]);
   const hosted = ['linux', 'linux_docker', 'windows'].map((group) => REQUIRED_RUNS_ON[group].hosted);
   const groups = (out) => [JSON.parse(out.linux), JSON.parse(out.linux_docker), JSON.parse(out.windows)];
-  const bot = 'clued-admission[bot]';
+  const bot = 'whimwren-admission[bot]';
   const push = (ref, actor, visibility) => placeOutputs({ event: 'push', ref, actor, visibility });
   const staging = push('refs/heads/clued-train/staging', bot, 'private');
   assert.equal(staging.run, true);
@@ -60,7 +60,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   const fallback = push('refs/heads/clued-train/staging-hosted', bot, 'private');
   assert.equal(fallback.run, true, '名单内推送者推 staging-hosted 真跑');
   assert.deepEqual(groups(fallback), hosted, '私有 staging-hosted：三组托管标签');
-  for (const actor of ['clued-ci-checks-turing-20261018[bot]', bot]) {
+  for (const actor of ['whimwren-ci-checks-turing-20261018[bot]', bot]) {
     assert.equal(push('refs/heads/clued-train/staging-hosted', actor, 'private').run, true, actor);
   }
   assert.equal(push('refs/heads/clued-train/staging-hosted', 'someone', 'private').run, false, '名单外推送者不跑');
@@ -69,7 +69,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   assert.deepEqual(groups(push('refs/heads/main', 'someone', undefined)), hosted, '可见性读不到按公开');
   assert.equal(placeOutputs({ event: 'pull_request', ref: 'refs/pull/9/merge', actor: 'o', visibility: 'public' }).run, false);
   // 入口：私有 staging 推送跑一遍 main，fetch 替身（参数与全局）一次都不被调用。
-  const dir = mkdtempSync(path.join(tmpdir(), 'clued-place-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'whimwren-place-'));
   t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, 'event.json');
   const outputPath = path.join(dir, 'output');
@@ -81,7 +81,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   globalThis.fetch = stub;
   try {
     await main({ GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging',
-      GITHUB_ACTOR: bot, GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 'test-only', CLUED_RUNNERS_READ_TOKEN: 'test-only' }, stub);
+      GITHUB_ACTOR: bot, GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 'test-only', WHIMWREN_RUNNERS_READ_TOKEN: 'test-only' }, stub);
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -93,7 +93,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   assert.equal(written.run, 'true');
   assert.deepEqual([JSON.parse(written.linux), JSON.parse(written.linux_docker), JSON.parse(written.windows)], node);
   const source = readFileSync(path.join(ROOT, 'scripts/ci/whimwren-place.mjs'), 'utf8');
-  assert.doesNotMatch(source, /readRunners|CLUED_RUNNERS_READ_TOKEN|actions\/runners/, 'place 源码里不再有读 runner 的代码');
+  assert.doesNotMatch(source, /readRunners|WHIMWREN_RUNNERS_READ_TOKEN|actions\/runners/, 'place 源码里不再有读 runner 的代码');
 });
 
 // 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条②、第 3 条做法 1）：place 公开落托管 slim、私有落节点 Linux 池（Windows 那份同样），
@@ -120,7 +120,7 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
       + " || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
       + " && github.sha) || github.ref }}\n"), `${file}：四个暂存引用都按 S 提交分并发组（新前缀显式枚举两个值）`);
     assert.doesNotMatch(text, /startsWith\(github\.ref, 'refs\/heads\/whimwren-train\/'\)/, `${file}：新前缀不写前缀匹配`);
-    assert.doesNotMatch(text, /CI_HEALTH_GITHUB_TOKEN|CLUED_RUNNERS_READ_TOKEN/, `${file}：place 不再读 runner，不带这个 secret`);
+    assert.doesNotMatch(text, /CI_HEALTH_GITHUB_TOKEN|WHIMWREN_RUNNERS_READ_TOKEN/, `${file}：place 不再读 runner，不带这个 secret`);
     const jobs = workflowJobs(text);
     assert.ok(!jobs.some((job) => job.name === 'admission-gate'), `${file}：不再有等节点准入的门作业`);
     assert.equal(jobs[0].name, 'place', `${file}：首个作业是 place`);
@@ -148,7 +148,7 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
 
 // 缺陷 216：暂存 push 上每棵树只跑一套必需测试：触发块写了 clued-train/staging 的只许是这两份工作流（别的工作流再加上即红），
 // 四个必需名都由同文件里的 <id>-verdict 汇总作业产出，每一片的终态都接到汇总作业。
-test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总作业产出一次', async () => {
+test('缺陷 216 暂存上每个必需名只由 whimwren-required-tests* 的汇总作业产出一次', async () => {
   const { workflowJobs } = await import('./whimwren-work-admission.mjs');
   const dir = path.join(ROOT, '.github/workflows');
   const onStaging = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).filter((f) => {
@@ -157,7 +157,7 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
     return /^  push:\n(?:    .*\n)*?    branches: .*clued-train\/staging\b/m.test(on);
   }).sort();
   assert.deepEqual(onStaging, ['whimwren-required-tests-windows.yml', 'whimwren-required-tests.yml']);
-  const expected = { 'whimwren-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
+  const expected = { 'whimwren-required-tests.yml': { 'whimwren-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
     'whimwren-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7,8]' } };
   for (const [file, heavy] of Object.entries(expected)) {
     const text = readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
@@ -166,9 +166,9 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
     for (const [id, shards] of Object.entries(heavy)) {
       const job = blocks.get(id), verdict = blocks.get(`${id}-verdict`);
       assert.ok(job && verdict, `${file} ${id}`);
-      // B4-2：clued-cloud-tests 的检查名换成 whimwren-cloud-tests，作业 id 仍是 clued-cloud-tests（分片名与汇总作业 id 按 id 走）。
+      // B4-2：whimwren-cloud-tests 的检查名换成 whimwren-cloud-tests，作业 id 仍是 whimwren-cloud-tests（分片名与汇总作业 id 按 id 走）。
       // 临时豁免：Whimwren B8 删旧名后撤。
-      const checkName = file === 'whimwren-required-tests.yml' && id === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : id;
+      const checkName = file === 'whimwren-required-tests.yml' && id === 'whimwren-cloud-tests' ? 'whimwren-cloud-tests' : id;
       // B7 第 2 步：分片名也随检查名换成 whimwren-cloud-tests-shard-{N}（作业 id 不变）。
       assert.ok(job.includes(`    name: \${{ format('${checkName}-shard-{0}', matrix.shard) }}\n`), id);
       assert.ok(job.includes(`        shard: \${{ fromJSON(startsWith(needs.place.outputs.${route}, '[') && '[1]' || '${shards}') }}\n`), id);
@@ -218,7 +218,7 @@ test('托管兜底⑥工作流：两份重套件工作流里没有只认 clued-t
 
 test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍列车；分片作业没有 actions 权限', async () => {
   const { workflowJobs } = await import('./whimwren-work-admission.mjs');
-  const heavyJobs = { 'whimwren-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
+  const heavyJobs = { 'whimwren-required-tests.yml': ['whimwren-cloud-tests', 'ci-suites', 'migration-verify'],
     'whimwren-required-tests-windows.yml': ['ci-suites-windows'] };
   const onStagingTerminal = `\${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && ${STAGING_REFS} }}`;
   // 一个键下面缩进更深的那几行（键所在行不算）。
@@ -266,7 +266,7 @@ test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍�
 // C2（任务 a4980576，PLAN-s6v3-ding-followup-20261130 第 3 节）：main 推送时 place 按同一提交在暂存引用上的运行判 run。
 // 夹具是丁′ 形状的作业表（place 加各必需名字），GitHub 回复由下面的假 fetch 按 URL 给出，分支过滤照 GitHub 的语义执行。
 const STAGING_FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/fixtures/place-staging-run-ding.json'), 'utf8'));
-const TRAIN_BOT = { login: 'clued-ci-checks-turing-20261018[bot]', type: 'Bot' };
+const TRAIN_BOT = { login: 'whimwren-ci-checks-turing-20261018[bot]', type: 'Bot' };
 const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
 // stagingRun 改暂存那次运行（返回 null 即它不存在），jobs 改它的作业表；routes 可按读哪一步换回复。
 function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => list, routes = {} } = {}) {
@@ -296,7 +296,7 @@ function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => l
   return { fetchImpl, calls };
 }
 // 跑 place 的入口：事件文件、输出文件都是真文件，日志从 console.log 收；返回输出的 run 与日志里的原因码。
-async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'clued-admission[bot]', ...github } = {}) {
+async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'whimwren-admission[bot]', ...github } = {}) {
   const { main } = await import('./whimwren-place.mjs');
   const dir = mkdtempSync(path.join(tmpdir(), 'c2-place-'));
   t.after(() => removeTestDirectory(dir));
@@ -318,8 +318,8 @@ async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'clued-a
 }
 // 历史夹具 scripts/ci/fixtures/place-staging-run-ding.json 的运行记录按当时的文件名（旧名）记；双认把旧名归一，
 // 所以这里保留旧名只作夹具键用，不读盘。
-const LINUX_WF = 'clued-required-tests.yml';
-const WINDOWS_WF = 'clued-required-tests-windows.yml';
+const LINUX_WF = 'whimwren-required-tests.yml';
+const WINDOWS_WF = 'whimwren-required-tests-windows.yml';
 
 test('C2①②⑤ main 推送：同一提交在暂存引用上由列车名单里的 bot 跑过且必需名字都成功 → place 输出 run=false', async (t) => {
   for (const workflow of [LINUX_WF, WINDOWS_WF]) {

@@ -58,8 +58,7 @@
 // is first in line and the machine has room for one more: free memory, idle CPU,
 // free disk, the system drive counted against the CI watchdog's levels. The
 // first run always starts. On Windows, each candidate or baseline suite then
-// takes a machine-wide suite slot. WHIMWREN_LOCAL_VERIFY_RESOURCES=off (old name
-// CLUED_LOCAL_VERIFY_RESOURCES as fallback) skips the resource checks. A waiting run prints its position.
+// takes a machine-wide suite slot. WHIMWREN_LOCAL_VERIFY_RESOURCES=off skips the resource checks. A waiting run prints its position.
 // A run stopped without cleaning up (a killed process) is noticed by its process
 // number and, while queued, by not having been touched for two minutes. run.lock
 // keeps naming a run that lives (a run names itself again between suites if the
@@ -74,11 +73,7 @@
 // fixed drive after the system drive (as setup-whimwren-dev-linux.ps1 picks), or
 // WHIMWREN_DEV_ROOT (the same root setup-whimwren-dev-linux.ps1 installs WhimwrenDev-Linux
 // under) or, for this directory alone, WHIMWREN_LOCAL_VERIFY_HOME;
-// ~/.cache/whimwren-local-verify where there is no other drive. Whimwren 改名 B7:
-// until a machine has moved them, the names from before the rename still count:
-// CLUED_DEV_ROOT and CLUED_LOCAL_VERIFY_HOME where the new variable is not set,
-// \clued-dev where no fixed drive has a \whimwren-dev, and a cache folder
-// clued-local-verify where there is no whimwren-local-verify beside it. Never on the system
+// ~/.cache/whimwren-local-verify where there is no other drive. Never on the system
 // drive when another exists: the CI host's watchdog pauses the runners when it
 // runs short (defect 2102f7e1). The location is always a real path, links
 // resolved. On a CI host (a machine in scripts/ci/self-hosted/node-profiles.json)
@@ -106,7 +101,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cacheRoot as depsLibrary, install as installDeps, npmCommand, runNpm } from './ci-deps.mjs';
-import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RESIDENT_STATUS_WINDOWS_BEFORE_RENAME, RUN_NEEDS, YIELD_TIMEOUT_MS,
+import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RUN_NEEDS, YIELD_TIMEOUT_MS,
   cpuTimeDeltas } from './local-suite-capacity.mjs';
 import { localVerifyEnv, TEST_ENV_VERSION, testEnv } from './test-env.mjs';
 import { CLOUD_APP_DIRS, cloudAppPath, cloudPathIn } from './cloud-app.mjs';
@@ -127,7 +122,7 @@ const SELECTOR_FILES = [SELECTOR, ...OPTIONAL_SELECTOR_FILES, 'scripts/ci/ci-tes
 // B5-T1 过渡：应用目录按检出里实际的位置（cloud-app.mjs，先 apps/whimwren-cloud 后 apps/clued-cloud）；APP 只用在说明文字里。
 const APP = 'apps/clued-cloud';
 // mechanical-outputs links the store into its throwaway worktree (component-version-integration.py): it never installs here.
-export const NEEDS_APP_DEPENDENCIES = new Set(['clued-cloud', 'production-schema', 'mechanical-outputs', 'fleet-contract']);
+export const NEEDS_APP_DEPENDENCIES = new Set(['whimwren-cloud', 'production-schema', 'mechanical-outputs', 'fleet-contract']);
 // GitHub's branches and tags, fetched under these prefixes (the repository's
 // own branches and tags stay as they are).
 const GITHUB_BRANCHES = 'refs/local-verify/github/';
@@ -225,33 +220,21 @@ export function fixedDrives({ run = spawnSync, exists = fs.existsSync } = {}) {
   return guessed;
 }
 
-// Whimwren 改名 B7: the data directory, the cache folder and their variables were named whimwren before the rename. The old
-// ones are still used where a machine has not moved them yet (see dataRoot and cacheHome).
-export const DATA_DIR = 'whimwren-dev', OLD_DATA_DIR = 'clued-dev';
-export const CACHE_DIR = 'whimwren-local-verify', OLD_CACHE_DIR = 'clued-local-verify';
-const devRootVariable = (env) => env.WHIMWREN_DEV_ROOT || env.CLUED_DEV_ROOT;
-const cacheVariable = (env) => env.WHIMWREN_LOCAL_VERIFY_HOME || env.CLUED_LOCAL_VERIFY_HOME;
+export const DATA_DIR = 'whimwren-dev';
+export const CACHE_DIR = 'whimwren-local-verify';
 
-// Where the developer tools keep their large files on Windows: WHIMWREN_DEV_ROOT (else CLUED_DEV_ROOT),
+// Where the developer tools keep their large files on Windows: WHIMWREN_DEV_ROOT,
 // else \whimwren-dev on the first fixed drive after the system drive (D: to Z:, as
-// the setup script does); null elsewhere and where there is no other drive. Where no
-// candidate drive has a \whimwren-dev yet but the drive the old code would have used
-// has a \clued-dev, that one is used, so nothing moves before the machine moves it.
+// the setup script does); null elsewhere and where there is no other drive.
 export function dataRoot(env = process.env, { platform = process.platform, fixed = fixedDrives, systemDrive = env.SystemDrive || 'C:', exists = fs.existsSync } = {}) {
-  const variable = devRootVariable(env);
-  if (variable) return path.resolve(variable);
+  if (env.WHIMWREN_DEV_ROOT) return path.resolve(env.WHIMWREN_DEV_ROOT);
   if (platform !== 'win32') return null;
   const drives = fixed();
   const candidates = [...'DEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => `${letter}:`)
     .filter((drive) => drive.toLowerCase() !== systemDrive.toLowerCase() && drives.includes(drive));
   // drives that were only guessed (the listing failed) may include an optical or a removable one: the one that
   // already has the data directory wins, so the cache does not move
-  const pick = (name) => drives.guessed ? (candidates.find((drive) => exists(`${drive}\\${name}`)) ?? candidates[0]) : candidates[0];
-  const old = pick(OLD_DATA_DIR);
-  if (old && !candidates.some((drive) => exists(`${drive}\\${DATA_DIR}`)) && exists(`${old}\\${OLD_DATA_DIR}`)) {
-    return path.win32.join(`${old}\\`, OLD_DATA_DIR);
-  }
-  const chosen = pick(DATA_DIR);
+  const chosen = drives.guessed ? (candidates.find((drive) => exists(`${drive}\\${DATA_DIR}`)) ?? candidates[0]) : candidates[0];
   return chosen ? path.win32.join(`${chosen}\\`, DATA_DIR) : null;
 }
 
@@ -260,17 +243,12 @@ export function dataRoot(env = process.env, { platform = process.platform, fixed
 // npm starts (tsc "not found"). On the data drive when there is one (see the
 // top of this file), else under the home directory. A real path: Node resolves
 // links in a script's own path, so a path through a link would not match it.
-// WHIMWREN_LOCAL_VERIFY_HOME (else CLUED_LOCAL_VERIFY_HOME) names it outright. Under the data root (or ~/.cache) an old
-// clued-local-verify folder with no whimwren-local-verify beside it is still used: the cache, its locks and its run
-// registry stay one place until the machine renames the folder.
+// WHIMWREN_LOCAL_VERIFY_HOME names it outright.
 export function cacheHome(env = process.env, home = os.homedir(), options = {}) {
-  const variable = cacheVariable(env);
-  if (variable) return realpathLoose(variable);
+  if (env.WHIMWREN_LOCAL_VERIFY_HOME) return realpathLoose(env.WHIMWREN_LOCAL_VERIFY_HOME);
   const root = dataRoot(env, options);
   const parent = root ? path.join(root, 'cache') : path.join(home, '.cache');
-  const exists = options.exists ?? fs.existsSync;
-  const name = !exists(path.join(parent, CACHE_DIR)) && exists(path.join(parent, OLD_CACHE_DIR)) ? OLD_CACHE_DIR : CACHE_DIR;
-  return realpathLoose(path.join(parent, name));
+  return realpathLoose(path.join(parent, CACHE_DIR));
 }
 
 export function freeGb(dir, statfs = fs.statfsSync) {
@@ -281,8 +259,7 @@ export function freeGb(dir, statfs = fs.statfsSync) {
 // The levels of free space on the system drive (GB) at which the node's governance task (node governance v1) turns a
 // drive red (suspend) and back (resume): the standard's absolute levels (config/node-governance-standard.json red_gb /
 // recover_gb; the share levels only make them stricter on large drives). Only a machine that is a CI host (its entry in
-// scripts/ci/self-hosted/node-profiles.json, by host name) has any. WHIMWREN_CI_RESUME_FREE_GB (old name CLUED_CI_RESUME_FREE_GB
-// as fallback, Whimwren 改名 B4) sets the resume level (0: none).
+// scripts/ci/self-hosted/node-profiles.json, by host name) has any. WHIMWREN_CI_RESUME_FREE_GB sets the resume level (0: none).
 // Null for any other machine: nothing is guarded there.
 export function watchdogLevels({ hostname = os.hostname(), env = process.env, readText = (file) => fs.readFileSync(file, 'utf8'),
   profilesFile = fileURLToPath(new URL('./self-hosted/node-profiles.json', import.meta.url)),
@@ -296,7 +273,7 @@ export function watchdogLevels({ hostname = os.hostname(), env = process.env, re
       levels = { suspend: disk.red_gb, resume: disk.recover_gb };
     }
   } catch { /* not in a checkout of this repository */ }
-  const resume = env.WHIMWREN_CI_RESUME_FREE_GB || env.CLUED_CI_RESUME_FREE_GB;
+  const resume = env.WHIMWREN_CI_RESUME_FREE_GB;
   if (resume !== undefined && Number.isFinite(Number(resume))) {
     levels = { suspend: levels?.suspend ?? null, resume: Number(resume) };
   }
@@ -756,7 +733,7 @@ function writeUmbrella(file, pid, now) {
 // Waits (printing its place in the queue) until this run may start, then marks
 // it running. One short lock serialises the decisions of waiting runs.
 export function admitRun(home, handle, { now = Date.now, wait = sleep, alive = processAlive, log = console.log,
-  limits = {}, env = process.env, sample = (env.WHIMWREN_LOCAL_VERIFY_RESOURCES || env.CLUED_LOCAL_VERIFY_RESOURCES) === 'off'
+  limits = {}, env = process.env, sample = (env.WHIMWREN_LOCAL_VERIFY_RESOURCES) === 'off'
     ? () => ({ freeMemGb: Infinity, idleCores: Infinity, dataFreeGb: null, systemFreeGb: null }) // resource checks disabled (tests)
     : () => sampleResources(home) } = {}) {
   let reported = { key: '', at: 0 };
@@ -842,8 +819,7 @@ export function refreshUmbrella(home, handle, { alive = processAlive, now = Date
 
 // The resident independent CI's status page (defect e0a5630d), as either side of a run sees it.
 export function residentStatusPath({ platform = process.platform, exists = fs.existsSync } = {}) {
-  const [current, before] = [RESIDENT_STATUS_WINDOWS, RESIDENT_STATUS_WINDOWS_BEFORE_RENAME].map((file) => (platform === 'win32' ? file : toWslPath(file)));
-  return !exists(current) && exists(before) ? before : current;
+  return platform === 'win32' ? RESIDENT_STATUS_WINDOWS : toWslPath(RESIDENT_STATUS_WINDOWS);
 }
 export const RESIDENT_STATUS = residentStatusPath();
 export { YIELD_TIMEOUT_MS }; // all the waits of one side of a run together; longer than a resident batch normally runs

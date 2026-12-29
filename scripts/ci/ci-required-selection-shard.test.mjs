@@ -79,12 +79,12 @@ test('--shard: heavy files in different commands stay below the modeled shard li
   assert.deepEqual(loads.sort((a, b) => a - b), [100, 101]);
 });
 
-test('--shard: both clued-cloud shards build before their tests', async (t) => {
+test('--shard: both whimwren-cloud shards build before their tests', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-cloud-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const index of [1, 2]) {
-    const calls = await shardRun(['clued-cloud'], { index, total: 2 }, env, { check: 'clued-cloud-tests', platform: 'linux' });
+    const calls = await shardRun(['whimwren-cloud'], { index, total: 2 }, env, { check: 'whimwren-cloud-tests', platform: 'linux' });
     const build = calls.findIndex(isBuild);
     const tests = calls.findIndex(({ argv }) => argv.includes('scripts/run-tests.mjs'));
     assert.ok(build >= 0 && build < tests, `shard ${index}: build at ${build}, unit tests at ${tests}`);
@@ -209,7 +209,7 @@ test('--shard i/n: the shards together run every unit of the plan once, in its o
   for (const suites of selections) await assertShardsRunPlanOnce(suites, [1, 2, 3, 4, 7], env);
 });
 
-const hostedPlans = [['migration-verify', 'linux', 4], ['ci-suites', 'linux', 4], ['ci-suites', 'win32', 7], ['clued-cloud-tests', 'linux', 2]];
+const hostedPlans = [['migration-verify', 'linux', 4], ['ci-suites', 'linux', 4], ['ci-suites', 'win32', 7], ['whimwren-cloud-tests', 'linux', 2]];
 
 test('--shard: the hosted plans at their matrix counts run every partitioned unit once', async (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-'));
@@ -224,7 +224,7 @@ test('--shard: the hosted plans at their matrix counts run every partitioned uni
 });
 
 test('--shard: a listing command runs its shard\'s files with its own switches; its known failures are those files\'', (t) => {
-  const command = { cwd: 'apps/whimwren-cloud', known: 'clued-cloud', argv: [] };
+  const command = { cwd: 'apps/whimwren-cloud', known: 'whimwren-cloud', argv: [] };
   const argv = ['node', 'scripts/run-tests.mjs', '--test', '--test-concurrency=2', 'tests/a.test.mjs', 'tests/b.test.mjs', 'tests/c.test.mjs'];
   const only = (file) => ['node', 'scripts/run-tests.mjs', '--test', '--test-concurrency=2', file];
   const listed = new Set(['apps/whimwren-cloud/tests/a.test.mjs', 'apps/whimwren-cloud/tests/b.test.mjs', 'apps/whimwren-cloud/tests/c.test.mjs']);
@@ -327,7 +327,7 @@ test('--shard: shards that select differently (one runs every suite) still run e
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const [check, platform, total] of hostedPlans.filter(([name]) => name !== 'migration-verify')) {
     const all = selectSuites(check, null, platform).suites;
-    const selections = check === 'clued-cloud-tests' ? [all] : [['resident-node'], all.filter((id) => ['selection', 'source-v2-node'].includes(id))];
+    const selections = check === 'whimwren-cloud-tests' ? [all] : [['resident-node'], all.filter((id) => ['selection', 'source-v2-node'].includes(id))];
     const options = { check, platform };
     for (const real of selections) {
       const plan = unitsOf((await shardRunById(real, null, env)).calls);

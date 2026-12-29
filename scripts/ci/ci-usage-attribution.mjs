@@ -56,7 +56,7 @@ async function pages(request, route, key, max=1000) {
 // Whimwren 改名 B7：App 5164952 改名后 slug 会变（id 不变）。先读旧 slug，读不到或不是这个 App 再读新 slug；
 // 回答里的 slug 新旧都认（GitHub 可能把旧 slug 转到新 App），id 必须是 ADMISSION_APP_ID，第三个 slug 不认。
 // 两个都读不到（抛错）时抛第一个错，和改前一样；预算停了就不再读第二个。
-export const ADMISSION_APP_SLUGS=Object.freeze(['clued-admission','whimwren-admission']);
+export const ADMISSION_APP_SLUGS=Object.freeze(['whimwren-admission']);
 export async function admissionAppId(request) {
   let firstError=null,answered=false;
   for(const slug of ADMISSION_APP_SLUGS) {

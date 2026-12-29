@@ -41,7 +41,7 @@ activation开启后，所有旧自动executor入口在任何读取或副作用�
 明确Owner手工操作是单独显式意图，保留原实时门禁，不冒充自动恢复或复用许可。
 未知发送需要 Native 正证据收敛；缺正证据保持 UNKNOWN，不承诺无条件恢复上界。
 
-工作流只指向专用自托管 Windows 控制器，沿用 `clued-admission` environment、
+工作流只指向专用自托管 Windows 控制器，沿用 `whimwren-admission` environment、
 原 App 与原生工作流 token，和原执行器共用串行组。新增完整 Source/Role 清单
 `scripts/ci/whimwren-merge-reconcile-source.json` 只证明受审字节完整性，不授执行、
 调度或 Host 权限。不得从普通池标签、匹配 SHA 或测试通过推断主机已合格。

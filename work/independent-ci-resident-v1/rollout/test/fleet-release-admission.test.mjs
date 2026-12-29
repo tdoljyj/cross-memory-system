@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_REPO, prepareCommit } from '../fleet/publish.mjs';
 import * as releaseAdmission from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
-import { dualNames, missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
+import { missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
 import { CLOUD_APP_DIRS, cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
 
@@ -19,9 +19,9 @@ const INTERFACES_LABEL = 'WHIMWREN_FLEET_PREVIOUS_INTERFACES_V1';
 const workflowPath = '.github/workflows/whimwren-cloud-production-release.yml';
 const root = new URL('../../../../', import.meta.url);
 const planOf = commit => releaseRequirements(commit, file => readFileSync(new URL(file, root)));
-const actionsChecks = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify',
+const actionsChecks = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify',
   'hosted-gitleaks', 'hosted-trivy', 'hosted-contract-placement'].map(context => ({ context, integration_id: 15368 }));
-const admissionCheck = { context: 'kooyumi-work-admission', integration_id: 5368905 };
+const admissionCheck = { context: 'whimwren-work-admission', integration_id: 5368905 };
 const requiredStatusRule = (...checks) => ({ type: 'required_status_checks', parameters: { required_status_checks: checks } });
 const rules = [requiredStatusRule(...actionsChecks.slice(0, 4)), requiredStatusRule(...actionsChecks.slice(3), admissionCheck)];
 async function fixture(t, options = {}) {
@@ -302,9 +302,9 @@ test('合入前启动且编号更新的 skipped 检查仍拒绝发布', async t 
 });
 
 // 壬′ 之后：main 提交就是列车 S，四项重套件挂在 S 上；终版规则为四项加封口项。
-const FOUR = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify'];
+const FOUR = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify'];
 const finalRules = [requiredStatusRule(...FOUR.map(context => ({ context, integration_id: 15368 })),
-  { context: 'kooyumi-train-landed', integration_id: 5368905 })];
+  { context: 'whimwren-train-landed', integration_id: 5368905 })];
 const fourGreen = FOUR.map((name, i) => [name, 'success', 100 + i]);
 const beforeLanding = '2026-11-27T01:30:00Z';
 
@@ -769,7 +769,7 @@ test('b886f783 PR-D：20261213130000 登记为必需，排在清单末尾；生�
   assert.ok(start >= 0);
   const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
   assert.match(probe, /whimwren_private\.fleet_version_prefix_v1\(\)/);
-  assert.match(probe, /public\.clued_fleet_version_prefix_v1\(\)/);
+  assert.match(probe, /public\.whimwren_fleet_version_prefix_v1\(\)/);
   assert.match(probe, /p\.prosecdef/);
   assert.match(probe, /has_function_privilege\('anon'/);
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
@@ -1111,29 +1111,16 @@ test('b684bc4d：20261213150000 登记为必需，排在清单末尾；生产现
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });
 
-// 库对象改名 B5b：扩展期新旧名并存，探针对每个对象名先认新名、再认旧名，函数体文本旧或新任一出现即真。
-// B7 收尾：探针源文本里的 clued_private 已直接写成 whimwren_private，这些探针只认新名；public.clued_* 仍由 dualNames 补新名一支。
-test('B5b：whimwren_private 的探针只认新名；public.clued_* 仍新旧都认', () => {
+// 库对象改名：探针只认新名，不再配旧名一支。
+test('探针只认新名：每个对象名直接写新名，不配备用名', () => {
   const sql = readbackSql(planOf('a'.repeat(40)));
-  assert.doesNotMatch(sql, /clued_private/, '探针不再认旧 schema 名');
   assert.match(sql, /to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\)/);
   assert.match(sql, /to_regclass\('whimwren_private\.ci_train_batches_v2'\)/);
   assert.match(sql, /to_regtype\('whimwren_private\.fleet_accepted_v1'\)/);
-  // 只有签名里带 public.clued_* 类型的名字还配一支（换的是那个类型名），只换 schema 的名字不再配旧名一支。
-  assert.doesNotMatch(sql, /coalesce\(to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\)/, 'whimwren_private 名不再配旧名一支');
-  assert.doesNotMatch(sql, /coalesce\(to_regclass\('whimwren_private\.ci_train_batches_v2'\)/);
-  assert.match(sql, /coalesce\(to_regprocedure\('public\.whimwren_ci_connection_renew_v1\(jsonb\)'\), to_regprocedure\('public\.clued_ci_connection_renew_v1\(jsonb\)'\)\)/);
+  assert.match(sql, /to_regprocedure\('public\.whimwren_ci_connection_renew_v1\(jsonb\)'\)/);
+  assert.doesNotMatch(sql, /coalesce\(to_reg/);
   assert.match(sql, /strpos\(p\.prosrc, \$probe\$declare fresh jsonb:=whimwren_private\.fleet_delivery_registry_v1\(c\);\$probe\$\) > 0/);
-  assert.doesNotMatch(sql, /\$probe\$declare fresh jsonb:=clued_private/);
-  // 不含旧名的文本原样不动（'generation' 的“= 0”判断不被误改）。
   assert.match(sql, /strpos\(p\.prosrc, \$probe\$'generation'\$probe\$\) = 0/);
-  // 角色名本阶段不改名：clued_worker_gateway 只有一支。
-  assert.doesNotMatch(sql, /whimwren_worker_gateway/);
-  for (const [text, expected] of [
-    ["to_regclass('clued_private.x')", "coalesce(to_regclass('whimwren_private.x'), to_regclass('clued_private.x'))"],
-    ["to_regtype('public.clued_a_v1')", "coalesce(to_regtype('public.whimwren_a_v1'), to_regtype('public.clued_a_v1'))"],
-    ["to_regprocedure('pg_catalog.now()')", "to_regprocedure('pg_catalog.now()')"],
-  ]) assert.equal(dualNames(text), expected);
 });
 
 // B5 (the app's move): the plan reads each migration from the app directory the commit has, the new one first, and is the same plan

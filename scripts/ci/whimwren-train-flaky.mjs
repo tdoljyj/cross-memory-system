@@ -1,6 +1,6 @@
 // 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2）：列车一拍给暂存分支 S 上跑完的重套件运行记账。
 // 必需检查的四个作业把选择器写下的不稳记录（ci-required-selection.mjs recordTests，每进程一个 <uuid>.jsonl）上传成工件
-// whimwren-flaky-record-<job>-<attempt>（改名前是 clued-flaky-record-…）；这里按运行尝试（source run:<id>:<n>）问服务端哪些还没记，逐个读工件、交 ci_flaky_record。
+// whimwren-flaky-record-<job>-<attempt>；这里按运行尝试（source run:<id>:<n>）问服务端哪些还没记，逐个读工件、交 ci_flaky_record。
 // 服务端只在同一 source 上记一次（replayed），所以一拍重来、两拍交叠都不会重复计数。
 // 某个尝试的工件读不全（过期、下载失败、摘要不符、包读不了）就不记它、留给下一拍：不能把丢掉的事件当“无事件”记下。
 // 列运行失败、服务端答复不对就抛：调用方（whimwren-train-hosted.mjs main）只记一行 {flaky:'skipped'}，一拍照常往下走。
@@ -12,8 +12,6 @@ import { STAGING_REF, WHIMWREN_STAGING_REF, TRAIN_STAGING_WORKFLOW_ALIASES } fro
 const STAGING_WORKFLOW_FILES = Object.freeze(Object.values(TRAIN_STAGING_WORKFLOW_ALIASES).flat());
 
 export const FLAKY_ARTIFACT_PREFIX = 'whimwren-flaky-record-';
-// 改名过渡：改名前的运行上传的是 clued-flaky-record-…，按历史记账时两个前缀都认。
-export const FLAKY_ARTIFACT_PREFIXES = Object.freeze([FLAKY_ARTIFACT_PREFIX, 'clued-flaky-record-']);
 export const FLAKY_PENDING_ACTION = 'ci_flaky_pending';
 export const FLAKY_RECORD_ACTION = 'ci_flaky_record';
 // B7-2：节点暂存分支新旧两条都查（新名在前），每条一个运行列表，按 run.id 去重。

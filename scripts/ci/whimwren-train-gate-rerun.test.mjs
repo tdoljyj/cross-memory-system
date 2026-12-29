@@ -1,8 +1,8 @@
 // 任务 f79929d9（PLAN-f79929d9-20261210 §A–§C）：受保护工作流的准入晚到，带门 PR 运行第 1 次尝试被钩子拒（门死在 "Set up runner"、
 // 重型 skipped、运行 failure）之后，托管列车每一拍补跑一次（hostedGateRerun，在 hostedBeat 的 finally 里紧跟 hostedRequeue）；
-// G4 门的来源 independent-ci-native-work-admission 也认托管准入 kooyumi-admission-verified@5164952。
+// G4 门的来源 independent-ci-native-work-admission 也认托管准入 whimwren-admission-verified@5164952。
 //   E1（G4 链路，全用真实代码：钩子 decide、列车 actionsPort 与 hostedGateRerun、门 gate()）：第 1 次尝试门被拒 → 托管准入 success →
-//      这一拍对该运行恰好一次 POST rerun → 第 2 次尝试钩子放行门与重型 → 门（env 从 clued-g4-database.yml 门作业读）ADMITTED。
+//      这一拍对该运行恰好一次 POST rerun → 第 2 次尝试钩子放行门与重型 → 门（env 从 whimwren-g4-database.yml 门作业读）ADMITTED。
 //   E2（护栏，单一来源）：.github/workflows 里凡有 admission-gate 作业、on 里有 pull_request 的工作流，第 1 次尝试被拒的运行各补一次；
 //      名单不写进测试。
 //   反例：门真跑过的、准入 failure 或缺失、run_attempt 2、旧 head、草稿、准入运行本身都不补；读取出错只记一行日志不抛；
@@ -48,7 +48,7 @@ const ranGate = id => refusedGate(id, { steps: [
   { number: 4, name: 'Run node scripts/ci/whimwren-work-admission.mjs --mode gate', status: 'completed', conclusion: 'failure' },
   { number: 5, name: 'Complete job', status: 'completed', conclusion: 'success' }] });
 
-const hostedCheck = (overrides = {}) => ({ id: 90, name: APP_CHECK_NAME, app: { id: HOSTED_EXECUTOR_APP_ID, slug: 'clued-admission' },
+const hostedCheck = (overrides = {}) => ({ id: 90, name: APP_CHECK_NAME, app: { id: HOSTED_EXECUTOR_APP_ID, slug: 'whimwren-admission' },
   head_sha: HEAD, status: 'completed', conclusion: 'success', started_at: at(30), completed_at: at(40),
   external_id: `pr:${PR}:run:777`, output: { title: 'ADMITTED [normal · protected · reruns 1]', summary: '', text: '' }, ...overrides });
 // 任务 9280bdc2：从 12-16 起托管准入的 external_id 带 :publication:<uuid> 后缀。
@@ -62,15 +62,15 @@ const SUPABASE_URL = 'https://whimwren-test.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_test';
 const SUPABASE_CONFIG = 'export const supabasePublicConfig = () => {\n  return { url: "https://whimwren-test.supabase.co", key: "sb_publishable_test" };\n};\n';
 const SHORT_WORKFLOW = 'name: short\njobs:\n  check:\n    timeout-minutes: 10\n    runs-on: [self-hosted]\n';
-function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.github/workflows/clued-g4-database.yml', 'apps/whimwren-cloud/supabase/x.sql'],
+function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.github/workflows/whimwren-g4-database.yml', 'apps/whimwren-cloud/supabase/x.sql'],
   executionCurrent = { status: 'ok', guard_required: false, epoch_current: null } } = {}) {
   const state = { pulls: new Map(), runs: new Map(), jobs: new Map(), checks: [...checks], admissionRuns: [], posts: [], unscripted: [],
     epochCalls: [], clock: T0 + 60_000 };
   state.pulls.set(PR, { number: PR, state: 'open', draft, created_at: at(-60),
     base: { ref: 'main', sha: BASE, repo: { full_name: REPO, default_branch: 'main' } },
     head: { sha: HEAD, ref: 'claude/g4', repo: { full_name: REPO } } });
-  // 本事件的准入运行（clued-work-admission.yml，pull_request_target）：托管准入检查绑它（pr:9:run:777）。
-  state.admissionRuns.push({ id: 777, event: 'pull_request_target', head_sha: HEAD, path: '.github/workflows/clued-work-admission.yml',
+  // 本事件的准入运行（whimwren-work-admission.yml，pull_request_target）：托管准入检查绑它（pr:9:run:777）。
+  state.admissionRuns.push({ id: 777, event: 'pull_request_target', head_sha: HEAD, path: '.github/workflows/whimwren-work-admission.yml',
     status: 'completed', conclusion: 'success', created_at: at(1), run_attempt: 1 });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const addRun = ({ id, workflow, head = HEAD, jobs, attempt = 1, event = 'pull_request', conclusion = 'failure' }) => {
@@ -123,8 +123,8 @@ function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.
         .sort((a, b) => b.id - a.id);
       return json({ total_count: runs.length, workflow_runs: runs });
     }
-    if (route === '/actions/workflows/clued-work-admission.yml') return json({ path: '.github/workflows/clued-work-admission.yml', state: 'active' });
-    if (route === '/actions/workflows/clued-work-admission.yml/runs') {
+    if (route === '/actions/workflows/whimwren-work-admission.yml') return json({ path: '.github/workflows/whimwren-work-admission.yml', state: 'active' });
+    if (route === '/actions/workflows/whimwren-work-admission.yml/runs') {
       const runs = state.admissionRuns.filter(r => (!q.get('head_sha') || r.head_sha === q.get('head_sha'))
         && (!q.get('event') || r.event === q.get('event')));
       return json({ total_count: runs.length, workflow_runs: runs });
@@ -201,9 +201,9 @@ test('E1 G4: refused attempt 1, hosted admission arrives, one train beat re-runs
   assert.equal(step.run, 'node scripts/ci/whimwren-work-admission.mjs --mode gate');
   // Whimwren 改名 B4：G4 门作业只设新名 WHIMWREN_ADMISSION_GATE_SOURCE，旧名不再设。
   assert.equal(step.env.WHIMWREN_ADMISSION_GATE_SOURCE, 'independent-ci-native-work-admission', 'the G4 gate keeps its declared source');
-  assert.equal(Object.hasOwn(step.env, 'CLUED_ADMISSION_GATE_SOURCE'), false, 'the G4 gate no longer sets the old name');
+  assert.equal(Object.hasOwn(step.env, 'WHIMWREN_ADMISSION_GATE_SOURCE'), false, 'the G4 gate no longer sets the old name');
   const w = world();
-  w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: [] });
+  w.addRun({ id: 555, workflow: 'whimwren-g4-database.yml', jobs: [] });
   // 1. 第 1 次尝试：PR 改了工作流、还没有准入，钩子拒门作业。
   w.state.clock = T0 + 5_000;
   const first = await hook(w, GATE_JOB, 1);
@@ -274,7 +274,7 @@ test('E3 epoch refusal: an ungated and a gated attempt 1 refused by decideWithCu
   let epoch = { status: 'ok', guard_required: true, epoch_current: false };
   const w = world({ checks: [], changedFiles: ['apps/whimwren-cloud/supabase/x.sql'], executionCurrent: () => epoch });
   w.addRun({ id: 700, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')] });
-  w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  w.addRun({ id: 555, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   // 1. 第 1 次尝试：真实 decideWithCurrentEpoch。PR 没改工作流 → decide 放行；epoch 不是当前 → 拒跑。
   w.state.clock = T0 + 5_000;
   for (const [label, envs] of [['active-doc-links', activeHookEnv('active-doc-links', 1)], [GATE_JOB, hookEnv(GATE_JOB, 1)]]) {
@@ -308,7 +308,7 @@ test('E3 epoch refusal: an ungated and a gated attempt 1 refused by decideWithCu
 test('E3 counterexample: the epoch is still not current, so nothing is re-run and epoch_not_current is logged', async () => {
   const w = world({ checks: [hostedPublishedCheck()], executionCurrent: { status: 'ok', guard_required: true, epoch_current: false } });
   w.addRun({ id: 701, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')] });
-  w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  w.addRun({ id: 555, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   const logs = await beat(w);
   assert.deepEqual(w.state.posts, [], JSON.stringify(logs));
   assert.deepEqual(skippedLog(logs, 701)?.reasons, ['epoch_not_current']);
@@ -329,7 +329,7 @@ test('E3 counterexample: an unreadable epoch observation re-runs nothing and log
   assert.ok(w.state.epochCalls.length >= 1, JSON.stringify(w.state.epochCalls));
   // observeEpoch 直接抛错：同样不补。
   const t = world({ checks: [hostedPublishedCheck()] });
-  t.addRun({ id: 704, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  t.addRun({ id: 704, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   const thrown = [];
   await gateRerun({ actions: t.actions, log: line => thrown.push(JSON.parse(line)), clock: () => t.state.clock,
     observeEpoch: async () => { throw new Error('boom'); } });
@@ -340,7 +340,7 @@ test('E3 counterexample: an unreadable epoch observation re-runs nothing and log
 test('E3 counterexample: run attempt 2 is not re-run again', async () => {
   const w = world({ checks: [hostedPublishedCheck()] });
   w.addRun({ id: 702, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')], attempt: 2 });
-  w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: g4Refused(), attempt: 2 });
+  w.addRun({ id: 555, workflow: 'whimwren-g4-database.yml', jobs: g4Refused(), attempt: 2 });
   const logs = await beat(w);
   assert.deepEqual(w.state.posts, []);
   assert.deepEqual(skippedLog(logs, 702)?.reasons, ['run_attempt_2']);
@@ -353,7 +353,7 @@ const skippedLog = (logs, run) => logs.find(line => line.gate_rerun === 'skipped
 
 test('not re-run: a gate that really ran (ADMISSION_PENDING), with its reason', async () => {
   const w = world({ checks: [hostedCheck()] });
-  w.addRun({ id: 600, workflow: 'clued-g4-database.yml', jobs: [ranGate(1), skippedJob(2, 'database-gate-trusted-self-hosted')] });
+  w.addRun({ id: 600, workflow: 'whimwren-g4-database.yml', jobs: [ranGate(1), skippedJob(2, 'database-gate-trusted-self-hosted')] });
   const logs = await beat(w);
   assert.deepEqual(w.state.posts, []);
   assert.deepEqual(skippedLog(logs, 600)?.reasons, [`ran:${GATE_JOB}`]);
@@ -364,7 +364,7 @@ test('not re-run: the hosted admission failed or is absent', async () => {
     [[hostedCheck(), hostedCheck({ id: 91, conclusion: 'failure' })], 'admission_failure'],
     [[hostedCheck({ app: { id: 5368905 } })], 'admission_absent']]) {
     const w = world({ checks });
-    w.addRun({ id: 601, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+    w.addRun({ id: 601, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
     const logs = await beat(w);
     assert.deepEqual(w.state.posts, [], reason);
     assert.deepEqual(skippedLog(logs, 601)?.reasons, [reason], JSON.stringify(logs));
@@ -374,13 +374,13 @@ test('not re-run: the hosted admission failed or is absent', async () => {
 // 返修 1（独审）：补跑前的准入判定与钩子第 2 次尝试同源（hostedAdmissionCheck：external_id 绑本 PR，started_at 不早于运行创建 15s）。
 test('not re-run: the only success on this head is an older one, started before the run was created', async () => {
   const w = world({ checks: [hostedCheck({ started_at: at(-100), completed_at: at(-90) })] });
-  w.addRun({ id: 610, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  w.addRun({ id: 610, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   const logs = await beat(w);
   assert.deepEqual(w.state.posts, [], JSON.stringify(logs));
   assert.deepEqual(skippedLog(logs, 610)?.reasons, ['admission_not_this_event']);
   // 绑的是别的 PR：对本 PR 而言没有托管准入。
   const other = world({ checks: [hostedCheck({ external_id: 'pr:10:run:777' })] });
-  other.addRun({ id: 611, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  other.addRun({ id: 611, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   const otherLogs = await beat(other);
   assert.deepEqual(other.state.posts, []);
   assert.deepEqual(skippedLog(otherLogs, 611)?.reasons, ['admission_absent']);
@@ -391,20 +391,20 @@ test('not re-run: the admission title allows no re-run, or the admission is stil
   for (const [check, reasons] of [[hostedCheck({ output: { title: 'ADMITTED [normal · protected · reruns 0]', summary: '', text: '' } }), ['reruns_0']],
     [hostedCheck({ status: 'in_progress', conclusion: null, completed_at: null }), ['admission_pending']]]) {
     const w = world({ checks: [check] });
-    w.addRun({ id: 612, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+    w.addRun({ id: 612, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
     const logs = await beat(w);
     assert.deepEqual(w.state.posts, [], JSON.stringify(reasons));
     assert.deepEqual(skippedLog(logs, 612)?.reasons, reasons, JSON.stringify(logs));
   }
   const w = world({ checks: [hostedCheck({ output: { title: 'ADMITTED', summary: '', text: '' } })] });
-  w.addRun({ id: 613, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  w.addRun({ id: 613, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   await beat(w);
   assert.deepEqual(w.state.posts, ['/actions/runs/613/rerun']);
 });
 
 test('not re-run: run attempt 2', async () => {
   const w = world({ checks: [hostedCheck()] });
-  w.addRun({ id: 602, workflow: 'clued-g4-database.yml', jobs: g4Refused(), attempt: 2 });
+  w.addRun({ id: 602, workflow: 'whimwren-g4-database.yml', jobs: g4Refused(), attempt: 2 });
   const logs = await beat(w);
   assert.deepEqual(w.state.posts, []);
   assert.deepEqual(skippedLog(logs, 602)?.reasons, ['run_attempt_2']);
@@ -412,7 +412,7 @@ test('not re-run: run attempt 2', async () => {
 
 test('not re-run: a run of an old head', async () => {
   const w = world({ checks: [hostedCheck()] });
-  w.addRun({ id: 603, workflow: 'clued-g4-database.yml', jobs: g4Refused(), head: OLD_HEAD });
+  w.addRun({ id: 603, workflow: 'whimwren-g4-database.yml', jobs: g4Refused(), head: OLD_HEAD });
   // GitHub 按 head_sha 过滤；这里把旧 head 的运行也列进当前 head 的结果，确认代码自己再核一遍。
   const fetchImpl = w.fetchImpl;
   const actions = actionsPort({ token: 'ghs_train', repository: REPO, fetchImpl: async (url, init) => {
@@ -428,7 +428,7 @@ test('not re-run: a run of an old head', async () => {
 
 test('not re-run: a draft pull request', async () => {
   const w = world({ draft: true, checks: [hostedCheck()] });
-  w.addRun({ id: 604, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  w.addRun({ id: 604, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   const logs = await beat(w);
   assert.deepEqual(w.state.posts, []);
   assert.deepEqual(skippedLog(logs, 604)?.reasons, ['draft']);
@@ -436,7 +436,7 @@ test('not re-run: a draft pull request', async () => {
 
 test('the admission run itself stays out of scope; an ungated failed run whose jobs all ran nothing is re-run once', async () => {
   const w = world({ checks: [hostedCheck()] });
-  w.addRun({ id: 605, workflow: 'clued-work-admission.yml', event: 'pull_request_target', jobs: [{ id: 1, name: 'kooyumi-work-admission',
+  w.addRun({ id: 605, workflow: 'whimwren-work-admission.yml', event: 'pull_request_target', jobs: [{ id: 1, name: 'whimwren-work-admission',
     status: 'completed', conclusion: 'failure', steps: [{ name: 'Set up job', conclusion: 'failure' }] }] });
   w.addRun({ id: 606, workflow: 'other.yml', jobs: [skippedJob(1, 'build'), { ...refusedGate(2), name: 'build-2' }] });
   const logs = await beat(w);
@@ -450,7 +450,7 @@ test('the admission run itself stays out of scope; an ungated failed run whose j
 
 test('several mismatches are all listed at once', async () => {
   const w = world({ draft: true, checks: [hostedCheck({ conclusion: 'failure' })] });
-  w.addRun({ id: 607, workflow: 'clued-g4-database.yml', jobs: [ranGate(1), { ...refusedGate(2), name: 'migration', status: 'completed',
+  w.addRun({ id: 607, workflow: 'whimwren-g4-database.yml', jobs: [ranGate(1), { ...refusedGate(2), name: 'migration', status: 'completed',
     conclusion: 'success', steps: [] }], attempt: 2, head: OLD_HEAD });
   const fetchImpl = w.fetchImpl;
   const actions = actionsPort({ token: 'ghs_train', repository: REPO, fetchImpl: async (url, init) => {
@@ -467,14 +467,14 @@ test('several mismatches are all listed at once', async () => {
 test('a failed read or rerun is one log line and never throws', async () => {
   for (const failRoutes of [['GET /pulls?'], ['GET /actions/runs?'], ['GET /commits/'], ['GET /actions/runs/608/jobs']]) {
     const w = world({ checks: [hostedCheck()], failRoutes });
-    w.addRun({ id: 608, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+    w.addRun({ id: 608, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
     const logs = await beat(w);
     assert.deepEqual(w.state.posts, [], JSON.stringify(failRoutes));
     assert.equal(logs.length, 1, JSON.stringify({ failRoutes, logs }));
     assert.equal(logs[0].gate_rerun, 'skipped');
   }
   const w = world({ checks: [hostedCheck()] });
-  w.addRun({ id: 609, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  w.addRun({ id: 609, workflow: 'whimwren-g4-database.yml', jobs: g4Refused() });
   const actions = { getJson: w.actions.getJson, post: async () => ({ status: 403 }) };
   const logs = [];
   await gateRerun({ actions, log: line => logs.push(JSON.parse(line)), clock: () => w.state.clock, observeEpoch: w.observeEpoch });

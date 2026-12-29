@@ -179,11 +179,11 @@ $installed.appKeyId = 104
 $installed.ciPrincipalBindingId = $binding
 $installed.ciPrincipalQualificationRef = '71000000-0000-4000-8000-000000000003'
 $installed.ciPrincipalRoleRef = '71000000-0000-4000-8000-000000000004'
-Put $ciTokenPath ('clued_' + 'bnd_' + 'FixtureAdmissionToken')
+Put $ciTokenPath ('whimwren_' + 'bnd_' + 'FixtureAdmissionToken')
 Protect-Fixture $ciTokenPath $false
 Put $appKeyPath ([IO.File]::ReadAllText($f.keyFile))
 Protect-Fixture $appKeyPath $false
-Put (Join-Path $product 'resident\secrets\resident-upgrade.token') ('clued_' + 'bnd_' + 'FixtureUpgradeToken')
+Put (Join-Path $product 'resident\secrets\resident-upgrade.token') ('whimwren_' + 'bnd_' + 'FixtureUpgradeToken')
 $installed.ciTokenPinSha256 = Get-FleetCarrierFingerprint $ControllerNode $tool 'ci-token' $ciTokenPath
 $installed.appPublicKeySha256Base64 = $f.appFingerprint
 Put (Join-Path $product 'resident\record\installation.json') ($installed | ConvertTo-Json -Compress)
@@ -224,7 +224,7 @@ function Get-Acl([string]$LiteralPath, $ErrorAction) {
 function Get-FleetResidentRootAceRules {}
 function Invoke-FleetNodeRpc($Connection, $Rpc, $InputData) {
   Require ($Rpc -ceq 'whimwren_ci_connection_self_v1') 'FIXTURE_LIVE_RPC_FORBIDDEN'
-  @{status='ok'; contract='clued.ci.connection-self/1'; binding_id=$binding; node=@{node_id=$nodeId; binding_generation=3}}
+  @{status='ok'; contract='whimwren.ci.connection-self/1'; binding_id=$binding; node=@{node_id=$nodeId; binding_generation=3}}
 }
 $context = New-FleetContext $protected.acceptance $ArchiveSha256 $operator 'Install'
 $context.ownerUac = $true

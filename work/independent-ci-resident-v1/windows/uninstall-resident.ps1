@@ -217,7 +217,7 @@ if ($left.Count) { throw 'COMPANION_STILL_RUNNING_RESIDENT_NOT_RENAMED' }
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1'
 foreach ($rule in $FirewallRuleNames) { Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
 # Only what the resident itself installed goes with it. The host's GitHub runner stays untouched (DESIGN section 927): its hook
-# folder (C:\ProgramData\WhimwrenRunnerHook / C:\ProgramData\CluedRunnerHook, scripts/runner/install-hook-loader.mjs, holds the
+# folder (C:\ProgramData\WhimwrenRunnerHook / C:\ProgramData\WhimwrenRunnerHook, scripts/runner/install-hook-loader.mjs, holds the
 # runner hooks and app.pem), its local accounts (whimwren-runner / whimwren-runner) and the shared runner distro WhimwrenCI-Linux are
 # never removed, moved or unregistered here; install-resident.ps1 never created any of them.
 # The resident's own WSL distro (node-profiles.json resident_distro, old and new name; its systemd units and binaries go with

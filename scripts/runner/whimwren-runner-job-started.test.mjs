@@ -16,8 +16,8 @@ const SHA = "a".repeat(40);
 const HEAD = "b".repeat(40);
 const API = "https://api.github.com/repos/o/r";
 const env = (overrides = {}) => ({
-  CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: "/token", CLUED_RUNNER_HOOK_WAIT_SECONDS: "20",
-  GITHUB_REPOSITORY: "o/r", GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-g4-database.yml@refs/pull/9/merge",
+  WHIMWREN_RUNNER_HOOK_REPOSITORY: "o/r", WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "/token", WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "20",
+  GITHUB_REPOSITORY: "o/r", GITHUB_WORKFLOW_REF: "o/r/.github/workflows/whimwren-g4-database.yml@refs/pull/9/merge",
   GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/9/merge", GITHUB_SHA: SHA, GITHUB_EVENT_PATH: "/event.json",
   GITHUB_RUN_ID: "555",
   ...overrides,
@@ -28,8 +28,8 @@ const prEvent = (base = "main", headRepo = { full_name: "o/r" }) => JSON.stringi
 
 test('bors staging: only the required-tests workflows pushed by a train login (TRAIN_LOGINS) may be considered off main', async () => {
   const staging = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging',
-    GITHUB_ACTOR: 'clued-ci-checks-turing-20261018[bot]',
-    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/clued-required-tests.yml@refs/heads/clued-train/staging' };
+    GITHUB_ACTOR: 'whimwren-ci-checks-turing-20261018[bot]',
+    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/clued-train/staging' };
   const check = overrides => decide({ env: env({ ...staging, ...overrides }),
     fetchImpl: async () => { throw Error('staging admission must not need a credential or network read'); },
     readFile: () => { throw Error('staging admission must not read credentials'); } });
@@ -39,7 +39,7 @@ test('bors staging: only the required-tests workflows pushed by a train login (T
     { GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/other.yml@refs/heads/clued-train/staging' },
     { GITHUB_EVENT_NAME: 'schedule' }, { GITHUB_REPOSITORY: 'other/repo' },
     ...[{ GITHUB_ACTOR: 'o' }, { GITHUB_REF: 'refs/heads/feature' }, { GITHUB_EVENT_NAME: 'schedule' }].map(change => ({ ...change,
-      GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/clued-required-tests-windows.yml@refs/heads/clued-train/staging' })),
+      GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests-windows.yml@refs/heads/clued-train/staging' })),
   ]) assert.equal((await check(changed)).allow, false, JSON.stringify(changed));
 });
 
@@ -47,7 +47,7 @@ const proxyRuntime = overrides => ({ env: {}, execArgv: [], argv: ["node", "/pro
   allowedFlags: new Set(["--use-env-proxy"]), ...overrides });
 test("proxy bootstrap: no proxy uses the existing process; an established proxy enables native routing without putting its URL in arguments", () => {
   assert.equal(proxyBootstrapArguments(proxyRuntime()), null);
-  const environment = { HTTPS_PROXY: "http://proxy.example:8080", NO_PROXY: "localhost", CLUED_RUNNER_HOOK_ENFORCE: "true" };
+  const environment = { HTTPS_PROXY: "http://proxy.example:8080", NO_PROXY: "localhost", WHIMWREN_RUNNER_HOOK_ENFORCE: "true" };
   const before = { ...environment };
   assert.deepEqual(proxyBootstrapArguments(proxyRuntime({ env: environment, execArgv: ["--use-bundled-ca"] })),
     ["--use-bundled-ca", "--use-env-proxy", "/protected/hook.mjs"]);
@@ -74,7 +74,7 @@ test("proxy bootstrap: bad proxy values fail without exposing the supplied value
 test("proxy bootstrap CLI: the child preserves ALLOW/REFUSE and exits without a re-execution loop", () => {
   const script = fileURLToPath(new URL("./whimwren-runner-job-started.mjs", import.meta.url));
   const source = { ...process.env, HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9",
-    CLUED_RUNNER_HOOK_ENFORCE: "true", CLUED_RUNNER_HOOK_REPOSITORY: "o/r",
+    WHIMWREN_RUNNER_HOOK_ENFORCE: "true", WHIMWREN_RUNNER_HOOK_REPOSITORY: "o/r",
     GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main",
     GITHUB_WORKFLOW_REF: "o/r/.github/workflows/check.yml@refs/heads/main" };
   delete source.NODE_USE_ENV_PROXY;
@@ -98,11 +98,11 @@ const files = (...names) => ({ body: { files: names.map((filename) => ({ filenam
 // The longest matching key answers: the run's URL is a prefix of its
 // attempts/{n}/jobs URL.
 function fakeFetch(script) {
-  script = { [`${API}/actions/workflows/clued-work-admission.yml`]: { body: {
-    path: ".github/workflows/clued-work-admission.yml", state: "active" } },
+  script = { [`${API}/actions/workflows/whimwren-work-admission.yml`]: { body: {
+    path: ".github/workflows/whimwren-work-admission.yml", state: "active" } },
     // The head's runs for the three-attempt budget per head and workflow (Fable 11-20): by default no other run of the workflow.
     [`${API}/actions/runs?head_sha=`]: { body: { total_count: 0, workflow_runs: [] } },
-    [`${API}/actions/workflows/clued-required-tests.yml/runs?head_sha=`]: { body: { total_count: 0, workflow_runs: [] } }, ...script };
+    [`${API}/actions/workflows/whimwren-required-tests.yml/runs?head_sha=`]: { body: { total_count: 0, workflow_runs: [] } }, ...script };
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url: String(url), auth: init.headers.authorization, method: init.method ?? "GET", body: init.body });
@@ -110,13 +110,13 @@ function fakeFetch(script) {
     // 新名 git 引用按 404（没有该引用）回答，这样旧断言照旧，新名由各用例自己登记。新名请求只认自己登记的新名键，
     // 不被更短的通用键（如 `${API}`）接走。
     const text = String(url);
-    // 旧名（kooyumi-）的检查查询：钩子已不再发；万一有，没登记的同样按“没有这条”回答。
-    const oldNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=kooyumi-/.test(text);
+    // 旧名（whimwren-）的检查查询：钩子已不再发；万一有，没登记的同样按“没有这条”回答。
+    const oldNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text);
     const newNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text) || /\/git\/ref\/heads\/whimwren-/.test(text);
-    const key = Object.keys(script).filter((k) => text.startsWith(k) && (!newNamed || k.includes('whimwren-')) && (!oldNamed || k.includes('kooyumi-')))
+    const key = Object.keys(script).filter((k) => text.startsWith(k) && (!newNamed || k.includes('whimwren-')) && (!oldNamed || k.includes('whimwren-')))
       .sort((a, b) => b.length - a.length)[0];
     const r = key ? (typeof script[key] === "function" ? script[key]() : script[key])
-      : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=(?:whimwren|kooyumi)-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
+      : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=(?:whimwren|whimwren)-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
       : /\/git\/ref\/heads\/whimwren-/.test(text) ? { status: 404, body: { message: "Not Found" } }
       // B4：新准入环境 whimwren-admission 没登记就按“没有这个环境”回答，旧用例照旧只读旧环境。
       : /\/environments\/whimwren-admission\/variables\?/.test(text) ? { status: 404, body: { message: "Not Found" } }
@@ -132,7 +132,7 @@ const RUN = `${API}/actions/runs/555`;
 const RUN_CREATED = "2026-10-04T05:00:00Z";
 const thisRun = (overrides = {}) => ({ body: { id: 555, run_attempt: 1, created_at: RUN_CREATED, ...overrides } });
 // The legacy admission workflow's runs on the head: the hook no longer reads them (scaffold open-qs 1.1).
-const ADMISSION_RUNS = `${API}/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&event=pull_request_target`;
+const ADMISSION_RUNS = `${API}/actions/workflows/whimwren-work-admission.yml/runs?head_sha=${HEAD}&event=pull_request_target`;
 const admissionRun = (overrides = {}) => ({ id: 1, event: "pull_request_target", head_sha: HEAD, created_at: RUN_CREATED,
   status: "completed", conclusion: "success", ...overrides });
 const admissionRuns = (...list) => ({ body: { workflow_runs: list } });
@@ -146,7 +146,7 @@ const run = async (overrides, script, event = prEvent()) => {
   return { result, calls: fake.calls, sleeps };
 };
 
-const PRODUCER = `${API}/actions/workflows/clued-work-admission.yml`;
+const PRODUCER = `${API}/actions/workflows/whimwren-work-admission.yml`;
 const NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-work-admission`;
 const nativeCheck = (overrides = {}) => ({ id: 80, name: "whimwren-work-admission", app: { id: 5368905 }, head_sha: HEAD,
   status: "completed", conclusion: "success", started_at: RUN_CREATED, completed_at: RUN_CREATED,
@@ -161,30 +161,30 @@ const nativeScript = (...checks) => ({
 // S = merge(T, H). Admission belongs to the current member PR/head, never S
 // itself or an arbitrary success with the same display name.
 const STAGING_ENV = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging',
-  CLUED_MERGE_TRAIN_PROTOCOL_VERSION: '2',
-  GITHUB_ACTOR: 'clued-ci-checks-turing-20261018[bot]',
-  GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/clued-required-tests.yml@refs/heads/clued-train/staging' };
+  WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: '2',
+  GITHUB_ACTOR: 'whimwren-ci-checks-turing-20261018[bot]',
+  GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/clued-train/staging' };
 const MAIN = 'd'.repeat(40);
 const MAIN_REF = `${API}/git/ref/heads/main`;
 const GENERATION_REF = API + '/git/ref/heads/clued-train/generation';
 const REPAIR_ACTOR = { id: 54321, login: 'train-repair[bot]', type: 'Bot' };
 const REPO_MODE = `${API}/actions/variables?`;
 const ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
-// B4：旧环境 clued-admission 已删，钩子不再读它；这个地址只用来证明钩子不去碰它。
-const OLD_ENVIRONMENT_MODE = `${API}/environments/clued-admission/variables?`;
+// B4：旧环境 whimwren-admission 已删，钩子不再读它；这个地址只用来证明钩子不去碰它。
+const OLD_ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
 const modeVariables = value => ({ body: { total_count: value === undefined ? 0 : 1,
-  variables: value === undefined ? [] : [{ name: 'CLUED_MERGE_ADMISSION_STATE', value }] } });
-const repairVariables = { body: { total_count: 1, variables: [{ name: 'CLUED_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }] } };
+  variables: value === undefined ? [] : [{ name: 'WHIMWREN_MERGE_ADMISSION_STATE', value }] } });
+const repairVariables = { body: { total_count: 1, variables: [{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }] } };
 const MEMBER = { number: 9, state: 'open', draft: false, created_at: RUN_CREATED,
   base: { ref: 'main', repo: { full_name: 'o/r' } }, head: { sha: HEAD, repo: { full_name: 'o/r' } } };
-const memberRunsUrl = head => `${API}/actions/workflows/clued-required-tests.yml/runs?head_sha=${head}&event=pull_request`;
+const memberRunsUrl = head => `${API}/actions/workflows/whimwren-required-tests.yml/runs?head_sha=${head}&event=pull_request`;
 const memberRuns = (head = HEAD, number = 9, created_at = RUN_CREATED) => ({ body: { total_count: 1, workflow_runs: [
-  { id: 550, event: 'pull_request', head_sha: head, path: '.github/workflows/clued-required-tests.yml',
+  { id: 550, event: 'pull_request', head_sha: head, path: '.github/workflows/whimwren-required-tests.yml',
     created_at, pull_requests: [{ number }] },
 ] } });
 const stagingScript = () => ({
   [RUN]: thisRun({ event: 'push', head_sha: SHA, head_branch: 'clued-train/staging',
-    path: '.github/workflows/clued-required-tests.yml', actor: { login: STAGING_ENV.GITHUB_ACTOR } }),
+    path: '.github/workflows/whimwren-required-tests.yml', actor: { login: STAGING_ENV.GITHUB_ACTOR } }),
   [MAIN_REF]: { body: { object: { type: 'commit', sha: MAIN } } },
   [GENERATION_REF]: { body: { ref: 'refs/heads/clued-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } },
   [API + '/git/ref/heads/clued-train/staging']: { body: { object: { type: 'commit', sha: SHA } } },
@@ -207,7 +207,7 @@ test('bors staging: workflow or protected changes without member admission must 
 
 test('legacy staging attempt 1 keeps member admission when Variables and Environments are unavailable', async () => {
   const { result, calls } = await stagingRun({ [GENERATION_REF]: { status: 503 }, [REPO_MODE]: { status: 403 }, [ENVIRONMENT_MODE]: { status: 403 } },
-    { CLUED_MERGE_TRAIN_PROTOCOL_VERSION: undefined });
+    { WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: undefined });
   assert.equal(result.allow, true, result.reason);
   assert.ok(calls.some(call => call.url.startsWith(NATIVE)));
   assert.ok(!calls.some(call => call.url === GENERATION_REF || call.url.startsWith(REPO_MODE) || call.url.startsWith(ENVIRONMENT_MODE)));
@@ -219,7 +219,7 @@ test('train v2: a manual staging rerun cannot borrow the original train actor or
     triggering_actor: { id: 67890, login: 'agent', type: 'User' } });
   script[JOBS(2)] = jobsOf(gateJob({ run_attempt: 2 }));
   const { result, calls } = await stagingRun(script, { GITHUB_RUN_ATTEMPT: '2',
-    CLUED_TRAIN_REPAIR_ACTOR_ID: '67890', GITHUB_JOB: 'migration-verify' });
+    WHIMWREN_TRAIN_REPAIR_ACTOR_ID: '67890', GITHUB_JOB: 'migration-verify' });
   assert.equal(result.allow, false);
   assert.match(result.reason, /triggering actor/);
   assert.ok(!calls.some(call => call.url.startsWith(NATIVE)));
@@ -239,15 +239,13 @@ test('train v2: frozen admission prevents staging even with a green member check
 });
 
 // B4：准入状态、恢复账号两个仓库变量先认新名（WHIMWREN_），旧名兜底；准入环境只读 whimwren-admission
-// （旧环境 clued-admission 2026-12-26 已删），环境缺了（404）按读不到拒；列车协议版本两个名字都认。
+// （旧环境 whimwren-admission 2026-12-26 已删），环境缺了（404）按读不到拒；列车协议版本两个名字都认。
 const named = (name, value) => ({ body: { total_count: 1, variables: [{ name, value }] } });
 const missing = { status: 404, body: { message: 'Not Found' } };
-test('B4 admission names: the new variable names first, the old ones as fallback; only the new environment is read', async () => {
+test('admission names: the environment variable before the repository one; only the admission environment is read', async () => {
   for (const script of [
     { [ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
-    { [ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen') },
-    { [REPO_MODE]: { body: { total_count: 2, variables: [{ name: 'WHIMWREN_MERGE_ADMISSION_STATE', value: 'frozen' },
-      { name: 'CLUED_MERGE_ADMISSION_STATE', value: 'normal' }] } } },
+    { [REPO_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
     { [ENVIRONMENT_MODE]: modeVariables(), [REPO_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
   ]) {
     const { result } = await stagingRun(script);
@@ -258,10 +256,6 @@ test('B4 admission names: the new variable names first, the old ones as fallback
   const first = await stagingRun({ [ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'normal'),
     [REPO_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') });
   assert.equal(first.result.allow, true, first.result.reason);
-  // The old environment is never read, even when something answers there.
-  const oldIgnored = await stagingRun({ [ENVIRONMENT_MODE]: modeVariables(), [OLD_ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen') });
-  assert.equal(oldIgnored.result.allow, true, oldIgnored.result.reason);
-  assert.ok(!oldIgnored.calls.some(call => call.url.startsWith(OLD_ENVIRONMENT_MODE)));
   // The environment missing: the mode cannot be established.
   const gone = await stagingRun({ [ENVIRONMENT_MODE]: missing });
   assert.equal(gone.result.allow, false);
@@ -272,29 +266,22 @@ test('B4 admission names: the new variable names first, the old ones as fallback
   assert.match(broken.result.reason, /mode is unreadable/);
 });
 
-test('B4 admission names: the recovery actor under the new variable name alone, and first when both are set', async () => {
-  for (const variables of [[{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }],
-    [{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }, { name: 'CLUED_TRAIN_REPAIR_ACTOR_ID', value: '1' }]]) {
+test('B4 admission names: the recovery actor comes from the repository variable', async () => {
+  for (const [value, allowed] of [[String(REPAIR_ACTOR.id), true], ['1', false]]) {
     const script = stagingScript();
-    script[REPO_MODE] = { body: { total_count: variables.length, variables } };
+    script[REPO_MODE] = named('WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value);
     Object.assign(script[RUN].body, { run_attempt: 2, run_started_at: RUN_STARTED, triggering_actor: REPAIR_ACTOR });
     script[JOBS(2)] = jobsOf(gateJob({ run_attempt: 2 }));
     const { result } = await stagingRun(script, { GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'migration-verify' });
-    assert.equal(result.allow, true, result.reason);
+    assert.equal(result.allow, allowed, result.reason);
   }
-  const script = stagingScript();
-  script[REPO_MODE] = { body: { total_count: 2, variables: [{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: '1' },
-    { name: 'CLUED_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }] } };
-  Object.assign(script[RUN].body, { run_attempt: 2, run_started_at: RUN_STARTED, triggering_actor: REPAIR_ACTOR });
-  script[JOBS(2)] = jobsOf(gateJob({ run_attempt: 2 }));
-  assert.equal((await stagingRun(script, { GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'migration-verify' })).result.allow, false);
 });
 
 test('B4 admission names: the train protocol version under the new name alone selects protocol 2', async () => {
-  const { calls } = await stagingRun({}, { CLUED_MERGE_TRAIN_PROTOCOL_VERSION: undefined, WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: '2' });
+  const { calls } = await stagingRun({}, { WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: undefined, WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: '2' });
   assert.ok(calls.some(call => call.url === GENERATION_REF));
   const legacy = await stagingRun({ [GENERATION_REF]: { status: 503 }, [REPO_MODE]: { status: 403 }, [ENVIRONMENT_MODE]: { status: 403 } },
-    { CLUED_MERGE_TRAIN_PROTOCOL_VERSION: undefined, WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: undefined });
+    { WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: undefined, WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: undefined });
   assert.equal(legacy.result.allow, true, legacy.result.reason);
   assert.ok(!legacy.calls.some(call => call.url === GENERATION_REF));
 });
@@ -394,8 +381,8 @@ test('bors staging: every member of a multi-PR chain must have its own admission
 
 // D6 N1: ci-suites-windows is required on main, so the train needs it on S too. The Windows workflow takes the
 // same staging route, bound to its own run and to its own pull_request runs for each member head.
-const WINDOWS_WORKFLOW = '.github/workflows/clued-required-tests-windows.yml';
-const windowsMemberRunsUrl = head => `${API}/actions/workflows/clued-required-tests-windows.yml/runs?head_sha=${head}&event=pull_request`;
+const WINDOWS_WORKFLOW = '.github/workflows/whimwren-required-tests-windows.yml';
+const windowsMemberRunsUrl = head => `${API}/actions/workflows/whimwren-required-tests-windows.yml/runs?head_sha=${head}&event=pull_request`;
 const windowsStagingScript = () => {
   const script = stagingScript();
   script[RUN].body.path = WINDOWS_WORKFLOW;
@@ -416,7 +403,7 @@ test('bors staging: the Windows required workflow is admitted on S on the same t
     WINDOWS_STAGING_ENV)).result.allow, false);
   assert.equal((await stagingRun(windowsStagingScript(), { ...WINDOWS_STAGING_ENV, GITHUB_ACTOR: 'o' })).result.allow, false);
   const linuxRun = windowsStagingScript();
-  linuxRun[RUN].body.path = '.github/workflows/clued-required-tests.yml';
+  linuxRun[RUN].body.path = '.github/workflows/whimwren-required-tests.yml';
   assert.equal((await stagingRun(linuxRun, WINDOWS_STAGING_ENV)).result.allow, false);
   // The member's PR runs must be of this workflow.
   const linuxMemberRuns = windowsStagingScript();
@@ -476,10 +463,10 @@ test('G3 hook: required-tests dispatch stays bound to its current PR/head', asyn
     base: { ref: 'main', repo: { full_name: 'o/r' } } };
   const overrides = { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/claude/g3',
     GITHUB_REF_NAME: 'claude/g3', GITHUB_SHA: HEAD, GITHUB_ACTOR: 'o', GITHUB_REPOSITORY_OWNER: 'o',
-    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/clued-required-tests.yml@refs/heads/claude/g3' };
+    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/claude/g3' };
   const payload = JSON.stringify({ inputs: { pr: '9', head: HEAD }, repository: { default_branch: 'main' } });
-  const script = { [`${LIST}${HEAD}`]: listing({ 'clued-required-tests.yml': '1'.repeat(40) }),
-    [`${LIST}main`]: listing({ 'clued-required-tests.yml': '1'.repeat(40) }), [`${API}/pulls/9`]: { body: pr } };
+  const script = { [`${LIST}${HEAD}`]: listing({ 'whimwren-required-tests.yml': '1'.repeat(40) }),
+    [`${LIST}main`]: listing({ 'whimwren-required-tests.yml': '1'.repeat(40) }), [`${API}/pulls/9`]: { body: pr } };
   assert.equal((await run(overrides, script, payload)).result.allow, true);
   for (const changed of [{ state: 'closed' }, { head: { ...pr.head, sha: SHA } }, { head: { ...pr.head, repo: { full_name: 'fork/r' } } }]) {
     assert.equal((await run(overrides, { ...script, [`${API}/pulls/9`]: { body: { ...pr, ...changed } } }, payload)).result.allow, false);
@@ -488,7 +475,7 @@ test('G3 hook: required-tests dispatch stays bound to its current PR/head', asyn
   assert.equal((await run({ ...overrides, GITHUB_RUN_ATTEMPT: '2' }, script, payload)).result.allow, false);
   assert.equal((await run({ ...overrides, GITHUB_REF: 'refs/heads/main' }, script, payload)).result.allow, false,
     'required-tests dispatch cannot use the generic main fast path');
-  assert.equal((await run(overrides, { ...script, [`${LIST}${HEAD}`]: listing({ 'clued-required-tests.yml': '2'.repeat(40) }) }, payload)).result.allow, false,
+  assert.equal((await run(overrides, { ...script, [`${LIST}${HEAD}`]: listing({ 'whimwren-required-tests.yml': '2'.repeat(40) }) }, payload)).result.allow, false,
     'branch dispatch still requires workflows identical to main');
 });
 
@@ -507,10 +494,10 @@ test("Native hook: spoofed, stale, unbound and unsuccessful checks never admit; 
     { started_at: "2026-10-04T04:59:44Z" }, { started_at: "bad" }, { completed_at: "bad" },
     { completed_at: "2026-10-04T04:59:59Z" }, { started_at: "2099-01-01T00:00:00Z", completed_at: "2099-01-01T00:00:00Z" },
     { conclusion: "failure" }, { status: "in_progress", conclusion: null }]) {
-    assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, nativeScript(nativeCheck(change)))).result.allow, false, JSON.stringify(change));
+    assert.equal((await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, nativeScript(nativeCheck(change)))).result.allow, false, JSON.stringify(change));
   }
   assert.equal((await run({}, nativeScript(nativeCheck(), nativeCheck({ id: 81, conclusion: "failure" })))).result.allow, false);
-  assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, nativeScript(nativeCheck(), nativeCheck({ id: 81, status: "queued", conclusion: null })))).result.allow, false);
+  assert.equal((await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, nativeScript(nativeCheck(), nativeCheck({ id: 81, status: "queued", conclusion: null })))).result.allow, false);
   assert.equal((await run({}, nativeScript(nativeCheck(), nativeCheck({ id: 81, app: { id: 1 }, conclusion: "failure" })))).result.allow, true);
 });
 
@@ -584,7 +571,7 @@ test("runner current epoch: old successful GitHub admission cannot start a hande
     const fake=fakeFetch({[RUN]:thisRun(),[COMPARE]:files(),
       [configUrl]:{body:{type:"file",encoding:"base64",content:Buffer.from(configuration).toString("base64")}},
       [rpc]:observation});
-    const result=await decideWithCurrentEpoch({env:env({CLUED_SUPABASE_URL:"https://attacker.invalid",CLUED_SUPABASE_PUBLISHABLE_KEY:"fake"}),
+    const result=await decideWithCurrentEpoch({env:env({WHIMWREN_SUPABASE_URL:"https://attacker.invalid",WHIMWREN_SUPABASE_PUBLISHABLE_KEY:"fake"}),
       fetchImpl:fake.fetchImpl,readFile:p=>p==="/token"?"ghp_read":prEvent()});
     return {result,calls:fake.calls};
   };
@@ -606,15 +593,15 @@ test("runner current epoch: new handover branch dispatches still require the exa
   const publicConfig = resolvePublicSupabaseConfig({}, root);
   const rpc = `${publicConfig.url}/rest/v1/rpc/whimwren_work_verify_v1`;
   const configUrl = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
-  for (const file of ["clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml"]) {
+  for (const file of ["whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml"]) {
     const same = { [file]: "1".repeat(40) };
     const execute = async observation => {
       const fake = fakeFetch({ [RUN]: thisRun(), [`${LIST}${SHA}`]: listing(same), [`${LIST}main`]: listing(same),
         [configUrl]: { body: { type: "file", encoding: "base64", content: Buffer.from(configuration).toString("base64") } },
         [rpc]: observation });
       const result = await decideWithCurrentEpoch({ env: env({ GITHUB_EVENT_NAME: "workflow_dispatch",
-        GITHUB_REF: "refs/heads/clued-handover-disposable-fixture", GITHUB_REF_NAME: "clued-handover-disposable-fixture",
-        GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${file}@refs/heads/clued-handover-disposable-fixture` }),
+        GITHUB_REF: "refs/heads/whimwren-handover-disposable-fixture", GITHUB_REF_NAME: "whimwren-handover-disposable-fixture",
+        GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${file}@refs/heads/whimwren-handover-disposable-fixture` }),
         fetchImpl: fake.fetchImpl, readFile: p => p === "/token" ? "ghp_read" : prEvent() });
       return { result, calls: fake.calls };
     };
@@ -625,7 +612,7 @@ test("runner current epoch: new handover branch dispatches still require the exa
     assert.match(stale.result.reason, /epoch is stale/);
     const query = stale.calls.find(c => c.url === rpc);
     assert.deepEqual(JSON.parse(query.body), { p_token_hash: null, p_input: { action: "execution_current",
-      repository: "o/r", head_sha: SHA, target_branch: "clued-handover-disposable-fixture", workflow: file } });
+      repository: "o/r", head_sha: SHA, target_branch: "whimwren-handover-disposable-fixture", workflow: file } });
     await assert.rejects(execute({ status: 503, body: null }), /epoch unavailable/);
     await assert.rejects(execute({ body: { status: "ok", guard_required: true, epoch_current: null } }), /observation is invalid/);
   }
@@ -636,7 +623,7 @@ test("runner hook: main's own runs start without any call", async () => {
     const { result, calls } = await run({ GITHUB_EVENT_NAME: event, GITHUB_REF: "refs/heads/main" }, {});
     assert.deepEqual([result.allow, calls.length], [true, 0], event);
   }
-  assert.equal(workflowPathOf(env()), ".github/workflows/clued-g4-database.yml");
+  assert.equal(workflowPathOf(env()), ".github/workflows/whimwren-g4-database.yml");
 });
 
 test("runner hook (re-review 7, m1): pull_request_target counts as main only for a pull request into main", async () => {
@@ -704,7 +691,7 @@ test("runner hook (04f9b91b, 5): a same-repository pull request is judged as bef
 
 test("runner hook: other branches, other events and other repositories are refused", async () => {
   for (const [overrides, reason] of [
-    [{ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/feat/clued-two-level-views-v1" }, /push on refs\/heads\/feat/],
+    [{ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/feat/whimwren-two-level-views-v1" }, /push on refs\/heads\/feat/],
     [{ GITHUB_EVENT_NAME: "issue_comment", GITHUB_REF: "refs/heads/x" }, /issue_comment/],
     [{ GITHUB_REPOSITORY: "someone/else" }, /not o\/r/],
   ]) {
@@ -726,11 +713,11 @@ test("runner hook: a pull request into main runs when it changes no workflow, el
   const change = { [COMPARE]: files(".github/workflows/heavy.yml") };
   ({ result, calls } = await run({}, change));
   assert.deepEqual([result.allow, result.reason], [true, "pull request #9 changes .github/workflows/heavy.yml; Native admission 80: succeeded"]);
-  // B7 第 3 步：只按新名查一次，旧名 kooyumi-work-admission 不再查。
+  // B7 第 3 步：只按新名查一次，旧名 whimwren-work-admission 不再查。
   assert.deepEqual(urls(calls), [RUN, `${COMPARE}${HEAD}`, `${NATIVE}&filter=all&per_page=100&page=1`, `${API}/pulls/9`]);
   // Not a failed or cancelled check, not one on another head.
   for (const overrides of [{ conclusion: "failure" }, { conclusion: "cancelled" }, { conclusion: "action_required" }, { head_sha: SHA }]) {
-    ({ result } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...change, [NATIVE]: { body: { total_count: 1, check_runs: [nativeCheck(overrides)] } } }));
+    ({ result } = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...change, [NATIVE]: { body: { total_count: 1, check_runs: [nativeCheck(overrides)] } } }));
     assert.equal(result.allow, false, JSON.stringify(overrides));
   }
   // A renamed workflow counts by its old name too; a truncated list counts as changed.
@@ -746,7 +733,7 @@ test("runner hook: a pull request into main runs when it changes no workflow, el
 
 test("runner hook: a hand dispatch off main runs only when its workflow files are exactly main's", async () => {
   const dispatch = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/feature/x" };
-  const same = { "clued-g4-database.yml": "1".repeat(40), "trivy.yml": "2".repeat(40) };
+  const same = { "whimwren-g4-database.yml": "1".repeat(40), "trivy.yml": "2".repeat(40) };
   const script = (mine) => ({ [`${LIST}${SHA}`]: listing(mine), [`${LIST}main`]: listing(same) });
   let { result, calls } = await run(dispatch, script(same));
   assert.deepEqual([result.allow, result.reason], [true, "dispatch on refs/heads/feature/x, workflows identical to main"]);
@@ -754,13 +741,13 @@ test("runner hook: a hand dispatch off main runs only when its workflow files ar
   // Re-review 2, finding B: a branch at an old main commit (from before a
   // workflow had its gate) has older workflow files; that is a difference,
   // although a three-dot compare from the merge base shows none.
-  ({ result } = await run(dispatch, script({ ...same, "clued-g4-database.yml": "9".repeat(40) })));
+  ({ result } = await run(dispatch, script({ ...same, "whimwren-g4-database.yml": "9".repeat(40) })));
   assert.equal(result.allow, false);
-  assert.match(result.reason, /workflows differ from main \(\.github\/workflows\/clued-g4-database\.yml\); merge main/);
+  assert.match(result.reason, /workflows differ from main \(\.github\/workflows\/whimwren-g4-database\.yml\); merge main/);
   ({ result } = await run(dispatch, script({ ...same, "extra.yml": "3".repeat(40) })));
   assert.match(result.reason, /extra\.yml/, "an added workflow differs");
   ({ result } = await run(dispatch, script({ "trivy.yml": "2".repeat(40) })));
-  assert.match(result.reason, /clued-g4-database\.yml/, "a removed workflow differs");
+  assert.match(result.reason, /whimwren-g4-database\.yml/, "a removed workflow differs");
 });
 
 test("runner hook: exit codes, enforcement and failures", async () => {
@@ -769,16 +756,16 @@ test("runner hook: exit codes, enforcement and failures", async () => {
   console.log = (line) => lines.push(line);
   try {
     const bad = { ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" }) };
-    assert.equal(await main({ ...bad, CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
+    assert.equal(await main({ ...bad, WHIMWREN_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
     assert.match(lines.at(-1), /::error title=Whimwren runner check::whimwren-runner-hook: REFUSE push on refs\/heads\/x/);
     assert.equal(await main(bad, fakeFetch({}).fetchImpl), 0, "advisory until enforced");
     assert.match(lines.at(-1), /::warning .*WOULD REFUSE/);
     // A missing configuration or an API failure refuses when enforced.
-    assert.equal(await main({ ...bad, CLUED_RUNNER_HOOK_REPOSITORY: "", CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
-    assert.match(lines.at(-1), /check failed: WHIMWREN_RUNNER_HOOK_REPOSITORY \(or the old CLUED_RUNNER_HOOK_REPOSITORY\) is not set/);
-    assert.equal(await main({ ...env({ CLUED_RUNNER_HOOK_TOKEN_FILE: "" }), CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
-    assert.match(lines.at(-1), /WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older WHIMWREN_RUNNER_HOOK_TOKEN_FILE \/ CLUED_RUNNER_HOOK_TOKEN_FILE\) are not set/);
-    assert.equal(await main({ ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }), CLUED_RUNNER_HOOK_ENFORCE: "true" },
+    assert.equal(await main({ ...bad, WHIMWREN_RUNNER_HOOK_REPOSITORY: "", WHIMWREN_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
+    assert.match(lines.at(-1), /check failed: WHIMWREN_RUNNER_HOOK_REPOSITORY is not set/);
+    assert.equal(await main({ ...env({ WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "" }), WHIMWREN_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
+    assert.match(lines.at(-1), /WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the older WHIMWREN_RUNNER_HOOK_TOKEN_FILE\) are not set/);
+    assert.equal(await main({ ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }), WHIMWREN_RUNNER_HOOK_ENFORCE: "true" },
       fakeFetch({}).fetchImpl), 0);
     assert.match(lines.at(-1), /ALLOW push on main/);
   } finally { console.log = log; }
@@ -871,11 +858,11 @@ test("runner hook (Decision 77216370): \"Re-run failed jobs\" and single-job re-
   assert.match(result.reason, /admission-gate job 77 started 2026-10-04T05:00:04Z, not in this attempt: it was not re-run/);
   assert.match(result.reason, /use "Re-run all jobs", not "Re-run failed jobs" or a single job$/);
   // An attempt that lists no gate job of a workflow main gates (Task 26cced7e: main's copy decides).
-  const G4 = `${API}/contents/.github/workflows/clued-g4-database.yml?ref=`;
+  const G4 = `${API}/contents/.github/workflows/whimwren-g4-database.yml?ref=`;
   const g4 = { type: "file", sha: "c".repeat(40), encoding: "base64",
     content: Buffer.from("jobs:\n  admission-gate:\n    runs-on: [self-hosted]\n", "utf8").toString("base64") };
   ({ result } = await refused("no gate", {}, { [JOBS(2)]: jobsOf(heavyJob()), [`${G4}${SHA}`]: { body: g4 }, [`${G4}main`]: { body: g4 } }));
-  assert.match(result.reason, /attempt 2 lists no admission-gate job, but \.github\/workflows\/clued-g4-database\.yml: main's copy has an admission-gate job/);
+  assert.match(result.reason, /attempt 2 lists no admission-gate job, but \.github\/workflows\/whimwren-g4-database\.yml: main's copy has an admission-gate job/);
   for (const conclusion of ["failure", "cancelled", "skipped", "timed_out", null]) {
     ({ result } = await refused(`gate ${conclusion}`, {}, { [JOBS(2)]: jobsOf(gateJob({ conclusion }), heavyJob()) }));
     assert.match(result.reason, new RegExp(`admission-gate job 77: completed/${conclusion ?? "none"}`));
@@ -884,8 +871,8 @@ test("runner hook (Decision 77216370): \"Re-run failed jobs\" and single-job re-
   let sleeps;
   ({ result, sleeps } = await refused("gate in_progress", {}, { [JOBS(2)]: jobsOf(gateJob({ status: "in_progress", conclusion: null }), heavyJob()) }));
   assert.match(result.reason, /admission-gate job 77: in_progress\/none/);
-  assert.equal(sleeps.length, 2, "waited CLUED_RUNNER_HOOK_WAIT_SECONDS");
-  ({ sleeps } = await refused("gate queued, no wait", { CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" },
+  assert.equal(sleeps.length, 2, "waited WHIMWREN_RUNNER_HOOK_WAIT_SECONDS");
+  ({ sleeps } = await refused("gate queued, no wait", { WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" },
     { [JOBS(2)]: jobsOf(gateJob({ status: "queued", conclusion: null }), heavyJob()) }));
   assert.equal(sleeps.length, 0);
   for (const name of ["admission-gate / check", "Admission-gate", "admission-gate-2", "trusted / admission-gate", " admission-gate"]) {
@@ -969,10 +956,10 @@ test("runner hook (review NIT-5): a gate job of this attempt not started or not 
   for (const started_at of [undefined, null, ""]) {
     ({ result, sleeps } = await rerun(2, HEAVY, { [JOBS(2)]: jobsOf(gateJob({ started_at }), heavyJob()) }));
     assert.equal(result.allow, false, `started_at ${started_at}`);
-    assert.equal(sleeps.length, 2, "waited CLUED_RUNNER_HOOK_WAIT_SECONDS");
+    assert.equal(sleeps.length, 2, "waited WHIMWREN_RUNNER_HOOK_WAIT_SECONDS");
     assert.match(result.reason, /admission-gate job 77: completed\/success, not started\); use "Re-run all jobs"/);
   }
-  ({ result, sleeps } = await rerun(2, { ...HEAVY, CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" },
+  ({ result, sleeps } = await rerun(2, { ...HEAVY, WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" },
     { [JOBS(2)]: jobsOf(gateJob({ status: "waiting", conclusion: null, started_at: null }), heavyJob()) }));
   assert.deepEqual([result.allow, sleeps.length], [false, 0]);
   assert.match(result.reason, /admission-gate job 77: waiting\/none, not started/);
@@ -1187,7 +1174,7 @@ const lateRerun = (n, who, earlier, overrides = {}) => run({ GITHUB_RUN_ATTEMPT:
 
 test("Native hook: workflow-changing required-tests PRs may repair a timeout, but never a test failure", async () => {
   const incident = JSON.parse(fs.readFileSync(new URL("../ci/fixtures/required-tests-timeout-1159.json", import.meta.url), "utf8"));
-  const workflow = ".github/workflows/clued-required-tests.yml";
+  const workflow = ".github/workflows/whimwren-required-tests.yml";
   const failedJob = 134709790262;
   const annotations = `${API}/check-runs/${failedJob}/annotations`;
   const logs = `${API}/actions/jobs/${failedJob}/logs`;
@@ -1252,7 +1239,7 @@ test("Native hook (defect B): an earlier attempt that ran anything, or that cann
     assert.match(result.reason, /earlier attempt|attempt \d/, label);
   }
   // Not admitted (yet): the earlier attempts are not read at all.
-  const { result, calls } = await run({ GITHUB_RUN_ATTEMPT: "2", ...GATE, CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" },
+  const { result, calls } = await run({ GITHUB_RUN_ATTEMPT: "2", ...GATE, WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" },
     { ...nativeScript(), [RUN]: rerunOf(2), [JOBS(1)]: jobsOf(refusedInSetup(), skippedHeavy()) });
   assert.equal(result.allow, false);
   assert.equal(urls(calls).some((u) => u.startsWith(JOBS(1))), false);
@@ -1263,7 +1250,7 @@ test("runner hook (re-review 3, N-R2): only the dispatch-gated workflows may be 
   // so the hook must keep refusing its dispatch on any other branch: it is the one deliberate difference.
   const MAIN_ONLY_ADMITTED = ["whimwren-standard-runner-actor-qualification.yml"];
   // External2 退役：admission 已去掉两个 handover 工作流（新旧名）；装在节点上的钩子名单还带着它们（文件已删，放行一个不存在的派发不碍事），等 B7 重装钩子时再去掉。
-  const RETIRED_IN_ADMISSION = ["whimwren-handover-external-qualification.yml", "clued-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "clued-handover-disposable-idle.yml"];
+  const RETIRED_IN_ADMISSION = ["whimwren-handover-external-qualification.yml", "whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "whimwren-handover-disposable-idle.yml"];
   assert.deepEqual(DISPATCH_GATED_WORKFLOWS.filter((file) => !RETIRED_IN_ADMISSION.includes(file)), ADMISSION_DISPATCH_GATED.filter((file) => !MAIN_ONLY_ADMITTED.includes(file)), "the admission script's list without the main-only workflows");
   for (const file of DISPATCH_GATED_WORKFLOWS) {
     const dispatch = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/feature/x",
@@ -1280,7 +1267,7 @@ test("runner hook (re-review 3, N-R2): only the dispatch-gated workflows may be 
     assert.match(rerun.result.reason, /re-runs are refused/);
     assert.deepEqual(rerun.calls.map((c) => c.url), [RUN]);
   }
-  for (const file of ["clued-integration-runtime-nightly.yml", "mps03-native-agent.yml", "trivy.yml", "whimwren-standard-runner-actor-qualification.yml"]) {
+  for (const file of ["whimwren-integration-runtime-nightly.yml", "mps03-native-agent.yml", "trivy.yml", "whimwren-standard-runner-actor-qualification.yml"]) {
     const { result, calls } = await run({ GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/feature/x",
       GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${file}@refs/heads/feature/x` }, {});
     assert.equal(result.allow, false, file);
@@ -1304,7 +1291,7 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
   const decideWith = (overrides, script) => {
     const fake = fakeFetch({ [INSTALLATION]: { body: { id: 77 } }, [MINT]: { status: 201, body: { token: "ghs_app" } },
       [RUN]: thisRun(), [COMPARE]: files("apps/x.ts"), ...script });
-    return decide({ env: env({ CLUED_RUNNER_HOOK_APP_ID: "4242", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/app.pem", ...overrides }),
+    return decide({ env: env({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/app.pem", ...overrides }),
       fetchImpl: fake.fetchImpl, readFile, now: () => NOW * 1000, sleep: async () => {} })
       .then((result) => ({ result, calls: fake.calls }), (error) => ({ error: error.message, calls: fake.calls }));
   };
@@ -1350,10 +1337,10 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
   assert.deepEqual([onMain.result.allow, onMain.calls.length], [true, 0], "main's own runs mint no token");
 
   // The admission App's key would let any job post the admission checks.
-  const admission = await decideWith({ CLUED_RUNNER_HOOK_APP_ID: String(ADMISSION_APP_ID) }, {});
-  assert.match(admission.error, /is the admission App \(whimwren-admission, formerly clued-admission\); its key must not be on a runner/);
+  const admission = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: String(ADMISSION_APP_ID) }, {});
+  assert.match(admission.error, /is the admission App \(whimwren-admission\); its key must not be on a runner/);
   assert.equal(admission.calls.length, 0);
-  const nativeProducer = await decideWith({ CLUED_RUNNER_HOOK_APP_ID: "5368905" }, {});
+  const nativeProducer = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "5368905" }, {});
   assert.equal(nativeProducer.calls.length, 0, "the Native publisher's key must never be read on a runner");
   assert.match(nativeProducer.error, /its key must not be on a runner/);
   const mintTime = new Date(NOW * 1000).toISOString();
@@ -1367,88 +1354,14 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
   ]);
   // A half-configured App fails; it never falls back to the token file.
   reads.length = 0;
-  assert.match((await decideWith({ CLUED_RUNNER_HOOK_APP_KEY_FILE: "" }, {})).error,
-    /WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_KEY_FILE\) is not set/);
-  assert.match((await decideWith({ CLUED_RUNNER_HOOK_APP_ID: "" }, {})).error,
-    /WHIMWREN_RUNNER_HOOK_APP_ID \(or the old CLUED_RUNNER_HOOK_APP_ID\) is not set to an App id/);
+  assert.match((await decideWith({ WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "" }, {})).error,
+    /WHIMWREN_RUNNER_HOOK_APP_KEY_FILE is not set/);
+  assert.match((await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "" }, {})).error,
+    /WHIMWREN_RUNNER_HOOK_APP_ID is not set to an App id/);
   assert.equal(reads.includes("/token"), false);
   assert.match((await decideWith({}, { [INSTALLATION]: { status: 404, body: null } })).error, /installation returned 404/);
   assert.match((await decideWith({}, { [MINT]: { status: 403, body: null } })).error, /access_tokens returned 403/);
   assert.match((await decideWith({}, { [MINT]: { status: 201, body: {} } })).error, /returned no installation token/);
-});
-
-// Whimwren rename B4: the hook App is read under WHIMWREN_RUNNER_HOOK_APP_ID / _APP_KEY_FILE first; the old
-// CLUED_RUNNER_HOOK_APP_ID / _APP_KEY_FILE names are still read, because runner machines still set only those.
-test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names still read", async () => {
-  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
-  const INSTALLATION = "https://api.github.com/repos/o/r/installation";
-  const MINT = "https://api.github.com/app/installations/77/access_tokens";
-  const NOW = 1_790_000_000;
-  const reads = [];
-  const readFile = (p) => { reads.push(p); return p === "/new.pem" || p === "/old.pem" ? pem : p === "/token" ? "ghp_personal\n" : prEvent(); };
-  const appSettings = (settings) => {
-    const base = env(settings);
-    for (const name of ["WHIMWREN_RUNNER_HOOK_APP_ID", "WHIMWREN_RUNNER_HOOK_APP_KEY_FILE", "CLUED_RUNNER_HOOK_APP_ID", "CLUED_RUNNER_HOOK_APP_KEY_FILE"]) {
-      if (!Object.hasOwn(settings, name)) delete base[name];
-    }
-    return base;
-  };
-  const decideWith = (settings) => {
-    reads.length = 0;
-    const fake = fakeFetch({ [INSTALLATION]: { body: { id: 77 } }, [MINT]: { status: 201, body: { token: "ghs_app" } },
-      [RUN]: thisRun(), [COMPARE]: files("apps/x.ts") });
-    return decide({ env: appSettings(settings), fetchImpl: fake.fetchImpl, readFile, now: () => NOW * 1000, sleep: async () => {} })
-      .then((result) => ({ result, calls: fake.calls, reads: [...reads] }), (error) => ({ error: error.message, calls: fake.calls, reads: [...reads] }));
-  };
-  const issuer = (calls) => JSON.parse(Buffer.from(calls[0].auth.replace(/^Bearer /, "").split(".")[1], "base64url").toString()).iss;
-
-  // (a) The new names alone.
-  const fresh = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem" });
-  assert.equal(fresh.result.allow, true);
-  assert.deepEqual(fresh.calls.map((c) => [c.method, c.url]), [["GET", INSTALLATION], ["POST", MINT], ["GET", RUN], ["GET", `${COMPARE}${HEAD}`]]);
-  assert.equal(issuer(fresh.calls), "4242");
-  assert.equal(fresh.reads.includes("/new.pem"), true);
-  assert.equal(fresh.reads.includes("/token"), false);
-
-  // (b) Both set: each new name wins over its old name.
-  const both = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem",
-    CLUED_RUNNER_HOOK_APP_ID: "1717", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
-  assert.equal(both.result.allow, true);
-  assert.equal(issuer(both.calls), "4242");
-  assert.deepEqual([both.reads.includes("/new.pem"), both.reads.includes("/old.pem")], [true, false]);
-  // The new name wins only when it holds something: blank falls back to the old name, value by value.
-  const blankId = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "  ", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem",
-    CLUED_RUNNER_HOOK_APP_ID: "1717", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
-  assert.equal(blankId.result.allow, true);
-  assert.equal(issuer(blankId.calls), "1717");
-  assert.deepEqual([blankId.reads.includes("/new.pem"), blankId.reads.includes("/old.pem")], [true, false]);
-  const blankKey = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "",
-    CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
-  assert.equal(blankKey.result.allow, true);
-  assert.equal(issuer(blankKey.calls), "4242");
-  assert.deepEqual([blankKey.reads.includes("/new.pem"), blankKey.reads.includes("/old.pem")], [false, true]);
-
-  // (c) The old names alone still work, as on machines not yet switched.
-  const legacy = await decideWith({ CLUED_RUNNER_HOOK_APP_ID: "1717", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/old.pem" });
-  assert.equal(legacy.result.allow, true);
-  assert.equal(issuer(legacy.calls), "1717");
-  assert.equal(legacy.reads.includes("/old.pem"), true);
-  assert.equal(legacy.reads.includes("/token"), false);
-
-  // The admission Apps stay refused under the new name too, before any read.
-  const admission = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "5368905", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/new.pem" });
-  assert.match(admission.error, /its key must not be on a runner/);
-  assert.equal(admission.calls.length, 0);
-  // A half-configured App under the new names fails and names the new variable; it never falls back to the token file.
-  const halfNew = await decideWith({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242" });
-  assert.match(halfNew.error, /WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_KEY_FILE\) is not set/);
-  assert.equal(halfNew.reads.includes("/token"), false);
-  // With no App under either name, the older token file is still read.
-  const tokenOnly = await decideWith({});
-  assert.equal(tokenOnly.result.allow, true);
-  assert.equal(tokenOnly.reads.includes("/token"), true);
-  assert.equal(tokenOnly.calls.some((c) => c.url === INSTALLATION), false);
 });
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
@@ -1518,7 +1431,7 @@ test("transient reads: the App token mint and the execution_current observation 
   const MINT = "https://api.github.com/app/installations/77/access_tokens";
   const mint = cut(2, { status: 201, body: { token: "ghs_app" } }, () => ({ status: 502, body: null }));
   const fake = fakeFetch({ [INSTALLATION]: { body: { id: 77 } }, [MINT]: mint, [RUN]: thisRun(), [COMPARE]: files("apps/x.ts") });
-  const result = await decide({ env: env({ CLUED_RUNNER_HOOK_APP_ID: "4242", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/app.pem" }), fetchImpl: fake.fetchImpl,
+  const result = await decide({ env: env({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/app.pem" }), fetchImpl: fake.fetchImpl,
     readFile: (p) => (p === "/app.pem" ? pem : prEvent()), sleep: async () => {} });
   assert.equal(result.allow, true, result.reason);
   assert.equal(mint.count(), 3);
@@ -1554,7 +1467,7 @@ test("transient reads: the App token mint and the execution_current observation 
   await assert.rejects(rejecting("https://api.github.com/x", {}), (error) => error.transient === true && /fetch failed/.test(error.message));
   assert.equal(READ_RETRY_DELAYS_MS.length, READ_ATTEMPTS - 1);
   assert.equal(waitLimitSeconds({}), 780);
-  assert.equal(waitLimitSeconds({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "20" }), 20);
+  assert.equal(waitLimitSeconds({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "20" }), 20);
 });
 
 // ---- the clock (review of 1.0.2: MAJOR-1, MAJOR-2, MINOR-1, MINOR-2) ----
@@ -1584,14 +1497,14 @@ test("#1236 replay: the workflow-changing head starts when Native admission is a
   const h = clockFor(completed);
   const fake = fakeFetch({ [RUN]: thisRun({ created_at: AT_1236 }),
     ...nativeScript(nativeCheck({ started_at: AT_1236, completed_at: new Date(completed).toISOString() })) });
-  const result = await decideAt(h, fake, { CLUED_RUNNER_HOOK_WAIT_SECONDS: undefined });
+  const result = await decideAt(h, fake, { WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: undefined });
   assert.equal(result.allow, true, result.reason);
   assert.equal(h.sleeps.length, 0);
 });
 test("R-1 #1236 replay: a workflow-changing head without Native admission is refused in under 5 seconds", async () => {
   const h = clockFor(Date.parse(AT_1236));
   const fake = fakeFetch({ [RUN]: thisRun({ created_at: AT_1236 }), ...nativeScript() });
-  const result = await decideAt(h, fake, { CLUED_RUNNER_HOOK_WAIT_SECONDS: undefined });
+  const result = await decideAt(h, fake, { WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: undefined });
   assert.equal(result.allow, false);
   assert.match(result.reason, /Native admission absent: not admitted/);
   assert.ok(h.elapsed() < 5_000, `Native absence took ${h.elapsed()} ms`);
@@ -1603,7 +1516,7 @@ test("R-1 #1236 replay: a workflow-changing head without Native admission is ref
 test("R-2: an in-progress Native admission is read once and refused in under 5 seconds without sleeping", async () => {
   const h = clockFor(Date.parse(RUN_CREATED));
   const fake = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck({ status: "in_progress", conclusion: null, completed_at: null })) });
-  const result = await decideAt(h, fake, { CLUED_RUNNER_HOOK_WAIT_SECONDS: undefined });
+  const result = await decideAt(h, fake, { WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: undefined });
   assert.equal(result.allow, false);
   assert.match(result.reason, /Native admission 80: not admitted/);
   assert.ok(h.elapsed() < 5_000, `Native admission in progress took ${h.elapsed()} ms`);
@@ -1612,7 +1525,7 @@ test("R-2: an in-progress Native admission is read once and refused in under 5 s
 });
 
 test("R-5: a missing Native admission leaves no timer waiting when the gate setup is cancelled", async () => {
-  const { result, sleeps } = await run({ ...GATE, CLUED_RUNNER_HOOK_WAIT_SECONDS: undefined }, nativeScript());
+  const { result, sleeps } = await run({ ...GATE, WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: undefined }, nativeScript());
   assert.equal(result.allow, false);
   assert.match(result.reason, /Native admission absent: not admitted/);
   assert.equal(sleeps.length, 0, `gate refusal scheduled ${sleeps.length} sleeps`);
@@ -1648,7 +1561,7 @@ test("clock: the re-run gate wait is bounded despite a jobs endpoint that never 
   const oneCall = READ_ATTEMPTS * READ_ATTEMPT_MS + READ_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
   const r = clockFor(Date.parse(RUN_STARTED) + 1_000);
   const gate = clockedFetch({ [RUN]: rerunOf(2), [PULLS]: pull(), [COMPARE]: files("apps/x.ts") }, (url, init) => (url.startsWith(JOBS(2)) ? r.hang(init) : undefined));
-  const refused = await decide({ env: env({ ...HEAVY, GITHUB_RUN_ATTEMPT: "2", CLUED_RUNNER_HOOK_WAIT_SECONDS: "480" }), fetchImpl: gate.fetchImpl, now: r.now, sleep: r.sleep,
+  const refused = await decide({ env: env({ ...HEAVY, GITHUB_RUN_ATTEMPT: "2", WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "480" }), fetchImpl: gate.fetchImpl, now: r.now, sleep: r.sleep,
     timeoutSignal: r.timeoutSignal, readFile: (p) => (p === "/token" ? "ghp_read\n" : prEvent()) });
   assert.equal(refused.allow, false);
   assert.match(refused.reason, /cannot read attempt 2's jobs/);
@@ -1713,11 +1626,11 @@ test("clock: a reply cut off while its body is read is a failed attempt, tried a
 test('required-tests dispatch: a new run, admitted in the hook whatever earlier runs of the workflow used', async () => {
   const pr = { number: 9, state: 'open', head: { sha: HEAD, ref: 'claude/g3', repo: { full_name: 'o/r' } }, base: { ref: 'main', repo: { full_name: 'o/r' } } };
   const overrides = { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/claude/g3', GITHUB_REF_NAME: 'claude/g3', GITHUB_SHA: HEAD,
-    GITHUB_ACTOR: 'o', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/clued-required-tests.yml@refs/heads/claude/g3' };
+    GITHUB_ACTOR: 'o', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/claude/g3' };
   const payload = JSON.stringify({ inputs: { pr: '9', head: HEAD }, repository: { default_branch: 'main' } });
-  const script = { [`${LIST}${HEAD}`]: listing({ 'clued-required-tests.yml': '1'.repeat(40) }),
-    [`${LIST}main`]: listing({ 'clued-required-tests.yml': '1'.repeat(40) }), [`${API}/pulls/9`]: { body: pr } };
-  const runs = (...list) => ({ [`${API}/actions/workflows/clued-required-tests.yml/runs?head_sha=`]: { body: { total_count: list.length, workflow_runs: list } } });
+  const script = { [`${LIST}${HEAD}`]: listing({ 'whimwren-required-tests.yml': '1'.repeat(40) }),
+    [`${LIST}main`]: listing({ 'whimwren-required-tests.yml': '1'.repeat(40) }), [`${API}/pulls/9`]: { body: pr } };
+  const runs = (...list) => ({ [`${API}/actions/workflows/whimwren-required-tests.yml/runs?head_sha=`]: { body: { total_count: list.length, workflow_runs: list } } });
   const self = { id: 555, head_sha: HEAD, run_attempt: 1 };
   assert.equal((await run(overrides, { ...script, ...runs(self, { id: 556, head_sha: HEAD, run_attempt: 2 }) }, payload)).result.allow, true, 'two attempts and this one: three');
   const used = await run(overrides, { ...script, ...runs(self, { id: 556, head_sha: HEAD, run_attempt: 3 }) }, payload);
@@ -1725,11 +1638,11 @@ test('required-tests dispatch: a new run, admitted in the hook whatever earlier 
 });
 
 // FABLE-scaffold-open-qs 问题 1 改法 1: the hook admits a pull request that changes a workflow on Native admission only. The
-// legacy clued-work-admission.yml state no longer selects a route: enabling that workflow again must not let its
+// legacy whimwren-work-admission.yml state no longer selects a route: enabling that workflow again must not let its
 // pull_request_target success stand in for Native, and its state is not read at all (one GitHub read less per job).
 test("Native only (scaffold open-qs 1.1): an active legacy workflow with a successful run on the head never admits without Native", async () => {
-  const { result, calls } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(),
-    [PRODUCER]: { body: { path: ".github/workflows/clued-work-admission.yml", state: "active" } },
+  const { result, calls } = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(),
+    [PRODUCER]: { body: { path: ".github/workflows/whimwren-work-admission.yml", state: "active" } },
     [ADMISSION_RUNS]: admissionRuns(admissionRun()) });
   assert.equal(result.allow, false, result.reason);
   assert.match(result.reason, /Native admission absent: not admitted/);
@@ -1767,7 +1680,7 @@ test("戊 hook: refusals stay (closed unmerged, another head, another base, stil
     const { result } = await run({}, { ...nativeScript(nativeCheck()), [COMPARE]: compare, [`${API}/pulls/9`]: { body: current } });
     assert.equal(result.allow, false, `${label}: ${result.reason}`);
   }
-  const { result } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(nativeCheck({ conclusion: "failure" })),
+  const { result } = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(nativeCheck({ conclusion: "failure" })),
     [COMPARE]: mergedMeanwhile(), [`${API}/pulls/9`]: { body: MERGED } });
   assert.equal(result.allow, false, `merged, admission failed: ${result.reason}`);
 });
@@ -1785,18 +1698,18 @@ const residentStatus = (id, description, context = "resident-queue/turing (info 
 test("提交 D hook: Native admission absent, the refusal carries the resident's newest resident-queue text (#1320, CLAIM_NOT_CURRENT)", async () => {
   const statuses = [residentStatus(46, FIELD_RESIDENT), residentStatus(45, "当班：运行中：第 1 段（准入）"),
     residentStatus(44, "unrelated", "ci/other")];
-  const { result } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(), [STATUSES]: { body: statuses } });
+  const { result } = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(), [STATUSES]: { body: statuses } });
   assert.equal(result.allow, false, result.reason);
   assert.ok(result.reason.startsWith(ABSENT_REASON), result.reason);
   assert.ok(result.reason.includes("当前提交未授权"), result.reason);
   assert.ok(result.reason.includes("CLAIM_NOT_CURRENT"), result.reason);
   assert.ok(!result.reason.includes("第 1 段") && !result.reason.includes("unrelated"), "only the newest resident-queue text: " + result.reason);
   // Two nodes: each node's newest text.
-  const two = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(),
+  const two = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(),
     [STATUSES]: { body: [residentStatus(47, "当班：运行中：第 1 段（准入）", "resident-queue/desk (info only)"), ...statuses] } });
   assert.ok(two.result.reason.includes("当前提交未授权") && two.result.reason.includes("resident-queue/desk"), two.result.reason);
   // A description never breaks the one-line annotation.
-  const multi = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(),
+  const multi = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(),
     [STATUSES]: { body: [residentStatus(48, "第一行\r\n::error::第二行")] } });
   assert.equal(/[\r\n]/.test(multi.result.reason), false, multi.result.reason);
 });
@@ -1806,10 +1719,10 @@ test("提交 D hook: a statuses read that fails, or no resident-queue status, le
     ["502", { status: 502, body: null }], ["not a list", { body: { statuses: [] } }], ["none", { body: [] }],
     ["another context", { body: [residentStatus(50, FIELD_RESIDENT, "ci/other")] }], ["no description", { body: [residentStatus(51, null)] }],
   ]) {
-    const { result } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(), [STATUSES]: answer });
+    const { result } = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(), [STATUSES]: answer });
     assert.deepEqual([label, result.allow, result.reason], [label, false, ABSENT_REASON]);
   }
-  const unscripted = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, nativeScript());
+  const unscripted = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, nativeScript());
   assert.deepEqual([unscripted.result.allow, unscripted.result.reason], [false, ABSENT_REASON]);
   const clock = clockFor(Date.parse(RUN_CREATED));
   const stalled = clockedFetch({ [RUN]: thisRun(), ...nativeScript() }, (url, init) => url === STATUSES ? clock.hang(init) : undefined);
@@ -1819,7 +1732,7 @@ test("提交 D hook: a statuses read that fails, or no resident-queue status, le
   assert.deepEqual(clock.sleeps, []);
   // An admission that exists decides as before, and its text is not read: admitted, or a refusal naming the check.
   for (const check of [nativeCheck(), nativeCheck({ conclusion: "failure" })]) {
-    const { result, calls } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(check), [STATUSES]: { body: [residentStatus(52, FIELD_RESIDENT)] } });
+    const { result, calls } = await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...nativeScript(check), [STATUSES]: { body: [residentStatus(52, FIELD_RESIDENT)] } });
     assert.equal(result.reason.includes("当前提交未授权"), false, result.reason);
     assert.equal(calls.some((c) => c.url.startsWith(STATUSES)), false);
   }
@@ -1833,7 +1746,7 @@ test("提交 D hook: with the read-only App, the statuses are read with the hook
   const withApp = async (statuses) => {
     const fake = fakeFetch({ [INSTALLATION]: { body: { id: 77 } }, [MINT]: () => ({ status: 201, body: { token: `ghs_app${++minted}` } }),
       [RUN]: thisRun(), ...nativeScript(), [STATUSES]: statuses });
-    const result = await decide({ env: env({ CLUED_RUNNER_HOOK_APP_ID: "4242", CLUED_RUNNER_HOOK_APP_KEY_FILE: "/app.pem", CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }),
+    const result = await decide({ env: env({ WHIMWREN_RUNNER_HOOK_APP_ID: "4242", WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: "/app.pem", WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: "0" }),
       fetchImpl: fake.fetchImpl, readFile: (p) => (p === "/app.pem" ? pem : prEvent()), sleep: async () => {} });
     return { result, calls: fake.calls };
   };
@@ -1858,12 +1771,12 @@ test("提交 D: the hook and the gate word the resident's text alike (two copies
 // 丁′③（PLAN-cicd-endstate-v3-20261130 2.2）：列车执行者只剩托管机上的“列车一拍”，身份是执行者 App 5164952；重套件工作流不再有
 // PR 运行，成员的准入就是托管准入 whimwren-admission-verified@5164952。私有时 S 上的重套件落节点 runner，钩子要认这两样。
 // 修前：钩子只认 App 5368905 的 bot 推的 S，成员只认它的 whimwren-work-admission 加本工作流的 PR 运行。
-const EXECUTOR_BOT = 'clued-admission[bot]';
+const EXECUTOR_BOT = 'whimwren-admission[bot]';
 const HOSTED_ADMISSION = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified`;
-const hostedCheck = (overrides = {}) => ({ id: 90, name: 'whimwren-admission-verified', app: { id: 5164952, slug: 'clued-admission' },
+const hostedCheck = (overrides = {}) => ({ id: 90, name: 'whimwren-admission-verified', app: { id: 5164952, slug: 'whimwren-admission' },
   head_sha: HEAD, status: 'completed', conclusion: 'success', started_at: RUN_CREATED, completed_at: RUN_CREATED,
   external_id: 'pr:9:run:777', ...overrides });
-const executorStaging = (workflow = 'clued-required-tests.yml', ...checks) => {
+const executorStaging = (workflow = 'whimwren-required-tests.yml', ...checks) => {
   const script = stagingScript();
   script[RUN].body.actor = { login: EXECUTOR_BOT };
   script[RUN].body.path = `.github/workflows/${workflow}`;
@@ -1876,22 +1789,22 @@ const executorStaging = (workflow = 'clued-required-tests.yml', ...checks) => {
 };
 
 test('丁′③私有夹具：执行者 bot 推到 clued-train/staging 的 S、成员凭 whimwren-admission-verified@5164952 → 钩子放行', async () => {
-  for (const workflow of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+  for (const workflow of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const { result } = await stagingRun(...executorStaging(workflow, hostedCheck()));
     assert.equal(result.allow, true, `${workflow}: ${result.reason}`);
     assert.deepEqual(result.execution_targets.map((target) => target.pr_ref), ['o/r#9']);
   }
   // 同名检查换了 App、绑到别的 PR、别的 head、红了、没结束、比 PR 早，或更新的一条是红的：都不算准入。
-  for (const change of [{ app: { id: 5368905, slug: 'kooyumi' } }, { app: { id: 15368 } }, { external_id: 'pr:10:run:777' },
+  for (const change of [{ app: { id: 5368905, slug: 'whimwren' } }, { app: { id: 15368 } }, { external_id: 'pr:10:run:777' },
     { external_id: 'unbound' }, { head_sha: SHA }, { conclusion: 'failure' }, { status: 'in_progress', conclusion: null },
     { name: 'whimwren-work-admission' }, { started_at: '2020-01-01T00:00:00Z', completed_at: '2020-01-01T00:00:00Z' }]) {
-    const { result } = await stagingRun(...executorStaging('clued-required-tests.yml', hostedCheck(change)));
+    const { result } = await stagingRun(...executorStaging('whimwren-required-tests.yml', hostedCheck(change)));
     assert.equal(result.allow, false, JSON.stringify(change));
   }
-  const newerRed = await stagingRun(...executorStaging('clued-required-tests.yml', hostedCheck(), hostedCheck({ id: 91, conclusion: 'failure' })));
+  const newerRed = await stagingRun(...executorStaging('whimwren-required-tests.yml', hostedCheck(), hostedCheck({ id: 91, conclusion: 'failure' })));
   assert.equal(newerRed.result.allow, false, '同一 PR 更新的一条托管准入是红的');
   // 名单外的 bot 推的 S 仍不认。
-  const [script, overrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  const [script, overrides] = executorStaging('whimwren-required-tests.yml', hostedCheck());
   script[RUN].body.actor = { login: 'other[bot]' };
   assert.equal((await stagingRun(script, { ...overrides, GITHUB_ACTOR: 'other[bot]' })).result.allow, false);
 });
@@ -1954,9 +1867,9 @@ test('任务 9280bdc2：带 :publication:<uuid> 后缀的托管准入 success �
 });
 
 // Targeted-test admission (PLAN-targeted-balanced-allocation-20261130 §12.1, Decision d4d78dc5; V7's second kind of
-// admission). clued-targeted-tests.yml dispatched on main runs inputs.sha, a commit nobody reviewed: it starts on this
-// runner only for a clued-test/<sha> snapshot that holds a targeted admission, in a private repository, never a fork's head.
-const TARGETED_REF = `${API}/git/ref/heads/clued-test/${HEAD}`;
+// admission). whimwren-targeted-tests.yml dispatched on main runs inputs.sha, a commit nobody reviewed: it starts on this
+// runner only for a whimwren-test/<sha> snapshot that holds a targeted admission, in a private repository, never a fork's head.
+const TARGETED_REF = `${API}/git/ref/heads/whimwren-test/${HEAD}`;
 const TARGETED_CHECKS = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-targeted-admission`;
 const TARGETED_PULLS = `${API}/commits/${HEAD}/pulls`;
 const TARGETED_ADMISSION_ID = `independent-ci:targeted-admission:v1:${"1".repeat(8)}-${"2".repeat(4)}-${"3".repeat(4)}-${"4".repeat(4)}-${"5".repeat(12)}`;
@@ -1964,17 +1877,17 @@ const targetedCheck = (overrides = {}) => ({ id: 90, name: "whimwren-targeted-ad
   status: "completed", conclusion: "success", started_at: RUN_CREATED, completed_at: RUN_CREATED,
   external_id: TARGETED_ADMISSION_ID, output: { summary: "Targeted test admission" }, ...overrides });
 const targetedEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_REF_NAME: "main", GITHUB_SHA: SHA,
-  GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-targeted-tests.yml@refs/heads/main" };
+  GITHUB_WORKFLOW_REF: "o/r/.github/workflows/whimwren-targeted-tests.yml@refs/heads/main" };
 const targetedScript = (overrides = {}) => ({
   [API]: { body: { full_name: "o/r", private: true, visibility: "private" } },
-  [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}`, object: { type: "commit", sha: HEAD } } },
+  [TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "commit", sha: HEAD } } },
   [TARGETED_CHECKS]: { body: { total_count: 1, check_runs: [targetedCheck()] } },
   [TARGETED_PULLS]: { body: [] }, ...overrides });
 const targeted = (script = {}, overrides = {}, inputs = { sha: HEAD }) =>
   run({ ...targetedEnv, ...overrides }, targetedScript(script), JSON.stringify({ inputs }));
 const targetedChecks = (...checks) => ({ [TARGETED_CHECKS]: { body: { total_count: checks.length, check_runs: checks } } });
 
-test("targeted admission ⑥: a clued-test snapshot with its targeted admission, in a private repository, starts", async () => {
+test("targeted admission ⑥: a whimwren-test snapshot with its targeted admission, in a private repository, starts", async () => {
   const { result, calls } = await targeted();
   assert.equal(result.allow, true, result.reason);
   assert.match(result.reason, /^targeted tests of b{40}: targeted admission 90 /);
@@ -1985,14 +1898,14 @@ test("targeted admission ①: a dispatch on main without a targeted admission is
   assert.equal(result.allow, false, result.reason);
   assert.match(result.reason, /no whimwren-targeted-admission check from App 5368905/);
 });
-test("targeted admission ②: only the commit refs/heads/clued-test/<sha> points at", async () => {
+test("targeted admission ②: only the commit refs/heads/whimwren-test/<sha> points at", async () => {
   // No such ref (the commit is on another branch only), the ref at another commit, a ref that is not a commit, a malformed input.
   for (const [script, inputs, wording] of [
-    [{ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } } }, { sha: HEAD }, /refs\/heads\/clued-test\/b{40} does not exist/],
-    [{ [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}`, object: { type: "commit", sha: SHA } } } }, { sha: HEAD }, /points at a{40}/],
-    [{ [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}`, object: { type: "tag", sha: HEAD } } } }, { sha: HEAD }, /is not a commit/],
+    [{ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } } }, { sha: HEAD }, /refs\/heads\/whimwren-test\/b{40} does not exist/],
+    [{ [TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "commit", sha: SHA } } } }, { sha: HEAD }, /points at a{40}/],
+    [{ [TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "tag", sha: HEAD } } } }, { sha: HEAD }, /is not a commit/],
     // Only the exact ref counts, whatever else an answer names.
-    [{ [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}-x`, object: { type: "commit", sha: HEAD } } } }, { sha: HEAD }, /does not exist/],
+    [{ [TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test/${HEAD}-x`, object: { type: "commit", sha: HEAD } } } }, { sha: HEAD }, /does not exist/],
     [{}, { sha: "main" }, /inputs\.sha is not a 40-character commit SHA/],
     [{}, { sha: HEAD.slice(0, 39) }, /inputs\.sha is not a 40-character commit SHA/],
     [{}, {}, /inputs\.sha is not a 40-character commit SHA/],
@@ -2031,7 +1944,7 @@ test("targeted admission ③: the check is App 5368905's whimwren-targeted-admis
     [TARGETED_REF]: { status: 404, body: null },
     ...targetedChecks(targetedCheck({ conclusion: "failure", external_id: "x", started_at: early, completed_at: early })) },
   { GITHUB_REF: "refs/heads/feature/x", GITHUB_REF_NAME: "feature/x",
-    GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-targeted-tests.yml@refs/heads/feature/x" });
+    GITHUB_WORKFLOW_REF: "o/r/.github/workflows/whimwren-targeted-tests.yml@refs/heads/feature/x" });
   assert.equal(result.allow, false);
   for (const wording of [/dispatched on refs\/heads\/feature\/x, not main/, /does not exist/, /conclusion is failure/,
     /external_id is not a targeted admission id/, /is not of this run's event/, /repository is public, not private/])
@@ -2062,42 +1975,33 @@ test("targeted admission ⑤: a repository that is not private never starts a sn
   }
 });
 // Whimwren rename B4: scripts/ci/targeted-remote.mjs pushes refs/heads/whimwren-test/<sha> (REF_PREFIX); the hook reads that
-// ref first and the old refs/heads/clued-test/<sha> only when the new one does not exist. The ref that exists decides.
-const NEW_TARGETED_REF = `${API}/git/ref/heads/whimwren-test/${HEAD}`;
-test("targeted admission ⑧: a whimwren-test snapshot starts; it is read first and, when it exists, decides alone", async () => {
-  const { result, calls } = await targeted({ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } },
-    [NEW_TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "commit", sha: HEAD } } } });
+// ref first and the old refs/heads/whimwren-test/<sha> only when the new one does not exist. The ref that exists decides.
+test("targeted admission ⑧: a whimwren-test snapshot starts, and its ref decides alone", async () => {
+  const { result, calls } = await targeted();
   assert.equal(result.allow, true, result.reason);
   assert.match(result.reason, new RegExp(`on refs/heads/whimwren-test/${HEAD}, private repository$`));
-  const refReads = calls.filter((c) => c.url.includes("/git/ref/heads/")).map((c) => c.url);
-  assert.deepEqual(refReads, [NEW_TARGETED_REF], "the new ref answered, so the old one is not read");
-  // The old ref alone still admits, read after the new one's 404, and the reason names the ref that admitted.
-  const legacy = await targeted();
-  assert.equal(legacy.result.allow, true, legacy.result.reason);
-  assert.match(legacy.result.reason, new RegExp(`on refs/heads/clued-test/${HEAD}, private repository$`));
-  assert.deepEqual(legacy.calls.filter((c) => c.url.includes("/git/ref/heads/")).map((c) => c.url), [NEW_TARGETED_REF, TARGETED_REF]);
-  // A new ref at another commit is refused even though the old ref is right: the existing new ref decides.
+  assert.deepEqual(calls.filter((c) => c.url.includes("/git/ref/heads/")).map((c) => c.url), [TARGETED_REF]);
+  // A ref at another commit, or one that is not a commit, is refused.
   for (const [body, wording] of [
     [{ ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "commit", sha: SHA } }, /refs\/heads\/whimwren-test\/b{40} points at a{40}/],
     [{ ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "tag", sha: HEAD } }, /refs\/heads\/whimwren-test\/b{40} is not a commit/],
   ]) {
-    const refused = await targeted({ [NEW_TARGETED_REF]: { body } });
+    const refused = await targeted({ [TARGETED_REF]: { body } });
     assert.equal(refused.result.allow, false, wording.source);
     assert.match(refused.result.reason, wording);
   }
-  // Neither ref: both are named in the refusal.
+  // No ref: it is named in the refusal.
   const none = await targeted({ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } } });
   assert.equal(none.result.allow, false);
-  assert.match(none.result.reason, /refs\/heads\/whimwren-test\/b{40} or refs\/heads\/clued-test\/b{40} does not exist/);
-  // Only a whimwren-test/ or clued-test/ ref admits: another prefix with the same commit does not.
-  const other = await targeted({ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } },
-    [NEW_TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test-x/${HEAD}`, object: { type: "commit", sha: HEAD } } } });
+  assert.match(none.result.reason, /refs\/heads\/whimwren-test\/b{40} does not exist/);
+  // Only a whimwren-test/ ref admits: another prefix with the same commit does not.
+  const other = await targeted({ [TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test-x/${HEAD}`, object: { type: "commit", sha: HEAD } } } });
   assert.equal(other.result.allow, false);
   assert.match(other.result.reason, /does not exist/);
 });
 test("targeted admission: off main, re-run, or another workflow's dispatch on main", async () => {
   const offMain = await targeted({}, { GITHUB_REF: "refs/heads/feature/x", GITHUB_REF_NAME: "feature/x",
-    GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-targeted-tests.yml@refs/heads/feature/x" });
+    GITHUB_WORKFLOW_REF: "o/r/.github/workflows/whimwren-targeted-tests.yml@refs/heads/feature/x" });
   assert.equal(offMain.result.allow, false);
   assert.match(offMain.result.reason, /dispatched on refs\/heads\/feature\/x, not main/);
   for (const attempt of ["2", "3"]) {
@@ -2130,7 +2034,7 @@ test('B7-1a 暂存引用双认：新分支名 whimwren-train/staging 的 S、新
   script[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };
   script[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
   const { result, calls } = await stagingRun(script, { GITHUB_REF: NEW_STAGING_REF, GITHUB_ACTOR: NEW_APP5368905_BOT,
-    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${NEW_STAGING_REF}` });
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${NEW_STAGING_REF}` });
   assert.equal(result.allow, true, result.reason);
   assert.ok(calls.some(call => call.url === NEW_GENERATION_REF), 'v2 按新名读 generation 引用');
   assert.ok(calls.some(call => call.url === `${API}/git/ref/heads/${NEW_STAGING}`), '按运行所在的暂存分支读引用');
@@ -2157,7 +2061,7 @@ test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp
   for (const ref of [`refs/heads/${NEW_STAGING}.tmp`, 'refs/heads/whimwren-train/staging-other',
     'refs/heads/clued-train/staging.tmp', 'refs/heads/clued-train/staging-other', `refs/heads/${NEW_STAGING_HOSTED}.tmp`]) {
     const got = await decide({ env: env({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: ref, GITHUB_ACTOR: NEW_APP5368905_BOT,
-      GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${ref}` }),
+      GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${ref}` }),
       fetchImpl: async () => { throw Error('staging admission must not need a credential or network read'); },
       readFile: () => { throw Error('staging admission must not read credentials'); } });
     assert.equal(got.allow, false, ref);
@@ -2167,51 +2071,51 @@ test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp
 test('B7-1a bot login 双认：新旧 login 都在 TRAIN_LOGINS 且两处逐字相同；新 login 推旧分支、新分支都放行，名单外仍拒', async () => {
   const { TRAIN_LOGINS } = await import('../ci/whimwren-tree-reuse.mjs');
   const { TRAIN_LOGINS: hookCopy } = await import('./whimwren-runner-job-started.mjs');
-  assert.deepEqual([...hookCopy], [...TRAIN_LOGINS], '钩子副本与 clued-tree-reuse 的 TRAIN_LOGINS 逐字相同');
-  for (const login of ['clued-ci-checks-turing-20261018[bot]', NEW_APP5368905_BOT, EXECUTOR_BOT, NEW_EXECUTOR_BOT])
+  assert.deepEqual([...hookCopy], [...TRAIN_LOGINS], '钩子副本与 whimwren-tree-reuse 的 TRAIN_LOGINS 逐字相同');
+  for (const login of ['whimwren-ci-checks-turing-20261018[bot]', NEW_APP5368905_BOT, EXECUTOR_BOT, NEW_EXECUTOR_BOT])
     assert.ok(TRAIN_LOGINS.includes(login), login);
   // 新 login 推旧分支：放行。
-  const [onOld, oldOverrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  const [onOld, oldOverrides] = executorStaging('whimwren-required-tests.yml', hostedCheck());
   onOld[RUN].body.actor = { login: NEW_EXECUTOR_BOT, type: 'Bot' };
   assert.equal((await stagingRun(onOld, { ...oldOverrides, GITHUB_ACTOR: NEW_EXECUTOR_BOT })).result.allow, true);
   // 新 login 推新分支：放行。
-  const [onNew, newOverrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  const [onNew, newOverrides] = executorStaging('whimwren-required-tests.yml', hostedCheck());
   onNew[RUN].body.actor = { login: NEW_EXECUTOR_BOT, type: 'Bot' };
   onNew[RUN].body.head_branch = NEW_STAGING;
   onNew[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
   const fresh = await stagingRun(onNew, { ...newOverrides, GITHUB_ACTOR: NEW_EXECUTOR_BOT, GITHUB_REF: NEW_STAGING_REF,
-    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${NEW_STAGING_REF}` });
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${NEW_STAGING_REF}` });
   assert.equal(fresh.result.allow, true, fresh.result.reason);
   // 名单外的 login 推新分支：拒。
-  const [foreign, foreignOverrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  const [foreign, foreignOverrides] = executorStaging('whimwren-required-tests.yml', hostedCheck());
   foreign[RUN].body.actor = { login: 'other[bot]', type: 'Bot' };
   foreign[RUN].body.head_branch = NEW_STAGING;
   foreign[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
   assert.equal((await stagingRun(foreign, { ...foreignOverrides, GITHUB_ACTOR: 'other[bot]', GITHUB_REF: NEW_STAGING_REF,
-    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${NEW_STAGING_REF}` })).result.allow, false);
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${NEW_STAGING_REF}` })).result.allow, false);
 });
 
 // B7 第 3 步：App 5368905 的写侧（work/actions-hosted-migration/independent-ci-v1 的发布器）已改发新名，这一条检查只认新名，
-// 旧名 kooyumi-work-admission 拒（托管准入见下一条用例）。
-test('B7 第 3 步 检查名（Native，App 5368905）：新名成功放行、旧名成功拒、一红一绿按最新一条判、新名由别的 App 发拒', async () => {
-  const OLD_NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=kooyumi-work-admission`;
+// 旧名 whimwren-work-admission 拒（托管准入见下一条用例）。
+test('检查名（Native，App 5368905）：成功放行、别的检查名拒、一红一绿按最新一条判、由别的 App 发拒', async () => {
+  const OTHER_NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=other-work-admission`;
   const only = (url, check) => ({ ...nativeScript(), [NATIVE]: { body: { total_count: 0, check_runs: [] } },
     [url]: { body: { total_count: 1, check_runs: [check] } } });
-  assert.equal((await run({}, only(NEW_NATIVE, nativeCheck({ name: 'whimwren-work-admission' })))).result.allow, true, '只有新名成功');
-  assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: '0' }, only(OLD_NATIVE, nativeCheck({ name: 'kooyumi-work-admission' })))).result.allow, false,
-    '只有旧名成功 → 拒');
-  assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: '0' }, only(NEW_NATIVE, nativeCheck({ name: 'kooyumi-work-admission' })))).result.allow, false,
-    '新名查询里混进旧名成功 → 拒');
+  assert.equal((await run({}, only(NEW_NATIVE, nativeCheck({ name: 'whimwren-work-admission' })))).result.allow, true, '成功');
+  assert.equal((await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: '0' }, only(OTHER_NATIVE, nativeCheck({ name: 'other-work-admission' })))).result.allow, false,
+    '只有别的检查名成功 → 拒');
+  assert.equal((await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: '0' }, only(NEW_NATIVE, nativeCheck({ name: 'other-work-admission' })))).result.allow, false,
+    '查询里混进别的检查名成功 → 拒');
   const two = (older, newer) => ({ ...nativeScript(), [NEW_NATIVE]: { body: { total_count: 2, check_runs: [older, newer] } } });
   assert.equal((await run({}, two(nativeCheck({ id: 80 }), nativeCheck({ id: 81, conclusion: 'failure' })))).result.allow, false,
     '绿后红（红的更新）→ 拒');
   assert.equal((await run({}, two(nativeCheck({ id: 80, conclusion: 'failure' }), nativeCheck({ id: 82 })))).result.allow, true,
     '红后绿（绿的更新）→ 放行');
   const foreign = only(NEW_NATIVE, nativeCheck({ name: 'whimwren-work-admission', app: { id: 4242 } }));
-  assert.equal((await run({}, foreign)).result.allow, false, '新名由别的 App 发 → 拒');
+  assert.equal((await run({}, foreign)).result.allow, false, '由别的 App 发 → 拒');
 });
 
-test('B7-1a 检查名双认（托管 hosted）：新名 whimwren-admission-verified@5164952 放行，别的 App 或别的 PR 拒', async () => {
+test('检查名（托管 hosted）：whimwren-admission-verified@5164952 放行，别的 App、别的 PR 或别的检查名拒', async () => {
   const base = { ...nativeScript(), [NATIVE]: { body: { total_count: 0, check_runs: [] } },
     [HOSTED_ADMISSION]: { body: { total_count: 0, check_runs: [] } } };
   const withNew = (check) => ({ ...base, [NEW_HOSTED]: { body: { total_count: 1, check_runs: [check] } } });
@@ -2219,10 +2123,10 @@ test('B7-1a 检查名双认（托管 hosted）：新名 whimwren-admission-verif
   assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', app: { id: 4242 } })))).result.allow, false, '新名别的 App');
   assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', external_id: 'pr:10:run:777' })))).result.allow, false, '新名别的 PR');
   assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', conclusion: 'failure' })))).result.allow, false, '新名红');
-  assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: '0' }, withNew(hostedCheck({ name: 'kooyumi-admission-verified' })))).result.allow, false, '旧名成功 → 拒');
+  assert.equal((await run({ WHIMWREN_RUNNER_HOOK_WAIT_SECONDS: '0' }, withNew(hostedCheck({ name: 'other-admission-verified' })))).result.allow, false, '别的检查名 → 拒');
 });
 
-test('B7 第 3 步 检查名（定向 targeted）：新名 whimwren-targeted-admission 放行，别的 App 拒，旧名 kooyumi-targeted-admission 拒', async () => {
+test('检查名（定向 targeted）：whimwren-targeted-admission 放行，别的 App 或别的检查名拒', async () => {
   const fresh = await targeted({ [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission' })] } } });
   assert.equal(fresh.result.allow, true, fresh.result.reason);
   const foreign = await targeted({ [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', app: { id: 4242 } })] } } });
@@ -2231,8 +2135,8 @@ test('B7 第 3 步 检查名（定向 targeted）：新名 whimwren-targeted-adm
   const newerRed = await targeted({ [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', id: 95, conclusion: 'failure' })] } } });
   assert.equal(newerRed.result.allow, false, '只有新名且是红的 → 拒');
   const old = await targeted({ [NEW_TARGETED]: { body: { total_count: 0, check_runs: [] } },
-    [`${API}/commits/${HEAD}/check-runs?check_name=kooyumi-targeted-admission`]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'kooyumi-targeted-admission' })] } } });
-  assert.equal(old.result.allow, false, '只有旧名成功 → 拒');
+    [`${API}/commits/${HEAD}/check-runs?check_name=other-targeted-admission`]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'other-targeted-admission' })] } } });
+  assert.equal(old.result.allow, false, '只有别的检查名成功 → 拒');
   assert.match(old.result.reason, /no whimwren-targeted-admission check from App 5368905/);
 });
 
@@ -2258,79 +2162,5 @@ test("targeted admission ⑦: the hook's rule and the issuing function name no m
 });
 
 // Whimwren 改名 B4 (loader 1.3.0): every hook setting is read under its WHIMWREN_RUNNER_HOOK_ name first and under its
-// CLUED_RUNNER_HOOK_ name only when the new one is unset or blank. This body runs under every installed loader, 1.0.0 included,
-// and those runners set only CLUED_ names: either form alone decides alike, and a set new name wins over the old one.
-const SETTINGS = ["REPOSITORY", "DEFAULT_BRANCH", "ENFORCE", "WAIT_SECONDS", "TOKEN_FILE", "APP_ID", "APP_KEY_FILE"];
-const renamed = (e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k.replace(/^CLUED_RUNNER_HOOK_/, "WHIMWREN_RUNNER_HOOK_"), v]));
-test("hook settings (B4): only CLUED_ names, only WHIMWREN_ names, or both: the new name first, the old one as the fallback", async () => {
-  const log = console.log;
-  const lines = [];
-  console.log = (line) => lines.push(line);
-  try {
-    const bad = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" });
-    const good = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" });
-    for (const form of [(e) => e, renamed]) {
-      const name = form === renamed ? "WHIMWREN_" : "CLUED_";
-      assert.equal(await main(form({ ...bad, CLUED_RUNNER_HOOK_ENFORCE: "true" }), fakeFetch({}).fetchImpl), 1, name);
-      assert.match(lines.at(-1), /::error .*REFUSE push on refs\/heads\/x/, name);
-      assert.equal(await main(form(bad), fakeFetch({}).fetchImpl), 0, `${name}: advisory until enforced`);
-      assert.equal(await main(form({ ...good, CLUED_RUNNER_HOOK_ENFORCE: "true" }), fakeFetch({}).fetchImpl), 0, name);
-      assert.match(lines.at(-1), /ALLOW push on main/, name);
-      // The repository and the default branch.
-      const trunk = form({ ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/trunk" }), CLUED_RUNNER_HOOK_DEFAULT_BRANCH: "trunk",
-        CLUED_RUNNER_HOOK_ENFORCE: "true" });
-      assert.equal(await main(trunk, fakeFetch({}).fetchImpl), 0, `${name}: ${lines.at(-1)}`);
-      assert.equal(await main(form({ ...good, CLUED_RUNNER_HOOK_REPOSITORY: "", CLUED_RUNNER_HOOK_ENFORCE: "true" }), fakeFetch({}).fetchImpl), 1);
-      assert.match(lines.at(-1), /WHIMWREN_RUNNER_HOOK_REPOSITORY \(or the old CLUED_RUNNER_HOOK_REPOSITORY\) is not set/, name);
-      // The re-run wait.
-      assert.equal(waitLimitSeconds(form({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "7" })), 7, name);
-    }
-    // Both set: the new name wins; a blank new name falls back to the old one.
-    const both = (setting, newValue, oldValue) => ({ [`WHIMWREN_RUNNER_HOOK_${setting}`]: newValue, [`CLUED_RUNNER_HOOK_${setting}`]: oldValue });
-    const stray = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" });
-    assert.equal(await main({ ...stray, ...both("ENFORCE", "false", "true") }, fakeFetch({}).fetchImpl), 0);
-    assert.equal(await main({ ...stray, ...both("ENFORCE", "true", "false") }, fakeFetch({}).fetchImpl), 1);
-    assert.equal(await main({ ...stray, ...both("ENFORCE", " ", "true") }, fakeFetch({}).fetchImpl), 1);
-    const onMain = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", CLUED_RUNNER_HOOK_ENFORCE: "true" });
-    assert.equal(await main({ ...onMain, ...both("REPOSITORY", "o/r", "someone/else") }, fakeFetch({}).fetchImpl), 0, lines.at(-1));
-    assert.equal(await main({ ...onMain, ...both("REPOSITORY", "someone/else", "o/r") }, fakeFetch({}).fetchImpl), 1);
-    assert.match(lines.at(-1), /not someone\/else/);
-    const onTrunk = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/trunk", CLUED_RUNNER_HOOK_ENFORCE: "true" });
-    assert.equal(await main({ ...onTrunk, ...both("DEFAULT_BRANCH", "trunk", "main") }, fakeFetch({}).fetchImpl), 0, lines.at(-1));
-    assert.equal(await main({ ...onTrunk, ...both("DEFAULT_BRANCH", "main", "trunk") }, fakeFetch({}).fetchImpl), 1);
-    assert.equal(waitLimitSeconds(both("WAIT_SECONDS", "3", "9")), 3);
-    assert.equal(waitLimitSeconds(both("WAIT_SECONDS", "", "9")), 9);
-  } finally { console.log = log; }
-  // The token file, read for a pull request's compare: under either name, and the new name's file when both are set.
-  const decideWith = async (names) => {
-    const fake = fakeFetch({ [RUN]: thisRun(), [NATIVE]: { body: { total_count: 1, check_runs: [nativeCheck()] } }, [COMPARE]: files("apps/x.ts"),
-      [`${API}/pulls/9`]: { body: { state: "open", base: { ref: "main", repo: { full_name: "o/r" } }, head: { sha: HEAD } } } });
-    const base = env();
-    delete base.CLUED_RUNNER_HOOK_TOKEN_FILE;
-    delete base.CLUED_RUNNER_HOOK_REPOSITORY;
-    const result = await decide({ env: { ...base, ...names }, fetchImpl: fake.fetchImpl, sleep: async () => {},
-      readFile: (p) => (p === "/new-token" ? "ghp_new\n" : p === "/token" ? "ghp_read\n" : prEvent()) });
-    return { result, auth: fake.calls.find((c) => c.url.startsWith(COMPARE))?.auth };
-  };
-  for (const [names, auth] of [
-    [{ CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: "/token" }, "Bearer ghp_read"],
-    [{ WHIMWREN_RUNNER_HOOK_REPOSITORY: "o/r", WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "/new-token" }, "Bearer ghp_new"],
-    [{ WHIMWREN_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: "/token", WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "/new-token" }, "Bearer ghp_new"],
-  ]) {
-    const { result, auth: used } = await decideWith(names);
-    assert.deepEqual([result.allow, used], [true, auth], JSON.stringify(names));
-  }
-  assert.deepEqual(SETTINGS.length, 7);
-});
-
-// The body reads no other runner setting: every process.env / env read of a runner variable goes through hookSetting with both names.
-test("hook settings (B4): the body names no CLUED_RUNNER_HOOK_ setting without its WHIMWREN_RUNNER_HOOK_ name beside it", () => {
-  const source = fs.readFileSync(new URL("./whimwren-runner-job-started.mjs", import.meta.url), "utf8");
-  const old = new Set([...source.matchAll(/CLUED_RUNNER_HOOK_([A-Z_]+)/g)].map((m) => m[1]));
-  for (const setting of old) {
-    assert.ok(SETTINGS.includes(setting), `unexpected setting ${setting}`);
-    assert.ok(source.includes(`hookSetting(env, "WHIMWREN_RUNNER_HOOK_${setting}", "CLUED_RUNNER_HOOK_${setting}")`), setting);
-  }
-  assert.doesNotMatch(source.replace(/hookSetting\(env, "WHIMWREN_RUNNER_HOOK_[A-Z_]+", "CLUED_RUNNER_HOOK_[A-Z_]+"\)/g, "")
-    .replace(/\/\/.*$/gm, ""), /env(?:\.|\[")CLUED_RUNNER_HOOK_/);
-});
+// WHIMWREN_RUNNER_HOOK_ name only when the new one is unset or blank. This body runs under every installed loader, 1.0.0 included,
+// and those runners set only WHIMWREN_ names: either form alone decides alike, and a set new name wins over the old one.

@@ -91,14 +91,12 @@ function install() {
       return file;
     }
   };
-  // Whimwren 改名 B4: the new names first, the old CLUED_CLOCK_ROOT / CLUED_CLOCK_RECORD still count (a scan that predates the
-  // rename sets only them).
-  const rootSetting = env.WHIMWREN_CLOCK_ROOT || env.CLUED_CLOCK_ROOT;
+  const rootSetting = env.WHIMWREN_CLOCK_ROOT;
   const root = rootSetting ? realPath(path.resolve(rootSetting)) : null;
   let debt = null;
   let allow = null;
   const s = {
-    real, root, record: env.WHIMWREN_CLOCK_RECORD || env.CLUED_CLOCK_RECORD || null,
+    real, root, record: env.WHIMWREN_CLOCK_RECORD || null,
     debt: () => (debt ??= new Set(root ? withCloudMirrors(readLines(path.join(root, 'config', 'test-clock-debt.txt'))) : [])),
     allow: () => (allow ??= root ? readAllow(path.join(root, 'scripts', 'ci', 'test-clock-allow.json')) : []),
   };

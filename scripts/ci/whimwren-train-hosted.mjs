@@ -15,7 +15,7 @@
 // them. Only three things differ, and they are passed in:
 //   - the transport: the batch protocol's commands go to the server through the hosted connection, one action (hosted_train_command) of
 //     clued_work_verify_v1, instead of a node's signed command port; the server answers them for its hosted executor row;
-//   - the executor: the hosted admission App's installation tokens (its key is in the clued-admission environment), not this App; K/
+//   - the executor: the hosted admission App's installation tokens (its key is in the whimwren-admission environment), not this App; K/
 //     reads main's rules and the rulesets' bypass as the App passed in (乙′: executorAppId);
 //   - verifyMember while composing: the server admitted and queued each member (the hosted admission asks it), so the entry only
 //     reads the member's paths for its layer; the server re-checks every member at batch_reserve and landing_prepare;
@@ -29,13 +29,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './whimwren-work-admission.mjs';
+import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, whimwrenRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './whimwren-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/whimwren-runner-job-started.mjs';
 import { postTrainResults, trainBringUp } from './whimwren-train-bring-up.mjs';
-import { renamedSetting } from './whimwren-managed-auto-merge.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './whimwren-train-flaky.mjs';
-import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
+import { ACTIONS_APP_ID, BOARDING_DEFAULT, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
 import { refreshTrainStatus, sameTrainStatus, trainStatusPlan, trainStatusStale } from './whimwren-train-status.mjs';
 import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -53,11 +52,11 @@ export const HOSTED_TRAIN_ACTION = 'hosted_train_command';
 // The hosted admission App: the train's executor (v3 §1.3: the seal is pinned to it and it alone bypasses main's rules).
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // The workflow_run triggers of whimwren-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
-// checks run in clued-boarding (戊′, v3 §1.3).
+// checks run in whimwren-boarding (戊′, v3 §1.3).
 // B4 批三 PR-α（双认）：按工作流 name 触发的新旧名字都列（GitHub 允许列出暂不存在的 name）；旧名到 B8 删。
 // 改名 B7（读侧新旧都认）：准入工作流的新 name whimwren-work-admission 也列上（工作流的 name 仍是旧名，写侧以后再换）。
-export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'whimwren-work-admission', 'clued-boarding', 'clued-required-tests',
-  'clued-required-tests-windows', 'whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows']);
+export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['whimwren-work-admission', 'whimwren-boarding', 'whimwren-required-tests',
+  'whimwren-required-tests-windows']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
 // Stage 8 checks once and exits (a node's STAGE8_CHECK_MS is its own bound for the same single look).
@@ -149,10 +148,10 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 //     done) — is red as soon as one of its parts is done and neither success nor skipped（分份红）; an entry without parts whose aggregate
 //     job is absent stays 缺失;
 //   - the PR open and not a draft.
-// B4 批三 PR-α（双认）：条目的工作流文件名按别名取最新一次运行（旧名与 whimwren-boarding.yml 两边都看）。
-const boardingRunOf = (runs, entry) => boardingWorkflowsOf(entry)
-  .map(file => runs?.[file]).filter(run => run && typeof run === 'object')
-  .sort((a, b) => (b.runNumber ?? 0) - (a.runNumber ?? 0))[0] ?? null;
+const boardingRunOf = (runs, entry) => {
+  const run = runs?.[entry.workflow];
+  return run && typeof run === 'object' ? run : null;
+};
 export function boardingVerdict({ boarding, runs, checks, pull, executorAppId }) {
   const lines = [];
   const red = [];
@@ -178,7 +177,7 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
     if (jobs.some(({ job }) => job && job.status === 'completed' && job.conclusion === 'success')) continue;
     if (jobs.some(({ job }) => !job || job.status !== 'completed')) {
       // 9fa79920（框架修订 33）：条目带 parts（分份作业名前缀）、聚合作业还没完成或缺席时，同一运行同一最新尝试里已有分份完成且非 success/skipped
-      // ——聚合规则保证任一分份红聚合必红（测试对照 clued-boarding.yml）——就提前判红；其余分份照跑，运行结束时补齐完整红单。
+      // ——聚合规则保证任一分份红聚合必红（测试对照 whimwren-boarding.yml）——就提前判红；其余分份照跑，运行结束时补齐完整红单。
       // 返修 1：同一检查的多个条目互为替代（merge-admission-policy.mjs:183），只有每个条目都"确定红"才判 failed。
       // 确定红 = 聚合作业已完成且结论不是 success，或聚合未完成/缺席但该条目带 parts 且它自己那次运行里有分份作业已完成且结论不是 success/skipped。
       // 任一条目未完成且没有红分份，仍写"未完成"。red.jobs 汇总所有红条目。
@@ -267,7 +266,7 @@ export function boardingRunningSince({ boarding, runs, pull }) {
 export async function hostedBoardMember({ github, boarding, executorAppId, member, pull }) {
   let runs, checks;
   try {
-    const workflows = [...new Set(boarding.flatMap(entry => boardingWorkflowsOf(entry)))];
+    const workflows = [...new Set(boarding.map(entry => entry.workflow))];
     // 块 H：先读检查运行，再按它们找运行（带条件的运行列表会滞后，github.mjs#readHeadWorkflowJobs）。
     const read = await github.readChecks(member.headSha);
     if (read?.complete !== true) return { ready: false, boarding: true };
@@ -349,7 +348,7 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
       if (!entry) return;
       const read = await github.readChecks(member.headSha);
       if (read?.complete !== true) return;
-      const jobs = await github.readHeadWorkflowJobs({ headSha: member.headSha, workflows: boardingWorkflowsOf(entry), checks: read.checks });
+      const jobs = await github.readHeadWorkflowJobs({ headSha: member.headSha, workflows: [entry.workflow], checks: read.checks });
       if (jobs?.complete !== true) return;
       const run = boardingRunOf(jobs.runs, entry);
       const job = run?.event === 'pull_request' && Array.isArray(run.jobs) ? run.jobs.find(j => j?.name === entry.job) : null;
@@ -886,7 +885,7 @@ async function authorizedInNewEpoch({ rpc, repository, sha, pr, target, log }) {
   try {
     const reply = await rpc(VERIFY_RPC, { action: 'execution_current', repository, head_sha: sha,
       pr_ref: `${repository}#${pr}`, target_branch: target });
-    // f6c8dcd7 N1：经 OIDC 托管门（hostedRpcPort → cluedRpc → hostedIdentityCall）时 rpc 解析到的是信封
+    // f6c8dcd7 N1：经 OIDC 托管门（hostedRpcPort → whimwrenRpc → hostedIdentityCall）时 rpc 解析到的是信封
     // {hosted_identity:'ok', result:{…}}，不是裸回包；先解信封再判四个字段（与同文件其它 rpc 调用点同一写法 reply?.result ?? reply）。
     const inner = reply?.result ?? reply;
     return inner?.status === 'ok' && inner.guard_required === true && inner.epoch_current === false
@@ -935,7 +934,7 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
         // 两个文件里总有一个不存在（PR-β 前是新名，PR-β 后是旧名），GitHub 对该路径答 404：按“没有运行”跳过；
         // 别的错误（包括非 404 的状态）照旧上抛，由外层记 requeue skipped。
         const admissionRuns = [];
-        for (const file of ['clued-work-admission.yml', 'whimwren-work-admission.yml']) {
+        for (const file of ['whimwren-work-admission.yml']) {
           let listed;
           try { listed = (await actions.getJson(`/actions/workflows/${file}/runs?head_sha=${sha}&per_page=20`)).workflow_runs ?? []; }
           catch (error) { if (error?.status === 404) continue; throw error; }
@@ -1202,11 +1201,10 @@ export const HOSTED_REPLAYABLE = Object.freeze(['role_probe', 'work_pending']);
 export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
   return async (name, input) => {
     const action = input?.command?.action;
-    const once = () => cluedRpc(fetchImpl, env, workspace, name, input);
+    const once = () => whimwrenRpc(fetchImpl, env, workspace, name, input);
     let reply;
     if (HOSTED_REPLAYABLE.includes(action)) {
-      // Whimwren 改名 B4: the test switch under WHIMWREN_RPC_RETRY_BASE_MS first, the old CLUED_RPC_RETRY_BASE_MS as fallback.
-      const opts = { baseMs: retryBaseMs(env?.WHIMWREN_RPC_RETRY_BASE_MS || env?.CLUED_RPC_RETRY_BASE_MS), label: `${name} ${action}` };
+      const opts = { baseMs: retryBaseMs(env?.WHIMWREN_RPC_RETRY_BASE_MS), label: `${name} ${action}` };
       if (sleep) opts.sleep = sleep;
       if (log) opts.log = log;
       const { response, failure } = await withTransientRetry(once, opts);
@@ -1220,16 +1218,14 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
 
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
-  // Whimwren 改名 B4：先认 WHIMWREN_<名>（非空就用），没有再认旧的 CLUED_<名>；工作流过渡期两个名字都设，因为准入脚本
-  // （whimwren-work-admission.mjs 的 cluedRpc）和救援拍跑的旧代码只认旧名。
-  const appId = Number(renamedSetting(env, 'ADMISSION_APP_ID')), key = renamedSetting(env, 'ADMISSION_APP_PRIVATE_KEY');
+  const appId = Number(env.WHIMWREN_ADMISSION_APP_ID), key = env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY;
   if (!REPO.test(repository ?? '') || !(Number.isSafeInteger(repositoryId) && repositoryId > 0) || !workspace
-    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !(renamedSetting(env, 'CONTEXT_READ_TOKEN') || (env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)) || !env.GITHUB_TOKEN) fail('hosted_train_environment_incomplete');
+    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !(env.WHIMWREN_CONTEXT_READ_TOKEN || (env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)) || !env.GITHUB_TOKEN) fail('hosted_train_environment_incomplete');
   const installationId = await installationOf(fetchImpl, repository, appJwt(appId, key, Math.floor(clock() / 1000)));
   const app = { repository, repositoryId, appId, installationId, privateKeyProvider: async () => key, fetchImpl, clock, hostedExecutor: true };
   const actions = actionsPort({ token: env.GITHUB_TOKEN, repository, fetchImpl });
   const github = createGitHubChecksPort({ ...app, actionsRequest: actions.getJson, actionsPost: actions.post,
-    // Whimwren 改名 B7：App 5164952 的新旧两个 bot 登录名都认（clued-admission[bot] / whimwren-admission[bot]）。
+    // Whimwren 改名 B7：App 5164952 的 bot 登录名。
     trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS });
   const landing = createLandingPort(app);
   const rpc = hostedRpcPort({ fetchImpl, env, workspace });

@@ -41,7 +41,7 @@ test('PR qualification compiler refuses forks/dispatch/other branches, generic r
     for(const mutate of [v=>v.on.workflow_dispatch={},v=>v.on.pull_request.branches=['other'],
       v=>v.on.pull_request.paths=['**'],v=>v.jobs[id].if="needs.admission-gate.outputs.admitted == 'true'",
       v=>v.jobs[id]['runs-on']=['self-hosted','Linux','X64'],v=>v.jobs[id]['runs-on']='ubuntu-24.04',
-      v=>v.jobs[id].environment='clued-release',v=>v.jobs[id].strategy={matrix:{case:['success','failure']}},
+      v=>v.jobs[id].environment='whimwren-release',v=>v.jobs[id].strategy={matrix:{case:['success','failure']}},
       v=>v.jobs[id]['timeout-minutes']=30,v=>v.permissions.actions='write',
       v=>v.jobs[id].steps[0].with.ref='main',v=>v.jobs[id].steps[0].with['persist-credentials']=true,
       v=>v.jobs[id].steps[0].uses='actions/checkout@v4',v=>v.jobs[id].steps[0].with['fetch-depth']=0,
@@ -53,15 +53,15 @@ test('PR qualification compiler refuses forks/dispatch/other branches, generic r
       const value=structuredClone(f.value);mutate(value);
       assert.throws(()=>compilePublisherPrQualificationSource(file,f.text,{parseYaml:()=>value,accepted_roles:roles(value)}));
     }
-    const secret=f.text.replace('run-publisher-qualification-case.mjs','run-publisher-qualification-case.mjs ${{ secrets.CLUED_TOKEN }}');
+    const secret=f.text.replace('run-publisher-qualification-case.mjs','run-publisher-qualification-case.mjs ${{ secrets.WHIMWREN_TOKEN }}');
     assert.throws(()=>compilePublisherPrQualificationSource(file,secret,{parseYaml,accepted_roles:roles(parseYaml(secret))}));
   }
 });
 
 test('actual reviewed 229d consumers retain their complete Source, canonical gate and stronger Owner checks',()=>{
   const expected={
-    '.github/workflows/clued-production-publisher-host-qualification.yml':['bb9646649efcc981db6e126728ff20d6acc5483c','9e39a08f9b0d3792c5b91907af02f93d9dca7d3f9e7f219311dc8fdd8414f5bc'],
-    '.github/workflows/clued-production-publisher-guest-qualification.yml':['3ea7bf00470a1ca52d0e1688358d4b1658b18f65','2c96918d9a14bbadca4a5e247bafcf741290a3ee2c75d13e2acacc800b04ad44'],
+    '.github/workflows/whimwren-production-publisher-host-qualification.yml':['bb9646649efcc981db6e126728ff20d6acc5483c','9e39a08f9b0d3792c5b91907af02f93d9dca7d3f9e7f219311dc8fdd8414f5bc'],
+    '.github/workflows/whimwren-production-publisher-guest-qualification.yml':['3ea7bf00470a1ca52d0e1688358d4b1658b18f65','2c96918d9a14bbadca4a5e247bafcf741290a3ee2c75d13e2acacc800b04ad44'],
   };
   for(const [file,[blob,sha]] of Object.entries(expected)) {
     const text=actual.workflows[file].sources[0].source_yaml;
@@ -98,8 +98,8 @@ test('complete catalogue keeps required application CI and separately admits exa
   const qfile=Object.keys(PUBLISHER_PR_QUALIFICATION_FILES)[1],f=fixture(qfile),file='.github/workflows/application.yml';
   const text='name: App\non:\n  pull_request:\njobs:\n  main:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo application\n';
   const value=parseYaml(text),accepted_roles=roles(value),profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml,accepted_roles});
-  const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:accepted_roles}}}};
+  const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:accepted_roles}}}};
   const tip='a'.repeat(40),head='b'.repeat(40),repository='tdoljyj/cross-memory-system';
   const call=async(qualificationRegistry=f.registry,candidate=f.text)=>{
     const read=async route=>route.includes('/contents/.github/workflows?')?

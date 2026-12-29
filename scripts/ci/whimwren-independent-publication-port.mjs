@@ -33,7 +33,7 @@ function noPost(code, identity) {
 export function independentControllerId({ invocationNonce, jobId, nodeId }) {
   if (!/^[0-9a-f]{32,64}$/.test(invocationNonce ?? '') || !/^[0-9a-f]{64}$/.test(jobId ?? '')
     || typeof nodeId !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(nodeId)) fail('independent_controller_invocation_invalid');
-  const h = createHash('sha256').update(JSON.stringify(['clued.independent-controller-invocation/1', nodeId, invocationNonce, jobId])).digest('hex');
+  const h = createHash('sha256').update(JSON.stringify(['whimwren.independent-controller-invocation/1', nodeId, invocationNonce, jobId])).digest('hex');
   return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20,32)}`;
 }
 export function createIndependentPublicationPort({ job, controllerId, github, native, journal, assertCurrent,

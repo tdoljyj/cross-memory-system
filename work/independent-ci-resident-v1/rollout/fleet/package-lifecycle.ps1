@@ -657,7 +657,7 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
     }
   }
   $registered = Get-Key $self 'node'
-  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'clued.ci.connection-self/1' -or
+  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'whimwren.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   $connection.nodeId = Get-Key $registered 'node_id'
   $connection.generation = Get-Key $registered 'binding_generation'
@@ -671,7 +671,7 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
 function Read-FleetLiveProbe($connection) {
   $self = Invoke-FleetNodeRpc $connection 'whimwren_ci_connection_self_v1' @{scope=$connection.scope}
   $registered = Get-Key $self 'node'
-  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'clued.ci.connection-self/1' -or
+  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'whimwren.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   $read = @{ action='fleet_maintenance'; command='status'; scope=$connection.scope
     node_id=(Get-Key $registered 'node_id'); binding_generation=(Get-Key $registered 'binding_generation') }
@@ -1065,7 +1065,7 @@ function New-FleetContext([string]$acceptanceFile, [string]$archiveSha256, [stri
       $acceptance['repository'] -cnotmatch '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$') { throw 'FLEET_TARGET_REFUSED' }
   @{
     repository = $acceptance['repository']; version = $acceptance['version']; commit = $acceptance['commit']; archiveSha256 = $archiveSha256
-    grantId = $acceptance['cluedDecision']
+    grantId = $acceptance['whimwrenDecision']
     acceptanceSha256 = Sha256File $acceptanceFile; sourceSha256 = $acceptance['ciSourceManifestSha256']
     machine = [Environment]::MachineName.ToUpperInvariant(); operatorSid = $operatorSid; action = $action
   }
@@ -1076,9 +1076,9 @@ function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) 
   $inputData = $js.DeserializeObject([IO.File]::ReadAllText($inputFile))
   $base = $js.DeserializeObject([IO.File]::ReadAllText($baseFile))
   if ((Get-Key $inputData 'contract') -cne 'whimwren.independent-ci.fleet-debug-input/1' -or
-      (Get-Key $base 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1', 'clued.independent-ci.fleet-node-acceptance/1') -or
+      (Get-Key $base 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1') -or
       (Get-Key $base 'version') -cnotmatch '^(?:v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))$' -or (Get-Key $base 'archive_sha256') -cnotmatch '^[a-f0-9]{64}$' -or
-      (Get-Key $base 'cluedDecision') -cne $context.grantId -or (Get-Key $base 'repository') -cne $context.repository -or
+      (Get-Key $base 'whimwrenDecision') -cne $context.grantId -or (Get-Key $base 'repository') -cne $context.repository -or
       (Get-Key $base 'firstInstallKitSha256') -cne (Get-Key $inputData 'firstInstallKitSha256') -or
       ($js.Serialize((Get-Key $base 'fleetRefs'))) -cne ($js.Serialize((Get-Key $inputData 'fleetRefs')))) { throw 'FLEET_DEBUG_BASE_CHANGED' }
   $context.zeroNodeConsent = $false
@@ -1096,7 +1096,7 @@ function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) 
   } finally { $sha.Dispose() }
   $context.debugBaseSha256 = Sha256File $baseFile
   $context.debugBaseArchiveSha256 = $base.archive_sha256
-  $context.debugGrantId = $base.cluedDecision
+  $context.debugGrantId = $base.whimwrenDecision
 }
 
 function Read-FleetDebugDrain($context) {
@@ -3956,7 +3956,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
     'journal.bindingGeneration' = @((Get-Key $journal 'bindingGeneration'), $approval.bindingGeneration)
     'fleetTarget.version' = @($target.version, $tag.Substring(11))
     'fleetTarget.repository' = @($target.repository, (Get-Key $accept 'repository'))
-    'fleetTarget.grant_id' = @($target.grant_id, (Get-Key $accept 'cluedDecision'))
+    'fleetTarget.grant_id' = @($target.grant_id, (Get-Key $accept 'whimwrenDecision'))
     'fleetTarget.archive_sha256' = @($target.archive_sha256, (Get-Key $listed "$tag.tar"))
     'fleetTarget.acceptance_sha256' = @($target.acceptance_sha256, $acceptSha)
     'bootstrap' = @($(if ($bootstrap -ieq (Join-Path $from "$tag.bootstrap.ps1")) { $hashes[$bootstrap] }), $approval.bootstrapSha256)

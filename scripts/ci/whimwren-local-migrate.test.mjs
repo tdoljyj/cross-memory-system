@@ -62,7 +62,7 @@ test('the whole migration chain, both top-level LOCK TABLE files included, appli
         assert.equal(md5(row.statements[0]), md5(migrations[file]), 'the history row holds the file text, as in production');
         assert.ok(lines.includes(`Applying migration ${file} (migrate)...`));
       }
-      assert.ok(lines.includes('Applying migration 202608230001_clued_continuity.sql (plain)...'));
+      assert.ok(lines.includes('Applying migration 202608230001_whimwren_continuity.sql (plain)...'));
       const second = await applyChain(client, { migrations, historicalThrough });
       assert.deepEqual(second, { applied: [], skipped: first.applied });
       assert.equal((await history(client)).length, rows.length);

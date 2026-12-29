@@ -93,7 +93,7 @@ test('the acceptance in the README: seal asks the acceptance door (one fleet.acc
   // no token of a publisher Binding, no op id
   assert.match(readme, /mode=fleet-accept/);
   assert.match(readme, /clued_fleet_accept_status_v1/);
-  assert.ok(!/op_id|CLUED_SUPABASE_URL/.test(readme), 'no op id, no Supabase address in the environment');
+  assert.ok(!/op_id|WHIMWREN_SUPABASE_URL/.test(readme), 'no op id, no Supabase address in the environment');
   assert.ok(!/可直接交给 `install\.mjs first-install-check --from` 和 `bootstrap\.ps1 -From`/.test(readme), 'prepare\'s --out is not the delivery directory');
   assert.match(readme, /交付目录/);
   // the three references every acceptance carries: where they come from is written once

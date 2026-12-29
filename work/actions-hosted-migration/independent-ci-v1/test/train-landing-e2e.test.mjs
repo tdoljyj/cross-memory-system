@@ -54,7 +54,7 @@ const healthy = { nodes: [{ node: { name: 'turing', sourceManifestSha256: SOURCE
 // is production before them (the main ruleset alone holds non_fast_forward and deletion, no whimwren-train-landed, the App cannot bypass
 // it). The publisher reads only current_user_can_bypass (this App's own bypass); who else is on a list it does not read.
 const MAIN_RS = 24182890, FF_RS = 27500001;
-const FOUR = ['ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows'];
+const FOUR = ['ci-suites', 'whimwren-cloud-tests', 'migration-verify', 'ci-suites-windows'];
 // R3 lean: the three scans, each required from this App or (not in appScans) from GitHub Actions, which then runs it on every commit.
 const SCANS = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
 function rulesOf(kind, appScans = SCANS) {
@@ -1112,7 +1112,7 @@ test('three ways, fail closed: whimwren-train-landed read while the rest is not 
 });
 
 // B7-3 前置（task 6e111142）: main 的规则集日后把封条 whimwren-train-landed 换名为 whimwren-train-landed；列车新旧双认。
-const SEAL_NAMES = ['kooyumi-train-landed', 'whimwren-train-landed'];
+const SEAL_NAMES = ['whimwren-train-landed', 'whimwren-train-landed'];
 const seal = (context, integration_id = APP) => ({ context, integration_id });
 const withSeals = (e, seals) => {
   e.W.rules = e.W.rules.map(r => (r.type !== 'required_status_checks' ? r : { ...r, parameters: { ...r.parameters,
@@ -1132,10 +1132,10 @@ test('B7-3 前置: 规则集里只有新名 whimwren-train-landed（钉本 App�
   assert.equal(e.main(), b.testSha);
 });
 
-// 旧名封条钉在本 App：不是封条，而是本 App 不发的必需检查，第 8 段在写任何东西之前按读不出拒（REQUIRED_CHECKS_UNREADABLE）。
-test('B7 第 3 步: 规则集只有旧名封条 kooyumi-train-landed（钉本 App）→ 不算封条，park（train_landed_check_missing），第 8 段不写不推', async t => {
+// 别的名字的封条钉在本 App：不是封条，而是本 App 不发的必需检查，第 8 段在写任何东西之前按读不出拒（REQUIRED_CHECKS_UNREADABLE）。
+test('B7 第 3 步: 规则集只有别名封条 other-train-landed（钉本 App）→ 不算封条，park（train_landed_check_missing），第 8 段不写不推', async t => {
   const e = await world(t, { prs: [910] });
-  withSeals(e, [seal('kooyumi-train-landed')]);
+  withSeals(e, [seal('other-train-landed')]);
   const r = await stage10(e);
   assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
   assert.equal(r.facts.landing?.route, 'park', JSON.stringify(r.facts.landing));

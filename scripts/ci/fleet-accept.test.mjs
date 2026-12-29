@@ -23,7 +23,7 @@ const answer = (stream, { status = 200 } = {}) => ({ ok: status >= 200 && status
 
 function release(version = 'g000022') {
   const tag = `fleet-node-${version}`;
-  const request = { contract: 'clued.independent-ci.fleet-node-acceptance-request/1', version, repository: REPO,
+  const request = { contract: 'whimwren.independent-ci.fleet-node-acceptance-request/1', version, repository: REPO,
     archive_sha256: ARCHIVE, commit: COMMIT };
   const bytes = Buffer.from(JSON.stringify(request));
   const sums = Buffer.from(`${ARCHIVE}  ${tag}.tar\n`);
@@ -55,7 +55,7 @@ test('门的输入里的 commit 不是这次的 commit 时整条不填：门只�
 // Whimwren 改名（B4，数据库合约名）：已发布的请求按 sha256 钉在 Release 上，永远是旧名；新包的请求以后写新名。两个名字都收，别的名字拒。
 test('改名过渡：接受请求的合约名新旧都收，第三个名字拒', async () => {
   const { REQUEST_CONTRACTS } = await import('./whimwren-fleet-accept.mjs');
-  assert.deepEqual(REQUEST_CONTRACTS, ['clued.independent-ci.fleet-node-acceptance-request/1', 'whimwren.independent-ci.fleet-node-acceptance-request/1']);
+  assert.deepEqual(REQUEST_CONTRACTS, ['whimwren.independent-ci.fleet-node-acceptance-request/1', 'whimwren.independent-ci.fleet-node-acceptance-request/1']);
   for (const [contract, ok] of [[REQUEST_CONTRACTS[1], true], ['other.independent-ci.fleet-node-acceptance-request/1', false]]) {
     const r = release('g000022');
     const bytes = Buffer.from(JSON.stringify({ ...r.request, contract }));
@@ -164,7 +164,7 @@ test('T7 psql 调用不带 timeout 选项，第一次库调用前恰好一次 do
     calls.push({ cmd, args, opts });
     return args[0] === 'pull' ? '' : JSON.stringify({ status: 'ok' });
   };
-  const env = { CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' };
+  const env = { WHIMWREN_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' };
   callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: text => logs.push(text), dbImage: { pulled: false } });
   assert.deepEqual(calls[0], { cmd: 'docker', args: ['pull', 'postgres:17-alpine'], opts: { stdio: 'ignore' } });
   const psqlCalls = calls.slice(1);
@@ -179,7 +179,7 @@ test('T7 psql 调用不带 timeout 选项，第一次库调用前恰好一次 do
   assert.ok(logs.some(line => /登记读 1\/2 开始/.test(line)), logs.join('|'));
 });
 
-// Whimwren 改名 B4：库地址先认 WHIMWREN_FLEET_DATABASE_URL，旧名 CLUED_FLEET_DATABASE_URL 单独设也照认，新名非空时新名说了算。
+// Whimwren 改名 B4：库地址先认 WHIMWREN_FLEET_DATABASE_URL，旧名 WHIMWREN_FLEET_DATABASE_URL 单独设也照认，新名非空时新名说了算。
 test('T7b 库地址先认新名，旧名兜底', () => {
   const urlsOf = (env) => {
     const calls = [];
@@ -188,8 +188,8 @@ test('T7b 库地址先认新名，旧名兜底', () => {
     return [...new Set(calls.map(args => args[args.indexOf('psql') + 1]))];
   };
   assert.deepEqual(urlsOf({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://new.invalid/db' }), ['postgresql://new.invalid/db']);
-  assert.deepEqual(urlsOf({ CLUED_FLEET_DATABASE_URL: 'postgresql://old.invalid/db' }), ['postgresql://old.invalid/db']);
-  assert.deepEqual(urlsOf({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://new.invalid/db', CLUED_FLEET_DATABASE_URL: 'postgresql://old.invalid/db' }),
+  assert.deepEqual(urlsOf({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://old.invalid/db' }), ['postgresql://old.invalid/db']);
+  assert.deepEqual(urlsOf({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://new.invalid/db', WHIMWREN_FLEET_DATABASE_URL: 'postgresql://old.invalid/db' }),
     ['postgresql://new.invalid/db']);
   assert.throws(() => callDeliveryDatabase({}, 'project', { x: 1 }, { exec: () => '', log: () => {}, dbImage: { pulled: true } }),
     /FLEET_DELIVERY_DATABASE_NOT_CONFIGURED/);
@@ -219,7 +219,7 @@ test('R2 镜像拉取失败时 delivery 端到端报出拒绝码与固定分类'
     return JSON.stringify({ status: 'ok' });
   };
   const database = (operation, fields) =>
-    callDeliveryDatabase({ CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' }, operation, fields, { exec, dbImage: { pulled: false } });
+    callDeliveryDatabase({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' }, operation, fields, { exec, dbImage: { pulled: false } });
   const code = await acceptMain(['delivery'], {}, { stdin: JSON.stringify(input), write: () => {}, error: text => errors.push(text) }, { database });
   assert.equal(code, 1);
   const joined = errors.join('');
@@ -230,7 +230,7 @@ test('R2 镜像拉取失败时 delivery 端到端报出拒绝码与固定分类'
 test('R3 同一 dbImage 的第二次库调用不再 pull', () => {
   const calls = [];
   const exec = (cmd, args) => { calls.push(args); return args[0] === 'pull' ? '' : JSON.stringify({ status: 'ok' }); };
-  const env = { CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' };
+  const env = { WHIMWREN_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' };
   const dbImage = { pulled: false };
   callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: () => {}, dbImage });
   callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: () => {}, dbImage });

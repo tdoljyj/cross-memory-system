@@ -16,8 +16,8 @@ const GIB = 1024 ** 3;
 // One entry of requestTickets' result. A name sorts like its ticket, as it does in the queue.
 const entry = (ticket, over = {}) => ({ name: `request-${String(ticket ?? 0).padStart(3, '0')}`, pid: 1000 + (ticket ?? 0), start: 'aa',
   ticket, suite: 'ci-suites', targeted: false, holding: false, granted: false, drained: false, need: 8 * GIB, ...over });
-const full = (ticket, over) => entry(ticket, { suite: 'clued-cloud', ...over });
-const targeted = (ticket, over) => entry(ticket, { suite: 'clued-cloud', targeted: true, need: GIB / 2, ...over });
+const full = (ticket, over) => entry(ticket, { suite: 'whimwren-cloud', ...over });
+const targeted = (ticket, over) => entry(ticket, { suite: 'whimwren-cloud', targeted: true, need: GIB / 2, ...over });
 const me = (ticket, mode) => ({ ticket, name: `request-${String(ticket).padStart(3, '0')}`, mode, windows: true });
 
 test('A: a targeted ticket is not held behind an un-granted whole-suite ticket', () => {
@@ -87,14 +87,14 @@ test('D2: with production taking the memory every local ticket yields, whatever 
 });
 
 test('E: the queue line names who it waits behind and the first ticket\'s memory gap', () => {
-  const head = full(1, { suite: 'clued-cloud', pid: 4321 });
+  const head = full(1, { suite: 'whimwren-cloud', pid: 4321 });
   const state = slots.queueState([head, full(2, { suite: 'ci-suites', pid: 4322 })], me(3, 'full'));
   assert.deepEqual(state.waiting.map(({ pid }) => pid), [4321, 4322]);
   const gaps = slots.headGaps(state.waiting[0], { physical: 2 * GIB, commit: 64 * GIB, cpu: 8 }, []);
   assert.deepEqual(gaps, [describeCapacityGap({ key: 'physical', label: 'physical memory', wanted: 8 * GIB, free: 2 * GIB })]);
   const line = slots.queueLine({ position: state.position, holders: ['resident-node (PID 10532)'], waiting: state.waiting, mode: 'full', gaps });
   assert.match(line, /^queue position 3; holders: resident-node \(PID 10532\); /);
-  assert.match(line, /clued-cloud \(PID 4321\)/);
+  assert.match(line, /whimwren-cloud \(PID 4321\)/);
   assert.match(line, /ci-suites \(PID 4322\)/);
   assert.match(line, /physical memory \(need 8\.0 GiB, have 2\.0 GiB\)/);
 });
@@ -105,7 +105,7 @@ test('E2: nothing ahead leaves the line as it was, and the probe reason stays la
     'queue position 1; holders: a (PID 1); process probe: x');
   const behind = slots.queueLine({ position: 2, holders: [], waiting: [full(1, { pid: 9 })], mode: 'targeted', gaps: [], probeReason: 'x' });
   assert.match(behind, /targeted/);
-  assert.match(behind, /clued-cloud \(PID 9\); process probe: x$/);
+  assert.match(behind, /whimwren-cloud \(PID 9\); process probe: x$/);
 });
 
 test('E3: a first ticket with no published need or no sample reading reports no gap of its own', () => {
@@ -165,7 +165,7 @@ test('G2: requestTickets reads the mode from the ticket name and takes an old ti
 // the tickets earlier than itself (or already granted), so that of two such tickets the earlier one passes and the later one waits.
 let requestCount = 0;
 // One request directory as queueSuite leaves it, with the markers requestTickets reads.
-function publish(directory, { ticket, suite = 'clued-cloud', targeted: small = false, need, holding = false, granted = false, name }) {
+function publish(directory, { ticket, suite = 'whimwren-cloud', targeted: small = false, need, holding = false, granted = false, name }) {
   requestCount += 1;
   const request = name ?? `whimwren-local-suite-v1-${4000 + requestCount}-aa-00000000-0000-0000-0000-${String(requestCount).padStart(12, '0')}`;
   mkdirSync(path.join(directory, request));
@@ -258,10 +258,10 @@ test('L: a failing suite writes its full output to a log file; the terminal show
   // The summary path is the local path's business whatever the job kind says: force it even inside a CI job, and drop any
   // explicit full-output request, so the test hits the same branch on a machine and in a CI job.
   const actions = process.env.GITHUB_ACTIONS;
-  const fullOutput = process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+  const fullOutput = process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
   const newFullOutput = process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
   process.env.GITHUB_ACTIONS = '';
-  delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+  delete process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
   delete process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
   try {
     // captureOutput swallows strings only and lets Buffers through, so the test runner's reports to its parent survive.
@@ -271,8 +271,8 @@ test('L: a failing suite writes its full output to a log file; the terminal show
   } finally {
     if (actions === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = actions;
-    if (fullOutput === undefined) delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
-    else process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = fullOutput;
+    if (fullOutput === undefined) delete process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
+    else process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT = fullOutput;
     if (newFullOutput === undefined) delete process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT;
     else process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT = newFullOutput;
   }
@@ -328,7 +328,7 @@ test('M: a log directory that does not exist falls back to piping; the verdict a
 
 // Task db810e43 (plan v2, option d): a programmatic reader declares itself. WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 makes the entry
 // pipe the suite's whole output through even outside a CI job: no log file, every line on the terminal (the nested replay
-// reads the ℹ summaries and the failing block from the same stream). Whimwren 改名 B4: the old CLUED_LOCAL_SUITE_FULL_OUTPUT=1
+// reads the ℹ summaries and the failing block from the same stream). Whimwren 改名 B4: the old WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1
 // alone still does.
 async function fullOutputThrough(t, name, other) {
   const base = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-full-'));
@@ -377,6 +377,6 @@ async function fullOutputThrough(t, name, other) {
   assert.match(terminal, /test at fake\/fleet-node-contract-db\.test\.mjs:5:3/);
 }
 test('N: WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no log file', (t) =>
-  fullOutputThrough(t, 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT', 'CLUED_LOCAL_SUITE_FULL_OUTPUT'));
-test('N: the old CLUED_LOCAL_SUITE_FULL_OUTPUT=1 alone still pipes the whole output through', (t) =>
-  fullOutputThrough(t, 'CLUED_LOCAL_SUITE_FULL_OUTPUT', 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT'));
+  fullOutputThrough(t, 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT', 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT'));
+test('N: the old WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 alone still pipes the whole output through', (t) =>
+  fullOutputThrough(t, 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT', 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT'));

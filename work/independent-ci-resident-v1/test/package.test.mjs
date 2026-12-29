@@ -265,17 +265,17 @@ test('policy: a /10 policy without a train block passes validatePolicy', async t
 
 // Whimwren rename, round C: no node carries a policy or companion configuration of before the rename, so only the Whimwren
 // contract names are read; the pre-rename names are refused like any other unknown contract.
-test('policy and companion configuration: only the Whimwren contract names are read, the pre-rename ones are refused', async () => {
+test('policy and companion configuration: only the Whimwren contract names are read, any other is refused', async () => {
   const policy = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'policy.v10.example.json'), 'utf8'));
   assert.equal(policy.contract, 'whimwren.independent-ci.resident-policy/10');
   assert.ok(validatePolicy(policy).roleProbe, 'the /10 policy keeps its roleProbe');
-  assert.throws(() => validatePolicy({ ...policy, contract: 'clued.independent-ci.resident-policy/10' }), { code: 'POLICY_KEYS_INVALID' });
+  assert.throws(() => validatePolicy({ ...policy, contract: 'other.independent-ci.resident-policy/10' }), { code: 'POLICY_KEYS_INVALID' });
   assert.throws(() => validatePolicy({ ...policy, contract: 'whimwren.independent-ci.resident-policy/11' }));
   const companion = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'companion.example.json'), 'utf8')).companion;
   assert.equal(companion.contract, 'whimwren.independent-ci.resident-companion-config/2');
   const { validateCompanionConfig } = await import('../src/companion.mjs');
   assert.equal(validateCompanionConfig(companion).contract, 'whimwren.independent-ci.resident-companion-config/2');
-  assert.throws(() => validateCompanionConfig({ ...companion, contract: 'clued.independent-ci.resident-companion-config/2' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
+  assert.throws(() => validateCompanionConfig({ ...companion, contract: 'other.independent-ci.resident-companion-config/2' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
   assert.throws(() => validateCompanionConfig({ ...companion, contract: 'whimwren.independent-ci.resident-companion-config/3' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
 });
 

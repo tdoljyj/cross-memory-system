@@ -96,7 +96,7 @@ test('mechanical proof refuses a symlink or executable mode change even when Con
 test("admission CLI honors configured proxy routing and preserves child exit semantics before network work", () => {
   const script = fileURLToPath(new URL("./whimwren-work-admission.mjs", import.meta.url));
   const source = { ...process.env, HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9",
-    GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", CLUED_DEFAULT_BRANCH: "main" };
+    GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", WHIMWREN_DEFAULT_BRANCH: "main" };
   for (const key of ["NODE_OPTIONS", "NODE_USE_ENV_PROXY", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"]) delete source[key];
   const admitted = spawnSync(process.execPath, [script, "--mode", "gate"], { env: source, encoding: "utf8" });
   assert.equal(admitted.error, undefined);
@@ -225,7 +225,7 @@ const readRepoWorkflow = (file) => {
   const text = readR3Unwound(rel);
   const row = B4_SAFE_RENAME_ROWS.find((r) => r.file === rel);
   // 不在那十个里的门控工作流（算力面板、隔离探针）在 PR-2 只把门命令换成新评估器路径（登记的门 92841947…）；前一版就是换回旧路径。
-  if (!row) return text.replaceAll("run: node scripts/ci/whimwren-work-admission.mjs --mode gate", "run: node scripts/ci/clued-work-admission.mjs --mode gate");
+  if (!row) return text.replaceAll("run: node scripts/ci/whimwren-work-admission.mjs --mode gate", "run: node scripts/ci/whimwren-work-admission.mjs --mode gate");
   if (workflowBlob(text) !== row.after) return text;
   const before = execFileSync("git", ["cat-file", "blob", row.before], { cwd: ROOT, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
   assert.equal(workflowBlob(before), row.before, rel);
@@ -251,7 +251,7 @@ test("Whimwren check contexts keep the trusted App, workflow path and technical 
   assert.equal(MERGE_SLOT_CHECK_NAME, "whimwren-merge-slot");
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/whimwren-work-admission.yml"), "utf8");
   assert.match(workflow, /^name: whimwren-work-admission$/m);
-  assert.match(workflow, /^  clued-work-admission:\r?\n    name: whimwren-work-admission$/m);
+  assert.match(workflow, /^  whimwren-work-admission:\r?\n    name: whimwren-work-admission$/m);
   assert.match(workflow, /environment: whimwren-admission/);
 });
 
@@ -271,11 +271,11 @@ function env(overrides = {}) {
     GITHUB_REPOSITORY: "o/r",
     GITHUB_TOKEN: "ghs_test",
     GITHUB_API_URL: "https://api.test",
-    CLUED_CONTEXT_READ_TOKEN: "clued_bnd_test",
+    WHIMWREN_CONTEXT_READ_TOKEN: "clued_bnd_test",
     GITHUB_RUN_ID: "9001",
     GITHUB_WORKSPACE: ROOT,
-    // Task 6c49037d: a passing fault of a Clued call is retried at once here (the pause is 1s, 2s otherwise).
-    CLUED_RPC_RETRY_BASE_MS: "0",
+    // Task 6c49037d: a passing fault of a Whimwren call is retried at once here (the pause is 1s, 2s otherwise).
+    WHIMWREN_RPC_RETRY_BASE_MS: "0",
     ...overrides,
   };
 }
@@ -307,9 +307,9 @@ function fakeFetch(script) {
     if (!responder && /\/branches\/[^/]+$/.test(call.url)) responder = { body: { name: "main", commit: { sha: TIP } } };
     // B4 批三 PR-α（双认）：准入与必需检查工作流的新文件名也查；用例只给旧名脚本时，新文件按“没有运行”回答，旧断言照旧。
     if (!responder) {
-      const aliasUrl = call.url.replace("/actions/workflows/whimwren-work-admission.yml/runs", "/actions/workflows/clued-work-admission.yml/runs")
-        .replace("/actions/workflows/whimwren-required-tests-windows.yml/runs", "/actions/workflows/clued-required-tests-windows.yml/runs")
-        .replace("/actions/workflows/whimwren-required-tests.yml/runs", "/actions/workflows/clued-required-tests.yml/runs");
+      const aliasUrl = call.url.replace("/actions/workflows/whimwren-work-admission.yml/runs", "/actions/workflows/whimwren-work-admission.yml/runs")
+        .replace("/actions/workflows/whimwren-required-tests-windows.yml/runs", "/actions/workflows/whimwren-required-tests-windows.yml/runs")
+        .replace("/actions/workflows/whimwren-required-tests.yml/runs", "/actions/workflows/whimwren-required-tests.yml/runs");
       if (aliasUrl !== call.url && Object.keys(script).some((k) => k.startsWith(`${method} `) && aliasUrl.startsWith(k.slice(method.length + 1))))
         responder = { body: { total_count: 0, workflow_runs: [], check_runs: [] } };
     }
@@ -329,7 +329,7 @@ function fakeFetch(script) {
 const FILES = `GET https://api.test/repos/o/r/pulls/452/files`;
 const PULL = `GET https://api.test/repos/o/r/pulls/452`;
 const OPEN_PULLS = `GET https://api.test/repos/o/r/pulls?state=open`;
-const ADMISSION_RUNS = `GET https://api.test/repos/o/r/actions/workflows/clued-work-admission.yml/runs`;
+const ADMISSION_RUNS = `GET https://api.test/repos/o/r/actions/workflows/whimwren-work-admission.yml/runs`;
 const CHECKS = `GET https://api.test/repos/o/r/commits/${HEAD}/check-runs`;
 // The gate's own run (GITHUB_RUN_ID 9001): only the App check of the admission
 // run of its own event counts (re-review 3, N-R1; re-review 5, n1).
@@ -342,7 +342,7 @@ const admissionTargetRun = (overrides = {}) => ({ id: 77, event: "pull_request_t
 const SELF_RUN = { [THIS_RUN]: { body: { id: 9001, run_attempt: 1, created_at: RUN_CREATED } },
   [ADMISSION_RUNS]: { body: { workflow_runs: [admissionTargetRun()] } } };
 const appCheckRun = (overrides = {}) => ({ id: 1, name: "whimwren-admission-verified", head_sha: HEAD, status: "completed",
-  conclusion: "success", started_at: "2026-10-02T04:00:40Z", external_id: "pr:452:run:77", app: { id: ADMISSION_APP_ID, slug: "clued-admission" },
+  conclusion: "success", started_at: "2026-10-02T04:00:40Z", external_id: "pr:452:run:77", app: { id: ADMISSION_APP_ID, slug: "whimwren-admission" },
   ...overrides });
 const checksReturn = (list) => ({ ...SELF_RUN, [CHECKS]: { body: { check_runs: list } } });
 const RERUN = `POST https://api.test/repos/o/r/actions/runs/`;
@@ -365,7 +365,7 @@ function bindingPayload(input, changes = {}) {
     head_authorization_id: '00000000-0000-4000-8000-000000000453', auto_bound: false, receipt_id: null,
     ...changes };
 }
-const withClaim = () => event({ body: `Body\n\nClued-Work-Claim: ${CLAIM}` });
+const withClaim = () => event({ body: `Body\n\nWhimwren-Work-Claim: ${CLAIM}` });
 // Re-review 7, m2: an admitted evaluation reads the pull request once more to
 // see that its head did not move. Tests that do not script that read get the
 // event's head back.
@@ -431,7 +431,7 @@ test("Native project binding and custom Supabase URL govern despite explanatory 
   const custom = "https://db.test";
   const { fetchImpl, calls } = fakeFetch({
     [FILES]: files,
-    [COMMIT]: { body: { commit: { message: `feat: x\n\nClued-Work-Claim: ${CLAIM.toUpperCase()}\nClued-Work-Scope: ${scope}\n` } } },
+    [COMMIT]: { body: { commit: { message: `feat: x\n\nWhimwren-Work-Claim: ${CLAIM.toUpperCase()}\nWhimwren-Work-Scope: ${scope}\n` } } },
     [COMPARE]: { body: { status: "identical" } },
     [`POST ${custom}/rest/v1/rpc/whimwren_work_verify_v1#resolve_pr_claim`]: call => {
       const value = bindingPayload(call.body.p_input);
@@ -440,7 +440,7 @@ test("Native project binding and custom Supabase URL govern despite explanatory 
     [`POST ${custom}/rest/v1/rpc/whimwren_work_verify_v1`]: { body: { ...admittedPayload,
       claim: { ...admittedPayload.claim, context_key: scope } } },
   });
-  const outcome = await evaluateIn({ env: env({ CLUED_SUPABASE_URL: `${custom}/`, CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }), event: event(), eventName: "pull_request", fetchImpl });
+  const outcome = await evaluateIn({ env: env({ WHIMWREN_SUPABASE_URL: `${custom}/`, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }), event: event(), eventName: "pull_request", fetchImpl });
   assert.equal(outcome.admitted, true);
   assert.equal(outcome.scope, scope);
   const call = calls.find((c) => c.method === "POST" && c.body?.p_input?.action !== 'resolve_pr_claim');
@@ -461,7 +461,7 @@ test("a Native-unbound PR waits without falling back to any explanatory trailer 
 });
 
 test("Native identity admits both missing and contradictory explanatory text", async () => {
-  for (const body of ["", "Clued-Work-Claim: 00000000-0000-4000-8000-000000000999\nClued-Work-Scope: project:00000000-0000-4000-8000-000000000998"]) {
+  for (const body of ["", "Whimwren-Work-Claim: 00000000-0000-4000-8000-000000000999\nWhimwren-Work-Scope: project:00000000-0000-4000-8000-000000000998"]) {
     const { fetchImpl, calls } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: 'identical' } }, [VERIFY]: { body: admittedPayload } });
     const outcome = await evaluateIn({ env: env(), event: event({ body }), eventName: "pull_request", fetchImpl });
     assert.equal(outcome.admitted, true);
@@ -565,7 +565,7 @@ test("enforced: compare 404 admits an otherwise valid PR with a claim_base_unkno
 test("enforced: fail closed on missing token, missing RPC, refused Binding, rejection envelope, transport error", async () => {
   const base = { [FILES]: files };
   const run = (extra, overrides = {}) => evaluateIn({ env: env(overrides), event: withClaim(), eventName: "pull_request", fetchImpl: fakeFetch({ ...base, ...extra }).fetchImpl });
-  await assert.rejects(run({}, { CLUED_CONTEXT_READ_TOKEN: "" }), /CLUED_CONTEXT_READ_TOKEN is not set/);
+  await assert.rejects(run({}, { WHIMWREN_CONTEXT_READ_TOKEN: "" }), /WHIMWREN_CONTEXT_READ_TOKEN is not set/);
   await assert.rejects(run({ [VERIFY]: { status: 404, body: { code: "PGRST202", message: "Could not find the function public.whimwren_work_verify_v1" } } }), /is not deployed \(404: code=PGRST202/);
   await assert.rejects(run({ [VERIFY]: { status: 400, body: { code: "P0001", message: "binding_not_found" } } }), /refused the verification request \(400: code=P0001 message=binding_not_found\)/);
   await assert.rejects(run({ [VERIFY]: { status: 200, body: { status: "rejected", error_code: "work_claim_id_invalid" } } }), /error_code=work_claim_id_invalid/);
@@ -576,11 +576,11 @@ test("enforced: fail closed on missing token, missing RPC, refused Binding, reje
 // Merge Admission step 6: the two retired switches are no longer read, so
 // unset or "false" they change nothing; admission fails closed as before.
 const RETIRED_SWITCHES = [
-  { CLUED_WORK_ADMISSION_ENFORCE: "", CLUED_OWNER_REVIEW_ENFORCE: "" },
-  { CLUED_WORK_ADMISSION_ENFORCE: "false", CLUED_OWNER_REVIEW_ENFORCE: "false" },
+  { WHIMWREN_WORK_ADMISSION_ENFORCE: "", WHIMWREN_OWNER_REVIEW_ENFORCE: "" },
+  { WHIMWREN_WORK_ADMISSION_ENFORCE: "false", WHIMWREN_OWNER_REVIEW_ENFORCE: "false" },
 ];
 
-test("retired switches (Merge Admission step 6): CLUED_WORK_ADMISSION_ENFORCE and CLUED_OWNER_REVIEW_ENFORCE unset or false change nothing", async () => {
+test("retired switches (Merge Admission step 6): WHIMWREN_WORK_ADMISSION_ENFORCE and WHIMWREN_OWNER_REVIEW_ENFORCE unset or false change nothing", async () => {
   const rejected = { ...admittedPayload, verdict: "REJECTED", reasons: ["claim_not_current"] };
   const base = { [FILES]: files, [COMMIT]: { body: { commit: { message: "feat: no trailer" } } } };
   for (const off of RETIRED_SWITCHES) {
@@ -597,7 +597,7 @@ test("retired switches (Merge Admission step 6): CLUED_WORK_ADMISSION_ENFORCE an
     assert.deepEqual([missing.admitted, missing.verdict, missing.reasons], [false, "REJECTED", ["pr_task_binding_unbound"]]);
 
     const run = (extra, overrides = {}) => evaluateIn({ env: env({ ...off, ...overrides }), event: withClaim(), eventName: "pull_request", fetchImpl: fakeFetch({ ...base, ...extra }).fetchImpl });
-    await assert.rejects(run({}, { CLUED_CONTEXT_READ_TOKEN: "" }), /CLUED_CONTEXT_READ_TOKEN is not set/);
+    await assert.rejects(run({}, { WHIMWREN_CONTEXT_READ_TOKEN: "" }), /WHIMWREN_CONTEXT_READ_TOKEN is not set/);
     await assert.rejects(run({ [VERIFY]: { status: 404, body: { code: "PGRST202", message: "missing" } } }), /is not deployed/);
     await assert.rejects(run({ [VERIFY]: { status: 400, body: { code: "P0001", message: "binding_not_found" } } }), /refused the verification request/);
     await assert.rejects(run({ [VERIFY]: { status: 502, body: null } }), /returned 502/);
@@ -640,8 +640,8 @@ test("workflow filters: parser reads this repository and globs follow GitHub sem
 });
 
 test("public Supabase config: repository file by default, env override only as a pair", () => {
-  assert.deepEqual(resolvePublicSupabaseConfig({ CLUED_SUPABASE_URL: "https://db.test/", CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }, null), { url: "https://db.test", key: "sb_publishable_x", source: "env" });
-  assert.throws(() => resolvePublicSupabaseConfig({ CLUED_SUPABASE_URL: "https://db.test" }, ROOT), /must be set together/);
+  assert.deepEqual(resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://db.test/", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }, null), { url: "https://db.test", key: "sb_publishable_x", source: "env" });
+  assert.throws(() => resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://db.test" }, ROOT), /must be set together/);
   assert.throws(() => resolvePublicSupabaseConfig({}, null), /GITHUB_WORKSPACE is not set/);
   assert.throws(() => resolvePublicSupabaseConfig({}, ROOT, () => "export const nothing = 1;"), /no recognizable public default/);
   const fromFile = resolvePublicSupabaseConfig({}, ROOT);
@@ -649,22 +649,22 @@ test("public Supabase config: repository file by default, env override only as a
   assert.equal(fromFile.url, PUBLIC.url);
 });
 
-// Whimwren 改名 B4：其余旧名读取也先认 WHIMWREN_<名>（非空就用），旧的 CLUED_ 名兜底。
-test("renamed settings: the new WHIMWREN_ name wins, the old CLUED_ name still works", async () => {
+// Whimwren 改名 B4：其余旧名读取也先认 WHIMWREN_<名>（非空就用），旧的 WHIMWREN_ 名兜底。
+test("renamed settings: the new WHIMWREN_ name wins, the old WHIMWREN_ name still works", async () => {
   // Public Supabase config.
   const pair = { url: "https://new.test", key: "sb_publishable_new", source: "env" };
   assert.deepEqual(resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://new.test/", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_new",
-    CLUED_SUPABASE_URL: "https://old.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null), pair);
-  assert.deepEqual(resolvePublicSupabaseConfig({ CLUED_SUPABASE_URL: "https://old.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null),
+    WHIMWREN_SUPABASE_URL: "https://old.test", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null), pair);
+  assert.deepEqual(resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://old.test", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null),
     { url: "https://old.test", key: "sb_publishable_old", source: "env" });
   assert.deepEqual(resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "",
-    CLUED_SUPABASE_URL: "https://old.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null).url, "https://old.test");
+    WHIMWREN_SUPABASE_URL: "https://old.test", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_old" }, null).url, "https://old.test");
   assert.throws(() => resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://new.test" }, ROOT), /must be set together/);
 
   // GitHub read retry pause.
   const API = "https://api.test";
-  for (const [settings, expected] of [[{ WHIMWREN_GITHUB_RETRY_BASE_MS: "5", CLUED_GITHUB_RETRY_BASE_MS: "50" }, [5, 10]],
-    [{ CLUED_GITHUB_RETRY_BASE_MS: "50" }, [50, 100]]]) {
+  for (const [settings, expected] of [[{ WHIMWREN_GITHUB_RETRY_BASE_MS: "5", WHIMWREN_GITHUB_RETRY_BASE_MS: "50" }, [5, 10]],
+    [{ WHIMWREN_GITHUB_RETRY_BASE_MS: "50" }, [50, 100]]]) {
     const { fetchImpl } = scriptedFetch([502]);
     const slept = [];
     await withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API, ...settings }, { sleep: async (ms) => { slept.push(ms); } })(`${API}/repos/o/r/x`);
@@ -674,8 +674,8 @@ test("renamed settings: the new WHIMWREN_ name wins, the old CLUED_ name still w
   // Whimwren RPC retry pause.
   const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
   const timeout = { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout" } };
-  for (const [settings, expected] of [[{ WHIMWREN_RPC_RETRY_BASE_MS: "5", CLUED_RPC_RETRY_BASE_MS: "50" }, [5, 10]],
-    [{ CLUED_RPC_RETRY_BASE_MS: "50" }, [50, 100]]]) {
+  for (const [settings, expected] of [[{ WHIMWREN_RPC_RETRY_BASE_MS: "5", WHIMWREN_RPC_RETRY_BASE_MS: "50" }, [5, 10]],
+    [{ WHIMWREN_RPC_RETRY_BASE_MS: "50" }, [50, 100]]]) {
     const { fetchImpl } = fakeFetch({ [DOOR]: timeout });
     const waits = [];
     const result = await ownerReviewDoor(fetchImpl, env(settings), "o/r", HEAD, ROOT, null, { sleep: async (ms) => { waits.push(ms); } });
@@ -683,30 +683,30 @@ test("renamed settings: the new WHIMWREN_ name wins, the old CLUED_ name still w
   }
 
   // Re-verification reason (here without the App key, so the run stops with one error after naming its reason).
-  for (const [settings, reason] of [[{ WHIMWREN_REVERIFY_REASON: "state_change", CLUED_REVERIFY_REASON: "scheduled" }, "state_change"],
-    [{ WHIMWREN_REVERIFY_REASON: "scheduled", CLUED_REVERIFY_REASON: "state_change" }, "scheduled"],
-    [{ CLUED_REVERIFY_REASON: "state_change" }, "state_change"]]) {
+  for (const [settings, reason] of [[{ WHIMWREN_REVERIFY_REASON: "state_change", WHIMWREN_REVERIFY_REASON: "scheduled" }, "state_change"],
+    [{ WHIMWREN_REVERIFY_REASON: "scheduled", WHIMWREN_REVERIFY_REASON: "state_change" }, "scheduled"],
+    [{ WHIMWREN_REVERIFY_REASON: "state_change" }, "state_change"]]) {
     const result = await reverify({ env: env(settings), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
     assert.deepEqual([result.reason, result.errors.length], [reason, 1]);
   }
 
   // Default branch of the dispatch admission.
-  const dispatch = { GITHUB_REF: "refs/heads/main", ADMIT_WORKFLOW: "clued-g4-database.yml", ADMIT_REF: "feature/x", ADMIT_CLAIM_ID: CLAIM };
-  await assert.rejects(dispatchAdmit({ env: env({ ...dispatch, WHIMWREN_DEFAULT_BRANCH: "trunk", CLUED_DEFAULT_BRANCH: "main" }),
+  const dispatch = { GITHUB_REF: "refs/heads/main", ADMIT_WORKFLOW: "whimwren-g4-database.yml", ADMIT_REF: "feature/x", ADMIT_CLAIM_ID: CLAIM };
+  await assert.rejects(dispatchAdmit({ env: env({ ...dispatch, WHIMWREN_DEFAULT_BRANCH: "trunk", WHIMWREN_DEFAULT_BRANCH: "main" }),
     fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT }), /runs only on trunk/);
-  await assert.rejects(dispatchAdmit({ env: env({ ...dispatch, CLUED_DEFAULT_BRANCH: "trunk" }),
+  await assert.rejects(dispatchAdmit({ env: env({ ...dispatch, WHIMWREN_DEFAULT_BRANCH: "trunk" }),
     fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT }), /runs only on trunk/);
 });
 
 test("claim trailer parsing", () => {
   assert.equal(parseClaimReference(null), null);
-  assert.equal(parseClaimReference("Clued-Work-Claim: not-a-uuid"), null);
-  assert.deepEqual(parseClaimReference(`x\nClued-Work-Claim: ${CLAIM}\n`), { claim_id: CLAIM, scope: "global" });
-  assert.equal(parseClaimReference(`  Clued-Work-Claim: ${CLAIM}`), null, "a trailer starts at column 0");
+  assert.equal(parseClaimReference("Whimwren-Work-Claim: not-a-uuid"), null);
+  assert.deepEqual(parseClaimReference(`x\nWhimwren-Work-Claim: ${CLAIM}\n`), { claim_id: CLAIM, scope: "global" });
+  assert.equal(parseClaimReference(`  Whimwren-Work-Claim: ${CLAIM}`), null, "a trailer starts at column 0");
 });
 
 test("main: exit codes and outputs in the required and gate modes", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-work-admission-"));
   t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(withClaim()));
@@ -729,12 +729,12 @@ test("main: exit codes and outputs in the required and gate modes", async (t) =>
 
   const failedRun = checksReturn([appCheckRun({ id: 7, conclusion: "failure" })]);
   const gateCalls = fakeFetch(failedRun);
-  code = await main(["--mode", "gate"], { ...base, CLUED_CONTEXT_READ_TOKEN: "", GITHUB_OUTPUT: out("o2"), GITHUB_STEP_SUMMARY: out("s2") }, gateCalls.fetchImpl);
+  code = await main(["--mode", "gate"], { ...base, WHIMWREN_CONTEXT_READ_TOKEN: "", GITHUB_OUTPUT: out("o2"), GITHUB_STEP_SUMMARY: out("s2") }, gateCalls.fetchImpl);
   assert.equal(code, 0, "the gate job itself succeeds; heavy jobs read admitted=false");
   assert.match(read("o2"), /^admitted=false$/m);
   assert.match(read("o2"), /^verdict=REJECTED$/m);
   assert.ok(!read("s2").includes("| Workflow |"), "gate mode writes no workflow table");
-  assert.ok(!gateCalls.calls.some((c) => c.url.startsWith(PUBLIC.url)), "the gate never calls Clued");
+  assert.ok(!gateCalls.calls.some((c) => c.url.startsWith(PUBLIC.url)), "the gate never calls Whimwren");
 
   code = await main(["--mode", "gate"], { ...base, GITHUB_TOKEN: "", GITHUB_OUTPUT: out("o3"), GITHUB_STEP_SUMMARY: out("s3") }, fakeFetch(failedRun).fetchImpl);
   assert.equal(code, 1, "enforced + no GitHub token is an error");
@@ -743,14 +743,14 @@ test("main: exit codes and outputs in the required and gate modes", async (t) =>
 
   // Merge Admission step 6: the retired switch no longer makes a REJECTED or
   // unverifiable head pass.
-  code = await main(["--mode", "required"], { ...base, CLUED_WORK_ADMISSION_ENFORCE: "", GITHUB_OUTPUT: out("o4"), GITHUB_STEP_SUMMARY: out("s4") }, fakeFetch(rejected).fetchImpl);
-  assert.equal(code, 1, "REJECTED fails the required check whatever CLUED_WORK_ADMISSION_ENFORCE says");
+  code = await main(["--mode", "required"], { ...base, WHIMWREN_WORK_ADMISSION_ENFORCE: "", GITHUB_OUTPUT: out("o4"), GITHUB_STEP_SUMMARY: out("s4") }, fakeFetch(rejected).fetchImpl);
+  assert.equal(code, 1, "REJECTED fails the required check whatever WHIMWREN_WORK_ADMISSION_ENFORCE says");
   assert.match(read("o4"), /^admitted=false$/m);
   assert.match(read("o4"), /^enforced=true$/m);
   assert.match(read("o4"), /^verdict=REJECTED$/m);
 
-  code = await main(["--mode", "required"], { ...base, CLUED_WORK_ADMISSION_ENFORCE: "false", CLUED_CONTEXT_READ_TOKEN: "", GITHUB_OUTPUT: out("o5"), GITHUB_STEP_SUMMARY: out("s5") }, fakeFetch(rejected).fetchImpl);
-  assert.equal(code, 1, "a missing token is an error whatever CLUED_WORK_ADMISSION_ENFORCE says");
+  code = await main(["--mode", "required"], { ...base, WHIMWREN_WORK_ADMISSION_ENFORCE: "false", WHIMWREN_CONTEXT_READ_TOKEN: "", GITHUB_OUTPUT: out("o5"), GITHUB_STEP_SUMMARY: out("s5") }, fakeFetch(rejected).fetchImpl);
+  assert.equal(code, 1, "a missing token is an error whatever WHIMWREN_WORK_ADMISSION_ENFORCE says");
   assert.match(read("o5"), /^verdict=ERROR$/m);
 
   code = await main(["--mode", "required"], { ...base, GITHUB_EVENT_NAME: "push", GITHUB_OUTPUT: out("o6"), GITHUB_STEP_SUMMARY: out("s6") }, fakeFetch({}).fetchImpl);
@@ -762,7 +762,7 @@ test("main: exit codes and outputs in the required and gate modes", async (t) =>
 
 const freshPull = (overrides = {}) => ({
   number: 452, state: "open", draft: false, changed_files: 2,
-  body: `Edited body\n\nClued-Work-Claim: ${CLAIM}`,
+  body: `Edited body\n\nWhimwren-Work-Claim: ${CLAIM}`,
   head: { sha: "d".repeat(40), repo: { full_name: "o/r" } }, base: { sha: BASE, ref: "main" },
   ...overrides,
 });
@@ -786,12 +786,12 @@ test("pull_request_target (Merge Admission step 2): a pull request merged or clo
     const outcome = await evaluateIn({ env: env(), event: event(), eventName: "pull_request_target", fetchImpl });
     assert.deepEqual([outcome.admitted, outcome.verdict], [false, "PR_NOT_OPEN"], state);
     assert.match(outcome.reasons[0], new RegExp(`pull request #452 is ${state}; nothing to judge`));
-    assert.deepEqual(calls.map((c) => c.url), ["https://api.test/repos/o/r/pulls/452"], "no other call, Clued included");
+    assert.deepEqual(calls.map((c) => c.url), ["https://api.test/repos/o/r/pulls/452"], "no other call, Whimwren included");
   }
   const { fetchImpl } = fakeFetch({ [FILES]: files, [PULL]: { body: freshPull({ state: "open" }) }, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload } });
   assert.equal((await evaluateIn({ env: env(), event: event(), eventName: "pull_request_target", fetchImpl })).verdict, "ADMITTED");
   // main: the run fails (the runner hook admits on run success alone), and the workflow posts no check for it.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-closed-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-work-admission-closed-"));
   t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(event()));
@@ -804,7 +804,7 @@ test("pull_request_target (Merge Admission step 2): a pull request merged or clo
 });
 
 test("gate (Merge Admission step 2, review MAJOR-1): a re-run that is not admitted fails the gate job; attempt 1 does not", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-gate-exit-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-work-admission-gate-exit-"));
   t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(withClaim()));
@@ -818,7 +818,7 @@ test("gate (Merge Admission step 2, review MAJOR-1): a re-run that is not admitt
     "a rejected re-run: red");
   assert.equal(await run({}, checksReturn([appCheckRun({ conclusion: "failure" })])), 0, "attempt 1 not admitted: the gate succeeds, heavy jobs skip");
   // Merge Admission step 6: the retired switch no longer turns it green.
-  assert.equal(await run({ GITHUB_RUN_ATTEMPT: "3", CLUED_WORK_ADMISSION_ENFORCE: "" }, { ...checksReturn(checks), ...pull }), 1, "retired switch unset: still red");
+  assert.equal(await run({ GITHUB_RUN_ATTEMPT: "3", WHIMWREN_WORK_ADMISSION_ENFORCE: "" }, { ...checksReturn(checks), ...pull }), 1, "retired switch unset: still red");
 });
 
 test("enforced: a claim bound to another PR is rejected and the binding is reported", async () => {
@@ -840,7 +840,7 @@ test("a changed-file list shorter than the PR's changed_files fails closed", asy
   assert.deepEqual(outcome.reasons, ["changed_files_truncated:3500"]);
   assert.ok(!calls.some((c) => c.method === "POST"), "no verify on a partial file list");
   ({ fetchImpl } = fakeFetch({ [FILES]: files, [VERIFY]: { body: admittedPayload } }));
-  outcome = await evaluateIn({ env: env({ CLUED_WORK_ADMISSION_ENFORCE: "" }), event: short, eventName: "pull_request", fetchImpl });
+  outcome = await evaluateIn({ env: env({ WHIMWREN_WORK_ADMISSION_ENFORCE: "" }), event: short, eventName: "pull_request", fetchImpl });
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.reasons], [false, "REJECTED", ["changed_files_truncated:3500"]], "the retired switch changes nothing");
   // A rename counts once in changed_files but contributes two paths.
   ({ fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload } }));
@@ -887,7 +887,7 @@ test("reverify: a pull request whose green App check outlived its claim gets a f
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
     freshPull({ number: 452 }), // claim expired since its check passed
-    freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nClued-Work-Claim: ${other}` }), // still admitted
+    freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nWhimwren-Work-Claim: ${other}` }), // still admitted
     freshPull({ number: 454, head: { sha: sha("f") } }), // newest check already failed
     freshPull({ number: 455, draft: true }),
     freshPull({ number: 456, head: { sha: sha("9") } }), // check lookup fails
@@ -906,7 +906,7 @@ test("reverify: a pull request whose green App check outlived its claim gets a f
   })[head] ?? null;
   const pem = appKeyPem();
   const { fetchImpl, calls } = reverifyScript(pulls, checksFor, {}, { 'o/r#453': other });
-  const result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem }), fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
+  const result = await reverify({ env: env({ WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem }), fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[452, "REJECTED"], [453, "ADMITTED"], [458, "REJECTED"]]);
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check_run_id]), [[452, 5005], [458, 5005]]);
   assert.deepEqual(result.errors.map((e) => e.pr), [456]);
@@ -925,7 +925,7 @@ test("reverify: a pull request whose green App check outlived its claim gets a f
   // Merge Admission step 6: the retired switch no longer skips it; in any
   // state, without the App key that is an error, not a quiet skip.
   for (const state of ["normal", "frozen"]) {
-    const unset = await reverify({ env: env({ CLUED_WORK_ADMISSION_ENFORCE: "", CLUED_MERGE_ADMISSION_STATE: state }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
+    const unset = await reverify({ env: env({ WHIMWREN_WORK_ADMISSION_ENFORCE: "", WHIMWREN_MERGE_ADMISSION_STATE: state }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
     assert.deepEqual([unset.skipped, unset.mode.state], [undefined, state]);
     assert.match(unset.errors[0].error, /App is not configured/);
     assert.ok(!/Skipped/.test(renderReverifySummary(unset)));
@@ -937,13 +937,13 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
     freshPull({ number: 452 }), // its claim no longer admits it
-    freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nClued-Work-Claim: ${other}` }), // admitted
+    freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nWhimwren-Work-Claim: ${other}` }), // admitted
     freshPull({ number: 455, draft: true }),
     freshPull({ number: 457, head: { sha: sha("8") }, base: { sha: BASE, ref: "dev", repo: { default_branch: "main" } } }),
   ];
   // No App check is read: a red check is judged again too.
   const { fetchImpl, calls } = reverifyScript(pulls, () => { throw new Error("no check lookup in state_change"); }, {}, { 'o/r#453': other });
-  const appEnv = { CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem(), CLUED_REVERIFY_REASON: "state_change" };
+  const appEnv = { WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem(), WHIMWREN_REVERIFY_REASON: "state_change" };
   const result = await reverify({ env: env(appEnv), fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors, []);
   assert.equal(result.reason, "state_change");
@@ -961,13 +961,13 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   assert.match(renderReverifySummary(result), /State change: open PRs judged again: 2 · errors: 0\n- #452: REJECTED \(check 5005\)/);
 
   // Passing checks are posted too: a switch back from frozen has to turn red
-  // checks green (the retired CLUED_WORK_ADMISSION_ENFORCE changes nothing).
-  const green = reverifyScript([freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nClued-Work-Claim: ${other}` })], () => [], {}, { 'o/r#453': other });
-  const again = await reverify({ env: env({ ...appEnv, CLUED_WORK_ADMISSION_ENFORCE: "" }), fetchImpl: green.fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
+  // checks green (the retired WHIMWREN_WORK_ADMISSION_ENFORCE changes nothing).
+  const green = reverifyScript([freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nWhimwren-Work-Claim: ${other}` })], () => [], {}, { 'o/r#453': other });
+  const again = await reverify({ env: env({ ...appEnv, WHIMWREN_WORK_ADMISSION_ENFORCE: "" }), fetchImpl: green.fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(again.rejudged.map((r) => [r.pr, r.admitted]), [[453, true]]);
   assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body.conclusion), ["success"]);
   // Any other reason is the hourly run (here without the App key: an error).
-  const hourly = await reverify({ env: env({ CLUED_REVERIFY_REASON: "scheduled" }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
+  const hourly = await reverify({ env: env({ WHIMWREN_REVERIFY_REASON: "scheduled" }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
   assert.deepEqual([hourly.reason, hourly.rejudged, hourly.errors.length], ["scheduled", [], 1]);
 });
 
@@ -1003,7 +1003,7 @@ test("丁′ gate guard: an existing ungated push-only workflow stays admitted w
 // 任务 812e332f：丁′ 豁免接受 push 下收窄型过滤（paths / paths-ignore），其余写法仍不豁免。
 const narrowedPushWorkflow = (filter) => [
   "name: jit-deploy", "on:", "  push:", "    branches: [main]", ...filter, "jobs:", "  deploy:",
-  "    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]", "    timeout-minutes: 10",
+  "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]", "    timeout-minutes: 10",
   "    steps:", "      - run: echo deploy", "",
 ].join("\n");
 test("丁′ 收窄型过滤：push main 加 paths 或 paths-ignore 仍免门", () => {
@@ -1036,14 +1036,14 @@ test("reverify (re-review 8): without the App key it reads nothing and fails", a
   assert.deepEqual(result.errors.map((e) => e.pr), [null]);
   assert.match(result.errors[0].error, /App is not configured/);
   assert.deepEqual(calls, []);
-  assert.match(renderReverifySummary(result), /- re-verification: error the clued-admission App is not configured/);
+  assert.match(renderReverifySummary(result), /- re-verification: error the whimwren-admission App is not configured/);
 });
 
 test("main --mode reverify: exit 1 only when a PR could not be re-verified", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-reverify-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-work-admission-reverify-"));
   t.after(() => removeTestDirectory(dir));
   const out = path.join(dir, "summary.md");
-  const app = { CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: "pem" };
+  const app = { WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "pem" };
   let code = await main(["--mode", "reverify"], { ...env(app), GITHUB_WORKSPACE: ROOT, GITHUB_STEP_SUMMARY: out }, fakeFetch({ [OPEN_PULLS]: { body: [] } }).fetchImpl);
   assert.equal(code, 0);
   assert.match(fs.readFileSync(out, "utf8"), /failing checks posted: 0/);
@@ -1112,7 +1112,7 @@ test("R1: wait overrides cannot restore the old eight-minute polling budget", as
 test("handover gate: a previous green check cannot substitute for the current service epoch", async () => {
   const run=async observation=>{
     const fake=fakeFetch({...SELF_RUN,[CHECKS]:{body:{check_runs:[appCheckRun()]}},[`POST ${EPOCH_URL}`]:observation});
-    return gate({env:env({CLUED_CONTEXT_READ_TOKEN:""}),event:withClaim(),eventName:"pull_request",fetchImpl:fake.fetchImpl});
+    return gate({env:env({WHIMWREN_CONTEXT_READ_TOKEN:""}),event:withClaim(),eventName:"pull_request",fetchImpl:fake.fetchImpl});
   };
   assert.equal((await run({body:{status:"ok",guard_required:true,epoch_current:true}})).admitted,true);
   const stale=await run({body:{status:"ok",guard_required:true,epoch_current:false}});
@@ -1121,10 +1121,10 @@ test("handover gate: a previous green check cannot substitute for the current se
   await assert.rejects(run({body:{status:"ok",guard_required:true,epoch_current:"true"}}),/observation is invalid/);
 });
 
-test("gate: deadlines, errors and fork pull requests, without private Clued credentials", async () => {
+test("gate: deadlines, errors and fork pull requests, without private Whimwren credentials", async () => {
   const gateWith = async (list, extraEnv = {}, sleeps = []) => {
     const { fetchImpl, calls } = fakeFetch({ ...SELF_RUN, [CHECKS]: () => ({ body: { check_runs: typeof list === "function" ? list() : list } }) });
-    const outcome = await gate({ env: env({ CLUED_CONTEXT_READ_TOKEN: "", ...extraEnv }), event: withClaim(), eventName: "pull_request", fetchImpl, sleep: async (ms) => { sleeps.push(ms); } });
+    const outcome = await gate({ env: env({ WHIMWREN_CONTEXT_READ_TOKEN: "", ...extraEnv }), event: withClaim(), eventName: "pull_request", fetchImpl, sleep: async (ms) => { sleeps.push(ms); } });
     return { outcome, calls };
   };
   const { outcome: admitted, calls } = await gateWith([appCheckRun()]);
@@ -1167,7 +1167,7 @@ test("gate: deadlines, errors and fork pull requests, without private Clued cred
   // App check like any other.
   const forkEvent = withClaim();
   forkEvent.pull_request.head.repo = { full_name: "someone/r" };
-  const forkGate = (list) => gate({ env: env({ CLUED_WORK_ADMISSION_ENFORCE: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0" }),
+  const forkGate = (list) => gate({ env: env({ WHIMWREN_WORK_ADMISSION_ENFORCE: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0" }),
     event: forkEvent, eventName: "pull_request", sleep: async () => {}, fetchImpl: fakeFetch(checksReturn(list)).fetchImpl });
   let fork = await forkGate([appCheckRun({ conclusion: "failure" })]);
   assert.deepEqual([fork.admitted, fork.enforced, fork.verdict, fork.advisory, fork.notices], [false, true, "REJECTED", undefined, []]);
@@ -1175,7 +1175,7 @@ test("gate: deadlines, errors and fork pull requests, without private Clued cred
   assert.deepEqual([fork.admitted, fork.verdict], [false, "ADMISSION_PENDING"]);
   fork = await forkGate([appCheckRun()]);
   assert.deepEqual([fork.admitted, fork.verdict], [true, "ADMITTED"]);
-  await assert.rejects(gate({ env: env({ CLUED_WORK_ADMISSION_ENFORCE: "" }), event: forkEvent, eventName: "pull_request",
+  await assert.rejects(gate({ env: env({ WHIMWREN_WORK_ADMISSION_ENFORCE: "" }), event: forkEvent, eventName: "pull_request",
     fetchImpl: fakeFetch({ ...SELF_RUN, [CHECKS]: { status: 500, body: null } }).fetchImpl, sleep: async () => {} }), /returned 500/);
 
   // Non-PR events are not admission subjects.
@@ -1183,11 +1183,11 @@ test("gate: deadlines, errors and fork pull requests, without private Clued cred
   assert.deepEqual([push.admitted, push.verdict], [true, "NOT_APPLICABLE"]);
 });
 
-test("gate (re-review 2, N3c): the clued-admission App's check decides, never a workflow run's result", async () => {
+test("gate (re-review 2, N3c): the whimwren-admission App's check decides, never a workflow run's result", async () => {
   const check = appCheckRun;
   const gateWith = async (list, extraEnv = {}, sleeps = []) => {
     const { fetchImpl, calls } = fakeFetch({ ...SELF_RUN, [CHECKS]: () => ({ body: { check_runs: typeof list === "function" ? list() : list } }) });
-    const outcome = await gate({ env: env({ CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0", ...extraEnv }),
+    const outcome = await gate({ env: env({ WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0", ...extraEnv }),
       event: withClaim(), eventName: "pull_request", fetchImpl, sleep: async (ms) => { sleeps.push(ms); } });
     return { outcome, calls };
   };
@@ -1199,14 +1199,14 @@ test("gate (re-review 2, N3c): the clued-admission App's check decides, never a 
   assert.match(calls[1].url, /check-runs\?check_name=whimwren-admission-verified&filter=all/);
   // B4 批三 PR-β：规范名换成新名，先查新名、再查旧名。
   assert.match(calls[2].url, /\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
-  assert.match(calls[3].url, /\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
+  assert.match(calls[3].url, /\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
   // A successful admission run (for instance one of a pull request into
   // another branch that lists this one) does not admit without the App check.
   ({ outcome, calls } = await gateWith([]));
   assert.deepEqual([outcome.admitted, outcome.verdict], [false, "ADMISSION_PENDING"]);
   // Only the App's own check on this head counts; the newest one decides.
   for (const list of [[check({ app: { id: 15368, slug: "github-actions" } })], [check({ head_sha: "e".repeat(40) })],
-    [check({ name: "whimwren-work-admission" })], [check({ name: "clued-admission-verified" })], [check({ name: "kooyumi-admission-verified" })],
+    [check({ name: "whimwren-work-admission" })], [check({ name: "whimwren-admission-verified" })], [check({ name: "whimwren-admission-verified" })],
     [check({ id: 1 }), check({ id: 2, conclusion: "failure" })]]) {
     ({ outcome } = await gateWith(list));
     assert.equal(outcome.admitted, false, JSON.stringify(list));
@@ -1214,9 +1214,9 @@ test("gate (re-review 2, N3c): the clued-admission App's check decides, never a 
   ({ outcome } = await gateWith([check({ id: 2, conclusion: "failure" }), check({ id: 3 })]));
   assert.equal(outcome.admitted, true, "a later success after a re-run admits");
   // Rename B7 step 3 (readers accept only the new name): an old-name success never admits, alone or beside a new-name failure.
-  ({ outcome } = await gateWith([check({ id: 1, name: "kooyumi-admission-verified" })]));
+  ({ outcome } = await gateWith([check({ id: 1, name: "whimwren-admission-verified" })]));
   assert.deepEqual([outcome.admitted, outcome.verdict], [false, "ADMISSION_PENDING"]);
-  ({ outcome } = await gateWith([check({ id: 2, name: "kooyumi-admission-verified" }), check({ id: 1, conclusion: "failure" })]));
+  ({ outcome } = await gateWith([check({ id: 2, name: "whimwren-admission-verified" }), check({ id: 1, conclusion: "failure" })]));
   assert.equal(outcome.admitted, false, "an old-name success is refused; the new-name failure decides");
   // It waits for a check that is still running (one request a poll: the new name).
   let requests = 0;
@@ -1250,19 +1250,19 @@ test("gate job digest: every gated workflow's gate job has checks: read; the for
   }
 });
 
-test("workflows: only base-branch jobs in the whimwren-admission environment get the Clued token", () => {
+test("workflows: only base-branch jobs in the whimwren-admission environment get the Whimwren token", () => {
   const dir = path.join(ROOT, ".github", "workflows");
   const holders = [];
   const oldHolders = [];
   for (const file of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
     const text = fs.readFileSync(path.join(dir, file), "utf8");
     if (text.includes("secrets.WHIMWREN_ADMISSION_TOKEN")) holders.push(file);
-    // Whimwren 改名 B4（PR-2）：旧 secret 名 WHIMWREN_ADMISSION_CLUED_TOKEN 不再兜底，谁都不读。
-    assert.doesNotMatch(text, /secrets\.WHIMWREN_ADMISSION_CLUED_TOKEN\b/, file);
-    if (text.includes("secrets.CLUED_ADMISSION_CLUED_TOKEN")) oldHolders.push(file);
+    // Whimwren 改名 B4（PR-2）：旧 secret 名 WHIMWREN_ADMISSION_WHIMWREN_TOKEN 不再兜底，谁都不读。
+    assert.doesNotMatch(text, /secrets\.WHIMWREN_ADMISSION_WHIMWREN_TOKEN\b/, file);
+    if (text.includes("secrets.WHIMWREN_ADMISSION_WHIMWREN_TOKEN")) oldHolders.push(file);
     // Re-review 3, N-R4: the old names are retired, so a re-run of a run from
     // before the rename gets no token and no App key.
-    assert.doesNotMatch(text, /secrets\.(CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP_PRIVATE_KEY)\b/, file);
+    assert.doesNotMatch(text, /secrets\.(WHIMWREN_CONTEXT_READ_TOKEN|WHIMWREN_ADMISSION_APP_PRIVATE_KEY)\b/, file);
   }
   // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
   // Whimwren rename B4-2/B4-3: every holder reads the token under its whimwren-admission name; the
@@ -1281,7 +1281,7 @@ test("workflows: only base-branch jobs in the whimwren-admission environment get
     assert.match(fs.readFileSync(path.join(dir, file), "utf8"), /^ {4}environment: whimwren-admission$/m, file);
   }
   for (const file of oldHolders) {
-    assert.match(fs.readFileSync(path.join(dir, file), "utf8"), /^ {4}environment: clued-admission$/m, file);
+    assert.match(fs.readFileSync(path.join(dir, file), "utf8"), /^ {4}environment: whimwren-admission$/m, file);
   }
 });
 
@@ -1290,24 +1290,24 @@ test("workflows: only base-branch jobs in the whimwren-admission environment get
 const RUN_NOW = Date.parse("2026-10-02T06:30:00Z");
 const ADMIT_RUN = `GET https://api.test/repos/o/r/actions/runs/`;
 const dispatchEnv = (overrides = {}) => env({
-  CLUED_CONTEXT_READ_TOKEN: "",
+  WHIMWREN_CONTEXT_READ_TOKEN: "",
   GITHUB_SHA: HEAD,
-  GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-g4-database.yml@refs/heads/feature/x",
+  GITHUB_WORKFLOW_REF: "o/r/.github/workflows/whimwren-g4-database.yml@refs/heads/feature/x",
   GITHUB_REF_NAME: "feature/x",
   ...overrides,
 });
 const dispatchEvent = (runId) => ({ inputs: runId === null ? {} : { admission_run_id: runId }, repository: { default_branch: "main" } });
 const admissionRun = (overrides = {}) => ({
-  id: 77, path: ".github/workflows/clued-work-admission-dispatch.yml", event: "workflow_dispatch", head_branch: "main",
+  id: 77, path: ".github/workflows/whimwren-work-admission-dispatch.yml", event: "workflow_dispatch", head_branch: "main",
   status: "completed", conclusion: "success", created_at: "2026-10-02T06:10:00Z",
-  display_title: dispatchTitle("clued-g4-database.yml", "feature/x", CLAIM), ...overrides,
+  display_title: dispatchTitle("whimwren-g4-database.yml", "feature/x", CLAIM), ...overrides,
 });
 const ADMIT_JOBS = "GET https://api.test/repos/o/r/actions/runs/77/jobs";
 const ADMIT_NOTES = "GET https://api.test/repos/o/r/check-runs/701/annotations";
 const dispatchGateWith = async (run, envOverrides = {}, runId = "77", admittedHead = HEAD) => {
   const { fetchImpl, calls } = fakeFetch({
     [ADMIT_JOBS]: { body: { jobs: [{ id: 701 }] } },
-    [ADMIT_NOTES]: { body: admittedHead === null ? [] : [{ title: "other", message: "x" }, { title: "clued-admitted-head", message: admittedHead }] },
+    [ADMIT_NOTES]: { body: admittedHead === null ? [] : [{ title: "other", message: "x" }, { title: "whimwren-admitted-head", message: admittedHead }] },
     [ADMIT_RUN]: run === null ? { status: 404, body: { message: "Not Found" } } : { body: run },
   });
   const outcome = await gate({ env: dispatchEnv(envOverrides), event: dispatchEvent(runId), eventName: "workflow_dispatch", fetchImpl, now: () => RUN_NOW });
@@ -1325,7 +1325,7 @@ test("dispatch gate: admits only a fresh, successful default-branch admission ru
   ({ outcome } = await dispatchGateWith(admissionRun(), {}, "77", null));
   assert.deepEqual([outcome.admitted, outcome.reasons], [false, ["admission_run_head_unknown"]]);
   assert.deepEqual(calls.find(c => c.url === EPOCH_URL).body.p_input,
-    { action: "execution_current", repository: "o/r", head_sha: HEAD, target_branch: "feature/x", workflow: "clued-g4-database.yml" });
+    { action: "execution_current", repository: "o/r", head_sha: HEAD, target_branch: "feature/x", workflow: "whimwren-g4-database.yml" });
   assert.equal(calls.find(c => c.url === EPOCH_URL).body.p_token_hash, null);
   assert.equal(calls.find(c => c.url === EPOCH_URL).headers.authorization, `Bearer ${PUBLIC.key}`);
 
@@ -1337,8 +1337,8 @@ test("dispatch gate: admits only a fresh, successful default-branch admission ru
     [admissionRun({ status: "in_progress", conclusion: null }), /admission_run_not_successful/],
     [admissionRun({ created_at: "2026-10-02T05:59:00Z" }), /admission_run_expired/],
     [admissionRun({ display_title: dispatchTitle("information-flow-e2e.yml", "feature/x", CLAIM) }), /admission_run_other_target/],
-    [admissionRun({ display_title: dispatchTitle("clued-g4-database.yml", "main", CLAIM) }), /admission_run_other_target/],
-    [admissionRun({ display_title: "admit clued-g4-database.yml feature/x not-a-claim" }), /admission_run_other_target/],
+    [admissionRun({ display_title: dispatchTitle("whimwren-g4-database.yml", "main", CLAIM) }), /admission_run_other_target/],
+    [admissionRun({ display_title: "admit whimwren-g4-database.yml feature/x not-a-claim" }), /admission_run_other_target/],
   ];
   for (const [run, reason] of rejects) {
     ({ outcome } = await dispatchGateWith(run));
@@ -1347,20 +1347,20 @@ test("dispatch gate: admits only a fresh, successful default-branch admission ru
   }
   ({ outcome } = await dispatchGateWith(admissionRun(), {}, null));
   assert.deepEqual([outcome.admitted, outcome.verdict], [false, "REJECTED"]);
-  assert.match(outcome.reasons[0], /admission_run_missing: dispatch clued-work-admission-dispatch\.yml/);
+  assert.match(outcome.reasons[0], /admission_run_missing: dispatch whimwren-work-admission-dispatch\.yml/);
   ({ outcome } = await dispatchGateWith(null));
   assert.match(outcome.reasons[0], /admission_run_not_found:77/);
 
   // The retired switch changes nothing (Merge Admission step 6); a workflow
   // outside the gated list is not a subject.
-  ({ outcome } = await dispatchGateWith(admissionRun({ conclusion: "failure" }), { CLUED_WORK_ADMISSION_ENFORCE: "" }));
+  ({ outcome } = await dispatchGateWith(admissionRun({ conclusion: "failure" }), { WHIMWREN_WORK_ADMISSION_ENFORCE: "" }));
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.advisory], [false, "REJECTED", undefined]);
   ({ outcome } = await dispatchGateWith(admissionRun(), { GITHUB_WORKFLOW_REF: "o/r/.github/workflows/mps03-native-agent.yml@refs/heads/main" }));
   assert.deepEqual([outcome.admitted, outcome.verdict], [true, "NOT_APPLICABLE"]);
 });
 
 test("dispatch gate: uninstalled publisher targets fail closed without admission network reads", async () => {
-  for (const file of ["whimwren-cloud-production-release.yml", "clued-production-publisher-qualification.yml"]) {
+  for (const file of ["whimwren-cloud-production-release.yml", "whimwren-production-publisher-qualification.yml"]) {
     for (const runId of [null, "77"]) {
       const { outcome, calls } = await dispatchGateWith(admissionRun(), {
         GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${file}@refs/heads/main`,
@@ -1374,8 +1374,8 @@ test("dispatch gate: uninstalled publisher targets fail closed without admission
 
 test("dispatch admission: verifies the claim on the default branch only, against the ref's head", async () => {
   const base = env({
-    GITHUB_REF: "refs/heads/main", CLUED_DEFAULT_BRANCH: "main",
-    ADMIT_WORKFLOW: "clued-g4-database.yml", ADMIT_REF: "feature/x", ADMIT_CLAIM_ID: CLAIM, ADMIT_SCOPE: "global",
+    GITHUB_REF: "refs/heads/main", WHIMWREN_DEFAULT_BRANCH: "main",
+    ADMIT_WORKFLOW: "whimwren-g4-database.yml", ADMIT_REF: "feature/x", ADMIT_CLAIM_ID: CLAIM, ADMIT_SCOPE: "global",
   });
   const script = {
     [`GET https://api.test/repos/o/r/commits/feature%2Fx`]: { body: { sha: HEAD } },
@@ -1386,7 +1386,7 @@ test("dispatch admission: verifies the claim on the default branch only, against
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.head_sha], [true, "ADMITTED", HEAD]);
   const verify = calls.find((c) => c.method === "POST");
   assert.deepEqual(verify.body.p_input, { scope: "global", claim_id: CLAIM, head_sha: HEAD, ci_dispatch: true,
-    repository: "o/r", target_branch: "feature/x", workflow: "clued-g4-database.yml" });
+    repository: "o/r", target_branch: "feature/x", workflow: "whimwren-g4-database.yml" });
   assert.equal(verify.body.p_token_hash, sha256Hex("clued_bnd_test"));
 
   ({ fetchImpl } = fakeFetch({ ...script, [VERIFY]: { body: { ...admittedPayload, verdict: "REJECTED", reasons: ["claim_not_current"] } } }));
@@ -1403,17 +1403,17 @@ test("dispatch admission: verifies the claim on the default branch only, against
   ]) {
     await assert.rejects(dispatchAdmit({ env: { ...base, ...overrides }, fetchImpl: fakeFetch(script).fetchImpl, workspace: ROOT }), message);
   }
-  await assert.rejects(dispatchAdmit({ env: { ...base, CLUED_CONTEXT_READ_TOKEN: "" }, fetchImpl: fakeFetch(script).fetchImpl, workspace: ROOT }), /CLUED_CONTEXT_READ_TOKEN is not set/);
+  await assert.rejects(dispatchAdmit({ env: { ...base, WHIMWREN_CONTEXT_READ_TOKEN: "" }, fetchImpl: fakeFetch(script).fetchImpl, workspace: ROOT }), /WHIMWREN_CONTEXT_READ_TOKEN is not set/);
   // Merge Admission step 6: the retired switch no longer turns this into a pass.
-  await assert.rejects(dispatchAdmit({ env: { ...base, CLUED_CONTEXT_READ_TOKEN: "", CLUED_WORK_ADMISSION_ENFORCE: "" }, fetchImpl: fakeFetch(script).fetchImpl, workspace: ROOT }), /CLUED_CONTEXT_READ_TOKEN is not set/);
+  await assert.rejects(dispatchAdmit({ env: { ...base, WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_WORK_ADMISSION_ENFORCE: "" }, fetchImpl: fakeFetch(script).fetchImpl, workspace: ROOT }), /WHIMWREN_CONTEXT_READ_TOKEN is not set/);
   ({ fetchImpl } = fakeFetch({ ...script, [VERIFY]: { body: { ...admittedPayload, verdict: "REJECTED", reasons: ["claim_not_current"] } } }));
-  outcome = await dispatchAdmit({ env: { ...base, CLUED_WORK_ADMISSION_ENFORCE: "false" }, fetchImpl, workspace: ROOT });
+  outcome = await dispatchAdmit({ env: { ...base, WHIMWREN_WORK_ADMISSION_ENFORCE: "false" }, fetchImpl, workspace: ROOT });
   assert.deepEqual([outcome.admitted, outcome.enforced, outcome.advisory], [false, true, undefined]);
 });
 
 test("workflows: the admission workflow keeps no R9 export step or natural-source path (block E acceptance)", () => {
   const admission = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-work-admission.yml"), "utf8");
-  assert.doesNotMatch(admission, /merge-admission-source-producer\.mjs --export|clued-r9-natural-source/);
+  assert.doesNotMatch(admission, /merge-admission-source-producer\.mjs --export|whimwren-r9-natural-source/);
 });
 
 test("workflows: dispatch-gated workflows take admission_run_id; the admission workflow lists exactly them", () => {
@@ -1421,12 +1421,12 @@ test("workflows: dispatch-gated workflows take admission_run_id; the admission w
   // Deleted with its checks moved to migration-verify; its name stays in this frozen list and in the disabled
   // dispatch Source until either changes. Exactly this one is missing, nothing else.
   // B7：actor 资格工作流（从未运行、无人调度）同样已删，名字留在冻结名单里。
-  const DELETED = ["clued-connection-authorization.yml", "whimwren-standard-runner-actor-qualification.yml"];
+  const DELETED = ["whimwren-connection-authorization.yml", "whimwren-standard-runner-actor-qualification.yml"];
   for (const file of DELETED) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
   // B4 批三 PR-β：g4 已改成新名；旧名仍留在名单里双认（B8 删），旧文件已不存在。
   // External2 退役：两个 handover 工作流（新旧名）连同文件一起从名单去掉。
-  const RENAMED_AWAY = ["clued-g4-database.yml"];
-  for (const file of ["whimwren-handover-external-qualification.yml", "clued-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "clued-handover-disposable-idle.yml"])
+  const RENAMED_AWAY = ["whimwren-g4-database.yml"];
+  for (const file of ["whimwren-handover-external-qualification.yml", "whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "whimwren-handover-disposable-idle.yml"])
     assert.ok(!DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
   for (const file of RENAMED_AWAY) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
   for (const file of DISPATCH_GATED_WORKFLOWS.filter((name) => !DELETED.includes(name) && !RENAMED_AWAY.includes(name))) {
@@ -1463,14 +1463,14 @@ const SOURCE_PROOF_GATE_DIGEST = "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c
 // the independent CI's own admission with a bounded wait (hostedGateOf below).
 const HOSTED_SOURCE_PROOF_GATE_DIGEST = "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9";
 // Exactly the PR-B change of the self-hosted Stage C gate: runner, timeout and the independent source.
-const SELF_HOSTED_GATE_ROUTE = "\n    runs-on: [ self-hosted, Linux, X64, clued, pool-general, trust-internal ]\n    timeout-minutes: 10\n";
+const SELF_HOSTED_GATE_ROUTE = "\n    runs-on: [ self-hosted, Linux, X64, whimwren, pool-general, trust-internal ]\n    timeout-minutes: 10\n";
 const HOSTED_GATE_ROUTE = "\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n";
 const SELF_HOSTED_GATE_STEP = "      - id: gate\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run:";
-const HOSTED_GATE_STEP = "      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 kooyumi-work-admission\n" +
+const HOSTED_GATE_STEP = "      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 whimwren-work-admission\n" +
   "      # check for this exact head, polled for at most 10 minutes; never on another App's check.\n" +
   "      - id: gate\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n" +
-  "          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n" +
-  "          CLUED_ADMISSION_GATE_WAIT_SECONDS: \"600\"\n        run:";
+  "          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n" +
+  "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: \"600\"\n        run:";
 const hostedGateOf = (text) => text.replace(SELF_HOSTED_GATE_ROUTE, HOSTED_GATE_ROUTE).replace(SELF_HOSTED_GATE_STEP, HOSTED_GATE_STEP);
 const selfHostedGateOf = (text) => text.replace(HOSTED_GATE_ROUTE, SELF_HOSTED_GATE_ROUTE).replace(HOSTED_GATE_STEP, SELF_HOSTED_GATE_STEP);
 // The frozen PR-B bytes (hosted executors): file -> [main's self-hosted Source, PR-B Source] sha256.
@@ -1484,7 +1484,7 @@ const HOSTED_EXECUTOR_SOURCES = {
 };
 const HOSTED_EXECUTOR_NAMES = { ".github/workflows/gitleaks.yml": "gitleaks-hosted-executor",
   ".github/workflows/trivy.yml": "trivy-hosted-executor", ".github/workflows/contract-placement.yml": "contract-placement-hosted-executor" };
-const REQUIRED_CHECK_NAMES = ["gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified", "kooyumi-merge-slot", "contract-placement"];
+const REQUIRED_CHECK_NAMES = ["gitleaks", "trivy", "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot", "contract-placement"];
 
 // The ungated attack cases exercise the exact registered predecessor, not the
 // newly gated working-tree Trivy workflow.
@@ -1626,7 +1626,7 @@ test("gate guard (A1): the exact PR-B hosted executor Sources are registered suc
     const executorRole=rolesForSource(specs,file,workflowBlob(head)).find(role=>role.job_id===profile.routes[0].job_id);
     assert.equal(executorRole.definition.steps.at(-1).name,"Emit relay identity",file);
     assert.match(head, /^ {4}permissions:\n {6}contents: read\n {6}id-token: write\n {4}steps:$/m, file);
-    assert.match(head, /audience=clued-hosted-relay-v1/, file);
+    assert.match(head, /audience=whimwren-hosted-relay-v1/, file);
   }
   const heads = Object.fromEntries(Object.entries(texts).map(([file, { head }]) => [file, head]));
   assert.deepEqual(await hostedExecutorFindings(texts, heads), { gate: [], owner: [] });
@@ -1662,7 +1662,7 @@ test("gate guard (A1): any other byte of a hosted executor Source is refused, an
   const mutations = {
     ".github/workflows/gitleaks.yml": [["timeout-minutes: 15", "timeout-minutes: 14"],
       ["'gitleaks-hosted-executor' ||", "'gitleaks' ||"], ["      id-token: write\n", ""],
-      ["audience=clued-hosted-relay-v1", "audience=sts.amazonaws.com"], ["--redact --exit-code 1", "--redact --exit-code 0"]],
+      ["audience=whimwren-hosted-relay-v1", "audience=sts.amazonaws.com"], ["--redact --exit-code 1", "--redact --exit-code 0"]],
     ".github/workflows/trivy.yml": [["timeout-minutes: 15", "timeout-minutes: 14"],
       ["|| 'trivy-hosted-executor-skipped' }}", "|| 'trivy-skipped' }}"], ["      - name: Emit relay identity\n", "      - name: Emit relay identity\n        if: always()\n"]],
     ".github/workflows/contract-placement.yml": [["timeout-minutes: 15", "timeout-minutes: 14"],
@@ -1694,7 +1694,7 @@ test("gate guard: every gated workflow on this branch passes and uses a listed g
     assert.deepEqual(gateFindings(text, text), [], name);
     const gateJob = workflowJobs(text).find((job) => job.name === "admission-gate");
     assert.ok(gateJobRegistered(gateJob.lines), name);
-    // Whimwren 改名 B4（PR-2）：终版的门（新评估器路径）按原样登记（B4_GATE_PATH_DIGESTS），不再换回 clued 标签比。
+    // Whimwren 改名 B4（PR-2）：终版的门（新评估器路径）按原样登记（B4_GATE_PATH_DIGESTS），不再换回 whimwren 标签比。
     const gateText = gateJob.lines.join("\n");
     assert.ok(GATE_JOB_SHA256.has(sha256Hex(asRegisteredGateLabel(gateText))) || GATE_JOB_SHA256.has(sha256Hex(gateText)), name);
     // The gate runs the base branch's script, not the PR's.
@@ -1722,13 +1722,13 @@ const B4_GATE_ENV_NAMES = ["SOURCE", "WAIT_SECONDS"];
 const b4GateEnvInstalled = (text) => B4_GATE_ENV_NAMES.some((name) => text.includes(`          WHIMWREN_ADMISSION_GATE_${name}:`));
 const b4GateEnvUnrename = (text) => B4_GATE_ENV_NAMES.reduce((value, name) => {
   assert.equal(value.split(`          WHIMWREN_ADMISSION_GATE_${name}:`).length, 2, name);
-  return value.replace(`          WHIMWREN_ADMISSION_GATE_${name}:`, `          CLUED_ADMISSION_GATE_${name}:`);
+  return value.replace(`          WHIMWREN_ADMISSION_GATE_${name}:`, `          WHIMWREN_ADMISSION_GATE_${name}:`);
 }, text);
 const withoutTemporaryGateBootstrap = (text) => text.replace(TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n", "      - id: gate\n");
-// Whimwren rename B7: self-hosted gates run on the whimwren label; their registered bytes spell it clued
+// Whimwren rename B7: self-hosted gates run on the whimwren label; their registered bytes spell it whimwren
 // (gateJobRegistered in whimwren-work-admission.mjs). The exact-digest checks below compare that registered spelling.
-const asRegisteredGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bwhimwren\b(?=[,\]])/gm, "$1clued");
-const asWhimwrenGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bclued\b(?=[,\]])/gm, "$1whimwren");
+const asRegisteredGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bwhimwren\b(?=[,\]])/gm, "$1whimwren");
+const asWhimwrenGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bwhimwren\b(?=[,\]])/gm, "$1whimwren");
 
 test("gate guard: the exact PR-read version is registered before workflow rollout; other changes are refused", () => {
   const legacyDigest = "41e789754b90dcb27c8297bf83169194b7aaab2659d909859ddd8618d0fa07c4";
@@ -1741,15 +1741,15 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   const placement = b4GateEnvUnrename(placementDisk);
   const hostedGate = "    name: admission-gate\n    runs-on: ubuntu-latest\n";
   assert.ok(placement.includes(hostedGate), "contract-placement's gate runs on ubuntu-latest on this base");
-  const selfHostedGate = hostedGate.replace("ubuntu-latest", "[self-hosted, Linux, X64, clued, pool-general, trust-internal]");
+  const selfHostedGate = hostedGate.replace("ubuntu-latest", "[self-hosted, Linux, X64, whimwren, pool-general, trust-internal]");
   const selfHostedIndependent = placement.replace(hostedGate, selfHostedGate);
   const gateOf = (text) => sha256Hex(workflowJobs(text).find((job) => job.name === "admission-gate").lines.join("\n"));
   const cancelOnly = selfHostedIndependent.replace("  admission-gate:\n", "  admission-gate:\n" + CANCEL_ONLY_GATE_IF);
   // Whimwren 改名 B4（预登记）：门的两个作业变量只设新名，别的字节不变；托管版（3f48159e…）和自托管版（9c582144…）各一版。
   const gateEnvRename = (text) => {
-    for (const name of ["SOURCE", "WAIT_SECONDS"]) assert.equal(text.split(`          CLUED_ADMISSION_GATE_${name}:`).length, 2, name);
-    return text.replace("          CLUED_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:")
-      .replace("          CLUED_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:");
+    for (const name of ["SOURCE", "WAIT_SECONDS"]) assert.equal(text.split(`          WHIMWREN_ADMISSION_GATE_${name}:`).length, 2, name);
+    return text.replace("          WHIMWREN_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:")
+      .replace("          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:");
   };
   const hostedRenamed = gateEnvRename(placement), selfHostedRenamed = gateEnvRename(selfHostedIndependent);
   assert.equal(gateOf(placementDisk), B4_GATE_ENV_HOSTED_DIGEST, "the installed gate carries only the new variable names");
@@ -1761,7 +1761,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
     "only the fifteen exact gate versions");
   // Whimwren 改名 B4（PR-1）：改名 PR 里门作业改跑新路径的评估器（scripts/ci/whimwren-work-admission.mjs），别的字节不变；
   // 三个门版本各由盘上已装的门只换这一个路径得到。
-  const evaluatorPathRename = (text) => text.replaceAll("node scripts/ci/clued-work-admission.mjs", "node scripts/ci/whimwren-work-admission.mjs");
+  const evaluatorPathRename = (text) => text.replaceAll("node scripts/ci/whimwren-work-admission.mjs", "node scripts/ci/whimwren-work-admission.mjs");
   for (const [file, digest] of B4_GATE_PATH_DIGESTS) {
     const disk = readRepoWorkflow(file);
     assert.equal(gateOf(evaluatorPathRename(disk)), digest, file);
@@ -1772,9 +1772,9 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   for (const renamed of [hostedRenamed, selfHostedRenamed]) {
     assert.deepEqual(gateFindings(renamed, placement), [], "the gate with only the new variable names is registered");
     assert.deepEqual(gateFindings(asWhimwrenGateLabel(renamed), placement), [], "and with the whimwren runner label");
-    assert.deepEqual(gateFindings(renamed.replace("WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "CLUED_ADMISSION_GATE_WAIT_SECONDS:"), placement),
+    assert.deepEqual(gateFindings(renamed.replace("WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:"), placement),
       ["admission_gate_changed"], "half renamed is not");
-    assert.deepEqual(gateFindings(renamed.replace("          WHIMWREN_ADMISSION_GATE_SOURCE:", "          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n          WHIMWREN_ADMISSION_GATE_SOURCE:"), placement),
+    assert.deepEqual(gateFindings(renamed.replace("          WHIMWREN_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n          WHIMWREN_ADMISSION_GATE_SOURCE:"), placement),
       ["admission_gate_changed"], "both names is not");
     assert.deepEqual(gateFindings(renamed.replace('WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"', 'WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "60"'), placement),
       ["admission_gate_changed"], "another wait is not");
@@ -1783,15 +1783,15 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   assert.deepEqual(gateFindings(cancelOnly.replace("!= 'closed'", "== 'closed'"), selfHostedIndependent), ["admission_gate_changed"]);
   assert.equal(gateOf(selfHostedIndependent), SELF_HOSTED_INDEPENDENT_GATE_DIGEST);
   assert.equal(gateOf(placement), HOSTED_SOURCE_PROOF_GATE_DIGEST);
-  assert.match(selfHostedIndependent, /CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n/);
+  assert.match(selfHostedIndependent, /WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n/);
   assert.deepEqual(gateFindings(selfHostedIndependent, null), [], "the self-hosted independent-admission gate is registered");
   assert.deepEqual(gateFindings(placement.replace(hostedGate, selfHostedGate.replace("Linux, ", "Windows, ")), null),
     ["admission_gate_changed"], "another self-hosted runs-on is not");
-  assert.deepEqual(gateFindings(selfHostedIndependent.replace('CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"', 'CLUED_ADMISSION_GATE_WAIT_SECONDS: "60"'), null),
+  assert.deepEqual(gateFindings(selfHostedIndependent.replace('WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"', 'WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "60"'), null),
     ["admission_gate_changed"], "another wait is not");
   // Decision b30b1b79: the temporary-storage gate with `Linux` dropped from runs-on, nothing else, is accepted.
   const panel = asRegisteredGateLabel(readRepoWorkflow("whimwren-compute-panel.yml"));
-  const gateRunsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n";
+  const gateRunsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]\n";
   assert.ok(panel.includes(gateRunsOn), "the panel's gate is the Linux-only temporary-storage gate on this base");
   const anyRunner = panel.replace(gateRunsOn, gateRunsOn.replace("Linux, ", ""));
   assert.deepEqual(gateFindings(anyRunner, panel), [], "the any-runner gate is registered");
@@ -1800,7 +1800,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   // Merge Admission step 6 dropped this line from the gate; the two older
   // versions below still carry it.
   const token = "          GITHUB_TOKEN: ${{ github.token }}\n";
-  const enforceLine = "          CLUED_WORK_ADMISSION_ENFORCE: ${{ vars.CLUED_WORK_ADMISSION_ENFORCE }}\n";
+  const enforceLine = "          WHIMWREN_WORK_ADMISSION_ENFORCE: ${{ vars.WHIMWREN_WORK_ADMISSION_ENFORCE }}\n";
   for (const name of LEGACY_TEMPLATE_FILES) {
     const current = withoutTemporaryGateBootstrap(asRegisteredGateLabel(readRepoWorkflow(name)));
     assert.equal(sha256Hex(workflowJobs(current).find((job) => job.name === "admission-gate").lines.join("\n")), noEnforceDigest, name);
@@ -1822,7 +1822,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
       ["checkout version", "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683", "actions/checkout@v4"],
       ["untrusted ref", "ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
         "ref: ${{ github.event.pull_request.head.sha }}"],
-      ["gate command", "run: node scripts/ci/clued-work-admission.mjs --mode gate", "run: echo admitted=true"],
+      ["gate command", "run: node scripts/ci/whimwren-work-admission.mjs --mode gate", "run: echo admitted=true"],
       ["extra step", "      - id: gate\n", "      - run: echo extra\n      - id: gate\n"],
       ["timeout", "    timeout-minutes: 10\n", "    timeout-minutes: 11\n"],
     ];
@@ -1835,8 +1835,8 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
 });
 
 // Whimwren rename B7: the runners' brand label becomes whimwren. A gate whose runs-on list only spells the label
-// `clued` as `whimwren` counts as the registered gate (gateJobRegistered); every other change is still a changed gate.
-test("gate guard: a runs-on label clued -> whimwren swap alone keeps the registered gate (Whimwren B7)", () => {
+// `whimwren` as `whimwren` counts as the registered gate (gateJobRegistered); every other change is still a changed gate.
+test("gate guard: a runs-on label whimwren -> whimwren swap alone keeps the registered gate (Whimwren B7)", () => {
   const dir = path.join(ROOT, ".github", "workflows");
   // Each self-hosted gate on this branch, whichever of the two labels it spells today, in both spellings.
   const LABEL = (label) => new RegExp(`^(    runs-on: \\[[^\\]\\n]*?)\\b${label}\\b(?!-)`, "m");
@@ -1846,9 +1846,9 @@ test("gate guard: a runs-on label clued -> whimwren swap alone keeps the registe
     const gateJob = workflowJobs(text).find((job) => job.name === "admission-gate");
     if (!gateJob || !workflowIsGated(text)) continue;
     const gateText = gateJob.lines.join("\n");
-    const spelled = ["clued", "whimwren"].filter((label) => LABEL(label).test(gateText));
+    const spelled = ["whimwren", "whimwren"].filter((label) => LABEL(label).test(gateText));
     if (spelled.length !== 1) continue;
-    const base = text.replace(gateText, gateText.replace(LABEL(spelled[0]), "$1clued"));
+    const base = text.replace(gateText, gateText.replace(LABEL(spelled[0]), "$1whimwren"));
     const head = text.replace(gateText, gateText.replace(LABEL(spelled[0]), "$1whimwren"));
     if (gateFindings(base, base).length) continue; // a gate admitted only through another registered transition
     assert.notEqual(head, base, name);
@@ -1858,32 +1858,32 @@ test("gate guard: a runs-on label clued -> whimwren swap alone keeps the registe
   }
   assert.ok(swappedGates >= 5, `the registered self-hosted gates on this branch carry one of the labels (${swappedGates})`);
 
-  const runsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n";
+  const runsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]\n";
   const current = readRepoWorkflow("whimwren-compute-panel.yml");
-  const panel = current.replace(runsOn.replace(" clued,", " whimwren,"), runsOn);
-  assert.ok(panel.includes(runsOn), "the panel's gate, spelled with the clued label");
+  const panel = current.replace(runsOn.replace(" whimwren,", " whimwren,"), runsOn);
+  assert.ok(panel.includes(runsOn), "the panel's gate, spelled with the whimwren label");
   const gateOf = (text) => workflowJobs(text).find((job) => job.name === "admission-gate").lines;
-  const swap = (to) => panel.replace(runsOn, runsOn.replace(" clued,", to));
+  const swap = (to) => panel.replace(runsOn, runsOn.replace(" whimwren,", to));
   const swapped = swap(" whimwren,");
   assert.equal(gateJobRegistered(gateOf(panel)), true, "the registered gate itself");
   assert.equal(gateJobRegistered(gateOf(swapped)), true, "the swapped gate");
   assert.equal(GATE_JOB_SHA256.has(sha256Hex(gateOf(swapped).join("\n"))), false, "no new digest is registered");
   assert.deepEqual(gateFindings(swapped, panel), []);
   for (const [why, changed] of [
-    ["another label", swap(" kooyumi,")],
-    ["both labels", swap(" whimwren, clued,")],
+    ["another label", swap(" whimwren,")],
+    ["both labels", swap(" whimwren, whimwren,")],
     ["the label twice", swap(" whimwren, whimwren,")],
-    ["the label added", panel.replace(runsOn, runsOn.replace(" clued,", " clued, whimwren,"))],
+    ["the label added", panel.replace(runsOn, runsOn.replace(" whimwren,", " whimwren, whimwren,"))],
     ["the label dropped", swap("")],
     ["a quoted label", swap(" 'whimwren',")],
-    ["another position", panel.replace(runsOn, runsOn.replace(" clued,", "").replace("[self-hosted,", "[self-hosted, whimwren,"))],
+    ["another position", panel.replace(runsOn, runsOn.replace(" whimwren,", "").replace("[self-hosted,", "[self-hosted, whimwren,"))],
     ["other spacing", swap("  whimwren,")],
-    ["a trailing comment", panel.replace(runsOn, runsOn.replace(" clued,", " whimwren,").replace("]\n", "] # whimwren\n"))],
+    ["a trailing comment", panel.replace(runsOn, runsOn.replace(" whimwren,", " whimwren,").replace("]\n", "] # whimwren\n"))],
     ["the block-list form", panel.replace(runsOn, "    name: admission-gate\n    runs-on:\n      - self-hosted\n      - Linux\n      - X64\n      - whimwren\n      - pool-general\n      - trust-internal\n")],
     ["the swap plus another change", swapped.replace("    timeout-minutes: 10\n", "    timeout-minutes: 11\n")],
     ["the swap plus another label", swapped.replace(" pool-general,", " pool-special,")],
     // Whimwren 改名 B4（PR-2）：门命令改新路径是另一条登记的迁移，这里把 whimwren 放进门命令的另一处。
-    ["the word elsewhere in the gate", panel.replace("run: node scripts/ci/clued-work-admission.mjs --mode gate", "run: node scripts/ci/clued-work-admission.mjs --mode whimwren")],
+    ["the word elsewhere in the gate", panel.replace("run: node scripts/ci/whimwren-work-admission.mjs --mode gate", "run: node scripts/ci/whimwren-work-admission.mjs --mode whimwren")],
   ]) {
     assert.notEqual(changed, panel, why);
     assert.deepEqual(gateFindings(changed, panel), ["admission_gate_changed"], why);
@@ -1910,7 +1910,7 @@ test("gate guard: only the exact temporary bootstrap template is registered befo
       candidate.replace(TEMPORARY_GATE_BOOTSTRAP, TEMPORARY_GATE_BOOTSTRAP + "        env:\n          TMPDIR: /tmp/shared\n"),
       candidate.replace(TEMPORARY_GATE_BOOTSTRAP, TEMPORARY_GATE_BOOTSTRAP + "      - run: echo extra\n"),
       candidate.replace("ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}", "ref: ${{ github.event.pull_request.head.sha }}"),
-      candidate.replace("run: node scripts/ci/clued-work-admission.mjs --mode gate", "run: echo admitted=true"),
+      candidate.replace("run: node scripts/ci/whimwren-work-admission.mjs --mode gate", "run: echo admitted=true"),
     ]) {
       assert.notEqual(changed, candidate, name);
       assert.deepEqual(gateFindings(changed, legacy), ["admission_gate_changed"], name);
@@ -1918,7 +1918,7 @@ test("gate guard: only the exact temporary bootstrap template is registered befo
   }
 });
 
-test("gate guard (Merge Admission step 6): every gated workflow's gate no longer passes CLUED_WORK_ADMISSION_ENFORCE", () => {
+test("gate guard (Merge Admission step 6): every gated workflow's gate no longer passes WHIMWREN_WORK_ADMISSION_ENFORCE", () => {
   const token = "          GITHUB_TOKEN: ${{ github.token }}\n";
   for (const name of GATED_FILES) {
     const disk = asRegisteredGateLabel(readRepoWorkflow(name));
@@ -1950,7 +1950,7 @@ test("gate guard (Merge Admission step 6): every gated workflow's gate no longer
     assert.deepEqual(gateFindings(current, current), [], name);
     // Dropping the token or adding another variable is still a changed gate.
     assert.deepEqual(gateFindings(current.replace(token, ""), current), ["admission_gate_changed"], name);
-    assert.deepEqual(gateFindings(current.replace(token, `          CLUED_OWNER_REVIEW_ENFORCE: \${{ vars.CLUED_OWNER_REVIEW_ENFORCE }}\n${token}`), current),
+    assert.deepEqual(gateFindings(current.replace(token, `          WHIMWREN_OWNER_REVIEW_ENFORCE: \${{ vars.WHIMWREN_OWNER_REVIEW_ENFORCE }}\n${token}`), current),
       ["admission_gate_changed"], name);
   }
 });
@@ -1959,12 +1959,12 @@ test("gate guard: the gate runs on the self-hosted Linux pool with a pinned Node
   const gateJob = workflowJobs(g4).find((job) => job.name === "admission-gate");
   const text = gateJob.lines.join("\n");
   assert.ok(GATE_JOB_SHA256.has(sha256Hex(text)), "the gate is one of the exact registered versions");
-  assert.match(text, /^    runs-on: \[self-hosted, Linux, X64, clued, pool-general, trust-internal\]$/m);
+  assert.match(text, /^    runs-on: \[self-hosted, Linux, X64, whimwren, pool-general, trust-internal\]$/m);
   assert.match(text, /^          node-version: 24\.19\.0$/m);
   // A different, unregistered hosted runner or Node remains a changed gate.
   // ubuntu-latest with this complete Native gate is a separately registered family.
   const hosted = g4
-    .replace("    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n    timeout-minutes: 15\n",
+    .replace("    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]\n    timeout-minutes: 15\n",
       "    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n")
     .replace("      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0\n        with:\n          node-version: 24.19.0\n      - id: gate\n",
       "      - id: gate\n");
@@ -1979,7 +1979,7 @@ test("gate guard: removing or loosening the gate is found", () => {
   const cases = [
     [g4.replace(/\n  admission-gate:\n[\s\S]*?\n\n(?=  database-gate-trusted-self-hosted:)/, "\n"), ["admission_gate_missing"]],
     [g4.replace("          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}\n", ""), ["admission_gate_changed"]],
-    [g4.replace("        run: node scripts/ci/clued-work-admission.mjs --mode gate", "        run: echo admitted=true >> \"$GITHUB_OUTPUT\""), ["admission_gate_changed"]],
+    [g4.replace("        run: node scripts/ci/whimwren-work-admission.mjs --mode gate", "        run: echo admitted=true >> \"$GITHUB_OUTPUT\""), ["admission_gate_changed"]],
     [g4.replace(`  ${job}:\n    needs: admission-gate\n`, `  ${job}:\n`), [`job_not_gated:${job}`]],
     [g4.replace(`  ${job}:\n    needs: admission-gate\n    if: >-\n      needs.admission-gate.outputs.admitted == 'true' &&`, `  ${job}:\n    needs: admission-gate\n    if: >-\n      always() ||`), [`job_condition_not_gated:${job}`]],
     [g4.replace(`  ${job}:\n    needs: admission-gate\n    if: >-\n      needs.admission-gate.outputs.admitted == 'true' &&\n      ((`, `  ${job}:\n    needs: admission-gate\n    if: >-\n      needs.admission-gate.outputs.admitted == 'true' && (true) || ((`), [`job_condition_not_gated:${job}`]],
@@ -2110,7 +2110,7 @@ test("gate guard (re-review N4): YAML the line reader cannot follow is refused, 
   }
   assert.deepEqual(workflowFormFindings(g4.replace(/\n/g, "\r\n")), [], "CRLF files are fine");
   // Labels that are not one literal GitHub-hosted image count as self-hosted.
-  for (const runsOn of ["[Linux, X64, clued]", "${{ format('{0}-hosted','self') }}", "[ubuntu-latest, self-hosted]",
+  for (const runsOn of ["[Linux, X64, whimwren]", "${{ format('{0}-hosted','self') }}", "[ubuntu-latest, self-hosted]",
     "\n      - ubuntu-latest", "${{ matrix.os }}", "\n      group: runners"]) {
     const text = hosted.replace(" ubuntu-latest", ` ${runsOn}`);
     assert.deepEqual(gateFindings(text, null), ["admission_gate_missing"], runsOn);
@@ -2134,8 +2134,8 @@ test("gate guard (re-review N4): YAML the line reader cannot follow is refused, 
 test("enforced: a PR that unties a heavy job from the gate is REJECTED even with an admitted claim", async () => {
   const stripped = g4.replace("  database-gate-trusted-self-hosted:\n    needs: admission-gate\n", "  database-gate-trusted-self-hosted:\n");
   const b64 = (text) => ({ body: { content: Buffer.from(text).toString("base64"), encoding: "base64" } });
-  const CONTENTS = "GET https://api.test/repos/o/r/contents/.github/workflows/clued-g4-database.yml";
-  const workflowFiles = { body: [{ filename: ".github/workflows/clued-g4-database.yml", status: "modified" },
+  const CONTENTS = "GET https://api.test/repos/o/r/contents/.github/workflows/whimwren-g4-database.yml";
+  const workflowFiles = { body: [{ filename: ".github/workflows/whimwren-g4-database.yml", status: "modified" },
     { filename: ".github/workflows/old.yml", status: "removed" }, { filename: "apps/clued-cloud/package.json", status: "modified" }] };
   const OLD = "GET https://api.test/repos/o/r/contents/.github/workflows/old.yml";
   const oldWorkflow = b64("name: old\non: pull_request\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n");
@@ -2143,7 +2143,7 @@ test("enforced: a PR that unties a heavy job from the gate is REJECTED even with
     [OLD]: oldWorkflow, [CONTENTS]: (call) => (call.url.endsWith(`?ref=${HEAD}`) ? b64(stripped) : b64(g4)) });
   const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
   assert.equal(outcome.admitted, false);
-  assert.deepEqual(outcome.reasons, ["workflow_gate:.github/workflows/clued-g4-database.yml:job_not_gated:database-gate-trusted-self-hosted"]);
+  assert.deepEqual(outcome.reasons, ["workflow_gate:.github/workflows/whimwren-g4-database.yml:job_not_gated:database-gate-trusted-self-hosted"]);
   // Re-review 7, MAJOR-3: a removed workflow is read at the base only, to see
   // whether it held an environment.
   assert.deepEqual(calls.filter((c) => c.url.includes("old.yml")).map((c) => c.url.endsWith(`?ref=${BASE}`)), [true]);
@@ -2162,7 +2162,7 @@ test("enforced: a PR that unties a heavy job from the gate is REJECTED even with
   // Merge Admission step 6: the retired switch no longer softens it.
   const unset = fakeFetch({ [FILES]: workflowFiles, [VERIFY]: { body: admittedPayload }, [COMPARE]: { body: { status: "ahead" } }, [OLD]: oldWorkflow,
     [CONTENTS]: (call) => (call.url.endsWith(`?ref=${HEAD}`) ? b64(stripped) : b64(g4)) });
-  const still = await evaluateIn({ env: env({ CLUED_WORK_ADMISSION_ENFORCE: "" }), event: withClaim(), eventName: "pull_request", fetchImpl: unset.fetchImpl });
+  const still = await evaluateIn({ env: env({ WHIMWREN_WORK_ADMISSION_ENFORCE: "" }), event: withClaim(), eventName: "pull_request", fetchImpl: unset.fetchImpl });
   assert.equal(still.admitted, false);
   assert.ok(still.reasons.some((r) => r.startsWith("workflow_gate:")));
 });
@@ -2174,8 +2174,8 @@ test("efficiency claimless code and docs still publish only through Native's exi
     const unbound = call => ({ body: bindingPayload(call.body.p_input, { binding_status: 'unbound', scope: null,
       task_id: null, claim: null, head_authorization_id: null }) });
     const actualPR = freshPull({ body: '', head: { sha: HEAD }, changed_files: 1 });
-    const environment = env({ CLUED_MERGE_ADMISSION_STATE: 'efficiency', CLUED_ADMISSION_APP_ID: '12345',
-      CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() });
+    const environment = env({ WHIMWREN_MERGE_ADMISSION_STATE: 'efficiency', WHIMWREN_ADMISSION_APP_ID: '12345',
+      WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem() });
     const { fetchImpl, calls } = fakeFetch({
       [FILES]: { body: [{ filename }] }, [PULL]: { body: actualPR },
       [`${VERIFY}#resolve_pr_claim`]: unbound,
@@ -2215,8 +2215,8 @@ test("claimless publication cannot bypass strict policy, protected tip paths or 
         binding_status: item.binding_status ?? 'unbound', scope: null, task_id: null, claim: null, head_authorization_id: null }) }),
       [VERIFY]: { body: item.native ?? { status: 'ok', publication_required: false } },
     });
-    const posted = await postAppCheckCore({ env: env({ CLUED_MERGE_ADMISSION_STATE: item.mode,
-      CLUED_ADMISSION_APP_ID: '12345', CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }), fetchImpl,
+    const posted = await postAppCheckCore({ env: env({ WHIMWREN_MERGE_ADMISSION_STATE: item.mode,
+      WHIMWREN_ADMISSION_APP_ID: '12345', WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }), fetchImpl,
       headSha: HEAD, success: true, title: 'ADMITTED', summary: 'fixture', prNumber: 452,
       readPolicyFile: fixedPolicy(RECOMMENDED_POLICY_TEXT) });
     assert.equal(posted.posted, false, JSON.stringify(item));
@@ -2233,7 +2233,7 @@ test("app check: posts the admission result as the App on the evaluated head", a
   assert.deepEqual(JSON.parse(Buffer.from(p, "base64url")), { iat: 1_800_000_000 - 60, exp: 1_800_000_000 + 540, iss: "12345" });
 
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452",
-    CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ...extra });
+    WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ...extra });
   const script = () => fakeFetch({
     [FILES]: files, [PULL]: { body: freshPull({head:{sha:HEAD}}) }, [VERIFY]: {body:{...admittedPayload,publication_required:false}},
     "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
@@ -2256,7 +2256,7 @@ test("app check: posts the admission result as the App on the evaluated head", a
   await appCheck({ env: appEnv({ ADMISSION_OUTCOME: "success", ADMISSION_PR_NUMBER: "452" }), fetchImpl: named.fetchImpl, now: () => 1_800_000_000_000 });
   assert.equal(named.calls.find(c=>c.method==='POST'&&c.url.endsWith('/check-runs')).body.external_id, "pr:452:run:77");
   // Not configured, or no evaluated head: nothing is posted.
-  let quiet = await appCheck({ env: appEnv({ CLUED_ADMISSION_APP_PRIVATE_KEY: "" }), fetchImpl: fakeFetch({}).fetchImpl });
+  let quiet = await appCheck({ env: appEnv({ WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" }), fetchImpl: fakeFetch({}).fetchImpl });
   assert.equal(quiet.posted, false);
   assert.match(quiet.reason, /not configured/);
   quiet = await appCheck({ env: appEnv({ ADMISSION_HEAD_SHA: "" }), fetchImpl: fakeFetch({}).fetchImpl });
@@ -2268,7 +2268,7 @@ test("app check: posts the admission result as the App on the evaluated head", a
   assert.match(broken.error, /returned 404/);
 });
 
-test("CLUED_ -> WHIMWREN_ rename: the new token and App names win, the old names still work, neither fails closed", async () => {
+test("WHIMWREN_ -> WHIMWREN_ rename: the new token and App names win, the old names still work, neither fails closed", async () => {
   // Context read token: the new name alone, both (new wins), the old name alone, neither.
   const admitted = async (overrides) => {
     const { fetchImpl, calls } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload } });
@@ -2276,17 +2276,17 @@ test("CLUED_ -> WHIMWREN_ rename: the new token and App names win, the old names
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
     return calls.find((c) => c.url === RPC_URL && c.body?.p_input?.action !== 'resolve_pr_claim').body.p_token_hash;
   };
-  assert.equal(await admitted({ CLUED_CONTEXT_READ_TOKEN: undefined, WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
-  assert.equal(await admitted({ CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
+  assert.equal(await admitted({ WHIMWREN_CONTEXT_READ_TOKEN: undefined, WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
+  assert.equal(await admitted({ WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
   assert.equal(await admitted({ WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
   assert.equal(await admitted({ WHIMWREN_CONTEXT_READ_TOKEN: "" }), sha256Hex("clued_bnd_test"));
   assert.equal(await admitted({}), sha256Hex("clued_bnd_test"));
-  const missing = /WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set/;
-  for (const overrides of [{ CLUED_CONTEXT_READ_TOKEN: undefined }, { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" }]) {
+  const missing = /WHIMWREN_CONTEXT_READ_TOKEN or the old name WHIMWREN_CONTEXT_READ_TOKEN is not set/;
+  for (const overrides of [{ WHIMWREN_CONTEXT_READ_TOKEN: undefined }, { WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" }]) {
     await assert.rejects(evaluateIn({ env: env(overrides), event: withClaim(), eventName: "pull_request",
       fetchImpl: fakeFetch({ [FILES]: files }).fetchImpl }), missing);
   }
-  assert.match(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified."),
+  assert.match(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name WHIMWREN_CONTEXT_READ_TOKEN is not set; admission cannot be verified."),
     /whimwren-admission environment secret WHIMWREN_ADMISSION_TOKEN /);
 
   // Admission App: the new names alone, both (the new App id signs the JWT), the old names alone, neither.
@@ -2302,16 +2302,16 @@ test("CLUED_ -> WHIMWREN_ rename: the new token and App names win, the old names
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452", ADMISSION_HEAD_SHA: HEAD, ADMISSION_OUTCOME: "failure", ...extra });
   for (const [names, iss] of [
     [{ WHIMWREN_ADMISSION_APP_ID: "777", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem }, "777"],
-    [{ WHIMWREN_ADMISSION_APP_ID: "777", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem, CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: "not a key" }, "777"],
-    [{ WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "", CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem }, "12345"],
+    [{ WHIMWREN_ADMISSION_APP_ID: "777", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem, WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "not a key" }, "777"],
+    [{ WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "", WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem }, "12345"],
   ]) {
     const { fetchImpl, calls } = appScript();
     const result = await appCheck({ env: appEnv(names), fetchImpl, now: () => 1_800_000_000_000 });
     assert.deepEqual([result.posted, result.conclusion], [true, "failure"], JSON.stringify(Object.keys(names)));
     assert.equal(issuer(calls), iss);
   }
-  const notConfigured = /the clued-admission App is not configured \(WHIMWREN_ADMISSION_APP_ID \/ WHIMWREN_ADMISSION_APP_PRIVATE_KEY, or the old CLUED_ names\)/;
-  for (const names of [{}, { WHIMWREN_ADMISSION_APP_ID: "777", CLUED_ADMISSION_APP_PRIVATE_KEY: "" }]) {
+  const notConfigured = /the whimwren-admission App is not configured \(WHIMWREN_ADMISSION_APP_ID \/ WHIMWREN_ADMISSION_APP_PRIVATE_KEY, or the old WHIMWREN_ names\)/;
+  for (const names of [{}, { WHIMWREN_ADMISSION_APP_ID: "777", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" }]) {
     const quiet = await appCheck({ env: appEnv(names), fetchImpl: fakeFetch({}).fetchImpl });
     assert.equal(quiet.posted, false);
     assert.match(quiet.reason, notConfigured);
@@ -2344,7 +2344,7 @@ test("合入结算只归列车 claim_adopt（a42e0150）：准入工作流不在
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-work-admission.yml"), "utf8");
   const types = /^ {4}types: \[([^\]]*)\]$/m.exec(text);
   assert.ok(types && !types[1].split(", ").includes("closed"), "closed 不再触发本工作流");
-  assert.doesNotMatch(text, /clued-work-adopt|--mode adopt/);
+  assert.doesNotMatch(text, /whimwren-work-adopt|--mode adopt/);
   const error = console.error, log = console.log; console.error = () => {}; console.log = () => {};
   try { assert.equal(await main(["--mode", "adopt"], env(), fakeFetch({}).fetchImpl), 2); }
   finally { console.error = error; console.log = log; }
@@ -2405,13 +2405,13 @@ test("admission dedupe (K4): job-level concurrency, rename-only edits skip the j
   // before any job's if can filter (PLAN §2 D), and it cancels the adopt run
   // with it. Both jobs keep the same group expression at job level.
   assert.doesNotMatch(text.slice(0, text.indexOf("\njobs:")), /^concurrency:/m, "concurrency moved to the jobs");
-  for (const id of ["clued-work-admission"]) {
+  for (const id of ["whimwren-work-admission"]) {
     const job = workflowJobs(text).find((entry) => entry.name === id).lines.join("\n");
     assert.ok(job.includes("    concurrency:\n      group: " + group + "\n      cancel-in-progress: ${{ github.event.action != 'closed' }}\n"), id);
   }
   // 2/4. `edited` passes only when the base changed: the admission reads
   // neither the title nor the body of the pull request.
-  const condition = jobIfExpression(text, "clued-work-admission");
+  const condition = jobIfExpression(text, "whimwren-work-admission");
   assert.ok(condition.includes("(github.event.action != 'edited' || github.event.changes.base != null)"), condition);
   const contextOf = (action, changes) => ({ github: { workflow: "whimwren-work-admission", event: {
     action, changes, pull_request: { number: 452, state: "open", head: { sha: HEAD }, base: { ref: "main", sha: BASE } },
@@ -2437,7 +2437,7 @@ test("admission dedupe (K4): job-level concurrency, rename-only edits skip the j
 test("gate (re-review 3 N-R1, re-review 5 n1): only the admission run of this event decides", async () => {
   const gateWith = async (list, runs = [admissionTargetRun()], extraEnv = {}) => {
     const { fetchImpl, calls } = fakeFetch({ ...checksReturn(list), [ADMISSION_RUNS]: { body: { workflow_runs: runs } } });
-    const outcome = await gate({ env: env({ CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0", ...extraEnv }),
+    const outcome = await gate({ env: env({ WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0", ...extraEnv }),
       event: withClaim(), eventName: "pull_request", fetchImpl, sleep: async () => {} });
     return { outcome, calls };
   };
@@ -2528,18 +2528,18 @@ test("gate (re-review 3, N-R3; Merge Admission step 2): a pull request run's re-
   // A frozen newer check holds too (the retired switch changes nothing).
   ({ outcome } = await rerun(2, [titled("ADMITTED [normal · code · reruns 1]"),
     appCheckRun({ id: 9, conclusion: "failure", external_id: "pr:452:run:999", output: { title: "RE-VERIFIED: REJECTED [frozen · code · reruns 1]" } })],
-  { envOverrides: { CLUED_WORK_ADMISSION_ENFORCE: "" } }));
+  { envOverrides: { WHIMWREN_WORK_ADMISSION_ENFORCE: "" } }));
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.enforced], [false, "REJECTED", true]);
   // The admission run is itself running again: its earlier check does not count.
   ({ outcome } = await rerun(2, [titled("ADMITTED [normal · code · reruns 1]")], { runs: [admissionTargetRun({ status: "in_progress", conclusion: null })] }));
   assert.deepEqual([outcome.admitted, outcome.verdict], [false, "ADMISSION_PENDING"]);
   // Merge Admission step 6: the retired switch unset no longer admits a refused re-run.
-  ({ outcome } = await rerun(3, [titled("ADMITTED [normal · code · reruns 1]")], { envOverrides: { CLUED_WORK_ADMISSION_ENFORCE: "" } }));
+  ({ outcome } = await rerun(3, [titled("ADMITTED [normal · code · reruns 1]")], { envOverrides: { WHIMWREN_WORK_ADMISSION_ENFORCE: "" } }));
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.advisory], [false, "RERUN_REFUSED", undefined]);
   // Nor in frozen.
-  ({ outcome } = await rerun(3, [titled("ADMITTED [frozen · code · reruns 1]")], { envOverrides: { CLUED_WORK_ADMISSION_ENFORCE: "" } }));
+  ({ outcome } = await rerun(3, [titled("ADMITTED [frozen · code · reruns 1]")], { envOverrides: { WHIMWREN_WORK_ADMISSION_ENFORCE: "" } }));
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.enforced], [false, "RERUN_REFUSED", true]);
-  ({ outcome } = await gateRun([titled("REJECTED [frozen · docs · reruns 1]", { conclusion: "failure" })], { CLUED_WORK_ADMISSION_ENFORCE: "" }));
+  ({ outcome } = await gateRun([titled("REJECTED [frozen · docs · reruns 1]", { conclusion: "failure" })], { WHIMWREN_WORK_ADMISSION_ENFORCE: "" }));
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.enforced], [false, "REJECTED", true]);
   // A branch dispatch run's re-run stays refused.
   ({ outcome } = await dispatchGateWith(admissionRun(), { GITHUB_RUN_ATTEMPT: "2" }));
@@ -2579,15 +2579,15 @@ test("gate guard (re-review 3, N-R5): an ungated workflow may not move a job to 
 });
 
 test("a missing or role-less admission token names the secret to update", () => {
-  assert.equal(withTokenHint("CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified."),
-    `CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified. ${ADMISSION_TOKEN_HINT}`);
+  assert.equal(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN is not set; admission cannot be verified."),
+    `WHIMWREN_CONTEXT_READ_TOKEN is not set; admission cannot be verified. ${ADMISSION_TOKEN_HINT}`);
   assert.match(withTokenHint("REJECTED: admission_binding_required"), /WHIMWREN_ADMISSION_TOKEN/);
   assert.match(ADMISSION_TOKEN_HINT, /whimwren-admission environment/);
   assert.equal(withTokenHint("REJECTED: claim_not_current"), "REJECTED: claim_not_current");
 });
 
 test("gate (re-review 4, m1): only an App check naming this pull request admits it", async () => {
-  const gateWith = async (list) => gate({ env: env({ CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0" }),
+  const gateWith = async (list) => gate({ env: env({ WHIMWREN_CONTEXT_READ_TOKEN: "", WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0" }),
     event: withClaim(), eventName: "pull_request", fetchImpl: fakeFetch(checksReturn(list)).fetchImpl, sleep: async () => {} });
   for (const externalId of [undefined, null, "", "pr:453:run:77", "pr:452", "pr:4520:run:77", "x pr:452:run:77"]) {
     const outcome = await gateWith([appCheckRun({ external_id: externalId })]);
@@ -2994,15 +2994,15 @@ test("gate guard (Owner Decision 586181ec): PR #890's heartbeat matrix removal p
   assert.notEqual(failFast, head);
   assert.deepEqual(gateFindings(failFast, base), ["self_hosted_strategy_changed_ungated:linux-route"]);
   // Removing the home Windows runner as well shrinks the other job too.
-  const windowsToo = head.replace("          - runner_name: clued-ci-home-win-01\n            site_label: site-home\n", "");
+  const windowsToo = head.replace("          - runner_name: whimwren-ci-home-win-01\n            site_label: site-home\n", "");
   assert.notEqual(windowsToo, head);
   assert.deepEqual(gateFindings(windowsToo, base), []);
 });
 
-test("gate guard (Whimwren rename B7): a heartbeat matrix whose runner_name only goes clued-ci- -> whimwren-ci- is unchanged", () => {
+test("gate guard (Whimwren rename B7): a heartbeat matrix whose runner_name only goes whimwren-ci- -> whimwren-ci- is unchanged", () => {
   const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "ci", "fixtures", "heartbeat-pr890-strategy-shrink.v1.json"), "utf8"));
   const base = fixture.head.text;
-  const renameAll = (text) => text.replace(/^( +- runner_name: )clued-ci-/gm, "$1whimwren-ci-");
+  const renameAll = (text) => text.replace(/^( +- runner_name: )whimwren-ci-/gm, "$1whimwren-ci-");
   const head = renameAll(base);
   assert.equal((head.match(/runner_name: whimwren-ci-/g) ?? []).length, 4);
   const BOTH = ["self_hosted_strategy_changed_ungated:windows-route", "self_hosted_strategy_changed_ungated:linux-route"];
@@ -3010,7 +3010,7 @@ test("gate guard (Whimwren rename B7): a heartbeat matrix whose runner_name only
   const WINDOWS = ["self_hosted_strategy_changed_ungated:windows-route"];
   // The rename alone, of every runner or of some, is no strategy change.
   assert.deepEqual(gateFindings(head, base), []);
-  const oneRenamed = base.replace("runner_name: clued-ci-company-linux-02", "runner_name: whimwren-ci-company-linux-02");
+  const oneRenamed = base.replace("runner_name: whimwren-ci-company-linux-02", "runner_name: whimwren-ci-company-linux-02");
   assert.deepEqual(gateFindings(oneRenamed, base), []);
   // Rename plus any other field change is still a change.
   const relabelled = head.replace("route_label: runner-company-linux-02", "route_label: site-company");
@@ -3030,8 +3030,8 @@ test("gate guard (Whimwren rename B7): a heartbeat matrix whose runner_name only
   assert.deepEqual(gateFindings(added(head), base), LINUX);
   assert.deepEqual(gateFindings(added(base), base), LINUX);
   // Any other prefix, another slot, a quoted value or the reverse direction is a change.
-  for (const to of ["wren-ci-", "whimwren-cd-", "Whimwren-ci-", "whimwren-ci-x-", "clued-ci-x-", ""]) {
-    const other = base.replace(/^( +- runner_name: )clued-ci-/gm, `$1${to}`);
+  for (const to of ["wren-ci-", "whimwren-cd-", "Whimwren-ci-", "whimwren-ci-x-", "whimwren-ci-x-", ""]) {
+    const other = base.replace(/^( +- runner_name: )whimwren-ci-/gm, `$1${to}`);
     assert.notEqual(other, base, to);
     assert.deepEqual(gateFindings(other, base), BOTH, to);
   }
@@ -3039,15 +3039,15 @@ test("gate guard (Whimwren rename B7): a heartbeat matrix whose runner_name only
   assert.deepEqual(gateFindings(otherSlot, base), LINUX);
   const quoted = head.replace("runner_name: whimwren-ci-company-linux-02", "runner_name: \"whimwren-ci-company-linux-02\"");
   assert.deepEqual(gateFindings(quoted, base), LINUX);
-  assert.deepEqual(gateFindings(base, head), BOTH, "whimwren-ci- back to clued-ci- is not the allowance");
+  assert.deepEqual(gateFindings(base, head), BOTH, "whimwren-ci- back to whimwren-ci- is not the allowance");
   // Only runner_name: the same rename on another field is a change.
-  const otherField = base.replace("route_label: runner-company-linux-01", "route_label: clued-ci-x")
-    .replace(/^( +- runner_name: )clued-ci-/gm, "$1whimwren-ci-");
-  const otherFieldBase = base.replace("route_label: runner-company-linux-01", "route_label: clued-ci-x");
-  assert.deepEqual(gateFindings(otherField.replace("route_label: clued-ci-x", "route_label: whimwren-ci-x"), otherFieldBase), LINUX);
+  const otherField = base.replace("route_label: runner-company-linux-01", "route_label: whimwren-ci-x")
+    .replace(/^( +- runner_name: )whimwren-ci-/gm, "$1whimwren-ci-");
+  const otherFieldBase = base.replace("route_label: runner-company-linux-01", "route_label: whimwren-ci-x");
+  assert.deepEqual(gateFindings(otherField.replace("route_label: whimwren-ci-x", "route_label: whimwren-ci-x"), otherFieldBase), LINUX);
   // A deletion alone still passes (Owner Decision 586181ec); a deletion with the rename is neither.
   const dropHome = (text, name) => text.replace(`          - runner_name: ${name}-home-win-01\n            site_label: site-home\n`, "");
-  assert.deepEqual(gateFindings(dropHome(base, "clued-ci"), base), []);
+  assert.deepEqual(gateFindings(dropHome(base, "whimwren-ci"), base), []);
   assert.deepEqual(gateFindings(dropHome(head, "whimwren-ci"), head), []);
   assert.deepEqual(gateFindings(dropHome(head, "whimwren-ci"), base), WINDOWS);
   // The rest of the workflow is still judged: a raised timeout is a finding.
@@ -3059,7 +3059,7 @@ test("workflows (re-review 4, M2 and m6): renamed deploy secrets; admission side
   const dir = path.join(ROOT, ".github", "workflows");
   for (const file of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
     const text = fs.readFileSync(path.join(dir, file), "utf8");
-    assert.doesNotMatch(text, /secrets\.(CLUED_CLOUDFLARE_DEPLOY_TOKEN|CLUED_ATTESTATION_DATABASE_URL)\s*\}\}/, file);
+    assert.doesNotMatch(text, /secrets\.(WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN|WHIMWREN_ATTESTATION_DATABASE_URL)\s*\}\}/, file);
   }
 });
 
@@ -3105,13 +3105,13 @@ test("owner review (re-review 7, MAJOR-3): environments, new secrets, self-hoste
   assert.deepEqual(ownerReviewFindings(gatedNew("\n  pull_request:\n    paths: ['x/**']\n  workflow_dispatch:"), null), []);
   assert.deepEqual(ownerReviewFindings(gatedNew("\n  pull_request:\n  workflow_run:\n    workflows: [x]"), null), ["self_hosted_triggers_changed"]);
   // Environments: any change to a workflow that names one, added or removed, quoted or in a flow mapping.
-  const withEnv = hosted.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    environment: clued-release\n");
+  const withEnv = hosted.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    environment: whimwren-release\n");
   assert.deepEqual(ownerReviewFindings(withEnv, hosted), ["environment_workflow_changed"]);
   assert.deepEqual(ownerReviewFindings(hosted, withEnv), ["environment_workflow_changed"]);
-  assert.ok(workflowHasEnvironment(hosted.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    \"environment\": clued-admission\n")));
-  assert.ok(workflowHasEnvironment("x: { name: \"a #\", environment: clued-release }\n"), "a quoted # is not a comment");
+  assert.ok(workflowHasEnvironment(hosted.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    \"environment\": whimwren-admission\n")));
+  assert.ok(workflowHasEnvironment("x: { name: \"a #\", environment: whimwren-release }\n"), "a quoted # is not a comment");
   assert.ok(workflowHasEnvironment("    <<: *defaults\n"), "an anchor merge may carry one");
-  assert.equal(workflowHasEnvironment("# secrets live in the clued-release environment: main only\n"), false);
+  assert.equal(workflowHasEnvironment("# secrets live in the whimwren-release environment: main only\n"), false);
   // Secrets: new names, computed names and passing them all on.
   assert.deepEqual([...workflowSecrets("a: ${{ secrets.ONE }} ${{ secrets . TWO }} ${{ secrets.GITHUB_TOKEN }}")].sort(), ["ONE", "TWO"]);
   for (const dynamic of ["${{ secrets[format('X{0}', 1)] }}", "${{ toJSON(secrets) }}", "    secrets: inherit"]) {
@@ -3143,11 +3143,11 @@ test("owner review: the workflows on main that hold an environment are exactly t
     if (workflowHasEnvironment(text)) holders.push(file);
     assert.deepEqual(ownerReviewFindings(text, text).filter((f) => f !== "environment_workflow_changed"), [], file);
   }
-  // MergeAdmission §12.1 (Owner Decision 00b71629): the usage report reads the measurement App's key from clued-admission.
-  // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
-  // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
-  // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
-  // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
+  // MergeAdmission §12.1 (Owner Decision 00b71629): the usage report reads the measurement App's key from whimwren-admission.
+  // The hosted train (PR-己) reads the whimwren-admission App key; task f44b11aa deleted the front main merge workflows.
+  // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in whimwren-release.
+  // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from whimwren-ci-jit (main only).
+  // Task 6794b63f: the release recover job rolls production back under the release lock in whimwren-release.
   // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap was here; deleted with its file
   // after PR-B merged (task 489152fa B5 cleanup), and this list shrinks back with it.
   // External2 交接演习退役（2026-12-24）：两个交接资格工作流和 native617 派发连同文件删除，名单随之去掉它们。
@@ -3172,9 +3172,9 @@ test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with 
   assert.deepEqual(asked.body.p_input, { action: "repo.protected_change", resources: [`repo:o/r/${HEAD}`],
     note: `o/r#452 @ aaaaaaaaaaaa: 1 protected path(s) changed, see https://github.com/o/r/compare/${TIP}...${HEAD} (scripts/ci/whimwren-work-admission.mjs)` });
   assert.equal(asked.body.p_token_hash, sha256Hex("clued_bnd_test"));
-  ({ outcome } = await run(pending, { CLUED_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
+  ({ outcome } = await run(pending, { WHIMWREN_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
   assert.equal(outcome.owner_review.confirm_url, "https://clued.pixelgrav.com/confirm/r1");
-  ({ outcome } = await run(pending, { WHIMWREN_CONFIRM_ORIGIN: "https://example.test/", CLUED_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
+  ({ outcome } = await run(pending, { WHIMWREN_CONFIRM_ORIGIN: "https://example.test/", WHIMWREN_CONFIRM_ORIGIN: "https://clued.pixelgrav.com/" }));
   assert.equal(outcome.owner_review.confirm_url, "https://example.test/confirm/r1", "the new name wins over the old one");
   assert.equal(outcome.admitted, false, "an explicit legacy link still requires the Owner Grant");
   ({ outcome } = await run({ body: { status: "ok", admitted: true, grant: { grant_id: "g1", replayed: true } } }));
@@ -3184,7 +3184,7 @@ test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with 
   ({ outcome } = await run({ status: 404, body: { code: "PGRST202" } }));
   assert.equal(outcome.admitted, false);
   assert.match(outcome.reasons[0], /^owner_review_unavailable:rpc_unavailable/);
-  // Merge Admission step 6: CLUED_OWNER_REVIEW_ENFORCE is retired; unset or
+  // Merge Admission step 6: WHIMWREN_OWNER_REVIEW_ENFORCE is retired; unset or
   // false, the Owner is still asked and the head is still rejected.
   for (const off of RETIRED_SWITCHES) {
     let calls2;
@@ -3253,9 +3253,9 @@ test("evaluate (re-review 10, MAJOR-1/2; 戊′): protected paths are also read 
   assert.match(outcome.owner_review_findings.at(-1), /^protected_path_unknown:/);
   ({ outcome } = await run({ body: { status: "ahead" } }));
   assert.match(outcome.owner_review_findings.at(-1), /^protected_path_unknown:/);
-  // Merge Admission step 6: the retired CLUED_OWNER_REVIEW_ENFORCE unset
+  // Merge Admission step 6: the retired WHIMWREN_OWNER_REVIEW_ENFORCE unset
   // changes nothing; the stale head is not admitted until the Owner approves it.
-  ({ outcome, calls } = await run({ body: { status: "diverged", files: [{ filename: ".github/workflows/x.yml" }] } }, { CLUED_OWNER_REVIEW_ENFORCE: "" }));
+  ({ outcome, calls } = await run({ body: { status: "diverged", files: [{ filename: ".github/workflows/x.yml" }] } }, { WHIMWREN_OWNER_REVIEW_ENFORCE: "" }));
   assert.equal(outcome.admitted, false);
   assert.match(outcome.reasons[0], /^owner_review_required/);
   assert.ok(asked(calls));
@@ -3295,7 +3295,7 @@ test("owner review door (Task 2b2359da, 6c49037d): a passing fault (500 57014, a
   const ask = async (responder) => {
     const { fetchImpl, calls } = fakeFetch({ [DOOR]: responder });
     const waits = [];
-    const result = await ownerReviewDoor(fetchImpl, env({ CLUED_RPC_RETRY_BASE_MS: undefined }), "o/r", HEAD, ROOT, null, { sleep: async (ms) => { waits.push(ms); } });
+    const result = await ownerReviewDoor(fetchImpl, env({ WHIMWREN_RPC_RETRY_BASE_MS: undefined }), "o/r", HEAD, ROOT, null, { sleep: async (ms) => { waits.push(ms); } });
     const doorCalls = calls.filter((c) => c.url.endsWith(OWNER_REVIEW_RPC));
     assert.ok(doorCalls.every((c) => JSON.stringify(c.body) === JSON.stringify(doorCalls[0].body)), "the same request each time");
     return { result, doorCalls: doorCalls.length, waits };
@@ -3334,7 +3334,7 @@ test("reverify (re-review 9, MINOR-4): an unavailable Owner review door leaves t
     // The protected path shows against the base tip (reverifyScript fixes the
     // pull request's own file list).
     [`GET https://api.test/repos/o/r/compare/${TIP}...${"d".repeat(40)}`]: { body: { status: "ahead", files: protectedFiles.body } } });
-  const result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
+  const result = await reverify({ env: env({ WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.blocked, [], JSON.stringify(result));
   assert.deepEqual(result.errors.map((e) => e.pr), [452], JSON.stringify(result));
@@ -3365,7 +3365,7 @@ test("merge slot: needed only when the head contains the tip; held only while li
   assert.deepEqual(mergeSlotState({ ...at, upToDate: false, claim: slotClaim({ trigger_refs: [] }) }),
     { ref: SLOT, tip: TIP, until: null, state: "not_needed" });
   assert.equal(mergeSlotState({ ...at, upToDate: true, claim: admittedPayload.claim }).state, "not_reported",
-    "a Clued service without merge_slot_until is not checked");
+    "a Whimwren service without merge_slot_until is not checked");
   assert.equal(mergeSlotState({ ...at, upToDate: true, claim: null }).state, "not_reported");
   assert.deepEqual(mergeSlotState({ ...at, upToDate: true, claim: slotClaim() }),
     { ref: SLOT, tip: TIP, until: "2026-10-06T10:45:00Z", state: "held" });
@@ -3419,7 +3419,7 @@ test("merge slot: evaluate reports it without changing admission, so the heavy g
 test("merge slot: the app-check step posts the admission check only, never whimwren-merge-slot", async () => {
   const pem = appKeyPem();
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77",
-    CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ADMISSION_PR_NUMBER: "452",
+    WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ADMISSION_PR_NUMBER: "452",
     ADMISSION_MERGE_SLOT_REF: SLOT, ADMISSION_CLAIM_ID: CLAIM, ADMISSION_BASE_REF: "main", ...extra });
   const script = () => fakeFetch({
     [FILES]:files,[PULL]:{body:freshPull({head:{sha:HEAD}})},[VERIFY]:{body:{...admittedPayload,publication_required:false}},
@@ -3442,13 +3442,13 @@ test("merge slot: the app-check step posts the admission check only, never whimw
 test("merge slot: the admission workflow hands no slot state to the app-check step", () => {
   // #1493 stopped posting whimwren-merge-slot; task f44b11aa removed the slot environment it no longer reads.
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-work-admission.yml"), "utf8");
-  const step = text.slice(text.indexOf("- name: Post the result as the clued-admission App"), text.indexOf("--mode app-check"));
+  const step = text.slice(text.indexOf("- name: Post the result as the whimwren-admission App"), text.indexOf("--mode app-check"));
   assert.doesNotMatch(text, /ADMISSION_MERGE_SLOT|ADMISSION_BASE_REF|whimwren-merge-slot/);
   assert.ok(step.includes("ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}"));
 });
 
 test("merge slot: main --mode required writes the slot state for the app-check step", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-slot-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-work-admission-slot-"));
   const out = path.join(dir, "output");
   const eventFile = path.join(dir, "event.json");
   fs.writeFileSync(eventFile, JSON.stringify(withClaim()));
@@ -3470,9 +3470,9 @@ test("merge slot: re-verification posts no whimwren-merge-slot check, whatever t
   const sha = (c) => c.repeat(40);
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
-    freshPull({ number: 460, head: { sha: sha("1") }, body: `x\n\nClued-Work-Claim: ${other}` }), // slot lapsed
-    freshPull({ number: 461, head: { sha: sha("2") }, body: `x\n\nClued-Work-Claim: ${other}` }), // slot check already failed
-    freshPull({ number: 462, head: { sha: sha("3") }, body: `x\n\nClued-Work-Claim: ${other}` }), // behind main now
+    freshPull({ number: 460, head: { sha: sha("1") }, body: `x\n\nWhimwren-Work-Claim: ${other}` }), // slot lapsed
+    freshPull({ number: 461, head: { sha: sha("2") }, body: `x\n\nWhimwren-Work-Claim: ${other}` }), // slot check already failed
+    freshPull({ number: 462, head: { sha: sha("3") }, body: `x\n\nWhimwren-Work-Claim: ${other}` }), // behind main now
   ];
   const slotCheck = (head, id, conclusion) => appCheckRun({ id, name: MERGE_SLOT_CHECK_NAME, head_sha: head, conclusion, external_id: `pr:0:run:${id}` });
   const checksFor = (head) => ({
@@ -3486,7 +3486,7 @@ test("merge slot: re-verification posts no whimwren-merge-slot check, whatever t
     [COMPARE]: (call) => ({ body: { status: call.url.endsWith(`/compare/${TIP}...${sha("3")}`) ? "diverged" : "ahead", files: [] } }),
     [`GET https://api.test/repos/o/r/compare/${TIP}...`]: { body: { status: "ahead", files: [] } },
   });
-  const result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
+  const result = await reverify({ env: env({ WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[460, "ADMITTED"], [461, "ADMITTED"], [462, "ADMITTED"]]);
@@ -3496,11 +3496,11 @@ test("merge slot: re-verification posts no whimwren-merge-slot check, whatever t
 });
 
 test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a transient door does not stop re-verification", async () => {
-  // Merge Admission step 6: with CLUED_WORK_ADMISSION_ENFORCE unset the slot
+  // Merge Admission step 6: with WHIMWREN_WORK_ADMISSION_ENFORCE unset the slot
   // is checked as always (it was reported as not_checked before).
   const { fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead", files: [] } },
     [VERIFY]: { body: { ...admittedPayload, verified_at: VERIFIED_AT, claim: slotClaim({ merge_slot_until: null }) } } });
-  const unset = await evaluateIn({ env: env({ CLUED_WORK_ADMISSION_ENFORCE: "" }), event: withClaim(), eventName: "pull_request", fetchImpl });
+  const unset = await evaluateIn({ env: env({ WHIMWREN_WORK_ADMISSION_ENFORCE: "" }), event: withClaim(), eventName: "pull_request", fetchImpl });
   assert.deepEqual([unset.admitted, unset.merge_slot.state, unset.merge_slot.observed], [true, "missing", undefined]);
   assert.equal(mergeSlotOutputs(unset)[0], "merge_slot=missing");
 
@@ -3512,7 +3512,7 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
   let { fetchImpl: f1, calls } = reverifyScript([freshPull({ number: 470, head: { sha: sha("4") } })], (head) => both(head, 470), {
     "POST https://api.test/repos/o/r/check-runs": () => ({ status: 201, body: { id: 7000 + posts++ } }),
   });
-  let result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
+  let result = await reverify({ env: env({ WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl: f1, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors, [], JSON.stringify(result));
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check ?? APP_CHECK_NAME]), [[470, APP_CHECK_NAME]]);
@@ -3521,12 +3521,12 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
 
   // #471: a protected change whose Owner review door is down: neither check is touched.
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
-  ({ fetchImpl: f1, calls } = reverifyScript([freshPull({ number: 471, head: { sha: sha("5") }, body: `x\n\nClued-Work-Claim: ${other}` })],
+  ({ fetchImpl: f1, calls } = reverifyScript([freshPull({ number: 471, head: { sha: sha("5") }, body: `x\n\nWhimwren-Work-Claim: ${other}` })],
     (head) => both(head, 471), {}, { 'o/r#471': other }));
   const protectedFiles = async (url, init) => (String(url).startsWith("https://api.test/repos/o/r/pulls/471/files")
     ? { ok: true, status: 200, headers: { get: () => null }, json: async () => [{ filename: "scripts/ci/x.mjs" }, { filename: "docs/x.md" }], text: async () => "" }
     : f1(url, init));
-  result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
+  result = await reverify({ env: env({ WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl: protectedFiles, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors.map((e) => e.pr), [471], JSON.stringify(result));
   assert.match(result.errors[0].error, /Owner review door is unavailable/);
@@ -3661,7 +3661,7 @@ async function requiredDispatch({ inputs = { pr: '452', head: HEAD }, current = 
   const pr = independentEvent().pull_request;
   Object.assign(pr, { state: 'open', head: { ...pr.head, ref: 'claude/g3' } }, current);
   const self = { id: 9001, head_sha: HEAD, head_branch: 'claude/g3', event: 'workflow_dispatch', run_attempt: 1,
-    path: '.github/workflows/clued-required-tests.yml', created_at: RUN_CREATED, actor: { login: 'o', type: 'User' } };
+    path: '.github/workflows/whimwren-required-tests.yml', created_at: RUN_CREATED, actor: { login: 'o', type: 'User' } };
   let prReads = 0;
   const fake = fakeFetch({ ...SELF_RUN, ...Object.fromEntries(Object.entries(jobs).map(([id, value]) =>
     [`GET https://api.test/repos/o/r/actions/runs/${id.split(':')[0]}/attempts/${id.split(':')[1] ?? 1}/jobs`,
@@ -3670,12 +3670,12 @@ async function requiredDispatch({ inputs = { pr: '452', head: HEAD }, current = 
     moveAfterGate && ++prReads > 1 ? { ...pr, head: { ...pr.head, sha: BASE } } : pr }),
     [CHECKS]: { body: { check_runs: checks } },
     [`POST ${EPOCH_URL}`]: { body: { status: 'ok', guard_required: true, epoch_current: epoch } },
-    [`GET https://api.test/repos/o/r/actions/workflows/clued-required-tests.yml/runs`]: {
+    [`GET https://api.test/repos/o/r/actions/workflows/whimwren-required-tests.yml/runs`]: {
       body: { total_count: truncated ? 101 : others.length + 1, workflow_runs: [self, ...others] } } });
   const outcome = await gate({ env: env({ WHIMWREN_ADMISSION_GATE_SOURCE: INDEPENDENT_GATE_SOURCE,
     WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: '0', GITHUB_ACTOR: 'o', GITHUB_REPOSITORY_OWNER: 'o',
     GITHUB_SHA: HEAD, GITHUB_REF: 'refs/heads/claude/g3', GITHUB_REF_NAME: 'claude/g3',
-    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/clued-required-tests.yml@refs/heads/claude/g3', ...overrides }),
+    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/claude/g3', ...overrides }),
     event: { inputs, repository: { default_branch: 'main' } }, eventName: 'workflow_dispatch', fetchImpl: fake.fetchImpl });
   return { outcome, calls: fake.calls };
 }
@@ -3688,9 +3688,9 @@ test('G3 dispatch: current open PR/head needs the original Native admission and 
 });
 
 const skippedDispatchRun = (overrides = {}) => ({ id: 8001, head_sha: HEAD, event: 'pull_request', status: 'completed', run_attempt: 1,
-  actor: { login: 'clued-admission[bot]', type: 'Bot' }, ...overrides });
+  actor: { login: 'whimwren-admission[bot]', type: 'Bot' }, ...overrides });
 const skippedDispatchJobs = () => [{ id: 80, name: 'admission-gate', head_sha: HEAD, status: 'completed', conclusion: 'success' },
-  ...['ci-suites-skipped', 'clued-cloud-tests-skipped', 'migration-verify-skipped'].map((name, i) =>
+  ...['ci-suites-skipped', 'whimwren-cloud-tests-skipped', 'migration-verify-skipped'].map((name, i) =>
     ({ id: 81 + i, name, head_sha: HEAD, status: 'completed', conclusion: 'skipped' }))];
 
 test('bot head dispatch: Owner recovers completed PR runs whose heavy jobs all skipped', async () => {
@@ -3764,14 +3764,14 @@ test("independent gate: App 5368905's bound whimwren-work-admission success for 
   assert.match(refused.reasons[0], /concluded failure/);
 });
 
-// Whimwren 改名 B7 第 3 步：App 5368905 的写侧（work/ 的发布器）已改发新名，这一条检查只按新名读；旧名 kooyumi-work-admission
+// Whimwren 改名 B7 第 3 步：App 5368905 的写侧（work/ 的发布器）已改发新名，这一条检查只按新名读；旧名 whimwren-work-admission
 // 不再读也不再认；App 5368905（app.id）的守卫保留。
-test("B7-3 independent gate: whimwren-work-admission of App 5368905 admits; the old name kooyumi-work-admission is refused", async () => {
+test("B7-3 independent gate: whimwren-work-admission of App 5368905 admits; the old name whimwren-work-admission is refused", async () => {
   const renamed = await independentGate([nativeCheck({ name: "whimwren-work-admission" })]);
   assert.deepEqual([renamed.outcome.admitted, renamed.outcome.verdict], [true, "ADMITTED"]);
   assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=whimwren-work-admission&filter=all")));
-  assert.ok(!renamed.calls.some((call) => call.url.includes("check_name=kooyumi-work-admission")), "旧名不再读");
-  const old = await independentGate([nativeCheck({ name: "kooyumi-work-admission" })], { envOverrides: { WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0" } });
+  assert.ok(!renamed.calls.some((call) => call.url.includes("check_name=whimwren-work-admission")), "旧名不再读");
+  const old = await independentGate([nativeCheck({ name: "whimwren-work-admission" })], { envOverrides: { WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "0" } });
   assert.deepEqual([old.outcome.admitted, old.outcome.verdict], [false, "ADMISSION_PENDING"], "旧名成功：不放行");
   // 一红一绿按 id 最新的那条判。
   assert.equal((await independentGate([nativeCheck({ id: 40, conclusion: "failure" }),
@@ -3781,7 +3781,7 @@ test("B7-3 independent gate: whimwren-work-admission of App 5368905 admits; the 
   assert.deepEqual([red.admitted, red.verdict], [false, "REJECTED"], "新名那条更新且红：按最新一条判");
   // 旧名那条更新且绿，新名那条红：旧名不算，按新名那条判。
   const oldGreen = (await independentGate([nativeCheck({ id: 40, conclusion: "failure" }),
-    nativeCheck({ id: 51, name: "kooyumi-work-admission" })])).outcome;
+    nativeCheck({ id: 51, name: "whimwren-work-admission" })])).outcome;
   assert.deepEqual([oldGreen.admitted, oldGreen.verdict], [false, "REJECTED"], "旧名那条绿不算");
   // 新名由别的 App 发（不是 5368905）→ 拒。
   for (const app of [{ id: 999 }, { id: 15368 }, { id: 5164952 }]) {
@@ -3803,7 +3803,7 @@ test("B7-3 independent gate: whimwren-work-admission of App 5368905 admits; the 
 test("independent gate: same-name checks of other Apps, other heads, unbound ids or summaries never admit", async () => {
   for (const [label, list, verdict] of [
     ["GitHub Actions", [nativeCheck({ app: { id: 15368 } })], "ADMISSION_PENDING"],
-    ["clued-admission App", [nativeCheck({ app: { id: 5164952 } })], "ADMISSION_PENDING"],
+    ["whimwren-admission App", [nativeCheck({ app: { id: 5164952 } })], "ADMISSION_PENDING"],
     ["another App", [nativeCheck({ app: { id: 999 } })], "ADMISSION_PENDING"],
     ["another head", [nativeCheck({ head_sha: BASE })], "ADMISSION_PENDING"],
     ["an admission-run id", [nativeCheck({ external_id: "pr:452:run:77" })], "REJECTED"],
@@ -3855,7 +3855,7 @@ test("independent gate: polls about every 30 seconds for at most 10 minutes, the
 
 // --- Repair re-run of the independent gate: a slow independent CI makes attempt 1 end in ADMISSION_PENDING with every
 // heavy job skipped; "Re-run all jobs" is admitted once the admission settled, and only while no heavy job of the head ever ran.
-const HEAVY_JOBS = ["clued-cloud-tests", "ci-suites", "migration-verify"];
+const HEAVY_JOBS = ["whimwren-cloud-tests", "ci-suites", "migration-verify"];
 const attemptJob = (id, name, conclusion, overrides = {}) => ({ id, name, head_sha: HEAD, status: "completed", conclusion, ...overrides });
 const pendingNote = { title: "admission-gate", message: "ADMISSION_PENDING: whimwren-work-admission of App 5368905 for #452 has posted no check after 600s; heavy jobs are skipped." };
 const refusedNote = { title: "admission-gate", message: "RERUN_REFUSED: run attempt 2: the independent CI admission allows one repair re-run; push a new commit; this re-run did not run the heavy jobs." };
@@ -3874,8 +3874,8 @@ const incidentRefusal = {
   notes: timeoutIncident.refused_annotation,
 };
 const stagingRef = "refs/heads/clued-train/staging";
-const stagingActor = "clued-ci-checks-turing-20261018[bot]";
-const stagingWorkflow = ".github/workflows/clued-required-tests.yml";
+const stagingActor = "whimwren-ci-checks-turing-20261018[bot]";
+const stagingWorkflow = ".github/workflows/whimwren-required-tests.yml";
 const recoveryWorkflowPath = `https://api.test/repos/o/r/actions/workflows/${timeoutIncident.workflow_id}/runs`;
 const recoveryJobsPath = "https://api.test/repos/o/r/actions/runs/7000/jobs";
 const recoveredAt = "2026-11-18T10:44:00Z";
@@ -3961,7 +3961,7 @@ test("independent gate repair re-run: an earlier attempt that ran any heavy job 
   for (const conclusion of ["success", "failure", "cancelled"]) {
     const { outcome } = await repairGate([earlierAttempt(1), earlierAttempt(2, { heavy: [conclusion, "skipped", "skipped"], notes: [] })]);
     assert.deepEqual([conclusion, outcome.admitted, outcome.verdict], [conclusion, false, "RERUN_REFUSED"]);
-    assert.match(outcome.reasons[0], /attempt 2 already ran clued-cloud-tests/);
+    assert.match(outcome.reasons[0], /attempt 2 already ran whimwren-cloud-tests/);
   }
   // A later attempt does not hide an earlier one that ran.
   assert.equal((await repairGate([earlierAttempt(1, { heavy: ["success", "success", "success"] }), earlierAttempt(2), earlierAttempt(3)])).outcome.verdict, "RERUN_REFUSED");
@@ -4079,7 +4079,7 @@ test("independent gate environment re-run: a network failure or a setup death of
   const net = await repairGate([ranAttempt(1, [netFail, pass, pass])]);
   assert.deepEqual([net.outcome.admitted, net.outcome.verdict], [true, "ADMITTED"]);
   assert.deepEqual(net.outcome.repair_rerun, { attempt: 2, earlier_attempts: [{ attempt: 1, heavy_jobs: 3,
-    environment_failure: ["clued-cloud-tests"], environment_failure_kinds: { "clued-cloud-tests": "network" } }] });
+    environment_failure: ["whimwren-cloud-tests"], environment_failure_kinds: { "whimwren-cloud-tests": "network" } }] });
   assert.ok(net.extra.some((call) => /\/actions\/jobs\/101\/logs$/.test(call.url)), "the failed job's log was read");
   assert.ok([...net.calls, ...net.extra].every((call) => call.method === "GET" || call.url === EPOCH_URL), "read-only");
   // Setup death needs no log: the step record alone is the evidence.
@@ -4253,11 +4253,11 @@ test("github read retry (Task 6c49037d): 408/429/500/502/503/504 and network err
   assert.equal((await wrapped(`${API}/repos/o/r/x`, { method: "POST" })).status, 502);
   assert.equal((await wrapped(`${PUBLIC.url}/rest/v1/rpc/whimwren_work_verify_v1`, { method: "GET" })).status, 200);
   assert.equal(calls.length, 2);
-  // Wrapping twice does not multiply the attempts; the pause scales with CLUED_GITHUB_RETRY_BASE_MS.
+  // Wrapping twice does not multiply the attempts; the pause scales with WHIMWREN_GITHUB_RETRY_BASE_MS.
   ({ fetchImpl, calls } = scriptedFetch([502]));
   const slept = [];
-  const once = withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API, CLUED_GITHUB_RETRY_BASE_MS: "50" }, { sleep: async (ms) => { slept.push(ms); } });
-  await withGithubReadRetry(once, { GITHUB_API_URL: API, CLUED_GITHUB_RETRY_BASE_MS: "50" }, { sleep: async (ms) => { slept.push(ms); } })(`${API}/repos/o/r/x`);
+  const once = withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API, WHIMWREN_GITHUB_RETRY_BASE_MS: "50" }, { sleep: async (ms) => { slept.push(ms); } });
+  await withGithubReadRetry(once, { GITHUB_API_URL: API, WHIMWREN_GITHUB_RETRY_BASE_MS: "50" }, { sleep: async (ms) => { slept.push(ms); } })(`${API}/repos/o/r/x`);
   assert.deepEqual([calls.length, slept], [3, [50, 100]]);
 });
 
@@ -4296,7 +4296,7 @@ test("independent gate: a transient 502 is retried inside the wait budget; an ou
 
 test("independent gate repair re-run: an attempt that ended in a GitHub API outage ran no heavy job and allows the one repair", async () => {
   // Run the real main() on attempt 1 with the API down for the whole retry, then feed its own annotation to the repair.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-work-admission-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-work-admission-"));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(independentEvent()));
   const down = (status) => fakeFetch({ ...SELF_RUN, [CHECKS]: { status, body: {} } });
@@ -4307,7 +4307,7 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   try {
     console.error = (text) => { errors.push(String(text)); };
     console.log = () => {};
-    code = await main(["--mode", "gate"], { ...env({ WHIMWREN_ADMISSION_GATE_SOURCE: INDEPENDENT_GATE_SOURCE, CLUED_GITHUB_RETRY_BASE_MS: "0" }),
+    code = await main(["--mode", "gate"], { ...env({ WHIMWREN_ADMISSION_GATE_SOURCE: INDEPENDENT_GATE_SOURCE, WHIMWREN_GITHUB_RETRY_BASE_MS: "0" }),
       GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: path.join(dir, "out"), GITHUB_STEP_SUMMARY: path.join(dir, "sum") }, down(502).fetchImpl);
   } finally { console.error = original; console.log = originalLog; }
   assert.equal(code, 1);
@@ -4336,10 +4336,10 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   }
 });
 
-// B7 第 3 步：准入注解标题读侧只认新名 whimwren-work-admission；旧名 kooyumi-work-admission 标题的注解不再算 API 故障。
-test("B7-3: an admission annotation titled whimwren-work-admission is read; the old title kooyumi-work-admission is refused", async () => {
+// B7 第 3 步：准入注解标题读侧只认新名 whimwren-work-admission；旧名 whimwren-work-admission 标题的注解不再算 API 故障。
+test("B7-3: an admission annotation titled whimwren-work-admission is read; the old title whimwren-work-admission is refused", async () => {
   const message = "GitHub API /repos/o/r/pulls/452 could not be reached after 3 attempts (fetch failed)";
-  for (const [title, admitted, verdict] of [["whimwren-work-admission", true, "ADMITTED"], ["kooyumi-work-admission", false, "RERUN_REFUSED"]]) {
+  for (const [title, admitted, verdict] of [["whimwren-work-admission", true, "ADMITTED"], ["whimwren-work-admission", false, "RERUN_REFUSED"]]) {
     const { outcome } = await repairGate([earlierAttempt(1, { notes: [{ title, message }] })]);
     assert.deepEqual([title, outcome.admitted, outcome.verdict], [title, admitted, verdict]);
   }
@@ -4421,7 +4421,7 @@ test('typed manual actor retains exact full Source/FullRole gate while generic P
 // ACTOR_WORKFLOW，PR-B 已把它换成后继名，所以改名路径不再放行；后继名的 modified/added 只有内容仍是已登记
 // Source/完整 roles 才放下 actor_Source_FullRoles_not_registered。过渡行与这段断言在批三或 B7 删。
 test('B4 批二：actor Source 登记在后继名，内容一致才放下 actor gate，改名路径仍有这条 gate',async()=>{
- const previous='.github/workflows/clued-standard-runner-actor-qualification.yml',file=ACTOR_WORKFLOW,
+ const previous='.github/workflows/whimwren-standard-runner-actor-qualification.yml',file=ACTOR_WORKFLOW,
    text=ACTOR_SOURCE_TEXT,code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
  const judge=async(files,headText=text)=>(await admissionModule.prFileFindings({readAt:async(name,ref)=>ref==='HEAD'?headText:text,
    repository:'tdoljyj/cross-memory-system',files,headSha:'HEAD',baseSha:'BASE',changedFiles:files.length})).gate;
@@ -4483,7 +4483,7 @@ test('trusted admission catalogue reader permits only the profile through 2 MiB 
 test('historical G4 gate-only cutover uses the registered Native gate without changing its execution routes', async () => {
   const file = '.github/workflows/whimwren-g4-database.yml';
   const text = g4GateSource;
-  // 丁′ (Decision 3ba39ac0): clued-required-tests.yml has no gate any more; the G4 gate is held by its digest alone.
+  // 丁′ (Decision 3ba39ac0): whimwren-required-tests.yml has no gate any more; the G4 gate is held by its digest alone.
   const gateJob = value => admissionModule.workflowJobs(value).find(job => job.name === 'admission-gate');
   assert.equal(admissionModule.sha256Hex(gateJob(text).lines.join('\n')),
     '9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2');
@@ -4508,18 +4508,18 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   assert.deepEqual(gateFindings(text, text), []);
   // B4 批三 PR-β：改名后新文件的 blob（与旧 12f2966f 只差名字、paths 与 REUSE_WORKFLOW）。
   // Whimwren 改名 B5-T2：作业先定 CLOUD_APP 再按它进应用目录，paths 列新旧两个前缀（was 5ad17c4b…）。
-  // Whimwren 改名 B7：runs-on 标签 clued → whimwren，别的不变（was 19a39f9b…，预登记见 scan-start-prereg）。
+  // Whimwren 改名 B7：runs-on 标签 whimwren → whimwren，别的不变（was 19a39f9b…，预登记见 scan-start-prereg）。
   // Whimwren 改名 B7 第 3 步：显示名 Whimwren G4 Database Gate → whimwren-g4-database，别的不变（was 1fc30c08…）。
-  // Whimwren 改名 B7：tested-tree 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变（was 84295c02…）。
-  // Whimwren 改名 B7（收尾）：tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json，别的不变（was 9091ddca…）。
+  // Whimwren 改名 B7：tested-tree 工件名 whimwren-tested-tree-… 改成 whimwren-tested-tree-…，别的不变（was 84295c02…）。
+  // Whimwren 改名 B7（收尾）：tested-tree 临时文件 whimwren-tested-tree.json 改成 whimwren-tested-tree.json，别的不变（was 9091ddca…）。
   // Whimwren 改名 B4：门的两个作业变量只设新名 WHIMWREN_ADMISSION_GATE_*，别的不变（was 0a7c68f1…）。
-  // Whimwren 改名 B7（G4 docker 前缀）：并发组、作业变量 CLUED_G4_*、项目名前缀与诊断文件名改成 whimwren-g4 / WHIMWREN_G4_*，
+  // Whimwren 改名 B7（G4 docker 前缀）：并发组、作业变量 WHIMWREN_G4_*、项目名前缀与诊断文件名改成 whimwren-g4 / WHIMWREN_G4_*，
   // 门作业不变（was 1d95352e…）。
-  const g4PrefixUnrename = (value) => [['  group: whimwren-g4-database-${{ github.ref }}', '  group: clued-g4-database-${{ github.ref }}', 1],
-    ['export WHIMWREN_G4_START_LOCK_FD=9', 'export CLUED_G4_START_LOCK_FD=9', 2],
-    ['export WHIMWREN_G4_FRESH_PROJECT="whimwren-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"', 'export CLUED_G4_FRESH_PROJECT="clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"', 2],
-    ["if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''", "if: always() && env.CLUED_G4_FRESH_PROJECT != ''", 4],
-    ['${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json', '${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json', 2]]
+  const g4PrefixUnrename = (value) => [['  group: whimwren-g4-database-${{ github.ref }}', '  group: whimwren-g4-database-${{ github.ref }}', 1],
+    ['export WHIMWREN_G4_START_LOCK_FD=9', 'export WHIMWREN_G4_START_LOCK_FD=9', 2],
+    ['export WHIMWREN_G4_FRESH_PROJECT="whimwren-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"', 'export WHIMWREN_G4_FRESH_PROJECT="whimwren-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"', 2],
+    ["if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''", "if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''", 4],
+    ['${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json', '${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json', 2]]
     .reduce((t, [now, old, count]) => { assert.equal(t.split(now).length, count + 1, now); return t.replaceAll(now, old); }, value);
   assert.equal(workflowBlob(text), '7ad3cadd18fa88404b6c71785ea40459c7fe4061');
   assert.equal(workflowBlob(g4PrefixUnrename(text)), '1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c');
@@ -4604,7 +4604,7 @@ const when='2026-11-17T07:00:00Z';
 function fixture(){
  const pr={number:452,state:'open',user:owner,head:{sha:head,ref:'feature',repo:{full_name:repo}},base:{sha:base,ref:'main',repo:{full_name:repo,default_branch:'main'}}};
  const event={action:'synchronize',pull_request:pr};
- const run={id:9001,run_attempt:1,event:'pull_request',head_sha:head,head_branch:'feature',repository:{full_name:repo},head_repository:{full_name:repo},path:'.github/workflows/clued-required-tests.yml',actor:bot,triggering_actor:bot,created_at:'2026-11-17T07:01:00Z'};
+ const run={id:9001,run_attempt:1,event:'pull_request',head_sha:head,head_branch:'feature',repository:{full_name:repo},head_repository:{full_name:repo},path:'.github/workflows/whimwren-required-tests.yml',actor:bot,triggering_actor:bot,created_at:'2026-11-17T07:01:00Z'};
  const env={GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_OWNER:'o',GITHUB_EVENT_NAME:'pull_request',GITHUB_ACTOR:bot.login,GITHUB_TRIGGERING_ACTOR:bot.login,GITHUB_RUN_ID:'9001',GITHUB_RUN_ATTEMPT:'1',GITHUB_REF:'refs/pull/452/merge',GITHUB_HEAD_REF:'feature',GITHUB_BASE_REF:'main',WHIMWREN_ADMISSION_GATE_SOURCE:INDEPENDENT_GATE_SOURCE,WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'0',GITHUB_API_URL:'https://api.test',GITHUB_TOKEN:'fixture',GITHUB_WORKSPACE:ROOT};
  // Resolve the original checkout without ambient credentials.
  env.GITHUB_WORKSPACE=ROOT;
@@ -4623,7 +4623,7 @@ function fixture(){
   if(route===`/repos/${repo}/actions/runs/9001`)return run;
   if(route===`/repos/${repo}/actions/runs/77`)return f.legacyOrigin;
   if(route===`/repos/${repo}/actions/runs/78`)return {...f.legacyOrigin,id:78,created_at:'2026-11-17T06:59:00Z'};
-  if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[]};
+  if(route.includes('/actions/workflows/whimwren-work-admission.yml/runs'))return {workflow_runs:[]};
   if(route.includes('/actions/workflows/whimwren-work-admission.yml/runs'))return {workflow_runs:[]};
   throw new Error(`unscripted ${route}`);
  };
@@ -4672,32 +4672,32 @@ test('B8-Q1：checkFor 认新 slug whimwren-admission，陌生 slug 仍拒', asy
 test('Native proof cannot qualify through an undeclared source',async()=>{
  const f=fixture();delete f.env.WHIMWREN_ADMISSION_GATE_SOURCE;assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,false);
 });
-// Whimwren 改名 B4：门的作业变量先认 WHIMWREN_ADMISSION_GATE_*，非空就用它；没有再认旧的 CLUED_ADMISSION_GATE_*。
-test('The gate source and wait fall back to the old CLUED_ADMISSION_GATE_ names',async()=>{
- const f=fixture();f.env.CLUED_ADMISSION_GATE_SOURCE=f.env.WHIMWREN_ADMISSION_GATE_SOURCE;delete f.env.WHIMWREN_ADMISSION_GATE_SOURCE;
+// Whimwren 改名 B4：门的作业变量先认 WHIMWREN_ADMISSION_GATE_*，非空就用它；没有再认旧的 WHIMWREN_ADMISSION_GATE_*。
+test('The gate source and wait fall back to the old WHIMWREN_ADMISSION_GATE_ names',async()=>{
+ const f=fixture();f.env.WHIMWREN_ADMISSION_GATE_SOURCE=f.env.WHIMWREN_ADMISSION_GATE_SOURCE;delete f.env.WHIMWREN_ADMISSION_GATE_SOURCE;
  assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true,'the old source name still declares the native source');
  f.env.WHIMWREN_ADMISSION_GATE_SOURCE='';assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true,'an empty new name is not set');
- assert.equal(gateSetting({WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'5',CLUED_ADMISSION_GATE_WAIT_SECONDS:'7'},'WAIT_SECONDS'),'5');
- assert.equal(gateSetting({CLUED_ADMISSION_GATE_WAIT_SECONDS:'7'},'WAIT_SECONDS'),'7');
+ assert.equal(gateSetting({WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'5',WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'7'},'WAIT_SECONDS'),'5');
+ assert.equal(gateSetting({WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'7'},'WAIT_SECONDS'),'7');
  assert.equal(gateSetting({},'WAIT_SECONDS'),undefined);
 });
 function legacyFixture(){
  const f=fixture();
- for(const c of [f.current,f.prior])Object.assign(c,{name:'whimwren-admission-verified',app:{id:5164952,slug:'clued-admission'},external_id:'pr:452:run:77',output:{title:'normal · code · reruns 1'}});
+ for(const c of [f.current,f.prior])Object.assign(c,{name:'whimwren-admission-verified',app:{id:5164952,slug:'whimwren-admission'},external_id:'pr:452:run:77',output:{title:'normal · code · reruns 1'}});
  f.prior.external_id='pr:452:run:78';
- f.legacyOrigin={id:77,event:'pull_request_target',path:'.github/workflows/clued-work-admission.yml',status:'completed',conclusion:'success',repository:{full_name:repo},head_repository:{full_name:repo},created_at:'2026-11-17T06:59:00Z',actor:owner};
+ f.legacyOrigin={id:77,event:'pull_request_target',path:'.github/workflows/whimwren-work-admission.yml',status:'completed',conclusion:'success',repository:{full_name:repo},head_repository:{full_name:repo},created_at:'2026-11-17T06:59:00Z',actor:owner};
  return f;
 }
 // B4 批三 PR-α（双认）：准入工作流按文件查两个名字；prior admission 运行落在 whimwren-work-admission.yml 下也接受；g4/handover 新名算派发门控。
 // 修前红：ADMISSION_WORKFLOWS 不存在，DISPATCH_GATED_WORKFLOWS 只有旧名，priorRun.path 只认旧名。
 test('B4 批三双认：准入工作流两个文件名都认，g4/handover 新名在派发门控名单里', async () => {
-  assert.ok(ADMISSION_WORKFLOWS.includes('clued-work-admission.yml'));
+  assert.ok(ADMISSION_WORKFLOWS.includes('whimwren-work-admission.yml'));
   assert.ok(ADMISSION_WORKFLOWS.includes('whimwren-work-admission.yml'));
   assert.ok(DISPATCH_GATED_WORKFLOWS.includes('whimwren-g4-database.yml'));
   // 旧名仍在（PR-α 不删过渡）。
-  assert.ok(DISPATCH_GATED_WORKFLOWS.includes('clued-g4-database.yml'));
+  assert.ok(DISPATCH_GATED_WORKFLOWS.includes('whimwren-g4-database.yml'));
   // External2 退役：两个 handover 工作流新旧名都已从派发门控名单去掉。
-  for (const file of ['whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml', 'clued-handover-external-qualification.yml', 'clued-handover-disposable-idle.yml'])
+  for (const file of ['whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml', 'whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml'])
     assert.ok(!DISPATCH_GATED_WORKFLOWS.includes(file), file);
 });
 test('B4 批三双认：prior admission 运行落在 whimwren-work-admission.yml 下也接受', async () => {
@@ -4717,7 +4717,7 @@ test('Native-source gate takes the settled hosted admission of its event (task f
  f.legacyOrigin.created_at='2026-11-17T07:01:00Z';
  f.read=async route=>{
   if(route.includes('check_name=whimwren-work-admission'))return {total_count:0,check_runs:[]};
-  if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[f.legacyOrigin]};
+  if(route.includes('/actions/workflows/whimwren-work-admission.yml/runs'))return {workflow_runs:[f.legacyOrigin]};
   return read(route);
  };
  const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.verdict,r.automation_self_hosted,r.admission_source],[true,'ADMITTED',true,'independent-ci-native-work-admission'],JSON.stringify(r));assert.equal(f.epochReads,2);
@@ -4745,7 +4745,7 @@ for(const [label,change,reason]of legacyDenials)test(`Legacy automation still re
 // main c7c16f37 into 8d19f2e8, whose head never got a whimwren-work-admission; the gate refused the refreshed head
 // with trusted_automation_route:prior_pr_admission_missing although its own Native admission had succeeded.
 // Recorded before the Whimwren rename (B7): replayed under the new check names, the only ones readers accept since step 3.
-const underNewCheckNames=text=>text.replace(/kooyumi-(work-admission|admission-verified|merge-slot|main-merge)/g,'whimwren-$1');
+const underNewCheckNames=text=>text.replace(/whimwren-(work-admission|admission-verified|merge-slot|main-merge)/g,'whimwren-$1');
 const R1235=JSON.parse(underNewCheckNames(fs.readFileSync(path.join(ROOT,'scripts/ci/fixtures/automation-route-1235-b8f6f5d1.json'),'utf8')));
 function replay1235(){
  const x=structuredClone(R1235),repository=x.repository.full_name,pr=x.pull_request,run=x.run,commit=x.commit;
@@ -4761,7 +4761,7 @@ function replay1235(){
   if(route.includes(`/commits/${from}/check-runs`))return x.prior_head_admission;
   if(route.includes(`/commits/${pr.head.sha}/check-runs`))return x.current_admission;
   if(route===`/repos/${repository}/actions/runs/${run.id}`)return run;
-  if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[]};
+  if(route.includes('/actions/workflows/whimwren-work-admission.yml/runs'))return {workflow_runs:[]};
   if(route.includes('/actions/workflows/whimwren-work-admission.yml/runs'))return {workflow_runs:[]};
   throw new Error(`unscripted ${route}`);
  };
@@ -4799,7 +4799,7 @@ for(const [label,change,reason]of replayDenials)test(`#1235 replay still refuses
 test('#1235 replay without the Native source stays refused for the missing earlier-head admission',async()=>{
  // Non-Native source: the same head and current check read through the legacy branch must still prove the prior head.
  const f=replay1235();
- for(const c of f.x.current_admission.check_runs)Object.assign(c,{name:'whimwren-admission-verified',app:{id:5164952,slug:'clued-admission'},external_id:`pr:${f.pr.number}:run:77`});
+ for(const c of f.x.current_admission.check_runs)Object.assign(c,{name:'whimwren-admission-verified',app:{id:5164952,slug:'whimwren-admission'},external_id:`pr:${f.pr.number}:run:77`});
  f.x.prior_head_admission={total_count:0,check_runs:[]};
  delete f.env.WHIMWREN_ADMISSION_GATE_SOURCE;
  const read=f.read;f.read=async route=>route.includes('check_name=whimwren-admission-verified')&&route.includes(`/commits/${f.from}/`)?f.x.prior_head_admission:read(route);
@@ -4896,26 +4896,26 @@ for(const [label,change]of mergedDenials)test(`#1239 constructed scenario (戊, 
 const TREE_REUSE = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/fixtures/main-push-tree-reuse-1178.json'), 'utf8'));
 // #1202's real GitHub replies: its head is the executor bot's merge of main, so the bot triggered the head's runs.
 const TREE_REUSE_1202 = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/fixtures/main-push-tree-reuse-1202.json'), 'utf8'));
-// Both recordings predate R1 (the three scans joined clued-required-tests.yml afterwards): the head's run carries them
+// Both recordings predate R1 (the three scans joined whimwren-required-tests.yml afterwards): the head's run carries them
 // here as a run does now, each a passing job of that run and attempt; the run as recorded is refused (test below).
-// Constructed, after the real lists since R1: the three scans are copies of the list's clued-cloud-tests job with that
+// Constructed, after the real lists since R1: the three scans are copies of the list's whimwren-cloud-tests job with that
 // name replaced by the scan's. An admitted recording has it under its real name and gets real-named scans; a refused
-// recording (#1233, #1239: the expression name ending 'clued-cloud-tests' || 'clued-cloud-tests-skipped') gets the
+// recording (#1233, #1239: the expression name ending 'whimwren-cloud-tests' || 'whimwren-cloud-tests-skipped') gets the
 // three refused expression names, as #1287's refused run 45346386008 lists them. So a refused list counts the gate
 // and every required job, as an admitted one does, and only the names refuse it.
 const R1_SCANS = ['gitleaks', 'trivy', 'contract-placement'];
-const REFUSED_CLOUD_TESTS = "'clued-cloud-tests' || 'clued-cloud-tests-skipped'";
+const REFUSED_CLOUD_TESTS = "'whimwren-cloud-tests' || 'whimwren-cloud-tests-skipped'";
 function withScans(jobs) {
-  const model = jobs.jobs.find((job) => job.name === 'clued-cloud-tests') ??
+  const model = jobs.jobs.find((job) => job.name === 'whimwren-cloud-tests') ??
     jobs.jobs.find((job) => job.name.endsWith(REFUSED_CLOUD_TESTS));
-  if (!model) assert.fail(`withScans: no clued-cloud-tests job, real-named or refused, to copy the scans from; jobs: ${JSON.stringify(jobs.jobs.map((job) => job.name))}`);
-  jobs.jobs.push(...R1_SCANS.map((name, i) => ({ ...model, id: model.id + 1000 + i, name: model.name.replaceAll('clued-cloud-tests', name) })));
+  if (!model) assert.fail(`withScans: no whimwren-cloud-tests job, real-named or refused, to copy the scans from; jobs: ${JSON.stringify(jobs.jobs.map((job) => job.name))}`);
+  jobs.jobs.push(...R1_SCANS.map((name, i) => ({ ...model, id: model.id + 1000 + i, name: model.name.replaceAll('whimwren-cloud-tests', name) })));
   jobs.total_count += R1_SCANS.length;
 }
 function treeReuseCase(workflow, mutate = () => {}, fixture = TREE_REUSE, { scans = true } = {}) {
   const f = structuredClone(fixture);
   const w = f.workflows[workflow];
-  if (scans && workflow === 'clued-required-tests.yml') withScans(w.jobs);
+  if (scans && workflow === 'whimwren-required-tests.yml') withScans(w.jobs);
   const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: f.merge.sha, GITHUB_RUN_ATTEMPT: '1',
     GITHUB_RUN_ID: String(w.push_run.id), GITHUB_ACTOR: w.push_run.actor.login, GITHUB_REPOSITORY_OWNER: f.owner,
     GITHUB_REPOSITORY: f.repository, GITHUB_TOKEN: 'test-only-placeholder',
@@ -4952,7 +4952,7 @@ function treeReuseCase(workflow, mutate = () => {}, fixture = TREE_REUSE, { scan
 const treeReuseGate = (ctx) => admissionModule.gate({ env: ctx.env, event: ctx.event, eventName: ctx.env.GITHUB_EVENT_NAME,
   fetchImpl: ctx.fetchImpl, sleep: async (ms) => { (ctx.sleeps ??= []).push(ms); } });
 
-for (const [label, workflow] of [['T1 Linux', 'clued-required-tests.yml'], ['T1w Windows', 'clued-required-tests-windows.yml']]) {
+for (const [label, workflow] of [['T1 Linux', 'whimwren-required-tests.yml'], ['T1w Windows', 'whimwren-required-tests-windows.yml']]) {
   test(`${label}: #1178's main push is not run again; the head's passing run of the same tree decides`, async () => {
     const ctx = treeReuseCase(workflow);
     const outcome = await treeReuseGate(ctx);
@@ -4969,8 +4969,8 @@ for (const [label, workflow] of [['T1 Linux', 'clued-required-tests.yml'], ['T1w
 
 // 审查 M5（B4 批三 PR-α 双认）：改名后的必需测试文件（whimwren-required-tests*.yml）的 main 推送同样走树复用，
 // 查的是新文件自己的 PR 运行。修前红：mainPushTreeReuse 拿裸文件名查只有旧键的 TARGETS，新名直接不复用（NOT_APPLICABLE）。
-for (const [label, workflow, renamed] of [['Linux', 'clued-required-tests.yml', 'whimwren-required-tests.yml'],
-  ['Windows', 'clued-required-tests-windows.yml', 'whimwren-required-tests-windows.yml']]) {
+for (const [label, workflow, renamed] of [['Linux', 'whimwren-required-tests.yml', 'whimwren-required-tests.yml'],
+  ['Windows', 'whimwren-required-tests-windows.yml', 'whimwren-required-tests-windows.yml']]) {
   test(`双认 ${label}: the main push of ${renamed} reuses the head's passing run of the same tree`, async () => {
     const ctx = treeReuseCase(workflow, (c) => {
       c.env.GITHUB_WORKFLOW_REF = c.env.GITHUB_WORKFLOW_REF.replace(workflow, renamed);
@@ -4988,14 +4988,14 @@ for (const [label, workflow, renamed] of [['Linux', 'clued-required-tests.yml', 
 
 test('T1 Linux: a head run from before the scans joined the required workflow is not reused; the heavy jobs run', async () => {
   for (const fixture of [TREE_REUSE, TREE_REUSE_1202]) {
-    const outcome = await treeReuseGate(treeReuseCase('clued-required-tests.yml', undefined, fixture, { scans: false }));
+    const outcome = await treeReuseGate(treeReuseCase('whimwren-required-tests.yml', undefined, fixture, { scans: false }));
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
     assert.ok(outcome.notices.includes('main push tree reuse: required_jobs_not_passed; the heavy jobs run'), JSON.stringify(outcome));
   }
 });
 
 test('T1: the gate step of #1178 main push exits 0 with admitted=false, so the heavy jobs are skipped', async () => {
-  const ctx = treeReuseCase('clued-required-tests.yml');
+  const ctx = treeReuseCase('whimwren-required-tests.yml');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tree-reuse-'));
   try {
     const eventPath = path.join(dir, 'event.json');
@@ -5012,11 +5012,11 @@ test('T1: the gate step of #1178 main push exits 0 with admitted=false, so the h
 // R1 (FABLE-tree-reuse-close-out §1): a head run the executor bot triggered is same-tree evidence for the two
 // required-test workflows. The heavy jobs carry their real names only after the gate proved the bot's signed merge
 // of main, and the reuse requires those names, so no trust is added.
-for (const [label, workflow, sourceRun] of [['R1 Linux', 'clued-required-tests.yml', 44757766226],
-  ['R1w Windows', 'clued-required-tests-windows.yml', 44757766314]]) {
+for (const [label, workflow, sourceRun] of [['R1 Linux', 'whimwren-required-tests.yml', 44757766226],
+  ['R1w Windows', 'whimwren-required-tests-windows.yml', 44757766314]]) {
   test(`${label}: #1202's main push is not run again; the head's run that the executor bot triggered decides`, async () => {
     const ctx = treeReuseCase(workflow, undefined, TREE_REUSE_1202);
-    assert.deepEqual(ctx.w.runs.workflow_runs[0].actor, { login: 'clued-admission[bot]', id: 337003645, type: 'Bot' });
+    assert.deepEqual(ctx.w.runs.workflow_runs[0].actor, { login: 'whimwren-admission[bot]', id: 337003645, type: 'Bot' });
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
     const why = outcome.reasons.join(' ');
@@ -5028,7 +5028,7 @@ for (const [label, workflow, sourceRun] of [['R1 Linux', 'clued-required-tests.y
 }
 
 test('R1: the gate step of #1202 main push exits 0 with admitted=false, so the heavy jobs are skipped', async () => {
-  const ctx = treeReuseCase('clued-required-tests.yml', undefined, TREE_REUSE_1202);
+  const ctx = treeReuseCase('whimwren-required-tests.yml', undefined, TREE_REUSE_1202);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tree-reuse-'));
   try {
     const eventPath = path.join(dir, 'event.json');
@@ -5063,7 +5063,7 @@ const workflowOfCase = (c) => c.w.runs.workflow_runs[0].path.replace('.github/wo
 const admittedJobs = (c) => {
   const workflow = workflowOfCase(c);
   const jobs = structuredClone(ADMITTED_1242.workflows[workflow].jobs);
-  if (workflow === 'clued-required-tests.yml') withScans(jobs);
+  if (workflow === 'whimwren-required-tests.yml') withScans(jobs);
   for (const job of jobs.jobs) job.run_id = c.w.runs.workflow_runs[0].id;
   return jobs;
 };
@@ -5083,7 +5083,7 @@ const gatePassedAloneJobs = (c) => {
 const inFlight = (c) => { Object.assign(c.w.runs.workflow_runs[0], { status: 'in_progress', conclusion: null }); c.w.jobs = admittedJobs(c); };
 // #1239 at its main push: the PR run in flight (constructed status); its job list is the case's to choose.
 const inFlight1239 = (c) => { Object.assign(c.w.runs.workflow_runs[0], c.f.workflows[workflowOfCase(c)].in_flight_at_push.run_status); };
-const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml'];
+const WORKFLOWS = ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml'];
 
 // The eight cases of FABLE-same-tree-main-push-redesign-20261123 §8 are titled [§8-n]; [§8-8] is the 戊 real replay above.
 for (const workflow of WORKFLOWS) {
@@ -5203,7 +5203,7 @@ for (const workflow of WORKFLOWS) {
 }
 
 // Admitted and in flight, the order of the reads, and the absence of any pause.
-for (const [workflow, sourceRun, jobCount] of [['clued-required-tests.yml', 45028759952, 7], ['clued-required-tests-windows.yml', 45028759940, 2]]) {
+for (const [workflow, sourceRun, jobCount] of [['whimwren-required-tests.yml', 45028759952, 7], ['whimwren-required-tests-windows.yml', 45028759940, 2]]) {
   test(`甲2 (${workflow}, #1233 41c281a50): the head's same-tree PR run is in flight and its gate admitted -> TREE_RUN_IN_FLIGHT, the heavy jobs do not run`, async () => {
     const ctx = treeReuseCase(workflow, inFlight, TREE_REUSE_1233);
     const outcome = await treeReuseGate(ctx);
@@ -5231,7 +5231,7 @@ for (const [workflow, sourceRun, jobCount] of [['clued-required-tests.yml', 4502
 const TREE_REUSE_1284 = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/fixtures/main-push-tree-reuse-1284.json'), 'utf8'));
 const inFlight1284 = (c) => { const at = c.f.workflows[workflowOfCase(c)].in_flight_at_push;
   Object.assign(c.w.runs.workflow_runs[0], at.run_status); c.w.jobs = structuredClone(at.jobs); };
-for (const [workflow, sourceRun, jobCount] of [['clued-required-tests.yml', 45344782001, 7], ['clued-required-tests-windows.yml', 45344781867, 2]]) {
+for (const [workflow, sourceRun, jobCount] of [['whimwren-required-tests.yml', 45344782001, 7], ['whimwren-required-tests-windows.yml', 45344781867, 2]]) {
   test(`甲2 #1284 replies, in-flight state constructed (${workflow}): merged while the head's PR run was going, its gate admitted -> TREE_RUN_IN_FLIGHT, the heavy jobs do not run`, async () => {
     const ctx = treeReuseCase(workflow, inFlight1284, TREE_REUSE_1284, { scans: false });
     const outcome = await treeReuseGate(ctx);
@@ -5247,20 +5247,20 @@ for (const [workflow, sourceRun, jobCount] of [['clued-required-tests.yml', 4534
   });
 }
 
-// withScans meets a list it cannot extend (no real-named and no refused clued-cloud-tests): it fails naming the jobs.
-test('withScans: a job list with neither a real-named nor a refused clued-cloud-tests fails with the job names', () => {
+// withScans meets a list it cannot extend (no real-named and no refused whimwren-cloud-tests): it fails naming the jobs.
+test('withScans: a job list with neither a real-named nor a refused whimwren-cloud-tests fails with the job names', () => {
   const jobs = { total_count: 2, jobs: [{ id: 1, name: 'admission-gate' }, { id: 2, name: 'ci-suites-skipped' }] };
   assert.throws(() => withScans(jobs), (error) => error instanceof assert.AssertionError &&
     error.message.includes('admission-gate') && error.message.includes('ci-suites-skipped'));
 });
 
 test('甲2 (#1178): an owner-triggered head run in flight whose gate admitted is TREE_RUN_IN_FLIGHT too', async () => {
-  const outcome = await treeReuseGate(treeReuseCase('clued-required-tests.yml', inFlight));
+  const outcome = await treeReuseGate(treeReuseCase('whimwren-required-tests.yml', inFlight));
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.tree_reuse?.reason], [false, 'TREE_RUN_IN_FLIGHT', IN_FLIGHT_REASON], JSON.stringify(outcome));
 });
 
 test('甲2: the gate step of #1233 main push with the PR run in flight and admitted exits 0 with admitted=false, so the heavy jobs are skipped', async () => {
-  const ctx = treeReuseCase('clued-required-tests.yml', inFlight, TREE_REUSE_1233);
+  const ctx = treeReuseCase('whimwren-required-tests.yml', inFlight, TREE_REUSE_1233);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tree-reuse-'));
   try {
     const eventPath = path.join(dir, 'event.json');
@@ -5299,7 +5299,7 @@ for (const [label, mutate, code] of IN_FLIGHT_GUARDS) {
 }
 
 test('甲 guard: a re-run (attempt 2) of the main push with the PR run in flight reads nothing and runs the heavy jobs', async () => {
-  const ctx = treeReuseCase('clued-required-tests.yml', (c) => { inFlight(c); c.env.GITHUB_RUN_ATTEMPT = '2'; }, TREE_REUSE_1233);
+  const ctx = treeReuseCase('whimwren-required-tests.yml', (c) => { inFlight(c); c.env.GITHUB_RUN_ATTEMPT = '2'; }, TREE_REUSE_1233);
   const outcome = await treeReuseGate(ctx);
   assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE']);
   assert.deepEqual(ctx.calls, []);
@@ -5314,7 +5314,7 @@ for (const [label, mutate] of [
   ['a heavy job under its "-skipped" name', (c) => { const job = c.w.jobs.jobs.at(-1); job.name += '-skipped'; job.conclusion = 'skipped'; }],
   ['a heavy job under its "-skipped" name that reports success', (c) => { c.w.jobs.jobs.at(-1).name += '-skipped'; }],
 ]) {
-  for (const workflow of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+  for (const workflow of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     test(`R1 guard (${workflow}, #1202): ${label} -> the heavy jobs run`, async () => {
       const outcome = await treeReuseGate(treeReuseCase(workflow, mutate, TREE_REUSE_1202));
       assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
@@ -5438,7 +5438,7 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
     const target = TARGETS[workflow];
     const text = fs.readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8');
     // 缺陷 215（12-02）：分片的重作业不带必需名，由 <id>-verdict 承载。必需名不按兄弟推，而是从文本里
-    // 全局提取 `&& '(X)' || '\1-skipped'`，再和 TARGETS 比对（B4-2 起 clued-cloud-tests 的必需名是
+    // 全局提取 `&& '(X)' || '\1-skipped'`，再和 TARGETS 比对（B4-2 起 whimwren-cloud-tests 的必需名是
     // whimwren-cloud-tests，旧名镜像作业已删）。
     const names = [...text.matchAll(/&& '([A-Za-z0-9-]+)' \|\| '\1-skipped'/g)].map((match) => match[1]);
     const jobs = [...new Set(names)].sort();
@@ -5449,10 +5449,10 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   // The main ruleset's required checks as recorded with the fixture (rules/branches/main, 2026-11-19).
   const actionsBound = TREE_REUSE.required_checks.filter((check) => check.integration_id === 15368).map((check) => check.context);
   assert.ok(actionsBound.length >= 4);
-  // Whimwren rename B4-2: the recorded ruleset (2026-11-19) still lists the old name clued-cloud-tests; the check the
+  // Whimwren rename B4-2: the recorded ruleset (2026-11-19) still lists the old name whimwren-cloud-tests; the check the
   // table now publishes for it is whimwren-cloud-tests, so the old name counts as covered by its successor.
   // 临时豁免：Whimwren B8 删旧名后撤（改录新规则集快照、删掉这条 renamed 映射）。
-  const renamed = { "clued-cloud-tests": "whimwren-cloud-tests" };
+  const renamed = { "whimwren-cloud-tests": "whimwren-cloud-tests" };
   for (const check of actionsBound) assert.ok(covered.has(check) || covered.has(renamed[check] ?? ""), `required check ${check} is covered`);
 });
 
@@ -5489,7 +5489,7 @@ const STILL_RUNS = [
     c.routes[c.runsRoute] = () => (++reads === 1 ? runs : { ...runs, total_count: 100 }); }, 'latest_run_listing_incomplete'],
 ];
 for (const [label, mutate, code] of STILL_RUNS) {
-  for (const workflow of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+  for (const workflow of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     test(`tree reuse guard (${workflow}): ${label} -> the heavy jobs run, reason ${code}`, async () => {
       const outcome = await treeReuseGate(treeReuseCase(workflow, mutate));
       assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
@@ -5506,11 +5506,11 @@ const READ_FAILURES = [
   [() => new Error('offline https://api.github.com/x?token=must-not-leak'), (step) => `github_request_threw@${step}`],
 ];
 test('R3b: every failed or thrown GitHub read runs the heavy jobs and names its step and status', async () => {
-  const keys = Object.keys(treeReuseCase('clued-required-tests.yml').routes);
+  const keys = Object.keys(treeReuseCase('whimwren-required-tests.yml').routes);
   assert.equal(keys.length, READ_STEPS.length);
   for (const [index, key] of keys.entries()) {
     for (const [failure, code] of READ_FAILURES) {
-      const ctx = treeReuseCase('clued-required-tests.yml');
+      const ctx = treeReuseCase('whimwren-required-tests.yml');
       ctx.routes[key] = failure();
       const outcome = await treeReuseGate(ctx);
       assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], `${key}: ${JSON.stringify(outcome)}`);
@@ -5521,7 +5521,7 @@ test('R3b: every failed or thrown GitHub read runs the heavy jobs and names its 
 
 test('R3b: the second read of the run listing is its own step (runs_again)', async () => {
   for (const [failure, code] of READ_FAILURES) {
-    const ctx = treeReuseCase('clued-required-tests.yml');
+    const ctx = treeReuseCase('whimwren-required-tests.yml');
     const runs = ctx.w.runs;
     let reads = 0;
     ctx.routes[ctx.runsRoute] = () => (++reads === 1 ? runs : failure());
@@ -5532,25 +5532,25 @@ test('R3b: the second read of the run listing is its own step (runs_again)', asy
 });
 
 test('R3d: a malformed reply body is unexpected_error at its step, not a bare exception and not an empty code', async () => {
-  const keys = Object.keys(treeReuseCase('clued-required-tests.yml').routes);
+  const keys = Object.keys(treeReuseCase('whimwren-required-tests.yml').routes);
   for (const step of ['merge', 'pr', 'source', 'jobs', 'compare']) {
-    const ctx = treeReuseCase('clued-required-tests.yml');
+    const ctx = treeReuseCase('whimwren-required-tests.yml');
     ctx.routes[keys[READ_STEPS.indexOf(step)]] = null;
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
     assert.deepEqual(reuseNotices(outcome), [reuseNotice(`unexpected_error@${step}`)]);
   }
   // A reply of the right kind but the wrong shape: the PR has no head.
-  const ctx = treeReuseCase('clued-required-tests.yml', (c) => { delete c.f.pr.head; });
+  const ctx = treeReuseCase('whimwren-required-tests.yml', (c) => { delete c.f.pr.head; });
   assert.deepEqual(reuseNotices(await treeReuseGate(ctx)), [reuseNotice('unexpected_error@pr')]);
 });
 
 // The codes the gate cannot reach (it calls only for an 'ancestry' target on a push): asked of the module directly.
 // The tree-report proof's own reads go under the step name "report".
 function reportCase() {
-  const ctx = treeReuseCase('clued-required-tests.yml');
-  const g4 = 'clued-g4-database.yml';
-  ctx.routes[ctx.runsRoute.replace('clued-required-tests.yml', g4)] = () => ctx.w.runs;
+  const ctx = treeReuseCase('whimwren-required-tests.yml');
+  const g4 = 'whimwren-g4-database.yml';
+  ctx.routes[ctx.runsRoute.replace('whimwren-required-tests.yml', g4)] = () => ctx.w.runs;
   ctx.env.REUSE_WORKFLOW = g4;
   return ctx;
 }
@@ -5607,11 +5607,11 @@ test('tree reuse guard: a re-run, staging, another branch or a workflow outside 
     ['attempt 2 (Re-run all jobs is the manual way to force a real run)', (c) => { c.env.GITHUB_RUN_ATTEMPT = '2'; }],
     ['clued-train/staging', (c) => { c.env.GITHUB_REF = 'refs/heads/clued-train/staging'; c.env.GITHUB_WORKFLOW_REF = c.env.GITHUB_WORKFLOW_REF.replace('@refs/heads/main', '@refs/heads/clued-train/staging'); }],
     ['another branch', (c) => { c.env.GITHUB_REF = 'refs/heads/feature'; }],
-    ['a workflow with its own push-reuse job (G4)', (c) => { c.env.GITHUB_WORKFLOW_REF = `${c.f.repository}/.github/workflows/clued-g4-database.yml@refs/heads/main`; }],
+    ['a workflow with its own push-reuse job (G4)', (c) => { c.env.GITHUB_WORKFLOW_REF = `${c.f.repository}/.github/workflows/whimwren-g4-database.yml@refs/heads/main`; }],
     ['a workflow outside the table', (c) => { c.env.GITHUB_WORKFLOW_REF = `${c.f.repository}/.github/workflows/public-mcp-behavior.yml@refs/heads/main`; }],
     ['no workflow ref', (c) => { delete c.env.GITHUB_WORKFLOW_REF; }],
   ]) {
-    const ctx = treeReuseCase('clued-required-tests.yml', mutate);
+    const ctx = treeReuseCase('whimwren-required-tests.yml', mutate);
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], label);
     assert.deepEqual(ctx.calls, [], label);
@@ -5647,7 +5647,7 @@ test("independent gate repair re-run: a required job or a gate job that no runne
   assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"], outcome.reasons.join("; "));
   // A job a runner took that failed with no failed step on record is not proven to be the environment.
   const taken = ranAttempt(1, [pass, pass, pass]);
-  taken.jobs[1] = { ...taken.jobs[1], conclusion: "failure", steps: [], runner_id: 7, runner_name: "clued-ci-company-linux-01" };
+  taken.jobs[1] = { ...taken.jobs[1], conclusion: "failure", steps: [], runner_id: 7, runner_name: "whimwren-ci-company-linux-01" };
   assert.equal((await repairGate([taken])).outcome.admitted, false);
 });
 
@@ -5716,7 +5716,7 @@ test("independent gate, either admission: a hosted failure that expects a node w
     return { body: { check_runs: [expecting, ...(native ? [nativeCheck()] : [])] } };
   });
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE], JSON.stringify(outcome.reasons));
-  assert.ok(calls.some((call) => call.url.includes("/actions/workflows/clued-work-admission.yml/runs")), "the event's admission run is read");
+  assert.ok(calls.some((call) => call.url.includes("/actions/workflows/whimwren-work-admission.yml/runs")), "the event's admission run is read");
 });
 test("independent gate, either admission: a hosted success admits without waiting for Native", async () => {
   const { outcome, slept } = await independentGate([appCheckRun()]);
@@ -5867,17 +5867,17 @@ test("N5 gate job on a hosted machine: exactly these bytes are registered before
     if (sha256Hex(gateOf(text)) === EITHER_ADMISSION_GATE_DIGEST) continue;
     const base = text;
     const swap = (from, to) => { assert.equal(text.split(from).length, 2, `${file}: ${from}`); text = text.replace(from, () => to); };
-    swap("    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n", "    name: admission-gate\n    runs-on: ubuntu-slim\n");
+    swap("    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]\n", "    name: admission-gate\n    runs-on: ubuntu-slim\n");
     swap("      automation_self_hosted: ${{ steps.gate.outputs.automation_self_hosted }}\n    steps:\n",
       "      automation_self_hosted: ${{ steps.gate.outputs.automation_self_hosted }}\n      runner: ${{ steps.gate.outputs.runner }}\n      node_shadow: ${{ steps.gate.outputs.node_shadow }}\n    steps:\n");
-    swap("      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 kooyumi-work-admission\n      # check for this exact head, polled for at most 10 minutes; never on another App's check.\n",
-      "      # PLAN-cicd-endstate-s6-s8 PR-戊 1: admit on the hosted admission (App 5164952 kooyumi-admission-verified) or the node\n      # admission (App 5368905 kooyumi-work-admission) of this exact head; the outputs say where the heavy jobs run.\n");
-    swap("          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", "          CLUED_ADMISSION_GATE_SOURCE: either-admission\n");
+    swap("      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 whimwren-work-admission\n      # check for this exact head, polled for at most 10 minutes; never on another App's check.\n",
+      "      # PLAN-cicd-endstate-s6-s8 PR-戊 1: admit on the hosted admission (App 5164952 whimwren-admission-verified) or the node\n      # admission (App 5368905 whimwren-work-admission) of this exact head; the outputs say where the heavy jobs run.\n");
+    swap("          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", "          WHIMWREN_ADMISSION_GATE_SOURCE: either-admission\n");
     assert.equal(sha256Hex(gateOf(text)), EITHER_ADMISSION_GATE_DIGEST, file);
     assert.ok(GATE_JOB_SHA256.has(EITHER_ADMISSION_GATE_DIGEST), "registered");
     assert.ok(!gateFindings(text, base).includes("admission_gate_changed"), file);
     // Any other change of the gate is still not one of the registered versions.
-    assert.ok(gateFindings(text.replace("CLUED_ADMISSION_GATE_SOURCE: either-admission", "CLUED_ADMISSION_GATE_SOURCE: any"), base).includes("admission_gate_changed"));
+    assert.ok(gateFindings(text.replace("WHIMWREN_ADMISSION_GATE_SOURCE: either-admission", "WHIMWREN_ADMISSION_GATE_SOURCE: any"), base).includes("admission_gate_changed"));
   }
 });
 const EITHER_ADMISSION_GATE_DIGEST = "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6";
@@ -5971,13 +5971,13 @@ test("N5 gate of either admission: the job outputs name the runner and the node 
   assert.match(out, /^node_shadow=true$/m);
 });
 
-// One repository as GitHub and Clued hold it for the hosted admission: checks posted are listed afterwards, the mode
+// One repository as GitHub and Whimwren hold it for the hosted admission: checks posted are listed afterwards, the mode
 // interface answers `mode` (a function of the call count, or one reply) and records what was settled.
 function modeWorld({ mode, heads = { 452: HEAD }, checks = [] }) {
   const world = { posted: [], settled: [], reads: 0, checks: [...checks], nextId: 100, slept: [] };
   const pem = appKeyPem();
   world.env = (extra = {}) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452", ADMISSION_OUTCOME: "success", ADMISSION_VERDICT: "ADMITTED",
-    ADMISSION_BASE_REF: "main", CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD,
+    ADMISSION_BASE_REF: "main", WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD,
     ADMISSION_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242", ...extra });
   const fake = fakeFetch({
     "GET https://api.test/repos/o/r/pulls/": (call) => {
@@ -6030,7 +6030,7 @@ test("S9: every read of the admission mode reports the visibility of the reposit
   assert.equal(repositoryVisibility({ ADMISSION_REPOSITORY_VISIBILITY: "public", GITHUB_EVENT_PATH: file }), "public");
   const sent = [];
   const urls = [];
-  const asked = { GITHUB_EVENT_PATH: file, CLUED_CONTEXT_READ_TOKEN: "synthetic-clued", CLUED_SUPABASE_URL: "https://supabase.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "synthetic-public" };
+  const asked = { GITHUB_EVENT_PATH: file, WHIMWREN_CONTEXT_READ_TOKEN: "synthetic-whimwren", WHIMWREN_SUPABASE_URL: "https://supabase.test", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "synthetic-public" };
   const fetchImpl = async (url, init) => { urls.push(String(url)); sent.push(JSON.parse(init.body).p_input); return new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 }); };
   // Whom it is asked about: the project of the claim (or the one the repository names), the repository id, the head and the claim.
   const claim = "10000000-0000-4000-8000-000000000021";
@@ -6038,7 +6038,7 @@ test("S9: every read of the admission mode reports the visibility of the reposit
     ADMISSION_CLAIM_ID: claim, ADMISSION_CLAIM_FENCE: "3", ADMISSION_EXECUTION_EPOCH: "7" }, { headSha: HEAD, prNumber: "452" });
   assert.deepEqual(subject, { scope: MODE_SCOPE, repository_id: 4242, pr: 452, head_sha: HEAD, claim_id: claim, claim_fence: 3, execution_epoch: 7 });
   // No claim, or a claim of the global scope: global. There is no other scope to fall back on.
-  for (const scope of ["global", "", "  "]) assert.deepEqual(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: scope, CLUED_ADMISSION_MODE_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242" }), { scope: "global", repository_id: 4242 });
+  for (const scope of ["global", "", "  "]) assert.deepEqual(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: scope, WHIMWREN_ADMISSION_MODE_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242" }), { scope: "global", repository_id: 4242 });
   assert.throws(() => admissionModule.admissionModeSubject({ ADMISSION_SCOPE: "somewhere", GITHUB_REPOSITORY_ID: "4242" }), /admission mode/);
   assert.throws(() => admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE }), /admission mode/);
   // Not handed a scope at all (the workflow before PR-戊 2): the step does not ask.
@@ -6072,7 +6072,7 @@ test("N6 hosted admission in hosted mode: the real conclusion, with the mode on 
   await world.run();
   assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion]), [["completed", "success"]]);
   assert.match(world.admissions()[0].output.summary, /^admission-mode: hosted generation=5 node-shadow=expected$/m);
-  // No claim: the scope is global, and the mode is asked all the same (Clued tells the mode by the repository id).
+  // No claim: the scope is global, and the mode is asked all the same (Whimwren tells the mode by the repository id).
   world = modeWorld({ mode: modeReply() });
   await world.run({ ADMISSION_SCOPE: "" });
   assert.deepEqual([world.admissions().map((c) => c.conclusion), modeCalls(world)], [["success"], [{ action: "admission_mode", scope: "global", repository_id: 4242, pr: 452, head_sha: HEAD }]]);
@@ -6132,7 +6132,7 @@ test("N6 hosted admission: a new mode generation judges each in-flight head of t
 });
 
 // --- Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §3, §4): one bounded retry of a passing fault (network, 408, 429,
-// 500, 502, 503, 504) for the Clued calls whose server side is idempotent, the request body sent again unchanged.
+// 500, 502, 503, 504) for the Whimwren calls whose server side is idempotent, the request body sent again unchanged.
 // Before: T1-T6 red (one transient answer is an ERROR, a REJECTED or no check); T7 green before and after.
 
 // A sequence of answers, the last one repeated; an Error is thrown as a fetch failure.
@@ -6144,7 +6144,7 @@ const resolveAnswers = (...list) => {
 const verifyCalls = (calls, action) => calls.filter((c) => c.url === RPC_URL && (c.body?.p_input?.action ?? null) === action);
 
 async function transientMain(script) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-transient-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-transient-"));
   const eventPath = path.join(dir, "event.json");
   fs.writeFileSync(eventPath, JSON.stringify(withClaim()));
   const pull = { [PULL]: { body: freshPull({ head: { sha: HEAD, repo: { full_name: "o/r" } } }) } };
@@ -6214,7 +6214,7 @@ test("T4 transient: carry_main_merge answers 502 once; the carry is asked again 
 });
 
 test("T5 transient: publication_begin answers 503 once; the check is posted and both requests carry the same publication_key", async () => {
-  const environment = env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() });
+  const environment = env({ WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: appKeyPem() });
   const publicationId = "00000000-0000-4000-8000-000000000777";
   const begin = answers({ status: 503, body: null }, { body: { status: "ok", verdict: "ADMITTED", publication_required: true,
     publication_id: publicationId, scope: "global", receipt_id: "00000000-0000-4000-8000-000000000778", execution_epoch: 1 } });
@@ -6258,14 +6258,14 @@ test("T7 guard: a 400 with a PostgREST code and a rejected envelope are final at
   }
   // An action without server-side replay evidence is never repeated (the admission mode read: PLAN §6, no server definition found).
   const { fetchImpl, calls } = fakeFetch({ [VERIFY]: { status: 503, body: null } });
-  const reply = await admissionModule.cluedRpc(fetchImpl, env(), ROOT, "whimwren_work_verify_v1", { action: "admission_mode", scope: "global" });
+  const reply = await admissionModule.whimwrenRpc(fetchImpl, env(), ROOT, "whimwren_work_verify_v1", { action: "admission_mode", scope: "global" });
   assert.deepEqual([reply.status, calls.length], [503, 1]);
 });
 
 // Review of Task 6c49037d: on the resident node the head verification (no action) is also a read the controller's own withReadRetry
 // repeats (nativeReadPost). The shared retry is the one bounded retry: every request it sends tells the outer wrapper not to repeat
-// it (the existing Symbol.for("clued-read-request-no-retry")), so a head that answers 503 throughout is asked three times, not 3 x 5.
-test("6c49037d single layer: cluedRpc under the node's withReadRetry asks a head verification that answers 503 exactly three times", async () => {
+// it (the existing Symbol.for("whimwren-read-request-no-retry")), so a head that answers 503 throughout is asked three times, not 3 x 5.
+test("6c49037d single layer: whimwrenRpc under the node's withReadRetry asks a head verification that answers 503 exactly three times", async () => {
   const { url: base } = admissionModule.resolvePublicSupabaseConfig(env(), ROOT);
   let calls = 0;
   const outerSleeps = [];
@@ -6273,7 +6273,7 @@ test("6c49037d single layer: cluedRpc under the node's withReadRetry asks a head
     { sleep: async (ms) => { outerSleeps.push(ms); }, readPost: nativeReadPost(base) });
   // The controller's commandFetch spreads the options before it calls the wrapper; the marker must survive that.
   const commandFetch = (url, opts) => outer(url, { ...opts });
-  const reply = await admissionModule.cluedRpc(commandFetch, env(), ROOT, "whimwren_work_verify_v1", { scope: "global", claim_id: "c" });
+  const reply = await admissionModule.whimwrenRpc(commandFetch, env(), ROOT, "whimwren_work_verify_v1", { scope: "global", claim_id: "c" });
   assert.deepEqual([reply.status, calls, outerSleeps], [503, 3, []]);
 });
 
@@ -6300,12 +6300,12 @@ const hostedEnv = (n, overrides = {}) => env({ ACTIONS_ID_TOKEN_REQUEST_URL: `ht
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-token", ...overrides });
 const modeInput = { action: "admission_mode", scope: "global" };
 
-test("hosted identity: with GitHub's identity variables and no token, cluedRpc sends the proof to the contract door and no token hash", async () => {
+test("hosted identity: with GitHub's identity variables and no token, whimwrenRpc sends the proof to the contract door and no token hash", async () => {
   const contract = JSON.parse(fs.readFileSync(cloudAppPath(ROOT, "worker/ci-hosted-identity.contract.json"), "utf8"));
   assert.deepEqual([admissionModule.HOSTED_IDENTITY_ENDPOINT, admissionModule.HOSTED_IDENTITY_AUDIENCE, [...(admissionModule.HOSTED_IDENTITY_RPCS ?? [])]],
     [contract.endpoint, contract.audience, contract.rpcs]);
   const w = hostedWorld({ hosted: { body: { status: "ok" } } });
-  const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(1, { CLUED_CONTEXT_READ_TOKEN: undefined }), ROOT, "whimwren_work_verify_v1", modeInput);
+  const reply = await admissionModule.whimwrenRpc(w.fetchImpl, hostedEnv(1, { WHIMWREN_CONTEXT_READ_TOKEN: undefined }), ROOT, "whimwren_work_verify_v1", modeInput);
   assert.deepEqual([reply.status, reply.body], [200, { status: "ok" }]);
   assert.deepEqual(w.calls, [{ kind: "proof", audience: contract.audience, authorization: "Bearer request-token" },
     { kind: "hosted", url: `${contract.endpoint}/whimwren_work_verify_v1`, authorization: `Bearer ${w.proof}`, body: { p_input: modeInput } }]);
@@ -6319,7 +6319,7 @@ test("hosted identity: the token is sent only when the door answers that nothing
     [5, { status: 500, body: null }, 0],
     [6, { status: 200, door: true, body: { status: "rejected", error_code: "admission_binding_required" } }, 0]]) {
     const w = hostedWorld({ hosted, token: { body: { via: "token" } } });
-    const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(n), ROOT, "whimwren_work_verify_v1", modeInput);
+    const reply = await admissionModule.whimwrenRpc(w.fetchImpl, hostedEnv(n), ROOT, "whimwren_work_verify_v1", modeInput);
     assert.equal(w.calls.filter((c) => c.kind === "token").length, tokenCalls, JSON.stringify(hosted));
     assert.equal(w.calls.filter((c) => c.kind === "hosted").length, 1, JSON.stringify(hosted));
     assert.deepEqual(reply.body, tokenCalls ? { via: "token" } : hosted.body, JSON.stringify(hosted));
@@ -6327,7 +6327,7 @@ test("hosted identity: the token is sent only when the door answers that nothing
   }
   // An RPC outside the contract's list never goes to the door.
   const w = hostedWorld({ token: { body: { via: "token" } } });
-  await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(7), ROOT, "clued_other_v1", { scope: "global" });
+  await admissionModule.whimwrenRpc(w.fetchImpl, hostedEnv(7), ROOT, "clued_other_v1", { scope: "global" });
   assert.deepEqual(w.calls.map((c) => c.kind), ["token"]);
 });
 
@@ -6342,7 +6342,7 @@ test("hosted identity: the door header is read under both names; both names with
     [13, { status: 404, body: { message: "not found" }, headers: { "x-whimwren-hosted-identity": "1", "x-clued-hosted-identity": "0" } }],
     [14, { status: 404, body: { message: "not found" } }]]) {
     const w = hostedWorld({ hosted, token: { body: { via: "token" } } });
-    const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(n), ROOT, "whimwren_work_verify_v1", modeInput);
+    const reply = await admissionModule.whimwrenRpc(w.fetchImpl, hostedEnv(n), ROOT, "whimwren_work_verify_v1", modeInput);
     seen[n] = { body: reply.body, status: reply.status, tokenCalls: w.calls.filter((c) => c.kind === "token").length };
   }
   assert.deepEqual(seen[12], seen[11], "only the new name answers like only the old name");
@@ -6366,7 +6366,7 @@ test("hosted identity: the two hosted workflows may ask GitHub for an identity p
 // the reader differs (GitHub contents API or git cat-file). The fixture is a git bundle of real admission inputs:
 // per case a synthetic merge-base, the real main tip's blobs (base) and the real head's blobs (head).
 const REPLAY = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/prepush-admission-replay.v1.json"), "utf8"));
-const PROBE = ".github/workflows/clued-runner-isolation-probe.yml";
+const PROBE = ".github/workflows/whimwren-runner-isolation-probe.yml";
 const PROBE_BLOB = "ce6d7cab356cc635a2f25822ce349ad5b5aa7d18";
 const prepushDirs = [];
 after(async () => { for (const dir of prepushDirs) await removeTestDirectory(dir); });
@@ -6518,10 +6518,10 @@ test("5283e7a9 replay 2: #1632's two heads against the main of their moment", as
   // 9ffb1731's jit-deploy has no gate at all; it is admitted now only because b35df8ede (#1634) exempts a push with
   // paths. CI refused it at 04:21 under the main code of that moment, which is why prepush runs the main tip's code.
   const c = replayCase("pr1632-9ffb1731");
-  const text = git("show", `${c.refs.head}:.github/workflows/clued-ci-runner-jit-deploy.yml`);
+  const text = git("show", `${c.refs.head}:.github/workflows/whimwren-ci-runner-jit-deploy.yml`);
   assert.equal(workflowIsGated(text), false);
   assert.deepEqual(gateFindings(text, null), []);
-  assert.match(c.ci.text, /clued-ci-runner-jit-deploy\.yml:admission_gate_missing$/);
+  assert.match(c.ci.text, /whimwren-ci-runner-jit-deploy\.yml:admission_gate_missing$/);
 });
 
 test("5283e7a9 replay 3: every train member since 12-04 that changed a workflow or the policy file replays to zero findings", async () => {
@@ -6620,7 +6620,7 @@ test("whimwren B7-3: the App posts the admission and merge slot checks under the
   const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs8", format: "pem" });
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452",
-    CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ...extra });
+    WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ...extra });
   const script = () => fakeFetch({
     [FILES]: files, [PULL]: { body: freshPull({ head: { sha: HEAD } }) }, [VERIFY]: { body: { ...admittedPayload, publication_required: false } },
     "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
@@ -6652,12 +6652,12 @@ test("whimwren B4-2: the B4 new-name mirrors are gone and the cloud-tests verdic
   // under its new name since B4 批三 PR-β.
   assert.doesNotMatch(admission, /^  whimwren-work-admission:/m);
   const tests = read("whimwren-required-tests.yml");
-  // B4-2: the transition mirror job is deleted; the real verdict job (its id stays clued-cloud-tests-verdict: the runner
+  // B4-2: the transition mirror job is deleted; the real verdict job (its id stays whimwren-cloud-tests-verdict: the runner
   // budget policy reads the verdict id, not the check name) publishes whimwren-cloud-tests alone.
-  assert.doesNotMatch(tests, /^  clued-cloud-tests-verdict-verdict:/m);
-  assert.match(tests, /^  clued-cloud-tests-verdict:\n    name: \$\{\{ .*'whimwren-cloud-tests' \|\| 'whimwren-cloud-tests-skipped' \}\}\n/m);
-  assert.doesNotMatch(tests, /'clued-cloud-tests' \|\| 'clued-cloud-tests-skipped'/);
-  assert.match(tests, /needs: \[place, clued-cloud-tests\]/);
+  assert.doesNotMatch(tests, /^  whimwren-cloud-tests-verdict-verdict:/m);
+  assert.match(tests, /^  whimwren-cloud-tests-verdict:\n    name: \$\{\{ .*'whimwren-cloud-tests' \|\| 'whimwren-cloud-tests-skipped' \}\}\n/m);
+  assert.doesNotMatch(tests, /'whimwren-cloud-tests' \|\| 'whimwren-cloud-tests-skipped'/);
+  assert.match(tests, /needs: \[place, whimwren-cloud-tests\]/);
 });
 
 // 489152fa B8-H: the public-mcp-protocol readiness probe on /.well-known/whimwren-continuity (4bd82cc6) is a registered
@@ -6703,7 +6703,7 @@ const ife2eTailUnrename = (file, value) => {
   const text = ife2eB4Unrename(file, value);
   const tmp = "${{ runner.temp }}/whimwren-tested-tree.json", art = "          name: whimwren-tested-tree-";
   assert.equal(text.split(tmp).length, 3, file); assert.equal(text.split(art).length, 2, file);
-  return text.replaceAll(tmp, "${{ runner.temp }}/clued-tested-tree.json").replace(art, "          name: clued-tested-tree-");
+  return text.replaceAll(tmp, "${{ runner.temp }}/whimwren-tested-tree.json").replace(art, "          name: whimwren-tested-tree-");
 };
 
 // Whimwren 改名 B5-T2: three ordinary-CI workflows resolve the cloud app directory (apps/whimwren-cloud when it exists, else
@@ -6726,10 +6726,10 @@ for (const [file, before, after] of [
   assert.equal(workflowBlob(next), after);
   // Whimwren 改名 B7 moved the repository file on to its whimwren-label successor; this Source is its registered predecessor.
   // Whimwren 改名 B7（收尾）：IFE2E 又往后走了一版（tested-tree 临时文件与工件名改名），先还原这两处再比。
-  assert.equal(ife2eTailUnrename(file, readRepoWorkflow(file)), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2")
-    .replace(/\bclued_(bnd|ses)_/g, "whimwren_$1_"), "the repository file is this Source with only the runs-on label and the fixture token prefixes swapped");
+  assert.equal(ife2eTailUnrename(file, readRepoWorkflow(file)), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )whimwren(, [^\]\n]*\])$/gm, "$1whimwren$2")
+    .replace(/\bwhimwren_(bnd|ses)_/g, "whimwren_$1_"), "the repository file is this Source with only the runs-on label and the fixture token prefixes swapped");
   assert.ok(next.includes('echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"'));
-  assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/clued-cloud\//.test(next), "paths list both prefixes");
+  assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/whimwren-cloud\//.test(next), "paths list both prefixes");
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
     readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
     repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
@@ -6741,7 +6741,7 @@ for (const [file, before, after] of [
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
-// Whimwren 改名 B7: three ordinary-CI workflows route to the self-hosted runner label `whimwren` instead of `clued`,
+// Whimwren 改名 B7: three ordinary-CI workflows route to the self-hosted runner label `whimwren` instead of `whimwren`,
 // nothing else changed; the repository file is that Source with the B8-J fixture token prefixes. Each new byte form is a registered Source whose only predecessor is the
 // installed one, with its own frozen gate (the registered gate with the same label swap). Without its catalogue row the
 // workflow PR is refused. Only the bootstrap_ordinary finding is judged here: whether the label-swapped gate job itself
@@ -6762,10 +6762,10 @@ for (const [file, before, after] of [
   // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
-  assert.equal(next, predecessor.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"), "only the runs-on label differs");
+  assert.equal(next, predecessor.replace(/^(\s*runs-on: \[[^\]\n]*?, )whimwren(, [^\]\n]*\])$/gm, "$1whimwren$2"), "only the runs-on label differs");
   assert.notEqual(next, predecessor);
-  assert.doesNotMatch(next, /^\s*runs-on: .*\bclued\b/m);
-  assert.equal(ife2eTailUnrename(file, readRepoWorkflow(file)), file.includes("/public-mcp-") ? next.replace(/\bclued_(bnd|ses)_/g, "whimwren_$1_") : next,
+  assert.doesNotMatch(next, /^\s*runs-on: .*\bwhimwren\b/m);
+  assert.equal(ife2eTailUnrename(file, readRepoWorkflow(file)), file.includes("/public-mcp-") ? next.replace(/\bwhimwren_(bnd|ses)_/g, "whimwren_$1_") : next,
     "the repository file is the registered Source; the public-mcp pair moved on by the fixture token prefixes only");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
@@ -6784,8 +6784,8 @@ for (const [file, before, after] of [
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
-// Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json、
-// 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变。新一版是预登记过的 Source，唯一的前一版是
+// Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 临时文件 whimwren-tested-tree.json 改成 whimwren-tested-tree.json、
+// 工件名 whimwren-tested-tree-… 改成 whimwren-tested-tree-…，别的不变。新一版是预登记过的 Source，唯一的前一版是
 // 5d46d256，门与前一版同一个（a998b5fb…）；盘上文件就是这一版。
 test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the whimwren-tested-tree bytes 1d4aadc8 passes the ordinary-CI catalogue; every other transition stays refused', async () => {
   const file = ".github/workflows/information-flow-e2e.yml";
@@ -6801,10 +6801,10 @@ test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the w
   // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
-  assert.equal(next, predecessor.replaceAll("${{ runner.temp }}/clued-tested-tree.json", "${{ runner.temp }}/whimwren-tested-tree.json")
-    .replace("          name: clued-tested-tree-", "          name: whimwren-tested-tree-"), "only the tested-tree names differ");
+  assert.equal(next, predecessor.replaceAll("${{ runner.temp }}/whimwren-tested-tree.json", "${{ runner.temp }}/whimwren-tested-tree.json")
+    .replace("          name: whimwren-tested-tree-", "          name: whimwren-tested-tree-"), "only the tested-tree names differ");
   assert.notEqual(next, predecessor);
-  assert.doesNotMatch(next, /clued-tested-tree/);
+  assert.doesNotMatch(next, /whimwren-tested-tree/);
   // Whimwren 改名 B4：盘上又往后走了一版（运行号新旧都设），先去掉新名那一行再比。
   assert.equal(ife2eB4Unrename(file, readRepoWorkflow(file)), next, "the repository file is the registered Source");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
@@ -6828,10 +6828,10 @@ test('whimwren B7 tail information-flow-e2e.yml: the installed 5d46d256 to the w
 // WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（冻结门 9b78998f…，即 3f48159e… 的改名版）；IFE2E 的门不动（a998b5fb…），
 // 只在“Isolate local Supabase ports”一步先设 WHIMWREN_IFE2E_RUN_ID，旧名照设（行内脚本仍读旧名）。新一版是预登记的
 // Source，唯一的前一版是盘上已装的那一版；没有目录行，工作流 PR 就被拒。
-const B4_GATE_ENV_SWAPS = [["          CLUED_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:"],
-  ["          CLUED_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:"]];
-const B4_IFE2E_RUN_ID = ["          CLUED_IFE2E_RUN_ID: ${{ github.run_id }}\n",
-  "          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n          CLUED_IFE2E_RUN_ID: ${{ github.run_id }}\n"];
+const B4_GATE_ENV_SWAPS = [["          WHIMWREN_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:"],
+  ["          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:"]];
+const B4_IFE2E_RUN_ID = ["          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n",
+  "          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n"];
 const b4EnvRename = (file, text) => {
   const swaps = file === ".github/workflows/information-flow-e2e.yml" ? [B4_IFE2E_RUN_ID] : B4_GATE_ENV_SWAPS;
   return swaps.reduce((t, [from, to]) => { assert.equal(t.split(from).length, 2, `${file}: ${from}`); return t.replace(from, to); }, text);
@@ -6887,9 +6887,9 @@ test("whimwren B4 env contract-placement.yml: the installed 3640f089 to the rena
     return picked.profile.source_yaml;
   };
   const next = registered(after), predecessor = registered(before);
-  const selfHosted = ["          CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n",
+  const selfHosted = ["          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n",
     "          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n" +
-    "          CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n"];
+    "          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n"];
   assert.equal(predecessor.split(selfHosted[0]).length, 2);
   assert.equal(next, b4EnvRename(file, predecessor).replace(...selfHosted), "only the env names differ");
   const [role] = rolesForSource(roleSpecs, file, after);
@@ -6913,7 +6913,7 @@ test("whimwren B4 env contract-placement.yml: the installed 3640f089 to the rena
 });
 
 // Whimwren 改名 B4（预登记）：G4 的下一版只把门的两个作业变量改设新名。G4 不在普通 CI 目录里，只要门已登记
-// （d887be1c…，换标签规则对回 clued 后）、登记簿有这一版的 Source；工作流 PR 已装上，盘上就是这一版。
+// （d887be1c…，换标签规则对回 whimwren 后）、登记簿有这一版的 Source；工作流 PR 已装上，盘上就是这一版。
 test("whimwren B4 env whimwren-g4-database.yml: the renamed-env gate is registered and the Source is pre-registered", async () => {
   const file = ".github/workflows/whimwren-g4-database.yml";
   const before = "0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07", after = "1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c";
@@ -6934,7 +6934,7 @@ test("whimwren B4 env whimwren-g4-database.yml: the renamed-env gate is register
     readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
     repository: "tdoljyj/cross-memory-system", files: [{ filename: file, status: "modified" }], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
   assert.deepEqual(await judge(predecessor, next), []);
-  assert.deepEqual(await judge(predecessor, next.replace("WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "CLUED_ADMISSION_GATE_WAIT_SECONDS:")),
+  assert.deepEqual(await judge(predecessor, next.replace("WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:")),
     [`workflow_gate:${file}:admission_gate_changed`]);
 });
 
@@ -6953,10 +6953,10 @@ for (const [file, before, after] of [
   };
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
-  assert.equal(next, predecessor.replace(/\bclued_(bnd|ses)_/g, "whimwren_$1_"), "only the fixture prefixes differ");
+  assert.equal(next, predecessor.replace(/\bwhimwren_(bnd|ses)_/g, "whimwren_$1_"), "only the fixture prefixes differ");
   assert.equal(readRepoWorkflow(file), next, "the repository file is the registered Source");
   assert.notEqual(next, predecessor);
-  assert.doesNotMatch(next, /clued_(?:bnd|ses)_/);
+  assert.doesNotMatch(next, /whimwren_(?:bnd|ses)_/);
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
     readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
     repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
@@ -6973,15 +6973,15 @@ test("B4 rename: a staged ordinary registration is read under the new schema nam
   const view = (source, role) => () => bootstrapOrdinaryRegistryView(
     { workflows: {}, bootstrap_ordinary_sources: { schema: source, workflows: { [file]: { registration_status: "other" } } } },
     { workflows: {}, bootstrap_ordinary_sources: { schema: role, workflows: { [file]: { sources: {} } } } });
-  for (const prefix of ["whimwren", "clued"])
+  for (const prefix of ["whimwren", "whimwren"])
     assert.throws(view(`${prefix}.bootstrap-ordinary-source-stage/1`, `${prefix}.bootstrap-ordinary-role-stage/1`), /Source\/Role identity/);
-  assert.throws(view("other.bootstrap-ordinary-source-stage/1", "clued.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
-  assert.throws(view("clued.bootstrap-ordinary-source-stage/1", "other.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
+  assert.throws(view("other.bootstrap-ordinary-source-stage/1", "whimwren.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
+  assert.throws(view("whimwren.bootstrap-ordinary-source-stage/1", "other.bootstrap-ordinary-role-stage/1"), /catalogue identity/);
 });
 
 // Whimwren 改名 B4（第三轮预登记）：contract-placement、gitleaks、trivy 的中继 OIDC 受众与通知标题改 whimwren-hosted-relay-v1，
 // gitleaks 的 reviewed-finding 标记抽取两种名都认并重钉 trusted base 上的五个值，contract-placement 与 public-mcp-protocol
-// 在旧的 __CLUED_BUILD_SHA__ 之外再定义 __WHIMWREN_BUILD_SHA__。每个新字节都是登记簿里的 Source，唯一前驱是 PR-2 装上的那一版，
+// 在旧的 __WHIMWREN_BUILD_SHA__ 之外再定义 __WHIMWREN_BUILD_SHA__。每个新字节都是登记簿里的 Source，唯一前驱是 PR-2 装上的那一版，
 // 门作业字节不变。候选文本取自登记簿，不读仓库工作流：工作流改前改后都成立。没有这次登记，工作流 PR 被拒。
 for (const row of B4_R3.rows) test(`whimwren B4 round 3 ${row.file}: the installed ${row.before.slice(0, 8)} to ${row.after.slice(0, 8)} passes the gate; every other transition stays refused`, async () => {
   const kind = row.placement ? "placement" : "bootstrap_ordinary", code = `workflow_gate:${row.file}:${kind}_Source_not_registered`;
@@ -7001,7 +7001,7 @@ for (const row of B4_R3.rows) test(`whimwren B4 round 3 ${row.file}: the install
   assert.equal(GATE_JOB_SHA256.has(row.gate), true);
   assert.equal(admissionModule.bootstrapOrdinaryKnownFile(row.file), row.ordinary);
   if (row.file !== ".github/workflows/public-mcp-protocol.yml") {
-    assert.doesNotMatch(next, /clued-hosted-relay-v1/); assert.match(next, /audience=whimwren-hosted-relay-v1/);
+    assert.doesNotMatch(next, /whimwren-hosted-relay-v1/); assert.match(next, /audience=whimwren-hosted-relay-v1/);
   }
   const judge = async (base, head, entry = { filename: row.file, status: "modified" }) => (await admissionModule.prFileFindings({
     readAt: async (name, ref) => name === row.file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,

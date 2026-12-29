@@ -32,10 +32,10 @@ test('只改 docs/x.md：mode=empty，parts 为空', async () => {
   assert.deepEqual(plan.parts, []);
 });
 
-// 选测规则 1/2：改 clued-cloud 源文件，定向跑它反向闭包里的测试，不整跑套件。
+// 选测规则 1/2：改 whimwren-cloud 源文件，定向跑它反向闭包里的测试，不整跑套件。
 test('改 apps/whimwren-cloud/src/a.mjs：mode=targeted，组的 files 不为 null', async () => {
   const ids = suitesFor([SRC], 'linux', realSelectSuites);
-  assert.ok(ids.includes('clued-cloud'), '真实 SUITES 归属应含 clued-cloud，实际：' + ids.join(','));
+  assert.ok(ids.includes('whimwren-cloud'), '真实 SUITES 归属应含 whimwren-cloud，实际：' + ids.join(','));
   const deps = {
     selectSuites: realSelectSuites,
     planTargetedFiles: async (root, suite) => targetedPlan(suite),
@@ -52,16 +52,16 @@ test('改 apps/whimwren-cloud/src/a.mjs：mode=targeted，组的 files 不为 nu
 // 计划器给的整跑组：reasons 非空即整跑，files 落为 null。
 test('整跑组：reasons 非空时 files 为 null', async () => {
   const deps = {
-    selectSuites: oneSuite('clued-cloud'),
+    selectSuites: oneSuite('whimwren-cloud'),
     planTargetedFiles: async () => ({
       graphMs: 1,
-      groups: [{ suite: 'clued-cloud', files: [TEST_FILE], reasons: ['x 的命令只能整条执行'] }],
+      groups: [{ suite: 'whimwren-cloud', files: [TEST_FILE], reasons: ['x 的命令只能整条执行'] }],
       matches: [],
     }),
   };
   const plan = await affectedPlan({ files: [SRC], platform: 'linux', seconds: {}, deps });
   assert.equal(plan.mode, 'targeted');
-  assert.deepEqual(plan.groups, [{ suite: 'clued-cloud', files: null, reasons: ['x 的命令只能整条执行'] }]);
+  assert.deepEqual(plan.groups, [{ suite: 'whimwren-cloud', files: null, reasons: ['x 的命令只能整条执行'] }]);
 });
 
 // 选测规则 5：改到 SELECT_ALL 全局文件，全部套件整跑。
@@ -79,7 +79,7 @@ test('改 scripts/ci/ci-required-selection.mjs：mode=all，所有组 files === 
 // 选测规则 6：覆盖未确定时退回 selectSuites 整跑，不判空。
 test('替身 plan 抛“覆盖未确定：x”：mode=fallback，groups 非空', async () => {
   const deps = {
-    selectSuites: oneSuite('clued-cloud'),
+    selectSuites: oneSuite('whimwren-cloud'),
     planTargetedFiles: async () => { throw new Error('覆盖未确定：x'); },
   };
   const plan = await affectedPlan({ files: [SRC], platform: 'linux', seconds: {}, deps });
@@ -95,7 +95,7 @@ test('替身 plan 抛“覆盖未确定：x”：mode=fallback，groups 非空',
 // 选测规则 6：计划器任意异常也得到非空计划（绝不判空、绝不跳过）。
 test('替身 plan 抛任意错：结果非空', async () => {
   const deps = {
-    selectSuites: oneSuite('clued-cloud'),
+    selectSuites: oneSuite('whimwren-cloud'),
     planTargetedFiles: async () => { throw new Error('boom'); },
   };
   const plan = await affectedPlan({ files: [SRC], platform: 'linux', seconds: {}, deps });
@@ -106,8 +106,8 @@ test('替身 plan 抛任意错：结果非空', async () => {
 // 转换后 groups 为空但套件非空：按 fallback 处理，绝不返回空计划。
 test('定向计划为空组：退回 fallback，非空', async () => {
   const deps = {
-    selectSuites: oneSuite('clued-cloud'),
-    planTargetedFiles: async () => ({ graphMs: 1, groups: [{ suite: 'clued-cloud', files: [], reasons: [] }], matches: [] }),
+    selectSuites: oneSuite('whimwren-cloud'),
+    planTargetedFiles: async () => ({ graphMs: 1, groups: [{ suite: 'whimwren-cloud', files: [], reasons: [] }], matches: [] }),
   };
   const plan = await affectedPlan({ files: [SRC], platform: 'linux', seconds: {}, deps });
   assert.equal(plan.mode, 'fallback');
@@ -135,7 +135,7 @@ test('大量整跑组：linux 份数 ≤ 8，win32 份数 ≤ 4', async () => {
 // 选中的每个文件至少一条 reasons：依赖边或套件规则。
 test('每个入选文件都有 reasons', async () => {
   const deps = {
-    selectSuites: oneSuite('clued-cloud'),
+    selectSuites: oneSuite('whimwren-cloud'),
     planTargetedFiles: async (root, suite) => targetedPlan(suite),
   };
   const plan = await affectedPlan({ files: [SRC], platform: 'linux', seconds: {}, deps });
@@ -198,11 +198,11 @@ test('parseArgs：未知参数仍抛“未知参数”', () => {
 const PR_1499_FILES = [
   '.github/actions/ci-temporary-storage/coverage.json',
   '.github/workflows/whimwren-ci-usage-report.yml',
-  '.github/workflows/clued-merge-executor.yml',
-  '.github/workflows/clued-merge-slot-ci.yml',
-  '.github/workflows/clued-work-admission-dispatch.yml',
-  '.github/workflows/clued-work-admission-reverify.yml',
-  '.github/workflows/clued-work-admission.yml',
+  '.github/workflows/whimwren-merge-executor.yml',
+  '.github/workflows/whimwren-merge-slot-ci.yml',
+  '.github/workflows/whimwren-work-admission-dispatch.yml',
+  '.github/workflows/whimwren-work-admission-reverify.yml',
+  '.github/workflows/whimwren-work-admission.yml',
   'apps/whimwren-cloud/tests/production-publisher-source.test.mjs',
   'apps/whimwren-cloud/tests/stage6-contract.test.mjs',
   'apps/whimwren-cloud/worker/generated/components.ts',
@@ -386,7 +386,7 @@ test('删欠账测试并删它的清单行：不整跑，不选与它无关的�
   assert.ok(!plan.groups.some((group) => group.files?.includes(kept)), kept + ' 的清单行没动，不选');
 });
 
-// 40a31cc0 B：只删一个仍存在的 Windows 用例的清单行。清单不在任何 win32 套件的路径表里（clued-cloud 只在 linux），
+// 40a31cc0 B：只删一个仍存在的 Windows 用例的清单行。清单不在任何 win32 套件的路径表里（whimwren-cloud 只在 linux），
 // 但被点名的文件变严了，win32 也要按行定向选出它，不能判 empty。修前：suitesFor 为空即 empty，不调计划器。
 test('只删 companion-qualify-evidence 的清单行：win32 计划选出 resident-node 里的这一个文件', async (t) => {
   const named = 'work/independent-ci-resident-v1/test/companion-qualify-evidence.test.mjs';
@@ -399,7 +399,7 @@ test('只删 companion-qualify-evidence 的清单行：win32 计划选出 reside
 });
 
 // 40a31cc0 B 返修：改动含时钟清单时，计划器出错就整跑本平台全部套件。按路径选中的套件不够：清单点名的测试可能在别的套件里
-// （linux 上 clued-cloud 的 '**' 总能选中，同改别的文件时 win32 也选得出套件）。修前：只有 ids 为空才全选，其余只跑按路径选中的。
+// （linux 上 whimwren-cloud 的 '**' 总能选中，同改别的文件时 win32 也选得出套件）。修前：只有 ids 为空才全选，其余只跑按路径选中的。
 const everySuite = (platform) => [...new Set(Object.keys(SUITES).flatMap((check) => realSelectSuites(check, null, platform).suites))].sort();
 for (const [label, files, platform] of [
   ['只改欠账清单，linux', ['config/test-clock-debt.txt'], 'linux'],
@@ -483,7 +483,7 @@ test('cebb0699 外部实测表：600 秒的文件单独占一份，其余各份�
     writeFileSync(file, JSON.stringify(measuredTable()));
     const loaded = affectedPlanModule.secondsFromFile(file);
     assert.ok(loaded.table, '读得到的实测表要返回表');
-    const deps = { selectSuites: oneSuite('clued-cloud'), planTargetedFiles: async (root, suite) => measuredPlan(suite) };
+    const deps = { selectSuites: oneSuite('whimwren-cloud'), planTargetedFiles: async (root, suite) => measuredPlan(suite) };
     const plan = await affectedPlan({ files: [SRC], platform: 'win32', seconds: loaded.table, cores: 4, deps });
     const walls = affectedPlanModule.partWallSeconds(plan.parts, { seconds: measuredTable(), root: ROOT, cores: 4, platform: 'win32' });
     const slowAt = plan.parts.findIndex((part) => part.some((entry) => (entry.files ?? []).includes(MEASURED_FILES[0])));
@@ -506,7 +506,7 @@ test('cebb0699 实测表读不到或不合形状：退回仓库表，计划照�
     for (const file of [path.join(dir, 'missing.json'), bad, empty]) {
       const loaded = affectedPlanModule.secondsFromFile?.(file) ?? { table: null };
       assert.equal(loaded.table, null, file);
-      const deps = { selectSuites: oneSuite('clued-cloud'), planTargetedFiles: async (root, suite) => measuredPlan(suite) };
+      const deps = { selectSuites: oneSuite('whimwren-cloud'), planTargetedFiles: async (root, suite) => measuredPlan(suite) };
       const plan = await affectedPlan({ files: [SRC], platform: 'win32', seconds: loaded.table, deps });
       assert.equal(plan.mode, 'targeted');
       assert.ok(plan.parts.length > 0);
@@ -539,7 +539,7 @@ test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数
     const run = jobs.get(job).split(/\n {6}- name: /).find((step) => step.startsWith('Run the affected files'));
     assert.ok(run, `${job} 没有 Run the affected files 步`);
     // Whimwren 改名 B4：新名先设，旧名过渡期同值。
-    for (const variable of ['WHIMWREN_SHARD_SECONDS_JSON', 'CLUED_SHARD_SECONDS_JSON']) {
+    for (const variable of ['WHIMWREN_SHARD_SECONDS_JSON', 'WHIMWREN_SHARD_SECONDS_JSON']) {
       assert.match(run, new RegExp(`\\n {10}${variable}: \\$\\{\\{ needs\\.affected-plan\\.outputs\\.${name}_seconds \\}\\}\\r?\\n`),
         `${job} 的 Run 步没从 affected-plan 的输出设 ${variable}`);
     }
@@ -633,8 +633,8 @@ const SECONDS_1660_WIN = {
     allocation: 1, 'check-powershell-count': 1, 'ci-required-selection-budget': 3,
     'ci-required-selection-candidate': 18, 'ci-required-selection-flaky': 35, 'ci-required-selection-lanes': 5,
     'ci-required-selection-timeout': 82, 'ci-required-selection-toolchain': 1, 'ci-required-selection': 244,
-    'whimwren-independent-supervisor': 2, 'clued-merge-slot-ci': 5, 'whimwren-production-release-rollback-cancel': 1,
-    'whimwren-release-door': 1, 'whimwren-tree-reuse': 1, 'clued-work-admission': 27, 'local-verify-concurrency': 44,
+    'whimwren-independent-supervisor': 2, 'whimwren-merge-slot-ci': 5, 'whimwren-production-release-rollback-cancel': 1,
+    'whimwren-release-door': 1, 'whimwren-tree-reuse': 1, 'whimwren-work-admission': 27, 'local-verify-concurrency': 44,
     'local-verify': 11, 'merge-admission-policy-file': 1, 'merge-admission-policy': 11, 'targeted-remote': 7,
   }),
   ...under('scripts/runner/', {
@@ -704,10 +704,10 @@ test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shar
     { name: INSTALL_STEP, conclusion: 'success', started_at: START, completed_at: at(START, installSeconds) },
     { name: 'Select and run the suites declared for Windows', conclusion: 'success', started_at: at(START, installSeconds), completed_at: at(START, 600) },
   ] });
-  const installed = '2026-12-10T02:00:20.0000000Z ci-deps: installed D:\\a\\whimwren\\whimwren\\candidate\\apps\\whimwren-cloud offline from the dependency store (clued-cloud)\n';
+  const installed = '2026-12-10T02:00:20.0000000Z ci-deps: installed D:\\a\\whimwren\\whimwren\\candidate\\apps\\whimwren-cloud offline from the dependency store (whimwren-cloud)\n';
   const timed = `2026-12-10T02:05:00.0000000Z ci-suites: file-seconds {"${fleetFile}":100,"${plainFile}":100} metronome null\n`;
   const nothing = '2026-12-10T02:00:06.0000000Z No selected suite needs application dependencies; nothing installed.\n';
-  const runs = '/actions/workflows/clued-required-tests-windows.yml/runs?';
+  const runs = '/actions/workflows/whimwren-required-tests-windows.yml/runs?';
   const routes = [
     [runs, { workflow_runs: [{ id: 300, created_at: '2026-12-10T02:00:00Z' }] }],
     ['/actions/runs/300/jobs', { jobs: [job(1, 25), job(2, 41), job(3, 30), job(4, 2)] }],
@@ -720,7 +720,7 @@ test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shar
     const body = typeof hit[1] === 'string' ? hit[1] : JSON.stringify(hit[1]);
     return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
   };
-  const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'clued-required-tests-windows.yml', token: 't',
+  const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'whimwren-required-tests-windows.yml', token: 't',
     fetchImpl, baseTable: {}, log: () => {} });
   assert.ok(table, reason);
   assert.equal(table['install apps/whimwren-cloud'], 30,
@@ -775,11 +775,11 @@ test('d23c91c7 T10：main 的 stdout JSON 带 groups（整跑组 files:null+reas
   const list = path.join(dir, 'files.txt');
   writeFileSync(list, SRC + '\n');
   const deps = {
-    selectSuites: () => ({ suites: ['clued-cloud', 'whimwren-web'], reason: 'test' }),
+    selectSuites: () => ({ suites: ['whimwren-cloud', 'whimwren-web'], reason: 'test' }),
     planTargetedFiles: async () => ({
       graphMs: 1,
       groups: [
-        { suite: 'clued-cloud', files: [TEST_FILE], reasons: ['x 的命令只能整条执行'] },
+        { suite: 'whimwren-cloud', files: [TEST_FILE], reasons: ['x 的命令只能整条执行'] },
         { suite: 'whimwren-web', files: ['apps/whimwren-web/test/a.test.mjs', 'apps/whimwren-web/test/b.test.mjs'], reasons: [] },
       ],
       matches: [],
@@ -800,10 +800,10 @@ test('d23c91c7 T10：main 的 stdout JSON 带 groups（整跑组 files:null+reas
   }
   const json = JSON.parse(out.trim().split('\n').at(-1));
   assert.deepEqual(json.groups, [
-    { suite: 'clued-cloud', files: null, reasons: ['x 的命令只能整条执行'] },
+    { suite: 'whimwren-cloud', files: null, reasons: ['x 的命令只能整条执行'] },
     { suite: 'whimwren-web', files: 2 },
   ]);
-  assert.ok(err.some((line) => line.includes('clued-cloud') && line.includes('x 的命令只能整条执行')), 'stderr 应写出整跑组的原因');
+  assert.ok(err.some((line) => line.includes('whimwren-cloud') && line.includes('x 的命令只能整条执行')), 'stderr 应写出整跑组的原因');
 });
 
 // 任务 8e6e8330（PR-C）：超过 120 秒的单文件只出缺陷信号，不进门、不改计划。
