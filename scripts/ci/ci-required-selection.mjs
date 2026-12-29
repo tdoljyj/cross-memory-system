@@ -2459,7 +2459,7 @@ export async function resolveRunFiles(id, { root, files, env = process.env, shar
 // (expandArgv, testEnv, resolveCommand). Unlike --run it is not a suite run: it does not go through --run-files, does not
 // link or install an application's dependencies (linkSuiteDependencies) and does not wait for a machine-wide suite slot:
 // the commands take seconds together, and the slots keep heavy suites from crowding the node's production CI. Every
-// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed. A command marked
+// command runs, each with its own timeoutMs (PREPUSH_TIMEOUT_MS when it has none); a red one is named with the tests that failed. A command marked
 // redOnTimeout (the inline test batches) is red when it times out or is killed; any other timeout stays "did not run".
 // base is what {base} expands to: without it such a command cannot be expanded and does not run (never a red).
 export function runPrepush(root, { base, env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
@@ -2519,6 +2519,7 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
         // A command marked redOnTimeout (prepushDynamic's inline test batches) that ran out of time or was killed is a
         // red, never "did not run" (exit 3 lets a push through); a command that did not start stays not-run.
         if (command.redOnTimeout && !(result.error && !timedOut)) {
+          // 124 for a timeout, 128 for a killed process: shown in the log only, nothing parses it.
           log(`prepush: ${named} ${reason}; redOnTimeout，按红处理`);
           red.push({ command, argv, status: timedOut ? PREPUSH_TIMEOUT_EXIT : 128, tests });
           continue;

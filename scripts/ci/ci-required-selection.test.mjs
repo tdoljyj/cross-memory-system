@@ -4506,6 +4506,7 @@ test('prepushDynamic: 内联测试命令带 redOnTimeout，timeoutMs 随批大�
   const batchSize = (command) => commandTestFiles(command).filter((file) => file.startsWith(`${dir}/`)).length;
   assert.ok(inline.length >= 3, `three batches expected: ${JSON.stringify(inline)}`);
   assert.ok(inline.every((command) => command.redOnTimeout === true), JSON.stringify(inline));
+  assert.ok(result.commands.filter((command) => !command.argv.includes(`--test-timeout=${perTestMs}`)).every((command) => command.redOnTimeout === undefined), 'only inline test batches are marked redOnTimeout');
   assert.ok(inline.every((command) => command.timeoutMs >= commandTestFiles(command).length * perTestMs), 'timeout covers every test in the batch');
   const big = inline.filter((command) => batchSize(command) === 10);
   const small = inline.filter((command) => batchSize(command) === 2);
