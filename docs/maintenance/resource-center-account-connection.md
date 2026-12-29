@@ -423,7 +423,7 @@ no read access row is seeded, and `read_content` cannot be enabled before P2.
   credential descriptor; `finalize` closes the same Binding's receipt.
 - `public.whimwren_storage_read_access_v1(input)` is native Owner control
   (`authenticated` with a live session): `status`, `set_classes` (CAS on
-  `read_generation`, disclosure `clued.storage-read-disclosure/1`) and
+  `read_generation`, disclosure `whimwren.storage-read-disclosure/1`) and
   `deny_class` (CAS on the deny generation).
 
 The read evaluator takes lineage guard S, then the root advisory **shared**, then
@@ -561,8 +561,8 @@ execution is part B; until it lands, submit still accepts only `create`, so
 enabling modify grants nothing executable.
 
 - Policies have an immutable `scope_contract`. Existing rows keep
-  `clued.storage-account-scope/2` and are evaluated with the v2 digest.
-  `clued.storage-account-scope/3` adds the policy's own action set to the
+  `whimwren.storage-account-scope/2` and are evaluated with the v2 digest.
+  `whimwren.storage-account-scope/3` adds the policy's own action set to the
   digest: the create set, optionally plus `modify`.
 - The evaluator accepts `modify` and, like every action, requires it to be in
   the active policy's action set.
@@ -1034,7 +1034,7 @@ next scheduled recovery settles it as `PROVIDER_EFFECT_ABSENT` and reads recover
   any file tagged `appProperties.clued_intent_id` with the intent, trashed
   files included (`kernel/host/resource-center-google-drive-absence.mjs`).
   A 404 for the ID and an empty, complete tag search is a proof
-  (`clued.storage-create-absent/1`); anything else is not.
+  (`whimwren.storage-create-absent/1`); anything else is not.
   `public.whimwren_storage_recovery_absent_v1` then re-runs every `load` check
   and accepts only a create whose admission expired and whose attempt was
   recorded at least 10 minutes earlier: every create request is dispatched
@@ -1338,7 +1338,7 @@ change it like an item Whimwren created.
   full credential (`whimwren_private.storage_scope_covers_v1`).
 - The storage page offers "允许管理已有文件" once the server reports
   `full_scope` and `full_scope_disclosure_version` (normal-use status). It
-  confirms `clued.storage-full-scope-disclosure/1` and starts connection
+  confirms `whimwren.storage-full-scope-disclosure/1` and starts connection
   consent with `full_scope: {disclosure_version}`: the attempt records
   `requested_scope_profile = full` and the disclosure. It upgrades the Google
   grant only; no write level or read access changes. It is refused at 90
@@ -1381,7 +1381,7 @@ change it like an item Whimwren created.
   Google account), `ADOPT_TARGET_UNSUPPORTED` (a shortcut, trashed, in
   several folders, or not the named kind), `DIRECTORY_SHARING_DIFFERS`.
 - Adopt writes nothing to Drive. Its attempt
-  (`clued.storage-adopt-attempt/1`) names the item, its folder and the Drive
+  (`whimwren.storage-adopt-attempt/1`) names the item, its folder and the Drive
   version the authority saw; the proof (`whimwren.storage-adopt-verified/1`)
   shows the same item, path and version (read twice), the only one of its
   name, owned by this account, not a shortcut and, for a directory, with its
@@ -1464,7 +1464,7 @@ changes. Existing connections keep working unchanged until the Owner turns on
 "正常使用"; nothing upgrades automatically (Q10).
 
 - **Re-consent.** On a `legacy` connection the page shows the
-  `clued.storage-normal-use-disclosure/1` text and then starts Google consent to
+  `whimwren.storage-normal-use-disclosure/1` text and then starts Google consent to
   the normal set on the same connection (`/v1/storage/google/start` with
   `normal_use.disclosure_version`). The attempt records the requested profile,
   `normal_use_requested`, the disclosure version, the read generation at
@@ -1694,7 +1694,7 @@ N1a (text bodies only, `format_unsupported` for other formats).
   `tests/resource-center-storage-read-pdf-bounds.test.mjs` runs deflate bombs
   in a child with `--max-old-space-size=64`.
 - **PDF extractor Worker** (Owner decision `7210e5a5`, contract §4.5
-  "隔离"). pdf.js never runs in the main Worker `clued-cloud`: a PDF read sends
+  "隔离"). pdf.js never runs in the main Worker `whimwren-cloud`: a PDF read sends
   the file and four options (`page_start`, `page_count`, `max_text_bytes`,
   `time_ms`) through the service binding `PDF_EXTRACTOR` (RPC,
   `worker/storage-read-pdf-client.ts`) to the Worker `whimwren-storage-pdf`
@@ -2064,7 +2064,7 @@ The page `/storage/onboard` creates a new Google Drive connection from zero:
 a new folder in My Drive (default `Whimwren_资料中心`) or an existing folder chosen
 with Google Picker, 1–32 tracks (default `资料` / `项目` / `归档`), and the
 pre-ticked "正常使用" and "后台自动续期授权" options. The click on
-"确认并连接 Google Drive" confirms `clued.storage-onboard-disclosure/1`
+"确认并连接 Google Drive" confirms `whimwren.storage-onboard-disclosure/1`
 (`worker/storage-onboard-disclosure.ts`); the Worker renders the same text and
 binds its SHA-256 to the attempt and to the Owner Decision.
 
@@ -2083,7 +2083,7 @@ Migration `20261001040000_storage_onboard_n0.sql`:
   Decision (`user_explicit`, `user_confirmed`) → profile
   (`/whimwren-cloud/google-drive/<root_folder_id>`, `whimwren.storage-onboard/1`;
   before migration `20261224237000` the old `/clued-cloud/` and
-  `clued.storage-onboard/1` names, which that migration moved to the new ones) and
+  `whimwren.storage-onboard/1` names, which that migration moved to the new ones) and
   root artifact → track artifacts → `cloud_runtime` → connection → policy
   (`native_connection`) → read access (`normal/1` only if requested and granted,
   otherwise `{read}` `text/1`) → default refresh delegation (145426 shape).
@@ -2121,10 +2121,10 @@ Owner configuration (names only; values never go in Git):
 1. Google Cloud console, the project that owns the storage OAuth client:
    - Enable the **Google Picker API** (the Drive API is already enabled).
    - Create a **browser API key** restricted to the Google Picker API and to
-     HTTP referrer `https://clued.pixelgrav.com/*`.
+     HTTP referrer `https://whimwren.com/*`.
    - Note the **project number** (Picker App ID; without it the picked folder
      is not authorized for this app).
-   - OAuth client (Web application): add `https://clued.pixelgrav.com` to
+   - OAuth client (Web application): add `https://whimwren.com` to
      **Authorized JavaScript origins** (Google Identity Services token client).
      The redirect URI is unchanged.
    - OAuth consent screen: add every allowlisted tester as a **test user**

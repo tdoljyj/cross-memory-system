@@ -91,7 +91,7 @@ export function sensitiveText(value) {
   return /-----BEGIN(?: [A-Z0-9]+)* PRIVATE KEY-----/i.test(value) || /\bBearer\s+[A-Za-z0-9._~+/=-]+/i.test(value)
     || /\b(?:ghp_|gho_|github_pat_)[A-Za-z0-9_]+/i.test(value) || /\bpostgres(?:ql)?:\/\/[^\s/:@]+:[^\s/@]+@/i.test(value);
 }
-// The registration RPC's own filter (migration 20261023092957, clued_ci_node_registration_v1: p_input::text ~* ...). It has no word
+// The registration RPC's own filter (migration 20261023092957, whimwren_ci_node_registration_v1: p_input::text ~* ...). It has no word
 // boundary and is case-insensitive, so it also matches inside base64url key coordinates (about one key pair in 6,500 contains, say,
 // "gHo_"). Such a document would be refused as CI_REGISTRATION_INVALID: init-keys regenerates those keys, export refuses them.
 const DATABASE_REFUSED = /(-----BEGIN[^-]*PRIVATE KEY-----|Bearer\s|ghp_|gho_|github_pat_|postgres(ql)?:\/\/[^/@:]+:[^/@]+@)/i;

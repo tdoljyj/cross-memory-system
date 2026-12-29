@@ -22,7 +22,7 @@ SourceA精确登记前置已在PR #1025合入，main提交为
 自有完整性清单不能代替可信准入登记；本地测试中的`gate=[]`也不是线上资格（Task `3a0e4219`）。
 
 正式reader沿`service-main.mjs`的policy Source目录加载，`full-admission-v2.mjs`
-相对导入其中的`clued-work-admission.mjs`，后者只读自身相邻可信registry。
+相对导入其中的`whimwren-work-admission.mjs`，后者只读自身相邻可信registry。
 仍运行旧Source的执行节点会拒绝新增工作流；standby节点不因B建PR而必须重复安装。
 正常中间构包使用`work/independent-ci-resident-v1/rollout/build-upgrade.ps1`，
 输入是执行节点既有公开Config、上面的A-only提交和当前InstalledPackage目录。

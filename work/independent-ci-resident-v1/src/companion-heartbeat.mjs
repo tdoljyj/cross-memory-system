@@ -5,7 +5,7 @@
 // resident\secrets\heartbeat\, the Owner may read it). The server writes the time and binds the report to the token's node; the
 // name in the payload is informational. Without a usable token the companion samples locally without authenticating a beat.
 //
-// The wire (step 2b, migration 20261031090000_merge_train_failover_v1.sql, clued_private.ci_node_heartbeat_v1): the CI command
+// The wire (step 2b, migration 20261031090000_merge_train_failover_v1.sql, whimwren_private.ci_node_heartbeat_v1): the CI command
 // door action ci_node_heartbeat, POST <supabase>/rest/v1/rpc/whimwren_work_verify_v1 { p_token_hash: sha256 hex of the token,
 // p_input } with p_input exactly { action, scope (the installed record's), state, mode, probe, [intake_paused_until], halt,
 // ci_source_manifest_sha256, service_running, snapshot_age_seconds, node_name, [fleet_delivery], [fleet_runtime], [alerts], [fleet_facts] } (heartbeatPayload; the server refuses any other

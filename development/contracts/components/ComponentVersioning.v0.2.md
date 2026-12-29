@@ -138,7 +138,7 @@ Hosts other than Claude Code run no hook. On them the Agent compares versions it
 3. (Task `af536fcc`) Move the source to `protocol/agent/agent-contract.md` and update every reader of the old path:
    - generator and verifier: `apps/whimwren-cloud/scripts/generate-agent-contract.mjs`, `apps/whimwren-cloud/scripts/verify-served-agent-contract.mjs`;
    - tests: `apps/whimwren-cloud/tests/k-cont-contract.test.mjs`, `work-claims-transport.test.mjs`, `served-agent-contract.test.mjs`, `stage6-contract.test.mjs` (including its assertion that `SKILL.md` names `agent-contract.md`);
-   - workflow path filters: `.github/workflows/public-mcp-protocol.yml`, `.github/workflows/clued-connection-authorization.yml` (to `protocol/agent/**`);
+   - workflow path filters: `.github/workflows/public-mcp-protocol.yml`, `.github/workflows/whimwren-connection-authorization.yml` (to `protocol/agent/**`);
    - `config/merge-admission-policy.json`: the `!skills/whimwren/references/agent-contract.md` exception and its fixtures in `scripts/ci/merge-admission-policy.fixtures.mjs` and `merge-admission-policy.test.mjs`;
    - hooks and their plugin copies: `scripts/hooks/whimwren_capture_guard.py` (docstring, `OWN_MESSAGE` together with the message it matches, and `tests/test_whimwren_capture_guard.py`), `scripts/hooks/whimwren_work_claim_guard.py`, `scripts/hooks/whimwren_version_check.py` (§5), each with its version raised;
    - docs and Skill: `AGENTS.md`, `apps/whimwren-cloud/AGENTS.md`, `CONTRIBUTING.md`, `skills/README.md` (cites v0.1 and describes the contract comparison this contract removes), `skills/whimwren/SKILL.md` and its references (links to `agent-contract.md`), and the execution note of Decision `f1dbabc4`;

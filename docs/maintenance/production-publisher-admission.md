@@ -45,7 +45,7 @@ The catalogue and compiler bytes join the bounded trusted snapshot and the final
 Source/default-tip recheck. Existing PR profile/role raw hashes and PR execution
 template capacity do not change.
 
-The existing five-target `clued-work-admission-dispatch.yml` and its hosted
+The existing five-target `whimwren-work-admission-dispatch.yml` and its hosted
 control prefix remain unchanged. This Source foundation does not install a new
 execution route. Attempts to dispatch either publisher target return
 `REJECTED/publisher_dispatch_not_installed` before network reads. In particular,

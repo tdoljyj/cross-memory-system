@@ -2,7 +2,7 @@
 // 只把已装代码里现成判定函数（package-lifecycle.ps1 的 Get-*/Test-*/Assert-*、install.mjs readNode 读的原始输入）的返回值
 // 串起来，不写新判定：门（发布前环走）读这份事实，拿同一份代码去判。沿用 fleet_delivery 的「Broker（LocalSystem）观测 →
 // 伴随心跳携带」：Broker 以 SYSTEM 跑 collectFleetFacts、把结果写到 <resident>\state\fleet-facts.json（FLEET_FACTS_FILE），
-// 伴随进程 readFleetFacts 读它，心跳可选键 fleet_facts 带上云，服务端存 clued_private.fleet_node_facts_v1（每节点最新一行），
+// 伴随进程 readFleetFacts 读它，心跳可选键 fleet_facts 带上云，服务端存 whimwren_private.fleet_node_facts_v1（每节点最新一行），
 // 登记快照 fleet_delivery_registry_v1 的节点行带 facts。
 //
 // 契约（whimwren.independent-ci.fleet-facts/1；门按它读，改形状必须升 contract 与 collectorVersion）：

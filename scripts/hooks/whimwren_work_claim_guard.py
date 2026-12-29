@@ -11,8 +11,7 @@ events, chosen by the payload's hook_event_name:
   claims this checkout recorded and, when WHIMWREN_CONTEXT_READ_TOKEN holds a
   read-only Binding token, the user's live claims read from Whimwren.
 * PostToolUse on whimwren_work_claim / renew / takeover / release records the
-  returned claim in $CLAUDE_PROJECT_DIR/.whimwren/work-claim.json (gitignored;
-  an older checkout's .clued/work-claim.json is read while the new file is absent).
+  returned claim in $CLAUDE_PROJECT_DIR/.whimwren/work-claim.json (gitignored).
   On a successful whimwren_session_resume that lists active claims, this
   session's recorded claims are updated from the list, or removed when they are
   no longer listed; other sessions' claims are left alone and a failed read
@@ -51,7 +50,7 @@ events, chosen by the payload's hook_event_name:
 
 This is the compliance layer: it can be turned off (WHIMWREN_WORK_CLAIM_GUARD=off),
 reports each kind once, and never claims to make anything unbypassable. The
-enforced check is clued-work-admission in CI. SessionStart and PostToolUse
+enforced check is whimwren-work-admission in CI. SessionStart and PostToolUse
 always exit 0; PreToolUse and Stop exit 2 with a stderr reason to block.
 """
 from __future__ import annotations
@@ -78,10 +77,8 @@ _edit_spec.loader.exec_module(_edit_resources)
 __version__ = "1.1.16"
 
 CLAIM_FILE = Path(".whimwren") / "work-claim.json"
-# Whimwren rename B7: the old .clued/work-claim.json is still read; removed in the final clean-up batch.
-LEGACY_CLAIM_FILE = Path(".clued") / "work-claim.json"
 # Local state directories that are not repository files.
-LOCAL_STATE_DIRS = {".whimwren", ".clued", ".git"}
+LOCAL_STATE_DIRS = {".whimwren", ".git"}
 PUBLIC_CONFIG_SOURCE = Path("apps/whimwren-cloud/app/supabase-public-config.ts")
 ACTIVE_RPC = "whimwren_work_claims_active_v1"
 LIVE_STATUSES = {"ACTIVE", "DRAINING"}
@@ -660,7 +657,7 @@ RULE = (
 # A heredoc body is lifted out, so the command line parses and a quoted body can be read.
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(['\"]?)(\w+)\2([^\n]*)\n")
 WORD_LINE = re.compile(r"^[ \t]*(\w+)[ \t\r]*$", re.MULTILINE)
-REPOSITORY = "tdoljyj/cross-memory-system"  # as clued-work-admission names it
+REPOSITORY = "tdoljyj/cross-memory-system"  # as whimwren-work-admission names it
 
 
 def tool_suffix(name: str) -> str:
@@ -693,11 +690,7 @@ def is_live(claim: dict, now: datetime) -> bool:
 
 
 def claim_file(root: Path) -> Path:
-    """The claim file to read: the new one, or an older checkout's while the new one is absent."""
-    path = root / CLAIM_FILE
-    if not path.exists() and (root / LEGACY_CLAIM_FILE).is_file():
-        return root / LEGACY_CLAIM_FILE  # Whimwren rename B7: removed in the final clean-up batch.
-    return path
+    return root / CLAIM_FILE
 
 
 def load_claims(path: Path) -> dict[str, dict]:
@@ -994,9 +987,7 @@ def check_claim(payload: dict) -> int:
             print(blocked, file=sys.stderr)
             return 2
         return check_edit_coverage(payload, claims, now)
-    # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
-    if kind is None or (os.environ.get("WHIMWREN_WORK_CLAIM", "").strip()
-                        or os.environ.get("CLUED_WORK_CLAIM", "").strip()):
+    if kind is None or os.environ.get("WHIMWREN_WORK_CLAIM", "").strip():
         return 0
     claims = load_claims(claim_file(project_dir(payload)))
     if kind == "publish":
@@ -1218,9 +1209,8 @@ def check_inbox(payload: dict) -> int:
 
 
 def public_config(root: Path) -> tuple[str, str] | None:
-    # Whimwren 改名 B4: the new names first, the old CLUED_ ones as fallback.
-    url = os.environ.get("WHIMWREN_SUPABASE_URL") or os.environ.get("CLUED_SUPABASE_URL")
-    key = os.environ.get("WHIMWREN_SUPABASE_PUBLISHABLE_KEY") or os.environ.get("CLUED_SUPABASE_PUBLISHABLE_KEY")
+    url = os.environ.get("WHIMWREN_SUPABASE_URL")
+    key = os.environ.get("WHIMWREN_SUPABASE_PUBLISHABLE_KEY")
     if not (url and key):
         try:
             match = PUBLIC_CONFIG.search((root / PUBLIC_CONFIG_SOURCE).read_text(encoding="utf-8"))
@@ -1310,9 +1300,7 @@ def session_context(payload: dict) -> str:
     if local:
         lines.append("Live claims recorded in this checkout:")
         lines += [describe(c, root) for c in local[:10]]
-    # Whimwren rename B4: WHIMWREN_CONTEXT_READ_TOKEN first (when non-empty), the old CLUED_CONTEXT_READ_TOKEN as fallback.
-    token = (os.environ.get("WHIMWREN_CONTEXT_READ_TOKEN", "").strip()
-             or os.environ.get("CLUED_CONTEXT_READ_TOKEN", "").strip())
+    token = os.environ.get("WHIMWREN_CONTEXT_READ_TOKEN", "").strip()
     if token:
         live = fetch_live_claims(root, token)
         if isinstance(live, str):
@@ -1328,8 +1316,7 @@ def session_context(payload: dict) -> str:
 
 
 def main() -> int:
-    # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
-    switch = os.environ.get("WHIMWREN_WORK_CLAIM_GUARD") or os.environ.get("CLUED_WORK_CLAIM_GUARD", "")
+    switch = os.environ.get("WHIMWREN_WORK_CLAIM_GUARD", "")
     if switch.lower() == "off":
         return 0
     try:
