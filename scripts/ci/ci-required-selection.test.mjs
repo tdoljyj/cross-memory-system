@@ -4274,3 +4274,272 @@ test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every f
   assert.deepEqual(selection.suitePlatforms('fleet-publish-chain'), ['win32']);
   assert.equal(selection.SUITE_APP_DEPENDENCIES['fleet-publish-chain'], 'apps/whimwren-cloud');
 });
+
+// ---- prepushDynamic: 推送前按改动反查引用方测试 + 新增迁移检查（任务 d8695114） ----
+
+const PREPUSH_ID = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid'];
+
+function prepushFixture(t) {
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'whimwren-prepush-dyn-')));
+  t.after(() => removeTestDirectory(root));
+  fixtureWrite(root, 'README.md', '# prepush dynamic fixture\n');
+  fixtureBase(root);
+  return root;
+}
+
+function prepushCommit(root, message) {
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, ...PREPUSH_ID, 'commit', '--quiet', '--no-gpg-sign', '-m', message);
+}
+
+function prepushHead(root) {
+  return fixtureGit(root, 'rev-parse', 'HEAD');
+}
+
+test('prepushDynamic: 改动被引模块时点名引用它且自身未改的测试', (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 1;\n');
+  fixtureWrite(root, 'tests/prepush-dynamic/widget-ref.test.mjs', "import '../apps/whimwren-cloud/lib/widget.mjs';\n");
+  fixtureWrite(root, 'apps/whimwren-connect/tests/widget-connect.test.mjs', "import '../../whimwren-cloud/lib/widget.mjs';\n");
+  fixtureWrite(root, 'work/prepush-probe/widget-notice.test.mjs', "import '../../../apps/whimwren-cloud/lib/widget.mjs';\n");
+  fixtureWrite(root, 'apps/whimwren-cloud/tests/widget-db.test.mjs', "import '../lib/widget.mjs';\n");
+  prepushCommit(root, 'module + referencing tests');
+  const base = prepushHead(root);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 2;\n');
+  prepushCommit(root, 'touch module');
+  const result = selection.prepushDynamic(root, { base });
+  assert.ok(
+    result.commands.some((command) => command.cwd === '.' && command.argv.join(' ') === 'node --test tests/prepush-dynamic/widget-ref.test.mjs'),
+    'names the referencing test at repo root',
+  );
+  assert.ok(
+    result.commands.some((command) => command.cwd === 'apps/whimwren-cloud' && command.argv.join(' ') === 'node --test ../whimwren-connect/tests/widget-connect.test.mjs'),
+    'names the whimwren-connect test with the cloud cwd',
+  );
+  assert.equal(result.commands.length, 2, 'only the two runnable referencing tests become commands');
+  assert.ok(
+    result.notices.some((notice) => notice.startsWith('prepush: 以下测试引用了改动但不在本命令里跑') && notice.includes('widget-db.test.mjs') && notice.includes('widget-notice.test.mjs')),
+    'db/resident-dependent referents are summarized in one notice',
+  );
+  assert.deepEqual(result.reds, [], 'no reds for a plain module change');
+});
+
+test('prepushDynamic: 引用测试自身也在改动里时不再点名', (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 1;\n');
+  fixtureWrite(root, 'tests/prepush-dynamic/widget-ref.test.mjs', "import '../apps/whimwren-cloud/lib/widget.mjs';\n");
+  prepushCommit(root, 'module + referencing test');
+  const base = prepushHead(root);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 2;\n');
+  fixtureWrite(root, 'tests/prepush-dynamic/widget-ref.test.mjs', "import '../apps/whimwren-cloud/lib/widget.mjs';\n// touched too\n");
+  prepushCommit(root, 'touch module and its test');
+  const result = selection.prepushDynamic(root, { base });
+  assert.deepEqual(result.commands, [], 'the changed test is already covered by its own suite run');
+  assert.ok(result.notices.some((notice) => notice.includes('没装 eslint')), 'cloud source change still reports the missing eslint notice');
+  assert.deepEqual(result.reds, []);
+});
+
+test('prepushDynamic: 改名（R）按旧、新两个名字都反查', (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 1;\n');
+  fixtureWrite(root, 'tests/prepush-dynamic/old-name-ref.test.mjs', "import '../apps/whimwren-cloud/lib/widget.mjs';\n");
+  fixtureWrite(root, 'tests/prepush-dynamic/new-name-ref.test.mjs', "import '../apps/whimwren-cloud/lib/gadget.mjs';\n");
+  prepushCommit(root, 'module + both referencing tests');
+  const base = prepushHead(root);
+  fixtureGit(root, 'mv', 'apps/whimwren-cloud/lib/widget.mjs', 'apps/whimwren-cloud/lib/gadget.mjs');
+  prepushCommit(root, 'rename widget to gadget');
+  const result = selection.prepushDynamic(root, { base });
+  assert.ok(
+    result.commands.some((command) => command.argv.join(' ') === 'node --test tests/prepush-dynamic/old-name-ref.test.mjs'),
+    'old basename still finds its referencing test',
+  );
+  assert.ok(
+    result.commands.some((command) => command.argv.join(' ') === 'node --test tests/prepush-dynamic/new-name-ref.test.mjs'),
+    'new basename finds its referencing test',
+  );
+  assert.equal(result.commands.length, 2);
+});
+
+test('prepushDynamic: 删除（D）按旧名字反查仍在的引用测试', (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 1;\n');
+  fixtureWrite(root, 'tests/prepush-dynamic/old-name-ref.test.mjs', "import '../apps/whimwren-cloud/lib/widget.mjs';\n");
+  prepushCommit(root, 'module + referencing test');
+  const base = prepushHead(root);
+  fixtureGit(root, 'rm', '-q', 'apps/whimwren-cloud/lib/widget.mjs');
+  prepushCommit(root, 'delete widget');
+  const result = selection.prepushDynamic(root, { base });
+  assert.ok(
+    result.commands.some((command) => command.argv.join(' ') === 'node --test tests/prepush-dynamic/old-name-ref.test.mjs'),
+    'deleted module still names surviving referencing tests',
+  );
+});
+
+test('prepushDynamic: 新增迁移不在舰队发布清单里 → 红', (t) => {
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json', '[]\n');
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', '[]\n');
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000001_probe_fn.sql', 'select public.whimwren_probe_fn();\nselect public.clued_probe_fn();\n');
+  prepushCommit(root, 'add unregistered migration');
+  const result = selection.prepushDynamic(root, { base });
+  assert.ok(
+    result.reds.some((red) => red.includes('20261229000001_probe_fn.sql') && red.includes('不在舰队发布清单')),
+    'unregistered new migration is red',
+  );
+});
+
+test('prepushDynamic: 新增迁移已登记且包装齐全 → 不红', (t) => {
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json', JSON.stringify([{ file: '20261229000001_probe_fn.sql' }]) + '\n');
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', '[]\n');
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000001_probe_fn.sql', 'select public.whimwren_probe_fn();\nselect public.clued_probe_fn();\n');
+  prepushCommit(root, 'add registered migration with wrapper');
+  const result = selection.prepushDynamic(root, { base });
+  assert.deepEqual(result.reds, [], 'registered migration with clued_ wrapper is not red');
+});
+
+test('prepushDynamic: 新增迁移缺 clued_ 旧名包装 → 红', (t) => {
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json', JSON.stringify([{ file: '20261229000002_probe_fn.sql' }]) + '\n');
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', '[]\n');
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000002_probe_fn.sql', 'select public.whimwren_probe_fn();\n');
+  prepushCommit(root, 'add migration without clued_ wrapper');
+  const result = selection.prepushDynamic(root, { base });
+  assert.ok(
+    result.reds.some((red) => red.includes('20261229000002_probe_fn.sql') && red.includes('缺同名 clued_ 旧名包装')),
+    'missing clued_ wrapper is red even when the manifest lists the file',
+  );
+});
+
+test('prepushDynamic: 发布清单缺失 → notice 且不因未登记变红', (t) => {
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000003_probe_fn.sql', 'select 1;\n');
+  prepushCommit(root, 'add migration without manifests');
+  const result = selection.prepushDynamic(root, { base });
+  assert.ok(
+    result.notices.some((notice) => notice.includes('读不出发布迁移清单')),
+    'unreadable manifests produce the skip notice',
+  );
+  assert.deepEqual(result.reds, [], 'missing manifests must not turn the migration red');
+});
+
+test('prepushDynamic: 迁移时间戳撞号 → 红', (t) => {
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json', JSON.stringify([
+    { file: '20261229000005_probe_a.sql' },
+    { file: '20261229000005_probe_b.sql' },
+  ]) + '\n');
+  fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', '[]\n');
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000005_probe_a.sql', 'select 1;\n');
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000005_probe_b.sql', 'select 1;\n');
+  prepushCommit(root, 'add two migrations sharing one timestamp');
+  const result = selection.prepushDynamic(root, { base });
+  assert.ok(
+    result.reds.some((red) => red.includes('20261229000005') && red.includes('撞号') && red.includes('2 个文件')),
+    'duplicate timestamp prefix is red',
+  );
+  assert.equal(result.reds.length, 1, 'registered files are not also red for manifest reasons');
+});
+
+test('prepushDynamic: 改 cloud 源文件时按 eslint 安装情况加 lint 或出 notice', (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 1;\n');
+  prepushCommit(root, 'add cloud source');
+  const base = prepushHead(root);
+  fixtureWrite(root, 'apps/whimwren-cloud/lib/widget.mjs', 'export const widget = 2;\n');
+  prepushCommit(root, 'touch cloud source');
+  const withoutEslint = selection.prepushDynamic(root, { base });
+  assert.ok(
+    withoutEslint.notices.some((notice) => notice.includes('没装 eslint')),
+    'missing eslint stub produces the skip notice',
+  );
+  assert.ok(!withoutEslint.commands.some((command) => command.cwd === 'apps/whimwren-cloud' && command.argv.join(' ') === 'npm run lint'), 'no lint command without eslint');
+  fixtureWrite(root, 'apps/whimwren-cloud/node_modules/eslint/bin/eslint.js', '// eslint stub\n');
+  const withEslint = selection.prepushDynamic(root, { base });
+  assert.ok(
+    withEslint.commands.some((command) => command.cwd === 'apps/whimwren-cloud' && command.argv.join(' ') === 'npm run lint'),
+    'installed eslint adds the lint command',
+  );
+});
+
+test('prepushDynamic: check-ci-deps-entry 存在与否决定 --base 透传命令', (t) => {
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  const withoutTool = selection.prepushDynamic(root, { base });
+  assert.ok(!withoutTool.commands.some((command) => command.argv.includes('check-ci-deps-entry.mjs')), 'no check-ci-deps command without the tool');
+  fixtureWrite(root, 'scripts/ci/check-ci-deps-entry.mjs', '// check-ci-deps stub\n');
+  const withTool = selection.prepushDynamic(root, { base });
+  assert.ok(
+    withTool.commands.some((command) => command.cwd === '.' && command.needsBase === true && command.argv.join(' ') === 'node scripts/ci/check-ci-deps-entry.mjs --base {base}'),
+    'the tool adds the literal {base} placeholder command',
+  );
+});
+
+test('prepushDynamic: 命中生成副本/固定注册表时按平台与脚本存在性处理机械输出审计', (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'scripts/ci/prepush-dyn-helper.mjs', '// helper\n');
+  prepushCommit(root, 'add ci helper');
+  const base = prepushHead(root);
+  fixtureWrite(root, 'scripts/ci/prepush-dyn-helper.mjs', '// helper touched\n');
+  prepushCommit(root, 'touch ci helper');
+  const onWin32 = selection.prepushDynamic(root, { base, platform: 'win32' });
+  assert.ok(
+    onWin32.notices.some((notice) => notice.includes('机械输出审计只跑 linux')),
+    'non-linux platforms get the skip notice',
+  );
+  assert.ok(!onWin32.commands.some((command) => command.argv.includes('component-version-integration.py')), 'no mechanical audit command on win32');
+  const onLinuxWithoutPy = selection.prepushDynamic(root, { base, platform: 'linux' });
+  assert.ok(
+    onLinuxWithoutPy.notices.some((notice) => notice.includes('找不到 component-version-integration.py')),
+    'linux without the audit script gets its own notice',
+  );
+  fixtureWrite(root, 'scripts/ci/component-version-integration.py', '# audit stub\n');
+  const onLinuxWithPy = selection.prepushDynamic(root, { base, platform: 'linux' });
+  assert.ok(
+    onLinuxWithPy.commands.some((command) => command.needsBase === true && command.argv.includes('scripts/ci/component-version-integration.py')),
+    'linux with the audit script adds the mechanical-outputs command',
+  );
+});
+
+test('prepushDynamic: 无 base 或 base 读不出改动时整体跳过', (t) => {
+  const root = prepushFixture(t);
+  const noBase = selection.prepushDynamic(root, {});
+  assert.ok(
+    noBase.notices.some((notice) => notice.includes('没有 --base')),
+    'missing --base produces the skip notice',
+  );
+  assert.deepEqual(noBase.commands, []);
+  assert.deepEqual(noBase.reds, []);
+  const badBase = selection.prepushDynamic(root, { base: '0'.repeat(40) });
+  assert.ok(
+    badBase.notices.some((notice) => notice.includes('git diff 失败')),
+    'unreadable diff produces the skip notice',
+  );
+  assert.deepEqual(badBase.commands, []);
+  assert.deepEqual(badBase.reds, []);
+});
+
+test('prepushDynamic 守卫：MIGRATION_DB_TESTS 的 import 闭包全部归属 production-schema', () => {
+  const specifiers = (source) => [...source.matchAll(/\b(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]/g)]
+    .map((match) => match[1] ?? match[2]).filter((spec) => spec.startsWith('.'));
+  const seen = new Set();
+  const roots = selection.MIGRATION_DB_TESTS.map((file) => inRoot(file));
+  const pending = [...roots];
+  const rootSet = new Set(roots);
+  while (pending.length > 0) {
+    const file = pending.pop();
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    if (rootSet.has(file)) {
+      const relative = path.relative(ROOT, file).split(path.sep).join('/');
+      assert.deepEqual(selectSuites('migration-verify', [relative], 'linux').suites, ['production-schema'], relative);
+    }
+    if (/\.(?:m?js|ts)$/.test(file)) pending.push(...specifiers(readFileSync(file, 'utf8')).map((spec) => path.resolve(path.dirname(file), spec)));
+  }
+  assert.ok(roots.length >= 20 && seen.size >= roots.length, 'every migration db test and its closure was walked');
+});

@@ -107,7 +107,7 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // Integration Runtime derivation and its 250,000 fixed-seed random facts, the CI half of IntegrationRuntime v0.1.8
 // §13.2 P2 (c) (the nightly 2,000,000 is whimwren-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
-const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/whimwren-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
+export const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/whimwren-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
   'apps/whimwren-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/whimwren-cloud/tests/fleet-delivery-release-db-2.test.mjs',
   'apps/whimwren-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/whimwren-cloud/tests/ci-connection-self-db.test.mjs',
   'apps/whimwren-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/whimwren-cloud/tests/integration-runtime-derivation-db.test.mjs',
@@ -647,6 +647,172 @@ export const PREPUSH_TIMEOUT_MS = 120_000;
 // Exit codes of --run-prepush: 0 all passed, 1 a command failed (the push entry refuses), PREPUSH_ERROR_EXIT a command timed
 // out, did not start or could not be expanded (the push entry pushes and says the check did not run).
 export const PREPUSH_ERROR_EXIT = 3;
+
+// Task d8695114: dynamic prepush checks on top of the static PREPUSH_COMMANDS. For each changed code file, find the test
+// files that import it but are not themselves changed and name them; new migrations must be registered in the fleet
+// release manifests, wrap every public.whimwren_* function in its legacy clued_* name, and may not collide on timestamp.
+// Pure: prints nothing, returns { commands, reds, notices }; the CLI prints. Every lookup needs --base: without it the
+// function skips with a notice (never red) so fixture trees without git stay green. Commands are added only when their
+// test file exists in the tree, so fixtures that lack them keep passing.
+export function prepushDynamic(root, { base, env = process.env, platform = process.platform } = {}) {
+  const commands = [];
+  const reds = [];
+  const notices = [];
+  if (!base) {
+    notices.push('prepush: 没有 --base，跳过改动反查与迁移检查（动态检查全部跳过）');
+    return { commands, reds, notices };
+  }
+  const git = (...args) => {
+    try {
+      const result = spawnSync('git', args, {
+        cwd: root,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 30_000,
+        env: { ...env, GIT_TERMINAL_PROMPT: '0' },
+      });
+      return result.status === 0 && !result.error ? result.stdout.trim() : null;
+    } catch {
+      return null;
+    }
+  };
+  const basename = (file) => file.split('/').pop();
+  const diff = git('diff', '--name-status', '-M', base, 'HEAD');
+  if (diff === null) {
+    notices.push(`prepush: 读不出 ${base}..HEAD 的改动（git diff 失败），跳过改动反查与迁移检查`);
+    return { commands, reds, notices };
+  }
+  const changed = diff
+    .split('\n')
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const parts = line.split('\t');
+      if (parts.length >= 3 && /^[RC]/.test(parts[0])) return { status: parts[0], file: parts[2], oldFile: parts[1] };
+      return { status: parts[0], file: parts[1], oldFile: null };
+    });
+  const changedSet = new Set(changed.map((entry) => entry.file));
+  const lookupNames = new Set();
+  for (const entry of changed) {
+    if (!/\.(?:mjs|ts)$/.test(entry.file)) continue;
+    lookupNames.add(basename(entry.file));
+    if (entry.oldFile !== null) lookupNames.add(basename(entry.oldFile));
+  }
+  const seenTests = new Set();
+  const noticeOnly = new Set();
+  for (const name of lookupNames) {
+    const grep = git('grep', '-l', '-F', name, '--', '*.test.mjs');
+    if (grep === null) continue;
+    for (const line of grep.split('\n')) {
+      const rel = line.trim();
+      if (rel.length === 0 || !rel.endsWith('.test.mjs')) continue;
+      if (seenTests.has(rel) || changedSet.has(rel) || REPO_GUARD_TESTS.includes(rel)) continue;
+      seenTests.add(rel);
+      if (/-db\.test\.mjs$/.test(rel) || rel.startsWith('apps/whimwren-cloud/tests/') || rel.startsWith('work/')) {
+        noticeOnly.add(rel);
+        continue;
+      }
+      if (!existsSync(path.join(root, rel))) continue;
+      if (rel.startsWith('apps/whimwren-connect/tests/')) {
+        commands.push({ cwd: 'apps/whimwren-cloud', argv: ['node', '--test', `../whimwren-connect/tests/${basename(rel)}`] });
+      } else {
+        commands.push({ cwd: '.', argv: ['node', '--test', rel] });
+      }
+    }
+  }
+  if (noticeOnly.size > 0) {
+    notices.push(
+      `prepush: 以下测试引用了改动但不在本命令里跑（需要数据库或 resident 依赖），按归属套件自行确认：${[...noticeOnly].join('、')}`,
+    );
+  }
+  // Migration checks (Task d8695114): only files added by this diff whose name matches the 14-digit pattern.
+  const MIGRATION_DIR = 'apps/whimwren-cloud/supabase/migrations';
+  const MIGRATION_RE = /^([0-9]{14})_([a-z0-9_]+)\.sql$/;
+  const newMigrations = changed.filter((entry) => {
+    if (!entry.status.startsWith('A')) return false;
+    if (!entry.file.startsWith(`${MIGRATION_DIR}/`)) return false;
+    return MIGRATION_RE.test(basename(entry.file));
+  });
+  if (newMigrations.length > 0) {
+    const manifestFiles = new Set();
+    let manifestsReadable = true;
+    for (const manifest of [
+      'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json',
+      'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json',
+    ]) {
+      try {
+        for (const item of JSON.parse(readFileSync(path.join(root, manifest), 'utf8'))) {
+          if (typeof item.file === 'string') manifestFiles.add(item.file);
+        }
+      } catch {
+        manifestsReadable = false;
+      }
+    }
+    if (!manifestsReadable) {
+      notices.push('prepush: 读不出发布迁移清单，跳过新增迁移的登记检查');
+    } else {
+      for (const entry of newMigrations) {
+        if (!manifestFiles.has(basename(entry.file))) {
+          reds.push(`新增迁移 ${entry.file} 不在舰队发布清单（release-migrations*.json）里：先登记再推`);
+        }
+      }
+    }
+    for (const entry of newMigrations) {
+      let source = null;
+      try {
+        source = readFileSync(path.join(root, entry.file), 'utf8');
+      } catch {
+        continue;
+      }
+      for (const match of source.matchAll(/public\.whimwren_([a-z0-9_]+)/g)) {
+        const name = match[1];
+        if (!new RegExp(`public\\.clued_${name}\\b`).test(source)) {
+          reds.push(`迁移 ${entry.file} 的 public.whimwren_${name} 缺同名 clued_ 旧名包装：照 retention-classes-db 的规矩补上再推`);
+        }
+      }
+    }
+    try {
+      const counts = new Map();
+      for (const file of readdirSync(path.join(root, MIGRATION_DIR))) {
+        const match = MIGRATION_RE.exec(file);
+        if (match === null) continue;
+        counts.set(match[1], (counts.get(match[1]) ?? 0) + 1);
+      }
+      for (const [stamp, count] of counts) {
+        if (count > 1) reds.push(`迁移目录里时间戳 ${stamp} 撞号（${count} 个文件）：改成一个唯一的时间戳前缀再推`);
+      }
+    } catch {
+      // No migrations directory in this tree: nothing to check.
+    }
+  }
+  // ce0633ee: generated outputs and pinned registries need the mechanical-outputs audit; it is linux-only.
+  if (changed.some((entry) => matchesAny(entry.file, GENERATED_OUTPUTS))) {
+    if (platform !== 'linux') {
+      notices.push('prepush: 改动命中生成副本/固定注册表，但机械输出审计只跑 linux，本地未加该命令');
+    } else if (!existsSync(path.join(root, 'scripts/ci/component-version-integration.py'))) {
+      notices.push('prepush: 找不到 component-version-integration.py，跳过机械输出审计');
+    } else {
+      commands.push({ ...SUITE_COMMANDS['mechanical-outputs'][0], needsBase: true });
+    }
+  }
+  // 2e838684: lint the cloud app when its sources changed and eslint is installed.
+  const cloudSources = changed.filter(
+    (entry) => entry.file.startsWith('apps/whimwren-cloud/') && /\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(entry.file),
+  );
+  if (cloudSources.length > 0) {
+    if (cloudSources.length > 100) {
+      notices.push(`prepush: 改动的 cloud 源文件超过 100 个（${cloudSources.length} 个），跳过 lint`);
+    } else if (!existsSync(path.join(root, 'apps/whimwren-cloud/node_modules/eslint/bin/eslint.js'))) {
+      notices.push('prepush: 没装 eslint（apps/whimwren-cloud/node_modules 里没有），跳过 lint');
+    } else {
+      commands.push({ cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'lint'] });
+    }
+  }
+  // c1076656: the ci-deps-entry check only when its script is present (fixture trees lack it).
+  if (existsSync(path.join(root, 'scripts/ci/check-ci-deps-entry.mjs'))) {
+    commands.push({ cwd: '.', needsBase: true, argv: ['node', 'scripts/ci/check-ci-deps-entry.mjs', '--base', '{base}'] });
+  }
+  return { commands, reds, notices };
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPORTER_PATH = path.join(HERE, 'ci-test-failures-reporter.mjs');
@@ -3667,7 +3833,17 @@ async function main(argv, env = process.env) {
       return 2;
     }
     try {
-      return runPrepush(path.resolve(tree), { env, base });
+      // Task d8695114: dynamic checks on top of the static list. Red results stop here (the push entry refuses); otherwise
+      // the dynamic commands join the static PREPUSH_COMMANDS and runPrepush owns the run and its exit codes.
+      const treeRoot = path.resolve(tree);
+      const dynamic = prepushDynamic(treeRoot, { env, base });
+      for (const notice of dynamic.notices) console.log(notice);
+      if (dynamic.reds.length > 0) {
+        for (const red of dynamic.reds) console.log(`prepush 红：${red}`);
+        console.log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${treeRoot}${base ? ` --base ${base}` : ''}`);
+        return 1;
+      }
+      return runPrepush(treeRoot, { env, base, commands: [...PREPUSH_COMMANDS, ...dynamic.commands] });
     } catch (error) { // an exception is "did not run" (PREPUSH_ERROR_EXIT), never the red exit 1 the push entry refuses on
       console.error(`run-prepush: did not run: ${error.message}`);
       return PREPUSH_ERROR_EXIT;
