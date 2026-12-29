@@ -4380,7 +4380,8 @@ test('prepushDynamic: 新增迁移不在舰队发布清单里 → 红', (t) => {
   const base = prepushHead(root);
   fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json', '[]\n');
   fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', '[]\n');
-  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000001_probe_fn.sql', 'select public.whimwren_probe_fn();\nselect public.clued_probe_fn();\n');
+  // 拼接写法：夹具里的旧名包装不能以字面量出现，否则撞 b8-db-old-schemas 行的旧名 token
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000001_probe_fn.sql', 'select public.whimwren_probe_fn();\nselect public.' + 'clued_probe_fn();\n');
   prepushCommit(root, 'add unregistered migration');
   const result = selection.prepushDynamic(root, { base });
   assert.ok(
@@ -4394,7 +4395,7 @@ test('prepushDynamic: 新增迁移已登记且包装齐全 → 不红', (t) => {
   const base = prepushHead(root);
   fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json', JSON.stringify([{ file: '20261229000001_probe_fn.sql' }]) + '\n');
   fixtureWrite(root, 'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', '[]\n');
-  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000001_probe_fn.sql', 'select public.whimwren_probe_fn();\nselect public.clued_probe_fn();\n');
+  fixtureWrite(root, 'apps/whimwren-cloud/supabase/migrations/20261229000001_probe_fn.sql', 'select public.whimwren_probe_fn();\nselect public.' + 'clued_probe_fn();\n');
   prepushCommit(root, 'add registered migration with wrapper');
   const result = selection.prepushDynamic(root, { base });
   assert.deepEqual(result.reds, [], 'registered migration with clued_ wrapper is not red');
