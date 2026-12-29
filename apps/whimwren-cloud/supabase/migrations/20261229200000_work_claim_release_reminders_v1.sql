@@ -19,50 +19,50 @@
 set local lock_timeout='5s';
 
 create function whimwren_private.work_claim_release_reminder_notify_v1(
-  b public.clued_agent_bindings,c clued_private.work_claims_v1,p_reasons text[])
+  b public.whimwren_agent_bindings,c whimwren_private.work_claims_v1,p_reasons text[])
 returns void language plpgsql volatile security definer set search_path='' as $$
 declare message uuid:=extensions.gen_random_uuid(); receipt uuid; body text;
   idem text:='release-reminder:'||c.claim_id::text||':'||array_to_string(p_reasons,',');
   at timestamptz:=pg_catalog.clock_timestamp();
   refs text[]:=array['claim:'||c.claim_id::text,'task:'||c.task_id::text];
 begin
-  perform clued_private.agent_message_lock(c.user_id);
-  if not clued_private.agent_messages_enabled_v1(c.user_id) then return; end if;
-  if exists(select 1 from clued_private.agent_messages_v1 m where m.user_id=c.user_id
+  perform whimwren_private.agent_message_lock(c.user_id);
+  if not whimwren_private.agent_messages_enabled_v1(c.user_id) then return; end if;
+  if exists(select 1 from whimwren_private.agent_messages_v1 m where m.user_id=c.user_id
       and m.sender_binding_id=b.id and m.idempotency_key=idem) then return; end if;
   body:=format('认领 %s（Task %s）仍未释放：%s。请说明原因，或调用 whimwren_work_release 释放。',
     c.claim_id,c.task_id,array_to_string(p_reasons,'、'));
-  insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
+  insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
   values(c.user_id,b.id,c.context_key,'agent_message_send','agent_message',message::text,1,
     jsonb_build_object('receipt_kind','AGENT_MESSAGE_SENT','message_id',message,'thread_id',message,'kind','info',
       'to_claim_id',c.claim_id,'to_binding_id',c.holder_binding_id,'to_session_ref',c.holder_session_ref,
       'refs',to_jsonb(refs),'source','work_claim_release_reminder','subject_chars',char_length('认领释放提醒'),'body_chars',char_length(body)))
   returning id into receipt;
-  insert into clued_private.agent_messages_v1(message_id,user_id,context_key,thread_id,kind,sender_binding_id,
+  insert into whimwren_private.agent_messages_v1(message_id,user_id,context_key,thread_id,kind,sender_binding_id,
     to_claim_id,to_binding_id,to_session_ref,subject,body,refs,idempotency_key,request_hash,created_at,expires_at,receipt_id)
   values(message,c.user_id,c.context_key,message,'info',b.id,c.claim_id,c.holder_binding_id,c.holder_session_ref,
     '认领释放提醒',body,refs,idem,encode(extensions.digest(body,'sha256'),'hex'),at,
-    at+make_interval(secs=>(clued_private.agent_message_profile_v1()->>'retention_seconds')::integer),receipt);
+    at+make_interval(secs=>(whimwren_private.agent_message_profile_v1()->>'retention_seconds')::integer),receipt);
 end $$;
 
 create function whimwren_private.work_claim_release_reminders_v1(
-  p_user uuid,p_scope text,p_sender public.clued_agent_bindings)
+  p_user uuid,p_scope text,p_sender public.whimwren_agent_bindings)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare c clued_private.work_claims_v1; v_flagged jsonb:='[]'::jsonb;
+declare c whimwren_private.work_claims_v1; v_flagged jsonb:='[]'::jsonb;
   v_now timestamptz:=pg_catalog.clock_timestamp(); v_reasons text[];
 begin
-  for c in select * from clued_private.work_claims_v1 w
+  for c in select * from whimwren_private.work_claims_v1 w
       where w.user_id=p_user and w.context_key=p_scope and w.status in ('ACTIVE','DRAINING')
       order by w.expires_at,w.claim_id loop
     v_reasons:='{}'::text[];
     if c.status='ACTIVE' then
-      if c.expires_at<=v_now then v_reasons:=v_reasons||'lease_expired_not_released';
-      elsif c.expires_at<=v_now+make_interval(mins=>15) then v_reasons:=v_reasons||'lease_expiring_soon';
+      if c.expires_at<=v_now then v_reasons:=array_append(v_reasons,'lease_expired_not_released');
+      elsif c.expires_at<=v_now+make_interval(mins=>15) then v_reasons:=array_append(v_reasons,'lease_expiring_soon');
       end if;
     end if;
-    if exists(select 1 from clued_private.work_claim_pr_task_bindings_v1 b
+    if exists(select 1 from whimwren_private.work_claim_pr_task_bindings_v1 b
         where b.user_id=p_user and b.task_id=c.task_id and b.status in ('merged','closed')) then
-      v_reasons:=v_reasons||'done_not_released';
+      v_reasons:=array_append(v_reasons,'done_not_released');
     end if;
     if array_length(v_reasons,1)>0 then
       v_flagged:=v_flagged||jsonb_build_object('claim_id',c.claim_id,'task_id',c.task_id,'status',c.status,
@@ -82,7 +82,7 @@ end $$;
 -- resolved checkpoint result (context_key) or the resume input (scope).
 create function whimwren_private.work_claim_session_unreleased_v1(p_token_hash text,p_resolved jsonb)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare v_scope text; v_binding public.clued_agent_bindings%rowtype;
+declare v_scope text; v_binding public.whimwren_agent_bindings%rowtype;
 begin
   v_scope:=coalesce(nullif(btrim(coalesce(p_resolved->>'context_key',p_resolved->>'scope')),''),'global');
   v_binding:=whimwren_private.resolve_binding(p_token_hash,'context:read',v_scope);
@@ -96,17 +96,17 @@ declare
 $a$    'active_work_claims',v_claims,'tasks_left_open',whimwren_private.tasks_left_open_v1(v_binding.user_id,v_scope),$a$,
 $r$    'active_work_claims',v_claims,'tasks_left_open',whimwren_private.tasks_left_open_v1(v_binding.user_id,v_scope),
     'unreleased_work_claims',whimwren_private.work_claim_session_unreleased_v1(p_token_hash,p_input),$r$],
-    array['public.clued_mcp_commit_checkpoint(text,jsonb)',
+    array['public.whimwren_mcp_commit_checkpoint(text,jsonb)',
 $a$begin
-  return clued_private.clued_mcp_commit_checkpoint_explicit_context(
+  return whimwren_private.whimwren_mcp_commit_checkpoint_explicit_context(
     p_token_hash,
-    clued_private.session_context_input(p_token_hash, 'context:write', p_input));
+    whimwren_private.session_context_input(p_token_hash, 'context:write', p_input));
 end;$a$,
 $r$declare v_result jsonb;
 begin
-  v_result:=clued_private.clued_mcp_commit_checkpoint_explicit_context(
+  v_result:=whimwren_private.whimwren_mcp_commit_checkpoint_explicit_context(
     p_token_hash,
-    clued_private.session_context_input(p_token_hash, 'context:write', p_input));
+    whimwren_private.session_context_input(p_token_hash, 'context:write', p_input));
   begin
     v_result:=v_result||jsonb_build_object('unreleased_work_claims',
       whimwren_private.work_claim_session_unreleased_v1(p_token_hash,v_result));
@@ -128,8 +128,8 @@ begin
 end $migration$;
 
 revoke all on function whimwren_private.work_claim_release_reminder_notify_v1(
-    public.clued_agent_bindings,clued_private.work_claims_v1,text[]),
-  whimwren_private.work_claim_release_reminders_v1(uuid,text,public.clued_agent_bindings),
+    public.whimwren_agent_bindings,whimwren_private.work_claims_v1,text[]),
+  whimwren_private.work_claim_release_reminders_v1(uuid,text,public.whimwren_agent_bindings),
   whimwren_private.work_claim_session_unreleased_v1(text,jsonb)
   from public,anon,authenticated,service_role,clued_worker_gateway;
 
