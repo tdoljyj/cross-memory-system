@@ -26,20 +26,13 @@ begin
 end $$;
 
 select pg_temp.audit_receipt_patch('public.whimwren_mcp_audit_receipts(text,jsonb)',
-  $a$    select jsonb_build_object('id',r.id,'operation',r.operation,'object_type',r.object_type,'object_id',r.object_id,
-      'version',r.version,'binding_id',r.binding_id,'metadata',case when r.object_type='record'
-        and not (select whimwren_private.profile_read_allowed_v1(v_binding.id))
-        and whimwren_private.references_profile_record_v1(r.user_id,r.object_id::text,null)
-        then r.metadata-'result' else r.metadata end,'created_at',r.created_at) row_data,r.created_at
-    from public.whimwren_audit_receipts r where r.user_id=v_binding.user_id and r.context_key=v_context_key$a$,
-  $r$    select jsonb_build_object('id',r.id,'operation',r.operation,'object_type',r.object_type,'object_id',r.object_id,
-      'version',r.version,'binding_id',r.binding_id,'context_key',r.context_key,
+  $a$'binding_id',r.binding_id,'metadata',case when r.object_type='record'$a$,
+  $r$'binding_id',r.binding_id,'context_key',r.context_key,
       'status',r.status,'error_code',r.error_code,'operation_family',r.operation_family,
-      'metadata',case when r.object_type='record'
-        and not (select whimwren_private.profile_read_allowed_v1(v_binding.id))
-        and whimwren_private.references_profile_record_v1(r.user_id,r.object_id::text,null)
-        then r.metadata-'result' else r.metadata end,'created_at',r.created_at) row_data,r.created_at
-    from public.whimwren_audit_receipts r where r.user_id=v_binding.user_id
-      and (r.context_key=v_context_key or r.context_key like 'm1:%')$r$);
+      'metadata',case when r.object_type='record'$r$);
+
+select pg_temp.audit_receipt_patch('public.whimwren_mcp_audit_receipts(text,jsonb)',
+  $a$r.context_key=v_context_key$a$,
+  $r$(r.context_key=v_context_key or r.context_key like 'm1:%')$r$);
 
 drop function pg_temp.audit_receipt_patch(text,text,text,integer);
