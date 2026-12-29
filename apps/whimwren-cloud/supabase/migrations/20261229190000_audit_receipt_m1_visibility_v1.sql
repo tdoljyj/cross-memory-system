@@ -13,8 +13,7 @@
 --
 -- Anchor patch, same pattern as 20261223190000: the measurement branch of
 -- whimwren_mcp_audit_receipts is untouched; only the plain receipts select
--- changes. The anchor includes the profile-redaction metadata expression,
--- so this fails loudly if that earlier patch is missing.
+-- changes.
 
 create function pg_temp.audit_receipt_patch(sig text,anchor text,replacement text,expected integer default 1) returns void
 language plpgsql as $$
@@ -25,11 +24,15 @@ begin
   execute replace(body,anchor,replacement);
 end $$;
 
+-- Anchor stops before the metadata expression: independent-successor
+-- replays install this migration without the scope migrations
+-- (20261223190000), where metadata is still plain r.metadata, and with
+-- them, where it is the profile-redaction case. Both share this prefix.
 select pg_temp.audit_receipt_patch('public.whimwren_mcp_audit_receipts(text,jsonb)',
-  $a$'binding_id',r.binding_id,'metadata',case when r.object_type='record'$a$,
+  $a$'binding_id',r.binding_id,'metadata',$a$,
   $r$'binding_id',r.binding_id,'context_key',r.context_key,
       'status',r.status,'error_code',r.error_code,'operation_family',r.operation_family,
-      'metadata',case when r.object_type='record'$r$);
+      'metadata',$r$);
 
 select pg_temp.audit_receipt_patch('public.whimwren_mcp_audit_receipts(text,jsonb)',
   $a$r.context_key=v_context_key$a$,
