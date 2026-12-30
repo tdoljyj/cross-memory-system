@@ -293,13 +293,7 @@ test('一行写了几个任务：切换期间其中一个被暂停或改了级�
   await board(id, { queue: [row(1, '🔴', '两件一起', '先做甲再做乙', `${short(first)}、${short(second)}`),
     row(2, '🟠', '又两件', '原样', `${short(third)}、${short(second)}`),
     row(3, '🟡', '再提一次', '另一段话', short(second))] });
-  const key = uuid();
-  const refused = await call(request(id, 'to_new', false, key));
-  if (refused.status !== 'ok') {
-    assert.equal(refused.error_code, 'switch_rows_unread', JSON.stringify(refused));
-    await admin.query(`insert into whimwren_private.task_board_policy_v1(project_id,user_id,live,updated_at)
-      values($1,$2,true,clock_timestamp()) on conflict (project_id) do update set live=true`, [id, owner]);
-  }
+  await switched(id);
   await admin.query(`update public.whimwren_memories set type_fields=type_fields||
     '{"board_pause":{"note":"等年后"}}'::jsonb where id=$1`, [first]);
   await admin.query(`update public.whimwren_memories set type_fields=type_fields||'{"board_level":"P3"}'::jsonb
@@ -310,7 +304,33 @@ test('一行写了几个任务：切换期间其中一个被暂停或改了级�
   assert.ok(body.includes('| 2 | 🟠 | 又两件 | Claude | 原样 |'), body);
   // A later row that names a task again was never read: its words and level stay.
   assert.ok(body.includes('| 3 | 🟡 | 再提一次 | Claude | 另一段话 |'), body);
-  await admin.query('update whimwren_private.task_board_policy_v1 set live=true where project_id=$1', [id]);
+  await switched(id);
+  await switched(id, 'to_old');
+  assert.equal(await sectionBody(id, 'queue'), body);
+});
+
+test('只写了一个任务的行：切换期间被暂停或改成等待，退回后原进度还在，来回切换不重复', async () => {
+  const id = await project();
+  const names = ['paused', 'asked', 'external', 'already'];
+  const t = {};
+  for (const name of names) t[name] = await task(id, name);
+  await board(id, { queue: [row(1, '🔴', '甲', '做到第二步', short(t.paused)), row(2, '🔴', '乙', '做到第三步', short(t.asked)),
+    row(3, '🔴', '丙', '做到第四步', short(t.external)), row(4, '🔴', '丁', '⏸️ 早就停了', short(t.already))] });
+  await switched(id);
+  for (const [name, value] of [['paused', { board_pause: { note: '等年后' } }],
+    ['asked', { board_waiting: { on: 'owner', note: '选一个' } }],
+    ['external', { board_waiting: { on: 'external', note: '等对方' } }]]) {
+    await admin.query('update public.whimwren_memories set type_fields=type_fields||$2::jsonb where id=$1',
+      [t[name], JSON.stringify(value)]);
+  }
+  await switched(id, 'to_old');
+  const body = await sectionBody(id, 'queue');
+  for (const text of ['⏸️ 等年后；做到第二步', '🙋 选一个；做到第三步', '⛔ 等对方；做到第四步', '⏸️ 早就停了']) {
+    assert.ok(body.includes(`| ${text} |`), body);
+  }
+  await switched(id);
+  const now = await states(id);
+  assert.deepEqual(names.map(name => now[t[name]].state), ['paused', 'waiting_owner', 'waiting_dependency', 'paused']);
   await switched(id, 'to_old');
   assert.equal(await sectionBody(id, 'queue'), body);
 });

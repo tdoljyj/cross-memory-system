@@ -241,6 +241,7 @@ begin
         and not (t.state->>'blocked')::boolean then
       v_text:=pg_catalog.regexp_replace(v_text,'^(⛔|📏|🔔)\s*','');
     end if;
+    v_old:=pg_catalog.regexp_replace(v_text,'^(⏸️?|🙋|⛔|📏|🔔)\s*','');
     if jsonb_typeof(t.fields->'board_pause')='object' then
       v_text:=coalesce(t.fields->'board_pause'->>'note','');
       if v_text not like '⏸%' then v_text:=btrim('⏸️ '||v_text); end if;
@@ -253,6 +254,8 @@ begin
     elsif v_holder ? t.id then
       v_text:='▶️ 占住：'||(v_holder->>t.id)||case when v_text<>'' then '；'||v_text else '' end;
     end if;
+    -- How far the work got stays behind the reason it stopped, once.
+    if pg_catalog.strpos(v_text,v_old)=0 then v_text:=v_text||'；'||v_old; end if;
     v_before:=pg_catalog.jsonb_set(v_before,array[t.id],t.state||jsonb_build_object(
       'now',btrim(pg_catalog.regexp_replace(pg_catalog.replace(v_text,'|','／'),E'[\r\n]+',' ','g')),
       'lane',t.fields->>'board_lane','board_level',t.fields->>'board_level',
