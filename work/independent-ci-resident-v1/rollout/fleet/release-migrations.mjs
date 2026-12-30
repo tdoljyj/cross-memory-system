@@ -296,6 +296,9 @@ const probes = {
       and ${bodyContains('clock_timestamp()-whimwren_private.fleet_evidence_max_age_v1()')})`,
 };
 
+// Migrations applied before the Whimwren rename spell the same objects clued_*. The release-list coverage test
+// (production-schema-drift.test.mjs) reads those texts through this, the expand migration's rewrite.
+export const renamed = text => text.replace(/\bclued_(private|storage_source|watchdog)\b/g, 'whimwren_$1').replace(/\bpublic\.clued_/g, 'public.whimwren_');
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
   cwd: root, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 4 << 20,
 })) {

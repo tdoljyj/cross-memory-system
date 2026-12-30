@@ -1945,7 +1945,7 @@ test('expansions refuse empty test lists and a missing or all-zero base commit',
   assert.deepEqual(expandArgv(connectCommand.argv, { cwd: cloudAppPath(ROOT) }).slice(2),
     ['../whimwren-connect/tests/connect-migration.test.mjs', '../whimwren-connect/tests/release.test.mjs',
       '../whimwren-connect/tests/worker-tool-names.test.mjs']);
-  assert.equal(connectCommand.argv.join(' ').includes(['whimwren', 'connect'].join('-')), false, 'the suite no longer names the old connect directory');
+  assert.equal(connectCommand.argv.join(' ').includes('apps/'), false, 'the suite names the connect directory relative to the app');
 });
 
 test('a suite stops at its first failing command and reports a command that did not start', () => {

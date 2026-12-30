@@ -424,7 +424,31 @@ export async function changedPathsOfPullRequest(fetchImpl, env, repository, numb
 // two-step change: first add the new job's digest here, then the workflows.
 
 const GATE_JOB = "admission-gate";
-export const gateJobRegistered = (lines) => GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")));
+// Whimwren rename B7 (formerly Clued): the self-hosted runners' brand label
+// becomes `whimwren` instead of `clued`. A named, narrow allowance, not a new
+// gate version: an admission-gate job counts as registered when its bytes are
+// one of GATE_JOB_SHA256, or when its single `runs-on:` flow list holds the
+// label `whimwren` exactly once (and no `clued`), and the same job with that one
+// list item spelled `clued` again is one of GATE_JOB_SHA256 byte for byte. So
+// every other line, every other label, their order, spacing and comments stay
+// the registered gate's; the block-list form, quoted labels, a second runs-on,
+// any other label and the reverse direction are not covered.
+const GATE_LABEL_FROM = "clued";
+const GATE_LABEL_TO = "whimwren";
+const GATE_RUNS_ON_FLOW = /^( {4}runs-on: *\[)([^\]\n#]*)(\] *)$/;
+export function gateJobRegistered(lines) {
+  if (GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")))) return true;
+  const runsOn = lines.map((line, i) => [i, GATE_RUNS_ON_FLOW.exec(line)]).filter(([, match]) => match);
+  if (runsOn.length !== 1 || lines.filter((line) => /^ {4}runs-on:/.test(line)).length !== 1) return false;
+  const [index, [, open, body, close]] = runsOn[0];
+  const items = body.split(",");
+  const swapped = items.map((item) => item.trim() === GATE_LABEL_TO ? item.replace(GATE_LABEL_TO, GATE_LABEL_FROM) : item);
+  if (items.filter((item) => item.trim() === GATE_LABEL_TO).length !== 1 ||
+    items.some((item) => item.trim() === GATE_LABEL_FROM)) return false;
+  const registered = [...lines];
+  registered[index] = `${open}${swapped.join(",")}${close}`;
+  return GATE_JOB_SHA256.has(sha256Hex(registered.join("\n")));
+}
 const GATE_CONDITION = "needs.admission-gate.outputs.admitted == 'true'";
 export const GATE_JOB_SHA256 = new Set([
   // Owner Decision f86179b3: the gate (with `checks: read`, re-review 2 N3c)
@@ -472,7 +496,7 @@ export const GATE_JOB_SHA256 = new Set([
   "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6",
   // Whimwren 改名 B4（预登记）：门的两个作业变量只设新名 WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（读取方 gateSetting
   // 先认新名、旧名兜底），别的字节不变。先在 main 上登记这两版，gitleaks / trivy / contract-placement（3f48159e… 的改名版）
-  // 和 whimwren-g4-database（9c582144… 的改名版，盘上的 whimwren 标签按上面的换标签规则对回 whimwren）下一个 PR 再改。
+  // 和 whimwren-g4-database（9c582144… 的改名版，盘上的 whimwren 标签按上面的换标签规则对回 clued）下一个 PR 再改。
   "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
   "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33",
   // Whimwren 改名 B4（PR-1 预登记）：上面三种门（9b78998f…、a998b5fb…、104912c7…，后两种是按换标签规则对回的已登记版）
@@ -4117,22 +4141,16 @@ async function requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, ou
     || self.head_branch !== pr.head.ref || self.run_attempt !== 1
     || self.path?.split('@')[0] !== `.github/workflows/${REQUIRED_TESTS_WORKFLOW}`)
     return refuse('required_tests_dispatch_run_mismatch');
-  // B4 批三 PR-α（双认）：必需检查工作流新旧两个文件名都查，结果合并成一份完整的 head 清单。
-  const runs = [];
-  for (const file of REQUIRED_TESTS_WORKFLOWS) {
-    // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
-    const list = await githubJson(fetchImpl, env,
-      `/repos/${repository}/actions/workflows/${file}/runs?head_sha=${head}&per_page=100`, { allowMissing: true });
-    if (list === null) continue;
-    if (!Array.isArray(list?.workflow_runs) || list.total_count !== list.workflow_runs.length || list.workflow_runs.length > 100)
-      return refuse('required_tests_dispatch_run_not_missing_or_unknown');
-    runs.push(...list.workflow_runs.filter((run) => run?.path === undefined || run.path === `.github/workflows/${file}`));
-  }
+  const list = await githubJson(fetchImpl, env,
+    `/repos/${repository}/actions/workflows/${REQUIRED_TESTS_WORKFLOW}/runs?head_sha=${head}&per_page=100`, { allowMissing: true });
+  if (list !== null && (!Array.isArray(list?.workflow_runs) || list.total_count !== list.workflow_runs.length || list.workflow_runs.length > 100))
+    return refuse('required_tests_dispatch_run_not_missing_or_unknown');
+  const runs = (list?.workflow_runs ?? [])
+    .filter((run) => run?.path === undefined || run.path === `.github/workflows/${REQUIRED_TESTS_WORKFLOW}`);
   // The complete head inventory must contain this dispatch exactly once. Older
   // PR runs may exist only if every attempt completed without running a heavy
   // job. A prior dispatch still consumes this recovery, whatever its outcome.
-  if (!Array.isArray(runs) || runs.length > 100
-    || runs.some(r => !r || typeof r !== 'object')
+  if (runs.some(r => !r || typeof r !== 'object')
     || runs.filter(r => r?.id === self.id && r.head_sha === head).length !== 1
     || new Set(runs.map(r => r?.id)).size !== runs.length)
     return refuse('required_tests_dispatch_run_not_missing_or_unknown');
@@ -4763,12 +4781,12 @@ export const WHIMWREN_RETRY_CALLS = Object.freeze([
 // Hosted identity (Task 73ec65dd; PLAN-train-executor-credential-20261205; framework revision 23). A job that GitHub
 // gives identity variables to (permissions id-token: write) asks GitHub for a proof with a fixed audience and sends the
 // call to the Worker's hosted door instead of sending a token hash. The three values below are the contract's
-// (apps/clued-cloud/worker/ci-hosted-identity.contract.json; whimwren-work-admission.test.mjs compares them). The token is
+// (apps/whimwren-cloud/worker/ci-hosted-identity.contract.json; whimwren-work-admission.test.mjs compares them). The token is
 // used only when the door answers that nothing ran: the door's own header with an error_code starting HOSTED_IDENTITY_,
 // or, from a Worker that has no such door yet, 404 or 405. Every other answer is final. Callers without the two
 // variables (the resident node, local tools) are unchanged.
 export const HOSTED_IDENTITY_ENDPOINT = "https://whimwren.com/v1/ci/hosted/rpc";
-export const HOSTED_IDENTITY_AUDIENCE = "whimwren-ci-hosted-v1";
+export const HOSTED_IDENTITY_AUDIENCE = "clued-ci-hosted-v1";
 export const HOSTED_IDENTITY_RPCS = Object.freeze(["whimwren_owner_grant_admission_door_v1", "whimwren_owner_grant_door_consume_v1",
   "whimwren_work_claim_adopt_v1", "whimwren_work_claims_active_v1", "whimwren_work_merge_slot_holders_v1", "whimwren_work_merge_slot_return_v1",
   "whimwren_work_merge_slot_touch_v1", "whimwren_work_verify_v1"]);
