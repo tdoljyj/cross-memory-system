@@ -19,6 +19,7 @@
     "PROJECT_VIEWS_V2": "true",
     "WHIMWREN_DEVELOPMENT_CONTEXT_V14": "true",
     "WHIMWREN_OWNER_REQUESTS_V1": "true",
+    "WHIMWREN_RESPONSE_REMINDERS_V1": "true",
     "WHIMWREN_STORAGE_BINARY_V1": "true"
   },
   "main": "./dist/server/index.js",
