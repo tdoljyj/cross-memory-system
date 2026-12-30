@@ -730,3 +730,56 @@ test('新看板：别的账号读不到，并走的项目指向新项目，没�
     and has_function_privilege(r.rolname,'whimwren_private.board_read_v1(uuid,uuid,jsonb)','EXECUTE')`);
   assert.deepEqual(rows, []);
 });
+
+// The door agents call (migration *_board_read_tool_v1.sql): the connection's own permissions decide.
+const TOOL = 'whimwren_board_read';
+async function addAgent(scopes, context_keys) {
+  const token = hash();
+  await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    values($1,'synthetic','board-reader',$2,$3,$4)`, [owner, token, scopes, context_keys]);
+  return token;
+}
+const askBoard = async (token, input, client = gateway) => (await client.query(
+  'select public.whimwren_board_read_v1($1,$2::jsonb) result', [token, JSON.stringify(input)])).rows[0].result;
+
+test('读看板工具：有该项目读权限的连接读到同一块看板，没有的被拒', async () => {
+  const project = await createProject();
+  const elsewhere = await createProject();
+  await addTask(project, '第一件');
+  await addTask(project, '第二件');
+  const all = await addAgent(['context:read'], ['*']);
+  const one = await addAgent(['context:read'], [`project:${project.id}`]);
+  const expected = await readBoard(project, { limit: 1 });
+  assert.equal(expected.total, 2);
+  for (const token of [all, one]) {
+    assert.deepEqual(await askBoard(token, { project_id: project.id, limit: 1 }), expected);
+  }
+  const refused = async (token, project_id) => assert.rejects(() => askBoard(token, { project_id }),
+    error => error.code === '42501', project_id);
+  await refused(one, elsewhere.id);
+  await refused(await addAgent(['context:write'], ['*']), project.id);
+  await refused(hash(), project.id);
+  // The owner comes from the connection: another account's project does not exist for it.
+  const foreign = await createProject(other);
+  rejected(await askBoard(all, { project_id: foreign.id }), 'project_not_found');
+});
+
+test('读看板工具：错误的参数被拒，只有网关能调用，账号授权的连接也能分发到', async () => {
+  const project = await createProject();
+  await addTask(project, '第一件');
+  const token = await addAgent(['context:read'], ['*']);
+  for (const input of [{}, { project_id: null }, { project_id: 'x' }, { project_id: [project.id] }, [], 'x', null,
+    { project_id: project.id, surprise: 1 }, { project_id: project.id, filter: 'mine' }]) {
+    await assert.rejects(() => askBoard(token, input), error => error.code === '22023' && error.message === 'invalid_input',
+      JSON.stringify(input));
+  }
+  const { rows } = await admin.query(`select r.rolname from pg_roles r where not r.rolsuper and r.rolname !~ '^pg_'
+    and has_function_privilege(r.rolname,'public.whimwren_board_read_v1(text,jsonb)','EXECUTE') order by 1`);
+  assert.ok(rows.length >= 1 && rows.every(({ rolname }) => /^(clued|whimwren)_worker_gateway$/.test(rolname)),
+    JSON.stringify(rows));
+  const body = (await admin.query(
+    `select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) body`)).rows[0].body;
+  assert.equal(body.split(`when '${TOOL}' then return public.whimwren_board_read_v1(v_binding.token_hash,v_input);`).length, 2);
+  assert.match(body, /when 'whimwren_response_reminders' then/);
+  assert.match(body, /else raise exception 'unknown_oauth_tool'/);
+});
