@@ -52,6 +52,8 @@ SCOPE_MIGRATIONS.push('20261227010000_release_before_close_v1.sql');
 SCOPE_MIGRATIONS.push('20261230101000_response_reminders_v1.sql', '20261230110000_decision_notices_v1.sql');
 // The board reader adds its branch to the OAuth dispatcher after the reminders' one.
 SCOPE_MIGRATIONS.push('20261231020000_board_read_tool_v1.sql');
+// Taking the next task adds its branch to the same dispatcher.
+SCOPE_MIGRATIONS.push('20261231070000_work_next_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
@@ -101,6 +103,8 @@ export const RULES_BRIEF_SIGNATURE = 'whimwren_rules_brief_v1(text)';
 export const RESPONSE_REMINDERS_SIGNATURE = 'whimwren_response_reminders_v1(text,jsonb)';
 // The task board an agent reads (20261231020000): for the Worker gateway only.
 export const BOARD_READ_SIGNATURE = 'whimwren_board_read_v1(text,jsonb)';
+// Taking the next task (20261231070000): for the Worker gateway only.
+export const WORK_NEXT_SIGNATURE = 'whimwren_work_next_v1(text,jsonb)';
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -249,12 +253,13 @@ export async function assertGatewayCloseoutBoundary(db) {
   const rulesBrief = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RULES_BRIEF_SIGNATURE])).rows[0].present;
   const responseReminders = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RESPONSE_REMINDERS_SIGNATURE])).rows[0].present;
   const boardRead = (await db.query('select to_regprocedure($1) is not null present', ['public.' + BOARD_READ_SIGNATURE])).rows[0].present;
+  const workNext = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_NEXT_SIGNATURE])).rows[0].present;
   const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const retired = (await db.query(`select array(select 'whimwren_'||substr(s,7) from unnest($1::text[]) s where to_regprocedure('public.'||s) is null and to_regprocedure('public.whimwren_'||substr(s,7)) is null) retired`,
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
-    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(boardRead ? [BOARD_READ_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
+    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(boardRead ? [BOARD_READ_SIGNATURE] : []), ...(workNext ? [WORK_NEXT_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
     ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');
