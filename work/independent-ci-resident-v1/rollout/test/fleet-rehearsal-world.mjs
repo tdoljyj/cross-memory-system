@@ -259,7 +259,15 @@ try { await client.end(); } catch {}
 process.exit(code);
 `;
 
-// ---- the TLS endpoints: github.com, api.github.com and the Supabase host, through the environment proxy under a temporary CA ----
+// ---- the TLS endpoints: github.com, api.github.com, the Supabase host and the hosts of the pinned prereq URLs, through the environment
+// proxy under a temporary CA ----
+// A pinned host must be in the certificate: the world has no prereq bytes, and its answer is a 404, a refusal the download does not try
+// again. Without the name the TLS handshake fails, which reads as a network fault: five attempts, 15 seconds of waiting, for each file.
+export async function pinnedPrereqUrls(checkout = CHECKOUT) {
+  const manifest = JSON.parse(await fs.readFile(path.join(checkout, 'work/independent-ci-resident-v1/rollout/fleet/prereq-manifest.json'), 'utf8'));
+  return [...manifest.items, ...manifest.debs].map(item => new URL(item.url));
+}
+
 async function openssl(cwd, ...args) {
   const candidates = ['openssl', 'C:/Program Files/Git/mingw64/bin/openssl.exe', 'C:/Program Files/Git/usr/bin/openssl.exe'];
   let last;
@@ -269,10 +277,11 @@ async function openssl(cwd, ...args) {
   throw last;
 }
 
-export async function startEndpoints({ dir, statePath, anon, supabaseHost }) {
+export async function startEndpoints({ dir, statePath, anon, supabaseHost, prereqHosts = [] }) {
   const http = await import('node:http'), https = await import('node:https');
   await openssl(dir, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=rehearsal-ca');
-  await fs.writeFile(path.join(dir, 'san.cnf'), `subjectAltName=DNS:github.com,DNS:api.github.com,DNS:${supabaseHost}\n`);
+  const hosts = [...new Set(['github.com', 'api.github.com', supabaseHost, ...prereqHosts])];
+  await fs.writeFile(path.join(dir, 'san.cnf'), `subjectAltName=${hosts.map(host => `DNS:${host}`).join(',')}\n`);
   await openssl(dir, 'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'srv.key', '-out', 'srv.csr', '-subj', '/CN=github.com');
   await openssl(dir, 'x509', '-req', '-in', 'srv.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'srv.pem', '-days', '2', '-extfile', 'san.cnf');
   const state = async () => JSON.parse(await fs.readFile(statePath, 'utf8'));
@@ -389,7 +398,8 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   await fs.writeFile(path.join(root, 'db-config.json'), JSON.stringify({ log: dockerLog, pg: pgModule, host: params.host, port: Number(params.port),
     user: params.user, password: params.password, database: params.database }));
   const supabaseHost = new URL(/https:\/\/[a-z0-9]+\.supabase\.co/.exec(await fs.readFile(path.join(checkout, ...appDir.split('/'), 'app', 'supabase-public-config.ts'), 'utf8'))[0]).hostname;
-  const endpoints = await startEndpoints({ dir: root, statePath, anon, supabaseHost });
+  const endpoints = await startEndpoints({ dir: root, statePath, anon, supabaseHost,
+    prereqHosts: (await pinnedPrereqUrls(checkout)).map(url => url.hostname) });
   closers.push(endpoints.close);
 
   const step = await publishStep(checkout);
