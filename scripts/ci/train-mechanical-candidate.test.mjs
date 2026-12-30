@@ -187,6 +187,17 @@ test('a pull request that changes the release scripts is not built', t => {
   }
 });
 
+test('a compiled file beside the release scripts, and a release script an earlier member changed, are not run', t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2');
+  const compiled = 'scripts/__pycache__/x.cpython-312.pyc';
+  const head = repo.pr('two', '1.0.2', { [compiled]: 'x' });
+  assert.deepEqual(process_(repo, main, head).files, [compiled]);
+  const earlier = repo.pr('three', '1.0.2', { 'scripts/helper.mjs': 'export {};\n' });
+  const result = buildCandidate(repo.root, { previous: earlier, head: repo.pr('four', '1.0.2'), main: repo.base, python: node });
+  assert.deepEqual([result.reason, result.files], ['release_chain_changed', ['scripts/helper.mjs']]);
+});
+
 test('a protected file the pull request did not change cannot be written by the run', t => {
   const repo = repository(t);
   const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2');

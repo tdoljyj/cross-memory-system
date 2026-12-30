@@ -7,7 +7,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { POLICY, parseMechanicalPolicy, isMechanicalPath, isMarkerPath, markerPatterns, markerOnlyDiff }
   from './component-version-integration-policy.mjs';
 import { POLICY_PATH as ADMISSION, loadPolicy, layerOf } from './merge-admission-policy.mjs';
@@ -136,13 +135,14 @@ function releaseChain(command, file) {
     if (file === script) return true;
     if (!file.startsWith(dir)) return false;
     const rest = file.slice(dir.length);
+    if (rest.split('/').includes('__pycache__')) return true;
     return script.endsWith('.py') ? /^[^/]+\.(py|pyc|pyd|so)$|^[^/]+\/__init__\.[^/]+$/.test(rest) : /^[^/]+\.(mjs|cjs|js|json)$|^[^/]+\/package\.json$/.test(rest);
   });
 }
 
 // Why the pull request is not finished by the train, before anything of it runs. Returns what both sides need.
-function inspect(root, dir, { previous, head }) {
-  if (!SHA.test(previous ?? '') || !SHA.test(head ?? '')) refuse('input_invalid');
+function inspect(root, dir, { previous, head, main = previous }) {
+  if (!SHA.test(previous ?? '') || !SHA.test(head ?? '') || !SHA.test(main ?? '')) refuse('input_invalid');
   const bases = text(root, ['merge-base', '--all', previous, head]).split('\n');
   if (bases.length !== 1) refuse('merge_base_ambiguous');
   const maps = { base: treeMap(root, bases[0]), previous: treeMap(root, previous), head: treeMap(root, head) };
@@ -156,7 +156,9 @@ function inspect(root, dir, { previous, head }) {
   // A marker file is clean once the generated lines are ignored, on all three sides.
   const expected = new Map();
   const commands = released(components(root, maps.previous)).map(c => c.main_release_command);
-  const chain = differing(maps.base, maps.head).filter(p => commands.some(c => releaseChain(c, p)));
+  // Scripts changed by this pull request, or by an earlier batch member that is not on `main` yet, are not main's.
+  const changed = [...differing(maps.base, maps.head), ...differing(treeMap(root, main), maps.previous)];
+  const chain = [...new Set(changed.filter(p => commands.some(c => releaseChain(c, p))))].sort();
   if (chain.length) refuse('release_chain_changed', chain);
   for (const file of merged.conflicted.filter(p => isMarkerPath(policy, p))) {
     const [o, b, t] = [maps.previous, maps.base, maps.head].map(m => mask(file, blob(root, m.get(file)), patterns(file)));
@@ -202,10 +204,10 @@ const refusal = error => error instanceof Refused ? { ok: false, reason: error.r
   : { ok: false, reason: 'internal_error', files: [] };
 
 // -> { ok: true, tree, pluginVersion, files } or { ok: false, reason, files }. `entries` is relative to `previous`.
-export function verifyCandidate(root, { previous, head, entries }) {
+export function verifyCandidate(root, { previous, head, main, entries }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'train-mech-verify-'));
   try {
-    const { maps, policy, patterns, merged, expected, all } = inspect(root, dir, { previous, head });
+    const { maps, policy, patterns, merged, expected, all } = inspect(root, dir, { previous, head, main });
     const tree = resultTree(root, dir, previous, entries);
     const result = treeMap(root, tree);
     const touched = [...new Set([...differing(maps.plain, result), ...merged.conflicted])].sort();
@@ -278,13 +280,14 @@ function run(cwd, command, env) {
 }
 
 // Commands of the previous step commit's manifest; `python` overrides the interpreter name (Windows has no python3).
-export function buildCandidate(root, { previous, head, python = 'python3' }) {
+export function buildCandidate(root, { previous, head, main, python = 'python3' }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'train-mech-build-'));
   const tree = path.join(dir, 'candidate');
   try {
-    const { maps, policy, merged, all } = inspect(root, dir, { previous, head });
+    const { maps, policy, merged, all } = inspect(root, dir, { previous, head, main });
     git(root, ['clone', '--quiet', '--shared', '--no-checkout', path.resolve(root), tree]);
-    const env = { ...cleanEnv(dir), GIT_AUTHOR_NAME: 'train-mechanical', GIT_AUTHOR_EMAIL: 'train-mechanical@invalid',
+    // Python reads and writes compiled files here, never the `__pycache__` directories of the tree.
+    const env = { ...cleanEnv(dir), PYTHONPYCACHEPREFIX: path.join(dir, 'pycache'), GIT_AUTHOR_NAME: 'train-mechanical', GIT_AUTHOR_EMAIL: 'train-mechanical@invalid',
       GIT_COMMITTER_NAME: 'train-mechanical', GIT_COMMITTER_EMAIL: 'train-mechanical@invalid' };
     git(tree, ['config', 'core.autocrlf', 'false']);
     git(tree, ['checkout', '--quiet', '--detach', head]);
@@ -334,10 +337,10 @@ export function buildCandidate(root, { previous, head, python = 'python3' }) {
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const [mode, ...rest] = process.argv.slice(2);
   const arg = name => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
-  const root = arg('root') ?? '.', input = { previous: arg('previous'), head: arg('head'), ...(arg('python') ? { python: arg('python') } : {}) };
+  const root = arg('root') ?? '.', input = { previous: arg('previous'), head: arg('head'), main: arg('main'), ...(arg('python') ? { python: arg('python') } : {}) };
   let out;
   if (mode === 'build') out = buildCandidate(root, input);
   else if (mode === 'verify') {
@@ -348,7 +351,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     out = candidate?.ok ? verifyCandidate(root, { ...input, entries: candidate.entries })
       : { ok: false, reason: String(candidate?.reason ?? 'result_invalid'), files: [] };
   } else {
-    console.error('usage: train-mechanical-candidate.mjs build|verify --previous SHA --head SHA [--root DIR] [--out FILE] [--candidate FILE]');
+    console.error('usage: train-mechanical-candidate.mjs build|verify --previous SHA --head SHA [--main SHA] [--root DIR] [--out FILE] [--candidate FILE]');
     process.exit(2);
   }
   if (arg('out')) fs.writeFileSync(arg('out'), JSON.stringify(out));

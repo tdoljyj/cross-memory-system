@@ -17,8 +17,8 @@ new pull request head appears, so claims, admission and Grants on that head keep
 
 - Every conflicted path is in `config/whimwren-mechanical-files.json`: `mechanical_paths`, or a `marker_paths` file
   whose hand-written lines merge cleanly once version markers and digests are ignored.
-- The pull request changes no script the release command names and nothing loaded from beside one, so the build runs
-  `main`'s code only.
+- Neither the pull request nor an earlier batch member changes a script the release command names or anything loaded
+  from beside one (compiled files included), so the build runs `main`'s code only.
 - The step is rebuilt in a job with no secrets and no write permission: the previous step commit is merged into the
   pull request head, and the `main_release_command` recorded at the previous step commit runs there with
   `origin/main` set to that commit. Members of one batch therefore take numbers in queue order.
