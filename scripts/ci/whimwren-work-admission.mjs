@@ -114,8 +114,9 @@ export const PUBLIC_CONFIG_SOURCE = "apps/whimwren-cloud/app/supabase-public-con
 export const VERIFY_RPC = "whimwren_work_verify_v1";
 
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
-  const url = (env.WHIMWREN_SUPABASE_URL ?? "").trim();
-  const key = (env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
+  // CLUED_* are the names before the Whimwren rename; the cloud app's tests still set them (rename batch B5).
+  const url = (env.WHIMWREN_SUPABASE_URL ?? env.CLUED_SUPABASE_URL ?? "").trim();
+  const key = (env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY ?? env.CLUED_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
   if (url && key) return { url: url.replace(/\/$/, ""), key, source: "env" };
   if (url || key) throw new Error("WHIMWREN_SUPABASE_URL and WHIMWREN_SUPABASE_PUBLISHABLE_KEY must be set together.");
   if (!workspace) throw new Error(`GITHUB_WORKSPACE is not set; cannot read ${PUBLIC_CONFIG_SOURCE}.`);

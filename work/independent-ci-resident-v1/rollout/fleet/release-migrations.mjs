@@ -279,12 +279,13 @@ const probes = {
   // 前缀的公开只读入口（任务 b886f783 PR-D）：发布端经匿名通道读 public.whimwren_fleet_version_prefix_v1()，在班节点都读得出 v 串时给 v，否则 g。
   // 没应用时发布端读不到前缀，只会退回 g，不会出错；登记探针是为了让发布门与迁移一致、列车对账不再报未登记。
   // 匿名入口的取法同 targetedAdmission：definer、匿名可执行；另核其他角色不可执行、函数体包的就是私有判定。
+  // 网关角色先按名字找再问权限：改名前的库还没有这个角色，直接按名字问会报错。
   fleetVersionPrefixPublic: `${procedure('fleet_version_prefix_v1()', 'text', "p.provolatile = 's'")}
     and exists (select 1 from pg_proc p
       where p.oid = to_regprocedure('public.whimwren_fleet_version_prefix_v1()') and p.prokind = 'f' and p.prorettype = 'jsonb'::regtype
         and p.prosecdef and p.provolatile = 's' and has_function_privilege('anon', p.oid, 'EXECUTE')
         and not has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('service_role', p.oid, 'EXECUTE')
-        and not has_function_privilege('whimwren_worker_gateway', p.oid, 'EXECUTE')
+        and not exists (select 1 from pg_roles r where r.rolname = 'whimwren_worker_gateway' and has_function_privilege(r.oid, p.oid, 'EXECUTE'))
         and ${bodyContains('whimwren_private.fleet_version_prefix_v1()')})`,
   // 回岗与维护准入的证据窗口（任务 b684bc4d，20261213150000）：fleet_selfcheck_v1 的 broker、Linux、自检三处新鲜度窗口读 fleet_evidence_max_age_v1()（20 分钟）。
   // 没应用时旧库硬写 5 分钟，回岗证据相位错开就空等或误拒，所以登记为必需。探针读窗口函数的函数体就是 20 分钟（不直接调用，旧库没有该函数时调用会解析报错），

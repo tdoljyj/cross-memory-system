@@ -459,11 +459,12 @@ jobs:
           mkdir -p "$evidence_dir"
           umask 077
           backup_tmp=$(mktemp -d "$RUNNER_TEMP/whimwren-production-backup-XXXXXX")
-          dump_path="$backup_tmp/whimwren-production-pre-migration.dump"
+          # verify-production-backup-scope.mjs writes this dump file and accepts only this container name.
+          dump_path="$backup_tmp/clued-production-pre-migration.dump"
           encrypted_path="$evidence_dir/whimwren-production-pre-migration.dump.enc"
           verified_path="$backup_tmp/whimwren-production-pre-migration.dump.verified"
           scope_proof="$backup_tmp/scope-proof.json"
-          backup_container="whimwren-production-backup-$(basename "$backup_tmp")"
+          backup_container="clued-production-backup-$(basename "$backup_tmp")"
           cleanup_plaintext() {
             original_status=$?
             cleanup_status=0
