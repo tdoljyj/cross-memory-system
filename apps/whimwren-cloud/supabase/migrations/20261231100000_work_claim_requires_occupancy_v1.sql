@@ -194,7 +194,8 @@ select whimwren_private.step3c_patch_v1(
           cross join lateral whimwren_private.board_states_v1(v_user,p.project_id,v_session) s)
       select count(*) from held h join stated s on s.project_id=h.project_id and s.id=h.task_id
         where s.state='in_progress' or (s.state='merging' and (h.kind='fix_pr'
-          -- Merging only by a number CI never reported: there is no pull request to wait for, so it is being worked on.
+          -- Merging only by a number CI has not reported (yet): until it does, nothing proves there is a pull request to
+          -- wait for, so it counts as being worked on.
           or not exists(select 1 from whimwren_private.work_claim_pr_task_bindings_v1 x where x.user_id=v_user
             and x.task_id=h.task_id and x.status<>'unknown'
             and whimwren_private.work_claim_pr_binding_open_v1(x.status)))))<3 then$r$]);

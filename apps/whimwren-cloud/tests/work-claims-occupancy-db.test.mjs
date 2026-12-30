@@ -517,6 +517,8 @@ test('打开开关前已成功的写入：打开后同一请求重放得到原�
   unpause.base_version = Number((await admin.query('select version from public.whimwren_memories where id=$1',
     [paused])).rows[0].version);
   const first = [committed(await mutate(who, closed)), committed(await mutate(who, unpause))];
+  // Paused again since: without the receipt the replay would now read as an Agent lifting the pause.
+  committed(await update(who, id, paused, { type_fields: { board_pause: { note: '又停' } } }));
   await setLive(id, true);
   const again = [await mutate(who, closed), await mutate(who, unpause)];
   for (const n of [0, 1]) {
@@ -524,6 +526,13 @@ test('打开开关前已成功的写入：打开后同一请求重放得到原�
     assert.equal(again[n].receipt_id, first[n].receipt_id);
     assert.ok(first[n].receipt_id);
   }
+  // The old key opens the door for the old request only: other words under it are refused and write nothing.
+  const kept = async () => (await admin.query('select version,type_fields from public.whimwren_memories where id=$1', [paused])).rows[0];
+  const before = await kept();
+  const reused = await mutate(who, { ...unpause, mutation: { type_fields: { board_level: 'P9' } } });
+  assert.equal(reused.error_code, 'IDEMPOTENCY_KEY_CONFLICT', JSON.stringify(reused));
+  assert.deepEqual(await kept(), before);
+  assert.deepEqual(before.type_fields.board_pause, { note: '又停' });
   rejected(await mutate(who, await closing(id, await task(id, '新关单'), { mutation: {} })), 'task_close_summary_required');
   rejected(await update(who, id, paused, { type_fields: { board_pause: { note: '再停' } } }), 'board_pause_owner_only');
 });
