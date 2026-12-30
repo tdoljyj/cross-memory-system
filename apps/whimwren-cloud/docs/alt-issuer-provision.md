@@ -2,7 +2,7 @@
 
 The release workflow now provisions declared issuers automatically (see [issuer-provision.md](issuer-provision.md)); this manual path remains for recovery by a database operator. The fixed metadata below is the `manual` entry of the kooyumi row in the `ISSUERS` table, looked up by `resource`.
 
-This configures a new technical issuer in the existing Supabase database. It does not migrate accounts, Bindings, Canonical data, Google credentials or the legacy issuer. `scripts/kooyumi-issuer-provision.mjs` is an offline SQL generator: it reads no environment secrets and has no Cloudflare or database transport.
+This configures a new technical issuer in the existing Supabase database. It does not migrate accounts, Bindings, Canonical data, Google credentials or the legacy issuer. `scripts/alt-issuer-provision.mjs` is an offline SQL generator: it reads no environment secrets and has no Cloudflare or database transport.
 
 Use the authenticated Cloudflare connector to check Worker `whimwren-cloud`: the new origin must remain inactive, the legacy origin and `OAUTH_KV` (`d7e56a5789854d42b191333d8b545a97`) must be unchanged, and no other provisioning attempt may be running. The new namespace is `84dba66392314bbf82856574f85122fc`; this procedure does not bind or alter either KV namespace.
 
@@ -27,9 +27,9 @@ Only after an explicitly successful PUT, save this allowlisted nonsecret recover
 From `apps/whimwren-cloud`, generate the transaction and read-only verification statements:
 
 ```text
-node scripts/kooyumi-issuer-provision.mjs --summary <metadata.json>
-node scripts/kooyumi-issuer-provision.mjs --sql <metadata.json>
-node scripts/kooyumi-issuer-provision.mjs --verify-sql <metadata.json>
+node scripts/alt-issuer-provision.mjs --summary <metadata.json>
+node scripts/alt-issuer-provision.mjs --sql <metadata.json>
+node scripts/alt-issuer-provision.mjs --verify-sql <metadata.json>
 ```
 
 Review and execute the transaction through the approved Supabase operator connector. `current_user` must own both stage/activate functions and must not be `anon`, `authenticated`, `service_role` or `authenticator`. A Native Owner session, API role grant or service-role key cannot substitute for that operator. The transaction verifies the installed successor and identity trigger, rejects conflicting registrations, inserts the identity, then stages and activates only its new credential. It uses a short table lock because resource is not a unique column; it grants no privileges. Read-only verification must return exactly one row with `issuer_active=true`, `total_generations=1`, `usable_credentials=1`, `expected_credential_active=true` and `identity_is_not_active_proof=true`.

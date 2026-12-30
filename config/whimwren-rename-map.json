@@ -1567,19 +1567,6 @@
    "reason": "工作流、scripts/ci 与应用脚本两端共用的名字，必须同一个 PR 改"
   },
   {
-   "id": "b5-issuer-script-filename",
-   "action": "rename",
-   "batch": "B5",
-   "status": "pending",
-   "files": [
-    "apps/**"
-   ],
-   "token": ".*kooyumi-issuer-provision.*",
-   "switch": "可改",
-   "cutover": "等 B4/B7 的 PR 合入让出 scripts/ci/ci-required-selection.mjs 和 config/test-clock-debt.txt 后，文件改名为 alt-issuer-provision，登记同 PR 更新",
-   "reason": "脚本、文档、测试的文件名登记在 CI 选测清单里；错误码与合约名已换新名"
-  },
-  {
    "id": "b5-old-env-and-wire-names",
    "action": "rename",
    "batch": "B5",
