@@ -1,5 +1,5 @@
 -- 托管兜底（PLAN-train-hosted-fallback-20261205 2.3、2.5）：私有且没有合格节点 runner 的一拍，列车把 S 推到
--- whimwren-train/staging-hosted；这一批推到哪条暂存引用只记在暂存意图里（staging_intent.stagingRef），下游各环按它走。
+-- clued-train/staging-hosted；这一批推到哪条暂存引用只记在暂存意图里（staging_intent.stagingRef），下游各环按它走。
 -- 1. staging_prepare 的入参白名单加 stagingRef；只收两条暂存引用的全名，别的值答 CI_COMMAND_INVALID；带了就记进暂存意图
 --    （不带即缺省 staging，与旧客户端完全一样）。
 -- 2. required_run_register 的 ref 守卫改成这批记下的引用（缺省 staging）。
@@ -32,7 +32,7 @@ $a$        or payload ? 'stagingBeforeOid' and coalesce(payload->>'stagingBefore
         then raise exception 'CI_COMMAND_INVALID' using errcode='22023'; end if;$a$,
 $r$        or payload ? 'stagingBeforeOid' and coalesce(payload->>'stagingBeforeOid','') !~ '^[0-9a-f]{40}$'
         or payload ? 'stagingRef' and (jsonb_typeof(payload->'stagingRef') is distinct from 'string'
-          or payload->>'stagingRef' not in ('refs/heads/whimwren-train/staging','refs/heads/whimwren-train/staging-hosted'))
+          or payload->>'stagingRef' not in ('refs/heads/clued-train/staging','refs/heads/clued-train/staging-hosted'))
         then raise exception 'CI_COMMAND_INVALID' using errcode='22023'; end if;$r$);
 
 -- 1c. 带了 stagingRef 就记进暂存意图（锚点是 M/20261126174100:823）。
@@ -43,8 +43,8 @@ $r$      if payload ? 'stagingBeforeOid' then subject:=subject||jsonb_build_obje
 
 -- 2. 运行登记的 ref 守卫按这批记下的暂存引用（锚点是 M/20261126174100:329，此后没被替换过）。
 select pg_temp.staging_hosted_patch('clued_private.ci_train_required_run_command_v2(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,jsonb,jsonb)',
-$a$or run->>'ref' is distinct from 'refs/heads/whimwren-train/staging'$a$,
-$r$or run->>'ref' is distinct from coalesce(batch.staging_intent->>'stagingRef','refs/heads/whimwren-train/staging')$r$);
+$a$or run->>'ref' is distinct from 'refs/heads/clued-train/staging'$a$,
+$r$or run->>'ref' is distinct from coalesce(batch.staging_intent->>'stagingRef','refs/heads/clued-train/staging')$r$);
 
 -- 3. batch_cleanup 的原因白名单加 TRAIN_HOSTED_REFUSED（锚点为 M/20261203200000 替换后的原文）。新原因加在锚点之前、
 --    锚点原文整段保留：M/20261203200000 的替换器靠“它的替换文本还在”判定已替换过，改动那段文本会让它重入时

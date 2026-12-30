@@ -1,6 +1,6 @@
 -- B7-2 (task 489152fa, PLAN 第 2 节): 改名窗口内 DB 新旧名字都认。
 -- 迁移 20261219010000_whimwren_b7_dual_names_v1.sql 把两类名字扩成新旧都认（expand）：
---   1. 暂存引用 stagingRef 白名单四条：旧两条 refs/heads/whimwren-train/staging{,-hosted} 与新两条
+--   1. 暂存引用 stagingRef 白名单四条：旧两条 refs/heads/clued-train/staging{,-hosted} 与新两条
 --      refs/heads/whimwren-train/staging{,-hosted}；.tmp 不得被接受；缺省仍落旧名。
 --   2. 检查名：CHECK 约束与各处名单校验扩成新旧共 9 名（gitleaks/trivy/contract-placement 三个非 kooyumi 名不变，
 --      kooyumi-{work-admission,admission-verified,merge-slot} 与新 whimwren-{work-admission,admission-verified,merge-slot}）。
@@ -29,14 +29,14 @@ select ok(position('''whimwren-merge-slot''' in (select pg_get_constraintdef(c.o
 select ok(position('''whimwren-work-admission''' in (select pg_get_constraintdef(c.oid) from pg_constraint c where c.conname='ci_publish_keys_v1_check_name_check' and c.conrelid='whimwren_private.ci_publish_keys_v1'::regclass)) > 0, '新名 whimwren-work-admission 被约束接受');
 
 -- 二、暂存引用白名单（ci_train_batch_command_v2 的 staging_prepare 入参校验）。
-select ok(position('''refs/heads/whimwren-train/staging'''' in pg_temp.b7_body(
+select ok(position('''refs/heads/clued-train/staging'''' in pg_temp.b7_body(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
   'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) > 0,
-  '旧暂存引用 refs/heads/whimwren-train/staging 仍在白名单');
-select ok(position('''refs/heads/whimwren-train/staging-hosted'''' in pg_temp.b7_body(
+  '旧暂存引用 refs/heads/clued-train/staging 仍在白名单');
+select ok(position('''refs/heads/clued-train/staging-hosted'''' in pg_temp.b7_body(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
   'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) > 0,
-  '旧暂存引用 refs/heads/whimwren-train/staging-hosted 仍在白名单');
+  '旧暂存引用 refs/heads/clued-train/staging-hosted 仍在白名单');
 select ok(position('''refs/heads/whimwren-train/staging'''' in pg_temp.b7_body(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
   'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) > 0,
@@ -59,10 +59,10 @@ select ok(position('''stagingRef' then subject:=subject||jsonb_build_object(''st
   '带了 stagingRef 仍原样记进暂存意图（新名也按新名记）');
 
 -- 三、运行登记缺省仍落旧名（20261205100000 的守卫按意图走，缺省旧名）。
-select ok(position('''coalesce(batch.staging_intent->>''stagingRef'',''refs/heads/whimwren-train/staging'')''' in pg_temp.b7_body(
+select ok(position('''coalesce(batch.staging_intent->>''stagingRef'',''refs/heads/clued-train/staging'')''' in pg_temp.b7_body(
   'whimwren_private.ci_train_required_run_command_v2(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,jsonb,jsonb)',
   'clued_private.ci_train_required_run_command_v2(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,jsonb,jsonb)')) > 0,
-  '运行登记 ref 守卫缺省仍落旧名 refs/heads/whimwren-train/staging');
+  '运行登记 ref 守卫缺省仍落旧名 refs/heads/clued-train/staging');
 
 -- 四、名单校验新旧双认（ci_publish_prepare_v1）。
 select ok(position('''whimwren-work-admission''' in pg_temp.b7_body(

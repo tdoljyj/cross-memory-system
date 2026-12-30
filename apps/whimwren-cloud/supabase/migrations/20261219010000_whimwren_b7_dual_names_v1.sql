@@ -8,7 +8,7 @@
 --     替换文本在函数体里逐字还在（train-parallel-bisect-db.test.mjs 的 B⑥′ 会把它再执行一次）。所以改成在它那条
 --     `if ... then raise CI_COMMAND_INVALID` 之前把新名暂存到 payload 的临时键、把 payload->>'stagingRef' 换成旧名让
 --     原校验通过，紧跟 `end if;` 之后（其替换文本之外）再还原，20261205100000 第 1c 步照原样把新名记进暂存意图。
---     ci_train_required_run_command_v2 的守卫本来就是 coalesce(staging_intent->>'stagingRef','refs/heads/whimwren-train/staging')
+--     ci_train_required_run_command_v2 的守卫本来就是 coalesce(staging_intent->>'stagingRef','refs/heads/clued-train/staging')
 --     （20261205100000:46-47），新名按意图走，不用改。
 -- 二、检查名：CHECK 约束（20261106150000:78-80）扩成新旧共 9 名，新名按 config/whimwren-rename-map.json b4-check-names
 --     与 scripts/ci/merge-admission-policy.mjs:407-409 的映射：
@@ -93,7 +93,7 @@ begin
     $a$      if coalesce(payload->>'generationRefOid','') !~ '^[0-9a-f]{40}$'
         or payload ? 'successorRefOid' and coalesce(payload->>'successorRefOid','') !~ '^[0-9a-f]{40}$'$a$,
     $r$      if payload ? 'stagingRef' and payload->>'stagingRef' in ('refs/heads/whimwren-train/staging','refs/heads/whimwren-train/staging-hosted') then
-        payload:=jsonb_set(payload-array['__whimwren_b7_stagingRef'],'{stagingRef}',to_jsonb('refs/heads/whimwren-train/staging'::text))
+        payload:=jsonb_set(payload-array['__whimwren_b7_stagingRef'],'{stagingRef}',to_jsonb('refs/heads/clued-train/staging'::text))
           ||jsonb_build_object('__whimwren_b7_stagingRef',payload->'stagingRef');
       end if;
       if coalesce(payload->>'generationRefOid','') !~ '^[0-9a-f]{40}$'
