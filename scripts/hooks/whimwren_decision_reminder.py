@@ -50,12 +50,11 @@ def record(payload: dict) -> None:
             for ref in (answer.get("decisions") if isinstance(answer.get("decisions"), list) else [])}
     if notice.get("status") == "answered":
         done |= set(listed)
-    whole = key_state.tool_suffix(payload.get("tool_name")) == key_state.RESUME_TOOL and items is not None
-    if not listed and not done and not whole:
+    if not listed and not done:
         return
 
     def change(state: dict) -> None:
-        kept = {} if whole else dict(state.get("open") or {})
+        kept = dict(state.get("open") or {})  # no answer lists them all: a resume names only the newest few
         kept.update(listed)
         state["open"] = dict([(ref, title) for ref, title in kept.items() if ref not in done][-MOST_KEPT:])
 

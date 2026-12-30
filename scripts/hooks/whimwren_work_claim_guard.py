@@ -995,7 +995,7 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
     session = payload.get("session_id")
     candidates = [c for c in claims.values() if isinstance(session, str) and session
                   and c.get("session_id") == session and c.get("status") == "ACTIVE" and is_live(c, now)
-                  and not c.get("execution_handover_pending")
+                  and not c.get("execution_handover_pending") and c.get("confirmed") is not False
                   and isinstance(c.get("context_key"), str)
                   and re.fullmatch(r"global|project:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", c["context_key"])]
     possible = []
@@ -1029,6 +1029,35 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
     print("No unique own-session ACTIVE cached claim can select this renewal. Inspect the current Native Task/claim/scope; "
           "do not infer authority from another holder, a public session label or an arbitrary live claim.", file=sys.stderr)
     return 2
+
+
+def own_claims(payload: dict, claims: dict[str, dict], now: datetime) -> dict[str, dict]:
+    """The shared claim file as this session may rely on it.
+
+    Older copies of the guard write that file too: they put an unconfirmed move under the session
+    that asked for it, and know nothing of a hold. This session's own file (whimwren_key_state.py)
+    says which of its claims are confirmed. Without a `confirmed` in any answer this changes nothing.
+    """
+    session = payload.get("session_id")
+    if key_state is None or not isinstance(session, str) or not session:
+        return claims
+    state = key_state.load(session)
+    result = {}
+    for key, claim in claims.items():
+        own = state["claims"].get(str(key).lower())
+        if claim.get("session_id") != session:
+            if own and own.get("confirmed") is True and all(own.get(name) == claim.get(name) for name in ("fence", "lease_version")):
+                claim = {**claim, "session_id": session}  # another session asked for it, and it has not moved
+        elif own is None:
+            if str(key).lower() in state["waiting"]:
+                claim = {**claim, "session_id": None}  # still its previous holder's
+        elif own.get("confirmed") is False:
+            if own.get("agent") not in (None, payload.get("agent_id")):
+                continue  # another agent's hold: nothing to anyone else, also when it runs out
+            ends = own.get("confirm_by") or claim.get("expires_at")
+            claim = {**claim, "confirmed": False, "expires_at": ends}
+        result[key] = claim
+    return result
 
 
 def expired_block(payload: dict, claims: dict[str, dict], now: datetime) -> str | None:
@@ -1078,9 +1107,9 @@ def unconfirmed_block(payload: dict, kind: str, claims: dict[str, dict], now: da
                     for found in (key_state.unconfirmed(state, now), key_state.waiting(state, now)))
     if not holds and not moves:
         return None
-    confirmed = [claim for key, claim in {**{str(key).lower(): claim for key, claim in claims.items()
-                                             if claim.get("session_id") == session}, **state["claims"]}.items()
-                 if key not in holds and is_live(claim, now)]
+    confirmed = [claim for claim in {**{str(key).lower(): claim for key, claim in claims.items()
+                                        if claim.get("session_id") == session}, **state["claims"]}.values()
+                 if claim.get("confirmed") is not False and is_live(claim, now)]
     if kind == "edit":
         root = project_dir(payload).resolve()
         try:
@@ -1113,22 +1142,21 @@ def expiry_note(payload: dict) -> str | None:
 
 def check_claim(payload: dict) -> int:
     kind = guarded_kind(payload)
+    if kind is None:
+        return 0
     now = datetime.now(timezone.utc)
-    if kind in ("edit", "publish") or dispatches(payload) and kind is not None:
-        blocked = unconfirmed_block(payload, kind, load_claims(claim_file(project_dir(payload))), now)
+    claims = own_claims(payload, load_claims(claim_file(project_dir(payload))), now)
+    if kind in ("edit", "publish") or dispatches(payload):
+        blocked = unconfirmed_block(payload, kind, claims, now)
         if blocked:
             print(blocked, file=sys.stderr)
             return 2
     if kind == "edit":
-        claims = load_claims(claim_file(project_dir(payload)))
         blocked = expired_block(payload, claims, now)
         if blocked:
             print(blocked, file=sys.stderr)
             return 2
         return check_edit_coverage(payload, claims, now)
-    if kind is None:
-        return 0
-    claims = load_claims(claim_file(project_dir(payload)))
     if kind == "publish" or dispatches(payload):
         blocked = expired_block(payload, claims, now)
         if blocked:

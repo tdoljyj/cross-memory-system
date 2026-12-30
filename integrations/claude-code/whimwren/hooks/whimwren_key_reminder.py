@@ -47,6 +47,8 @@ def reminder(payload: dict, now: datetime | None = None) -> str | None:
     if event == "SessionStart":
         if payload.get("source") == "compact":
             return None
+        if not capability_line(payload, True):
+            return None  # before the slower check
         import whimwren_key_restore
         return capability_line(payload, whimwren_key_restore.may_restore(payload))
     claims = key_state.held(key_state.load(session), now)

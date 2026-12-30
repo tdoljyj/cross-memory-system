@@ -224,13 +224,20 @@ def sync(state: dict, body: dict, given: dict, session: str, now: datetime) -> N
     for key in list(claims):
         if key not in views and claims[key].get("context_key") == context:
             claims.pop(key)
-        elif key in views and key not in waiting and moved(views[key], claims[key]):
+        elif key in views and (key not in waiting or waiting[key].get("dropped")) and moved(views[key], claims[key]):
             claims.pop(key)  # another session has it now
     for key in list(waiting):
-        if waiting[key].get("context_key") == context and not (views.get(key) or {}).get("pending_move"):
-            entry = waiting.pop(key)  # made, dropped, or the service no longer asks for a confirmation
-            if key in views and moved(views[key], entry):
-                claims[key] = entry  # made, and the answer to the confirmation was lost
+        entry, claim = waiting[key], views.get(key)
+        if entry.get("context_key") != context or (claim or {}).get("pending_move"):
+            continue
+        if claim is None:
+            waiting.pop(key)  # the claim has ended
+        elif moved(claim, entry) and not entry.get("dropped"):
+            claims[key] = waiting.pop(key)  # made, and the answer to the confirmation was lost
+        elif "confirmed" in claim:
+            # Kept, because an older guard may have written the claim down as this session's. A claim
+            # view without the field says nothing about a move, so then confirm_by decides.
+            entry["dropped"] = True
     for key, claim in views.items():
         if key in claims or claim.get("holder_session_ref") == session:
             if claim.get("status") in LIVE:
@@ -249,7 +256,8 @@ def unconfirmed(state: dict, now: datetime) -> dict:
 
 def waiting(state: dict, now: datetime) -> dict:
     """Moves to this session whose new key is not confirmed yet."""
-    return {key: claim for key, claim in state["waiting"].items() if not past(claim.get("confirm_by"), now)}
+    return {key: claim for key, claim in state["waiting"].items()
+            if not claim.get("dropped") and not past(claim.get("confirm_by"), now)}
 
 
 def past(value, now: datetime) -> bool:

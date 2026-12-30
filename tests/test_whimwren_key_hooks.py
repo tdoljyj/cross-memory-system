@@ -227,7 +227,12 @@ class StateTest(Case):
             return key_state.load(SESSION)
         move()
         self.assertIn(ONE, resume(confirmed=True, pending_move={"mode": "takeover"})["waiting"])
-        self.assertEqual(resume(), {"claims": {}, "waiting": {}})  # the switch was turned off, or it was dropped
+        self.assertIn(ONE, key_state.waiting(resume(), NOW))  # a view without the field says nothing about it
+        dropped = resume(confirmed=True)
+        self.assertEqual((key_state.waiting(dropped, NOW), dropped["claims"]), ({}, {}))
+        self.assertEqual(resume(confirmed=True, fence=2)["claims"], {})  # and a later holder is not this session
+        self.call(RESUME, {}, {"context_key": SCOPE, "active_work_claims": []})
+        self.assertEqual(key_state.load(SESSION), {"claims": {}, "waiting": {}})
         move()
         state = resume(fence=2, holder_session_ref="new")  # it was made, but the answer did not arrive
         self.assertEqual((list(state["claims"]), state["waiting"]), ([ONE], {}))
@@ -386,7 +391,8 @@ class RestoreTest(Case):
     def test_where_nothing_is_restored(self):
         self.claim("a")
         cases = [{"WHIMWREN_KEY_RESTORE": "off"}, {"CLAUDE_CODE_REMOTE": "true"}, {"DEBUG": "1"},
-                 {"CLAUDE_CODE_DEBUG_LOGS_DIR": "/logs"}, {"OTEL_LOG_RAW_API_BODIES": "1"}]
+                 {"CLAUDE_CODE_DEBUG_LOGS_DIR": "/logs"}, {"OTEL_LOG_RAW_API_BODIES": "1"},
+                 {"BETA_TRACING_ENDPOINT": "http://localhost:1"}, {"ENABLE_BETA_TRACING_DETAILED": "1"}]
         for env in cases:
             with self.subTest(env=env), mock.patch.dict(os.environ, env):
                 self.reminded(self.after())
@@ -421,15 +427,29 @@ class RestoreTest(Case):
         self.write({"type": "user", "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": use, "content": "Output too large, saved elsewhere"}]}})
         self.reminded(self.after())
+        # The same when the hook could not read it either and so did not note the call.
+        def forget(state: dict) -> None:
+            state["claims"][ONE]["call"] = None
+        key_state.update(key_state.state_path(SESSION), forget)
+        self.reminded(self.after())
+        self.call(RENEW, {"action": "ack_key", "claim_id": ONE, "lease_key": key("a")}, {"error": "x"}, error=True)
+        self.reminded(self.after())
+        self.ack("b")
+        self.assertIn(key("b"), self.after())
 
     @unittest.skipIf(os.name == "nt", "POSIX links")
     def test_a_transcript_linked_into_a_synced_folder(self):
         self.claim("a")
-        synced = self.home / "Dropbox"
-        synced.mkdir()
-        self.transcript.rename(synced / self.transcript.name)
-        self.transcript.symlink_to(synced / self.transcript.name)
-        self.reminded(self.after())
+        for name in ("Dropbox", "iCloudDrive", "My Drive", "CloudStorage", "Nextcloud"):
+            with self.subTest(name=name):
+                synced = self.home / name
+                synced.mkdir()
+                real = self.transcript.resolve()
+                self.transcript.rename(synced / self.transcript.name)
+                self.transcript.symlink_to(synced / self.transcript.name)
+                self.reminded(self.after())
+                self.transcript.unlink()
+                (synced / self.transcript.name).rename(real)
 
     @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_a_transcript_others_can_read(self):
@@ -524,10 +544,61 @@ class UnconfirmedGuardTest(Case):
         self.assertEqual(self.hook("PostToolUse", tool_name=CLAIM, tool_input={}, agent_id="agent-1", tool_use_id="toolu_1",
                                    tool_response=answer(self.hold(), lease_key=key("a"))).returncode, 0)
         push = {"tool_name": "Bash", "tool_input": {"command": "git push origin HEAD"}}
+        edit = {"tool_name": "Edit", "tool_input": {"file_path": str(self.project / "src" / "a.py")}}
+        # To the others it is no claim: said once for a push, and an edit of its files stays refused.
+        for agent in ({}, {"agent_id": "agent-2"}):
+            self.assertIn("No unique own-session", self.hook("PreToolUse", **edit, **agent).stderr)
+        self.assertIn("no live work claim", self.hook("PreToolUse", **push).stderr)
         self.assertEqual(self.hook("PreToolUse", **push).returncode, 0)
         own = self.hook("PreToolUse", agent_id="agent-1", **push)
         self.assertEqual(own.returncode, 2)
         self.assertIn("action=ack_key", own.stderr)
+
+    def test_a_subagents_hold_does_not_free_the_parents(self):
+        self.post(CLAIM, {}, answer(self.hold(TWO, write_set=["src/b.py"]), lease_key=key("a")))
+        self.assertEqual(self.hook("PostToolUse", tool_name=CLAIM, tool_input={}, agent_id="agent-1", tool_use_id="toolu_2",
+                                   tool_response=answer(self.hold(), lease_key=key("b"))).returncode, 0)
+        results = self.tried()
+        for name in ("edit", "push", "agent"):
+            self.assertIn(f"claim {TWO} is not yours", results[name].stderr)
+
+    def test_a_subagents_hold_that_ran_out_stops_nobody_else(self):
+        gone = "2020-01-01T00:00:00+00:00"
+        for number, agent in enumerate(({"agent_id": "agent-1"}, {})):
+            self.assertEqual(self.hook("PostToolUse", tool_name=CLAIM, tool_input={}, tool_use_id=f"toolu_{number}", **agent,
+                                       tool_response=answer({**self.hold([ONE, TWO][number]), "confirm_by": gone, "expires_at": gone},
+                                                            lease_key=key("a"))).returncode, 0)
+            results = self.tried()
+            if agent:
+                self.assertNotIn("ended", results["push"].stderr)
+                self.assertEqual({result.returncode for name, result in self.tried().items() if name != "edit"}, {0})
+            else:  # its own: it must claim again
+                self.assertIn("ended", results["push"].stderr)
+
+    def test_an_older_guard_beside_this_one(self):
+        """It writes a move that waits for its confirmation down as the asking session's own claim."""
+        moving = view(confirmed=True, expires_at=FAR, hard_deadline_at=FAR)
+
+        def older_guard(session: str) -> None:
+            file = self.project / ".whimwren" / "work-claim.json"
+            file.parent.mkdir(exist_ok=True)
+            kept = {name: moving[name] for name in ("claim_id", "task_id", "context_key", "fence", "lease_version", "status",
+                                                    "expires_at", "write_set")}
+            file.write_text(json.dumps({"claims": {ONE: {**kept, "session_id": session}}}), encoding="utf-8")
+        pending = {"confirm_by": FAR, "key_status": "confirm_to_move", "lease_key": key("b")}
+        self.post(TAKEOVER, {"claim_id": ONE}, answer(moving, **pending))
+        older_guard(SESSION)
+        results = self.tried()
+        self.assertEqual([results[name].returncode for name in ("edit", "push", "agent")], [2, 2, 2])
+        self.post(RESUME, {}, {"status": "restored", "context_key": SCOPE, "active_work_claims": [moving]})
+        self.assertEqual(self.tried()["edit"].returncode, 2)  # dropped: still not this session's
+        # The holder's own session goes on as before.
+        self.post(RENEW, {"action": "ack_key", "claim_id": ONE}, answer(moving))
+        older_guard("another-session")
+        self.assertEqual({result.returncode for result in self.tried().values()}, {0})
+        moving["fence"] = 2
+        older_guard("another-session")
+        self.assertEqual(self.tried()["edit"].returncode, 2)  # it did move
 
     def test_a_subagent_waits_for_its_parents_confirmation(self):
         self.post(CLAIM, {}, answer(self.hold(), lease_key=key("a")))

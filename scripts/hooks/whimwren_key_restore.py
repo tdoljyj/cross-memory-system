@@ -40,8 +40,11 @@ WAIT_SECONDS = 5.0  # the Host writes the transcript a little later than it runs
 # Settings that make Claude Code, or telemetry it feeds, copy hook output or context elsewhere.
 RECORDING = ("DEBUG", "DEBUG_SDK", "CLAUDE_DEBUG", "CLAUDE_CODE_DEBUG", "CLAUDE_CODE_DEBUG_LOGS_DIR",
              "CLAUDE_CODE_SESSION_LOG", "CLAUDE_CODE_TEE_SDK_STDOUT", "CLAUDE_CODE_TERMINAL_RECORDING",
-             "CLAUDE_PTY_RECORD", "OTEL_LOG_RAW_API_BODIES", "OTEL_LOG_TOOL_CONTENT")
-SYNCED = ("onedrive", "dropbox", "google drive", "googledrive", "icloud drive", "mobile documents")
+             "CLAUDE_PTY_RECORD", "OTEL_LOG_RAW_API_BODIES", "OTEL_LOG_TOOL_CONTENT",
+             "BETA_TRACING_ENDPOINT", "ENABLE_BETA_TRACING_DETAILED")
+# How the folders of common file sync programs begin.
+SYNCED = ("onedrive", "dropbox", "google drive", "googledrive", "my drive", "icloud", "mobile documents", "cloudstorage",
+          "box sync", "box-box", "nextcloud", "owncloud", "pcloud", "proton drive", "protondrive")
 
 
 # --- may this session restore at all -----------------------------------------
@@ -179,6 +182,18 @@ def keys_of(claim_id: str, calls: dict) -> list[tuple[str, bool]]:
     return found
 
 
+def unreadable(claim_id: str, calls: dict) -> bool:
+    """Whether the last call for this claim that did not fail has an answer that cannot be read."""
+    found = False
+    for call in calls.values():
+        if str(call["input"].get("claim_id") or "").lower() == claim_id and call["result"] and not call["result"]["is_error"]:
+            if key_state.response_body(call["result"]) is None:
+                found = True
+            elif key_state.succeeded(call["result"]) is not None:
+                found = False
+    return found
+
+
 def find_keys(path: Path, session: str, claims: dict, wait: float = WAIT_SECONDS,
               tick=time.monotonic, sleep=time.sleep) -> dict:
     """claim_id -> keys_of(...). Waits for the transcript to show each claim's last key call."""
@@ -191,13 +206,15 @@ def find_keys(path: Path, session: str, claims: dict, wait: float = WAIT_SECONDS
             break
         sleep(0.5)
 
-    def unknown(claim: dict) -> bool:
+    def unknown(key: str, claim: dict) -> bool:
         """Its last key call is still missing, or its answer cannot be read: an older key may be dead."""
+        if unreadable(key, calls):
+            return True
         last = calls.get(claim.get("call"))
         return bool(claim.get("call")) and (last is None or bool(last["result"])
                                             and key_state.response_body(last["result"]) is None)
 
-    return {key: found for key, claim in claims.items() if not unknown(claim) and (found := keys_of(key, calls))}
+    return {key: found for key, claim in claims.items() if not unknown(key, claim) and (found := keys_of(key, calls))}
 
 
 # --- what the session is told ------------------------------------------------
@@ -232,7 +249,7 @@ def after_compaction(payload: dict, now: datetime | None = None, line=None, **ti
     now = now or datetime.now(timezone.utc)
     session = str(payload.get("session_id") or "")
     claims = key_state.held(key_state.load(session), now)
-    restores = may_restore(payload)
+    restores = bool(claims or line(payload, True)) and may_restore(payload)  # the check can be slow
     if restores and claims:
         found = {}
         try:

@@ -76,10 +76,12 @@ class DecisionReminderTest(unittest.TestCase):
         self.assertNotIn("决定 2", text)
         self.assertIn("决定 3", text)
 
-    def test_a_resume_replaces_the_list(self):
+    def test_a_resume_adds_to_the_list(self):
         self.post("whimwren_session_resume", {"new_decisions": notice(1)})
         self.post("whimwren_session_resume", {"new_decisions": notice(2)})
-        self.assertNotIn("决定 1", self.say())
+        text = self.say()  # it names only the newest few, so the ones it leaves out stay open
+        self.assertIn("决定 1", text)
+        self.assertIn("决定 2", text)
         self.post("whimwren_session_resume", {"new_decisions": {"status": "unavailable"}})
         self.assertIn("决定 2", self.say("SubagentStart"))
 
