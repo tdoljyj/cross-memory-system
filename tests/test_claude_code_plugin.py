@@ -81,7 +81,8 @@ class PluginLayoutTest(unittest.TestCase):
         # hook files remain.
         hooks = ROOT / "scripts" / "hooks"
         self.assertEqual({p.name for p in hooks.glob("*.py")}, {
-            "whimwren_capture_guard.py", "whimwren_rules.py", "whimwren_version_check.py",
+            "whimwren_capture_guard.py", "whimwren_decision_reminder.py", "whimwren_key_reminder.py",
+            "whimwren_key_restore.py", "whimwren_key_state.py", "whimwren_rules.py", "whimwren_version_check.py",
             "whimwren_work_claim_guard.py", "whimwren_work_write_set.py",
         })
 
@@ -224,6 +225,62 @@ class PluginWorkClaimGuardTest(unittest.TestCase):
         self.git("config", "remote.origin.url", WHIMWREN_REMOTE)
         self.install_own_copy((ROOT / "scripts" / "hooks" / GUARD).read_text(encoding="utf-8"))
         self.assert_silent()
+
+
+class PluginKeyHooksTest(unittest.TestCase):
+    """The lease key and decision hooks, run through the commands hooks.json registers."""
+
+    WIRED = {
+        ("SessionStart", "startup"): {"key_reminder"}, ("SessionStart", "resume"): {"key_reminder"},
+        ("SessionStart", "clear"): {"key_reminder"}, ("SessionStart", "fork"): {"key_reminder"},
+        ("SessionStart", "compact"): {"key_restore", "decision_reminder"},
+        ("PreCompact", ""): {"key_reminder"},
+        ("UserPromptSubmit", ""): {"key_reminder", "decision_reminder"},
+        ("SubagentStart", ""): {"key_reminder", "decision_reminder"},
+        ("PostToolUse", "mcp__claude_ai_Whimwren__whimwren_work_claim"): {"key_reminder", "decision_reminder"},
+        ("PostToolUse", "mcp__Whimwren__whimwren_work_release"): {"key_reminder"},
+        ("PostToolUse", "mcp__Whimwren__whimwren_session_resume"): {"key_reminder", "decision_reminder"},
+        ("PostToolUse", "mcp__Whimwren__whimwren_record_mutate"): {"decision_reminder"},
+        ("PostToolUse", "mcp__Whimwren__whimwren_record_list"): set(),
+        ("PostToolUse", "Bash"): set(),
+    }
+
+    def commands(self, event: str, subject: str) -> dict[str, str]:
+        found = {}
+        for group in load(PLUGIN / "hooks" / "hooks.json")["hooks"][event]:
+            if not group.get("matcher") or re.fullmatch(group["matcher"], subject):
+                for hook in group["hooks"]:
+                    match = re.search(r"hooks/whimwren_((?:key|decision)_\w+)\.py", hook.get("command", ""))
+                    if match:
+                        self.assertNotIn(match[1], found)
+                        found[match[1]] = hook["command"]
+        return found
+
+    def test_each_event_runs_its_scripts_once(self) -> None:
+        for (event, subject), names in self.WIRED.items():
+            with self.subTest(event=event, subject=subject):
+                self.assertEqual(set(self.commands(event, subject)), names)
+
+    def test_from_a_claim_to_the_words_before_a_compaction(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            def run(event: str, subject: str, script: str, **more) -> str:
+                result = subprocess.run(
+                    ["sh", "-c", self.commands(event, subject)[script]], text=True, capture_output=True,
+                    input=json.dumps({"session_id": "s1", "hook_event_name": event, "cwd": folder, **more}),
+                    env={**os.environ, "TMPDIR": folder, "TEMP": folder, "TMP": folder, "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
+                         "CLAUDE_PROJECT_DIR": folder, "PYTHONDONTWRITEBYTECODE": "1"})
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                return result.stdout
+
+            self.assertEqual(run("PreCompact", "", "key_reminder"), "")
+            tool = "mcp__Whimwren__whimwren_work_claim"
+            claim = {"claim_id": "11111111-1111-4111-8111-111111111111", "status": "ACTIVE", "context_key": "global",
+                     "expires_at": "2099-01-01T00:00:00+00:00", "write_set": ["a.py"]}
+            run("PostToolUse", tool, "key_reminder", tool_name=tool, tool_input={},
+                tool_response={"status": "committed", "claim": claim, "lease_key": "whimwren_lk_" + "a" * 64})
+            text = run("PreCompact", "", "key_reminder")
+            self.assertIn(claim["claim_id"], text)
+            self.assertNotIn("a" * 64, text)
 
 
 class PluginStopHookTest(unittest.TestCase):
