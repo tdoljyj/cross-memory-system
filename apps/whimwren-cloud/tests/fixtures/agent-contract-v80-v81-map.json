@@ -1,0 +1,19 @@
+{
+  "schema": "whimwren.agent-contract-task-board-successor/1",
+  "source_version": 80,
+  "target_version": 81,
+  "source_document_normalized_sha256": "2aafd2c6e302f285db8dc6e9e78a92ebb0cbf585c0b1efb59827420a578e3ff7",
+  "target_document_normalized_sha256": "9e64ab5a1a2dffec5467e991a50105392c1865f91cf82a4d5d40b54223c1334d",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 80",
+      "after": "Contract version: 81"
+    },
+    {
+      "id": "section-3-rule-11",
+      "before": "10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in `execution_bucket` and the Task text, not in `priority`.",
+      "after": "10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in `execution_bucket` and the Task text, not in `priority`.\n11. The Owner can switch a project from its text board to the task board, and back, on the board page; no Agent connection can. While a project is switched its text board stays read-only: do not reopen it or write progress into it. Take work with `whimwren_work_next` (send `task_id` for a task already chosen) before you claim it, and keep each Task's state in `board_level` (P0 to P3), `board_lane` (queue, later or tool), `board_pause`, `board_waiting` and `board_progress`; set or clear `board_pause` only on the Owner's words. `work_next_not_open` means the project has not switched: work from the board as before. A board level is not a priority: never copy it into `priority` (rule 10)."
+    }
+  ]
+}
