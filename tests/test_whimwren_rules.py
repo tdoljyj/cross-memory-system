@@ -1158,7 +1158,7 @@ class PluginCommandTest(unittest.TestCase):
         self.data = self.base / "data with space"
 
     def run_command(self, event: str, payload: dict, matcher: str | None = None, **extra) -> subprocess.CompletedProcess:
-        # Those have their own tests (test_claude_code_plugin, test_whimwren_key_hooks, test_whimwren_decision_reminder).
+        # Those have their own tests (test_claude_code_plugin and the cases at the end of this file).
         (handler,) = [h for m, h in handlers(event) if h["type"] == "command" and (matcher is None or m == matcher)
                       and not any(name in h["command"] for name in OTHER_HOOKS)]
         env = {key: value for key, value in os.environ.items()
