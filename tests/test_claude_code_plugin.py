@@ -90,11 +90,13 @@ class PluginLayoutTest(unittest.TestCase):
 
     def test_no_old_names_on_install_side(self) -> None:
         # Mechanical copies follow their sources (not renamed in this batch): skills/** and the
-        # two script copies under hooks/. B8 tightens this once the sources are renamed.
+        # script copies under hooks/. B8 tightens this once the sources are renamed.
         old = re.compile(r"clued|kooyumi|kooyomi|beamingface", re.I)
         # README keeps the old install command once (migration note: clued@clued-private is uninstalled once).
         allowed = ("clued@clued-private",)
-        copies = {PLUGIN / "hooks" / "whimwren_capture_guard.py", PLUGIN / "hooks" / "run_python.sh"}
+        copies = {PLUGIN / "hooks" / name for name in (
+            "whimwren_capture_guard.py", "run_python.sh",
+            "whimwren_work_claim_guard.py", "whimwren_work_write_set.py")}
         files = [MARKETPLACE] + [p for p in PLUGIN.rglob("*") if p.is_file()
                                  and (PLUGIN / "skills") not in p.parents and p not in copies]
         for path in files:
