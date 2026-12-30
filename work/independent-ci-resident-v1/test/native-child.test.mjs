@@ -153,7 +153,7 @@ const STAGE_RE = /whimwren-p1-[0-9a-f]{8,}/i;
 const leaks = text => [
   ...(STAGE_RE.test(text) ? ['stage path'] : []),
   ...(/first-install\\\\credentials|first-install\\credentials|whimwren-drill-credentials|CredentialDirectory/i.test(text) ? ['credential directory'] : []),
-  ...(/ghp_[A-Za-z0-9]{36}|github_pat_|clued_(?:bnd|hbt)_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY/.test(text) ? ['token- or key-shaped'] : []),
+  ...(/ghp_[A-Za-z0-9]{36}|github_pat_|(?:clued|whimwren)_(?:bnd|hbt)_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY/.test(text) ? ['token- or key-shaped'] : []),
 ];
 
 test('the leak check itself: a stage path, a credential directory, a token are each found', () => {

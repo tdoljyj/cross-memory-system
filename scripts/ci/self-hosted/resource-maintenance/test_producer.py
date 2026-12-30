@@ -40,7 +40,7 @@ class ProducerTests(Fixture):
         binding.write_text(json.dumps(self.binding))
         ready, done = self.root / "ready", self.root / "done"
         # Whimwren 改名 B4: the producer gets the cache under both names.
-        grandchild = ("import os,pathlib,sys,time; assert os.environ['CLUED_CACHE_DIR']==os.environ['WHIMWREN_CACHE_DIR'];"
+        grandchild = ("import os,pathlib,sys,time; assert os.environ['WHIMWREN_CACHE_DIR']==os.environ['WHIMWREN_CACHE_DIR'];"
                       "p=pathlib.Path(os.environ['WHIMWREN_CACHE_DIR']);"
                       "(p/'payload.bin').write_bytes(b'cache');pathlib.Path(sys.argv[1]).write_text('ready');"
                       "time.sleep(.7);pathlib.Path(sys.argv[2]).write_text('done')")

@@ -80,8 +80,8 @@
 ### 3.5 令牌轮换提示要同步的位置
 
 - 带角色的 Headless 连接（`ci-admission`、`release-door`）在连接管理页标出它在 GitHub 里对应的位置：
-  - `ci-admission` → 环境 `whimwren-admission` 的 secret `CLUED_ADMISSION_CLUED_TOKEN`；
-  - `release-door` → 环境 `whimwren-release` 的 secret `CLUED_RELEASE_TOKEN`。
+  - `ci-admission` → 环境 `whimwren-admission` 的 secret `WHIMWREN_ADMISSION_WHIMWREN_TOKEN`；
+  - `release-door` → 环境 `whimwren-release` 的 secret `WHIMWREN_RELEASE_TOKEN`。
 - 轮换成功页把新令牌和"请更新到哪个 secret"放在一起显示，并提示旧令牌 60 分钟后失效。
 - 准入检查读到空令牌或角色不符时，失败信息直接写出应该更新哪个 secret，而不是只报 `admission_binding_required`。
 

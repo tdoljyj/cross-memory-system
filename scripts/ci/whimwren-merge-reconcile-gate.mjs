@@ -4,7 +4,7 @@
 // and unknown old operations have been reconciled through their real ports.
 import fs from 'node:fs';
 
-export const ACTIVATION_CONTRACT = 'clued.merge-reconcile-activation/1';
+export const ACTIVATION_CONTRACT = 'whimwren.merge-reconcile-activation/1';
 export const ACTIVATION_FILE = new URL('./whimwren-merge-reconcile-activation.json', import.meta.url);
 const durable = new WeakSet();
 

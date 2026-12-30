@@ -80,7 +80,7 @@ async function world(t,options={}){
    if(state.admissionDeny)return {contract:'whimwren.independent-ci.full-admission/2',status:'BLOCKED',admitted:false,reason:'full_admission_rejected'};
    const facts=admittedFacts(j,claim,packet,{batchClaim:opts.batchClaim,observedAt:time.now,slotUntil:t0+3600000});
    if(options.evaluatedPolicy==='active'){
-    Object.assign(facts,{contract:'clued.independent-ci.full-admission/3',executionPolicy:'active',publicationRequired:true,headAuthorizationId:null});
+    Object.assign(facts,{contract:'whimwren.independent-ci.full-admission/3',executionPolicy:'active',publicationRequired:true,headAuthorizationId:null});
     const {observationSha256,...fields}=facts;facts.observationSha256=digest(fields);
    }
    retainServerAnswerForFacts(facts,{verifiedAt:iso(time.now),expiresAt:claim.expiresAt,sentMono:time.now-t0},()=>time.now-t0);

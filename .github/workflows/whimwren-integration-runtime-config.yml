@@ -41,7 +41,7 @@ jobs:
       github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner
     # The deploy token and the attestation database URL are secrets of the
-    # clued-release environment (main only), never repository secrets.
+    # whimwren-release environment (main only), never repository secrets.
     environment: whimwren-release
     runs-on: ubuntu-24.04
     timeout-minutes: 5

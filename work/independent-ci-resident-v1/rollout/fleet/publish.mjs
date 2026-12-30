@@ -66,7 +66,7 @@
 //   nothing written. rejected is the Owner's final answer (the door never opens a rejected request again; 1.2 there): whenever it is read,
 //   FLEET_ACCEPTANCE_REJECTED, nothing dispatched or written, exit code 1; expired after this seal saw the request open is the same answer
 //   with answer expired; accepted gives the three values an acceptance makes, from the door's
-//   answer only, an answer that names this request (cluedDecision =
+//   answer only, an answer that names this request (whimwrenDecision =
 //   ownerDecisionRef = the Grant id, installationReceiptRef = ownerReceiptRef = the use receipt id, acceptedAt = its time to the second);
 //   an accepted_at up to CLOCK_SKEW_MAX_MS after this machine's clock (the door's clock is the server's) is waited out once, one further ahead
 //   refused; validateAcceptance; attachAcceptance; only then fleet-node-<v>.acceptance.json is written next to the request.
@@ -108,7 +108,6 @@ import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_R
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, resolveInstalledRoot, sourceHashOf, validateAcceptance } from './install.mjs';
-import { renameSealedTemplate } from './sealed-template-rename.mjs';
 import { admitFleetRelease as admitFleetReleaseOnGithub, checkLines, checksOf, fleetSubject } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
@@ -116,10 +115,10 @@ import { TRANSPORT, transportAssetNames } from './fetch.mjs';
 import { stageTransport } from './transport-assets.mjs';
 import { buildUniversal, RELEASE_CONTRACT, RELEASE_CONTRACTS, VERSION, tagOf } from './universal.mjs';
 import { compareVersion, isTimestampVersion, LEGACY_VERSION_BODY, nextPackageVersion, VERSION_BODY, versionOrderOf, versionTitleOf } from '../../src/selfcheck.mjs';
-import { ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACTS, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceCandidatesOf, acceptanceOf, acceptanceBytes } from '../../src/fleet-acceptance.mjs';
+import { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_CONTRACT_BEFORE_RENAME, REQUEST_FLEET_REFS, acceptanceCandidatesOf, acceptanceOf, acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { freshDeliveryTime } from '../../src/fleet-delivery-evidence.mjs';
 
-export { ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACTS, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf };
+export { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf };
 export { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, KIT_CONTRACTS, NODE_ENTRY };
 export const DEFAULT_REPO = 'tdoljyj/cross-memory-system';
 // No index: the Release (with its acceptance.json) and the acceptance door are the record.
@@ -159,9 +158,9 @@ import { VERSION_TAG_GLOBS } from './universal.mjs';
 import { versionPrefixReader } from './accept-door.mjs';
 // 两类 tag 前缀（任务 b886f783 PR-D）：清单一次列全两类；编号段仍只认 g（v 串都是时间戳串，进不了编号段）。
 const TAG_PREFIXES = Object.freeze(VERSION_TAG_GLOBS.map(g => g.slice(0, -1)));
-const CLAIM_CONTRACT = 'clued.independent-ci.fleet-node-version-claim/1';
-// 旧 tag 注释合同：只读兼容，旧 tag 不可改写（方案 §4.2）。
-const LEGACY_CLAIM_CONTRACTS = ['clued.independent-ci.fleet-package-generation/1'];
+const CLAIM_CONTRACT = 'whimwren.independent-ci.fleet-node-version-claim/1';
+// 改名前最后一个版本的 tag 注释写着旧名，tag 不可改写；发布要把它当上一版读。等新名版本成为最新一版后删掉。
+const CLAIM_CONTRACT_BEFORE_RENAME = 'clued.independent-ci.fleet-node-version-claim/1';
 const checkout = fileURLToPath(new URL('../../../../', import.meta.url));
 
 // The first commit with the node-side reader of timestamp names (PR-1 of task d8cca54f, merged as #1526). A timestamp name is given
@@ -211,8 +210,8 @@ export async function allocatePackageVersion(tags, { now = Date.now, isAncestor 
 }
 
 const claimOf = s => ({ contract: CLAIM_CONTRACT, version: s.version, release_tag: s.release_tag, commit: s.commit, archive_sha256: s.archive_sha256 });
-// 读回的旧 tag 可能写着旧合同；合同名只核“是不是这两种之一”，其余字段逐字比。
-const isClaimContract = contract => contract === CLAIM_CONTRACT || LEGACY_CLAIM_CONTRACTS.includes(contract);
+// 读回的上一版 tag 可能写着旧名；合同名只核“是不是这两种之一”，其余字段逐字比。
+const isClaimContract = contract => contract === CLAIM_CONTRACT || contract === CLAIM_CONTRACT_BEFORE_RENAME;
 const sameClaim = (a, b) => a && isClaimContract(a.contract) && Object.keys(a).length === Object.keys(b).length
   && Object.entries(b).every(([key, value]) => key === 'contract' || a[key] === value);
 
@@ -658,7 +657,7 @@ export function readRequest(r) {
   const shownValue = v => typeof v === 'string' ? `<string of ${v.length}>` : v;
   const rows = [
     [exactKeys(r, keys), C, 'shape.keys', keyDiff(r, keys), '0 extra, 0 missing'],
-    [isObject && r.contract === REQUEST_CONTRACT, C, 'shape.contract', isObject ? shownValue(r.contract) : typeOf(r), REQUEST_CONTRACT],
+    [isObject && [REQUEST_CONTRACT, REQUEST_CONTRACT_BEFORE_RENAME].includes(r.contract), C, 'shape.contract', isObject ? shownValue(r.contract) : typeOf(r), REQUEST_CONTRACT],
   ];
   const hashFields = [['version', VERSION], ['archive_sha256', HEX64], ['commit', /^[0-9a-f]{40}$/], ['repository', REPO],
     ['ciSourceManifestSha256', HEX64], ['firstInstallKitSha256', HEX64], ...(staged ? [['deliveryAssetsSha256', HEX64]] : [])];
@@ -686,10 +685,10 @@ export function checkDeliveryKit(bytes, candidate, parseKit = readKit) {
     (typeof scope === 'string' && scope.startsWith('project:') && UUID.test(scope.slice(8)))), 'FLEET_DELIVERY_KIT_REFUSED');
 }
 
-// Whether an acceptance names the drill's stand-in Decision or receipt (an 8-hex cluedDecision by its prefix).
+// Whether an acceptance names the drill's stand-in Decision or receipt (an 8-hex whimwrenDecision by its prefix).
 export const namesDrillReserved = a => {
   const f = a?.fleetRefs && typeof a.fleetRefs === 'object' ? a.fleetRefs : {};
-  return [a?.cluedDecision, ...Object.values(f)].some(v => typeof v === 'string'
+  return [a?.whimwrenDecision, ...Object.values(f)].some(v => typeof v === 'string'
     && (v === DRILL_RESERVED.decision || v === DRILL_RESERVED.receipt || (/^[0-9a-f]{8}$/.test(v) && DRILL_RESERVED.decision.startsWith(v))));
 };
 
@@ -697,15 +696,15 @@ export async function readAcceptance(file, version) {
   check(path.basename(file) === `${tagOf(version)}.acceptance.json`, 'ACCEPTANCE_FILE_NAME_REFUSED', path.basename(file));
   let a;
   try { a = JSON.parse((await fs.readFile(file)).toString('utf8')); } catch { fail('ACCEPTANCE_NOT_JSON'); }
-  check(ACCEPTANCE_CONTRACTS.includes(a?.contract), 'ACCEPTANCE_CONTRACT_REFUSED');
+  check(a?.contract === ACCEPTANCE_CONTRACT, 'ACCEPTANCE_CONTRACT_REFUSED');
   check(a.version === version, 'ACCEPTANCE_VERSION_MISMATCH', a.version);
   check(/^[0-9a-f]{64}$/.test(a.archive_sha256 ?? '') && /^[0-9a-f]{40}$/.test(a.commit ?? ''), 'ACCEPTANCE_SHAPE_REFUSED');
-  check(/^([0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(a.cluedDecision ?? ''), 'ACCEPTANCE_DECISION_REFUSED');
+  check(/^([0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(a.whimwrenDecision ?? ''), 'ACCEPTANCE_DECISION_REFUSED');
   check(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(a.acceptedAt ?? '') && !Number.isNaN(Date.parse(a.acceptedAt)), 'ACCEPTANCE_TIME_REFUSED');
   check(a.fleetRefs && typeof a.fleetRefs === 'object' && !Array.isArray(a.fleetRefs), 'ACCEPTANCE_FLEETREFS_REFUSED');
   check(HEX64.test(a.firstInstallKitSha256 ?? ''), 'ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT');
   // a candidate drill's stand-in acceptance never reaches a Release (DRILL_RESERVED)
-  check(!namesDrillReserved(a), 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN', { decision: a.cluedDecision });
+  check(!namesDrillReserved(a), 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN', { decision: a.whimwrenDecision });
   // the whole contract as every node's install.mjs prepare reads it (repository, ciSourceManifestSha256 from install.mjs source-hash, fleetRefs)
   try { validateAcceptance(a); } catch (e) { fail('ACCEPTANCE_REFUSED', e?.detail ?? e?.code ?? String(e)); }
   return a;
@@ -747,7 +746,7 @@ export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REP
   check(v.assets.some(x => x.name === name && x.size === bytes.length), 'PUBLISH_RELEASE_ASSET_MISSING', name);
   if (confirmUploaded) await confirmUploaded();
   checkTime();
-  return { status: 'FLEET_ACCEPTANCE_ATTACHED', tag, url: v.url, version, acceptedAt: a.acceptedAt, cluedDecision: a.cluedDecision, drill, already };
+  return { status: 'FLEET_ACCEPTANCE_ATTACHED', tag, url: v.url, version, acceptedAt: a.acceptedAt, whimwrenDecision: a.whimwrenDecision, drill, already };
 }
 
 // One release asset, read back over the API by byte range (PLAN-9a53e7c8 §3.4): named by the apiUrl the Release view answers with
@@ -937,7 +936,7 @@ async function previousSeal({ ghCommand, repo, tags, version, stage, deps, timeo
   const answer = readAnswer(await (deps.readStatus ?? statusReader())(resource, { timeoutMs: timeoutMs?.() }), { resource, requestSha256 });
   check(answer.kind === 'accepted', 'PREPARE_SEALED_TEMPLATE_REFUSED');
   const published = await readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage));
-  // a template sealed before the rename carries the pre-rename name: the published file says which of the two it is
+  // a template sealed before the rename names the Decision under the old key: the published file says which of the two it is
   const candidates = acceptanceCandidatesOf(request, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt }).map(acceptanceBytes);
   const acceptance = candidates.find(b => published.equals(b)) ?? candidates[0];
   check(published.equals(acceptance) && (versionOrderOf(request.version) < 25 || sha(acceptance) === answer.sealedAcceptanceSha256),
@@ -950,17 +949,15 @@ async function sealedTemplate(options) {
   const { tag, request, requestSha256 } = await previousSeal(options);
   const candidate = deliverySubject(request, requestSha256);
   const kitBytes = await fs.readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.first-install-kit.json`, stage));
-  // held to the sealed request's digest as published, then renamed when it predates the rename and judged as the new kit
   check(sha(kitBytes) === candidate.kitSha256, 'FLEET_DELIVERY_KIT_REFUSED');
-  const renamed = renameSealedTemplate({ kitBytes, fleetRefs: request.fleetRefs });
-  checkDeliveryKit(renamed.kitBytes, { ...candidate, kitSha256: sha(renamed.kitBytes) }, deps.readKit);
+  checkDeliveryKit(kitBytes, candidate, deps.readKit);
   let imageDigests = new Map();
   if (request.deliveryAssetsSha256) {
     const manifest = await fs.readFile(await downloadAsset(ghCommand, repo, tag, deliveryAssetManifestName(request.version), stage));
     check(sha(manifest) === request.deliveryAssetsSha256, 'PREPARE_SEALED_TEMPLATE_REFUSED');
     imageDigests = sumsOf(manifest.toString('utf8'));
   }
-  return { ...renamed, version: request.version, tag, imageDigests };
+  return { kitBytes, fleetRefs: request.fleetRefs, version: request.version, tag, imageDigests };
 }
 
 // The one check of a request against its Release as it is now (blocking 2), the same for prepare (before it writes a request) and seal (before
@@ -974,7 +971,7 @@ async function sealedTemplate(options) {
 export async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, heldTar = null, deps = {}, now = Date.now() }) {
   // 一次报全（任务 e4117208）：六项逐项判完再抛一次，每项保留原码；某项没有数据可比（如 SHA256SUMS 不在 Release 上）记 NOT_JUDGED。
   const A = 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', M = 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', S = 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES';
-  const clip = v => typeof v === 'string' ? JSON.stringify(v.slice(0, 100)) : v; // 同 clued-fleet-accept 的 safe：截断并 JSON 转义，不依赖只经 fail() 输出
+  const clip = v => typeof v === 'string' ? JSON.stringify(v.slice(0, 100)) : v; // 同 whimwren-fleet-accept 的 safe：截断并 JSON 转义，不依赖只经 fail() 输出
   const tag = tagOf(request.version), tarName = `${tag}.tar`, relName = `${tag}.release.json`;
   const assets = (await viewRelease(ghCommand, repo, tag)).assets;
   const names = new Set(assets.map(x => x.name));
@@ -1194,11 +1191,10 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
   const tag = tagOf(previous);
   check(path.basename(file) === `${tag}.tar`, 'PUBLISH_TRANSPORT_BASE_VERSION_REFUSED', { base: previous, file: path.basename(file) });
   const pin = await tags.read(tag);
-  // 占号注释只读新旧两种合同：改名前的旧代 tag 带 fleet-package-generation/1，永久兼容（方案 §4.2）。
   check(isClaimContract(pin?.contract) && pin.release_tag === tag && pin.version === previous
     && HEX64.test(pin.archive_sha256 ?? '') && HEX40.test(pin.commit ?? ''), 'PUBLISH_TRANSPORT_BASE_TAG_REFUSED', tag);
   const accepted = JSON.parse(await fs.readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage), 'utf8'));
-  check(ACCEPTANCE_CONTRACTS.includes(accepted?.contract) && accepted.repository === repo && accepted.version === previous
+  check(accepted?.contract === ACCEPTANCE_CONTRACT && accepted.repository === repo && accepted.version === previous
     && accepted.commit === pin.commit && accepted.archive_sha256 === pin.archive_sha256, 'PUBLISH_TRANSPORT_BASE_ACCEPTANCE_REFUSED', tag);
   const stat = await fs.stat(file);
   check(stat.isFile() && stat.size > 0 && stat.size <= TRANSPORT.archiveMax, 'PUBLISH_TRANSPORT_BASE_SIZE_REFUSED', tag);
@@ -2116,7 +2112,7 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
 // ---- the workflow execution mode (PLAN-51776de0 PR-A): `--workflow`, inside the push chain's own job ----
 // The job's own GITHUB_TOKEN is the one credential (gh gets it as GH_TOKEN, ghCommand.token); nothing is dispatched: the admission is the
 // push-chain subject (release-admission.mjs fleetSubject) plus the same main and required-checks judgment, and each ring that the
-// dispatched workflow ran (open, project, confirm) runs here as the same two commands the workflow ran (clued-fleet-accept.mjs input,
+// dispatched workflow ran (open, project, confirm) runs here as the same two commands the workflow ran (whimwren-fleet-accept.mjs input,
 // then delivery), its reply sealed to a key of this process. The checkout is the job's (GITHUB_WORKSPACE); scripts/ci is read there at
 // run time, never imported (this file ships in the package, scripts/ci does not).
 const FLEET_CONFIRM_ORIGIN = 'https://whimwren.com';
@@ -2151,7 +2147,7 @@ const errorLines = text => {
 };
 
 // The job's checkout predates the version tag (the tag is created through the API during the job): fetch exactly that tag before the input step
-// reads it with git cat-file (clued-fleet-accept.mjs pinnedVersion). The staged preflight precedes the tag and does not fetch (ring needsTag). Force-update is safe: the local ref is only ever this fetch's copy.
+// reads it with git cat-file (whimwren-fleet-accept.mjs pinnedVersion). The staged preflight precedes the tag and does not fetch (ring needsTag). Force-update is safe: the local ref is only ever this fetch's copy.
 const fetchVersionTag = ({ root, tag, env }) => new Promise(resolve => {
   const child = spawn('git', ['fetch', '--no-tags', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`], { cwd: root, env: { ...env, GIT_TERMINAL_PROMPT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 120_000 });
@@ -2164,15 +2160,15 @@ const fetchVersionTag = ({ root, tag, env }) => new Promise(resolve => {
 
 export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag = fetchVersionTag } = {}) {
   const root = env.GITHUB_WORKSPACE || process.cwd();
-  const script = path.join(root, 'scripts', 'ci', 'clued-fleet-accept.mjs');
+  const script = path.join(root, 'scripts', 'ci', 'whimwren-fleet-accept.mjs');
   // the run's own environment, as the workflow gave each step: no secret reaches the input step; the delivery step gets the database address only
   const base = { ...env, NODE_OPTIONS: '' };
-  for (const k of ['WHIMWREN_MIGRATION_DATABASE_URL', 'CLUED_MIGRATION_DATABASE_URL', 'WHIMWREN_FLEET_DATABASE_URL', 'CLUED_FLEET_DATABASE_URL']) delete base[k];
+  for (const k of ['WHIMWREN_MIGRATION_DATABASE_URL', 'WHIMWREN_FLEET_DATABASE_URL']) delete base[k];
   // Whimwren rename: the new name first, the old one while callers still set it.
-  const migrationDatabaseUrl = env.WHIMWREN_MIGRATION_DATABASE_URL || env.CLUED_MIGRATION_DATABASE_URL;
+  const migrationDatabaseUrl = env.WHIMWREN_MIGRATION_DATABASE_URL;
   const refused = (what, result) => Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
     { workflowCompleted: true, step: what, ...(errorLines(result.stderr) ? { annotation: errorLines(result.stderr) } : {}) });
-  // needsTag=false only for the staged preflight (operation 'preflight': FLEET_OPERATION=project with a "." staged key, clued-fleet-accept.mjs stagedInput):
+  // needsTag=false only for the staged preflight (operation 'preflight': FLEET_OPERATION=project with a "." staged key, whimwren-fleet-accept.mjs stagedInput):
   // it runs before the version tag exists and never reads it, so no fetch there. open, confirm and a released project read the tag and fetch it.
   const ring = async (fields, { needsTag = true } = {}) => {
     if (needsTag) {
@@ -2190,9 +2186,8 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
     check(delivery, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'this version has no delivery input: the workflow mode has no psql branch' });
     check(migrationDatabaseUrl, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'WHIMWREN_MIGRATION_DATABASE_URL is not set' });
     const done = await run({ args: [script, 'delivery'], cwd: root, input: input.stdout,
-      // Whimwren 改名 B4: the delivery address under both names; a clued-fleet-accept.mjs that predates the rename reads only the old one.
       env: { ...base, ...fields, WHIMWREN_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl),
-        CLUED_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl), WHIMWREN_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
+        WHIMWREN_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
     if (done.status !== 0) throw refused('delivery', done);
     return done;
   };

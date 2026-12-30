@@ -1,5 +1,5 @@
 {
-  "contract": "clued.independent-ci.naming-vocabulary/1",
+  "contract": "whimwren.independent-ci.naming-vocabulary/1",
   "task": "b886f783",
   "plan": "D:/w/tmp/PLAN-version-naming-20261212-v3.md",
   "scan": {
@@ -113,19 +113,6 @@
       "pattern": "LEGACY_VERSION_BODY"
     },
     {
-      "id": "legacy-claim-contract",
-      "what": "旧认领合同 fleet-package-generation/1 的只读校验",
-      "deleteWhen": "永久（写在旧 tag 注释里）",
-      "permanent": true,
-      "introducedBy": "PR-B",
-      "active": true,
-      "files": [
-        "work/independent-ci-resident-v1/rollout/fleet/publish.mjs",
-        "scripts/ci/whimwren-fleet-accept.mjs"
-      ],
-      "pattern": "LEGACY_CLAIM_CONTRACT"
-    },
-    {
       "id": "legacy-reinstall-history-reader",
       "what": "重装历史检查器读旧布局的证据（upgrade-v1、generations、g<N>.json、旧合同名与旧字段名）；这些写在节点上的历史文件不改写，所以永久读",
       "deleteWhen": "永久（证据不改写）",
@@ -162,8 +149,7 @@
       "active": true,
       "files": [
         "work/independent-ci-resident-v1/rollout/fleet/install.mjs",
-        "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs",
-        "work/independent-ci-resident-v1/rollout/fleet/test/sealed-template-rename.test.mjs"
+        "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs"
       ],
       "pattern": "[Gg]eneration|linux-version-facts/1"
     },
@@ -229,14 +215,14 @@
     "work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1": 9,
     "work/independent-ci-resident-v1/rollout/fleet/ports.mjs": 4,
     "work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs": 3,
-    "work/independent-ci-resident-v1/rollout/fleet/publish.mjs": 7,
+    "work/independent-ci-resident-v1/rollout/fleet/publish.mjs": 5,
     "work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/desk-resident-installed-manifest.fixture.json": 2,
     "work/independent-ci-resident-v1/rollout/fleet/test/fixtures/ringwalk-desk-20261210.mjs": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/fleet-fixtures.mjs": 2,
     "work/independent-ci-resident-v1/rollout/fleet/test/install.test.mjs": 2,
-    "work/independent-ci-resident-v1/rollout/fleet/test/publish-fixtures.mjs": 2,
+    "work/independent-ci-resident-v1/rollout/fleet/test/publish-fixtures.mjs": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/publish.test.mjs": 4,
     "work/independent-ci-resident-v1/rollout/fleet/test/test-bootstrap.ps1": 14,
     "work/independent-ci-resident-v1/rollout/fleet/test/test-clean-reinstall.ps1": 1,
@@ -246,14 +232,14 @@
     "work/independent-ci-resident-v1/rollout/fleet/upgrade.mjs": 3,
     "work/independent-ci-resident-v1/rollout/precheck.mjs": 6,
     "work/independent-ci-resident-v1/rollout/test/fleet-accept-generation-order.test.mjs": 6,
-    "work/independent-ci-resident-v1/rollout/test/fleet-accept-seal.test.mjs": 35,
+    "work/independent-ci-resident-v1/rollout/test/fleet-accept-seal.test.mjs": 33,
     "work/independent-ci-resident-v1/rollout/test/fleet-ci-reinstall.fixture.ps1": 5,
     "work/independent-ci-resident-v1/rollout/test/fleet-delivery-evidence.test.mjs": 2,
     "work/independent-ci-resident-v1/rollout/test/fleet-delivery-windows.test.mjs": 1,
     "work/independent-ci-resident-v1/rollout/test/fleet-fetch.test.mjs": 7,
     "work/independent-ci-resident-v1/rollout/test/fleet-maintenance-refusal.test.mjs": 4,
-    "work/independent-ci-resident-v1/rollout/test/fleet-package-label.test.mjs": 12,
-    "work/independent-ci-resident-v1/rollout/test/fleet-publish-network.test.mjs": 3,
+    "work/independent-ci-resident-v1/rollout/test/fleet-package-label.test.mjs": 8,
+    "work/independent-ci-resident-v1/rollout/test/fleet-publish-network.test.mjs": 2,
     "work/independent-ci-resident-v1/rollout/test/fleet-release-admission.test.mjs": 9,
     "work/independent-ci-resident-v1/rollout/test/fleet-self-pull-2.test.mjs": 4,
     "work/independent-ci-resident-v1/rollout/test/fleet-self-pull-fixtures.mjs": 2,

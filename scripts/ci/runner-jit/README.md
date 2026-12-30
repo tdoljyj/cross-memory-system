@@ -7,7 +7,7 @@
 - `POST /v1/runner/jit`：签发。请求体：
 
   ```json
-  {"contract":"clued.ci-runner-jit/1","slot":"company-linux-01","identity_fingerprint":"<sha256>",
+  {"contract":"whimwren.ci-runner-jit/1","slot":"company-linux-01","identity_fingerprint":"<sha256>",
    "identity_public_jwk":{"kty":"EC","crv":"P-256","x":"…","y":"…"},"issued_at":"<ISO 时间>","signature":"<base64url>"}
   ```
 
@@ -35,7 +35,7 @@
 
 ## 部署
 
-`wrangler deploy --config scripts/ci/runner-jit/wrangler.jsonc`，在 apps/clued-cloud 下用其 wrangler 运行。要在发布工作流中自动部署（只在 `scripts/ci/runner-jit/**` 或 `node-profiles.json` 变动时跑；environment 为 `clued-ci-jit`，缺 secret 时跳过；也可手动 dispatch），还需要改 runner 预算策略的钉值和覆盖表，见 cbe653ca 第 1 步报告。
+`wrangler deploy --config scripts/ci/runner-jit/wrangler.jsonc`，在 apps/clued-cloud 下用其 wrangler 运行。要在发布工作流中自动部署（只在 `scripts/ci/runner-jit/**` 或 `node-profiles.json` 变动时跑；environment 为 `whimwren-ci-jit`，缺 secret 时跳过；也可手动 dispatch），还需要改 runner 预算策略的钉值和覆盖表，见 cbe653ca 第 1 步报告。
 
 ## Owner 动手清单
 
@@ -49,11 +49,11 @@ node scripts/ci/runner-jit/bootstrap.mjs
 2. GitHub：在本机引导页自动提交的 manifest 页点 Create GitHub App（权限恰为 Administration 读写，无 webhook）。
 3. GitHub：点 Install，只选本仓库。
 
-其余全由脚本做：读账户 ID、写环境 `clued-ci-jit` 的 secret `CLUED_CI_JIT_CLOUDFLARE_TOKEN` 与 var `CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID`、`gh workflow run` 首次部署（`first_deploy=true`）并轮询到成功、先探测 Cloudflare Worker secrets 接口可写、再用回调 code 换出 App id 与私钥并立即写 Worker secret `GITHUB_APP_ID`、`GITHUB_APP_PRIVATE_KEY`、读 workers 子域名得签发地址、冒烟、输出签发地址。私钥只在进程内存，不打印、不落盘、不进命令行参数；令牌除内存外只以一份 Windows DPAPI 密文（状态目录里的 `token.enc`，绑当前用户）留存，供失败后续跑免二次粘贴，全流程成功即删除。
+其余全由脚本做：读账户 ID、写环境 `whimwren-ci-jit` 的 secret `WHIMWREN_CI_JIT_CLOUDFLARE_TOKEN` 与 var `WHIMWREN_CI_JIT_CLOUDFLARE_ACCOUNT_ID`、`gh workflow run` 首次部署（`first_deploy=true`）并轮询到成功、先探测 Cloudflare Worker secrets 接口可写、再用回调 code 换出 App id 与私钥并立即写 Worker secret `GITHUB_APP_ID`、`GITHUB_APP_PRIVATE_KEY`、读 workers 子域名得签发地址、冒烟、输出签发地址。私钥只在进程内存，不打印、不落盘、不进命令行参数；令牌除内存外只以一份 Windows DPAPI 密文（状态目录里的 `token.enc`，绑当前用户）留存，供失败后续跑免二次粘贴，全流程成功即删除。
 
-App 名带随机后缀（`clued-ci-runner-jit-<8 位十六进制>`）并记进状态，避开上一次失败留下的同名孤儿 App；状态里已有 `appId`/`appSlug` 时续跑直接复用，不再新建。写 Worker secret 用指数退避（1/2/4/8/16/32 秒，累计约一分钟），manifest 换 App 对 5xx 与网络错误重试；这两处都失败时直接报错退出，不需要任何人去 GitHub 上删东西——没写成私钥的孤儿 App 没有安装、也没有私钥持有者，留着无害。
+App 名带随机后缀（`whimwren-ci-runner-jit-<8 位十六进制>`）并记进状态，避开上一次失败留下的同名孤儿 App；状态里已有 `appId`/`appSlug` 时续跑直接复用，不再新建。写 Worker secret 用指数退避（1/2/4/8/16/32 秒，累计约一分钟），manifest 换 App 对 5xx 与网络错误重试；这两处都失败时直接报错退出，不需要任何人去 GitHub 上删东西——没写成私钥的孤儿 App 没有安装、也没有私钥持有者，留着无害。
 
-每步幂等：状态文件（默认 `%LOCALAPPDATA%\clued-ci-jit-bootstrap\state.json`）只记哪步已完成与非机密标识，同目录下的 `token.enc` 是令牌的 DPAPI 密文（全流程成功后删除），失败后重跑同一条命令，从失败那步续跑，令牌不必再粘贴一次。
+每步幂等：状态文件（默认 `%LOCALAPPDATA%\whimwren-ci-jit-bootstrap\state.json`）只记哪步已完成与非机密标识，同目录下的 `token.enc` 是令牌的 DPAPI 密文（全流程成功后删除），失败后重跑同一条命令，从失败那步续跑，令牌不必再粘贴一次。
 
 部署工作流 `whimwren-ci-runner-jit-deploy.yml` 另有 `workflow_dispatch` 入口，且部署后冒烟：对 Worker POST 空体，期望 400 `INPUT_INVALID`，回 503 `NOT_CONFIGURED` 则作业失败（只有首次部署，即 Worker 还没拿到 App secret 时，允许 503）。
 

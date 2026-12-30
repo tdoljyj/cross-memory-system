@@ -24,21 +24,21 @@ import {
   appChecksOnHead,
   appJwt,
   checkNamesPullRequest,
-  cluedRpc,
+  whimwrenRpc,
   githubJson,
   githubPaged,
   resolvePullRequestBinding,
   evaluate,
   withTokenHint,
 } from "./whimwren-work-admission.mjs";
-import { cleanupManagedAutoMerge,managedAutoMerge,executorToken,appRequest,renamedSetting } from "./whimwren-managed-auto-merge.mjs";
+import { cleanupManagedAutoMerge,managedAutoMerge,executorToken,appRequest } from "./whimwren-managed-auto-merge.mjs";
 export {executorToken,managedAutoMerge,EXECUTOR_PERMISSIONS} from "./whimwren-managed-auto-merge.mjs";
 import { HOLDERS_RPC, INDEPENDENT_CI_APP_ID, ciStateOf, ciWorkflows, independentCheckBindsPullRequest, requiredBarrier, requiredChecksOf,
   matchesOperationPR, samePRBindingAuthority, selectHolderBinding } from "./whimwren-merge-slot-ci.mjs";
 import { effectiveRules, isCheckName, parseModeLabel, resolveMode } from "./merge-admission-policy.mjs";
 import { createExecutionQualifier } from "./whimwren-gated-proof-runtime.mjs";
 
-export const OPT_IN = /^\s*Clued-Auto-Merge:\s*([0-9a-f]{40})\s*$/im;
+export const OPT_IN = /^\s*(?:Whimwren|Clued)-Auto-Merge:\s*([0-9a-f]{40})\s*$/im;
 const VERIFIED_CHECK = "whimwren-admission-verified";
 
 // The head the pull request body opts in to auto-merge for, or null.
@@ -68,7 +68,7 @@ export async function optInCovers(fetchImpl, env, repository, optedSha, headSha,
 }
 
 // Design A2: the admission check of every source the branch rules require
-// (required, from requiredChecksOf) must admit this head. The clued-admission
+// (required, from requiredChecksOf) must admit this head. The whimwren-admission
 // App's check (5164952) names its pull request and carries the mode label in
 // its title. The independent CI's check (5368905) binds by head and its
 // external_id format and carries no label: its mode comes from the live
@@ -176,7 +176,7 @@ export async function planFor({ env, fetchImpl, repository, pr, tip, since, prog
   }
   if (!gated.passed || gated.state !== 'qualified' || seen.state !== 'green') return stop(`waiting for CI execution on this head: ${gated.reason}`);
   if (pr.auto_merge) return { action: "none", reason: "auto-merge is already on with current qualified execution" };
-  if (!opted && !renewed) return { action: "none", reason: "the pull request did not opt in to auto-merge (Clued-Auto-Merge: <head sha> or a claim renewal naming this head)" };
+  if (!opted && !renewed) return { action: "none", reason: "the pull request did not opt in to auto-merge (Whimwren-Auto-Merge: <head sha> or a claim renewal naming this head)" };
   if (!covered) return { action: "none", reason: `the opt-in names ${opted.slice(0, 12)}, not this head or a merge of the default branch into it` };
   return { action: "merge_pull_request", execution:gated, reason: `up to date, admitted, ${renewed ? `opted in by the claim renewal at ${pr.head.sha}` : "opted in"} and ${gated.reason}` };
 }
@@ -197,7 +197,7 @@ export async function currentOperationAuthority({env,fetchImpl,workspace,readPol
     if(!samePRBindingAuthority(expectedBinding,binding))return {valid:false};
     const branch=await githubJson(fetchImpl,env,`/repos/${repository}/branches/${encodeURIComponent(current.base.ref)}`);
     if(branch?.commit?.sha!==tip)return {valid:false};
-    const holders=await cluedRpc(fetchImpl,env,workspace,HOLDERS_RPC,{scope,repository});
+    const holders=await whimwrenRpc(fetchImpl,env,workspace,HOLDERS_RPC,{scope,repository});
     const ref=`merge:${repository}:${current.base.ref}`.toLowerCase();
     const holder=holders.status===200 && holders.body?.status==='ok' && holders.body.holders?.find(row=>
       selectHolderBinding(row,[{pr:current,binding}],repository)!==null &&
@@ -243,9 +243,8 @@ async function runExecutorCore({ env, fetchImpl, workspace, readPolicyFile = fs.
   const openPulls = await githubPaged(fetchImpl, env, `/repos/${repository}/pulls?state=open`);
   const cleanup=await cleanupManagedAutoMerge({env,fetchImpl,pulls:openPulls,now});
   result.actions.push(...cleanup.actions);result.notices.push(...cleanup.notices);result.errors.push(...cleanup.errors);
-  // Whimwren 改名 B4：先认 WHIMWREN_CONTEXT_READ_TOKEN，没有再认旧的 CLUED_CONTEXT_READ_TOKEN。
-  if (!String(renamedSetting(env, "CONTEXT_READ_TOKEN") ?? "").trim()) {
-    result.errors.push(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set."));
+  if (!String(env.WHIMWREN_CONTEXT_READ_TOKEN ?? "").trim()) {
+    result.errors.push(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN is not set."));
     return result;
   }
 
@@ -263,7 +262,7 @@ async function runExecutorCore({ env, fetchImpl, workspace, readPolicyFile = fs.
   const scopes = [...new Set(candidates.map(c=>c.binding.scope))].sort();
   const heads = [];
   for (const scope of scopes) {
-    const response = await cluedRpc(fetchImpl, env, workspace, HOLDERS_RPC, { scope, repository });
+    const response = await whimwrenRpc(fetchImpl, env, workspace, HOLDERS_RPC, { scope, repository });
     if (response.status !== 200 || !response.body || response.body.status !== "ok") {
       result.errors.push(`Whimwren ${HOLDERS_RPC} returned ${response.detail}`);
       continue;
@@ -506,7 +505,7 @@ export async function runRecordedHolderOperation({env,fetchImpl,workspace,input,
 }
 
 export function renderSummary(result) {
-  const lines = ["## clued-merge-executor", "", `State \`${result.state}\``, ""];
+  const lines = ["## whimwren-merge-executor", "", `State \`${result.state}\``, ""];
   if (!result.heads.length) lines.push("No open pull request heads a merge queue.");
   for (const action of result.actions) {
     lines.push(`- #${action.pr} \`${String(action.head_sha).slice(0, 12)}\`: **${action.result ?? action.action}**${action.wanted ? ` (wanted ${action.wanted})` : ""}: ${action.reason}${action.error ? `; refused: ${action.error}` : ""}`);
@@ -530,7 +529,7 @@ export function executorEntryAllowed(env, event) {
 
 // Whimwren 改名（B4）：列车协议版本先认新名，新名为空才读旧名（与 runner 钩子同一规则）。
 export const trainProtocolV2 = (env) =>
-  (String(env.WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION ?? '').trim() || String(env.CLUED_MERGE_TRAIN_PROTOCOL_VERSION ?? '').trim()) === '2';
+  String(env.WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION ?? '').trim() === '2';
 
 export async function main(env = process.env, fetchImpl = globalThis.fetch) {
   const strictEntry = trainProtocolV2(env);

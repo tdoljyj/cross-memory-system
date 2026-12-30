@@ -1,13 +1,10 @@
 #!/usr/bin/env node
 // One-time switch of a runner host to the hook loader (scripts/runner/README.md, "Installing the loader"). The same command on
 // every host; the place comes from the platform (Linux /opt/whimwren-runner-hook, Windows C:\ProgramData\WhimwrenRunnerHook), never
-// a machine name. B7 (task 6e111142): the folder was renamed Clued -> Whimwren; a host not reinstalled yet still has the old
-// folder (/opt/clued-runner-hook, C:\ProgramData\CluedRunnerHook) and is given the loader there. Run as root (Linux) or elevated
-// (Windows): the hook's folder is read-only for the runner accounts.
+// a machine name. Run as root (Linux) or elevated (Windows): the hook's folder is read-only for the runner accounts.
 //   node install-hook-loader.mjs --loader <whimwren-runner-hook-loader.mjs> --sha256 <hex> [--result <file>]   install (idempotent)
 //   node install-hook-loader.mjs --rollback [--result <file>]                                             put .prev back
-// Install: the loader's bytes must be the expected sha256, or nothing is touched. The installed hook file (whimwren-runner-job-started.mjs
-// on a host set up after the B7 rename, else clued-runner-job-started.mjs: whichever the host's wrappers run, never renamed here) is
+// Install: the loader's bytes must be the expected sha256, or nothing is touched. The installed hook file (whimwren-runner-job-started.mjs) is
 // kept as <that name>.prev, then overwritten in place (owner, mode and ACL stay the file's; wrappers, settings,
 // keys and services are not touched, no restart). Self-check: the file's sha256 is the expected one and it imports as the loader.
 // A failed self-check puts .prev back. Already the loader: nothing is done. One JSON line says what happened.
@@ -18,20 +15,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const HOOK_DIRS = { linux: "/opt/whimwren-runner-hook", win32: "C:\\ProgramData\\WhimwrenRunnerHook" };
-// The folder of a host installed before the rename: used when the new folder does not exist yet.
-export const LEGACY_HOOK_DIRS = { linux: "/opt/clued-runner-hook", win32: "C:\\ProgramData\\CluedRunnerHook" };
-export function hookDirFor(platform, exists = fs.existsSync) {
-  const dir = HOOK_DIRS[platform];
-  const legacy = LEGACY_HOOK_DIRS[platform];
-  if (!dir) return undefined;
-  return legacy && exists(legacy) && !exists(dir) ? legacy : dir;
-}
+export const hookDirFor = (platform) => HOOK_DIRS[platform];
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-// The installed hook's file name: the new name where the host has it, else the name of a host installed before the rename.
-export const HOOK_FILES = ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"];
-export function hookFileIn(dir, exists = fs.existsSync) {
-  return path.join(dir, HOOK_FILES.find((name) => exists(path.join(dir, name))) ?? HOOK_FILES[0]);
-}
+// The installed hook's file name.
+export const HOOK_FILE = "whimwren-runner-job-started.mjs";
 
 // The installed file imports as the loader (its version), without running it: import.meta.main is false under import().
 function selfCheck(file, expected) {
@@ -46,7 +33,7 @@ function selfCheck(file, expected) {
 }
 
 export function install({ dir, loaderFile, expected, rollback = false }) {
-  const target = hookFileIn(dir);
+  const target = path.join(dir, HOOK_FILE);
   const prev = `${target}.prev`;
   if (!fs.existsSync(target)) return { status: "REFUSED", why: `${target} does not exist: this host has no hook to replace` };
   if (rollback) {

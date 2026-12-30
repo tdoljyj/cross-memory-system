@@ -117,7 +117,7 @@ sudo node export-node-registration.mjs --binding-id <connection id> --slot-count
 
 | Field | Source |
 |---|---|
-| `schema` | always `clued.ci-node-profile/1` |
+| `schema` | always `whimwren.ci-node-profile/1` |
 | `slot_count` | `-SlotCount` / `--slot-count` (required, 1..64) |
 | `identity_key_origin` | where the identity key lives (`tpm` / `software`) |
 | `capabilities` | detected: the OS (`windows` / `linux`), `docker` (a Docker server answered), `hyper-v` and `windows-sandbox` (Windows optional features enabled); declared: the roles `scan`, `publish`, `control`, `relay`, `f-pr`, only when passed with `-Role` / `--role` |

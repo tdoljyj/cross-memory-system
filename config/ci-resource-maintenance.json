@@ -1,5 +1,5 @@
 {
-  "schema": "clued.cache-maintenance/1",
+  "schema": "whimwren.cache-maintenance/1",
   "version": "1.0.1",
   "policy": {
     "interval_seconds": 3600,
