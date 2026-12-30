@@ -110,7 +110,7 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-capture-guard.yml": {
-        "control_sha256": "e6439a72dc1e2d96b6af7063e69437b939d65a55a43d305299d5e714bb50348f",
+        "control_sha256": "3df992b312795f8772283d32a685ec7f96754b60b9af1e61298096eaa21a2783",
         "jobs": {
             "untrusted-hosted": "84ab74d45954718df566073d2132b13b0a077e3309eb7f70af37fca6281967ce"
         }
@@ -123,7 +123,7 @@ LEGACY_HOSTED_DEBT = {
     },
     "whimwren-ci-usage-report.yml": {
         # Task f44b11aa: the operation input and the R9 steps are gone; narrowing only (was ed91c4fd… / 6ac8b9c3…).
-        "control_sha256": "1f4c11c9b6091de7dc644b9902c99c32198eb81d48eb78c209d4ee23df97ca07",
+        "control_sha256": "38c0ae823d89ebdae589cfc3fc454e2a2708e1aed6a0bf02da70659ad1fd2b5d",
         "jobs": {
             "report": "d79dc8e6d11c8f0403baabc834e3465c21afcefaabcd299331dca1e0944e44f7"
         }
@@ -137,7 +137,7 @@ LEGACY_HOSTED_DEBT = {
     "whimwren-currentness-post-deploy-attestation.yml": {
         "control_sha256": "6b6a8410fa42d5a6dea0d53564fc412df8ff592c8f43fb06407b27b1dc0d6ffb",
         "jobs": {
-            "verify-and-attest": "ca675a581bf820d12c632a8fb8fcbcf5090183798276ed2e9d7261e87c0b4cd3"
+            "verify-and-attest": "ef5b68931595082927459077de8eb352031790169d3da600321d2e9236fe9b49"
         }
     },
     "whimwren-g4-database.yml": {
@@ -159,7 +159,7 @@ LEGACY_HOSTED_DEBT = {
     "whimwren-integration-runtime-config.yml": {
         "control_sha256": "f0ac00892992c8ad83b7e2845962e3252c6160d11d716a19d5ce55b81cd03f4d",
         "jobs": {
-            "configure": "b5f748c76c87810693896b9f6cea7e5ce442567fb4cea1795d13d4104a552037"
+            "configure": "4f4962be6755beb056e6612df9a6cd07d2656efb28c2841b41b4e8c497be4e78"
         }
     },
     "whimwren-release-tags.yml": {
@@ -171,15 +171,15 @@ LEGACY_HOSTED_DEBT = {
     "whimwren-storage-executor-window.yml": {
         "control_sha256": "12b44534d3ba12d32ccbb02c6d301b47a2a6d9b8380ac31a65fdcc702de201d4",
         "jobs": {
-            "open-window": "9c434d14622240439c1f130639dd7d181443737f42028fc154c55eee9743be5f",
-            "open": "5c5acae4185f099b4098b284597cc277802fb4fe70b3d718018e201b6af18890",
-            "close": "d8f62e9f00159c832d34b8922448d96f5b4e78b50d046bc3a76405d5a3255e95"
+            "open-window": "cdef55c39bf5a2913ac3075d43accaa7f4dcc5656a47c2e7f6700d817eb3f86a",
+            "open": "be9ebef76fe83ee2a91e9a0bca7409fad1b9c54f3d430d4fafb09589ea42f1c6",
+            "close": "c5aa3d1ae665b949f204ed1123470a1523603a167c92c048175e9131f7ba7a82"
         }
     },
     "whimwren-storage-read-config.yml": {
         "control_sha256": "52611312e1273355f8cb236d361d469e315643190da57b3f043518ea553dc63c",
         "jobs": {
-            "configure": "96dbaaa4e5b79ecf570426db49acdf629ad6c8c42a2deae9379df39fb32a430d"
+            "configure": "efd2b05e0450edecedb7b77bb4c71aafae2fc793b6c03c1e14fdc1cfc4a1bd9b"
         }
     },
     "whimwren-work-admission.yml": {
@@ -345,7 +345,7 @@ HOSTED_SCAFFOLD_JOBS = {
         # 任务 51776de0：加 fleet 调用（LOCAL_CALL_JOBS），控制段变（was control 30c1de07…）。
         "control_sha256": "9b97217249755e9fef92b28e4e2c7a0755fb40a1ab2abc8cd712e0e6b7d4b5db",
         "jobs": {
-            "plan": "a0104836444111e25a5a1130ced600f202747fa1c4e8a80d7c6f8c557bda76ac",
+            "plan": "d086fd289958c7b31d5708b14839a09c1a59775c736893232273dbb093f7a227",
             "halt": "fa9699f9e6378765883a1ded1625816027ac5630c16479ee8f43fd28c308c84c"
         }
     },
@@ -361,7 +361,7 @@ HOSTED_SCAFFOLD_JOBS = {
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
         "control_sha256": "682cc5b2400326e639b046d50b0ccc5dfebba0efcb8eb9dbfde532d9569e8a4c",
         "jobs": {
-            "hosted": "243ee3b8a8b3173ea090a9250dc733f755ef5cfe132e1bb97b5138a84b6ca864"
+            "hosted": "47cf187bed58b9b7f0856dc9900c10cc44b774757288435db244cf9ea7bbe407"
         }
     }
 }
@@ -399,11 +399,11 @@ LONG_TERM_HOSTED_JOBS = {
     # whimwren-migrate-on-main.yml (the fleet job, LOCAL_CALL_JOBS): plan decides, previous-interfaces replays, fleet-publish
     # builds, tags, uploads and seals in the whimwren-release environment.
     "whimwren-fleet-publish.yml": {
-        "control_sha256": "bccce4e299d9d4b5b1894a7f96aac9808923fa9bd082ce9cb2290466ae22f667",
+        "control_sha256": "2ddd76be23bf2c1bfeb98b522d2eb588fa5fa435e64e245abee02ccc98e268a6",
         "jobs": {
             "plan": "1864f8d27a8c5c0b92cba4088d5e9ecc4062921a6b25fa0e65bd83a686ec7fc7",
             "previous-interfaces": "581887edaa523a2805dfc792dd589860348d019556eb51ea03efe30a8a4e5ef1",
-            "fleet-publish": "66f24ef4d098382c5c8ec8e0803936860e225b613bafccb3478d41054ff0805a"
+            "fleet-publish": "920497d73dfcc8bae491145b517613b15c82bd824e595c7f1c36eae083800fd8"
         }
     },
     "whimwren-train-hosted.yml": {
@@ -413,10 +413,10 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         # B4 批三 PR-α（task f8f08b9f）: workflow_run.workflows lists the three whimwren-* names next to the old ones (was 87f731cd…).
-        "control_sha256": "e71aea5f5f594c44a947806c1890e5458aa21360619dbb70098e21a325c851b0",
+        "control_sha256": "333868c71c73645bd9afe0ac0757ceb06604ac2915cb7b11c68b9d270eac3795",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         "jobs": {
-            "tick": "f937e8150703420991a5b0d6d716caffe3ea2c8486da5a32ea10604832c90b7f"
+            "tick": "cf761dccec94f97a878cb22ceacdd32e5dfea883c9d50cd2059f89f9f6f2a85a"
         }
     },
     "whimwren-boarding.yml": {
@@ -442,16 +442,16 @@ LONG_TERM_HOSTED_JOBS = {
         # affected-part-windows 带 WHIMWREN_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
-        "control_sha256": "24573275fc1df572ed84d47c01fae4f7a0ed610d750c52b7a42789b5ecc44dbd",
+        "control_sha256": "0d950acff5b89d7a32e0ec6c4679f88ad54186fe4e918e7e4895e4f1880a9f3e",
         "jobs": {
-            "gitleaks": "692506b07d7daa05573668c58aefad5b0dba1ce3aa672af961d386d4c4225b4d",
-            "trivy": "21140b58abd44f93456815067ea5bfe6b761cd4c8445a955e73fbae912cb8e79",
+            "gitleaks": "d4447600e4c010be12e5c70174c44d26f1138fe39490297baa2cc2d0d0186b05",
+            "trivy": "b5e8b4bc340126b2ea3aa30658139b24116808ab9999123d1baf3e54c3159a17",
             "contract-placement": "52f5cb5f4d162b67d2a835434637d9b3761a22beef1a65c5f2c5f235f3f88049",
-            "affected-plan": "b51f16478488f24941bee3dd8b438734fe7858d7af998a8d1b07f74acac78213",
+            "affected-plan": "5d41b35bd3f6893f2ab7c24088a4027380feb9ea7705944d46790b6bffe62b75",
             # Task 1829cb40: affected-part and affected-part-windows bound with timeout-minutes 90 (Prepare declared Git step 10)
             # (was affected-part 807add13…, affected-part-windows 9759997c…; control and the other jobs keep their bytes).
-            "affected-part": "458ef65ce06fcd361b38a04945dd86537a3bd532d7b39cca864041290600c9bd",
-            "affected-part-windows": "17a4cb22ba350189a31f25c0665248e8061c64dcb10d5a080d46fc48dbf67fa2",
+            "affected-part": "574e1dfee6e4bff3683bac04b32ed1c6b780729948b473ea08c93610b772d8d3",
+            "affected-part-windows": "cd0e85454938c7bd03b1845e30f84a66744468b6742dbd7cc3876b6b18418b95",
             "affected-tests": "9d9fbd0c30af4af0808332f4ba7b8be50b6e3e1080602081132e7692f6c63cd8"
         }
     },
@@ -463,7 +463,7 @@ LONG_TERM_HOSTED_JOBS = {
     # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 whimwren-release 环境、
     # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
     "whimwren-cloud-release-recover.yml": {
-        "control_sha256": "86bf5d4b03e90aef752b1706da236a8d6e31ba469c0dc5a196f8c290ce4e4983",
+        "control_sha256": "7df1d4c85b69747a5e633f5af492f67a8d15db174ab9ccab2a5465157997456b",
         "jobs": {
             "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
             "recover": "6981f3ff88314609aacae9b095e346279414fa2bba2985bbcf79ae44747b700f",
@@ -527,8 +527,8 @@ SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public
                              "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
-    "whimwren-required-tests.yml": "70e60ec44e0728b26ec6cdd777d0fc12307eb925c8b9b0ee82a64ec272df6307",
-    "whimwren-required-tests-windows.yml": "012c345e2e856a0819042228d30a2d897d9161476aa617cf54571c555ab28f57",
+    "whimwren-required-tests.yml": "2fc7076698db649900ed93444e2e8662bc323ad6cbb0f27be35aac92fd26695b",
+    "whimwren-required-tests-windows.yml": "d8ef378344938f2b2f4979a0ffc0da7b9f0bc5d57b4d9e2cfff39b8c7b59fa40",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
@@ -567,22 +567,22 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'whimwren-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
                                                   'predecessor_commit': 'f163587c6cad935b85d69f9d660ea26e29910239',
-                                                  'workflow_sha256': 'd9e3d73e843d73e0ee643d9f0e2950fa49e2608afed12915a44467ca3e9721fa',
+                                                  'workflow_sha256': '39653c6c5d1bf6f0dec0a0e6675ce585b692e0401e31dce818a1c09c854d83be',
                                                   'predecessor': {'control_sha256': '3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491',
                                                                   'jobs': {'verify-and-attest': 'e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f'}},
                                                   'successor': {'control_sha256': '6b6a8410fa42d5a6dea0d53564fc412df8ff592c8f43fb06407b27b1dc0d6ffb',
-                                                                'jobs': {'verify-and-attest': 'ca675a581bf820d12c632a8fb8fcbcf5090183798276ed2e9d7261e87c0b4cd3'}}},
+                                                                'jobs': {'verify-and-attest': 'ef5b68931595082927459077de8eb352031790169d3da600321d2e9236fe9b49'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Whimwren；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
 # Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，whimwren-work-adopt 作业与 closed 触发删除，债务减一个作业
 # （workflow was 19f3c47d…，control was d9d0caee…，whimwren-work-admission was 250ee13b…：其后的 adopt 注释随作业删去）。
  'whimwren-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
-                              'workflow_sha256': '9af61a9a543515cf9c1a1ee61eff70cec3812983468d85d249b50f0167012728',
+                              'workflow_sha256': 'db5cb83aedd6ce426049d032b811cd30968966fcc5920b6c2a0b3b67e1965b0b',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
                                               'jobs': {'whimwren-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
-                              'successor': {'control_sha256': '810c757d8a2e8ef6141b6d141fc3723606686f9a681a913e1c98fc1352610c93',
-                                            'jobs': {'whimwren-work-admission': 'd36d20e59465f53b8a3ddfd9b6a69bfc4e4fd4fd286854c4f6354f150f2b1ba7'}}}}
+                              'successor': {'control_sha256': '5b5fa51c064229e5918c917c89d2941163f443773daf2cd50b012ed9ebe61294',
+                                            'jobs': {'whimwren-work-admission': '82c8fea5a2cdd400f9d066f46613e844dd0ec99ad142cacc2b56392f7da37772'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

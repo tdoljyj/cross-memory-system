@@ -412,10 +412,10 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                         self.assertEqual(names, {"admission-gate"})
                         self.assertNotIn("id-token", block)
                         # The hosted gate admits on App 5368905's own admission check, bounded wait.
-                        # Whimwren 改名 B4：门只设新名 WHIMWREN_ADMISSION_GATE_*，旧名 WHIMWREN_ADMISSION_GATE_* 不再设。
+                        # 门只设这两个变量，都是新名。
                         self.assertIn("          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
                         self.assertIn('          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
-                        self.assertNotIn("WHIMWREN_ADMISSION_GATE_", block)
+                        self.assertEqual(block.count("_ADMISSION_GATE_"), 2)
                         self.assertIn("    timeout-minutes: 15\n", block)
                         self.assertIn("      checks: read\n", block)
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
