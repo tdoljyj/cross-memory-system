@@ -1466,6 +1466,8 @@ class ReminderTest(KeyCase):
         text = key_reminder.reminder(self.payload("SubagentStart"), NOW)
         self.assertIn(ONE, text)
         self.assertNotIn("whimwren_lk_", text)
+        self.assertIn("do not claim, renew, release or take over any Task yourself", text)
+        self.assertNotIn("of your own", text)
 
     def test_capability_line(self):
         start = self.payload("SessionStart", source="startup")
