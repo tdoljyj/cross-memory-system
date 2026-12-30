@@ -1,6 +1,6 @@
 import { migrationTreeDigest } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 
-const contract = 'whimwren.fleet-previous-interface.v1';
+const contract = 'clued.fleet-previous-interface.v1';
 const sha = /^[0-9a-f]{40}$/;
 const digest = /^[0-9a-f]{64}$/;
 const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value) &&

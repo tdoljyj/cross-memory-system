@@ -20,7 +20,7 @@ import { spawnHiddenPowerShell, spawnOwnerWindow } from './owner-window.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CF = 'https://api.cloudflare.com/client/v4';
-const WORKER = 'whimwren-ci-runner-jit';
+const WORKER = 'clued-ci-runner-jit';
 const WORKFLOW = 'whimwren-ci-runner-jit-deploy.yml';
 const ENVIRONMENT = 'whimwren-ci-jit';
 const TOKEN_SECRET = 'WHIMWREN_CI_JIT_CLOUDFLARE_TOKEN';
@@ -33,7 +33,7 @@ const PUT_BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 32000]; // 写 Worker sec
 const CONVERT_BACKOFF_MS = [1000, 2000, 4000, 8000]; // manifest 换 App 的重试（code 一小时有效，重试无妨）。
 
 export function newAppName() {
-  return `${WORKER}-${randomBytes(4).toString('hex')}`; // GitHub App 名全局唯一；随机后缀避开上一次的孤儿 App。
+  return `whimwren-ci-runner-jit-${randomBytes(4).toString('hex')}`; // GitHub App 名全局唯一；随机后缀避开上一次的孤儿 App。
 }
 
 export function buildManifest(port, repoUrl, appName = newAppName()) {

@@ -16,7 +16,7 @@ const boot = () => import('./bootstrap.mjs');
 
 const TOKEN = 'cf-token-SECRET-0123456789abcdef';
 const ACCOUNT = 'acc123';
-const WORKER = 'whimwren-ci-runner-jit';
+const WORKER = 'clued-ci-runner-jit';
 const REPO = 'owner/repo';
 const CF = 'https://api.cloudflare.com/client/v4';
 const SUBDOMAIN = 'jit-sub';

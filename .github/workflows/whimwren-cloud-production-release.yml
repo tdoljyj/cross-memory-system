@@ -697,7 +697,7 @@ jobs:
               # until its text changes (Task 7ed7aa16, addendum §1.2). Only these two marks halt; a missing grant, the
               # door's configuration, a transient server condition or a lost connection do not.
               if [ "$status" = 1 ] && grep -Eq 'ERROR: +(migration_sql_failed|release_door_probe_failed)' "$err"; then
-                node -e 'process.stdout.write(JSON.stringify({contract:"whimwren.migrate-halt.v1",file:process.argv[1],md5:process.argv[2],source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID})+"\n")' "$name" "$expected" \
+                node -e 'process.stdout.write(JSON.stringify({contract:"clued.migrate-halt.v1",file:process.argv[1],md5:process.argv[2],source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID})+"\n")' "$name" "$expected" \
                   > "$evidence_dir/migrate-halt.json"
                 echo "::error title=迁移判停::$name 的 SQL 执行失败（md5 $expected）。main 上的自动迁移在这个文件的正文改变之前不再尝试它。"
               fi

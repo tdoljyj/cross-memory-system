@@ -81,7 +81,7 @@ test('Read-FleetDebugDrain → Get-StageFailure → 调试证据投影：codes �
 test('Read-FleetLiveProbe：节点与代次都不符时两项都在异常 Data 上', { skip }, () => {
   const answer = pwsh([
     prelude({
-      whimwren_ci_connection_self_v1: { status: 'ok', contract: 'whimwren.ci.connection-self/1', binding_id: BINDING, node: { node_id: NODE, binding_generation: 1 } },
+      whimwren_ci_connection_self_v1: { status: 'ok', contract: 'clued.ci.connection-self/1', binding_id: BINDING, node: { node_id: NODE, binding_generation: 1 } },
       whimwren_work_verify_v1: { status: 'ok', node_id: OTHER_NODE, binding_generation: 9, fleet_target: null },
     }),
     "$code = $null; $rows = $null",

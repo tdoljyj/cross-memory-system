@@ -7,7 +7,7 @@ function fixture(options = {}) {
   const claim = randomUUID(), execution = randomUUID(), receipt = randomUUID(), gh = 'ghs_' + 'x'.repeat(40), bearer = 'fixture-only-oidc-request';
   const metadata = { claim_id: claim, fence: 2, epoch: 3, source_manifest_sha256: 'c'.repeat(64), registry_sha256: 'd'.repeat(64) };
   const row = { id: 42, app: { id: 5368905 }, name: 'whimwren-work-admission', head_sha: H, status: 'completed', conclusion: 'success',
-    output: { summary: 'Public control metadata only.\nwhimwren-scan-start-subject/1 ' + JSON.stringify(metadata) } };
+    output: { summary: 'Public control metadata only.\nclued-scan-start-subject/1 ' + JSON.stringify(metadata) } };
   const env = { GITHUB_REPOSITORY: 'tdoljyj/cross-memory-system', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request',
     GITHUB_JOB: 'trivy-trusted-self-hosted', GITHUB_TOKEN: gh, ACTIONS_ID_TOKEN_REQUEST_TOKEN: bearer,
     ACTIONS_ID_TOKEN_REQUEST_URL: 'https://run-actions-fixture.actions.githubusercontent.com/idtoken?api-version=2.0' };
@@ -26,9 +26,9 @@ function fixture(options = {}) {
     }
     assert.equal(url, ENDPOINT); assert.equal(init.headers['x-github-read-token'], gh);
     assert.equal(init.headers.authorization, 'Bearer fixture.oidc.signature');
-    assert.deepEqual(JSON.parse(init.body), { contract: 'whimwren.ci-scan-start-request/1', execution_id: execution, ...metadata, pr: 888, head_sha: H, base_sha: B });
+    assert.deepEqual(JSON.parse(init.body), { contract: 'clued.ci-scan-start-request/1', execution_id: execution, ...metadata, pr: 888, head_sha: H, base_sha: B });
     if (options.lost) throw new Proxy({}, { get() { throw Error('foreign error must not be rendered'); } });
-    return Response.json(options.reply ?? { status: 'committed', contract: 'whimwren.ci-scan-start-grant/1', launch_allowed: true,
+    return Response.json(options.reply ?? { status: 'committed', contract: 'clued.ci-scan-start-grant/1', launch_allowed: true,
       execution_id: execution, receipt_id: receipt, repository_id: 1334673495, head_sha: H, role: 'trivy',
       provider: 'github-actions', start_requested_at: '2026-11-01T00:00:00.000Z' });
   };
@@ -42,7 +42,7 @@ test('trusted-base entry uses independent public Native metadata then one fresh 
 test('consumed, malformed, wrong-role and wrong-subject grants never let a scanner follow', async () => {
   const g = fixture();
   for (const reply of [{ status: 'consumed', launch_allowed: false }, { status: 'committed', launch_allowed: true },
-    { status: 'committed', contract: 'whimwren.ci-scan-start-grant/1', launch_allowed: true, execution_id: g.execution,
+    { status: 'committed', contract: 'clued.ci-scan-start-grant/1', launch_allowed: true, execution_id: g.execution,
       receipt_id: g.receipt, repository_id: 1334673495, head_sha: B, role: 'gitleaks', provider: 'github-actions', start_requested_at: '2026-11-01T00:00:00.000Z' }]) {
     const f = fixture({ reply }); await assert.rejects(f.run()); assert.equal(f.calls.filter(([url]) => url === ENDPOINT).length, 1);
   }
@@ -54,10 +54,11 @@ test('loss of the only begin reply has no automatic retry or credential renderin
 });
 test('ambiguous/missing/extra-field subject markers and unknown admission cannot bootstrap a body', () => {
   const f = fixture();
-  for (const row of [{ ...f.row, app: { id: 15368 } }, { ...f.row, conclusion: 'failure' }, { ...f.row, name: 'other-work-admission' },
+  // Whimwren rename B7 step 3: the old name kooyumi-work-admission is not the admission.
+  for (const row of [{ ...f.row, app: { id: 15368 } }, { ...f.row, conclusion: 'failure' }, { ...f.row, name: 'kooyumi-work-admission' },
     { ...f.row, output: { summary: 'missing' } }, { ...f.row, output: { summary: f.row.output.summary + '\n' + f.row.output.summary.split('\n')[1] } },
-    { ...f.row, output: { summary: 'quoted whimwren-scan-start-subject/1 unused\n' + f.row.output.summary } },
-    { ...f.row, output: { summary: 'whimwren-scan-start-subject/1 ' + JSON.stringify({ ...f.metadata, approved: true }) } }])
+    { ...f.row, output: { summary: 'quoted clued-scan-start-subject/1 unused\n' + f.row.output.summary } },
+    { ...f.row, output: { summary: 'clued-scan-start-subject/1 ' + JSON.stringify({ ...f.metadata, approved: true }) } }])
     assert.throws(() => subjectFromCheck([row], H));
   assert.throws(() => subjectFromCheck([f.row, { ...f.row, id: 43 }], H));
 });

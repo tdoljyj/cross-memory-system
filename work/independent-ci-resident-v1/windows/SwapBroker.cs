@@ -2192,7 +2192,7 @@ internal static class RunnerJit {
     internal const string Contract="whimwren.ci-runner-jit/1", RequestContract="whimwren.independent-ci.runner-jit-request/1";
     // The issuing Worker (scripts/ci/runner-jit, POST /v1/runner/jit). A slot the Worker has not enabled answers 404 SLOT_DISABLED,
     // which the slot supervisor reads as "slot off" (the old runner service stays).
-    internal static readonly string Issuer="https://whimwren-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";
+    internal static readonly string Issuer="https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";
     internal static readonly Regex SlotName=new Regex(@"\Awhimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-(?:win|linux)-[0-9]{2}\z");
     static readonly Regex Code=new Regex(@"\A[A-Z][A-Z0-9_]{1,79}\z");
 
@@ -2404,7 +2404,7 @@ internal sealed class RenewalPolicy
         var doc=Renewal.Object(json);
         object value;
         var clear=doc.TryGetValue("clear_intent",out value) ? value as Dictionary<string,object> : null;
-        Renewal.Require(Renewal.Str(doc,"contract")=="whimwren.ci-connection-renew/1" && clear!=null &&
+        Renewal.Require(Renewal.Str(doc,"contract")=="clued.ci-connection-renew/1" && clear!=null &&
             Renewal.Str(clear,"operation")=="replacement" && clear.TryGetValue("requires_renewed_false",out value) && Equals(value,true) &&
             clear.TryGetValue("requires_same_serialized_intent",out value) && Equals(value,true),error);
         var list=clear.TryGetValue("codes",out value) ? value as System.Collections.IList : null;
@@ -2530,7 +2530,7 @@ internal sealed class RenewalGateway
             bindingId=result==null?null:result.Binding,bindingGeneration=result==null?(long?)null:result.Generation}));
         return code==null?0:1;
     }
-    const string SelfContract="whimwren.ci.connection-self/1";
+    const string SelfContract="clued.ci.connection-self/1";
     Dictionary<string,object> Self(string hash) {
         var reply=post(rpc+"/rest/v1/rpc/whimwren_ci_connection_self_v1",publicKey,
             Renewal.Json(new { p_token_hash=hash, p_input=new {scope=scope} }));
@@ -2544,7 +2544,7 @@ internal sealed class RenewalGateway
     internal static SortedDictionary<string,object> Unsigned(string project,string node,string kind,string fingerprint,string binding,
         long? generation,string oldHash,string next,string issued,bool yieldDuty=false) {
         var body=new SortedDictionary<string,object>(StringComparer.Ordinal) {
-            {"contract","whimwren.ci-connection-renew/1"},{"project_id",project},{"node_id",node},{"kind",kind},{"identity_fingerprint",fingerprint},
+            {"contract","clued.ci-connection-renew/1"},{"project_id",project},{"node_id",node},{"kind",kind},{"identity_fingerprint",fingerprint},
             {"old_binding_id",binding},{"old_token_hash",oldHash},{"generation",generation},{"new_token_hash",next},{"issued_at",issued}
         };
         if(yieldDuty) body.Add("action","yield");

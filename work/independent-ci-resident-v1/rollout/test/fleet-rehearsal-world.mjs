@@ -427,7 +427,7 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const recordInterfaces = async () => {
     const row = (await admin.query(`select repository, version, request_sha256, archive_sha256, acceptance_sha256 from whimwren_private.fleet_accepted_v1
       where sealed_at is not null and version=$1`, ['g000025'])).rows[0];
-    const evidence = { contract: 'whimwren.fleet-previous-interface.v1', status: 'PASS', runId: '1234567', workflowCommit: g.head,
+    const evidence = { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', runId: '1234567', workflowCommit: g.head,
       candidate: { repository: REPO, commit: g.head }, checkedAt: (await admin.query('select clock_timestamp() v')).rows[0].v.getTime(), migrationsSha256: migrationTreeDigest(g.head, g.workspace),
       previous: { repository: row.repository, version: row.version, commit: subject.commit, archiveSha256: row.archive_sha256,
         requestSha256: row.request_sha256, acceptanceSha256: row.acceptance_sha256 } };

@@ -14,7 +14,7 @@ import { createHash, createPublicKey } from 'node:crypto';
 
 export const TOOL = Object.freeze({ name: 'whimwren-ci-node-registration-export', version: '1.0.0' });
 export const PROFILE_SCHEMA = 'whimwren.ci-node-profile/1';
-export const REPORT_SCHEMA = 'whimwren.ci-node-qualification-report/1';
+export const REPORT_SCHEMA = 'clued.ci-node-qualification-report/1';
 // The page's lists (page.tsx#registrationDocument and #validProfile); test/registration-core.test.mjs reads the page and fails
 // when they drift.
 export const REGISTRATION_KEYS = Object.freeze(['binding_id', 'name', 'profile', 'profile_sha256', 'identity_public_jwk',

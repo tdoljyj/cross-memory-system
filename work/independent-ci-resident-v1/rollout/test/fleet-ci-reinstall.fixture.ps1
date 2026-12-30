@@ -188,7 +188,7 @@ $record = [ordered]@{
   rebindReceiptId = '22222222-2222-4222-8222-222222222222'; tokenPinSha256 = (Get-CiAdmissionTokenPin (Read-CiPrivateBytes $TokenFile $ControllerSid))
 }
 Write-NewSecret $RecordFile ($U8.GetBytes(($record | ConvertTo-Json -Compress))) $fixtureSddl
-$script:ServerReply = [pscustomobject]@{ status = 'ok'; contract = 'whimwren.ci.connection-self/1'; binding_id = $record.bindingId
+$script:ServerReply = [pscustomobject]@{ status = 'ok'; contract = 'clued.ci.connection-self/1'; binding_id = $record.bindingId
   connection_expires_at = (Get-DrillTime).AddHours(1).ToString('o'); node = [pscustomobject]@{
     name = $NodeName; node_id = '33333333-3333-4333-8333-333333333333'; identity_fingerprint = '4' * 64; state = 'active'
     rebind_receipt_id = $record.rebindReceiptId; binding_generation = $record.bindingGeneration

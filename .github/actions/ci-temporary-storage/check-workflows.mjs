@@ -160,7 +160,7 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "closure": {
       "scripts/ci/whimwren-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
-    "lifecycle_effect": "fixed_RUNNER_TEMP_whimwren_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
+    "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false
   },
   {
@@ -175,7 +175,7 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "closure": {
       "scripts/ci/whimwren-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
-    "lifecycle_effect": "fixed_RUNNER_TEMP_whimwren_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
+    "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false
   }
 ];

@@ -99,7 +99,7 @@ jobs:
           sub=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" |
             node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>process.stdout.write(JSON.parse(d).result.subdomain))')
-          url="https://whimwren-ci-runner-jit.${sub}.workers.dev/v1/runner/jit"
+          url="https://clued-ci-runner-jit.${sub}.workers.dev/v1/runner/jit"
           # An empty body must be refused as malformed (400 INPUT_INVALID); 503 NOT_CONFIGURED means the GitHub App
           # secrets are missing, which only the first deploy (before bootstrap.mjs writes them) may report.
           status=$(curl -sS -o "$RUNNER_TEMP/smoke.json" -w '%{http_code}' -X POST "$url")
