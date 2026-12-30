@@ -4221,7 +4221,9 @@ function gitToolchainRefusal(env) {
   return null;
 }
 
-export const plannedArgv = (argv) => argv.map((arg, i) => (['--run', '--run-files'].includes(argv[i - 1]) ? plannedSuite(arg) : arg));
+const plannedCheck = (check) => (check === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : check);
+export const plannedArgv = (argv) => argv.map((arg, i) => (['--run', '--run-files'].includes(argv[i - 1]) ? plannedSuite(arg)
+  : ['--check', '--run-selected', '--shard-plan'].includes(argv[i - 1]) ? plannedCheck(arg) : arg));
 
 async function main(args, env = process.env) {
   const argv = plannedArgv(args);

@@ -581,6 +581,9 @@ test('a plan made before the application suite was renamed runs the renamed suit
   assert.deepEqual(selection.plannedArgv(['--run', 'clued-cloud', '--root', '.', '--shard', '1/2']), ['--run', 'whimwren-cloud', '--root', '.', '--shard', '1/2']);
   assert.deepEqual(selection.plannedArgv(['--run-files', 'clued-cloud', 'clued-cloud']), ['--run-files', 'whimwren-cloud', 'clued-cloud']);
   assert.deepEqual(selection.plannedArgv(['--run', 'selection', '--root', 'clued-cloud']), ['--run', 'selection', '--root', 'clued-cloud']);
+  assert.deepEqual(selection.plannedArgv(['--run', 'clued-cloud', '--root', '.', '--shard', '2/3', '--shard-plan', 'clued-cloud-tests']),
+    ['--run', 'whimwren-cloud', '--root', '.', '--shard', '2/3', '--shard-plan', 'whimwren-cloud-tests']);
+  assert.deepEqual(selection.plannedArgv(['--check', 'ci-suites', '--root', 'clued-cloud-tests']), ['--check', 'ci-suites', '--root', 'clued-cloud-tests']);
   assert.deepEqual(['clued-cloud', 'whimwren-cloud', 'selection'].map(selection.plannedSuite), ['whimwren-cloud', 'whimwren-cloud', 'selection']);
   assert.deepEqual(selection.appDependencies(['clued-cloud']), selection.appDependencies(['whimwren-cloud']));
 });

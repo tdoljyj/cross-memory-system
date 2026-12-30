@@ -1829,9 +1829,11 @@ test('the required primaries have no conditional step that a run can skip, excep
   // Task 5f2ab233: the declared Git is prepared on a hosted machine only (a node runner has it; the selection's entry
   // checks it on both). Since 丁′ the execution proof registers neither required-test workflow (task b89cb5ae).
   const git = { 'Prepare declared Git': "runner.environment == 'github-hosted'" };
+  // The trusted base selector may predate the suite's name; it then writes the old output.
+  const application = "steps.select.outputs.run_whimwren_cloud == 'true' || steps.select.outputs.run_clued_cloud == 'true'";
   const expected = {
-    'whimwren-cloud-tests': { ...git, 'Install from lockfile': "steps.select.outputs.run_whimwren_cloud == 'true'",
-      'Lint, ledger, typecheck, build and unit tests': "steps.select.outputs.run_whimwren_cloud == 'true'", [verdict]: '>-' },
+    'whimwren-cloud-tests': { ...git, 'Install from lockfile': application,
+      'Lint, ledger, typecheck, build and unit tests': application, [verdict]: '>-' },
     'ci-suites': { ...git, [verdict]: '>-' },
     'migration-verify': { ...git, 'Install from lockfile': "steps.select.outputs.run_production_schema == 'true'",
       'Verify migrations on the production schema': "steps.select.outputs.run_production_schema == 'true'",
@@ -2031,6 +2033,8 @@ test('suite children get only the listed variables and a fake identity: fake Git
     WHIMWREN_CI_APP_DEPS: '1' };
   delete env.GIT_CONFIG_NOSYSTEM;
   delete env.GIT_TERMINAL_PROMPT;
+  // The identity a run hands down can be another commit's (the trusted entry's): this run makes its own.
+  delete env.WHIMWREN_TEST_IDENTITY_DIR;
   const before = { ...env };
   const seen = [];
   const spawn = (command, args, options) => {
