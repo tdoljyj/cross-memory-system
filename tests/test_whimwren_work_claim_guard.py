@@ -555,14 +555,13 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.assertEqual(self.run_hook(payload).returncode,0)
         self.assertNotIn("holder_edit_authorized",json.dumps(self.stored()))
 
-    def test_env_claim_and_off_switch_allow(self):
-        # Whimwren rename B7: the old CLUED_ names are still read.
+    def test_no_environment_variable_allows_or_switches_off(self):
         for prefix in ("WHIMWREN_", "CLUED_"):
-            with self.subTest(prefix=prefix):
-                self.assertEqual(self.bash("git push", session=f"{prefix}claim",
-                                           env={**self.env, prefix + "WORK_CLAIM": CLAIM_ID}).returncode, 0)
-                self.assertEqual(self.bash("git push", session=f"{prefix}off",
-                                           env={**self.env, prefix + "WORK_CLAIM_GUARD": "off"}).returncode, 0)
+            for name, value in (("WORK_CLAIM", CLAIM_ID), ("WORK_CLAIM_GUARD", "off")):
+                with self.subTest(name=prefix + name):
+                    env = {**self.env, prefix + name: value}
+                    self.assertEqual(self.bash("git push", session=prefix + name, env=env).returncode, 2)
+                    self.assertNotIn(prefix + name, self.bash("git push", session="text", env=env).stderr)
 
     # PostToolUse -> PreToolUse ----------------------------------------------
 
@@ -922,10 +921,10 @@ class AgentInboxTest(unittest.TestCase):
         self.assertEqual(self.stop(entries + [call("i1", "whimwren_agent_inbox"),
                                               result("i1", {"status": "ok"})]).returncode, 0)
 
-    def test_off_switch_and_odd_transcripts(self):
+    def test_no_off_switch_and_odd_transcripts(self):
         entries = [call("r1", "whimwren_session_resume"), result("r1", {"session_token": "t", "agent_inbox": INBOX})]
         self.env["WHIMWREN_WORK_CLAIM_GUARD"] = "off"
-        self.assertEqual(self.stop(entries).returncode, 0)
+        self.assertEqual(self.stop(entries).returncode, 2)
         self.env.pop("WHIMWREN_WORK_CLAIM_GUARD")
         self.transcript.write_text("not json\n{\"type\": \"user\", \"message\": 5}\n", encoding="utf-8")
         out = self.run_hook({"hook_event_name": "Stop", "transcript_path": str(self.transcript)})
