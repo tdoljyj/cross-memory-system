@@ -9,7 +9,7 @@
 
 ## 0. 一句话结论
 
-**A 让库里只存校验值，调用方继续提交原来的证明值。** `p_token_hash = sha256(token)` 的调用约定不变；库内格式按 §4.7 的 `cv1:` 域分离校验值，读到列值不能直接冒充。2a 已处理 Binding 与 Resource Center 令牌；剩余 2b 把固定发行方身份与可轮换凭据分开，保留历史摘要、登记与回执，为新登记增加摘要版本，逐把停用旧凭据。**C 已选 C1：Worker 用专用数据库角色。** 2b 与 C1 可并行开发；C1 先加授新角色、发布 Worker，旧权限仍保留，本次 P0-4 至少观察 6 小时并通过 §6.2 的验收门、确认流量切换后再收回 Worker 专用 RPC 的旧权限，anon 只留 CI/钩子的门口白名单。G6 的角色限制随第二阶段收口。
+**A 让库里只存校验值，调用方继续提交原来的证明值。** `p_token_hash = sha256(token)` 的调用约定不变；库内格式按 §4.7 的域分离校验值（现为 `cv2:`），读到列值不能直接冒充。2a 已处理 Binding 与 Resource Center 令牌；剩余 2b 把固定发行方身份与可轮换凭据分开，保留历史摘要、登记与回执，为新登记增加摘要版本，逐把停用旧凭据。**C 已选 C1：Worker 用专用数据库角色。** 2b 与 C1 可并行开发；C1 先加授新角色、发布 Worker，旧权限仍保留，本次 P0-4 至少观察 6 小时并通过 §6.2 的验收门、确认流量切换后再收回 Worker 专用 RPC 的旧权限，anon 只留 CI/钩子的门口白名单。G6 的角色限制随第二阶段收口。
 
 ---
 
@@ -84,7 +84,7 @@ T1 不依赖 T2/T3：即使只有 Worker 能调用，读到哈希的人只要再
 ### 4.1 定义
 
 - **证明值（proof）**：调用方提交的值，即今天的 `p_token_hash` / `p_issuer_hash` / `p_binding_hash`，等于 `sha256(原始令牌)` 的 64 位小写十六进制。**定义与调用方完全不变。**
-- **校验值（verifier）**：`whimwren_private.credential_verifier_v1(p_proof text) returns text`，`immutable`、`search_path=''`，先检查 `^[0-9a-f]{64}$`（不合格则返回 null，使比对失败），再返回 `encode(extensions.digest('clued.credential-verifier.v1:' || p_proof, 'sha256'), 'hex')`。带域前缀，避免与库里其他 `sha256` 值混用。
+- **校验值（verifier）**：`whimwren_private.credential_verifier_v1(p_proof text) returns text`，`immutable`、`search_path=''`，先检查 `^[0-9a-f]{64}$`（不合格则返回 null，使比对失败），再返回 `encode(extensions.digest('clued.credential-verifier.v1:' || p_proof, 'sha256'), 'hex')`。带域前缀，避免与库里其他 `sha256` 值混用。（这是 2a 的最初定义；现行格式见 §4.7。）
 - 证明值有 256 位熵（令牌是 32 字节随机数），所以不需要加盐或慢哈希；校验值不可逆推出证明值。
 
 ### 4.2 改什么
@@ -144,7 +144,7 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 
 目录查询（2026-10-08）显示，§4.2 第 4 点的「所有写入处改写校验值」要改约 45 个写入函数和约 150 个直接往凭据列写种子的测试文件，与在途 PR 冲突面大。Owner 选定：
 
-- **校验值格式**：`'cv1:' || sha256('clued.credential-verifier.v1:' || 证明值)`。前缀让校验值与 64 位十六进制的证明值在格式上可区分。`credential_verifier_v1` 对不是证明值的输入（含 NULL）返回 `'cv0:'`，它与任何存储值都不相等，也不会让 `<>` 比较变成 NULL 而放行。
+- **校验值格式**：现行为 `'cv2:' || sha256('whimwren.credential-verifier.v2:' || 证明值)`。最初（2a 起）是 `'cv1:' || sha256('clued.credential-verifier.v1:' || 证明值)`；改名后在用的凭据在下次使用时换成 cv2，迁移 `20261231060000_whimwren_cv1_stop_v1` 起不再认 cv1。没换成的 cv1 行（都不在用）作为历史原样保留，不能认证，要再用就重新签发。下文的函数名和 `^cv1:` 约束是 2a 当时的写法，现由 `credential_verifier_v2` / `credential_verifiers_v2` 承担，约束同时容许历史行（`^cv[12]:[0-9a-f]{64}$`）。前缀让校验值与 64 位十六进制的证明值在格式上可区分。`credential_verifier_v1` 对不是证明值的输入（含 NULL）返回 `'cv0:'`，它与任何存储值都不相等，也不会让 `<>` 比较变成 NULL 而放行。
 - **写入自动转换**：每个在范围内的列有 `credential_verifier_normalize_v1` 触发器（BEFORE INSERT/UPDATE OF 该列）：写入的若是证明值，就换成校验值；已是校验值则不动，所以复制已存值（如轮换时把旧值写进 `resource_center_rotations_v1`）不会被二次哈希。写入函数与测试照旧写证明值。列上的格式约束改为 `^cv1:[0-9a-f]{64}$`。
 - **比对**：所有与调用方证明值的比较改为与 `credential_verifier_v1(证明值)` 比较。
 - **内部转交**：有些函数把库里存的凭据当作证明值交给另一个函数（`whimwren_oauth_call` 的全部工具、存储云端执行器、Resource Center 写入日志）。它们改传 `credential_internal_proof_v1(存储值)`：一个随机的 64 位十六进制证明值，`credential_verifier_v1` 只在本事务内把它映射回该校验值。映射放在事务级设置 `whimwren.credential_internal_v1` 里，PostgREST 调用方无法设置；被调函数的格式检查不用改。`whimwren_oauth_call` 在解析出 Binding 后把 `v_binding.token_hash` 换成内部证明值一次，以后新加的工具照旧写 `v_binding.token_hash` 即可。

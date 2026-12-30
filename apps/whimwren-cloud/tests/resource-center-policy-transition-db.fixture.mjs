@@ -151,7 +151,9 @@ export async function testStoragePolicyTransition(t, admin, server, user, decisi
       }
       if ((await admin.query("select to_regclass('whimwren_private.issuer_credentials_v1') is not null ready")).rows[0].ready) {
         const identity = (await admin.query("select id from whimwren_private.issuer_identities_v1 where kind='storage' and legacy_key=$1", [issuer])).rows[0].id;
-        const credentialVerifier = proof => 'cv1:' + hash('clued.credential-verifier.v1:' + proof);
+        const cv2 = (await admin.query("select to_regprocedure('whimwren_private.credential_verifier_v2(text)') is not null ready")).rows[0].ready;
+        const credentialVerifier = proof => cv2 ? 'cv2:' + hash('whimwren.credential-verifier.v2:' + proof)
+          : 'cv1:' + hash('clued.credential-verifier.v1:' + proof);
         const oldProof = issuerCredentialProof;
         const oldGeneration = (await admin.query("select generation from whimwren_private.issuer_credentials_v1 where issuer_id=$1 and verifier=$2", [identity, credentialVerifier(oldProof)])).rows[0].generation;
         const nextProof = hash(randomUUID() + randomUUID());

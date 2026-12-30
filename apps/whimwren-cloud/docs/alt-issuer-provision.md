@@ -1,6 +1,6 @@
 # Alternate authorization issuer provisioning
 
-The release workflow now provisions declared issuers automatically (see [issuer-provision.md](issuer-provision.md)); this manual path remains for recovery by a database operator. The fixed metadata below is the `manual` entry of the kooyumi row in the `ISSUERS` table, looked up by `resource`.
+The release workflow now provisions declared issuers automatically (see [issuer-provision.md](issuer-provision.md)); this manual path remains for recovery by a database operator. The fixed metadata below is the `manual` entry in the `ISSUERS` table, looked up by `resource`.
 
 This configures a new technical issuer in the existing Supabase database. It does not migrate accounts, Bindings, Canonical data, Google credentials or the legacy issuer. `scripts/alt-issuer-provision.mjs` is an offline SQL generator: it reads no environment secrets and has no Cloudflare or database transport.
 

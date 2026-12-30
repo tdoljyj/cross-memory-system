@@ -175,7 +175,10 @@ notify pgrst, 'reload schema';
 Migration `20261008210000_credential_verifier_v1.sql` (P0-4 step 2a, Owner
 Decisions `1427642f` and `2ec964af`). Binding and Resource Center credential
 columns used to hold the value callers present, `sha256(token)`. Anyone who
-read a row could call as that Binding. The columns now hold a verifier,
+read a row could call as that Binding. The columns now hold a verifier. Since
+`20261231060000_whimwren_cv1_stop_v1.sql` the only accepted form is
+`'cv2:' || sha256('whimwren.credential-verifier.v2:' || proof)`; this section was
+written for the first form,
 `'cv1:' || sha256('clued.credential-verifier.v1:' || proof)`:
 
 | Column | Table |
@@ -190,7 +193,8 @@ read a row could call as that Binding. The columns now hold a verifier,
 - The trigger `credential_verifier_normalize_v1` on each table turns a written
   proof into its verifier and leaves a verifier alone. Functions and fixtures
   that write credentials do not change, and each column's check constraint only
-  accepts `^cv1:[0-9a-f]{64}$`.
+  accepts a verifier (`^cv[12]:[0-9a-f]{64}$`; a cv1 row is history and matches
+  nothing).
 - A function that passes a stored credential to a function expecting a proof
   passes `whimwren_private.credential_internal_proof_v1(stored)` instead. That is a
   random proof which maps back to the verifier only until the transaction ends
@@ -201,7 +205,8 @@ read a row could call as that Binding. The columns now hold a verifier,
   repeats that guard, also checks that no function passes a stored value on as
   a proof, and checks that a second run changes nothing.
 - Functions written by later migrations must compare with
-  `whimwren_private.credential_verifier_v1(<proof>)` too.
+  `whimwren_private.credential_verifiers_v2(<proof>)` too (`credential_verifier_v1`
+  no longer exists).
   `apps/whimwren-cloud/tests/credential-verifier-later-migrations.test.mjs` scans
   the source of every later migration for a raw comparison (either order,
   `= any(...)`, `in (...)`, `$n` and `v_` parameters, JSON fields, any case);
@@ -371,6 +376,18 @@ test inserts Bindings without it.
 ## Left for later
 
 ### Issuer credential separation candidate, 2026-10-09
+
+### The cv1 form ends (`20261231060000_whimwren_cv1_stop_v1.sql`)
+
+- A credential in use was converted to cv2 the next time it was presented. The
+  file refuses to run while an active, unexpired issuer credential of a
+  registered issuer is still cv1 (`whimwren_cv1_stop_live_issuer`, naming it).
+- It changes no row. It removes the conversion triggers and their two queue
+  tables, and `credential_verifier_v1`. A credential still stored as cv1 stops
+  working; issue a new one.
+- Rollback: `supabase/rollback/20261231060000_whimwren_cv1_stop_v1.rollback.sql` restores
+  the 15 saved definitions (`b8_fn14_backup_v1`, kind `cv1stop_function`) and the
+  two tables, after which cv1 credentials work and convert again.
 
 P0-4 step 2b has an implementation candidate in `20261009070001_issuer_identity_credentials_v1.sql`
 (Owner Decision `818a9b05`). This is a revision of the original all-issuer-columns-to-cv1 design: existing

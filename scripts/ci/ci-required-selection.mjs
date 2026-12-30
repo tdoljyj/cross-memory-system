@@ -208,6 +208,7 @@ const AUTHORIZATION_DB_TESTS = [
   'whimwren-b8-credential-verifier-dual-db',
   // 改名 B8：新凭据写成 cv2，代理连接用到时转成 cv2（20261226015000）。
   'whimwren-b8-credential-verifier-write-v2-db',
+  'whimwren-cv1-stop-db',
   'whimwren-b8-drop-old-shells-db',
   'whimwren-b8-old-name-callers-db',
   'whimwren-b8-role-successors-db',

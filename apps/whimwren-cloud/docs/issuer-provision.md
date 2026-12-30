@@ -16,4 +16,4 @@ States the step will not repair and reports with instructions, because the secre
 - active verifier in the database, secret missing (`verifier_without_secret`): the operator retires the active generation and reruns.
 - secret written but activation failed (`activate_failed`): the operator activates the staged generation with `issuer_credential_activate_v1`.
 
-The whimwren.com row of `ISSUERS` reserves the slot names `WHIMWREN_COM_OAUTH_ORIGIN`, `WHIMWREN_COM_OAUTH_KV`, `WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN`; the step does nothing for it until wrangler declares the origin. The offline path in `alt-issuer-provision.md` stays available for the kooyumi row.
+The whimwren.com row of `ISSUERS` reserves the slot names `WHIMWREN_COM_OAUTH_ORIGIN`, `WHIMWREN_COM_OAUTH_KV`, `WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN`; the step does nothing for it until wrangler declares the origin. The offline path in `alt-issuer-provision.md` stays available for the row of the retired alternate origin.
