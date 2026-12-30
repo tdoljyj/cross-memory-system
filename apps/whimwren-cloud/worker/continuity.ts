@@ -85,6 +85,10 @@ import {
   type AgentMessageFeatureEnv,
 } from "./agent-messages";
 import {
+  RESPONSE_REMINDERS_OAUTH_TOOL, RESPONSE_REMINDERS_RPC, readResponseReminders, responseRemindersEnabled,
+  withResponseReminders, type ResponseReminderFeatureEnv,
+} from "./response-reminders";
+import {
   INTEGRATION_REQUEST_RULE_REJECTIONS,
   integrationBootstrap,
   integrationCalls,
@@ -166,7 +170,7 @@ const RESOURCE_CENTER_AUTHORITY_CONTRACT = "whimwren.resource-center-authority/1
 type Scope = (typeof ALL_SCOPES)[number];
 
 export interface ContinuityEnv extends DatabaseGatewayEnv, RecordFeatureEnv, P5FeatureEnv, P6FeatureEnv, ContextFeatureEnv, WorkClaimFeatureEnv, OwnerRequestFeatureEnv,
-  AgentMessageFeatureEnv, IntegrationFeatureEnv, ModelDomainFeatureEnv, StorageOAuthCutoverEnv {
+  AgentMessageFeatureEnv, ResponseReminderFeatureEnv, IntegrationFeatureEnv, ModelDomainFeatureEnv, StorageOAuthCutoverEnv {
   CI_RENEW_SOURCE_LIMIT?: Pick<RateLimit, 'limit'>;
   CI_RENEW_IDENTITY_LIMIT?: Pick<RateLimit, 'limit'>;
   WHIMWREN_DELEGATED_OAUTH_V12?: string;
@@ -2803,6 +2807,8 @@ async function callTool(
     throw new HttpError(404, "Unknown Whimwren continuity tool.");
   }
   let rawResult: unknown;
+  // Independent of the call itself, so it runs beside it; it never throws.
+  const reminders = startResponseReminders(request, env, args);
   try {
     // Agents get summary rows unless they ask for full text (Task f8e2fc28). The database and the REST route
     // keep full as their default, for programs that read content.
@@ -2854,9 +2860,10 @@ async function callTool(
     // The script identity register answers a pending request with a top-level confirm_path.
     : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: captured }, new URL(request.url).origin) as { request: unknown }).request
       : captured;
+  const answer = reminders ? withResponseReminders(result, await reminders) : result;
   return {
-    content: [{ type: "text", text: JSON.stringify(result) }],
-    structuredContent: result,
+    content: [{ type: "text", text: JSON.stringify(answer) }],
+    structuredContent: answer,
     isError: measurementRefused || Boolean((result as Record<string, unknown> | null)?.error) ||
       writeRefused(name, result),
   };
@@ -2957,6 +2964,21 @@ async function callAgentInboxSummary(request: Request, env: ContinuityEnv, input
     method: "POST",
     body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
   });
+}
+
+function startResponseReminders(request: Request, env: ContinuityEnv, args: unknown): Promise<Record<string, unknown> | null> | null {
+  if (!responseRemindersEnabled(env)) return null;
+  const token = bearerToken(request);
+  if (!token) return null;
+  const input = { scope: stringArg(args, "scope") ?? stringArg(args, "context_key") ?? "global" };
+  return (async () => {
+    const caller = await sha256(token);
+    return await readResponseReminders(caller, async () => sanitizeWhimwrenResult(hasBindingTokenPrefix(token)
+      ? await supabaseRequest(env, `/rest/v1/rpc/${RESPONSE_REMINDERS_RPC}`, {
+        method: "POST", body: JSON.stringify({ p_token_hash: caller, p_input: input }) })
+      : await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
+        method: "POST", userToken: token, body: JSON.stringify({ p_tool: RESPONSE_REMINDERS_OAUTH_TOOL, p_input: input }) })));
+  })();
 }
 
 function stringArg(args: unknown, key: string): string | null {

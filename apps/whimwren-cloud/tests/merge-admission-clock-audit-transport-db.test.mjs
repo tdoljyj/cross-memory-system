@@ -172,7 +172,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Similar-task hints (Task b5b413e1) only add the receipt hint wiring in callTool and the REST record route;
   // C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before similar-task hints): 4b08eb29e0fdabb056f43e18d5fb945c41dcdf144d56baf0dbeae79497349479.
-  assert.equal(hash(workerSource),'7d74632aef90f3488e707ac9260937982dd8a1ec1067237c022910fdbf09b84d');
+  assert.equal(hash(workerSource),'edc4aa00f4225cb88476e5c306788a113d1f6526905c734b4e42d38edc304746');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

@@ -92,6 +92,8 @@ export const PROJECT_BOARD_SIGNATURES = ['whimwren_project_board_key_rpc_v1(json
 
 // The rules brief's read (20261225235000): one more serving-Worker door, for the Worker gateway only.
 export const RULES_BRIEF_SIGNATURE = 'whimwren_rules_brief_v1(text)';
+// The short reminders next to an answer (20261230101000): one more serving-Worker door, for the Worker gateway only.
+export const RESPONSE_REMINDERS_SIGNATURE = 'whimwren_response_reminders_v1(text,jsonb)';
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -140,6 +142,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.' + PR_MERGED_EVENT_SIGNATURE, GATEWAY_ROLE],
   ['public.' + HOSTED_RPC_SIGNATURE, GATEWAY_ROLE],
   ['public.' + RULES_BRIEF_SIGNATURE, GATEWAY_ROLE],
+  ['public.' + RESPONSE_REMINDERS_SIGNATURE, GATEWAY_ROLE],
   ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...PROJECT_BOARD_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
@@ -236,12 +239,13 @@ export async function assertGatewayCloseoutBoundary(db) {
   const hostedInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + HOSTED_RPC_SIGNATURE])).rows[0].present;
   const scriptIdentity = (await db.query('select to_regprocedure($1) is not null present', ['public.' + SCRIPT_IDENTITY_SIGNATURES[1]])).rows[0].present;
   const rulesBrief = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RULES_BRIEF_SIGNATURE])).rows[0].present;
+  const responseReminders = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RESPONSE_REMINDERS_SIGNATURE])).rows[0].present;
   const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const retired = (await db.query(`select array(select 'whimwren_'||substr(s,7) from unnest($1::text[]) s where to_regprocedure('public.'||s) is null and to_regprocedure('public.whimwren_'||substr(s,7)) is null) retired`,
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
-    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
+    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
     ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');

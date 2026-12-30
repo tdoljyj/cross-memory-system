@@ -470,6 +470,33 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       committed(await release('a', moved.claim, { lease_key: moved.lease_key }));
     });
 
+    await t.test('the shared reminder read: due only for a connection with a confirmed claim while its switch is on', async () => {
+      const reminders = async (who, input = { scope: 'global' }) => {
+        await setWorkerGatewayCaller(gateway);
+        return (await gateway.query('select public.whimwren_response_reminders_v1($1,$2) v', [tokens[who], input])).rows[0].v;
+      };
+      await openFor(false, ['c']);
+      assert.deepEqual(await reminders('old'), { status: 'ok', active: false, key_reminder: false });
+      const h = await held('c', 'reminder task');
+      const others = (await admin.query(`select count(*)::int n from whimwren_private.work_claims_v1 where holder_binding_id=$1
+        and claim_id<>$2 and status in ('ACTIVE','DRAINING') and expires_at>clock_timestamp()`, [ids.c, h.claim.claim_id])).rows[0].n;
+      if (others === 0) {
+        assert.deepEqual(await reminders('c'), { status: 'ok', active: true, key_reminder: false }, 'a hold has its own next steps');
+      }
+      committed(await ack('c', h.claim.claim_id, h.key));
+      const due = await reminders('c');
+      assert.deepEqual(due, { status: 'ok', active: true, key_reminder: true });
+      assert.equal(JSON.stringify(due).includes(h.key), false);
+      await openFor(false, []);
+      assert.deepEqual(await reminders('c'), { status: 'ok', active: false, key_reminder: false });
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        assert.equal((await admin.query(`select has_function_privilege($1,'public.whimwren_response_reminders_v1(text,jsonb)','execute') v`,
+          [role])).rows[0].v, false, role);
+      }
+      assert.match((await admin.query(`select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) v`)).rows[0].v,
+        /when 'whimwren_response_reminders' then/);
+    });
+
     await t.test('no key and no key hash is stored or listed; helpers are nobody\'s to call', async () => {
       const everything = JSON.stringify([
         await native('whimwren_work_claims_owner_list_v1', { ended_within_hours: 24 }),
