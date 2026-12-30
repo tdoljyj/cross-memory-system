@@ -47,6 +47,9 @@ SCOPE_MIGRATIONS.push('20261226030000_task_dependency_restore_guard_v1.sql');
 SCOPE_MIGRATIONS.push('20261226040000_execution_intent_source_resolution_v1.sql');
 // Task c9b20c37 patches the mutation guard, the renewal and the claims read as the expand renamed them.
 SCOPE_MIGRATIONS.push('20261227010000_release_before_close_v1.sql');
+// The answer reminders are created under their final name, and the decision notices patch the mutation functions as
+// those steps leave them.
+SCOPE_MIGRATIONS.push('20261230101000_response_reminders_v1.sql', '20261230110000_decision_notices_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
