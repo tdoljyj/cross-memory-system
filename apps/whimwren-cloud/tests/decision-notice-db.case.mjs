@@ -50,6 +50,8 @@ test('new decisions reach the work they concern',
     await admin.query("update whimwren_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
       ['f'.repeat(40)]);
 
+    // The database's clock: tests may not read the host's.
+    const dbNow = async () => (await admin.query('select (extract(epoch from clock_timestamp())*1000)::float8 ms')).rows[0].ms;
     const userId = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'decision-notice@example.invalid',now())`, [userId]);
@@ -71,7 +73,7 @@ test('new decisions reach the work they concern',
     const direct = async (who, name, input) => (await gateway.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v;
     const native = async (name, input) => {
       const claims = { sub: userId, role: 'authenticated', session_id: 'sess-owner', aal: 'aal1',
-        amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }] };
+        amr: [{ method: 'password', timestamp: Math.floor(await dbNow() / 1000) }] };
       await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
         [userId, JSON.stringify(claims)]);
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;

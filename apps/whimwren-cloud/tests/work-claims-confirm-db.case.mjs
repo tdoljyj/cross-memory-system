@@ -53,6 +53,8 @@ test('work claims: a claim or a move counts only once the key is confirmed',
     await admin.query("update whimwren_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
       ['f'.repeat(40)]);
 
+    // The database's clock: the one the deadlines are set by, and tests may not read the host's.
+    const dbNow = async () => (await admin.query('select (extract(epoch from clock_timestamp())*1000)::float8 ms')).rows[0].ms;
     const userId = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'claims-confirm@example.invalid',now())`, [userId]);
@@ -72,7 +74,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       : await workerGatewayRpc(gateway, name, tokens[who], input);
     const native = async (name, input) => {
       const claims = { sub: userId, role: 'authenticated', session_id: 'sess-owner', aal: 'aal1',
-        amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }] };
+        amr: [{ method: 'password', timestamp: Math.floor(await dbNow() / 1000) }] };
       await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
         [userId, JSON.stringify(claims)]);
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
@@ -130,7 +132,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
     await t.test('switch off: a claim is what it was, with no new fields', async () => {
       const first = await held('a', 'switch off');
       for (const field of ['confirmed', 'confirm_by', 'pending_move']) assert.equal(field in first.claim, false, field);
-      about(first.claim.expires_at, Date.now(), 120 * MIN, 'full lease at once');
+      about(first.claim.expires_at, await dbNow(), 120 * MIN, 'full lease at once');
       const replay = committed(await claim('a', first.input));
       assert.match(replay.lease_key, KEY, 'the old replay still rotates the key');
       const again = committed(await ack('a', first.claim.claim_id, replay.lease_key));
@@ -147,7 +149,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       assert.match(h.key, KEY);
       assert.equal(h.claim.confirmed, false);
       assert.equal(h.claim.status, 'ACTIVE');
-      about(h.claim.confirm_by, Date.now(), 5 * MIN, 'five minutes to confirm');
+      about(h.claim.confirm_by, await dbNow(), 5 * MIN, 'five minutes to confirm');
       assert.equal(h.claim.expires_at, h.claim.confirm_by);
       rejected(await renew('a', h.claim), 'work_claim_unconfirmed');
       rejected(await renew('a', h.claim, { lease_key: h.key }), 'work_claim_unconfirmed');
@@ -172,7 +174,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
 
       const first = committed(await ack('a', h.claim.claim_id, h.key));
       assert.deepEqual([first.first_confirm, first.claim.confirmed, 'confirm_by' in first.claim], [true, true, false]);
-      about(first.claim.expires_at, Date.now(), 120 * MIN, 'two hours from the confirmation');
+      about(first.claim.expires_at, await dbNow(), 120 * MIN, 'two hours from the confirmation');
       const before = await row(h.claim.claim_id);
       assert.equal(before.hard_deadline_at.getTime() - before.issued_at.getTime(), 1440 * MIN, 'the cap counts from the claim');
       assert.equal(before.lease_key_required, false, 'an initial claim is still released without the key');
@@ -190,7 +192,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       committed(await release('a', renewed.claim));
 
       const short = await held('a', 'ten minutes', { lease_seconds: 600 });
-      about(committed(await ack('a', short.claim.claim_id, short.key)).claim.expires_at, Date.now(), 10 * MIN, 'the lease asked for');
+      about(committed(await ack('a', short.claim.claim_id, short.key)).claim.expires_at, await dbNow(), 10 * MIN, 'the lease asked for');
       const reminders = (await admin.query(`select whimwren_private.work_claim_release_reminders_v1(b.user_id,'global',b) v
         from public.whimwren_agent_bindings b where b.id=$1`, [ids.a])).rows[0].v;
       assert.equal(JSON.stringify(reminders ?? null).includes(short.claim.claim_id), false,
@@ -228,15 +230,15 @@ test('work claims: a claim or a move counts only once the key is confirmed',
     await t.test('4: confirmation and expiry at the same moment have one outcome', async () => {
       for (const early of [true, false]) {
         const h = await held('a', `race ${early}`);
-        await admin.query(`update whimwren_private.work_claims_v1 set confirm_by=clock_timestamp()+interval '150 milliseconds',
-          expires_at=clock_timestamp()+interval '150 milliseconds' where claim_id=$1`, [h.claim.claim_id]);
-        if (!early) await new Promise((done) => setTimeout(done, 200));
+        // Early: the deadline falls about when both calls run, so either may win. Late: it has just passed.
+        await admin.query(`update whimwren_private.work_claims_v1 set confirm_by=clock_timestamp()+$2::interval,
+          expires_at=clock_timestamp()+$2::interval where claim_id=$1`, [h.claim.claim_id, early ? '20 milliseconds' : '0']);
         const [answer] = await Promise.all([ack('a', h.claim.claim_id, h.key),
           admin.query('select whimwren_private.work_claim_expire_due($1)', [userId])]);
         const state = await row(h.claim.claim_id);
         assert.equal(answer.status === 'committed', state.status === 'ACTIVE' && state.confirmed_at !== null);
-        assert.equal(answer.status === 'committed', early);
-        if (early) committed(await release('a', answer.claim));
+        if (!early) assert.notEqual(answer.status, 'committed');
+        if (answer.status === 'committed') committed(await release('a', answer.claim));
       }
     });
 
@@ -264,7 +266,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       const buckets = async () => (await admin.query('select count(*)::int n from whimwren_private.work_claims_v1 where task_id=$1', [taskId])).rows[0].n;
       const before = await buckets();
       const wait = rejected(await attempt(), 'work_claim_unconfirmed_cooldown');
-      assert.ok(Date.parse(wait.retry_after) > Date.now(), JSON.stringify(wait));
+      assert.ok(Date.parse(wait.retry_after) > await dbNow(), JSON.stringify(wait));
       assert.equal(await buckets(), before);
       const elsewhere = committed(await claim('b', claimInput(taskId)));
       committed(await release('b', elsewhere.claim));
@@ -298,7 +300,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       const progress = uuid();
       const lost = committed(await renew('b', h.claim, { lease_key: h.key, progress_ref: progress, holder_session_ref: 'session-b' }));
       assert.deepEqual([lost.key_status, lost.claim.confirmed, lost.claim.pending_move.mode], ['confirm_to_move', true, 'reconnect']);
-      about(lost.confirm_by, Date.now(), 5 * MIN, 'five minutes for a reconnect');
+      about(lost.confirm_by, await dbNow(), 5 * MIN, 'five minutes for a reconnect');
       assert.deepEqual([(await row(h.claim.claim_id)).holder_binding_id, (await row(h.claim.claim_id)).renewals], [ids.a, 0]);
       // The same call again gives another key; the first one is void. A third connection may try too.
       const viaC = committed(await renew('c', h.claim, { lease_key: h.key }));
@@ -317,7 +319,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       assert.deepEqual([oldKey.first_confirm, oldKey.on_previous_connection], [false, true]);
       const moved = committed(await ack('b', h.claim.claim_id, again.lease_key));
       assert.deepEqual([moved.transferred, moved.first_confirm, moved.claim.confirmed, 'pending_move' in moved.claim], [true, true, true, false]);
-      about(moved.claim.expires_at, Date.now(), 120 * MIN, 'two hours from the move, not the authorization cap');
+      about(moved.claim.expires_at, await dbNow(), 120 * MIN, 'two hours from the move, not the authorization cap');
       const end = await row(h.claim.claim_id);
       assert.deepEqual([end.holder_binding_id, end.holder_session_ref, end.fence, end.renewals, end.progress_ref, end.lease_key_required],
         [ids.b, 'session-b', start.fence, 2, progress, true]);
@@ -373,7 +375,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
         where request_id=$1`, [first.request_id]);
       const lost = committed(await accept('b', first));
       assert.deepEqual([lost.key_status, (await state(first)).state], ['confirm_to_move', 'offered']);
-      about((await state(first)).expires_at, Date.now(), 15 * MIN, 'the request starts its 15 minutes again');
+      about((await state(first)).expires_at, await dbNow(), 15 * MIN, 'the request starts its 15 minutes again');
       const extended = (await state(first)).expires_at;
       const second = committed(await accept('b', first));
       assert.deepEqual((await state(first)).expires_at, extended, 'only once');
@@ -386,7 +388,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       assert.deepEqual([after.holder_binding_id, after.fence, after.renewals, after.holder_label],
         [ids.b, String(Number(before.fence) + 1), before.renewals, 'receiver']);
       assert.equal((await state(first)).state, 'accepted');
-      about(moved.claim.expires_at, Date.now(), 120 * MIN, 'a full lease');
+      about(moved.claim.expires_at, await dbNow(), 120 * MIN, 'a full lease');
       const done = committed(await accept('b', first));
       assert.deepEqual([done.key_status, 'lease_key' in done], ['not_repeated', false]);
       const key = second.lease_key;
@@ -425,7 +427,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       };
       const lost = await page();
       assert.deepEqual([lost.answer.key_status, lost.answer.claim.pending_move.mode], ['confirm_to_move', 'web']);
-      about(lost.answer.confirm_by, Date.now(), 30 * MIN, 'thirty minutes for a page handover');
+      about(lost.answer.confirm_by, await dbNow(), 30 * MIN, 'thirty minutes for a page handover');
       rejected(await native('whimwren_work_claim_handover_v1', lost.input), 'work_claim_handover_text_already_delivered');
       const { answer } = await page();
       let holder = committed(await renew('a', h.claim, { lease_key: h.key })).claim;

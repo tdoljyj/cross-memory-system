@@ -49,7 +49,8 @@ function fixture(compiled) {
   function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }
   function nodes(type) { const out = []; (function visit(n) { if (Array.isArray(n)) return n.forEach(visit);
     if (!n || typeof n !== 'object') return; if (n.type === type) out.push(n); visit(n.props?.children); })(root); return out; }
-  function text(n = root) { if (Array.isArray(n)) return n.map(text).join(''); if (n == null || typeof n === 'boolean') return '';
+  // An undefined child renders nothing, as in React; without ?? null it would mean the default, the whole page.
+  function text(n = root) { if (Array.isArray(n)) return n.map(child => text(child ?? null)).join(''); if (n == null || typeof n === 'boolean') return '';
     return typeof n === 'object' ? text(n.props?.children ?? null) : String(n); }
   async function settle() { for (let i = 0; i < 8; i++) await Promise.resolve(); render(); }
   function emit(e, s) { authCallback(e, s); render(); }

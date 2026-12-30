@@ -59,7 +59,7 @@ test('key reminder: never fails a call, never repeats the key steps, and goes qu
   }
   const lease = await call(worker, on, binding('s'), { status: 'committed', idempotent_replay: false,
     lease_key: `whimwren_lk_${'a'.repeat(64)}`, claim: { claim_id: TASK, fence: 1, lease_version: 1, status: 'ACTIVE', renewals: 0,
-      expires_at: new Date(Date.now() + 7_200_000).toISOString(), hard_deadline_at: new Date(Date.now() + 86_400_000).toISOString() } }, due);
+      expires_at: '2099-01-01T02:00:00.000Z', hard_deadline_at: '2099-01-02T00:00:00.000Z' } }, due);
   assert.ok(lease.value.next_steps);
   assert.equal('key_reminder' in lease.value, false);
   const quiet = { status: 'ok', active: false, key_reminder: false };
