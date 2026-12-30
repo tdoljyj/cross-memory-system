@@ -14,7 +14,7 @@
 -- The file stops if an issuer that can still be used is cv1: its Worker would be locked out.
 --
 -- The old definitions are saved first in whimwren_private.b8_fn14_backup_v1 (kind cv1stop_function);
--- rollback/20261231060000_whimwren_cv1_stop_v1.rollback.sql puts them back.
+-- rollback/20261231070000_whimwren_cv1_stop_v1.rollback.sql puts them back.
 --
 -- A database without whimwren_private (the legacy-name replay before the rename expand) only loses the temporary function.
 set local lock_timeout = '5s';

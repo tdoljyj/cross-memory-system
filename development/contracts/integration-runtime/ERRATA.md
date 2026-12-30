@@ -418,7 +418,7 @@ count to 250,000 and has PR-1 wire the nightly run rather than defer it.
 
 The claim key of an Integration is likewise derived with `whimwren.integration-claim-key.v1` and `whimwren_principal_id`.
 
-ERRATA-005 describes the stored verifier as `cv1:`. The stored form is now `cv2:` (`whimwren.credential-verifier.v2:`), and cv1 no longer authenticates (`20261231060000_whimwren_cv1_stop_v1.sql`). What callers present is unchanged.
+ERRATA-005 describes the stored verifier as `cv1:`. The stored form is now `cv2:` (`whimwren.credential-verifier.v2:`), and cv1 no longer authenticates (`20261231070000_whimwren_cv1_stop_v1.sql`). What callers present is unchanged.
 
 ### Boundary
 

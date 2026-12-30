@@ -1,4 +1,4 @@
--- Rollback for migration 20261231060000_whimwren_cv1_stop_v1.sql (a cv1 credential verifier is no longer accepted).
+-- Rollback for migration 20261231070000_whimwren_cv1_stop_v1.sql (a cv1 credential verifier is no longer accepted).
 -- Not a migration: it is kept outside supabase/migrations and is run by hand, as one transaction, only if that
 -- migration has to be undone, and before any later migration changes the same functions.
 --

@@ -55,9 +55,9 @@ export async function issuerBusinessDefinition(client,signature) {
     [selected,toLegacy(selected)])).rows[0].body;
 }
 
-// 20261231060000 ends the cv1 form and stops while an issuer in use is still cv1. A test whose credentials were seeded
+// 20261231070000 ends the cv1 form and stops while an issuer in use is still cv1. A test whose credentials were seeded
 // before cv2 existed calls this right before it applies that file: what production did when each one was next used.
-export const CV1_STOP = '20261231060000_whimwren_cv1_stop_v1.sql';
+export const CV1_STOP = '20261231070000_whimwren_cv1_stop_v1.sql';
 export async function testCredentialsToCv2(client, bindingProofs = [], issuerProofs = []) {
   const swap = (proof) => `'cv2:'||encode(extensions.digest('whimwren.credential-verifier.v2:'||${proof},'sha256'),'hex')`;
   const old = (proof) => `'cv1:'||encode(extensions.digest('clued.credential-verifier.v1:'||${proof},'sha256'),'hex')`;

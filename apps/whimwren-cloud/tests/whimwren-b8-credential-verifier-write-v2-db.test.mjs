@@ -19,7 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261226015000_whimwren_b8_credential_verifier_write_v2_v1.sql';
 const DROP_SHELLS = '20261227020000_whimwren_b8_drop_old_shells_v1.sql';
 // This migration ends the conversion that is tested here, so the chain stops before it (whimwren-cv1-stop-db covers it).
-const CV1_STOP = '20261231060000_whimwren_cv1_stop_v1.sql';
+const CV1_STOP = '20261231070000_whimwren_cv1_stop_v1.sql';
 const hex = () => crypto.randomBytes(32).toString('hex');
 const sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 const cv1 = (proof) => `cv1:${sha256(`clued.credential-verifier.v1:${proof}`)}`;

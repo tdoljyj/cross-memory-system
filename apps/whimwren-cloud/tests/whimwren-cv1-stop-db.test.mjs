@@ -1,4 +1,4 @@
-// Whimwren rename, credential verifiers (20261231060000): a cv1 credential is no longer accepted. The file stops while an
+// Whimwren rename, credential verifiers (20261231070000): a cv1 credential is no longer accepted. The file stops while an
 // issuer in use is cv1; it changes no row; afterwards only cv2 matches, the conversion parts are gone, and the rollback
 // brings the old definitions back.
 // issuer-credentials: cv1 and cv2 rows are written directly, because the stored form is what is tested.
@@ -14,7 +14,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIGRATION = '20261231060000_whimwren_cv1_stop_v1.sql';
+const MIGRATION = '20261231070000_whimwren_cv1_stop_v1.sql';
 const hex = () => crypto.randomBytes(32).toString('hex');
 const sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 const cv1 = (proof) => `cv1:${sha256(`clued.credential-verifier.v1:${proof}`)}`;

@@ -176,7 +176,7 @@ Migration `20261008210000_credential_verifier_v1.sql` (P0-4 step 2a, Owner
 Decisions `1427642f` and `2ec964af`). Binding and Resource Center credential
 columns used to hold the value callers present, `sha256(token)`. Anyone who
 read a row could call as that Binding. The columns now hold a verifier. Since
-`20261231060000_whimwren_cv1_stop_v1.sql` the only accepted form is
+`20261231070000_whimwren_cv1_stop_v1.sql` the only accepted form is
 `'cv2:' || sha256('whimwren.credential-verifier.v2:' || proof)`; this section was
 written for the first form,
 `'cv1:' || sha256('clued.credential-verifier.v1:' || proof)`:
@@ -377,7 +377,7 @@ test inserts Bindings without it.
 
 ### Issuer credential separation candidate, 2026-10-09
 
-### The cv1 form ends (`20261231060000_whimwren_cv1_stop_v1.sql`)
+### The cv1 form ends (`20261231070000_whimwren_cv1_stop_v1.sql`)
 
 - A credential in use was converted to cv2 the next time it was presented. The
   file refuses to run while an active, unexpired issuer credential of a
@@ -385,7 +385,7 @@ test inserts Bindings without it.
 - It changes no row. It removes the conversion triggers and their two queue
   tables, and `credential_verifier_v1`. A credential still stored as cv1 stops
   working; issue a new one.
-- Rollback: `supabase/rollback/20261231060000_whimwren_cv1_stop_v1.rollback.sql` restores
+- Rollback: `supabase/rollback/20261231070000_whimwren_cv1_stop_v1.rollback.sql` restores
   the 15 saved definitions (`b8_fn14_backup_v1`, kind `cv1stop_function`) and the
   two tables, after which cv1 credentials work and convert again.
 
