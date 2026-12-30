@@ -19,7 +19,7 @@ export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.memory-sync": "1.0.1",
   "script.gated-proof-runtime": "1.0.7",
   "script.handover-external-driver": "1.1.0",
-  "script.workflow-source-profile": "1.0.10",
+  "script.workflow-source-profile": "1.0.11",
   "plugin.claude-code": "1.0.8",
   "script.whimwren-plugin-bundle": "1.0.12",
   "script.storage-google-redirect-cutover": "1.0.2",

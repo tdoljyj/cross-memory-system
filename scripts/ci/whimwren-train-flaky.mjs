@@ -159,7 +159,7 @@ async function attemptEventsOf(actions, { run, attempt }, listings, budget = nul
   const listing = await listings.get(run.id);
   if (!Array.isArray(listing?.artifacts) || listing.artifacts.length !== listing.total_count) skip('artifact_listing_incomplete');
   const selected = listing.artifacts.filter(item => typeof item?.name === 'string' && item.name.endsWith(`-${attempt}`)
-    && FLAKY_ARTIFACT_PREFIXES.some(prefix => item.name.startsWith(prefix) && item.name.length > prefix.length + `-${attempt}`.length));
+    && item.name.startsWith(FLAKY_ARTIFACT_PREFIX) && item.name.length > FLAKY_ARTIFACT_PREFIX.length + `-${attempt}`.length);
   if (budget) { if (selected.length > budget.left) throw budget; budget.left -= selected.length; }
   const events = [];
   for (const item of selected) {
