@@ -84,7 +84,7 @@ function v82Source() {
   assert.equal(leadRoles.source_version, 82);
   assert.equal(leadRoles.target_version, 83);
   assert.deepEqual(leadRoles.edits[0], { id: 'version', before: 'Contract version: 82', after: 'Contract version: 83' });
-  assert.equal(leadRoles.edits.length, 3);
+  assert.equal(leadRoles.edits.length, 4);
   assert.equal(sha256(source), leadRoles.target_document_normalized_sha256);
   let restored = source;
   for (const { id, before, after } of [...leadRoles.edits].reverse()) {
