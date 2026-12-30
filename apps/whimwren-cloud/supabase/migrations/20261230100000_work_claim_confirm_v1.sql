@@ -204,7 +204,13 @@ begin
       ||case when progress_ref is null or progress_ref=any(progress_refs) then array[m.progress_ref]
         else array[progress_ref,m.progress_ref] end end,
     expires_at=least(v_now+make_interval(secs=>(v_profile->>'lease_seconds')::integer),hard_deadline_at),
-    updated_at=v_now where claim_id=c.claim_id returning * into c;
+    updated_at=v_now where claim_id=c.claim_id;
+  -- The epoch change marks the claim pending; the key is already with its new
+  -- holder, so clear that at once, as work_claim_handover_deliver_v1 does.
+  update whimwren_private.work_claims_v1 set execution_handover_pending=false
+    where claim_id=c.claim_id returning * into c;
+  if c.key_ack_epoch is distinct from c.execution_epoch then
+    raise exception 'work_claim_move_epoch_mismatch' using errcode='XX000'; end if;
   insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
   values(b.user_id,b.id,c.context_key,'work_claim_renew','work_claim',c.claim_id::text,c.fence,
     jsonb_build_object('receipt_kind','WORK_CLAIM_MOVE_CONFIRMED','mode',m.mode,'claim_id',c.claim_id,'task_id',c.task_id,
@@ -430,10 +436,10 @@ $r$    if whimwren_private.work_claim_confirm_on_v1(c.holder_binding_id) and not
     v_old_fence:=c.fence;$r$),
     (91,'public','whimwren_work_claim_handover_v1',
 $a$  if not whimwren_private.work_claim_execution_enabled_v1() or r->>'status'<>'committed' then return r; end if;$a$,
-$r$  if not whimwren_private.work_claim_execution_enabled_v1() or r->>'status'<>'committed' or r ? 'key_status' then return r; end if;
-  if r#>>'{handover,receipt_kind}'='WORK_CLAIM_MOVE_PENDING' then
+$r$  if r#>>'{handover,receipt_kind}'='WORK_CLAIM_MOVE_PENDING' then
     return jsonb_build_object('status','rejected','error_code','work_claim_handover_text_already_delivered',
-      'receipt_id',r->'receipt_id'); end if;$r$),
+      'receipt_id',r->'receipt_id'); end if;
+  if not whimwren_private.work_claim_execution_enabled_v1() or r->>'status'<>'committed' or r ? 'key_status' then return r; end if;$r$),
     -- 10. Authorization, edits, storage and CI admission refuse a hold.
     (100,'whimwren_private','work_claim_execution_key_error_v1',
 $a$    when c.status <> 'ACTIVE' or c.expires_at <= clock_timestamp() then 'work_claim_not_active'$a$,
