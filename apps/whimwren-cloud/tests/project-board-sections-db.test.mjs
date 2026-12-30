@@ -541,15 +541,15 @@ async function addTask(project, title, { depends_on, status = 'active' } = {}) {
     status === 'completed' ? 'done' : status, minute]);
   return id;
 }
-async function addClaim(task, { lifetime = '1 hour', label = '台式机', session = null } = {}) {
+async function addClaim(task, { lifetime = '1 hour', label = '台式机', session = null, status = 'ACTIVE' } = {}) {
   const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,
     context_keys) values($1,'synthetic','board-agent',$2,$3,$4) returning id`,
   [owner, hash(), ['context:read'], ['*']])).rows[0].id;
   await admin.query(`insert into whimwren_private.work_claims_v1(claim_id,user_id,task_id,context_key,holder_binding_id,write_set,
     fence,issued_at,expires_at,hard_deadline_at,status,idempotency_key,holder_label,holder_session_ref)
     values($1,$2,$3,'global',$4,array['work/fixture/**'],1,clock_timestamp()-interval '1 day',clock_timestamp()+$5::interval,
-      clock_timestamp()+interval '1 day','ACTIVE',$6,$7,$8)`,
-  [uuid(), owner, task, binding, lifetime, `board-claim-${uuid()}`, label, session]);
+      clock_timestamp()+interval '1 day',$9,$6,$7,$8)`,
+  [uuid(), owner, task, binding, lifetime, `board-claim-${uuid()}`, label, session, status]);
   return binding;
 }
 let pullNumber = 0;
@@ -661,6 +661,42 @@ test('新看板：点名在最前，再按所在节、级别、先登记；一�
   assert.deepEqual(titles(answer), ['named', 'first', 'second', 'low', 'white', 'blank', 'tool', 'broken']);
   assert.deepEqual([answer.unread_rows, answer.tasks[0].owner_priority, answer.tasks[1].progress], [1, 60, '📋 一起做']);
   assert.deepEqual(answer.tasks.map(entry => entry.position), [1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('新看板：几种情况碰在一起时按定好的先后；点名会带急它的前置；已完成的后完成的在前', async () => {
+  const t = {};
+  const { project, fill } = await withRows({ queue: () => [
+    boardRow(1, '🟡', '🙋 等你点头', t.hand), boardRow(2, '🟡', '⏸️ 搁置', t.rest), boardRow(3, '🟡', '⛔ 卡住', t.stuck),
+    boardRow(4, '🟡', '📋', t.alone), boardRow(5, '🟡', '📋', t.base), boardRow(6, '🟡', '📋', t.child),
+  ].join('') });
+  for (const key of ['hand', 'rest', 'stuck', 'alone', 'base', 'draining', 'root']) t[key] = await addTask(project, key);
+  t.child = await addTask(project, 'child', { depends_on: [t.base] });
+  t.named = await addTask(project, 'named', { depends_on: [t.root] });
+  await addTask(project, '先完成', { status: 'completed' });
+  await addTask(project, '后完成', { status: 'completed' });
+  await fill();
+  // Waiting for the Owner wins over a claim and a pull request; paused wins over waiting for the Owner's answer.
+  await addClaim(t.hand);
+  await addPull(t.hand);
+  const binding = await addClaim(t.rest);
+  await admin.query(`with receipt as (insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,
+      object_type,object_id,version,metadata) values($1,$2,'global','owner_request_create','owner_request','fixture',1,'{}'::jsonb)
+      returning id)
+    insert into whimwren_private.owner_requests_v1(user_id,binding_id,idempotency_key,action,resources,task_id,status,created_at,
+      expires_at,receipt_id) select $1,$2,'board-'||gen_random_uuid(),'work_claim.extra_claims',
+      array['record:'||gen_random_uuid()],$3,'pending',clock_timestamp(),clock_timestamp()+interval '1 hour',receipt.id from receipt`,
+  [owner, binding, t.rest]);
+  // Somebody at work on a stuck row is at work; a claim being wound up still holds its task.
+  await addClaim(t.stuck);
+  await addClaim(t.draining, { status: 'DRAINING' });
+  await call(me, 'whimwren_priority_custom_set_v1', { record_id: t.named, priority: 60, base_version: 0 });
+
+  const answer = await readBoard(project);
+  assert.deepEqual(answer.tasks.map(entry => [entry.title, entry.state]), [
+    ['root', 'todo'], ['base', 'todo'], ['stuck', 'in_progress'], ['alone', 'todo'], ['draining', 'in_progress'],
+    ['hand', 'waiting_owner'], ['named', 'waiting_dependency'], ['child', 'waiting_dependency'], ['rest', 'paused']]);
+  assert.equal(answer.tasks[0].owner_priority, undefined);
+  assert.deepEqual(titles(await readBoard(project, { filter: 'completed' })), ['后完成', '先完成']);
 });
 
 test('新看板：能按我的、待做、等你筛，分页不丢不重，错误的参数被拒', async () => {
