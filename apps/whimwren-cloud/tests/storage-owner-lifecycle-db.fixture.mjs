@@ -664,7 +664,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       try{
         await db.query("update whimwren_private.issuer_credentials_v1 set state='retired',retired_at=clock_timestamp() where issuer_id=(select id from whimwren_private.issuer_identities_v1 where legacy_key=$1 and kind='storage')",[proof]);
         await db.query("insert into whimwren_private.issuer_credentials_v1(issuer_id,generation,verifier,state,activated_at) select id,2,$2,'active',clock_timestamp() from whimwren_private.issuer_identities_v1 where legacy_key=$1 and kind='storage'",
-          [proof,'cv2:'+sha('whimwren.credential-verifier.v2:'+rotated)]);
+          [proof,'cv1:'+sha('clued.credential-verifier.v1:'+rotated)]);
         await db.query("set local role authenticated");await login(db);
         const input={action:'prepare_credential',connection_id:r.connection,operation:'probe'};
         const current=await call(input,db,rotated);assert.equal(current.connection_id,r.connection);
