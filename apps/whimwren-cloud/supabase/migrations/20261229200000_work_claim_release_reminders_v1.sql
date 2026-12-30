@@ -96,6 +96,11 @@ declare
 $a$    'active_work_claims',v_claims,'tasks_left_open',whimwren_private.tasks_left_open_v1(v_binding.user_id,v_scope),$a$,
 $r$    'active_work_claims',v_claims,'tasks_left_open',whimwren_private.tasks_left_open_v1(v_binding.user_id,v_scope),
     'unreleased_work_claims',whimwren_private.work_claim_session_unreleased_v1(p_token_hash,p_input),$r$],
+    array['public.whimwren_work_claims_active_v1(text,jsonb)',
+$a$    'active_work_claims',v_claims,
+$a$,
+$r$    'active_work_claims',v_claims,
+    'unreleased_work_claims',whimwren_private.work_claim_session_unreleased_v1(p_token_hash,p_input),$r$],
     array['public.whimwren_mcp_commit_checkpoint(text,jsonb)',
 $a$begin
   return whimwren_private.whimwren_mcp_commit_checkpoint_explicit_context(
@@ -120,10 +125,14 @@ begin
   for i in 1..array_length(patches,1) loop
     -- Some production bodies carry CRLF line breaks; the anchors are LF.
     body:=replace(pg_get_functiondef(patches[i][1]::regprocedure),E'\r\n',E'\n');
-    if length(body)-length(replace(body,patches[i][2],''))<>length(patches[i][2]) then
+    if length(body)-length(replace(body,patches[i][2],''))=0 then
+      -- No match for this alternative; skip it.
+      null;
+    elsif length(body)-length(replace(body,patches[i][2],''))<>length(patches[i][2]) then
       raise exception 'work_claim_release_reminders_anchor_mismatch: % %',i,patches[i][1];
+    else
+      execute replace(body,patches[i][2],patches[i][3]);
     end if;
-    execute replace(body,patches[i][2],patches[i][3]);
   end loop;
 end $migration$;
 

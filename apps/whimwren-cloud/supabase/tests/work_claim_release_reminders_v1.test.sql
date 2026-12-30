@@ -50,6 +50,7 @@ select ok(position('unreleased_work_claims' in pg_temp.rr_body('public.whimwren_
 -- 五、运行时 fixture：一个用户、一个 binding、若干 task 与 claim。
 insert into auth.users(id,aud,role,email,created_at,updated_at)
   values ('aaaaaaaa-0000-4000-8000-000000000001','authenticated','authenticated','rr-test@example.test',now(),now());
+-- raw-binding-grants: a raw Binding needs an explicit grant since migration 20261009050000.
 insert into public.whimwren_agent_bindings(id,user_id,vendor,agent_name,token_hash,scopes)
   values ('bbbbbbbb-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000001',
     'test','release-reminder-test',repeat('ab',32),array['context:read','context:write']);
