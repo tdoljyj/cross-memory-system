@@ -594,8 +594,8 @@ test('新看板：没有设置看板的项目也能读，六种状态加暂停�
   // An open pull request outlives the claim that opened it; a merged or closed one says nothing about new work.
   await addClaim(t.lapsed, { lifetime: '-1 hour' });
   await addPull(t.lapsed);
-  // 'unknown' says only that nobody has seen the pull request on GitHub yet: its number may be wrong. It counts while
-  // the claim that named it is live, and no longer, or the task would wait for ever.
+  // 'unknown' says only that CI has not reported on the pull request yet: its number may be wrong. It counts while the
+  // claim that named it is live, and no longer, or the task would wait for ever.
   await addClaim(t.unseen);
   await addPull(t.unseen, 'unknown');
   await addClaim(t.phantom, { lifetime: '-1 hour' });
