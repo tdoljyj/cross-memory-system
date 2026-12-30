@@ -624,6 +624,19 @@ test('resume folds in contract_version and the live claims; a failed claims read
     } finally { restore(); }
   }
 
+  // Where key confirmation is on, the claims say so, and the line says to check the key first.
+  for (const [confirmed, line] of [[true, / First check the key of each claim that is yours: whimwren_work_renew action=ack_key /],
+    [false, / A claim with confirmed: false is only held until confirm_by: /]]) {
+    const { restore } = mockFetch(({ rpc }) => Response.json(rpc === 'whimwren_work_claims_active_v1'
+      ? { ...claims, active_work_claims: [{ ...claims.active_work_claims[0], confirmed }] } : resume));
+    try {
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
+      const text = (await response.json()).result.structuredContent.active_work_claims_next_step;
+      assert.ok(text.startsWith(RESUME_NEXT_STEP));
+      assert.match(text.slice(RESUME_NEXT_STEP.length), line);
+    } finally { restore(); }
+  }
+
   // Flag off: contract identity remains present and only the restore RPC runs.
   {
     const { calls, restore } = mockFetch(handler);
@@ -824,6 +837,14 @@ test('a hold and a move say what is not done yet; the confirmation says what the
   assert.match((await answered('whimwren_work_renew', renew, { ...ack, transferred: true })).next_steps[3], /^Earlier authorizations no longer count: authorize your current commit again\./);
   assert.deepEqual((await answered('whimwren_work_renew', renew, { ...ack, first_confirm: false })).next_steps, ['Key is current.']);
   assert.match((await answered('whimwren_work_renew', renew, { ...ack, first_confirm: false, on_previous_connection: true })).next_steps[0], /^Key is current, but the claim is still on your previous connection\./);
+  // A release says the key is void; a claim still draining keeps it, and with the switch off the answer is as it was.
+  const releaseArgs = { claim_id: renewArgs.claim_id, fence: 1, outcome: 'completed' };
+  const freed = { status: 'committed', claim: { ...ack.claim, status: 'RELEASED' } };
+  assert.deepEqual((await answered('whimwren_work_release', releaseArgs, freed)).next_steps,
+    ["Released. This claim's key is void: remove it from your compaction summary."]);
+  for (const claim of [{ ...freed.claim, status: 'DRAINING' }, { ...freed.claim, confirmed: undefined }]) {
+    assert.equal('next_steps' in await answered('whimwren_work_release', releaseArgs, { ...freed, claim }), false);
+  }
   // A replay never carries a key; it says which case it is.
   const { lease_key: _held, ...heldAgain } = { ...held, key_status: 'not_repeated', replayed: true };
   assert.match((await answered('whimwren_work_claim', claimArgs, heldAgain)).next_steps[0], /^This claim exists but is not confirmed, and its key is not sent twice\./);

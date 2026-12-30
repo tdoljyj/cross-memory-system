@@ -342,7 +342,10 @@ declare m public.whimwren_memories%rowtype; v_op text:=p_input->>'operation'; v_
 begin
   -- Read by the trigger that notes when a decision changed; cleared right after the write.
   perform pg_catalog.set_config('whimwren.decision_wording_only',case when v_wording then lower(p_input->>'id') else '' end,true);
-  if p_binding is null or whimwren_private.decision_notice_mode_v1(p_user,coalesce(v_scope,''))='off' then return null; end if;
+  if p_binding is null then return null; end if;
+  -- A change of wording is noted whatever this scope's setting: a decision made
+  -- in one scope is also asked about in others.
+  if not v_wording and whimwren_private.decision_notice_mode_v1(p_user,coalesce(v_scope,''))='off' then return null; end if;
   -- The same request again gets its first answer, whatever has been decided since.
   if exists(select 1 from public.whimwren_audit_receipts r where r.user_id=p_user and r.operation_family='record_mutation'
       and r.idempotency_key=btrim(coalesce(p_input->>'idempotency_key','')) and r.owns_idempotency_key) then return null; end if;
@@ -440,6 +443,9 @@ create function whimwren_private.decision_notice_push_v1(p_token_hash text,p_kin
 language plpgsql security definer set search_path='' as $$
 declare b public.whimwren_agent_bindings%rowtype; v_user uuid; v_live jsonb; v_recent jsonb; v_hidden integer; v_count integer;
 begin
+  -- Off for everyone here: nothing more is read.
+  if not exists(select 1 from whimwren_private.decision_notice_settings_v1 s where s.context_key=p_scope and s.mode<>'off') then
+    return p_result; end if;
   b:=whimwren_private.resolve_binding(p_token_hash,'context:read',p_scope);
   if whimwren_private.decision_notice_mode_v1(b.user_id,p_scope)='off' then return p_result; end if;
   begin

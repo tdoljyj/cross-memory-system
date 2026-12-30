@@ -2971,7 +2971,9 @@ function startResponseReminders(request: Request, env: ContinuityEnv, args: unkn
   if (!responseRemindersEnabled(env)) return null;
   const token = bearerToken(request);
   if (!token) return null;
-  const input = { scope: stringArg(args, "scope") ?? stringArg(args, "context_key") ?? "global" };
+  // No scope named: the database picks one this connection reads.
+  const scope = stringArg(args, "scope") ?? stringArg(args, "context_key");
+  const input = scope ? { scope } : {};
   return (async () => {
     const caller = await sha256(token);
     return await readResponseReminders(caller, async () => sanitizeWhimwrenResult(hasBindingTokenPrefix(token)

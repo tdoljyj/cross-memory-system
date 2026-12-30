@@ -136,6 +136,13 @@ begin
     'key_status','confirm_to_move','confirm_by',v_deadline,'claim',whimwren_private.work_claim_view(c));
 end $$;
 
+-- The Task was closed while the key was still unconfirmed: there is nothing to confirm.
+create function whimwren_private.work_claim_task_ended_v1(c whimwren_private.work_claims_v1) returns boolean
+language sql stable security definer set search_path='' as $$
+  select exists(select 1 from public.whimwren_memories t where t.user_id=c.user_id and t.id=c.task_id
+    and t.lifecycle_status<>'active')
+$$;
+
 -- ack_key with a live pending key: checks again, then moves the claim in one
 -- update (holder, key, version, epoch, lease). Nothing is moved on a refusal.
 create function whimwren_private.work_claim_move_confirm_v1(b public.whimwren_agent_bindings,
@@ -152,6 +159,8 @@ declare v_now timestamptz:=pg_catalog.clock_timestamp(); v_profile jsonb:=whimwr
 begin
   if m.mode='web' and v_label is null then
     raise exception 'work_claim_holder_label_required' using errcode='22023'; end if;
+  if m.mode='web' and v_session is null then
+    raise exception 'work_claim_holder_session_ref_required' using errcode='22023'; end if;
   if m.mode='handover' then
     select * into r from whimwren_private.work_claim_handover_requests_v1
       where user_id=b.user_id and request_id=m.request_id for update;
@@ -159,6 +168,7 @@ begin
   end if;
   v_code:=case
     when c.status<>'ACTIVE' or c.expires_at<=v_now then 'work_claim_not_active'
+    when whimwren_private.work_claim_task_ended_v1(c) then 'work_claim_task_closed'
     when m.target_binding_id is not null and m.target_binding_id<>b.id then 'work_claim_handover_receiver_invalid'
     when m.started_epoch<>c.execution_epoch or c.execution_handover_pending
       or whimwren_private.work_claim_hold_v1(c) then 'work_claim_handover_stale'
@@ -297,6 +307,10 @@ $a$  update whimwren_private.work_claims_v1 set key_ack_at=coalesce(key_ack_at,v
     key_ack_epoch=coalesce(key_ack_epoch,execution_epoch)
     where claim_id=c.claim_id returning * into c;$a$,
 $r$  v_first:=whimwren_private.work_claim_hold_v1(c);
+  if v_first and whimwren_private.work_claim_task_ended_v1(c) then
+    return whimwren_private.work_claim_reject_log_v1(v_binding,v_scope,c.task_id,c.claim_id,
+      'work_claim_renew','work_claim_task_closed',
+      jsonb_build_object('claim',whimwren_private.work_claim_view(c),'task_id',c.task_id)); end if;
   update whimwren_private.work_claims_v1 set key_ack_at=coalesce(key_ack_at,v_now),
     key_ack_epoch=coalesce(key_ack_epoch,execution_epoch),
     confirmed_at=case when v_first then v_now else confirmed_at end,
@@ -552,6 +566,8 @@ end $patch$;
 revoke all on function whimwren_private.work_claim_confirm_on_v1(uuid)
   from public, anon, authenticated, service_role, clued_worker_gateway;
 revoke all on function whimwren_private.work_claim_hold_v1(whimwren_private.work_claims_v1)
+  from public, anon, authenticated, service_role, clued_worker_gateway;
+revoke all on function whimwren_private.work_claim_task_ended_v1(whimwren_private.work_claims_v1)
   from public, anon, authenticated, service_role, clued_worker_gateway;
 revoke all on function whimwren_private.work_claim_pending_key_v1(uuid,text)
   from public, anon, authenticated, service_role, clued_worker_gateway;

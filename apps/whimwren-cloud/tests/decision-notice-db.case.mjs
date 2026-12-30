@@ -268,6 +268,15 @@ test('new decisions reach the work they concern',
       committed(await change(first, 'decision', { content: 'Same thing, other words' }, { ...owner, wording_only: true }));
       assert.equal(await refOf(first), firstRef);
       committed(await authorize('a', held));
+      // Decided in a scope that is off, asked about here: the note that only the wording changed is kept there too.
+      const wide = await decide('Global decision', { scope: 'global' }), wideRef = await refOf(wide), logged = await count('log');
+      const reword = { ...owner, scope: 'global', wording_only: true, idempotency_key: uuid(), base_version: await version(wide) };
+      for (let i = 0; i < 2; i += 1) committed(await change(wide, 'decision', { content: 'Global, other words' }, reword));
+      assert.equal(await refOf(wide), wideRef);
+      assert.equal(await count('log'), logged + 1, 'a repeat of the request is not noted twice');
+      const log = await lastLog();
+      assert.deepEqual([log.gate, log.context_key, log.subject_id, log.mode], ['wording_only', 'global', wide, 'off']);
+      await admin.query("update whimwren_private.decision_notice_decisions_v1 set changed_at=now()-interval '30 days' where decision_id=$1", [wide]);
       committed(await change(first, 'decision', { content: 'Something else now' }, owner));
       const changedRef = await refOf(first);
       assert.notEqual(changedRef, firstRef);

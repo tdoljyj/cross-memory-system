@@ -431,6 +431,8 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       let holder = committed(await renew('a', h.claim, { lease_key: h.key })).claim;
       committed(await authorize('a', holder, h.key));
       await assert.rejects(ack('b', h.claim.claim_id, answer.lease_key), /work_claim_holder_label_required/);
+      await assert.rejects(ack('b', h.claim.claim_id, answer.lease_key, { holder_label: 'new session' }),
+        /work_claim_holder_session_ref_required/);
       const moved = committed(await ack('b', h.claim.claim_id, answer.lease_key,
         { holder_label: 'new session', holder_session_ref: 'session-new' }));
       assert.deepEqual([moved.claim.holder_label, moved.claim.holder_session_ref, moved.claim.holder_binding_id, moved.claim.fence],
@@ -440,6 +442,22 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       const listed = (await native('whimwren_work_claims_owner_list_v1', {})).claims.find((x) => x.claim_id === h.claim.claim_id);
       assert.deepEqual([listed.confirmed, 'pending_move' in listed], [true, false]);
       committed(await release('b', moved.claim, { lease_key: answer.lease_key }));
+    });
+
+    await t.test('a Task closed before the confirmation: nothing is confirmed or moved', async () => {
+      const end = (id) => admin.query("update public.whimwren_memories set lifecycle_status='completed' where id=$1", [id]);
+      const h = await held('a', 'closed while held');
+      await end(h.input.task_id);
+      rejected(await ack('a', h.claim.claim_id, h.key), 'work_claim_task_closed');
+      assert.equal((await row(h.claim.claim_id)).confirmed_at, null);
+      const m = await confirmed('b', 'closed while moving');
+      const move = committed(await renew('a', m.claim, { lease_key: m.key }));
+      await end(m.input.task_id);
+      rejected(await ack('a', m.claim.claim_id, move.lease_key), 'work_claim_task_closed');
+      assert.equal((await row(m.claim.claim_id)).holder_binding_id, ids.b);
+      // A repeated confirmation of a claim is still answered: it changes nothing.
+      assert.equal(committed(await ack('b', m.claim.claim_id, m.key)).first_confirm, false);
+      committed(await release('a', h.claim)); committed(await release('b', m.claim, { lease_key: m.key }));
     });
 
     await t.test('13, 19: opening and closing the switch leaves nobody stuck', async () => {
@@ -487,6 +505,12 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       const due = await reminders('c');
       assert.deepEqual(due, { status: 'ok', active: true, key_reminder: true });
       assert.equal(JSON.stringify(due).includes(h.key), false);
+      // A connection for one project, and a call that names no scope.
+      const project = `project:${uuid()}`;
+      await admin.query('update public.whimwren_agent_bindings set context_keys=$2 where id=$1', [ids.c, [project]]);
+      assert.deepEqual(await reminders('c', {}), due);
+      await admin.query("update public.whimwren_agent_bindings set context_keys=array['*'] where id=$1", [ids.c]);
+      assert.deepEqual(await reminders('c', {}), due);
       await openFor(false, []);
       assert.deepEqual(await reminders('c'), { status: 'ok', active: false, key_reminder: false });
       for (const role of ['anon', 'authenticated', 'service_role']) {
@@ -511,7 +535,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
         const open = (await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
           where n.nspname='whimwren_private' and p.proname=any($2) and has_function_privilege($1,p.oid,'execute')`,
-        [role, ['work_claim_confirm_on_v1', 'work_claim_hold_v1', 'work_claim_confirm_view_v1', 'work_claim_move_start_v1',
+        [role, ['work_claim_confirm_on_v1', 'work_claim_hold_v1', 'work_claim_task_ended_v1', 'work_claim_confirm_view_v1', 'work_claim_move_start_v1',
           'work_claim_move_confirm_v1', 'work_claim_confirm_policy_set_v1', 'work_claim_pending_move_clear_v1']])).rows;
         assert.deepEqual(open, [], role);
         for (const table of ['work_claim_confirm_policy_v1', 'work_claim_pending_moves_v1']) {

@@ -5,9 +5,17 @@
 -- stop asking for a minute. Titles, keys and claim ids are never in the answer.
 create function public.whimwren_response_reminders_v1(p_token_hash text,p_input jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare b public.whimwren_agent_bindings%rowtype;
+declare b public.whimwren_agent_bindings%rowtype; v_scope text:=p_input->>'scope';
 begin
-  b:=whimwren_private.resolve_binding(p_token_hash,'context:read',coalesce(p_input->>'scope','global'));
+  -- A call that names no scope is asked about one this connection reads: a
+  -- connection for one project has no 'global'. resolve_binding still decides.
+  if v_scope is null then
+    select case when 'global'=any(r.scopes) or '*'=any(r.scopes) then 'global' else r.scopes[1] end into v_scope
+      from public.whimwren_agent_bindings x
+      cross join lateral (select whimwren_private.binding_read_scopes_v2(x.user_id,x.id) scopes) r
+      where x.token_hash=any(whimwren_private.credential_verifiers_v2(p_token_hash));
+  end if;
+  b:=whimwren_private.resolve_binding(p_token_hash,'context:read',coalesce(v_scope,'global'));
   return jsonb_build_object('status','ok',
     'active',whimwren_private.work_claim_confirm_on_v1(b.id),
     -- Another session of the same connection reads it too, so it names no claim.
