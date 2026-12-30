@@ -18,6 +18,7 @@
   "apps/whimwren-cloud/tests/authorization-roles-ui.test.mjs": 1,
   "apps/whimwren-cloud/tests/binding-role-single-reader-db.test.mjs": 13,
   "apps/whimwren-cloud/tests/binding-roles-ui.test.mjs": 1,
+  "apps/whimwren-cloud/tests/board-read-tool.test.mjs": 1,
   "apps/whimwren-cloud/tests/bootstrap-ordinary-gitleaks-successor.test.mjs": 2,
   "apps/whimwren-cloud/tests/checkpoint-backlog-controls-db.test.mjs": 4,
   "apps/whimwren-cloud/tests/checkpoint-idempotency-db.test.mjs": 1,
