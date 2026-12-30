@@ -114,6 +114,7 @@ import { withSimilarTaskHints } from "./similar-tasks";
 import { confirmationHint, expectedRecordRequest, isRecordFieldError, isTrue, projectReceivedFields, receivedRecordFields, recordFieldFaults,
   RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
+import { boardRpcByTool, boardToolPolicies, boardTools } from "./board";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
 import { WHIMWREN_COMPONENTS_SCHEMA, WHIMWREN_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
@@ -1707,6 +1708,7 @@ const tools = [
   ...integrationTools,
   ...modelDomainTools,
   ...rulesBriefTools,
+  ...boardTools,
 ] as const;
 
 // 489152fa B6 batch 1: the known tool names for the publication boundary's
@@ -1852,6 +1854,7 @@ export const publicToolPolicies = {
   ...integrationToolPolicies,
   ...modelDomainToolPolicies,
   ...rulesBriefToolPolicies,
+  ...boardToolPolicies,
 } as const satisfies Record<PublicToolName, PublicToolPolicy>;
 
 // The same annotations are published by tools/list. callTool has already
@@ -2035,6 +2038,7 @@ const rpcByTool = {
   ...workClaimRpcByTool,
   whimwren_script_identity_register: "whimwren_script_identity_register_v1",
   ...agentMessageRpcByTool,
+  ...boardRpcByTool,
 } as const;
 
 
@@ -2189,9 +2193,9 @@ async function callRpc(
   const supplied = typeof args === "object" && args ? args : {};
   // Hosts append reserved MCP annotations inside tool arguments. They are
   // transport context, never work-claim intent, authority or receiving proof
-  // (nor part of an Owner Pin or custom priority request).
+  // (nor part of an Owner Pin, a custom priority request or a board read).
   // Keep the business RPC's strict allowlist and every other argument intact.
-  const payload = (name in workClaimRpcByTool || name === "whimwren_mtpe_owner_pin") && !Array.isArray(supplied)
+  const payload = (name in workClaimRpcByTool || name in boardRpcByTool || name === "whimwren_mtpe_owner_pin") && !Array.isArray(supplied)
     ? Object.fromEntries(Object.entries(supplied).filter(([key]) => key !== "_meta"))
     : name === "whimwren_project_mutate" ? withBooleanCreateConfirmation(supplied) : supplied;
   if (name === "whimwren_record_list") validateRecordListInput(payload);
