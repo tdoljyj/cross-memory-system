@@ -21,7 +21,7 @@ import { gateFindings } from './whimwren-work-admission.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const load = () => import('./whimwren-train-flaky.mjs');
 const REPO = 'owner/repo';
-const LINUX = '.github/workflows/whimwren-required-tests.yml', WINDOWS = '.github/workflows/whimwren-required-tests-windows.yml';
+const LINUX = '.github/workflows/clued-required-tests.yml', WINDOWS = '.github/workflows/clued-required-tests-windows.yml';
 const S = 'clued-train/staging';
 // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
 const NEW_S = 'whimwren-train/staging';
@@ -203,7 +203,7 @@ const NEW_WINDOWS = '.github/workflows/whimwren-required-tests-windows.yml';
 test('F6 只认新旧两份重套件工作流在 S 分支上 push 触发、已结束的运行', async () => {
   const { recordTrainFlaky } = await load();
   const runs = [run(50, 1), run(51, 1, LINUX, { head_branch: 'main' }), run(52, 1, LINUX, { event: 'workflow_dispatch' }),
-    run(53, 1, '.github/workflows/whimwren-boarding.yml'), run(54, 1, LINUX, { status: 'in_progress' })];
+    run(53, 1, '.github/workflows/clued-boarding.yml'), run(54, 1, LINUX, { status: 'in_progress' })];
   // B7-2：新前缀的暂存分支 whimwren-train/staging 上的运行（56）也认；分支序 [新, 旧]，每条分支各查四份工作流。
   const h = harness({ runs: { [LINUX]: runs, [NEW_LINUX]: [run(56, 1, NEW_LINUX, { head_branch: NEW_S }), run(55, 1, NEW_LINUX)],
     [WINDOWS]: [run(60, 1, WINDOWS, { event: 'pull_request' })], [NEW_WINDOWS]: [run(61, 1, NEW_WINDOWS)] },
@@ -215,13 +215,13 @@ test('F6 只认新旧两份重套件工作流在 S 分支上 push 触发、已�
     .map(u => [u.pathname, Object.fromEntries(u.searchParams)]);
   assert.deepEqual(lists, [
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
-    [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
-    [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests-windows.yml/runs`, { branch: NEW_S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
-    [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
-    [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
   ]);
 });
 

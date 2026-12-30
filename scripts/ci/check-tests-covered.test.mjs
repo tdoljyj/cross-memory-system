@@ -120,12 +120,12 @@ test('B4 rename: whimwren.ci-uncovered-tests/2 is the same shrinking rule as the
   ['scripts/ci/ci-uncovered-tests.json: schema must stay whimwren.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
 });
 
-// B8 renames (whimwren -> whimwren): an entry, or a file under a sealed archive, that git sees as renamed from one of the base
+// Renames (old -> whimwren): an entry, or a file under a sealed archive, that git sees as renamed from one of the base
 // (baseline.renames: new path -> old path, readBaseline's git diff -M) is that one; anything beyond the rename still fails.
 test('the uncovered table only shrinks across a rename: a pure rename passes, a rename plus a new entry fails', (t) => {
   const files = { 't/a.test.mjs': '', 'u/whimwren-b.test.mjs': '', 'u/c.test.mjs': '' };
-  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/whimwren-b.test.mjs')] },
-    files: ['t/a.test.mjs', 'u/whimwren-b.test.mjs', 'u/c.test.mjs'], renames: new Map([['u/whimwren-b.test.mjs', 'u/whimwren-b.test.mjs']]) };
+  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/old-b.test.mjs')] },
+    files: ['t/a.test.mjs', 'u/old-b.test.mjs', 'u/c.test.mjs'], renames: new Map([['u/whimwren-b.test.mjs', 'u/old-b.test.mjs']]) };
   const renamed = { 't/a.test.mjs': '', 'u/whimwren-b.test.mjs': '' };
   assert.deepEqual(fixture(t, renamed, { table: { schema: SHRINKS, tests: [entry('u/whimwren-b.test.mjs')] }, baseline }).problems, []);
   assert.deepEqual(fixture(t, files, { table: { schema: SHRINKS, tests: [entry('u/c.test.mjs'), entry('u/whimwren-b.test.mjs')] }, baseline }).problems,
@@ -136,8 +136,8 @@ test('the uncovered table only shrinks across a rename: a pure rename passes, a 
   // A sealed archive: a renamed file is the base's file; a new one beside it still fails.
   const sealedFiles = { 't/a.test.mjs': '', 'old/whimwren-b.test.mjs': '', 'old/new.test.mjs': '' };
   const table = { schema: SHRINKS, tests: [entry('old/**', { kind: 'archive' })] };
-  assert.deepEqual(fixture(t, sealedFiles, { table, baseline: { base: 'b1', table, files: ['t/a.test.mjs', 'old/whimwren-b.test.mjs'],
-    renames: new Map([['old/whimwren-b.test.mjs', 'old/whimwren-b.test.mjs']]) } }).problems,
+  assert.deepEqual(fixture(t, sealedFiles, { table, baseline: { base: 'b1', table, files: ['t/a.test.mjs', 'old/old-b.test.mjs'],
+    renames: new Map([['old/whimwren-b.test.mjs', 'old/old-b.test.mjs']]) } }).problems,
   ['old/new.test.mjs: the base (b1) does not have it; the archive old/** is sealed and takes no new test: make a required suite run it']);
 });
 
@@ -151,18 +151,18 @@ test('readBaseline reads the renames from git: a moved or edited-but-paired file
   };
   const body = (name) => `import test from '${RUNNER}';\n${Array.from({ length: 20 }, (_, i) => `test('${name} ${i}', () => {});`).join('\n')}\n`;
   mkdirSync(path.join(root, 'u'), { recursive: true });
-  for (const name of ['whimwren-a', 'whimwren-b', 'whimwren-c']) writeFileSync(path.join(root, `u/${name}.test.mjs`), body(name));
+  for (const name of ['old-a', 'old-b', 'old-c']) writeFileSync(path.join(root, `u/${name}.test.mjs`), body(name));
   git('init', '-q');
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
   const base = git('rev-parse', 'HEAD');
-  git('mv', 'u/whimwren-a.test.mjs', 'u/whimwren-a.test.mjs');
-  git('mv', 'u/whimwren-b.test.mjs', 'u/whimwren-b.test.mjs');
-  writeFileSync(path.join(root, 'u/whimwren-b.test.mjs'), body('whimwren-b').replace("test('whimwren-b 0'", "test('whimwren-b 0'"));
-  writeFileSync(path.join(root, 'u/whimwren-c.test.mjs'), body('whimwren-c'));
+  git('mv', 'u/old-a.test.mjs', 'u/whimwren-a.test.mjs');
+  git('mv', 'u/old-b.test.mjs', 'u/whimwren-b.test.mjs');
+  writeFileSync(path.join(root, 'u/whimwren-b.test.mjs'), body('old-b').replace("test('old-b 0'", "test('whimwren-b 0'"));
+  writeFileSync(path.join(root, 'u/whimwren-c.test.mjs'), body('old-c'));
   git('add', '-A');
   assert.deepEqual([...covered.readBaseline(root, base).renames].sort(),
-    [['u/whimwren-a.test.mjs', 'u/whimwren-a.test.mjs'], ['u/whimwren-b.test.mjs', 'u/whimwren-b.test.mjs']]);
+    [['u/whimwren-a.test.mjs', 'u/old-a.test.mjs'], ['u/whimwren-b.test.mjs', 'u/old-b.test.mjs']]);
 });
 
 test('an archive pattern is sealed: a test file the base does not have fails even where the pattern matches it', (t) => {

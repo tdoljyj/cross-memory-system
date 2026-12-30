@@ -776,40 +776,13 @@ test('the cache is on the data drive, not under the home directory on the system
   assert.equal(realpathLoose(path.join(dir, 'link', 'a', 'b')), path.join(real, 'a', 'b'));
 });
 
-// Whimwren 改名 B7: a machine that has not moved its data yet keeps using it under the names from before the rename.
-test('before a machine moves them, the old variables, the old \\whimwren-dev and the old cache folder are still used', (t) => {
+test('WHIMWREN_LOCAL_VERIFY_HOME is more specific than the data root; with drives only guessed, the one that has the data directory is used', () => {
   const win = { platform: 'win32', systemDrive: 'C:' };
-  const only = (...dirs) => (dir) => dirs.includes(dir);
-  // variables: the new name wins, the old one alone still counts
-  assert.equal(dataRoot({ WHIMWREN_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/old-root'), 'WHIMWREN_DEV_ROOT alone');
-  assert.equal(dataRoot({ WHIMWREN_DEV_ROOT: path.resolve('/new-root'), WHIMWREN_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/new-root'), 'the new variable first');
-  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/old-own'), 'WHIMWREN_LOCAL_VERIFY_HOME alone');
-  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/new-own'), 'the new variable first');
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/old-root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own') }, '/home/me'), path.resolve('/new-own'), 'the cache variable is still the more specific one');
-  // the data directory: an old \whimwren-dev is used only where no fixed drive has a \whimwren-dev
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'not moved yet');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\whimwren-dev', 'D:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'both: the new one');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('D:\\whimwren-dev', 'E:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'a new one on any drive retires the old one; the drive is chosen as before');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('E:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'an old one the old code would not have used either');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/own') }, '/home/me'), path.resolve('/own'));
   const guessed = ['C:', 'D:', 'E:'];
   guessed.guessed = true;
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\whimwren-dev') }), path.win32.join('E:\\', 'whimwren-dev'), 'guessed drives: where the old one is');
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\whimwren-dev', 'E:\\whimwren-dev') }), path.win32.join('E:\\', 'whimwren-dev'), 'guessed drives: the new one there');
-  // the cache folder under the data root (or ~/.cache): whimwren-local-verify only with no whimwren-local-verify beside it
-  const root = path.resolve('/dev-root'), cache = path.join(root, 'cache');
-  const at = (...names) => ({ exists: only(...names.map((name) => path.join(cache, name))) });
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('whimwren-local-verify')), path.join(cache, 'whimwren-local-verify'), 'not renamed yet');
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('whimwren-local-verify', 'whimwren-local-verify')), path.join(cache, 'whimwren-local-verify'), 'both: the new one');
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at()), path.join(cache, 'whimwren-local-verify'), 'neither: the new one');
-  assert.equal(cacheHome({}, '/home/me', { platform: 'linux', exists: only(path.join('/home/me', '.cache', 'whimwren-local-verify')) }),
-    path.resolve('/home/me', '.cache', 'whimwren-local-verify'), 'under the home directory too');
-  // and on a real directory tree, through the default existence check
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-old-names-')));
-  t.after(() => removeTestDirectory(dir));
-  fs.mkdirSync(path.join(dir, 'cache', 'whimwren-local-verify'), { recursive: true });
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'whimwren-local-verify'));
-  fs.mkdirSync(path.join(dir, 'cache', 'whimwren-local-verify'));
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'whimwren-local-verify'));
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: (dir) => dir === 'E:\\whimwren-dev' }), path.win32.join('E:\\', 'whimwren-dev'));
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: () => false }), path.win32.join('D:\\', 'whimwren-dev'));
 });
 
 test('a run says when the system drive is below the CI watchdog resume level, or holds the cache', () => {
@@ -837,9 +810,6 @@ test('the system drive levels are the node governance standard\'s for a CI host;
   assert.equal(at('Somebody-Else'), null, 'not a CI host');
   assert.deepEqual(at('Somebody-Else', { WHIMWREN_CI_RESUME_FREE_GB: '90' }), { suspend: null, resume: 90 }, 'the variable names a level for any machine');
   assert.deepEqual(at('Desk-A', { WHIMWREN_CI_RESUME_FREE_GB: '0' }).resume, 0);
-  // Whimwren 改名 B4: the new name first; the old one alone still works (above).
-  assert.deepEqual(at('Somebody-Else', { WHIMWREN_CI_RESUME_FREE_GB: '80' }), { suspend: null, resume: 80 }, 'the new name');
-  assert.equal(at('Desk-A', { WHIMWREN_CI_RESUME_FREE_GB: '0', WHIMWREN_CI_RESUME_FREE_GB: '90' }).resume, 0, 'a non-empty new name wins');
   assert.equal(watchdogLevels({ hostname: 'x', env: {}, readText: () => { throw new Error('no profiles'); } }), null, 'outside a checkout');
   assert.deepEqual(watchdogLevels({ hostname: 'DESK-W-591', env: {} }), { suspend: 10, resume: 15 }, 'the real profile and standard');
 });
