@@ -1,5 +1,5 @@
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
-import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { allowTestIssuerCredentials, CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -218,7 +218,10 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     const m0Valid = await nativeOne('whimwren_user_context_pack', { manifest_id: m0.manifest.id });
     assert.deepEqual([m0Valid.status, m0Valid.revalidation, m0Valid.pack_digest], ['ok', 'VALID', m0.pack_digest],
       JSON.stringify(m0Valid));
-    for (const name of migrations.slice(b8Index)) await apply(name);
+    for (const name of migrations.slice(b8Index)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, [tokenA]);
+      await apply(name);
+    }
     policySchema = 'whimwren.context-policy.v1';
     // After the rename the same manifest recompiles to a different digest and is reported stale.
     const m0Renamed = await nativeOne('whimwren_user_context_pack', { manifest_id: m0.manifest.id });

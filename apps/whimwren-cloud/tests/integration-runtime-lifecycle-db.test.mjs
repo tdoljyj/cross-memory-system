@@ -1,6 +1,6 @@
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
-import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { allowTestIssuerCredentials, CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -382,6 +382,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         await admin.query(`begin; set local session_replication_role = replica;
           truncate whimwren_private.integrations_v1 cascade; commit;`);
       }
+      if (name === CV1_STOP) await testCredentialsToCv2(admin);
       await apply(name);
     }
     const gateway=await connect();

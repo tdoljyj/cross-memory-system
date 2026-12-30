@@ -143,7 +143,7 @@ test('registration reconciliation: actual program authority, independent of the 
     const nextProof=crypto.createHash('sha256').update(uuid()).digest('hex');
     await db.query('begin');try{
      await db.query(`insert into whimwren_private.issuer_credentials_v1(issuer_id,generation,verifier,state,activated_at)
-      select id,2,'cv1:'||encode(extensions.digest('clued.credential-verifier.v1:'||$2,'sha256'),'hex'),'active',clock_timestamp()
+      select id,2,'cv2:'||encode(extensions.digest('whimwren.credential-verifier.v2:'||$2,'sha256'),'hex'),'active',clock_timestamp()
       from whimwren_private.issuer_identities_v1 where kind='storage' and legacy_key=$1`,[issuer,nextProof]);
      assert.equal((await program(issuer)).registration_authority.issuer_credential_generation,1);
      assert.equal((await program(nextProof)).registration_authority.issuer_credential_generation,2);
@@ -183,7 +183,7 @@ test('registration reconciliation: actual program authority, independent of the 
     try{
      await blocker.query('begin');await blocker.query("select pg_advisory_xact_lock(hashtextextended($1,0))",[owner+':'+f.target.rootId]);
      await db.query(`insert into whimwren_private.issuer_credentials_v1(issuer_id,generation,verifier,state,activated_at,valid_until)
-      select id,2,'cv1:'||encode(extensions.digest('clued.credential-verifier.v1:'||$2,'sha256'),'hex'),'active',clock_timestamp(),clock_timestamp()+interval '2 seconds'
+      select id,2,'cv2:'||encode(extensions.digest('whimwren.credential-verifier.v2:'||$2,'sha256'),'hex'),'active',clock_timestamp(),clock_timestamp()+interval '2 seconds'
       from whimwren_private.issuer_identities_v1 where kind='storage' and legacy_key=$1`,[issuer,expiringProof]);
      work=program(expiringProof);void work.catch(()=>{});
      let blocked=false;

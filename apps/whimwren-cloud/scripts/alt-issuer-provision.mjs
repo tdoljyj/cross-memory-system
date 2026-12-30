@@ -176,7 +176,7 @@ COMMIT;
 
 async function main(args) {
   if (args.length !== 2 || !['--summary', '--sql', '--verify-sql'].includes(args[0])) {
-    throw new OperatorInputError('usage: kooyumi-issuer-provision.mjs --summary|--sql|--verify-sql <metadata.json>');
+    throw new OperatorInputError('usage: alt-issuer-provision.mjs --summary|--sql|--verify-sql <metadata.json>');
   }
   const path = resolve(args[1]);
   if ((await stat(path)).size > 8192) fail();

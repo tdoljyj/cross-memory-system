@@ -133,7 +133,7 @@ jobs:
       - name: Start isolated MCP
         run: |
           printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\n' > evals/public-mcp/.dev.vars.public-mcp
-          setsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port "$MCP_ISOLATED_PORT" --inspector-port 0 --define "__CLUED_BUILD_SHA__:\"$GITHUB_SHA\"" --define "__WHIMWREN_BUILD_SHA__:\"$GITHUB_SHA\"" --local --show-interactive-dev-session false --log-level error &
+          setsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port "$MCP_ISOLATED_PORT" --inspector-port 0 --define "__WHIMWREN_BUILD_SHA__:\"$GITHUB_SHA\"" --local --show-interactive-dev-session false --log-level error &
           echo $! > "$RUNNER_TEMP/public-mcp.pid"
           for attempt in $(seq 1 30); do
             kill -0 "$(cat "$RUNNER_TEMP/public-mcp.pid")" 2>/dev/null || exit 1
@@ -240,7 +240,7 @@ jobs:
       - name: Start the allocated protocol instance
         run: |
           printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\n' > evals/public-mcp/.dev.vars.public-mcp
-          setsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port "$MCP_ISOLATED_PORT" --inspector-port 0 --define "__CLUED_BUILD_SHA__:\"$GITHUB_SHA\"" --define "__WHIMWREN_BUILD_SHA__:\"$GITHUB_SHA\"" --local --show-interactive-dev-session false --log-level error &
+          setsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port "$MCP_ISOLATED_PORT" --inspector-port 0 --define "__WHIMWREN_BUILD_SHA__:\"$GITHUB_SHA\"" --local --show-interactive-dev-session false --log-level error &
           echo $! > "$RUNNER_TEMP/public-mcp.pid"
           for attempt in $(seq 1 30); do
             kill -0 "$(cat "$RUNNER_TEMP/public-mcp.pid")" 2>/dev/null || exit 1
