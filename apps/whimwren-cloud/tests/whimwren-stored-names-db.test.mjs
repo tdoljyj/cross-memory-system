@@ -1,3 +1,4 @@
+// issuer-credentials: disposable embedded PostgreSQL; every issuer gets its credential row directly, in the state under test.
 // Whimwren rename, stored names (20261231040000): one transaction renames the values kept in integration, evidence and
 // verification rows together with the functions that write and compare them, so only the new names are accepted
 // afterwards. An issuer credential stored as cv1 becomes cv2 when its proof is next presented. Everything replaced is
