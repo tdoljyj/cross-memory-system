@@ -5,6 +5,7 @@ Every case runs the hooks as the Host does, with a temporary directory as home.
 """
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import json
 import os
@@ -1205,6 +1206,14 @@ class PluginCommandTest(unittest.TestCase):
         run = subprocess.run(["sh", (ROOT / "scripts" / "hooks" / "run_python.sh").as_posix(), "-c", ""],
                              env=env, capture_output=True)
         self.assertNotEqual(run.returncode, 0)
+
+
+def load_tests(loader, tests, _pattern):
+    """This suite also runs the tests of the lease key and decision reminder hooks."""
+    sys.path.insert(0, str(ROOT / "tests" / "fixtures" / "whimwren_rules"))
+    for name in ("key_hooks_cases", "decision_reminder_cases"):
+        tests.addTests(loader.loadTestsFromModule(importlib.import_module(name)))
+    return tests
 
 
 if __name__ == "__main__":

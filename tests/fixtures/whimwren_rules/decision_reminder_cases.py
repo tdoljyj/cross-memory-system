@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts" / "hooks"))
 
 import whimwren_decision_reminder as reminder  # noqa: E402

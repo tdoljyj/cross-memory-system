@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import whimwren_key_state as key_state  # noqa: E402
 
-__version__ = "1.0.0"
 
 RESTORES = "Whimwren: this session restores lease keys after compaction"
 REMINDS = "Whimwren: this session only reminds about lease keys at compaction"

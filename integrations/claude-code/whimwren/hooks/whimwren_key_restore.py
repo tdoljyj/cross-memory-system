@@ -31,7 +31,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import whimwren_key_state as key_state  # noqa: E402
 
-__version__ = "1.0.0"
 
 MOST_CLAIMS = 3
 MOST_BYTES = 1024
